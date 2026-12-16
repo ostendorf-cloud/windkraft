@@ -4,7 +4,10 @@
 
 ```sh
 mise install
+git config core.hooksPath hooks/git
 ```
+
+The commit hook needs `python3` on the path.
 
 ## Checks
 
