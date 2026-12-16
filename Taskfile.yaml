@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Elastic-2.0
+version: "3"
+
+tasks:
+  check:
+    desc: Every check, in parallel
+    deps:
+      - check:commits
+      - check:scripts-lint
+      - check:scripts-test
+
+  check:commits:
+    desc: Commit messages of a range, by default origin/main to HEAD
+    vars:
+      BASE: '{{.BASE | default "origin/main"}}'
+      HEAD: '{{.HEAD | default "HEAD"}}'
+    cmds:
+      - python scripts/check_commits.py "{{.BASE}}" "{{.HEAD}}"
+
+  check:scripts-lint:
+    desc: Lint and format check of the Python scripts
+    cmds:
+      - ruff check .
+      - ruff format --check .
+
+  check:scripts-test:
+    desc: Unit tests of the Python scripts
+    cmds:
+      - python -m unittest discover -s tests -p "test_*.py"
+
+  fmt:
+    desc: Format the Python scripts
+    cmds:
+      - ruff format .
+      - ruff check --fix .
