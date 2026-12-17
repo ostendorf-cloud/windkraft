@@ -112,7 +112,7 @@ Accepting the trust dialog loads the `.claude/settings.json`, the hooks and the 
 
 A repository whose `.mcp.json` or plugins raise an approval prompt fails its runs with "the agent waits for input at start". Approve it once by hand as the runner user in the work directory of the task (`<work dir>/tasks/<task id>/worktree`), or remove the cause of the prompt from the repository.
 
-The runner reads the last 15 rows of the screen to find a dialog. An answered dialog counts as stuck only when it is still the newest thing on the screen 3 seconds after the answer and the terminal has been quiet for 1 second, so a late redraw does not end the run.
+The runner reads the last 15 rows of the screen to find a dialog. The runner cuts the output at the last erase of the screen, so a dialog that left the screen is no longer seen. An answered dialog counts as stuck only when it is still the newest thing on the screen 15 seconds after the answer and the terminal has been quiet for 1 second. An unknown prompt ends the run after 3 seconds of silence. When the 60 second watch ends while the last reading was a dialog or a prompt, the run ends with the same error.
 
 Limits of the runner: it ends the process group of an agent. A process the agent starts outside that group, for example with `setsid`, survives the end of the run. The runner does not use a container, a cgroup or a systemd scope per run. A systemd unit with `KillMode=control-group` ends such processes when the runner stops.
 

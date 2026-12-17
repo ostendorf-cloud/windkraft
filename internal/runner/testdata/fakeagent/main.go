@@ -141,10 +141,15 @@ func showDialog(name, cwd string) {
 	switch name {
 	case "":
 		return
-	case "trust", "trust_stuck":
+	case "trust", "trust_stuck", "trust_slow":
 		fmt.Printf(trustScreen, cwd)
 	case "bypass":
 		fmt.Print(bypassScreen)
+	case "unknown_redraw":
+		for { // a prompt that keeps redrawing: never quiet
+			fmt.Print("\x1b[2GDo you want to proceed?\r\n\x1b[2Genter to confirm · esc to cancel\r\n")
+			time.Sleep(200 * time.Millisecond)
+		}
 	case "unknown":
 		fmt.Print("\x1b[2GDo you want to proceed?\r\n\x1b[2G❯ 1. Yes\r\n\x1b[5G2. No\r\n\r\n\x1b[2Genter to confirm · esc to cancel\r\n")
 		time.Sleep(time.Hour)
@@ -161,6 +166,9 @@ func showDialog(name, cwd string) {
 		}
 		if strings.Contains(line, "\x1b[B") {
 			fmt.Print("\x1b[2J\x1b[H")
+			if name == "trust_slow" {
+				time.Sleep(5 * time.Second) // a slow but healthy start: silence after the dialog
+			}
 			return
 		}
 		if name == "trust" {

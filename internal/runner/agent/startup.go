@@ -28,7 +28,7 @@ var (
 // confirms with Enter. The dialogs were observed with Claude Code 2.1.345.
 func (Claude) Startup(screen []byte) Startup {
 	// Only the last rows count: a dialog that is gone can still stand above them.
-	rows := lastRows(plainCase(screen), screenRows)
+	rows := lastRows(plainCase(afterLastErase(screen)), screenRows)
 	flat := strings.ToLower(strings.Join(strings.Fields(rows), " "))
 	// Rows of an older screen can stand above the newest one: what ends last wins.
 	end := func(re *regexp.Regexp) int {
@@ -55,6 +55,20 @@ func (Claude) Startup(screen []byte) Startup {
 
 func dialogKeys() []KeyStep {
 	return []KeyStep{{Keys: keyDown, Pause: 300 * time.Millisecond}, {Keys: keyEnter}}
+}
+
+// erased matches an erase of the screen or of the part below the cursor, and a run of
+// erased lines: the way a dialog leaves the screen without new text.
+var erased = regexp.MustCompile(`\x1b\[[0-3]?J|(?:\x1b\[2K(?:\x1b\[1A)?){3,}`)
+
+// afterLastErase returns the output after the last erase. An erased dialog is gone from the
+// screen even when no text replaced it yet. Which sequence the CLI uses to erase a dialog was
+// not observed; the settle time of an answered dialog is the second guard.
+func afterLastErase(raw []byte) []byte {
+	if m := erased.FindAllIndex(raw, -1); len(m) > 0 {
+		return raw[m[len(m)-1][1]:]
+	}
+	return raw
 }
 
 // screenRows is how many of the last lines of the output the detection reads.

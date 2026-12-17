@@ -607,7 +607,6 @@ func (r *Runner) runAgent(run *run, f *wire.Start, adapter agent.Adapter, prep w
 	}()
 
 	stopKeys := make(chan struct{})
-	defer close(stopKeys)
 	// The keys of an answer go out from a goroutine, so the monitor never waits for them.
 	send := func(steps []agent.KeyStep) {
 		go func() {
@@ -627,6 +626,7 @@ func (r *Runner) runAgent(run *run, f *wire.Start, adapter agent.Adapter, prep w
 		}()
 	}
 	out := r.monitor(run, f, adapter, cmd, exitCh, prep, send)
+	close(stopKeys) // before the terminal is closed: no key is written to a closed terminal
 
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // stragglers of the process group
 	select {
@@ -644,7 +644,7 @@ type startupWatch struct {
 	began      time.Time
 	answered   map[string]bool
 	answeredAt time.Time
-	lastDialog string
+	pending    string // why the last reading shows a screen that waits, "" when it does not
 }
 
 // watchStartup answers the known start-up dialogs once each and ends the run
@@ -654,6 +654,11 @@ type startupWatch struct {
 func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch, send func([]agent.KeyStep), now time.Time) bool {
 	if now.Sub(sw.began) > r.o.StartupWindow {
 		sw.active = false
+		if sw.pending != "" {
+			// The window is over and the last reading was a screen that waits for input.
+			run.fail("the agent waits for input at start: " + sw.pending)
+			return true
+		}
 		return false
 	}
 	screen, last := run.tailBytes()
@@ -661,14 +666,16 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 		return false
 	}
 	st := adapter.Startup(screen)
+	sw.pending = ""
 	switch {
 	case st.Working:
 		sw.active = false
 	case st.Dialog != "":
+		sw.pending = "the " + st.Dialog + " dialog is still shown"
 		if sw.answered[st.Dialog] {
 			// Still the newest thing on screen. A late redraw of the answered dialog
 			// restarts the wait, so only a screen that stays counts as stuck.
-			if now.Sub(sw.answeredAt) >= r.o.StartupSettle && now.Sub(last) >= r.o.StartupRearm {
+			if now.Sub(sw.answeredAt) >= r.o.StartupStuck && now.Sub(last) >= r.o.StartupRearm {
 				run.fail("the agent waits for input at start: the " + st.Dialog + " dialog is still shown after the answer")
 				return true
 			}
@@ -682,6 +689,7 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 		sw.answered[st.Dialog] = true
 		sw.answeredAt = now
 	case st.Blocked != "":
+		sw.pending = st.Blocked
 		if now.Sub(last) >= r.o.StartupSettle {
 			run.fail("the agent waits for input at start: " + st.Blocked)
 			return true
