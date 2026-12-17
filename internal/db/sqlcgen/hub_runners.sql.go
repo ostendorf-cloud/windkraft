@@ -36,10 +36,11 @@ func (q *Queries) GetRunnerAuth(ctx context.Context, tokenHash []byte) (GetRunne
 	return i, err
 }
 
-const touchRunner = `-- name: TouchRunner :exec
+const touchRunner = `-- name: TouchRunner :one
 UPDATE runners
 SET last_seen_at = $1::timestamptz
-WHERE id = $2 AND (last_seen_at IS NULL OR last_seen_at < $1::timestamptz)
+WHERE id = $2
+RETURNING enabled, token_hash
 `
 
 type TouchRunnerParams struct {
@@ -47,9 +48,19 @@ type TouchRunnerParams struct {
 	ID     uuid.UUID
 }
 
-func (q *Queries) TouchRunner(ctx context.Context, arg TouchRunnerParams) error {
-	_, err := q.db.Exec(ctx, touchRunner, arg.SeenAt, arg.ID)
-	return err
+type TouchRunnerRow struct {
+	Enabled   bool
+	TokenHash []byte
+}
+
+// A heartbeat updates the time of the last sign of life and returns what the
+// connection must still match: the runner may have been disabled, got a new
+// token or been deleted since the connection began (no row then).
+func (q *Queries) TouchRunner(ctx context.Context, arg TouchRunnerParams) (TouchRunnerRow, error) {
+	row := q.db.QueryRow(ctx, touchRunner, arg.SeenAt, arg.ID)
+	var i TouchRunnerRow
+	err := row.Scan(&i.Enabled, &i.TokenHash)
+	return i, err
 }
 
 const updateRunnerHello = `-- name: UpdateRunnerHello :exec

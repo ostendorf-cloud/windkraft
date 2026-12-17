@@ -31,10 +31,13 @@ FROM run_recordings
 WHERE run_id = @run_id;
 
 -- name: ListExpiredRecordings :many
-SELECT run_id, file_name
-FROM run_recordings
-WHERE expires_at IS NOT NULL AND expires_at <= @now::timestamptz
-ORDER BY expires_at, run_id
+-- A run that is still alive keeps its recording, whatever its expiry says.
+SELECT rr.run_id, rr.file_name
+FROM run_recordings rr
+JOIN runs r ON r.id = rr.run_id
+WHERE rr.expires_at IS NOT NULL AND rr.expires_at <= @now::timestamptz
+  AND r.state NOT IN ('starting', 'running')
+ORDER BY rr.expires_at, rr.run_id
 LIMIT @page_size::int;
 
 -- name: DeleteRecording :exec

@@ -123,10 +123,12 @@ func (q *Queries) GetRunState(ctx context.Context, id uuid.UUID) (GetRunStateRow
 }
 
 const listExpiredRecordings = `-- name: ListExpiredRecordings :many
-SELECT run_id, file_name
-FROM run_recordings
-WHERE expires_at IS NOT NULL AND expires_at <= $1::timestamptz
-ORDER BY expires_at, run_id
+SELECT rr.run_id, rr.file_name
+FROM run_recordings rr
+JOIN runs r ON r.id = rr.run_id
+WHERE rr.expires_at IS NOT NULL AND rr.expires_at <= $1::timestamptz
+  AND r.state NOT IN ('starting', 'running')
+ORDER BY rr.expires_at, rr.run_id
 LIMIT $2::int
 `
 
@@ -140,6 +142,7 @@ type ListExpiredRecordingsRow struct {
 	FileName string
 }
 
+// A run that is still alive keeps its recording, whatever its expiry says.
 func (q *Queries) ListExpiredRecordings(ctx context.Context, arg ListExpiredRecordingsParams) ([]ListExpiredRecordingsRow, error) {
 	rows, err := q.db.Query(ctx, listExpiredRecordings, arg.Now, arg.PageSize)
 	if err != nil {
