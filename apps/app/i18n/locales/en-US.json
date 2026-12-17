@@ -1,0 +1,253 @@
+{
+  "app": {
+    "name": "windkraft"
+  },
+  "nav": {
+    "label": "Main navigation",
+    "toggle": "Open or close the navigation",
+    "inbox": "Inbox",
+    "tasks": "Tasks",
+    "board": "Board",
+    "sessions": "Sessions",
+    "projects": "Projects",
+    "workflows": "Workflows",
+    "runners": "Runners",
+    "settings": "Settings"
+  },
+  "preferences": {
+    "label": "Language and theme",
+    "language": "Language",
+    "theme": "Theme"
+  },
+  "theme": {
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "userMenu": {
+    "label": "Account menu",
+    "signOut": "Sign out",
+    "signOutFailed": "Signing out failed. Try again."
+  },
+  "login": {
+    "title": "Sign in",
+    "text": "Sign in with your GitHub account to use windkraft.",
+    "button": "Sign in with GitHub"
+  },
+  "states": {
+    "loading": "Loading",
+    "loadMore": "Load more",
+    "error": {
+      "title": "The data could not be loaded",
+      "retry": "Try again"
+    }
+  },
+  "errors": {
+    "network": "The server cannot be reached. Check the connection and try again.",
+    "code": {
+      "unauthenticated": "Your session has ended. Sign in again.",
+      "login_not_allowed": "This GitHub account is not allowed to sign in.",
+      "origin_not_allowed": "This address of the app is not allowed by the server.",
+      "not_found": "The item does not exist any more.",
+      "validation_failed": "The input is not valid.",
+      "conflict": "The item changed in the meantime. Reload and try again.",
+      "invalid_state": "This is not possible in the current state.",
+      "payload_too_large": "The request is too large.",
+      "rate_limited": "Too many requests. Wait a moment and try again.",
+      "internal": "The server had an error. Try again later.",
+      "unknown": "Something went wrong. Try again later."
+    },
+    "settings": {
+      "title": "The app cannot start",
+      "text": "The file config.json is missing or not valid. Ask the person who runs windkraft to check it."
+    },
+    "page": {
+      "title": "This page cannot be shown",
+      "text": "Try again. If the problem stays, contact the person who runs windkraft."
+    },
+    "toInbox": "Go to the inbox",
+    "unreachable": {
+      "title": "The server cannot be reached",
+      "text": "Check the connection and try again."
+    }
+  },
+  "filters": {
+    "all": "All",
+    "state": "State",
+    "priority": "Priority",
+    "project": "Project"
+  },
+  "task": {
+    "state": {
+      "backlog": "Backlog",
+      "new": "New",
+      "active": "Active",
+      "needs_attention": "Needs attention",
+      "done": "Done",
+      "canceled": "Canceled"
+    },
+    "priority": {
+      "urgent": "Urgent",
+      "high": "High",
+      "normal": "Normal",
+      "low": "Low"
+    },
+    "attention": {
+      "run_failed": "A run failed twice.",
+      "visit_limit": "The task entered a step too often.",
+      "step_missing": "The step of the task no longer exists.",
+      "stopped": "A person stopped the run.",
+      "runner_lost": "The runner of the task was lost.",
+      "check_timeout": "A check ran into its timeout.",
+      "check_error": "A check could not run."
+    },
+    "comment": {
+      "title": "Comments",
+      "empty": "No comments yet.",
+      "kind": {
+        "comment": "Comment",
+        "result": "Result",
+        "response": "Answer",
+        "system": "Note"
+      },
+      "error": "The comments could not be loaded."
+    },
+    "detail": {
+      "label": "Task details",
+      "title": "Task",
+      "close": "Close the details",
+      "noDescription": "This task has no description.",
+      "pullRequest": "Open the pull request"
+    },
+    "stepStatus": {
+      "waiting": "Waiting",
+      "running": "Running",
+      "waiting_for_person": "Waiting for a person",
+      "checking": "Checking"
+    }
+  },
+  "inbox": {
+    "titleWithCount": "Inbox ({count})",
+    "reason": {
+      "human_step": "Waits for your answer",
+      "needs_attention": "Needs attention",
+      "task_approval": "Waits for your approval"
+    },
+    "empty": {
+      "title": "Nothing waits for you",
+      "text": "Tasks that need an answer, an approval or a look show up here.",
+      "action": "Open the tasks"
+    }
+  },
+  "tasks": {
+    "empty": {
+      "title": "No tasks found",
+      "text": "No task matches the filters, or none exists yet. Tasks belong to a project.",
+      "action": "Open the projects"
+    }
+  },
+  "sessions": {
+    "scope": {
+      "label": "Show",
+      "all": "All sessions",
+      "running": "Running sessions"
+    },
+    "noRun": "No run",
+    "empty": {
+      "title": "No sessions found",
+      "text": "A session starts when an agent step of a task runs.",
+      "action": "Open the tasks"
+    }
+  },
+  "run": {
+    "state": {
+      "starting": "Starting",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "stopped": "Stopped",
+      "lost": "Lost"
+    },
+    "failure": {
+      "exit_code": "Exited with an error code",
+      "no_result": "No result",
+      "invalid_result": "Invalid result",
+      "timeout": "Timeout",
+      "usage_limit": "Usage limit reached",
+      "runner_error": "Runner error"
+    }
+  },
+  "projects": {
+    "scope": {
+      "label": "Show",
+      "active": "Active projects",
+      "archived": "Archived projects"
+    },
+    "openBoard": "Open the board",
+    "empty": {
+      "title": "No projects found",
+      "text": "A project has one repository and one workflow. Create it through the API for now."
+    }
+  },
+  "workflows": {
+    "stepCount": "{count} step | {count} steps",
+    "stepType": {
+      "agent": "Agent",
+      "human": "Person",
+      "check": "Check",
+      "queue": "Queue"
+    },
+    "empty": {
+      "title": "No workflows found",
+      "text": "A workflow is an ordered list of steps. Create it through the API for now."
+    },
+    "checkAction": {
+      "wait_for_ci": "Wait for CI",
+      "merge_pull_request": "Merge the pull request",
+      "wait_for_merge": "Wait for the merge"
+    }
+  },
+  "runners": {
+    "state": {
+      "disabled": "Disabled",
+      "connected": "Connected",
+      "disconnected": "Not connected"
+    },
+    "account": "Account: {account}",
+    "lastSeen": "Last seen {time}",
+    "empty": {
+      "title": "No runners found",
+      "text": "A runner is a machine that runs agents. Register one through the API for now."
+    }
+  },
+  "board": {
+    "empty": {
+      "title": "No board to show",
+      "text": "The board shows the tasks of one project. Create a project first.",
+      "action": "Open the projects"
+    }
+  },
+  "settings": {
+    "account": "Account",
+    "empty": {
+      "title": "No settings found",
+      "text": "The state of the scheduler could not be read."
+    },
+    "scheduler": {
+      "title": "Scheduler",
+      "running": "The scheduler is running.",
+      "paused": "The scheduler is paused.",
+      "waiting": "{count} task waits for a free slot. | {count} tasks wait for a free slot."
+    }
+  },
+  "a11y": {
+    "skip": "Skip to the content"
+  },
+  "human": {
+    "kind": {
+      "approval": "Approval",
+      "answers": "Answers",
+      "action": "Action"
+    }
+  }
+}

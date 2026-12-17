@@ -1,0 +1,253 @@
+{
+  "app": {
+    "name": "windkraft"
+  },
+  "nav": {
+    "label": "Hauptnavigation",
+    "toggle": "Navigation öffnen oder schließen",
+    "inbox": "Posteingang",
+    "tasks": "Aufgaben",
+    "board": "Board",
+    "sessions": "Sitzungen",
+    "projects": "Projekte",
+    "workflows": "Workflows",
+    "runners": "Runner",
+    "settings": "Einstellungen"
+  },
+  "preferences": {
+    "label": "Sprache und Darstellung",
+    "language": "Sprache",
+    "theme": "Darstellung"
+  },
+  "theme": {
+    "system": "System",
+    "light": "Hell",
+    "dark": "Dunkel"
+  },
+  "userMenu": {
+    "label": "Kontomenü",
+    "signOut": "Abmelden",
+    "signOutFailed": "Das Abmelden ist fehlgeschlagen. Versuche es erneut."
+  },
+  "login": {
+    "title": "Anmelden",
+    "text": "Melde dich mit deinem GitHub-Konto an, um windkraft zu nutzen.",
+    "button": "Mit GitHub anmelden"
+  },
+  "states": {
+    "loading": "Wird geladen",
+    "loadMore": "Mehr laden",
+    "error": {
+      "title": "Die Daten konnten nicht geladen werden",
+      "retry": "Erneut versuchen"
+    }
+  },
+  "errors": {
+    "network": "Der Server ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut.",
+    "code": {
+      "unauthenticated": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
+      "login_not_allowed": "Dieses GitHub-Konto darf sich nicht anmelden.",
+      "origin_not_allowed": "Der Server erlaubt diese Adresse der App nicht.",
+      "not_found": "Der Eintrag existiert nicht mehr.",
+      "validation_failed": "Die Eingabe ist nicht gültig.",
+      "conflict": "Der Eintrag wurde in der Zwischenzeit geändert. Lade die Seite neu und versuche es erneut.",
+      "invalid_state": "Das ist im aktuellen Zustand nicht möglich.",
+      "payload_too_large": "Die Anfrage ist zu groß.",
+      "rate_limited": "Zu viele Anfragen. Warte einen Moment und versuche es erneut.",
+      "internal": "Auf dem Server ist ein Fehler aufgetreten. Versuche es später erneut.",
+      "unknown": "Etwas ist schiefgelaufen. Versuche es später erneut."
+    },
+    "settings": {
+      "title": "Die App kann nicht starten",
+      "text": "Die Datei config.json fehlt oder ist ungültig. Bitte die Person, die windkraft betreibt, die Datei zu prüfen."
+    },
+    "page": {
+      "title": "Diese Seite kann nicht angezeigt werden",
+      "text": "Versuche es erneut. Wenn das Problem bestehen bleibt, wende dich an die Person, die windkraft betreibt."
+    },
+    "toInbox": "Zum Posteingang",
+    "unreachable": {
+      "title": "Der Server ist nicht erreichbar",
+      "text": "Prüfe die Verbindung und versuche es erneut."
+    }
+  },
+  "filters": {
+    "all": "Alle",
+    "state": "Status",
+    "priority": "Priorität",
+    "project": "Projekt"
+  },
+  "task": {
+    "state": {
+      "backlog": "Backlog",
+      "new": "Neu",
+      "active": "Aktiv",
+      "needs_attention": "Braucht Aufmerksamkeit",
+      "done": "Erledigt",
+      "canceled": "Abgebrochen"
+    },
+    "priority": {
+      "urgent": "Dringend",
+      "high": "Hoch",
+      "normal": "Normal",
+      "low": "Niedrig"
+    },
+    "attention": {
+      "run_failed": "Ein Lauf ist zweimal fehlgeschlagen.",
+      "visit_limit": "Die Aufgabe hat einen Schritt zu oft durchlaufen.",
+      "step_missing": "Der Schritt der Aufgabe existiert nicht mehr.",
+      "stopped": "Eine Person hat den Lauf gestoppt.",
+      "runner_lost": "Der Runner der Aufgabe ist verloren gegangen.",
+      "check_timeout": "Eine Prüfung hat ihr Zeitlimit erreicht.",
+      "check_error": "Eine Prüfung konnte nicht ausgeführt werden."
+    },
+    "comment": {
+      "title": "Kommentare",
+      "empty": "Noch keine Kommentare.",
+      "kind": {
+        "comment": "Kommentar",
+        "result": "Ergebnis",
+        "response": "Antwort",
+        "system": "Hinweis"
+      },
+      "error": "Die Kommentare konnten nicht geladen werden."
+    },
+    "detail": {
+      "label": "Details der Aufgabe",
+      "title": "Aufgabe",
+      "close": "Details schließen",
+      "noDescription": "Diese Aufgabe hat keine Beschreibung.",
+      "pullRequest": "Pull Request öffnen"
+    },
+    "stepStatus": {
+      "waiting": "Wartet",
+      "running": "Läuft",
+      "waiting_for_person": "Wartet auf eine Person",
+      "checking": "Wird geprüft"
+    }
+  },
+  "inbox": {
+    "titleWithCount": "Posteingang ({count})",
+    "reason": {
+      "human_step": "Wartet auf deine Antwort",
+      "needs_attention": "Braucht Aufmerksamkeit",
+      "task_approval": "Wartet auf deine Freigabe"
+    },
+    "empty": {
+      "title": "Nichts wartet auf dich",
+      "text": "Aufgaben, die eine Antwort, eine Freigabe oder einen Blick brauchen, erscheinen hier.",
+      "action": "Aufgaben öffnen"
+    }
+  },
+  "tasks": {
+    "empty": {
+      "title": "Keine Aufgaben gefunden",
+      "text": "Keine Aufgabe passt zu den Filtern, oder es gibt noch keine. Aufgaben gehören zu einem Projekt.",
+      "action": "Projekte öffnen"
+    }
+  },
+  "sessions": {
+    "scope": {
+      "label": "Anzeigen",
+      "all": "Alle Sitzungen",
+      "running": "Laufende Sitzungen"
+    },
+    "noRun": "Kein Lauf",
+    "empty": {
+      "title": "Keine Sitzungen gefunden",
+      "text": "Eine Sitzung beginnt, wenn ein Agentenschritt einer Aufgabe läuft.",
+      "action": "Aufgaben öffnen"
+    }
+  },
+  "run": {
+    "state": {
+      "starting": "Startet",
+      "running": "Läuft",
+      "succeeded": "Erfolgreich",
+      "failed": "Fehlgeschlagen",
+      "stopped": "Gestoppt",
+      "lost": "Verloren"
+    },
+    "failure": {
+      "exit_code": "Mit Fehlercode beendet",
+      "no_result": "Kein Ergebnis",
+      "invalid_result": "Ungültiges Ergebnis",
+      "timeout": "Zeitlimit erreicht",
+      "usage_limit": "Nutzungslimit erreicht",
+      "runner_error": "Fehler des Runners"
+    }
+  },
+  "projects": {
+    "scope": {
+      "label": "Anzeigen",
+      "active": "Aktive Projekte",
+      "archived": "Archivierte Projekte"
+    },
+    "openBoard": "Board öffnen",
+    "empty": {
+      "title": "Keine Projekte gefunden",
+      "text": "Ein Projekt hat ein Repository und einen Workflow. Lege es vorerst über die API an."
+    }
+  },
+  "workflows": {
+    "stepCount": "{count} Schritt | {count} Schritte",
+    "stepType": {
+      "agent": "Agent",
+      "human": "Person",
+      "check": "Prüfung",
+      "queue": "Warteschlange"
+    },
+    "empty": {
+      "title": "Keine Workflows gefunden",
+      "text": "Ein Workflow ist eine geordnete Liste von Schritten. Lege ihn vorerst über die API an."
+    },
+    "checkAction": {
+      "wait_for_ci": "Auf CI warten",
+      "merge_pull_request": "Pull Request mergen",
+      "wait_for_merge": "Auf den Merge warten"
+    }
+  },
+  "runners": {
+    "state": {
+      "disabled": "Deaktiviert",
+      "connected": "Verbunden",
+      "disconnected": "Nicht verbunden"
+    },
+    "account": "Konto: {account}",
+    "lastSeen": "Zuletzt gesehen {time}",
+    "empty": {
+      "title": "Keine Runner gefunden",
+      "text": "Ein Runner ist ein Rechner, auf dem Agenten laufen. Registriere vorerst einen über die API."
+    }
+  },
+  "board": {
+    "empty": {
+      "title": "Kein Board vorhanden",
+      "text": "Das Board zeigt die Aufgaben eines Projekts. Lege zuerst ein Projekt an.",
+      "action": "Projekte öffnen"
+    }
+  },
+  "settings": {
+    "account": "Konto",
+    "empty": {
+      "title": "Keine Einstellungen gefunden",
+      "text": "Der Zustand des Schedulers konnte nicht gelesen werden."
+    },
+    "scheduler": {
+      "title": "Scheduler",
+      "running": "Der Scheduler läuft.",
+      "paused": "Der Scheduler ist pausiert.",
+      "waiting": "{count} Aufgabe wartet auf einen freien Platz. | {count} Aufgaben warten auf einen freien Platz."
+    }
+  },
+  "a11y": {
+    "skip": "Zum Inhalt springen"
+  },
+  "human": {
+    "kind": {
+      "approval": "Freigabe",
+      "answers": "Antworten",
+      "action": "Aktion"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+/**
+ * The families of values the contract lists. Each has one message per value,
+ * under `<family>.<value>`. `check:web-i18n` compares every family with the
+ * generated types, so a new value without a text fails the check.
+ */
+export type LabelFamily =
+  | 'task.state'
+  | 'task.stepStatus'
+  | 'task.attention'
+  | 'task.priority'
+  | 'task.comment.kind'
+  | 'inbox.reason'
+  | 'run.state'
+  | 'run.failure'
+  | 'human.kind'
+  | 'workflows.checkAction'
+  | 'workflows.stepType'
+
+/** The text of a value of a family. A value the app does not know yet shows as it is. */
+export function useEnumLabel() {
+  const { t, te } = useI18n()
+  return (family: LabelFamily, value: string): string => {
+    const key = `${family}.${value}`
+    return te(key) ? t(key) : value
+  }
+}
