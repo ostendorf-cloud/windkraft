@@ -15,6 +15,12 @@ const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
 const busy = ref(false)
 
+// On an error the focus goes to the first field that is wrong.
+async function focusInvalid() {
+  await nextTick()
+  document.querySelector<HTMLElement>('#edit-task-form [aria-invalid="true"]')?.focus()
+}
+
 function fromTask(): TaskFormValues {
   return {
     project_id: props.task.project_id,
@@ -36,7 +42,10 @@ watch(open, (isOpen) => {
 async function submit() {
   failure.value = null
   errors.value = validateTaskForm(values.value, false)
-  if (Object.keys(errors.value).length > 0) return
+  if (Object.keys(errors.value).length > 0) {
+    await focusInvalid()
+    return
+  }
   busy.value = true
   try {
     await mutations.update.mutateAsync({
@@ -49,6 +58,7 @@ async function submit() {
     const result = describeFailure(error)
     errors.value = result.fields
     failure.value = t(result.messageKey)
+    await focusInvalid()
   } finally {
     busy.value = false
   }

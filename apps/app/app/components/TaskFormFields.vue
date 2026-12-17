@@ -30,6 +30,7 @@ const message = (field: string) => (props.errors[field] ? t(props.errors[field])
         :id="id('project')"
         v-model="values.project_id"
         class="w-full"
+        aria-required="true"
         :aria-invalid="!!errors.project_id"
         :aria-describedby="errors.project_id ? id('project-error') : undefined"
       >
@@ -47,6 +48,7 @@ const message = (field: string) => (props.errors[field] ? t(props.errors[field])
         :id="id('title')"
         v-model="values.title"
         maxlength="200"
+        aria-required="true"
         autocomplete="off"
         :aria-invalid="!!errors.title"
         :aria-describedby="errors.title ? id('title-error') : undefined"
@@ -66,6 +68,7 @@ const message = (field: string) => (props.errors[field] ? t(props.errors[field])
             :id="id('description')"
             v-model="values.description"
             rows="8"
+            :maxlength="descriptionMaxLength"
             :aria-invalid="!!errors.description"
             :aria-describedby="id('description-hint')"
           />

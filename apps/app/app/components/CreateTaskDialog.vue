@@ -20,6 +20,12 @@ const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
 const busy = ref(false)
 
+// On an error the focus goes to the first field that is wrong.
+async function focusInvalid() {
+  await nextTick()
+  document.querySelector<HTMLElement>('#create-task-form [aria-invalid="true"]')?.focus()
+}
+
 // A project is preselected once the list is there, unless the person chose one.
 watch(
   () => projects.items.value.length,
@@ -37,7 +43,10 @@ watch(createTask.open, (open) => {
 async function submit() {
   failure.value = null
   errors.value = validateTaskForm(values.value, true)
-  if (Object.keys(errors.value).length > 0) return
+  if (Object.keys(errors.value).length > 0) {
+    await focusInvalid()
+    return
+  }
   busy.value = true
   try {
     const task = await mutations.create.mutateAsync(buildTaskCreate(values.value))
@@ -51,6 +60,7 @@ async function submit() {
     const result = describeFailure(error)
     errors.value = result.fields
     failure.value = t(result.messageKey)
+    await focusInvalid()
   } finally {
     busy.value = false
   }

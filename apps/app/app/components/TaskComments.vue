@@ -97,7 +97,13 @@ async function submit() {
     <form novalidate class="flex flex-col gap-3" @submit.prevent="submit">
       <UiField :data-invalid="!!fieldError">
         <UiFieldLabel for="comment-body">{{ t('task.comment.new') }}</UiFieldLabel>
-        <UiTextarea id="comment-body" v-model="body" rows="3" :aria-invalid="!!fieldError" />
+        <UiTextarea
+          id="comment-body"
+          v-model="body"
+          rows="3"
+          :maxlength="commentMaxLength"
+          :aria-invalid="!!fieldError"
+        />
         <UiFieldError :errors="[fieldError ?? undefined]" />
       </UiField>
       <div>

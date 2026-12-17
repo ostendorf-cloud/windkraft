@@ -28,13 +28,15 @@ const recommended = computed(() => recommendedAnswers(questions.value))
 const hasRecommendations = computed(() => Object.keys(recommended.value).length > 0)
 const can = (outcome: string) => pickOutcome(props.request, outcome) !== null
 
-// A new request starts with an empty form.
+// A new request starts with an empty form. After a conflict the person keeps what they typed:
+// the request changed, the words are still theirs.
 watch(
   () => props.request.id,
   () => {
+    errors.value = { answers: {} }
+    if (conflict.value) return
     comment.value = ''
     answers.value = {}
-    errors.value = { answers: {} }
   },
 )
 
@@ -61,6 +63,8 @@ async function send(outcome: string) {
   try {
     await mutations.respond.mutateAsync({ id: props.taskId, response: buildRespond(input) })
     notify.success(t('respond.done'))
+    comment.value = ''
+    answers.value = {}
     emit('responded')
   } catch (error) {
     const result = describeFailure(error)
@@ -69,7 +73,9 @@ async function send(outcome: string) {
       conflict.value = true
     } else {
       failure.value = t(result.messageKey)
-      if (result.fields.comment) errors.value = { ...errors.value, comment: result.fields.comment }
+      errors.value = respondErrorsFromServer(result.fields, questions.value)
+      await nextTick()
+      form.value?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
     }
   } finally {
     busy.value = false
@@ -126,9 +132,13 @@ async function send(outcome: string) {
                 :id="`answer-${question.id}`"
                 v-model="answers[question.id]"
                 rows="3"
+                :maxlength="answerMaxLength"
+                aria-required="true"
                 :aria-invalid="!!errors.answers[question.id]"
+                :aria-describedby="errors.answers[question.id] ? `answer-${question.id}-error` : undefined"
               />
               <UiFieldError
+                :id="`answer-${question.id}-error`"
                 :errors="errors.answers[question.id] ? [t(errors.answers[question.id] ?? '')] : []"
               />
             </UiField>
@@ -143,8 +153,9 @@ async function send(outcome: string) {
             id="respond-comment"
             v-model="comment"
             rows="3"
+            :maxlength="commentMaxLength"
             :aria-invalid="!!errors.comment"
-            aria-describedby="respond-comment-error"
+            :aria-describedby="errors.comment ? 'respond-comment-error' : undefined"
           />
           <UiFieldError id="respond-comment-error" :errors="errors.comment ? [t(errors.comment)] : []" />
         </UiField>

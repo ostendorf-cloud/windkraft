@@ -5,6 +5,9 @@ import type { Schemas } from '@windkraft/api-client'
 export const titleMaxLength = 200
 export const descriptionMaxLength = 100000
 
+export const answerMaxLength = 4000
+export const commentMaxLength = 20000
+
 export interface TaskFormValues {
   project_id: string
   title: string
@@ -99,4 +102,27 @@ export function recommendedAnswers(questions: readonly Schemas['Question'][]): R
 /** The outcome keys of the request that a button may send. */
 export function pickOutcome(request: Schemas['HumanRequest'], wanted: string): string | null {
   return request.outcomes.includes(wanted) ? wanted : null
+}
+
+/**
+ * Turns the field errors of the server into errors of the form. A field `comment` is the comment.
+ * A field `answers.<question id>`, `answers[<question id>]` or `answers[<index>].answer` is an answer.
+ */
+export function respondErrorsFromServer(
+  fields: Record<string, string>,
+  questions: readonly Schemas['Question'][],
+): RespondErrors {
+  const errors: RespondErrors = { answers: {} }
+  for (const [field, key] of Object.entries(fields)) {
+    if (field === 'comment') {
+      errors.comment = key
+      continue
+    }
+    const match = /^answers(?:\.|\[)([^\].]+)\]?/.exec(field)
+    const name = match?.[1]
+    if (name === undefined) continue
+    const question = /^\d+$/.test(name) ? questions[Number(name)] : questions.find((item) => item.id === name)
+    if (question) errors.answers[question.id] = key
+  }
+  return errors
 }
