@@ -326,7 +326,8 @@ func newEnv(t *testing.T) *env {
 	handlers := runnerhub.NewHandlers(runnerhub.HandlerOptions{
 		Pool: pool, Store: store, Stopper: e.stopper, AllowedOrigins: []string{webOrigin}, Shutdown: e.shutdown,
 	})
-	api, err := httpserver.NewAPI(pool, nil, logger, httpserver.WithRunHandlers(handlers))
+	svc := engine.NewService(engine.Options{Pool: pool, Bus: e.bus, Logger: logger})
+	api, err := httpserver.NewAPI(pool, nil, logger, svc, httpserver.WithRunHandlers(handlers))
 	if err != nil {
 		t.Fatalf("NewAPI: %v", err)
 	}
