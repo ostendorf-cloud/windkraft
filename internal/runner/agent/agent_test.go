@@ -4,6 +4,7 @@ package agent_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,16 +70,26 @@ func TestDetectUsageLimit(t *testing.T) {
 	}{
 		{"no limit", "all good\r\nwrote the result\r\n", false, nil},
 		{"empty", "", false, nil},
-		{"old format with epoch", "Claude AI usage limit reached|1781690000\r\n", true, &epoch},
+		{"old format with epoch", "working\r\nClaude AI usage limit reached|1781690000\r\n", true, &epoch},
 		{"session limit with zone", "5-hour limit reached ∙ resets 3pm (Europe/Berlin)", true, &berlin3pm},
-		{"hit your limit", "You've hit your limit · resets 3pm (Europe/Berlin)", true, &berlin3pm},
-		{"typographic apostrophe", "You’ve hit your weekly limit", true, nil},
-		{"usage limit without time", "Claude usage limit reached. Try again later.", true, nil},
-		{"colour codes and cursor moves", "\x1b[31mClaude\x1b[0m usage\x1b[1Climit\x1b[1Creached \x1b[2K resets 3:30pm (UTC)", true, ptr(time.Date(2026, 12, 17, 15, 30, 0, 0, time.UTC))},
-		{"time already passed rolls to the next day", "usage limit reached, resets 9am (UTC)", true, ptr(time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC))},
-		{"unknown zone uses local zone of the clock", "usage limit reached, resets 11am", true, ptr(time.Date(2026, 12, 17, 11, 0, 0, 0, time.UTC))},
-		{"phrase far above the tail", "usage limit reached\r\n" + string(make([]byte, 40000)) + "fine", false, nil},
-		{"talk about limits in prose", "I added a rate limit to the handler", false, nil},
+		{"hit your limit", "You've hit your limit · resets 3pm (Europe/Berlin)\r\n", true, &berlin3pm},
+		{"typographic apostrophe", "You’ve hit your weekly limit · resets 3pm (UTC)", true, ptr(time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC))},
+		{"with a date", "weekly limit reached ∙ resets dec 18, 9am (UTC)", true, ptr(time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC))},
+		{"inside a box", "│ You've hit your limit · resets 3pm (UTC) │", true, ptr(time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC))},
+		{"colour codes and cursor moves", "\x1b[31mClaude\x1b[0m usage\x1b[1Climit\x1b[1Creached. Your limit will reset at 3:30pm (UTC).\x1b[0m", true, ptr(time.Date(2026, 12, 17, 15, 30, 0, 0, time.UTC))},
+		{"time already passed rolls to the next day", "session limit reached ∙ resets 9am (UTC)", true, ptr(time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC))},
+		{"zone missing uses the zone of the clock", "session limit reached ∙ resets 11am", true, ptr(time.Date(2026, 12, 17, 11, 0, 0, 0, time.UTC))},
+
+		// Negative: the phrase inside ordinary output.
+		{"phrase without reset part", "Claude usage limit reached. Try again later.", false, nil},
+		{"phrase far above the tail", "session limit reached ∙ resets 3pm (UTC)\r\n" + strings.Repeat("line of output\r\n", 200), false, nil},
+		{"prose about limits", "I added a rate limit to the handler", false, nil},
+		{"in a diff", "+\t\treturn errors.New(\"usage limit reached|1781690000\")\r\n-\t// you've hit your limit · resets 3pm (UTC)\r\n", false, nil},
+		{"diff line with the whole message", "+ Claude AI usage limit reached|1781690000\r\n", false, nil},
+		{"quoted question", "Did you see \"5-hour limit reached ∙ resets 3pm (UTC)\" in the log?\r\n", false, nil},
+		{"quoted in a sentence", "The CLI prints: session limit reached ∙ resets 3pm (UTC) when it stops.\r\n", false, nil},
+		{"markdown quote", "> You've hit your limit · resets 3pm (UTC)\r\n", false, nil},
+		{"test source", "assert out == \"you've hit your limit · resets 3pm (utc)\"\r\n", false, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -182,6 +182,15 @@ func TestRunFailures(t *testing.T) {
 			},
 		},
 		{
+			name: "usage limit text in the output of a run that timed out is not a limit", brief: "mode=usage_chatty\n",
+			opts: []startOption{func(s *wire.Start) { s.TimeoutSecs = 1 }},
+			check: func(t *testing.T, f wire.Finished) {
+				if f.UsageLimit || !f.TimedOut {
+					t.Fatalf("got %+v", f)
+				}
+			},
+		},
+		{
 			name: "usage limit", brief: "mode=usage\n", outputHas: "usage limit reached",
 			check: func(t *testing.T, f wire.Finished) {
 				if !f.UsageLimit || f.UsageLimitUtil == nil || f.UsageLimitUtil.UTC().Hour() != 15 || f.Result != nil || f.TimedOut || f.Stopped {

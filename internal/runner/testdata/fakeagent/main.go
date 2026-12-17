@@ -69,6 +69,13 @@ func main() {
 	case "usage":
 		fmt.Println("Claude usage limit reached. Your limit will reset at 3pm (UTC).")
 		time.Sleep(time.Hour)
+	case "usage_chatty":
+		// The limit line is old news: the agent keeps printing and never goes quiet.
+		fmt.Println("Claude usage limit reached. Your limit will reset at 3pm (UTC).")
+		for {
+			fmt.Println("still working")
+			time.Sleep(50 * time.Millisecond)
+		}
 	case "big":
 		for i := range 5000 {
 			fmt.Printf("line %06d %s\n", i, strings.Repeat("x", 50))

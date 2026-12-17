@@ -9,57 +9,64 @@ import (
 	"time"
 )
 
+const (
+	// tailWindow is how much of the end of the output the detector reads.
+	tailWindow = 600
+
+	phrase = `(?:claude (?:ai )?usage limit reached|(?:5-hour|five-hour|session|weekly|opus|sonnet) limit reached|` +
+		`you(?:'|’)ve (?:hit|reached) your (?:[a-z0-9-]+ )*limit)`
+	resetPart = `(?:your limit will )?resets?(?: at)? (?:[a-z]{3,9} \d{1,2},? )?(\d{1,2})(?::(\d{2}))? ?(am|pm)` +
+		`(?: \(([a-z_]+(?:/[a-z_+-]+){0,2}|utc)\))?`
+	linePrefix = `^[\s│┃]*`
+	lineSuffix = `[\s.]*[│┃]?\s*$`
+)
+
 var (
 	cursorForward = regexp.MustCompile(`\x1b\[[0-9]*C`)
 	ansiSequence  = regexp.MustCompile(`\x1b\[[0-9;?<=>]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b[=>78]`)
-	spaces        = regexp.MustCompile(`[\s\x00-\x1f]+`)
+	lineBreak     = regexp.MustCompile(`\r\n|\r|\n`)
+	spaces        = regexp.MustCompile(`[ \t\x00-\x08\x0b\x0c\x0e-\x1f]+`)
 
-	limitPhrases = regexp.MustCompile(
-		`usage limit reached|` +
-			`(?:5-hour|five-hour|session|weekly|opus|sonnet|usage) limit reached|` +
-			`limit reached [∙·•|-] resets|` +
-			`you(?:'|’)ve (?:hit|reached) your (?:[a-z0-9-]+ )*limit|` +
-			`you(?:'|’)re out of (?:extra )?usage`)
-	epochPattern = regexp.MustCompile(`limit reached\|(\d{9,11})\b`)
-	resetPattern = regexp.MustCompile(`resets?(?: at)? (\d{1,2})(?::(\d{2}))? ?(am|pm)(?: \(([a-z_]+(?:/[a-z_+-]+){0,2}|utc)\))?`)
+	// A whole line: the phrase together with its reset part. A line that only
+	// mentions the phrase, or quotes it behind other text, does not match.
+	resetLine = regexp.MustCompile(linePrefix + phrase + ` ?(?:[∙·•|:.-] ?)*` + resetPart + lineSuffix)
+	epochLine = regexp.MustCompile(linePrefix + `claude (?:ai )?usage limit reached\|(\d{9,11})` + lineSuffix)
 )
 
-// tailWindow is how much of the output the detector reads.
-const tailWindow = 2048
-
 // DetectUsageLimit decides from the last bytes of the terminal output whether
-// the agent stopped at a usage limit, and reads the reset time when the output
-// names one. It is best effort: it matches the phrases the Claude Code CLI has
-// used so far and returns false for everything else. A false negative leaves a
-// failed run, a false positive pauses the account until the reset time.
+// the agent stopped at a usage limit, and reads the reset time. It is best
+// effort: it matches the full lines the Claude Code CLI has printed so far, the
+// phrase together with its reset part or the form "limit reached|<epoch>", and
+// only in the last few hundred characters. A line that merely contains the
+// phrase, for example in a diff or a quoted question, does not count. A false
+// negative leaves a failed run, a false positive pauses an account until the
+// reset time.
 func DetectUsageLimit(tail []byte, now time.Time) UsageLimit {
-	if len(tail) > 16*tailWindow {
-		tail = tail[len(tail)-16*tailWindow:]
+	if len(tail) > 4*tailWindow {
+		tail = tail[len(tail)-4*tailWindow:]
 	}
 	text := plain(tail)
 	if len(text) > tailWindow {
 		text = text[len(text)-tailWindow:]
 	}
-	loc := limitPhrases.FindStringIndex(text)
-	if loc == nil {
-		return UsageLimit{}
-	}
-	result := UsageLimit{Hit: true}
-	// The reset time stands after the phrase, in the same message.
-	rest := text[loc[0]:]
-	if m := epochPattern.FindStringSubmatch(rest); m != nil {
-		if sec, err := strconv.ParseInt(m[1], 10, 64); err == nil {
-			t := time.Unix(sec, 0).UTC()
-			result.Until = &t
+	for _, line := range lineBreak.Split(text, -1) {
+		if m := epochLine.FindStringSubmatch(line); m != nil {
+			result := UsageLimit{Hit: true}
+			if sec, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+				t := time.Unix(sec, 0).UTC()
+				result.Until = &t
+			}
+			return result
+		}
+		if m := resetLine.FindStringSubmatch(line); m != nil {
+			result := UsageLimit{Hit: true}
+			if t, ok := nextClock(m[1], m[2], m[3], m[4], now); ok {
+				result.Until = &t
+			}
 			return result
 		}
 	}
-	if m := resetPattern.FindStringSubmatch(rest); m != nil {
-		if t, ok := nextClock(m[1], m[2], m[3], m[4], now); ok {
-			result.Until = &t
-		}
-	}
-	return result
+	return UsageLimit{}
 }
 
 // plain removes terminal control sequences and folds white space.

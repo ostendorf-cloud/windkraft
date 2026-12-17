@@ -461,7 +461,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	_ = ptmx.Close()
 	<-readerDone
 
-	r.report(ctx, run, f, adapter, cmd.ProcessState, outcome, prep)
+	r.report(ctx, run, f, cmd.ProcessState, outcome, prep)
 }
 
 type outcome struct {
@@ -541,7 +541,7 @@ func (r *Runner) terminate(cmd *exec.Cmd, exitCh <-chan struct{}) {
 }
 
 // report reads the result, pushes the branch and stores the final frame.
-func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, ps *os.ProcessState, out outcome, prep workspace.Prepared) {
+func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.ProcessState, out outcome, prep workspace.Prepared) {
 	fin := wire.Finished{TimedOut: out.timedOut, Stopped: out.stopped}
 	if ps != nil {
 		code := ps.ExitCode()
@@ -570,16 +570,11 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, adapter ag
 	}
 	fin.Result = result
 
-	if !valid {
-		tail, _ := run.tailBytes()
-		u := out.usageLimit
-		if !u.Hit {
-			u = adapter.DetectUsageLimit(tail, r.o.Now())
-		}
-		if u.Hit {
-			fin.UsageLimit = true
-			fin.UsageLimitUtil = u.Until
-		}
+	// Only what the monitor saw while the agent ran counts. An agent that
+	// timed out, was stopped, crashed or was shut down is never read for a limit.
+	if !valid && out.usageLimit.Hit {
+		fin.UsageLimit = true
+		fin.UsageLimitUtil = out.usageLimit.Until
 	}
 	if len(problems) > 0 {
 		msg := clip(strings.Join(problems, "; "), 4000)
