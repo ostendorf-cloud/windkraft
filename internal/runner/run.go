@@ -193,18 +193,6 @@ func (u *run) outputSize() int64 {
 	return u.size
 }
 
-// tailSince returns the output after the given offset, as far as the tail still holds it,
-// and the time of the last output.
-func (u *run) tailSince(offset int64) ([]byte, time.Time) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	start := max(offset-(u.size-int64(len(u.tail))), 0)
-	if start > int64(len(u.tail)) {
-		start = int64(len(u.tail))
-	}
-	return append([]byte(nil), u.tail[start:]...), u.lastOutput
-}
-
 func (u *run) tailBytes() ([]byte, time.Time) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -618,7 +606,26 @@ func (r *Runner) runAgent(run *run, f *wire.Start, adapter agent.Adapter, prep w
 		close(exitCh)
 	}()
 
-	send := func(b []byte) { _, _ = ptmx.Write(b) }
+	stopKeys := make(chan struct{})
+	defer close(stopKeys)
+	// The keys of an answer go out from a goroutine, so the monitor never waits for them.
+	send := func(steps []agent.KeyStep) {
+		go func() {
+			for _, step := range steps {
+				select {
+				case <-stopKeys:
+					return
+				default:
+				}
+				_, _ = ptmx.Write(step.Keys)
+				select {
+				case <-time.After(step.Pause):
+				case <-stopKeys:
+					return
+				}
+			}
+		}()
+	}
 	out := r.monitor(run, f, adapter, cmd, exitCh, prep, send)
 
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // stragglers of the process group
@@ -635,20 +642,21 @@ func (r *Runner) runAgent(run *run, f *wire.Start, adapter agent.Adapter, prep w
 type startupWatch struct {
 	active     bool
 	began      time.Time
-	offset     int64 // output before this offset belongs to answered dialogs
 	answered   map[string]bool
 	answeredAt time.Time
+	lastDialog string
 }
 
 // watchStartup answers the known start-up dialogs once each and ends the run
 // when a dialog stays after its answer or an unknown prompt waits for input.
-// It returns true when the run must end.
-func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch, send func([]byte), now time.Time) bool {
+// It reads the last rows of the screen and never sleeps: the keys of an answer
+// go out from their own goroutine. It returns true when the run must end.
+func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch, send func([]agent.KeyStep), now time.Time) bool {
 	if now.Sub(sw.began) > r.o.StartupWindow {
 		sw.active = false
 		return false
 	}
-	screen, last := run.tailSince(sw.offset)
+	screen, last := run.tailBytes()
 	if len(screen) == 0 {
 		return false
 	}
@@ -658,7 +666,9 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 		sw.active = false
 	case st.Dialog != "":
 		if sw.answered[st.Dialog] {
-			if now.Sub(sw.answeredAt) >= r.o.StartupSettle {
+			// Still the newest thing on screen. A late redraw of the answered dialog
+			// restarts the wait, so only a screen that stays counts as stuck.
+			if now.Sub(sw.answeredAt) >= r.o.StartupSettle && now.Sub(last) >= r.o.StartupRearm {
 				run.fail("the agent waits for input at start: the " + st.Dialog + " dialog is still shown after the answer")
 				return true
 			}
@@ -668,13 +678,9 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 			return false // the dialog is still drawn
 		}
 		run.log.Info("answering a start-up dialog", "dialog", st.Dialog)
-		for _, step := range st.Keys {
-			send(step.Keys)
-			time.Sleep(step.Pause)
-		}
+		send(st.Keys)
 		sw.answered[st.Dialog] = true
 		sw.answeredAt = now
-		sw.offset = run.outputSize()
 	case st.Blocked != "":
 		if now.Sub(last) >= r.o.StartupSettle {
 			run.fail("the agent waits for input at start: " + st.Blocked)
@@ -693,7 +699,7 @@ type outcome struct {
 }
 
 // monitor waits for the end of the agent and ends it when it must.
-func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *exec.Cmd, exitCh <-chan struct{}, prep workspace.Prepared, send func([]byte)) outcome {
+func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *exec.Cmd, exitCh <-chan struct{}, prep workspace.Prepared, send func([]agent.KeyStep)) outcome {
 	var out outcome
 	sw := startupWatch{active: true, began: r.o.Now(), answered: map[string]bool{}}
 	timeout := time.NewTimer(time.Duration(f.TimeoutSecs) * time.Second)

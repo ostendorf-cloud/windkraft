@@ -60,7 +60,9 @@ type app struct {
 	lookup         config.Lookup
 
 	configFile string
-	flags      config.Sources
+	// mergeWithoutChecks is the value of the flag, used only when the flag was given.
+	mergeWithoutChecks bool
+	flags              config.Sources
 }
 
 func (a *app) command() *cobra.Command {
@@ -82,7 +84,7 @@ func (a *app) command() *cobra.Command {
 
 	f.StringSliceVar(&a.flags.AllowedArguments, "allowed-agent-argument", nil, "agent option a start frame may pass besides the defaults, repeatable (env "+config.Prefix+"ALLOWED_AGENT_ARGUMENTS)")
 	f.StringSliceVar(&a.flags.AllowedFlags, "allowed-agent-flag", nil, "agent option without a value a start frame may pass, repeatable (env "+config.Prefix+"ALLOWED_AGENT_FLAGS)")
-	f.BoolVar(&a.flags.AllowMergeWithoutChecks, "allow-merge-without-checks", false, "let the merge check merge a pull request that has no check (env "+config.Prefix+"ALLOW_MERGE_WITHOUT_CHECKS)")
+	f.BoolVar(&a.mergeWithoutChecks, "allow-merge-without-checks", false, "let the merge check merge a pull request that has no check (env "+config.Prefix+"ALLOW_MERGE_WITHOUT_CHECKS)")
 	f.StringSliceVar(&a.flags.AllowedRepositories, "allowed-repository", nil, "owner or owner/repository this runner serves, repeatable, empty means all (env "+config.Prefix+"ALLOWED_REPOSITORIES)")
 
 	f.IntVar(&a.flags.MaxOutputMiB, "max-output-mib", 0, "most terminal output a run keeps, default 256 (env "+config.Prefix+"MAX_OUTPUT_MIB)")
@@ -110,6 +112,9 @@ func (a *app) file() (config.File, error) {
 }
 
 func (a *app) run(cmd *cobra.Command, _ []string) error {
+	if cmd.Flags().Changed("allow-merge-without-checks") {
+		a.flags.AllowMergeWithoutChecks = &a.mergeWithoutChecks
+	}
 	file, err := a.file()
 	if err != nil {
 		return a.fail(err)

@@ -187,6 +187,17 @@ func TestResolveFlagsAndMergeSetting(t *testing.T) {
 	if cfg, err = config.Resolve(config.Sources{}, config.File{}, lookup(base)); err != nil || !cfg.AllowMergeWithoutChecks {
 		t.Fatalf("%+v %v", cfg, err)
 	}
+	// A flag wins over the environment, the environment over the file.
+	yes, no := true, false
+	if cfg, err = config.Resolve(config.Sources{AllowMergeWithoutChecks: &yes}, config.File{}, lookup(map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x", "WINDKRAFT_RUNNER_ALLOW_MERGE_WITHOUT_CHECKS": "false"})); err != nil || !cfg.AllowMergeWithoutChecks {
+		t.Fatalf("flag true with environment false: %+v %v", cfg, err)
+	}
+	if cfg, err = config.Resolve(config.Sources{AllowMergeWithoutChecks: &no}, config.File{AllowMergeWithoutChecks: true}, lookup(base)); err != nil || cfg.AllowMergeWithoutChecks {
+		t.Fatalf("flag false with environment true and file true: %+v %v", cfg, err)
+	}
+	if cfg, err = config.Resolve(config.Sources{}, config.File{AllowMergeWithoutChecks: true}, lookup(map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x", "WINDKRAFT_RUNNER_ALLOW_MERGE_WITHOUT_CHECKS": "false"})); err != nil || cfg.AllowMergeWithoutChecks {
+		t.Fatalf("environment false with file true: %+v %v", cfg, err)
+	}
 	base["WINDKRAFT_RUNNER_ALLOW_MERGE_WITHOUT_CHECKS"] = "maybe"
 	if _, err = config.Resolve(config.Sources{}, config.File{}, lookup(base)); err == nil {
 		t.Fatal("a bad boolean was accepted")

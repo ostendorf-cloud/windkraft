@@ -137,6 +137,8 @@ func TestClaudeStartup(t *testing.T) {
 		{"working after a dialog", trustScreen + workingScreen, "", true, ""},
 		{"unknown prompt", "\x1b[2GDo you want to proceed?\r\n\x1b[2G❯ 1. Yes\r\n\x1b[2Genter to confirm · esc to cancel", "", false, "Do you want to proceed?"},
 		{"yes no prompt", "Overwrite the file? (y/n)", "", false, "Overwrite the file? (y/n)"},
+		{"a dialog far above later output", trustScreen + strings.Repeat("compiling a file\r\n", 20), "", false, ""},
+		{"a dialog above a working screen of many rows", bypassScreen + strings.Repeat("a row\r\n", 14) + workingScreen, "", true, ""},
 		{"ordinary output", "building the project\r\nall tests passed\r\n", "", false, ""},
 	}
 	for _, tt := range tests {
