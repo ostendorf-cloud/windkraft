@@ -324,7 +324,7 @@ test.describe('the terminal, harder cases', () => {
     test('a refused connection ends in an error and does not reconnect forever', async ({ page }) => {
       await page.goto(`/en-US/sessions/${ids.troubleSession}?run=${ids.limitRun}`)
       await expect(
-        page.getByRole('alert').filter({ hasText: 'The server refused the live view' }),
+        page.getByRole('alert').filter({ hasText: 'The server refused the live connection' }),
       ).toBeVisible({
         timeout: 15000,
       })
@@ -526,6 +526,39 @@ test.describe('web push', () => {
     await expect(item).not.toBeChecked()
     await expect.poll(() => browserHasSubscription(page)).toBe(false)
     expect(await subscriptions(request)).toEqual([])
+  })
+
+  test('a subscription of the person before does not stay when the session ended without a sign-out', async ({
+    page,
+    request,
+    context,
+  }) => {
+    await fakePush(page)
+    await page.goto('/en-US/tasks')
+    await enable(page)
+    expect(await browserHasSubscription(page)).toBe(true)
+
+    // The session ends: no click on "Sign out". Another person signs in and never opens the menu.
+    await context.clearCookies()
+    await page.reload()
+    await expect(page).toHaveURL(/\/en-US\/login/)
+    await request.post(`${apiOrigin}/__mock/other-user`)
+    await signIn(context)
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    await expect.poll(() => browserHasSubscription(page)).toBe(false)
+    expect(await subscriptions(request)).toEqual([])
+  })
+
+  test('the browser subscription ends when the API says the session is gone', async ({ page, context }) => {
+    await fakePush(page)
+    await page.goto('/en-US/tasks')
+    await enable(page)
+    expect(await browserHasSubscription(page)).toBe(true)
+    await context.clearCookies()
+    await page.getByRole('link', { name: 'Inbox' }).click()
+    await expect(page).toHaveURL(/\/en-US\/login/)
+    await expect.poll(() => browserHasSubscription(page)).toBe(false)
   })
 
   test('switching the language tells the server the new language', async ({ page, request }) => {

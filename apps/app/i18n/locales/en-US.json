@@ -695,7 +695,8 @@
     "error": {
       "recording_expired": "The recording is no longer kept. The server deletes recordings after a while.",
       "run_not_found": "This run was not found.",
-      "refused": "The server refused the live view. Too many people may be watching this run. Try again later."
+      "refused": "The server refused the live connection. Possible causes are the limit of viewers for this run or a proxy that does not pass websocket connections.",
+      "network": "The server could not be reached."
     },
     "lost": "The first {count} lines are not shown. The download has the whole recording.",
     "download": "Download the recording",

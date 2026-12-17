@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import vm from 'node:vm'
+import { ApiError } from '@windkraft/api-client'
 import { describe, expect, it } from 'vitest'
 import {
   keyToBytes,
@@ -11,6 +12,7 @@ import {
   subscriptionBody,
   writeStored,
 } from '../app/utils/push'
+import { forgetSubscription, reconcileSubscription } from '../app/utils/push-device'
 import { needsResync, queryKeysForEvents } from '../app/utils/live-events'
 
 const require = createRequire(import.meta.url)
@@ -193,5 +195,56 @@ describe('resync', () => {
 
   it('names no family of queries of its own', () => {
     expect(queryKeysForEvents(['resync'])).toEqual([])
+  })
+})
+
+describe('forgetSubscription', () => {
+  const memory = () => {
+    const data = new Map<string, string>([[storageKey, JSON.stringify({ id: 'abc', user: 'u1' })]])
+    return {
+      data,
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, value),
+      removeItem: (key: string) => void data.delete(key),
+    } as unknown as Storage & { data: Map<string, string> }
+  }
+  const api = (fail?: unknown) => ({
+    calls: 0,
+    async DELETE() {
+      this.calls += 1
+      if (fail) throw fail
+    },
+  })
+
+  it('clears the stored id after the server deleted the subscription', async () => {
+    const storage = memory()
+    const client = api()
+    expect(await forgetSubscription(client, storage)).toBe(true)
+    expect(client.calls).toBe(1)
+    expect(readStored(storage)).toBeNull()
+  })
+
+  it('keeps the stored id when the delete failed, so that nothing is orphaned', async () => {
+    const storage = memory()
+    expect(await forgetSubscription(api(new Error('network')), storage)).toBe(false)
+    expect(readStored(storage)).toEqual({ id: 'abc', user: 'u1' })
+  })
+
+  it('clears it when the server does not know the subscription', async () => {
+    const storage = memory()
+    const gone = new ApiError('not_found', 404, 'gone', null)
+    expect(await forgetSubscription(api(gone), storage)).toBe(true)
+    expect(readStored(storage)).toBeNull()
+  })
+
+  it('removes the subscription of another person and leaves the own one', async () => {
+    const own = memory()
+    const client = api()
+    await reconcileSubscription(client, own, 'u1')
+    // No subscription in the browser of this test, and the id is kept: it is followed up.
+    expect(client.calls).toBe(1)
+    const foreign = memory()
+    await reconcileSubscription(api(), foreign, 'u2')
+    expect(readStored(foreign)).toBeNull()
   })
 })

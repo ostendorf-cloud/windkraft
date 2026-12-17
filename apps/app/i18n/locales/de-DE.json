@@ -695,7 +695,8 @@
     "error": {
       "recording_expired": "Die Aufzeichnung wird nicht mehr aufbewahrt. Der Server löscht Aufzeichnungen nach einer Weile.",
       "run_not_found": "Dieser Lauf wurde nicht gefunden.",
-      "refused": "Der Server hat die Live-Ansicht abgelehnt. Vielleicht sehen zu viele Personen diesen Lauf an. Versuche es später noch einmal."
+      "refused": "Der Server hat die Live-Verbindung abgelehnt. Mögliche Ursachen sind das Limit an Zuschauern für diesen Lauf oder ein Proxy, der Websocket-Verbindungen nicht durchlässt.",
+      "network": "Der Server ist nicht erreichbar."
     },
     "lost": "Die ersten {count} Zeilen werden nicht gezeigt. Der Download enthält die ganze Aufzeichnung.",
     "download": "Aufzeichnung herunterladen",

@@ -414,6 +414,14 @@ describe('createFeed', () => {
       expect(t.sockets).toHaveLength(3)
     })
 
+    it('reports a network error when the question itself fails after three failed opens', async () => {
+      const t = setup()
+      t.runState.mockRejectedValue(new Error('offline'))
+      void t.feed.start(true)
+      await refuse(t, 3)
+      expect(t.statuses.at(-1)).toEqual(['error', 'network'])
+    })
+
     it('names a run the server does not know', async () => {
       const t = setup({ state: 'missing' })
       void t.feed.start(true)

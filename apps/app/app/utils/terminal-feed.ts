@@ -8,7 +8,7 @@ import { backoffDelay } from './live-events'
 export type FeedStatus = 'loading' | 'live' | 'reconnecting' | 'finished' | 'empty' | 'error'
 
 /** What went wrong, for the text next to the terminal. */
-export type FeedErrorCode = 'recording_expired' | 'run_not_found' | 'refused' | 'unknown'
+export type FeedErrorCode = 'recording_expired' | 'run_not_found' | 'refused' | 'network' | 'unknown'
 
 /** The failure of a read, with a code the view has a text for. */
 export class FeedError extends Error {
@@ -174,9 +174,17 @@ export function createFeed(options: FeedOptions): Feed {
       if (!ask) options.onStatus('reconnecting')
       void options
         .runState()
-        .catch(() => 'running' as const)
+        .catch(() => 'unreachable' as const)
         .then((state) => {
           if (stopped || suspended) return
+          // The question itself failed. After three failed opens that is a network problem, not a refusal.
+          if (state === 'unreachable') {
+            if (ask) {
+              options.onStatus('error', 'network')
+              return
+            }
+            state = 'running'
+          }
           // The run ended while the connection was down: the recording has the rest.
           if (state === 'ended') return finishFromRecording()
           if (state === 'missing') {
