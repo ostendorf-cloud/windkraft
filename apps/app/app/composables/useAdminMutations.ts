@@ -114,6 +114,12 @@ export function useAdminMutations() {
     return result
   }
 
+  const stopRun = useMutation({
+    mutation: async (runId: string) =>
+      body(await $api.POST('/runs/{run_id}/stop', { params: { path: { run_id: runId } } })),
+    onSettled: () => refresh('sessions', 'session', 'tasks', 'task', 'inbox'),
+  })
+
   const replaceSettings = useMutation({
     mutation: async (input: Schemas['Settings']) => body(await $api.PUT('/settings', { body: input })),
     onSettled: () => refresh('settings'),
@@ -137,6 +143,7 @@ export function useAdminMutations() {
     replaceRunner,
     rotateToken,
     replaceSettings,
+    stopRun,
     updateScheduler,
   }
 }

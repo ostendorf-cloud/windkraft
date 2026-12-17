@@ -165,6 +165,7 @@ tasks:
       - sqlc generate
       - helm-docs --chart-search-root charts --log-level error
       - task: generate:web-client
+      - task: generate:web-push
 
   build:
     desc: Build every component
@@ -331,6 +332,12 @@ tasks:
     cmds:
       - pnpm --filter @windkraft/api-client exec node scripts/generate.ts
 
+  generate:web-push:
+    desc: Write the texts of the push notification from the message files of the web app
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @windkraft/app exec node scripts/push-texts.ts
+
   install:web:
     desc: Install the packages of the web workspace from the lockfile and prepare Nuxt
     run: once
@@ -390,10 +397,11 @@ tasks:
       - pnpm --filter @windkraft/app exec prettier --check ../../apps ../../packages --ignore-path ../../.prettierignore
 
   check:web-generate:
-    desc: The generated API client is current
+    desc: The generated API client and the generated push texts are current
     deps: [install:web]
     cmds:
       - pnpm --filter @windkraft/api-client exec node scripts/generate.ts --check
+      - pnpm --filter @windkraft/app exec node scripts/push-texts.ts --check
 
   check:web-i18n:
     desc: Missing, unknown and unused message keys and fixed text in templates

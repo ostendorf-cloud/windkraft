@@ -7,6 +7,7 @@ const colorMode = useColorMode()
 const session = useSessionStore()
 const localePath = useLocalePath()
 const notify = useNotify()
+const push = usePush()
 
 const name = computed(() => session.user?.name ?? session.user?.github_login ?? '')
 
@@ -23,8 +24,13 @@ const theme = computed({
   },
 })
 
+// The notifications follow the language of the person.
+watch(locale, () => void push.updateLocale())
+
 async function signOut() {
   try {
+    // The subscription goes first, while the session can still delete it.
+    await push.forget()
     await session.signOut()
     await navigateTo(localePath('/login'))
   } catch (error) {
@@ -73,6 +79,8 @@ async function signOut() {
               </UiDropdownMenuRadioGroup>
             </UiDropdownMenuSubContent>
           </UiDropdownMenuSub>
+          <UiDropdownMenuSeparator />
+          <PushSetting />
           <UiDropdownMenuSeparator />
           <UiDropdownMenuItem as-child>
             <NuxtLink :to="localePath('/settings')">

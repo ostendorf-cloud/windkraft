@@ -36,6 +36,30 @@
   --sidebar-accent-foreground: oklch(0.21 0.005 250);
   --sidebar-border: oklch(0.92 0.003 250);
   --sidebar-ring: oklch(0.46 0.085 205);
+
+  /* The terminal is a dark surface in both themes, with one palette. The values are the same under light
+     and dark, so that the colours agents write for a dark terminal stay readable. `tests/terminal-palette.test.ts`
+     checks the contrast and that `app/utils/terminal-palette.ts` has the same values. */
+  --terminal-background: #0d1117;
+  --terminal-foreground: #e6edf3;
+  --terminal-0: #8b949e;
+  --terminal-1: #ff7b72;
+  --terminal-2: #56d364;
+  --terminal-3: #e3b341;
+  --terminal-4: #79a8ff;
+  --terminal-5: #d2a8ff;
+  --terminal-6: #56d4dd;
+  --terminal-7: #c9d1d9;
+  --terminal-8: #a0a8b2;
+  --terminal-9: #ff9b94;
+  --terminal-10: #7ee787;
+  --terminal-11: #f2cc60;
+  --terminal-12: #a5c8ff;
+  --terminal-13: #e2c5ff;
+  --terminal-14: #8be9f0;
+  --terminal-15: #ffffff;
+  --terminal-ink-light: #ffffff;
+  --terminal-ink-dark: #000000;
 }
 
 .dark {

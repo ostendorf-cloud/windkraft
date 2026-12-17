@@ -28,5 +28,17 @@ export function useFormat() {
     return new Intl.NumberFormat(locale.value).format(value)
   }
 
-  return { dateTime, relative, number }
+  /** A size in bytes, in the unit that fits: byte, kilobyte or megabyte. */
+  function bytes(value: number): string {
+    const units = [
+      ['megabyte', 1024 * 1024],
+      ['kilobyte', 1024],
+    ] as const
+    const [unit, size] = units.find(([, limit]) => value >= limit) ?? (['byte', 1] as const)
+    return new Intl.NumberFormat(locale.value, { style: 'unit', unit, maximumFractionDigits: 1 }).format(
+      value / size,
+    )
+  }
+
+  return { dateTime, relative, number, bytes }
 }

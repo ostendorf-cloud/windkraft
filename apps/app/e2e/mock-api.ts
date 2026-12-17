@@ -6,6 +6,7 @@ import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
 import { createAdmin } from './mock-admin.ts'
+import { createSessions, ids as sessionIds } from './mock-sessions.ts'
 
 type Schemas = components['schemas']
 
@@ -119,6 +120,7 @@ function fresh(): State {
       description: 'The order list needs a cursor.\n\n- one\n- two\n\n<img src=x onerror=alert(1)>',
       step_key: 'implement',
       step_status: 'running',
+      current_run_id: sessionIds.liveRun,
       suggestion_target: 'skill',
     }),
     task(2, 'Fix login redirect', {
@@ -163,10 +165,45 @@ function fresh(): State {
       actions: ['retry', 'move', 'rebind', 'defer', 'cancel'],
     }),
   ]
-  return { tasks, comments: {}, nextNumber: 6, nextId: 5000 }
+  // A system comment may carry a stable code. The app has a text for a known code and shows the body of
+  // the server for an unknown one and for none.
+  const system = (n: number, body: string, code?: string) => {
+    const comment = {
+      id: id(4000 + n),
+      task_id: id(101),
+      kind: 'system',
+      body,
+      created_at: `2026-12-17T09:${String(n).padStart(2, '0')}:00Z`,
+    } satisfies Schemas['Comment']
+    return code ? { ...comment, code } : comment
+  }
+  const comments = {
+    [id(101)]: [
+      system(1, 'The run stopped at a usage limit. It starts again after the pause.', 'usage_limit'),
+      system(2, 'A note of a kind the app does not know.', 'a_future_code'),
+      system(3, 'A note without a code.'),
+      system(4, 'The agent exited with code 2.', 'run_repeated'),
+      system(5, 'The step changed. The task entered it again.', 'step_changed'),
+      system(
+        6,
+        'The result named new tasks or suggestions. A triage step cannot create work, so they were ignored.',
+        'work_ignored',
+      ),
+      system(7, '#7: Split the importer', 'task_created'),
+      system(8, 'skill: #8 in shop-api: Add a lint rule', 'suggestion_task'),
+      system(9, 'A hint about naming.', 'suggestion_note'),
+      system(10, 'The agent profile "claude-opus" does not exist.', 'needs_attention.step_missing'),
+    ],
+  }
+  return { tasks, comments, nextNumber: 6, nextId: 5000 }
 }
 
 let state = fresh()
+
+/** A test can switch to another person without a new sign-in. */
+let otherUser = false
+
+const sessions = createSessions({ cookieName })
 
 const admin = createAdmin({
   project,
@@ -201,6 +238,7 @@ interface Answer {
   body?: unknown
   /** The media type of a body that is not JSON. */
   type?: string
+  headers?: Record<string, string>
 }
 const problem = (status: number, code: Schemas['ErrorCode'], errors?: Schemas['FieldError'][]): Answer => ({
   status,
@@ -302,11 +340,16 @@ function route(
 ): Answer | null {
   if (path === '/api/v1/auth/logout' && method === 'POST') return { status: 204 }
   if (!signedIn) return problem(401, 'unauthenticated')
-  if (path === '/api/v1/me') return { status: 200, body: user }
+  if (path === '/api/v1/me')
+    return {
+      status: 200,
+      body: otherUser ? { ...user, id: id(2), github_login: 'hubot', name: 'Hubot' } : user,
+    }
   if (path === '/api/v1/inbox') return { status: 200, body: inbox() }
   const adminAnswer = admin.route(method, path, url, input, raw)
   if (adminAnswer) return adminAnswer
-  if (path === '/api/v1/sessions') return { status: 200, body: page([]) }
+  const sessionAnswer = sessions.route(method, path, url, input)
+  if (sessionAnswer) return sessionAnswer
   if (path === '/api/v1/scheduler') {
     return {
       status: 200,
@@ -417,6 +460,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   response.setHeader('Access-Control-Allow-Credentials', 'true')
   response.setHeader('Access-Control-Allow-Headers', 'content-type')
   response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE')
+  response.setHeader('Access-Control-Expose-Headers', 'X-Recording-Size')
   response.setHeader('Vary', 'Origin')
 
   if (method === 'OPTIONS') {
@@ -430,7 +474,23 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (url.pathname === '/__mock/reset' && method === 'POST') {
     state = fresh()
     admin.reset()
+    otherUser = false
+    sessions.reset()
     response.writeHead(204).end()
+    return
+  }
+  if (url.pathname.startsWith('/__mock/live/') || url.pathname.startsWith('/__mock/push/')) {
+    const answer = sessions.control(method, url.pathname, url.searchParams.get('text') ?? '')
+    if (answer) {
+      response.writeHead(answer.status, { 'Content-Type': 'application/json' })
+      response.end(answer.body === undefined ? undefined : JSON.stringify(answer.body))
+      return
+    }
+  }
+  if (url.pathname === '/__mock/other-user') {
+    otherUser = true
+    response.writeHead(204)
+    response.end()
     return
   }
   if (url.pathname === '/__mock/streams') {
@@ -497,12 +557,17 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   const isProblem = answer.status >= 400
   response.writeHead(answer.status, {
     'Content-Type': isProblem ? 'application/problem+json' : (answer.type ?? 'application/json'),
+    ...(answer.headers ?? {}),
   })
-  const text =
-    answer.body === undefined ? undefined : answer.type ? String(answer.body) : JSON.stringify(answer.body)
-  response.end(text)
+  if (Buffer.isBuffer(answer.body)) response.end(answer.body)
+  else
+    response.end(
+      answer.body === undefined ? undefined : answer.type ? String(answer.body) : JSON.stringify(answer.body),
+    )
 }
 
-createServer((request, response) => void handle(request, response)).listen(port, '127.0.0.1', () => {
+const server = createServer((request, response) => void handle(request, response))
+server.on('upgrade', (request, socket) => sessions.upgrade(request, socket))
+server.listen(port, '127.0.0.1', () => {
   console.log(`Mock API on http://127.0.0.1:${port}`)
 })

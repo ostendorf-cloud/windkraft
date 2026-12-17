@@ -1,0 +1,16 @@
+{
+  "de-DE": {
+    "reasons": {
+      "human_step": "Aufgabe {number} wartet auf deine Antwort",
+      "needs_attention": "Aufgabe {number} braucht Aufmerksamkeit",
+      "fallback": "Aufgabe {number} braucht dich"
+    }
+  },
+  "en-US": {
+    "reasons": {
+      "human_step": "Task {number} waits for your answer",
+      "needs_attention": "Task {number} needs attention",
+      "fallback": "Task {number} needs you"
+    }
+  }
+}

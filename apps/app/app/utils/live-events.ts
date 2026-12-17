@@ -17,11 +17,19 @@ const keysByEvent: Record<EventName, readonly string[]> = {
   inbox: ['inbox'],
   workflow: ['workflows'],
   project: ['projects', 'board'],
+  // Not a family of queries: it means "everything". See `needsResync`.
+  resync: [],
 }
 
 /** The query key roots an event invalidates. An unknown event invalidates nothing. */
 export function queryKeysForEvent(name: string): readonly string[] {
   return (keysByEvent as Record<string, readonly string[] | undefined>)[name] ?? []
+}
+
+/** The server tells the client that it lost events: everything is read again, like after a reconnect. */
+export function needsResync(names: Iterable<string>): boolean {
+  for (const name of names) if (name === 'resync') return true
+  return false
 }
 
 /** The query key roots of several events, each once. */

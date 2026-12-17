@@ -32,6 +32,8 @@ export default defineNuxtPlugin({
         // Several calls fail at once. One of them takes the person to the login page.
         if (leaving) return
         leaving = true
+        // The session is gone. The notifications of this person must not go on arriving on this device.
+        void unsubscribeBrowser()
         const session = useSessionStore(nuxtApp.$pinia)
         session.clear()
         const locale = nuxtApp.$i18n.locale.value

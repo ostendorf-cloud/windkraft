@@ -3,7 +3,7 @@
 // The text of a comment is untrusted Markdown: MarkdownText shows it safely.
 const props = withDefaults(defineProps<{ taskId: string; level?: 'h2' | 'h3' }>(), { level: 'h3' })
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const format = useFormat()
 const label = useEnumLabel()
 const notify = useNotify()
@@ -16,6 +16,11 @@ const status = useViewState(comments.query, () => comments.items.value.length)
 const body = ref('')
 const fieldError = ref<string | null>(null)
 const busy = ref(false)
+
+/** The sentence of a system comment with a known code, and the detail of the server below it. */
+function view(comment: (typeof comments.items.value)[number]) {
+  return systemCommentView(comment, (key) => te(key))
+}
 
 /** "Review: changes requested". Without a step only the kind shows. */
 function heading(comment: (typeof comments.items.value)[number]): string {
@@ -79,7 +84,15 @@ async function submit() {
             {{ heading(comment) }} · {{ comment.user?.github_login ?? '' }}
             {{ format.relative(comment.created_at) }}
           </p>
-          <MarkdownText :source="comment.body" />
+          <template v-if="view(comment).key">
+            <p>{{ t(view(comment).key!) }}</p>
+            <MarkdownText
+              v-if="view(comment).detail"
+              :source="view(comment).detail!"
+              class="text-muted-foreground"
+            />
+          </template>
+          <MarkdownText v-else :source="comment.body" />
         </li>
       </ul>
       <div v-if="comments.query.hasNextPage.value">

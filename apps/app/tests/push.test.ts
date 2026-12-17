@@ -1,0 +1,250 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import vm from 'node:vm'
+import { ApiError } from '@windkraft/api-client'
+import { describe, expect, it } from 'vitest'
+import {
+  keyToBytes,
+  pushState,
+  isForeign,
+  readStored,
+  storageKey,
+  subscriptionBody,
+  writeStored,
+} from '../app/utils/push'
+import { forgetSubscription, reconcileSubscription } from '../app/utils/push-device'
+import { needsResync, queryKeysForEvents } from '../app/utils/live-events'
+
+const require = createRequire(import.meta.url)
+// The service worker is a classic script, not a module. The test runs it in a context of its own, where
+// `module` exists, and takes the pure functions it exports there.
+const sandbox = { module: { exports: {} as Record<string, unknown> }, URL }
+vm.runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), sandbox)
+const worker = sandbox.module.exports as unknown as {
+  pickLocale: (locale: string, texts: Record<string, unknown>) => string
+  fill: (text: string, values: Record<string, unknown>) => string
+  fallbackNotification: (payload: Record<string, unknown> | null) => {
+    title: string
+    options: { tag: string; data: { url: string } }
+  }
+  taskPath: (address: string) => string | null
+  findTaskWindow: (windows: { url: string }[], address: string) => { url: string } | null
+  buildNotification: (
+    payload: Record<string, unknown>,
+    texts: Record<string, { reasons: Record<string, string> }>,
+  ) => { title: string; options: { body: string; tag: string; data: { url: string }; lang: string } }
+}
+const texts = require('../public/push-texts.json') as Record<string, { reasons: Record<string, string> }>
+
+describe('keyToBytes', () => {
+  it('reads a base64url key', () => {
+    expect([...keyToBytes('AQID')]).toEqual([1, 2, 3])
+    expect([...keyToBytes('-_8')]).toEqual([251, 255])
+  })
+})
+
+describe('subscriptionBody', () => {
+  it('takes the endpoint, the keys and the locale', () => {
+    expect(
+      subscriptionBody({ endpoint: 'https://push.example/abc', keys: { p256dh: 'k', auth: 'a' } }, 'de-DE'),
+    ).toEqual({ endpoint: 'https://push.example/abc', keys: { p256dh: 'k', auth: 'a' }, locale: 'de-DE' })
+  })
+
+  it('refuses a subscription that lacks a part', () => {
+    expect(subscriptionBody({ endpoint: 'https://x', keys: { p256dh: 'k' } }, 'en-US')).toBeNull()
+    expect(subscriptionBody({ keys: { p256dh: 'k', auth: 'a' } }, 'en-US')).toBeNull()
+  })
+})
+
+describe('pushState', () => {
+  const ok = {
+    hasServiceWorker: true,
+    hasPushManager: true,
+    hasNotification: true,
+    permission: 'default' as const,
+  }
+
+  it('says what the setting shows', () => {
+    expect(pushState({ ...ok, hasPushManager: false }, 'key', false)).toBe('unsupported')
+    expect(pushState(ok, null, false)).toBe('unconfigured')
+    expect(pushState({ ...ok, permission: 'denied' }, 'key', false)).toBe('denied')
+    expect(pushState(ok, 'key', false)).toBe('off')
+    expect(pushState({ ...ok, permission: 'granted' }, 'key', true)).toBe('on')
+  })
+})
+
+describe('the stored subscription', () => {
+  const memory = () => {
+    const data = new Map<string, string>()
+    return {
+      data,
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, value),
+      removeItem: (key: string) => void data.delete(key),
+    }
+  }
+
+  it('keeps the id with the person it belongs to', () => {
+    const storage = memory()
+    writeStored(storage, { id: 'abc', user: 'u1' })
+    expect(readStored(storage)).toEqual({ id: 'abc', user: 'u1' })
+    expect(storage.data.has(storageKey)).toBe(true)
+    writeStored(storage, null)
+    expect(readStored(storage)).toBeNull()
+  })
+
+  it('ignores an old value without a person and junk', () => {
+    const storage = memory()
+    storage.data.set(storageKey, 'abc')
+    expect(readStored(storage)).toBeNull()
+    storage.data.set(storageKey, JSON.stringify({ id: 'abc' }))
+    expect(readStored(storage)).toBeNull()
+  })
+
+  it('knows a subscription of somebody else', () => {
+    expect(isForeign({ id: 'a', user: 'u1' }, 'u1')).toBe(false)
+    expect(isForeign({ id: 'a', user: 'u1' }, 'u2')).toBe(true)
+    expect(isForeign(null, 'u1')).toBe(true)
+    expect(isForeign({ id: 'a', user: 'u1' }, undefined)).toBe(true)
+  })
+
+  it('works without storage', () => {
+    const blocked = {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('blocked')
+      },
+      removeItem: () => {
+        throw new Error('blocked')
+      },
+    }
+    expect(readStored(blocked)).toBeNull()
+    expect(() => writeStored(blocked, { id: 'x', user: 'u' })).not.toThrow()
+    expect(readStored(undefined)).toBeNull()
+  })
+})
+
+describe('the service worker', () => {
+  const payload = {
+    task_id: 't1',
+    task_number: 42,
+    title: 'Fix the login',
+    reason: 'human_step',
+    locale: 'de-DE',
+  }
+
+  it('builds the text from the reason, in the locale of the payload', () => {
+    const note = worker.buildNotification(payload, texts)
+    expect(note.title).toBe('Aufgabe 42 wartet auf deine Antwort')
+    expect(note.options.body).toBe('Fix the login')
+    expect(note.options.tag).toBe('task-t1')
+  })
+
+  it('opens the task in that locale', () => {
+    expect(worker.buildNotification(payload, texts).options.data.url).toBe('/de-DE/tasks/t1')
+    expect(worker.buildNotification({ ...payload, locale: 'en-US' }, texts).options.data.url).toBe(
+      '/en-US/tasks/t1',
+    )
+  })
+
+  it('finds a locale of the same language, else the first one', () => {
+    expect(worker.pickLocale('de-AT', texts)).toBe('de-DE')
+    expect(worker.pickLocale('fr-FR', texts)).toBe(Object.keys(texts)[0])
+  })
+
+  it('has a text for every reason and a fallback for a new one', () => {
+    for (const locale of Object.keys(texts)) {
+      expect(texts[locale]?.reasons.human_step).toBeTruthy()
+      expect(texts[locale]?.reasons.needs_attention).toBeTruthy()
+    }
+    const note = worker.buildNotification({ ...payload, reason: 'something_new', locale: 'en-US' }, texts)
+    expect(note.title).toBe('Task 42 needs you')
+  })
+
+  it('shows the title of the payload when the texts are missing or the payload has no task', () => {
+    expect(worker.buildNotification(payload, {}).title).toBe('Fix the login')
+    expect(worker.buildNotification({ title: 'Something' }, texts).title).toBe('Something')
+    expect(worker.buildNotification(null as never, texts).title).toBe('windkraft')
+    expect(worker.fallbackNotification({ ...payload }).options.data.url).toBe('/de-DE/tasks/t1')
+  })
+
+  it('finds the window of a task in any language and no other window', () => {
+    const windows = [
+      { url: 'https://app.example/en-US/tasks' },
+      { url: 'https://app.example/en-US/tasks/t2' },
+      { url: 'https://app.example/en-US/tasks/t1?x=1' },
+    ]
+    expect(worker.findTaskWindow(windows, 'https://app.example/de-DE/tasks/t1')).toBe(windows[2])
+    expect(worker.findTaskWindow(windows, 'https://app.example/de-DE/tasks/t9')).toBeNull()
+    expect(worker.findTaskWindow(windows, 'https://app.example/')).toBeNull()
+    expect(worker.taskPath('/en-US/tasks/abc')).toBe('abc')
+  })
+
+  it('fills named placeholders and leaves unknown ones', () => {
+    expect(worker.fill('Task {number} {other}', { number: 3 })).toBe('Task 3 {other}')
+  })
+})
+
+describe('resync', () => {
+  it('is recognised among the events of a batch', () => {
+    expect(needsResync(['task', 'resync'])).toBe(true)
+    expect(needsResync(['task'])).toBe(false)
+  })
+
+  it('names no family of queries of its own', () => {
+    expect(queryKeysForEvents(['resync'])).toEqual([])
+  })
+})
+
+describe('forgetSubscription', () => {
+  const memory = () => {
+    const data = new Map<string, string>([[storageKey, JSON.stringify({ id: 'abc', user: 'u1' })]])
+    return {
+      data,
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, value),
+      removeItem: (key: string) => void data.delete(key),
+    } as unknown as Storage & { data: Map<string, string> }
+  }
+  const api = (fail?: unknown) => ({
+    calls: 0,
+    async DELETE() {
+      this.calls += 1
+      if (fail) throw fail
+    },
+  })
+
+  it('clears the stored id after the server deleted the subscription', async () => {
+    const storage = memory()
+    const client = api()
+    expect(await forgetSubscription(client, storage)).toBe(true)
+    expect(client.calls).toBe(1)
+    expect(readStored(storage)).toBeNull()
+  })
+
+  it('keeps the stored id when the delete failed, so that nothing is orphaned', async () => {
+    const storage = memory()
+    expect(await forgetSubscription(api(new Error('network')), storage)).toBe(false)
+    expect(readStored(storage)).toEqual({ id: 'abc', user: 'u1' })
+  })
+
+  it('clears it when the server does not know the subscription', async () => {
+    const storage = memory()
+    const gone = new ApiError('not_found', 404, 'gone', null)
+    expect(await forgetSubscription(api(gone), storage)).toBe(true)
+    expect(readStored(storage)).toBeNull()
+  })
+
+  it('removes the subscription of another person and leaves the own one', async () => {
+    const own = memory()
+    const client = api()
+    await reconcileSubscription(client, own, 'u1')
+    // No subscription in the browser of this test, and the id is kept: it is followed up.
+    expect(client.calls).toBe(1)
+    const foreign = memory()
+    await reconcileSubscription(api(), foreign, 'u2')
+    expect(readStored(foreign)).toBeNull()
+  })
+})

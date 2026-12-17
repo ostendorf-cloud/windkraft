@@ -116,24 +116,68 @@ export function useCommentsQuery(id: MaybeRefOrGetter<string | null>) {
   )
 }
 
-export function useSessionListQuery(running: MaybeRefOrGetter<boolean>) {
+export interface SessionFilters {
+  running?: boolean
+  task_id?: string
+  runner_id?: string
+}
+
+export function useSessionListQuery(filters: MaybeRefOrGetter<SessionFilters>) {
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['Session'], Schemas['SessionList']>(
-    () => ['sessions', { running: toValue(running) }],
-    async (cursor, signal) =>
-      body(
+    () => ['sessions', toValue(filters)],
+    async (cursor, signal) => {
+      const f = toValue(filters)
+      return body(
         await $api.GET('/sessions', {
           params: {
             query: {
               limit: 50,
               ...(cursor ? { cursor } : {}),
-              ...(toValue(running) ? { running: true } : {}),
+              ...(f.running ? { running: true } : {}),
+              ...(f.task_id ? { task_id: f.task_id } : {}),
+              ...(f.runner_id ? { runner_id: f.runner_id } : {}),
             },
           },
           signal,
         }),
-      ),
+      )
+    },
   )
+}
+
+export function useSessionQuery(id: MaybeRefOrGetter<string | null>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['session', toValue(id)],
+    enabled: () => toValue(id) !== null,
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/sessions/{session_id}', {
+          params: { path: { session_id: toValue(id) ?? '' } },
+          signal,
+        }),
+      ),
+  })
+}
+
+/** The sessions of a task, for the link to the terminal of the step that runs. Off until `enabled`. */
+export function useTaskSessionsQuery(
+  taskId: MaybeRefOrGetter<string | null>,
+  enabled: MaybeRefOrGetter<boolean>,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['sessions', 'of-task', toValue(taskId)],
+    enabled: () => toValue(taskId) !== null && toValue(enabled),
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/sessions', {
+          params: { query: { limit: 50, task_id: toValue(taskId) ?? '' } },
+          signal,
+        }),
+      ).items,
+  })
 }
 
 export function useProjectListQuery(archived: MaybeRefOrGetter<boolean>) {
