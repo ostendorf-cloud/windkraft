@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package engine decides what happens to a task: the one transition function,
+// the scheduler, the handling of run and check results and the brief.
+package engine
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// Hub is what the engine needs from the runner hub. The hub implements it.
+// Every method only sends or queues a frame. It never blocks on the runner
+// and never changes task state.
+type Hub interface {
+	// Connected lists the runners with a live connection and the agent
+	// types each one reported.
+	Connected() []ConnectedRunner
+	// StartRun sends a start frame. ErrRunnerGone when the runner has no
+	// live connection.
+	StartRun(ctx context.Context, runnerID uuid.UUID, start RunStart) error
+	// StopRun asks the runner to stop a run. No error when the run is unknown.
+	StopRun(ctx context.Context, runnerID, runID uuid.UUID) error
+	// StartCheck sends a check frame. ErrRunnerGone as above.
+	StartCheck(ctx context.Context, runnerID uuid.UUID, check CheckStart) error
+	// CancelCheck ends a check on the runner.
+	CancelCheck(ctx context.Context, runnerID, checkID uuid.UUID) error
+	// Cleanup asks the runner to remove the workspace of a task. The hub
+	// repeats it after a reconnect until the runner confirmed.
+	Cleanup(ctx context.Context, runnerID, taskID uuid.UUID, taskNumber int64) error
+}
+
+// ConnectedRunner is a runner with a live connection.
+type ConnectedRunner struct {
+	ID         uuid.UUID
+	AgentTypes []string
+}
+
+// RunStart mirrors the frame RunnerStart of the API contract.
+type RunStart struct {
+	RunID, SessionID, TaskID uuid.UUID
+	TaskNumber               int64
+	StepKey                  string
+	Resume                   bool
+	RepositoryURL            string
+	DefaultBranch            string
+	AgentType                string
+	Model                    string
+	Arguments                []string
+	Brief                    string
+	TimeoutSeconds           int
+	Cols, Rows               int
+}
+
+// CheckStart mirrors the frame RunnerCheck.
+type CheckStart struct {
+	CheckID, TaskID uuid.UUID
+	Action          string
+	RepositoryURL   string
+	PullRequestURL  string
+	TimeoutSeconds  int
+}
+
+// Reports is what the hub tells the engine. The engine implements it.
+// Every method is idempotent: the hub may call it again after a reconnect.
+// A method returns only after the database transaction committed, so the hub
+// may acknowledge the frame to the runner afterwards.
+type Reports interface {
+	// RunnerConnected is called after a valid hello. liveRuns, finishedRuns,
+	// checks and workspaces are what the runner reported. The engine decides
+	// what is lost, what must be stopped, what must be sent again, and
+	// returns those decisions.
+	RunnerConnected(ctx context.Context, runnerID uuid.UUID, hello Hello) (Reconcile, error)
+	// RunnerDisconnected is called when the connection ended.
+	RunnerDisconnected(ctx context.Context, runnerID uuid.UUID)
+	// RunStarted is called for a started frame.
+	RunStarted(ctx context.Context, runID uuid.UUID) error
+	// RunFinished is called for a finished frame, after the hub stored all
+	// output up to OutputSize. The engine validates the result and moves the task.
+	RunFinished(ctx context.Context, runID uuid.UUID, finished RunFinished) error
+	// CheckFinished is called for a check_finished frame.
+	CheckFinished(ctx context.Context, checkID uuid.UUID, outcome, detail string) error
+	// CleanupFinished is called for a cleanup_finished frame.
+	CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID) error
+}
+
+// Hello is what a runner reports after it connected.
+type Hello struct {
+	Version      string
+	AgentTypes   []string
+	Problems     []string
+	LiveRuns     []uuid.UUID
+	FinishedRuns []uuid.UUID
+	Checks       []uuid.UUID
+	Workspaces   []uuid.UUID
+}
+
+// Reconcile is the answer to a hello.
+type Reconcile struct {
+	StopRuns     []uuid.UUID  // runs the runner has and the server no longer wants
+	ResendChecks []CheckStart // pending checks the runner does not list
+	CleanupTasks []CleanupTask
+}
+
+// CleanupTask names a workspace the runner must remove.
+type CleanupTask struct {
+	TaskID     uuid.UUID
+	TaskNumber int64
+}
+
+// RunFinished is the finished frame of a run.
+type RunFinished struct {
+	ExitCode        *int
+	OutputSize      int64
+	TimedOut        bool
+	Stopped         bool
+	UsageLimit      bool
+	UsageLimitUntil *time.Time
+	Result          *string // raw content of the result file
+	Error           *string
+}
+
+// ErrRunnerGone is returned when the runner has no live connection.
+var ErrRunnerGone = errors.New("the runner has no live connection")
