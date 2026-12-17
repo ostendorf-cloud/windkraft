@@ -1,0 +1,3094 @@
+// Generated from api/openapi.yaml by `task generate:web-client`. Do not edit.
+
+export interface paths {
+    "/auth/github/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Start the sign-in with GitHub
+         * @description Redirects the browser to GitHub. `return_to` is a path of the web app,
+         *     never a full URL. After the sign-in the server redirects to the first
+         *     configured origin of the web app plus this path.
+         */
+        get: operations["startGithubLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/github/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Finish the sign-in with GitHub
+         * @description GitHub redirects here. The server checks `state`, reads the GitHub login
+         *     and accepts it only when it is on the list of allowed logins. It always
+         *     redirects to the web app: with the session cookie on success, with
+         *     `?error=<code>` otherwise.
+         */
+        get: operations["finishGithubLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the session
+         * @description Deletes the session on the server and clears the cookie.
+         */
+        post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in user
+         * @description Returns the user of the session. The web app calls it first to learn whether a session exists.
+         */
+        get: operations["getMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List projects
+         * @description Returns the projects, ordered by name. Archived projects only with `archived=true`.
+         */
+        get: operations["listProjects"];
+        put?: never;
+        /**
+         * Create a project
+         * @description Creates a project with its repository on GitHub.
+         */
+        post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a project
+         * @description Returns one project.
+         */
+        get: operations["getProject"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a project
+         * @description Changes the given fields. `archived` hides the project and is refused
+         *     with `invalid_state` while a task of it is not `done` or `canceled`.
+         *     `repository_url` cannot change while such a task exists. A changed
+         *     `workflow_id` applies to every task: one that stands on a step key the
+         *     new workflow lacks moves to `needs_attention`.
+         */
+        patch: operations["updateProject"];
+        trace?: never;
+    };
+    "/projects/{project_id}/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The board of a project
+         * @description Returns one column per fixed state and per step of the workflow, in
+         *     display order, each with its count and its first 50 tasks. The board is
+         *     display only.
+         */
+        get: operations["getProjectBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List workflows
+         * @description Returns the workflows, ordered by name.
+         */
+        get: operations["listWorkflows"];
+        put?: never;
+        /**
+         * Create a workflow
+         * @description Creates a workflow with its steps. The server validates that step keys
+         *     are unique, that every outcome points at an existing step, `next` or
+         *     `done`, that every agent profile exists and that the outcomes fit the
+         *     step type.
+         */
+        post: operations["createWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a workflow from YAML
+         * @description Creates a workflow from YAML. The YAML has the shape of `WorkflowWrite`.
+         *     An agent profile that does not exist is a validation error that names
+         *     the profile.
+         */
+        post: operations["importWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{workflow_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a workflow
+         * @description Returns one workflow with its steps in order.
+         */
+        get: operations["getWorkflow"];
+        /**
+         * Replace a workflow
+         * @description Replaces name and steps. A step keeps its identity through its `key`.
+         *     A task that stands on a step whose key no longer exists moves to
+         *     `needs_attention` with the reason `step_missing`. Send the `version` you
+         *     read. The server answers `conflict` when the workflow changed in
+         *     between.
+         */
+        put: operations["replaceWorkflow"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{workflow_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Export a workflow as YAML
+         * @description Returns the workflow as YAML in the shape of `WorkflowWrite`, ready for import into another instance.
+         */
+        get: operations["exportWorkflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agent-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List agent profiles
+         * @description Returns the agent profiles, ordered by name.
+         */
+        get: operations["listAgentProfiles"];
+        put?: never;
+        /**
+         * Create an agent profile
+         * @description Creates a profile. The name is unique. An agent step names a profile by its name.
+         */
+        post: operations["createAgentProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agent-profiles/{agent_profile_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_profile_id: components["parameters"]["AgentProfileId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get an agent profile
+         * @description Returns one agent profile.
+         */
+        get: operations["getAgentProfile"];
+        /**
+         * Replace an agent profile
+         * @description Replaces the profile. A session keeps the model it started with. The
+         *     name cannot change while a workflow names it.
+         */
+        put: operations["replaceAgentProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List runners
+         * @description Returns the runners with their connection state, ordered by name.
+         */
+        get: operations["listRunners"];
+        put?: never;
+        /**
+         * Register a runner
+         * @description Creates a runner and returns its token. The token is shown this one time. The server stores only a hash.
+         */
+        post: operations["createRunner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runners/{runner_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a runner
+         * @description Returns one runner.
+         */
+        get: operations["getRunner"];
+        /**
+         * Change a runner
+         * @description Changes name, account, capacity and whether the runner takes new work. A disabled runner finishes its running runs.
+         */
+        put: operations["replaceRunner"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runners/{runner_id}/rotate-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace the token of a runner
+         * @description Creates a new token and ends the validity of the old one. The connection of the runner is closed.
+         */
+        post: operations["rotateRunnerToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List tasks
+         * @description Returns tasks in their short form, newest first. All filters combine with and.
+         */
+        get: operations["listTasks"];
+        put?: never;
+        /**
+         * Create a task
+         * @description Creates a task in state `new`. The scheduler starts it at
+         *     `entry_step_key`, or at the first step of the workflow of the project
+         *     when none is given. Set `state` to `backlog` to park it. `activate`
+         *     makes such a task `new`.
+         */
+        post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a task
+         * @description Returns one task with its pending request for a person, when there is one.
+         */
+        get: operations["getTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a task
+         * @description Changes title, description or priority. The state changes only through the actions.
+         */
+        patch: operations["updateTask"];
+        trace?: never;
+    };
+    "/tasks/{task_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let a task of an agent start
+         * @description Valid for a task in `new` with `approval_required`. Clears the flag. The scheduler then starts the task.
+         */
+        post: operations["approveTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task_id}/respond": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer the human step a task waits on
+         * @description Valid while the task waits on a human step. `request_id` is the ID of
+         *     the pending request. Another ID is answered with `conflict`. For the
+         *     kind `answers` every question needs an answer. The comment and the
+         *     answers become a comment on the task.
+         */
+        post: operations["respondToTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task_id}/defer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a task to the backlog
+         * @description Parks the task in `backlog`. A running run is stopped. State and step are remembered. This is also how a person sends a task to the backlog from an approval.
+         */
+        post: operations["deferTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a task out of the backlog
+         * @description Restores the state and the step the task had before `defer`. A step that was running starts a new run.
+         */
+        post: operations["activateTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run the current step again
+         * @description Valid in `needs_attention`. Resets the failure count and the visit count of the step and puts the task on it. The run waits for the bound runner.
+         */
+        post: operations["retryTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a task on another step
+         * @description Valid in `needs_attention`. Puts the task on the given step and resets the failure count and the visit count of that step.
+         */
+        post: operations["moveTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task_id}/rebind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a task to another runner
+         * @description Valid in `needs_attention`. Ends the sessions of the task and removes
+         *     the binding. The task returns to its step. The scheduler binds it to the
+         *     given runner, or to any allowed runner when none is given. The new
+         *     runner works from the pushed branch.
+         */
+        post: operations["rebindTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a task
+         * @description Ends the task in `canceled`. A running run is stopped and the workspace on the runner is removed.
+         */
+        post: operations["cancelTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/{task_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the comments of a task
+         * @description Returns comments, oldest first. Results of agent steps, results of checks and answers of a person are comments too.
+         */
+        get: operations["listComments"];
+        put?: never;
+        /**
+         * Comment on a task
+         * @description Adds a comment of the signed-in user. The next agent step reads it in its brief.
+         */
+        post: operations["createComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what waits for a person
+         * @description Returns the tasks that wait on a human step, the tasks in
+         *     `needs_attention` and the tasks of agents that wait for approval.
+         *     Highest priority first, then longest waiting. `total` is the number of
+         *     all items, for the badge.
+         */
+        get: operations["listInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List sessions
+         * @description Returns sessions, most recently active first. A session belongs to one task and one step.
+         */
+        get: operations["listSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a session
+         * @description Returns one session with its runs, oldest first.
+         */
+        get: operations["getSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop a run
+         * @description Stops the agent process of a running run. The task moves to `needs_attention` with the reason `stopped`. The run is not repeated.
+         */
+        post: operations["stopRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}/recording": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read the terminal output of a run
+         * @description Returns the raw terminal bytes the run wrote so far. `offset` skips the
+         *     bytes a client already has. The header `X-Recording-Size` is the total
+         *     size. A generated client must read the body as bytes.
+         */
+        get: operations["getRunRecording"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runs/{run_id}/terminal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Watch the terminal of a run live
+         * @description A websocket. The upgrade needs the session cookie and an allowed
+         *     `Origin`. The server sends the recording from `offset` and then every
+         *     new chunk as a binary frame. It sends the text frame `{"type":"end"}`
+         *     when the run ended, then closes. The terminal is read only: the server
+         *     ignores frames of the client.
+         */
+        get: operations["watchRunTerminal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scheduler": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * State of the scheduler
+         * @description Returns whether the scheduler is paused, the slots per agent type and the pauses after a usage limit.
+         */
+        get: operations["getScheduler"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Pause or resume the scheduler
+         * @description A paused scheduler starts no new run and no new check. Running ones finish.
+         */
+        patch: operations["updateScheduler"];
+        trace?: never;
+    };
+    "/push/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The public key for web push
+         * @description Returns the VAPID public key the browser needs to subscribe.
+         */
+        get: operations["getPushConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Subscribe this browser to web push
+         * @description Stores the subscription of the browser. The server sends a `PushPayload`
+         *     for every new inbox item. The same endpoint twice is one subscription.
+         */
+        post: operations["createPushSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/push/subscriptions/{push_subscription_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                push_subscription_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End a web push subscription
+         * @description Removes the subscription. A subscription has no history, so it is deleted.
+         */
+        delete: operations["deletePushSubscription"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live updates
+         * @description A stream of server-sent events. The event name says what changed:
+         *     `task`, `comment`, `session`, `run`, `runner`, `scheduler`, `inbox`,
+         *     `workflow`, `project`. The data is an `Event`. The web app then reads
+         *     the object again. The stream sends a comment line every 20 seconds.
+         *     After a reconnect the client reads everything again. There is no replay.
+         */
+        get: operations["watchEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runner/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The connection a runner keeps
+         * @description A websocket the runner opens and keeps. A JSON text frame has a `type`
+         *     and is at most 2 MiB. Terminal output is a binary frame: 16 bytes run
+         *     ID, 8 bytes offset of the first byte in the output of the run, big
+         *     endian, then at most 64 KiB of terminal bytes. The runner spools output
+         *     to disk and sends it in order.
+         *
+         *     1. The runner sends `RunnerHello` with the runs, checks and workspaces
+         *        it has.
+         *     2. The server answers `RunnerWelcome` with the heartbeat interval and,
+         *        per run of the hello, the offset it has. A refused runner gets a close frame
+         *        with code 4001 (disabled), 4002 (protocol too old) or 4003 (replaced
+         *        by a newer connection).
+         *     3. The runner sends `RunnerHeartbeat` at the interval.
+         *
+         *     Runs: the server sends `RunnerStart`. A start with a known `run_id` is
+         *     ignored. The runner answers `RunnerStarted`, streams output and ends
+         *     with `RunnerFinished`, also after a `RunnerStop`. It keeps the finished
+         *     frame and sends it again after every reconnect until the server
+         *     confirms with `RunnerFinishedAck`. The server confirms every `finished`,
+         *     also a repeated one and one for a run it already marked `lost`. The
+         *     result of such a run is ignored. A run of the hello the server does not
+         *     want any more gets `RunnerStop`. A run the server believed running and
+         *     the hello does not list is `lost`. A lost run counts as a failed run:
+         *     it is repeated once, a second loss or failure moves the task to
+         *     `needs_attention`.
+         *
+         *     The runner sends `finished` after the last output frame. When the
+         *     server received fewer bytes than `output_size`, it closes the
+         *     connection with code 4004. The runner reconnects, sends the rest and
+         *     `finished` again.
+         *
+         *     Run directory: the runner writes the brief to `brief.md` in a
+         *     directory of the run outside the worktree and starts the agent in the
+         *     worktree of the task, on the branch `windkraft/<task number>`. The
+         *     environment variable `WINDKRAFT_BRIEF_FILE` names the brief,
+         *     `WINDKRAFT_RESULT_FILE` the file the agent writes its result to: JSON,
+         *     UTF-8, an `AgentResult`.
+         *
+         *     Checks: the server sends `RunnerCheck` and gets `RunnerCheckFinished`.
+         *     A check takes no slot and is idempotent. The server sends a pending
+         *     check again when the hello does not list it, and `RunnerCheckCancel` to
+         *     end one. Before it acts, the runner refuses a pull request that is not
+         *     in the `repository_url` of the check frame.
+         *
+         *     Clean-up: the server sends `RunnerCleanup` when a task is done,
+         *     canceled or rebound, also for a workspace of the hello that belongs to
+         *     such a task. The runner answers `RunnerCleanupFinished`.
+         */
+        get: operations["connectRunner"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export type webhooks = Record<string, never>;
+export interface components {
+    schemas: {
+        Problem: {
+            /** @example about:blank */
+            type: string;
+            /** @example The task does not wait on a human step */
+            title: string;
+            /** @example 409 */
+            status: number;
+            detail?: string;
+            code: components["schemas"]["ErrorCode"];
+            /** @description The fields that failed validation. */
+            errors?: components["schemas"]["FieldError"][];
+        };
+        /**
+         * @description Stable and machine readable. The web app maps it to a message.
+         * @example invalid_state
+         * @enum {string}
+         */
+        ErrorCode: "unauthenticated" | "login_not_allowed" | "origin_not_allowed" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "payload_too_large" | "rate_limited" | "internal";
+        FieldError: {
+            /** @example steps[2].outcomes[0].to */
+            field: string;
+            code: components["schemas"]["FieldErrorCode"];
+            /** @example claude-opus */
+            detail?: string;
+        };
+        /**
+         * @example unknown_step
+         * @enum {string}
+         */
+        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_agent_profile" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use";
+        User: {
+            /** Format: uuid */
+            id: string;
+            /** @example octocat */
+            github_login: string;
+            /** @example Mona Lisa */
+            name?: string | null;
+            /** Format: uri */
+            avatar_url: string;
+        };
+        /**
+         * @example normal
+         * @enum {string}
+         */
+        Priority: "urgent" | "high" | "normal" | "low";
+        /**
+         * @description Stable identity of a step inside its workflow. `next`, `done` and `backlog` are reserved.
+         * @example review
+         */
+        StepKey: string;
+        /**
+         * @description A repository on GitHub, in the SSH or the HTTPS form.
+         * @example git@github.com:example/shop-api.git
+         */
+        RepositoryUrl: string;
+        Project: {
+            /** Format: uuid */
+            id: string;
+            /** @example shop-api */
+            name: string;
+            repository_url: components["schemas"]["RepositoryUrl"];
+            /** @example main */
+            default_branch: string;
+            /** Format: uuid */
+            workflow_id: string;
+            /** @description The runners that may work on this project. Empty means every runner. */
+            runner_ids: string[];
+            archived: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ProjectCreate: {
+            name: string;
+            repository_url: components["schemas"]["RepositoryUrl"];
+            /** @default main */
+            default_branch: string;
+            /** Format: uuid */
+            workflow_id: string;
+            runner_ids?: string[];
+        };
+        ProjectUpdate: {
+            name?: string;
+            repository_url?: components["schemas"]["RepositoryUrl"];
+            default_branch?: string;
+            /** Format: uuid */
+            workflow_id?: string;
+            runner_ids?: string[];
+            archived?: boolean;
+        };
+        ProjectList: {
+            items: components["schemas"]["Project"][];
+            next_cursor: string | null;
+        };
+        BoardColumn: {
+            /**
+             * @description `state`: one of the fixed states, `key` is the state. `step`: a step of the workflow, `key` is its key.
+             * @enum {string}
+             */
+            kind: "state" | "step";
+            /** @example implement */
+            key: string;
+            /** @description The name of the step. `null` for a state, the web app has the text. */
+            name?: string | null;
+            step_type?: (string & components["schemas"]["StepType"]) | null;
+            /** @example 3 */
+            count: number;
+            /** @description The first 50, highest priority first. */
+            tasks: components["schemas"]["TaskSummary"][];
+        };
+        Board: {
+            /** Format: uuid */
+            project_id: string;
+            /** Format: uuid */
+            workflow_id: string;
+            /** @description Order: `backlog`, `new`, the steps, `needs_attention`, `done`, `canceled`. */
+            columns: components["schemas"]["BoardColumn"][];
+        };
+        /**
+         * @description See "Steps" in the description of the API.
+         * @enum {string}
+         */
+        StepType: "agent" | "human" | "check" | "queue";
+        /**
+         * @description `approval`: accept or reject with a comment. `answers`: answer the
+         *     questions of the agent step before. `action`: do something outside and
+         *     confirm.
+         * @enum {string}
+         */
+        HumanKind: "approval" | "answers" | "action";
+        /**
+         * @description `wait_for_ci`: waits until the checks of the pull request end.
+         *     `merge_pull_request`: squash merges the pull request.
+         *     `wait_for_merge`: waits until somebody merged it.
+         * @enum {string}
+         */
+        CheckAction: "wait_for_ci" | "merge_pull_request" | "wait_for_merge";
+        /** @description Where a task goes when a step ends with this outcome. */
+        Outcome: {
+            /** @example changes_requested */
+            key: string;
+            /**
+             * @description The key of a step, `next` for the step after this one, or `done`.
+             * @example implement
+             */
+            to: string;
+        };
+        AgentStep: {
+            /**
+             * @description The name of an agent profile.
+             * @example claude-sonnet
+             */
+            agent_profile: string;
+            /** @description What the agent does in this step. The server adds the task, the comments and the result contract. */
+            prompt: string;
+            /** @default 3600 */
+            timeout_seconds: number;
+        };
+        HumanStep: {
+            kind: components["schemas"]["HumanKind"];
+            /** @description What the person is asked to do. */
+            instruction?: string;
+            /**
+             * @description For the kind `answers`. The step ends at once with `answered` when the step before asked nothing.
+             * @default false
+             */
+            skip_without_questions: boolean;
+        };
+        CheckStep: {
+            action: components["schemas"]["CheckAction"];
+            /** @default 7200 */
+            timeout_seconds: number;
+        };
+        Step: {
+            key: components["schemas"]["StepKey"];
+            /** @example Review */
+            name: string;
+            type: components["schemas"]["StepType"];
+            agent?: components["schemas"]["AgentStep"];
+            human?: components["schemas"]["HumanStep"];
+            check?: components["schemas"]["CheckStep"];
+            /**
+             * @description The outcomes of the step. An agent step has free keys, and the
+             *     result of the agent names one. A human step has the keys of its
+             *     kind. A check step has `ok` and `failed`. A queue step has one
+             *     outcome.
+             */
+            outcomes: components["schemas"]["Outcome"][];
+            /**
+             * @description How often a task may enter this step.
+             * @example 5
+             */
+            max_visits?: number | null;
+        };
+        Workflow: {
+            /** Format: uuid */
+            id: string;
+            /** @example Default */
+            name: string;
+            /**
+             * @description Counts up with every change.
+             * @example 3
+             */
+            version: number;
+            steps: components["schemas"]["Step"][];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WorkflowWrite: {
+            name: string;
+            steps: components["schemas"]["Step"][];
+        };
+        WorkflowReplace: {
+            name: string;
+            /** @description The version that was read. */
+            version: number;
+            steps: components["schemas"]["Step"][];
+        };
+        WorkflowList: {
+            items: components["schemas"]["Workflow"][];
+            next_cursor: string | null;
+        };
+        /**
+         * @description The agent program a runner starts. More types follow.
+         * @example claude
+         * @enum {string}
+         */
+        AgentType: "claude";
+        AgentProfile: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Unique.
+             * @example claude-sonnet
+             */
+            name: string;
+            agent_type: components["schemas"]["AgentType"];
+            /** @example sonnet */
+            model: string;
+            /** @description Extra arguments for the agent program. */
+            arguments: string[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AgentProfileWrite: {
+            name: string;
+            agent_type: components["schemas"]["AgentType"];
+            model: string;
+            arguments?: string[];
+        };
+        AgentProfileList: {
+            items: components["schemas"]["AgentProfile"][];
+            next_cursor: string | null;
+        };
+        /** @description How many runs of one agent type the runner runs at once. */
+        RunnerCapacity: {
+            agent_type: components["schemas"]["AgentType"];
+            /** @example 2 */
+            slots: number;
+        };
+        Runner: {
+            /** Format: uuid */
+            id: string;
+            /** @example workstation */
+            name: string;
+            /**
+             * @description A label for the agent login of the host. Runners with the same account share a usage limit.
+             * @example personal
+             */
+            account: string;
+            enabled: boolean;
+            connected: boolean;
+            /** Format: date-time */
+            last_seen_at?: string | null;
+            /** @example 0.1.0 */
+            version?: string | null;
+            /** @description The agent programs the runner found on its host. */
+            agent_types?: components["schemas"]["AgentType"][];
+            capacity: components["schemas"]["RunnerCapacity"][];
+            /** @description What the runner found missing on its host at start, for example the GitHub login. */
+            problems: string[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        RunnerWrite: {
+            name: string;
+            account: string;
+            enabled: boolean;
+            capacity: components["schemas"]["RunnerCapacity"][];
+        };
+        RunnerWithToken: {
+            runner: components["schemas"]["Runner"];
+            /**
+             * @description Shown once.
+             * @example wkr_example_token
+             */
+            token: string;
+        };
+        RunnerList: {
+            items: components["schemas"]["Runner"][];
+            next_cursor: string | null;
+        };
+        /**
+         * @description See "Life of a task" in the description of the API.
+         * @example active
+         * @enum {string}
+         */
+        TaskState: "backlog" | "new" | "active" | "needs_attention" | "done" | "canceled";
+        /**
+         * @description What an `active` task does on its step. `waiting`: for a slot or for its
+         *     runner. `running`: a run is alive, see `current_run_id`.
+         *     `waiting_for_person`: see `pending_request`. `checking`: a check runs.
+         * @enum {string}
+         */
+        StepStatus: "waiting" | "running" | "waiting_for_person" | "checking";
+        /** @enum {string} */
+        TaskAction: "approve" | "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel";
+        /**
+         * @description Why a task is in `needs_attention`.
+         * @enum {string}
+         */
+        AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error";
+        /**
+         * @description A person or an agent step of another task.
+         * @enum {string}
+         */
+        TaskCreator: "user" | "agent";
+        Question: {
+            /** @example q1 */
+            id: string;
+            /** @example Pagination */
+            title: string;
+            body: string;
+            /** @description The answer the agent recommends. */
+            recommended?: string;
+        };
+        /** @description What a human step asks of a person. */
+        HumanRequest: {
+            /**
+             * Format: uuid
+             * @description New every time the task enters the step.
+             */
+            id: string;
+            kind: components["schemas"]["HumanKind"];
+            instruction?: string;
+            questions?: components["schemas"]["Question"][];
+            /**
+             * @description The outcome keys the person can choose. Fixed per kind.
+             * @example [
+             *       "approve",
+             *       "reject"
+             *     ]
+             */
+            outcomes: string[];
+        };
+        Answer: {
+            question_id: string;
+            answer: string;
+        };
+        HumanResponse: {
+            /** Format: uuid */
+            request_id: string;
+            /** @example approve */
+            outcome: string;
+            /** @description Required for `reject`. */
+            comment?: string;
+            answers?: components["schemas"]["Answer"][];
+        };
+        /** @description The short form of a task, for lists, the inbox and the board. */
+        TaskSummary: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description Short number for people, unique in the instance.
+             * @example 42
+             */
+            number: number;
+            /** Format: uuid */
+            project_id: string;
+            /** @example Add cursor pagination to the order list */
+            title: string;
+            priority: components["schemas"]["Priority"];
+            state: components["schemas"]["TaskState"];
+            /** @description The step the task stands on, or stood on when it left `active`. */
+            step_key?: (string & components["schemas"]["StepKey"]) | null;
+            step_status?: (string & components["schemas"]["StepStatus"]) | null;
+            /**
+             * Format: uuid
+             * @description The live run, for the link to the terminal.
+             */
+            current_run_id?: string | null;
+            /** @description An agent created the task. It starts after `approve`. */
+            approval_required: boolean;
+            attention_reason?: (string & components["schemas"]["AttentionReason"]) | null;
+            /**
+             * Format: uuid
+             * @description The runner the task is bound to.
+             */
+            runner_id?: string | null;
+            created_by: components["schemas"]["TaskCreator"];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        Task: components["schemas"]["TaskSummary"] & {
+            /** @description Markdown. A plan step replaces it with the plan. */
+            description: string;
+            /** @description Where the task enters the workflow. `null` is the first step. */
+            entry_step_key?: (string & components["schemas"]["StepKey"]) | null;
+            /** Format: date-time */
+            step_entered_at?: string | null;
+            /** Format: uri */
+            pull_request_url?: string | null;
+            attention_detail?: string | null;
+            pending_request?: components["schemas"]["HumanRequest"] | null;
+            /** @description The actions valid now. */
+            actions: components["schemas"]["TaskAction"][];
+            /**
+             * Format: uuid
+             * @description The task whose agent step created this one.
+             */
+            parent_task_id?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        TaskCreate: {
+            /** Format: uuid */
+            project_id: string;
+            title: string;
+            /** @default  */
+            description: string;
+            priority?: components["schemas"]["Priority"];
+            /** @description Must name a queue step. `null` is the first step. */
+            entry_step_key?: (string & components["schemas"]["StepKey"]) | null;
+            /**
+             * @default new
+             * @enum {string}
+             */
+            state: "new" | "backlog";
+        };
+        TaskUpdate: {
+            title?: string;
+            description?: string;
+            priority?: components["schemas"]["Priority"];
+        };
+        TaskMove: {
+            step_key: components["schemas"]["StepKey"];
+        };
+        TaskRebind: {
+            /**
+             * Format: uuid
+             * @description The new runner. `null` lets the scheduler choose.
+             */
+            runner_id?: string | null;
+        };
+        TaskList: {
+            items: components["schemas"]["TaskSummary"][];
+            next_cursor: string | null;
+        };
+        /**
+         * @description `comment`: written by a person. `result`: the comment of an agent step
+         *     or a check, with its outcome. `response`: the answer of a person on a
+         *     human step, with its outcome. `system`: a note of the server, for
+         *     example a failed run.
+         * @enum {string}
+         */
+        CommentKind: "comment" | "result" | "response" | "system";
+        Comment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            task_id: string;
+            kind: components["schemas"]["CommentKind"];
+            /** @description The person, for `comment` and `response`. */
+            user?: components["schemas"]["User"] | null;
+            step_key?: (string & components["schemas"]["StepKey"]) | null;
+            /** @example Review */
+            step_name?: string | null;
+            /** @example changes_requested */
+            outcome?: string | null;
+            /** Format: uuid */
+            run_id?: string | null;
+            /** @description Markdown. */
+            body: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        CommentCreate: {
+            body: string;
+        };
+        CommentList: {
+            items: components["schemas"]["Comment"][];
+            next_cursor: string | null;
+        };
+        /**
+         * @description `human_step`: read the task for its `pending_request`.
+         *     `needs_attention`: see `task.attention_reason`. `task_approval`: an
+         *     agent created the task.
+         * @enum {string}
+         */
+        InboxReason: "human_step" | "needs_attention" | "task_approval";
+        InboxItem: {
+            task: components["schemas"]["TaskSummary"];
+            project_name: string;
+            reason: components["schemas"]["InboxReason"];
+            human_kind?: (string & components["schemas"]["HumanKind"]) | null;
+            /** Format: date-time */
+            waiting_since: string;
+        };
+        InboxList: {
+            items: components["schemas"]["InboxItem"][];
+            next_cursor: string | null;
+            /** @example 4 */
+            total: number;
+        };
+        /**
+         * @description `lost`: the runner stayed away and did not report the run again.
+         * @example running
+         * @enum {string}
+         */
+        RunState: "starting" | "running" | "succeeded" | "failed" | "stopped" | "lost";
+        /**
+         * @description Why a run failed. `usage_limit` does not count towards the one repeat.
+         * @enum {string}
+         */
+        RunFailure: "exit_code" | "no_result" | "invalid_result" | "timeout" | "usage_limit" | "runner_error";
+        Run: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            session_id: string;
+            /** @example 1 */
+            attempt: number;
+            state: components["schemas"]["RunState"];
+            /** @description The outcome key the agent returned. */
+            outcome?: string | null;
+            failure?: (string & components["schemas"]["RunFailure"]) | null;
+            failure_detail?: string | null;
+            exit_code?: number | null;
+            /** @example 200 */
+            cols: number;
+            /** @example 50 */
+            rows: number;
+            /**
+             * Format: int64
+             * @example 48213
+             */
+            recording_size: number;
+            /** Format: date-time */
+            started_at?: string | null;
+            /** Format: date-time */
+            ended_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description One agent session per task and step. Sessions end when the task is done, canceled or rebound. */
+        Session: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            task_id: string;
+            task_number: number;
+            task_title: string;
+            step_key: components["schemas"]["StepKey"];
+            step_name: string;
+            /** Format: uuid */
+            runner_id: string;
+            /** @example claude-sonnet */
+            agent_profile: string;
+            agent_type: components["schemas"]["AgentType"];
+            model: string;
+            runs: components["schemas"]["Run"][];
+            ended: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SessionList: {
+            items: components["schemas"]["Session"][];
+            next_cursor: string | null;
+        };
+        AgentTypeState: {
+            agent_type: components["schemas"]["AgentType"];
+            /** @description Sum over the connected and enabled runners. */
+            slots: number;
+            running: number;
+        };
+        /** @description No run of this agent type starts on a runner with this account before `paused_until`. */
+        LimitPause: {
+            /** @example personal */
+            account: string;
+            agent_type: components["schemas"]["AgentType"];
+            /** Format: date-time */
+            paused_until: string;
+        };
+        Scheduler: {
+            paused: boolean;
+            agent_types: components["schemas"]["AgentTypeState"][];
+            limit_pauses: components["schemas"]["LimitPause"][];
+            /** @description Tasks that wait for a free slot. */
+            waiting: number;
+        };
+        SchedulerUpdate: {
+            paused: boolean;
+        };
+        PushConfig: {
+            /** @description The VAPID public key, base64url. */
+            public_key: string;
+        };
+        PushKeys: {
+            p256dh: string;
+            auth: string;
+        };
+        PushSubscriptionCreate: {
+            /** Format: uri */
+            endpoint: string;
+            keys: components["schemas"]["PushKeys"];
+            /**
+             * @description The locale of the web app. The service worker uses it for the text and the link.
+             * @example de-DE
+             */
+            locale: string;
+        };
+        PushSubscription: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description The JSON body of a web push. The service worker builds the text from `reason` in the locale of the subscription. */
+        PushPayload: {
+            /** Format: uuid */
+            task_id: string;
+            task_number: number;
+            title: string;
+            reason: components["schemas"]["InboxReason"];
+            locale: string;
+        };
+        Event: {
+            /**
+             * Format: uuid
+             * @description The ID of the object that changed.
+             */
+            id: string;
+            /** Format: uuid */
+            task_id?: string | null;
+            /** Format: uuid */
+            project_id?: string | null;
+        };
+        NewTask: {
+            title: string;
+            description?: string;
+            priority?: components["schemas"]["Priority"];
+        };
+        /**
+         * @description What an agent writes at the end of a step. The server validates it. A
+         *     missing or invalid result fails the run.
+         */
+        AgentResult: {
+            /**
+             * @description One of the outcome keys of the step.
+             * @example changes_requested
+             */
+            outcome: string;
+            /** @description Markdown. Becomes a comment on the task. */
+            comment: string;
+            /** @description Replaces the description of the task, for example with the plan. */
+            description?: string;
+            /** @description Kept for the next `answers` step. Dropped when the next step is another kind. */
+            questions?: components["schemas"]["Question"][];
+            /** @description Tasks to create in the same project. They wait for the approval of a person. */
+            new_tasks?: components["schemas"]["NewTask"][];
+            /**
+             * Format: uri
+             * @description Must be a pull request of the repository of the project, or the result is invalid.
+             */
+            pull_request_url?: string;
+        };
+        RunnerRunReport: {
+            /** Format: uuid */
+            run_id: string;
+            /**
+             * @description `finished`: the runner holds a finished frame the server did not confirm yet.
+             * @enum {string}
+             */
+            state: "running" | "finished";
+        };
+        RunnerHello: {
+            /** @enum {string} */
+            type: "hello";
+            /** @example 1 */
+            protocol: number;
+            /** @example 0.1.0 */
+            version: string;
+            /** @description The agent programs found on the host. */
+            agent_types: components["schemas"]["AgentType"][];
+            problems: string[];
+            runs: components["schemas"]["RunnerRunReport"][];
+            /** @description The checks that are alive on the runner. */
+            checks: string[];
+            /** @description The tasks that have a workspace on the runner. */
+            workspaces: string[];
+        };
+        RunnerRunOffset: {
+            /** Format: uuid */
+            run_id: string;
+            /**
+             * Format: int64
+             * @description The runner sends output from this offset on.
+             */
+            received_offset: number;
+        };
+        RunnerWelcome: {
+            /** @enum {string} */
+            type: "welcome";
+            /** @example 15 */
+            heartbeat_seconds: number;
+            runs: components["schemas"]["RunnerRunOffset"][];
+        };
+        RunnerHeartbeat: {
+            /** @enum {string} */
+            type: "heartbeat";
+        };
+        RunnerStart: {
+            /** @enum {string} */
+            type: "start";
+            /** Format: uuid */
+            run_id: string;
+            /** Format: uuid */
+            session_id: string;
+            /** Format: uuid */
+            task_id: string;
+            task_number: number;
+            step_key: components["schemas"]["StepKey"];
+            /** @description The session ran before on this runner. The agent continues it. */
+            resume: boolean;
+            repository_url: components["schemas"]["RepositoryUrl"];
+            default_branch: string;
+            agent_type: components["schemas"]["AgentType"];
+            model: string;
+            arguments: string[];
+            /** @description The full text of the brief. */
+            brief: string;
+            timeout_seconds: number;
+            /** @example 200 */
+            cols: number;
+            /** @example 50 */
+            rows: number;
+        };
+        RunnerStarted: {
+            /** @enum {string} */
+            type: "started";
+            /** Format: uuid */
+            run_id: string;
+        };
+        RunnerFinished: {
+            /** @enum {string} */
+            type: "finished";
+            /** Format: uuid */
+            run_id: string;
+            /** @description `null` when the agent never started. */
+            exit_code?: number | null;
+            /**
+             * Format: int64
+             * @description The total size of the terminal output.
+             */
+            output_size: number;
+            timed_out?: boolean;
+            /** @description The run ended because of a stop frame. */
+            stopped?: boolean;
+            /** @description The agent stopped at a usage limit. */
+            usage_limit?: boolean;
+            /**
+             * Format: date-time
+             * @description The reset time when the agent told it. Without it the server pauses for one hour.
+             */
+            usage_limit_until?: string | null;
+            /** @description The raw content of the result file. */
+            result?: string | null;
+            /** @description Why the runner could not start or run the agent. */
+            error?: string | null;
+        };
+        RunnerFinishedAck: {
+            /** @enum {string} */
+            type: "finished_ack";
+            /** Format: uuid */
+            run_id: string;
+        };
+        RunnerStop: {
+            /** @enum {string} */
+            type: "stop";
+            /** Format: uuid */
+            run_id: string;
+        };
+        RunnerCheck: {
+            /** @enum {string} */
+            type: "check";
+            /** Format: uuid */
+            check_id: string;
+            /** Format: uuid */
+            task_id: string;
+            action: components["schemas"]["CheckAction"];
+            repository_url: components["schemas"]["RepositoryUrl"];
+            /** Format: uri */
+            pull_request_url: string;
+            timeout_seconds: number;
+        };
+        /**
+         * @description `timeout` and `error` move the task to `needs_attention`.
+         * @enum {string}
+         */
+        RunnerCheckOutcome: "ok" | "failed" | "timeout" | "error";
+        RunnerCheckFinished: {
+            /** @enum {string} */
+            type: "check_finished";
+            /** Format: uuid */
+            check_id: string;
+            outcome: components["schemas"]["RunnerCheckOutcome"];
+            /** @description What failed, for example the names of the red checks. Becomes a comment on the task. */
+            detail?: string;
+        };
+        RunnerCheckCancel: {
+            /** @enum {string} */
+            type: "check_cancel";
+            /** Format: uuid */
+            check_id: string;
+        };
+        RunnerCleanup: {
+            /** @enum {string} */
+            type: "cleanup";
+            /** Format: uuid */
+            task_id: string;
+            task_number: number;
+        };
+        RunnerCleanupFinished: {
+            /** @enum {string} */
+            type: "cleanup_finished";
+            /** Format: uuid */
+            task_id: string;
+        };
+    };
+    responses: {
+        /** @description An error. */
+        Problem: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+    };
+    parameters: {
+        /** @description Page size. */
+        Limit: number;
+        /** @description The `next_cursor` of the page before. */
+        Cursor: string;
+        ProjectId: string;
+        WorkflowId: string;
+        AgentProfileId: string;
+        RunnerId: string;
+        TaskId: string;
+        SessionId: string;
+        RunId: string;
+    };
+    requestBodies: never;
+    headers: never;
+    pathItems: never;
+}
+export type $defs = Record<string, never>;
+export interface operations {
+    startGithubLogin: {
+        parameters: {
+            query?: {
+                return_to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to GitHub. */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    finishGithubLogin: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the web app. */
+            302: {
+                headers: {
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listProjects: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+                archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of projects. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectCreate"];
+            };
+        };
+        responses: {
+            /** @description The project. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectUpdate"];
+            };
+        };
+        responses: {
+            /** @description The project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getProjectBoard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The board. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listWorkflows: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of workflows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowWrite"];
+            };
+        };
+        responses: {
+            /** @description The workflow. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    importWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/yaml": string;
+            };
+        };
+        responses: {
+            /** @description The workflow. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowReplace"];
+            };
+        };
+        responses: {
+            /** @description The workflow. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    exportWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow as YAML. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/yaml": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAgentProfiles: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of agent profiles. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProfileList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createAgentProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentProfileWrite"];
+            };
+        };
+        responses: {
+            /** @description The agent profile. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProfile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAgentProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_profile_id: components["parameters"]["AgentProfileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The agent profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProfile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceAgentProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_profile_id: components["parameters"]["AgentProfileId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentProfileWrite"];
+            };
+        };
+        responses: {
+            /** @description The agent profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProfile"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRunners: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of runners. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createRunner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunnerWrite"];
+            };
+        };
+        responses: {
+            /** @description The runner and its token. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerWithToken"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRunner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runner. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Runner"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceRunner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunnerWrite"];
+            };
+        };
+        responses: {
+            /** @description The runner. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Runner"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    rotateRunnerToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runner and its new token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerWithToken"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listTasks: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+                project_id?: string;
+                /** @description One or more states, comma separated. */
+                state?: components["schemas"]["TaskState"][];
+                step_key?: components["schemas"]["StepKey"];
+                priority?: components["schemas"]["Priority"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskCreate"];
+            };
+        };
+        responses: {
+            /** @description The task. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskUpdate"];
+            };
+        };
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    approveTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    respondToTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HumanResponse"];
+            };
+        };
+        responses: {
+            /** @description The task after the move. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deferTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    activateTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    retryTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    moveTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskMove"];
+            };
+        };
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    rebindTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRebind"];
+            };
+        };
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listComments: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of comments. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentCreate"];
+            };
+        };
+        responses: {
+            /** @description The comment. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comment"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listInbox: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of inbox items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSessions: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+                task_id?: string;
+                runner_id?: string;
+                /** @description Only sessions with a run in state `starting` or `running`. */
+                running?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of sessions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: components["parameters"]["SessionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRunRecording: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                run_id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Terminal bytes. */
+            200: {
+                headers: {
+                    "X-Recording-Size"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    watchRunTerminal: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                run_id: components["parameters"]["RunId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Switching to the websocket protocol. */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getScheduler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scheduler"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateScheduler: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SchedulerUpdate"];
+            };
+        };
+        responses: {
+            /** @description The state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scheduler"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPushConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushConfig"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createPushSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushSubscriptionCreate"];
+            };
+        };
+        responses: {
+            /** @description The subscription. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushSubscription"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deletePushSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                push_subscription_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    watchEvents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["Event"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    connectRunner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Switching to the websocket protocol. */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+}

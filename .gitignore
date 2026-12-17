@@ -2,3 +2,15 @@ __pycache__/
 .ruff_cache/
 /bin/
 /tmp/
+node_modules/
+.nuxt/
+.output/
+.data/
+.nitro/
+.cache/
+dist
+test-results/
+playwright-report/
+coverage/
+.task/
+*.tsbuildinfo

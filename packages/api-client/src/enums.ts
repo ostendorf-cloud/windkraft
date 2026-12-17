@@ -1,0 +1,120 @@
+import type { components } from './schema'
+
+// The value lists of the contract, one source for the whole app. Each list is
+// built from a `Record<Enum, true>`, so a new value in the contract fails the
+// type check until it is added here.
+
+type Schemas = components['schemas']
+
+function listOf<T extends string>(record: Record<T, true>): T[] {
+  return Object.keys(record) as T[]
+}
+
+export const errorCodes = listOf<Schemas['ErrorCode']>({
+  unauthenticated: true,
+  login_not_allowed: true,
+  origin_not_allowed: true,
+  not_found: true,
+  validation_failed: true,
+  conflict: true,
+  invalid_state: true,
+  payload_too_large: true,
+  rate_limited: true,
+  internal: true,
+})
+
+export const taskStates = listOf<Schemas['TaskState']>({
+  backlog: true,
+  new: true,
+  active: true,
+  needs_attention: true,
+  done: true,
+  canceled: true,
+})
+
+export const priorities = listOf<Schemas['Priority']>({
+  urgent: true,
+  high: true,
+  normal: true,
+  low: true,
+})
+
+export const stepStatuses = listOf<Schemas['StepStatus']>({
+  waiting: true,
+  running: true,
+  waiting_for_person: true,
+  checking: true,
+})
+
+export const attentionReasons = listOf<Schemas['AttentionReason']>({
+  run_failed: true,
+  visit_limit: true,
+  step_missing: true,
+  stopped: true,
+  runner_lost: true,
+  check_timeout: true,
+  check_error: true,
+})
+
+export const commentKinds = listOf<Schemas['CommentKind']>({
+  comment: true,
+  result: true,
+  response: true,
+  system: true,
+})
+
+export const inboxReasons = listOf<Schemas['InboxReason']>({
+  human_step: true,
+  needs_attention: true,
+  task_approval: true,
+})
+
+export const runStates = listOf<Schemas['RunState']>({
+  starting: true,
+  running: true,
+  succeeded: true,
+  failed: true,
+  stopped: true,
+  lost: true,
+})
+
+export const runFailures = listOf<Schemas['RunFailure']>({
+  exit_code: true,
+  no_result: true,
+  invalid_result: true,
+  timeout: true,
+  usage_limit: true,
+  runner_error: true,
+})
+
+export const humanKinds = listOf<Schemas['HumanKind']>({
+  approval: true,
+  answers: true,
+  action: true,
+})
+
+export const checkActions = listOf<Schemas['CheckAction']>({
+  wait_for_ci: true,
+  merge_pull_request: true,
+  wait_for_merge: true,
+})
+
+export const stepTypes = listOf<Schemas['StepType']>({
+  agent: true,
+  human: true,
+  check: true,
+  queue: true,
+})
+
+/** The names of the events of `watchEvents`. The contract describes them in text only. */
+export const eventNames = [
+  'task',
+  'comment',
+  'session',
+  'run',
+  'runner',
+  'scheduler',
+  'inbox',
+  'workflow',
+  'project',
+] as const
