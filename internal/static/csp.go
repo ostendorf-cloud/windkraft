@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -57,6 +58,11 @@ func hashInline(doc io.Reader) (inlineHashes, error) {
 			if external || len(bytes.TrimSpace(body)) == 0 {
 				continue
 			}
+			if bytes.ContainsRune(body, '\r') {
+				// A browser turns a carriage return into a line feed before it
+				// hashes the code, so the hash of the raw bytes would not match.
+				return inlineHashes{}, fmt.Errorf("an inline %s contains a carriage return: use line feeds only", tag)
+			}
 			sum := sha256.Sum256(body)
 			source := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 			if tag == "script" {
@@ -106,6 +112,8 @@ func policy(apiOrigin string, h inlineHashes) string {
 		"img-src 'self' data: " + avatarHost,
 		"connect-src " + strings.Join(connect, " "),
 		"font-src 'self'",
+		"worker-src 'self'",
+		"manifest-src 'self'",
 		"object-src 'none'",
 		"frame-ancestors 'none'",
 		"base-uri 'self'",
@@ -130,10 +138,16 @@ func websocketOrigin(origin string) string {
 	return ""
 }
 
+// document is what the server knows about one HTML file from its bytes.
+type document struct {
+	csp  string
+	etag string
+}
+
 // documentPolicies parses every HTML file below the root and returns the
-// policy of each, keyed by its name in the file system.
-func documentPolicies(fsys fs.FS, apiOrigin string) (map[string]string, error) {
-	out := map[string]string{}
+// policy and the content hash of each, keyed by its name in the file system.
+func documentPolicies(fsys fs.FS, apiOrigin string) (map[string]document, error) {
+	out := map[string]document{}
 	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -149,7 +163,8 @@ func documentPolicies(fsys fs.FS, apiOrigin string) (map[string]string, error) {
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
-		out[name] = policy(apiOrigin, hashes)
+		sum := sha256.Sum256(data)
+		out[name] = document{csp: policy(apiOrigin, hashes), etag: hex.EncodeToString(sum[:12])}
 		return nil
 	})
 	if err != nil {

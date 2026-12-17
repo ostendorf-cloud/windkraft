@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Prefix is the prefix of every environment variable of the file server.
@@ -22,6 +23,8 @@ const Prefix = "WINDKRAFT_APP_"
 type Config struct {
 	// ListenAddr is the address the server listens on.
 	ListenAddr string
+	// MetricsAddr is the address of the metrics endpoint.
+	MetricsAddr string
 	// Dir is the directory with the built app.
 	Dir string
 	// APIURL is the public origin of the API, without a trailing slash.
@@ -45,6 +48,11 @@ func Load(lookup Lookup) (Config, error) {
 		Dir:        r.value("DIR", "/public"),
 	}
 	r.checkAddr("LISTEN_ADDR", cfg.ListenAddr)
+	cfg.MetricsAddr = r.value("METRICS_LISTEN_ADDR", ":9091")
+	r.checkAddr("METRICS_LISTEN_ADDR", cfg.MetricsAddr)
+	if cfg.MetricsAddr == cfg.ListenAddr {
+		r.fail("METRICS_LISTEN_ADDR", errors.New("must differ from LISTEN_ADDR"))
+	}
 
 	if raw := r.value("API_URL", ""); raw == "" {
 		r.fail("API_URL", errors.New("is required"))
@@ -86,6 +94,11 @@ func LoadListenAddr(lookup Lookup) (string, error) {
 // ParseOrigin checks that s is an origin like https://api.example.com and
 // returns it in its normal form. A trailing slash is accepted and dropped.
 func ParseOrigin(s string) (string, error) {
+	for _, c := range s {
+		if c == '%' || c > unicode.MaxASCII {
+			return "", fmt.Errorf("%q has a percent escape or a non-ASCII character: write the host in its ASCII (punycode) form", s)
+		}
+	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
 		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil ||

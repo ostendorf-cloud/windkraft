@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -89,12 +90,20 @@ func execute(ctx context.Context, command string) error {
 	if err != nil {
 		return fmt.Errorf("prepare the app: %w", err)
 	}
-	srv := static.NewServer(cfg.ListenAddr, static.Handler(app, cfg, logger))
+	metrics := static.NewMetrics()
+	servers := []*http.Server{static.NewServer(cfg.ListenAddr, static.Handler(app, cfg, logger, metrics))}
+	if cfg.MetricsAddr != "" {
+		servers = append(servers, static.NewMetricsServer(cfg.MetricsAddr, metrics))
+	}
 
 	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", cfg.ListenAddr)
-	if err != nil {
-		return fmt.Errorf("listen on %s: %w", cfg.ListenAddr, err)
+	services := make([]static.Service, 0, len(servers))
+	for _, srv := range servers {
+		ln, err := lc.Listen(ctx, "tcp", srv.Addr)
+		if err != nil {
+			return fmt.Errorf("listen on %s: %w", srv.Addr, err)
+		}
+		services = append(services, static.Service{Server: srv, Listener: ln})
 	}
-	return static.Run(ctx, logger, srv, ln)
+	return static.Run(ctx, logger, services...)
 }

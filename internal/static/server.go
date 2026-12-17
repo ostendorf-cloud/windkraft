@@ -20,8 +20,11 @@ const (
 	ShutdownTimeout = 10 * time.Second
 
 	maxHeaderBytes = 16 << 10
-	headerRequest  = "X-Request-ID"
-	hstsValue      = "max-age=31536000; includeSubDomains"
+	// writeWindow is how long one write may take. Every write that succeeds
+	// moves the deadline, so a slow client that makes progress is not cut.
+	writeWindow   = 15 * time.Second
+	headerRequest = "X-Request-ID"
+	hstsValue     = "max-age=31536000; includeSubDomains"
 )
 
 type ctxKey int
@@ -37,7 +40,7 @@ func loggerFrom(ctx context.Context) *slog.Logger {
 
 // Handler is the whole server: request ID and log line, security headers,
 // method check, health endpoint and the app.
-func Handler(app *App, cfg Config, logger *slog.Logger) http.Handler {
+func Handler(app *App, cfg Config, logger *slog.Logger, metrics *Metrics) http.Handler {
 	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == healthPath {
 			w.Header().Set("Content-Type", "application/json")
@@ -49,7 +52,7 @@ func Handler(app *App, cfg Config, logger *slog.Logger) http.Handler {
 	})
 	h = methodMiddleware(h)
 	h = securityHeaders(h, app.BaseCSP(), cfg.BehindTLSProxy)
-	return observe(h, logger)
+	return observe(h, logger, metrics)
 }
 
 // methodMiddleware answers everything but GET and HEAD with 405.
@@ -83,8 +86,14 @@ func securityHeaders(next http.Handler, csp string, behindTLSProxy bool) http.Ha
 // recorder remembers the status and the size of an answer.
 type recorder struct {
 	http.ResponseWriter
+	rc     *http.ResponseController
 	status int
 	bytes  int
+}
+
+// extendDeadline gives the answer another writeWindow to make progress.
+func (r *recorder) extendDeadline() {
+	_ = r.rc.SetWriteDeadline(time.Now().Add(writeWindow)) // Not every writer supports it.
 }
 
 func (r *recorder) WriteHeader(status int) {
@@ -98,6 +107,7 @@ func (r *recorder) Write(b []byte) (int, error) {
 	if r.status == 0 {
 		r.status = http.StatusOK
 	}
+	r.extendDeadline()
 	n, err := r.ResponseWriter.Write(b)
 	r.bytes += n
 	return n, err
@@ -108,7 +118,7 @@ func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 // observe sets the request ID and writes one log line per request. The probe
 // of the health check logs at debug level.
-func observe(next http.Handler, logger *slog.Logger) http.Handler {
+func observe(next http.Handler, logger *slog.Logger, metrics *Metrics) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		id := r.Header.Get(headerRequest)
@@ -120,11 +130,15 @@ func observe(next http.Handler, logger *slog.Logger) http.Handler {
 		ctx := context.WithValue(r.Context(), keyLogger, reqLogger)
 		r = r.WithContext(ctx)
 
-		rec := &recorder{ResponseWriter: w}
+		rec := &recorder{ResponseWriter: w, rc: http.NewResponseController(w)}
+		rec.extendDeadline()
 		defer func() {
 			status := rec.status
 			if status == 0 {
 				status = http.StatusOK
+			}
+			if metrics != nil {
+				metrics.observe(r.URL.Path, status, time.Since(start))
 			}
 			level := slog.LevelInfo
 			switch {
@@ -175,36 +189,46 @@ func NewServer(addr string, h http.Handler) *http.Server {
 		Handler:           h,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    maxHeaderBytes,
 	}
 }
 
-// Run serves on the listener until ctx ends, then stops accepting and waits
-// for running requests up to ShutdownTimeout. A clean stop returns nil.
-func Run(ctx context.Context, logger *slog.Logger, srv *http.Server, ln net.Listener) error {
-	failed := make(chan error, 1)
-	go func() {
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			failed <- fmt.Errorf("serve: %w", err)
-		}
-	}()
-	logger.InfoContext(ctx, "listening", "addr", ln.Addr().String())
+// Service is a server with the listener it serves on.
+type Service struct {
+	Server   *http.Server
+	Listener net.Listener
+}
 
+// Run serves every service until ctx ends or one fails, then stops accepting
+// and waits for running requests up to ShutdownTimeout. A clean stop returns
+// nil.
+func Run(ctx context.Context, logger *slog.Logger, services ...Service) error {
+	failed := make(chan error, len(services))
+	for _, svc := range services {
+		logger.InfoContext(ctx, "listening", "addr", svc.Listener.Addr().String())
+		go func() {
+			if err := svc.Server.Serve(svc.Listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				failed <- fmt.Errorf("serve %s: %w", svc.Server.Addr, err)
+			}
+		}()
+	}
+
+	var runErr error
 	select {
 	case <-ctx.Done():
 		logger.InfoContext(ctx, "shutting down")
-	case err := <-failed:
-		return err
+	case runErr = <-failed:
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ShutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		_ = srv.Close()
-		return fmt.Errorf("shut down: %w", err)
+	for _, svc := range services {
+		if err := svc.Server.Shutdown(shutdownCtx); err != nil {
+			_ = svc.Server.Close()
+			runErr = errors.Join(runErr, fmt.Errorf("shut down %s: %w", svc.Server.Addr, err))
+		}
 	}
-	return nil
+	return runErr
 }
 
 // Healthcheck calls /healthz of the server that listens on listenAddr. It is

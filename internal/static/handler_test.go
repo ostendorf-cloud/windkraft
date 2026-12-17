@@ -93,7 +93,7 @@ func newHandler(t *testing.T, files map[string]string, mutate func(*static.Confi
 	if err != nil {
 		t.Fatal(err)
 	}
-	return static.Handler(app, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	return static.Handler(app, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), static.NewMetrics())
 }
 
 func do(t *testing.T, h http.Handler, method, target string, header map[string]string) *httptest.ResponseRecorder {
@@ -158,14 +158,17 @@ func TestTraversalIsRefused(t *testing.T) {
 	t.Cleanup(func() { _ = root.Close() })
 	// A symbolic link that leaves the root must not be followed.
 	if err := os.Symlink(outside, filepath.Join(dir, "link.txt")); err != nil {
-		t.Skipf("no symbolic links: %v", err)
+		t.Fatalf("create the symbolic link: %v", err)
+	}
+	if err := os.Symlink(filepath.Dir(outside), filepath.Join(dir, "linkdir")); err != nil {
+		t.Fatalf("create the symbolic link to a directory: %v", err)
 	}
 	cfg := static.Config{APIURL: apiURL}
 	app, err := static.NewApp(root.FS(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := static.Handler(app, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	h := static.Handler(app, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), nil)
 
 	tests := []struct {
 		name   string
@@ -181,6 +184,7 @@ func TestTraversalIsRefused(t *testing.T) {
 		{"nul byte", "/real.txt%00.png", ""},
 		{"dot dot behind a directory", "/_nuxt/../real.txt", "REAL"},
 		{"symbolic link out of the root", "/link.txt", ""},
+		{"file behind a symbolic link to a directory", "/linkdir/outside.txt", ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -359,6 +363,7 @@ func TestContentSecurityPolicy(t *testing.T) {
 			target: "/en-US/login",
 			want: []string{
 				"script-src 'self' " + hashOf(importmap) + " " + hashOf(config) + ";",
+				"worker-src 'self'; manifest-src 'self'",
 				"default-src 'self'",
 				"connect-src 'self' https://api.example.com wss://api.example.com;",
 				"img-src 'self' data: https://avatars.githubusercontent.com;",
@@ -599,7 +604,7 @@ func TestHealthcheckAndShutdown(t *testing.T) {
 	srv := static.NewServer(ln.Addr().String(), h)
 	done := make(chan error, 1)
 	go func() {
-		done <- static.Run(ctx, slog.New(slog.NewJSONHandler(io.Discard, nil)), srv, ln)
+		done <- static.Run(ctx, slog.New(slog.NewJSONHandler(io.Discard, nil)), static.Service{Server: srv, Listener: ln})
 	}()
 
 	if err := static.Healthcheck(ctx, ln.Addr().String()); err != nil {
@@ -625,8 +630,12 @@ func TestServerLimits(t *testing.T) {
 	if srv.MaxHeaderBytes <= 0 || srv.MaxHeaderBytes > 64<<10 {
 		t.Errorf("MaxHeaderBytes = %d", srv.MaxHeaderBytes)
 	}
-	if srv.ReadHeaderTimeout == 0 || srv.ReadTimeout == 0 || srv.WriteTimeout == 0 || srv.IdleTimeout == 0 {
+	if srv.ReadHeaderTimeout == 0 || srv.ReadTimeout == 0 || srv.IdleTimeout == 0 {
 		t.Error("a timeout is not set")
+	}
+	// The write deadline is set per write by the handler, not once per request.
+	if srv.WriteTimeout != 0 {
+		t.Errorf("WriteTimeout = %s, want 0", srv.WriteTimeout)
 	}
 }
 
@@ -637,5 +646,160 @@ func TestBodiesAreIdenticalAcrossReads(t *testing.T) {
 	second := do(t, h, http.MethodGet, "/en-US/login", nil).Body.Bytes()
 	if !bytes.Equal(first, second) {
 		t.Error("a route of the app does not serve the index")
+	}
+}
+
+func TestConfigJSONIsNeverAFile(t *testing.T) {
+	t.Parallel()
+	h := newHandler(t, sampleFiles(), nil)
+	for _, target := range []string{"/config.json", "//config.json", "/./config.json", "/config.json/", "/x/../config.json", "/%2e/config.json"} {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+			rec := do(t, h, http.MethodGet, target, nil)
+			if rec.Code != 200 || strings.Contains(rec.Body.String(), "from-the-directory") ||
+				!strings.Contains(rec.Body.String(), apiURL) {
+				t.Fatalf("got %d %q", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestDocumentETagComesFromContent(t *testing.T) {
+	t.Parallel()
+	etagOf := func(content string, mtime time.Time) string {
+		dir := newDir(t, map[string]string{"index.html": content})
+		if err := os.Chtimes(filepath.Join(dir, "index.html"), mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = root.Close() })
+		cfg := static.Config{APIURL: apiURL}
+		app, err := static.NewApp(root.FS(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := static.Handler(app, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), nil)
+		rec := do(t, h, http.MethodGet, "/", nil)
+		if rec.Header().Get("Last-Modified") != "" {
+			t.Error("a document has a Last-Modified header")
+		}
+		return rec.Header().Get("ETag")
+	}
+	now := time.Now()
+	same := etagOf("<html>a</html>", now)
+	if same == "" || same != etagOf("<html>a</html>", now.Add(-time.Hour)) {
+		t.Error("the ETag depends on the mtime")
+	}
+	if same == etagOf("<html>b</html>", now) {
+		t.Error("the ETag ignores the content")
+	}
+}
+
+func TestCarriageReturnInInlineCodeFailsAtStart(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		html string
+	}{
+		{"script", "<html><script>var a=1;\r\nvar b=2;</script></html>"},
+		{"style", "<html><style>a{}\r\nb{}</style></html>"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := newDir(t, map[string]string{"index.html": "<html></html>", "sub/page.html": tc.html})
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = root.Close() })
+			_, err = static.NewApp(root.FS(), static.Config{APIURL: apiURL})
+			if err == nil || !strings.Contains(err.Error(), "sub/page.html") || !strings.Contains(err.Error(), "carriage return") {
+				t.Fatalf("error = %v", err)
+			}
+		})
+	}
+}
+
+func TestRangeOnAGzipAnswer(t *testing.T) {
+	t.Parallel()
+	h := newHandler(t, sampleFiles(), nil)
+	full := do(t, h, http.MethodGet, "/_nuxt/entry.js", map[string]string{"Accept-Encoding": "gzip"})
+	part := do(t, h, http.MethodGet, "/_nuxt/entry.js", map[string]string{"Accept-Encoding": "gzip", "Range": "bytes=2-9"})
+	if part.Code != http.StatusPartialContent {
+		t.Fatalf("status = %d, want 206", part.Code)
+	}
+	if got := part.Header().Get("Content-Encoding"); got != "gzip" {
+		t.Errorf("Content-Encoding = %q", got)
+	}
+	if diff := cmp.Diff(full.Body.Bytes()[2:10], part.Body.Bytes()); diff != "" {
+		t.Errorf("the range is not a slice of the gzip body (-want +got):\n%s", diff)
+	}
+}
+
+func TestIfNoneMatchAcrossVariants(t *testing.T) {
+	t.Parallel()
+	h := newHandler(t, sampleFiles(), nil)
+	for _, target := range []string{"/_nuxt/entry.js", "/"} {
+		t.Run(target, func(t *testing.T) {
+			t.Parallel()
+			plain := do(t, h, http.MethodGet, target, nil).Header().Get("ETag")
+			zipped := do(t, h, http.MethodGet, target, map[string]string{"Accept-Encoding": "gzip"}).Header().Get("ETag")
+			tests := []struct {
+				name   string
+				etag   string
+				accept string
+				want   int
+			}{
+				{"plain tag, plain request", plain, "", 304},
+				{"gzip tag, gzip request", zipped, "gzip", 304},
+				{"plain tag, gzip request", plain, "gzip", 200},
+				{"gzip tag, plain request", zipped, "", 200},
+			}
+			for _, tc := range tests {
+				rec := do(t, h, http.MethodGet, target, map[string]string{"If-None-Match": tc.etag, "Accept-Encoding": tc.accept})
+				if rec.Code != tc.want {
+					t.Errorf("%s: status = %d, want %d", tc.name, rec.Code, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestMetrics(t *testing.T) {
+	t.Parallel()
+	dir := newDir(t, sampleFiles())
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	cfg := static.Config{APIURL: apiURL}
+	app, err := static.NewApp(root.FS(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	metrics := static.NewMetrics()
+	h := static.Handler(app, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), metrics)
+	for _, target := range []string{"/", "/en-US/login", "/_nuxt/entry.js", "/favicon.ico", "/config.json", "/healthz", "/nope.js", "/a/b/c/d/e"} {
+		do(t, h, http.MethodGet, target, nil)
+	}
+	rec := httptest.NewRecorder()
+	metrics.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := rec.Body.String()
+	for _, want := range []string{
+		`windkraft_app_http_requests_total{kind="index",status="200"} 3`,
+		`windkraft_app_http_requests_total{kind="asset",status="200"} 2`,
+		`windkraft_app_http_requests_total{kind="config",status="200"} 1`,
+		`windkraft_app_http_requests_total{kind="health",status="200"} 1`,
+		`windkraft_app_http_requests_total{kind="not_found",status="404"} 1`,
+		`windkraft_app_http_request_duration_seconds_bucket{kind="index",le="+Inf"} 3`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("metrics lack %q", want)
+		}
 	}
 }

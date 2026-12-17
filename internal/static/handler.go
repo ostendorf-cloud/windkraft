@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -71,11 +72,11 @@ var compressible = map[string]bool{
 
 // App serves the built app and its generated settings.
 type App struct {
-	fsys        fs.FS
-	configBody  []byte
-	configETag  string
-	baseCSP     string
-	documentCSP map[string]string
+	fsys       fs.FS
+	configBody []byte
+	configETag string
+	baseCSP    string
+	documents  map[string]document
 
 	mu   sync.Mutex
 	gzip map[string]gzipEntry
@@ -97,15 +98,19 @@ func NewApp(fsys fs.FS, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	body := []byte(`{"api_url":` + strconv.Quote(cfg.APIURL) + "}\n")
+	body, err := json.Marshal(map[string]string{"api_url": cfg.APIURL})
+	if err != nil {
+		return nil, fmt.Errorf("encode config.json: %w", err)
+	}
+	body = append(body, '\n')
 	sum := sha256.Sum256(body)
 	return &App{
-		fsys:        fsys,
-		configBody:  body,
-		configETag:  `"` + hex.EncodeToString(sum[:8]) + `"`,
-		baseCSP:     policy(cfg.APIURL, inlineHashes{}),
-		documentCSP: policies,
-		gzip:        map[string]gzipEntry{},
+		fsys:       fsys,
+		configBody: body,
+		configETag: `"` + hex.EncodeToString(sum[:8]) + `"`,
+		baseCSP:    policy(cfg.APIURL, inlineHashes{}),
+		documents:  policies,
+		gzip:       map[string]gzipEntry{},
 	}, nil
 }
 
@@ -114,7 +119,7 @@ func (a *App) BaseCSP() string { return a.baseCSP }
 
 // ServeHTTP serves a GET or HEAD request. The caller checks the method.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == configPath {
+	if cleanPath(r.URL.Path) == configPath {
 		a.serveConfig(w, r)
 		return
 	}
@@ -149,6 +154,9 @@ func (a *App) serveConfig(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(a.configBody))
 }
 
+// cleanPath returns the path in its normal form with a leading slash.
+func cleanPath(urlPath string) string { return path.Clean("/" + urlPath) }
+
 // resolve maps a URL path to the name of the file to serve, below the root.
 // A path that is no file and has no extension is a route of the app and gets
 // the index. It reports false for a path that must not be served.
@@ -156,7 +164,7 @@ func (a *App) resolve(urlPath string) (string, bool) {
 	if strings.ContainsAny(urlPath, "\x00\\") {
 		return "", false
 	}
-	name := strings.TrimPrefix(path.Clean("/"+urlPath), "/")
+	name := strings.TrimPrefix(cleanPath(urlPath), "/")
 	if name == "" {
 		return indexName, true
 	}
@@ -208,8 +216,8 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request, name string) err
 	h.Set("Content-Type", contentType)
 	h.Set("Cache-Control", cacheControl(name))
 	if ext == ".html" {
-		if csp, found := a.documentCSP[name]; found {
-			h.Set("Content-Security-Policy", csp)
+		if doc, found := a.documents[name]; found {
+			h.Set("Content-Security-Policy", doc.csp)
 		}
 	}
 	if compressible[ext] {
@@ -239,7 +247,12 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request, name string) err
 	if !info.Mode().IsRegular() {
 		return fs.ErrNotExist
 	}
-	etag := fileETag(info, "")
+	etag := a.fileETag(name, info, "")
+	modTime := info.ModTime()
+	if ext == ".html" {
+		// The content hash is the validator of a document, not its mtime.
+		modTime = time.Time{}
+	}
 
 	if acceptsCoding(accept, "gzip") && compressible[ext] &&
 		info.Size() >= minGzipBytes && info.Size() <= maxGzipBytes {
@@ -249,13 +262,13 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request, name string) err
 		}
 		if body != nil {
 			h.Set(headerEncoding, "gzip")
-			h.Set("ETag", fileETag(info, "-gzip"))
-			http.ServeContent(w, r, name, info.ModTime(), bytes.NewReader(body))
+			h.Set("ETag", a.fileETag(name, info, "-gzip"))
+			http.ServeContent(w, r, name, modTime, bytes.NewReader(body))
 			return nil
 		}
 	}
 	h.Set("ETag", etag)
-	return serveReader(w, r, name, info.ModTime(), f)
+	return serveReader(w, r, name, modTime, f)
 }
 
 // serveEncoded serves a file the build compressed ahead of time. It reports
@@ -274,8 +287,12 @@ func (a *App) serveEncoded(w http.ResponseWriter, r *http.Request, name, encoded
 		return false, nil //nolint:nilerr // A broken companion file falls back to the plain file.
 	}
 	w.Header().Set(headerEncoding, coding)
-	w.Header().Set("ETag", fileETag(info, "-"+coding))
-	return true, serveReader(w, r, name, info.ModTime(), f)
+	w.Header().Set("ETag", a.fileETag(name, info, "-"+coding))
+	modTime := info.ModTime()
+	if _, isDocument := a.documents[name]; isDocument {
+		modTime = time.Time{}
+	}
+	return true, serveReader(w, r, name, modTime, f)
 }
 
 // gzipped returns the gzip form of a file, from memory when the file did not
@@ -331,7 +348,12 @@ func serveReader(w http.ResponseWriter, r *http.Request, name string, modTime ti
 	return nil
 }
 
-func fileETag(info fs.FileInfo, suffix string) string {
+// fileETag is the validator of a file. A document gets the hash of its
+// bytes, any other file its mtime and size.
+func (a *App) fileETag(name string, info fs.FileInfo, suffix string) string {
+	if doc, ok := a.documents[name]; ok {
+		return `"` + doc.etag + suffix + `"`
+	}
 	return fmt.Sprintf(`"%x-%x%s"`, info.ModTime().UnixNano(), info.Size(), suffix)
 }
 
