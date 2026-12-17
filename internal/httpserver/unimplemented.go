@@ -9,17 +9,18 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 )
 
-// Stubs answers every operation of the contract with 501. API embeds it below
-// the handlers of the domains, so a method of a domain hides the stub of its
-// operation. An operation without a handler keeps its stub until its step.
-type Stubs struct {
+// Server implements the operations of the contract that no domain handler
+// takes over. Every one of them answers 501 until a step replaces it. API
+// embeds Server below the handlers of the domains, so a method of a domain
+// hides the stub of its operation. The compiler keeps Server complete.
+type Server struct {
 	unimplemented
 
 	// Auth answers the sign-in operations. Without it they answer 501.
 	Auth *auth.Service
 }
 
-var _ gen.StrictServerInterface = (*Stubs)(nil)
+var _ gen.StrictServerInterface = (*Server)(nil)
 
 // unimplemented answers every operation of the contract with ErrNotImplemented.
 // Server embeds it, so a method on Server hides the one here.

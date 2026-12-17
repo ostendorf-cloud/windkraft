@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package resourcetest
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+)
+
+// base creates a profile, a workflow and returns the workflow.
+func (e *env) base() gen.Workflow {
+	e.t.Helper()
+	e.profile("claude-sonnet")
+	return e.workflow("flow", "claude-sonnet", "plan", "build")
+}
+
+func (e *env) runner(name string) uuid.UUID {
+	e.t.Helper()
+	return decode[gen.RunnerWithToken](e.t, e.do(http.MethodPost, "/runners", runnerBody(name)), http.StatusCreated).Runner.Id
+}
+
+func TestProjectLifecycle(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.base()
+	r1, r2 := e.runner("r1"), e.runner("r2")
+
+	created := decode[gen.Project](t, e.do(http.MethodPost, "/projects", map[string]any{
+		"name": "shop", "repository_url": "git@github.com:example/shop.git", "workflow_id": w.Id, "runner_ids": []uuid.UUID{r1},
+	}), http.StatusCreated)
+	if created.DefaultBranch != "main" || created.Archived || len(created.RunnerIds) != 1 || created.RunnerIds[0] != r1 {
+		t.Fatalf("created = %+v", created)
+	}
+
+	// No runner list means every runner, and the field is an empty list.
+	open := e.project("open", w.Id)
+	if open.RunnerIds == nil || len(open.RunnerIds) != 0 {
+		t.Errorf("runner_ids = %#v", open.RunnerIds)
+	}
+
+	got := decode[gen.Project](t, e.do(http.MethodGet, "/projects/"+created.Id.String(), nil), http.StatusOK)
+	if got.Name != "shop" || len(got.RunnerIds) != 1 {
+		t.Errorf("get = %+v", got)
+	}
+
+	updated := decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+created.Id.String(), map[string]any{
+		"name": "shop-api", "default_branch": "trunk", "runner_ids": []uuid.UUID{r2, r1},
+	}), http.StatusOK)
+	if updated.Name != "shop-api" || updated.DefaultBranch != "trunk" || len(updated.RunnerIds) != 2 || updated.RepositoryUrl != created.RepositoryUrl {
+		t.Errorf("updated = %+v", updated)
+	}
+
+	cleared := decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+created.Id.String(), map[string]any{"runner_ids": []uuid.UUID{}}), http.StatusOK)
+	if len(cleared.RunnerIds) != 0 || cleared.Name != "shop-api" {
+		t.Errorf("cleared = %+v", cleared)
+	}
+}
+
+func TestProjectCreateErrors(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.base()
+	r := e.runner("r")
+	body := func(mutate func(map[string]any)) map[string]any {
+		b := map[string]any{"name": "p", "repository_url": "https://github.com/example/p", "workflow_id": w.Id}
+		mutate(b)
+		return b
+	}
+
+	t.Run("unknown workflow", func(t *testing.T) {
+		p := expectProblem(t, e.do(http.MethodPost, "/projects", body(func(b map[string]any) { b["workflow_id"] = uuid.New() })), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "workflow_id", gen.UnknownWorkflow)
+	})
+	t.Run("unknown runner", func(t *testing.T) {
+		p := expectProblem(t, e.do(http.MethodPost, "/projects", body(func(b map[string]any) { b["runner_ids"] = []uuid.UUID{r, uuid.New()} })), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "runner_ids[1]", gen.UnknownRunner)
+	})
+	t.Run("repeated runner", func(t *testing.T) {
+		p := expectProblem(t, e.do(http.MethodPost, "/projects", body(func(b map[string]any) { b["runner_ids"] = []uuid.UUID{r, r} })), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "runner_ids[1]", gen.NotUnique)
+	})
+	t.Run("bad repository", func(t *testing.T) {
+		p := expectProblem(t, e.do(http.MethodPost, "/projects", body(func(b map[string]any) { b["repository_url"] = "https://example.com/x/y" })), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "repository_url", gen.InvalidFormat)
+	})
+	t.Run("missing name", func(t *testing.T) {
+		p := expectProblem(t, e.do(http.MethodPost, "/projects", body(func(b map[string]any) { delete(b, "name") })), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "name", gen.Required)
+	})
+	t.Run("nothing was created", func(t *testing.T) {
+		list := decode[gen.ProjectList](t, e.do(http.MethodGet, "/projects", nil), http.StatusOK)
+		if len(list.Items) != 0 {
+			t.Errorf("projects = %+v", list.Items)
+		}
+	})
+}
+
+func TestProjectUpdateRules(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.base()
+	p := e.project("shop", w.Id)
+	path := "/projects/" + p.Id.String()
+
+	t.Run("not found", func(t *testing.T) {
+		expectProblem(t, e.do(http.MethodGet, "/projects/"+uuid.NewString(), nil), http.StatusNotFound, gen.NotFound)
+		expectProblem(t, e.do(http.MethodPatch, "/projects/"+uuid.NewString(), map[string]any{"name": "x"}), http.StatusNotFound, gen.NotFound)
+	})
+	t.Run("unknown workflow", func(t *testing.T) {
+		pr := expectProblem(t, e.do(http.MethodPatch, path, map[string]any{"workflow_id": uuid.New()}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, pr, "workflow_id", gen.UnknownWorkflow)
+	})
+
+	task := e.task(p.Id, "active", "build")
+	t.Run("open task blocks archive and repository change", func(t *testing.T) {
+		expectProblem(t, e.do(http.MethodPatch, path, map[string]any{"archived": true}), http.StatusConflict, gen.InvalidState)
+		expectProblem(t, e.do(http.MethodPatch, path, map[string]any{"repository_url": "https://github.com/example/other"}), http.StatusConflict, gen.InvalidState)
+		// The same repository is not a change.
+		decode[gen.Project](t, e.do(http.MethodPatch, path, map[string]any{"repository_url": p.RepositoryUrl, "name": "renamed"}), http.StatusOK)
+	})
+	t.Run("a new workflow moves tasks on missing steps", func(t *testing.T) {
+		other := e.workflow("other", "claude-sonnet", "plan")
+		changed := decode[gen.Project](t, e.do(http.MethodPatch, path, map[string]any{"workflow_id": other.Id}), http.StatusOK)
+		if changed.WorkflowId != other.Id {
+			t.Errorf("workflow = %s", changed.WorkflowId)
+		}
+		var state string
+		if err := e.pool.QueryRow(t.Context(), "SELECT state FROM tasks WHERE id = $1", task).Scan(&state); err != nil || state != "needs_attention" {
+			t.Errorf("task state = %q, %v", state, err)
+		}
+	})
+	t.Run("closed tasks do not block", func(t *testing.T) {
+		e.exec("UPDATE tasks SET state = 'done' WHERE id = $1", task)
+		got := decode[gen.Project](t, e.do(http.MethodPatch, path, map[string]any{"archived": true}), http.StatusOK)
+		if !got.Archived {
+			t.Errorf("project = %+v", got)
+		}
+	})
+	t.Run("a project of the settings cannot be archived", func(t *testing.T) {
+		named := e.project("named", w.Id)
+		decode[gen.Settings](t, e.do(http.MethodPut, "/settings", map[string]any{"suggestion_projects": map[string]any{"tool": named.Id, "prompt": nil, "skill": nil}}), http.StatusOK)
+		expectProblem(t, e.do(http.MethodPatch, "/projects/"+named.Id.String(), map[string]any{"archived": true}), http.StatusConflict, gen.InvalidState)
+	})
+}
+
+func TestProjectListArchivedAndPagination(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.base()
+	for _, n := range []string{"e", "b", "d", "a", "c"} {
+		e.project(n, w.Id)
+	}
+	archived := e.project("z", w.Id)
+	decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+archived.Id.String(), map[string]any{"archived": true}), http.StatusOK)
+
+	names := func(rec *httptest.ResponseRecorder) ([]string, *string) {
+		list := decode[gen.ProjectList](t, rec, http.StatusOK)
+		out := make([]string, 0, len(list.Items))
+		for _, p := range list.Items {
+			out = append(out, p.Name)
+		}
+		return out, list.NextCursor
+	}
+	count, got := pages(t, e, "/projects", names)
+	if count != 3 || !slices.Equal(got, []string{"a", "b", "c", "d", "e"}) {
+		t.Errorf("pages = %d, names = %v", count, got)
+	}
+	all, _ := names(e.do(http.MethodGet, "/projects?archived=true&limit=50", nil))
+	if !slices.Equal(all, []string{"a", "b", "c", "d", "e", "z"}) {
+		t.Errorf("with archived = %v", all)
+	}
+}

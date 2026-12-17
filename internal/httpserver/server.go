@@ -70,7 +70,7 @@ func New(opts Options) (http.Handler, error) {
 		opts.NewID = NewRequestID
 	}
 	if opts.API == nil {
-		opts.API = &Stubs{}
+		opts.API = &Server{}
 	}
 	if opts.Lifecycle == nil {
 		opts.Lifecycle = NewLifecycle()
