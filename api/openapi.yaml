@@ -1,0 +1,2192 @@
+# SPDX-License-Identifier: Elastic-2.0
+openapi: 3.0.3
+info:
+  title: windkraft API
+  version: 1.0.0
+  license:
+    name: Elastic License 2.0
+    url: https://www.elastic.co/licensing/elastic-license
+  description: |
+    The API of the windkraft server. The web app and the runner use it.
+
+    ## Conventions
+
+    - IDs are UUIDv7. Times are RFC 3339 in UTC.
+    - A list takes `limit` and `cursor` and returns `items` and `next_cursor`.
+      `next_cursor` is `null` on the last page.
+    - An error is `application/problem+json` with a stable `code`.
+    - A request body is at most 1 MiB.
+    - A client tolerates unknown fields and unknown enum values.
+    - A person signs in with GitHub and holds a session cookie. A writing
+      request and every websocket upgrade must carry an `Origin` header the
+      server allows, or the answer is `origin_not_allowed`.
+    - A runner authenticates with a bearer token in the `Authorization`
+      header. The token is valid on `/runner/connect` only.
+    - Text of tasks, comments and agent results is untrusted. A client renders
+      it as text or as sanitised Markdown.
+
+    ## Life of a task
+
+    States: `backlog`, `new`, `active`, `needs_attention`, `done`, `canceled`.
+    While `active` a task stands on one step of the workflow of its project.
+
+    | State | Valid actions |
+    |---|---|
+    | `new` with `approval_required` | approve, defer, cancel |
+    | `new` | defer, cancel |
+    | `backlog` | activate, cancel |
+    | `active` | defer, cancel, and respond while `step_status` is `waiting_for_person` |
+    | `needs_attention` | retry, move, rebind, defer, cancel |
+    | `done`, `canceled` | none |
+
+    `Task.actions` lists the actions valid now. An action in another state is
+    answered with `invalid_state`.
+
+    A task a person creates starts by itself. A task an agent creates has
+    `approval_required` and waits in the inbox for `approve`.
+
+    `defer` stops a running run and remembers state and step. `activate`
+    restores them. A step ends with one of its outcomes. The outcome names the
+    next step, `next` for the step after it, or `done`. `next` on the last step
+    is `done`.
+
+    ## Steps
+
+    - `agent`: runs an agent session on the runner of the task. One session per
+      task and step. A task that comes back to a step resumes that session in a
+      new run. A failed run is repeated once. A second failure moves the task to
+      `needs_attention`. A run that ended at a usage limit does not count as a
+      failure and starts again after the pause.
+    - `human`: waits for a person. Outcomes are fixed per kind: `approval` has
+      `approve` and `reject`, `answers` has `answered`, `action` has `done`.
+      `reject` needs a comment.
+    - `check`: a built-in action without an agent, run by the runner of the
+      task. Outcomes are `ok` and `failed`. A timeout or an error moves the task
+      to `needs_attention`.
+    - `queue`: holds tasks. A task leaves by the single outcome of the step when
+      a slot for the next agent step is free on its runner, or on any allowed
+      runner while it is unbound. Order: priority, then tasks that already ran
+      before new ones, then age. A task may enter the workflow at a queue step.
+
+    `max_visits` limits how often a task enters a step. One more entry moves the
+    task to `needs_attention` with the reason `visit_limit`. `step_key` then
+    names the step that could not be entered.
+
+    ## Runners
+
+    A task is bound to one runner from its first agent step. The runner must be
+    on the list of the project, or the list is empty. The server stores no
+    credentials. Git, GitHub and the agent use the logins of the runner host.
+
+    A runner without a heartbeat for 45 seconds is disconnected. After 15
+    minutes its runs are `lost` and their tasks move to `needs_attention` with
+    the reason `runner_lost`. `retry` waits for the bound runner. `rebind` moves
+    the task to another runner: every writing step pushes its branch, the new
+    runner fetches it, and each step starts a fresh session there.
+
+    A usage limit pauses the agent type for every runner with the same
+    `account` until the reset time.
+
+    ## Terminal
+
+    Every run has a terminal of 200 columns and 50 rows. The server keeps at
+    most 50 MiB of output per run and deletes recordings after the configured
+    retention. A recording has no timing.
+
+    ## Not generated
+
+    `watchRunTerminal`, `connectRunner` and `watchEvents` are a websocket, a
+    websocket and an event stream. Server and client implement them by hand.
+servers:
+  - url: /api/v1
+tags:
+  - name: auth
+    description: Sign-in with GitHub and the session.
+  - name: projects
+    description: A project has exactly one repository and one workflow.
+  - name: workflows
+    description: An ordered list of steps a task runs through.
+  - name: agent-profiles
+    description: Which agent and model an agent step runs.
+  - name: runners
+    description: The machines that run agent sessions.
+  - name: tasks
+    description: The work items and the actions on them.
+  - name: inbox
+    description: Everything that waits for a person.
+  - name: sessions
+    description: Agent sessions, their runs and their terminal.
+  - name: scheduler
+    description: State and pause of the scheduler.
+  - name: push
+    description: Web push subscriptions of the browser.
+  - name: events
+    description: Live updates for the web app.
+  - name: runner
+    description: The connection a runner keeps to the server.
+security:
+  - session: []
+
+paths:
+  /auth/github/login:
+    get:
+      tags: [auth]
+      operationId: startGithubLogin
+      summary: Start the sign-in with GitHub
+      description: Redirects the browser to GitHub. `return_to` is a path of the web app, never a full URL.
+      security: []
+      parameters:
+        - name: return_to
+          in: query
+          schema: { type: string, maxLength: 512, pattern: "^/[^/\\\\]", example: /en-US/inbox }
+      responses:
+        "302":
+          description: Redirect to GitHub.
+          headers:
+            Location: { schema: { type: string } }
+        default: { $ref: "#/components/responses/Problem" }
+  /auth/github/callback:
+    get:
+      tags: [auth]
+      operationId: finishGithubLogin
+      summary: Finish the sign-in with GitHub
+      description: |
+        GitHub redirects here. The server checks `state`, reads the GitHub login
+        and accepts it only when it is on the list of allowed logins. It always
+        redirects to the web app: with the session cookie on success, with
+        `?error=<code>` otherwise.
+      security: []
+      parameters:
+        - { name: code, in: query, schema: { type: string, maxLength: 512 } }
+        - { name: state, in: query, schema: { type: string, maxLength: 512 } }
+        - { name: error, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        "302":
+          description: Redirect to the web app.
+          headers:
+            Location: { schema: { type: string } }
+        default: { $ref: "#/components/responses/Problem" }
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: End the session
+      description: Deletes the session on the server and clears the cookie.
+      responses:
+        "204": { description: Signed out. }
+        default: { $ref: "#/components/responses/Problem" }
+  /me:
+    get:
+      tags: [auth]
+      operationId: getMe
+      summary: The signed-in user
+      description: Returns the user of the session. The web app calls it first to learn whether a session exists.
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /projects:
+    get:
+      tags: [projects]
+      operationId: listProjects
+      summary: List projects
+      description: Returns the projects, ordered by name. Archived projects only with `archived=true`.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: archived
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        "200":
+          description: A page of projects.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [projects]
+      operationId: createProject
+      summary: Create a project
+      description: Creates a project with its repository on GitHub.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectCreate" }
+      responses:
+        "201":
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default: { $ref: "#/components/responses/Problem" }
+  /projects/{project_id}:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+    get:
+      tags: [projects]
+      operationId: getProject
+      summary: Get a project
+      description: Returns one project.
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [projects]
+      operationId: updateProject
+      summary: Change a project
+      description: |
+        Changes the given fields. `archived` hides the project and is refused
+        with `invalid_state` while a task of it is not `done` or `canceled`.
+        `repository_url` cannot change while such a task exists. A changed
+        `workflow_id` applies to every task: one that stands on a step key the
+        new workflow lacks moves to `needs_attention`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectUpdate" }
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        default: { $ref: "#/components/responses/Problem" }
+  /projects/{project_id}/board:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+    get:
+      tags: [projects]
+      operationId: getProjectBoard
+      summary: The board of a project
+      description: |
+        Returns one column per fixed state and per step of the workflow, in
+        display order, each with its count and its first 50 tasks. The board is
+        display only.
+      responses:
+        "200":
+          description: The board.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Board" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /workflows:
+    get:
+      tags: [workflows]
+      operationId: listWorkflows
+      summary: List workflows
+      description: Returns the workflows, ordered by name.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of workflows.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [workflows]
+      operationId: createWorkflow
+      summary: Create a workflow
+      description: |
+        Creates a workflow with its steps. The server validates that step keys
+        are unique, that every outcome points at an existing step, `next` or
+        `done`, that every agent profile exists and that the outcomes fit the
+        step type.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowWrite" }
+      responses:
+        "201":
+          description: The workflow.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        default: { $ref: "#/components/responses/Problem" }
+  /workflows/import:
+    post:
+      tags: [workflows]
+      operationId: importWorkflow
+      summary: Import a workflow from YAML
+      description: |
+        Creates a workflow from YAML. The YAML has the shape of `WorkflowWrite`.
+        An agent profile that does not exist is a validation error that names
+        the profile.
+      requestBody:
+        required: true
+        content:
+          application/yaml:
+            schema: { type: string, maxLength: 262144 }
+      responses:
+        "201":
+          description: The workflow.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        default: { $ref: "#/components/responses/Problem" }
+  /workflows/{workflow_id}:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowId" }
+    get:
+      tags: [workflows]
+      operationId: getWorkflow
+      summary: Get a workflow
+      description: Returns one workflow with its steps in order.
+      responses:
+        "200":
+          description: The workflow.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [workflows]
+      operationId: replaceWorkflow
+      summary: Replace a workflow
+      description: |
+        Replaces name and steps. A step keeps its identity through its `key`.
+        A task that stands on a step whose key no longer exists moves to
+        `needs_attention` with the reason `step_missing`. Send the `version` you
+        read. The server answers `conflict` when the workflow changed in
+        between.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowReplace" }
+      responses:
+        "200":
+          description: The workflow.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        default: { $ref: "#/components/responses/Problem" }
+  /workflows/{workflow_id}/export:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowId" }
+    get:
+      tags: [workflows]
+      operationId: exportWorkflow
+      summary: Export a workflow as YAML
+      description: Returns the workflow as YAML in the shape of `WorkflowWrite`, ready for import into another instance.
+      responses:
+        "200":
+          description: The workflow as YAML.
+          content:
+            application/yaml:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /agent-profiles:
+    get:
+      tags: [agent-profiles]
+      operationId: listAgentProfiles
+      summary: List agent profiles
+      description: Returns the agent profiles, ordered by name.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of agent profiles.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentProfileList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [agent-profiles]
+      operationId: createAgentProfile
+      summary: Create an agent profile
+      description: Creates a profile. The name is unique. An agent step names a profile by its name.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentProfileWrite" }
+      responses:
+        "201":
+          description: The agent profile.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentProfile" }
+        default: { $ref: "#/components/responses/Problem" }
+  /agent-profiles/{agent_profile_id}:
+    parameters:
+      - { $ref: "#/components/parameters/AgentProfileId" }
+    get:
+      tags: [agent-profiles]
+      operationId: getAgentProfile
+      summary: Get an agent profile
+      description: Returns one agent profile.
+      responses:
+        "200":
+          description: The agent profile.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentProfile" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [agent-profiles]
+      operationId: replaceAgentProfile
+      summary: Replace an agent profile
+      description: |
+        Replaces the profile. A session keeps the model it started with. The
+        name cannot change while a workflow names it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentProfileWrite" }
+      responses:
+        "200":
+          description: The agent profile.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentProfile" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /runners:
+    get:
+      tags: [runners]
+      operationId: listRunners
+      summary: List runners
+      description: Returns the runners with their connection state, ordered by name.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of runners.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [runners]
+      operationId: createRunner
+      summary: Register a runner
+      description: Creates a runner and returns its token. The token is shown this one time. The server stores only a hash.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RunnerWrite" }
+      responses:
+        "201":
+          description: The runner and its token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerWithToken" }
+        default: { $ref: "#/components/responses/Problem" }
+  /runners/{runner_id}:
+    parameters:
+      - { $ref: "#/components/parameters/RunnerId" }
+    get:
+      tags: [runners]
+      operationId: getRunner
+      summary: Get a runner
+      description: Returns one runner.
+      responses:
+        "200":
+          description: The runner.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Runner" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [runners]
+      operationId: replaceRunner
+      summary: Change a runner
+      description: Changes name, account, capacity and whether the runner takes new work. A disabled runner finishes its running runs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RunnerWrite" }
+      responses:
+        "200":
+          description: The runner.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Runner" }
+        default: { $ref: "#/components/responses/Problem" }
+  /runners/{runner_id}/rotate-token:
+    parameters:
+      - { $ref: "#/components/parameters/RunnerId" }
+    post:
+      tags: [runners]
+      operationId: rotateRunnerToken
+      summary: Replace the token of a runner
+      description: Creates a new token and ends the validity of the old one. The connection of the runner is closed.
+      responses:
+        "200":
+          description: The runner and its new token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerWithToken" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /tasks:
+    get:
+      tags: [tasks]
+      operationId: listTasks
+      summary: List tasks
+      description: Returns tasks in their short form, newest first. All filters combine with and.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: project_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: state
+          in: query
+          description: One or more states, comma separated.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 6
+            items: { $ref: "#/components/schemas/TaskState" }
+        - name: step_key
+          in: query
+          schema: { $ref: "#/components/schemas/StepKey" }
+        - name: priority
+          in: query
+          schema: { $ref: "#/components/schemas/Priority" }
+      responses:
+        "200":
+          description: A page of tasks.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TaskList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [tasks]
+      operationId: createTask
+      summary: Create a task
+      description: |
+        Creates a task in state `new`. The scheduler starts it at
+        `entry_step_key`, or at the first step of the workflow of the project
+        when none is given. Set `state` to `backlog` to park it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskCreate" }
+      responses:
+        "201":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    get:
+      tags: [tasks]
+      operationId: getTask
+      summary: Get a task
+      description: Returns one task with its pending request for a person, when there is one.
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [tasks]
+      operationId: updateTask
+      summary: Change a task
+      description: Changes title, description or priority. The state changes only through the actions.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskUpdate" }
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/approve:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: approveTask
+      summary: Let a task of an agent start
+      description: Valid for a task in `new` with `approval_required`. Clears the flag. The scheduler then starts the task.
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/respond:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: respondToTask
+      summary: Answer the human step a task waits on
+      description: |
+        Valid while the task waits on a human step. `request_id` is the ID of
+        the pending request. Another ID is answered with `conflict`. For the
+        kind `answers` every question needs an answer. The comment and the
+        answers become a comment on the task.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HumanResponse" }
+      responses:
+        "200":
+          description: The task after the move.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/defer:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: deferTask
+      summary: Move a task to the backlog
+      description: Parks the task in `backlog`. A running run is stopped. State and step are remembered. This is also how a person sends a task to the backlog from an approval.
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/activate:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: activateTask
+      summary: Take a task out of the backlog
+      description: Restores the state and the step the task had before `defer`. A step that was running starts a new run.
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/retry:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: retryTask
+      summary: Run the current step again
+      description: Valid in `needs_attention`. Resets the failure count and the visit count of the step and puts the task on it. The run waits for the bound runner.
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/move:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: moveTask
+      summary: Put a task on another step
+      description: Valid in `needs_attention`. Puts the task on the given step and resets the failure count and the visit count of that step.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskMove" }
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/rebind:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: rebindTask
+      summary: Move a task to another runner
+      description: |
+        Valid in `needs_attention`. Ends the sessions of the task and removes
+        the binding. The task returns to its step. The scheduler binds it to the
+        given runner, or to any allowed runner when none is given. The new
+        runner works from the pushed branch.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskRebind" }
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/cancel:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: cancelTask
+      summary: Cancel a task
+      description: Ends the task in `canceled`. A running run is stopped and the workspace on the runner is removed.
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/comments:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    get:
+      tags: [tasks]
+      operationId: listComments
+      summary: List the comments of a task
+      description: Returns comments, oldest first. Results of agent steps, results of checks and answers of a person are comments too.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of comments.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommentList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [tasks]
+      operationId: createComment
+      summary: Comment on a task
+      description: Adds a comment of the signed-in user. The next agent step reads it in its brief.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CommentCreate" }
+      responses:
+        "201":
+          description: The comment.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /inbox:
+    get:
+      tags: [inbox]
+      operationId: listInbox
+      summary: List what waits for a person
+      description: |
+        Returns the tasks that wait on a human step, the tasks in
+        `needs_attention` and the tasks of agents that wait for approval.
+        Highest priority first, then longest waiting. `total` is the number of
+        all items, for the badge.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of inbox items.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InboxList" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /sessions:
+    get:
+      tags: [sessions]
+      operationId: listSessions
+      summary: List sessions
+      description: Returns sessions, most recently active first. A session belongs to one task and one step.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: task_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: runner_id
+          in: query
+          schema: { type: string, format: uuid }
+        - name: running
+          in: query
+          description: Only sessions with a run in state `starting` or `running`.
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: A page of sessions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /sessions/{session_id}:
+    parameters:
+      - { $ref: "#/components/parameters/SessionId" }
+    get:
+      tags: [sessions]
+      operationId: getSession
+      summary: Get a session
+      description: Returns one session with its runs, oldest first.
+      responses:
+        "200":
+          description: The session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        default: { $ref: "#/components/responses/Problem" }
+  /runs/{run_id}/stop:
+    parameters:
+      - { $ref: "#/components/parameters/RunId" }
+    post:
+      tags: [sessions]
+      operationId: stopRun
+      summary: Stop a run
+      description: Stops the agent process of a running run. The task moves to `needs_attention` with the reason `stopped`. The run is not repeated.
+      responses:
+        "200":
+          description: The run.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Run" }
+        default: { $ref: "#/components/responses/Problem" }
+  /runs/{run_id}/recording:
+    parameters:
+      - { $ref: "#/components/parameters/RunId" }
+    get:
+      tags: [sessions]
+      operationId: getRunRecording
+      summary: Read the terminal output of a run
+      description: |
+        Returns the raw terminal bytes the run wrote so far. `offset` skips the
+        bytes a client already has. The header `X-Recording-Size` is the total
+        size. A generated client must read the body as bytes.
+      parameters:
+        - name: offset
+          in: query
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: Terminal bytes.
+          headers:
+            X-Recording-Size: { schema: { type: integer, format: int64 } }
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Problem" }
+  /runs/{run_id}/terminal:
+    parameters:
+      - { $ref: "#/components/parameters/RunId" }
+    get:
+      tags: [sessions]
+      operationId: watchRunTerminal
+      summary: Watch the terminal of a run live
+      description: |
+        A websocket. The upgrade needs the session cookie and an allowed
+        `Origin`. The server sends the recording from `offset` and then every
+        new chunk as a binary frame. It sends the text frame `{"type":"end"}`
+        when the run ended, then closes. The terminal is read only: the server
+        ignores frames of the client.
+      parameters:
+        - name: offset
+          in: query
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+      responses:
+        "101": { description: Switching to the websocket protocol. }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /scheduler:
+    get:
+      tags: [scheduler]
+      operationId: getScheduler
+      summary: State of the scheduler
+      description: Returns whether the scheduler is paused, the slots per agent type and the pauses after a usage limit.
+      responses:
+        "200":
+          description: The state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Scheduler" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [scheduler]
+      operationId: updateScheduler
+      summary: Pause or resume the scheduler
+      description: A paused scheduler starts no new run and no new check. Running ones finish.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SchedulerUpdate" }
+      responses:
+        "200":
+          description: The state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Scheduler" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /push/config:
+    get:
+      tags: [push]
+      operationId: getPushConfig
+      summary: The public key for web push
+      description: Returns the VAPID public key the browser needs to subscribe.
+      responses:
+        "200":
+          description: The key.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PushConfig" }
+        default: { $ref: "#/components/responses/Problem" }
+  /push/subscriptions:
+    post:
+      tags: [push]
+      operationId: createPushSubscription
+      summary: Subscribe this browser to web push
+      description: |
+        Stores the subscription of the browser. The server sends a `PushPayload`
+        for every new inbox item. The same endpoint twice is one subscription.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PushSubscriptionCreate" }
+      responses:
+        "201":
+          description: The subscription.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PushSubscription" }
+        default: { $ref: "#/components/responses/Problem" }
+  /push/subscriptions/{push_subscription_id}:
+    parameters:
+      - name: push_subscription_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    delete:
+      tags: [push]
+      operationId: deletePushSubscription
+      summary: End a web push subscription
+      description: Removes the subscription. A subscription has no history, so it is deleted.
+      responses:
+        "204": { description: Removed. }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /events:
+    get:
+      tags: [events]
+      operationId: watchEvents
+      summary: Live updates
+      description: |
+        A stream of server-sent events. The event name says what changed:
+        `task`, `comment`, `session`, `run`, `runner`, `scheduler`, `inbox`,
+        `workflow`, `project`. The data is an `Event`. The web app then reads
+        the object again. The stream sends a comment line every 20 seconds.
+        After a reconnect the client reads everything again. There is no replay.
+      responses:
+        "200":
+          description: The event stream.
+          content:
+            text/event-stream:
+              schema: { $ref: "#/components/schemas/Event" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /runner/connect:
+    get:
+      tags: [runner]
+      operationId: connectRunner
+      summary: The connection a runner keeps
+      description: |
+        A websocket the runner opens and keeps. A JSON text frame has a `type`
+        and is at most 2 MiB. Terminal output is a binary frame: 16 bytes run
+        ID, 8 bytes offset of the first byte in the output of the run, big
+        endian, then at most 64 KiB of terminal bytes. The runner spools output
+        to disk and sends it in order.
+
+        1. The runner sends `RunnerHello` with the runs, checks and workspaces
+           it has.
+        2. The server answers `RunnerWelcome` with the heartbeat interval and,
+           per live run, the offset it has. A refused runner gets a close frame
+           with code 4001 (disabled), 4002 (protocol too old) or 4003 (replaced
+           by a newer connection).
+        3. The runner sends `RunnerHeartbeat` at the interval.
+
+        Runs: the server sends `RunnerStart`. A start with a known `run_id` is
+        ignored. The runner answers `RunnerStarted`, streams output and ends
+        with `RunnerFinished`, also after a `RunnerStop`. It keeps the finished
+        frame and sends it again after every reconnect until the server
+        confirms with `RunnerFinishedAck`. A run the server believed running
+        and the hello does not list is `lost`.
+
+        Run directory: the runner writes the brief to `brief.md` in a
+        directory of the run outside the worktree and starts the agent in the
+        worktree of the task, on the branch `windkraft/<task number>`. The
+        environment variable `WINDKRAFT_BRIEF_FILE` names the brief,
+        `WINDKRAFT_RESULT_FILE` the file the agent writes its result to: JSON,
+        UTF-8, an `AgentResult`.
+
+        Checks: the server sends `RunnerCheck` and gets `RunnerCheckFinished`.
+        A check takes no slot and is idempotent. The server sends a pending
+        check again when the hello does not list it, and `RunnerCheckCancel` to
+        end one. Before it acts, the runner refuses a pull request that is not
+        in the repository of the start frame.
+
+        Clean-up: the server sends `RunnerCleanup` when a task is done,
+        canceled or rebound, also for a workspace of the hello that belongs to
+        such a task. The runner answers `RunnerCleanupFinished`.
+      security:
+        - runner: []
+      responses:
+        "101": { description: Switching to the websocket protocol. }
+        default: { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-session
+      description: The session cookie set after the sign-in with GitHub.
+    runner:
+      type: http
+      scheme: bearer
+      description: The token of a runner. Valid on `/runner/connect` only.
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      description: Page size.
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: The `next_cursor` of the page before.
+      schema: { type: string, maxLength: 512 }
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    WorkflowId:
+      name: workflow_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    AgentProfileId:
+      name: agent_profile_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RunnerId:
+      name: runner_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TaskId:
+      name: task_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SessionId:
+      name: session_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    RunId:
+      name: run_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    Problem:
+      description: An error.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, example: about:blank }
+        title: { type: string, example: The task does not wait on a human step }
+        status: { type: integer, example: 409 }
+        detail: { type: string }
+        code: { $ref: "#/components/schemas/ErrorCode" }
+        errors:
+          type: array
+          description: The fields that failed validation.
+          items: { $ref: "#/components/schemas/FieldError" }
+    ErrorCode:
+      type: string
+      description: Stable and machine readable. The web app maps it to a message.
+      enum:
+        - unauthenticated
+        - login_not_allowed
+        - origin_not_allowed
+        - not_found
+        - validation_failed
+        - conflict
+        - invalid_state
+        - payload_too_large
+        - rate_limited
+        - internal
+      example: invalid_state
+    FieldError:
+      type: object
+      required: [field, code]
+      properties:
+        field: { type: string, example: "steps[2].outcomes[0].to" }
+        code: { $ref: "#/components/schemas/FieldErrorCode" }
+        detail: { type: string, example: claude-opus }
+    FieldErrorCode:
+      type: string
+      enum:
+        - required
+        - invalid_format
+        - too_long
+        - too_short
+        - out_of_range
+        - not_unique
+        - unknown_step
+        - unknown_agent_profile
+        - unknown_runner
+        - unknown_workflow
+        - reserved_key
+        - outcomes_do_not_fit
+        - not_a_queue_step
+        - not_in_repository
+        - in_use
+      example: unknown_step
+
+    User:
+      type: object
+      required: [id, github_login, avatar_url]
+      properties:
+        id: { type: string, format: uuid }
+        github_login: { type: string, example: octocat }
+        name: { type: string, nullable: true, example: Mona Lisa }
+        avatar_url: { type: string, format: uri }
+
+    Priority:
+      type: string
+      enum: [urgent, high, normal, low]
+      example: normal
+    StepKey:
+      type: string
+      pattern: "^[a-z][a-z0-9_]{0,39}$"
+      description: Stable identity of a step inside its workflow. `next`, `done` and `backlog` are reserved.
+      example: review
+    RepositoryUrl:
+      type: string
+      maxLength: 300
+      pattern: "^(git@github\\.com:|https://github\\.com/)[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+(\\.git)?$"
+      description: A repository on GitHub, in the SSH or the HTTPS form.
+      example: git@github.com:example/shop-api.git
+
+    Project:
+      type: object
+      required: [id, name, repository_url, default_branch, workflow_id, runner_ids, archived, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: shop-api }
+        repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
+        default_branch: { type: string, example: main }
+        workflow_id: { type: string, format: uuid }
+        runner_ids:
+          type: array
+          description: The runners that may work on this project. Empty means every runner.
+          items: { type: string, format: uuid }
+        archived: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ProjectCreate:
+      type: object
+      required: [name, repository_url, workflow_id]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
+        default_branch: { type: string, minLength: 1, maxLength: 200, pattern: "^[A-Za-z0-9._/-]+$", default: main }
+        workflow_id: { type: string, format: uuid }
+        runner_ids:
+          type: array
+          maxItems: 50
+          items: { type: string, format: uuid }
+    ProjectUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
+        default_branch: { type: string, minLength: 1, maxLength: 200, pattern: "^[A-Za-z0-9._/-]+$" }
+        workflow_id: { type: string, format: uuid }
+        runner_ids:
+          type: array
+          maxItems: 50
+          items: { type: string, format: uuid }
+        archived: { type: boolean }
+    ProjectList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Project" }
+        next_cursor: { type: string, nullable: true }
+    BoardColumn:
+      type: object
+      required: [kind, key, count, tasks]
+      properties:
+        kind:
+          type: string
+          description: "`state`: one of the fixed states, `key` is the state. `step`: a step of the workflow, `key` is its key."
+          enum: [state, step]
+        key: { type: string, example: implement }
+        name:
+          type: string
+          nullable: true
+          description: The name of the step. `null` for a state, the web app has the text.
+        step_type:
+          allOf:
+            - { $ref: "#/components/schemas/StepType" }
+          type: string
+          nullable: true
+        count: { type: integer, example: 3 }
+        tasks:
+          type: array
+          description: The first 50, highest priority first.
+          items: { $ref: "#/components/schemas/TaskSummary" }
+    Board:
+      type: object
+      required: [project_id, workflow_id, columns]
+      properties:
+        project_id: { type: string, format: uuid }
+        workflow_id: { type: string, format: uuid }
+        columns:
+          type: array
+          description: "Order: `backlog`, `new`, the steps, `needs_attention`, `done`, `canceled`."
+          items: { $ref: "#/components/schemas/BoardColumn" }
+
+    StepType:
+      type: string
+      description: See "Steps" in the description of the API.
+      enum: [agent, human, check, queue]
+    HumanKind:
+      type: string
+      description: |
+        `approval`: accept or reject with a comment. `answers`: answer the
+        questions of the agent step before. `action`: do something outside and
+        confirm.
+      enum: [approval, answers, action]
+    CheckAction:
+      type: string
+      description: |
+        `wait_for_ci`: waits until the checks of the pull request end.
+        `merge_pull_request`: squash merges the pull request.
+        `wait_for_merge`: waits until somebody merged it.
+      enum: [wait_for_ci, merge_pull_request, wait_for_merge]
+    Outcome:
+      type: object
+      description: Where a task goes when a step ends with this outcome.
+      required: [key, to]
+      properties:
+        key:
+          type: string
+          pattern: "^[a-z][a-z0-9_]{0,39}$"
+          example: changes_requested
+        to:
+          type: string
+          maxLength: 40
+          description: The key of a step, `next` for the step after this one, or `done`.
+          example: implement
+    AgentStep:
+      type: object
+      required: [agent_profile, prompt]
+      properties:
+        agent_profile:
+          type: string
+          maxLength: 60
+          description: The name of an agent profile.
+          example: claude-sonnet
+        prompt:
+          type: string
+          maxLength: 20000
+          description: What the agent does in this step. The server adds the task, the comments and the result contract.
+        timeout_seconds: { type: integer, minimum: 60, maximum: 86400, default: 3600 }
+    HumanStep:
+      type: object
+      required: [kind]
+      properties:
+        kind: { $ref: "#/components/schemas/HumanKind" }
+        instruction:
+          type: string
+          maxLength: 2000
+          description: What the person is asked to do.
+        skip_without_questions:
+          type: boolean
+          default: false
+          description: For the kind `answers`. The step ends at once with `answered` when the step before asked nothing.
+    CheckStep:
+      type: object
+      required: [action]
+      properties:
+        action: { $ref: "#/components/schemas/CheckAction" }
+        timeout_seconds: { type: integer, minimum: 60, maximum: 604800, default: 7200 }
+    Step:
+      type: object
+      required: [key, name, type, outcomes]
+      properties:
+        key: { $ref: "#/components/schemas/StepKey" }
+        name: { type: string, minLength: 1, maxLength: 60, example: Review }
+        type: { $ref: "#/components/schemas/StepType" }
+        agent: { $ref: "#/components/schemas/AgentStep" }
+        human: { $ref: "#/components/schemas/HumanStep" }
+        check: { $ref: "#/components/schemas/CheckStep" }
+        outcomes:
+          type: array
+          description: |
+            The outcomes of the step. An agent step has free keys, and the
+            result of the agent names one. A human step has the keys of its
+            kind. A check step has `ok` and `failed`. A queue step has one
+            outcome.
+          minItems: 1
+          maxItems: 10
+          items: { $ref: "#/components/schemas/Outcome" }
+        max_visits:
+          type: integer
+          minimum: 1
+          maximum: 50
+          nullable: true
+          description: How often a task may enter this step.
+          example: 5
+    Workflow:
+      type: object
+      required: [id, name, version, steps, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: Default }
+        version:
+          type: integer
+          description: Counts up with every change.
+          example: 3
+        steps:
+          type: array
+          items: { $ref: "#/components/schemas/Step" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    WorkflowWrite:
+      type: object
+      required: [name, steps]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: "#/components/schemas/Step" }
+    WorkflowReplace:
+      type: object
+      required: [name, version, steps]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        version:
+          type: integer
+          description: The version that was read.
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: "#/components/schemas/Step" }
+    WorkflowList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Workflow" }
+        next_cursor: { type: string, nullable: true }
+
+    AgentType:
+      type: string
+      description: The agent program a runner starts. More types follow.
+      enum: [claude]
+      example: claude
+    AgentProfile:
+      type: object
+      required: [id, name, agent_type, model, arguments, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, description: Unique., example: claude-sonnet }
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+        model: { type: string, example: sonnet }
+        arguments:
+          type: array
+          description: Extra arguments for the agent program.
+          items: { type: string, maxLength: 200 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AgentProfileWrite:
+      type: object
+      required: [name, agent_type, model]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$" }
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+        model: { type: string, minLength: 1, maxLength: 100 }
+        arguments:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 200 }
+    AgentProfileList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/AgentProfile" }
+        next_cursor: { type: string, nullable: true }
+
+    RunnerCapacity:
+      type: object
+      description: How many runs of one agent type the runner runs at once.
+      required: [agent_type, slots]
+      properties:
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+        slots: { type: integer, minimum: 0, maximum: 50, example: 2 }
+    Runner:
+      type: object
+      required: [id, name, account, enabled, connected, capacity, problems, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: workstation }
+        account:
+          type: string
+          description: A label for the agent login of the host. Runners with the same account share a usage limit.
+          example: personal
+        enabled: { type: boolean }
+        connected: { type: boolean }
+        last_seen_at: { type: string, format: date-time, nullable: true }
+        version: { type: string, nullable: true, example: 0.1.0 }
+        agent_types:
+          type: array
+          description: The agent programs the runner found on its host.
+          items: { $ref: "#/components/schemas/AgentType" }
+        capacity:
+          type: array
+          items: { $ref: "#/components/schemas/RunnerCapacity" }
+        problems:
+          type: array
+          description: What the runner found missing on its host at start, for example the GitHub login.
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    RunnerWrite:
+      type: object
+      required: [name, account, enabled, capacity]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        account: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$" }
+        enabled: { type: boolean }
+        capacity:
+          type: array
+          maxItems: 10
+          items: { $ref: "#/components/schemas/RunnerCapacity" }
+    RunnerWithToken:
+      type: object
+      required: [runner, token]
+      properties:
+        runner: { $ref: "#/components/schemas/Runner" }
+        token:
+          type: string
+          description: Shown once.
+          example: wkr_example_token
+    RunnerList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Runner" }
+        next_cursor: { type: string, nullable: true }
+
+    TaskState:
+      type: string
+      description: See "Life of a task" in the description of the API.
+      enum: [backlog, new, active, needs_attention, done, canceled]
+      example: active
+    StepStatus:
+      type: string
+      description: |
+        What an `active` task does on its step. `waiting`: for a slot or for its
+        runner. `running`: a run is alive, see `current_run_id`.
+        `waiting_for_person`: see `pending_request`. `checking`: a check runs.
+      enum: [waiting, running, waiting_for_person, checking]
+    TaskAction:
+      type: string
+      enum: [approve, respond, defer, activate, retry, move, rebind, cancel]
+    AttentionReason:
+      type: string
+      description: Why a task is in `needs_attention`.
+      enum: [run_failed, visit_limit, step_missing, stopped, runner_lost, check_timeout, check_error]
+    TaskCreator:
+      type: string
+      description: A person or an agent step of another task.
+      enum: [user, agent]
+    Question:
+      type: object
+      required: [id, title, body]
+      properties:
+        id: { type: string, maxLength: 40, pattern: "^[A-Za-z0-9_-]+$", example: q1 }
+        title: { type: string, maxLength: 200, example: Pagination }
+        body: { type: string, maxLength: 4000 }
+        recommended:
+          type: string
+          maxLength: 4000
+          description: The answer the agent recommends.
+    HumanRequest:
+      type: object
+      description: What a human step asks of a person.
+      required: [id, kind, outcomes]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: New every time the task enters the step.
+        kind: { $ref: "#/components/schemas/HumanKind" }
+        instruction: { type: string }
+        questions:
+          type: array
+          items: { $ref: "#/components/schemas/Question" }
+        outcomes:
+          type: array
+          description: The outcome keys the person can choose. Fixed per kind.
+          items: { type: string }
+          example: [approve, reject]
+    Answer:
+      type: object
+      required: [question_id, answer]
+      properties:
+        question_id: { type: string, maxLength: 40 }
+        answer: { type: string, maxLength: 4000 }
+    HumanResponse:
+      type: object
+      required: [request_id, outcome]
+      properties:
+        request_id: { type: string, format: uuid }
+        outcome: { type: string, maxLength: 40, example: approve }
+        comment:
+          type: string
+          maxLength: 20000
+          description: Required for `reject`.
+        answers:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/Answer" }
+    TaskSummary:
+      type: object
+      description: The short form of a task, for lists, the inbox and the board.
+      required: [id, number, project_id, title, priority, state, approval_required, created_by, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        number:
+          type: integer
+          description: Short number for people, unique in the instance.
+          example: 42
+        project_id: { type: string, format: uuid }
+        title: { type: string, example: Add cursor pagination to the order list }
+        priority: { $ref: "#/components/schemas/Priority" }
+        state: { $ref: "#/components/schemas/TaskState" }
+        step_key:
+          allOf:
+            - { $ref: "#/components/schemas/StepKey" }
+          type: string
+          nullable: true
+          description: The step the task stands on, or stood on when it left `active`.
+        step_status:
+          allOf:
+            - { $ref: "#/components/schemas/StepStatus" }
+          type: string
+          nullable: true
+        current_run_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The live run, for the link to the terminal.
+        approval_required:
+          type: boolean
+          description: An agent created the task. It starts after `approve`.
+        attention_reason:
+          allOf:
+            - { $ref: "#/components/schemas/AttentionReason" }
+          type: string
+          nullable: true
+        runner_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The runner the task is bound to.
+        created_by: { $ref: "#/components/schemas/TaskCreator" }
+        updated_at: { type: string, format: date-time }
+    Task:
+      allOf:
+        - { $ref: "#/components/schemas/TaskSummary" }
+        - type: object
+          required: [description, actions, created_at]
+          properties:
+            description:
+              type: string
+              description: Markdown. A plan step replaces it with the plan.
+            entry_step_key:
+              allOf:
+                - { $ref: "#/components/schemas/StepKey" }
+              type: string
+              nullable: true
+              description: Where the task enters the workflow. `null` is the first step.
+            step_entered_at: { type: string, format: date-time, nullable: true }
+            pull_request_url: { type: string, format: uri, nullable: true }
+            attention_detail: { type: string, nullable: true }
+            pending_request:
+              allOf:
+                - { $ref: "#/components/schemas/HumanRequest" }
+              type: object
+              nullable: true
+            actions:
+              type: array
+              description: The actions valid now.
+              items: { $ref: "#/components/schemas/TaskAction" }
+            parent_task_id:
+              type: string
+              format: uuid
+              nullable: true
+              description: The task whose agent step created this one.
+            created_at: { type: string, format: date-time }
+    TaskCreate:
+      type: object
+      required: [project_id, title]
+      properties:
+        project_id: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 100000, default: "" }
+        priority: { $ref: "#/components/schemas/Priority" }
+        entry_step_key:
+          allOf:
+            - { $ref: "#/components/schemas/StepKey" }
+          type: string
+          nullable: true
+          description: Must name a queue step. `null` is the first step.
+        state:
+          type: string
+          enum: [new, backlog]
+          default: new
+    TaskUpdate:
+      type: object
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 100000 }
+        priority: { $ref: "#/components/schemas/Priority" }
+    TaskMove:
+      type: object
+      required: [step_key]
+      properties:
+        step_key: { $ref: "#/components/schemas/StepKey" }
+    TaskRebind:
+      type: object
+      properties:
+        runner_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The new runner. `null` lets the scheduler choose.
+    TaskList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/TaskSummary" }
+        next_cursor: { type: string, nullable: true }
+
+    CommentKind:
+      type: string
+      description: |
+        `comment`: written by a person. `result`: the comment of an agent step
+        or a check, with its outcome. `response`: the answer of a person on a
+        human step, with its outcome. `system`: a note of the server, for
+        example a failed run.
+      enum: [comment, result, response, system]
+    Comment:
+      type: object
+      required: [id, task_id, kind, body, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        task_id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/CommentKind" }
+        user:
+          allOf:
+            - { $ref: "#/components/schemas/User" }
+          type: object
+          nullable: true
+          description: The person, for `comment` and `response`.
+        step_key:
+          allOf:
+            - { $ref: "#/components/schemas/StepKey" }
+          type: string
+          nullable: true
+        step_name: { type: string, nullable: true, example: Review }
+        outcome: { type: string, nullable: true, example: changes_requested }
+        run_id: { type: string, format: uuid, nullable: true }
+        body: { type: string, description: Markdown. }
+        created_at: { type: string, format: date-time }
+    CommentCreate:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 20000 }
+    CommentList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Comment" }
+        next_cursor: { type: string, nullable: true }
+
+    InboxReason:
+      type: string
+      description: |
+        `human_step`: read the task for its `pending_request`.
+        `needs_attention`: see `task.attention_reason`. `task_approval`: an
+        agent created the task.
+      enum: [human_step, needs_attention, task_approval]
+    InboxItem:
+      type: object
+      required: [task, project_name, reason, waiting_since]
+      properties:
+        task: { $ref: "#/components/schemas/TaskSummary" }
+        project_name: { type: string }
+        reason: { $ref: "#/components/schemas/InboxReason" }
+        human_kind:
+          allOf:
+            - { $ref: "#/components/schemas/HumanKind" }
+          type: string
+          nullable: true
+        waiting_since: { type: string, format: date-time }
+    InboxList:
+      type: object
+      required: [items, next_cursor, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/InboxItem" }
+        next_cursor: { type: string, nullable: true }
+        total: { type: integer, example: 4 }
+
+    RunState:
+      type: string
+      description: "`lost`: the runner stayed away and did not report the run again."
+      enum: [starting, running, succeeded, failed, stopped, lost]
+      example: running
+    RunFailure:
+      type: string
+      description: Why a run failed. `usage_limit` does not count towards the one repeat.
+      enum: [exit_code, no_result, invalid_result, timeout, usage_limit, runner_error]
+    Run:
+      type: object
+      required: [id, session_id, attempt, state, cols, rows, recording_size, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        session_id: { type: string, format: uuid }
+        attempt: { type: integer, example: 1 }
+        state: { $ref: "#/components/schemas/RunState" }
+        outcome:
+          type: string
+          nullable: true
+          description: The outcome key the agent returned.
+        failure:
+          allOf:
+            - { $ref: "#/components/schemas/RunFailure" }
+          type: string
+          nullable: true
+        failure_detail: { type: string, nullable: true }
+        exit_code: { type: integer, nullable: true }
+        cols: { type: integer, example: 200 }
+        rows: { type: integer, example: 50 }
+        recording_size: { type: integer, format: int64, example: 48213 }
+        started_at: { type: string, format: date-time, nullable: true }
+        ended_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    Session:
+      type: object
+      description: One agent session per task and step. Sessions end when the task is done, canceled or rebound.
+      required: [id, task_id, task_number, task_title, step_key, step_name, runner_id, agent_profile, agent_type, model, runs, ended, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        task_id: { type: string, format: uuid }
+        task_number: { type: integer }
+        task_title: { type: string }
+        step_key: { $ref: "#/components/schemas/StepKey" }
+        step_name: { type: string }
+        runner_id: { type: string, format: uuid }
+        agent_profile: { type: string, example: claude-sonnet }
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+        model: { type: string }
+        runs:
+          type: array
+          items: { $ref: "#/components/schemas/Run" }
+        ended: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SessionList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Session" }
+        next_cursor: { type: string, nullable: true }
+
+    AgentTypeState:
+      type: object
+      required: [agent_type, slots, running]
+      properties:
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+        slots:
+          type: integer
+          description: Sum over the connected and enabled runners.
+        running: { type: integer }
+    LimitPause:
+      type: object
+      description: No run of this agent type starts on a runner with this account before `paused_until`.
+      required: [account, agent_type, paused_until]
+      properties:
+        account: { type: string, example: personal }
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+        paused_until: { type: string, format: date-time }
+    Scheduler:
+      type: object
+      required: [paused, agent_types, limit_pauses, waiting]
+      properties:
+        paused: { type: boolean }
+        agent_types:
+          type: array
+          items: { $ref: "#/components/schemas/AgentTypeState" }
+        limit_pauses:
+          type: array
+          items: { $ref: "#/components/schemas/LimitPause" }
+        waiting:
+          type: integer
+          description: Tasks that wait for a free slot.
+    SchedulerUpdate:
+      type: object
+      required: [paused]
+      properties:
+        paused: { type: boolean }
+
+    PushConfig:
+      type: object
+      required: [public_key]
+      properties:
+        public_key: { type: string, description: "The VAPID public key, base64url." }
+    PushKeys:
+      type: object
+      required: [p256dh, auth]
+      properties:
+        p256dh: { type: string, maxLength: 200 }
+        auth: { type: string, maxLength: 200 }
+    PushSubscriptionCreate:
+      type: object
+      required: [endpoint, keys, locale]
+      properties:
+        endpoint: { type: string, format: uri, maxLength: 2000, pattern: "^https://" }
+        keys: { $ref: "#/components/schemas/PushKeys" }
+        locale:
+          type: string
+          maxLength: 35
+          pattern: "^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
+          description: The locale of the web app. The service worker uses it for the text and the link.
+          example: de-DE
+    PushSubscription:
+      type: object
+      required: [id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+    PushPayload:
+      type: object
+      description: The JSON body of a web push. The service worker builds the text from `reason` in the locale of the subscription.
+      required: [task_id, task_number, title, reason, locale]
+      properties:
+        task_id: { type: string, format: uuid }
+        task_number: { type: integer }
+        title: { type: string, maxLength: 200 }
+        reason: { $ref: "#/components/schemas/InboxReason" }
+        locale: { type: string }
+
+    Event:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, format: uuid, description: The ID of the object that changed. }
+        task_id: { type: string, format: uuid, nullable: true }
+        project_id: { type: string, format: uuid, nullable: true }
+
+    NewTask:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 20000 }
+        priority: { $ref: "#/components/schemas/Priority" }
+    AgentResult:
+      type: object
+      description: |
+        What an agent writes at the end of a step. The server validates it. A
+        missing or invalid result fails the run.
+      required: [outcome, comment]
+      properties:
+        outcome:
+          type: string
+          maxLength: 40
+          description: One of the outcome keys of the step.
+          example: changes_requested
+        comment:
+          type: string
+          maxLength: 20000
+          description: Markdown. Becomes a comment on the task.
+        description:
+          type: string
+          maxLength: 100000
+          description: Replaces the description of the task, for example with the plan.
+        questions:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/Question" }
+        new_tasks:
+          type: array
+          maxItems: 10
+          description: Tasks to create in the same project. They wait for the approval of a person.
+          items: { $ref: "#/components/schemas/NewTask" }
+        pull_request_url:
+          type: string
+          format: uri
+          maxLength: 300
+          description: Must be a pull request of the repository of the project, or the result is invalid.
+
+    RunnerRunReport:
+      type: object
+      required: [run_id, state]
+      properties:
+        run_id: { type: string, format: uuid }
+        state:
+          type: string
+          description: "`finished`: the runner holds a finished frame the server did not confirm yet."
+          enum: [running, finished]
+    RunnerHello:
+      type: object
+      required: [type, protocol, version, agent_types, problems, runs, checks, workspaces]
+      properties:
+        type: { type: string, enum: [hello] }
+        protocol: { type: integer, example: 1 }
+        version: { type: string, maxLength: 40, example: 0.1.0 }
+        agent_types:
+          type: array
+          maxItems: 20
+          description: The agent programs found on the host.
+          items: { $ref: "#/components/schemas/AgentType" }
+        problems:
+          type: array
+          maxItems: 20
+          items: { type: string, maxLength: 500 }
+        runs:
+          type: array
+          items: { $ref: "#/components/schemas/RunnerRunReport" }
+        checks:
+          type: array
+          description: The checks that are alive on the runner.
+          items: { type: string, format: uuid }
+        workspaces:
+          type: array
+          description: The tasks that have a workspace on the runner.
+          items: { type: string, format: uuid }
+    RunnerRunOffset:
+      type: object
+      required: [run_id, received_offset]
+      properties:
+        run_id: { type: string, format: uuid }
+        received_offset:
+          type: integer
+          format: int64
+          description: The runner sends output from this offset on.
+    RunnerWelcome:
+      type: object
+      required: [type, heartbeat_seconds, runs]
+      properties:
+        type: { type: string, enum: [welcome] }
+        heartbeat_seconds: { type: integer, example: 15 }
+        runs:
+          type: array
+          items: { $ref: "#/components/schemas/RunnerRunOffset" }
+    RunnerHeartbeat:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [heartbeat] }
+    RunnerStart:
+      type: object
+      required: [type, run_id, session_id, task_id, task_number, step_key, resume, repository_url, default_branch, agent_type, model, arguments, brief, timeout_seconds, cols, rows]
+      properties:
+        type: { type: string, enum: [start] }
+        run_id: { type: string, format: uuid }
+        session_id: { type: string, format: uuid }
+        task_id: { type: string, format: uuid }
+        task_number: { type: integer }
+        step_key: { $ref: "#/components/schemas/StepKey" }
+        resume:
+          type: boolean
+          description: The session ran before on this runner. The agent continues it.
+        repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
+        default_branch: { type: string }
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+        model: { type: string }
+        arguments:
+          type: array
+          items: { type: string }
+        brief:
+          type: string
+          description: The full text of the brief.
+        timeout_seconds: { type: integer }
+        cols: { type: integer, example: 200 }
+        rows: { type: integer, example: 50 }
+    RunnerStarted:
+      type: object
+      required: [type, run_id]
+      properties:
+        type: { type: string, enum: [started] }
+        run_id: { type: string, format: uuid }
+    RunnerFinished:
+      type: object
+      required: [type, run_id, output_size]
+      properties:
+        type: { type: string, enum: [finished] }
+        run_id: { type: string, format: uuid }
+        exit_code:
+          type: integer
+          nullable: true
+          description: "`null` when the agent never started."
+        output_size:
+          type: integer
+          format: int64
+          description: The total size of the terminal output. The server asks for missing bytes by reconnect.
+        timed_out: { type: boolean }
+        stopped: { type: boolean, description: The run ended because of a stop frame. }
+        usage_limit:
+          type: boolean
+          description: The agent stopped at a usage limit.
+        usage_limit_until:
+          type: string
+          format: date-time
+          nullable: true
+          description: The reset time when the agent told it. Without it the server pauses for one hour.
+        result:
+          type: string
+          nullable: true
+          maxLength: 1048576
+          description: The raw content of the result file.
+        error:
+          type: string
+          nullable: true
+          maxLength: 4000
+          description: Why the runner could not start or run the agent.
+    RunnerFinishedAck:
+      type: object
+      required: [type, run_id]
+      properties:
+        type: { type: string, enum: [finished_ack] }
+        run_id: { type: string, format: uuid }
+    RunnerStop:
+      type: object
+      required: [type, run_id]
+      properties:
+        type: { type: string, enum: [stop] }
+        run_id: { type: string, format: uuid }
+    RunnerCheck:
+      type: object
+      required: [type, check_id, task_id, action, repository_url, pull_request_url, timeout_seconds]
+      properties:
+        type: { type: string, enum: [check] }
+        check_id: { type: string, format: uuid }
+        task_id: { type: string, format: uuid }
+        action: { $ref: "#/components/schemas/CheckAction" }
+        repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
+        pull_request_url: { type: string, format: uri }
+        timeout_seconds: { type: integer }
+    RunnerCheckOutcome:
+      type: string
+      description: "`timeout` and `error` move the task to `needs_attention`."
+      enum: [ok, failed, timeout, error]
+    RunnerCheckFinished:
+      type: object
+      required: [type, check_id, outcome]
+      properties:
+        type: { type: string, enum: [check_finished] }
+        check_id: { type: string, format: uuid }
+        outcome: { $ref: "#/components/schemas/RunnerCheckOutcome" }
+        detail:
+          type: string
+          maxLength: 20000
+          description: What failed, for example the names of the red checks. Becomes a comment on the task.
+    RunnerCheckCancel:
+      type: object
+      required: [type, check_id]
+      properties:
+        type: { type: string, enum: [check_cancel] }
+        check_id: { type: string, format: uuid }
+    RunnerCleanup:
+      type: object
+      required: [type, task_id, task_number]
+      properties:
+        type: { type: string, enum: [cleanup] }
+        task_id: { type: string, format: uuid }
+        task_number: { type: integer }
+    RunnerCleanupFinished:
+      type: object
+      required: [type, task_id]
+      properties:
+        type: { type: string, enum: [cleanup_finished] }
+        task_id: { type: string, format: uuid }
