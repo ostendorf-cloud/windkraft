@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package runnerhub
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/page"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
+)
+
+// RunStopper stops a run on behalf of a person. The engine implements it:
+// it marks the intent and calls Hub.StopRun.
+type RunStopper interface {
+	StopRunByUser(ctx context.Context, runID uuid.UUID) error
+}
+
+// HandlerOptions are the inputs of the handlers.
+type HandlerOptions struct {
+	Pool *pgxpool.Pool
+	// Store holds the recordings. Without it the recording operations answer 501.
+	Store *Store
+	// Stopper stops runs. Without it stopRun answers 501.
+	Stopper RunStopper
+	// AllowedOrigins are the origins of the web app, for the terminal websocket.
+	AllowedOrigins []string
+	// Shutdown is closed when the server begins to shut down.
+	Shutdown <-chan struct{}
+}
+
+// Handlers implements the session and run operations of the contract and the
+// terminal websocket.
+type Handlers struct {
+	pool     *pgxpool.Pool
+	q        *sqlcgen.Queries
+	store    *Store
+	stopper  RunStopper
+	origins  []string
+	shutdown <-chan struct{}
+}
+
+// NewHandlers builds the handlers.
+func NewHandlers(o HandlerOptions) *Handlers {
+	return &Handlers{
+		pool: o.Pool, q: sqlcgen.New(o.Pool), store: o.Store, stopper: o.Stopper,
+		origins: OriginPatterns(o.AllowedOrigins), shutdown: o.Shutdown,
+	}
+}
+
+func runToAPI(r sqlcgen.Run) gen.Run {
+	var failure *gen.RunFailure
+	if r.Failure != nil {
+		f := gen.RunFailure(*r.Failure)
+		failure = &f
+	}
+	var exit *int
+	if r.ExitCode != nil {
+		e := int(*r.ExitCode)
+		exit = &e
+	}
+	return gen.Run{
+		Id: r.ID, SessionId: r.SessionID, Attempt: int(r.Attempt), State: gen.RunState(r.State),
+		Outcome: r.Outcome, Failure: failure, FailureDetail: r.FailureDetail, ExitCode: exit,
+		Cols: int(r.Cols), Rows: int(r.Rows), RecordingSize: r.RecordingSize,
+		StartedAt: r.StartedAt, EndedAt: r.EndedAt, CreatedAt: r.CreatedAt,
+	}
+}
+
+type sessionRow struct {
+	ID           uuid.UUID
+	TaskID       uuid.UUID
+	TaskNumber   int64
+	TaskTitle    string
+	StepKey      string
+	StepName     string
+	RunnerID     uuid.UUID
+	AgentProfile string
+	AgentType    string
+	Model        string
+	Ended        bool
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+func sessionToAPI(s sessionRow, runs []gen.Run) gen.Session {
+	if runs == nil {
+		runs = []gen.Run{}
+	}
+	return gen.Session{
+		Id: s.ID, TaskId: s.TaskID, TaskNumber: int(s.TaskNumber), TaskTitle: s.TaskTitle,
+		StepKey: s.StepKey, StepName: s.StepName, RunnerId: s.RunnerID, AgentProfile: s.AgentProfile,
+		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Runs: runs, Ended: s.Ended,
+		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
+	}
+}
+
+// runsOf loads the runs of sessions, grouped by session, oldest first.
+func (h *Handlers) runsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]gen.Run, error) {
+	rows, err := h.q.ListRunsOfSessions(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list runs: %w", err)
+	}
+	out := make(map[uuid.UUID][]gen.Run, len(ids))
+	for _, r := range rows {
+		out[r.SessionID] = append(out[r.SessionID], runToAPI(sqlcgen.Run{
+			ID: r.ID, SessionID: r.SessionID, Attempt: r.Attempt, State: r.State, Outcome: r.Outcome,
+			Failure: r.Failure, FailureDetail: r.FailureDetail, ExitCode: r.ExitCode, Cols: r.Cols, Rows: r.Rows,
+			RecordingSize: r.RecordingSize, StartedAt: r.StartedAt, EndedAt: r.EndedAt, CreatedAt: r.CreatedAt,
+		}))
+	}
+	return out, nil
+}
+
+// sessionCursor orders by the time of the last change, newest first: the
+// cursor holds the time and the ID of the last session of a page.
+func sessionCursor(s sqlcgen.ListSessionsRow) page.Cursor {
+	return page.Cursor{Name: s.UpdatedAt.UTC().Format(time.RFC3339Nano), ID: s.ID}
+}
+
+// ListSessions returns a page of sessions, most recently active first.
+func (h *Handlers) ListSessions(ctx context.Context, req gen.ListSessionsRequestObject) (gen.ListSessionsResponseObject, error) {
+	cursor, err := page.Decode(req.Params.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	size := page.Size(req.Params.Limit)
+	p := sqlcgen.ListSessionsParams{PageSize: page.Fetch(size)}
+	if req.Params.Cursor != nil && *req.Params.Cursor != "" {
+		t, err := time.Parse(time.RFC3339Nano, cursor.Name)
+		if err != nil {
+			return nil, problem.Invalid(problem.Field("cursor", gen.InvalidFormat))
+		}
+		p.HasCursor, p.AfterTime, p.AfterID = true, t, cursor.ID
+	}
+	if req.Params.TaskId != nil {
+		p.TaskID = *req.Params.TaskId
+	}
+	if req.Params.RunnerId != nil {
+		p.RunnerID = *req.Params.RunnerId
+	}
+	if req.Params.Running != nil {
+		p.OnlyRunning = *req.Params.Running
+	}
+	rows, err := h.q.ListSessions(ctx, p)
+	if err != nil {
+		return nil, fmt.Errorf("list sessions: %w", err)
+	}
+	rows, next := page.Cut(rows, size, sessionCursor)
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	runs, err := h.runsOf(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]gen.Session, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, sessionToAPI(sessionRow(r), runs[r.ID]))
+	}
+	return gen.ListSessions200JSONResponse{Items: items, NextCursor: next}, nil
+}
+
+// GetSession returns one session with its runs.
+func (h *Handlers) GetSession(ctx context.Context, req gen.GetSessionRequestObject) (gen.GetSessionResponseObject, error) {
+	row, err := h.q.GetSessionWithTask(ctx, req.SessionId)
+	if db.IsNoRows(err) {
+		return nil, problem.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get session: %w", err)
+	}
+	runs, err := h.runsOf(ctx, []uuid.UUID{row.ID})
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetSession200JSONResponse(sessionToAPI(sessionRow(row), runs[row.ID])), nil
+}
+
+func (h *Handlers) getRun(ctx context.Context, id uuid.UUID) (gen.Run, error) {
+	row, err := h.q.GetRun(ctx, id)
+	if db.IsNoRows(err) {
+		return gen.Run{}, problem.ErrNotFound
+	}
+	if err != nil {
+		return gen.Run{}, fmt.Errorf("get run: %w", err)
+	}
+	return runToAPI(sqlcgen.Run{
+		ID: row.ID, SessionID: row.SessionID, Attempt: row.Attempt, State: row.State, Outcome: row.Outcome,
+		Failure: row.Failure, FailureDetail: row.FailureDetail, ExitCode: row.ExitCode, Cols: row.Cols, Rows: row.Rows,
+		RecordingSize: row.RecordingSize, StartedAt: row.StartedAt, EndedAt: row.EndedAt, CreatedAt: row.CreatedAt,
+	}), nil
+}
+
+// StopRun asks the engine to stop a run and returns the run.
+func (h *Handlers) StopRun(ctx context.Context, req gen.StopRunRequestObject) (gen.StopRunResponseObject, error) {
+	if h.stopper == nil {
+		return nil, problem.ErrNotImplemented
+	}
+	if _, err := h.getRun(ctx, req.RunId); err != nil {
+		return nil, err
+	}
+	if err := h.stopper.StopRunByUser(ctx, req.RunId); err != nil {
+		return nil, err
+	}
+	run, err := h.getRun(ctx, req.RunId)
+	if err != nil {
+		return nil, err
+	}
+	return gen.StopRun200JSONResponse(run), nil
+}
+
+// GetRunRecording returns the stored terminal bytes of a run from an offset.
+func (h *Handlers) GetRunRecording(ctx context.Context, req gen.GetRunRecordingRequestObject) (gen.GetRunRecordingResponseObject, error) {
+	if h.store == nil {
+		return nil, problem.ErrNotImplemented
+	}
+	run, err := h.getRun(ctx, req.RunId)
+	if err != nil {
+		return nil, err
+	}
+	var offset int64
+	if req.Params.Offset != nil {
+		offset = *req.Params.Offset
+	}
+	if _, err := h.q.GetRecording(ctx, req.RunId); db.IsNoRows(err) && run.RecordingSize > 0 {
+		return nil, problem.ErrNotFound // The retention deleted it.
+	} else if err != nil && !db.IsNoRows(err) {
+		return nil, fmt.Errorf("get recording: %w", err)
+	}
+	total, err := h.store.Received(req.RunId, run.RecordingSize)
+	if err != nil {
+		return nil, fmt.Errorf("read recording size: %w", err)
+	}
+	body, n, err := h.store.Reader(req.RunId, offset)
+	if err != nil {
+		return nil, fmt.Errorf("open recording: %w", err)
+	}
+	return gen.GetRunRecording200ApplicationoctetStreamResponse{
+		Body: body, ContentLength: n, Headers: gen.GetRunRecording200ResponseHeaders{XRecordingSize: &total},
+	}, nil
+}
