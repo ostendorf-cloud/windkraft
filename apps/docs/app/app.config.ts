@@ -38,23 +38,6 @@ export default defineAppConfig({
         icon: 'lucide:book-open-text',
       },
     ],
-    landing: {
-      headline: 'windkraft',
-      description: {
-        'en-US':
-          'Work on tasks with coding agents, unattended. The documentation for people who run it and use it.',
-        'de-DE':
-          'Aufgaben mit Coding-Agenten bearbeiten, ohne Aufsicht. Die Dokumentation für alle, die windkraft betreiben und nutzen.',
-      },
-      preview: { to: '/getting-started' },
-      actions: [
-        {
-          label: { 'en-US': 'Get started', 'de-DE': 'Erste Schritte' },
-          to: '/getting-started',
-          icon: 'lucide:arrow-right',
-        },
-      ],
-    },
     // No tracking: the page feedback row needs a collector, so it is off.
     feedback: false,
   },

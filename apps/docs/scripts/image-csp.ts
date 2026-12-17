@@ -24,8 +24,6 @@ try {
   page.on('console', (message) => {
     if (message.type() !== 'error') return
     const text = message.text()
-    // A known message of the landing page of the layer. It is no policy problem.
-    if (text.startsWith('Hydration completed but contains mismatches')) return
     problems.push(`console error: ${text}`)
   })
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
@@ -37,6 +35,11 @@ try {
     }
   })
 
+  // The root of each language leads to the first page of Getting started.
+  const roots: Record<string, string> = {
+    '/': '/getting-started/what-is-windkraft',
+    '/de-DE': '/de-DE/getting-started/what-is-windkraft',
+  }
   for (const path of [
     '/',
     '/de-DE',
@@ -49,6 +52,11 @@ try {
     const header = response?.headers()['content-security-policy'] ?? ''
     if (!header.includes("script-src 'self' 'wasm-unsafe-eval' 'sha256-"))
       problems.push(`${path}: the policy has no script hashes`)
+    const target = roots[path]
+    if (target) {
+      await page.waitForURL(`**${target}`, { timeout: 10_000 })
+      await page.waitForLoadState('networkidle')
+    }
   }
 
   // The search runs SQLite as WebAssembly in the page. It has to find a page.
