@@ -133,6 +133,11 @@ tasks:
     cmds:
       - "{{.COMPOSE}} --profile app build server"
 
+  dev:image-githubstub:
+    desc: Build the image of the GitHub stand-in for local sign-in. Not part of image, it never ships
+    cmds:
+      - "{{.COMPOSE}} build github-stub"
+
   dev:
     desc: Backing services and migrations through Compose, the server on the host with reload
     env:
@@ -142,8 +147,16 @@ tasks:
       WINDKRAFT_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
       WINDKRAFT_ALLOWED_HOSTS: localhost,127.0.0.1
       WINDKRAFT_LOG_LEVEL: debug
+      WINDKRAFT_PUBLIC_API_URL: http://localhost:8080
+      WINDKRAFT_INSECURE_COOKIES: "true"
+      WINDKRAFT_ALLOWED_LOGINS: octocat
+      WINDKRAFT_GITHUB_CLIENT_ID: windkraft-local
+      WINDKRAFT_GITHUB_CLIENT_SECRET: windkraft-local-secret
+      WINDKRAFT_GITHUB_AUTHORIZE_URL: http://localhost:8081/login/oauth/authorize
+      WINDKRAFT_GITHUB_TOKEN_URL: http://localhost:8081/login/oauth/access_token
+      WINDKRAFT_GITHUB_USER_URL: http://localhost:8081/user
     cmds:
-      - "{{.COMPOSE}} up --detach postgres"
+      - "{{.COMPOSE}} up --detach --build postgres github-stub"
       - "{{.COMPOSE}} run --rm --build migrate"
       - air
 

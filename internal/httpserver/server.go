@@ -6,12 +6,14 @@ package httpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 )
 
 const (
@@ -41,6 +43,19 @@ type Options struct {
 	NewID func() string
 	// Lifecycle tells the handlers about the shutdown. The default never ends.
 	Lifecycle *Lifecycle
+	// Sessions authenticates the session cookie of every route under
+	// /api/v1 except the login routes and the runner connection. Required.
+	Sessions SessionAuthenticator
+	// RunnerAuth checks the bearer token of the runner connection. Without it a
+	// mounted runner connection answers 401 to every request.
+	RunnerAuth RunnerAuthenticator
+	// LoginLimiter limits the login routes per client address. The default
+	// allows 30 requests per minute.
+	LoginLimiter *auth.Limiter
+	// ClientIPHeader names the header a trusted proxy sets to the address of
+	// the client, for the limit of the login routes. Empty uses the address
+	// of the connection.
+	ClientIPHeader string
 	// BodyReadTimeout is how long a non-streaming request has to send its
 	// body. The default is 30 seconds.
 	BodyReadTimeout time.Duration
@@ -64,6 +79,13 @@ func New(opts Options) (http.Handler, error) {
 		opts.BodyReadTimeout = defaultBodyTimeout
 	}
 
+	if opts.Sessions == nil {
+		return nil, errors.New("httpserver: Sessions is required")
+	}
+	if opts.LoginLimiter == nil {
+		opts.LoginLimiter = auth.NewLimiter(loginRateLimit, loginRateWindow, nil)
+	}
+
 	spec, err := gen.GetSpec()
 	if err != nil {
 		return nil, fmt.Errorf("load the embedded contract: %w", err)
@@ -78,7 +100,7 @@ func New(opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /readyz", readyz(opts.Database, opts.Lifecycle))
 
 	// The strict handler maps every error of an operation to a Problem.
-	si := gen.NewStrictHandlerWithOptions(opts.API, nil, gen.StrictHTTPServerOptions{
+	si := gen.NewStrictHandlerWithOptions(opts.API, []gen.StrictMiddlewareFunc{withRequest}, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestError,
 		ResponseErrorHandlerFunc: WriteProblem,
 	})
@@ -119,6 +141,8 @@ func New(opts Options) (http.Handler, error) {
 		hostMiddleware(opts.AllowedHosts),
 		corsMiddleware(opts.AllowedOrigins),
 		originMiddleware(opts.AllowedOrigins),
+		rateLimitMiddleware(opts.LoginLimiter, opts.ClientIPHeader, route),
+		sessionMiddleware(opts.Sessions, opts.RunnerAuth, route),
 		bodyLimitMiddleware(opts.BodyReadTimeout),
 	), nil
 }

@@ -43,6 +43,13 @@ func TestLoadDefaults(t *testing.T) {
 		MetricsAddr: ":9090",
 		DatabaseURL: "postgres://db:5432/w",
 		LogLevel:    slog.LevelInfo,
+		Auth: config.Auth{ //nolint:gosec // The URLs are public endpoints, not credentials.
+			SessionLifetime:    config.DefaultSessionLifetime,
+			SessionIdleTimeout: config.DefaultSessionIdleTimeout,
+			GitHubAuthorizeURL: "https://github.com/login/oauth/authorize",
+			GitHubTokenURL:     "https://github.com/login/oauth/access_token",
+			GitHubUserURL:      "https://api.github.com/user",
+		},
 	}
 	if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("config mismatch (-want +got):\n%s", diff)
@@ -58,6 +65,10 @@ func TestLoadValues(t *testing.T) {
 	env["WINDKRAFT_ALLOWED_ORIGINS"] = "https://App.Example.com, http://localhost:3000/"
 	env["WINDKRAFT_ALLOWED_HOSTS"] = "API.example.com,localhost:8080"
 	env["WINDKRAFT_LOG_LEVEL"] = "debug"
+	env["WINDKRAFT_GITHUB_CLIENT_ID"] = "client"
+	env["WINDKRAFT_GITHUB_CLIENT_SECRET"] = "secret"
+	env["WINDKRAFT_ALLOWED_LOGINS"] = "Octocat"
+	env["WINDKRAFT_PUBLIC_API_URL"] = "https://api.example.com"
 
 	got, err := config.Load(lookup(env))
 	if err != nil {

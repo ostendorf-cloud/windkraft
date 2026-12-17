@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
@@ -22,7 +23,7 @@ func TestMigrateConnectAndReadyz(t *testing.T) {
 	ctx := t.Context()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 
-	// There are no migrations yet: running them is a no-op that still needs a live database.
+	// Running the migrations twice proves they are safe to repeat.
 	for range 2 {
 		if err := db.Migrate(ctx, url, logger); err != nil {
 			t.Fatalf("Migrate: %v", err)
@@ -35,10 +36,15 @@ func TestMigrateConnectAndReadyz(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
+	sessions, err := auth.New(auth.Options{Origin: "http://localhost:3000", DB: pool})
+	if err != nil {
+		t.Fatalf("auth.New: %v", err)
+	}
 	h, err := httpserver.New(httpserver.Options{
 		Logger:   logger,
 		Metrics:  httpserver.NewMetrics(),
 		Database: pool,
+		Sessions: sessions,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

@@ -99,6 +99,7 @@ def real_steps(compose: str) -> Steps:
         "API_PORT": str(api_port),
         "METRICS_PORT": str(free_port()),
         "POSTGRES_PORT": str(free_port()),
+        "GITHUB_STUB_PORT": str(free_port()),
     }
     ready_url = f"http://127.0.0.1:{api_port}/readyz"
 

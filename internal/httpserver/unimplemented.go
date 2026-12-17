@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 )
 
 // Server implements the operations of the contract. Every operation answers
@@ -13,6 +14,9 @@ import (
 // line below it in unimplemented.go. The compiler keeps Server complete.
 type Server struct {
 	unimplemented
+
+	// Auth answers the sign-in operations. Without it they answer 501.
+	Auth *auth.Service
 }
 
 var _ gen.StrictServerInterface = (*Server)(nil)
@@ -37,23 +41,7 @@ func (unimplemented) ReplaceAgentProfile(context.Context, gen.ReplaceAgentProfil
 	return nil, ErrNotImplemented
 }
 
-func (unimplemented) FinishGithubLogin(context.Context, gen.FinishGithubLoginRequestObject) (gen.FinishGithubLoginResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) StartGithubLogin(context.Context, gen.StartGithubLoginRequestObject) (gen.StartGithubLoginResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) Logout(context.Context, gen.LogoutRequestObject) (gen.LogoutResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
 func (unimplemented) ListInbox(context.Context, gen.ListInboxRequestObject) (gen.ListInboxResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) GetMe(context.Context, gen.GetMeRequestObject) (gen.GetMeResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 

@@ -1,0 +1,318 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package httpserver
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
+)
+
+const (
+	pathLogin    = "GET /api/v1/auth/github/login"
+	pathCallback = "GET /api/v1/auth/github/callback"
+	// patternRunnerConnect is the pattern the websocket of the runner gets
+	// when it is mounted.
+	patternRunnerConnect = "GET " + runnerConnectPath
+
+	// loginRateLimit is the number of requests per minute and client address
+	// the two login routes accept.
+	loginRateLimit  = 30
+	loginRateWindow = time.Minute
+)
+
+// keyRequest holds the request in the context of an operation.
+const keyRequest ctxKey = 100
+
+// ErrUnauthenticated is the answer to a request without a valid session.
+var ErrUnauthenticated = &Error{Code: gen.Unauthenticated, Title: "Sign in to use the API"}
+
+// ErrRateLimited is the answer to a client that sends too many requests.
+var ErrRateLimited = &Error{Code: gen.RateLimited, Title: "Too many requests"}
+
+// SessionAuthenticator finds the user of a session cookie.
+type SessionAuthenticator interface {
+	// Authenticate returns auth.ErrUnauthenticated for a token that is not valid.
+	Authenticate(ctx context.Context, token string) (auth.User, uuid.UUID, error)
+	SessionCookieName() string
+}
+
+// RunnerAuthenticator checks the bearer token of a runner. The route
+// /api/v1/runner/connect is exempt from the session and is guarded by this
+// check alone: when the route is mounted without one, every request to it is
+// answered 401.
+type RunnerAuthenticator interface {
+	// AuthenticateRunner returns auth.ErrUnauthenticated for a token that is not valid.
+	AuthenticateRunner(r *http.Request) error
+}
+
+// exemptFromSession lists the routes that need no session. Everything else
+// under /api/v1 does, also a path no route matches.
+var exemptFromSession = map[string]bool{
+	pathLogin:    true,
+	pathCallback: true,
+}
+
+// protected reports whether a request needs a session or a runner token, by
+// the pattern the router matched.
+func protected(pattern, path string) bool {
+	if pattern == "unmatched" {
+		return strings.HasPrefix(path, apiBasePath+"/")
+	}
+	_, p, _ := strings.Cut(pattern, " ")
+	return strings.HasPrefix(p, apiBasePath+"/")
+}
+
+// sessionMiddleware requires a session for every route under /api/v1 except
+// the list above and the runner connection, and puts the user into the
+// context. The runner connection is checked by runner instead.
+func sessionMiddleware(sessions SessionAuthenticator, runner RunnerAuthenticator, route func(*http.Request) string) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			pattern := route(r)
+			if !protected(pattern, r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			if exemptFromSession[pattern] {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			if pattern == patternRunnerConnect || (pattern == "unmatched" && r.URL.Path == runnerConnectPath) {
+				switch {
+				case runner != nil:
+					if err := runner.AuthenticateRunner(r); err != nil {
+						WriteProblem(w, r, ErrUnauthenticated.WithCause(err))
+						return
+					}
+				case pattern == patternRunnerConnect:
+					// Mounted without a check: fail closed.
+					WriteProblem(w, r, ErrUnauthenticated)
+					return
+				}
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			var token string
+			if c, err := r.Cookie(sessions.SessionCookieName()); err == nil {
+				token = c.Value
+			}
+			user, sessionID, err := sessions.Authenticate(r.Context(), token)
+			switch {
+			case errors.Is(err, auth.ErrUnauthenticated):
+				WriteProblem(w, r, ErrUnauthenticated)
+				return
+			case err != nil:
+				WriteProblem(w, r, ErrInternal.WithCause(err))
+				return
+			}
+			ctx := auth.WithSessionID(auth.WithUser(r.Context(), user), sessionID)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// rateLimitMiddleware limits the two login routes per client address.
+func rateLimitMiddleware(l *auth.Limiter, ipHeader string, route func(*http.Request) string) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if pattern := route(r); pattern == pathLogin || pattern == pathCallback {
+				if ok, wait := l.Allow(clientKey(r, ipHeader)); !ok {
+					e := *ErrRateLimited
+					secs := max(1, int(wait/time.Second)+1)
+					e.Header = http.Header{"Retry-After": {strconv.Itoa(secs)}}
+					WriteProblem(w, r, &e)
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// clientKey names the client of a request. An IPv6 address counts by its /64
+// network, because one host owns a whole network of them. The header of a
+// trusted proxy wins when it is configured and holds an address: the last
+// line and its last entry count, which is the one the proxy added. The header
+// is only safe when the server is reachable through that proxy alone.
+func clientKey(r *http.Request, header string) string {
+	if values := r.Header.Values(header); header != "" && len(values) > 0 {
+		v := values[len(values)-1]
+		if i := strings.LastIndex(v, ","); i >= 0 {
+			v = v[i+1:]
+		}
+		if addr, err := netip.ParseAddr(strings.TrimSpace(v)); err == nil {
+			return networkOf(addr)
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return networkOf(addr)
+	}
+	return host
+}
+
+func networkOf(addr netip.Addr) string {
+	addr = addr.Unmap()
+	if addr.Is6() {
+		if p, err := addr.Prefix(64); err == nil {
+			return p.String()
+		}
+	}
+	return addr.String()
+}
+
+// withRequest hands the request to the operations, which the generated
+// interface does not.
+func withRequest(f gen.StrictHandlerFunc, _ string) gen.StrictHandlerFunc {
+	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return f(context.WithValue(ctx, keyRequest, r), w, r, request)
+	}
+}
+
+func requestFrom(ctx context.Context) *http.Request {
+	r, _ := ctx.Value(keyRequest).(*http.Request)
+	return r
+}
+
+// redirectResponse answers the two login operations: a 302 with cookies.
+type redirectResponse struct {
+	location string
+	cookies  []*http.Cookie
+}
+
+func (p redirectResponse) write(w http.ResponseWriter) error {
+	for _, c := range p.cookies {
+		http.SetCookie(w, c)
+	}
+	w.Header().Set("Location", p.location)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusFound)
+	return nil
+}
+
+func (p redirectResponse) VisitStartGithubLoginResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+
+func (p redirectResponse) VisitFinishGithubLoginResponse(w http.ResponseWriter) error {
+	return p.write(w)
+}
+
+// logoutResponse answers a sign-out: 204 and the cookie removed.
+type logoutResponse struct{ cookie *http.Cookie }
+
+func (p logoutResponse) VisitLogoutResponse(w http.ResponseWriter) error {
+	http.SetCookie(w, p.cookie)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// StartGithubLogin redirects the browser to GitHub.
+func (s Server) StartGithubLogin(ctx context.Context, req gen.StartGithubLoginRequestObject) (gen.StartGithubLoginResponseObject, error) {
+	if s.Auth == nil {
+		return nil, ErrNotImplemented
+	}
+	var returnTo string
+	if req.Params.ReturnTo != nil {
+		returnTo = *req.Params.ReturnTo
+	}
+	if _, err := auth.CleanReturnTo(returnTo); err != nil {
+		e := *ErrValidation
+		e.Fields = []gen.FieldError{{Field: "return_to", Code: gen.InvalidFormat}}
+		return nil, &e
+	}
+	res, err := s.Auth.StartLogin(ctx, returnTo)
+	if err != nil {
+		return nil, ErrInternal.WithCause(err)
+	}
+	return redirectResponse{location: res.Location, cookies: []*http.Cookie{res.Cookie}}, nil
+}
+
+// FinishGithubLogin completes the sign-in. Every outcome is a redirect to the
+// web app, never an error page of the API.
+func (s Server) FinishGithubLogin(ctx context.Context, req gen.FinishGithubLoginRequestObject) (gen.FinishGithubLoginResponseObject, error) {
+	if s.Auth == nil {
+		return nil, ErrNotImplemented
+	}
+	in := auth.FinishInput{
+		Code:          deref(req.Params.Code),
+		State:         deref(req.Params.State),
+		ProviderError: deref(req.Params.Error),
+	}
+	if r := requestFrom(ctx); r != nil {
+		if in.State != "" {
+			if c, err := r.Cookie(s.Auth.LoginCookieName(in.State)); err == nil {
+				in.LoginCookie = c.Value
+			}
+		}
+		if c, err := r.Cookie(s.Auth.SessionCookieName()); err == nil {
+			in.SessionToken = c.Value
+		}
+	}
+	res := s.Auth.FinishLogin(ctx, in)
+	if res.Code != "" {
+		// The reason and the cause hold no secret and no login name.
+		lvl := slog.LevelWarn
+		if res.Code == auth.CodeInternal {
+			lvl = slog.LevelError
+		}
+		attrs := []any{"code", res.Code, "reason", res.Reason}
+		if res.Err != nil {
+			attrs = append(attrs, "error", res.Err.Error())
+		}
+		loggerFrom(ctx).Log(ctx, lvl, "sign-in failed", attrs...)
+	}
+	return redirectResponse{location: res.Location, cookies: res.Cookies}, nil
+}
+
+// Logout deletes the session and clears the cookie.
+func (s Server) Logout(ctx context.Context, _ gen.LogoutRequestObject) (gen.LogoutResponseObject, error) {
+	if s.Auth == nil {
+		return nil, ErrNotImplemented
+	}
+	id, ok := auth.SessionIDFrom(ctx)
+	if !ok {
+		return nil, ErrUnauthenticated
+	}
+	if err := s.Auth.Logout(ctx, id); err != nil {
+		return nil, ErrInternal.WithCause(err)
+	}
+	return logoutResponse{cookie: s.Auth.ClearSessionCookie()}, nil
+}
+
+// GetMe returns the user of the session.
+func (s Server) GetMe(ctx context.Context, _ gen.GetMeRequestObject) (gen.GetMeResponseObject, error) {
+	if s.Auth == nil {
+		return nil, ErrNotImplemented
+	}
+	u, ok := auth.UserFrom(ctx)
+	if !ok {
+		return nil, ErrUnauthenticated
+	}
+	return gen.GetMe200JSONResponse{Id: u.ID, GithubLogin: u.Login, Name: u.Name, AvatarUrl: u.AvatarURL}, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

@@ -12,7 +12,9 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
@@ -23,6 +25,9 @@ var (
 	version  = "dev"
 	revision = "unknown"
 )
+
+// cleanupInterval is how often expired sessions and sign-ins are deleted.
+const cleanupInterval = 10 * time.Minute
 
 const usage = "usage: server <serve|migrate|healthcheck|version>"
 
@@ -97,6 +102,11 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	}
 	defer pool.Close()
 
+	authService, err := auth.New(auth.Options{Config: cfg.Auth, Origin: cfg.AllowedOrigins[0], DB: pool, Logger: logger})
+	if err != nil {
+		return fmt.Errorf("build the sign-in: %w", err)
+	}
+
 	metrics := httpserver.NewMetrics()
 	lifecycle := httpserver.NewLifecycle()
 	handler, err := httpserver.New(httpserver.Options{
@@ -106,6 +116,9 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 		AllowedOrigins: cfg.AllowedOrigins,
 		AllowedHosts:   cfg.AllowedHosts,
 		Lifecycle:      lifecycle,
+		API:            httpserver.Server{Auth: authService},
+		Sessions:       authService,
+		ClientIPHeader: cfg.Auth.ClientIPHeader,
 	})
 	if err != nil {
 		return fmt.Errorf("build the handler: %w", err)
@@ -120,6 +133,18 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 		_ = api.Listener.Close()
 		return err
 	}
+
+	// The clean-up of expired sessions runs until the shutdown begins.
+	cleanupCtx, stopCleanup := context.WithCancel(ctx)
+	cleanupDone := make(chan struct{})
+	go func() {
+		defer close(cleanupDone)
+		authService.RunCleanup(cleanupCtx, cleanupInterval)
+	}()
+	defer func() {
+		stopCleanup()
+		<-cleanupDone
+	}()
 
 	err = httpserver.Run(ctx, logger, httpserver.ShutdownTimeout, cfg.ShutdownDrainDelay, lifecycle, api, metricsServer)
 	if err != nil && !errors.Is(err, context.Canceled) {
