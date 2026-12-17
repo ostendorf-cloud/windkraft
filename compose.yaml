@@ -60,7 +60,7 @@ services:
     image: windkraft-githubstub:local
     build: *stub-build
     environment:
-      GITHUBSTUB_LISTEN_ADDR: ":8081"
+      GITHUBSTUB_LISTEN_ADDR: "0.0.0.0:8081"
       GITHUBSTUB_CLIENT_ID: windkraft-local
       GITHUBSTUB_CLIENT_SECRET: windkraft-local-secret
       GITHUBSTUB_REDIRECT_URI: http://localhost:${API_PORT:-8080}/api/v1/auth/github/callback

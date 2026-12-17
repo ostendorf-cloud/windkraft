@@ -127,15 +127,14 @@ tasks:
     desc: Build every container image through Compose
     deps:
       - image:api
-      - image:githubstub
 
   image:api:
     desc: Build the image of the server
     cmds:
       - "{{.COMPOSE}} --profile app build server"
 
-  image:githubstub:
-    desc: Build the image of the GitHub stand-in for local sign-in
+  dev:image-githubstub:
+    desc: Build the image of the GitHub stand-in for local sign-in. Not part of image, it never ships
     cmds:
       - "{{.COMPOSE}} build github-stub"
 
