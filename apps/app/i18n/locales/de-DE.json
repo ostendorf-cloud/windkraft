@@ -34,6 +34,12 @@
     "text": "Melde dich mit deinem GitHub-Konto an, um windkraft zu nutzen.",
     "button": "Mit GitHub anmelden"
   },
+  "legal": {
+    "label": "Rechtliches",
+    "imprint": "Impressum",
+    "privacy": "Datenschutz",
+    "newTab": "(öffnet in einem neuen Tab)"
+  },
   "states": {
     "loading": "Wird geladen",
     "loadMore": "Mehr laden",

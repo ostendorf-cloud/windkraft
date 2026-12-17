@@ -17,6 +17,42 @@ test.describe('without a session', () => {
     await expect(page.getByRole('button', { name: 'Mit GitHub anmelden' })).toBeVisible()
   })
 
+  test('the login page has no imprint and no privacy link when the settings name none', async ({ page }) => {
+    await page.goto('/en-US/login')
+    await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Legal' })).toHaveCount(0)
+  })
+
+  for (const [locale, nav, imprint, privacy] of [
+    ['en-US', 'Legal', 'Imprint', 'Privacy policy'],
+    ['de-DE', 'Rechtliches', 'Impressum', 'Datenschutz'],
+  ] as const) {
+    test(`the login page links the imprint and the privacy policy in ${locale}`, async ({ page }) => {
+      await page.route('**/config.json', (route) =>
+        route.fulfill({
+          json: {
+            api_url: apiOrigin,
+            imprint_url: 'https://legal.example.test/imprint',
+            privacy_url: 'https://legal.example.test/privacy',
+          },
+        }),
+      )
+      await page.goto(`/${locale}/login`)
+      const links = page.getByRole('navigation', { name: nav })
+      for (const [name, href] of [
+        [imprint, 'https://legal.example.test/imprint'],
+        [privacy, 'https://legal.example.test/privacy'],
+      ] as const) {
+        const link = links.getByRole('link', { name })
+        await expect(link).toHaveAttribute('href', href)
+        await expect(link).toHaveAttribute('target', '_blank')
+        await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+      }
+      const result = await new AxeBuilder({ page }).analyze()
+      expect(result.violations.map((v) => v.id)).toEqual([])
+    })
+  }
+
   test('the error of a failed sign-in shows on the login page, from any path', async ({ page }) => {
     await page.goto('/en-US/tasks?error=login_not_allowed')
     await expect(page.getByRole('alert')).toHaveText('This GitHub account is not allowed to sign in.')
@@ -46,6 +82,25 @@ test.describe('without a session', () => {
 test.describe('with a session', () => {
   test.beforeEach(async ({ context }) => {
     await signIn(context)
+  })
+
+  test('the shell links the imprint and the privacy policy only when they are set', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Legal' })).toHaveCount(0)
+
+    await page.route('**/config.json', (route) =>
+      route.fulfill({
+        json: { api_url: apiOrigin, imprint_url: 'https://legal.example.test/imprint' },
+      }),
+    )
+    await page.goto('/en-US/tasks')
+    const legal = page.getByRole('navigation', { name: 'Legal' })
+    await expect(legal.getByRole('link', { name: 'Imprint' })).toHaveAttribute(
+      'href',
+      'https://legal.example.test/imprint',
+    )
+    await expect(legal.getByRole('link', { name: 'Privacy policy' })).toHaveCount(0)
   })
 
   test('the task list shows the tasks, the suggestion marker and the shortcut', async ({ page }) => {
