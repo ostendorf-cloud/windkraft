@@ -80,6 +80,12 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 // APIOption changes the API NewAPI builds.
 type APIOption func(*API)
 
+// WithRunnerHub gives the runner handlers the hub: it tells which runners are
+// connected and ends the connection of a runner whose token was rotated.
+func WithRunnerHub(h runners.Hub) APIOption {
+	return func(a *API) { a.SetHub(h) }
+}
+
 // WithPush replaces the push handlers, which are off by default, with a
 // service that has the VAPID keys.
 func WithPush(s *push.Service) APIOption {

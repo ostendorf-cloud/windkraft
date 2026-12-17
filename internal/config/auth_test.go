@@ -18,6 +18,7 @@ func authEnv() map[string]string {
 	env := validEnv()
 	env["WINDKRAFT_ALLOWED_ORIGINS"] = "https://app.example.com"
 	env["WINDKRAFT_ALLOWED_HOSTS"] = "api.example.com"
+	env["WINDKRAFT_DATA_DIR"] = "/var/lib/windkraft"
 	env["WINDKRAFT_GITHUB_CLIENT_ID"] = "Iv1.abc"
 	env["WINDKRAFT_GITHUB_CLIENT_SECRET"] = "s3cret"
 	env["WINDKRAFT_ALLOWED_LOGINS"] = "Octocat, hubot,octocat"

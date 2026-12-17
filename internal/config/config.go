@@ -148,6 +148,9 @@ func (c Config) ValidateServe() error {
 	if len(c.AllowedHosts) == 0 {
 		errs = append(errs, fmt.Errorf("%sALLOWED_HOSTS: at least one host is required", Prefix))
 	}
+	if c.Recordings.DataDir == "" {
+		errs = append(errs, fmt.Errorf("%sDATA_DIR: is required", Prefix))
+	}
 	errs = append(errs, c.Auth.validateServe()...)
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("invalid configuration: %w", err)

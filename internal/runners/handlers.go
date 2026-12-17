@@ -15,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
@@ -25,8 +26,30 @@ import (
 type Handlers struct {
 	pool *pgxpool.Pool
 	bus  events.Bus
+	hub  Hub
 	// newToken makes a token and its hash.
 	newToken func() (string, []byte, error)
+}
+
+// Hub is what the handlers need of the runner hub: which runners are connected
+// and a way to end a connection. A nil hub means no runner is ever connected.
+type Hub interface {
+	Connected() []engine.ConnectedRunner
+	Drop(runnerID uuid.UUID)
+}
+
+// SetHub sets the runner hub. Call it before the handlers serve.
+func (h *Handlers) SetHub(hub Hub) { h.hub = hub }
+
+// connected reports which runners have a live connection.
+func (h *Handlers) connected() map[uuid.UUID]bool {
+	out := map[uuid.UUID]bool{}
+	if h.hub != nil {
+		for _, c := range h.hub.Connected() {
+			out[c.ID] = true
+		}
+	}
+	return out
 }
 
 // NewHandlers returns the handlers on a pool.
@@ -37,7 +60,7 @@ func NewHandlers(pool *pgxpool.Pool, bus events.Bus) *Handlers {
 	return &Handlers{pool: pool, bus: bus, newToken: token.Generate}
 }
 
-func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity) gen.Runner {
+func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connected bool) gen.Runner {
 	types := make([]gen.AgentType, 0, len(r.AgentTypes))
 	for _, t := range r.AgentTypes {
 		types = append(types, gen.AgentType(t))
@@ -52,8 +75,7 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity) gen.Run
 	}
 	return gen.Runner{
 		Id: r.ID, Name: r.Name, Account: r.Account, Enabled: r.Enabled,
-		// The connection is a later step: no runner is connected yet.
-		Connected: false, LastSeenAt: r.LastSeenAt, Version: r.Version,
+		Connected: connected, LastSeenAt: r.LastSeenAt, Version: r.Version,
 		AgentTypes: &types, Capacity: capacity, Problems: problems,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
@@ -128,7 +150,7 @@ func (r rotatedWithToken) VisitRotateRunnerTokenResponse(w http.ResponseWriter) 
 }
 
 // read loads one runner with its capacities through the view without the hash.
-func read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Runner, error) {
+func (h *Handlers) read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Runner, error) {
 	row, err := q.GetRunner(ctx, id)
 	if db.IsNoRows(err) {
 		return gen.Runner{}, problem.ErrNotFound
@@ -140,7 +162,7 @@ func read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Runner, er
 	if err != nil {
 		return gen.Runner{}, err
 	}
-	return toAPI(row, caps[id]), nil
+	return toAPI(row, caps[id], h.connected()[id]), nil
 }
 
 // ListRunners returns a page of runners ordered by name.
@@ -166,8 +188,9 @@ func (h *Handlers) ListRunners(ctx context.Context, req gen.ListRunnersRequestOb
 		return nil, err
 	}
 	items := make([]gen.Runner, 0, len(rows))
+	live := h.connected()
 	for _, r := range rows {
-		items = append(items, toAPI(r, caps[r.ID]))
+		items = append(items, toAPI(r, caps[r.ID], live[r.ID]))
 	}
 	return gen.ListRunners200JSONResponse{Items: items, NextCursor: next}, nil
 }
@@ -192,7 +215,7 @@ func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequest
 		if err := writeCapacities(ctx, q, id, req.Body.Capacity); err != nil {
 			return err
 		}
-		out, err = read(ctx, q, id)
+		out, err = h.read(ctx, q, id)
 		return err
 	})
 	if err != nil {
@@ -204,7 +227,7 @@ func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequest
 
 // GetRunner returns one runner.
 func (h *Handlers) GetRunner(ctx context.Context, req gen.GetRunnerRequestObject) (gen.GetRunnerResponseObject, error) {
-	out, err := read(ctx, sqlcgen.New(h.pool), req.RunnerId)
+	out, err := h.read(ctx, sqlcgen.New(h.pool), req.RunnerId)
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +253,7 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 		if err := writeCapacities(ctx, q, id, req.Body.Capacity); err != nil {
 			return err
 		}
-		out, err = read(ctx, q, id)
+		out, err = h.read(ctx, q, id)
 		return err
 	})
 	if err != nil {
@@ -254,11 +277,14 @@ func (h *Handlers) RotateRunnerToken(ctx context.Context, req gen.RotateRunnerTo
 	if err != nil {
 		return nil, fmt.Errorf("set runner token: %w", err)
 	}
-	out, err := read(ctx, q, id)
+	out, err := h.read(ctx, q, id)
 	if err != nil {
 		return nil, err
 	}
-	// Closing the open connection of the runner follows with the connection.
+	// The runner connects again with the new token and is refused with the old one.
+	if h.hub != nil {
+		h.hub.Drop(id)
+	}
 	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: out.Id})
 	return rotatedWithToken{gen.RotateRunnerToken200JSONResponse{Runner: out, Token: tok}}, nil
 }

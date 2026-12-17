@@ -1,0 +1,513 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+//go:build e2e
+
+package e2e
+
+import (
+	"bufio"
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+const (
+	pullRequest = "https://github.com/example/shop/pull/7"
+
+	questionsResult = `{"outcome":"questions","comment":"One question.","questions":[{"id":"q1","title":"Paging","body":"Which kind?","recommended":"cursor"}]}`
+	planResult      = `{"outcome":"planned","comment":"Plan ready.","description":"## Plan\n\n1. Add the cursor."}`
+	openedResult    = `{"outcome":"opened","comment":"Opened.","pull_request_url":"` + pullRequest + `"}`
+)
+
+// events collects the names of the events of the stream.
+type events struct {
+	mu   sync.Mutex
+	seen map[string]int
+}
+
+func (e *events) has(kind string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.seen[kind] > 0
+}
+
+// watchEvents opens the event stream of the API and collects event names.
+func (w *world) watchEvents() *events {
+	w.t.Helper()
+	ev := &events{seen: map[string]int{}}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(w.t.Context()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.base()+"/events", nil)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	req.Header.Set("Origin", origin)
+	req.AddCookie(&http.Cookie{Name: "__Host-session", Value: "test"}) //nolint:gosec // A test cookie.
+	resp, err := http.DefaultClient.Do(req)                            //nolint:bodyclose // The reader goroutine closes the body.
+	if err != nil {
+		cancel()
+		w.t.Fatalf("open the event stream: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		cancel()
+		w.t.Fatalf("event stream status = %d", resp.StatusCode)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() { _ = resp.Body.Close() }()
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			if kind, ok := strings.CutPrefix(sc.Text(), "event: "); ok {
+				ev.mu.Lock()
+				ev.seen[kind]++
+				ev.mu.Unlock()
+			}
+		}
+	}()
+	w.t.Cleanup(func() { cancel(); <-done })
+	return ev
+}
+
+type sessionRow struct {
+	id   uuid.UUID
+	step string
+	runs []gen.Run
+}
+
+func (w *world) sessions(task uuid.UUID) []gen.Session {
+	w.t.Helper()
+	return get[gen.SessionList](w, "/sessions?limit=100&task_id="+task.String()).Items
+}
+
+func (w *world) comments(task uuid.UUID) []gen.Comment {
+	w.t.Helper()
+	return get[gen.CommentList](w, "/tasks/"+task.String()+"/comments").Items
+}
+
+func kinds(list []gen.Comment) map[string]bool {
+	out := map[string]bool{}
+	for _, c := range list {
+		out[string(c.Kind)] = true
+	}
+	return out
+}
+
+func (w *world) respond(task gen.Task, body map[string]any) gen.Task {
+	w.t.Helper()
+	if task.PendingRequest == nil {
+		w.t.Fatalf("the task waits on no request: %+v", task)
+	}
+	body["request_id"] = task.PendingRequest.Id
+	return post[gen.Task](w, "/tasks/"+task.Id.String()+"/respond", body, http.StatusOK)
+}
+
+var sessionArg = regexp.MustCompile(`--session (\S+)`)
+
+// recording reads the recording of a run through the API and through the
+// terminal websocket and checks they agree.
+func (w *world) recording(run uuid.UUID) string {
+	w.t.Helper()
+	status, data := w.do(http.MethodGet, "/runs/"+run.String()+"/recording", nil)
+	if status != http.StatusOK {
+		w.t.Fatalf("recording = %d: %s", status, data)
+	}
+	ws, resp, err := websocket.Dial(w.t.Context(), "ws://"+w.addr+"/api/v1/runs/"+run.String()+"/terminal", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Cookie": {"__Host-session=test"}, "Origin": {origin}},
+	})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		w.t.Fatalf("open the terminal: %v", err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	var streamed []byte
+	for {
+		ctx, cancel := context.WithTimeout(w.t.Context(), 20*time.Second)
+		typ, frame, err := ws.Read(ctx)
+		cancel()
+		if err != nil {
+			w.t.Fatalf("read the terminal: %v", err)
+		}
+		if typ == websocket.MessageText {
+			if string(frame) != `{"type":"end"}` {
+				w.t.Fatalf("text frame %q", frame)
+			}
+			break
+		}
+		streamed = append(streamed, frame...)
+	}
+	if string(streamed) != string(data) {
+		w.t.Errorf("the terminal and the recording differ: %d and %d bytes", len(streamed), len(data))
+	}
+	return string(data)
+}
+
+func TestDefaultWorkflowOfAPerson(t *testing.T) {
+	w := newWorld(t, 2)
+	ev := w.watchEvents()
+	w.script(
+		ok(questionsResult), ok(planResult),
+		ok(result("implemented", "Built it.")), ok(result("changes_requested", "Fix the cursor.")),
+		ok(result("implemented", "Fixed it.")), ok(result("approved", "Fine.")),
+		ok(result("approved", "No findings.")), ok(openedResult),
+	)
+
+	task := w.newTask("Add cursor pagination")
+	if task.State != gen.TaskState("new") || task.CreatedBy != gen.TaskCreator("user") {
+		t.Fatalf("created = %+v", task)
+	}
+
+	// The research step asks a question: the task waits for a person.
+	got := w.waitAt(task.Id, "active", "answers", "waiting_for_person")
+	if got.PendingRequest == nil || got.PendingRequest.Kind != gen.Answers || got.PendingRequest.Questions == nil || len(*got.PendingRequest.Questions) != 1 {
+		t.Fatalf("pending = %+v", got.PendingRequest)
+	}
+	if got.RunnerId == nil || *got.RunnerId != w.runner.Id {
+		t.Errorf("the task is not bound to the runner: %+v", got.RunnerId)
+	}
+	inbox := get[gen.InboxList](w, "/inbox")
+	if inbox.Total != 1 || inbox.Items[0].Reason != gen.InboxReasonHumanStep {
+		t.Errorf("inbox = %+v", inbox)
+	}
+	if first := w.brief(1); !strings.Contains(first, "Add cursor pagination") || !strings.Contains(first, "Default branch: main. Task branch: windkraft/1.") {
+		t.Errorf("the brief of the research run lacks the task:\n%s", first)
+	}
+
+	// The recording of the first run is readable through the API and the terminal.
+	sessions := w.sessions(task.Id)
+	if len(sessions) != 1 || len(sessions[0].Runs) != 1 || sessions[0].Runs[0].State != gen.RunState("succeeded") {
+		t.Fatalf("sessions = %+v", sessions)
+	}
+	if rec := w.recording(sessions[0].Runs[0].Id); !strings.Contains(rec, "agent start") || !strings.Contains(rec, "--resume=false") {
+		t.Errorf("the recording does not show the agent: %q", rec)
+	}
+
+	// A person comments, then answers.
+	post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "Use ids."}, http.StatusCreated)
+	w.respond(got, map[string]any{"outcome": "answered", "comment": "Thanks.", "answers": []map[string]any{{"question_id": "q1", "answer": "cursor"}}})
+
+	// The plan waits for the approval, and its text became the description.
+	got = w.waitAt(task.Id, "active", "plan_approval", "waiting_for_person")
+	if got.Description != "## Plan\n\n1. Add the cursor." {
+		t.Errorf("description = %q", got.Description)
+	}
+	if brief := w.brief(2); !strings.Contains(brief, "Paging") || !strings.Contains(brief, "cursor") || !strings.Contains(brief, "Use ids.") {
+		t.Errorf("the brief of the plan lacks the question, the answer or the comment:\n%s", brief)
+	}
+	w.respond(got, map[string]any{"outcome": "approve"})
+
+	// The rest runs without a person: implement, review with one round of
+	// changes, implement again, review, security, the pull request, CI and merge.
+	got = w.waitState(task.Id, "done")
+	if got.PullRequestUrl == nil || *got.PullRequestUrl != pullRequest || got.CurrentRunId != nil || len(got.Actions) != 0 {
+		t.Errorf("done = %+v", got)
+	}
+	if n := w.starts(); n != 8 {
+		t.Fatalf("agent starts = %d, want 8", n)
+	}
+
+	// The second implement run resumed the session of the first.
+	first, second := w.args(3), w.args(5)
+	if !strings.Contains(first, "--resume=false") || !strings.Contains(second, "--resume=true") ||
+		sessionArg.FindString(first) != sessionArg.FindString(second) || sessionArg.FindString(first) == "" {
+		t.Errorf("implement runs: %q and %q", first, second)
+	}
+	if brief := w.brief(5); !strings.Contains(brief, "You continue your earlier session") || !strings.Contains(brief, "Fix the cursor.") {
+		t.Errorf("the brief of the second implement run:\n%s", brief)
+	}
+	var implement gen.Session
+	for _, s := range w.sessions(task.Id) {
+		if s.StepKey == "implement" {
+			implement = s
+		}
+	}
+	if len(implement.Runs) != 2 || implement.Runs[0].Attempt != 1 || implement.Runs[1].Attempt != 2 {
+		t.Errorf("implement session = %+v", implement)
+	}
+
+	// Comments of every kind a happy run makes.
+	k := kinds(w.comments(task.Id))
+	for _, want := range []string{"comment", "result", "response"} {
+		if !k[want] {
+			t.Errorf("no comment of kind %s: %v", want, k)
+		}
+	}
+
+	// The branch of the task is on the remote, the checks ran through gh, and
+	// the workspace is gone.
+	if !w.branchOnRemote(got.Number) {
+		t.Errorf("the branch windkraft/%d is not on the remote", got.Number)
+	}
+	calls := w.ghCalls()
+	for _, want := range []string{`"pr","checks"`, `"pr","merge"`, "--squash"} {
+		if !strings.Contains(calls, want) {
+			t.Errorf("gh was not called with %q:\n%s", want, calls)
+		}
+	}
+	w.eventually("the workspace is removed", func() bool { return !slices.Contains(w.run.ws.Tasks(), task.Id) })
+	var live int
+	if err := w.pool.QueryRow(t.Context(), "SELECT count(*) FROM sessions WHERE task_id = $1 AND NOT ended", task.Id).Scan(&live); err != nil || live != 0 {
+		t.Errorf("live sessions = %d, %v", live, err)
+	}
+
+	// The stream carried the changes.
+	w.eventually("the events of the walk", func() bool {
+		return ev.has("task") && ev.has("run") && ev.has("session") && ev.has("comment") && ev.has("inbox")
+	})
+}
+
+func TestATaskOfAnAgentGoesThroughTriage(t *testing.T) {
+	w := newWorld(t, 2)
+	w.script(
+		// The parent asks a question and names more work.
+		ok(`{"outcome":"questions","comment":"Asking.","questions":[{"id":"q1","title":"Paging","body":"Which?"}],
+			"new_tasks":[{"title":"Follow up","description":"More work.","priority":"high"}]}`),
+		// The triage run of the new task tries to create work: that is ignored.
+		ok(`{"outcome":"judged","comment":"A real need.","new_tasks":[{"title":"ignored"}]}`),
+		ok(questionsResult),
+	)
+	parent := w.newTask("Parent")
+	w.waitAt(parent.Id, "active", "answers", "waiting_for_person")
+
+	// The new task was made by an agent and enters the triage step.
+	var child gen.TaskSummary
+	w.eventually("the new task of the agent", func() bool {
+		for _, it := range get[gen.TaskList](w, "/tasks").Items {
+			if it.Title == "Follow up" {
+				child = it
+			}
+		}
+		return child.Id != uuid.Nil
+	})
+	if child.CreatedBy != gen.TaskCreator("agent") || child.Priority != gen.High {
+		t.Errorf("child = %+v", child)
+	}
+	got := w.waitAt(child.Id, "active", "triage_approval", "waiting_for_person")
+	if got.ParentTaskId == nil || *got.ParentTaskId != parent.Id || got.Description != "More work." {
+		t.Errorf("child = %+v", got)
+	}
+	if n := len(get[gen.TaskList](w, "/tasks").Items); n != 2 {
+		t.Errorf("the triage step created work: %d tasks", n)
+	}
+	notes := w.comments(parent.Id)
+	var created bool
+	for _, c := range notes {
+		created = created || (c.Code != nil && *c.Code == "task_created")
+	}
+	if !created {
+		t.Errorf("the parent has no note of the new task: %+v", notes)
+	}
+
+	// The approval lets the task go on to research.
+	w.respond(got, map[string]any{"outcome": "approve"})
+	w.waitAt(child.Id, "active", "answers", "waiting_for_person")
+	post[gen.Task](w, "/tasks/"+child.Id.String()+"/cancel", nil, http.StatusOK)
+	w.waitState(child.Id, "canceled")
+}
+
+func TestBlockedNeedsAttentionAndRetryResumes(t *testing.T) {
+	w := newWorld(t, 1)
+	w.script(ok(`{"outcome":"blocked","comment":"The repository is empty.","description":"ignored"}`), ok(questionsResult))
+	task := w.newTask("Blocked")
+	got := w.waitState(task.Id, "needs_attention")
+	if got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("agent_blocked") || got.AttentionDetail == nil || *got.AttentionDetail != "The repository is empty." || got.Description == "ignored" {
+		t.Fatalf("task = %+v", got)
+	}
+	inbox := get[gen.InboxList](w, "/inbox")
+	if inbox.Total != 1 || inbox.Items[0].Reason != gen.InboxReasonNeedsAttention {
+		t.Errorf("inbox = %+v", inbox)
+	}
+	post[gen.Task](w, "/tasks/"+task.Id.String()+"/retry", nil, http.StatusOK)
+	w.waitAt(task.Id, "active", "answers", "waiting_for_person")
+	if !strings.Contains(w.args(2), "--resume=true") {
+		t.Errorf("the retry did not resume the session: %s", w.args(2))
+	}
+}
+
+func TestStopThroughTheAPI(t *testing.T) {
+	w := newWorld(t, 1)
+	w.script(agentEntry{Mode: "hang"})
+	task := w.newTask("Stop me")
+	var run uuid.UUID
+	w.eventually("a running run", func() bool {
+		got := w.task(task.Id)
+		if got.CurrentRunId != nil && statusOf(got) == "running" {
+			run = *got.CurrentRunId
+		}
+		return run != uuid.Nil
+	})
+	// The first output of the agent has arrived.
+	w.eventually("output of the run", func() bool {
+		for _, s := range w.sessions(task.Id) {
+			for _, r := range s.Runs {
+				if r.Id == run && r.RecordingSize > 0 {
+					return true
+				}
+			}
+		}
+		return false
+	})
+
+	post[gen.Run](w, "/runs/"+run.String()+"/stop", nil, http.StatusOK)
+	got := w.waitState(task.Id, "needs_attention")
+	if got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("stopped") {
+		t.Fatalf("task = %+v", got)
+	}
+	var state string
+	if err := w.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", run).Scan(&state); err != nil || state != "stopped" {
+		t.Errorf("run state = %q, %v", state, err)
+	}
+	if rec := w.recording(run); !strings.Contains(rec, "mode=hang") && !strings.Contains(rec, "agent start") {
+		t.Errorf("recording = %q", rec)
+	}
+	// A run that ended cannot be stopped again.
+	if status, _ := w.do(http.MethodPost, "/runs/"+run.String()+"/stop", nil); status != http.StatusConflict {
+		t.Errorf("a second stop = %d, want 409", status)
+	}
+}
+
+func TestARunnerRestartInTheMiddleOfARunKeepsTheResult(t *testing.T) {
+	w := newWorld(t, 1)
+	// The agent writes its result and then idles. The runner is told to wait for
+	// an hour before it ends the agent, so the result is only on disk.
+	w.stopRunner()
+	w.settle = time.Hour
+	w.startRunner(w.token)
+	w.waitConnected(true)
+	w.script(agentEntry{Mode: "result_hang", Result: questionsResult})
+
+	task := w.newTask("Restart the runner")
+	var run uuid.UUID
+	w.eventually("a running run", func() bool {
+		got := w.task(task.Id)
+		if got.CurrentRunId != nil && statusOf(got) == "running" {
+			run = *got.CurrentRunId
+		}
+		return run != uuid.Nil
+	})
+	runDir, err := w.run.ws.RunDir(task.Id, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the result file", func() bool {
+		st, err := os.Stat(filepath.Join(runDir, workspace.ResultFile))
+		return err == nil && st.Size() > 0
+	})
+
+	// The runner restarts: the run ends with the result it found.
+	w.stopRunner()
+	w.settle = 300 * time.Millisecond
+	w.startRunner(w.token)
+	w.waitConnected(true)
+	got := w.waitAt(task.Id, "active", "answers", "waiting_for_person")
+	if !w.branchOnRemote(got.Number) {
+		t.Errorf("the branch windkraft/%d is not on the remote", got.Number)
+	}
+	var state string
+	if err := w.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", run).Scan(&state); err != nil || state != "succeeded" {
+		t.Errorf("run state = %q, %v", state, err)
+	}
+}
+
+func TestAServerRestartInTheMiddleOfARunIsRecoveredFromTheDatabase(t *testing.T) {
+	w := newWorld(t, 1)
+	w.script(agentEntry{Mode: "gate_ok", Result: questionsResult}, ok(questionsResult))
+	running := w.newTask("Running")
+	var run uuid.UUID
+	w.eventually("a running run", func() bool {
+		got := w.task(running.Id)
+		if got.CurrentRunId != nil && statusOf(got) == "running" {
+			run = *got.CurrentRunId
+		}
+		return run != uuid.Nil
+	})
+	waiting := w.newTask("Waiting")
+	w.waitAt(waiting.Id, "active", "research", "waiting")
+
+	// The server stops and starts again on the same address.
+	w.stopServer()
+	w.startServer(w.addr)
+	w.waitConnected(true)
+	if got := w.task(running.Id); statusOf(got) != "running" || got.CurrentRunId == nil || *got.CurrentRunId != run {
+		t.Fatalf("the run was lost by the restart: %+v", got)
+	}
+	if got := w.task(waiting.Id); statusOf(got) != "waiting" {
+		t.Fatalf("the waiting task = %+v", got)
+	}
+
+	// The gate opens: the run ends, and the new scheduler places the waiting task.
+	if err := os.WriteFile(filepath.Join(w.agentDir, "gate"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.waitAt(running.Id, "active", "answers", "waiting_for_person")
+	w.waitAt(waiting.Id, "active", "answers", "waiting_for_person")
+	var state string
+	if err := w.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", run).Scan(&state); err != nil || state != "succeeded" {
+		t.Errorf("run state = %q, %v", state, err)
+	}
+}
+
+func TestAUsageLimitPausesTheAccountUntilTheClockPassesIt(t *testing.T) {
+	w := newWorld(t, 1)
+	w.script(agentEntry{Mode: "usage"}, ok(questionsResult))
+	task := w.newTask("Limited")
+
+	w.eventually("the usage limit note", func() bool {
+		for _, c := range w.comments(task.Id) {
+			if c.Code != nil && *c.Code == "usage_limit" {
+				return true
+			}
+		}
+		return false
+	})
+	if got := w.task(task.Id); got.State != gen.TaskState("active") || statusOf(got) != "waiting" {
+		t.Fatalf("task = %+v", got)
+	}
+	k := kinds(w.comments(task.Id))
+	if !k["system"] {
+		t.Errorf("no system comment: %v", k)
+	}
+	scheduler := get[gen.Scheduler](w, "/scheduler")
+	if len(scheduler.LimitPauses) != 1 || scheduler.LimitPauses[0].Account != "personal" || !scheduler.LimitPauses[0].PausedUntil.After(w.clock.Now()) {
+		t.Fatalf("pauses = %+v", scheduler.LimitPauses)
+	}
+
+	// No run starts during the pause, however long the scheduler looks.
+	time.Sleep(600 * time.Millisecond)
+	if n := w.starts(); n != 1 {
+		t.Fatalf("a run started during the pause: %d starts", n)
+	}
+	w.clock.Advance(26 * time.Hour)
+	w.waitAt(task.Id, "active", "answers", "waiting_for_person")
+	if n := w.starts(); n != 2 {
+		t.Errorf("starts = %d", n)
+	}
+	var failures int
+	if err := w.pool.QueryRow(t.Context(), "SELECT COALESCE(sum(failures), 0) FROM task_step_counters WHERE task_id = $1", task.Id).Scan(&failures); err != nil || failures != 0 {
+		t.Errorf("a usage limit counted as a failure: %d, %v", failures, err)
+	}
+}
+
+func TestRotatingTheTokenDropsTheConnection(t *testing.T) {
+	w := newWorld(t, 1)
+	rotated := post[gen.RunnerWithToken](w, "/runners/"+w.runner.Id.String()+"/rotate-token", nil, http.StatusOK)
+	// The live connection ends and the old token is refused.
+	w.waitConnected(false)
+	w.stopRunner()
+	w.startRunner(rotated.Token)
+	w.waitConnected(true)
+}

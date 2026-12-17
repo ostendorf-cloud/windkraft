@@ -244,10 +244,9 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 // StopRun sends a stop frame. Without a connection there is nothing to send:
 // the runner lists its runs in the next hello and the engine decides then.
 func (h *Hub) StopRun(_ context.Context, runnerID, runID uuid.UUID) error {
-	if err := h.sendJSON(runnerID, wire.Stop{Type: wire.TypeStop, RunID: runID}); err != nil && !errors.Is(err, engine.ErrRunnerGone) {
-		return err
-	}
-	return nil
+	// A runner without a live connection is reported: the stop reaches nobody
+	// and the engine must tell the person.
+	return h.sendJSON(runnerID, wire.Stop{Type: wire.TypeStop, RunID: runID})
 }
 
 // StartCheck sends a check frame.

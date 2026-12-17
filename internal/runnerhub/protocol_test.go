@@ -637,8 +637,8 @@ func TestChecks(t *testing.T) {
 	_ = c.ws.CloseNow()
 	// Stop and cancel without a connection are not errors.
 	recv(t, e.reports.disconnected, "disconnect")
-	if err := e.hub.StopRun(t.Context(), e.runnerID, s.RunID); err != nil {
-		t.Errorf("StopRun without a connection = %v", err)
+	if err := e.hub.StopRun(t.Context(), e.runnerID, s.RunID); !errors.Is(err, engine.ErrRunnerGone) {
+		t.Errorf("StopRun without a connection = %v, want ErrRunnerGone", err)
 	}
 	if err := e.hub.CancelCheck(t.Context(), e.runnerID, check); err != nil {
 		t.Errorf("CancelCheck without a connection = %v", err)

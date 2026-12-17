@@ -3,6 +3,8 @@
 # The local environment. The credentials below are for local use only.
 # Ports are bound to 127.0.0.1: PostgreSQL 5432, API 8080, metrics 9090,
 # GitHub stand-in 8081, app 3000.
+# Runners are not part of this file: a runner needs the git, gh and agent logins
+# of the host. Run one on the host with `task dev:runner`.
 # Open the app at http://localhost:3000. Use localhost for the app and the API, so
 # the browser treats both as one site.
 #
@@ -17,6 +19,7 @@ x-api-environment: &api-environment
   WINDKRAFT_ALLOWED_ORIGINS: http://localhost:${APP_PORT:-3000}
   WINDKRAFT_ALLOWED_HOSTS: localhost,127.0.0.1
   WINDKRAFT_LOG_LEVEL: info
+  WINDKRAFT_DATA_DIR: /data
   WINDKRAFT_PUBLIC_API_URL: http://localhost:${API_PORT:-8080}
   WINDKRAFT_INSECURE_COOKIES: "true"
   WINDKRAFT_ALLOWED_LOGINS: octocat
@@ -93,6 +96,10 @@ services:
     build: *api-build
     environment: *api-environment
     read_only: true
+    volumes:
+      # The recordings of the terminal. The image owns /data for user 65532, and
+      # a new volume takes that owner.
+      - server-data:/data
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
       - "127.0.0.1:${METRICS_PORT:-9090}:9090"
@@ -137,3 +144,4 @@ services:
 
 volumes:
   postgres-data:
+  server-data:

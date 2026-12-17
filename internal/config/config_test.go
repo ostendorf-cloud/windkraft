@@ -66,6 +66,7 @@ func TestLoadValues(t *testing.T) {
 	env["WINDKRAFT_ALLOWED_ORIGINS"] = "https://App.Example.com, http://localhost:3000/"
 	env["WINDKRAFT_ALLOWED_HOSTS"] = "API.example.com,localhost:8080"
 	env["WINDKRAFT_LOG_LEVEL"] = "debug"
+	env["WINDKRAFT_DATA_DIR"] = "/var/lib/windkraft"
 	env["WINDKRAFT_GITHUB_CLIENT_ID"] = "client"
 	env["WINDKRAFT_GITHUB_CLIENT_SECRET"] = "secret"
 	env["WINDKRAFT_ALLOWED_LOGINS"] = "Octocat"
@@ -173,7 +174,7 @@ func TestValidateServe(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	err = cfg.ValidateServe()
-	if err == nil || !strings.Contains(err.Error(), "ALLOWED_ORIGINS") || !strings.Contains(err.Error(), "ALLOWED_HOSTS") {
+	if err == nil || !strings.Contains(err.Error(), "ALLOWED_ORIGINS") || !strings.Contains(err.Error(), "ALLOWED_HOSTS") || !strings.Contains(err.Error(), "DATA_DIR") {
 		t.Errorf("ValidateServe = %v, want both settings named", err)
 	}
 }

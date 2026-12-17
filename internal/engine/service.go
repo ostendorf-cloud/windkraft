@@ -53,6 +53,10 @@ type Service struct {
 	startedAt time.Time
 }
 
+// SetHub sets the hub after the service was built, because the hub needs the
+// reports of the service. Call it once, before the scheduler runs.
+func (s *Service) SetHub(h Hub) { s.hub = h }
+
 // NewService returns a service. A missing hub, bus or notifier is replaced by
 // one that does nothing.
 func NewService(o Options) *Service {
