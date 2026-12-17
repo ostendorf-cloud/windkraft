@@ -158,6 +158,7 @@ services:
         REVISION: ${REVISION:-unknown}
     environment:
       WINDKRAFT_APP_LISTEN_ADDR: ":3000"
+      WINDKRAFT_APP_PUBLIC_URL: http://localhost:${DOCS_PORT:-3100}
       WINDKRAFT_APP_IMPRINT_URL: ${IMPRINT_URL:-}
       WINDKRAFT_APP_PRIVACY_URL: ${PRIVACY_URL:-}
       WINDKRAFT_APP_LOG_LEVEL: info
@@ -179,15 +180,13 @@ services:
       args:
         VERSION: ${VERSION:-dev}
         REVISION: ${REVISION:-unknown}
-        # The addresses on the page are build-time settings. Locally they name the published ports.
-        LANDING_URL: http://localhost:${LANDING_PORT:-3200}
-        DOCS_URL: http://localhost:${DOCS_PORT:-3100}
     environment:
       WINDKRAFT_APP_LISTEN_ADDR: ":3000"
-      # Settings of the running image. They override the addresses the image was built with. Empty
-      # means the build keeps its address, and no link for the imprint and the privacy policy.
-      WINDKRAFT_APP_DOCS_URL: ${LANDING_DOCS_URL:-}
-      WINDKRAFT_APP_REPOSITORY_URL: ${REPOSITORY_URL:-}
+      # The addresses of the page are settings of the running image. Locally they name the
+      # published ports. Empty means no link.
+      WINDKRAFT_APP_PUBLIC_URL: http://localhost:${LANDING_PORT:-3200}
+      WINDKRAFT_APP_DOCS_URL: ${LANDING_DOCS_URL:-http://localhost:${DOCS_PORT:-3100}}
+      WINDKRAFT_APP_REPOSITORY_URL: ${REPOSITORY_URL:-https://github.com/ostendorf-cloud/windkraft}
       WINDKRAFT_APP_IMPRINT_URL: ${IMPRINT_URL:-}
       WINDKRAFT_APP_PRIVACY_URL: ${PRIVACY_URL:-}
       WINDKRAFT_APP_LOG_LEVEL: info
