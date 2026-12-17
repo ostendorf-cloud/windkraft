@@ -74,9 +74,7 @@ watch(
   { immediate: true },
 )
 // The agent stopped and explains why. The explanation is the most important text of the task.
-const blocked = computed(
-  () => task.value?.attention_reason === 'agent_blocked',
-)
+const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
 </script>
 
 <template>

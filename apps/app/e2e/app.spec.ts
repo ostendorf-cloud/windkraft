@@ -30,7 +30,7 @@ test.describe('without a session', () => {
     await page.goto('/en-US/login')
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
     await expect(page).toHaveURL(/\/en-US\/inbox/)
-    await expect(page.getByRole('heading', { name: 'Inbox (3)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
   })
 
   test('the language switch on the login page keeps the page', async ({ page }) => {
@@ -84,7 +84,7 @@ test.describe('with a session', () => {
     await dialog.getByLabel('Priority').selectOption('high')
     await dialog.getByRole('button', { name: 'Create task' }).click()
 
-    await expect(page.getByText('Task 5 created')).toBeVisible()
+    await expect(page.getByText('Task 6 created')).toBeVisible()
     await expect(page.getByRole('link', { name: /Export the orders/ })).toBeVisible()
   })
 
@@ -256,6 +256,14 @@ test.describe('with a session', () => {
     await expect(page.getByText('Response sent')).toBeVisible()
   })
 
+  test('a blocked agent shows its explanation prominently', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(5)}`)
+    const alert = page.getByRole('alert').filter({ hasText: 'The agent cannot go on' })
+    await expect(alert).toBeVisible()
+    await expect(alert.locator('strong')).toHaveText('tests')
+    await expect(alert).toContainText('does not have')
+  })
+
   test('cancel asks first and names what is lost', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(2)}`)
     await page.getByRole('button', { name: 'Cancel task', exact: true }).click()
@@ -314,7 +322,7 @@ test.describe('with a session', () => {
 
   test('the inbox count shows in the navigation', async ({ page }) => {
     await page.goto('/en-US/tasks')
-    await expect(page.getByLabel('3 items wait for you')).toBeVisible()
+    await expect(page.getByLabel('4 items wait for you')).toBeVisible()
   })
 
   test('the board shows the columns of the project', async ({ page }) => {

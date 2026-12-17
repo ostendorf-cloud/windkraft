@@ -86,7 +86,9 @@
       "not_a_queue_step": "The step is not a queue step.",
       "not_in_repository": "The pull request is not in the repository.",
       "in_use": "This is in use and cannot change.",
-      "unknown": "The value is not valid."
+      "unknown": "The value is not valid.",
+      "unknown_project": "The project does not exist.",
+      "archived_project": "The project is archived."
     }
   },
   "filters": {

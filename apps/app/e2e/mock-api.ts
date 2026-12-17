@@ -153,8 +153,15 @@ function fresh(): State {
         ],
       },
     }),
+    task(5, 'Unblock the build', {
+      state: 'needs_attention',
+      step_key: 'implement',
+      attention_reason: 'agent_blocked',
+      attention_detail: 'The **tests** need a database that this machine does not have.',
+      actions: ['retry', 'move', 'rebind', 'defer', 'cancel'],
+    }),
   ]
-  return { tasks, comments: {}, nextNumber: 5, nextId: 5000 }
+  return { tasks, comments: {}, nextNumber: 6, nextId: 5000 }
 }
 
 let state = fresh()

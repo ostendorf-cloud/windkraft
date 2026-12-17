@@ -39,6 +39,8 @@ export const fieldErrorCodes = listOf<Schemas['FieldErrorCode']>({
   not_a_queue_step: true,
   not_in_repository: true,
   in_use: true,
+  unknown_project: true,
+  archived_project: true,
 })
 
 export const taskStates = listOf<Schemas['TaskState']>({
@@ -72,7 +74,6 @@ export const attentionReasons = listOf<Schemas['AttentionReason']>({
   runner_lost: true,
   check_timeout: true,
   check_error: true,
-  agent_blocked: true,
   agent_blocked: true,
 })
 

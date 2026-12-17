@@ -86,7 +86,9 @@
       "not_a_queue_step": "Der Schritt ist kein Warteschlangenschritt.",
       "not_in_repository": "Der Pull Request liegt nicht im Repository.",
       "in_use": "Der Eintrag wird verwendet und kann nicht geändert werden.",
-      "unknown": "Der Wert ist nicht gültig."
+      "unknown": "Der Wert ist nicht gültig.",
+      "unknown_project": "Das Projekt existiert nicht.",
+      "archived_project": "Das Projekt ist archiviert."
     }
   },
   "filters": {
