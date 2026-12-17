@@ -79,6 +79,9 @@ type Options struct {
 	// session like any other, except the runner connection, which has its own
 	// check (RunnerAuth).
 	Routes []Route
+	// EventsPerUser is how many event streams one user may keep open. The
+	// default is 20.
+	EventsPerUser int
 	// BodyReadTimeout is how long a non-streaming request has to send its
 	// body. The default is 30 seconds.
 	BodyReadTimeout time.Duration
@@ -155,7 +158,11 @@ func New(opts Options) (http.Handler, error) {
 		if keepAlive <= 0 {
 			keepAlive = defaultKeepAlive
 		}
-		mux.Handle(patternEvents, eventsHandler(opts.Events, keepAlive))
+		perUser := opts.EventsPerUser
+		if perUser == 0 {
+			perUser = defaultStreamsPerUser
+		}
+		mux.Handle(patternEvents, eventsHandler(opts.Events, keepAlive, perUser))
 	}
 
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

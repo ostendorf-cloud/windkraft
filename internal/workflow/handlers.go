@@ -16,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
@@ -27,6 +28,7 @@ const maxImportBytes = 262144
 type Handlers struct {
 	pool   *pgxpool.Pool
 	logger *slog.Logger
+	bus    events.Bus
 	// onReplaced runs after a replace committed. The task domain moves tasks
 	// on a removed step to needs attention. It may be nil.
 	onReplaced func(ctx context.Context, workflowID uuid.UUID) error
@@ -34,7 +36,7 @@ type Handlers struct {
 }
 
 // NewHandlers returns the handlers on a pool.
-func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger, onReplaced func(context.Context, uuid.UUID) error) (*Handlers, error) {
+func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger, bus events.Bus, onReplaced func(context.Context, uuid.UUID) error) (*Handlers, error) {
 	spec, err := gen.GetSpec()
 	if err != nil {
 		return nil, fmt.Errorf("load the contract: %w", err)
@@ -43,7 +45,10 @@ func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger, onReplaced func(contex
 	if schema == nil {
 		return nil, fmt.Errorf("the contract has no schema WorkflowWrite")
 	}
-	return &Handlers{pool: pool, logger: logger, onReplaced: onReplaced, schema: schema}, nil
+	if bus == nil {
+		bus = events.Discard{}
+	}
+	return &Handlers{pool: pool, logger: logger, bus: bus, onReplaced: onReplaced, schema: schema}, nil
 }
 
 func toAPI(w sqlcgen.Workflow) (gen.Workflow, error) {
@@ -105,6 +110,7 @@ func (h *Handlers) CreateWorkflow(ctx context.Context, req gen.CreateWorkflowReq
 	if err != nil {
 		return nil, err
 	}
+	h.bus.Publish(events.Event{Kind: events.KindWorkflow, ID: w.Id})
 	return gen.CreateWorkflow201JSONResponse(w), nil
 }
 
@@ -189,6 +195,7 @@ func (h *Handlers) ReplaceWorkflow(ctx context.Context, req gen.ReplaceWorkflowR
 	if err != nil {
 		return nil, err
 	}
+	h.bus.Publish(events.Event{Kind: events.KindWorkflow, ID: w.Id})
 	return gen.ReplaceWorkflow200JSONResponse(w), nil
 }
 
@@ -229,5 +236,6 @@ func (h *Handlers) ImportWorkflow(ctx context.Context, req gen.ImportWorkflowReq
 	if err != nil {
 		return nil, err
 	}
+	h.bus.Publish(events.Event{Kind: events.KindWorkflow, ID: w.Id})
 	return gen.ImportWorkflow201JSONResponse(w), nil
 }

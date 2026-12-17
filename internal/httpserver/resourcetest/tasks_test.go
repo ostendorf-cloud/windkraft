@@ -319,7 +319,7 @@ func TestRespondToTask(t *testing.T) {
 	_, project := e.taskFlow()
 	// research -> questions -> answers
 	task := e.started(project.Id)
-	e.apply(task.Id, engine.Command{
+	e.outcome(task.Id, engine.Command{
 		Kind: engine.CmdOutcome, Outcome: "questions", Comment: "I have questions",
 		Questions: []gen.Question{{Id: "q1", Title: "Paging", Body: "Which?", Recommended: sp("cursor")}, {Id: "q2", Title: "Limit", Body: "How many?"}},
 	})
@@ -389,7 +389,7 @@ func TestAnswersStepIsSkippedWithoutQuestions(t *testing.T) {
 	_, project := e.taskFlow()
 
 	task := e.started(project.Id)
-	e.apply(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "questions", Comment: "none after all"})
+	e.outcome(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "questions", Comment: "none after all"})
 	got := e.getTask(task.Id)
 	if stepOf(got) != "approve" || got.PendingRequest == nil || got.PendingRequest.Kind != gen.Approval {
 		t.Errorf("task = %+v", got)
@@ -402,7 +402,7 @@ func TestDeferAndActivateKeepTheRequestOpenForThePerson(t *testing.T) {
 	_, project := e.taskFlow()
 
 	task := e.started(project.Id)
-	e.apply(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
+	e.outcome(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
 	waiting := e.getTask(task.Id)
 	if waiting.PendingRequest == nil {
 		t.Fatalf("task = %+v", waiting)
@@ -415,4 +415,33 @@ func TestDeferAndActivateKeepTheRequestOpenForThePerson(t *testing.T) {
 	if back.State != gen.TaskState("active") || back.PendingRequest == nil || back.PendingRequest.Kind != gen.Approval || stepOf(back) != "approve" {
 		t.Errorf("activated = %+v", back)
 	}
+}
+
+// outcome ends the step of a task with an outcome. An agent step that only
+// waits gets a run first, like the scheduler would start one: a result belongs
+// to its run.
+func (e *env) outcome(id uuid.UUID, c engine.Command) {
+	e.t.Helper()
+	task := e.getTask(id)
+	if task.StepStatus != nil && *task.StepStatus == gen.StepStatus("waiting") {
+		var runner uuid.UUID
+		if err := e.pool.QueryRow(e.t.Context(), "SELECT id FROM runners ORDER BY id LIMIT 1").Scan(&runner); err != nil {
+			runner = e.runner("run-" + id.String()[:8])
+		}
+		var session, run uuid.UUID
+		if err := e.pool.QueryRow(e.t.Context(),
+			`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
+			 VALUES ($1, $2, 'step', $3, 'claude-sonnet', 'claude', 'sonnet', '{}') RETURNING id`,
+			id, stepOf(task), runner).Scan(&session); err != nil {
+			e.t.Fatalf("insert session: %v", err)
+		}
+		if err := e.pool.QueryRow(e.t.Context(), `INSERT INTO runs (session_id, attempt, state) VALUES ($1, 1, 'running') RETURNING id`, session).Scan(&run); err != nil {
+			e.t.Fatalf("insert run: %v", err)
+		}
+		e.apply(id, engine.Command{Kind: engine.CmdRunStarting, RunID: &run, RunnerID: &runner})
+		c.RunID = &run
+	} else if task.CurrentRunId != nil {
+		c.RunID = task.CurrentRunId
+	}
+	e.apply(id, c)
 }

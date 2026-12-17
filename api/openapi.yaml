@@ -1090,7 +1090,8 @@ paths:
         A stream of server-sent events. The event name says what changed:
         `task`, `comment`, `session`, `run`, `runner`, `scheduler`, `inbox`,
         `workflow`, `project`. The data is an `Event`. The web app then reads
-        the object again. The stream sends a comment line every 20 seconds.
+        the object again. The event `resync` has an empty object as data: the
+        client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
         After a reconnect the client reads everything again. There is no replay.
       responses:
         "200":
@@ -1869,6 +1870,13 @@ components:
         step_name: { type: string, nullable: true, example: Review }
         outcome: { type: string, nullable: true, example: changes_requested }
         run_id: { type: string, format: uuid, nullable: true }
+        code:
+          type: string
+          nullable: true
+          description: |
+            The stable code of a `system` comment, for example `run_repeated` or
+            `needs_attention.run_failed`. The web app translates it and shows `body`
+            as the detail. `null` for every other kind.
         body: { type: string, description: Markdown. }
         created_at: { type: string, format: date-time }
     CommentCreate:

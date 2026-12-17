@@ -46,21 +46,29 @@ func (q *Queries) BoardCounts(ctx context.Context, projectID uuid.UUID) ([]Board
 }
 
 const boardTasks = `-- name: BoardTasks :many
-SELECT id, number, project_id, title, priority, state, step_key, step_status, current_run_id, suggestion_target,
-       attention_reason, runner_id, created_by, updated_at
+SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
+       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at
 FROM (
-    SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
-           t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at,
-           row_number() OVER (
-               PARTITION BY t.state, (CASE WHEN t.state = 'active' THEN t.step_key END)
-               ORDER BY t.priority_rank, t.id
-           ) AS rn
-    FROM tasks t
-    WHERE t.project_id = $1
-) ranked
-WHERE rn <= 50
-ORDER BY state, step_key, rn
+    SELECT s AS col_state, ''::text AS col_step FROM unnest($1::text[]) AS s
+    UNION ALL
+    SELECT 'active', k FROM unnest($2::text[]) AS k
+) cols
+CROSS JOIN LATERAL (
+    SELECT id, number, project_id, title, priority, priority_rank, state, step_key, step_status, current_run_id,
+           suggestion_target, attention_reason, runner_id, created_by, updated_at
+    FROM tasks
+    WHERE project_id = $3 AND state = cols.col_state AND (cols.col_step = '' OR step_key = cols.col_step)
+    ORDER BY priority_rank, id
+    LIMIT 50
+) t
+ORDER BY t.state, t.step_key, t.priority_rank, t.id
 `
+
+type BoardTasksParams struct {
+	States    []string
+	StepKeys  []string
+	ProjectID uuid.UUID
+}
 
 type BoardTasksRow struct {
 	ID               uuid.UUID
@@ -79,8 +87,10 @@ type BoardTasksRow struct {
 	UpdatedAt        time.Time
 }
 
-func (q *Queries) BoardTasks(ctx context.Context, projectID uuid.UUID) ([]BoardTasksRow, error) {
-	rows, err := q.db.Query(ctx, boardTasks, projectID)
+// One lateral query per column keeps the work bounded: the index of the
+// board gives each column its first 50 tasks without sorting the rest.
+func (q *Queries) BoardTasks(ctx context.Context, arg BoardTasksParams) ([]BoardTasksRow, error) {
+	rows, err := q.db.Query(ctx, boardTasks, arg.States, arg.StepKeys, arg.ProjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +242,7 @@ func (q *Queries) EndSessionsOfTask(ctx context.Context, taskID uuid.UUID) error
 }
 
 const getCommentWithUser = `-- name: GetCommentWithUser :one
-SELECT c.id, c.task_id, c.kind, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
+SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
        u.github_login AS user_login, u.name AS user_name, u.avatar_url AS user_avatar_url
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id
@@ -243,6 +253,7 @@ type GetCommentWithUserRow struct {
 	ID            uuid.UUID
 	TaskID        uuid.UUID
 	Kind          string
+	Code          *string
 	UserID        *uuid.UUID
 	StepKey       *string
 	StepName      *string
@@ -262,6 +273,7 @@ func (q *Queries) GetCommentWithUser(ctx context.Context, id uuid.UUID) (GetComm
 		&i.ID,
 		&i.TaskID,
 		&i.Kind,
+		&i.Code,
 		&i.UserID,
 		&i.StepKey,
 		&i.StepName,
@@ -347,6 +359,22 @@ func (q *Queries) GetPendingCheckID(ctx context.Context, taskID uuid.UUID) (uuid
 	return id, err
 }
 
+const getProjectForShareTask = `-- name: GetProjectForShareTask :one
+SELECT id, archived FROM projects WHERE id = $1 FOR SHARE
+`
+
+type GetProjectForShareTaskRow struct {
+	ID       uuid.UUID
+	Archived bool
+}
+
+func (q *Queries) GetProjectForShareTask(ctx context.Context, id uuid.UUID) (GetProjectForShareTaskRow, error) {
+	row := q.db.QueryRow(ctx, getProjectForShareTask, id)
+	var i GetProjectForShareTaskRow
+	err := row.Scan(&i.ID, &i.Archived)
+	return i, err
+}
+
 const getRunRunner = `-- name: GetRunRunner :one
 SELECT r.id AS run_id, s.runner_id, r.state
 FROM runs r
@@ -370,8 +398,7 @@ func (q *Queries) GetRunRunner(ctx context.Context, runID uuid.UUID) (GetRunRunn
 const getTask = `-- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
-       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
-       deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
        current_run_id, kept_questions
 FROM tasks
 WHERE id = $1
@@ -401,7 +428,6 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 		&i.ParentTaskID,
 		&i.SuggestionTarget,
 		&i.DeferredState,
-		&i.DeferredStepKey,
 		&i.DeferredStepStatus,
 		&i.PriorityRank,
 		&i.AttentionAt,
@@ -417,8 +443,7 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 const getTaskForUpdate = `-- name: GetTaskForUpdate :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
-       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
-       deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
        current_run_id, kept_questions
 FROM tasks
 WHERE id = $1
@@ -449,7 +474,6 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 		&i.ParentTaskID,
 		&i.SuggestionTarget,
 		&i.DeferredState,
-		&i.DeferredStepKey,
 		&i.DeferredStepStatus,
 		&i.PriorityRank,
 		&i.AttentionAt,
@@ -489,14 +513,15 @@ func (q *Queries) InsertCheck(ctx context.Context, arg InsertCheckParams) error 
 }
 
 const insertComment = `-- name: InsertComment :one
-INSERT INTO comments (task_id, kind, user_id, step_key, step_name, outcome, run_id, body)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, task_id, kind, user_id, step_key, step_name, outcome, run_id, body, created_at, updated_at
+INSERT INTO comments (task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, created_at, updated_at
 `
 
 type InsertCommentParams struct {
 	TaskID   uuid.UUID
 	Kind     string
+	Code     *string
 	UserID   *uuid.UUID
 	StepKey  *string
 	StepName *string
@@ -505,10 +530,26 @@ type InsertCommentParams struct {
 	Body     string
 }
 
-func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) (Comment, error) {
+type InsertCommentRow struct {
+	ID        uuid.UUID
+	TaskID    uuid.UUID
+	Kind      string
+	Code      *string
+	UserID    *uuid.UUID
+	StepKey   *string
+	StepName  *string
+	Outcome   *string
+	RunID     *uuid.UUID
+	Body      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) (InsertCommentRow, error) {
 	row := q.db.QueryRow(ctx, insertComment,
 		arg.TaskID,
 		arg.Kind,
+		arg.Code,
 		arg.UserID,
 		arg.StepKey,
 		arg.StepName,
@@ -516,11 +557,12 @@ func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) (C
 		arg.RunID,
 		arg.Body,
 	)
-	var i Comment
+	var i InsertCommentRow
 	err := row.Scan(
 		&i.ID,
 		&i.TaskID,
 		&i.Kind,
+		&i.Code,
 		&i.UserID,
 		&i.StepKey,
 		&i.StepName,
@@ -594,8 +636,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7,
         $8, $9, $10)
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
-          created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
-          deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+          created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
           current_run_id, kept_questions
 `
 
@@ -648,7 +689,6 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.ParentTaskID,
 		&i.SuggestionTarget,
 		&i.DeferredState,
-		&i.DeferredStepKey,
 		&i.DeferredStepStatus,
 		&i.PriorityRank,
 		&i.AttentionAt,
@@ -719,7 +759,7 @@ func (q *Queries) ListActiveTasksOfProject(ctx context.Context, projectID uuid.U
 }
 
 const listComments = `-- name: ListComments :many
-SELECT c.id, c.task_id, c.kind, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
+SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
        u.github_login AS user_login, u.name AS user_name, u.avatar_url AS user_avatar_url
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id
@@ -739,6 +779,7 @@ type ListCommentsRow struct {
 	ID            uuid.UUID
 	TaskID        uuid.UUID
 	Kind          string
+	Code          *string
 	UserID        *uuid.UUID
 	StepKey       *string
 	StepName      *string
@@ -769,6 +810,7 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 			&i.ID,
 			&i.TaskID,
 			&i.Kind,
+			&i.Code,
 			&i.UserID,
 			&i.StepKey,
 			&i.StepName,
@@ -993,8 +1035,7 @@ func (q *Queries) ListRunnerSlots(ctx context.Context) ([]ListRunnerSlotsRow, er
 const listTasks = `-- name: ListTasks :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
-       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
-       deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
        current_run_id, kept_questions
 FROM tasks
 WHERE ($1::uuid IS NULL OR project_id = $1)
@@ -1054,7 +1095,6 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.ParentTaskID,
 			&i.SuggestionTarget,
 			&i.DeferredState,
-			&i.DeferredStepKey,
 			&i.DeferredStepStatus,
 			&i.PriorityRank,
 			&i.AttentionAt,

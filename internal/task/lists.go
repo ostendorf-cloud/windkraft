@@ -21,11 +21,11 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
-func commentOf(id, taskID uuid.UUID, kind string, stepKey, stepName, outcome *string, runID *uuid.UUID, body string,
+func commentOf(id, taskID uuid.UUID, kind string, code *string, stepKey, stepName, outcome *string, runID *uuid.UUID, body string,
 	created time.Time, userID *uuid.UUID, login *string, name *string, avatar *string,
 ) gen.Comment {
 	c := gen.Comment{
-		Id: id, TaskId: taskID, Kind: gen.CommentKind(kind), StepKey: stepKey, StepName: stepName,
+		Id: id, TaskId: taskID, Kind: gen.CommentKind(kind), Code: code, StepKey: stepKey, StepName: stepName,
 		Outcome: outcome, RunId: runID, Body: body, CreatedAt: created,
 	}
 	if userID != nil && login != nil {
@@ -60,7 +60,7 @@ func (h *Handlers) ListComments(ctx context.Context, req gen.ListCommentsRequest
 	rows, next := page.Cut(rows, size, func(c sqlcgen.ListCommentsRow) page.Cursor { return page.Cursor{ID: c.ID} })
 	items := make([]gen.Comment, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, commentOf(r.ID, r.TaskID, r.Kind, r.StepKey, r.StepName, r.Outcome, r.RunID, r.Body,
+		items = append(items, commentOf(r.ID, r.TaskID, r.Kind, r.Code, r.StepKey, r.StepName, r.Outcome, r.RunID, r.Body,
 			r.CreatedAt, r.UserID, r.UserLogin, r.UserName, r.UserAvatarUrl))
 	}
 	return gen.ListComments200JSONResponse{Items: items, NextCursor: next}, nil
@@ -90,7 +90,7 @@ func (h *Handlers) CreateComment(ctx context.Context, req gen.CreateCommentReque
 		if err != nil {
 			return fmt.Errorf("read comment: %w", err)
 		}
-		out = commentOf(got.ID, got.TaskID, got.Kind, got.StepKey, got.StepName, got.Outcome, got.RunID, got.Body,
+		out = commentOf(got.ID, got.TaskID, got.Kind, got.Code, got.StepKey, got.StepName, got.Outcome, got.RunID, got.Body,
 			got.CreatedAt, got.UserID, got.UserLogin, got.UserName, got.UserAvatarUrl)
 		pid, tid := row.ProjectID, row.ID
 		tx.Publish(events.Event{Kind: events.KindComment, ID: c.ID, TaskID: &tid, ProjectID: &pid})
@@ -201,7 +201,11 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 	if err != nil {
 		return nil, fmt.Errorf("count tasks: %w", err)
 	}
-	tasks, err := q.BoardTasks(ctx, project.ID)
+	stepKeys := workflow.StepKeys(steps)
+	tasks, err := q.BoardTasks(ctx, sqlcgen.BoardTasksParams{
+		ProjectID: project.ID, StepKeys: stepKeys,
+		States: []string{engine.StateBacklog, engine.StateNew, engine.StateNeedsAttention, engine.StateDone, engine.StateCanceled},
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list board tasks: %w", err)
 	}

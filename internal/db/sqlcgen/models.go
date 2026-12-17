@@ -34,6 +34,7 @@ type Check struct {
 	FinishedAt     *time.Time
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	SentAt         *time.Time
 }
 
 type Comment struct {
@@ -48,6 +49,7 @@ type Comment struct {
 	Body      string
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	Code      *string
 }
 
 type HumanRequest struct {
@@ -234,7 +236,6 @@ type Task struct {
 	ParentTaskID       *uuid.UUID
 	SuggestionTarget   *string
 	DeferredState      *string
-	DeferredStepKey    *string
 	DeferredStepStatus *string
 	PriorityRank       *int16
 	AttentionAt        *time.Time

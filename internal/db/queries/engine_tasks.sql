@@ -7,24 +7,24 @@ VALUES (@project_id, @title, @description, @priority, @state, @entry_step_key, @
         @created_by_user_id, @parent_task_id, @suggestion_target)
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
-          created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
-          deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+          created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
           current_run_id, kept_questions;
 
 -- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
-       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
-       deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
        current_run_id, kept_questions
 FROM tasks
 WHERE id = @id;
 
+-- name: GetProjectForShareTask :one
+SELECT id, archived FROM projects WHERE id = @id FOR SHARE;
+
 -- name: GetTaskForUpdate :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
-       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
-       deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
        current_run_id, kept_questions
 FROM tasks
 WHERE id = @id
@@ -57,8 +57,7 @@ WHERE id = @id;
 -- name: ListTasks :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
-       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
-       deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
        current_run_id, kept_questions
 FROM tasks
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
@@ -129,12 +128,12 @@ SET state = 'canceled', updated_at = now()
 WHERE id = @id AND state = 'pending';
 
 -- name: InsertComment :one
-INSERT INTO comments (task_id, kind, user_id, step_key, step_name, outcome, run_id, body)
-VALUES (@task_id, @kind, @user_id, @step_key, @step_name, @outcome, @run_id, @body)
-RETURNING id, task_id, kind, user_id, step_key, step_name, outcome, run_id, body, created_at, updated_at;
+INSERT INTO comments (task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body)
+VALUES (@task_id, @kind, @code, @user_id, @step_key, @step_name, @outcome, @run_id, @body)
+RETURNING id, task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, created_at, updated_at;
 
 -- name: ListComments :many
-SELECT c.id, c.task_id, c.kind, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
+SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
        u.github_login AS user_login, u.name AS user_name, u.avatar_url AS user_avatar_url
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id
@@ -143,7 +142,7 @@ ORDER BY c.id
 LIMIT @page_size::int;
 
 -- name: GetCommentWithUser :one
-SELECT c.id, c.task_id, c.kind, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
+SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
        u.github_login AS user_login, u.name AS user_name, u.avatar_url AS user_avatar_url
 FROM comments c
 LEFT JOIN users u ON u.id = c.user_id
@@ -186,21 +185,25 @@ FROM tasks
 WHERE project_id = @project_id
 GROUP BY state, step_key;
 
+-- One lateral query per column keeps the work bounded: the index of the
+-- board gives each column its first 50 tasks without sorting the rest.
 -- name: BoardTasks :many
-SELECT id, number, project_id, title, priority, state, step_key, step_status, current_run_id, suggestion_target,
-       attention_reason, runner_id, created_by, updated_at
+SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
+       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at
 FROM (
-    SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
-           t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at,
-           row_number() OVER (
-               PARTITION BY t.state, (CASE WHEN t.state = 'active' THEN t.step_key END)
-               ORDER BY t.priority_rank, t.id
-           ) AS rn
-    FROM tasks t
-    WHERE t.project_id = @project_id
-) ranked
-WHERE rn <= 50
-ORDER BY state, step_key, rn;
+    SELECT s AS col_state, ''::text AS col_step FROM unnest(@states::text[]) AS s
+    UNION ALL
+    SELECT 'active', k FROM unnest(@step_keys::text[]) AS k
+) cols
+CROSS JOIN LATERAL (
+    SELECT id, number, project_id, title, priority, priority_rank, state, step_key, step_status, current_run_id,
+           suggestion_target, attention_reason, runner_id, created_by, updated_at
+    FROM tasks
+    WHERE project_id = @project_id AND state = cols.col_state AND (cols.col_step = '' OR step_key = cols.col_step)
+    ORDER BY priority_rank, id
+    LIMIT 50
+) t
+ORDER BY t.state, t.step_key, t.priority_rank, t.id;
 
 -- name: SetSchedulerPaused :exec
 UPDATE settings SET scheduler_paused = @paused, updated_at = now() WHERE singleton;

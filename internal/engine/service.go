@@ -96,6 +96,9 @@ func (s *Service) Wake() {
 	}
 }
 
+// afterCommitTimeout bounds the work that follows a commit: frames, push, events.
+const afterCommitTimeout = 30 * time.Second
+
 // Tx is one transaction of the service. The effects that reach beyond the
 // database (events, frames to the hub, push) run after the commit.
 type Tx struct {
@@ -127,8 +130,11 @@ func (s *Service) Do(ctx context.Context, fn func(tx *Tx) error) error {
 	if err != nil {
 		return err
 	}
+	// The work after the commit must not stop because the request ended.
+	afterCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), afterCommitTimeout)
+	defer cancel()
 	for _, f := range tx.after {
-		f(ctx)
+		f(afterCtx)
 	}
 	return nil
 }
@@ -238,6 +244,9 @@ func (t *Tx) TransitionFrom(ctx context.Context, row sqlcgen.Task, snap Task, st
 	if err != nil {
 		return Change{}, err
 	}
+	if !change.Changed {
+		return change, nil // Nothing to write and nothing to publish.
+	}
 	if err := t.save(ctx, row, change); err != nil {
 		return Change{}, err
 	}
@@ -301,8 +310,12 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		}
 	}
 	for _, c := range fx.Comments {
+		var code *string
+		if c.Code != "" {
+			code = &c.Code
+		}
 		id, err := t.q.InsertComment(ctx, sqlcgen.InsertCommentParams{
-			TaskID: task.ID, Kind: c.Kind, UserID: c.UserID, StepKey: c.StepKey, StepName: c.StepName,
+			TaskID: task.ID, Kind: c.Kind, Code: code, UserID: c.UserID, StepKey: c.StepKey, StepName: c.StepName,
 			Outcome: c.Outcome, RunID: c.RunID, Body: c.Body,
 		})
 		if err != nil {

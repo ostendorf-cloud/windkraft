@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package push sends web push messages for new inbox items and serves the
+// subscription endpoints. Push is off when no VAPID key pair is configured.
+package push
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/SherClockHolmes/webpush-go"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
+)
+
+// Options are the inputs of a Service.
+type Options struct {
+	Pool *pgxpool.Pool
+	// PublicKey and PrivateKey are the VAPID key pair. Without them push is off.
+	PublicKey  string
+	PrivateKey string
+	// Subject names the sender in the VAPID token: a mailto: or https: address.
+	Subject string
+	Logger  *slog.Logger
+	// Client sends the requests to the push services. The default refuses
+	// addresses on private networks and does not follow redirects.
+	Client webpush.HTTPClient
+}
+
+// Service sends push messages and serves the endpoints.
+type Service struct {
+	pool    *pgxpool.Pool
+	public  string
+	private string
+	subject string
+	logger  *slog.Logger
+	client  webpush.HTTPClient
+}
+
+// New returns a service. A service without keys is off: it sends nothing and
+// answers the config endpoint with an empty key.
+func New(o Options) *Service {
+	s := &Service{pool: o.Pool, public: o.PublicKey, private: o.PrivateKey, subject: o.Subject, logger: o.Logger, client: o.Client}
+	if s.logger == nil {
+		s.logger = slog.Default()
+	}
+	if s.client == nil {
+		s.client = safeClient()
+	}
+	return s
+}
+
+// Enabled reports whether push is on.
+func (s *Service) Enabled() bool { return s.public != "" && s.private != "" }
+
+// safeClient makes requests that cannot reach private networks: the address a
+// subscriber names is a request the server makes for them.
+func safeClient() *http.Client {
+	dialer := &net.Dialer{
+		Timeout: 5 * time.Second,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			ip := net.ParseIP(host)
+			if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+				ip.IsUnspecified() || ip.IsMulticast() {
+				return errors.New("the address is not public")
+			}
+			return nil
+		},
+	}
+	return &http.Client{
+		Timeout:       10 * time.Second,
+		Transport:     &http.Transport{DialContext: dialer.DialContext, MaxIdleConns: 4, IdleConnTimeout: 30 * time.Second},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// GetPushConfig returns the VAPID public key, or an empty key when push is off.
+func (s *Service) GetPushConfig(context.Context, gen.GetPushConfigRequestObject) (gen.GetPushConfigResponseObject, error) {
+	return gen.GetPushConfig200JSONResponse{PublicKey: s.public}, nil
+}
+
+// CreatePushSubscription stores the subscription of the browser. The same
+// endpoint twice is one subscription.
+func (s *Service) CreatePushSubscription(ctx context.Context, req gen.CreatePushSubscriptionRequestObject) (gen.CreatePushSubscriptionResponseObject, error) {
+	u, ok := auth.UserFrom(ctx)
+	if !ok || u.ID == uuid.Nil {
+		return nil, problem.ErrInternal.WithCause(errors.New("no signed-in user on a protected route"))
+	}
+	row, err := sqlcgen.New(s.pool).UpsertPushSubscription(ctx, sqlcgen.UpsertPushSubscriptionParams{
+		UserID: u.ID, Endpoint: req.Body.Endpoint, P256dh: req.Body.Keys.P256dh, Auth: req.Body.Keys.Auth, Locale: req.Body.Locale,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store push subscription: %w", err)
+	}
+	return gen.CreatePushSubscription201JSONResponse{Id: row.ID, CreatedAt: row.CreatedAt}, nil
+}
+
+// DeletePushSubscription removes a subscription of the signed-in user.
+func (s *Service) DeletePushSubscription(ctx context.Context, req gen.DeletePushSubscriptionRequestObject) (gen.DeletePushSubscriptionResponseObject, error) {
+	u, ok := auth.UserFrom(ctx)
+	if !ok || u.ID == uuid.Nil {
+		return nil, problem.ErrInternal.WithCause(errors.New("no signed-in user on a protected route"))
+	}
+	n, err := sqlcgen.New(s.pool).DeletePushSubscription(ctx, sqlcgen.DeletePushSubscriptionParams{ID: req.PushSubscriptionId, UserID: u.ID})
+	if err != nil {
+		return nil, fmt.Errorf("delete push subscription: %w", err)
+	}
+	if n == 0 {
+		return nil, problem.ErrNotFound
+	}
+	return gen.DeletePushSubscription204Response{}, nil
+}
+
+var _ engine.Notifier = (*Service)(nil)
+
+// maxParallel bounds the pushes of one inbox item.
+const maxParallel = 8
+
+// InboxItem sends the push message of a new inbox item to every subscription.
+// A subscription the push service reports as gone (404 or 410) is removed.
+func (s *Service) InboxItem(ctx context.Context, taskID uuid.UUID) {
+	if !s.Enabled() {
+		return
+	}
+	q := sqlcgen.New(s.pool)
+	task, err := q.GetTask(ctx, taskID)
+	if err != nil {
+		if !db.IsNoRows(err) {
+			s.logger.ErrorContext(ctx, "push: load task", "task_id", taskID, "error", err)
+		}
+		return
+	}
+	reason := gen.InboxReasonHumanStep
+	if task.State == engine.StateNeedsAttention {
+		reason = gen.InboxReasonNeedsAttention
+	}
+	subs, err := q.ListPushSubscriptions(ctx)
+	if err != nil {
+		s.logger.ErrorContext(ctx, "push: list subscriptions", "error", err)
+		return
+	}
+
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, maxParallel)
+	for _, sub := range subs {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			s.send(ctx, q, sub, task, reason)
+		}()
+	}
+	wg.Wait()
+}
+
+// title cuts the title of the task to what the contract allows.
+func title(t string) string {
+	r := []rune(t)
+	if len(r) > 200 {
+		return string(r[:200])
+	}
+	return t
+}
+
+func (s *Service) send(ctx context.Context, q *sqlcgen.Queries, sub sqlcgen.ListPushSubscriptionsRow, task sqlcgen.Task, reason gen.InboxReason) {
+	payload, err := json.Marshal(gen.PushPayload{
+		TaskId: task.ID, TaskNumber: int(task.Number), Title: title(task.Title), Reason: reason, Locale: sub.Locale,
+	})
+	if err != nil {
+		s.logger.ErrorContext(ctx, "push: encode payload", "error", err)
+		return
+	}
+	resp, err := webpush.SendNotificationWithContext(ctx, payload, &webpush.Subscription{
+		Endpoint: sub.Endpoint, Keys: webpush.Keys{Auth: sub.Auth, P256dh: sub.P256dh},
+	}, &webpush.Options{
+		HTTPClient: s.client, Subscriber: s.subject, VAPIDPublicKey: s.public, VAPIDPrivateKey: s.private,
+		TTL: 24 * 3600, Urgency: webpush.UrgencyNormal,
+	})
+	if err != nil {
+		// The error can name the endpoint: log the ID of the subscription only.
+		s.logger.WarnContext(ctx, "push: send failed", "subscription_id", sub.ID)
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch {
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+		if err := q.DeletePushSubscriptionByID(ctx, sub.ID); err != nil {
+			s.logger.ErrorContext(ctx, "push: remove expired subscription", "subscription_id", sub.ID, "error", err)
+		}
+	case resp.StatusCode >= http.StatusBadRequest:
+		s.logger.WarnContext(ctx, "push: the push service refused", "subscription_id", sub.ID, "status", resp.StatusCode)
+	}
+}

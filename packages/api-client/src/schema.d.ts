@@ -890,7 +890,8 @@ export interface paths {
          * @description A stream of server-sent events. The event name says what changed:
          *     `task`, `comment`, `session`, `run`, `runner`, `scheduler`, `inbox`,
          *     `workflow`, `project`. The data is an `Event`. The web app then reads
-         *     the object again. The stream sends a comment line every 20 seconds.
+         *     the object again. The event `resync` has an empty object as data: the
+         *     client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
          *     After a reconnect the client reads everything again. There is no replay.
          */
         get: operations["watchEvents"];
@@ -1470,6 +1471,12 @@ export interface components {
             outcome?: string | null;
             /** Format: uuid */
             run_id?: string | null;
+            /**
+             * @description The stable code of a `system` comment, for example `run_repeated` or
+             *     `needs_attention.run_failed`. The web app translates it and shows `body`
+             *     as the detail. `null` for every other kind.
+             */
+            code?: string | null;
             /** @description Markdown. */
             body: string;
             /** Format: date-time */

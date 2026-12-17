@@ -15,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
@@ -29,11 +30,15 @@ type Handlers struct {
 	// moves tasks on a missing step to needs attention. It may be nil.
 	onSwitched func(ctx context.Context, projectID uuid.UUID) error
 	logger     *slog.Logger
+	bus        events.Bus
 }
 
 // NewHandlers returns the handlers on a pool.
-func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger, onSwitched func(context.Context, uuid.UUID) error) *Handlers {
-	return &Handlers{pool: pool, logger: logger, onSwitched: onSwitched}
+func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger, bus events.Bus, onSwitched func(context.Context, uuid.UUID) error) *Handlers {
+	if bus == nil {
+		bus = events.Discard{}
+	}
+	return &Handlers{pool: pool, logger: logger, bus: bus, onSwitched: onSwitched}
 }
 
 func toAPI(p sqlcgen.Project, runnerIDs []uuid.UUID) gen.Project {
@@ -179,6 +184,7 @@ func (h *Handlers) CreateProject(ctx context.Context, req gen.CreateProjectReque
 	if err != nil {
 		return nil, err
 	}
+	h.bus.Publish(events.Event{Kind: events.KindProject, ID: out.Id, ProjectID: &out.Id})
 	return gen.CreateProject201JSONResponse(out), nil
 }
 
@@ -288,6 +294,7 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 			h.logger.ErrorContext(ctx, "check the steps of the tasks", "project_id", out.Id, "error", err)
 		}
 	}
+	h.bus.Publish(events.Event{Kind: events.KindProject, ID: out.Id, ProjectID: &out.Id})
 	return gen.UpdateProject200JSONResponse(out), nil
 }
 

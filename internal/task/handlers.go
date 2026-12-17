@@ -78,14 +78,19 @@ func (h *Handlers) CreateTask(ctx context.Context, req gen.CreateTaskRequestObje
 	var out gen.Task
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
 		q := tx.Queries()
-		project, err := q.GetProject(ctx, body.ProjectId)
+		// FOR SHARE: the project cannot be archived while the task is created.
+		locked, err := q.GetProjectForShareTask(ctx, body.ProjectId)
 		if db.IsNoRows(err) {
 			return problem.Invalid(problem.Field("project_id", gen.UnknownProject))
 		}
 		if err != nil {
+			return fmt.Errorf("lock project: %w", err)
+		}
+		project, err := q.GetProject(ctx, locked.ID)
+		if err != nil {
 			return fmt.Errorf("load project: %w", err)
 		}
-		if project.Archived {
+		if locked.Archived {
 			return problem.Invalid(problem.Field("project_id", gen.ArchivedProject))
 		}
 		if body.EntryStepKey != nil {

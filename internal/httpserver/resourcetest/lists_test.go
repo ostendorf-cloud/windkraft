@@ -54,7 +54,7 @@ func TestComments(t *testing.T) {
 	})
 	t.Run("results and system notes are comments too", func(t *testing.T) {
 		started := e.started(project.Id)
-		e.apply(started.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions", Comment: "Found nothing."})
+		e.outcome(started.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions", Comment: "Found nothing."})
 		list := decode[gen.CommentList](t, e.do(http.MethodGet, "/tasks/"+started.Id.String()+"/comments", nil), http.StatusOK)
 		if len(list.Items) != 1 || list.Items[0].Kind != gen.CommentKind("result") || list.Items[0].User != nil ||
 			list.Items[0].StepKey == nil || *list.Items[0].StepKey != "research" || *list.Items[0].Outcome != "no_questions" || list.Items[0].Body != "Found nothing." {
@@ -84,7 +84,7 @@ func TestInbox(t *testing.T) {
 	waiting := func(title, priority string) gen.Task {
 		task := decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": project.Id, "title": title, "priority": priority}), http.StatusCreated)
 		e.apply(task.Id, engine.Command{Kind: engine.CmdStart})
-		e.apply(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
+		e.outcome(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
 		return task
 	}
 	low := waiting("low", "low")
@@ -230,7 +230,7 @@ func TestReplacingAWorkflowMovesTasksOnRemovedSteps(t *testing.T) {
 	w, project := e.taskFlow()
 	onResearch := e.started(project.Id)
 	onBuild := e.started(project.Id)
-	e.apply(onBuild.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
+	e.outcome(onBuild.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
 
 	steps := []map[string]any{agentStep("research", "claude-sonnet"), agentStep("extra", "claude-sonnet")}
 	decode[gen.Workflow](t, e.do(http.MethodPut, "/workflows/"+w.Id.String(), map[string]any{"name": "flow", "version": w.Version, "steps": steps}), http.StatusOK)

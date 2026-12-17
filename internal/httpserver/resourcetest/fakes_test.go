@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package resourcetest
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+)
+
+// fakeHub is the runner hub of the tests. It records what the engine sends.
+type fakeHub struct {
+	mu        sync.Mutex
+	connected map[uuid.UUID][]string
+	// failStart makes StartRun fail with this error.
+	failStart error
+
+	starts   []engine.RunStart
+	stops    []uuid.UUID
+	checks   []engine.CheckStart
+	cancels  []uuid.UUID
+	cleanups []uuid.UUID
+}
+
+func newFakeHub() *fakeHub { return &fakeHub{connected: map[uuid.UUID][]string{}} }
+
+func (h *fakeHub) connect(id uuid.UUID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.connected[id] = []string{"claude"}
+}
+
+func (h *fakeHub) disconnect(id uuid.UUID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.connected, id)
+}
+
+func (h *fakeHub) Connected() []engine.ConnectedRunner {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []engine.ConnectedRunner
+	for id, types := range h.connected {
+		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: types})
+	}
+	return out
+}
+
+func (h *fakeHub) StartRun(_ context.Context, runner uuid.UUID, start engine.RunStart) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.failStart != nil {
+		return h.failStart
+	}
+	if _, ok := h.connected[runner]; !ok {
+		return engine.ErrRunnerGone
+	}
+	h.starts = append(h.starts, start)
+	return nil
+}
+
+func (h *fakeHub) StopRun(_ context.Context, _, run uuid.UUID) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.stops = append(h.stops, run)
+	return nil
+}
+
+func (h *fakeHub) StartCheck(_ context.Context, runner uuid.UUID, c engine.CheckStart) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.connected[runner]; !ok {
+		return engine.ErrRunnerGone
+	}
+	h.checks = append(h.checks, c)
+	return nil
+}
+
+func (h *fakeHub) CancelCheck(_ context.Context, _, check uuid.UUID) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cancels = append(h.cancels, check)
+	return nil
+}
+
+func (h *fakeHub) Cleanup(_ context.Context, _, task uuid.UUID, _ int64) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cleanups = append(h.cleanups, task)
+	return nil
+}
+
+// started returns the task numbers of the runs started so far, in order.
+func (h *fakeHub) started() []int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]int64, 0, len(h.starts))
+	for _, s := range h.starts {
+		out = append(out, s.TaskNumber)
+	}
+	return out
+}
+
+func (h *fakeHub) lastStart(t *testing.T) engine.RunStart {
+	t.Helper()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.starts) == 0 {
+		t.Fatal("no run was started")
+	}
+	return h.starts[len(h.starts)-1]
+}
+
+// clock is a clock the tests move.
+type clock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func newClock() *clock { return &clock{t: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)} }
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *clock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+// schedEnv is a server with a fake hub and a clock.
+type schedEnv struct {
+	*env
+	hub   *fakeHub
+	clock *clock
+}
+
+func newSchedEnv(t *testing.T) *schedEnv {
+	t.Helper()
+	hub, clk := newFakeHub(), newClock()
+	return &schedEnv{env: newEnvWith(t, hub, clk.Now), hub: hub, clock: clk}
+}
+
+// runnerOf creates a runner with the given slots and account and connects it.
+func (e *schedEnv) runnerOf(name, account string, slots int, connected bool) uuid.UUID {
+	e.t.Helper()
+	body := map[string]any{
+		"name": name, "account": account, "enabled": true,
+		"capacity": []map[string]any{{"agent_type": "claude", "slots": slots}},
+	}
+	id := decode[gen.RunnerWithToken](e.t, e.do(http.MethodPost, "/runners", body), http.StatusCreated).Runner.Id
+	e.exec("UPDATE runners SET last_seen_at = $1 WHERE id = $2", e.clock.Now(), id)
+	if connected {
+		e.hub.connect(id)
+	}
+	return id
+}
+
+func (e *schedEnv) tick() {
+	e.t.Helper()
+	if err := e.svc.Tick(e.t.Context()); err != nil {
+		e.t.Fatalf("Tick: %v", err)
+	}
+}
+
+// taskOfPriority creates a task of the person with a priority.
+func (e *schedEnv) taskOfPriority(project uuid.UUID, title, priority string) gen.Task {
+	e.t.Helper()
+	return decode[gen.Task](e.t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": project, "title": title, "priority": priority}), http.StatusCreated)
+}
+
+func (e *schedEnv) state(id uuid.UUID) (string, string) {
+	e.t.Helper()
+	task := e.getTask(id)
+	status := ""
+	if task.StepStatus != nil {
+		status = string(*task.StepStatus)
+	}
+	return string(task.State), status
+}
+
+func has(list []int64, n int64) bool { return slices.Contains(list, n) }
