@@ -12,6 +12,7 @@ func TestSafeGitArg(t *testing.T) {
 	}{
 		{"fetch", true},
 		{"--quiet", true},
+		{"--", true},
 		{"-b", true},
 		{"windkraft/12", true},
 		{"refs/remotes/origin/main", true},

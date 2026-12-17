@@ -16,8 +16,12 @@ import (
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
+
+// callTimeout limits every single call of gh or git.
+const callTimeout = 60 * time.Second
 
 // Output is what a program wrote and how it ended.
 type Output struct {
@@ -38,9 +42,12 @@ func OSExec(dir string) Exec {
 		if err != nil {
 			return Output{}, fmt.Errorf("program %s not found: %w", name, err)
 		}
-		cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // fixed program names, argument list, URLs validated by ParsePullRequest
+		callCtx, cancel := context.WithTimeout(ctx, callTimeout)
+		defer cancel()
+		cmd := exec.CommandContext(callCtx, path, args...) //nolint:gosec // fixed program names, argument list, URLs validated by ParsePullRequest
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "GH_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+		cmd.WaitDelay = 5 * time.Second
+		cmd.Env = config.ChildEnv(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "GH_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 		stdout := &capped{max: 4 << 20}
 		stderr := &capped{max: 64 << 10}
 		cmd.Stdout, cmd.Stderr = stdout, stderr
@@ -53,8 +60,14 @@ func OSExec(dir string) Exec {
 			if ctx.Err() != nil {
 				return out, ctx.Err()
 			}
+			if callCtx.Err() != nil {
+				return out, fmt.Errorf("%s timed out after %s", name, callTimeout)
+			}
 			out.ExitCode = exit.ExitCode()
 		default:
+			if ctx.Err() == nil && callCtx.Err() != nil {
+				return out, fmt.Errorf("%s timed out after %s", name, callTimeout)
+			}
 			return out, fmt.Errorf("run %s: %w", name, err)
 		}
 		return out, nil

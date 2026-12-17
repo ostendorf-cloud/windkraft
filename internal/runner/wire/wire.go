@@ -288,7 +288,7 @@ func DecodeOutput(frame []byte) (runID uuid.UUID, offset int64, data []byte, err
 
 var (
 	stepKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
-	repoPattern    = regexp.MustCompile(`^(git@github\.com:|https://github\.com/)([A-Za-z0-9][A-Za-z0-9._-]*)/([A-Za-z0-9._-]+?)(\.git)?$`)
+	repoPattern    = regexp.MustCompile(`^(git@github\.com:|https://github\.com/)([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+?)(\.git)?$`)
 	branchPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 	modelPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`)
 )

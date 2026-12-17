@@ -617,16 +617,14 @@ func readResult(path string) (raw *string, valid bool, err error) {
 // agentEnv is the environment of the agent: the one of the runner without its
 // own settings, plus the two files of the run and a terminal type.
 func agentEnv(base []string, prep workspace.Prepared) []string {
-	env := make([]string, 0, len(base)+3)
+	kept := make([]string, 0, len(base))
 	for _, kv := range base {
-		if strings.HasPrefix(kv, config.Prefix) ||
-			strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") ||
-			strings.HasPrefix(kv, "TERM=") {
+		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, "TERM=") {
 			continue
 		}
-		env = append(env, kv)
+		kept = append(kept, kv)
 	}
-	return append(env,
+	return config.ChildEnv(kept,
 		"TERM=xterm-256color",
 		agent.EnvBriefFile+"="+prep.BriefFile,
 		agent.EnvResultFile+"="+prep.ResultFile,

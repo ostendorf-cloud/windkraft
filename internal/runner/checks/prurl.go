@@ -26,7 +26,7 @@ func (p PullRequest) URL() string {
 	return "https://github.com/" + p.Owner + "/" + p.Repo + "/pull/" + strconv.Itoa(p.Number)
 }
 
-var prPath = regexp.MustCompile(`^/([A-Za-z0-9][A-Za-z0-9._-]*)/([A-Za-z0-9._-]+)/pull/([1-9][0-9]{0,8})$`)
+var prPath = regexp.MustCompile(`^/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+)/pull/([1-9][0-9]{0,8})$`)
 
 // ParsePullRequest parses a pull request URL strictly and checks that it
 // belongs to the repository. Only https://github.com/<owner>/<repo>/pull/<n>

@@ -2,6 +2,7 @@ __pycache__/
 .ruff_cache/
 /bin/
 /tmp/
+/.tmp/
 node_modules/
 .nuxt/
 .output/

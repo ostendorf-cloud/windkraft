@@ -98,6 +98,12 @@ func (o *Options) defaults() {
 	}
 }
 
+// noRedirectClient never follows a redirect: the token must reach the
+// configured server and no other.
+var noRedirectClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 type outFrame struct {
 	data    []byte
 	checkID uuid.UUID // set for check_finished, listed in the hello until it is sent
@@ -282,6 +288,7 @@ type session struct {
 func (r *Runner) serve(ctx context.Context) (welcomed bool, err error) {
 	dialCtx, cancelDial := context.WithTimeout(ctx, 20*time.Second)
 	conn, resp, err := websocket.Dial(dialCtx, r.o.ConnectURL, &websocket.DialOptions{
+		HTTPClient: noRedirectClient,
 		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + r.o.Token.Reveal()}},
 	})
 	cancelDial()
@@ -335,6 +342,7 @@ func (r *Runner) serve(ctx context.Context) (welcomed bool, err error) {
 	if !ok {
 		return false, errors.New("the first frame of the server is not a welcome")
 	}
+	welcome.HeartbeatSeconds = min(max(welcome.HeartbeatSeconds, 1), 300)
 	r.log.Info("connected", "heartbeat_seconds", welcome.HeartbeatSeconds, "runs", len(welcome.Runs))
 
 	r.attach(s, welcome)
@@ -409,7 +417,7 @@ func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop co
 func (r *Runner) buildHello(ctx context.Context) (wire.Hello, error) {
 	types, problems := Probe(ctx, r.o.Adapters, r.o.HostProblems)
 	h := wire.Hello{
-		Type: wire.TypeHello, Protocol: wire.Protocol, Version: r.o.Version,
+		Type: wire.TypeHello, Protocol: wire.Protocol, Version: clip(r.o.Version, 40),
 		AgentTypes: types, Problems: problems,
 		Runs: []wire.RunReport{}, Checks: []uuid.UUID{}, Workspaces: []uuid.UUID{},
 	}

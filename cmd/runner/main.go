@@ -111,6 +111,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return a.fail(err)
 	}
+	config.ScrubEnvironment() // the token must not reach git, gh or an agent
 	logger := slog.New(slog.NewJSONHandler(a.stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	url, err := cfg.ConnectURL()
 	if err != nil {

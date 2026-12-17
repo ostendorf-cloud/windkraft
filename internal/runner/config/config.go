@@ -225,3 +225,26 @@ func ResolveClaudeBinary(flags Sources, file File, lookup Lookup) string {
 	}
 	return "claude"
 }
+
+// ChildEnv returns the environment for a program the runner starts: the
+// environment of the runner without any variable of the runner itself, so the
+// token never reaches git, gh or an agent, plus the given variables.
+func ChildEnv(base []string, extra ...string) []string {
+	env := make([]string, 0, len(base)+len(extra))
+	for _, kv := range base {
+		if !strings.HasPrefix(kv, Prefix) {
+			env = append(env, kv)
+		}
+	}
+	return append(env, extra...)
+}
+
+// ScrubEnvironment removes the settings of the runner, the token above all,
+// from the environment of this process. Call it after the settings are read.
+func ScrubEnvironment() {
+	for _, kv := range os.Environ() {
+		if name, _, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(name, Prefix) {
+			_ = os.Unsetenv(name)
+		}
+	}
+}
