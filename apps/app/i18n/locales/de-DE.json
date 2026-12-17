@@ -18,7 +18,9 @@
   },
   "preferences": {
     "language": "Sprache",
-    "theme": "Darstellung"
+    "theme": "Farbmodus",
+    "languageNow": "Sprache: {name}",
+    "colorModeNow": "Farbmodus: {mode}. Wechseln zu {next}."
   },
   "theme": {
     "system": "System",
@@ -405,6 +407,10 @@
           "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er sich einen neuen oder besseren Skill wünscht, zum Beispiel für einen Testaufbau, den er selbst herausfinden musste. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
         }
       }
+    },
+    "appearance": {
+      "title": "Darstellung",
+      "text": "Wähle die Sprache und den Farbmodus der App. Beides merkt sich dieser Browser, und das Kontomenü in der Seitenleiste bietet dieselben zwei Auswahlen."
     }
   },
   "a11y": {
