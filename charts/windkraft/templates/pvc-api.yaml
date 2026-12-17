@@ -1,0 +1,20 @@
+{{- if and .Values.api.persistenceEnabled (not .Values.api.persistenceExistingClaim) }}
+{{- $ctx := dict "root" . "component" "api" }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "windkraft.componentName" $ctx }}
+  labels:
+    {{- include "windkraft.labels" $ctx | nindent 4 }}
+  annotations:
+    "helm.sh/resource-policy": keep
+spec:
+  accessModes:
+    - {{ .Values.api.persistenceAccessMode }}
+  {{- with .Values.api.persistenceStorageClass }}
+  storageClassName: {{ if eq . "-" }}""{{ else }}{{ . | quote }}{{ end }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.api.persistenceSize | quote }}
+{{- end }}

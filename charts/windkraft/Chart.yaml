@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Elastic-2.0
+apiVersion: v2
+name: windkraft
+description: The windkraft API server and web app. PostgreSQL is not part of the chart.
+type: application
+# The release sets version and appVersion to the release version.
+version: 0.0.0
+appVersion: "0.0.0"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/ostendorf-cloud/windkraft
+sources:
+  - https://github.com/ostendorf-cloud/windkraft
+keywords:
+  - windkraft

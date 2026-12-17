@@ -1,0 +1,34 @@
+{{- if and .Values.ingressEnabled .Values.api.ingressHost }}
+{{- $ctx := dict "root" . "component" "api" }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "windkraft.componentName" $ctx }}
+  labels:
+    {{- include "windkraft.labels" $ctx | nindent 4 }}
+  {{- with .Values.ingressAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingressClassName }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.api.ingressTlsSecret }}
+  tls:
+    - hosts:
+        - {{ $.Values.api.ingressHost | quote }}
+      secretName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.api.ingressHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "windkraft.componentName" $ctx }}
+                port:
+                  name: http
+{{- end }}

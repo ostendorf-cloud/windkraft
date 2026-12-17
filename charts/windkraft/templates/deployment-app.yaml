@@ -1,0 +1,102 @@
+{{- $ctx := dict "root" . "component" "app" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "windkraft.componentName" $ctx }}
+  labels:
+    {{- include "windkraft.labels" $ctx | nindent 4 }}
+spec:
+  replicas: {{ .Values.app.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "windkraft.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.app.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "windkraft.labels" $ctx | nindent 8 }}
+        {{- with .Values.app.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "windkraft.serviceAccountName" (dict "root" . "component" "app" "values" .Values.app) }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ add 30 (int .Values.app.preStopSleepSeconds) }}
+      securityContext:
+        {{- toYaml .Values.app.podSecurityContext | nindent 8 }}
+      containers:
+        - name: app
+          image: {{ include "windkraft.image" (dict "root" . "repository" .Values.app.imageRepository "tag" .Values.app.imageTag "digest" .Values.app.imageDigest) | quote }}
+          imagePullPolicy: {{ .Values.app.imagePullPolicy }}
+          securityContext:
+            {{- toYaml .Values.app.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+            - name: metrics
+              containerPort: 9091
+              protocol: TCP
+          env:
+            - name: WINDKRAFT_APP_LISTEN_ADDR
+              value: ":3000"
+            - name: WINDKRAFT_APP_METRICS_LISTEN_ADDR
+              value: ":9091"
+            - name: WINDKRAFT_APP_API_URL
+              value: {{ default (include "windkraft.publicApiUrl" .) .Values.app.apiUrl | quote }}
+            - name: WINDKRAFT_APP_BEHIND_TLS_PROXY
+              value: {{ .Values.app.behindTlsProxy | quote }}
+            - name: WINDKRAFT_APP_LOG_LEVEL
+              value: {{ .Values.app.logLevel | quote }}
+            {{- with .Values.app.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ .Values.app.preStopSleepSeconds }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          {{- with .Values.app.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.app.extraVolumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.app.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.app.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.app.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.app.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

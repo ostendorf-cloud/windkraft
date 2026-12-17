@@ -1,0 +1,14 @@
+{{- if .Values.podDisruptionBudgetEnabled }}
+{{- $ctx := dict "root" . "component" "app" }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "windkraft.componentName" $ctx }}
+  labels:
+    {{- include "windkraft.labels" $ctx | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.podDisruptionBudgetMaxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "windkraft.selectorLabels" $ctx | nindent 6 }}
+{{- end }}

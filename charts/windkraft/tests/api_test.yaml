@@ -1,0 +1,218 @@
+suite: api deployment
+templates:
+  - templates/deployment-api.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+tests:
+  - it: names and labels the deployment
+    asserts:
+      - equal: { path: metadata.name, value: wk-windkraft-api }
+      - equal: { path: 'metadata.labels["app.kubernetes.io/component"]', value: api }
+      - equal: { path: 'metadata.labels["app.kubernetes.io/instance"]', value: wk }
+      - equal: { path: 'metadata.labels["app.kubernetes.io/managed-by"]', value: Helm }
+      - isNotNull: { path: 'metadata.labels["helm.sh/chart"]' }
+      - isNotNull: { path: 'metadata.labels["app.kubernetes.io/version"]' }
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: windkraft
+            app.kubernetes.io/instance: wk
+            app.kubernetes.io/component: api
+
+  - it: takes the image tag from appVersion
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-api:9.9.9" }
+
+  - it: lets a tag replace the app version
+    set: { api.imageTag: "1.2.3" }
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-api:1.2.3" }
+
+  - it: lets a digest replace the tag
+    set:
+      api.imageTag: "1.2.3"
+      api.imageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].image
+          value: "ghcr.io/ostendorf-cloud/windkraft-api@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+
+  - it: hardens the pod and the container by default
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.template.spec.securityContext.runAsUser, value: 65532 }
+      - equal: { path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation', value: false }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: ["ALL"] }
+      - equal: { path: spec.template.spec.automountServiceAccountToken, value: false }
+
+  - it: probes the health endpoints
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].livenessProbe.httpGet.path', value: /healthz }
+      - equal: { path: 'spec.template.spec.containers[0].readinessProbe.httpGet.path', value: /readyz }
+
+  - it: leaves resources empty
+    asserts:
+      - notExists: { path: 'spec.template.spec.containers[0].resources' }
+
+  - it: maps the settings to environment variables
+    set:
+      api.allowedLogins: ["octocat", "hubot"]
+      api.allowedGithubIds: ["1", "2"]
+      api.clientIpHeader: CF-Connecting-IP
+      api.sessionLifetime: 48h
+      api.sessionIdleTimeout: 24h
+      api.shutdownDrainSeconds: 10
+      api.logLevel: debug
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_PUBLIC_API_URL, value: "https://api.example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_ALLOWED_ORIGINS, value: "https://app.example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_ALLOWED_HOSTS, value: "api.example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_GITHUB_CLIENT_ID, value: "client-id" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_ALLOWED_LOGINS, value: "octocat,hubot" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_ALLOWED_GITHUB_IDS, value: "1,2" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_CLIENT_IP_HEADER, value: CF-Connecting-IP } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_SESSION_LIFETIME, value: 48h } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_SESSION_IDLE_TIMEOUT, value: 24h } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_SHUTDOWN_DRAIN_DELAY, value: 10s } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_LOG_LEVEL, value: debug } }
+
+  - it: reads the secrets from existing Secrets
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WINDKRAFT_DATABASE_URL
+            valueFrom: { secretKeyRef: { name: windkraft-database, key: url } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WINDKRAFT_GITHUB_CLIENT_SECRET
+            valueFrom: { secretKeyRef: { name: windkraft-github, key: client-secret } }
+
+  - it: sets no optional variable by default
+    asserts:
+      - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_CLIENT_IP_HEADER, value: "" } }
+
+  - it: gives the pod time for the drain delay and the shutdown of the server
+    set: { api.shutdownDrainSeconds: 20 }
+    asserts:
+      - equal: { path: spec.template.spec.terminationGracePeriodSeconds, value: 50 }
+
+  - it: derives the settings from the hosts
+    set:
+      api.publicUrl: ""
+      api.allowedOrigins: []
+      api.allowedHosts: []
+      api.ingressHost: api.example.org
+      app.ingressHost: app.example.org
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_PUBLIC_API_URL, value: "https://api.example.org" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_ALLOWED_ORIGINS, value: "https://app.example.org" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_ALLOWED_HOSTS, value: "api.example.org" } }
+
+  - it: fails without the database Secret
+    set: { api.databaseUrlSecretName: "" }
+    asserts:
+      - failedTemplate: { errorMessage: "set api.databaseUrlSecretName" }
+
+  - it: fails without the client ID
+    set: { api.githubClientId: "" }
+    asserts:
+      - failedTemplate: { errorMessage: "set api.githubClientId" }
+
+  - it: fails without a public URL and a host
+    set: { api.publicUrl: "" }
+    asserts:
+      - failedTemplate: { errorMessage: "set api.publicUrl or api.ingressHost" }
+
+  - it: always runs one replica and recreates the pod
+    asserts:
+      - equal: { path: spec.replicas, value: 1 }
+      - equal: { path: spec.strategy.type, value: Recreate }
+
+  - it: refuses a replica count
+    set: { api.replicaCount: 2 }
+    asserts:
+      - failedTemplate: {}
+
+  - it: always sets the data directory and mounts a claim by default
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_DATA_DIR, value: /data } }
+      - equal: { path: 'spec.template.spec.containers[0].volumeMounts[0].mountPath', value: /data }
+      - equal: { path: 'spec.template.spec.volumes[0].persistentVolumeClaim.claimName', value: wk-windkraft-api }
+
+  - it: uses an existing claim
+    set: { api.persistenceExistingClaim: mine }
+    asserts:
+      - equal: { path: 'spec.template.spec.volumes[0].persistentVolumeClaim.claimName', value: mine }
+
+  - it: mounts an emptyDir without persistence
+    set: { api.persistenceEnabled: false }
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_DATA_DIR, value: /data } }
+      - equal: { path: 'spec.template.spec.volumes[0].emptyDir', value: {} }
+      - notExists: { path: 'spec.template.spec.volumes[0].persistentVolumeClaim' }
+
+  - it: takes extra variables in the full form and extra volumes
+    set:
+      api.extraEnv:
+        - name: PLAIN
+          value: x
+        - name: FROM_SECRET
+          valueFrom: { secretKeyRef: { name: s, key: k } }
+      api.extraVolumes:
+        - name: secrets
+          secret: { secretName: s }
+      api.extraVolumeMounts:
+        - name: secrets
+          mountPath: /run/secrets/s
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: PLAIN, value: x } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: FROM_SECRET, valueFrom: { secretKeyRef: { name: s, key: k } } }
+      - contains: { path: spec.template.spec.volumes, content: { name: secrets, secret: { secretName: s } } }
+      - contains: { path: 'spec.template.spec.containers[0].volumeMounts', content: { name: secrets, mountPath: /run/secrets/s } }
+
+  - it: fails when nobody may sign in
+    set:
+      api.allowedLogins: []
+      api.allowedGithubIds: []
+    asserts:
+      - failedTemplate: { errorPattern: "set api.allowedLogins or api.allowedGithubIds" }
+
+  - it: accepts an ID list alone
+    set:
+      api.allowedLogins: []
+      api.allowedGithubIds: ["1"]
+    asserts:
+      - hasDocuments: { count: 1 }
+
+  - it: refuses a public URL with a trailing slash
+    set: { api.publicUrl: "https://api.example.com/" }
+    asserts:
+      - failedTemplate: {}
+
+  - it: works as a subchart
+    set:
+      global: { example: x }
+      enabled: true
+    asserts:
+      - hasDocuments: { count: 1 }
+
+  - it: rejects a bad log level
+    set: { api.logLevel: loud }
+    asserts:
+      - failedTemplate: {}
+
+  - it: rejects a tag-less typo in the values
+    set: { api.imageTagg: "x" }
+    asserts:
+      - failedTemplate: {}

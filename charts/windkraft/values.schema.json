@@ -1,0 +1,390 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "windkraft chart values",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "api": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "imageRepository": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^A-Z]*$"
+        },
+        "imageTag": {
+          "type": "string"
+        },
+        "imageDigest": {
+          "type": "string",
+          "pattern": "^(sha256:[a-f0-9]{64})?$"
+        },
+        "imagePullPolicy": {
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        },
+        "publicUrl": {
+          "type": "string",
+          "pattern": "^(https://[^/\\s]+)?$"
+        },
+        "allowedOrigins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "allowedHosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "allowedLogins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "allowedGithubIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          }
+        },
+        "githubClientId": {
+          "type": "string"
+        },
+        "githubClientSecretName": {
+          "type": "string"
+        },
+        "githubClientSecretKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "databaseUrlSecretName": {
+          "type": "string"
+        },
+        "databaseUrlSecretKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "clientIpHeader": {
+          "type": "string"
+        },
+        "sessionLifetime": {
+          "type": "string",
+          "pattern": "^([0-9]+(h|m|s))*$"
+        },
+        "sessionIdleTimeout": {
+          "type": "string",
+          "pattern": "^([0-9]+(h|m|s))*$"
+        },
+        "shutdownDrainSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60
+        },
+        "logLevel": {
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "extraEnv": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "persistenceEnabled": {
+          "type": "boolean"
+        },
+        "persistenceExistingClaim": {
+          "type": "string"
+        },
+        "persistenceSize": {
+          "type": "string",
+          "minLength": 1
+        },
+        "persistenceStorageClass": {
+          "type": "string"
+        },
+        "persistenceAccessMode": {
+          "enum": [
+            "ReadWriteOnce",
+            "ReadWriteMany",
+            "ReadWriteOncePod"
+          ]
+        },
+        "ingressHost": {
+          "type": "string"
+        },
+        "ingressTlsSecret": {
+          "type": "string"
+        },
+        "serviceAccountCreate": {
+          "type": "boolean"
+        },
+        "serviceAccountName": {
+          "type": "string"
+        },
+        "serviceAccountAnnotations": {
+          "type": "object"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "podAnnotations": {
+          "type": "object"
+        },
+        "podLabels": {
+          "type": "object"
+        },
+        "podSecurityContext": {
+          "type": "object"
+        },
+        "securityContext": {
+          "type": "object"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "extraVolumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "extraVolumeMounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "mountPath"
+            ]
+          }
+        },
+        "migrationDeadlineSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 290
+        }
+      }
+    },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "imageRepository": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^A-Z]*$"
+        },
+        "imageTag": {
+          "type": "string"
+        },
+        "imageDigest": {
+          "type": "string",
+          "pattern": "^(sha256:[a-f0-9]{64})?$"
+        },
+        "imagePullPolicy": {
+          "enum": [
+            "Always",
+            "IfNotPresent",
+            "Never"
+          ]
+        },
+        "replicaCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "apiUrl": {
+          "type": "string"
+        },
+        "behindTlsProxy": {
+          "type": "boolean"
+        },
+        "logLevel": {
+          "enum": [
+            "debug",
+            "info",
+            "warn",
+            "error"
+          ]
+        },
+        "extraEnv": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "ingressHost": {
+          "type": "string"
+        },
+        "ingressTlsSecret": {
+          "type": "string"
+        },
+        "serviceAccountCreate": {
+          "type": "boolean"
+        },
+        "serviceAccountName": {
+          "type": "string"
+        },
+        "serviceAccountAnnotations": {
+          "type": "object"
+        },
+        "resources": {
+          "type": "object"
+        },
+        "podAnnotations": {
+          "type": "object"
+        },
+        "podLabels": {
+          "type": "object"
+        },
+        "podSecurityContext": {
+          "type": "object"
+        },
+        "securityContext": {
+          "type": "object"
+        },
+        "nodeSelector": {
+          "type": "object"
+        },
+        "tolerations": {
+          "type": "array"
+        },
+        "affinity": {
+          "type": "object"
+        },
+        "extraVolumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name"
+            ]
+          }
+        },
+        "extraVolumeMounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "mountPath"
+            ]
+          }
+        },
+        "preStopSleepSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30
+        }
+      }
+    },
+    "serviceType": {
+      "enum": [
+        "ClusterIP",
+        "NodePort",
+        "LoadBalancer"
+      ]
+    },
+    "ingressEnabled": {
+      "type": "boolean"
+    },
+    "ingressClassName": {
+      "type": "string"
+    },
+    "ingressAnnotations": {
+      "type": "object"
+    },
+    "httpRouteEnabled": {
+      "type": "boolean"
+    },
+    "httpRouteParentRefs": {
+      "type": "array"
+    },
+    "podDisruptionBudgetEnabled": {
+      "type": "boolean"
+    },
+    "podDisruptionBudgetMaxUnavailable": {
+      "type": [
+        "integer",
+        "string"
+      ]
+    },
+    "networkPolicyEnabled": {
+      "type": "boolean"
+    },
+    "networkPolicyIngressFrom": {
+      "type": "array"
+    },
+    "networkPolicyMetricsFrom": {
+      "type": "array"
+    },
+    "serviceMonitorEnabled": {
+      "type": "boolean"
+    },
+    "serviceMonitorInterval": {
+      "type": "string",
+      "pattern": "^[0-9]+(s|m|h)$"
+    },
+    "serviceMonitorLabels": {
+      "type": "object"
+    },
+    "global": {
+      "type": "object"
+    },
+    "enabled": {
+      "type": "boolean"
+    }
+  }
+}

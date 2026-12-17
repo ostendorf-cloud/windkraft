@@ -1,0 +1,21 @@
+windkraft {{ .Chart.AppVersion }} is installed as {{ .Release.Name }} in {{ .Release.Namespace }}.
+
+API: {{ include "windkraft.publicApiUrl" . }}
+App: {{ include "windkraft.allowedOrigins" . }}
+
+Wait for both deployments:
+  kubectl --namespace {{ .Release.Namespace }} rollout status deployment/{{ include "windkraft.componentName" (dict "root" . "component" "api") }} deployment/{{ include "windkraft.componentName" (dict "root" . "component" "app") }}
+
+Check the Services from inside the cluster:
+  helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}
+
+The callback URL of the GitHub OAuth App is
+  {{ include "windkraft.publicApiUrl" . }}/api/v1/auth/github/callback
+
+The app and the API must end in the same registrable domain.
+{{- if not .Values.ingressEnabled }}
+{{- if not .Values.httpRouteEnabled }}
+
+The chart created no Ingress and no HTTPRoute. Route the two hosts to the Services yourself.
+{{- end }}
+{{- end }}

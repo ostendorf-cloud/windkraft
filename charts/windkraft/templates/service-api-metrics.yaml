@@ -1,0 +1,18 @@
+{{- /* The metrics port has its own Service, so an operator who publishes the HTTP Service never publishes it. */}}
+{{- $ctx := dict "root" . "component" "api" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "windkraft.componentName" (dict "root" . "component" "api-metrics") }}
+  labels:
+    {{- include "windkraft.labels" $ctx | nindent 4 }}
+    windkraft.dev/role: metrics
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "windkraft.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - name: metrics
+      port: 9090
+      targetPort: metrics
+      protocol: TCP

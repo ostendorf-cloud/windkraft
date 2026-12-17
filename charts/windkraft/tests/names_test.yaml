@@ -1,0 +1,32 @@
+suite: resource names
+templates:
+  - templates/job-migrate.yaml
+  - templates/service-api-metrics.yaml
+  - templates/deployment-api.yaml
+values:
+  - ../ci/minimal-values.yaml
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+tests:
+  - it: keeps every name within 63 characters for a long release name
+    release:
+      name: wk
+    set:
+      fullnameOverride: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    asserts:
+      - matchRegex: { path: metadata.name, pattern: "^.{1,63}$" }
+        template: templates/job-migrate.yaml
+      - matchRegex: { path: metadata.name, pattern: "^.{1,63}$" }
+        template: templates/service-api-metrics.yaml
+      - matchRegex: { path: metadata.name, pattern: "^.{1,63}$" }
+        template: templates/deployment-api.yaml
+      - matchRegex: { path: metadata.name, pattern: "-migrate$" }
+        template: templates/job-migrate.yaml
+
+  - it: keeps the full release name
+    release:
+      name: wk
+    asserts:
+      - equal: { path: metadata.name, value: wk-windkraft-migrate }
+        template: templates/job-migrate.yaml

@@ -1,0 +1,50 @@
+suite: app deployment
+templates:
+  - templates/deployment-app.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+tests:
+  - it: names and labels the deployment
+    asserts:
+      - equal: { path: metadata.name, value: wk-windkraft-app }
+      - equal: { path: 'metadata.labels["app.kubernetes.io/component"]', value: app }
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: windkraft
+            app.kubernetes.io/instance: wk
+            app.kubernetes.io/component: app
+
+  - it: takes the image tag from appVersion
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-app:9.9.9" }
+
+  - it: hardens the pod and the container by default
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: spec.template.spec.securityContext.runAsUser, value: 65532 }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: ["ALL"] }
+
+  - it: probes the health endpoint
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].livenessProbe.httpGet.path', value: /healthz }
+      - equal: { path: 'spec.template.spec.containers[0].readinessProbe.httpGet.path', value: /healthz }
+
+  - it: points the app at the public API URL and tells it about the TLS proxy
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_API_URL, value: "https://api.example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_BEHIND_TLS_PROXY, value: "true" } }
+
+  - it: takes an own API URL
+    set:
+      app.apiUrl: "https://other.example.com"
+      app.behindTlsProxy: false
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_API_URL, value: "https://other.example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_BEHIND_TLS_PROXY, value: "false" } }

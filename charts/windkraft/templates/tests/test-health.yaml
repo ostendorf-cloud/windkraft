@@ -1,0 +1,40 @@
+{{- /* The health check subcommand of each image calls /healthz at the address it listens on. Pointed at the Service it checks the Service. */}}
+{{- $ctx := dict "root" . "component" "test" }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "windkraft.componentName" $ctx }}
+  labels:
+    {{- include "windkraft.labels" $ctx | nindent 4 }}
+  annotations:
+    "helm.sh/hook": test
+    "helm.sh/hook-delete-policy": before-hook-creation
+spec:
+  # A Service takes a moment to route to a new pod, so a failed check runs again. A real failure ends at the timeout of `helm test`.
+  restartPolicy: OnFailure
+  automountServiceAccountToken: false
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  securityContext:
+    {{- toYaml .Values.api.podSecurityContext | nindent 4 }}
+  containers:
+    - name: api
+      image: {{ include "windkraft.image" (dict "root" . "repository" .Values.api.imageRepository "tag" .Values.api.imageTag "digest" .Values.api.imageDigest) | quote }}
+      imagePullPolicy: {{ .Values.api.imagePullPolicy }}
+      args: ["healthcheck"]
+      securityContext:
+        {{- toYaml .Values.api.securityContext | nindent 8 }}
+      env:
+        - name: WINDKRAFT_LISTEN_ADDR
+          value: {{ printf "%s:8080" (include "windkraft.componentName" (dict "root" . "component" "api")) | quote }}
+    - name: app
+      image: {{ include "windkraft.image" (dict "root" . "repository" .Values.app.imageRepository "tag" .Values.app.imageTag "digest" .Values.app.imageDigest) | quote }}
+      imagePullPolicy: {{ .Values.app.imagePullPolicy }}
+      args: ["healthcheck"]
+      securityContext:
+        {{- toYaml .Values.app.securityContext | nindent 8 }}
+      env:
+        - name: WINDKRAFT_APP_LISTEN_ADDR
+          value: {{ printf "%s:3000" (include "windkraft.componentName" (dict "root" . "component" "app")) | quote }}

@@ -1,0 +1,34 @@
+suite: helm test pod
+templates:
+  - templates/tests/test-health.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+tests:
+  - it: is a test hook that is part of the chart
+    asserts:
+      - isKind: { of: Pod }
+      - equal: { path: 'metadata.annotations["helm.sh/hook"]', value: test }
+      - equal: { path: 'metadata.labels["app.kubernetes.io/component"]', value: test }
+
+  - it: checks both Services with the health check of the images
+    asserts:
+      - equal: { path: 'spec.containers[0].args', value: ["healthcheck"] }
+      - equal: { path: 'spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-api:9.9.9" }
+      - contains: { path: 'spec.containers[0].env', content: { name: WINDKRAFT_LISTEN_ADDR, value: "wk-windkraft-api:8080" } }
+      - equal: { path: 'spec.containers[1].args', value: ["healthcheck"] }
+      - contains: { path: 'spec.containers[1].env', content: { name: WINDKRAFT_APP_LISTEN_ADDR, value: "wk-windkraft-app:3000" } }
+
+  - it: tries again while a Service starts to route
+    asserts:
+      - equal: { path: spec.restartPolicy, value: OnFailure }
+
+  - it: is hardened like the pods it tests
+    asserts:
+      - equal: { path: spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: 'spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.containers[1].securityContext.readOnlyRootFilesystem', value: true }
