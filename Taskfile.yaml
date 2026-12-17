@@ -253,9 +253,14 @@ tasks:
       - release-me changelog
 
   release:verify:
-    desc: Check that RELEASE_TAG is on main, has a GitHub release and matches the version of the chart. Runs only in the release workflow.
+    desc: Check that RELEASE_TAG is on main and matches the version of the chart. Runs only in the release workflow.
     cmds:
       - python scripts/release.py verify
+
+  release:verify-release:
+    desc: The same as release:verify, and the tag must have a GitHub release, draft or not. For a manual run, with a token that has push access.
+    cmds:
+      - python scripts/release.py verify-release
 
   release:image:
     desc: Build one release image for amd64 and arm64. With PUBLISH=true push it with its SBOM and sign it. Needs RELEASE_TAG and REPO_OWNER.

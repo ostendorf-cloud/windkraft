@@ -177,16 +177,62 @@ class LookupTest(unittest.TestCase):
                 release.lookup(Recorder(fail={"x": output}), ["x"])
 
     def test_any_other_error_stops_the_run(self) -> None:
-        for output in ("unauthorized", "connection refused", "denied: permission_denied", "503"):
+        for output in ("connection refused", "x509: certificate", "503"):
             with self.subTest(output=output), self.assertRaises(subprocess.CalledProcessError):
                 release.lookup(Recorder(fail={"x": output}), ["x"])
 
     def test_an_image_lookup_returns_none_only_when_not_found(self) -> None:
         run = Recorder(fail={"docker buildx imagetools": "not found"})
-        self.assertIsNone(release.published_digest(run, "ghcr.io/o/i", "1.0.0"))
-        run = Recorder(fail={"docker buildx imagetools": "unauthorized"})
+        self.assertIsNone(release.published_digest(run, "o", "windkraft-api", "1.0.0"))
+        run = Recorder(fail={"docker buildx imagetools": "connection reset"})
         with self.assertRaises(subprocess.CalledProcessError):
-            release.published_digest(run, "ghcr.io/o/i", "1.0.0")
+            release.published_digest(run, "o", "windkraft-api", "1.0.0")
+
+
+class DeniedLookupTest(unittest.TestCase):
+    def test_denied_counts_as_absent_only_when_the_package_does_not_exist(self) -> None:
+        run = Recorder(fail={"x": "denied: requested access to the resource is denied"})
+        with self.assertRaises(release.Missing):
+            release.lookup(run, ["x"], None, lambda: False)
+
+    def test_denied_for_a_package_that_exists_is_an_error(self) -> None:
+        run = Recorder(fail={"x": "denied: requested access to the resource is denied"})
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.lookup(run, ["x"], None, lambda: True)
+
+    def test_denied_without_a_check_is_an_error(self) -> None:
+        run = Recorder(fail={"x": "denied"})
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.lookup(run, ["x"])
+
+    def test_status_codes_match_whole_words_only(self) -> None:
+        for output in ("error 5404 upstream", "port 14040", "request id 1404abc"):
+            with self.subTest(output=output), self.assertRaises(subprocess.CalledProcessError):
+                release.lookup(Recorder(fail={"x": output}), ["x"])
+
+    def test_the_package_is_asked_of_the_github_api(self) -> None:
+        run = Recorder()
+        self.assertTrue(release.package_exists(run, "Owner", "charts/windkraft"))
+        self.assertEqual(
+            run.commands[0],
+            ["gh", "api", "orgs/owner/packages/container/charts%2Fwindkraft", "--silent"],
+        )
+        self.assertFalse(
+            release.package_exists(Recorder(fail={"gh api": "HTTP 404: Not Found"}), "o", "p")
+        )
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.package_exists(Recorder(fail={"gh api": "HTTP 500"}), "o", "p")
+
+    def test_a_first_push_of_an_image_package_is_not_blocked_by_denied(self) -> None:
+        run = Recorder(
+            fail={
+                "docker buildx imagetools": "denied: requested access to the resource is denied",
+                "gh api": "HTTP 404: Not Found",
+                "cosign verify": "no signatures found",
+            }
+        )
+        release.release_image(run, "api", "v1.0.0", "Owner", REPO, REVISION, True, NOW)
+        self.assertTrue(any(c[:3] == ["docker", "buildx", "build"] for c in run.commands))
 
 
 class SigningTest(unittest.TestCase):
@@ -370,26 +416,27 @@ class ChartVersionTest(unittest.TestCase):
 class VerifyTagTest(unittest.TestCase):
     CHART = 'version: 1.0.0\nappVersion: "1.0.0"\n'
 
-    def test_a_good_tag_passes(self) -> None:
-        run = Recorder({"gh release list": "v0.9.0\nv1.0.0\n", "git show": self.CHART})
+    def test_a_good_tag_passes_without_looking_for_the_release(self) -> None:
+        run = Recorder({"git show": self.CHART})
         release.verify_tag(run, "v1.0.0")
         self.assertEqual(run.commands[0][:3], ["git", "merge-base", "--is-ancestor"])
+        self.assertFalse(any(c[0] == "gh" for c in run.commands))
 
     def test_a_tag_that_is_not_on_main_is_refused_before_anything_else(self) -> None:
         run = Recorder(fail={"git merge-base": ""})
         with self.assertRaises(ValueError):
-            release.verify_tag(run, "v1.0.0")
+            release.verify_tag(run, "v1.0.0", True)
         self.assertEqual(run.lines(), ["git merge-base --is-ancestor refs/tags/v1.0.0 origin/main"])
 
-    def test_a_tag_without_a_release_is_refused(self) -> None:
+    def test_a_manual_run_needs_a_release_for_the_tag(self) -> None:
+        run = Recorder({"gh release list": "v0.9.0\nv1.0.0\n", "git show": self.CHART})
+        release.verify_tag(run, "v1.0.0", True)
         run = Recorder({"gh release list": "v0.9.0\n", "git show": self.CHART})
         with self.assertRaises(ValueError):
-            release.verify_tag(run, "v1.0.0")
+            release.verify_tag(run, "v1.0.0", True)
 
     def test_a_chart_that_does_not_match_the_tag_is_refused(self) -> None:
-        run = Recorder(
-            {"gh release list": "v1.0.0\n", "git show": "version: 0.0.0\nappVersion: 0.0.0\n"}
-        )
+        run = Recorder({"git show": "version: 0.0.0\nappVersion: 0.0.0\n"})
         with self.assertRaises(ValueError):
             release.verify_tag(run, "v1.0.0")
 
@@ -475,6 +522,7 @@ class MainTest(unittest.TestCase):
         try:
             self.assertEqual(release.main(["release.py", "--publish", "chart"]), 1)
             self.assertEqual(release.main(["release.py", "runner-upload"]), 1)
+            self.assertEqual(release.main(["release.py", "verify-release"]), 1)
         finally:
             for key, value in keep.items():
                 if value is not None:

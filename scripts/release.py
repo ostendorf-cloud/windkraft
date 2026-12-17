@@ -17,6 +17,7 @@ asset that is already on the release is not uploaded again.
 
 Usage:
     python scripts/release.py verify
+    python scripts/release.py verify-release
     python scripts/release.py [--publish] image api|app
     python scripts/release.py [--publish] runner
     python scripts/release.py runner-upload
@@ -40,6 +41,7 @@ import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
@@ -59,7 +61,9 @@ OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 TAG_PATTERN = re.compile(r"v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)")
 DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 # What a registry or a tool says about something that is not there. Any other error stops the run.
-NOT_FOUND = re.compile(r"not found|manifest unknown|name unknown|no such manifest|404", re.I)
+NOT_FOUND = re.compile(r"not found|manifest unknown|name unknown|no such manifest|\b404\b", re.I)
+# ghcr answers like this for a package that does not exist yet, and for one it refuses.
+DENIED = re.compile(r"\bdenied\b|\bunauthorized\b|\b40[13]\b", re.I)
 NO_SIGNATURE = re.compile(r"no signatures found|no matching signatures", re.I)
 
 Runner = Callable[[Sequence[str], Mapping[str, str] | None, str | None], str]
@@ -160,21 +164,53 @@ def digest_from_output(output: str) -> str:
     return found[-1]
 
 
-def lookup(run: Runner, command: Sequence[str], env: Mapping[str, str] | None = None) -> str:
-    """Runs a lookup. Only "not found" raises Missing. Any other error stops the run."""
+def package_exists(run: Runner, owner: str, package: str) -> bool:
+    """Whether the registry has this package at all, asked of the GitHub API."""
+    path = f"orgs/{owner.lower()}/packages/container/{quote(package, safe='')}"
+    try:
+        run(["gh", "api", path, "--silent"], None, None)
+    except subprocess.CalledProcessError as error:
+        if NOT_FOUND.search(error.output or ""):
+            return False
+        raise
+    return True
+
+
+def lookup(
+    run: Runner,
+    command: Sequence[str],
+    env: Mapping[str, str] | None = None,
+    package_exists_check: Callable[[], bool] | None = None,
+) -> str:
+    """Runs a lookup. Only "not found" raises Missing. Any other error stops the run.
+
+    The registry answers "denied" for a package that does not exist yet. That counts as absent
+    only when the GitHub API confirms that the package does not exist. A denied answer for a
+    package that exists is an error. A push cannot tell: the registry overwrites a tag silently,
+    so trying the push first could replace a published version.
+    """
     try:
         return run(command, env, None)
     except subprocess.CalledProcessError as error:
-        if NOT_FOUND.search(error.output or ""):
+        output = error.output or ""
+        if NOT_FOUND.search(output):
+            raise Missing from error
+        if DENIED.search(output) and package_exists_check and not package_exists_check():
             raise Missing from error
         raise
 
 
-def published_digest(run: Runner, reference: str, version: str) -> str | None:
+def published_digest(run: Runner, owner: str, name: str, version: str) -> str | None:
     """The digest of an image version that is already in the registry, or None."""
+    reference = registry_path(owner, name)
     command = ["docker", "buildx", "imagetools", "inspect", f"{reference}:{version}"]
     try:
-        output = lookup(run, [*command, "--format", "{{.Manifest.Digest}}"])
+        output = lookup(
+            run,
+            [*command, "--format", "{{.Manifest.Digest}}"],
+            None,
+            lambda: package_exists(run, owner, name),
+        )
     except Missing:
         return None
     found = DIGEST_PATTERN.findall(output)
@@ -224,7 +260,7 @@ def release_image(
     if not publish:
         run(build_command(name, version, revision, owner, created, "", False), None, None)
         return
-    digest = published_digest(run, reference, version)
+    digest = published_digest(run, owner, f"windkraft-{name}", version)
     if digest is None:
         with tempfile.TemporaryDirectory() as tmp:
             metadata = Path(tmp) / "metadata.json"
@@ -374,20 +410,36 @@ def registry_env() -> dict[str, str]:
     return {"HELM_REGISTRY_CONFIG": str(Path.home() / ".docker" / "config.json")}
 
 
-def verify_tag(run: Runner, tag: str) -> None:
-    """Before anything is built: the tag is on main, has a release and matches the chart."""
+def verify_tag(run: Runner, tag: str, check_release: bool = False) -> None:
+    """Before anything is built: the tag is on main and matches the chart.
+
+    A manual run also looks for the release. A draft release is listed only to a token with push
+    access, so a run that has just created the release does not look: it takes the tag from the
+    release step instead.
+    """
     version = version_from_tag(tag)
     try:
         run(["git", "merge-base", "--is-ancestor", f"refs/tags/{tag}", "origin/main"], None, None)
     except subprocess.CalledProcessError as error:
         raise ValueError(f"the tag {tag} is not an ancestor of main") from error
-    listing = run(
-        ["gh", "release", "list", "--limit", "1000", "--json", "tagName", "--jq", ".[].tagName"],
-        None,
-        None,
-    )
-    if tag not in listing.split():
-        raise ValueError(f"there is no GitHub release for {tag}")
+    if check_release:
+        listing = run(
+            [
+                "gh",
+                "release",
+                "list",
+                "--limit",
+                "1000",
+                "--json",
+                "tagName",
+                "--jq",
+                ".[].tagName",
+            ],
+            None,
+            None,
+        )
+        if tag not in listing.split():
+            raise ValueError(f"there is no GitHub release for {tag}")
     shown = run(["git", "show", f"refs/tags/{tag}:charts/windkraft/Chart.yaml"], None, None)
     check_chart_versions(shown, version)
 
@@ -413,7 +465,7 @@ def release_chart(
     with tempfile.TemporaryDirectory() as tmp:
         pull = ["helm", "pull", f"oci://{reference}", "--version", version, "--destination", tmp]
         try:
-            output = lookup(run, pull, env)
+            output = lookup(run, pull, env, lambda: package_exists(run, owner, "charts/windkraft"))
         except Missing:
             package = str(dist / f"windkraft-{version}.tgz")
             output = run(
@@ -436,7 +488,7 @@ def main(argv: list[str]) -> int:
     sub = parser.add_subparsers(dest="step", required=True)
     image = sub.add_parser("image")
     image.add_argument("name", choices=IMAGES)
-    for step in ("runner", "runner-upload", "chart", "verify", "publish"):
+    for step in ("runner", "runner-upload", "chart", "verify", "verify-release", "publish"):
         sub.add_parser(step)
     args = parser.parse_args(argv[1:])
 
@@ -446,7 +498,7 @@ def main(argv: list[str]) -> int:
     repository = env.get("GITHUB_REPOSITORY", "")
     run = subprocess_runner
     try:
-        if args.publish or args.step in ("runner-upload", "publish", "verify"):
+        if args.publish or args.step in ("runner-upload", "publish", "verify", "verify-release"):
             require_workflow(env)
         if args.step == "image":
             revision = git_revision(run)
@@ -459,8 +511,8 @@ def main(argv: list[str]) -> int:
             upload_runner(run, tag)
         elif args.step == "chart":
             release_chart(run, tag, owner, repository, args.publish)
-        elif args.step == "verify":
-            verify_tag(run, tag)
+        elif args.step in ("verify", "verify-release"):
+            verify_tag(run, tag, args.step == "verify-release")
         else:
             publish_release(run, tag)
     except (ValueError, subprocess.CalledProcessError) as error:
