@@ -71,7 +71,7 @@ func pathKind(urlPath string, status int) string {
 	switch {
 	case clean == healthPath:
 		return kindHealth
-	case clean == configPath:
+	case clean == configPath || clean == siteConfigPath:
 		return kindConfig
 	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed:
 		return kindNotFound

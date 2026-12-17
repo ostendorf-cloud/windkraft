@@ -36,7 +36,8 @@ type Config struct {
 	Dir string
 	// Site selects the mode site: a multi page static site with a page of its own
 	// for every path. Unknown paths answer 404, a directory serves its index.html,
-	// and there is no config.json. The API URL is optional in this mode.
+	// and the generated settings file is /site-config.json, not /config.json. The API
+	// URL is optional in this mode.
 	Site bool
 	// APIURL is the public origin of the API, without a trailing slash. It is
 	// required in the mode app.
@@ -44,6 +45,14 @@ type Config struct {
 	// DocsURL is the address of the documentation site, without a trailing slash.
 	// The app links to it. Empty means that no site is set.
 	DocsURL string
+	// RepositoryURL is the address of the source repository, for the landing page.
+	// Empty means that the page keeps the address it was built with.
+	RepositoryURL string
+	// ImprintURL and PrivacyURL are the addresses of the imprint and of the
+	// privacy policy, which the operator hosts elsewhere. Every image links them
+	// when they are set and shows no link when they are empty.
+	ImprintURL string
+	PrivacyURL string
 	// BehindTLSProxy tells the server that a proxy ends TLS in front of it, so
 	// it sends Strict-Transport-Security on every answer.
 	BehindTLSProxy bool
@@ -94,6 +103,10 @@ func Load(lookup Lookup) (Config, error) {
 			cfg.DocsURL = docs
 		}
 	}
+
+	cfg.RepositoryURL = r.link("REPOSITORY_URL")
+	cfg.ImprintURL = r.link("IMPRINT_URL")
+	cfg.PrivacyURL = r.link("PRIVACY_URL")
 
 	switch v := strings.ToLower(r.value("BEHIND_TLS_PROXY", "false")); v {
 	case "true", "1":
@@ -154,6 +167,20 @@ func ParseDocsURL(s string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
+// ParseLinkURL checks that s is an absolute http or https URL without user or
+// fragment, and returns it as it is. A path and a query are allowed. It is for
+// a link that the operator sets and the page shows.
+func ParseLinkURL(s string) (string, error) {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"<>") {
+		return "", fmt.Errorf("%q is not an address like https://example.com/imprint", s)
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	return u.String(), nil
+}
+
 type reader struct {
 	lookup Lookup
 	errs   []error
@@ -161,6 +188,20 @@ type reader struct {
 
 func (r *reader) fail(name string, err error) {
 	r.errs = append(r.errs, fmt.Errorf("%s%s: %w", Prefix, name, err))
+}
+
+// link reads an optional address of a link. An empty variable gives an empty value.
+func (r *reader) link(name string) string {
+	raw := r.value(name, "")
+	if raw == "" {
+		return ""
+	}
+	parsed, err := ParseLinkURL(raw)
+	if err != nil {
+		r.fail(name, err)
+		return ""
+	}
+	return parsed
 }
 
 func (r *reader) checkAddr(name, addr string) {
