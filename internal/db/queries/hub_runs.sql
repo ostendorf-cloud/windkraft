@@ -47,3 +47,9 @@ DELETE FROM run_recordings WHERE run_id = @run_id;
 SELECT state, recording_size
 FROM runs
 WHERE id = @id;
+
+-- name: CountLiveRunsOfRunner :one
+SELECT count(*)
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.runner_id = @runner_id AND r.state IN ('starting', 'running');

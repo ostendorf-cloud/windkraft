@@ -12,6 +12,20 @@ import (
 	"github.com/google/uuid"
 )
 
+const countLiveRunsOfRunner = `-- name: CountLiveRunsOfRunner :one
+SELECT count(*)
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.runner_id = $1 AND r.state IN ('starting', 'running')
+`
+
+func (q *Queries) CountLiveRunsOfRunner(ctx context.Context, runnerID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countLiveRunsOfRunner, runnerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteRecording = `-- name: DeleteRecording :exec
 DELETE FROM run_recordings WHERE run_id = $1
 `
