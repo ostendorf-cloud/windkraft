@@ -607,6 +607,54 @@ func TestSignIn(t *testing.T) {
 		}
 	})
 
+	t.Run("a stale pin does not lock out a person on the list of IDs", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{ids: []int64{583231}})
+		// An old account still holds the login, because its owner renamed it.
+		e.stub.SetUser(githubstub.User{ID: 111, Login: "octocat"})
+		other := newSignInEnvOn(t, e, envOptions{logins: []string{"octocat"}})
+		location(t, other.signIn(other.newBrowser(), ""))
+
+		e.stub.SetUser(githubstub.User{ID: 583231, Login: "octocat"})
+		b := e.newBrowser()
+		if got := location(t, e.signIn(b, "")); got != webOrigin+"/" {
+			t.Fatalf("Location = %q", got)
+		}
+		if got := e.me(b).StatusCode; got != http.StatusOK {
+			t.Errorf("me = %d", got)
+		}
+		if n := e.count(`SELECT count(*) FROM users WHERE github_id = 111 AND github_login = '!111'`); n != 1 {
+			t.Errorf("the stale row was not cleared")
+		}
+		if n := e.count(`SELECT count(*) FROM users WHERE github_id = 583231 AND github_login = 'octocat'`); n != 1 {
+			t.Errorf("the login does not belong to the person on the list")
+		}
+	})
+
+	t.Run("many abandoned sign-ins are cleaned from the cookie header", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{})
+		b := e.newBrowser()
+		for range 5 {
+			e.start(b, "")
+		}
+		e.start(b, "")
+		if len(b.cookies) != 6 {
+			t.Fatalf("cookies = %d, want 6 (five is the limit, the sixth is sent along)", len(b.cookies))
+		}
+		// The next start finds six cookies: it removes them and sets one.
+		resp, _ := e.start(b, "")
+		var cleared, set int
+		for _, c := range resp.Cookies() {
+			if c.MaxAge < 0 {
+				cleared++
+			} else {
+				set++
+			}
+		}
+		if cleared != 6 || set != 1 || len(b.cookies) != 1 {
+			t.Errorf("cleared = %d, set = %d, held = %d", cleared, set, len(b.cookies))
+		}
+	})
+
 	t.Run("a person on the list of IDs signs in under any login", func(t *testing.T) {
 		e := newSignInEnv(t, pool, envOptions{logins: []string{"nobody"}, ids: []int64{583231}})
 		if got := location(t, e.signIn(e.newBrowser(), "")); got != webOrigin+"/" {

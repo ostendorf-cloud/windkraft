@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -119,8 +120,16 @@ func (s *Service) startSession(ctx context.Context, gh githubUser, tokenHash, ol
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return User{}, fmt.Errorf("look up the login: %w", err)
-	case holder != gh.ID:
+	case holder != gh.ID && !slices.Contains(s.cfg.AllowedGitHubIDs, gh.ID):
 		return User{}, errLoginTaken
+	case holder != gh.ID:
+		// The ID of this person is on the list, so it wins over a stale row
+		// that still holds the login: the old account was renamed. The row
+		// keeps a name no GitHub login can have.
+		if _, err := tx.Exec(ctx, `UPDATE users SET github_login = '!' || github_id::text, updated_at = $2
+			WHERE github_id = $1`, holder, now); err != nil {
+			return User{}, fmt.Errorf("clear the stale login: %w", err)
+		}
 	}
 
 	u := User{GitHubID: gh.ID}

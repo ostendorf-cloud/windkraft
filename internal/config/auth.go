@@ -238,12 +238,16 @@ func parseBaseURL(raw string) (string, error) {
 // localHost reports whether a host is localhost, a loopback address or a name
 // without dots, like the name of a Compose service.
 func localHost(host string) bool {
-	if host == "localhost" || (host != "" && !strings.Contains(host, ".") && !strings.Contains(host, ":")) {
+	if host == "localhost" || singleLabel.MatchString(host) {
 		return true
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
 }
+
+// singleLabel matches a host name without dots that starts with a letter, so
+// an all-digit host, which a resolver may read as an address, does not pass.
+var singleLabel = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*$`)
 
 // loopbackURL reports whether the host of a URL is localhost or a loopback address.
 func loopbackURL(raw string) bool {
