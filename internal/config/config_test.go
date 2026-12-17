@@ -113,6 +113,10 @@ func TestLoadInvalid(t *testing.T) {
 		{"host with underscore", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "a_b.example.com" }, "WINDKRAFT_ALLOWED_HOSTS"},
 		{"host with leading hyphen", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "-a.example.com" }, "WINDKRAFT_ALLOWED_HOSTS"},
 		{"unclosed ipv6", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "[::1" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"only a public vapid key", func(e map[string]string) { e["WINDKRAFT_VAPID_PUBLIC_KEY"] = "abc" }, "set both"},
+		{"vapid keys without a subject", func(e map[string]string) {
+			e["WINDKRAFT_VAPID_PUBLIC_KEY"], e["WINDKRAFT_VAPID_PRIVATE_KEY"] = "abc", "def"
+		}, "WINDKRAFT_VAPID_SUBJECT"},
 		{"bad log level", func(e map[string]string) { e["WINDKRAFT_LOG_LEVEL"] = "loud" }, "WINDKRAFT_LOG_LEVEL"},
 	}
 	for _, tt := range tests {
@@ -125,6 +129,25 @@ func TestLoadInvalid(t *testing.T) {
 				t.Errorf("Load error = %v, want it to contain %q", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+func TestLoadVAPID(t *testing.T) {
+	t.Parallel()
+
+	env := validEnv()
+	env["WINDKRAFT_VAPID_PUBLIC_KEY"] = "public"
+	env["WINDKRAFT_VAPID_PRIVATE_KEY"] = "private"
+	env["WINDKRAFT_VAPID_SUBJECT"] = "mailto:ops@example.com"
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !got.VAPID.Enabled() || got.VAPID.PublicKey != "public" || got.VAPID.PrivateKey.Reveal() != "private" {
+		t.Errorf("VAPID = %+v", got.VAPID)
+	}
+	if strings.Contains(fmt.Sprint(got.VAPID), "private") {
+		t.Error("the private key is printed")
 	}
 }
 

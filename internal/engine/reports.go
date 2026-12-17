@@ -1,0 +1,401 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
+)
+
+// ReportsHandler implements Reports on a Service.
+type ReportsHandler struct{ s *Service }
+
+var _ Reports = (*ReportsHandler)(nil)
+
+// Reports returns what the hub calls with the news of the runners.
+func (s *Service) Reports() *ReportsHandler { return &ReportsHandler{s: s} }
+
+// maxDetail bounds the text of a failure or a check detail that becomes a comment.
+const maxDetail = 20000
+
+func bound(s string) string {
+	if len(s) <= maxDetail {
+		return s
+	}
+	cut := maxDetail
+	for cut > 0 && s[cut]&0xC0 == 0x80 {
+		cut--
+	}
+	return s[:cut]
+}
+
+// RunnerConnected reconciles the hello of a runner with what the server
+// believes: a live run the runner does not list is lost and counts as a failed
+// run, a run the runner lists and the server no longer wants is stopped, a
+// pending check the runner does not list is sent again and the workspace of a
+// finished, canceled or rebound task is cleaned up.
+func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID, hello Hello) (Reconcile, error) {
+	s := r.s
+	q := sqlcgen.New(s.pool)
+	var out Reconcile
+
+	// Runs the server believes live and the runner does not know.
+	live, err := q.ListLiveRunsOfRunner(ctx, runnerID)
+	if err != nil {
+		return out, fmt.Errorf("list live runs: %w", err)
+	}
+	known := append(slices.Clone(hello.LiveRuns), hello.FinishedRuns...)
+	for _, run := range live {
+		if !slices.Contains(known, run.ID) {
+			if err := s.LoseRun(ctx, run.ID, "The runner did not report the run after it connected.", false); err != nil {
+				return out, err
+			}
+		}
+	}
+
+	// Runs the runner has and the server no longer wants.
+	for _, id := range hello.LiveRuns {
+		run, err := q.GetRunRunner(ctx, id)
+		if db.IsNoRows(err) || (err == nil && run.State != "starting" && run.State != "running") {
+			out.StopRuns = append(out.StopRuns, id)
+			continue
+		}
+		if err != nil {
+			return out, fmt.Errorf("look up run: %w", err)
+		}
+	}
+
+	// Pending checks the runner does not list are sent again.
+	checks, err := q.ListPendingChecksOfRunner(ctx, runnerID)
+	if err != nil {
+		return out, fmt.Errorf("list pending checks: %w", err)
+	}
+	for _, c := range checks {
+		if slices.Contains(hello.Checks, c.ID) {
+			continue
+		}
+		out.ResendChecks = append(out.ResendChecks, CheckStart{
+			CheckID: c.ID, TaskID: c.TaskID, Action: c.Action, RepositoryURL: c.RepositoryUrl,
+			PullRequestURL: deref(c.PullRequestUrl), TimeoutSeconds: int(c.TimeoutSeconds),
+		})
+		if err := q.MarkCheckSent(ctx, c.ID); err != nil {
+			return out, fmt.Errorf("mark check sent: %w", err)
+		}
+	}
+
+	// Workspaces of tasks that are over, or that another runner has now.
+	if len(hello.Workspaces) > 0 {
+		tasks, err := q.ListTasksWithWorkspaceOnRunner(ctx, hello.Workspaces)
+		if err != nil {
+			return out, fmt.Errorf("list workspaces: %w", err)
+		}
+		for _, t := range tasks {
+			over := t.State == StateDone || t.State == StateCanceled
+			elsewhere := t.RunnerID == nil || *t.RunnerID != runnerID
+			if over || (elsewhere && t.State != StateNew && t.State != StateBacklog) {
+				out.CleanupTasks = append(out.CleanupTasks, CleanupTask{TaskID: t.ID, TaskNumber: t.Number})
+			}
+		}
+	}
+	s.Wake()
+	return out, nil
+}
+
+// RunnerDisconnected notes that a connection ended. The scheduler decides what
+// the loss means after the runner stayed away long enough.
+func (r *ReportsHandler) RunnerDisconnected(ctx context.Context, runnerID uuid.UUID) {
+	r.s.logger.DebugContext(ctx, "runner disconnected", "runner_id", runnerID)
+}
+
+// RunStarted marks a run as running. A repeated call changes nothing.
+func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID) error {
+	return r.s.Do(ctx, func(tx *Tx) error {
+		if err := tx.Queries().MarkRunRunning(ctx, runID); err != nil {
+			return fmt.Errorf("mark run running: %w", err)
+		}
+		tx.Publish(events.Event{Kind: events.KindRun, ID: runID})
+		return nil
+	})
+}
+
+// CleanupFinished is called when a runner removed a workspace. The server keeps
+// no state for it: the hello of a runner lists the workspaces it still has.
+func (r *ReportsHandler) CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID) error {
+	tasks, err := sqlcgen.New(r.s.pool).ListTasksWithWorkspaceOnRunner(ctx, []uuid.UUID{taskID})
+	if err != nil {
+		return fmt.Errorf("look up task: %w", err)
+	}
+	for _, t := range tasks {
+		if t.RunnerID != nil && *t.RunnerID == runnerID && t.State != StateDone && t.State != StateCanceled {
+			// A runner removed the workspace of a task that still works there.
+			r.s.logger.WarnContext(ctx, "workspace removed of a task that is bound to the runner", "runner_id", runnerID, "task_id", taskID)
+		}
+	}
+	r.s.logger.DebugContext(ctx, "workspace removed", "runner_id", runnerID, "task_id", taskID)
+	return nil
+}
+
+// failure describes why a run did not produce a result.
+type failure struct {
+	kind       string // the value of runs.failure
+	detail     string
+	usageLimit bool
+}
+
+// RunFinished validates the end of a run and moves the task. A repeated call
+// for a run that has ended changes nothing.
+//
+// It returns an error only for a fault a retry can cure, like a database that
+// is down. A result the database refuses (SQLSTATE class 22 or 23) ends the run
+// as failed with invalid_result in a new transaction.
+func (r *ReportsHandler) RunFinished(ctx context.Context, runID uuid.UUID, fin RunFinished) error {
+	err := r.runFinished(ctx, runID, fin, nil)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && (strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "23")) {
+		r.s.logger.WarnContext(ctx, "the result of a run could not be stored", "run_id", runID, "sqlstate", pg.Code)
+		return r.runFinished(ctx, runID, fin, &failure{kind: "invalid_result", detail: "The result could not be stored."})
+	}
+	return err
+}
+
+// runFinished does the work of RunFinished. A forced failure replaces what the
+// frame says.
+func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin RunFinished, forced *failure) error {
+	s := r.s
+	return s.Do(ctx, func(tx *Tx) error {
+		q := tx.Queries()
+		run, err := q.GetRunForUpdate(ctx, runID)
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock run: %w", err)
+		}
+		if run.State != "starting" && run.State != "running" {
+			return nil // Already handled: the runner repeats the frame until it is confirmed.
+		}
+		row, snap, steps, err := tx.Snapshot(ctx, run.TaskID, true)
+		if err != nil {
+			return err
+		}
+		current := snap.State == StateActive && snap.CurrentRunID != nil && *snap.CurrentRunID == runID
+		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &run.TaskID, ProjectID: &row.ProjectID})
+		exit := toInt32(fin.ExitCode)
+
+		end := func(state string, outcome *string, f *failure) error {
+			p := sqlcgen.EndRunParams{ID: runID, State: state, Outcome: outcome, ExitCode: exit}
+			if f != nil {
+				p.FailureDetail = &f.detail
+				if state == "failed" {
+					p.Failure = &f.kind // The schema allows a failure only on a failed run.
+				}
+			}
+			if err := q.EndRun(ctx, p); err != nil {
+				return fmt.Errorf("end run: %w", err)
+			}
+			return nil
+		}
+		if fin.Stopped {
+			if err := end("stopped", nil, nil); err != nil {
+				return err
+			}
+			if !current {
+				return nil // Deferred or canceled: the task moved already.
+			}
+			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunStopped, RunID: &runID})
+		}
+		if !current {
+			return end("stopped", nil, &failure{kind: "runner_error", detail: "The task moved on while the run was alive."})
+		}
+
+		step, ok := stepByKey(steps, deref(snap.StepKey))
+		if !ok {
+			// The step is gone: the run ends and the repair moves the task.
+			if err := end("stopped", nil, &failure{kind: "runner_error", detail: "The step does not exist any more."}); err != nil {
+				return err
+			}
+			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdWorkflowChanged})
+		}
+
+		f := classify(fin)
+		if forced != nil {
+			f = forced
+		}
+		if f != nil {
+			if err := end("failed", nil, f); err != nil {
+				return err
+			}
+			cmd := Command{Kind: CmdRunFailed, RunID: &runID, Detail: f.detail, UsageLimit: f.usageLimit}
+			if f.usageLimit {
+				if err := r.pause(ctx, q, run.RunnerID, run.AgentType, fin.UsageLimitUntil); err != nil {
+					return err
+				}
+				tx.Publish(events.Event{Kind: events.KindScheduler})
+			}
+			return r.move(ctx, tx, row, snap, steps, cmd)
+		}
+
+		result, perr := ParseResult(*fin.Result)
+		if perr == nil {
+			perr = checkResult(result, step, row, q, ctx)
+		}
+		var invalid *errInvalidResult
+		if errors.As(perr, &invalid) {
+			f := &failure{kind: "invalid_result", detail: invalid.detail}
+			if err := end("failed", nil, f); err != nil {
+				return err
+			}
+			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunFailed, RunID: &runID, Detail: f.detail})
+		}
+		if perr != nil {
+			return perr
+		}
+		if err := end("succeeded", &result.Outcome, nil); err != nil {
+			return err
+		}
+		return r.applyResult(ctx, tx, row, snap, steps, step, runID, result)
+	})
+}
+
+// move runs a command and ignores a task that has moved on.
+func (r *ReportsHandler) move(ctx context.Context, tx *Tx, row sqlcgen.Task, snap Task, steps []gen.Step, cmd Command) error {
+	_, err := tx.TransitionFrom(ctx, row, snap, steps, cmd)
+	if isInvalidState(err) {
+		return nil
+	}
+	return err
+}
+
+func toInt32(p *int) *int32 {
+	if p == nil {
+		return nil
+	}
+	v := int32(*p) //nolint:gosec // An exit code fits.
+	return &v
+}
+
+// classify says why a finished run has no usable result, or nil when it has one.
+func classify(fin RunFinished) *failure {
+	switch {
+	case fin.UsageLimit:
+		return &failure{kind: "usage_limit", detail: "The agent stopped at a usage limit.", usageLimit: true}
+	case fin.TimedOut:
+		return &failure{kind: "timeout", detail: "The run ran into its timeout."}
+	case fin.Result != nil && strings.TrimSpace(*fin.Result) != "":
+		// A result the runner read counts, whatever the exit code and a note of
+		// the runner say: the agent may have been ended after it wrote it.
+		return nil
+	case fin.Error != nil && *fin.Error != "":
+		return &failure{kind: "runner_error", detail: bound(*fin.Error)}
+	case fin.ExitCode != nil && *fin.ExitCode != 0:
+		return &failure{kind: "exit_code", detail: fmt.Sprintf("The agent ended with exit code %d.", *fin.ExitCode)}
+	}
+	return &failure{kind: "no_result", detail: "The agent wrote no result."}
+}
+
+func stepByKey(steps []gen.Step, key string) (gen.Step, bool) {
+	i := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == key })
+	if i < 0 {
+		return gen.Step{}, false
+	}
+	return steps[i], true
+}
+
+// pause pauses an agent type for the account of a runner until the reset time,
+// or for an hour when the agent named none.
+func (r *ReportsHandler) pause(ctx context.Context, q *sqlcgen.Queries, runnerID uuid.UUID, agentType string, until *time.Time) error {
+	account, err := q.GetRunnerAccount(ctx, runnerID)
+	if err != nil {
+		return fmt.Errorf("load runner account: %w", err)
+	}
+	now := r.s.now()
+	at := now.Add(DefaultLimitPause)
+	if until != nil && until.After(now) {
+		at = *until
+	}
+	if longest := now.Add(MaxLimitPause); at.After(longest) {
+		at = longest
+	}
+	if err := q.UpsertLimitPause(ctx, sqlcgen.UpsertLimitPauseParams{Account: account, AgentType: agentType, PausedUntil: at}); err != nil {
+		return fmt.Errorf("store limit pause: %w", err)
+	}
+	return nil
+}
+
+// CheckFinished moves the task of a check. ok and failed are outcomes of the
+// step, timeout and error need attention. A repeated call changes nothing.
+func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, outcome, detail string) error {
+	return r.s.Do(ctx, func(tx *Tx) error {
+		q := tx.Queries()
+		c, err := q.GetCheck(ctx, checkID)
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load check: %w", err)
+		}
+		if c.State != "pending" {
+			return nil
+		}
+		detail = bound(detail)
+		if !slices.Contains([]string{"ok", "failed", "timeout", "error"}, outcome) {
+			outcome = "error" // An outcome nobody knows is an error of the check.
+		}
+		// The snapshot comes first: it sees the check as pending.
+		row, snap, steps, err := tx.Snapshot(ctx, c.TaskID, true)
+		if err != nil {
+			return err
+		}
+		if err := q.FinishCheck(ctx, sqlcgen.FinishCheckParams{ID: checkID, Outcome: &outcome, Detail: &detail}); err != nil {
+			return fmt.Errorf("finish check: %w", err)
+		}
+		var cmd Command
+		switch outcome {
+		case "ok", "failed":
+			cmd = Command{Kind: CmdOutcome, Outcome: outcome, Comment: detail, CheckID: &checkID}
+		case "timeout":
+			cmd = Command{Kind: CmdAttention, Reason: ReasonCheckTimeout, Detail: detail}
+		default:
+			cmd = Command{Kind: CmdAttention, Reason: ReasonCheckError, Detail: detail}
+		}
+		return (&ReportsHandler{s: r.s}).move(ctx, tx, row, snap, steps, cmd)
+	})
+}
+
+// StopRunByUser asks the runner to stop a live run. The run ends with the
+// finished frame, and the task then needs attention with the reason stopped.
+func (s *Service) StopRunByUser(ctx context.Context, runID uuid.UUID) error {
+	run, err := sqlcgen.New(s.pool).GetRunRunner(ctx, runID)
+	if db.IsNoRows(err) {
+		return problem.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("look up run: %w", err)
+	}
+	if run.State != "starting" && run.State != "running" {
+		return problem.InvalidState("The run is not running")
+	}
+	if s.hub == nil {
+		return problem.InvalidState("No runner is connected")
+	}
+	if err := s.hub.StopRun(ctx, run.RunnerID, runID); err != nil {
+		if errors.Is(err, ErrRunnerGone) {
+			return problem.InvalidState("The runner of the run is not connected")
+		}
+		return fmt.Errorf("stop run: %w", err)
+	}
+	return nil
+}

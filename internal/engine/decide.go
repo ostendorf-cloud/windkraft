@@ -4,6 +4,7 @@ package engine
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -83,6 +84,8 @@ type Task struct {
 	Failures map[string]int
 	// QuestionCount is how many questions the last agent step kept.
 	QuestionCount int
+	// Questions are those questions, for the comment of the answers.
+	Questions []gen.Question
 	// OpenRequestID is the pending request for a person, if any.
 	OpenRequestID *uuid.UUID
 	// PendingCheckID is the check that waits for the runner, if any.
@@ -91,12 +94,12 @@ type Task struct {
 
 // Clone returns a copy whose maps can change without touching the original.
 func (t Task) Clone() Task {
-	t.Visits = maps0(t.Visits)
-	t.Failures = maps0(t.Failures)
+	t.Visits = copyCounts(t.Visits)
+	t.Failures = copyCounts(t.Failures)
 	return t
 }
 
-func maps0(m map[string]int) map[string]int {
+func copyCounts(m map[string]int) map[string]int {
 	out := make(map[string]int, len(m)+1)
 	for k, v := range m {
 		out[k] = v
@@ -121,7 +124,10 @@ const (
 	CmdRespond         CommandKind = "respond"          // the answer of a person
 	CmdOutcome         CommandKind = "outcome"          // a step ended with an outcome
 	CmdRunStarting     CommandKind = "run_starting"     // the scheduler starts a run
+	CmdRunNotStarted   CommandKind = "run_not_started"  // the runner could not be reached: wait again
 	CmdRunFailed       CommandKind = "run_failed"       // a run failed
+	CmdRunStopped      CommandKind = "run_stopped"      // a person stopped a run
+	CmdOpenCheck       CommandKind = "open_check"       // the scheduler opens the check of a step
 	CmdAttention       CommandKind = "attention"        // needs attention for a given reason
 	CmdWorkflowChanged CommandKind = "workflow_changed" // the steps of the workflow changed
 )
@@ -137,16 +143,20 @@ type Command struct {
 
 	// StepKey: the step to move to.
 	StepKey string
-	// RunnerID: the runner of a rebind. Nil lets the scheduler choose.
+	// RunnerID: the runner of a rebind (nil lets the scheduler choose), of a
+	// run that starts and of a check that opens.
 	RunnerID *uuid.UUID
 	// Response: the answer of a person.
 	Response *Response
 
-	// Outcome, Comment and RunID: how a step ended. Questions and
+	// Outcome and Comment: how a step ended. RunID names the run of an agent
+	// step and CheckID the check of a check step that ended. A result of
+	// another run or check is stale and changes nothing. Questions and
 	// PullRequestURL come from the result of an agent step.
 	Outcome        string
 	Comment        string
 	RunID          *uuid.UUID
+	CheckID        *uuid.UUID
 	Questions      []gen.Question
 	PullRequestURL *string
 
@@ -156,6 +166,8 @@ type Command struct {
 	// UsageLimit marks a failed run that stopped at a usage limit. It does not
 	// count as a failure.
 	UsageLimit bool
+	// Unbind undoes the binding of a run that was never sent (run_not_started).
+	Unbind bool
 	// Lost marks a run lost without a repeat, for example after the runner
 	// stayed away.
 	Lost bool
@@ -174,6 +186,9 @@ type Response struct {
 type Change struct {
 	Task    Task
 	Effects Effects
+	// Changed is false when the command changed nothing: the task is as it
+	// was and there are no effects. The layer then writes and publishes nothing.
+	Changed bool
 }
 
 // Effects lists what a transition asks the layer around it to do.
@@ -231,7 +246,10 @@ type CheckOpen struct {
 
 // NewComment is a comment the transition writes.
 type NewComment struct {
-	Kind     string // comment, result, response or system
+	Kind string // comment, result, response or system
+	// Code is the stable code of a system comment. The web app translates it.
+	// Body then holds the detail in English.
+	Code     string
 	UserID   *uuid.UUID
 	StepKey  *string
 	StepName *string
@@ -240,16 +258,32 @@ type NewComment struct {
 	Body     string
 }
 
+// The codes of system comments. A code never changes its meaning. A task that
+// needs attention has the code "needs_attention." and the reason.
+const (
+	CodeAttentionPrefix = "needs_attention."
+	CodeRunRepeated     = "run_repeated"
+	CodeUsageLimit      = "usage_limit"
+	CodeStepChanged     = "step_changed"
+	CodeWorkIgnored     = "work_ignored"
+	CodeTaskCreated     = "task_created"
+	CodeSuggestionTask  = "suggestion_task"
+	CodeSuggestionNote  = "suggestion_note"
+)
+
 // Decide is the one transition function of a task. It applies the rules of
 // "Life of a task" and "Steps" in the contract to a snapshot and returns the
 // new snapshot with the effects. It has no side effects. A command that is not
-// valid in the state of the task returns an error of package problem.
+// valid in the state of the task returns an error of package problem. A report
+// of a run or a check that is not the current one is stale: it changes nothing
+// and is no error.
 func Decide(t Task, steps []gen.Step, c Command) (Change, error) {
 	d := &decision{t: t.Clone(), steps: steps, c: c}
 	if err := d.run(); err != nil {
 		return Change{}, err
 	}
-	return Change{Task: d.t, Effects: d.fx}, nil
+	changed := !reflect.DeepEqual(t.Clone(), d.t) || !reflect.DeepEqual(d.fx, Effects{})
+	return Change{Task: d.t, Effects: d.fx, Changed: changed}, nil
 }
 
 type decision struct {
@@ -257,6 +291,9 @@ type decision struct {
 	steps []gen.Step
 	c     Command
 	fx    Effects
+	// unboundCheck lets a check step be entered without a runner: the
+	// scheduler binds one and opens the check.
+	unboundCheck bool
 }
 
 func (d *decision) run() error {
@@ -281,8 +318,14 @@ func (d *decision) run() error {
 		return d.outcome()
 	case CmdRunStarting:
 		return d.runStarting()
+	case CmdRunNotStarted:
+		return d.runNotStarted()
 	case CmdRunFailed:
 		return d.runFailed()
+	case CmdRunStopped:
+		return d.runStopped()
+	case CmdOpenCheck:
+		return d.openCheckCommand()
 	case CmdAttention:
 		return d.attention(d.c.Reason, d.c.Detail)
 	case CmdWorkflowChanged:
@@ -358,13 +401,12 @@ func (d *decision) currentStep() (int, bool) {
 	return i, i >= 0
 }
 
-func (d *decision) system(body string) {
-	d.fx.Comments = append(d.fx.Comments, NewComment{Kind: "system", StepKey: d.t.StepKey, Body: body})
+func (d *decision) system(code, body string) {
+	d.fx.Comments = append(d.fx.Comments, NewComment{Kind: "system", Code: code, StepKey: d.t.StepKey, Body: body})
 }
 
 // leaveStep ends everything that belongs to the step the task stands on:
-// the run, the check and the open request. A run that has ended already is not
-// in CurrentRunID any more, so the caller clears it first.
+// the run, the check and the open request.
 func (d *decision) leaveStep(requestResolution string) {
 	if d.t.CurrentRunID != nil {
 		id := *d.t.CurrentRunID
@@ -414,18 +456,51 @@ func (d *decision) attention(reason, detail string) error {
 	now := d.c.Now
 	d.t.AttentionAt = &now
 	d.fx.Inbox = true
-	body := "The task needs attention: " + strings.ReplaceAll(reason, "_", " ") + "."
-	if detail != "" && reason != ReasonAgentBlocked {
-		body += " " + detail
+	body := detail
+	if reason == ReasonAgentBlocked {
+		body = "" // The comment of the result holds the detail.
 	}
-	d.system(body)
+	d.system(CodeAttentionPrefix+reason, body)
 	return nil
+}
+
+// skippedFor reports whether a step is skipped for the tasks of a creator.
+func skippedFor(s gen.Step, createdBy string) bool {
+	return s.SkipForUserTasks != nil && *s.SkipForUserTasks && createdBy == CreatorUser
+}
+
+// EffectiveNext resolves where an outcome of the step at idx leads, looking
+// through the steps that the tasks of this creator skip. The index is -1 for
+// done (also past the last step) and -2 for canceled. ok is false for a step
+// key the workflow lacks.
+func EffectiveNext(steps []gen.Step, idx int, to, createdBy string) (int, bool) {
+	next := 0
+	switch to {
+	case "next":
+		next = idx + 1
+	case "done":
+		return -1, true
+	case "canceled":
+		return -2, true
+	default:
+		next = slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == to })
+		if next < 0 {
+			return 0, false
+		}
+	}
+	for next < len(steps) && skippedFor(steps[next], createdBy) {
+		next++
+	}
+	if next >= len(steps) {
+		return -1, true
+	}
+	return next, true
 }
 
 // enter puts the task on the step at idx. It skips a step that a person's task
 // skips, counts the visit, refuses a visit over the limit and sets up what
 // the type of the step needs. count is false when the task returns to its step
-// without a new visit.
+// without a new visit. Entering a step clears its failure count.
 func (d *decision) enter(idx int, count bool) {
 	for {
 		if idx >= len(d.steps) {
@@ -433,12 +508,13 @@ func (d *decision) enter(idx int, count bool) {
 			return
 		}
 		s := d.steps[idx]
-		if s.SkipForUserTasks != nil && *s.SkipForUserTasks && d.t.CreatedBy == CreatorUser {
+		if skippedFor(s, d.t.CreatedBy) {
 			idx++
 			continue
 		}
 
 		d.t.StepKey = str(s.Key)
+		delete(d.t.Failures, s.Key)
 		if count {
 			d.t.Visits[s.Key]++
 			if s.MaxVisits != nil && d.t.Visits[s.Key] > *s.MaxVisits {
@@ -458,7 +534,7 @@ func (d *decision) enter(idx int, count bool) {
 			return
 		case gen.StepTypeQueue:
 			to := s.Outcomes[0].To
-			if next, ok := d.target(idx, to); ok && next >= 0 && d.steps[next].Type == gen.StepTypeAgent {
+			if next, ok := EffectiveNext(d.steps, idx, to, d.t.CreatedBy); ok && next >= 0 && d.steps[next].Type == gen.StepTypeAgent {
 				d.t.StepStatus = str(StatusWaiting)
 				return
 			}
@@ -493,28 +569,9 @@ func outcomeTo(s gen.Step, key string) string {
 	return "next"
 }
 
-// target resolves a target of an outcome of the step at idx. ok is false for
-// a step key the workflow lacks. The index is -1 for done and -2 for canceled.
-func (d *decision) target(idx int, to string) (int, bool) {
-	switch to {
-	case "next":
-		if idx+1 >= len(d.steps) {
-			return -1, true
-		}
-		return idx + 1, true
-	case "done":
-		return -1, true
-	case "canceled":
-		return -2, true
-	}
-	i := d.stepIndex(to)
-	return i, i >= 0
-}
-
 // follow goes where the target of an outcome points.
 func (d *decision) follow(idx int, to string) {
-	next, ok := d.target(idx, to)
-	switch {
+	switch next, ok := EffectiveNext(d.steps, idx, to, d.t.CreatedBy); {
 	case !ok:
 		_ = d.attention(ReasonStepMissing, "The step "+to+" does not exist.")
 	case next == -1:
@@ -554,22 +611,45 @@ func (d *decision) openCheck(s gen.Step) {
 	switch {
 	case d.t.PullRequestURL == nil || *d.t.PullRequestURL == "":
 		_ = d.attention(ReasonCheckError, "The task has no pull request.")
+	case d.t.RunnerID == nil && d.unboundCheck:
+		// The scheduler binds a runner and opens the check.
+		d.t.StepStatus = str(StatusChecking)
 	case d.t.RunnerID == nil:
 		_ = d.attention(ReasonCheckError, "The task is bound to no runner.")
 	default:
-		timeout := 7200
-		if s.Check != nil && s.Check.TimeoutSeconds != nil {
+		d.openCheckOn(s, *d.t.RunnerID)
+	}
+}
+
+func (d *decision) openCheckOn(s gen.Step, runner uuid.UUID) {
+	timeout := 7200
+	action := ""
+	if s.Check != nil {
+		action = string(s.Check.Action)
+		if s.Check.TimeoutSeconds != nil {
 			timeout = *s.Check.TimeoutSeconds
 		}
-		action := ""
-		if s.Check != nil {
-			action = string(s.Check.Action)
-		}
-		check := &CheckOpen{ID: d.c.NewID(), StepKey: s.Key, Action: action, TimeoutSeconds: timeout, RunnerID: *d.t.RunnerID}
-		d.fx.OpenCheck = check
-		d.t.PendingCheckID = &check.ID
-		d.t.StepStatus = str(StatusChecking)
 	}
+	check := &CheckOpen{ID: d.c.NewID(), StepKey: s.Key, Action: action, TimeoutSeconds: timeout, RunnerID: runner}
+	d.fx.OpenCheck = check
+	d.t.PendingCheckID = &check.ID
+	d.t.StepStatus = str(StatusChecking)
+}
+
+// openCheckCommand opens the check of a check step whose task waits for a
+// runner. It binds the task to the runner.
+func (d *decision) openCheckCommand() error {
+	idx, ok := d.currentStep()
+	if d.t.State != StateActive || !ok || d.steps[idx].Type != gen.StepTypeCheck || d.t.StepStatus == nil ||
+		*d.t.StepStatus != StatusChecking || d.t.PendingCheckID != nil || d.c.RunnerID == nil {
+		return nil
+	}
+	if d.t.RunnerID != nil && *d.t.RunnerID != *d.c.RunnerID {
+		return d.invalid("The task is bound to another runner")
+	}
+	d.t.RunnerID = d.c.RunnerID
+	d.openCheckOn(d.steps[idx], *d.c.RunnerID)
+	return nil
 }
 
 func (d *decision) start() error {
@@ -578,8 +658,10 @@ func (d *decision) start() error {
 	}
 	idx := 0
 	if d.t.EntryStepKey != nil {
-		if i := d.stepIndex(*d.t.EntryStepKey); i >= 0 {
-			idx = i
+		idx = d.stepIndex(*d.t.EntryStepKey)
+		if idx < 0 {
+			d.t.StepKey = d.t.EntryStepKey
+			return d.attention(ReasonStepMissing, "The entry step "+*d.t.EntryStepKey+" does not exist any more.")
 		}
 	}
 	d.enter(idx, true)
@@ -637,15 +719,36 @@ func (d *decision) activate() error {
 	return nil
 }
 
-// restoreActive puts the task back on the step it stood on before defer.
+// compatible reports whether a step status makes sense on a step of this type.
+func compatible(status string, t gen.StepType) bool {
+	switch status {
+	case StatusWaiting:
+		return t == gen.StepTypeAgent || t == gen.StepTypeQueue
+	case StatusRunning:
+		return t == gen.StepTypeAgent
+	case StatusWaitingForPerson:
+		return t == gen.StepTypeHuman
+	case StatusChecking:
+		return t == gen.StepTypeCheck
+	}
+	return false
+}
+
+// restoreActive puts the task back on the step it stood on before defer. When
+// the type of the step changed in the meantime, the task enters it again.
 func (d *decision) restoreActive(idx int, status *string) {
 	s := d.steps[idx]
 	d.setState(StateActive)
-	switch {
-	case status != nil && *status == StatusWaitingForPerson:
+	if status == nil || !compatible(*status, s.Type) {
+		d.system(CodeStepChanged, "The step changed while the task was in the backlog. The task entered it again.")
+		d.enter(idx, false)
+		return
+	}
+	switch *status {
+	case StatusWaitingForPerson:
 		// Defer closed the request. The task asks again with a new request.
 		d.openRequest(s)
-	case status != nil && *status == StatusChecking:
+	case StatusChecking:
 		d.openCheck(s)
 	default:
 		// A run that was stopped starts a new one in the same session.
@@ -710,7 +813,8 @@ func (d *decision) rebind() error {
 		d.fx.Cleanup = &old
 	}
 	d.t.RunnerID = d.c.RunnerID
-	delete(d.t.Failures, d.steps[idx].Key)
+	// A check step without a named runner waits for the scheduler to bind one.
+	d.unboundCheck = true
 	d.enter(idx, false)
 	return nil
 }
@@ -731,26 +835,53 @@ func (d *decision) respond() error {
 		return d.invalid("The step does not exist any more")
 	}
 	s := d.steps[idx]
+	if !hasOutcome(s, r.Outcome) {
+		return problem.Invalid(problem.Field("outcome", gen.InvalidFormat))
+	}
+	if r.Outcome == "reject" && strings.TrimSpace(r.Comment) == "" {
+		return problem.Invalid(problem.Field("comment", gen.Required))
+	}
 	to := outcomeTo(s, r.Outcome)
 	outcome := r.Outcome
 	d.fx.CloseRequest = &RequestClose{ID: *d.t.OpenRequestID, Resolution: "answered", Outcome: &outcome, UserID: d.c.UserID}
 	d.t.OpenRequestID = nil
 	d.fx.Comments = append(d.fx.Comments, NewComment{
 		Kind: "response", UserID: d.c.UserID, StepKey: str(s.Key), StepName: str(s.Name), Outcome: &outcome,
-		Body: responseBody(r),
+		Body: responseBody(d.t.Questions, r),
 	})
+	if s.Human != nil && s.Human.Kind == gen.Answers {
+		// The questions are answered: they are not kept any more.
+		none := []gen.Question{}
+		d.fx.SetQuestions = &none
+		d.t.QuestionCount = 0
+		d.t.Questions = nil
+	}
 	d.leaveStep("canceled")
 	d.follow(idx, to)
 	return nil
 }
 
 // responseBody writes the comment and the answers of a person as Markdown.
-func responseBody(r *Response) string {
+// maxQuotedQuestion is the longest question body a response comment quotes.
+const maxQuotedQuestion = 400
+
+// responseBody writes the comment of a response. Each answer comes after its
+// question, so the next agent reads both together.
+func responseBody(questions []gen.Question, r *Response) string {
 	var b strings.Builder
 	b.WriteString(r.Comment)
 	for _, a := range r.Answers {
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
+		}
+		if i := slices.IndexFunc(questions, func(q gen.Question) bool { return q.Id == a.QuestionId }); i >= 0 {
+			q := questions[i]
+			b.WriteString("**" + q.Title + "**")
+			if body := strings.TrimSpace(q.Body); body != "" && len(body) <= maxQuotedQuestion {
+				b.WriteString("\n" + body)
+			}
+			b.WriteString("\n\nAnswer: " + a.Answer)
+			continue
 		}
 		b.WriteString("**" + a.QuestionId + "**: " + a.Answer)
 	}
@@ -758,26 +889,51 @@ func responseBody(r *Response) string {
 }
 
 // outcome ends the step the task stands on with an outcome of the step, or
-// with `blocked` for an agent step.
+// with `blocked` for an agent step. It is accepted only where it belongs: an
+// agent step while its run is running, a check step while its check is pending
+// and a queue step while it waits. Anywhere else it is stale and changes nothing.
 func (d *decision) outcome() error {
-	if err := d.require(StateActive); err != nil {
-		return err
+	if d.t.State != StateActive {
+		return nil
 	}
 	idx, ok := d.currentStep()
 	if !ok {
-		return d.attention(ReasonStepMissing, "The step does not exist any more.")
+		return nil
 	}
 	s := d.steps[idx]
+	status := ""
+	if d.t.StepStatus != nil {
+		status = *d.t.StepStatus
+	}
+	switch s.Type {
+	case gen.StepTypeAgent:
+		if status != StatusRunning || !sameID(d.t.CurrentRunID, d.c.RunID) {
+			return nil
+		}
+		// The run that produced the outcome has ended.
+		d.t.CurrentRunID = nil
+	case gen.StepTypeCheck:
+		if status != StatusChecking || !sameID(d.t.PendingCheckID, d.c.CheckID) {
+			return nil
+		}
+		// The check has ended: leaving the step must not cancel it.
+		d.t.PendingCheckID = nil
+	case gen.StepTypeQueue:
+		if status != StatusWaiting {
+			return nil
+		}
+	default:
+		return nil
+	}
+
 	key := d.c.Outcome
 	blocked := s.Type == gen.StepTypeAgent && key == workflow.BlockedOutcome
 	if !blocked && !hasOutcome(s, key) {
 		return d.invalid("The step has no outcome " + key)
 	}
-	if d.c.PullRequestURL != nil {
+	if d.c.PullRequestURL != nil && !blocked {
 		d.t.PullRequestURL = d.c.PullRequestURL
 	}
-	// The run that produced the outcome has ended.
-	d.t.CurrentRunID = nil
 	if d.c.Comment != "" || s.Type != gen.StepTypeQueue {
 		d.fx.Comments = append(d.fx.Comments, NewComment{
 			Kind: "result", StepKey: str(s.Key), StepName: str(s.Name), Outcome: str(key), RunID: d.c.RunID, Body: d.c.Comment,
@@ -787,6 +943,7 @@ func (d *decision) outcome() error {
 		return d.attention(ReasonAgentBlocked, d.c.Comment)
 	}
 	if s.Type == gen.StepTypeAgent {
+		delete(d.t.Failures, s.Key) // The step succeeded.
 		d.keepQuestions(idx, outcomeTo(s, key))
 	}
 	d.leaveStep("canceled")
@@ -794,32 +951,65 @@ func (d *decision) outcome() error {
 	return nil
 }
 
+func sameID(a, b *uuid.UUID) bool { return a != nil && b != nil && *a == *b }
+
 // keepQuestions keeps the questions of an agent result for an answers step
 // that follows, and drops them otherwise.
 func (d *decision) keepQuestions(idx int, to string) {
-	next, ok := d.target(idx, to)
+	next, ok := EffectiveNext(d.steps, idx, to, d.t.CreatedBy)
 	empty := []gen.Question{}
 	if ok && next >= 0 && d.steps[next].Type == gen.StepTypeHuman && d.steps[next].Human != nil &&
 		d.steps[next].Human.Kind == gen.Answers && len(d.c.Questions) > 0 {
 		q := d.c.Questions
 		d.fx.SetQuestions = &q
 		d.t.QuestionCount = len(q)
+		d.t.Questions = q
 		return
 	}
 	d.fx.SetQuestions = &empty
 	d.t.QuestionCount = 0
+	d.t.Questions = nil
 }
 
 func hasOutcome(s gen.Step, key string) bool {
 	return slices.ContainsFunc(s.Outcomes, func(o gen.Outcome) bool { return o.Key == key })
 }
 
+// runStarting records a run the scheduler starts. It binds an unbound task to
+// the runner and refuses another runner.
 func (d *decision) runStarting() error {
 	if d.t.State != StateActive || d.t.StepStatus == nil || *d.t.StepStatus != StatusWaiting {
 		return d.invalid("The task does not wait for a run")
 	}
+	if d.c.RunnerID == nil {
+		return d.invalid("A run needs a runner")
+	}
+	if d.t.RunnerID != nil && *d.t.RunnerID != *d.c.RunnerID {
+		return d.invalid("The task is bound to another runner")
+	}
+	d.t.RunnerID = d.c.RunnerID
 	d.t.StepStatus = str(StatusRunning)
 	d.t.CurrentRunID = d.c.RunID
+	return nil
+}
+
+// currentRun reports whether the command names the run the task waits for.
+// Anything else is a stale report.
+func (d *decision) currentRun() bool {
+	return d.t.State == StateActive && d.t.StepStatus != nil && *d.t.StepStatus == StatusRunning && sameID(d.t.CurrentRunID, d.c.RunID)
+}
+
+// runNotStarted puts a task back to waiting when its run could not be sent. It
+// counts no failure: the run never started.
+func (d *decision) runNotStarted() error {
+	if !d.currentRun() {
+		return nil
+	}
+	d.t.StepStatus = str(StatusWaiting)
+	d.t.CurrentRunID = nil
+	if d.c.Unbind {
+		d.t.RunnerID = nil
+	}
 	return nil
 }
 
@@ -828,11 +1018,12 @@ func (d *decision) runStarting() error {
 // repeated. Otherwise the first failure repeats the run and the second moves
 // the task to needs attention.
 func (d *decision) runFailed() error {
-	if err := d.require(StateActive); err != nil {
-		return err
+	if !d.currentRun() {
+		return nil
 	}
 	idx, ok := d.currentStep()
 	if !ok {
+		d.t.CurrentRunID = nil
 		return d.attention(ReasonStepMissing, "The step does not exist any more.")
 	}
 	key := d.steps[idx].Key
@@ -842,7 +1033,7 @@ func (d *decision) runFailed() error {
 		return d.attention(ReasonRunnerLost, d.c.Detail)
 	case d.c.UsageLimit:
 		d.t.StepStatus = str(StatusWaiting)
-		d.system("The run stopped at a usage limit. It starts again after the pause.")
+		d.system(CodeUsageLimit, "The run stopped at a usage limit. It starts again after the pause.")
 		return nil
 	}
 	d.t.Failures[key]++
@@ -850,22 +1041,34 @@ func (d *decision) runFailed() error {
 		return d.attention(ReasonRunFailed, d.c.Detail)
 	}
 	d.t.StepStatus = str(StatusWaiting)
-	body := "The run failed and is repeated once."
-	if d.c.Detail != "" {
-		body += " " + d.c.Detail
-	}
-	d.system(body)
+	d.system(CodeRunRepeated, d.c.Detail)
 	return nil
 }
 
-// workflowChanged moves an active task whose step the new workflow lacks to
-// needs attention.
+// runStopped handles a run a person stopped.
+func (d *decision) runStopped() error {
+	if !d.currentRun() {
+		return nil
+	}
+	d.t.CurrentRunID = nil
+	return d.attention(ReasonStopped, "A person stopped the run.")
+}
+
+// workflowChanged repairs an active task after its workflow changed. A task
+// whose step is gone moves to needs attention. A task whose step changed its
+// type under the same key enters the step again.
 func (d *decision) workflowChanged() error {
 	if d.t.State != StateActive || d.t.StepKey == nil {
 		return nil
 	}
-	if _, ok := d.currentStep(); ok {
-		return nil
+	idx, ok := d.currentStep()
+	if !ok {
+		return d.attention(ReasonStepMissing, "The step "+*d.t.StepKey+" does not exist any more.")
 	}
-	return d.attention(ReasonStepMissing, "The step "+*d.t.StepKey+" does not exist any more.")
+	if d.t.StepStatus != nil && !compatible(*d.t.StepStatus, d.steps[idx].Type) {
+		d.leaveStep("canceled")
+		d.system(CodeStepChanged, "The step changed. The task entered it again.")
+		d.enter(idx, false)
+	}
+	return nil
 }

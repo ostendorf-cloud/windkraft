@@ -49,6 +49,8 @@ type Service struct {
 	now    func() time.Time
 	newID  func() uuid.UUID
 	wake   chan struct{}
+	// startedAt is when this process built the service.
+	startedAt time.Time
 }
 
 // NewService returns a service. A missing hub, bus or notifier is replaced by
@@ -67,6 +69,7 @@ func NewService(o Options) *Service {
 	if s.now == nil {
 		s.now = time.Now
 	}
+	s.startedAt = s.now()
 	if s.newID == nil {
 		s.newID = func() uuid.UUID {
 			id, err := uuid.NewV7()
@@ -95,6 +98,9 @@ func (s *Service) Wake() {
 	default:
 	}
 }
+
+// afterCommitTimeout bounds the work that follows a commit: frames, push, events.
+const afterCommitTimeout = 30 * time.Second
 
 // Tx is one transaction of the service. The effects that reach beyond the
 // database (events, frames to the hub, push) run after the commit.
@@ -127,8 +133,11 @@ func (s *Service) Do(ctx context.Context, fn func(tx *Tx) error) error {
 	if err != nil {
 		return err
 	}
+	// The work after the commit must not stop because the request ended.
+	afterCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), afterCommitTimeout)
+	defer cancel()
 	for _, f := range tx.after {
-		f(ctx)
+		f(afterCtx)
 	}
 	return nil
 }
@@ -211,6 +220,9 @@ func fromRow(r sqlcgen.Task) Task {
 	var q []gen.Question
 	if err := json.Unmarshal(r.KeptQuestions, &q); err == nil {
 		t.QuestionCount = len(q)
+		if len(q) > 0 {
+			t.Questions = q
+		}
 	}
 	return t
 }
@@ -237,6 +249,9 @@ func (t *Tx) TransitionFrom(ctx context.Context, row sqlcgen.Task, snap Task, st
 	change, err := Decide(snap, steps, cmd)
 	if err != nil {
 		return Change{}, err
+	}
+	if !change.Changed {
+		return change, nil // Nothing to write and nothing to publish.
 	}
 	if err := t.save(ctx, row, change); err != nil {
 		return Change{}, err
@@ -301,8 +316,12 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		}
 	}
 	for _, c := range fx.Comments {
+		var code *string
+		if c.Code != "" {
+			code = &c.Code
+		}
 		id, err := t.q.InsertComment(ctx, sqlcgen.InsertCommentParams{
-			TaskID: task.ID, Kind: c.Kind, UserID: c.UserID, StepKey: c.StepKey, StepName: c.StepName,
+			TaskID: task.ID, Kind: c.Kind, Code: code, UserID: c.UserID, StepKey: c.StepKey, StepName: c.StepName,
 			Outcome: c.Outcome, RunID: c.RunID, Body: c.Body,
 		})
 		if err != nil {

@@ -1,0 +1,367 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package resourcetest
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+)
+
+// finishRun reports the end of a run with a result file.
+func (e *schedEnv) finishRun(run uuid.UUID, result string) {
+	e.t.Helper()
+	zero := 0
+	if err := e.svc.Reports().RunFinished(e.t.Context(), run, engine.RunFinished{ExitCode: &zero, Result: &result}); err != nil {
+		e.t.Fatalf("RunFinished: %v", err)
+	}
+}
+
+func okResult(outcome string) string {
+	return `{"outcome":"` + outcome + `","comment":"Done."}`
+}
+
+func TestSchedulerStartsRunsInTheOrderOfTheContract(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	e.runnerOf("r1", "personal", 3, true)
+
+	low := e.taskOfPriority(project.Id, "low and oldest", "low")
+	b := e.taskOfPriority(project.Id, "normal new", "normal")
+	c := e.taskOfPriority(project.Id, "normal that ran before", "normal")
+	urgent := e.taskOfPriority(project.Id, "urgent", "urgent")
+	younger := e.taskOfPriority(project.Id, "normal younger", "normal")
+	for _, task := range []gen.Task{low, b, c, urgent, younger} {
+		e.apply(task.Id, engine.Command{Kind: engine.CmdStart})
+	}
+	// Task c ran before: it has a session already.
+	e.exec(`WITH s AS (
+			INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
+			SELECT $1, 'build', 'Build', id, 'claude-sonnet', 'claude', 'sonnet', '{}' FROM runners LIMIT 1 RETURNING id)
+		INSERT INTO runs (session_id, attempt, state, started_at, ended_at) SELECT id, 1, 'succeeded', now(), now() FROM s`, c.Id)
+
+	e.tick()
+	// Three slots: the urgent task, the one that ran before, the oldest normal one.
+	if got := e.hub.started(); !slices.Equal(got, []int64{int64(urgent.Number), int64(c.Number), int64(b.Number)}) {
+		t.Errorf("started = %v, want urgent #%d, ran before #%d, normal #%d", got, urgent.Number, c.Number, b.Number)
+	}
+	if st, status := e.state(low.Id); st != "active" || status != "waiting" {
+		t.Errorf("the task without a slot is %s/%s", st, status)
+	}
+	// A second tick starts nothing: every slot is taken.
+	e.tick()
+	if len(e.hub.started()) != 3 {
+		t.Errorf("started = %v", e.hub.started())
+	}
+
+	start := e.hub.starts[0]
+	if start.Resume || start.AgentType != "claude" || start.Model != "sonnet" || start.Cols != 200 || start.Rows != 50 ||
+		start.StepKey != "build" || start.DefaultBranch != "main" || start.RepositoryURL != project.RepositoryUrl ||
+		start.TimeoutSeconds != 3600 || start.Brief == "" || start.RunID == uuid.Nil || start.SessionID == uuid.Nil {
+		t.Errorf("start = %+v", start)
+	}
+	if !e.hub.starts[1].Resume {
+		t.Error("a task that ran before did not resume its session")
+	}
+	scheduler := decode[gen.Scheduler](t, e.do(http.MethodGet, "/scheduler", nil), http.StatusOK)
+	if scheduler.AgentTypes[0].Slots != 3 || scheduler.AgentTypes[0].Running != 3 || scheduler.Waiting != 2 {
+		t.Errorf("scheduler = %+v", scheduler)
+	}
+}
+
+func TestSchedulerPause(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	e.runnerOf("r1", "personal", 3, true)
+
+	decode[gen.Scheduler](t, e.do(http.MethodPatch, "/scheduler", map[string]any{"paused": true}), http.StatusOK)
+	task := e.newTask(project.Id, "t")
+	e.tick()
+	if st := e.getTask(task.Id).State; st != gen.TaskState("new") || len(e.hub.started()) != 0 {
+		t.Errorf("a paused scheduler started something: %s, %v", st, e.hub.started())
+	}
+
+	decode[gen.Scheduler](t, e.do(http.MethodPatch, "/scheduler", map[string]any{"paused": false}), http.StatusOK)
+	e.tick()
+	if len(e.hub.started()) != 1 {
+		t.Errorf("started = %v", e.hub.started())
+	}
+}
+
+func TestSchedulerLimitPauseBlocksTheAccount(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	blocked := e.runnerOf("blocked", "paused-account", 2, true)
+	free := e.runnerOf("free", "other-account", 1, true)
+	e.exec("INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('paused-account', 'claude', $1)", e.clock.Now().Add(time.Hour))
+
+	for i := range 3 {
+		e.apply(e.newTask(project.Id, "t"+string(rune('a'+i))).Id, engine.Command{Kind: engine.CmdStart})
+	}
+	e.tick()
+	if len(e.hub.starts) != 1 || e.hub.starts[0].TaskNumber == 0 {
+		t.Fatalf("starts = %+v", e.hub.starts)
+	}
+	var bound uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), "SELECT runner_id FROM tasks WHERE number = $1", e.hub.starts[0].TaskNumber).Scan(&bound); err != nil || bound != free {
+		t.Errorf("the task is bound to %v, want the runner of the free account %v (blocked %v)", bound, free, blocked)
+	}
+	pauses := decode[gen.Scheduler](t, e.do(http.MethodGet, "/scheduler", nil), http.StatusOK).LimitPauses
+	if len(pauses) != 1 || pauses[0].Account != "paused-account" {
+		t.Errorf("pauses = %+v", pauses)
+	}
+
+	// The pause ends with the clock.
+	e.clock.Advance(2 * time.Hour)
+	e.tick()
+	if len(e.hub.starts) != 3 {
+		t.Errorf("after the pause: %d starts", len(e.hub.starts))
+	}
+}
+
+func TestSchedulerBindsOnlyToAllowedRunnersAndKeepsTheBinding(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	allowed := e.runnerOf("allowed", "a", 1, true)
+	stranger := e.runnerOf("stranger", "b", 5, true)
+	decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+project.Id.String(), map[string]any{"runner_ids": []uuid.UUID{allowed}}), http.StatusOK)
+
+	first := e.started(project.Id)
+	e.tick()
+	var bound uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), "SELECT runner_id FROM tasks WHERE id = $1", first.Id).Scan(&bound); err != nil || bound != allowed {
+		t.Fatalf("bound to %v, want the allowed runner (the stranger is %v)", bound, stranger)
+	}
+	// The one allowed runner has no free slot: the second task waits, although
+	// the stranger has room.
+	second := e.started(project.Id)
+	e.tick()
+	if st, status := e.state(second.Id); st != "active" || status != "waiting" || len(e.hub.started()) != 1 {
+		t.Errorf("second task = %s/%s, starts = %v", st, status, e.hub.started())
+	}
+
+	// A task stays on its runner: when that runner goes away it waits for it.
+	e.hub.disconnect(allowed)
+	e.apply(first.Id, engine.Command{Kind: engine.CmdAttention, Reason: "stopped"})
+	decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+first.Id.String()+"/retry", nil), http.StatusOK)
+	e.tick()
+	if st, status := e.state(first.Id); st != "active" || status != "waiting" {
+		t.Errorf("the bound task = %s/%s", st, status)
+	}
+}
+
+func TestStartFrameThatCannotBeSentCountsNoFailure(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	e.runnerOf("r1", "a", 1, true)
+	task := e.started(project.Id)
+
+	e.hub.failStart = engine.ErrRunnerGone
+	e.tick()
+	e.tick()
+	if st, status := e.state(task.Id); st != "active" || status != "waiting" {
+		t.Fatalf("task = %s/%s", st, status)
+	}
+	var failures int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM task_step_counters WHERE task_id = $1 AND failures > 0", task.Id).Scan(&failures); err != nil || failures != 0 {
+		t.Errorf("failures = %d, %v", failures, err)
+	}
+	var lost int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM runs WHERE state = 'lost'").Scan(&lost); err != nil || lost != 2 {
+		t.Errorf("lost runs = %d, %v", lost, err)
+	}
+
+	e.hub.failStart = nil
+	e.tick()
+	if st, status := e.state(task.Id); st != "active" || status != "running" {
+		t.Errorf("after the runner came back: %s/%s", st, status)
+	}
+	// No earlier run ever started on the runner: the session is not resumed.
+	if last := e.hub.lastStart(t); last.Resume || strings.Contains(last.Brief, "earlier session") {
+		t.Errorf("the start after unsent starts resumes a session: resume=%v", last.Resume)
+	}
+}
+
+func TestSchedulerGoneRunner(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r1", "a", 2, true)
+	running := e.started(project.Id)
+	waiting := e.started(project.Id)
+	e.tick()
+	e.hub.disconnect(runner)
+
+	// Away for a short time: nothing happens.
+	e.clock.Advance(10 * time.Minute)
+	e.tick()
+	if st, status := e.state(running.Id); st != "active" || status != "running" {
+		t.Errorf("after ten minutes: %s/%s", st, status)
+	}
+
+	// Away for 15 minutes: the runs are lost without a repeat.
+	e.clock.Advance(6 * time.Minute)
+	e.tick()
+	for _, id := range []uuid.UUID{running.Id, waiting.Id} {
+		got := e.getTask(id)
+		if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("runner_lost") {
+			t.Errorf("task %d = %+v", got.Number, got)
+		}
+	}
+	var state string
+	if err := e.pool.QueryRow(t.Context(), "SELECT state FROM runs ORDER BY created_at LIMIT 1").Scan(&state); err != nil || state != "lost" {
+		t.Errorf("run state = %q, %v", state, err)
+	}
+	var failures int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM task_step_counters WHERE failures > 0").Scan(&failures); err != nil || failures != 0 {
+		t.Errorf("a lost run was counted: %d, %v", failures, err)
+	}
+}
+
+func TestSchedulerDisabledRunner(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r1", "a", 1, true)
+	running := e.started(project.Id)
+	e.tick()
+	waiting := e.started(project.Id)
+	e.exec("UPDATE tasks SET runner_id = $1 WHERE id = $2", runner, waiting.Id)
+
+	body := map[string]any{"name": "r1", "account": "a", "enabled": false, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}}}
+	decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+runner.String(), body), http.StatusOK)
+	e.tick()
+	// A disabled runner finishes its running runs, and its waiting tasks need attention.
+	if st, status := e.state(running.Id); st != "active" || status != "running" {
+		t.Errorf("running task = %s/%s", st, status)
+	}
+	if got := e.getTask(waiting.Id); got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("runner_lost") {
+		t.Errorf("waiting task = %+v", got)
+	}
+}
+
+func TestSchedulerCountsSlotsFromTheDatabase(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	e.runnerOf("r1", "a", 1, true)
+	e.started(project.Id)
+	e.tick()
+	second := e.started(project.Id)
+
+	// A restart: a new service with no memory of the live run.
+	restarted := engine.NewService(engine.Options{Pool: e.pool, Hub: e.hub, Now: e.clock.Now})
+	if err := restarted.Tick(t.Context()); err != nil {
+		t.Fatalf("Tick: %v", err)
+	}
+	if st, status := e.state(second.Id); st != "active" || status != "waiting" || len(e.hub.started()) != 1 {
+		t.Errorf("after the restart: %s/%s, starts %v", st, status, e.hub.started())
+	}
+}
+
+func TestSchedulerReleasesTheQueue(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	steps := []map[string]any{
+		{"key": "ready", "name": "Ready", "type": "queue", "outcomes": []map[string]any{{"key": "go", "to": "next"}}},
+		agentStep("build", "claude-sonnet"),
+	}
+	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "q", "steps": steps}), http.StatusCreated)
+	project := e.project("shop", w.Id)
+
+	first := e.started(project.Id)
+	second := e.started(project.Id)
+	if st, status := e.state(first.Id); st != "active" || status != "waiting" || stepOf(e.getTask(first.Id)) != "ready" {
+		t.Fatalf("first = %s/%s", st, status)
+	}
+
+	// No runner: both wait in the queue.
+	e.tick()
+	if stepOf(e.getTask(first.Id)) != "ready" {
+		t.Error("the task left the queue without a slot")
+	}
+
+	// One slot: one task leaves the queue and starts, the other stays.
+	e.runnerOf("r1", "a", 1, true)
+	e.tick()
+	e.tick()
+	left := 0
+	for _, id := range []uuid.UUID{first.Id, second.Id} {
+		if stepOf(e.getTask(id)) == "build" {
+			left++
+		}
+	}
+	if left != 1 || len(e.hub.started()) != 1 {
+		t.Errorf("tasks that left the queue: %d, starts: %v", left, e.hub.started())
+	}
+}
+
+func TestSchedulerSendsPendingChecksOnce(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	steps := []map[string]any{
+		agentStep("build", "claude-sonnet"),
+		{
+			"key": "ci", "name": "CI", "type": "check", "check": map[string]any{"action": "wait_for_ci"},
+			"outcomes": []map[string]any{{"key": "ok", "to": "next"}, {"key": "failed", "to": "build"}},
+		},
+	}
+	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "c", "steps": steps}), http.StatusCreated)
+	project := e.project("shop", w.Id)
+	e.runnerOf("r1", "a", 1, true)
+
+	task := e.started(project.Id)
+	e.tick()
+	run := e.hub.lastStart(t).RunID
+	e.finishRun(run, `{"outcome":"ok","comment":"Done.","pull_request_url":"https://github.com/example/shop/pull/7"}`)
+
+	if st, status := e.state(task.Id); st != "active" || status != "checking" {
+		t.Fatalf("task = %s/%s", st, status)
+	}
+	// A paused scheduler sends no check.
+	decode[gen.Scheduler](t, e.do(http.MethodPatch, "/scheduler", map[string]any{"paused": true}), http.StatusOK)
+	e.tick()
+	if len(e.hub.checks) != 0 {
+		t.Fatal("a paused scheduler sent a check")
+	}
+	decode[gen.Scheduler](t, e.do(http.MethodPatch, "/scheduler", map[string]any{"paused": false}), http.StatusOK)
+	e.tick()
+	e.tick()
+	if len(e.hub.checks) != 1 {
+		t.Fatalf("checks sent = %d, want 1", len(e.hub.checks))
+	}
+	c := e.hub.checks[0]
+	if c.Action != "wait_for_ci" || c.PullRequestURL != "https://github.com/example/shop/pull/7" || c.TaskID != task.Id || c.TimeoutSeconds != 7200 || c.RepositoryURL != project.RepositoryUrl {
+		t.Errorf("check = %+v", c)
+	}
+}

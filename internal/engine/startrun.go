@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/brief"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
+)
+
+// defaultAgentTimeout is the timeout of an agent step that names none.
+const defaultAgentTimeout = 3600
+
+// startRun starts a run for a waiting task on a runner: it creates or resumes
+// the session of task and step, inserts the run with the next attempt, binds
+// the task to the runner, writes the brief and, after the commit, sends the
+// start frame. When the runner cannot be reached the task waits again and the
+// failed start counts no failure.
+func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step gen.Step) error {
+	var start RunStart
+	var runID uuid.UUID
+	var madeBinding bool
+	err := s.Do(ctx, func(tx *Tx) error {
+		q := tx.Queries()
+		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
+		if err != nil {
+			return err
+		}
+		if row.State != StateActive || row.StepStatus == nil || *row.StepStatus != StatusWaiting || row.StepKey == nil || *row.StepKey != step.Key {
+			return errSkip // The task moved on while the tick ran.
+		}
+		madeBinding = row.RunnerID == nil
+		profile, err := q.GetAgentProfileByName(ctx, step.Agent.AgentProfile)
+		if db.IsNoRows(err) {
+			return &errProfileMissing{name: step.Agent.AgentProfile}
+		}
+		if err != nil {
+			return fmt.Errorf("load agent profile %s: %w", step.Agent.AgentProfile, err)
+		}
+
+		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: taskID, StepKey: step.Key})
+		if err == nil && session.RunnerID != runnerID {
+			// The session lives on another runner: its workspace is not here.
+			if err := q.EndSession(ctx, session.ID); err != nil {
+				return fmt.Errorf("end session: %w", err)
+			}
+			err = pgx.ErrNoRows
+		}
+		var sessionID uuid.UUID
+		existing := false
+		switch {
+		case err == nil:
+			sessionID, existing = session.ID, true
+		case db.IsNoRows(err):
+			sessionID, err = q.InsertSession(ctx, sqlcgen.InsertSessionParams{
+				TaskID: taskID, StepKey: step.Key, StepName: step.Name, RunnerID: runnerID,
+				AgentProfile: profile.Name, AgentType: profile.AgentType, Model: profile.Model, Arguments: profile.Arguments,
+			})
+			if err != nil {
+				return fmt.Errorf("insert session: %w", err)
+			}
+			tx.Publish(events.Event{Kind: events.KindSession, ID: sessionID, TaskID: &taskID, ProjectID: &row.ProjectID})
+		default:
+			return fmt.Errorf("load session: %w", err)
+		}
+		model, agentType, args := profile.Model, profile.AgentType, profile.Arguments
+		if existing {
+			// A session keeps the model and the arguments it started with.
+			model, agentType, args = session.Model, session.AgentType, session.Arguments
+		}
+
+		next, err := q.NextAttempt(ctx, sessionID)
+		if err != nil {
+			return fmt.Errorf("next attempt: %w", err)
+		}
+		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt})
+		if err != nil {
+			return fmt.Errorf("insert run: %w", err)
+		}
+
+		if _, err := tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunStarting, RunID: &runID, RunnerID: &runnerID}); err != nil {
+			return err
+		}
+		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID, ProjectID: &row.ProjectID})
+
+		project, err := q.GetProject(ctx, row.ProjectID)
+		if err != nil {
+			return fmt.Errorf("load project: %w", err)
+		}
+		text, err := s.buildBrief(ctx, q, row, project.DefaultBranch, step, steps, next.Runs > 0)
+		if err != nil {
+			return err
+		}
+		timeout := defaultAgentTimeout
+		if step.Agent.TimeoutSeconds != nil {
+			timeout = *step.Agent.TimeoutSeconds
+		}
+		start = RunStart{
+			RunID: runID, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, StepKey: step.Key,
+			Resume: next.Runs > 0, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
+			AgentType: agentType, Model: model, Arguments: args, Brief: text, TimeoutSeconds: timeout,
+			Cols: terminalCols, Rows: terminalRows,
+		}
+		return nil
+	})
+	if err == errSkip { //nolint:errorlint // The sentinel is returned as it is.
+		return nil
+	}
+	var missing *errProfileMissing
+	if errors.As(err, &missing) {
+		return s.profileMissing(ctx, taskID, missing.name)
+	}
+	if err != nil {
+		return err
+	}
+
+	if s.hub == nil {
+		return s.runNotSent(ctx, taskID, runID, madeBinding, "No runner hub is connected.")
+	}
+	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
+		return s.runNotSent(ctx, taskID, runID, madeBinding, err.Error())
+	}
+	return nil
+}
+
+// errProfileMissing stops the transaction of a start: the step names an agent
+// profile that does not exist.
+type errProfileMissing struct{ name string }
+
+func (e *errProfileMissing) Error() string { return "agent profile " + e.name + " does not exist" }
+
+// errSkip stops a transaction without an error: there is nothing to do.
+var errSkip = fmt.Errorf("skip")
+
+// runNotSent undoes a run whose start frame could not be sent: the run is lost
+// and the task waits again. No failure is counted.
+//
+// When the start made the binding of the task to the runner, the binding is
+// undone, and a session no run of which started is ended, so the next start may
+// choose another runner.
+func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbind bool, detail string) error {
+	s.logger.WarnContext(ctx, "start frame not sent", "task_id", taskID, "run_id", runID, "error", detail)
+	return s.Do(ctx, func(tx *Tx) error {
+		q := tx.Queries()
+		d := "The start frame could not be sent."
+		if err := q.EndRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
+			return fmt.Errorf("end run: %w", err)
+		}
+		if unbind {
+			if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
+				return fmt.Errorf("end session: %w", err)
+			}
+		}
+		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
+		if err != nil {
+			return err
+		}
+		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &runID, Unbind: unbind})
+		if isInvalidState(err) {
+			return nil
+		}
+		return err
+	})
+}
+
+// buildBrief writes the brief of a run from the task, its comments and the step.
+func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, defaultBranch string, step gen.Step, steps []gen.Step, resume bool) (string, error) {
+	rows, err := q.ListRecentComments(ctx, task.ID)
+	if err != nil {
+		return "", fmt.Errorf("list comments: %w", err)
+	}
+	comments := make([]brief.Comment, 0, len(rows))
+	for _, r := range rows {
+		c := brief.Comment{Kind: r.Kind, Body: r.Body, At: r.CreatedAt}
+		if r.UserLogin != nil {
+			c.User = *r.UserLogin
+		}
+		if r.StepName != nil {
+			c.StepName = *r.StepName
+		}
+		if r.Outcome != nil {
+			c.Outcome = *r.Outcome
+		}
+		comments = append(comments, c)
+	}
+
+	in := brief.Input{
+		StepName: step.Name, StepKey: step.Key, Prompt: step.Agent.Prompt, Outcomes: outcomesOf(steps, step),
+		TaskNumber: task.Number, Title: task.Title, Description: task.Description,
+		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments,
+		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
+		CanCreateWork: step.SkipForUserTasks == nil || !*step.SkipForUserTasks, Resume: resume,
+	}
+	if task.SuggestionTarget != nil {
+		in.SuggestionTarget = *task.SuggestionTarget
+	}
+	if task.ParentTaskID != nil {
+		if parent, err := q.GetTaskNumber(ctx, *task.ParentTaskID); err == nil {
+			in.ParentNumber = parent.Number
+		} else if !db.IsNoRows(err) {
+			return "", fmt.Errorf("load parent task: %w", err)
+		}
+	}
+	return brief.Build(in)
+}
+
+// outcomesOf lists the outcomes of a step with the place each one leads to.
+func outcomesOf(steps []gen.Step, step gen.Step) []brief.Outcome {
+	idx := 0
+	for i, s := range steps {
+		if s.Key == step.Key {
+			idx = i
+		}
+	}
+	out := make([]brief.Outcome, 0, len(step.Outcomes))
+	for _, o := range step.Outcomes {
+		leads := "the next step"
+		switch o.To {
+		case "next":
+			if idx+1 < len(steps) {
+				leads = "the step " + steps[idx+1].Name
+			} else {
+				leads = "done"
+			}
+		case "done":
+			leads = "done"
+		case "canceled":
+			leads = "canceled"
+		default:
+			for _, s := range steps {
+				if s.Key == o.To {
+					leads = "the step " + s.Name
+				}
+			}
+		}
+		out = append(out, brief.Outcome{Key: o.Key, Leads: leads})
+	}
+	return out
+}

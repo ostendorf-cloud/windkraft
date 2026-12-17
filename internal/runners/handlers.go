@@ -15,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
@@ -23,13 +24,17 @@ import (
 // Handlers implements the runner operations of the contract.
 type Handlers struct {
 	pool *pgxpool.Pool
+	bus  events.Bus
 	// newToken makes a token and its hash.
 	newToken func() (string, []byte, error)
 }
 
 // NewHandlers returns the handlers on a pool.
-func NewHandlers(pool *pgxpool.Pool) *Handlers {
-	return &Handlers{pool: pool, newToken: token.Generate}
+func NewHandlers(pool *pgxpool.Pool, bus events.Bus) *Handlers {
+	if bus == nil {
+		bus = events.Discard{}
+	}
+	return &Handlers{pool: pool, bus: bus, newToken: token.Generate}
 }
 
 func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity) gen.Runner {
@@ -193,6 +198,7 @@ func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequest
 	if err != nil {
 		return nil, err
 	}
+	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: out.Id})
 	return createdWithToken{gen.CreateRunner201JSONResponse{Runner: out, Token: tok}}, nil
 }
 
@@ -230,6 +236,7 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 	if err != nil {
 		return nil, err
 	}
+	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: out.Id})
 	return gen.ReplaceRunner200JSONResponse(out), nil
 }
 
@@ -252,5 +259,6 @@ func (h *Handlers) RotateRunnerToken(ctx context.Context, req gen.RotateRunnerTo
 		return nil, err
 	}
 	// Closing the open connection of the runner follows with the connection.
+	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: out.Id})
 	return rotatedWithToken{gen.RotateRunnerToken200JSONResponse{Runner: out, Token: tok}}, nil
 }

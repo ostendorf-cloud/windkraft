@@ -64,6 +64,8 @@ type Config struct {
 	Auth Auth
 	// Recordings holds the settings of the terminal recordings.
 	Recordings Recordings
+	// VAPID holds the key pair for web push. Push is off without it.
+	VAPID VAPID
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -104,6 +106,7 @@ func Load(lookup Lookup) (Config, error) {
 	}
 	cfg.AllowedHosts = hosts
 
+	cfg.VAPID = loadVAPID(&r)
 	cfg.Auth = loadAuth(&r)
 	cfg.Auth.check(&r, cfg.AllowedOrigins)
 	cfg.Recordings = loadRecordings(&r)

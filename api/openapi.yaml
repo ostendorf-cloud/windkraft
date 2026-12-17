@@ -106,10 +106,9 @@ info:
     agent step may define an outcome with that key. It is how an agent says
     that it cannot go on and a person must act. The task moves to
     `needs_attention` with the reason `agent_blocked`, and the comment of the
-    result becomes `attention_detail` and the result comment on the task. The
-    `description`, `questions`, `new_tasks`, `suggestions` and
-    `pull_request_url` of such a result are ignored. The run counts as
-    succeeded and is not repeated.
+    result becomes `attention_detail` and the result comment on the task. Every
+    other field of such a result is ignored, and need not be valid. The run
+    counts as succeeded and is not repeated.
 
     A check on a task without a pull request moves it to `needs_attention`
     with the reason `check_error`.
@@ -136,7 +135,9 @@ info:
     each step starts a fresh session there.
 
     A usage limit pauses the agent type for every runner with the same
-    `account` until the reset time.
+    `account` until the reset time, at most 7 days from now. A later pause never
+    shortens a longer one. Resuming the scheduler clears the pauses that have
+    ended and no other.
 
     ## Terminal
 
@@ -1090,7 +1091,8 @@ paths:
         A stream of server-sent events. The event name says what changed:
         `task`, `comment`, `session`, `run`, `runner`, `scheduler`, `inbox`,
         `workflow`, `project`. The data is an `Event`. The web app then reads
-        the object again. The stream sends a comment line every 20 seconds.
+        the object again. The event `resync` has an empty object as data: the
+        client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
         After a reconnect the client reads everything again. There is no replay.
       responses:
         "200":
@@ -1869,6 +1871,13 @@ components:
         step_name: { type: string, nullable: true, example: Review }
         outcome: { type: string, nullable: true, example: changes_requested }
         run_id: { type: string, format: uuid, nullable: true }
+        code:
+          type: string
+          nullable: true
+          description: |
+            The stable code of a `system` comment, for example `run_repeated` or
+            `needs_attention.run_failed`. The web app translates it and shows `body`
+            as the detail. `null` for every other kind.
         body: { type: string, description: Markdown. }
         created_at: { type: string, format: date-time }
     CommentCreate:
@@ -2263,7 +2272,10 @@ components:
           type: string
           nullable: true
           maxLength: 4000
-          description: Why the runner could not start or run the agent.
+          description: >-
+            Why the runner could not start or run the agent. A frame with an
+            `error` and no result is the failure `runner_error`. A result in the
+            frame counts whatever the error or the exit code say.
     RunnerFinishedAck:
       type: object
       required: [type, run_id]

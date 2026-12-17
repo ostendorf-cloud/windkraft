@@ -74,6 +74,13 @@ func sp(s string) *string { return &s }
 
 func newID() uuid.UUID { return uuid.New() }
 
+// theRun and theCheck are the run and the check of every task in the tests
+// that has one. cmd names them too, so a command is not stale by default.
+var (
+	theRun   = uuid.New()
+	theCheck = uuid.New()
+)
+
 func task(state string, step, status string) engine.Task {
 	t := engine.Task{
 		ID: uuid.New(), ProjectID: uuid.New(), Number: 7, Priority: "normal", CreatedBy: engine.CreatorUser,
@@ -85,11 +92,17 @@ func task(state string, step, status string) engine.Task {
 	if status != "" {
 		t.StepStatus = sp(status)
 	}
+	switch status {
+	case "running":
+		t.CurrentRunID = &theRun
+	case "checking":
+		t.PendingCheckID = &theCheck
+	}
 	return t
 }
 
 func cmd(kind engine.CommandKind) engine.Command {
-	return engine.Command{Kind: kind, Now: now, NewID: newID}
+	return engine.Command{Kind: kind, Now: now, NewID: newID, RunID: &theRun, CheckID: &theCheck}
 }
 
 func decide(t *testing.T, tk engine.Task, steps []gen.Step, c engine.Command) engine.Change {
@@ -176,7 +189,6 @@ func TestEveryCommandInEveryState(t *testing.T) {
 		engine.CmdMove:     {"needs_attention"},
 		engine.CmdRebind:   {"needs_attention"},
 		engine.CmdRespond:  {"active person"},
-		engine.CmdOutcome:  {"active running", "active waiting", "active person"},
 	}
 	for kind, ok := range valid {
 		for name, tk := range states {
@@ -392,14 +404,14 @@ func TestChecks(t *testing.T) {
 	})
 	t.Run("a finished check moves on", func(t *testing.T) {
 		tk := task("active", "ci", "checking")
-		pending := uuid.New()
-		tk.PendingCheckID, tk.RunnerID, tk.PullRequestURL = &pending, &runner, &pr
+		tk.RunnerID, tk.PullRequestURL = &runner, &pr
 		c := cmd(engine.CmdOutcome)
 		c.Outcome, c.Comment = "failed", "red: lint"
-		// The layer clears the check it finished.
-		tk.PendingCheckID = nil
 		ch := decide(t, tk, steps, c)
 		at(t, ch, "active", "implement", "waiting")
+		if ch.Effects.CancelCheck != nil {
+			t.Error("the check that ended was cancelled")
+		}
 		if ch.Effects.Comments[0].Kind != "result" || ch.Effects.Comments[0].Body != "red: lint" {
 			t.Errorf("comments = %+v", ch.Effects.Comments)
 		}
@@ -442,7 +454,7 @@ func TestBlockedAndCanceledOutcomes(t *testing.T) {
 	t.Run("blocked needs attention with the comment as detail", func(t *testing.T) {
 		c := cmd(engine.CmdOutcome)
 		c.Outcome, c.Comment = "blocked", "no access to the repository"
-		run := uuid.New()
+		run := theRun
 		c.RunID = &run
 		ch := decide(t, task("active", "implement", "running"), flow(), c)
 		if ch.Task.State != "needs_attention" || *ch.Task.AttentionReason != "agent_blocked" || *ch.Task.AttentionDetail != "no access to the repository" {
@@ -456,8 +468,8 @@ func TestBlockedAndCanceledOutcomes(t *testing.T) {
 		c := cmd(engine.CmdOutcome)
 		c.Outcome = "blocked"
 		tk := task("active", "plan_ok", "waiting_for_person")
-		if _, err := engine.Decide(tk, flow(), c); !isInvalidState(err) {
-			t.Errorf("err = %v", err)
+		if ch := decide(t, tk, flow(), c); ch.Changed {
+			t.Errorf("a human step took the outcome blocked: %+v", ch.Task)
 		}
 	})
 	t.Run("an unknown outcome is refused", func(t *testing.T) {
@@ -639,7 +651,7 @@ func TestRetryMoveRebind(t *testing.T) {
 
 func TestRunFailures(t *testing.T) {
 	t.Parallel()
-	run := uuid.New()
+	run := theRun
 	running := func() engine.Task {
 		tk := task("active", "implement", "running")
 		tk.CurrentRunID = &run
@@ -708,14 +720,26 @@ func TestWorkflowChanged(t *testing.T) {
 func TestRunStarting(t *testing.T) {
 	t.Parallel()
 
-	run := uuid.New()
+	run, runner := uuid.New(), uuid.New()
 	c := cmd(engine.CmdRunStarting)
-	c.RunID = &run
+	c.RunID, c.RunnerID = &run, &runner
 	ch := decide(t, task("active", "plan", "waiting"), flow(), c)
 	at(t, ch, "active", "plan", "running")
-	if *ch.Task.CurrentRunID != run {
-		t.Error("the run was not recorded")
+	if *ch.Task.CurrentRunID != run || ch.Task.RunnerID == nil || *ch.Task.RunnerID != runner {
+		t.Error("the run was not recorded or the task not bound")
 	}
+	// Another runner than the bound one is refused.
+	bound := task("active", "plan", "waiting")
+	other := uuid.New()
+	bound.RunnerID = &other
+	if _, err := engine.Decide(bound, flow(), c); !isInvalidState(err) {
+		t.Errorf("a run on another runner: %v", err)
+	}
+	c.RunnerID = nil
+	if _, err := engine.Decide(task("active", "plan", "waiting"), flow(), c); !isInvalidState(err) {
+		t.Errorf("a run without a runner: %v", err)
+	}
+	c.RunnerID = &runner
 	if _, err := engine.Decide(task("active", "plan", "running"), flow(), c); !isInvalidState(err) {
 		t.Errorf("err = %v", err)
 	}

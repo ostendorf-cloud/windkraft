@@ -13,6 +13,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/project"
+	"github.com/ostendorf-cloud/windkraft/internal/push"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
 	"github.com/ostendorf-cloud/windkraft/internal/settings"
@@ -29,6 +30,7 @@ type (
 	runHandlers          = runnerhub.Handlers
 	settingsHandlers     = settings.Handlers
 	taskHandlers         = task.Handlers
+	pushHandlers         = push.Service
 )
 
 // API implements the operations of the contract. The handlers of the domains
@@ -42,6 +44,7 @@ type API struct {
 	*runHandlers
 	*settingsHandlers
 	*taskHandlers
+	*pushHandlers
 	Server
 }
 
@@ -53,7 +56,7 @@ var _ gen.StrictServerInterface = (*API)(nil)
 // function of the engine. Without them they answer 501 where they need them:
 // pass WithRunHandlers.
 func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, svc *engine.Service, opts ...APIOption) (*API, error) {
-	workflows, err := workflow.NewHandlers(pool, logger, svc.WorkflowReplaced)
+	workflows, err := workflow.NewHandlers(pool, logger, svc.Bus(), svc.WorkflowReplaced)
 	if err != nil {
 		return nil, fmt.Errorf("build workflow handlers: %w", err)
 	}
@@ -61,10 +64,11 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		runHandlers:          runnerhub.NewHandlers(runnerhub.HandlerOptions{Pool: pool}),
 		agentProfileHandlers: agentprofile.NewHandlers(pool),
 		workflowHandlers:     workflows,
-		projectHandlers:      project.NewHandlers(pool, logger, svc.ProjectSwitched),
-		runnerHandlers:       runners.NewHandlers(pool),
+		projectHandlers:      project.NewHandlers(pool, logger, svc.Bus(), svc.ProjectSwitched),
+		runnerHandlers:       runners.NewHandlers(pool, svc.Bus()),
 		settingsHandlers:     settings.NewHandlers(pool),
 		taskHandlers:         task.NewHandlers(svc),
+		pushHandlers:         push.New(push.Options{Pool: pool, Logger: logger}),
 		Server:               Server{Auth: authService},
 	}
 	for _, o := range opts {
@@ -75,6 +79,12 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 
 // APIOption changes the API NewAPI builds.
 type APIOption func(*API)
+
+// WithPush replaces the push handlers, which are off by default, with a
+// service that has the VAPID keys.
+func WithPush(s *push.Service) APIOption {
+	return func(a *API) { a.pushHandlers = s }
+}
 
 // WithRunHandlers replaces the handlers of sessions and runs, which the wiring
 // builds with the recording store and the engine.

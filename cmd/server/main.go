@@ -20,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/push"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -114,8 +115,11 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	}
 	bus := events.NewMemory()
 	// The runner hub joins the engine in a later step: Hub stays nil here.
-	engineService := engine.NewService(engine.Options{Pool: pool, Bus: bus, Logger: logger})
-	resources, err := httpserver.NewAPI(pool, authService, logger, engineService)
+	pushService := push.New(push.Options{
+		Pool: pool, PublicKey: cfg.VAPID.PublicKey, PrivateKey: cfg.VAPID.PrivateKey.Reveal(), Subject: cfg.VAPID.Subject, Logger: logger,
+	})
+	engineService := engine.NewService(engine.Options{Pool: pool, Bus: bus, Notify: pushService, Logger: logger})
+	resources, err := httpserver.NewAPI(pool, authService, logger, engineService, httpserver.WithPush(pushService))
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)
 	}
@@ -160,7 +164,16 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 		<-cleanupDone
 	}()
 
+	// The scheduler stops before the pool closes.
+	schedCtx, stopScheduler := context.WithCancel(ctx)
+	schedulerDone := make(chan struct{})
+	go func() {
+		defer close(schedulerDone)
+		engineService.RunScheduler(schedCtx, engine.DefaultTick)
+	}()
 	err = httpserver.Run(ctx, logger, httpserver.ShutdownTimeout, cfg.ShutdownDrainDelay, lifecycle, api, metricsServer)
+	stopScheduler()
+	<-schedulerDone
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("run servers: %w", err)
 	}

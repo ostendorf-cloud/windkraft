@@ -24,6 +24,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/push"
 )
 
 const (
@@ -52,7 +53,16 @@ type env struct {
 	user auth.User
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, nil, nil) }
+
+// newEnvWith builds a server with a runner hub and a clock for the engine.
+func newEnvWith(t *testing.T, hub engine.Hub, clock func() time.Time) *env {
+	t.Helper()
+	return newEnvFull(t, hub, clock, nil)
+}
+
+// newEnvFull also takes the options of web push. Without them push is off.
+func newEnvFull(t *testing.T, hub engine.Hub, clock func() time.Time, pushOptions *push.Options) *env {
 	t.Helper()
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
@@ -68,8 +78,14 @@ func newEnv(t *testing.T) *env {
 	bus := events.NewMemory()
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
-	svc := engine.NewService(engine.Options{Pool: pool, Bus: bus, Logger: logger})
-	api, err := httpserver.NewAPI(pool, nil, logger, svc)
+	po := push.Options{}
+	if pushOptions != nil {
+		po = *pushOptions
+	}
+	po.Pool, po.Logger = pool, logger
+	pushService := push.New(po)
+	svc := engine.NewService(engine.Options{Pool: pool, Bus: bus, Hub: hub, Now: clock, Notify: pushService, Logger: logger})
+	api, err := httpserver.NewAPI(pool, nil, logger, svc, httpserver.WithPush(pushService))
 	if err != nil {
 		t.Fatalf("NewAPI: %v", err)
 	}
