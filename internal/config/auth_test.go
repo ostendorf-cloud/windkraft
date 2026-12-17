@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package config_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/ostendorf-cloud/windkraft/internal/config"
+)
+
+func authEnv() map[string]string {
+	env := validEnv()
+	env["WINDKRAFT_ALLOWED_ORIGINS"] = "https://app.example.com"
+	env["WINDKRAFT_ALLOWED_HOSTS"] = "api.example.com"
+	env["WINDKRAFT_GITHUB_CLIENT_ID"] = "Iv1.abc"
+	env["WINDKRAFT_GITHUB_CLIENT_SECRET"] = "s3cret"
+	env["WINDKRAFT_ALLOWED_LOGINS"] = "Octocat, hubot,octocat"
+	env["WINDKRAFT_PUBLIC_API_URL"] = "https://api.example.com/"
+	return env
+}
+
+func TestAuthValues(t *testing.T) {
+	t.Parallel()
+
+	env := authEnv()
+	env["WINDKRAFT_SESSION_LIFETIME"] = "48h"
+	env["WINDKRAFT_SESSION_IDLE_TIMEOUT"] = "2h"
+	env["WINDKRAFT_CLIENT_IP_HEADER"] = "cf-connecting-ip"
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := got.ValidateServe(); err != nil {
+		t.Fatalf("ValidateServe: %v", err)
+	}
+	a := got.Auth
+	if diff := cmp.Diff([]string{"octocat", "hubot"}, a.AllowedLogins); diff != "" {
+		t.Errorf("logins mismatch (-want +got):\n%s", diff)
+	}
+	if a.PublicURL != "https://api.example.com" || a.CallbackURL() != "https://api.example.com/api/v1/auth/github/callback" {
+		t.Errorf("public URL = %q, callback = %q", a.PublicURL, a.CallbackURL())
+	}
+	if a.SessionLifetime != 48*time.Hour || a.SessionIdleTimeout != 2*time.Hour {
+		t.Errorf("durations = %v, %v", a.SessionLifetime, a.SessionIdleTimeout)
+	}
+	if a.ClientIPHeader != "Cf-Connecting-Ip" {
+		t.Errorf("header = %q", a.ClientIPHeader)
+	}
+	if a.SessionCookieName() != "__Host-session" || a.LoginCookieName() != "__Host-login" {
+		t.Errorf("cookie names = %q, %q", a.SessionCookieName(), a.LoginCookieName())
+	}
+	if !a.LoginAllowed("OCTOCAT") || a.LoginAllowed("mallory") {
+		t.Error("LoginAllowed ignores case wrongly")
+	}
+}
+
+func TestAuthRequiredForServe(t *testing.T) {
+	t.Parallel()
+
+	env := authEnv()
+	for _, name := range []string{"GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "ALLOWED_LOGINS", "PUBLIC_API_URL"} {
+		delete(env, "WINDKRAFT_"+name)
+	}
+	cfg, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	err = cfg.ValidateServe()
+	if err == nil {
+		t.Fatal("ValidateServe succeeded without the sign-in settings")
+	}
+	for _, name := range []string{"GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "ALLOWED_LOGINS", "PUBLIC_API_URL"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error %q does not name %s", err, name)
+		}
+	}
+}
+
+func TestAuthSecretFromFile(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(path, []byte("from-file\n"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	env := authEnv()
+	delete(env, "WINDKRAFT_GITHUB_CLIENT_SECRET")
+	env["WINDKRAFT_GITHUB_CLIENT_SECRET_FILE"] = path
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.Auth.GitHubClientSecret.Reveal() != "from-file" {
+		t.Error("the secret was not read from the file")
+	}
+}
+
+func TestAuthInvalid(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		mutate  func(map[string]string)
+		wantErr string
+	}{
+		{"bad login", func(e map[string]string) { e["WINDKRAFT_ALLOWED_LOGINS"] = "octo cat" }, "ALLOWED_LOGINS"},
+		{"login with slash", func(e map[string]string) { e["WINDKRAFT_ALLOWED_LOGINS"] = "a/b" }, "ALLOWED_LOGINS"},
+		{"public url with query", func(e map[string]string) { e["WINDKRAFT_PUBLIC_API_URL"] = "https://a.example.com/?x=1" }, "PUBLIC_API_URL"},
+		{"public url without scheme", func(e map[string]string) { e["WINDKRAFT_PUBLIC_API_URL"] = "api.example.com" }, "PUBLIC_API_URL"},
+		{"public url over http", func(e map[string]string) { e["WINDKRAFT_PUBLIC_API_URL"] = "http://api.example.com" }, "https"},
+		{"session lifetime", func(e map[string]string) { e["WINDKRAFT_SESSION_LIFETIME"] = "forever" }, "SESSION_LIFETIME"},
+		{"session lifetime too short", func(e map[string]string) { e["WINDKRAFT_SESSION_LIFETIME"] = "1s" }, "SESSION_LIFETIME"},
+		{"idle longer than lifetime", func(e map[string]string) {
+			e["WINDKRAFT_SESSION_LIFETIME"] = "1h"
+			e["WINDKRAFT_SESSION_IDLE_TIMEOUT"] = "2h"
+		}, "SESSION_IDLE_TIMEOUT"},
+		{"token url over http", func(e map[string]string) { e["WINDKRAFT_GITHUB_TOKEN_URL"] = "http://github.example.com/token" }, "GITHUB_TOKEN_URL"},
+		{"user url not a url", func(e map[string]string) { e["WINDKRAFT_GITHUB_USER_URL"] = "nonsense" }, "GITHUB_USER_URL"},
+		{"bad bool", func(e map[string]string) { e["WINDKRAFT_INSECURE_COOKIES"] = "maybe" }, "INSECURE_COOKIES"},
+		{"bad client id", func(e map[string]string) { e["WINDKRAFT_GITHUB_CLIENT_ID"] = "a b" }, "GITHUB_CLIENT_ID"},
+		{"bad header", func(e map[string]string) { e["WINDKRAFT_CLIENT_IP_HEADER"] = "X Forwarded" }, "CLIENT_IP_HEADER"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			env := authEnv()
+			tt.mutate(env)
+			_, err := config.Load(lookup(env))
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("Load error = %v, want it to contain %q", err, tt.wantErr)
+			}
+			if err != nil && strings.Contains(err.Error(), "s3cret") {
+				t.Error("the error holds the client secret")
+			}
+		})
+	}
+}
+
+func localEnv() map[string]string {
+	env := authEnv()
+	env["WINDKRAFT_ALLOWED_ORIGINS"] = "http://localhost:3000"
+	env["WINDKRAFT_ALLOWED_HOSTS"] = "localhost"
+	env["WINDKRAFT_PUBLIC_API_URL"] = "http://localhost:8080"
+	env["WINDKRAFT_GITHUB_AUTHORIZE_URL"] = "http://localhost:8081/login/oauth/authorize"
+	env["WINDKRAFT_GITHUB_TOKEN_URL"] = "http://github-stub:8081/login/oauth/access_token"
+	env["WINDKRAFT_GITHUB_USER_URL"] = "http://github-stub:8081/user"
+	env["WINDKRAFT_INSECURE_COOKIES"] = "true"
+	return env
+}
+
+func TestInsecureCookiesOnLoopback(t *testing.T) {
+	t.Parallel()
+
+	got, err := config.Load(lookup(localEnv()))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.Auth.SessionCookieName() != "session" || got.Auth.LoginCookieName() != "login" || !got.Auth.InsecureCookies {
+		t.Errorf("auth = %+v", got.Auth)
+	}
+}
+
+func TestInsecureCookiesRefusedOffLoopback(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		mutate func(map[string]string)
+	}{
+		{"one origin is public", func(e map[string]string) {
+			e["WINDKRAFT_ALLOWED_ORIGINS"] = "http://localhost:3000,https://app.example.com"
+		}},
+		{"only origin is public", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "http://app.example.com" }},
+		{"public api url is public", func(e map[string]string) { e["WINDKRAFT_PUBLIC_API_URL"] = "http://api.example.com" }},
+		{"lookalike host", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "http://localhost.example.com" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			env := localEnv()
+			tt.mutate(env)
+			_, err := config.Load(lookup(env))
+			if err == nil || !strings.Contains(err.Error(), "INSECURE_COOKIES") {
+				t.Errorf("Load error = %v, want INSECURE_COOKIES refused", err)
+			}
+		})
+	}
+}
+
+func TestLoopbackAddressesAreAccepted(t *testing.T) {
+	t.Parallel()
+
+	env := localEnv()
+	env["WINDKRAFT_ALLOWED_ORIGINS"] = "http://127.0.0.1:3000,http://[::1]:3000,http://localhost:3000"
+	env["WINDKRAFT_PUBLIC_API_URL"] = "http://127.0.0.1:8080"
+	if _, err := config.Load(lookup(env)); err != nil {
+		t.Errorf("Load: %v", err)
+	}
+}

@@ -60,6 +60,8 @@ type Config struct {
 	// ShutdownDrainDelay is how long the server waits between failing
 	// readiness and closing the listener.
 	ShutdownDrainDelay time.Duration
+	// Auth holds the settings of the sign-in.
+	Auth Auth
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -100,6 +102,9 @@ func Load(lookup Lookup) (Config, error) {
 	}
 	cfg.AllowedHosts = hosts
 
+	cfg.Auth = loadAuth(&r)
+	cfg.Auth.check(&r, cfg.AllowedOrigins)
+
 	drain, err := time.ParseDuration(r.value("SHUTDOWN_DRAIN_DELAY", "0s"))
 	if err != nil || drain < 0 || drain > MaxDrainDelay {
 		r.fail("SHUTDOWN_DRAIN_DELAY", fmt.Errorf("must be a duration like 5s between 0s and %s", MaxDrainDelay))
@@ -137,6 +142,7 @@ func (c Config) ValidateServe() error {
 	if len(c.AllowedHosts) == 0 {
 		errs = append(errs, fmt.Errorf("%sALLOWED_HOSTS: at least one host is required", Prefix))
 	}
+	errs = append(errs, c.Auth.validateServe()...)
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
