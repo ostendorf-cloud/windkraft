@@ -374,6 +374,11 @@ func WriteFileAtomic(path string, data []byte) error {
 
 // git runs git with an argument list. It never prompts and never uses a shell.
 func git(ctx context.Context, timeout time.Duration, dir string, args ...string) (string, error) {
+	for _, a := range args {
+		if !safeGitArg(a) {
+			return "", fmt.Errorf("git %s: refused an argument that could be read as an option", args[0])
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // fixed program, argument list, values validated by the caller
@@ -390,6 +395,21 @@ func git(ctx context.Context, timeout time.Duration, dir string, args ...string)
 		return "", fmt.Errorf("git %s: %w", args[0], err)
 	}
 	return stdout.String(), nil
+}
+
+// gitFlags are the options this package passes to git.
+var gitFlags = map[string]bool{
+	"--bare": true, "--quiet": true, "--prune": true, "--verify": true,
+	"--no-track": true, "--force": true, "-b": true, "-D": true,
+}
+
+// safeGitArg refuses a value that git would read as an option, unless it is one
+// of the options of this package, and refuses control characters.
+func safeGitArg(a string) bool {
+	if strings.ContainsAny(a, "\x00\r\n") {
+		return false
+	}
+	return !strings.HasPrefix(a, "-") || gitFlags[a]
 }
 
 func truncate(s string, n int) string {
