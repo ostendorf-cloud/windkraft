@@ -345,7 +345,7 @@
       "running": "Der Scheduler läuft.",
       "paused": "Der Scheduler ist pausiert.",
       "waiting": "{count} Aufgabe wartet auf einen freien Platz. | {count} Aufgaben warten auf einen freien Platz.",
-      "text": "Ein pausierter Scheduler startet keinen neuen Lauf und keine neue Prüfung. Laufende enden normal.",
+      "text": "Ein pausierter Scheduler startet keinen neuen Lauf und keine neue Prüfung. Laufende Läufe enden normal.",
       "pause": "Pausieren",
       "resume": "Fortsetzen",
       "pauseTitle": "Scheduler pausieren?",
@@ -357,7 +357,7 @@
       "slotsOf": "{running} von {slots} laufen",
       "limitsTitle": "Pausen nach einem Nutzungslimit",
       "noLimits": "Keine Pause ist aktiv.",
-      "limitUntil": "{account} hat {type} bis {time} pausiert"
+      "limitUntil": "{type} auf {account} ist bis {time} pausiert"
     },
     "tab": {
       "general": "Allgemein",
@@ -365,10 +365,12 @@
     },
     "suggestions": {
       "title": "Vorschläge",
-      "text": "Das Projekt, das die Vorschläge eines Agenten für jedes Ziel erhält. Keines lässt sie als Kommentare stehen.",
+      "text": "Das Projekt, das die Vorschläge eines Agenten für jedes Ziel erhält. Ohne Projekt bleiben sie Kommentare.",
       "none": "Keines",
       "save": "Speichern",
-      "done": "Einstellungen gespeichert"
+      "done": "Einstellungen gespeichert",
+      "archivedProject": "{name} (archiviert)",
+      "unknownProject": "Ein unbekanntes Projekt"
     }
   },
   "a11y": {
@@ -445,7 +447,6 @@
     "name": "Name",
     "unsaved": "Ungespeicherte Änderungen",
     "export": "Als YAML exportieren",
-    "outdated": "Der Workflow hat sich auf dem Server geändert. Deine Änderungen bleiben hier. Speichere, um ihn zu ersetzen, oder lade neu, um die neue Version zu sehen.",
     "create": {
       "button": "Neuer Workflow",
       "title": "Neuer Workflow",
@@ -460,9 +461,10 @@
     },
     "conflict": {
       "title": "Der Workflow hat sich in der Zwischenzeit geändert",
-      "text": "Jemand hat eine neuere Version gespeichert. Es wurde nichts gespeichert. Deine Änderungen bleiben im Editor, bis du neu lädst.",
-      "reload": "Neu laden und meine Änderungen verwerfen",
-      "reloaded": "Workflow neu geladen"
+      "text": "Jemand hat eine neuere Version gespeichert. Es wurde nichts gespeichert. Deine Änderungen bleiben im Editor. Lade neu, um die neue Version zu übernehmen, oder überschreibe sie mit deiner Version.",
+      "reload": "Neu laden",
+      "reloaded": "Workflow neu geladen",
+      "overwrite": "Mit meiner Version überschreiben"
     },
     "leave": {
       "title": "Ohne Speichern verlassen?",
@@ -486,7 +488,11 @@
       "maxVisits": "Höchste Besuchszahl",
       "maxVisitsHint": "Wie oft eine Aufgabe diesen Schritt betreten darf. Leer heißt ohne Grenze.",
       "skipForUsers": "Für Aufgaben einer Person überspringen",
-      "skipForUsersHint": "Aufgaben, die du anlegst, überspringen diesen Schritt."
+      "skipForUsersHint": "Aufgaben, die du anlegst, überspringen diesen Schritt.",
+      "expandAll": "Alle aufklappen",
+      "collapseAll": "Alle zuklappen",
+      "hasErrors": "Bitte ansehen",
+      "emptyDefault": "Leer lassen für den Standardwert."
     },
     "agent": {
       "profile": "Agentenprofil",
@@ -536,8 +542,19 @@
       "file": "YAML-Datei",
       "paste": "Oder füge das YAML ein",
       "errors": "Fehler des Imports",
-      "done": "Workflow importiert"
-    }
+      "done": "Workflow importiert",
+      "tooLarge": "Die Datei ist größer als 1 MiB. Wähle eine kleinere Datei."
+    },
+    "outdated": {
+      "title": "Der Workflow hat sich auf dem Server geändert",
+      "text": "Jemand hat eine neuere Version gespeichert, während du bearbeitet hast. Deine Änderungen bleiben hier. Lade neu, um die neue Version zu übernehmen, oder überschreibe sie mit deiner Version."
+    },
+    "reload": {
+      "title": "Neu laden und deine Änderungen verwerfen?",
+      "lost": "Deine ungespeicherten Änderungen am Workflow gehen verloren. Der Editor zeigt die Version des Servers.",
+      "confirm": "Neu laden und Änderungen verwerfen"
+    },
+    "exportSaved": "Der Export enthält die gespeicherte Version. Speichere deine Änderungen zuerst, um sie zu exportieren."
   },
   "profile": {
     "title": "Agentenprofile",
@@ -582,7 +599,7 @@
     "edit": {
       "button": "Bearbeiten",
       "title": "Runner bearbeiten",
-      "description": "Ein deaktivierter Runner beendet seine laufenden Läufe und nimmt keine neue Arbeit an.",
+      "description": "Ein deaktivierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
       "submit": "Speichern",
       "done": "Runner gespeichert"
     },

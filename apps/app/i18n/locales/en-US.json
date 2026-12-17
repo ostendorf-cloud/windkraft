@@ -368,7 +368,9 @@
       "text": "The project that receives the suggestions of an agent for each target. None keeps them as comments.",
       "none": "None",
       "save": "Save",
-      "done": "Settings saved"
+      "done": "Settings saved",
+      "archivedProject": "{name} (archived)",
+      "unknownProject": "A project that is not known"
     }
   },
   "a11y": {
@@ -445,7 +447,6 @@
     "name": "Name",
     "unsaved": "Unsaved changes",
     "export": "Export as YAML",
-    "outdated": "The workflow changed on the server. Your changes stay here. Save to replace it, or reload to see the new version.",
     "create": {
       "button": "New workflow",
       "title": "New workflow",
@@ -460,9 +461,10 @@
     },
     "conflict": {
       "title": "The workflow changed in the meantime",
-      "text": "Somebody saved a newer version. Nothing was saved. Your changes stay in the editor until you reload.",
-      "reload": "Reload and discard my changes",
-      "reloaded": "Workflow reloaded"
+      "text": "Somebody saved a newer version. Nothing was saved. Your changes stay in the editor. Reload to take the new version, or overwrite it with your version.",
+      "reload": "Reload",
+      "reloaded": "Workflow reloaded",
+      "overwrite": "Overwrite with my version"
     },
     "leave": {
       "title": "Leave without saving?",
@@ -486,7 +488,11 @@
       "maxVisits": "Most visits",
       "maxVisitsHint": "How often a task may enter this step. Empty means no limit.",
       "skipForUsers": "Skip for tasks of a person",
-      "skipForUsersHint": "Tasks you create skip this step."
+      "skipForUsersHint": "Tasks you create skip this step.",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all",
+      "hasErrors": "Needs a look",
+      "emptyDefault": "Leave it empty for the default."
     },
     "agent": {
       "profile": "Agent profile",
@@ -536,8 +542,19 @@
       "file": "YAML file",
       "paste": "Or paste the YAML",
       "errors": "Errors of the import",
-      "done": "Workflow imported"
-    }
+      "done": "Workflow imported",
+      "tooLarge": "The file is larger than 1 MiB. Choose a smaller file."
+    },
+    "outdated": {
+      "title": "The workflow changed on the server",
+      "text": "Somebody saved a newer version while you edited. Your changes stay here. Reload to take the new version, or overwrite it with your version."
+    },
+    "reload": {
+      "title": "Reload and drop your changes?",
+      "lost": "Your unsaved changes to the workflow are lost. The editor shows the version of the server.",
+      "confirm": "Reload and drop my changes"
+    },
+    "exportSaved": "The export has the saved version. Save your changes first to export them."
   },
   "profile": {
     "title": "Agent profiles",

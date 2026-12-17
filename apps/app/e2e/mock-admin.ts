@@ -49,6 +49,8 @@ export function createAdmin(seed: Seed) {
   let profiles: Schemas['AgentProfile'][] = []
   let runners: Schemas['Runner'][] = []
   let settings: Schemas['Settings'] = { suggestion_projects: { tool: null, prompt: null, skill: null } }
+  // The last body of a workflow that the server accepted, so that a test can read what was sent.
+  let lastWorkflow: unknown = null
   let scheduler: Schemas['Scheduler'] = { paused: false, agent_types: [], limit_pauses: [], waiting: 0 }
 
   function reset() {
@@ -80,28 +82,109 @@ export function createAdmin(seed: Seed) {
   const now = () => new Date().toISOString()
   const next = () => id(counter++)
 
-  /** The checks the server makes of a workflow body. */
-  function checkWorkflow(body: Schemas['WorkflowWrite']): Schemas['FieldError'][] {
+  /**
+   * The checks the server makes of a workflow body: unknown fields, the object of the type of a step and
+   * no other, the fixed outcomes of human and check steps, one outcome of a queue step, no `blocked`
+   * outcome on an agent step, and the keys and targets.
+   */
+  function checkWorkflow(body: Record<string, unknown>, allowed: string[]): Schemas['FieldError'][] {
     const errors: Schemas['FieldError'][] = []
+    const bad = (field: string, code: Schemas['FieldErrorCode']) => errors.push({ field, code })
+    const unknown = (path: string, value: Record<string, unknown>, fields: string[]) => {
+      for (const name of Object.keys(value))
+        if (!fields.includes(name)) bad(path ? `${path}.${name}` : name, 'invalid_format')
+    }
+    unknown('', body, allowed)
+    const steps = (body.steps ?? []) as Record<string, unknown>[]
     const keys = new Set<string>()
-    body.steps.forEach((step, i) => {
-      // A marker, so that a test can make the server refuse a field of a step.
-      if (step.name === 'Refuse me') errors.push({ field: `steps[${i}].name`, code: 'too_long' })
-      if (reserved.includes(step.key)) errors.push({ field: `steps[${i}].key`, code: 'reserved_key' })
-      else if (keys.has(step.key)) errors.push({ field: `steps[${i}].key`, code: 'not_unique' })
-      keys.add(step.key)
+    steps.forEach((step, i) => {
+      const key = String(step.key)
+      if (reserved.includes(key)) bad(`steps[${i}].key`, 'reserved_key')
+      else if (keys.has(key)) bad(`steps[${i}].key`, 'not_unique')
+      keys.add(key)
     })
-    body.steps.forEach((step, i) => {
-      step.outcomes.forEach((outcome, j) => {
-        const known = ['next', 'done', 'canceled', ...keys]
-        if (!known.includes(outcome.to))
-          errors.push({ field: `steps[${i}].outcomes[${j}].to`, code: 'unknown_step' })
-      })
-      if (step.type === 'agent' && !profiles.some((p) => p.name === step.agent?.agent_profile)) {
-        errors.push({ field: `steps[${i}].agent.agent_profile`, code: 'unknown_agent_profile' })
+    const fixed: Record<string, string[]> = {
+      approval: ['approve', 'reject'],
+      answers: ['answered'],
+      action: ['done'],
+    }
+    steps.forEach((step, i) => {
+      const at = `steps[${i}]`
+      unknown(at, step, [
+        'key',
+        'name',
+        'type',
+        'agent',
+        'human',
+        'check',
+        'outcomes',
+        'max_visits',
+        'skip_for_user_tasks',
+      ])
+      // A step has the object of its type and no other.
+      for (const object of ['agent', 'human', 'check']) {
+        if (step.type === object && step[object] === undefined) bad(`${at}.${object}`, 'required')
+        if (step.type !== object && step[object] !== undefined) bad(`${at}.${object}`, 'invalid_format')
       }
+      const agent = step.agent as Record<string, unknown> | undefined
+      const human = step.human as Record<string, unknown> | undefined
+      const check = step.check as Record<string, unknown> | undefined
+      if (agent) {
+        unknown(`${at}.agent`, agent, ['agent_profile', 'prompt', 'timeout_seconds'])
+        if (!profiles.some((p) => p.name === agent.agent_profile))
+          bad(`${at}.agent.agent_profile`, 'unknown_agent_profile')
+      }
+      if (human) {
+        unknown(`${at}.human`, human, ['kind', 'instruction', 'skip_without_questions'])
+        if (human.kind !== 'answers' && human.skip_without_questions === true)
+          bad(`${at}.human.skip_without_questions`, 'invalid_format')
+      }
+      if (check) unknown(`${at}.check`, check, ['action', 'timeout_seconds'])
+
+      const outcomes = (step.outcomes ?? []) as { key: string; to: string }[]
+      outcomes.forEach((outcome, j) => {
+        unknown(`${at}.outcomes[${j}]`, outcome as unknown as Record<string, unknown>, ['key', 'to'])
+        if (!['next', 'done', 'canceled', ...keys].includes(outcome.to))
+          bad(`${at}.outcomes[${j}].to`, 'unknown_step')
+        if (outcomes.findIndex((other) => other.key === outcome.key) !== j)
+          bad(`${at}.outcomes[${j}].key`, 'not_unique')
+        if (step.type === 'agent' && outcome.key === 'blocked')
+          bad(`${at}.outcomes[${j}].key`, 'reserved_key')
+      })
+      const wanted =
+        step.type === 'check'
+          ? ['ok', 'failed']
+          : step.type === 'human'
+            ? fixed[String(human?.kind)]
+            : undefined
+      const have = outcomes
+        .map((outcome) => outcome.key)
+        .sort()
+        .join(',')
+      if (wanted && have !== [...wanted].sort().join(',')) bad(`${at}.outcomes`, 'outcomes_do_not_fit')
+      if (step.type === 'queue' && outcomes.length !== 1) bad(`${at}.outcomes`, 'outcomes_do_not_fit')
+      // A marker, so that a test can make the server refuse a field of a step.
+      if (step.name === 'Refuse me') bad(`${at}.name`, 'too_long')
     })
     return errors
+  }
+
+  /** The server writes the defaults of the contract into the steps it stores. */
+  function withDefaults(steps: Schemas['Step'][]): Schemas['Step'][] {
+    return steps.map((step) => ({
+      ...step,
+      skip_for_user_tasks: step.skip_for_user_tasks ?? false,
+      max_visits: step.max_visits ?? null,
+      ...(step.agent
+        ? { agent: { ...step.agent, timeout_seconds: step.agent.timeout_seconds ?? 3600 } }
+        : {}),
+      ...(step.human
+        ? { human: { ...step.human, skip_without_questions: step.human.skip_without_questions ?? false } }
+        : {}),
+      ...(step.check
+        ? { check: { ...step.check, timeout_seconds: step.check.timeout_seconds ?? 7200 } }
+        : {}),
+    }))
   }
 
   function route(
@@ -165,13 +248,14 @@ export function createAdmin(seed: Seed) {
     if (path === '/api/v1/workflows' && method === 'GET') return { status: 200, body: page(workflows) }
     if (path === '/api/v1/workflows' && method === 'POST') {
       const body = input as unknown as Schemas['WorkflowWrite']
-      const errors = checkWorkflow(body)
+      const errors = checkWorkflow(input, ['name', 'steps'])
       if (errors.length > 0) return invalid(errors)
+      lastWorkflow = input
       const created = {
         id: next(),
         name: body.name,
         version: 1,
-        steps: body.steps,
+        steps: withDefaults(body.steps),
         created_at: now(),
         updated_at: now(),
       }
@@ -205,11 +289,12 @@ export function createAdmin(seed: Seed) {
       if (method === 'PUT') {
         const body = input as unknown as Schemas['WorkflowReplace']
         if (body.version !== found.version) return problem(409, 'conflict')
-        const errors = checkWorkflow(body)
+        const errors = checkWorkflow(input, ['name', 'version', 'steps'])
         if (errors.length > 0) return invalid(errors)
+        lastWorkflow = input
         Object.assign(found, {
           name: body.name,
-          steps: body.steps,
+          steps: withDefaults(body.steps),
           version: found.version + 1,
           updated_at: now(),
         })
@@ -314,5 +399,5 @@ export function createAdmin(seed: Seed) {
     if (found) found.version += 1
   }
 
-  return { reset, route, bump }
+  return { reset, route, bump, lastWorkflow: () => lastWorkflow }
 }
