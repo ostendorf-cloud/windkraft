@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: Elastic-2.0
+"""Tests of the chart install check, with every command replaced."""
+
+import sys
+import unittest
+from collections.abc import Sequence
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import chart_install  # noqa: E402
+
+
+class Recorder:
+    def __init__(self, failing: str | None = None) -> None:
+        self.commands: list[list[str]] = []
+        self.failing = failing
+
+    def __call__(self, command: Sequence[str]) -> int:
+        self.commands.append(list(command))
+        if self.failing and self.failing in command:
+            return 1
+        return 0
+
+    def verbs(self) -> list[str]:
+        return [" ".join(c[:3]) for c in self.commands]
+
+
+class EngineTest(unittest.TestCase):
+    def test_the_engine_is_the_first_word(self) -> None:
+        self.assertEqual(chart_install.engine_of("podman compose"), "podman")
+        self.assertEqual(chart_install.engine_of("docker compose"), "docker")
+
+
+class InstallArgumentsTest(unittest.TestCase):
+    def test_points_the_chart_at_the_local_images_and_never_pulls(self) -> None:
+        joined = " ".join(chart_install.install_arguments())
+        self.assertIn("api.imageRepository=localhost/windkraft-api", joined)
+        self.assertIn("app.imageRepository=localhost/windkraft-app", joined)
+        self.assertEqual(joined.count("imagePullPolicy=Never"), 2)
+
+
+class RunInstallTest(unittest.TestCase):
+    def test_runs_every_step_and_deletes_the_cluster(self) -> None:
+        run = Recorder()
+        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run), 0)
+        verbs = run.verbs()
+        self.assertEqual(verbs[0], "kind create cluster")
+        self.assertIn("helm install windkraft", " ".join(run.verbs()))
+        self.assertTrue(any(v.startswith("helm test") for v in verbs))
+        self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
+
+    def test_loads_the_images_before_the_install(self) -> None:
+        run = Recorder()
+        chart_install.run_install("docker", "c1", "/tmp/x", run)
+        flat = [" ".join(c) for c in run.commands]
+        loads = [i for i, c in enumerate(flat) if "kind load image-archive" in c]
+        install = next(i for i, c in enumerate(flat) if c.startswith("helm install"))
+        self.assertEqual(len(loads), 3)
+        self.assertTrue(all(i < install for i in loads))
+
+    def test_a_failed_step_prints_diagnostics_and_still_deletes_the_cluster(self) -> None:
+        run = Recorder(failing="install")
+        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run), 1)
+        flat = [" ".join(c) for c in run.commands]
+        self.assertFalse(any(c.startswith("helm test") for c in flat))
+        self.assertTrue(any("describe pods" in c for c in flat))
+        self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
+
+
+class MainTest(unittest.TestCase):
+    def test_wrong_usage_returns_two(self) -> None:
+        self.assertEqual(chart_install.main(["chart_install.py"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: Elastic-2.0
+"""Installs the chart into a throwaway cluster with the images built from the branch.
+
+Creates a kind cluster, loads the two images that `task image` built, starts a
+PostgreSQL pod from a fixture, creates the two Secrets the chart reads, installs
+the chart, waits until it is ready and runs `helm test`. The cluster is deleted
+at the end, also after a failure.
+
+Usage:
+    python scripts/chart_install.py "<compose command>"
+
+The container engine is the first word of the Compose command.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CHART = ROOT / "charts" / "windkraft"
+NAMESPACE = "windkraft"
+RELEASE = "windkraft"
+# Compose builds these. The engines name them differently (Podman adds localhost/), so the
+# check tags each one as localhost/<name>:local and loads that name into the cluster.
+BUILT_IMAGES = ("windkraft-api:local", "windkraft-app:local")
+POSTGRES_IMAGE = "windkraft-ci-postgres:local"
+IMAGES = tuple(f"localhost/{name}" for name in (*BUILT_IMAGES, POSTGRES_IMAGE))
+# The image of the database fixture, as in compose.yaml. The check tags it with the name
+# the fixture uses, because pulling inside the cluster is slow and not reliable.
+POSTGRES_PINNED = (
+    "postgres:18.7-alpine3.25@sha256:"
+    "5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d"
+)
+
+Runner = Callable[[Sequence[str]], int]
+
+
+def engine_of(compose: str) -> str:
+    """Returns the container engine, the first word of the Compose command."""
+    return shlex.split(compose)[0]
+
+
+def cluster_name(pid: int) -> str:
+    return f"windkraft-chart-{pid}"
+
+
+def install_arguments() -> list[str]:
+    """The values that point the chart at the local images and at the test Secrets."""
+    values = {
+        "api.imageRepository": "localhost/windkraft-api",
+        "api.imageTag": "local",
+        "api.imagePullPolicy": "Never",
+        "app.imageRepository": "localhost/windkraft-app",
+        "app.imageTag": "local",
+        "app.imagePullPolicy": "Never",
+        "api.publicUrl": "https://api.example.test",
+        "api.allowedOrigins": "{https://app.example.test}",
+        "api.allowedHosts": "{api.example.test}",
+        "api.allowedLogins": "{octocat}",
+        "api.githubClientId": "ci-client",
+        "api.githubClientSecretName": "windkraft-github",
+        "api.databaseUrlSecretName": "windkraft-database",
+    }
+    arguments: list[str] = []
+    for key, value in values.items():
+        arguments += ["--set", f"{key}={value}"]
+    return arguments
+
+
+def steps(engine: str, name: str, archive_dir: str) -> list[tuple[str, list[str]]]:
+    """The commands in order, each with a label."""
+    context = f"kind-{name}"
+    kubectl = ["kubectl", "--context", context, "--namespace", NAMESPACE]
+    plan: list[tuple[str, list[str]]] = [
+        ("create the cluster", ["kind", "create", "cluster", "--name", name, "--wait", "120s"])
+    ]
+    plan.append(("pull the PostgreSQL image", [engine, "pull", POSTGRES_PINNED]))
+    sources = (*BUILT_IMAGES, POSTGRES_PINNED)
+    for source, target in zip(sources, IMAGES, strict=True):
+        plan.append((f"tag {target}", [engine, "tag", source, target]))
+    for image in IMAGES:
+        archive = str(Path(archive_dir) / (image.split("/")[-1].split(":")[0] + ".tar"))
+        plan.append((f"save {image}", [engine, "save", "--output", archive, image]))
+        plan.append((f"load {image}", ["kind", "load", "image-archive", archive, "--name", name]))
+    plan += [
+        (
+            "create the namespace",
+            ["kubectl", "--context", context, "create", "namespace", NAMESPACE],
+        ),
+        (
+            "start PostgreSQL",
+            [*kubectl, "apply", "--filename", str(CHART / "ci" / "postgres-fixture.yaml")],
+        ),
+        (
+            "wait for PostgreSQL",
+            [*kubectl, "wait", "--for=condition=Ready", "pod/postgres", "--timeout=180s"],
+        ),
+        (
+            "create the database Secret",
+            [
+                *kubectl,
+                "create",
+                "secret",
+                "generic",
+                "windkraft-database",
+                "--from-literal=url=postgres://windkraft:windkraft@postgres:5432/windkraft?sslmode=disable",
+            ],
+        ),
+        (
+            "create the GitHub Secret",
+            [
+                *kubectl,
+                "create",
+                "secret",
+                "generic",
+                "windkraft-github",
+                "--from-literal=client-secret=ci-only-value",
+            ],
+        ),
+        (
+            "install the chart",
+            [
+                "helm",
+                "install",
+                RELEASE,
+                str(CHART),
+                "--kube-context",
+                context,
+                "--namespace",
+                NAMESPACE,
+                "--wait",
+                "--timeout",
+                "5m",
+                *install_arguments(),
+            ],
+        ),
+        (
+            "run the chart tests",
+            [
+                "helm",
+                "test",
+                RELEASE,
+                "--kube-context",
+                context,
+                "--namespace",
+                NAMESPACE,
+                "--timeout",
+                "3m",
+                "--logs",
+            ],
+        ),
+    ]
+    return plan
+
+
+def diagnose_commands(name: str) -> list[list[str]]:
+    context = f"kind-{name}"
+    kubectl = ["kubectl", "--context", context, "--namespace", NAMESPACE]
+    return [
+        [*kubectl, "get", "pods,jobs,events"],
+        [*kubectl, "logs", "--selector", "app.kubernetes.io/component=migrate", "--tail=50"],
+        [*kubectl, "logs", "--selector", "app.kubernetes.io/component=api", "--tail=50"],
+        [*kubectl, "describe", "pods"],
+    ]
+
+
+def run_install(engine: str, name: str, archive_dir: str, run: Runner) -> int:
+    """Runs the plan and always deletes the cluster. Returns the exit code."""
+    try:
+        for label, command in steps(engine, name, archive_dir):
+            if run(command) != 0:
+                print(f"chart_install: failed to {label}", file=sys.stderr)
+                for diagnose in diagnose_commands(name):
+                    run(diagnose)
+                return 1
+        print("chart_install: the chart installed and its tests passed")
+        return 0
+    finally:
+        run(["kind", "delete", "cluster", "--name", name])
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        print("usage: chart_install.py <compose command>", file=sys.stderr)
+        return 2
+    engine = engine_of(argv[1])
+    if engine == "podman":
+        os.environ.setdefault("KIND_EXPERIMENTAL_PROVIDER", "podman")
+
+    def run(command: Sequence[str]) -> int:
+        return subprocess.run(list(command), check=False).returncode  # noqa: S603
+
+    with tempfile.TemporaryDirectory() as archive_dir:
+        return run_install(engine, cluster_name(os.getpid()), archive_dir, run)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
