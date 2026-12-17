@@ -119,7 +119,8 @@ Kubernetes: `>=1.30.0-0`
 | ingressEnabled | bool | `false` | Create an Ingress for each host. |
 | landing.affinity | object | `{}` | Affinity of the landing pods. |
 | landing.behindTlsProxy | bool | `true` | Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`). |
-| landing.enabled | bool | `false` | Deploy the landing page. It is the landing image, the file server of the app image in the mode `site`. The addresses of the documentation and the app on the page are build-time settings of the image, not values of the chart. |
+| landing.docsUrl | string | `""` | Address of the documentation the page links (`WINDKRAFT_APP_DOCS_URL`). Empty means the same address as for the app: `app.docsUrl`, else the host of `docs`, else the address the image was built with. |
+| landing.enabled | bool | `false` | Deploy the landing page. It is the landing image, the file server of the app image in the mode `site`. The links on the page are settings of the running image: `landing.docsUrl`, `landing.repositoryUrl` and `legal`. The address of the site itself, which the canonical links, the sitemap and `robots.txt` carry, is written at build time. |
 | landing.extraEnv | list | `[]` | More environment variables of the landing server, in the form of a container `env` list. An entry may use `valueFrom`. |
 | landing.extraVolumeMounts | list | `[]` | More volume mounts of the landing container. |
 | landing.extraVolumes | list | `[]` | More volumes of the landing pod. |
@@ -136,12 +137,15 @@ Kubernetes: `>=1.30.0-0`
 | landing.podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context of the landing pod. |
 | landing.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
 | landing.replicaCount | int | `1` | Number of landing pods. The site is stateless. |
+| landing.repositoryUrl | string | `""` | Address of the source repository the page links (`WINDKRAFT_APP_REPOSITORY_URL`). Empty means the address the image was built with. |
 | landing.resources | object | `{}` | Resources of the landing container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`. |
 | landing.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Security context of the landing container. |
 | landing.serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
 | landing.serviceAccountCreate | bool | `true` | Create a ServiceAccount for the landing page. |
 | landing.serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the component. |
 | landing.tolerations | list | `[]` | Tolerations of the landing pods. |
+| legal.imprintUrl | string | `""` | Address of the imprint, an absolute `https` or `http` address (`WINDKRAFT_APP_IMPRINT_URL`). Empty means no link. |
+| legal.privacyUrl | string | `""` | Address of the privacy policy, an absolute `https` or `http` address (`WINDKRAFT_APP_PRIVACY_URL`). Empty means no link. |
 | nameOverride | string | `""` | Replaces the chart name in resource names. |
 | networkPolicyEnabled | bool | `false` | Create a NetworkPolicy for each component. It limits ingress only. |
 | networkPolicyIngressFrom | list | `[]` | Peers that may reach the HTTP ports, in the form of `NetworkPolicy` `from` entries. Empty allows every source. |

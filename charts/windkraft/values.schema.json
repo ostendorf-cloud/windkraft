@@ -10,6 +10,20 @@
     "fullnameOverride": {
       "type": "string"
     },
+    "legal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "imprintUrl": {
+          "type": "string",
+          "pattern": "^(https?://[^\\s\"'<>;,#]+)?$"
+        },
+        "privacyUrl": {
+          "type": "string",
+          "pattern": "^(https?://[^\\s\"'<>;,#]+)?$"
+        }
+      }
+    },
     "imagePullSecrets": {
       "type": "array",
       "items": {
@@ -508,6 +522,14 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "docsUrl": {
+          "type": "string",
+          "pattern": "^(https?://[^\\s\"'<>;,#]+)?$"
+        },
+        "repositoryUrl": {
+          "type": "string",
+          "pattern": "^(https?://[^\\s\"'<>;,#]+)?$"
+        },
         "imageRepository": {
           "type": "string",
           "minLength": 1,

@@ -2,6 +2,9 @@
 # Every optional part turned on.
 imagePullSecrets:
   - name: registry-pull
+legal:
+  imprintUrl: "https://legal.example.com/imprint"
+  privacyUrl: "https://legal.example.com/privacy"
 ingressEnabled: true
 ingressClassName: nginx
 ingressAnnotations:
@@ -128,6 +131,8 @@ landing:
   imageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
   replicaCount: 2
   logLevel: "debug"
+  docsUrl: "https://docs.example.com"
+  repositoryUrl: "https://git.example.com/org/windkraft"
   ingressHost: "windkraft.example.com"
   ingressTlsSecret: "landing-tls"
   serviceAccountAnnotations:
