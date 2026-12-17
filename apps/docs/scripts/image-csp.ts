@@ -24,8 +24,6 @@ try {
   page.on('console', (message) => {
     if (message.type() !== 'error') return
     const text = message.text()
-    // A known message of the landing page of the layer. It is no policy problem.
-    if (text.startsWith('Hydration completed but contains mismatches')) return
     problems.push(`console error: ${text}`)
   })
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
@@ -37,6 +35,11 @@ try {
     }
   })
 
+  // The root of each language leads to the first page of Getting started.
+  const roots: Record<string, string> = {
+    '/': '/getting-started/what-is-windkraft',
+    '/de-DE': '/de-DE/getting-started/what-is-windkraft',
+  }
   for (const path of [
     '/',
     '/de-DE',
@@ -47,8 +50,16 @@ try {
     const response = await page.goto(new URL(path, siteUrl).href, { waitUntil: 'networkidle' })
     if (response?.status() !== 200) problems.push(`${path} answered ${response?.status()}`)
     const header = response?.headers()['content-security-policy'] ?? ''
-    if (!header.includes("script-src 'self' 'wasm-unsafe-eval' 'sha256-"))
-      problems.push(`${path}: the policy has no script hashes`)
+    const target = roots[path]
+    // A page has hashes for its inline scripts. The redirect page has no script at all.
+    const wanted = target
+      ? "script-src 'self' 'wasm-unsafe-eval'"
+      : "script-src 'self' 'wasm-unsafe-eval' 'sha256-"
+    if (!header.includes(wanted)) problems.push(`${path}: the policy lacks ${wanted}`)
+    if (target) {
+      await page.waitForURL(`**${target}`, { timeout: 10_000 })
+      await page.waitForLoadState('networkidle')
+    }
   }
 
   // The links to the imprint and the privacy policy come from the settings of the running image.

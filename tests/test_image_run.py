@@ -148,7 +148,7 @@ def good_fetch(path: str) -> tuple[int, dict[str, str], str]:
 
 
 DOCS_CSP = (
-    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-x'; frame-ancestors 'self'"
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-x'; frame-ancestors 'none'"
 )
 
 
@@ -156,8 +156,8 @@ def good_docs_fetch(path: str) -> tuple[int, dict[str, str], str]:
     headers = {**GOOD_HEADERS, "Content-Security-Policy": DOCS_CSP}
     bodies = {
         "/healthz": '{"status":"ok"}',
-        "/": "windkraft",
-        "/de-DE": "windkraft",
+        "/": '<a href="/getting-started/what-is-windkraft">',
+        "/de-DE": '<a href="/de-DE/getting-started/what-is-windkraft">',
         "/guides/run-a-runner": "a runner",
         "/llms.txt": "# windkraft",
         "/no-such-page": "not found",
@@ -188,7 +188,7 @@ class DocsProblemsTest(unittest.TestCase):
         def fetch(path: str) -> tuple[int, dict[str, str], str]:
             status, headers, body = good_docs_fetch(path)
             headers["Content-Security-Policy"] = (
-                "default-src 'self'; script-src 'self'; frame-ancestors 'self'"
+                "default-src 'self'; script-src 'self'; frame-ancestors 'none'"
             )
             return status, headers, body
 
