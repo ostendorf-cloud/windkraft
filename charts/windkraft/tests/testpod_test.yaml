@@ -23,6 +23,10 @@ tests:
       - equal: { path: 'spec.containers[1].args', value: ["healthcheck"] }
       - contains: { path: 'spec.containers[1].env', content: { name: WINDKRAFT_APP_LISTEN_ADDR, value: "wk-windkraft-app:3000" } }
 
+  - it: tries again while a Service starts to route
+    asserts:
+      - equal: { path: spec.restartPolicy, value: OnFailure }
+
   - it: is hardened like the pods it tests
     asserts:
       - equal: { path: spec.securityContext.runAsNonRoot, value: true }
