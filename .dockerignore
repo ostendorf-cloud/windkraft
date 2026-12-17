@@ -9,10 +9,14 @@
 !.npmrc
 !apps
 !packages
-**/node_modules
+**/.env*
+**/dist
+**/e2e
+**/tests
+**/test-results
+**/playwright-report
 **/.nuxt
 **/.output
 **/.data
 **/.nitro
-**/test-results
-**/playwright-report
+**/node_modules

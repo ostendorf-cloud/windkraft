@@ -14,7 +14,9 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --froze
 COPY apps ./apps
 COPY packages ./packages
 # The result is in apps/app/.output/public.
-RUN pnpm --filter @windkraft/app exec nuxt generate
+RUN pnpm --filter @windkraft/app exec nuxt generate \
+    # The file server generates config.json from its settings. The one of the build is for development.
+    && rm -f apps/app/.output/public/config.json
 
 # The Go version matches mise.toml.
 FROM golang:1.27.5-alpine3.25@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS server
@@ -51,6 +53,6 @@ ENV WINDKRAFT_APP_DIR=/public \
     WINDKRAFT_APP_LISTEN_ADDR=:3000
 
 USER 65532:65532
-EXPOSE 3000
+EXPOSE 3000 9091
 ENTRYPOINT ["/static"]
 CMD ["serve"]

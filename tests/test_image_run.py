@@ -80,6 +80,14 @@ class CheckImageTest(unittest.TestCase):
         self.assertEqual(self.run_check(fake), 0)
         self.assertEqual(fake.calls, ["up", "healthy", "ready", "down"])
 
+    def test_a_browser_problem_fails_and_stops_the_project(self) -> None:
+        fake = FakeSteps()
+        steps = fake.steps()
+        steps.browser = lambda: fake.record("browser", False)
+        clock = FakeClock()
+        self.assertEqual(image_run.check_image(steps, 6, 2, clock.clock, clock.sleep), 1)
+        self.assertEqual(fake.calls[-3:], ["browser", "logs", "down"])
+
     def test_failed_up_stops_the_project_and_never_waits(self) -> None:
         fake = FakeSteps(up=1)
         self.assertEqual(self.run_check(fake), 1)

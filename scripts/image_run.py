@@ -4,7 +4,8 @@
 Runs the Compose profile `app` in a project of its own on free ports, waits
 until the health checks of the server and app images succeed inside their
 containers, until `/readyz` answers on the host and until the app answers
-`/healthz`, `/config.json` and `/en-US/login` with its security headers, then
+`/healthz`, `/config.json` and `/en-US/login` with its security headers and until
+Chromium loads the login page without a policy violation, then
 stops everything and removes the volumes. It runs next to `task dev` and
 `task up`.
 
@@ -23,7 +24,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 TIMEOUT_SECONDS = 180.0
 INTERVAL_SECONDS = 2.0
@@ -106,6 +107,8 @@ class Steps:
     ready: Callable[[], bool]
     logs: Callable[[], None]
     down: Callable[[], None]
+    # Loads the app in a browser. True when it saw no policy violation.
+    browser: Callable[[], bool] = field(default=lambda: True)
 
 
 def check_image(
@@ -124,6 +127,10 @@ def check_image(
         healthy = wait_until(steps.healthy, timeout, interval, clock, sleep)
         if not healthy or not wait_until(steps.ready, timeout, interval, clock, sleep):
             print("image_run: the server did not become healthy", file=sys.stderr)
+            steps.logs()
+            return 1
+        if not steps.browser():
+            print("image_run: the browser found a problem with the app", file=sys.stderr)
             steps.logs()
             return 1
         print("image_run: the image is healthy and ready")
@@ -171,6 +178,14 @@ def real_steps(compose: str) -> Steps:
             print(f"image_run: {problem}", file=sys.stderr)
         return not problems
 
+    def browser() -> bool:
+        # Chromium loads the login page and reports policy violations and console errors.
+        command = [
+            "pnpm", "--filter", "@windkraft/app", "exec",
+            "node", "e2e/image-csp.ts", f"http://localhost:{app_port}",
+        ]  # fmt: skip
+        return subprocess.run(command, check=False, env=env).returncode == 0
+
     return Steps(
         up=lambda: (
             subprocess.run([*base, "up", "--build", "--detach"], check=False, env=env).returncode
@@ -181,6 +196,7 @@ def real_steps(compose: str) -> Steps:
             and run(["exec", "-T", "app", "/static", "healthcheck"]).returncode == 0
         ),
         ready=host_ready,
+        browser=browser,
         logs=lambda: subprocess.run([*base, "logs"], check=False, env=env),
         down=lambda: subprocess.run([*base, "down", "--volumes"], check=False, env=env),
     )

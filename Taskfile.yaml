@@ -83,7 +83,8 @@ tasks:
       - task: image
 
   check:image-run:
-    desc: Starts the built image as it ships, waits until it is healthy, then stops it. Uses free ports and its own project, so it runs next to task dev.
+    desc: Starts the built images as they ship, waits until they are healthy, loads the app in Chromium, then stops them. Uses free ports and its own project, so it runs next to task dev.
+    deps: [install:web-browsers]
     cmds:
       - python scripts/image_run.py "{{.COMPOSE}}"
 
