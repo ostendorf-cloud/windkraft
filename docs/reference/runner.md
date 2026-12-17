@@ -37,6 +37,8 @@ A flag wins over the environment, the environment wins over the config file, the
 | `--log-level` | `WINDKRAFT_RUNNER_LOG_LEVEL` | `log_level` | `info` | `debug`, `info`, `warn` or `error`. |
 | `--claude-binary` | `WINDKRAFT_RUNNER_CLAUDE_BINARY` | `claude_binary` | `claude` | Program of the agent type `claude`. |
 | `--allowed-agent-argument` (repeatable) | `WINDKRAFT_RUNNER_ALLOWED_AGENT_ARGUMENTS` (comma separated) | `allowed_agent_arguments` | none | Option names a start frame may pass to the agent besides the defaults. See "Agent arguments". |
+| `--allowed-agent-flag` (repeatable) | `WINDKRAFT_RUNNER_ALLOWED_AGENT_FLAGS` (comma separated) | `allowed_agent_flags` | none | Option names without a value a start frame may pass to the agent. |
+| `--allow-merge-without-checks` | `WINDKRAFT_RUNNER_ALLOW_MERGE_WITHOUT_CHECKS` | `allow_merge_without_checks` | `false` | Lets `merge_pull_request` merge a pull request that has no check. See "wait_for_ci". |
 | `--allowed-repository` (repeatable) | `WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES` (comma separated) | `allowed_repositories` | none, every repository | `owner` or `owner/repository`. The runner refuses a start or a check for any other repository. |
 | `--max-output-mib` | `WINDKRAFT_RUNNER_MAX_OUTPUT_MIB` | `max_output_mib` | `256` | Most terminal output a run keeps. A run that passes it ends with an error. |
 
@@ -79,7 +81,9 @@ A start frame carries the extra arguments of the agent profile. The runner passe
 - `--fallback-model`
 - `--append-system-prompt`
 
-The runner refuses every other option, a literal `--`, a word that is no option, a value that starts with a dash and every option the runner sets itself (`--model`, `--permission-mode`, `--session-id`, `--resume`, `--dangerously-skip-permissions`). The run then ends at once with an error that names the argument, and the server shows it as a failed start. Extend the list with `allowed_agent_arguments`: option names only, each takes one value.
+The runner refuses every other option, a literal `--`, a word that is no option, a value that starts with a dash and every option the runner sets itself (`--model`, `--permission-mode`, `--session-id`, `--resume`, `--dangerously-skip-permissions`). The run then ends at once with an error that names the argument, and the server shows it as a failed start. Extend the list with `allowed_agent_arguments` (option names that take one value) and `allowed_agent_flags` (option names that take none). Two lists keep a flag from letting a free word through.
+
+One argument is at most 200 bytes. The value of `--append-system-prompt` may be up to 4000 bytes.
 
 The list limits the profile, not the agent. The brief still steers an agent that runs without permission prompts. See "Risks".
 
@@ -98,9 +102,11 @@ Recommendations:
 
 - Run the runner as a dedicated user on a dedicated machine or virtual machine that holds nothing else.
 - Give that user a GitHub login with a narrow scope: a fine-grained token or a bot account that reaches only the repositories of windkraft, with the lowest rights that still allow a push and a merge. Require reviews or status checks in the repositories, so a push alone changes nothing important.
-- Keep the token file readable by that user only and out of the work directory. The runner removes its own settings from the environment of git, `gh` and the agent, but the agent can still read a file the user can read.
+- Keep the token file readable by that user only and out of the work directory. Prefer the token file over the environment variable: on Linux the initial environment of a process stays readable for the same user in `/proc/<pid>/environ`, although the runner removes its own settings from the environment of git, `gh` and the agent. The agent can still read any file the user can read.
 - Set `allowed_repositories` to the repositories the runner serves.
 - Do not put other secrets on the machine: other SSH keys, cloud credentials, password stores.
+
+Start-up dialogs: the first time the agent starts in a directory, Claude Code asks whether you trust the folder, and the first time it runs in the permission mode `bypassPermissions`, it asks for a confirmation. The runner answers both dialogs with "yes", each at most once per run, during the first 60 seconds. This is acceptable because the runner created the directory itself, from a repository on its allow list (`allowed_repositories`). Without that list the runner trusts every repository the server names, so set the list. When a dialog is still shown after the answer, or an unknown prompt waits for input at the start, the run ends at once with the error "the agent waits for input at start" and the first line of the prompt. The runner reads the texts of Claude Code 2.1.345. Another version can show other texts and end the run with that error.
 
 Limits of the runner: it ends the process group of an agent. A process the agent starts outside that group, for example with `setsid`, survives the end of the run. The runner does not use a container, a cgroup or a systemd scope per run. A systemd unit with `KillMode=control-group` ends such processes when the runner stops.
 
@@ -116,7 +122,9 @@ The check `wait_for_ci` asks `gh pr checks` for the checks of the pull request e
 - A closed pull request is `failed`, a merged one is `ok`.
 - The check answers `timeout` after `timeout_seconds` and `error` after five failed calls of `gh` in a row.
 
-The check `merge_pull_request` needs the same state: all checks passed and at least one check reported, with the same wait for the first check, otherwise it answers `failed` with "no checks reported". It squash merges, pinned to the head commit it looked at, with the body of the pull request and a `Signed-off-by` line of the git identity of the host. It removes lines that name an AI tool as author and keeps the sign-offs of people. It deletes the branch after the merge. It reads the pull request again and answers `ok` only when its state is merged.
+For a repository without any CI, `wait_for_ci` answers `ok` after the grace period, but `merge_pull_request` refuses with `failed` and "no checks reported". Set `allow_merge_without_checks` to `true` to let the merge check merge such a pull request. The default is `false`.
+
+The check `merge_pull_request` needs the same state: all checks passed and at least one check reported, with the same wait for the first check, otherwise it answers `failed` with "no checks reported" (unless `allow_merge_without_checks` is set). It squash merges, pinned to the head commit it looked at, with the body of the pull request and a `Signed-off-by` line of the git identity of the host. It removes lines that name an AI tool as author and keeps the sign-offs of people. It deletes the branch after the merge. It reads the pull request again and answers `ok` only when its state is merged.
 
 ## What the runner does
 

@@ -81,6 +81,8 @@ func (a *app) command() *cobra.Command {
 	f.StringVar(&a.flags.ClaudeBinary, "claude-binary", "", "the claude program (env "+config.Prefix+"CLAUDE_BINARY)")
 
 	f.StringSliceVar(&a.flags.AllowedArguments, "allowed-agent-argument", nil, "agent option a start frame may pass besides the defaults, repeatable (env "+config.Prefix+"ALLOWED_AGENT_ARGUMENTS)")
+	f.StringSliceVar(&a.flags.AllowedFlags, "allowed-agent-flag", nil, "agent option without a value a start frame may pass, repeatable (env "+config.Prefix+"ALLOWED_AGENT_FLAGS)")
+	f.BoolVar(&a.flags.AllowMergeWithoutChecks, "allow-merge-without-checks", false, "let the merge check merge a pull request that has no check (env "+config.Prefix+"ALLOW_MERGE_WITHOUT_CHECKS)")
 	f.StringSliceVar(&a.flags.AllowedRepositories, "allowed-repository", nil, "owner or owner/repository this runner serves, repeatable, empty means all (env "+config.Prefix+"ALLOWED_REPOSITORIES)")
 
 	f.IntVar(&a.flags.MaxOutputMiB, "max-output-mib", 0, "most terminal output a run keeps, default 256 (env "+config.Prefix+"MAX_OUTPUT_MIB)")
@@ -130,7 +132,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	exec := checks.OSExec(cfg.WorkDir)
 	r := runner.New(runner.Options{
 		ConnectURL: url, Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters,
-		Checker:      &checks.Checker{Exec: exec, Opts: checks.DefaultOptions()},
+		Checker:      &checks.Checker{Exec: exec, Opts: checksOptions(cfg)},
 		HostProblems: func(ctx context.Context) []string { return host.Problems(ctx, exec) },
 		Logger:       logger,
 	})
@@ -174,4 +176,10 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 func (a *app) fail(err error) error {
 	_, _ = fmt.Fprintln(a.stderr, "error:", err)
 	return exitError{code: 1}
+}
+
+func checksOptions(cfg config.Config) checks.Options {
+	o := checks.DefaultOptions()
+	o.AllowMergeWithoutChecks = cfg.AllowMergeWithoutChecks
+	return o
 }

@@ -451,6 +451,9 @@ func TestMergeBody(t *testing.T) {
 		{"plain", "Why.", "Why.\n\n" + sign},
 		{"keeps people", "Why.\n\nCo-authored-by: Alice <a@example.com>\nSigned-off-by: Bob <b@example.com>", "Why.\n\nCo-authored-by: Alice <a@example.com>\nSigned-off-by: Bob <b@example.com>\n" + sign},
 		{"drops AI trailers", "Why.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nco-authored-by: GitHub Copilot <c@example.com>", "Why.\n\n" + sign},
+		{"keeps a person whose name holds a short word", "Why.\n\nCo-authored-by: Rai Kowalski <rai@example.com>\nCo-authored-by: Ali <ali@example.com>", "Why.\n\nCo-authored-by: Rai Kowalski <rai@example.com>\nCo-authored-by: Ali <ali@example.com>\n\n" + sign},
+		{"keeps text that mentions AI and generated", "This AI feature generated with care a report.\nGenerated tests were added.", "This AI feature generated with care a report.\nGenerated tests were added.\n\n" + sign},
+		{"drops a robot line", "Why.\n🤖 Made by a bot", "Why.\n\n" + sign},
 		{"drops generated lines", "Why.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)", "Why.\n\n" + sign},
 		{"keeps emoji of people", "Why 🤖 robots.", "Why 🤖 robots.\n\n" + sign},
 		{"own sign-off once", "Why.\n\n" + sign, "Why.\n\n" + sign},
@@ -463,5 +466,19 @@ func TestMergeBody(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestMergeWithoutChecksWhenAllowed(t *testing.T) {
+	s := script{
+		View:     []step{view("OPEN", "abc", ""), view("MERGED", "abc", "")},
+		Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}, Merge: []step{{}},
+	}
+	dir := fakeGH(t, s, true)
+	c := newChecker()
+	c.Opts.AllowMergeWithoutChecks = true
+	res := run(t, c, gen.MergePullRequest, 5*time.Second)
+	if res.Outcome != wire.OutcomeOK || !hasCall(calls(t, dir), "pr merge") {
+		t.Fatalf("got %+v", res)
 	}
 }

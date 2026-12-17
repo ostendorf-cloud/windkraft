@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -24,6 +25,8 @@ var optionName = regexp.MustCompile(`^--[a-z][a-z0-9-]{0,40}$`)
 type Policy struct {
 	// ExtraArguments extend DefaultArguments. Option names only, each takes one value.
 	ExtraArguments []string
+	// ExtraFlags are option names that take no value.
+	ExtraFlags []string
 	// Repositories limits the repositories: entries are "owner" or "owner/repository". Empty allows all.
 	Repositories []string
 }
@@ -37,6 +40,14 @@ func ValidatePolicy(p Policy) error {
 			errs = append(errs, fmt.Errorf("allowed agent argument %q is not an option name like --name", a))
 		case reservedArguments[a]:
 			errs = append(errs, fmt.Errorf("allowed agent argument %q is set by the runner itself", a))
+		}
+	}
+	for _, a := range p.ExtraFlags {
+		switch {
+		case !optionName.MatchString(a):
+			errs = append(errs, fmt.Errorf("allowed agent flag %q is not an option name like --name", a))
+		case reservedArguments[a]:
+			errs = append(errs, fmt.Errorf("allowed agent flag %q is set by the runner itself", a))
 		}
 	}
 	for _, r := range p.Repositories {
@@ -64,6 +75,17 @@ func (p Policy) argumentAllowed(name string) bool {
 	return false
 }
 
+func (p Policy) flagAllowed(name string) bool {
+	return !reservedArguments[name] && slices.Contains(p.ExtraFlags, name)
+}
+
+// Limits of the arguments: one argument is at most 200 bytes, as the contract says,
+// except the value of --append-system-prompt.
+const (
+	maxArgumentBytes     = 200
+	maxSystemPromptBytes = 4000
+)
+
 // CheckArguments accepts only allowed options with one value each, as
 // "--name value" or "--name=value". Everything else is refused: other options,
 // a literal "--", positional words and a value that looks like an option.
@@ -73,27 +95,43 @@ func (p Policy) CheckArguments(args []string) error {
 	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if len(a) > 4000 || strings.ContainsRune(a, 0) {
-			return errors.New("an argument is too long or holds a NUL byte")
+		if strings.ContainsRune(a, 0) {
+			return errors.New("an argument holds a NUL byte")
 		}
-		if name, value, ok := strings.Cut(a, "="); ok && strings.HasPrefix(a, "--") {
-			if !p.argumentAllowed(name) {
-				return fmt.Errorf("agent argument %s is not on the list of allowed arguments", name)
-			}
-			if value == "" {
-				return fmt.Errorf("agent argument %s has no value", name)
+		name, value, hasValue := strings.Cut(a, "=")
+		if !strings.HasPrefix(a, "--") {
+			name, hasValue = a, false
+		}
+		if p.flagAllowed(name) {
+			if hasValue || len(a) > maxArgumentBytes {
+				return fmt.Errorf("agent flag %s takes no value", name)
 			}
 			continue
 		}
-		if !p.argumentAllowed(a) {
-			return fmt.Errorf("agent argument %q is not on the list of allowed arguments", clipText(a, 40))
+		if !p.argumentAllowed(name) {
+			return fmt.Errorf("agent argument %q is not on the list of allowed arguments", clipText(name, 40))
 		}
-		if i+1 >= len(args) {
-			return fmt.Errorf("agent argument %s has no value", a)
+		if !hasValue {
+			if i+1 >= len(args) {
+				return fmt.Errorf("agent argument %s has no value", name)
+			}
+			i++
+			value = args[i]
+			if strings.HasPrefix(value, "-") {
+				return fmt.Errorf("the value of agent argument %s starts with a dash", name)
+			}
 		}
-		i++
-		if v := args[i]; v == "" || strings.HasPrefix(v, "-") {
-			return fmt.Errorf("the value of agent argument %s is empty or starts with a dash", a)
+		limit := maxArgumentBytes
+		if name == "--append-system-prompt" {
+			limit = maxSystemPromptBytes
+		}
+		switch {
+		case value == "":
+			return fmt.Errorf("agent argument %s has no value", name)
+		case len(value) > limit || len(name) > maxArgumentBytes:
+			return fmt.Errorf("the value of agent argument %s is longer than %d bytes", name, limit)
+		case strings.ContainsRune(value, 0):
+			return errors.New("an argument holds a NUL byte")
 		}
 	}
 	return nil

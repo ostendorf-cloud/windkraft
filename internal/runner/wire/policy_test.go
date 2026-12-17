@@ -3,6 +3,7 @@
 package wire_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -38,6 +39,16 @@ func TestCheckArguments(t *testing.T) {
 		{"empty value", wire.Policy{}, []string{"--effort="}, false},
 		{"short option", wire.Policy{}, []string{"-p", "x"}, false},
 		{"too many", wire.Policy{}, make([]string, 21), false},
+		{"value of 200 bytes", wire.Policy{}, []string{"--effort", strings.Repeat("a", 200)}, true},
+		{"value of 201 bytes", wire.Policy{}, []string{"--effort", strings.Repeat("a", 201)}, false},
+		{"system prompt of 4000 bytes", wire.Policy{}, []string{"--append-system-prompt", strings.Repeat("a", 4000)}, true},
+		{"system prompt of 4001 bytes", wire.Policy{}, []string{"--append-system-prompt=" + strings.Repeat("a", 4001)}, false},
+		{"flag", wire.Policy{ExtraFlags: []string{"--verbose"}}, []string{"--verbose"}, true},
+		{"flag then option", wire.Policy{ExtraFlags: []string{"--verbose"}}, []string{"--verbose", "--effort", "low"}, true},
+		{"flag lets no word through", wire.Policy{ExtraFlags: []string{"--verbose"}}, []string{"--verbose", "rm"}, false},
+		{"flag with a value", wire.Policy{ExtraFlags: []string{"--verbose"}}, []string{"--verbose=1"}, false},
+		{"flag not listed", wire.Policy{}, []string{"--verbose"}, false},
+		{"reserved flag even if listed", wire.Policy{ExtraFlags: []string{"--dangerously-skip-permissions"}}, []string{"--dangerously-skip-permissions"}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,6 +69,8 @@ func TestValidatePolicy(t *testing.T) {
 		{ExtraArguments: []string{"max-turns"}},
 		{ExtraArguments: []string{"--model"}},
 		{ExtraArguments: []string{"--x=1"}},
+		{ExtraFlags: []string{"--resume"}},
+		{ExtraFlags: []string{"verbose"}},
 		{Repositories: []string{"a/b/c"}},
 		{Repositories: []string{"../x"}},
 	} {

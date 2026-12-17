@@ -175,3 +175,23 @@ func TestResolvePolicy(t *testing.T) {
 		t.Fatal("a bare word was accepted")
 	}
 }
+
+func TestResolveFlagsAndMergeSetting(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}
+	cfg, err := config.Resolve(config.Sources{}, config.File{AllowedAgentFlags: []string{"--verbose"}}, lookup(base))
+	if err != nil || len(cfg.Policy.ExtraFlags) != 1 || cfg.AllowMergeWithoutChecks {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+	base["WINDKRAFT_RUNNER_ALLOW_MERGE_WITHOUT_CHECKS"] = "true"
+	if cfg, err = config.Resolve(config.Sources{}, config.File{}, lookup(base)); err != nil || !cfg.AllowMergeWithoutChecks {
+		t.Fatalf("%+v %v", cfg, err)
+	}
+	base["WINDKRAFT_RUNNER_ALLOW_MERGE_WITHOUT_CHECKS"] = "maybe"
+	if _, err = config.Resolve(config.Sources{}, config.File{}, lookup(base)); err == nil {
+		t.Fatal("a bad boolean was accepted")
+	}
+	if _, err = config.Resolve(config.Sources{AllowedFlags: []string{"--model"}}, config.File{}, lookup(map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"})); err == nil {
+		t.Fatal("a reserved flag was accepted")
+	}
+}

@@ -54,6 +54,8 @@ type Config struct {
 	ClaudeBinary string
 	// MaxOutputMiB is the most terminal output a run keeps.
 	MaxOutputMiB int
+	// AllowMergeWithoutChecks is false by default.
+	AllowMergeWithoutChecks bool
 	// Policy holds the extra agent options and the repository list.
 	Policy wire.Policy
 }
@@ -66,7 +68,9 @@ type Sources struct {
 	LogLevel     string
 	ClaudeBinary string
 	// AllowedArguments and AllowedRepositories are lists from the command line.
-	AllowedArguments, AllowedRepositories []string
+	AllowedArguments, AllowedFlags, AllowedRepositories []string
+	// AllowMergeWithoutChecks lets the merge check merge a pull request without any check.
+	AllowMergeWithoutChecks bool
 	// MaxOutputMiB is the limit of the terminal output of a run, 0 when unset.
 	MaxOutputMiB int
 }
@@ -80,6 +84,10 @@ type File struct {
 	ClaudeBinary string `yaml:"claude_binary"`
 	// AllowedAgentArguments are option names a start frame may pass to the agent besides the defaults.
 	AllowedAgentArguments []string `yaml:"allowed_agent_arguments"`
+	// AllowedAgentFlags are option names without a value a start frame may pass to the agent.
+	AllowedAgentFlags []string `yaml:"allowed_agent_flags"`
+	// AllowMergeWithoutChecks lets the merge check merge a pull request that has no check.
+	AllowMergeWithoutChecks bool `yaml:"allow_merge_without_checks"`
 	// AllowedRepositories limits the repositories: "owner" or "owner/repository".
 	AllowedRepositories []string `yaml:"allowed_repositories"`
 	// MaxOutputMiB limits the terminal output a run keeps.
@@ -131,6 +139,7 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 
 	cfg.Policy = wire.Policy{
 		ExtraArguments: list(flags.AllowedArguments, env("ALLOWED_AGENT_ARGUMENTS"), file.AllowedAgentArguments),
+		ExtraFlags:     list(flags.AllowedFlags, env("ALLOWED_AGENT_FLAGS"), file.AllowedAgentFlags),
 		Repositories:   list(flags.AllowedRepositories, env("ALLOWED_REPOSITORIES"), file.AllowedRepositories),
 	}
 	if err := wire.ValidatePolicy(cfg.Policy); err != nil {
@@ -153,6 +162,15 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	}
 	if cfg.MaxOutputMiB < 1 || cfg.MaxOutputMiB > 100000 {
 		errs = append(errs, errors.New("max output must be between 1 and 100000 MiB"))
+	}
+
+	cfg.AllowMergeWithoutChecks = flags.AllowMergeWithoutChecks || file.AllowMergeWithoutChecks
+	if text := env("ALLOW_MERGE_WITHOUT_CHECKS"); text != "" {
+		on, err := strconv.ParseBool(text)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("allow merge without checks %q is not true or false", text))
+		}
+		cfg.AllowMergeWithoutChecks = on
 	}
 
 	level := pick(flags.LogLevel, env("LOG_LEVEL"), file.LogLevel, "info")

@@ -93,6 +93,8 @@ type Options struct {
 	Poll time.Duration
 	// NoChecksGrace is how long a pull request without any check is waited for.
 	NoChecksGrace time.Duration
+	// AllowMergeWithoutChecks lets merge_pull_request merge a pull request that has no check.
+	AllowMergeWithoutChecks bool
 	// MaxErrors is the number of failed looks in a row that end a wait with the outcome error.
 	MaxErrors int
 }
@@ -331,7 +333,7 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 	if err != nil {
 		return failure(ctx, err)
 	}
-	if v.total == 0 {
+	if v.total == 0 && !c.Opts.AllowMergeWithoutChecks {
 		return Result{Outcome: wire.OutcomeFailed, Detail: "no checks reported"}
 	}
 	if v.pending {
@@ -406,11 +408,12 @@ func (c *Checker) signoff(ctx context.Context) (string, error) {
 	return "Signed-off-by: " + name + " <" + email + ">", nil
 }
 
-const aiTools = `claude|anthropic|copilot|chatgpt|openai|gemini|cursor|codex|\bai\b|\bllm\b`
+const aiTools = `claude|anthropic|copilot|chatgpt|openai|gemini|cursor|codex`
 
-// attribution matches the trailers that name an AI tool as co-author and the
-// "Generated with" lines. A Signed-off-by line of a person is never one.
-var attribution = regexp.MustCompile(`(?i)^\s*(co-authored-by:.*(` + aiTools + `).*|.*generated (with|by) .*(` + aiTools + `).*)$`)
+// attribution matches two kinds of line: a Co-Authored-By trailer that names a known
+// AI tool, and a line that starts with "Generated with" or the robot emoji. A
+// Signed-off-by line of a person is never one.
+var attribution = regexp.MustCompile(`(?i)^\s*(co-authored-by:.*(` + aiTools + `).*|generated with\b.*|🤖.*)$`)
 
 // mergeBody keeps the description of the pull request, drops the lines that
 // name an AI tool as author and ends with the sign-off of the host, once.
