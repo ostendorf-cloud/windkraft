@@ -15,8 +15,8 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
-	"strings"
 	"syscall"
 	"time"
 
@@ -97,6 +97,9 @@ func serve(ctx context.Context, logger *slog.Logger, addr string) error {
 	return nil
 }
 
+// singleLabel matches a host name without dots that starts with a letter.
+var singleLabel = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*$`)
+
 // checkRedirectURI makes the stand-in refuse to run for a real host: it
 // approves every sign-in, so the callback must be on this machine or on a
 // host name without dots, like a Compose service.
@@ -110,7 +113,7 @@ func checkRedirectURI(raw string) error {
 	}
 	host := u.Hostname()
 	ip := net.ParseIP(host)
-	if host == "localhost" || (ip != nil && ip.IsLoopback()) || (ip == nil && !strings.Contains(host, ".") && !strings.Contains(host, ":")) {
+	if host == "localhost" || (ip != nil && ip.IsLoopback()) || (ip == nil && singleLabel.MatchString(host)) {
 		return nil
 	}
 	return errors.New("GITHUBSTUB_REDIRECT_URI must point to localhost, a loopback address or a host name without dots")
