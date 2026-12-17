@@ -1,74 +1,220 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Package dbtest starts a real PostgreSQL for a test through Compose.
+// Package dbtest starts a real PostgreSQL for tests through Compose.
+//
+// A package with many database tests calls Run from TestMain: it starts one
+// PostgreSQL for the whole test binary, migrates a template database once and
+// hands every test its own copy of it through NewMigrated. A test that needs
+// an empty database, or a package without TestMain, uses New.
 package dbtest
 
 import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"net"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/ostendorf-cloud/windkraft/internal/db"
 )
 
-const startTimeout = 90 * time.Second
+const (
+	startTimeout = 90 * time.Second
+	stopTimeout  = 60 * time.Second
 
-// New starts the postgres service of compose.yaml in its own Compose project
-// on a free port and returns its URL. It stops the project and removes the
-// volume when the test ends. The Compose command comes from COMPOSE, like in
-// the Taskfile, and defaults to "docker compose".
+	projectPrefix = "windkraft-test-"
+	template      = "windkraft_template"
+)
+
+// instance is a running PostgreSQL started through Compose.
+type instance struct {
+	compose []string
+	root    string
+	project string
+	// port is the host port Compose chose for PostgreSQL.
+	port int
+}
+
+// shared is the PostgreSQL of Run. It is set before the tests start and read
+// by them, never changed while they run.
+var shared *instance
+
+// Run starts one PostgreSQL for the tests of a package, migrates the template
+// database and runs the tests. Use it as `os.Exit(dbtest.Run(m))` in TestMain.
+func Run(m *testing.M) int {
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	defer cancel()
+	inst, err := start(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "dbtest: start postgres:", err)
+		return 1
+	}
+	defer inst.stop(ctx)
+
+	if err := inst.createTemplate(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "dbtest: prepare the template database:", err)
+		return 1
+	}
+	shared = inst
+	return m.Run()
+}
+
+// New returns the URL of an empty database. It uses the PostgreSQL of Run when
+// there is one, and starts its own for this test otherwise.
 func New(t *testing.T) string {
 	t.Helper()
+	if shared != nil {
+		return shared.newDatabase(t, "")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	defer cancel()
+	inst, err := start(ctx)
+	if err != nil {
+		t.Fatalf("start postgres: %v", err)
+	}
+	t.Cleanup(func() { inst.stop(t.Context()) })
+	return inst.url("windkraft")
+}
 
+// NewMigrated returns the URL of a database with every migration applied. It
+// needs Run in TestMain.
+func NewMigrated(t *testing.T) string {
+	t.Helper()
+	if shared == nil {
+		t.Fatal("NewMigrated needs TestMain to call dbtest.Run")
+	}
+	return shared.newDatabase(t, template)
+}
+
+func start(ctx context.Context) (*instance, error) {
 	compose := strings.Fields(os.Getenv("COMPOSE"))
 	if len(compose) == 0 {
 		compose = []string{"docker", "compose"}
 	}
-	root := repoRoot(t)
+	root, err := repoRoot()
+	if err != nil {
+		return nil, err
+	}
 	suffix := make([]byte, 4)
 	if _, err := rand.Read(suffix); err != nil {
-		t.Fatalf("make project name: %v", err)
+		return nil, fmt.Errorf("make project name: %w", err)
 	}
-	project := "windkraft-test-" + hex.EncodeToString(suffix)
-	port := freePort(t)
+	inst := &instance{compose: compose, root: root, project: projectPrefix + hex.EncodeToString(suffix)}
+	removeStale(ctx, inst)
 
-	run := func(ctx context.Context, args ...string) ([]byte, error) {
-		full := append(append([]string{}, compose[1:]...), "--project-name", project, "--file", filepath.Join(root, "compose.yaml"))
-		full = append(full, args...)
-		cmd := exec.CommandContext(ctx, compose[0], full...) //nolint:gosec // The command is the developer's own COMPOSE setting.
-		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "POSTGRES_PORT="+strconv.Itoa(port))
-		return cmd.CombinedOutput()
+	if out, err := inst.run(ctx, "up", "--detach", "postgres"); err != nil {
+		inst.stop(ctx)
+		return nil, fmt.Errorf("start postgres with %q: %w\n%s", strings.Join(compose, " "), err, out)
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
-	defer cancel()
-	t.Cleanup(func() {
-		downCtx, downCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
-		defer downCancel()
-		if out, err := run(downCtx, "down", "--volumes"); err != nil {
-			t.Logf("stop postgres: %v\n%s", err, out)
-		}
-	})
-	if out, err := run(ctx, "up", "--detach", "postgres"); err != nil {
-		t.Fatalf("start postgres with %q: %v\n%s", strings.Join(compose, " "), err, out)
+	// Compose picks a free port, so two test binaries cannot race for one.
+	out, err := inst.run(ctx, "port", "postgres", "5432")
+	if err != nil {
+		inst.stop(ctx)
+		return nil, fmt.Errorf("read the port of postgres: %w\n%s", err, out)
 	}
-
-	url := "postgres://windkraft:windkraft@127.0.0.1:" + strconv.Itoa(port) + "/windkraft?sslmode=disable"
-	waitReady(ctx, t, url)
-	return url
+	if inst.port, err = parsePort(string(out)); err != nil {
+		inst.stop(ctx)
+		return nil, err
+	}
+	if err := waitReady(ctx, inst.url("windkraft")); err != nil {
+		inst.stop(ctx)
+		return nil, err
+	}
+	return inst, nil
 }
 
-func waitReady(ctx context.Context, t *testing.T, url string) {
+func (i *instance) run(ctx context.Context, args ...string) ([]byte, error) {
+	full := append([]string{}, i.compose[1:]...)
+	full = append(full, "--project-name", i.project, "--file", filepath.Join(i.root, "compose.yaml"))
+	full = append(full, args...)
+	cmd := exec.CommandContext(ctx, i.compose[0], full...) //nolint:gosec // The command is the developer's own COMPOSE setting.
+	cmd.Dir = i.root
+	// An empty POSTGRES_PORT publishes the port on a free host port.
+	cmd.Env = append(os.Environ(), "POSTGRES_PORT=")
+	return cmd.CombinedOutput()
+}
+
+func (i *instance) stop(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+	defer cancel()
+	if out, err := i.run(ctx, "down", "--volumes"); err != nil {
+		fmt.Fprintf(os.Stderr, "dbtest: stop postgres: %v\n%s", err, out)
+	}
+}
+
+func (i *instance) url(database string) string {
+	return "postgres://windkraft:windkraft@127.0.0.1:" + strconv.Itoa(i.port) + "/" + database + "?sslmode=disable"
+}
+
+// createTemplate migrates a database that later tests copy.
+func (i *instance) createTemplate(ctx context.Context) error {
+	admin, err := pgx.Connect(ctx, i.url("windkraft"))
+	if err != nil {
+		return fmt.Errorf("connect: %w", err)
+	}
+	defer func() { _ = admin.Close(ctx) }()
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+template); err != nil {
+		return fmt.Errorf("create template database: %w", err)
+	}
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	if err := db.Migrate(ctx, i.url(template), logger); err != nil {
+		return fmt.Errorf("migrate template database: %w", err)
+	}
+	return nil
+}
+
+// newDatabase creates a database for one test, optionally as a copy of the
+// template, and drops it when the test ends.
+func (i *instance) newDatabase(t *testing.T, from string) string {
 	t.Helper()
+	ctx := t.Context()
+	suffix := make([]byte, 6)
+	if _, err := rand.Read(suffix); err != nil {
+		t.Fatalf("make database name: %v", err)
+	}
+	name := "t_" + hex.EncodeToString(suffix)
+
+	admin, err := pgx.Connect(ctx, i.url("windkraft"))
+	if err != nil {
+		t.Fatalf("connect to postgres: %v", err)
+	}
+	defer func() { _ = admin.Close(ctx) }()
+	stmt := "CREATE DATABASE " + name
+	if from != "" {
+		stmt += " TEMPLATE " + from
+	}
+	if _, err := admin.Exec(ctx, stmt); err != nil {
+		t.Fatalf("create database: %v", err)
+	}
+	t.Cleanup(func() {
+		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+		defer cancel()
+		conn, err := pgx.Connect(cleanCtx, i.url("windkraft"))
+		if err != nil {
+			t.Logf("connect to drop %s: %v", name, err)
+			return
+		}
+		defer func() { _ = conn.Close(cleanCtx) }()
+		if _, err := conn.Exec(cleanCtx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)"); err != nil {
+			t.Logf("drop %s: %v", name, err)
+		}
+	})
+	return i.url(name)
+}
+
+func waitReady(ctx context.Context, url string) error {
 	var last error
 	for ctx.Err() == nil {
 		conn, err := pgx.Connect(ctx, url)
@@ -76,7 +222,7 @@ func waitReady(ctx context.Context, t *testing.T, url string) {
 			err = conn.Ping(ctx)
 			_ = conn.Close(ctx)
 			if err == nil {
-				return
+				return nil
 			}
 		}
 		last = err
@@ -85,33 +231,81 @@ func waitReady(ctx context.Context, t *testing.T, url string) {
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
-	t.Fatalf("postgres did not become ready: %v", last)
+	return fmt.Errorf("postgres did not become ready: %w", errors.Join(ctx.Err(), last))
 }
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	var lc net.ListenConfig
-	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("find a free port: %v", err)
+// parsePort reads the host port from the answer of `compose port`, which is
+// "127.0.0.1:49153" for one engine and "49153" for another.
+func parsePort(out string) (int, error) {
+	text := strings.TrimSpace(out)
+	if i := strings.LastIndex(text, ":"); i >= 0 {
+		text = text[i+1:]
 	}
-	defer func() { _ = ln.Close() }()
-	return ln.Addr().(*net.TCPAddr).Port
+	port, err := strconv.Atoi(strings.TrimSpace(text))
+	if err != nil || port < 1 || port > 65535 {
+		return 0, fmt.Errorf("cannot read a port from %q", strings.TrimSpace(out))
+	}
+	return port, nil
 }
 
-func repoRoot(t *testing.T) string {
-	t.Helper()
+// staleAfter is how old a left-over test project must be before it is removed:
+// younger ones may belong to a test binary that runs right now.
+const staleAfter = 30 * time.Minute
+
+var projectOfContainer = regexp.MustCompile(`^(` + projectPrefix + `[0-9a-f]{8})[_-]`)
+
+// removeStale stops the test projects an interrupted run left behind. It is
+// best effort: a failure is not a failure of the test.
+func removeStale(ctx context.Context, self *instance) {
+	engine := self.compose[0]
+	out, err := exec.CommandContext(ctx, engine, "ps", "-a", "--filter", "name="+projectPrefix, "--format", "{{.Names}}").Output() //nolint:gosec // The engine is the developer's own COMPOSE setting.
+	if err != nil {
+		return
+	}
+	done := map[string]bool{}
+	for name := range strings.SplitSeq(string(out), "\n") {
+		m := projectOfContainer.FindStringSubmatch(strings.TrimSpace(name))
+		if m == nil || done[m[1]] || m[1] == self.project {
+			continue
+		}
+		created, err := exec.CommandContext(ctx, engine, "inspect", "--format", "{{.Created}}", strings.TrimSpace(name)).Output() //nolint:gosec // See above.
+		if err != nil {
+			continue
+		}
+		if at, ok := parseTime(strings.TrimSpace(string(created))); ok && time.Since(at) > staleAfter {
+			done[m[1]] = true
+			old := *self
+			old.project = m[1]
+			old.stop(ctx)
+		}
+	}
+}
+
+func parseTime(s string) (time.Time, bool) {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999 -0700 MST"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, true
+		}
+	}
+	// "... -0700 MST m=+0.1" keeps a monotonic suffix in some engines.
+	if i := strings.Index(s, " m="); i > 0 {
+		return parseTime(s[:i])
+	}
+	return time.Time{}, false
+}
+
+func repoRoot() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
-		t.Fatalf("get working directory: %v", err)
+		return "", fmt.Errorf("get working directory: %w", err)
 	}
 	for {
 		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return dir
+			return dir, nil
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			t.Fatal("go.mod not found above the test directory")
+			return "", errors.New("go.mod not found above the test directory")
 		}
 		dir = parent
 	}

@@ -11,75 +11,29 @@ import (
 	"strconv"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
 // ProblemContentType is the media type of every error answer.
 const ProblemContentType = "application/problem+json"
 
-// StatusByCode is the one table of HTTP statuses for the error codes of the
-// contract. docs/reference/errors.md lists the same table, and a test keeps
-// both in step with the contract.
-var StatusByCode = map[gen.ErrorCode]int{
-	gen.Unauthenticated:  http.StatusUnauthorized,
-	gen.LoginNotAllowed:  http.StatusForbidden,
-	gen.OriginNotAllowed: http.StatusForbidden,
-	gen.NotFound:         http.StatusNotFound,
-	gen.ValidationFailed: http.StatusBadRequest,
-	gen.Conflict:         http.StatusConflict,
-	gen.InvalidState:     http.StatusConflict,
-	gen.PayloadTooLarge:  http.StatusRequestEntityTooLarge,
-	gen.RateLimited:      http.StatusTooManyRequests,
-	gen.Internal:         http.StatusInternalServerError,
-}
+// StatusByCode is the table of statuses per error code. It lives in package problem.
+var StatusByCode = problem.StatusByCode
 
-// Error is an error with a stable code. A handler returns it, and
-// WriteProblem turns it into the answer.
-type Error struct {
-	// Code is the stable, machine readable code from the contract.
-	Code gen.ErrorCode
-	// Status overrides the status of the code when it is not zero.
-	Status int
-	// Title is a short, fixed text. It never holds internal details.
-	Title string
-	// Detail is an optional fixed text for the person, safe to show.
-	Detail string
-	// Fields lists the fields that failed validation.
-	Fields []gen.FieldError
-	// Header holds extra response headers, for example Allow.
-	Header http.Header
-	// Err is the cause. It is logged and never sent.
-	Err error
-}
+// Error is the error of a handler. It lives in package problem.
+type Error = problem.Error
 
-// Error implements the error interface.
-func (e *Error) Error() string {
-	if e.Err != nil {
-		return string(e.Code) + ": " + e.Title + ": " + e.Err.Error()
-	}
-	return string(e.Code) + ": " + e.Title
-}
-
-// Unwrap returns the cause.
-func (e *Error) Unwrap() error { return e.Err }
-
-// WithCause returns a copy of e that carries err as its cause.
-func (e *Error) WithCause(err error) *Error {
-	c := *e
-	c.Err = err
-	return &c
-}
-
-// The errors the middleware and the router answer with.
+// The errors the edge answers with.
 var (
-	ErrNotImplemented   = &Error{Code: gen.Internal, Status: http.StatusNotImplemented, Title: "This operation is not implemented yet"}
-	ErrNotFound         = &Error{Code: gen.NotFound, Title: "The resource does not exist"}
-	ErrMethodNotAllowed = &Error{Code: gen.NotFound, Status: http.StatusMethodNotAllowed, Title: "The method is not allowed for this resource"}
-	ErrOriginNotAllowed = &Error{Code: gen.OriginNotAllowed, Title: "The origin is not allowed"}
-	ErrHostNotAllowed   = &Error{Code: gen.ValidationFailed, Status: http.StatusMisdirectedRequest, Title: "The host is not allowed"}
-	ErrPayloadTooLarge  = &Error{Code: gen.PayloadTooLarge, Title: "The request body is too large"}
-	ErrServiceNotReady  = &Error{Code: gen.Internal, Status: http.StatusServiceUnavailable, Title: "The service is not ready"}
-	ErrInternal         = &Error{Code: gen.Internal, Title: "The server failed to handle the request"}
-	ErrValidation       = &Error{Code: gen.ValidationFailed, Title: "The request is not valid"}
+	ErrNotImplemented   = problem.ErrNotImplemented
+	ErrNotFound         = problem.ErrNotFound
+	ErrMethodNotAllowed = problem.ErrMethodNotAllowed
+	ErrOriginNotAllowed = problem.ErrOriginNotAllowed
+	ErrHostNotAllowed   = problem.ErrHostNotAllowed
+	ErrPayloadTooLarge  = problem.ErrPayloadTooLarge
+	ErrServiceNotReady  = problem.ErrServiceNotReady
+	ErrInternal         = problem.ErrInternal
+	ErrValidation       = problem.ErrValidation
 )
 
 // ProblemFrom builds the answer for an error. An error that is not an *Error

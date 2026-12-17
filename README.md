@@ -10,7 +10,7 @@ Early development. The server skeleton runs, every API operation answers 501.
 
 ## Quick start
 
-You need [mise](https://mise.jdx.dev) and a container engine.
+You need [mise](https://mise.jdx.dev) and a container engine. The server needs PostgreSQL 18 or newer.
 
 ```sh
 mise install

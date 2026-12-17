@@ -18,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // Set by the linker: -X main.version=... -X main.revision=...
@@ -106,6 +107,13 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("build the sign-in: %w", err)
 	}
+	if err := workflow.EnsureDefaults(ctx, pool, logger); err != nil {
+		return fmt.Errorf("create the defaults: %w", err)
+	}
+	resources, err := httpserver.NewAPI(pool, authService, logger)
+	if err != nil {
+		return fmt.Errorf("build the API: %w", err)
+	}
 
 	metrics := httpserver.NewMetrics()
 	lifecycle := httpserver.NewLifecycle()
@@ -116,7 +124,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 		AllowedOrigins: cfg.AllowedOrigins,
 		AllowedHosts:   cfg.AllowedHosts,
 		Lifecycle:      lifecycle,
-		API:            httpserver.Server{Auth: authService},
+		API:            resources,
 		Sessions:       authService,
 		ClientIPHeader: cfg.Auth.ClientIPHeader,
 	})

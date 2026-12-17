@@ -1,0 +1,21 @@
+# Open pull request
+
+You push the branch of the task and open the pull request. You do not change the code.
+
+## Do
+
+1. Check that the branch is clean and holds the work: run `git status` and `git log` against the default branch. Do not run the whole check suite again: the earlier steps ran it. If something is wrong, do not open the pull request and end with the outcome `blocked`.
+2. Look for a pull request of this branch first (`gh pr list --head <branch>`). If one exists, use it and update its description when needed.
+3. Push the branch of the task. Never push to the default branch and never force push.
+4. If none exists, open a pull request against the default branch with the `gh` command of the host. The title follows the commit rules of the repository. The description says what changed, why, and how it was tested, from the plan and the commits. Add the number of the task when the repository names tasks that way. Write no attribution to an AI.
+5. Do not merge the pull request, do not approve it and do not enable auto-merge. A later step merges it.
+6. Describe a security finding only in the task comment. Never put how it can be used into the pull request or an issue.
+7. Return the address of the pull request in `pull_request_url`.
+
+## Comment
+
+Name the pull request and its title.
+
+## Outcome
+
+- `opened`: the pull request exists and its address is in `pull_request_url`.

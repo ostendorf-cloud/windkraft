@@ -1,5 +1,7 @@
 # Configuration
 
+The server needs PostgreSQL 18 or newer: it uses `uuidv7()`.
+
 The server reads its settings from environment variables once at start. It validates them and exits with a message when one is wrong. Every variable has the prefix `WINDKRAFT_`.
 
 A secret can also come from a file: set `WINDKRAFT_<NAME>_FILE` to the path of a file that holds the value. The server trims white space around the content. Set either the variable or the `_FILE` variable, not both.

@@ -16,6 +16,7 @@ info:
       `next_cursor` is `null` on the last page.
     - An error is `application/problem+json` with a stable `code`.
     - A request body is at most 1 MiB.
+    - The server refuses a request body with a field the contract does not name.
     - A client tolerates unknown fields and unknown enum values.
     - A person signs in with GitHub and holds a session cookie. A writing
       request and every websocket upgrade of the web app must carry an
@@ -100,6 +101,15 @@ info:
       runner while it is unbound. Order: priority, then tasks that already ran
       before new ones, then age. When the next step is no agent step, the task
       leaves at once. A task may enter the workflow at a queue step.
+
+    Every agent step accepts the outcome `blocked` without listing it, and no
+    agent step may define an outcome with that key. It is how an agent says
+    that it cannot go on and a person must act. The task moves to
+    `needs_attention` with the reason `agent_blocked`, and the comment of the
+    result becomes `attention_detail` and the result comment on the task. The
+    `description`, `questions`, `new_tasks`, `suggestions` and
+    `pull_request_url` of such a result are ignored. The run counts as
+    succeeded and is not repeated.
 
     A check on a task without a pull request moves it to `needs_attention`
     with the reason `check_error`.
@@ -1267,6 +1277,8 @@ components:
         - not_a_queue_step
         - not_in_repository
         - in_use
+        - unknown_project
+        - archived_project
       example: unknown_step
 
     User:
@@ -1400,6 +1412,7 @@ components:
       required: [key, to]
       properties:
         key:
+          description: The key of the outcome. An agent step cannot define `blocked`, it is reserved.
           type: string
           pattern: "^[a-z][a-z0-9_]{0,39}$"
           example: changes_requested
@@ -1641,7 +1654,7 @@ components:
     AttentionReason:
       type: string
       description: Why a task is in `needs_attention`.
-      enum: [run_failed, visit_limit, step_missing, stopped, runner_lost, check_timeout, check_error]
+      enum: [run_failed, visit_limit, step_missing, stopped, runner_lost, check_timeout, check_error, agent_blocked]
     TaskCreator:
       type: string
       description: |
@@ -2093,7 +2106,7 @@ components:
         outcome:
           type: string
           maxLength: 40
-          description: One of the outcome keys of the step.
+          description: One of the outcome keys of the step, or `blocked`.
           example: changes_requested
         comment:
           type: string

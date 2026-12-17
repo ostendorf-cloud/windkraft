@@ -9,9 +9,10 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 )
 
-// Server implements the operations of the contract. Every operation answers
-// 501 until a step replaces it: define the method on Server and delete the
-// line below it in unimplemented.go. The compiler keeps Server complete.
+// Server implements the operations of the contract that no domain handler
+// takes over. Every one of them answers 501 until a step replaces it. API
+// embeds Server below the handlers of the domains, so a method of a domain
+// hides the stub of its operation. The compiler keeps Server complete.
 type Server struct {
 	unimplemented
 

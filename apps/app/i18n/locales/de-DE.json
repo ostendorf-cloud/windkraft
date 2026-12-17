@@ -99,7 +99,8 @@
       "stopped": "Eine Person hat den Lauf gestoppt.",
       "runner_lost": "Der Runner der Aufgabe ist verloren gegangen.",
       "check_timeout": "Eine Prüfung hat ihr Zeitlimit erreicht.",
-      "check_error": "Eine Prüfung konnte nicht ausgeführt werden."
+      "check_error": "Eine Prüfung konnte nicht ausgeführt werden.",
+      "agent_blocked": "Der Agent kommt nicht weiter. Eine Person muss handeln."
     },
     "comment": {
       "title": "Kommentare",
