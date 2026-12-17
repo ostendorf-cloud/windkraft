@@ -4,6 +4,14 @@ version: "3"
 vars:
   # The Compose command. Override it from the environment, for example COMPOSE="podman compose".
   COMPOSE: '{{.COMPOSE | default "docker compose"}}'
+  # Built into the binary and shown by `server version` and in the start log line.
+  VERSION: '{{.VERSION | default "dev"}}'
+  REVISION:
+    sh: git rev-parse --short=12 HEAD 2>/dev/null || echo unknown
+
+env:
+  VERSION: "{{.VERSION}}"
+  REVISION: "{{.REVISION}}"
 
 tasks:
   check:
@@ -18,6 +26,7 @@ tasks:
       - check:go-vuln
       - check:generate
       - check:image-build
+      - check:image-run
 
   check:api-lint:
     desc: Lint of the OpenAPI file
@@ -34,10 +43,13 @@ tasks:
 
   check:generate:
     desc: Fails when the generated code is stale
+    vars:
+      TMP:
+        sh: mktemp -d
     cmds:
-      - mkdir -p .tmp/check-generate
-      - oapi-codegen -config api/oapi-codegen.yaml -o .tmp/check-generate/api.gen.go api/openapi.yaml
-      - git diff --no-index --exit-code -- internal/api/gen/api.gen.go .tmp/check-generate/api.gen.go
+      - defer: rm -rf "{{.TMP}}"
+      - oapi-codegen -config api/oapi-codegen.yaml -o "{{.TMP}}/api.gen.go" api/openapi.yaml
+      - git diff --no-index --exit-code -- internal/api/gen/api.gen.go "{{.TMP}}/api.gen.go"
 
   check:go-lint:
     desc: Lint and format check of the Go code
@@ -61,6 +73,11 @@ tasks:
     desc: Builds the container images
     cmds:
       - task: image
+
+  check:image-run:
+    desc: Starts the built image as it ships, waits until it is healthy, then stops it. Needs the ports 5432, 8080 and 9090.
+    cmds:
+      - python scripts/image_run.py "{{.COMPOSE}}"
 
   check:scripts-lint:
     desc: Lint and format check of the Python scripts
@@ -93,7 +110,7 @@ tasks:
   build:server:
     desc: Build the server binary into bin/
     cmds:
-      - go build -trimpath -o bin/server ./cmd/server
+      - go build -trimpath -ldflags "-X main.version={{.VERSION}} -X main.revision={{.REVISION}}" -o bin/server ./cmd/server
 
   image:
     desc: Build every container image through Compose
@@ -137,4 +154,4 @@ tasks:
   clean:
     desc: Remove build output
     cmds:
-      - rm -rf bin tmp .tmp
+      - rm -rf bin tmp

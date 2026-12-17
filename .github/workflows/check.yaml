@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [scripts-lint, scripts-test, api-lint, go-lint, go-test, go-vuln, generate, image-build]
+        check: [scripts-lint, scripts-test, api-lint, go-lint, go-test, go-vuln, generate, image-build, image-run]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

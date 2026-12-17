@@ -14,6 +14,9 @@ x-api-environment: &api-environment
 x-api-build: &api-build
   context: .
   dockerfile: build/api/Containerfile
+  args:
+    VERSION: ${VERSION:-dev}
+    REVISION: ${REVISION:-unknown}
 
 services:
   postgres:
