@@ -1,0 +1,403 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package workspace manages the files of the runner under its work directory:
+// a bare clone per repository, a git worktree per task, a directory per run.
+//
+//	<root>/repos/<owner>__<name>/            bare clone of one repository
+//	<root>/tasks/<task id>/meta.json         repository and task number
+//	<root>/tasks/<task id>/worktree/         git worktree on windkraft/<task number>
+//	<root>/tasks/<task id>/sessions/<id>     agent session ID of a windkraft session
+//	<root>/tasks/<task id>/runs/<run id>/    brief.md, result.json, spool and state of one run
+//
+// Every path is built from a UUID, a number or a key derived from a validated
+// repository URL, and is checked to stay inside the root.
+package workspace
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+)
+
+// File names inside a run directory.
+const (
+	BriefFile  = "brief.md"
+	ResultFile = "result.json"
+)
+
+const (
+	gitFetchTimeout = 10 * time.Minute
+	gitPushTimeout  = 2 * time.Minute
+	gitQuickTimeout = 30 * time.Second
+)
+
+// ErrOutside is returned when a path would leave the work directory.
+var ErrOutside = errors.New("path leaves the work directory")
+
+// Workspace is the work directory of the runner.
+type Workspace struct {
+	root string
+	mu   sync.Mutex // serialises changes of the bare clones
+}
+
+// New creates the work directory when it is missing.
+func New(root string) (*Workspace, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, fmt.Errorf("work directory: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Join(abs, "repos"), 0o700); err != nil {
+		return nil, fmt.Errorf("create work directory: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Join(abs, "tasks"), 0o700); err != nil {
+		return nil, fmt.Errorf("create work directory: %w", err)
+	}
+	return &Workspace{root: abs}, nil
+}
+
+// Root returns the absolute work directory.
+func (w *Workspace) Root() string { return w.root }
+
+// SafeJoin joins path elements under root. Every element must be a plain name:
+// no separator, no "..", not empty. The result must stay inside root.
+func SafeJoin(root string, elems ...string) (string, error) {
+	for _, e := range elems {
+		if e == "" || e == "." || e == ".." || strings.ContainsAny(e, `/\`+"\x00") {
+			return "", fmt.Errorf("%w: element %q", ErrOutside, e)
+		}
+	}
+	p := filepath.Join(append([]string{root}, elems...)...)
+	rel, err := filepath.Rel(root, p)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", fmt.Errorf("%w: %q", ErrOutside, p)
+	}
+	return p, nil
+}
+
+func (w *Workspace) repoDir(repo wire.Repository) (string, error) {
+	return SafeJoin(w.root, "repos", repo.Key())
+}
+
+// TaskDir returns the directory of a task.
+func (w *Workspace) TaskDir(taskID uuid.UUID) (string, error) {
+	return SafeJoin(w.root, "tasks", taskID.String())
+}
+
+// WorktreeDir returns the worktree of a task.
+func (w *Workspace) WorktreeDir(taskID uuid.UUID) (string, error) {
+	return SafeJoin(w.root, "tasks", taskID.String(), "worktree")
+}
+
+// RunDir returns the directory of a run. It lies outside the worktree.
+func (w *Workspace) RunDir(taskID, runID uuid.UUID) (string, error) {
+	return SafeJoin(w.root, "tasks", taskID.String(), "runs", runID.String())
+}
+
+// Branch is the name of the branch of a task.
+func Branch(taskNumber int64) string { return fmt.Sprintf("windkraft/%d", taskNumber) }
+
+type meta struct {
+	Repository string `json:"repository"`
+	TaskNumber int64  `json:"task_number"`
+}
+
+// PrepareInput is what a run needs from its start frame.
+type PrepareInput struct {
+	TaskID        uuid.UUID
+	RunID         uuid.UUID
+	TaskNumber    int64
+	RepositoryURL string
+	DefaultBranch string
+	Brief         string
+}
+
+// Prepared are the paths a run uses.
+type Prepared struct {
+	Worktree   string
+	RunDir     string
+	BriefFile  string
+	ResultFile string
+}
+
+// Prepare fetches the repository, creates the worktree of the task on its
+// branch when it is missing and writes the brief into the run directory.
+func (w *Workspace) Prepare(ctx context.Context, in PrepareInput) (Prepared, error) {
+	repo, err := wire.ParseRepository(in.RepositoryURL)
+	if err != nil {
+		return Prepared{}, err
+	}
+	if !wire.ValidBranch(in.DefaultBranch) {
+		return Prepared{}, errors.New("default branch is not valid")
+	}
+	if in.TaskNumber < 1 {
+		return Prepared{}, errors.New("task number is not valid")
+	}
+	repoDir, err := w.repoDir(repo)
+	if err != nil {
+		return Prepared{}, err
+	}
+	taskDir, err := w.TaskDir(in.TaskID)
+	if err != nil {
+		return Prepared{}, err
+	}
+	worktree := filepath.Join(taskDir, "worktree")
+	runDir, err := w.RunDir(in.TaskID, in.RunID)
+	if err != nil {
+		return Prepared{}, err
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if err := w.ensureClone(ctx, repoDir, in.RepositoryURL); err != nil {
+		return Prepared{}, err
+	}
+	if err := os.MkdirAll(taskDir, 0o700); err != nil {
+		return Prepared{}, fmt.Errorf("create task directory: %w", err)
+	}
+	if err := writeJSON(filepath.Join(taskDir, "meta.json"), meta{Repository: repo.Key(), TaskNumber: in.TaskNumber}); err != nil {
+		return Prepared{}, err
+	}
+	if _, err := os.Stat(filepath.Join(worktree, ".git")); err != nil {
+		if err := w.addWorktree(ctx, repoDir, worktree, in); err != nil {
+			return Prepared{}, err
+		}
+	}
+	if err := os.MkdirAll(runDir, 0o700); err != nil {
+		return Prepared{}, fmt.Errorf("create run directory: %w", err)
+	}
+	brief := filepath.Join(runDir, BriefFile)
+	if err := os.WriteFile(brief, []byte(in.Brief), 0o600); err != nil {
+		return Prepared{}, fmt.Errorf("write brief: %w", err)
+	}
+	return Prepared{Worktree: worktree, RunDir: runDir, BriefFile: brief, ResultFile: filepath.Join(runDir, ResultFile)}, nil
+}
+
+func (w *Workspace) ensureClone(ctx context.Context, repoDir, url string) error {
+	if _, err := os.Stat(filepath.Join(repoDir, "HEAD")); err != nil {
+		if err := os.MkdirAll(repoDir, 0o700); err != nil {
+			return fmt.Errorf("create repository directory: %w", err)
+		}
+		if _, err := git(ctx, gitQuickTimeout, repoDir, "init", "--bare", "--quiet"); err != nil {
+			return err
+		}
+		if _, err := git(ctx, gitQuickTimeout, repoDir, "remote", "add", "origin", url); err != nil {
+			return err
+		}
+	} else if _, err := git(ctx, gitQuickTimeout, repoDir, "remote", "set-url", "origin", url); err != nil {
+		return err
+	}
+	// The default refspec of "remote add" is +refs/heads/*:refs/remotes/origin/*:
+	// a fetch never moves a local branch, so unpushed work stays.
+	_, err := git(ctx, gitFetchTimeout, repoDir, "fetch", "--prune", "--quiet", "origin")
+	return err
+}
+
+func (w *Workspace) addWorktree(ctx context.Context, repoDir, worktree string, in PrepareInput) error {
+	branch := Branch(in.TaskNumber)
+	_, _ = git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
+	if err := os.RemoveAll(worktree); err != nil {
+		return fmt.Errorf("remove stale worktree: %w", err)
+	}
+	switch {
+	case refExists(ctx, repoDir, "refs/heads/"+branch):
+		_, err := git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", worktree, branch)
+		return err
+	case refExists(ctx, repoDir, "refs/remotes/origin/"+branch):
+		_, err := git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", "--no-track", "-b", branch, worktree, "refs/remotes/origin/"+branch)
+		return err
+	default:
+		base := "refs/remotes/origin/" + in.DefaultBranch
+		if !refExists(ctx, repoDir, base) {
+			return fmt.Errorf("default branch %q does not exist in the repository", in.DefaultBranch)
+		}
+		_, err := git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", "--no-track", "-b", branch, worktree, base)
+		return err
+	}
+}
+
+func refExists(ctx context.Context, dir, ref string) bool {
+	_, err := git(ctx, gitQuickTimeout, dir, "show-ref", "--verify", "--quiet", ref)
+	return err == nil
+}
+
+// Push pushes the branch of a task to the remote. It never forces.
+func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, taskNumber int64) error {
+	worktree, err := w.WorktreeDir(taskID)
+	if err != nil {
+		return err
+	}
+	branch := Branch(taskNumber)
+	ref := "refs/heads/" + branch
+	_, err = git(ctx, gitPushTimeout, worktree, "push", "--quiet", "origin", ref+":"+ref)
+	return err
+}
+
+// Cleanup removes the worktree, the local branch, the run directories and the
+// spool of a task. It succeeds when there is nothing to remove.
+func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, taskNumber int64) error {
+	taskDir, err := w.TaskDir(taskID)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	var m meta
+	if data, err := os.ReadFile(filepath.Join(taskDir, "meta.json")); err == nil { //nolint:gosec // the path comes from SafeJoin
+		_ = json.Unmarshal(data, &m)
+	}
+	if m.TaskNumber > 0 {
+		taskNumber = m.TaskNumber
+	}
+	if m.Repository != "" && !strings.ContainsAny(m.Repository, `/\`) {
+		if repoDir, err := SafeJoin(w.root, "repos", m.Repository); err == nil {
+			if _, err := os.Stat(repoDir); err == nil {
+				worktree := filepath.Join(taskDir, "worktree")
+				_, _ = git(ctx, gitQuickTimeout, repoDir, "worktree", "remove", "--force", worktree)
+				_, _ = git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
+				_, _ = git(ctx, gitQuickTimeout, repoDir, "branch", "-D", Branch(taskNumber))
+			}
+		}
+	}
+	if err := os.RemoveAll(taskDir); err != nil {
+		return fmt.Errorf("remove task directory: %w", err)
+	}
+	return nil
+}
+
+// Tasks lists the tasks that have a directory on this runner.
+func (w *Workspace) Tasks() []uuid.UUID {
+	entries, err := os.ReadDir(filepath.Join(w.root, "tasks"))
+	if err != nil {
+		return nil
+	}
+	var ids []uuid.UUID
+	for _, e := range entries {
+		if id, err := uuid.Parse(e.Name()); err == nil && e.IsDir() {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// RunRef names a run directory found on disk.
+type RunRef struct {
+	TaskID uuid.UUID
+	RunID  uuid.UUID
+	Dir    string
+}
+
+// Runs lists the run directories on disk.
+func (w *Workspace) Runs() []RunRef {
+	var refs []RunRef
+	for _, taskID := range w.Tasks() {
+		dir, err := SafeJoin(w.root, "tasks", taskID.String(), "runs")
+		if err != nil {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if id, err := uuid.Parse(e.Name()); err == nil && e.IsDir() {
+				refs = append(refs, RunRef{TaskID: taskID, RunID: id, Dir: filepath.Join(dir, e.Name())})
+			}
+		}
+	}
+	return refs
+}
+
+// AgentSession returns the session ID the agent program uses for a session of
+// windkraft. With resume it returns the stored one; without it or when none is
+// stored it creates a new one. The second result tells whether the agent
+// resumes an existing session.
+func (w *Workspace) AgentSession(taskID, sessionID uuid.UUID, resume bool) (id string, resumed bool, err error) {
+	dir, err := SafeJoin(w.root, "tasks", taskID.String(), "sessions")
+	if err != nil {
+		return "", false, err
+	}
+	file, err := SafeJoin(dir, sessionID.String())
+	if err != nil {
+		return "", false, err
+	}
+	if resume {
+		if data, err := os.ReadFile(file); err == nil { //nolint:gosec // the path comes from SafeJoin
+			if stored, err := uuid.Parse(strings.TrimSpace(string(data))); err == nil {
+				return stored.String(), true, nil
+			}
+		}
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", false, fmt.Errorf("create session directory: %w", err)
+	}
+	fresh := uuid.NewString()
+	if err := os.WriteFile(file, []byte(fresh+"\n"), 0o600); err != nil {
+		return "", false, fmt.Errorf("store agent session: %w", err)
+	}
+	return fresh, false, nil
+}
+
+func writeJSON(path string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("encode %s: %w", filepath.Base(path), err)
+	}
+	return WriteFileAtomic(path, data)
+}
+
+// WriteFileAtomic writes a file through a temporary file and a rename.
+func WriteFileAtomic(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return fmt.Errorf("rename %s: %w", filepath.Base(path), err)
+	}
+	return nil
+}
+
+// git runs git with an argument list. It never prompts and never uses a shell.
+func git(ctx context.Context, timeout time.Duration, dir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // fixed program, argument list, values validated by the caller
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "LC_ALL=C")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return "", fmt.Errorf("git %s: %w: %s", args[0], err, truncate(strings.TrimSpace(stderr.String()), 1000))
+		}
+		return "", fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return stdout.String(), nil
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
+}
+
+// IsNotExist reports whether an error says a file is missing.
+func IsNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
