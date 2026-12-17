@@ -4,6 +4,7 @@ package config_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
@@ -85,12 +86,21 @@ func TestLoadInvalid(t *testing.T) {
 		wantErr string
 	}{
 		{"missing database url", func(e map[string]string) { delete(e, "WINDKRAFT_DATABASE_URL") }, "WINDKRAFT_DATABASE_URL: is required"},
-		{"wrong database scheme", func(e map[string]string) { e["WINDKRAFT_DATABASE_URL"] = "mysql://x" }, "must start with postgres://"},
+		{"wrong database scheme", func(e map[string]string) { e["WINDKRAFT_DATABASE_URL"] = "mysql://x" }, "not a valid PostgreSQL connection string"},
 		{"bad listen address", func(e map[string]string) { e["WINDKRAFT_LISTEN_ADDR"] = "nonsense" }, "WINDKRAFT_LISTEN_ADDR"},
 		{"same addresses", func(e map[string]string) { e["WINDKRAFT_METRICS_ADDR"] = ":8080" }, "must differ"},
 		{"origin with path", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "https://a.example.com/app" }, "WINDKRAFT_ALLOWED_ORIGINS"},
 		{"origin without scheme", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "a.example.com" }, "WINDKRAFT_ALLOWED_ORIGINS"},
 		{"host with scheme", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "https://a.example.com" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"origin with default https port", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "https://a.example.com:443" }, "default port"},
+		{"origin with default http port", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "http://a.example.com:80" }, "default port"},
+		{"origin with trailing dot", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "https://a.example.com." }, "trailing dot"},
+		{"host with trailing dot", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "a.example.com." }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"host with path", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "a.example.com/x" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"host with bad port", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "a.example.com:99999" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"host with underscore", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "a_b.example.com" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"host with leading hyphen", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "-a.example.com" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"unclosed ipv6", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "[::1" }, "WINDKRAFT_ALLOWED_HOSTS"},
 		{"bad log level", func(e map[string]string) { e["WINDKRAFT_LOG_LEVEL"] = "loud" }, "WINDKRAFT_LOG_LEVEL"},
 	}
 	for _, tt := range tests {
@@ -186,5 +196,63 @@ func TestSecretNeverPrints(t *testing.T) {
 		if strings.Contains(out, "hunter2") {
 			t.Errorf("%s leaks the secret: %s", name, out)
 		}
+	}
+}
+
+func TestValidHostsAccepted(t *testing.T) {
+	t.Parallel()
+
+	env := validEnv()
+	env["WINDKRAFT_ALLOWED_HOSTS"] = "localhost,127.0.0.1:8080,[::1],[::1]:8080,api-1.example.com:8443"
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(got.AllowedHosts) != 5 {
+		t.Errorf("hosts = %v", got.AllowedHosts)
+	}
+}
+
+func TestBlankValueUsesDefault(t *testing.T) {
+	t.Parallel()
+
+	env := validEnv()
+	env["WINDKRAFT_LISTEN_ADDR"] = "   "
+	env["WINDKRAFT_DATABASE_URL_FILE"] = "  "
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.ListenAddr != ":8080" {
+		t.Errorf("ListenAddr = %q, want the default", got.ListenAddr)
+	}
+}
+
+func TestLoadListenAddrNeedsNoDatabase(t *testing.T) {
+	t.Parallel()
+
+	if got, err := config.LoadListenAddr(lookup(nil)); err != nil || got != ":8080" {
+		t.Errorf("LoadListenAddr = %q, %v", got, err)
+	}
+	if _, err := config.LoadListenAddr(lookup(map[string]string{"WINDKRAFT_LISTEN_ADDR": "x"})); err == nil {
+		t.Error("LoadListenAddr accepted a bad address")
+	}
+}
+
+func TestConfigAsJSONHidesSecret(t *testing.T) {
+	t.Parallel()
+
+	env := validEnv()
+	env["WINDKRAFT_DATABASE_URL"] = "postgres://user:hunter2@db:5432/w"
+	cfg, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	out, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if strings.Contains(string(out), "hunter2") || !strings.Contains(string(out), "[redacted]") {
+		t.Errorf("config JSON = %s", out)
 	}
 }

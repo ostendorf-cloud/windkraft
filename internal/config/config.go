@@ -10,13 +10,18 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Prefix is the prefix of every environment variable of the server.
 const Prefix = "WINDKRAFT_"
 
-// Secret is a string that never shows itself in a log line or an error.
+// Secret is a string that never shows itself in a log line, an error or an
+// encoded document.
 type Secret string
 
 // String hides the value.
@@ -27,6 +32,9 @@ func (Secret) GoString() string { return "[redacted]" }
 
 // LogValue hides the value in a structured log line.
 func (Secret) LogValue() slog.Value { return slog.StringValue("[redacted]") }
+
+// MarshalText hides the value in JSON and other text encodings.
+func (Secret) MarshalText() ([]byte, error) { return []byte("[redacted]"), nil }
 
 // Reveal returns the value.
 func (s Secret) Reveal() string { return string(s) }
@@ -60,12 +68,8 @@ func Load(lookup Lookup) (Config, error) {
 		DatabaseURL: Secret(r.secret("DATABASE_URL", "")),
 	}
 
-	if err := validateAddr(cfg.ListenAddr); err != nil {
-		r.fail("LISTEN_ADDR", err)
-	}
-	if err := validateAddr(cfg.MetricsAddr); err != nil {
-		r.fail("METRICS_ADDR", err)
-	}
+	r.checkAddr("LISTEN_ADDR", cfg.ListenAddr)
+	r.checkAddr("METRICS_ADDR", cfg.MetricsAddr)
 	if cfg.ListenAddr == cfg.MetricsAddr {
 		r.fail("METRICS_ADDR", errors.New("must differ from LISTEN_ADDR"))
 	}
@@ -73,8 +77,11 @@ func Load(lookup Lookup) (Config, error) {
 	switch dsn := cfg.DatabaseURL.Reveal(); {
 	case dsn == "":
 		r.fail("DATABASE_URL", errors.New("is required"))
-	case !strings.HasPrefix(dsn, "postgres://") && !strings.HasPrefix(dsn, "postgresql://"):
-		r.fail("DATABASE_URL", errors.New("must start with postgres:// or postgresql://"))
+	default:
+		// The error of the parser is dropped: it can quote the string.
+		if _, err := pgx.ParseConfig(dsn); err != nil {
+			r.fail("DATABASE_URL", errors.New("is not a valid PostgreSQL connection string"))
+		}
 	}
 
 	origins, err := parseOrigins(splitList(r.value("ALLOWED_ORIGINS", "")))
@@ -97,6 +104,18 @@ func Load(lookup Lookup) (Config, error) {
 		return Config{}, fmt.Errorf("invalid configuration: %w", err)
 	}
 	return cfg, nil
+}
+
+// LoadListenAddr reads the one setting the health check needs: the address
+// the server listens on.
+func LoadListenAddr(lookup Lookup) (string, error) {
+	r := reader{lookup: lookup}
+	addr := r.value("LISTEN_ADDR", ":8080")
+	r.checkAddr("LISTEN_ADDR", addr)
+	if err := errors.Join(r.errs...); err != nil {
+		return "", fmt.Errorf("invalid configuration: %w", err)
+	}
+	return addr, nil
 }
 
 // ValidateServe checks the settings only the API needs.
@@ -123,9 +142,18 @@ func (r *reader) fail(name string, err error) {
 	r.errs = append(r.errs, fmt.Errorf("%s%s: %w", Prefix, name, err))
 }
 
+func (r *reader) checkAddr(name, addr string) {
+	if _, port, err := net.SplitHostPort(addr); err != nil || port == "" {
+		r.fail(name, errors.New("must be host:port or :port"))
+	}
+}
+
+// value returns the trimmed variable, or the fallback when it is empty.
 func (r *reader) value(name, fallback string) string {
-	if v, ok := r.lookup(Prefix + name); ok && v != "" {
-		return strings.TrimSpace(v)
+	if v, ok := r.lookup(Prefix + name); ok {
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
 	}
 	return fallback
 }
@@ -133,21 +161,21 @@ func (r *reader) value(name, fallback string) string {
 // secret reads NAME or, when it is not set, the file named in NAME_FILE.
 // Setting both is an error.
 func (r *reader) secret(name, fallback string) string {
-	direct, hasDirect := r.lookup(Prefix + name)
-	path, hasFile := r.lookup(Prefix + name + "_FILE")
+	direct := r.value(name, "")
+	path := r.value(name+"_FILE", "")
 	switch {
-	case hasDirect && direct != "" && hasFile && path != "":
+	case direct != "" && path != "":
 		r.fail(name, fmt.Errorf("set either %s%s or %s%s_FILE, not both", Prefix, name, Prefix, name))
 		return fallback
-	case hasFile && path != "":
+	case path != "":
 		data, err := os.ReadFile(path) //nolint:gosec // The path is operator configuration.
 		if err != nil {
 			r.fail(name+"_FILE", errors.New("cannot read the file"))
 			return fallback
 		}
 		return strings.TrimSpace(string(data))
-	case hasDirect && direct != "":
-		return strings.TrimSpace(direct)
+	case direct != "":
+		return direct
 	}
 	return fallback
 }
@@ -162,13 +190,6 @@ func splitList(s string) []string {
 	return out
 }
 
-func validateAddr(addr string) error {
-	if _, port, err := net.SplitHostPort(addr); err != nil || port == "" {
-		return errors.New("must be host:port or :port")
-	}
-	return nil
-}
-
 func parseOrigins(list []string) ([]string, error) {
 	out := make([]string, 0, len(list))
 	for _, item := range list {
@@ -176,6 +197,12 @@ func parseOrigins(list []string) ([]string, error) {
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
 			(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 			return nil, fmt.Errorf("%q is not an origin like https://app.example.com", item)
+		}
+		if strings.HasSuffix(u.Hostname(), ".") {
+			return nil, fmt.Errorf("%q has a trailing dot: browsers send the origin without it", item)
+		}
+		if (u.Scheme == "https" && u.Port() == "443") || (u.Scheme == "http" && u.Port() == "80") {
+			return nil, fmt.Errorf("%q names the default port: browsers send the origin without it", item)
 		}
 		out = append(out, strings.ToLower(u.Scheme+"://"+u.Host))
 	}
@@ -185,10 +212,59 @@ func parseOrigins(list []string) ([]string, error) {
 func parseHosts(list []string) ([]string, error) {
 	out := make([]string, 0, len(list))
 	for _, item := range list {
-		if strings.ContainsAny(item, "/@?# ") || strings.Contains(item, "://") {
-			return nil, fmt.Errorf("%q is not a host name with an optional port", item)
+		item = strings.ToLower(item)
+		if !validHost(item) {
+			return nil, fmt.Errorf("%q is not a host name or IP address with an optional port, without a trailing dot", item)
 		}
-		out = append(out, strings.ToLower(item))
+		out = append(out, item)
 	}
 	return out, nil
+}
+
+var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// validHost accepts name, name:port, ipv4, ipv4:port, [ipv6] and [ipv6]:port.
+func validHost(s string) bool {
+	host, port := s, ""
+	switch {
+	case strings.HasPrefix(s, "["):
+		end := strings.Index(s, "]")
+		if end < 0 {
+			return false
+		}
+		addr := s[1:end]
+		if ip := net.ParseIP(addr); ip == nil || !strings.Contains(addr, ":") {
+			return false
+		}
+		rest := s[end+1:]
+		if rest != "" {
+			if !strings.HasPrefix(rest, ":") {
+				return false
+			}
+			return validPort(rest[1:])
+		}
+		return true
+	case strings.Contains(s, ":"):
+		var err error
+		if host, port, err = net.SplitHostPort(s); err != nil || !validPort(port) {
+			return false
+		}
+	}
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(host, ".") {
+		if !dnsLabel.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
+func validPort(p string) bool {
+	n, err := strconv.Atoi(p)
+	return err == nil && n >= 1 && n <= 65535 && p == strconv.Itoa(n)
 }
