@@ -24,8 +24,11 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
-// version is set at build time: -ldflags "-X main.version=1.2.3".
-var version = "dev"
+// Set at build time: -ldflags "-X main.version=1.2.3 -X main.revision=<commit>".
+var (
+	version  = "dev"
+	revision = "unknown"
+)
 
 func main() {
 	os.Exit(execute(context.Background(), os.Args[1:], os.Stdout, os.Stderr, os.LookupEnv))
@@ -70,7 +73,7 @@ func (a *app) command() *cobra.Command {
 		Use:     "runner",
 		Short:   "The windkraft runner",
 		Long:    "The windkraft runner connects to the windkraft server and runs agent sessions and checks on this host.\nWithout a command it runs. The token comes from " + config.Prefix + "TOKEN or the file named in " + config.Prefix + "TOKEN_FILE, never from the command line.",
-		Version: version,
+		Version: version + " (" + revision + ")",
 		Args:    cobra.NoArgs,
 		RunE:    a.run,
 	}
