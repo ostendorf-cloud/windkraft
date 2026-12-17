@@ -3,3 +3,16 @@
 !go.sum
 !cmd
 !internal
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!apps
+!packages
+**/node_modules
+**/.nuxt
+**/.output
+**/.data
+**/.nitro
+**/test-results
+**/playwright-report
