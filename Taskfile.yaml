@@ -75,7 +75,7 @@ tasks:
       - task: image
 
   check:image-run:
-    desc: Starts the built image as it ships, waits until it is healthy, then stops it. Needs the ports 5432, 8080 and 9090.
+    desc: Starts the built image as it ships, waits until it is healthy, then stops it. Uses free ports and its own project, so it runs next to task dev.
     cmds:
       - python scripts/image_run.py "{{.COMPOSE}}"
 

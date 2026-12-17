@@ -53,8 +53,8 @@ services:
     environment: *api-environment
     read_only: true
     ports:
-      - "127.0.0.1:8080:8080"
-      - "127.0.0.1:9090:9090"
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+      - "127.0.0.1:${METRICS_PORT:-9090}:9090"
     healthcheck:
       test: ["CMD", "/server", "healthcheck"]
       interval: 5s
