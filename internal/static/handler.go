@@ -33,6 +33,7 @@ const (
 	indexName      = "index.html"
 	notFoundName   = "404.html"
 	configPath     = "/config.json"
+	siteConfigPath = "/site-config.json"
 	healthPath     = "/healthz"
 	minGzipBytes   = 256
 	maxGzipBytes   = 8 << 20
@@ -102,13 +103,9 @@ func NewApp(fsys fs.FS, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	settings := map[string]string{"api_url": cfg.APIURL}
-	if cfg.DocsURL != "" {
-		settings["docs_url"] = cfg.DocsURL
-	}
-	body, err := json.Marshal(settings)
+	body, err := json.Marshal(settingsOf(cfg))
 	if err != nil {
-		return nil, fmt.Errorf("encode config.json: %w", err)
+		return nil, fmt.Errorf("encode %s: %w", settingsPath(cfg.Site), err)
 	}
 	body = append(body, '\n')
 	sum := sha256.Sum256(body)
@@ -123,12 +120,44 @@ func NewApp(fsys fs.FS, cfg Config) (*App, error) {
 	}, nil
 }
 
+// settingsPath is the generated settings file. The web app reads /config.json. A static site reads
+// /site-config.json, so a site that ships a file of its own named config.json keeps it.
+func settingsPath(site bool) string {
+	if site {
+		return siteConfigPath
+	}
+	return configPath
+}
+
+// settingsOf lists the settings a page reads at run time. An empty value is left out, so a page
+// that finds no key shows no link and keeps the value it was built with.
+func settingsOf(cfg Config) map[string]string {
+	settings := map[string]string{}
+	if !cfg.Site {
+		settings["api_url"] = cfg.APIURL
+	}
+	for key, value := range map[string]string{
+		"docs_url":       cfg.DocsURL,
+		"imprint_url":    cfg.ImprintURL,
+		"privacy_url":    cfg.PrivacyURL,
+		"repository_url": cfg.RepositoryURL,
+	} {
+		// The web app uses the documentation address and the legal links. The repository address
+		// belongs to the landing page only.
+		if value == "" || (key == "repository_url" && !cfg.Site) {
+			continue
+		}
+		settings[key] = value
+	}
+	return settings
+}
+
 // BaseCSP is the policy of every answer that is not an HTML document.
 func (a *App) BaseCSP() string { return a.baseCSP }
 
 // ServeHTTP serves a GET or HEAD request. The caller checks the method.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !a.site && cleanPath(r.URL.Path) == configPath {
+	if cleanPath(r.URL.Path) == settingsPath(a.site) {
 		a.serveConfig(w, r)
 		return
 	}

@@ -125,8 +125,8 @@ func appendUnique(list []string, s string) []string {
 // policy builds the Content-Security-Policy for the API origin and the hashes
 // of the inline code of one document. It never contains unsafe-inline or
 // unsafe-eval. The mode site has no avatars, takes the API origin only when one
-// is set, lets the hashes of the style attributes of a document count, allows
-// WebAssembly and allows its own pages in a frame.
+// is set, lets the hashes of the style attributes of a document count
+// and allows WebAssembly.
 func policy(site bool, apiOrigin string, h inlineHashes) string {
 	connect := []string{"'self'"}
 	if apiOrigin != "" {
@@ -150,14 +150,11 @@ func policy(site bool, apiOrigin string, h inlineHashes) string {
 		"script-src " + strings.Join(append(scriptSources, h.scripts...), " "),
 		"style-src " + strings.Join(append([]string{"'self'"}, h.styles...), " "),
 	}
-	frameAncestors := "frame-ancestors 'none'"
 	if site {
 		// A hash covers an attribute only together with unsafe-hashes. The empty
 		// style is always allowed: a script sets it to clear a style, and it styles nothing.
 		attrs := append([]string{"'unsafe-hashes'", hashSource(nil)}, h.styleAttrs...)
 		directives = append(directives, "style-src-attr "+strings.Join(attrs, " "))
-		// The landing page of the site shows one of its own pages in a frame.
-		frameAncestors = "frame-ancestors 'self'"
 	}
 	directives = append(directives,
 		images,
@@ -166,7 +163,7 @@ func policy(site bool, apiOrigin string, h inlineHashes) string {
 		"worker-src 'self'",
 		"manifest-src 'self'",
 		"object-src 'none'",
-		frameAncestors,
+		"frame-ancestors 'none'",
 		"base-uri 'self'",
 		"form-action 'self'",
 	)

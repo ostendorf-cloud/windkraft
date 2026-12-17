@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test as base } from '@playwright/test'
+import { expect, test as base, type Page, type Route } from '@playwright/test'
 
 // The build of the suite uses the default addresses of shared/settings.ts.
 const docs = 'https://docs.windkraft.dev'
@@ -81,7 +81,7 @@ for (const { locale, heading } of pages) {
       await expect(
         page.getByRole('banner').getByRole('link', { name: /Documentation|Dokumentation/ }),
       ).toHaveAttribute('href', `${docs}${prefix}`)
-      await expect(page.getByRole('banner').getByRole('link', { name: 'GitHub' })).toHaveAttribute(
+      await expect(page.getByRole('banner').getByRole('link', { name: /GitHub/ })).toHaveAttribute(
         'href',
         repository,
       )
@@ -145,40 +145,151 @@ for (const { locale, heading } of pages) {
   })
 }
 
-test('the language switch keeps the page and follows the language', async ({ page }) => {
+// Loads a page and holds back its scripts. What the page shows now is what the prerendered HTML
+// and the script in the head make of it, before the application runs. The returned function lets
+// the application run.
+async function holdScripts(page: Page, url: string) {
+  const held: Route[] = []
+  // Only the scripts of the build wait. A stylesheet that waits would hold back the scripts after it.
+  let released = false
+  await page.route('**/_nuxt/*.js', (route) => {
+    if (released) void route.continue()
+    else held.push(route)
+  })
+  await page.goto(url, { waitUntil: 'commit' })
+  await page.locator('footer').waitFor({ state: 'attached' })
+  return async () => {
+    released = true
+    for (const route of held) await route.continue()
+    await page.waitForLoadState('networkidle')
+  }
+}
+
+const shownThemeIcons = (page: Page) =>
+  page
+    .locator('[data-theme-icon]:visible')
+    .evaluateAll((icons) => icons.map((i) => i.getAttribute('data-theme-icon')))
+
+test('the language control shows the flag of the current locale and switching keeps the page', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 360, height: 780 })
-  await page.goto('/en-US')
-  await page.getByRole('combobox', { name: 'Language' }).click()
-  await page.getByRole('option', { name: 'Deutsch' }).click()
-  await expect(page).toHaveURL(/\/de-DE$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(pages[1]!.heading)
-  await page.getByRole('combobox', { name: 'Sprache' }).click()
-  await page.getByRole('option', { name: 'English' }).click()
+  const run = await holdScripts(page, '/de-DE')
+  // Before the application runs: the server rendered the flag and the name of the locale.
+  const german = page.getByRole('banner').getByRole('button', { name: 'Sprache: Deutsch' })
+  await expect(german).toBeVisible()
+  await expect(german.locator('svg[aria-hidden="true"]')).toHaveCount(1)
+  await run()
+
+  await german.click()
+  await page.getByRole('menuitemradio', { name: 'English' }).click()
   await expect(page).toHaveURL(/\/en-US$/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(pages[0]!.heading)
+  const english = page.getByRole('banner').getByRole('button', { name: 'Language: English' })
+  await expect(english).toBeVisible()
+  await english.click()
+  await page.getByRole('menuitemradio', { name: 'Deutsch' }).click()
+  await expect(page).toHaveURL(/\/de-DE$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(pages[1]!.heading)
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Sprache: Deutsch' })).toBeVisible()
 })
 
-test('the theme switch changes the page and the picture, and is kept after a reload', async ({ page }) => {
+test('the language list marks the current language and names each language in its own words', async ({
+  page,
+}) => {
+  await page.goto('/en-US')
+  await page.getByRole('banner').getByRole('button', { name: 'Language: English' }).click()
+  await expect(page.getByRole('menuitemradio', { name: 'English' })).toBeChecked()
+  await expect(page.getByRole('menuitemradio', { name: 'Deutsch' })).not.toBeChecked()
+})
+
+for (const choice of ['light', 'dark', 'system'] as const) {
+  test(`the colour mode control shows the icon of the stored choice ${choice} before the first script`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      ([key, value]) =>
+        value === 'system' ? localStorage.removeItem(key!) : localStorage.setItem(key!, value!),
+      ['ui-color-mode', choice],
+    )
+    const run = await holdScripts(page, '/en-US')
+    expect(await shownThemeIcons(page)).toEqual([choice])
+    await run()
+    // The application agrees: same icon, and the name of the control names the choice.
+    expect(await shownThemeIcons(page)).toEqual([choice])
+    const name = { light: 'Light', dark: 'Dark', system: 'System' }[choice]
+    await expect(page.getByRole('banner').getByRole('button', { name: `Theme: ${name}` })).toBeVisible()
+  })
+}
+
+test('the colour mode control updates at once, changes the page and the picture, and survives a reload', async ({
+  page,
+}) => {
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/en-US')
   const html = page.locator('html')
   const visiblePictures = () =>
     page.locator('img:visible').evaluateAll((images) => images.map((i) => (i as HTMLImageElement).currentSrc))
+  expect(await shownThemeIcons(page)).toEqual(['system'])
   await expect(html).not.toHaveClass(/dark/)
   const light = await visiblePictures()
   expect(light).toHaveLength(1)
   expect(light[0]).toContain('-light-')
 
-  await page.getByRole('group', { name: 'Theme' }).getByLabel('Dark').click()
+  const choose = async (name: string) => {
+    await page
+      .getByRole('banner')
+      .getByRole('button', { name: /^Theme/ })
+      .click()
+    await page.getByRole('menuitemradio', { name }).click()
+  }
+
+  await choose('Dark')
   await expect(html).toHaveClass(/dark/)
+  expect(await shownThemeIcons(page)).toEqual(['dark'])
   const dark = await visiblePictures()
   expect(dark).toHaveLength(1)
   expect(dark[0]).toContain('-dark-')
 
-  await page.reload()
+  const run = await holdScripts(page, '/en-US')
+  expect(await shownThemeIcons(page)).toEqual(['dark'])
+  await run()
   await expect(html).toHaveClass(/dark/)
-  await page.getByRole('group', { name: 'Theme' }).getByLabel('System').click()
+
+  await choose('Light')
+  expect(await shownThemeIcons(page)).toEqual(['light'])
   await expect(html).not.toHaveClass(/dark/)
+
+  await choose('System')
+  expect(await shownThemeIcons(page)).toEqual(['system'])
+  await expect(html).not.toHaveClass(/dark/)
+})
+
+test('the colour mode menu lists light, dark and system and marks the current one', async ({ page }) => {
+  await page.goto('/en-US')
+  await page
+    .getByRole('banner')
+    .getByRole('button', { name: /^Theme/ })
+    .click()
+  await expect(page.getByRole('menuitemradio', { name: 'System' })).toBeChecked()
+  await expect(page.getByRole('menuitemradio')).toHaveCount(3)
+})
+
+test('the header has the documentation, the language, the colour mode and the repository, in that order', async ({
+  page,
+}) => {
+  await page.goto('/en-US')
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Theme: System' })).toBeVisible()
+  const names = await page
+    .getByRole('banner')
+    .locator('nav a, nav button')
+    .evaluateAll((items) => items.map((i) => i.getAttribute('aria-label') ?? i.textContent?.trim()))
+  expect(names).toEqual([
+    'Documentation',
+    'Language: English',
+    'Theme: System',
+    'Source repository on GitHub',
+  ])
 })
 
 test('the system theme follows the preference of the browser', async ({ page }) => {

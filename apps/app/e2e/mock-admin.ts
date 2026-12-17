@@ -399,5 +399,13 @@ export function createAdmin(seed: Seed) {
     if (found) found.version += 1
   }
 
-  return { reset, route, bump, lastWorkflow: () => lastWorkflow }
+  /** A fresh installation: nothing was created yet. */
+  function empty() {
+    projects = []
+    workflows = []
+    profiles = []
+    runners = []
+  }
+
+  return { reset, route, bump, empty, lastWorkflow: () => lastWorkflow }
 }

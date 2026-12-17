@@ -49,13 +49,35 @@ try {
       problems.push(`${path}: the policy has no script hashes`)
   }
 
-  // The language switch and the theme switch run scripts and load a message file.
+  // The settings of the running image: the page reads /site-config.json after it has loaded and
+  // shows the legal links and the addresses of the documentation and the repository.
   await page.goto(new URL('/en-US', siteUrl).href, { waitUntil: 'networkidle' })
-  await page.getByRole('combobox', { name: 'Language' }).click()
-  await page.getByRole('option', { name: 'Deutsch' }).click()
+  for (const [name, href] of [
+    ['Imprint', process.env.IMPRINT_URL],
+    ['Privacy', process.env.PRIVACY_URL],
+  ]) {
+    if (!href) continue
+    const link = page.getByRole('navigation', { name: 'Legal' }).getByRole('link', { name })
+    await link.waitFor({ timeout: 10_000 })
+    if ((await link.getAttribute('href')) !== href)
+      problems.push(`the ${name} link does not point to ${href}`)
+    if ((await link.getAttribute('rel')) !== 'noopener noreferrer')
+      problems.push(`the ${name} link has no rel`)
+  }
+  const repository = process.env.REPOSITORY_URL
+  if (repository) {
+    const repositoryLink = page.getByRole('banner').getByRole('link', { name: 'Source repository on GitHub' })
+    const href = await repositoryLink.getAttribute('href')
+    if (href !== repository) problems.push(`the repository link is ${href}, want ${repository}`)
+  }
+
+  // The menus must open without a policy violation: no inline style may be injected.
+  await page.getByRole('button', { name: 'Language: English' }).click()
+  await page.getByRole('menuitemradio', { name: 'Deutsch' }).click()
   await page.waitForURL(/\/de-DE$/)
   await page.getByRole('heading', { level: 1, name: /Coding-Agenten/ }).waitFor({ timeout: 10_000 })
-  await page.getByRole('group', { name: 'Darstellung' }).getByLabel('Dunkel').click()
+  await page.getByRole('button', { name: /^Darstellung/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Dunkel' }).click()
   await page.locator('html.dark').waitFor({ timeout: 5_000 })
 
   // The picture of the product loads in both themes.
@@ -73,6 +95,18 @@ try {
   const missing = await page.goto(new URL('/no-such-page', siteUrl).href, { waitUntil: 'networkidle' })
   if (missing?.status() !== 404) problems.push(`/no-such-page answered ${missing?.status()}, want 404`)
   await page.getByRole('heading', { level: 1 }).waitFor({ timeout: 10_000 })
+  // The menus of the 404 page open without a violation too.
+  await page
+    .getByRole('banner')
+    .getByRole('button', { name: /^(Language|Sprache)/ })
+    .click()
+  await page.getByRole('menuitemradio').first().waitFor({ timeout: 5_000 })
+  await page.keyboard.press('Escape')
+  await page
+    .getByRole('banner')
+    .getByRole('button', { name: /^(Theme|Darstellung)/ })
+    .click()
+  await page.getByRole('menuitemradio').first().waitFor({ timeout: 5_000 })
 } catch (error) {
   problems.push(`the check failed: ${error instanceof Error ? error.message : String(error)}`)
 } finally {

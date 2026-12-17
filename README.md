@@ -12,7 +12,7 @@
 [![Licence](https://img.shields.io/badge/licence-Elastic--2.0-00656e?style=flat-square&labelColor=24292f)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/ostendorf-cloud/windkraft/check.yaml?label=CI&style=flat-square&labelColor=24292f)](https://github.com/ostendorf-cloud/windkraft/actions/workflows/check.yaml)
 
-**[📚 Documentation](docs)** · **[🤝 Contributing](CONTRIBUTING.md)** · **[🔒 Security](SECURITY.md)**
+**[📚 Documentation](docs/01.getting-started/1.what-is-windkraft.md)** · **[🤝 Contributing](CONTRIBUTING.md)** · **[🔒 Security](SECURITY.md)**
 
 </div>
 
@@ -38,7 +38,15 @@ task up      # build the images and run the server with PostgreSQL
 task down    # stop
 ```
 
-The API listens on `http://localhost:8080`. Sign in locally at `http://localhost:8080/v1/auth/github/login`: a stand-in for GitHub approves you as `octocat`. For real GitHub see [Sign in with GitHub](docs/guides/sign-in-with-github.md). Set `COMPOSE="docker compose"` when you use Docker. All settings are in [the configuration reference](docs/reference/configuration.md).
+The web app, the documentation and the landing page have a development server each, with reload, and `task up` serves all three from the built images on the same ports:
+
+```sh
+task dev:web       # the web app on http://localhost:3000
+task dev:docs      # the documentation on http://localhost:3100
+task dev:landing   # the landing page on http://localhost:3200
+```
+
+The API listens on `http://localhost:8080`. Sign in locally at `http://localhost:8080/v1/auth/github/login`: a stand-in for GitHub approves you as `octocat`. For real GitHub see [Sign in with GitHub](docs/02.guides/1.sign-in-with-github.md). Set `COMPOSE="docker compose"` when you use Docker. All settings are in [the configuration reference](docs/04.reference/1.server-configuration.md).
 
 ### A first real run on one machine
 
@@ -53,7 +61,7 @@ task build:runner && bin/runner check
 task dev:runner          # optional: RUNNER_ALLOWED_REPOSITORIES=owner/repository narrows the repositories
 ```
 
-Accepting the trust dialog of the agent loads the settings and hooks of a repository, so only use repositories whose content you control. The default workflow merges the pull request by itself when review and CI passed. The full steps are in [the first run guide](docs/guides/first-run.md).
+Accepting the trust dialog of the agent loads the settings and hooks of a repository, so only use repositories whose content you control. The default workflow merges the pull request by itself when review and CI passed. The full steps are in [the first run guide](docs/01.getting-started/2.first-run.md).
 
 ## 📄 Licence
 

@@ -148,7 +148,7 @@ def good_fetch(path: str) -> tuple[int, dict[str, str], str]:
 
 
 DOCS_CSP = (
-    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-x'; frame-ancestors 'self'"
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-x'; frame-ancestors 'none'"
 )
 
 
@@ -156,8 +156,8 @@ def good_docs_fetch(path: str) -> tuple[int, dict[str, str], str]:
     headers = {**GOOD_HEADERS, "Content-Security-Policy": DOCS_CSP}
     bodies = {
         "/healthz": '{"status":"ok"}',
-        "/": "windkraft",
-        "/de-DE": "windkraft",
+        "/": '<a href="/getting-started/what-is-windkraft">',
+        "/de-DE": '<a href="/de-DE/getting-started/what-is-windkraft">',
         "/guides/run-a-runner": "a runner",
         "/llms.txt": "# windkraft",
         "/no-such-page": "not found",
@@ -188,7 +188,7 @@ class DocsProblemsTest(unittest.TestCase):
         def fetch(path: str) -> tuple[int, dict[str, str], str]:
             status, headers, body = good_docs_fetch(path)
             headers["Content-Security-Policy"] = (
-                "default-src 'self'; script-src 'self'; frame-ancestors 'self'"
+                "default-src 'self'; script-src 'self'; frame-ancestors 'none'"
             )
             return status, headers, body
 
@@ -233,6 +233,43 @@ class LandingProblemsTest(unittest.TestCase):
             return status, headers, body
 
         self.assertEqual(len(image_run.landing_problems(fetch)), len(image_run.LANDING_PAGES))
+
+
+class SettingsProblemsTest(unittest.TestCase):
+    def fetch_with(self, body: str, status: int = 200, cache: str = "no-cache") -> image_run.Fetch:
+        return lambda path: (status, {"Cache-Control": cache}, body)
+
+    def test_a_file_with_the_settings_has_no_problems(self) -> None:
+        body = '{"imprint_url":"https://legal.example.test/imprint",'
+        body += '"privacy_url":"https://legal.example.test/privacy"}'
+        problems = image_run.settings_problems(
+            self.fetch_with(body), "/site-config.json", image_run.LEGAL_SETTINGS
+        )
+        self.assertEqual(problems, [])
+
+    def test_a_missing_value_is_reported(self) -> None:
+        problems = image_run.settings_problems(
+            self.fetch_with("{}"), "/config.json", image_run.LEGAL_SETTINGS
+        )
+        self.assertEqual(len(problems), 2)
+        self.assertIn("imprint_url", problems[0])
+
+    def test_a_wrong_status_cache_and_body_are_reported(self) -> None:
+        want = image_run.LEGAL_SETTINGS
+        self.assertTrue(image_run.settings_problems(self.fetch_with("{}", status=404), "/x", want))
+        self.assertTrue(
+            image_run.settings_problems(self.fetch_with("{}", cache="max-age=60"), "/x", {})
+        )
+        self.assertEqual(
+            image_run.settings_problems(self.fetch_with("<html>"), "/x", want),
+            ["/x: the body is no JSON"],
+        )
+
+    def test_a_connection_error_is_reported(self) -> None:
+        def fetch(path: str) -> tuple[int, dict[str, str], str]:
+            raise ConnectionRefusedError("refused")
+
+        self.assertEqual(len(image_run.settings_problems(fetch, "/x", {})), 1)
 
 
 class AppProblemsTest(unittest.TestCase):

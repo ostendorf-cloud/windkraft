@@ -24,8 +24,10 @@ try {
   page.on('console', (message) => {
     if (message.type() !== 'error') return
     const text = message.text()
-    // A known message of the landing page of the layer. It is no policy problem.
-    if (text.startsWith('Hydration completed but contains mismatches')) return
+    // The footer of the theme reads its configuration once, so the plugin of this site adds the
+    // legal links before the first render. The prerendered page has no such row, and Vue reports
+    // the row it adds. This is the only mismatch the page has, and it is no policy problem.
+    if (process.env.IMPRINT_URL && text.startsWith('Hydration completed but contains mismatches')) return
     problems.push(`console error: ${text}`)
   })
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
@@ -37,6 +39,11 @@ try {
     }
   })
 
+  // The root of each language leads to the first page of Getting started.
+  const roots: Record<string, string> = {
+    '/': '/getting-started/what-is-windkraft',
+    '/de-DE': '/de-DE/getting-started/what-is-windkraft',
+  }
   for (const path of [
     '/',
     '/de-DE',
@@ -47,8 +54,28 @@ try {
     const response = await page.goto(new URL(path, siteUrl).href, { waitUntil: 'networkidle' })
     if (response?.status() !== 200) problems.push(`${path} answered ${response?.status()}`)
     const header = response?.headers()['content-security-policy'] ?? ''
-    if (!header.includes("script-src 'self' 'wasm-unsafe-eval' 'sha256-"))
-      problems.push(`${path}: the policy has no script hashes`)
+    const target = roots[path]
+    // A page has hashes for its inline scripts. The redirect page has no script at all.
+    const wanted = target
+      ? "script-src 'self' 'wasm-unsafe-eval'"
+      : "script-src 'self' 'wasm-unsafe-eval' 'sha256-"
+    if (!header.includes(wanted)) problems.push(`${path}: the policy lacks ${wanted}`)
+    if (target) {
+      await page.waitForURL(`**${target}`, { timeout: 10_000 })
+      await page.waitForLoadState('networkidle')
+    }
+  }
+
+  // The links to the imprint and the privacy policy come from the settings of the running image.
+  // The client plugin sets them after the page has loaded, and the footer shows them.
+  await page.goto(new URL('/guides/run-a-runner', siteUrl).href, { waitUntil: 'networkidle' })
+  for (const href of [process.env.IMPRINT_URL, process.env.PRIVACY_URL]) {
+    if (!href) continue
+    await page
+      .locator(`footer a[href="${href}"]`)
+      .first()
+      .waitFor({ timeout: 10_000 })
+      .catch(() => problems.push(`the footer has no link to ${href}`))
   }
 
   // The search runs SQLite as WebAssembly in the page. It has to find a page.

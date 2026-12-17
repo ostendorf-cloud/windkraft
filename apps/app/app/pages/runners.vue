@@ -190,17 +190,19 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
       </UiCardContent>
     </UiCard>
 
-    <RunnerDialog v-model:open="creating" @created="showToken($event, t('runner.create.tokenTitle'))" />
-    <RunnerDialog v-if="editing" :key="editing.id" v-model:open="editOpen" :runner="editing" />
-    <ConfirmDialog
-      v-model:open="rotateOpen"
-      :title="t('runner.rotate.title', { name: rotating?.name ?? '' })"
-      :description="t('runner.rotate.lost')"
-      :confirm-label="t('runner.rotate.confirm')"
-      :cancel-label="t('dialog.cancel')"
-      :busy="busy"
-      @confirm="rotating && rotate(rotating)"
-    />
-    <TokenDialog v-model:open="tokenOpen" :token="token" :title="tokenTitle" />
+    <template #dialogs>
+      <RunnerDialog v-model:open="creating" @created="showToken($event, t('runner.create.tokenTitle'))" />
+      <RunnerDialog v-if="editing" :key="editing.id" v-model:open="editOpen" :runner="editing" />
+      <ConfirmDialog
+        v-model:open="rotateOpen"
+        :title="t('runner.rotate.title', { name: rotating?.name ?? '' })"
+        :description="t('runner.rotate.lost')"
+        :confirm-label="t('runner.rotate.confirm')"
+        :cancel-label="t('dialog.cancel')"
+        :busy="busy"
+        @confirm="rotating && rotate(rotating)"
+      />
+      <TokenDialog v-model:open="tokenOpen" :token="token" :title="tokenTitle" />
+    </template>
   </ViewFrame>
 </template>

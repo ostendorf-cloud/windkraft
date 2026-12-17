@@ -65,6 +65,8 @@ const importing = ref(false)
       :loading="query.isLoading.value"
       @more="query.loadNextPage()"
     />
-    <WorkflowImportDialog v-model:open="importing" />
+    <template #dialogs>
+      <WorkflowImportDialog v-model:open="importing" />
+    </template>
   </ViewFrame>
 </template>

@@ -10,8 +10,9 @@
     "skip": "Skip to the content"
   },
   "preferences": {
-    "language": "Language",
-    "theme": "Theme"
+    "languageCurrent": "Language: {name}",
+    "theme": "Theme",
+    "themeCurrent": "Theme: {name}"
   },
   "theme": {
     "system": "System",
@@ -22,7 +23,7 @@
     "label": "Main",
     "home": "windkraft, to the top of the page",
     "docs": "Documentation",
-    "github": "GitHub"
+    "repository": "Source repository on GitHub"
   },
   "hero": {
     "title": "Coding agents that work through your task list",
@@ -116,7 +117,11 @@
     "docs": "Documentation",
     "security": "Security model",
     "github": "GitHub",
-    "licenceLink": "Licence"
+    "licenceLink": "Licence",
+    "legalLabel": "Legal",
+    "imprint": "Imprint",
+    "privacy": "Privacy",
+    "newTab": "(opens in a new tab)"
   },
   "error": {
     "title": "This page does not exist",

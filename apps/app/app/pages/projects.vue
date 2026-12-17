@@ -129,16 +129,18 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
       :loading="query.isLoading.value"
       @more="query.loadNextPage()"
     />
-    <ProjectDialog v-model:open="creating" />
-    <ProjectDialog v-if="editing" :key="editing.id" v-model:open="editOpen" :project="editing" />
-    <ConfirmDialog
-      v-model:open="archiveOpen"
-      :title="t('project.archive.title', { name: archiving?.name ?? '' })"
-      :description="t('project.archive.lost')"
-      :confirm-label="t('project.archive.confirm')"
-      :cancel-label="t('dialog.cancel')"
-      :busy="busy"
-      @confirm="archiving && setArchived(archiving, true)"
-    />
+    <template #dialogs>
+      <ProjectDialog v-model:open="creating" />
+      <ProjectDialog v-if="editing" :key="editing.id" v-model:open="editOpen" :project="editing" />
+      <ConfirmDialog
+        v-model:open="archiveOpen"
+        :title="t('project.archive.title', { name: archiving?.name ?? '' })"
+        :description="t('project.archive.lost')"
+        :confirm-label="t('project.archive.confirm')"
+        :cancel-label="t('dialog.cancel')"
+        :busy="busy"
+        @confirm="archiving && setArchived(archiving, true)"
+      />
+    </template>
   </ViewFrame>
 </template>

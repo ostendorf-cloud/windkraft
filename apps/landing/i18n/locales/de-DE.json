@@ -10,8 +10,9 @@
     "skip": "Zum Inhalt springen"
   },
   "preferences": {
-    "language": "Sprache",
-    "theme": "Darstellung"
+    "languageCurrent": "Sprache: {name}",
+    "theme": "Darstellung",
+    "themeCurrent": "Darstellung: {name}"
   },
   "theme": {
     "system": "System",
@@ -22,7 +23,7 @@
     "label": "Hauptnavigation",
     "home": "windkraft, zum Seitenanfang",
     "docs": "Dokumentation",
-    "github": "GitHub"
+    "repository": "Quell-Repository auf GitHub"
   },
   "hero": {
     "title": "Coding-Agenten, die deine Aufgabenliste abarbeiten",
@@ -116,7 +117,11 @@
     "docs": "Dokumentation",
     "security": "Sicherheitsmodell",
     "github": "GitHub",
-    "licenceLink": "Lizenz"
+    "licenceLink": "Lizenz",
+    "legalLabel": "Rechtliches",
+    "imprint": "Impressum",
+    "privacy": "Datenschutz",
+    "newTab": "(öffnet in einem neuen Tab)"
   },
   "error": {
     "title": "Diese Seite gibt es nicht",

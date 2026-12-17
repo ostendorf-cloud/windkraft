@@ -509,6 +509,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(admin.lastWorkflow()))
     return
   }
+  if (url.pathname === '/__mock/empty' && method === 'POST') {
+    admin.empty()
+    response.writeHead(204).end()
+    return
+  }
   const bump = /^\/__mock\/bump-workflow\/([^/]+)$/.exec(url.pathname)
   if (bump && method === 'POST') {
     admin.bump(bump[1] ?? '')

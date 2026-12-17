@@ -31,6 +31,7 @@ const tabModel = computed({
         </UiCard>
         <SettingsSuggestions />
         <SettingsScheduler />
+        <SettingsAppearance />
       </UiTabsContent>
       <UiTabsContent value="profiles" class="pt-4">
         <SettingsProfiles />

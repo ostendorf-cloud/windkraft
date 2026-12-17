@@ -7,6 +7,14 @@ fullnameOverride: ""
 # -- Names of existing image pull Secrets, for example `[{name: registry-pull}]`.
 imagePullSecrets: []
 
+# The imprint and the privacy policy are hosted by the operator, elsewhere. The web app, the documentation
+# site and the landing page link them when an address is set, and show no link when it is empty.
+legal:
+  # -- Address of the imprint, an absolute `https` or `http` address (`WINDKRAFT_APP_IMPRINT_URL`). Empty means no link.
+  imprintUrl: ""
+  # -- Address of the privacy policy, an absolute `https` or `http` address (`WINDKRAFT_APP_PRIVACY_URL`). Empty means no link.
+  privacyUrl: ""
+
 # The API runs as exactly one replica, so the chart has no replica count for it. The server holds the
 # connections of the runners, the event bus and the rate limiter of the sign-in in memory. A second
 # pod would split them. The Deployment therefore always uses the strategy Recreate.
@@ -241,8 +249,12 @@ docs:
   affinity: {}
 
 landing:
-  # -- Deploy the landing page. It is the landing image, the file server of the app image in the mode `site`. The addresses of the documentation and the app on the page are build-time settings of the image, not values of the chart.
+  # -- Deploy the landing page. It is the landing image, the file server of the app image in the mode `site`. The links on the page are settings of the running image: `landing.docsUrl`, `landing.repositoryUrl` and `legal`. The address of the site itself, which the canonical links, the sitemap and `robots.txt` carry, is written at build time.
   enabled: false
+  # -- Address of the documentation the page links (`WINDKRAFT_APP_DOCS_URL`). Empty means the same address as for the app: `app.docsUrl`, else the host of `docs`, else the address the image was built with.
+  docsUrl: ""
+  # -- Address of the source repository the page links (`WINDKRAFT_APP_REPOSITORY_URL`). Empty means the address the image was built with.
+  repositoryUrl: ""
   # -- Repository of the landing image.
   imageRepository: "ghcr.io/ostendorf-cloud/windkraft-landing"
   # -- Tag of the landing image. Empty means the `appVersion` of the chart.
