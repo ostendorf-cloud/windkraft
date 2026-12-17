@@ -18,7 +18,7 @@ asset that is already on the release is not uploaded again.
 Usage:
     python scripts/release.py verify
     python scripts/release.py verify-release
-    python scripts/release.py [--publish] image api|app
+    python scripts/release.py [--publish] image api|app|docs
     python scripts/release.py [--publish] runner
     python scripts/release.py runner-upload
     python scripts/release.py [--publish] chart
@@ -49,7 +49,7 @@ CHART_FILE = ROOT / "charts" / "windkraft" / "Chart.yaml"
 REGISTRY = "ghcr.io"
 IMAGE_PLATFORMS = ("linux/amd64", "linux/arm64")
 RUNNER_PLATFORMS = (("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64"))
-IMAGES = ("api", "app")
+IMAGES = ("api", "app", "docs")
 WORKFLOW = "release"
 # The scanner of the build writes one SBOM attestation per platform into the image index. The
 # signature of the index covers them. The scanner is pinned like every other image.

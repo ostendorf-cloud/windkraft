@@ -1,0 +1,42 @@
+import { siteUrl } from './site'
+
+// The documentation site of windkraft. It extends the duxt layer and reads its pages from the
+// docs folder at the root of the repository.
+export default defineNuxtConfig({
+  compatibilityDate: '2026-12-01',
+  extends: ['@kirchdev/duxt', '@kirchdev/duxt-api-reference'],
+  modules: ['@nuxt/eslint'],
+  devtools: { enabled: false },
+  telemetry: false,
+
+  // The brand tokens, loaded after the layer.
+  css: ['~/assets/css/main.css'],
+
+  devServer: {
+    host: '127.0.0.1',
+    port: 3100,
+  },
+
+  // The origin of the site: canonical links, hreflang, the sitemap and llms.txt need it.
+  i18n: {
+    defaultLocale: 'en-US',
+    baseUrl: siteUrl,
+    detectBrowserLanguage: { fallbackLocale: 'en-US' },
+  },
+
+  // Icons come from the bundle of the site, never from the Iconify API. The layer names the
+  // icons of its own components, and this one is chosen at run time by the language menu.
+  icon: {
+    // Never fall back to the Iconify API: an icon that is not in the bundle stays empty.
+    fallbackToApi: false,
+    // The server renders the icons into the pages. The browser uses the bundle only.
+    provider: { server: 'server', client: 'none' },
+    clientBundle: { icons: ['lucide:globe'] },
+  },
+
+  app: {
+    head: {
+      link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
+    },
+  },
+})

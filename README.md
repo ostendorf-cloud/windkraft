@@ -10,30 +10,19 @@ Early development. The server, the runner and the web app work together on one m
 
 ## Quick start
 
-You need [mise](https://mise.jdx.dev), a container engine, and for a real run `git`, the GitHub CLI `gh` (logged in) and the Claude Code CLI (logged in). The server needs PostgreSQL 18 or newer.
+You need [mise](https://mise.jdx.dev) and a container engine (Podman by default, `COMPOSE="docker compose"` for Docker).
 
 ```sh
 mise install
-task up      # build the images and run the server with PostgreSQL
+task up      # build the images and run everything
 task down    # stop
 ```
 
-The API listens on `http://localhost:8080`. Sign in locally at `http://localhost:8080/api/v1/auth/github/login`: a stand-in for GitHub approves you as `octocat`. For real GitHub see [Sign in with GitHub](docs/guides/sign-in-with-github.md). Set `COMPOSE="docker compose"` when you use Docker. All settings are in [the configuration reference](docs/reference/configuration.md).
+The web app listens on `http://localhost:3000`, the documentation on `http://localhost:3100`.
 
-### A first real run on one machine
+## Documentation
 
-A runner is a program on your machine that uses your git, `gh` and agent logins. Compose does not start one. Use one terminal for each long running command.
-
-```sh
-task dev                 # PostgreSQL, the sign-in stand-in and the server with reload
-task dev:web             # the web app at http://localhost:3000
-# sign in, register a runner in the app, then keep its token out of the shell history:
-mkdir -p .tmp/runner; (umask 077; cat > .tmp/runner/token)   # paste the token, press Ctrl-D
-task build:runner && bin/runner check
-task dev:runner          # optional: RUNNER_ALLOWED_REPOSITORIES=owner/repository narrows the repositories
-```
-
-Accepting the trust dialog of the agent loads the settings and hooks of a repository, so only use repositories whose content you control. The default workflow merges the pull request by itself when review and CI passed. The full steps are in [the first run guide](docs/guides/first-run.md).
+Read the [documentation](docs/index.md). It covers the first run with a runner, the guides, the concepts, the reference and operations. It is built with duxt from the folder `docs`.
 
 ## Licence
 

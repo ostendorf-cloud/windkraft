@@ -2,7 +2,7 @@
 #
 # The local environment. The credentials below are for local use only.
 # Ports are bound to 127.0.0.1: PostgreSQL 5432, API 8080, metrics 9090,
-# GitHub stand-in 8081, app 3000.
+# GitHub stand-in 8081, app 3000, docs 3100.
 # Runners are not part of this file: a runner needs the git, gh and agent logins
 # of the host. Run one on the host with `task dev:runner`.
 # Open the app at http://localhost:3000. Use localhost for the app and the API, so
@@ -129,6 +129,8 @@ services:
       WINDKRAFT_APP_LISTEN_ADDR: ":3000"
       # The address the browser calls, so it names the published port of the server.
       WINDKRAFT_APP_API_URL: http://localhost:${API_PORT:-8080}
+      # The documentation site of the same Compose project.
+      WINDKRAFT_APP_DOCS_URL: http://localhost:${DOCS_PORT:-3100}
       WINDKRAFT_APP_LOG_LEVEL: info
     read_only: true
     ports:
@@ -141,6 +143,27 @@ services:
     depends_on:
       server:
         condition: service_healthy
+
+  docs:
+    profiles: [app]
+    image: windkraft-docs:local
+    build:
+      context: .
+      dockerfile: build/docs/Containerfile
+      args:
+        VERSION: ${VERSION:-dev}
+        REVISION: ${REVISION:-unknown}
+    environment:
+      WINDKRAFT_APP_LISTEN_ADDR: ":3000"
+      WINDKRAFT_APP_LOG_LEVEL: info
+    read_only: true
+    ports:
+      - "127.0.0.1:${DOCS_PORT:-3100}:3000"
+    healthcheck:
+      test: ["CMD", "/static", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres-data:

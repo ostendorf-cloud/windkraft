@@ -1,0 +1,93 @@
+suite: documentation site
+templates:
+  - templates/sites.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+tests:
+  - it: deploys nothing by default
+    asserts:
+      - hasDocuments: { count: 0 }
+
+  - it: deploys a ServiceAccount, a Deployment and two Services when it is on
+    set:
+      docs.enabled: true
+    asserts:
+      - hasDocuments: { count: 4 }
+
+  - it: deploys the docs image in the mode site
+    set:
+      docs.enabled: true
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - equal: { path: metadata.name, value: wk-windkraft-docs }
+      - equal: { path: 'metadata.labels["app.kubernetes.io/component"]', value: docs }
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-docs:9.9.9" }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_MODE, value: site } }
+      - equal: { path: spec.selector.matchLabels, value: { app.kubernetes.io/name: windkraft, app.kubernetes.io/instance: wk, app.kubernetes.io/component: docs } }
+
+  - it: hardens the pod and probes the health endpoint
+    set:
+      docs.enabled: true
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: ["ALL"] }
+      - equal: { path: 'spec.template.spec.containers[0].livenessProbe.httpGet.path', value: /healthz }
+      - equal: { path: 'spec.template.spec.containers[0].readinessProbe.httpGet.path', value: /healthz }
+
+  - it: takes a digest, a replica count and resources
+    set:
+      docs.enabled: true
+      docs.replicaCount: 3
+      docs.imageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+      docs.resources: { limits: { memory: 64Mi } }
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - equal: { path: spec.replicas, value: 3 }
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-docs@sha256:0000000000000000000000000000000000000000000000000000000000000000" }
+      - equal: { path: 'spec.template.spec.containers[0].resources.limits.memory', value: 64Mi }
+
+  - it: gives the metrics port a Service of its own
+    set:
+      docs.enabled: true
+    documentSelector: { path: metadata.name, value: wk-windkraft-docs-metrics }
+    asserts:
+      - equal: { path: 'spec.ports[0].port', value: 9091 }
+      - equal: { path: spec.type, value: ClusterIP }
+
+  - it: routes its own host through an Ingress
+    set:
+      docs.enabled: true
+      docs.ingressHost: docs.example.com
+      docs.ingressTlsSecret: docs-tls
+      ingressEnabled: true
+    documentSelector: { path: kind, value: Ingress }
+    asserts:
+      - equal: { path: 'spec.rules[0].host', value: docs.example.com }
+      - equal: { path: 'spec.tls[0].secretName', value: docs-tls }
+      - equal: { path: 'spec.rules[0].http.paths[0].backend.service.name', value: wk-windkraft-docs }
+
+  - it: creates no Ingress without a host
+    set:
+      docs.enabled: true
+      ingressEnabled: true
+    asserts:
+      - hasDocuments: { count: 4 }
+
+  - it: creates the optional resources of every component for the docs too
+    set:
+      docs.enabled: true
+      docs.ingressHost: docs.example.com
+      ingressEnabled: true
+      httpRouteEnabled: true
+      networkPolicyEnabled: true
+      podDisruptionBudgetEnabled: true
+      serviceMonitorEnabled: true
+    asserts:
+      - hasDocuments: { count: 9 }

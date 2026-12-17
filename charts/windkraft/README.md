@@ -4,7 +4,7 @@ The windkraft API server and web app. PostgreSQL is not part of the chart.
 
 **Homepage:** <https://github.com/ostendorf-cloud/windkraft>
 
-How to install it: [Install with Helm](https://github.com/ostendorf-cloud/windkraft/blob/main/docs/guides/install-with-helm.md).
+How to install it: [Install with Helm](https://github.com/ostendorf-cloud/windkraft/blob/main/docs/02.guides/2.install-with-helm.md).
 
 ## Source Code
 
@@ -62,6 +62,7 @@ Kubernetes: `>=1.30.0-0`
 | app.affinity | object | `{}` | Affinity of the app pods. |
 | app.apiUrl | string | `""` | Public origin of the API as the browser reaches it (`WINDKRAFT_APP_API_URL`). Empty means the public URL of the API. |
 | app.behindTlsProxy | bool | `true` | Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`). |
+| app.docsUrl | string | `""` | Address of the documentation site the app links to (`WINDKRAFT_APP_DOCS_URL`). Empty means the host of `docs` when `docs.enabled`, and else the documentation source on GitHub. |
 | app.extraEnv | list | `[]` | More environment variables of the app server, in the form of a container `env` list. An entry may use `valueFrom`. |
 | app.extraVolumeMounts | list | `[]` | More volume mounts of the app container. |
 | app.extraVolumes | list | `[]` | More volumes of the app pod. |
@@ -84,6 +85,31 @@ Kubernetes: `>=1.30.0-0`
 | app.serviceAccountCreate | bool | `true` | Create a ServiceAccount for the app. |
 | app.serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the component. |
 | app.tolerations | list | `[]` | Tolerations of the app pods. |
+| docs.affinity | object | `{}` | Affinity of the docs pods. |
+| docs.behindTlsProxy | bool | `true` | Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`). |
+| docs.enabled | bool | `false` | Deploy the documentation site. It is the docs image, the file server of the app image in the mode `site`. With a host, the app links to it unless `app.docsUrl` is set. |
+| docs.extraEnv | list | `[]` | More environment variables of the docs server, in the form of a container `env` list. An entry may use `valueFrom`. |
+| docs.extraVolumeMounts | list | `[]` | More volume mounts of the docs container. |
+| docs.extraVolumes | list | `[]` | More volumes of the docs pod. |
+| docs.imageDigest | string | `""` | Digest of the docs image, for example `sha256:...`. It replaces the tag. |
+| docs.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the docs image. |
+| docs.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-docs"` | Repository of the docs image. |
+| docs.imageTag | string | `""` | Tag of the docs image. Empty means the `appVersion` of the chart. |
+| docs.ingressHost | string | `""` | Host of the docs Ingress and HTTPRoute, for example `docs.example.com`. Empty creates none. |
+| docs.ingressTlsSecret | string | `""` | Name of the TLS Secret of the docs host. Empty adds no TLS block. |
+| docs.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`). |
+| docs.nodeSelector | object | `{}` | Node selector of the docs pods. |
+| docs.podAnnotations | object | `{}` | Annotations of the docs pods. |
+| docs.podLabels | object | `{}` | Labels of the docs pods. |
+| docs.podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context of the docs pod. |
+| docs.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
+| docs.replicaCount | int | `1` | Number of docs pods. The site is stateless. |
+| docs.resources | object | `{}` | Resources of the docs container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`. |
+| docs.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Security context of the docs container. |
+| docs.serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
+| docs.serviceAccountCreate | bool | `true` | Create a ServiceAccount for the docs. |
+| docs.serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the component. |
+| docs.tolerations | list | `[]` | Tolerations of the docs pods. |
 | fullnameOverride | string | `""` | Replaces the whole resource name prefix. |
 | httpRouteEnabled | bool | `false` | Create a Gateway API HTTPRoute for each host. The chart does not create the Gateway. |
 | httpRouteParentRefs | list | `[]` | Parent references of the HTTPRoutes, for example `[{name: gateway, namespace: infra}]`. |

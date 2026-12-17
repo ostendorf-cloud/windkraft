@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Package static is the file server of the web app. It serves a single page
-// app that was built to static files, sets the security headers and serves the
-// runtime settings of the app as a generated file.
+// Package static is the file server of the web app and of the documentation
+// site. In the mode app it serves a single page app that was built to static
+// files, sets the security headers and serves the runtime settings of the app as
+// a generated file. In the mode site it serves a multi page static site.
 package static
 
 import (
@@ -19,6 +20,12 @@ import (
 // Prefix is the prefix of every environment variable of the file server.
 const Prefix = "WINDKRAFT_APP_"
 
+// The values of WINDKRAFT_APP_MODE.
+const (
+	ModeApp  = "app"
+	ModeSite = "site"
+)
+
 // Config holds every setting of the file server. It is read once at start.
 type Config struct {
 	// ListenAddr is the address the server listens on.
@@ -27,8 +34,16 @@ type Config struct {
 	MetricsAddr string
 	// Dir is the directory with the built app.
 	Dir string
-	// APIURL is the public origin of the API, without a trailing slash.
+	// Site selects the mode site: a multi page static site with a page of its own
+	// for every path. Unknown paths answer 404, a directory serves its index.html,
+	// and there is no config.json. The API URL is optional in this mode.
+	Site bool
+	// APIURL is the public origin of the API, without a trailing slash. It is
+	// required in the mode app.
 	APIURL string
+	// DocsURL is the address of the documentation site, without a trailing slash.
+	// The app links to it. Empty means that no site is set.
+	DocsURL string
 	// BehindTLSProxy tells the server that a proxy ends TLS in front of it, so
 	// it sends Strict-Transport-Security on every answer.
 	BehindTLSProxy bool
@@ -54,12 +69,30 @@ func Load(lookup Lookup) (Config, error) {
 		r.fail("METRICS_LISTEN_ADDR", errors.New("must differ from LISTEN_ADDR"))
 	}
 
+	switch v := strings.ToLower(r.value("MODE", ModeApp)); v {
+	case ModeApp:
+	case ModeSite:
+		cfg.Site = true
+	default:
+		r.fail("MODE", errors.New("must be app or site"))
+	}
+
 	if raw := r.value("API_URL", ""); raw == "" {
-		r.fail("API_URL", errors.New("is required"))
+		if !cfg.Site {
+			r.fail("API_URL", errors.New("is required"))
+		}
 	} else if origin, err := ParseOrigin(raw); err != nil {
 		r.fail("API_URL", err)
 	} else {
 		cfg.APIURL = origin
+	}
+
+	if raw := r.value("DOCS_URL", ""); raw != "" {
+		if docs, err := ParseDocsURL(raw); err != nil {
+			r.fail("DOCS_URL", err)
+		} else {
+			cfg.DocsURL = docs
+		}
 	}
 
 	switch v := strings.ToLower(r.value("BEHIND_TLS_PROXY", "false")); v {
@@ -106,6 +139,19 @@ func ParseOrigin(s string) (string, error) {
 		return "", fmt.Errorf("%q is not an origin like https://api.example.com", s)
 	}
 	return strings.ToLower(u.Scheme + "://" + u.Host), nil
+}
+
+// ParseDocsURL checks that s is an http or https URL without user, query or
+// fragment, and returns it without a trailing slash. A path is allowed.
+func ParseDocsURL(s string) (string, error) {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.RawQuery != "" || u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"") {
+		return "", fmt.Errorf("%q is not an address like https://docs.example.com", s)
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	return strings.TrimRight(u.String(), "/"), nil
 }
 
 type reader struct {

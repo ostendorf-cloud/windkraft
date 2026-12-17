@@ -80,6 +80,13 @@ class CheckImageTest(unittest.TestCase):
         self.assertEqual(self.run_check(fake), 0)
         self.assertEqual(fake.calls, ["up", "healthy", "ready", "down"])
 
+    def test_a_docs_browser_problem_fails_and_stops_the_project(self) -> None:
+        fake = FakeSteps()
+        steps = fake.steps()
+        steps.docs_browser = lambda: False
+        self.assertEqual(image_run.check_image(steps, 10, 1, FakeClock().clock, lambda _: None), 1)
+        self.assertEqual(fake.calls[-2:], ["logs", "down"])
+
     def test_a_browser_problem_fails_and_stops_the_project(self) -> None:
         fake = FakeSteps()
         steps = fake.steps()
@@ -123,6 +130,60 @@ def good_fetch(path: str) -> tuple[int, dict[str, str], str]:
         "/en-US/login": '<div id="__nuxt"></div>',
     }
     return 200, dict(GOOD_HEADERS), bodies[path]
+
+
+DOCS_CSP = (
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-x'; frame-ancestors 'self'"
+)
+
+
+def good_docs_fetch(path: str) -> tuple[int, dict[str, str], str]:
+    headers = {**GOOD_HEADERS, "Content-Security-Policy": DOCS_CSP}
+    bodies = {
+        "/healthz": '{"status":"ok"}',
+        "/": "windkraft",
+        "/de-DE": "windkraft",
+        "/guides/run-a-runner": "a runner",
+        "/llms.txt": "# windkraft",
+        "/no-such-page": "not found",
+    }
+    return (404 if path == "/no-such-page" else 200), headers, bodies[path]
+
+
+class DocsProblemsTest(unittest.TestCase):
+    def test_a_good_site_has_no_problems(self) -> None:
+        self.assertEqual(image_run.docs_problems(good_docs_fetch), [])
+
+    def test_a_page_that_answers_200_for_an_unknown_path_is_reported(self) -> None:
+        def fetch(path: str) -> tuple[int, dict[str, str], str]:
+            _, headers, body = good_docs_fetch(path)
+            return 200, headers, body
+
+        self.assertEqual(image_run.docs_problems(fetch), ["/no-such-page: status 200, want 404"])
+
+    def test_wasm_is_allowed_but_unsafe_code_is_not(self) -> None:
+        def fetch(path: str) -> tuple[int, dict[str, str], str]:
+            status, headers, body = good_docs_fetch(path)
+            headers["Content-Security-Policy"] = DOCS_CSP + "; style-src 'unsafe-inline'"
+            return status, headers, body
+
+        self.assertEqual(len(image_run.docs_problems(fetch)), len(image_run.DOCS_PAGES))
+
+    def test_a_policy_without_wasm_is_reported(self) -> None:
+        def fetch(path: str) -> tuple[int, dict[str, str], str]:
+            status, headers, body = good_docs_fetch(path)
+            headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self'; frame-ancestors 'self'"
+            )
+            return status, headers, body
+
+        self.assertEqual(len(image_run.docs_problems(fetch)), len(image_run.DOCS_PAGES))
+
+    def test_a_connection_error_is_reported(self) -> None:
+        def fetch(path: str) -> tuple[int, dict[str, str], str]:
+            raise ConnectionRefusedError("refused")
+
+        self.assertEqual(len(image_run.docs_problems(fetch)), len(image_run.DOCS_PAGES))
 
 
 class AppProblemsTest(unittest.TestCase):
