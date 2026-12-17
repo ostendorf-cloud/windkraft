@@ -31,6 +31,7 @@ const families: Family[] = [
   { prefix: 'task.suggestionTarget', values: contract.suggestionTargets },
   { prefix: 'task.comment.kind', values: contract.commentKinds },
   { prefix: 'errors.code', values: contract.errorCodes, extra: ['unknown'] },
+  { prefix: 'errors.field', values: contract.fieldErrorCodes, extra: ['unknown'] },
   { prefix: 'inbox.reason', values: contract.inboxReasons },
   { prefix: 'run.state', values: contract.runStates },
   { prefix: 'run.failure', values: contract.runFailures },

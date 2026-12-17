@@ -2,29 +2,40 @@
 import type { NuxtError } from '#app'
 
 // Shown when the app cannot start: no valid /config.json, or an API that cannot be reached.
+// A view that cannot reach the API offers only "Try again". The other errors offer the inbox too.
 const props = defineProps<{ error: NuxtError }>()
 const { t } = useI18n()
 const localePath = useLocalePath()
 
-const texts = {
-  settings: { title: 'errors.settings.title', text: 'errors.settings.text' },
-  unreachable: { title: 'errors.unreachable.title', text: 'errors.unreachable.text' },
-  page: { title: 'errors.page.title', text: 'errors.page.text' },
-}
-const kind = computed<keyof typeof texts>(() => {
+type Kind = 'settings' | 'unreachable' | 'page'
+const kind = computed<Kind>(() => {
   if (props.error.statusMessage === 'settings') return 'settings'
   if (props.error.statusMessage === 'unreachable') return 'unreachable'
   return 'page'
 })
+
+// The keys are declared with messageKey, so that the i18n check can see them.
+const titles: Record<Kind, string> = {
+  settings: messageKey('errors.settings.title'),
+  unreachable: messageKey('errors.unreachable.title'),
+  page: messageKey('errors.page.title'),
+}
+const texts: Record<Kind, string> = {
+  settings: messageKey('errors.settings.text'),
+  unreachable: messageKey('errors.unreachable.text'),
+  page: messageKey('errors.page.text'),
+}
 </script>
 
 <template>
   <main id="main" class="mx-auto flex min-h-dvh max-w-md flex-col justify-center gap-4 p-4">
-    <h1 class="text-lg font-semibold">{{ t(texts[kind].title) }}</h1>
-    <p class="text-muted-foreground">{{ t(texts[kind].text) }}</p>
+    <h1 class="text-xl font-semibold">{{ t(titles[kind]) }}</h1>
+    <p class="text-muted-foreground">{{ t(texts[kind]) }}</p>
     <div class="flex flex-wrap gap-3">
-      <BaseButton variant="primary" @click="reloadNuxtApp()">{{ t('states.error.retry') }}</BaseButton>
-      <BaseLinkButton :to="localePath('/inbox')">{{ t('errors.toInbox') }}</BaseLinkButton>
+      <UiButton @click="reloadNuxtApp()">{{ t('states.error.retry') }}</UiButton>
+      <UiButton v-if="kind === 'page'" as-child variant="outline">
+        <a :href="localePath('/inbox')">{{ t('errors.toInbox') }}</a>
+      </UiButton>
     </div>
   </main>
 </template>

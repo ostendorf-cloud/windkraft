@@ -129,10 +129,10 @@ export function findUnused(keys: string[], usage: Usage): Finding[] {
     .map((key) => ({ kind: 'unused' as const, where: 'en-US', detail: key }))
 }
 
-/** The keys a call such as `t('a.b')`, `te('a.b')` or an entry `labelKey: 'a.b'` names. */
+/** The keys a call such as `t('a.b')`, `te('a.b')`, `messageKey('a.b')` or an entry `labelKey: 'a.b'` names. */
 export function findCalledKeys(source: string): string[] {
   const keys = new Set<string>()
-  const call = /(?:\$t|(?<![\w$.])(?:t|te|tm|rt))\(\s*(['"`])([^'"`$\\\n]+)\1/g
+  const call = /(?:\$t|(?<![\w$.])(?:t|te|tm|rt|messageKey))\(\s*(['"`])([^'"`$\\\n]+)\1/g
   const entry = /\blabelKey:\s*(['"`])([^'"`$\\\n]+)\1/g
   for (const pattern of [call, entry]) {
     for (const match of source.matchAll(pattern)) keys.add(match[2] ?? '')
@@ -182,11 +182,13 @@ const textAttributes = new Set(['aria-label', 'aria-description', 'title', 'plac
 const hasLetter = /\p{L}/u
 // A call of t(), te() or label() with a key or a family is not fixed text. Its literal is removed before the search.
 const keyCall = /(?:\$t|(?<![\w$.])(?:t|te|label))\(\s*(['"`])(?:(?!\1).)*\1/gs
+// A literal that is compared is a value of the program, not a text: `kind === 'approval'`.
+const comparison = /(?:[=!]==?\s*(['"`])(?:(?!\1).)*\1|(['"`])(?:(?!\2).)*\2\s*[=!]==?)/gs
 const literal = /(['"`])((?:\\.|(?!\1)[^\\])*)\1/gs
 
 /** String literals with letters in an expression, outside the key of a t() call. */
 export function fixedLiterals(expression: string): string[] {
-  const rest = expression.replace(keyCall, '')
+  const rest = expression.replace(keyCall, '').replace(comparison, '')
   return [...rest.matchAll(literal)].map((match) => match[2] ?? '').filter((text) => hasLetter.test(text))
 }
 

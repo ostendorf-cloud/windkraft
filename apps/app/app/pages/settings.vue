@@ -16,17 +16,23 @@ const status = useViewState(scheduler, () => (scheduler.data.value ? 1 : 0))
     :empty-text="t('settings.empty.text')"
     @retry="scheduler.refetch()"
   >
-    <div v-if="scheduler.data.value" class="flex flex-col gap-6">
-      <div class="flex flex-col gap-1">
-        <h2 class="text-sm font-semibold">{{ t('settings.account') }}</h2>
-        <p class="text-sm text-muted-foreground">{{ session.user?.github_login }}</p>
-      </div>
-      <div class="flex flex-col gap-2">
-        <h2 class="text-sm font-semibold">{{ t('settings.scheduler.title') }}</h2>
-        <p class="text-sm">
-          {{ scheduler.data.value.paused ? t('settings.scheduler.paused') : t('settings.scheduler.running') }}
-        </p>
-        <p class="text-sm text-muted-foreground">
+    <div v-if="scheduler.data.value" class="flex max-w-xl flex-col gap-6">
+      <UiCard>
+        <UiCardHeader>
+          <h2 class="leading-none font-semibold">{{ t('settings.account') }}</h2>
+          <UiCardDescription>{{ session.user?.github_login }}</UiCardDescription>
+        </UiCardHeader>
+      </UiCard>
+      <UiCard>
+        <UiCardHeader>
+          <h2 class="leading-none font-semibold">{{ t('settings.scheduler.title') }}</h2>
+          <UiCardDescription>
+            {{
+              scheduler.data.value.paused ? t('settings.scheduler.paused') : t('settings.scheduler.running')
+            }}
+          </UiCardDescription>
+        </UiCardHeader>
+        <UiCardContent class="text-sm text-muted-foreground">
           {{
             t(
               'settings.scheduler.waiting',
@@ -34,8 +40,8 @@ const status = useViewState(scheduler, () => (scheduler.data.value ? 1 : 0))
               scheduler.data.value.waiting,
             )
           }}
-        </p>
-      </div>
+        </UiCardContent>
+      </UiCard>
     </div>
   </ViewFrame>
 </template>

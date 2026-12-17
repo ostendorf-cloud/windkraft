@@ -1,17 +1,23 @@
 import { useQueryCache } from '@pinia/colada'
 
+// There is one stream per page, however often the shell mounts.
+let current: EventStream | null = null
+
 /**
  * Opens the event stream of the API and keeps the queries current. Events of a
  * short window invalidate their queries once. After a reconnect everything is
  * read again, because the stream has no replay. When the stream keeps failing,
  * the session is checked: a person without a session goes to the login page.
+ *
+ * A page that goes into the back/forward cache closes its stream on `pagehide`
+ * and opens it again on `pageshow`. Open streams of pages that nobody sees would
+ * use up the few connections a browser allows per host.
  * Call it once, in the shell.
  */
 export function useLiveUpdates() {
   const { $settings, $i18n } = useNuxtApp()
   const queryCache = useQueryCache()
   const session = useSessionStore()
-  let stream: EventStream | null = null
 
   async function recheckSession() {
     session.clear()
@@ -24,8 +30,9 @@ export function useLiveUpdates() {
     }
   }
 
-  onMounted(() => {
-    stream = createEventStream({
+  function open() {
+    current?.stop()
+    current = createEventStream({
       url: `${$settings.api_url}/api/v1/events`,
       open: (url) => new EventSource(url, { withCredentials: true }),
       onEvents: (names) => {
@@ -40,11 +47,30 @@ export function useLiveUpdates() {
         void recheckSession()
       },
     })
-    stream.start()
+    current.start()
+  }
+
+  function close() {
+    current?.stop()
+    current = null
+  }
+
+  function onPageShow(event: PageTransitionEvent) {
+    // A page that comes back from the cache has missed events: read everything again.
+    if (!event.persisted || current) return
+    open()
+    void queryCache.invalidateQueries()
+  }
+
+  onMounted(() => {
+    open()
+    window.addEventListener('pagehide', close)
+    window.addEventListener('pageshow', onPageShow)
   })
 
   onBeforeUnmount(() => {
-    stream?.stop()
-    stream = null
+    window.removeEventListener('pagehide', close)
+    window.removeEventListener('pageshow', onPageShow)
+    close()
   })
 }

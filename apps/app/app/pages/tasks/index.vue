@@ -2,7 +2,6 @@
 import { priorities, taskStates } from '@windkraft/api-client'
 
 const { t } = useI18n()
-const localePath = useLocalePath()
 useHead({ title: () => t('nav.tasks') })
 
 const { state, priority, project, filters } = useTaskFilters()
@@ -52,12 +51,13 @@ const projectModel = bind(project)
       @retry="query.refetch()"
     >
       <template #filters>
-        <BaseSelect v-model="stateModel" :label="t('filters.state')" :options="stateOptions" />
-        <BaseSelect v-model="priorityModel" :label="t('filters.priority')" :options="priorityOptions" />
-        <BaseSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
+        <FilterSelect v-model="stateModel" :label="t('filters.state')" :options="stateOptions" />
+        <FilterSelect v-model="priorityModel" :label="t('filters.priority')" :options="priorityOptions" />
+        <FilterSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
+        <NewTaskButton />
       </template>
       <template #empty-action>
-        <BaseLinkButton :to="localePath('/projects')">{{ t('tasks.empty.action') }}</BaseLinkButton>
+        <NewTaskButton />
       </template>
       <ul class="flex flex-col gap-2">
         <li v-for="task in items" :key="task.id">
@@ -75,7 +75,7 @@ const projectModel = bind(project)
       />
     </ViewFrame>
     <template #detail>
-      <TaskDetail v-if="selected" :task-id="selected" />
+      <TaskDetail v-if="selected" :task-id="selected" variant="panel" />
     </template>
   </SplitView>
 </template>

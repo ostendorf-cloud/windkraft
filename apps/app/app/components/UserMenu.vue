@@ -1,51 +1,91 @@
 <script setup lang="ts">
-const { t } = useI18n()
+import { ChevronsUpDown, LogOut, Settings } from '@lucide/vue'
+
+// The menu of the person at the bottom of the sidebar: language, theme, settings, sign out.
+const { t, locale, locales, setLocale } = useI18n()
+const colorMode = useColorMode()
 const session = useSessionStore()
 const localePath = useLocalePath()
+const notify = useNotify()
 
 const name = computed(() => session.user?.name ?? session.user?.github_login ?? '')
-const failed = ref(false)
-const busy = ref(false)
+
+const language = computed({
+  get: () => locale.value,
+  set: (code: string) => {
+    void setLocale(code as typeof locale.value)
+  },
+})
+const theme = computed({
+  get: () => colorMode.preference,
+  set: (value: string) => {
+    colorMode.preference = value
+  },
+})
 
 async function signOut() {
-  failed.value = false
-  busy.value = true
   try {
     await session.signOut()
     await navigateTo(localePath('/login'))
-  } catch {
-    failed.value = true
-  } finally {
-    busy.value = false
+  } catch (error) {
+    notify.failure(error)
   }
 }
 </script>
 
 <template>
-  <BaseMenu :label="t('userMenu.label')">
-    <template #trigger>
-      <img
-        v-if="session.user"
-        :src="session.user.avatar_url"
-        alt=""
-        class="size-6 rounded-full"
-        referrerpolicy="no-referrer"
-      />
-      <span class="truncate">{{ name }}</span>
-    </template>
-    <template #default="{ close }">
-      <div class="flex flex-col gap-3 p-2">
-        <PreferenceControls />
-        <BaseLinkButton :to="localePath('/settings')" variant="ghost" @click="close()">
-          <Icon name="lucide:settings" aria-hidden="true" />
-          {{ t('nav.settings') }}
-        </BaseLinkButton>
-        <BaseButton variant="ghost" :disabled="busy" @click="signOut">
-          <Icon name="lucide:log-out" aria-hidden="true" />
-          {{ t('userMenu.signOut') }}
-        </BaseButton>
-        <p v-if="failed" role="alert" class="text-sm text-destructive">{{ t('userMenu.signOutFailed') }}</p>
-      </div>
-    </template>
-  </BaseMenu>
+  <UiSidebarMenu>
+    <UiSidebarMenuItem>
+      <UiDropdownMenu>
+        <UiDropdownMenuTrigger as-child>
+          <UiSidebarMenuButton size="lg">
+            <UiAvatar class="size-8 rounded-md">
+              <UiAvatarImage v-if="session.user" :src="session.user.avatar_url" alt="" />
+              <UiAvatarFallback class="rounded-md">{{ name.slice(0, 1) }}</UiAvatarFallback>
+            </UiAvatar>
+            <span class="truncate">{{ name }}</span>
+            <span class="sr-only">{{ t('userMenu.label') }}</span>
+            <ChevronsUpDown class="ml-auto" />
+          </UiSidebarMenuButton>
+        </UiDropdownMenuTrigger>
+        <UiDropdownMenuContent
+          side="top"
+          align="start"
+          class="w-(--reka-dropdown-menu-trigger-width) min-w-56"
+        >
+          <UiDropdownMenuSub>
+            <UiDropdownMenuSubTrigger>{{ t('preferences.language') }}</UiDropdownMenuSubTrigger>
+            <UiDropdownMenuSubContent>
+              <UiDropdownMenuRadioGroup v-model="language">
+                <UiDropdownMenuRadioItem v-for="item in locales" :key="item.code" :value="item.code">
+                  {{ item.name }}
+                </UiDropdownMenuRadioItem>
+              </UiDropdownMenuRadioGroup>
+            </UiDropdownMenuSubContent>
+          </UiDropdownMenuSub>
+          <UiDropdownMenuSub>
+            <UiDropdownMenuSubTrigger>{{ t('preferences.theme') }}</UiDropdownMenuSubTrigger>
+            <UiDropdownMenuSubContent>
+              <UiDropdownMenuRadioGroup v-model="theme">
+                <UiDropdownMenuRadioItem value="system">{{ t('theme.system') }}</UiDropdownMenuRadioItem>
+                <UiDropdownMenuRadioItem value="light">{{ t('theme.light') }}</UiDropdownMenuRadioItem>
+                <UiDropdownMenuRadioItem value="dark">{{ t('theme.dark') }}</UiDropdownMenuRadioItem>
+              </UiDropdownMenuRadioGroup>
+            </UiDropdownMenuSubContent>
+          </UiDropdownMenuSub>
+          <UiDropdownMenuSeparator />
+          <UiDropdownMenuItem as-child>
+            <NuxtLink :to="localePath('/settings')">
+              <Settings />
+              {{ t('nav.settings') }}
+            </NuxtLink>
+          </UiDropdownMenuItem>
+          <UiDropdownMenuItem @select="signOut">
+            <LogOut />
+            {{ t('userMenu.signOut') }}
+          </UiDropdownMenuItem>
+        </UiDropdownMenuContent>
+      </UiDropdownMenu>
+    </UiSidebarMenuItem>
+  </UiSidebarMenu>
 </template>

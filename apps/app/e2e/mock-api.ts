@@ -1,32 +1,40 @@
-// A tiny stand-in for the windkraft API, for the browser tests. It answers the
-// calls of the web app with fixed data. It is not a server: it keeps no state
-// except the cookie of the sign-in.
+// A tiny stand-in for the windkraft API, for the browser tests. It answers the calls of the
+// web app with fixed data and keeps the tasks in memory. It is not a server. `POST /__mock/reset`
+// puts the data back. `POST /__mock/new-request/<task id>` gives the task a new pending request,
+// so that a test can provoke a conflict.
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { components } from '@windkraft/api-client'
+
+type Schemas = components['schemas']
 
 const port = Number(process.env.E2E_API_PORT ?? 8787)
 const appOrigin = process.env.E2E_APP_ORIGIN ?? 'http://127.0.0.1:4173'
 const cookieName = 'mock_session'
 
+const id = (n: number) => `0192f0a0-0000-7000-8000-${String(n).padStart(12, '0')}`
+
 const user = {
-  id: '0192f0a0-0000-7000-8000-000000000001',
+  id: id(1),
   github_login: 'octocat',
   name: 'Mona Lisa',
   avatar_url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=',
-}
+} satisfies Schemas['User']
+
 const project = {
-  id: '0192f0a0-0000-7000-8000-000000000010',
+  id: id(10),
   name: 'shop-api',
   repository_url: 'git@github.com:example/shop-api.git',
   default_branch: 'main',
-  workflow_id: '0192f0a0-0000-7000-8000-000000000020',
+  workflow_id: id(20),
   runner_ids: [],
   archived: false,
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
-}
+} satisfies Schemas['Project']
+
 const workflow = {
-  id: project.workflow_id,
+  id: id(20),
   name: 'Default',
   version: 1,
   steps: [
@@ -34,146 +42,362 @@ const workflow = {
       key: 'plan',
       name: 'Plan',
       type: 'agent',
-      agent: { agent_profile: 'claude-sonnet', prompt: 'Plan it.' },
+      skip_for_user_tasks: false,
+      agent: { agent_profile: 'claude-sonnet', prompt: 'Plan it.', timeout_seconds: 3600 },
       outcomes: [{ key: 'done', to: 'next' }],
     },
     {
-      key: 'approval',
+      key: 'plan_approval',
       name: 'Plan approval',
       type: 'human',
-      human: { kind: 'approval' },
-      outcomes: [{ key: 'approve', to: 'next' }],
+      skip_for_user_tasks: false,
+      human: { kind: 'approval', skip_without_questions: false },
+      outcomes: [
+        { key: 'approve', to: 'next' },
+        { key: 'reject', to: 'plan' },
+      ],
+    },
+    {
+      key: 'implement',
+      name: 'Implement',
+      type: 'agent',
+      skip_for_user_tasks: false,
+      agent: { agent_profile: 'claude-sonnet', prompt: 'Build it.', timeout_seconds: 3600 },
+      outcomes: [{ key: 'done', to: 'next' }],
     },
   ],
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
+} satisfies Schemas['Workflow']
+
+const runner = {
+  id: id(30),
+  name: 'workstation',
+  account: 'personal',
+  enabled: true,
+  connected: true,
+  last_seen_at: '2026-12-17T09:00:00Z',
+  capacity: [],
+  problems: [],
+  created_at: '2026-12-01T10:00:00Z',
+  updated_at: '2026-12-01T10:00:00Z',
+} satisfies Schemas['Runner']
+
+interface State {
+  tasks: Schemas['Task'][]
+  comments: Record<string, Schemas['Comment'][]>
+  nextNumber: number
+  nextId: number
 }
-function task(n: number, title: string, state: string, extra: Record<string, unknown> = {}) {
+
+function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schemas['Task'] {
   return {
-    id: `0192f0a0-0000-7000-8000-0000000001${String(n).padStart(2, '0')}`,
+    id: id(100 + n),
     number: n,
     project_id: project.id,
     title,
+    description: `The text of task ${n}.`,
     priority: 'normal',
-    state,
+    state: 'active',
     step_key: null,
     step_status: null,
     current_run_id: null,
     attention_reason: null,
     runner_id: null,
     created_by: 'user',
+    actions: ['defer', 'cancel'],
     updated_at: '2026-12-17T09:00:00Z',
+    created_at: '2026-12-16T09:00:00Z',
     ...extra,
+  } satisfies Schemas['Task']
+}
+
+function fresh(): State {
+  const tasks: Schemas['Task'][] = [
+    task(1, 'Add cursor pagination', {
+      description: 'The order list needs a cursor.\n\n- one\n- two\n\n<img src=x onerror=alert(1)>',
+      step_key: 'implement',
+      step_status: 'running',
+      suggestion_target: 'skill',
+    }),
+    task(2, 'Fix login redirect', {
+      state: 'needs_attention',
+      step_key: 'plan',
+      attention_reason: 'run_failed',
+      attention_detail: 'The agent exited with code 2.',
+      actions: ['retry', 'move', 'rebind', 'defer', 'cancel'],
+    }),
+    task(3, 'Plan the export', {
+      step_key: 'plan_approval',
+      step_status: 'waiting_for_person',
+      actions: ['respond', 'defer', 'cancel'],
+      pending_request: {
+        id: id(900),
+        kind: 'approval',
+        instruction: 'Read the plan and decide.',
+        outcomes: ['approve', 'reject'],
+      },
+    }),
+    task(4, 'Choose the pagination', {
+      step_key: 'plan',
+      step_status: 'waiting_for_person',
+      actions: ['respond', 'defer', 'cancel'],
+      pending_request: {
+        id: id(901),
+        kind: 'answers',
+        instruction: 'Answer both questions.',
+        outcomes: ['answered'],
+        questions: [
+          { id: 'q1', title: 'Pagination', body: 'Cursor or offset?', recommended: 'Cursor pagination.' },
+          { id: 'q2', title: 'Page size', body: 'How many items per page?' },
+        ],
+      },
+    }),
+    task(5, 'Unblock the build', {
+      state: 'needs_attention',
+      step_key: 'implement',
+      attention_reason: 'agent_blocked',
+      attention_detail: 'The **tests** need a database that this machine does not have.',
+      actions: ['retry', 'move', 'rebind', 'defer', 'cancel'],
+    }),
+  ]
+  return { tasks, comments: {}, nextNumber: 6, nextId: 5000 }
+}
+
+let state = fresh()
+
+// The open event streams. A test counts them and pushes an event to them.
+const streams = new Set<ServerResponse>()
+
+const summary = (t: Schemas['Task']): Schemas['TaskSummary'] => {
+  const { description: _d, actions: _a, pending_request: _p, created_at: _c, ...short } = t
+  return short
+}
+const page = <T>(items: T[], extra: Record<string, unknown> = {}) => ({ items, next_cursor: null, ...extra })
+const waiting = () => state.tasks.filter((t) => t.pending_request || t.state === 'needs_attention')
+
+function inbox(): Schemas['InboxList'] {
+  const items = waiting().map((t) => ({
+    task: summary(t),
+    project_name: project.name,
+    reason: t.pending_request ? 'human_step' : 'needs_attention',
+    human_kind: t.pending_request?.kind ?? null,
+    waiting_since: '2026-12-17T08:00:00Z',
+  })) satisfies Schemas['InboxItem'][]
+  return { items, next_cursor: null, total: items.length }
+}
+
+interface Answer {
+  status: number
+  body?: unknown
+}
+const problem = (status: number, code: Schemas['ErrorCode'], errors?: Schemas['FieldError'][]): Answer => ({
+  status,
+  body: {
+    type: 'about:blank',
+    title: code,
+    status,
+    code,
+    ...(errors ? { errors } : {}),
+  } satisfies Schemas['Problem'],
+})
+
+const byNumber = (n: number) => state.tasks.find((t) => t.number === n) as Schemas['Task']
+
+function findTask(taskId: string): Schemas['Task'] | undefined {
+  return state.tasks.find((t) => t.id === taskId)
+}
+
+function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
+  const request = t.pending_request
+  if (!request || request.id !== input.request_id) return problem(409, 'conflict')
+  const missing: Schemas['FieldError'][] = []
+  if (input.outcome === 'reject' && !input.comment) missing.push({ field: 'comment', code: 'required' })
+  if (request.kind === 'answers') {
+    for (const question of request.questions ?? []) {
+      if (!input.answers?.some((a) => a.question_id === question.id && a.answer)) {
+        missing.push({ field: `answers.${question.id}`, code: 'required' })
+      }
+    }
   }
-}
-const tasks = [
-  task(1, 'Add cursor pagination', 'active', {
-    step_key: 'plan',
-    step_status: 'running',
-    suggestion_target: 'skill',
-  }),
-  task(2, 'Fix login redirect', 'needs_attention', { attention_reason: 'run_failed' }),
-]
-const fullTask = (summary: ReturnType<typeof task>) => ({
-  ...summary,
-  description: 'The order list needs a cursor.',
-  actions: ['cancel'],
-  created_at: '2026-12-16T09:00:00Z',
-})
-const page = (items: unknown[], extra: Record<string, unknown> = {}) => ({
-  items,
-  next_cursor: null,
-  ...extra,
-})
-
-function problem(status: number, code: string, title: string) {
-  return { status, body: { type: 'about:blank', title, status, code }, problem: true }
+  if (missing.length > 0) return problem(422, 'validation_failed', missing)
+  t.pending_request = null
+  t.step_status = 'running'
+  t.actions = ['defer', 'cancel']
+  t.updated_at = new Date().toISOString()
+  const list = (state.comments[t.id] ??= [])
+  list.push({
+    id: id(state.nextId++),
+    task_id: t.id,
+    kind: 'response',
+    user,
+    step_key: t.step_key ?? null,
+    step_name: workflow.steps.find((s) => s.key === t.step_key)?.name ?? null,
+    outcome: input.outcome,
+    body: input.comment ?? '',
+    created_at: new Date().toISOString(),
+  } satisfies Schemas['Comment'])
+  return { status: 200, body: t }
 }
 
-type Answer = { status: number; body?: unknown; problem?: boolean }
+function act(t: Schemas['Task'], action: string, input: Record<string, unknown>): Answer {
+  if (!t.actions.includes(action as Schemas['TaskAction'])) return problem(409, 'invalid_state')
+  t.updated_at = new Date().toISOString()
+  switch (action) {
+    case 'cancel':
+      t.state = 'canceled'
+      t.actions = []
+      t.pending_request = null
+      break
+    case 'defer':
+      t.state = 'backlog'
+      t.actions = ['activate', 'cancel']
+      break
+    case 'activate':
+      t.state = 'active'
+      t.actions = ['defer', 'cancel']
+      break
+    case 'retry':
+      t.state = 'active'
+      t.attention_reason = null
+      t.attention_detail = null
+      t.actions = ['defer', 'cancel']
+      break
+    case 'move':
+      t.state = 'active'
+      t.step_key = String(input.step_key)
+      t.attention_reason = null
+      t.attention_detail = null
+      t.actions = ['defer', 'cancel']
+      break
+    case 'rebind':
+      t.state = 'active'
+      t.runner_id = (input.runner_id as string | null) ?? runner.id
+      t.attention_reason = null
+      t.attention_detail = null
+      t.actions = ['defer', 'cancel']
+      break
+  }
+  return { status: 200, body: t }
+}
 
-function route(method: string, path: string, url: URL, signedIn: boolean): Answer | null {
+function route(
+  method: string,
+  path: string,
+  url: URL,
+  input: Record<string, unknown>,
+  signedIn: boolean,
+): Answer | null {
   if (path === '/api/v1/auth/logout' && method === 'POST') return { status: 204 }
-  if (!signedIn) return problem(401, 'unauthenticated', 'Sign in first')
-  const task = /^\/api\/v1\/tasks\/([^/]+)$/.exec(path)
-  const comments = /^\/api\/v1\/tasks\/([^/]+)\/comments$/.exec(path)
-  const state = url.searchParams.get('state')
-  switch (path) {
-    case '/api/v1/me':
-      return { status: 200, body: user }
-    case '/api/v1/inbox':
-      return {
-        status: 200,
-        body: page(
-          [
-            {
-              task: tasks[1],
-              project_name: project.name,
-              reason: 'needs_attention',
-              waiting_since: '2026-12-17T08:00:00Z',
-            },
-          ],
-          { total: 1 },
-        ),
-      }
-    case '/api/v1/tasks':
-      return { status: 200, body: page(state ? tasks.filter((t) => t.state === state) : tasks) }
-    case '/api/v1/projects':
-      return { status: 200, body: page([project]) }
-    case '/api/v1/workflows':
-      return { status: 200, body: page([workflow]) }
-    case '/api/v1/runners':
-      return {
-        status: 200,
-        body: page([
-          {
-            id: '0192f0a0-0000-7000-8000-000000000030',
-            name: 'workstation',
-            account: 'personal',
-            enabled: true,
-            connected: true,
-            last_seen_at: '2026-12-17T09:00:00Z',
-            capacity: [],
-            problems: [],
-            created_at: '2026-12-01T10:00:00Z',
-            updated_at: '2026-12-01T10:00:00Z',
-          },
-        ]),
-      }
-    case '/api/v1/sessions':
-      return { status: 200, body: page([]) }
-    case '/api/v1/scheduler':
-      return { status: 200, body: { paused: false, agent_types: [], limit_pauses: [], waiting: 0 } }
-    case `/api/v1/projects/${project.id}/board`:
-      return {
-        status: 200,
-        body: {
-          project_id: project.id,
-          workflow_id: workflow.id,
-          columns: [
-            { kind: 'state', key: 'new', name: null, step_type: null, count: 0, tasks: [] },
-            { kind: 'step', key: 'plan', name: 'Plan', step_type: 'agent', count: 1, tasks: [tasks[0]] },
-            {
-              kind: 'state',
-              key: 'needs_attention',
-              name: null,
-              step_type: null,
-              count: 1,
-              tasks: [tasks[1]],
-            },
-          ],
-        },
-      }
+  if (!signedIn) return problem(401, 'unauthenticated')
+  if (path === '/api/v1/me') return { status: 200, body: user }
+  if (path === '/api/v1/inbox') return { status: 200, body: inbox() }
+  if (path === '/api/v1/projects') return { status: 200, body: page([project]) }
+  if (path === '/api/v1/workflows') return { status: 200, body: page([workflow]) }
+  if (path === `/api/v1/workflows/${workflow.id}`) return { status: 200, body: workflow }
+  if (path === '/api/v1/runners') return { status: 200, body: page([runner]) }
+  if (path === '/api/v1/sessions') return { status: 200, body: page([]) }
+  if (path === '/api/v1/scheduler') {
+    return {
+      status: 200,
+      body: { paused: false, agent_types: [], limit_pauses: [], waiting: 0 } satisfies Schemas['Scheduler'],
+    }
   }
-  if (comments) return { status: 200, body: page([]) }
-  if (task) {
-    const found = tasks.find((t) => t.id === task[1])
-    return found ? { status: 200, body: fullTask(found) } : problem(404, 'not_found', 'No such task')
+  if (path === `/api/v1/projects/${project.id}/board`) {
+    const columns = [
+      { kind: 'state', key: 'new', name: null, step_type: null, count: 0, tasks: [] },
+      {
+        kind: 'step',
+        key: 'plan',
+        name: 'Plan',
+        step_type: 'agent',
+        count: 1,
+        tasks: [summary(byNumber(4))],
+      },
+      {
+        kind: 'state',
+        key: 'needs_attention',
+        name: null,
+        step_type: null,
+        count: 1,
+        tasks: [summary(byNumber(2))],
+      },
+    ] satisfies Schemas['BoardColumn'][]
+    return {
+      status: 200,
+      body: { project_id: project.id, workflow_id: workflow.id, columns } satisfies Schemas['Board'],
+    }
   }
-  return problem(404, 'not_found', 'No such route')
+
+  if (path === '/api/v1/tasks' && method === 'GET') {
+    const wanted = url.searchParams.get('state')
+    const items = state.tasks.filter((t) => !wanted || t.state === wanted).map(summary)
+    return { status: 200, body: page(items) }
+  }
+  if (path === '/api/v1/tasks' && method === 'POST') {
+    const errors: Schemas['FieldError'][] = []
+    if (!input.title) errors.push({ field: 'title', code: 'required' })
+    if (!input.project_id) errors.push({ field: 'project_id', code: 'required' })
+    if (errors.length > 0) return problem(422, 'validation_failed', errors)
+    const created = task(state.nextNumber, String(input.title), {
+      id: id(state.nextId++),
+      description: String(input.description ?? ''),
+      priority: (input.priority as Schemas['Priority']) ?? 'normal',
+      state: input.state === 'backlog' ? 'backlog' : 'new',
+      actions: input.state === 'backlog' ? ['activate', 'cancel'] : ['defer', 'cancel'],
+    })
+    state.nextNumber += 1
+    state.tasks.unshift(created)
+    return { status: 201, body: created }
+  }
+
+  const one = /^\/api\/v1\/tasks\/([^/]+)(?:\/([a-z]+))?$/.exec(path)
+  if (one) {
+    const found = findTask(one[1] ?? '')
+    if (!found) return problem(404, 'not_found')
+    const action = one[2]
+    if (!action && method === 'GET') return { status: 200, body: found }
+    if (!action && method === 'PATCH') {
+      if (input.title === 'Break the server') return problem(500, 'internal')
+      if (input.title === '') return problem(422, 'validation_failed', [{ field: 'title', code: 'required' }])
+      Object.assign(found, input)
+      return { status: 200, body: found }
+    }
+    if (action === 'respond') return respond(found, input as unknown as Schemas['HumanResponse'])
+    if (action === 'comments') {
+      const list = (state.comments[found.id] ??= [])
+      if (method === 'GET') return { status: 200, body: page(list) }
+      const comment = {
+        id: id(state.nextId++),
+        task_id: found.id,
+        kind: 'comment',
+        user,
+        body: String(input.body ?? ''),
+        created_at: new Date().toISOString(),
+      } satisfies Schemas['Comment']
+      list.push(comment)
+      return { status: 201, body: comment }
+    }
+    if (action) return act(found, action, input)
+  }
+  return problem(404, 'not_found')
 }
 
-function handle(request: IncomingMessage, response: ServerResponse) {
+function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = []
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
+    request.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>)
+      } catch {
+        resolve({})
+      }
+    })
+  })
+}
+
+async function handle(request: IncomingMessage, response: ServerResponse) {
   const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`)
   const method = request.method ?? 'GET'
   const signedIn = (request.headers.cookie ?? '').split(/;\s*/).includes(`${cookieName}=1`)
@@ -191,6 +415,30 @@ function handle(request: IncomingMessage, response: ServerResponse) {
     response.writeHead(200, { 'Content-Type': 'text/plain' }).end('ok')
     return
   }
+  if (url.pathname === '/__mock/reset' && method === 'POST') {
+    state = fresh()
+    response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/streams') {
+    response
+      .writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify({ open: streams.size }))
+    return
+  }
+  const emit = /^\/__mock\/emit\/([a-z]+)$/.exec(url.pathname)
+  if (emit && method === 'POST') {
+    for (const stream of streams) stream.write(`event: ${emit[1]}\ndata: {"id":"${id(1)}"}\n\n`)
+    response.writeHead(204).end()
+    return
+  }
+  const rotate = /^\/__mock\/new-request\/([^/]+)$/.exec(url.pathname)
+  if (rotate && method === 'POST') {
+    const found = findTask(rotate[1] ?? '')
+    if (found?.pending_request) found.pending_request = { ...found.pending_request, id: id(state.nextId++) }
+    response.writeHead(204).end()
+    return
+  }
   if (url.pathname === '/api/v1/auth/github/login') {
     // The real server goes to GitHub and back. The stand-in signs in at once.
     const back = url.searchParams.get('return_to') ?? '/'
@@ -203,15 +451,19 @@ function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/api/v1/events') {
     if (!signedIn) {
-      const answer = problem(401, 'unauthenticated', 'Sign in first')
-      response.writeHead(401, { 'Content-Type': 'application/problem+json' }).end(JSON.stringify(answer.body))
+      response
+        .writeHead(401, { 'Content-Type': 'application/problem+json' })
+        .end(JSON.stringify(problem(401, 'unauthenticated').body))
       return
     }
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
     response.write(': connected\n\n')
+    streams.add(response)
+    request.on('close', () => streams.delete(response))
     return
   }
-  const answer = route(method, url.pathname, url, signedIn)
+  const input = method === 'GET' ? {} : await readBody(request)
+  const answer = route(method, url.pathname, url, input, signedIn)
   if (!answer) {
     response.writeHead(404).end()
     return
@@ -219,12 +471,13 @@ function handle(request: IncomingMessage, response: ServerResponse) {
   if (url.pathname === '/api/v1/auth/logout') {
     response.setHeader('Set-Cookie', `${cookieName}=; Path=/; Max-Age=0`)
   }
+  const isProblem = answer.status >= 400
   response.writeHead(answer.status, {
-    'Content-Type': answer.problem ? 'application/problem+json' : 'application/json',
+    'Content-Type': isProblem ? 'application/problem+json' : 'application/json',
   })
   response.end(answer.body === undefined ? undefined : JSON.stringify(answer.body))
 }
 
-createServer(handle).listen(port, '127.0.0.1', () => {
+createServer((request, response) => void handle(request, response)).listen(port, '127.0.0.1', () => {
   console.log(`Mock API on http://127.0.0.1:${port}`)
 })

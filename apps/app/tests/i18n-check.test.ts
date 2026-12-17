@@ -101,10 +101,11 @@ describe('keys used in code', () => {
       `if (te("two.key")) {}`,
       `<p>{{ $t('three.key') }}</p>`,
       `{ to: '/x', labelKey: 'four.key' }`,
+      `const titles = { a: messageKey('six.key') }`,
       'const b = t(`five.${x}`)',
       `format('not.a.key')`,
     ].join('\n')
-    expect(findCalledKeys(source).sort()).toEqual(['four.key', 'one.key', 'three.key', 'two.key'])
+    expect(findCalledKeys(source).sort()).toEqual(['four.key', 'one.key', 'six.key', 'three.key', 'two.key'])
   })
 
   it('reports a key the source locale does not define', () => {
@@ -168,6 +169,16 @@ describe('findFixedText', () => {
     const findings = findFixedText('A.vue', wrap(`<p>{{ open ? 'Open' : t('a.closed') }}</p>`))
     expect(findings).toHaveLength(1)
     expect(findings[0]?.detail).toContain('Open')
+  })
+
+  it('allows a literal that is compared', () => {
+    const source = wrap(`<p v-if="kind === 'approval'">{{ kind !== 'action' ? t('a.b') : t('a.c') }}</p>`)
+    expect(findFixedText('A.vue', source)).toEqual([])
+  })
+
+  it('still finds a text next to a comparison', () => {
+    const findings = findFixedText('A.vue', wrap(`<p>{{ kind === 'a' ? 'Open' : 'Closed' }}</p>`))
+    expect(findings.map((f) => f.detail)).toEqual(["{{ 'Open' }}", "{{ 'Closed' }}"])
   })
 
   it('allows marks without letters', () => {

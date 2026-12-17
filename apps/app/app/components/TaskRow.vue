@@ -15,6 +15,7 @@ const enumLabel = useEnumLabel()
 const route = useRoute()
 
 const to = computed(() => ({ query: { ...route.query, task: props.task.id } }))
+const running = computed(() => props.task.step_status === 'running')
 const suggestion = computed(() =>
   props.task.suggestion_target
     ? t('task.suggestion', { target: enumLabel('task.suggestionTarget', props.task.suggestion_target) })
@@ -24,22 +25,25 @@ const priority = computed(() => enumLabel('task.priority', props.task.priority))
 </script>
 
 <template>
-  <NuxtLink
-    :to="to"
-    class="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 rounded-control border px-4 py-3 hover:bg-muted aria-[current=true]:border-border-strong aria-[current=true]:bg-muted"
-    :aria-current="selected ? 'true' : undefined"
-  >
-    <span class="w-14 shrink-0 text-sm text-muted-foreground tabular-nums">#{{ task.number }}</span>
-    <span class="min-w-0 flex-1 basis-48">
-      <span class="block truncate font-medium">{{ task.title }}</span>
-      <span v-if="projectName || note" class="block truncate text-sm text-muted-foreground">
-        {{ [projectName, note].filter(Boolean).join(' · ') }}
-      </span>
-    </span>
-    <span class="flex items-center gap-2">
-      <span class="text-sm text-muted-foreground">{{ priority }}</span>
-      <BaseBadge v-if="suggestion">{{ suggestion }}</BaseBadge>
-      <TaskStateBadge :state="task.state" />
-    </span>
-  </NuxtLink>
+  <UiItem as-child variant="outline" size="sm" class="data-[selected=true]:bg-accent">
+    <NuxtLink :to="to" :data-selected="selected" :aria-current="selected ? 'true' : undefined">
+      <UiItemMedia class="w-5">
+        <RotorMark v-if="running" turning />
+      </UiItemMedia>
+      <UiItemContent>
+        <UiItemTitle>
+          <span class="tabular-nums text-muted-foreground">#{{ task.number }}</span>
+          <span class="truncate">{{ task.title }}</span>
+        </UiItemTitle>
+        <UiItemDescription v-if="projectName || note">
+          {{ [projectName, note].filter(Boolean).join(' · ') }}
+        </UiItemDescription>
+      </UiItemContent>
+      <UiItemActions>
+        <span class="text-sm text-muted-foreground">{{ priority }}</span>
+        <UiBadge v-if="suggestion" variant="secondary">{{ suggestion }}</UiBadge>
+        <TaskStateBadge :state="task.state" />
+      </UiItemActions>
+    </NuxtLink>
+  </UiItem>
 </template>

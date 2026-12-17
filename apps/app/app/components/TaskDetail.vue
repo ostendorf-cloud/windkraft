@@ -1,116 +1,226 @@
 <script setup lang="ts">
-// Read-only detail of the selected task. Text of tasks and comments is
-// untrusted: it renders as text, never as HTML.
-const props = defineProps<{ taskId: string }>()
+import { CircleAlert, ExternalLink, Maximize2, Pencil, RefreshCw, X } from '@lucide/vue'
+import { priorities, type Schemas } from '@windkraft/api-client'
+
+// A task in full: header, the form for the human step it waits on, state and step, the
+// workflow as a line, actions, description and comments. It serves the page `/tasks/<id>` and
+// the split next to a list. Text of tasks and comments is untrusted: it shows as safe Markdown.
+const props = withDefaults(defineProps<{ taskId: string; variant?: 'page' | 'panel' }>(), {
+  variant: 'page',
+})
+const emit = defineEmits<{ responded: [] }>()
 
 const { t } = useI18n()
 const route = useRoute()
+const localePath = useLocalePath()
 const format = useFormat()
 const label = useEnumLabel()
+const notify = useNotify()
+const mutations = useTaskMutations()
 
 const id = computed(() => props.taskId)
 const taskQuery = useTaskQuery(id)
-const comments = useCommentsQuery(id)
-
-const closeTo = computed(() => ({ path: route.path, query: { ...route.query, task: undefined } }))
-
 const task = computed(() => taskQuery.data.value)
 const status = useViewState(taskQuery, () => (task.value ? 1 : 0))
-const commentStatus = useViewState(comments.query, () => comments.items.value.length)
+
+const projects = useProjectListQuery(false)
+const project = computed(() => projects.items.value.find((item) => item.id === task.value?.project_id))
+const workflow = useWorkflowQuery(() => project.value?.workflow_id ?? null)
+
+const closeTo = computed(() => ({ path: route.path, query: { ...route.query, task: undefined } }))
+const editing = ref(false)
 
 const pullRequest = computed(() => {
   const url = task.value?.pull_request_url
   return url && /^https:\/\//.test(url) ? url : null
 })
-
-// The heading takes the focus when the detail opens and when another task is selected.
-const heading = ref<HTMLElement | null>(null)
-watch(
-  () => props.taskId,
-  () => heading.value?.focus({ preventScroll: false }),
-  { flush: 'post', immediate: false },
+const suggestion = computed(() =>
+  task.value?.suggestion_target
+    ? t('task.suggestion', { target: label('task.suggestionTarget', task.value.suggestion_target) })
+    : null,
 )
-onMounted(() => heading.value?.focus())
+const running = computed(() => task.value?.step_status === 'running')
+const stepName = computed(
+  () =>
+    workflow.data.value?.steps.find((step) => step.key === task.value?.step_key)?.name ??
+    task.value?.step_key,
+)
+
+const priorityModel = computed({
+  get: () => task.value?.priority ?? 'normal',
+  set: async (priority: string) => {
+    try {
+      await mutations.setPriority.mutateAsync({ id: props.taskId, priority: priority as Schemas['Priority'] })
+      notify.success(t('task.priorityChanged'))
+    } catch (error) {
+      notify.failure(error)
+    }
+  },
+})
+
+// The heading takes the focus when the task opens and when another one is selected.
+const heading = ref<HTMLElement | null>(null)
+// Only a new task moves the focus. A read that brings new data for the same task must not,
+// a person may be typing in a field.
+let focusedFor: string | null = null
+watch(
+  [() => props.taskId, () => task.value?.id],
+  async () => {
+    if (!task.value || focusedFor === props.taskId) return
+    focusedFor = props.taskId
+    await nextTick()
+    heading.value?.focus()
+  },
+  { immediate: true },
+)
+// The agent stopped and explains why. The explanation is the most important text of the task.
+const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
 </script>
 
 <template>
-  <aside class="flex flex-col gap-4 rounded-control border p-4" :aria-label="t('task.detail.label')">
-    <div class="flex items-start justify-between gap-2">
-      <h2 ref="heading" tabindex="-1" class="font-semibold outline-none">
-        {{ task?.title ?? t('task.detail.title') }}
-      </h2>
-      <BaseLinkButton :to="closeTo" variant="ghost" size="icon">
-        <Icon name="lucide:x" aria-hidden="true" />
-        <span class="sr-only">{{ t('task.detail.close') }}</span>
-      </BaseLinkButton>
-    </div>
-
-    <div v-if="status === 'loading'" role="status" class="flex flex-col gap-2">
+  <section class="flex flex-col gap-6" :aria-label="variant === 'panel' ? t('task.detail.label') : undefined">
+    <div v-if="status === 'loading'" role="status" class="flex flex-col gap-3">
       <span class="sr-only">{{ t('states.loading') }}</span>
-      <BaseSkeleton class="h-6" />
-      <BaseSkeleton class="h-24" />
+      <UiSkeleton class="h-8 w-2/3" />
+      <UiSkeleton class="h-24" />
+      <UiSkeleton class="h-40" />
     </div>
-    <div v-else-if="status === 'error'" role="alert" class="flex flex-col items-start gap-3">
-      <p class="text-sm text-destructive">{{ t('states.error.title') }}</p>
-      <BaseButton @click="taskQuery.refetch()">{{ t('states.error.retry') }}</BaseButton>
-    </div>
-    <template v-else-if="task">
-      <div class="flex flex-wrap items-center gap-2">
-        <TaskStateBadge :state="task.state" />
-        <span v-if="task.step_key" class="text-sm text-muted-foreground">{{ task.step_key }}</span>
-        <span v-if="task.step_status" class="text-sm text-muted-foreground">
-          {{ label('task.stepStatus', task.step_status) }}
-        </span>
-        <span class="text-sm text-muted-foreground">{{ format.dateTime(task.updated_at) }}</span>
-      </div>
-      <p v-if="task.attention_reason" class="text-sm text-destructive">
-        {{ label('task.attention', task.attention_reason) }}
-      </p>
-      <p v-if="task.pending_request?.instruction" class="text-sm">{{ task.pending_request.instruction }}</p>
-      <p class="text-sm break-words whitespace-pre-wrap">
-        {{ task.description || t('task.detail.noDescription') }}
-      </p>
-      <a
-        v-if="pullRequest"
-        :href="pullRequest"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="text-sm text-accent underline"
-      >
-        {{ t('task.detail.pullRequest') }}
-      </a>
 
-      <h3 class="text-sm font-semibold">{{ t('task.comment.title') }}</h3>
-      <div v-if="commentStatus === 'loading'" role="status" class="flex flex-col gap-2">
-        <span class="sr-only">{{ t('states.loading') }}</span>
-        <BaseSkeleton class="h-10" />
-        <BaseSkeleton class="h-10" />
-      </div>
-      <div v-else-if="commentStatus === 'error'" role="alert" class="flex flex-col items-start gap-3">
-        <p class="text-sm text-destructive">{{ t('task.comment.error') }}</p>
-        <BaseButton @click="comments.query.refetch()">{{ t('states.error.retry') }}</BaseButton>
-      </div>
-      <p v-else-if="commentStatus === 'empty'" class="text-sm text-muted-foreground">
-        {{ t('task.comment.empty') }}
-      </p>
-      <template v-else>
-        <p v-if="comments.query.error.value" role="alert" class="text-sm text-destructive">
-          {{ t('task.comment.error') }}
-        </p>
-        <ul class="flex flex-col gap-3">
-          <li v-for="comment in comments.items.value" :key="comment.id" class="border-t pt-3">
-            <p class="text-xs text-muted-foreground">
-              {{ label('task.comment.kind', comment.kind) }} · {{ format.relative(comment.created_at) }}
-            </p>
-            <p class="text-sm break-words whitespace-pre-wrap">{{ comment.body }}</p>
-          </li>
-        </ul>
-        <LoadMore
-          :visible="comments.query.hasNextPage.value"
-          :loading="comments.query.isLoading.value"
-          @more="comments.query.loadNextPage()"
-        />
-      </template>
+    <UiAlert v-else-if="status === 'error'" variant="destructive" role="alert">
+      <CircleAlert />
+      <UiAlertTitle>{{ t('states.error.title') }}</UiAlertTitle>
+      <UiAlertDescription>
+        <p>{{ t(describeFailure(taskQuery.error.value).messageKey) }}</p>
+        <UiButton variant="outline" size="sm" class="mt-3" @click="taskQuery.refetch()">
+          <RefreshCw />
+          {{ t('states.error.retry') }}
+        </UiButton>
+      </UiAlertDescription>
+    </UiAlert>
+
+    <template v-else-if="task">
+      <header class="flex items-start justify-between gap-3">
+        <div class="flex min-w-0 flex-col gap-1">
+          <p class="text-sm text-muted-foreground tabular-nums">
+            {{ t('task.number', { number: task.number }) }}
+            <template v-if="project"> · {{ project.name }}</template>
+          </p>
+          <component
+            :is="variant === 'page' ? 'h1' : 'h2'"
+            ref="heading"
+            tabindex="-1"
+            class="text-xl font-semibold break-words outline-none"
+          >
+            {{ task.title }}
+          </component>
+        </div>
+        <div class="flex shrink-0 gap-1">
+          <UiButton variant="ghost" size="icon-sm" :aria-label="t('task.edit.open')" @click="editing = true">
+            <Pencil />
+          </UiButton>
+          <UiButton
+            v-if="variant === 'panel'"
+            as-child
+            variant="ghost"
+            size="icon-sm"
+            :aria-label="t('task.detail.openFull')"
+          >
+            <NuxtLink :to="localePath(`/tasks/${task.id}`)"><Maximize2 /></NuxtLink>
+          </UiButton>
+          <UiButton
+            v-if="variant === 'panel'"
+            as-child
+            variant="ghost"
+            size="icon-sm"
+            :aria-label="t('task.detail.close')"
+          >
+            <NuxtLink :to="closeTo"><X /></NuxtLink>
+          </UiButton>
+        </div>
+      </header>
+
+      <RespondForm
+        v-if="task.pending_request"
+        :task-id="task.id"
+        :request="task.pending_request"
+        :level="variant === 'page' ? 'h2' : 'h3'"
+        @responded="emit('responded')"
+      />
+
+      <dl class="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3 text-sm">
+        <dt class="text-muted-foreground">{{ t('task.field.state') }}</dt>
+        <dd class="flex flex-wrap items-center gap-2">
+          <TaskStateBadge :state="task.state" />
+          <UiBadge v-if="suggestion" variant="secondary">{{ suggestion }}</UiBadge>
+        </dd>
+        <template v-if="task.step_key">
+          <dt class="text-muted-foreground">{{ t('task.field.step') }}</dt>
+          <dd class="flex items-center gap-2">
+            <RotorMark v-if="running" turning />
+            <span>{{ stepName }}</span>
+            <span v-if="task.step_status" class="text-muted-foreground">
+              {{ label('task.stepStatus', task.step_status) }}
+            </span>
+          </dd>
+        </template>
+        <dt class="text-muted-foreground">
+          <label for="task-priority">{{ t('task.field.priority') }}</label>
+        </dt>
+        <dd>
+          <UiNativeSelect id="task-priority" v-model="priorityModel">
+            <UiNativeSelectOption v-for="priority in priorities" :key="priority" :value="priority">
+              {{ label('task.priority', priority) }}
+            </UiNativeSelectOption>
+          </UiNativeSelect>
+        </dd>
+        <dt class="text-muted-foreground">{{ t('task.field.updated') }}</dt>
+        <dd>{{ format.dateTime(task.updated_at) }}</dd>
+        <template v-if="pullRequest">
+          <dt class="text-muted-foreground">{{ t('task.field.pullRequest') }}</dt>
+          <dd>
+            <a
+              :href="pullRequest"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 text-primary underline underline-offset-4"
+            >
+              {{ t('task.detail.pullRequest') }}
+              <ExternalLink class="size-3.5" aria-hidden="true" />
+            </a>
+          </dd>
+        </template>
+      </dl>
+
+      <WorkflowProgress
+        v-if="workflow.data.value"
+        :steps="workflow.data.value.steps"
+        :current="task.step_key"
+      />
+
+      <UiAlert v-if="task.attention_reason && blocked" variant="destructive" role="alert">
+        <CircleAlert />
+        <UiAlertTitle>{{ label('task.attention', task.attention_reason) }}</UiAlertTitle>
+        <UiAlertDescription>
+          <MarkdownText v-if="task.attention_detail" :source="task.attention_detail" class="text-base" />
+        </UiAlertDescription>
+      </UiAlert>
+      <UiAlert v-else-if="task.attention_reason" variant="destructive" role="alert">
+        <CircleAlert />
+        <UiAlertTitle>{{ label('task.attention', task.attention_reason) }}</UiAlertTitle>
+        <UiAlertDescription v-if="task.attention_detail">{{ task.attention_detail }}</UiAlertDescription>
+      </UiAlert>
+
+      <TaskActions :task="task" :workflow="workflow.data.value" />
+
+      <section class="flex flex-col gap-2" :aria-label="t('task.field.description')">
+        <MarkdownText v-if="task.description" :source="task.description" />
+        <p v-else class="text-sm text-muted-foreground">{{ t('task.detail.noDescription') }}</p>
+      </section>
+
+      <UiSeparator />
+      <TaskComments :task-id="task.id" :level="variant === 'page' ? 'h2' : 'h3'" />
+
+      <EditTaskDialog v-model:open="editing" :task="task" />
     </template>
-  </aside>
+  </section>
 </template>

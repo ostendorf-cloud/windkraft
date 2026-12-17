@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const { t } = useI18n()
+const localePath = useLocalePath()
 useHead({ title: () => t('nav.projects') })
 
 const scope = useQueryParam('scope')
@@ -31,28 +32,26 @@ const workflowNames = computed(() => new Map(workflows.items.value.map((w) => [w
     @retry="query.refetch()"
   >
     <template #filters>
-      <BaseSelect v-model="scopeModel" :label="t('projects.scope.label')" :options="scopeOptions" />
+      <FilterSelect v-model="scopeModel" :label="t('projects.scope.label')" :options="scopeOptions" />
     </template>
     <ul class="flex flex-col gap-2">
-      <li
-        v-for="project in items"
-        :key="project.id"
-        class="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 rounded-control border px-4 py-3"
-      >
-        <span class="min-w-0 flex-1 basis-48">
-          <span class="block truncate font-medium">{{ project.name }}</span>
-          <span class="block truncate text-sm text-muted-foreground">{{ project.repository_url }}</span>
-        </span>
-        <span class="flex items-center gap-3 text-sm text-muted-foreground">
-          <span>{{ project.default_branch }}</span>
-          <span>{{ workflowNames.get(project.workflow_id) }}</span>
-          <NuxtLinkLocale
-            :to="{ path: '/board', query: { project: project.id } }"
-            class="text-accent underline"
-          >
-            {{ t('projects.openBoard') }}
-          </NuxtLinkLocale>
-        </span>
+      <li v-for="project in items" :key="project.id">
+        <UiItem variant="outline" size="sm">
+          <UiItemContent>
+            <UiItemTitle>{{ project.name }}</UiItemTitle>
+            <UiItemDescription>{{ project.repository_url }}</UiItemDescription>
+          </UiItemContent>
+          <UiItemActions>
+            <span class="text-sm text-muted-foreground">
+              {{ project.default_branch }} · {{ workflowNames.get(project.workflow_id) }}
+            </span>
+            <UiButton as-child variant="outline" size="sm">
+              <NuxtLink :to="{ path: localePath('/board'), query: { project: project.id } }">
+                {{ t('projects.openBoard') }}
+              </NuxtLink>
+            </UiButton>
+          </UiItemActions>
+        </UiItem>
       </li>
     </ul>
     <LoadMore

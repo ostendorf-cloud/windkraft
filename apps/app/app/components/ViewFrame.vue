@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ApiError } from '@windkraft/api-client'
+import { CircleAlert, RefreshCw } from '@lucide/vue'
 
 // The frame every view has: a title and the four states. Loading is a skeleton,
 // empty names the next step, an error offers a retry, content is the slot. An
@@ -23,7 +24,7 @@ const errorText = computed(() =>
 <template>
   <section class="flex flex-col gap-6" :aria-busy="status === 'loading'">
     <header class="flex flex-wrap items-end justify-between gap-4">
-      <h1 tabindex="-1" class="text-lg font-semibold outline-none">{{ title }}</h1>
+      <h1 tabindex="-1" class="text-xl font-semibold outline-none">{{ title }}</h1>
       <div class="flex flex-wrap items-end gap-3">
         <slot name="filters" />
       </div>
@@ -31,46 +32,41 @@ const errorText = computed(() =>
 
     <div v-if="status === 'loading'" role="status" class="flex flex-col gap-3">
       <span class="sr-only">{{ t('states.loading') }}</span>
-      <BaseSkeleton v-for="n in 5" :key="n" class="h-14" />
+      <UiSkeleton v-for="n in 5" :key="n" class="h-16" />
     </div>
 
-    <div
-      v-else-if="status === 'error'"
-      role="alert"
-      class="flex flex-col items-start gap-3 rounded-control border border-destructive p-6"
-    >
-      <p class="flex items-center gap-2 font-medium text-destructive">
-        <Icon name="lucide:circle-alert" aria-hidden="true" />
-        {{ t('states.error.title') }}
-      </p>
-      <p class="text-sm">{{ errorText }}</p>
-      <BaseButton @click="emit('retry')">
-        <Icon name="lucide:refresh-cw" aria-hidden="true" />
-        {{ t('states.error.retry') }}
-      </BaseButton>
-    </div>
+    <UiAlert v-else-if="status === 'error'" variant="destructive" role="alert">
+      <CircleAlert />
+      <UiAlertTitle>{{ t('states.error.title') }}</UiAlertTitle>
+      <UiAlertDescription>
+        <p>{{ errorText }}</p>
+        <UiButton variant="outline" size="sm" class="mt-3" @click="emit('retry')">
+          <RefreshCw />
+          {{ t('states.error.retry') }}
+        </UiButton>
+      </UiAlertDescription>
+    </UiAlert>
 
-    <div
-      v-else-if="status === 'empty'"
-      class="flex flex-col items-start gap-3 rounded-control border border-dashed p-6"
-    >
-      <p class="font-medium">{{ emptyTitle }}</p>
-      <p class="text-sm text-muted-foreground">{{ emptyText }}</p>
-      <slot name="empty-action" />
-    </div>
+    <UiEmpty v-else-if="status === 'empty'" class="border border-dashed">
+      <UiEmptyHeader>
+        <UiEmptyTitle>{{ emptyTitle }}</UiEmptyTitle>
+        <UiEmptyDescription>{{ emptyText }}</UiEmptyDescription>
+      </UiEmptyHeader>
+      <UiEmptyContent v-if="$slots['empty-action']">
+        <slot name="empty-action" />
+      </UiEmptyContent>
+    </UiEmpty>
 
     <template v-else>
-      <div
-        v-if="error"
-        role="alert"
-        class="flex flex-wrap items-center gap-3 rounded-control border border-destructive p-3"
-      >
-        <p class="flex flex-1 items-center gap-2 text-sm text-destructive">
-          <Icon name="lucide:circle-alert" aria-hidden="true" />
-          {{ errorText }}
-        </p>
-        <BaseButton @click="emit('retry')">{{ t('states.error.retry') }}</BaseButton>
-      </div>
+      <UiAlert v-if="error" variant="destructive" role="alert">
+        <CircleAlert />
+        <UiAlertDescription>
+          <p>{{ errorText }}</p>
+          <UiButton variant="outline" size="sm" class="mt-3" @click="emit('retry')">
+            {{ t('states.error.retry') }}
+          </UiButton>
+        </UiAlertDescription>
+      </UiAlert>
       <slot />
     </template>
   </section>

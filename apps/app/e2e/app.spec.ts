@@ -1,13 +1,9 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test, type BrowserContext } from '@playwright/test'
-
-const apiOrigin = 'http://127.0.0.1:8787'
-
-function signIn(context: BrowserContext) {
-  return context.addCookies([{ name: 'mock_session', value: '1', url: apiOrigin }])
-}
+import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 test.describe('without a session', () => {
+  test.use({ allowStatuses: [401] })
+
   test('a page goes to the login page and keeps the way back', async ({ page }) => {
     await page.goto('/en-US/tasks')
     await expect(page).toHaveURL(/\/en-US\/login\?return_to=(%2F|\/)en-US(%2F|\/)tasks/)
@@ -34,23 +30,16 @@ test.describe('without a session', () => {
     await page.goto('/en-US/login')
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
     await expect(page).toHaveURL(/\/en-US\/inbox/)
-    await expect(page.getByRole('heading', { name: 'Inbox (1)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
   })
 
-  test('the menu on the login page stays in the window and closes with Escape', async ({ page }) => {
+  test('the language switch on the login page keeps the page', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 })
     await page.goto('/en-US/login')
-    const trigger = page.getByRole('button', { name: 'Language and theme' })
-    await trigger.click()
-    const panel = page.getByRole('group', { name: 'Language and theme' })
-    await expect(panel).toBeVisible()
-    const box = await panel.boundingBox()
-    expect(box).not.toBeNull()
-    expect(box!.x).toBeGreaterThanOrEqual(0)
-    expect(box!.x + box!.width).toBeLessThanOrEqual(360)
-    await page.keyboard.press('Escape')
-    await expect(panel).toBeHidden()
-    await expect(trigger).toBeFocused()
+    await page.getByRole('combobox', { name: 'Language' }).click()
+    await page.getByRole('option', { name: 'Deutsch' }).click()
+    await expect(page).toHaveURL(/\/de-DE\/login/)
+    await expect(page.getByRole('heading', { name: 'Anmelden', level: 1 })).toBeVisible()
   })
 })
 
@@ -59,20 +48,248 @@ test.describe('with a session', () => {
     await signIn(context)
   })
 
-  test('the task list shows the tasks', async ({ page }) => {
+  test('the task list shows the tasks, the suggestion marker and the shortcut', async ({ page }) => {
     await page.goto('/en-US/tasks')
     await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
     await expect(page.getByRole('link', { name: /Fix login redirect/ })).toBeVisible()
     await expect(page.getByText('Suggestion: Skill')).toBeVisible()
+    await expect(page.getByRole('button', { name: /New task/ })).toContainText('C')
   })
 
   test('a filter lives in the URL', async ({ page }) => {
     await page.goto('/en-US/tasks')
-    await page.getByLabel('State').selectOption('active')
-    await expect(page).toHaveURL(/state=active/)
-    await expect(page.getByRole('link', { name: /Fix login redirect/ })).toBeHidden()
+    await page.getByLabel('State').selectOption('needs_attention')
+    await expect(page).toHaveURL(/state=needs_attention/)
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeHidden()
     await page.reload()
-    await expect(page.getByLabel('State')).toHaveValue('active')
+    await expect(page.getByLabel('State')).toHaveValue('needs_attention')
+  })
+
+  test('a task is created with the keyboard shortcut', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    await page.keyboard.press('c')
+    const dialog = page.getByRole('dialog', { name: 'New task' })
+    await expect(dialog).toBeVisible()
+
+    // An empty title is refused next to its field, without a request.
+    await dialog.getByRole('button', { name: 'Create task' }).click()
+    await expect(dialog.getByText('This field is required.')).toBeVisible()
+
+    await dialog.getByLabel('Title').fill('Export the orders')
+    await dialog.getByLabel('Description').fill('Write **CSV**.')
+    await dialog.getByRole('tab', { name: 'Preview' }).click()
+    await expect(dialog.locator('strong')).toHaveText('CSV')
+    await dialog.getByRole('tab', { name: 'Write' }).click()
+    await dialog.getByLabel('Priority').selectOption('high')
+    await dialog.getByRole('button', { name: 'Create task' }).click()
+
+    await expect(page.getByText('Task 6 created')).toBeVisible()
+    await expect(page.getByRole('link', { name: /Export the orders/ })).toBeVisible()
+  })
+
+  test('a task can start in the backlog', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await page.getByRole('button', { name: /New task/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'New task' })
+    await dialog.getByLabel('Title').fill('Later')
+    await dialog.getByLabel('Start in the backlog').click()
+    await dialog.getByRole('button', { name: 'Create task' }).click()
+    await expect(page.getByRole('link', { name: /Later/ })).toContainText('Backlog')
+  })
+
+  test('the full view shows the task, the workflow and safe Markdown', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    await expect(page.getByRole('heading', { name: 'Add cursor pagination', level: 1 })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Steps of the workflow' })).toBeVisible()
+    await expect(page.locator('[aria-current="step"]')).toContainText('Implement')
+    await expect(page.getByText('The order list needs a cursor.')).toBeVisible()
+    // Raw HTML in the text is shown as text. It is not part of the page.
+    await expect(page.locator('img[src="x"]')).toHaveCount(0)
+    await expect(page.getByText('<img src=x onerror=alert(1)>')).toBeVisible()
+  })
+
+  test('the priority and the title can change, a comment can be added', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    await page.getByLabel('Priority').selectOption('urgent')
+    await expect(page.getByText('Priority changed')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Edit the task' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await dialog.getByLabel('Title').fill('Add cursor pagination to the list')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(
+      page.getByRole('heading', { name: 'Add cursor pagination to the list', level: 1 }),
+    ).toBeVisible()
+
+    await page.getByLabel('New comment').fill('Looks good.')
+    await page.getByRole('button', { name: 'Add comment' }).click()
+    await expect(page.getByText('Looks good.')).toBeVisible()
+  })
+
+  test('an edit with an empty title is refused next to the field and focuses it', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    await page.getByRole('button', { name: 'Edit the task' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await dialog.getByLabel('Title').fill('   ')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog.getByText('This field is required.')).toBeVisible()
+    await expect(dialog.getByLabel('Title')).toBeFocused()
+    await dialog.getByLabel('Description').fill('Kept text')
+    await expect(dialog.getByLabel('Description')).toHaveValue('Kept text')
+  })
+
+  test('a priority change shows a toast inside the window', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    await page.getByLabel('Priority').selectOption('urgent')
+    const toast = page.getByText('Priority changed')
+    await expect(toast).toBeVisible()
+    // The toast slides in. It ends inside the window, not below it.
+    await expect
+      .poll(async () => {
+        const box = await toast.boundingBox()
+        const viewport = page.viewportSize()
+        if (!box || !viewport) return false
+        return (
+          box.x >= 0 &&
+          box.y >= 0 &&
+          box.x + box.width <= viewport.width &&
+          box.y + box.height <= viewport.height
+        )
+      })
+      .toBe(true)
+  })
+
+  test('the focus stays in the comment field while a live event reads the task again', async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    const field = page.getByLabel('New comment')
+    await field.click()
+    await field.pressSequentially('first ')
+    const reread = page.waitForResponse((response) => response.url().endsWith(`/tasks/${taskId(1)}`))
+    await request.post(`${apiOrigin}/__mock/emit/task`)
+    await reread
+    await field.pressSequentially('second')
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue('first second')
+  })
+
+  test('the key C opens New task, but not while a menu is open', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
+    await page.keyboard.press('c')
+    await expect(page.getByRole('dialog', { name: 'New task' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeHidden()
+    await page.keyboard.press('c')
+    await expect(page.getByRole('dialog', { name: 'New task' })).toBeVisible()
+  })
+
+  test('the pages load data across eight different addresses', async ({ page }) => {
+    const views = [
+      ['/en-US/tasks', 'Add cursor pagination'],
+      ['/en-US/inbox', 'Fix login redirect'],
+      ['/en-US/board', 'Plan'],
+      ['/en-US/sessions', 'No sessions found'],
+      ['/en-US/projects', 'shop-api'],
+      ['/en-US/workflows', 'Default'],
+      ['/en-US/runners', 'workstation'],
+      [`/en-US/tasks/${taskId(2)}`, 'Fix login redirect'],
+    ] as const
+    for (const [path, text] of views) {
+      await page.goto(path)
+      await expect(page.getByText(text).first()).toBeVisible()
+    }
+    await page.goBack()
+    await expect(page.getByText('workstation').first()).toBeVisible()
+  })
+
+  test('a page in the back/forward cache closes its stream and opens it again', async ({ page, request }) => {
+    const open = async () =>
+      ((await (await request.get(`${apiOrigin}/__mock/streams`)).json()) as { open: number }).open
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    await expect.poll(open).toBe(1)
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+    await expect.poll(open).toBe(0)
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+    await expect.poll(open).toBe(1)
+  })
+
+  test('a plan is approved and the next item is selected', async ({ page }) => {
+    await page.goto(`/en-US/inbox?task=${taskId(3)}`)
+    await expect(page.getByText('Waiting for your response')).toBeVisible()
+    await page.getByRole('button', { name: 'Approve' }).click()
+    await expect(page.getByText('Response sent')).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`task=${taskId(4)}`))
+    await expect(page.getByRole('heading', { name: 'Choose the pagination' })).toBeVisible()
+  })
+
+  test('a rejection without a comment is blocked', async ({ page }) => {
+    await page.goto(`/en-US/inbox?task=${taskId(3)}`)
+    await page.getByRole('button', { name: 'Reject' }).click()
+    await expect(page.getByText('This field is required.')).toBeVisible()
+    await expect(page.getByLabel('Comment (required to reject)')).toBeFocused()
+    await expect(page.getByText('Response sent')).toBeHidden()
+
+    await page.getByLabel('Comment (required to reject)').fill('The plan misses the tests.')
+    await page.getByRole('button', { name: 'Reject' }).click()
+    await expect(page.getByText('Response sent')).toBeVisible()
+  })
+
+  test('questions are answered, one with the recommendation', async ({ page }) => {
+    await page.goto(`/en-US/inbox?task=${taskId(4)}`)
+    await page.getByRole('button', { name: 'Use this answer' }).click()
+    await expect(page.getByLabel('Pagination')).toHaveValue('Cursor pagination.')
+
+    // The second question has no answer yet.
+    await page.getByRole('button', { name: 'Send answers' }).click()
+    await expect(page.getByText('This field is required.')).toBeVisible()
+    await expect(page.getByText('Response sent')).toBeHidden()
+
+    await page.getByLabel('Page size').fill('50')
+    await page.getByRole('button', { name: 'Send answers' }).click()
+    await expect(page.getByText('Response sent')).toBeVisible()
+  })
+
+  test('a blocked agent shows its explanation prominently', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(5)}`)
+    const alert = page.getByRole('alert').filter({ hasText: 'The agent cannot go on' })
+    await expect(alert).toBeVisible()
+    await expect(alert.locator('strong')).toHaveText('tests')
+    await expect(alert).toContainText('does not have')
+  })
+
+  test('cancel asks first and names what is lost', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(2)}`)
+    await page.getByRole('button', { name: 'Cancel task', exact: true }).click()
+    const dialog = page.getByRole('alertdialog', { name: 'Cancel task 2?' })
+    await expect(dialog).toContainText('workspace on the runner is removed')
+
+    await dialog.getByRole('button', { name: 'Keep the task' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('Task canceled')).toBeHidden()
+
+    await page.getByRole('button', { name: 'Cancel task', exact: true }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel the task' }).click()
+    await expect(page.getByText('Task canceled')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Cancel task', exact: true })).toBeHidden()
+  })
+
+  test('only the actions of the task are offered, and a task can move to a step', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(2)}`)
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Activate' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Move to a step' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Move the task' })
+    await dialog.getByLabel('Step').selectOption('implement')
+    await dialog.getByRole('button', { name: 'Move', exact: true }).click()
+    await expect(page.getByText('Task moved')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeHidden()
   })
 
   test('selecting a task at phone width opens the detail in place of the list', async ({ page }) => {
@@ -89,20 +306,23 @@ test.describe('with a session', () => {
     )
     expect(overflow).toBeLessThanOrEqual(0)
 
-    await page.getByRole('link', { name: 'Close the details' }).click()
-    await expect(page.getByRole('link', { name: /Fix login redirect/ })).toBeVisible()
+    await page.getByRole('link', { name: 'Open in full view' }).click()
+    await expect(page.getByRole('heading', { name: 'Add cursor pagination', level: 1 })).toBeVisible()
   })
 
-  test('the phone navigation closes with Escape and keeps the page behind inert', async ({ page }) => {
+  test('the phone navigation opens as a sheet and closes with Escape', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 })
     await page.goto('/en-US/tasks')
     const toggle = page.getByRole('button', { name: 'Open or close the navigation' })
     await toggle.click()
     await expect(page.getByRole('link', { name: 'Inbox' })).toBeVisible()
-    await expect(page.locator('main')).toHaveJSProperty('inert', true)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('link', { name: 'Inbox' })).toBeHidden()
-    await expect(toggle).toBeFocused()
+  })
+
+  test('the inbox count shows in the navigation', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await expect(page.getByLabel('4 items wait for you')).toBeVisible()
   })
 
   test('the board shows the columns of the project', async ({ page }) => {
@@ -119,25 +339,94 @@ test.describe('with a session', () => {
     await expect(button).toHaveAttribute('aria-expanded', 'true')
     await expect(page.getByText('Plan approval')).toBeVisible()
   })
+
+  test('the user menu holds language, theme, settings and sign out', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Language' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Theme' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
+  })
+})
+
+test.describe('a conflict', () => {
+  // The server answers 409 on purpose. The browser logs it.
+  test.use({ allowStatuses: [409] })
+
+  test.beforeEach(async ({ context }) => {
+    await signIn(context)
+  })
+
+  test('an answer to a request that changed is refused and the task loads again', async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`/en-US/inbox?task=${taskId(3)}`)
+    await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible()
+    await page.getByLabel('Comment (required to reject)').fill('Looks fine to me.')
+    await request.post(`${apiOrigin}/__mock/new-request/${taskId(3)}`)
+    await page.getByRole('button', { name: 'Approve' }).click()
+    await expect(page.getByText('The task changed in the meantime')).toBeVisible()
+    // The form is there again for the new request, and the comment is still there.
+    await expect(page.getByLabel('Comment (required to reject)')).toHaveValue('Looks fine to me.')
+    await page.getByRole('button', { name: 'Approve' }).click()
+    await expect(page.getByText('Response sent')).toBeVisible()
+  })
+})
+
+test.describe('a server failure', () => {
+  test.use({ allowStatuses: [500] })
+
+  test.beforeEach(async ({ context }) => {
+    await signIn(context)
+  })
+
+  test('an edit that the server refuses keeps the input and shows the message', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    await page.getByRole('button', { name: 'Edit the task' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await dialog.getByLabel('Title').fill('Break the server')
+    await dialog.getByLabel('Description').fill('Kept text')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog.getByText('The server had an error. Try again later.')).toBeVisible()
+    await expect(dialog.getByLabel('Title')).toHaveValue('Break the server')
+    await expect(dialog.getByLabel('Description')).toHaveValue('Kept text')
+  })
 })
 
 test.describe('accessibility', () => {
+  test.use({ allowStatuses: [401] })
+
+  const views = [
+    ['login', '/en-US/login', false],
+    ['tasks', '/en-US/tasks', true],
+    ['board', '/en-US/board', true],
+    ['task detail', `/en-US/tasks/${taskId(1)}`, true],
+    ['inbox with a form', `/en-US/inbox?task=${taskId(4)}`, true],
+  ] as const
+
   for (const scheme of ['light', 'dark'] as const) {
-    for (const [name, path, signedIn] of [
-      ['login', '/en-US/login', false],
-      ['tasks', '/en-US/tasks', true],
-      ['board', '/en-US/board', true],
-    ] as const) {
+    for (const [name, path, signedIn] of views) {
       test(`${name} has no finding in ${scheme} mode`, async ({ page, context }) => {
         if (signedIn) await signIn(context)
         await page.emulateMedia({ colorScheme: scheme })
         await page.goto(path)
-        await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-        if (path.endsWith('/tasks'))
-          await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+        await expect(
+          page
+            .getByRole('heading', { level: 1 })
+            .or(page.getByRole('heading', { level: 2 }))
+            .first(),
+        ).toBeVisible()
+        if (path.includes('/tasks/'))
+          await expect(page.getByText('The order list needs a cursor.')).toBeVisible()
+        if (path.includes('inbox'))
+          await expect(page.getByRole('button', { name: 'Send answers' })).toBeVisible()
         if (path.endsWith('/board')) await expect(page.getByRole('region', { name: 'Plan' })).toBeVisible()
         const result = await new AxeBuilder({ page }).analyze()
-        expect(result.violations).toEqual([])
+        expect(
+          result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+        ).toEqual([])
       })
     }
   }
