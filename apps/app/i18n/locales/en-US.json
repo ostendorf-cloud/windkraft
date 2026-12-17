@@ -237,7 +237,12 @@
     "openTerminal": "Open the terminal",
     "systemComment": {
       "usage_limit": "The run stopped at a usage limit. It starts again after the pause.",
-      "run_repeated": "The run failed and is repeated once."
+      "run_repeated": "The run failed and is repeated once.",
+      "step_changed": "The step changed while the task was there. The task entered it again.",
+      "work_ignored": "The result named new tasks or suggestions. A triage step cannot create work, so they were ignored.",
+      "task_created": "The result created a new task.",
+      "suggestion_task": "A suggestion became a task.",
+      "suggestion_note": "A suggestion stays as a note."
     }
   },
   "inbox": {
@@ -682,8 +687,22 @@
       "live": "Live",
       "reconnecting": "Connection lost, connecting again",
       "finished": "Finished",
-      "error": "The output could not be loaded"
-    }
+      "error": "The output could not be loaded",
+      "empty": "No output"
+    },
+    "progress": "Loading the recording: {shown} of {total}",
+    "empty": "The run wrote no output.",
+    "error": {
+      "recording_expired": "The recording is no longer kept. The server deletes recordings after a while.",
+      "run_not_found": "This run was not found.",
+      "refused": "The server refused the live view. Too many people may be watching this run. Try again later."
+    },
+    "lost": "The first {count} lines are not shown. The download has the whole recording.",
+    "download": "Download the recording",
+    "copyAll": "Copy all",
+    "copied": "Copied to the clipboard",
+    "copyFailed": "The text could not be copied",
+    "downloadFailed": "The recording could not be downloaded"
   },
   "push": {
     "label": "Notify me on this device",

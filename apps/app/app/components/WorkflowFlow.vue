@@ -17,9 +17,10 @@ const rows = computed(() => describeFlow(props.steps))
     <p v-if="rows.length === 0" class="text-sm text-muted-foreground">{{ t('workflow.flow.empty') }}</p>
     <ol v-else class="flex flex-col gap-2">
       <li v-for="(row, index) in rows" :key="row.uid">
-        <button
+        <UiButton
           type="button"
-          class="w-full rounded-md border p-3 text-left hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+          variant="outline"
+          class="h-auto w-full flex-col items-stretch justify-start gap-0 p-3 text-left font-normal whitespace-normal"
           @click="emit('jump', row.uid)"
         >
           <span class="flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -45,7 +46,7 @@ const rows = computed(() => describeFlow(props.steps))
               </span>
             </span>
           </span>
-        </button>
+        </UiButton>
       </li>
     </ol>
   </section>

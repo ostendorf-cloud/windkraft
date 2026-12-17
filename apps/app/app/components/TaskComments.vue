@@ -17,16 +17,9 @@ const body = ref('')
 const fieldError = ref<string | null>(null)
 const busy = ref(false)
 
-/**
- * The text of a comment. A system comment may carry a stable `code`. When the app has a text for the
- * code, the person reads it in their language. Without a code, or with a code the app does not know,
- * the body of the server shows.
- */
-function text(comment: (typeof comments.items.value)[number]): string {
-  const code = (comment as { code?: string | null }).code
-  return comment.kind === 'system' && code && te(`task.systemComment.${code}`)
-    ? t(`task.systemComment.${code}`)
-    : comment.body
+/** The sentence of a system comment with a known code, and the detail of the server below it. */
+function view(comment: (typeof comments.items.value)[number]) {
+  return systemCommentView(comment, (key) => te(key))
 }
 
 /** "Review: changes requested". Without a step only the kind shows. */
@@ -91,7 +84,15 @@ async function submit() {
             {{ heading(comment) }} · {{ comment.user?.github_login ?? '' }}
             {{ format.relative(comment.created_at) }}
           </p>
-          <MarkdownText :source="text(comment)" />
+          <template v-if="view(comment).key">
+            <p>{{ t(view(comment).key!) }}</p>
+            <MarkdownText
+              v-if="view(comment).detail"
+              :source="view(comment).detail!"
+              class="text-muted-foreground"
+            />
+          </template>
+          <MarkdownText v-else :source="comment.body" />
         </li>
       </ul>
       <div v-if="comments.query.hasNextPage.value">

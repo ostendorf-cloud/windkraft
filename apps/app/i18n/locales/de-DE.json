@@ -237,7 +237,12 @@
     "openTerminal": "Terminal öffnen",
     "systemComment": {
       "usage_limit": "Der Lauf wurde an einem Nutzungslimit angehalten. Er startet nach der Pause neu.",
-      "run_repeated": "Der Lauf ist fehlgeschlagen und wird einmal wiederholt."
+      "run_repeated": "Der Lauf ist fehlgeschlagen und wird einmal wiederholt.",
+      "step_changed": "Der Schritt hat sich geändert, während die Aufgabe dort war. Die Aufgabe hat ihn erneut betreten.",
+      "work_ignored": "Das Ergebnis nannte neue Aufgaben oder Vorschläge. Ein Triage-Schritt kann keine Arbeit anlegen, deshalb wurden sie ignoriert.",
+      "task_created": "Das Ergebnis hat eine neue Aufgabe angelegt.",
+      "suggestion_task": "Ein Vorschlag wurde zu einer Aufgabe.",
+      "suggestion_note": "Ein Vorschlag bleibt als Notiz."
     }
   },
   "inbox": {
@@ -294,7 +299,7 @@
     "stop": {
       "button": "Lauf stoppen",
       "title": "Lauf stoppen?",
-      "lost": "Der Agentenprozess wird sofort beendet. Die Aufgabe braucht dann Aufmerksamkeit mit dem Grund gestoppt, und der Lauf wird nicht wiederholt.",
+      "lost": "Der Agentenprozess wird sofort beendet. Die Aufgabe steht danach unter „Braucht Aufmerksamkeit“, Grund: gestoppt. Der Lauf wird nicht wiederholt.",
       "confirm": "Lauf stoppen",
       "done": "Lauf gestoppt"
     }
@@ -682,8 +687,22 @@
       "live": "Live",
       "reconnecting": "Verbindung verloren, verbindet neu",
       "finished": "Beendet",
-      "error": "Die Ausgabe konnte nicht geladen werden"
-    }
+      "error": "Die Ausgabe konnte nicht geladen werden",
+      "empty": "Keine Ausgabe"
+    },
+    "progress": "Die Aufzeichnung wird geladen: {shown} von {total}",
+    "empty": "Der Lauf hat keine Ausgabe geschrieben.",
+    "error": {
+      "recording_expired": "Die Aufzeichnung wird nicht mehr aufbewahrt. Der Server löscht Aufzeichnungen nach einer Weile.",
+      "run_not_found": "Dieser Lauf wurde nicht gefunden.",
+      "refused": "Der Server hat die Live-Ansicht abgelehnt. Vielleicht sehen zu viele Personen diesen Lauf an. Versuche es später noch einmal."
+    },
+    "lost": "Die ersten {count} Zeilen werden nicht gezeigt. Der Download enthält die ganze Aufzeichnung.",
+    "download": "Aufzeichnung herunterladen",
+    "copyAll": "Alles kopieren",
+    "copied": "In die Zwischenablage kopiert",
+    "copyFailed": "Der Text konnte nicht kopiert werden",
+    "downloadFailed": "Die Aufzeichnung konnte nicht heruntergeladen werden"
   },
   "push": {
     "label": "Auf diesem Gerät benachrichtigen",

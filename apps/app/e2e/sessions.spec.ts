@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { ids, longLines, screenRows } from './mock-sessions'
 
 const liveSession = '0192f0a0-0000-7000-8000-000000000600'
 const doneSession = '0192f0a0-0000-7000-8000-000000000601'
@@ -104,7 +105,7 @@ test.describe('the terminal', () => {
     await page.goto(`/en-US/sessions/${doneSession}`)
     const region = terminal(page, 1)
     await expect(region).toBeVisible()
-    await expect(page.getByText('80×24')).toBeVisible()
+    await expect(page.getByText('200×50')).toBeVisible()
     await region.focus()
     await expect(region).toBeFocused()
     await region.evaluate((el) => (el.scrollTop = 0))
@@ -184,6 +185,161 @@ test.describe('the terminal', () => {
   })
 })
 
+test.describe('the terminal, harder cases', () => {
+  const rowText = (page: Page, row: number) =>
+    page.locator(`[data-row="${row}"]`).evaluate((el) => (el.textContent ?? '').trimEnd())
+
+  test('has a dark surface with one palette in both themes', async ({ page }) => {
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.goto(`/en-US/sessions/${doneSession}`)
+      const region = terminal(page, 1)
+      await expect(region).toContainText('finished')
+      expect(await region.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(13, 17, 23)')
+      const green = region.getByText('green line')
+      await region.press('Home')
+      await expect(green).toBeVisible()
+      expect(await green.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(86, 211, 100)')
+    }
+  })
+
+  test('draws a wide character in a box of two columns', async ({ page }) => {
+    await page.goto(`/en-US/sessions/${doneSession}`)
+    const region = terminal(page, 1)
+    await region.press('Home')
+    const wide = region.getByText('漢', { exact: true })
+    await expect(wide).toBeVisible()
+    const column = await region.evaluate((el) => {
+      const probe = document.createElement('span')
+      probe.textContent = 'x'.repeat(20)
+      probe.style.whiteSpace = 'pre'
+      el.appendChild(probe)
+      const width = probe.getBoundingClientRect().width / 20
+      probe.remove()
+      return width
+    })
+    const box = await wide.boundingBox()
+    expect(Math.abs(box!.width - 2 * column)).toBeLessThan(1)
+  })
+
+  test('follow turns off when the person scrolls away and on when the end is reached', async ({ page }) => {
+    await page.goto(`/en-US/sessions/${liveSession}`)
+    const region = terminal(page, 2)
+    const follow = page.getByRole('switch', { name: 'Follow output' })
+    await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
+    await expect(follow).toBeChecked()
+    await page.request.post(
+      control(
+        'append?text=' + encodeURIComponent(Array.from({ length: 80 }, (_, n) => `row ${n}\r\n`).join('')),
+      ),
+    )
+    await expect(region).toContainText('row 79')
+    await expect(follow).toBeChecked()
+
+    await region.evaluate((el) => (el.scrollTop = 0))
+    await expect(follow).not.toBeChecked()
+    await region.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    await expect(follow).toBeChecked()
+  })
+
+  test('says that lines are not shown, downloads the whole recording and copies all', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4173' })
+    await page.goto(`/en-US/sessions/${ids.longSession}`)
+    const region = terminal(page, 1)
+    await expect(page.getByRole('status').filter({ hasText: 'Finished' })).toBeVisible({ timeout: 15000 })
+    await expect(page.getByText(/The first \d+ lines are not shown/)).toBeVisible()
+    await expect(region).toContainText(`line ${longLines}`)
+
+    const downloading = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download the recording' }).click()
+    const file = await downloading
+    expect(file.suggestedFilename()).toBe('run-1.log')
+    const { readFile } = await import('node:fs/promises')
+    const text = await readFile((await file.path())!, 'utf8')
+    expect(text.startsWith('line 1\r\nline 2\r\n')).toBe(true)
+    expect(text.trimEnd().endsWith(`line ${longLines}`)).toBe(true)
+
+    await page.getByRole('button', { name: 'Copy all' }).click()
+    await expect(page.getByText('Copied to the clipboard')).toBeVisible()
+    const copied = await page.evaluate(() => navigator.clipboard.readText())
+    expect(copied).toContain(`line ${longLines}`)
+    expect(copied.startsWith('line 1\n')).toBe(false)
+  })
+
+  test('shows a full-screen redraw at 200 by 50 as the expected rows', async ({ page }) => {
+    await page.goto(`/en-US/sessions/${ids.screenSession}`)
+    const region = terminal(page, 1)
+    await expect(page.getByText('200×50')).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: 'Finished' })).toBeVisible()
+    await region.evaluate((el) => (el.scrollTop = 0))
+    await expect(region).toContainText('full screen program')
+    for (let row = 1; row <= 8; row += 1) {
+      expect(await rowText(page, row - 1), `row ${row}`).toBe(screenRows[row] ?? '')
+    }
+    // The alternate screen has no scrollback: exactly 50 rows, and the last one is the status bar.
+    await region.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    await expect(page.locator('[data-row="49"]')).toBeAttached()
+    expect(await rowText(page, 49)).toBe(screenRows[50])
+    await expect(page.locator('[data-row="50"]')).toHaveCount(0)
+  })
+
+  test('closes the websocket when the page goes away and opens it again from the offset', async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`/en-US/sessions/${liveSession}`)
+    const region = terminal(page, 2)
+    await expect(page.getByRole('status').filter({ hasText: 'Live' })).toBeVisible()
+    const open = async () => ((await (await request.get(control('sockets'))).json()) as { open: number }).open
+    await expect.poll(open).toBe(1)
+
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+    await expect.poll(open).toBe(0)
+    await request.post(control('append?text=' + encodeURIComponent('while hidden\r\n')))
+    await page.evaluate(() => window.dispatchEvent(new Event('pageshow')))
+    await expect(region).toContainText('while hidden')
+    await expect.poll(open).toBe(1)
+    expect((await region.innerText()).match(/while hidden/g)).toHaveLength(1)
+  })
+
+  test.describe('failures', () => {
+    test.use({ allowStatuses: [404, 429] })
+
+    test('an expired recording has a text of its own', async ({ page }) => {
+      await page.goto(`/en-US/sessions/${ids.troubleSession}?run=${ids.expiredRun}`)
+      await expect(
+        page.getByRole('alert').filter({ hasText: 'The recording is no longer kept' }),
+      ).toBeVisible()
+    })
+
+    test('a run without output has a text of its own', async ({ page }) => {
+      await page.goto(`/en-US/sessions/${ids.troubleSession}?run=${ids.emptyRun}`)
+      await expect(page.getByText('The run wrote no output.')).toBeVisible()
+      await expect(page.getByRole('status').filter({ hasText: 'No output' })).toBeVisible()
+    })
+
+    test('a refused connection ends in an error and does not reconnect forever', async ({ page }) => {
+      await page.goto(`/en-US/sessions/${ids.troubleSession}?run=${ids.limitRun}`)
+      await expect(
+        page.getByRole('alert').filter({ hasText: 'The server refused the live view' }),
+      ).toBeVisible({
+        timeout: 15000,
+      })
+      await expect(page.getByRole('status').filter({ hasText: 'connecting again' })).toHaveCount(0)
+    })
+
+    test('a run the server does not know ends in an error', async ({ page }) => {
+      await page.goto(`/en-US/sessions/${ids.ghostSession}?run=${ids.ghostRun}`)
+      await expect(page.getByRole('alert').filter({ hasText: 'This run was not found.' })).toBeVisible({
+        timeout: 15000,
+      })
+    })
+  })
+})
+
 test.describe('system comments with a code', () => {
   test('a known code shows the text of the app in the language of the person', async ({ page }) => {
     await page.goto(`/de-DE/tasks/${taskId(1)}`)
@@ -195,6 +351,32 @@ test.describe('system comments with a code', () => {
     await expect(page.getByText('A note without a code.')).toBeVisible()
   })
 
+  test('every code the engine writes has a text, with the detail of the server below it', async ({
+    page,
+  }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    const comments = page.getByRole('region', { name: 'Comments' })
+    const item = (text: string) => comments.getByRole('listitem').filter({ hasText: text })
+    await expect(item('The run failed and is repeated once.')).toContainText('The agent exited with code 2.')
+    await expect(item('The step changed while the task was there.')).not.toContainText(
+      'The step changed. The task',
+    )
+    await expect(item('The result named new tasks or suggestions.')).toHaveCount(1)
+    await expect(item('The result created a new task.')).toContainText('#7: Split the importer')
+    await expect(item('A suggestion became a task.')).toContainText('skill: #8 in shop-api: Add a lint rule')
+    await expect(item('A suggestion stays as a note.')).toContainText('A hint about naming.')
+    await expect(item('The step of the task no longer exists.')).toContainText(
+      'The agent profile "claude-opus" does not exist.',
+    )
+  })
+
+  test('the same texts exist in German', async ({ page }) => {
+    await page.goto(`/de-DE/tasks/${taskId(1)}`)
+    await expect(page.getByText('Der Lauf ist fehlgeschlagen und wird einmal wiederholt.')).toBeVisible()
+    await expect(page.getByText('Das Ergebnis hat eine neue Aufgabe angelegt.')).toBeVisible()
+    await expect(page.getByText('Der Schritt der Aufgabe existiert nicht mehr.')).toBeVisible()
+  })
+
   test('in English a known code shows the text of the app too', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(1)}`)
     await expect(
@@ -204,13 +386,15 @@ test.describe('system comments with a code', () => {
 })
 
 test.describe('web push', () => {
-  test.use({ allowStatuses: [404] })
+  // 404: no key. 401: the page asks once more after the sign-out.
+  test.use({ allowStatuses: [404, 401] })
 
   // A browser in a test cannot reach a push service. The page gets a stand-in for the parts of the browser
   // that web push needs, and counts what the app asks of it.
   async function fakePush(page: Page) {
     await page.addInitScript(() => {
       const w = window as unknown as Record<string, unknown>
+      const kept = () => sessionStorage.getItem('fake-subscription') === '1'
       const state = { asked: 0, subscribeKey: 0, subscription: null as unknown }
       w.__push = state
       const subscription = {
@@ -220,6 +404,7 @@ test.describe('web push', () => {
         },
         async unsubscribe() {
           state.subscription = null
+          sessionStorage.removeItem('fake-subscription')
           return true
         },
       }
@@ -229,10 +414,12 @@ test.describe('web push', () => {
           subscribe: async (options: { applicationServerKey: Uint8Array }) => {
             state.subscribeKey = options.applicationServerKey.length
             state.subscription = subscription
+            sessionStorage.setItem('fake-subscription', '1')
             return subscription
           },
         },
       }
+      if (kept()) state.subscription = subscription
       Object.defineProperty(window, 'PushManager', { value: function PushManager() {}, configurable: true })
       const notification = Object.assign(function () {}, {
         permission: 'default',
@@ -295,6 +482,64 @@ test.describe('web push', () => {
     await item.click()
     await expect(item).not.toBeChecked()
     expect(await subscriptions(request)).toEqual([])
+  })
+
+  const enable = async (page: Page) => {
+    await page.getByRole('button', { name: /Account menu/ }).click()
+    const item = page.getByRole('menuitemcheckbox', { name: 'Notify me on this device' })
+    await item.click()
+    await expect(item).toBeChecked()
+    await page.keyboard.press('Escape')
+    await expect(item).toBeHidden()
+  }
+  const browserHasSubscription = (page: Page) =>
+    page.evaluate(
+      () => (window as unknown as { __push: { subscription: unknown } }).__push.subscription !== null,
+    )
+
+  test('signing out removes the subscription on the server and in the browser', async ({ page, request }) => {
+    await fakePush(page)
+    await page.goto('/en-US/tasks')
+    await enable(page)
+    expect(await subscriptions(request)).toHaveLength(1)
+    expect(await browserHasSubscription(page)).toBe(true)
+
+    await page.getByRole('button', { name: /Account menu/ }).click()
+    await page.getByRole('menuitem', { name: 'Sign out' }).click()
+    await expect(page).toHaveURL(/\/en-US\/login/)
+    expect(await subscriptions(request)).toEqual([])
+    expect(await browserHasSubscription(page)).toBe(false)
+  })
+
+  test('a subscription of another person is removed and the setting shows off', async ({ page, request }) => {
+    await fakePush(page)
+    await page.goto('/en-US/tasks')
+    await enable(page)
+    expect(await subscriptions(request)).toHaveLength(1)
+
+    // Another person is signed in on the same device.
+    await request.post(`${apiOrigin}/__mock/other-user`)
+    await page.reload()
+    await page.getByRole('button', { name: /Account menu/ }).click()
+    const item = page.getByRole('menuitemcheckbox', { name: 'Notify me on this device' })
+    await expect(item).toBeVisible()
+    await expect(item).not.toBeChecked()
+    await expect.poll(() => browserHasSubscription(page)).toBe(false)
+    expect(await subscriptions(request)).toEqual([])
+  })
+
+  test('switching the language tells the server the new language', async ({ page, request }) => {
+    await fakePush(page)
+    await page.goto('/en-US/tasks')
+    await enable(page)
+    expect((await subscriptions(request))[0]?.locale).toBe('en-US')
+
+    await page.getByRole('button', { name: /Account menu/ }).click()
+    await page.getByRole('menuitem', { name: 'Language' }).click()
+    await page.getByRole('menuitemradio', { name: 'Deutsch' }).click()
+    await expect(page).toHaveURL(/\/de-DE\/tasks/)
+    await expect.poll(async () => (await subscriptions(request))[0]?.locale).toBe('de-DE')
+    expect(await subscriptions(request)).toHaveLength(1)
   })
 
   test('without a key from the API the setting says that push is not configured', async ({

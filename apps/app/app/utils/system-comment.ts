@@ -1,0 +1,40 @@
+/**
+ * What the app shows for a system comment. The server gives each one a stable `code`. The app has a text
+ * for the codes it knows, in the language of the person. Where the body of the server carries a detail
+ * (the failure of a run, the number of a new task, the reason of an attention), the detail shows below
+ * the text. A code the app does not know, or no code at all, shows the body as it is.
+ */
+
+/** The codes whose body is a detail, not a sentence of its own. */
+export const codesWithDetail: readonly string[] = [
+  'run_repeated',
+  'task_created',
+  'suggestion_task',
+  'suggestion_note',
+]
+
+const attentionPrefix = 'needs_attention.'
+
+export interface SystemCommentView {
+  /** The message key of the sentence, or `null` when the body is all there is. */
+  key: string | null
+  /** The detail below the sentence, or `null`. */
+  detail: string | null
+}
+
+export function systemCommentView(
+  comment: { kind: string; code?: string | null; body: string },
+  hasMessage: (key: string) => boolean,
+): SystemCommentView {
+  const code = comment.code
+  const own: SystemCommentView = { key: null, detail: null }
+  if (comment.kind !== 'system' || !code) return own
+  const detail = comment.body.trim() === '' ? null : comment.body
+  if (code.startsWith(attentionPrefix)) {
+    const key = `task.attention.${code.slice(attentionPrefix.length)}`
+    return hasMessage(key) ? { key, detail } : own
+  }
+  const key = `task.systemComment.${code}`
+  if (!hasMessage(key)) return own
+  return { key, detail: codesWithDetail.includes(code) ? detail : null }
+}

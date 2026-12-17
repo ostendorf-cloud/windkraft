@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest'
+import { systemCommentView } from '../app/utils/system-comment'
+
+const has =
+  (...keys: string[]) =>
+  (key: string) =>
+    keys.includes(key)
+
+describe('systemCommentView', () => {
+  it('shows the body for a comment that is not a system comment, and for no code', () => {
+    expect(systemCommentView({ kind: 'comment', code: 'run_repeated', body: 'x' }, () => true)).toEqual({
+      key: null,
+      detail: null,
+    })
+    expect(systemCommentView({ kind: 'system', body: 'x' }, () => true)).toEqual({ key: null, detail: null })
+    expect(systemCommentView({ kind: 'system', code: null, body: 'x' }, () => true)).toEqual({
+      key: null,
+      detail: null,
+    })
+  })
+
+  it('shows the body for a code the app does not know', () => {
+    expect(systemCommentView({ kind: 'system', code: 'a_future_code', body: 'x' }, has())).toEqual({
+      key: null,
+      detail: null,
+    })
+  })
+
+  it('has a sentence and, for a code with a detail, the detail of the server below it', () => {
+    const known = has('task.systemComment.run_repeated', 'task.systemComment.usage_limit')
+    expect(systemCommentView({ kind: 'system', code: 'run_repeated', body: 'Exit code 2' }, known)).toEqual({
+      key: 'task.systemComment.run_repeated',
+      detail: 'Exit code 2',
+    })
+    // The body of a fixed sentence is not repeated.
+    expect(
+      systemCommentView({ kind: 'system', code: 'usage_limit', body: 'The run stopped.' }, known),
+    ).toEqual({
+      key: 'task.systemComment.usage_limit',
+      detail: null,
+    })
+    expect(systemCommentView({ kind: 'system', code: 'run_repeated', body: '  ' }, known).detail).toBeNull()
+  })
+
+  it('takes the sentence of the reason for an attention and the body as its detail', () => {
+    const known = has('task.attention.run_failed')
+    expect(
+      systemCommentView({ kind: 'system', code: 'needs_attention.run_failed', body: 'Exit code 2' }, known),
+    ).toEqual({ key: 'task.attention.run_failed', detail: 'Exit code 2' })
+    expect(
+      systemCommentView({ kind: 'system', code: 'needs_attention.something_new', body: 'x' }, known).key,
+    ).toBeNull()
+  })
+})

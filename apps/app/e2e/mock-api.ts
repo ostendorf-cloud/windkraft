@@ -173,7 +173,7 @@ function fresh(): State {
       task_id: id(101),
       kind: 'system',
       body,
-      created_at: '2026-12-17T09:0' + n + ':00Z',
+      created_at: `2026-12-17T09:${String(n).padStart(2, '0')}:00Z`,
     } satisfies Schemas['Comment']
     return code ? { ...comment, code } : comment
   }
@@ -182,12 +182,26 @@ function fresh(): State {
       system(1, 'The run stopped at a usage limit. It starts again after the pause.', 'usage_limit'),
       system(2, 'A note of a kind the app does not know.', 'a_future_code'),
       system(3, 'A note without a code.'),
+      system(4, 'The agent exited with code 2.', 'run_repeated'),
+      system(5, 'The step changed. The task entered it again.', 'step_changed'),
+      system(
+        6,
+        'The result named new tasks or suggestions. A triage step cannot create work, so they were ignored.',
+        'work_ignored',
+      ),
+      system(7, '#7: Split the importer', 'task_created'),
+      system(8, 'skill: #8 in shop-api: Add a lint rule', 'suggestion_task'),
+      system(9, 'A hint about naming.', 'suggestion_note'),
+      system(10, 'The agent profile "claude-opus" does not exist.', 'needs_attention.step_missing'),
     ],
   }
   return { tasks, comments, nextNumber: 6, nextId: 5000 }
 }
 
 let state = fresh()
+
+/** A test can switch to another person without a new sign-in. */
+let otherUser = false
 
 const sessions = createSessions({ cookieName })
 
@@ -326,7 +340,11 @@ function route(
 ): Answer | null {
   if (path === '/api/v1/auth/logout' && method === 'POST') return { status: 204 }
   if (!signedIn) return problem(401, 'unauthenticated')
-  if (path === '/api/v1/me') return { status: 200, body: user }
+  if (path === '/api/v1/me')
+    return {
+      status: 200,
+      body: otherUser ? { ...user, id: id(2), github_login: 'hubot', name: 'Hubot' } : user,
+    }
   if (path === '/api/v1/inbox') return { status: 200, body: inbox() }
   const adminAnswer = admin.route(method, path, url, input, raw)
   if (adminAnswer) return adminAnswer
@@ -456,6 +474,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (url.pathname === '/__mock/reset' && method === 'POST') {
     state = fresh()
     admin.reset()
+    otherUser = false
     sessions.reset()
     response.writeHead(204).end()
     return
@@ -467,6 +486,12 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       response.end(answer.body === undefined ? undefined : JSON.stringify(answer.body))
       return
     }
+  }
+  if (url.pathname === '/__mock/other-user') {
+    otherUser = true
+    response.writeHead(204)
+    response.end()
+    return
   }
   if (url.pathname === '/__mock/streams') {
     response

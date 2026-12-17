@@ -359,6 +359,32 @@ test.describe('the editor', () => {
     await expect(second.getByLabel('Name')).toHaveCount(0)
   })
 
+  test('at most one step is open unless expand all is used', async ({ page }) => {
+    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
+    await step(page, 1).getByRole('button', { expanded: false }).click()
+    await expect(step(page, 1).getByLabel('Name')).toBeVisible()
+    // Opening another step folds the first one.
+    await step(page, 2).getByRole('button', { expanded: false }).click()
+    await expect(step(page, 2).getByLabel('Name')).toBeVisible()
+    await expect(step(page, 1).getByLabel('Name')).toHaveCount(0)
+
+    // A new empty step is open and the others fold.
+    await page.getByRole('button', { name: 'Add step' }).click()
+    await expect(step(page, 4).getByLabel('Name')).toBeVisible()
+    await expect(step(page, 2).getByLabel('Name')).toHaveCount(0)
+
+    // Expand all lifts the rule until collapse all.
+    await page.getByRole('button', { name: 'Expand all' }).click()
+    await step(page, 1).getByRole('button', { expanded: true }).click()
+    await expect(step(page, 1).getByLabel('Name')).toHaveCount(0)
+    await expect(step(page, 2).getByLabel('Name')).toBeVisible()
+    await expect(step(page, 3).getByLabel('Prompt')).toBeVisible()
+    await page.getByRole('button', { name: 'Collapse all' }).click()
+    await step(page, 1).getByRole('button', { expanded: false }).click()
+    await step(page, 2).getByRole('button', { expanded: false }).click()
+    await expect(step(page, 1).getByLabel('Name')).toHaveCount(0)
+  })
+
   test('expand all, collapse all and the rows of the flow list', async ({ page }) => {
     await page.goto(`/en-US/workflows/${defaultWorkflow}`)
     await page.getByRole('button', { name: 'Expand all' }).click()
@@ -398,12 +424,14 @@ test.describe('the editor', () => {
     await added.getByLabel('Agent profile').selectOption('claude-sonnet')
     await added.getByLabel('Prompt').fill('Do more.')
 
-    // The approval of step 2 goes to the new step. Its reject still goes to Plan.
+    // The approval of step 2 goes to the new step. Its reject still goes to Plan. Opening step 2
+    // folds the new step.
     const second = step(page, 2)
     await second.getByRole('button', { expanded: false }).click()
     await second.getByLabel('Leads to').first().selectOption({ label: 'Extra' })
 
     // The key is typed letter by letter. It passes through "plan" and through "next".
+    await added.getByRole('button', { expanded: false }).click()
     const key = added.getByLabel('Key')
     await key.fill('')
     await key.pressSequentially('plan_b')

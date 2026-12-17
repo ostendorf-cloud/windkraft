@@ -34,10 +34,12 @@ const busy = ref(false)
 const confirmReload = ref(false)
 const guard = useUnsavedGuard(dirty)
 
-// The steps that are open. A new step and a step with an error are open.
-const opened = ref(new Set<number>(props.workflow ? [] : []))
+// The steps that are open. At most one is, so that the page stays short: opening a step folds the others.
+// "Expand all" lifts that until "Collapse all". A step with an error opens as well, with the others.
+const opened = ref(new Set<number>())
+const many = ref(false)
 function setOpen(uid: number, value: boolean) {
-  const next = new Set(opened.value)
+  const next = many.value ? new Set(opened.value) : new Set<number>()
   if (value) next.add(uid)
   else next.delete(uid)
   opened.value = next
@@ -54,6 +56,7 @@ function adopt(workflow: Schemas['Workflow']) {
   failure.value = null
   stale.value = null
   opened.value = new Set()
+  many.value = false
 }
 
 // The server's copy changed, for example by a live event. A clean editor follows it. An editor
@@ -101,6 +104,7 @@ function remove(index: number) {
 }
 
 function setAll(value: boolean) {
+  many.value = value
   opened.value = value ? new Set(draft.value.steps.map((item) => item.uid)) : new Set()
 }
 
