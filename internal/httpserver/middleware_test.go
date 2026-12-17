@@ -18,14 +18,14 @@ import (
 
 const validProject = `{"name":"x","repository_url":"https://github.com/example/repo","workflow_id":"0190a000-0000-7000-8000-000000000000"}`
 
-type panicAPI struct{ httpserver.Server }
+type panicAPI struct{ httpserver.Stubs }
 
 func (panicAPI) GetMe(context.Context, gen.GetMeRequestObject) (gen.GetMeResponseObject, error) {
 	panic("boom with a secret")
 }
 
 // halfWrittenAPI writes the start of an answer and then panics.
-type halfWrittenAPI struct{ httpserver.Server }
+type halfWrittenAPI struct{ httpserver.Stubs }
 
 func (halfWrittenAPI) GetMe(context.Context, gen.GetMeRequestObject) (gen.GetMeResponseObject, error) {
 	return halfWritten{}, nil
@@ -40,7 +40,7 @@ func (halfWritten) VisitGetMeResponse(w http.ResponseWriter) error {
 }
 
 // failingAPI returns an error with a cause.
-type failingAPI struct{ httpserver.Server }
+type failingAPI struct{ httpserver.Stubs }
 
 func (failingAPI) GetMe(context.Context, gen.GetMeRequestObject) (gen.GetMeResponseObject, error) {
 	return nil, errors.New("pq: connection to 10.0.0.5 refused")
@@ -503,7 +503,7 @@ func TestWrongMethodAnswers405WithAllow(t *testing.T) {
 // slowAPI answers after longer than the body read deadline and reports
 // whether its request context was still alive.
 type slowAPI struct {
-	httpserver.Server
+	httpserver.Stubs
 	wait time.Duration
 }
 
