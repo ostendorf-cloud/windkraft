@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -46,8 +47,12 @@ func TestMigrateAppliesOnceToAnEmptyDatabase(t *testing.T) {
 	if err := db.Migrate(t.Context(), url, slog.New(slog.NewJSONHandler(&first, nil))); err != nil {
 		t.Fatalf("first Migrate: %v", err)
 	}
-	if n := applied(t, &first); n < 6 {
-		t.Errorf("the first run applied %d migrations", n)
+	files, err := filepath.Glob("migrations/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("list migrations: %v (%d files)", err, len(files))
+	}
+	if n := applied(t, &first); n != len(files) {
+		t.Errorf("the first run applied %d migrations, there are %d files", n, len(files))
 	}
 	if err := db.Migrate(t.Context(), url, slog.New(slog.NewJSONHandler(&second, nil))); err != nil {
 		t.Fatalf("second Migrate: %v", err)
@@ -103,12 +108,14 @@ func TestSchemaFollowsTheSkill(t *testing.T) {
 			WHERE i.indrelid = c.oid AND i.indisprimary AND a.attname = 'id' AND format_type(a.atttypid, a.atttypmod) = 'uuid')`); len(got) > 0 {
 		t.Errorf("tables without a uuid primary key named id: %v", got)
 	}
-	// Every foreign key column leads an index.
-	if got := column(`SELECT con.conrelid::regclass::text || '.' || a.attname
+	// The columns of every foreign key, one column or several, lead a plain index.
+	if got := column(`SELECT con.conrelid::regclass::text || ' ' || con.conname
 		FROM pg_constraint con
-		JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
 		WHERE con.contype = 'f' AND NOT EXISTS (
-			SELECT 1 FROM pg_index i WHERE i.indrelid = con.conrelid AND i.indkey[0] = con.conkey[1])`); len(got) > 0 {
+			SELECT 1 FROM pg_index i
+			WHERE i.indrelid = con.conrelid AND i.indpred IS NULL
+			  AND (i.indkey::int2[])[0:cardinality(con.conkey) - 1] <@ con.conkey
+			  AND con.conkey <@ (i.indkey::int2[])[0:cardinality(con.conkey) - 1])`); len(got) > 0 {
 		t.Errorf("foreign keys without an index: %v", got)
 	}
 	// An enumeration is text with a check, never an enum type.

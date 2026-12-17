@@ -16,10 +16,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -33,7 +33,9 @@ import (
 const (
 	startTimeout = 90 * time.Second
 	stopTimeout  = 60 * time.Second
-	template     = "windkraft_template"
+
+	projectPrefix = "windkraft-test-"
+	template      = "windkraft_template"
 )
 
 // instance is a running PostgreSQL started through Compose.
@@ -41,7 +43,8 @@ type instance struct {
 	compose []string
 	root    string
 	project string
-	port    int
+	// port is the host port Compose chose for PostgreSQL.
+	port int
 }
 
 // shared is the PostgreSQL of Run. It is set before the tests start and read
@@ -108,15 +111,22 @@ func start(ctx context.Context) (*instance, error) {
 	if _, err := rand.Read(suffix); err != nil {
 		return nil, fmt.Errorf("make project name: %w", err)
 	}
-	port, err := freePort(ctx)
-	if err != nil {
-		return nil, err
-	}
-	inst := &instance{compose: compose, root: root, project: "windkraft-test-" + hex.EncodeToString(suffix), port: port}
+	inst := &instance{compose: compose, root: root, project: projectPrefix + hex.EncodeToString(suffix)}
+	removeStale(ctx, inst)
 
 	if out, err := inst.run(ctx, "up", "--detach", "postgres"); err != nil {
 		inst.stop(ctx)
 		return nil, fmt.Errorf("start postgres with %q: %w\n%s", strings.Join(compose, " "), err, out)
+	}
+	// Compose picks a free port, so two test binaries cannot race for one.
+	out, err := inst.run(ctx, "port", "postgres", "5432")
+	if err != nil {
+		inst.stop(ctx)
+		return nil, fmt.Errorf("read the port of postgres: %w\n%s", err, out)
+	}
+	if inst.port, err = parsePort(string(out)); err != nil {
+		inst.stop(ctx)
+		return nil, err
 	}
 	if err := waitReady(ctx, inst.url("windkraft")); err != nil {
 		inst.stop(ctx)
@@ -131,7 +141,8 @@ func (i *instance) run(ctx context.Context, args ...string) ([]byte, error) {
 	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, i.compose[0], full...) //nolint:gosec // The command is the developer's own COMPOSE setting.
 	cmd.Dir = i.root
-	cmd.Env = append(os.Environ(), "POSTGRES_PORT="+strconv.Itoa(i.port))
+	// An empty POSTGRES_PORT publishes the port on a free host port.
+	cmd.Env = append(os.Environ(), "POSTGRES_PORT=")
 	return cmd.CombinedOutput()
 }
 
@@ -223,14 +234,64 @@ func waitReady(ctx context.Context, url string) error {
 	return fmt.Errorf("postgres did not become ready: %w", errors.Join(ctx.Err(), last))
 }
 
-func freePort(ctx context.Context) (int, error) {
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, fmt.Errorf("find a free port: %w", err)
+// parsePort reads the host port from the answer of `compose port`, which is
+// "127.0.0.1:49153" for one engine and "49153" for another.
+func parsePort(out string) (int, error) {
+	text := strings.TrimSpace(out)
+	if i := strings.LastIndex(text, ":"); i >= 0 {
+		text = text[i+1:]
 	}
-	defer func() { _ = ln.Close() }()
-	return ln.Addr().(*net.TCPAddr).Port, nil
+	port, err := strconv.Atoi(strings.TrimSpace(text))
+	if err != nil || port < 1 || port > 65535 {
+		return 0, fmt.Errorf("cannot read a port from %q", strings.TrimSpace(out))
+	}
+	return port, nil
+}
+
+// staleAfter is how old a left-over test project must be before it is removed:
+// younger ones may belong to a test binary that runs right now.
+const staleAfter = 30 * time.Minute
+
+var projectOfContainer = regexp.MustCompile(`^(` + projectPrefix + `[0-9a-f]{8})[_-]`)
+
+// removeStale stops the test projects an interrupted run left behind. It is
+// best effort: a failure is not a failure of the test.
+func removeStale(ctx context.Context, self *instance) {
+	engine := self.compose[0]
+	out, err := exec.CommandContext(ctx, engine, "ps", "-a", "--filter", "name="+projectPrefix, "--format", "{{.Names}}").Output() //nolint:gosec // The engine is the developer's own COMPOSE setting.
+	if err != nil {
+		return
+	}
+	done := map[string]bool{}
+	for name := range strings.SplitSeq(string(out), "\n") {
+		m := projectOfContainer.FindStringSubmatch(strings.TrimSpace(name))
+		if m == nil || done[m[1]] || m[1] == self.project {
+			continue
+		}
+		created, err := exec.CommandContext(ctx, engine, "inspect", "--format", "{{.Created}}", strings.TrimSpace(name)).Output() //nolint:gosec // See above.
+		if err != nil {
+			continue
+		}
+		if at, ok := parseTime(strings.TrimSpace(string(created))); ok && time.Since(at) > staleAfter {
+			done[m[1]] = true
+			old := *self
+			old.project = m[1]
+			old.stop(ctx)
+		}
+	}
+}
+
+func parseTime(s string) (time.Time, bool) {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05.999999999 -0700 MST"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, true
+		}
+	}
+	// "... -0700 MST m=+0.1" keeps a monotonic suffix in some engines.
+	if i := strings.Index(s, " m="); i > 0 {
+		return parseTime(s[:i])
+	}
+	return time.Time{}, false
 }
 
 func repoRoot() (string, error) {
