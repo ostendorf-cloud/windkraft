@@ -17,6 +17,8 @@ task check
 
 Each check is its own task named `check:<name>`. CI runs one job per check, named like the check. Each job is a required status of `main`.
 
+`check:gitignore` fails when the `.gitignore` differs from the stacks in its managed region. `task gitignore:sync` renders the region again after a tool update. Add own lines below the region, with a comment that says why.
+
 `check:go-e2e` runs the real server, the real runner and a fake agent from a new task to done in one test binary (`internal/e2e`, build tag `e2e`). It needs PostgreSQL through Compose and `git`; the agent and `gh` are fakes. Run it alone with `task check:go-e2e`.
 
 ## Commits and pull requests

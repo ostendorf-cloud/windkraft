@@ -37,6 +37,7 @@ tasks:
       - check:go-test
       - check:go-vuln
       - check:generate
+      - check:gitignore
       - check:image-build
       - check:image-run
       - check:web-build
@@ -109,6 +110,11 @@ tasks:
       - git diff --no-index --exit-code -- internal/api/gen/api.gen.go "{{.TMP}}/api.gen.go"
       - sqlc diff
 
+  check:gitignore:
+    desc: The .gitignore matches the stacks of its managed region
+    cmds:
+      - gitignore-sync check
+
   check:go-e2e:
     desc: One run of the real server, runner and fake agent from a new task to done, and the cases around it. Needs PostgreSQL through Compose and git.
     env:
@@ -163,6 +169,11 @@ tasks:
       - ruff format .
       - ruff check --fix .
       - task: fmt:web
+
+  gitignore:sync:
+    desc: Render the managed region of the .gitignore again
+    cmds:
+      - gitignore-sync sync
 
   generate:
     desc: Run every generator
