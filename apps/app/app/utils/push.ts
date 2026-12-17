@@ -51,23 +51,39 @@ export function pushState(env: PushEnvironment, key: string | null, subscribed: 
 
 export const storageKey = 'windkraft-push-subscription'
 
-/** The id of the subscription of this device. Storage may be blocked, then it is gone. */
-export function readStoredId(storage: Pick<Storage, 'getItem'> | undefined): string | null {
+/** The subscription of this device: its id on the server and the person it belongs to. */
+export interface StoredSubscription {
+  id: string
+  user: string
+}
+
+/** What this device stored. Storage may be blocked, then it is gone. */
+export function readStored(storage: Pick<Storage, 'getItem'> | undefined): StoredSubscription | null {
   try {
-    return storage?.getItem(storageKey) ?? null
+    const raw = storage?.getItem(storageKey)
+    if (!raw) return null
+    const value = JSON.parse(raw) as Partial<StoredSubscription>
+    return typeof value.id === 'string' && typeof value.user === 'string'
+      ? { id: value.id, user: value.user }
+      : null
   } catch {
     return null
   }
 }
 
-export function writeStoredId(
+export function writeStored(
   storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined,
-  id: string | null,
+  value: StoredSubscription | null,
 ) {
   try {
-    if (id === null) storage?.removeItem(storageKey)
-    else storage?.setItem(storageKey, id)
+    if (value === null) storage?.removeItem(storageKey)
+    else storage?.setItem(storageKey, JSON.stringify(value))
   } catch {
     // Without storage the setting still works, it only cannot delete the subscription on the server.
   }
+}
+
+/** Whether the subscription of this device belongs to somebody else than the person who is signed in. */
+export function isForeign(stored: StoredSubscription | null, user: string | undefined): boolean {
+  return stored === null || user === undefined || stored.user !== user
 }

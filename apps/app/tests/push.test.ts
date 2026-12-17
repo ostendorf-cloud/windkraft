@@ -5,21 +5,28 @@ import { describe, expect, it } from 'vitest'
 import {
   keyToBytes,
   pushState,
-  readStoredId,
+  isForeign,
+  readStored,
   storageKey,
   subscriptionBody,
-  writeStoredId,
+  writeStored,
 } from '../app/utils/push'
 import { needsResync, queryKeysForEvents } from '../app/utils/live-events'
 
 const require = createRequire(import.meta.url)
 // The service worker is a classic script, not a module. The test runs it in a context of its own, where
 // `module` exists, and takes the pure functions it exports there.
-const sandbox = { module: { exports: {} as Record<string, unknown> } }
+const sandbox = { module: { exports: {} as Record<string, unknown> }, URL }
 vm.runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), sandbox)
 const worker = sandbox.module.exports as unknown as {
   pickLocale: (locale: string, texts: Record<string, unknown>) => string
   fill: (text: string, values: Record<string, unknown>) => string
+  fallbackNotification: (payload: Record<string, unknown> | null) => {
+    title: string
+    options: { tag: string; data: { url: string } }
+  }
+  taskPath: (address: string) => string | null
+  findTaskWindow: (windows: { url: string }[], address: string) => { url: string } | null
   buildNotification: (
     payload: Record<string, unknown>,
     texts: Record<string, { reasons: Record<string, string> }>,
@@ -64,19 +71,39 @@ describe('pushState', () => {
   })
 })
 
-describe('the stored id', () => {
-  it('is written and read back', () => {
+describe('the stored subscription', () => {
+  const memory = () => {
     const data = new Map<string, string>()
-    const storage = {
+    return {
+      data,
       getItem: (key: string) => data.get(key) ?? null,
       setItem: (key: string, value: string) => void data.set(key, value),
       removeItem: (key: string) => void data.delete(key),
     }
-    writeStoredId(storage, 'abc')
-    expect(readStoredId(storage)).toBe('abc')
-    expect(data.has(storageKey)).toBe(true)
-    writeStoredId(storage, null)
-    expect(readStoredId(storage)).toBeNull()
+  }
+
+  it('keeps the id with the person it belongs to', () => {
+    const storage = memory()
+    writeStored(storage, { id: 'abc', user: 'u1' })
+    expect(readStored(storage)).toEqual({ id: 'abc', user: 'u1' })
+    expect(storage.data.has(storageKey)).toBe(true)
+    writeStored(storage, null)
+    expect(readStored(storage)).toBeNull()
+  })
+
+  it('ignores an old value without a person and junk', () => {
+    const storage = memory()
+    storage.data.set(storageKey, 'abc')
+    expect(readStored(storage)).toBeNull()
+    storage.data.set(storageKey, JSON.stringify({ id: 'abc' }))
+    expect(readStored(storage)).toBeNull()
+  })
+
+  it('knows a subscription of somebody else', () => {
+    expect(isForeign({ id: 'a', user: 'u1' }, 'u1')).toBe(false)
+    expect(isForeign({ id: 'a', user: 'u1' }, 'u2')).toBe(true)
+    expect(isForeign(null, 'u1')).toBe(true)
+    expect(isForeign({ id: 'a', user: 'u1' }, undefined)).toBe(true)
   })
 
   it('works without storage', () => {
@@ -91,9 +118,9 @@ describe('the stored id', () => {
         throw new Error('blocked')
       },
     }
-    expect(readStoredId(blocked)).toBeNull()
-    expect(() => writeStoredId(blocked, 'x')).not.toThrow()
-    expect(readStoredId(undefined)).toBeNull()
+    expect(readStored(blocked)).toBeNull()
+    expect(() => writeStored(blocked, { id: 'x', user: 'u' })).not.toThrow()
+    expect(readStored(undefined)).toBeNull()
   })
 })
 
@@ -132,6 +159,25 @@ describe('the service worker', () => {
     }
     const note = worker.buildNotification({ ...payload, reason: 'something_new', locale: 'en-US' }, texts)
     expect(note.title).toBe('Task 42 needs you')
+  })
+
+  it('shows the title of the payload when the texts are missing or the payload has no task', () => {
+    expect(worker.buildNotification(payload, {}).title).toBe('Fix the login')
+    expect(worker.buildNotification({ title: 'Something' }, texts).title).toBe('Something')
+    expect(worker.buildNotification(null as never, texts).title).toBe('windkraft')
+    expect(worker.fallbackNotification({ ...payload }).options.data.url).toBe('/de-DE/tasks/t1')
+  })
+
+  it('finds the window of a task in any language and no other window', () => {
+    const windows = [
+      { url: 'https://app.example/en-US/tasks' },
+      { url: 'https://app.example/en-US/tasks/t2' },
+      { url: 'https://app.example/en-US/tasks/t1?x=1' },
+    ]
+    expect(worker.findTaskWindow(windows, 'https://app.example/de-DE/tasks/t1')).toBe(windows[2])
+    expect(worker.findTaskWindow(windows, 'https://app.example/de-DE/tasks/t9')).toBeNull()
+    expect(worker.findTaskWindow(windows, 'https://app.example/')).toBeNull()
+    expect(worker.taskPath('/en-US/tasks/abc')).toBe('abc')
   })
 
   it('fills named placeholders and leaves unknown ones', () => {

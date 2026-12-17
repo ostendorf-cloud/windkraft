@@ -6,6 +6,7 @@
 export function usePush() {
   const { $api } = useNuxtApp()
   const { locale } = useI18n()
+  const session = useSessionStore()
 
   const state = ref<PushState>('off')
   const busy = ref(false)
@@ -34,6 +35,41 @@ export function usePush() {
     }
   }
 
+  async function browserSubscription(): Promise<PushSubscription | null> {
+    try {
+      const existing = await navigator.serviceWorker.getRegistration('/sw.js')
+      return (await existing?.pushManager.getSubscription()) ?? null
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Removes the subscription of this device on the server and in the browser. Every step goes on when the
+   * one before failed, so that a device never keeps a subscription it cannot reach. Returns whether the
+   * server was reached, or had nothing to remove.
+   */
+  async function forget(): Promise<boolean> {
+    let removed = true
+    const stored = readStored(localStorage)
+    if (stored) {
+      try {
+        await $api.DELETE('/push/subscriptions/{push_subscription_id}', {
+          params: { path: { push_subscription_id: stored.id } },
+        })
+      } catch {
+        removed = false
+      }
+    }
+    writeStored(localStorage, null)
+    try {
+      await (await browserSubscription())?.unsubscribe()
+    } catch {
+      // The browser keeps it until the next try. The server no longer sends to it.
+    }
+    return removed
+  }
+
   /** Reads what the browser and the API say. Call it when the setting shows. */
   async function refresh() {
     const env = environment()
@@ -42,11 +78,10 @@ export function usePush() {
       return
     }
     key = await loadKey()
-    let subscribed: boolean
-    try {
-      const existing = await navigator.serviceWorker.getRegistration('/sw.js')
-      subscribed = (await existing?.pushManager.getSubscription()) != null
-    } catch {
+    let subscribed = (await browserSubscription()) != null
+    // A subscription of another person on this device does not count and is removed.
+    if (subscribed && isForeign(readStored(localStorage), session.user?.id)) {
+      await forget()
       subscribed = false
     }
     state.value = pushState(environment(), key, subscribed)
@@ -75,7 +110,8 @@ export function usePush() {
       const body = subscriptionBody(subscription.toJSON() as Record<string, never>, locale.value)
       if (!body) throw new Error('The subscription is incomplete')
       const { data } = await $api.POST('/push/subscriptions', { body })
-      writeStoredId(localStorage, data?.id ?? null)
+      const user = session.user?.id
+      if (data && user) writeStored(localStorage, { id: data.id, user })
       state.value = 'on'
     } catch {
       failed.value = true
@@ -89,22 +125,30 @@ export function usePush() {
     failed.value = false
     busy.value = true
     try {
-      const id = readStoredId(localStorage)
-      if (id)
-        await $api.DELETE('/push/subscriptions/{push_subscription_id}', {
-          params: { path: { push_subscription_id: id } },
-        })
-      writeStoredId(localStorage, null)
-      const reg = await navigator.serviceWorker.getRegistration('/sw.js')
-      await (await reg?.pushManager.getSubscription())?.unsubscribe()
+      await forget()
       state.value = 'off'
-    } catch {
-      failed.value = true
-      await refresh()
     } finally {
       busy.value = false
     }
   }
 
-  return { state, busy, failed, refresh, enable, disable }
+  /** Tells the server the language of this device again, after the person switched the language. */
+  async function updateLocale() {
+    const stored = readStored(localStorage)
+    if (!stored || isForeign(stored, session.user?.id)) return
+    const subscription = await browserSubscription()
+    const body = subscription
+      ? subscriptionBody(subscription.toJSON() as Record<string, never>, locale.value)
+      : null
+    if (!body) return
+    try {
+      // The same endpoint twice is one subscription, so this changes the language and nothing else.
+      const { data } = await $api.POST('/push/subscriptions', { body })
+      if (data) writeStored(localStorage, { id: data.id, user: stored.user })
+    } catch {
+      // The notification then comes in the old language until the next change.
+    }
+  }
+
+  return { state, busy, failed, refresh, enable, disable, forget, updateLocale }
 }

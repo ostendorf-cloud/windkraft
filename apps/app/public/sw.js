@@ -21,9 +21,11 @@ function fill(text, values) {
  * the title of the task. `texts` maps a locale to `{ reasons: { <reason>: <text> } }`.
  */
 function buildNotification(payload, texts) {
-  const locale = pickLocale(payload.locale, texts)
-  const reasons = (texts[locale] && texts[locale].reasons) || {}
+  if (!payload || !payload.task_id) return fallbackNotification(payload)
+  const locale = pickLocale(payload.locale, texts || {})
+  const reasons = (texts && texts[locale] && texts[locale].reasons) || {}
   const text = reasons[payload.reason] || reasons.fallback || ''
+  if (!text) return fallbackNotification(payload)
   return {
     title: fill(text, { number: payload.task_number }),
     options: {
@@ -36,14 +38,56 @@ function buildNotification(payload, texts) {
   }
 }
 
+/**
+ * A notification without the texts: a push must always show something. The title of the payload is the
+ * best text there is, and the page of the app is where a click goes.
+ */
+function fallbackNotification(payload) {
+  const title = payload && payload.title ? String(payload.title) : 'windkraft'
+  const known = payload && payload.task_id
+  const locale = payload && payload.locale ? String(payload.locale) : 'en-US'
+  return {
+    title,
+    options: {
+      tag: known ? 'task-' + payload.task_id : 'windkraft',
+      data: { url: known ? '/' + locale + '/tasks/' + payload.task_id : '/' },
+      lang: locale,
+    },
+  }
+}
+
+/** The path of a task in any language, or null when the address is not a task. */
+function taskPath(address) {
+  const match = /\/tasks\/([^/?#]+)/.exec(String(address))
+  return match ? match[1] : null
+}
+
+/** A window that already shows this task. A window on something else is never taken over. */
+function findTaskWindow(windows, address) {
+  const task = taskPath(address)
+  if (!task) return null
+  return windows.find((client) => taskPath(new URL(client.url).pathname) === task) || null
+}
+
 if (
   typeof self !== 'undefined' &&
   typeof self.addEventListener === 'function' &&
   typeof window === 'undefined'
 ) {
   let texts = null
+  // A load that failed is not kept, so the next push tries again.
   const loadTexts = () => {
-    if (!texts) texts = fetch('/push-texts.json', { cache: 'no-cache' }).then((response) => response.json())
+    if (!texts) {
+      texts = fetch('/push-texts.json', { cache: 'no-cache' })
+        .then((response) => {
+          if (!response.ok) throw new Error('push-texts.json answered ' + response.status)
+          return response.json()
+        })
+        .catch((error) => {
+          texts = null
+          throw error
+        })
+    }
     return texts
   }
 
@@ -57,12 +101,17 @@ if (
     } catch {
       payload = null
     }
-    if (!payload || !payload.task_id) return
+    const show = (note) => self.registration.showNotification(note.title, note.options)
+    // Without a task there is nothing to translate, and a failed load of the texts must not hide the push.
+    if (!payload || !payload.task_id) {
+      event.waitUntil(show(fallbackNotification(payload)))
+      return
+    }
     event.waitUntil(
-      loadTexts().then((all) => {
-        const note = buildNotification(payload, all)
-        return self.registration.showNotification(note.title, note.options)
-      }),
+      loadTexts()
+        .then((all) => buildNotification(payload, all))
+        .catch(() => fallbackNotification(payload))
+        .then(show),
     )
   })
 
@@ -70,15 +119,21 @@ if (
     event.notification.close()
     const url = new URL(event.notification.data.url, self.location.origin).href
     event.waitUntil(
-      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
-        const open = windows.find((client) => 'navigate' in client)
-        if (open) return open.navigate(url).then((client) => client && client.focus())
-        return self.clients.openWindow(url)
-      }),
+      self.clients
+        .matchAll({ type: 'window', includeUncontrolled: true })
+        .then((windows) => {
+          // A window on this task gets the focus. Any other window stays where it is.
+          const open = findTaskWindow(windows, url)
+          if (!open) return self.clients.openWindow(url)
+          return Promise.resolve()
+            .then(() => open.focus())
+            .catch(() => self.clients.openWindow(url))
+        })
+        .catch(() => self.clients.openWindow(url)),
     )
   })
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { pickLocale, fill, buildNotification }
+  module.exports = { pickLocale, fill, buildNotification, fallbackNotification, taskPath, findTaskWindow }
 }
