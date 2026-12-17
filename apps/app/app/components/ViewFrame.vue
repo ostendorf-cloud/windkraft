@@ -69,5 +69,7 @@ const errorText = computed(() =>
       </UiAlert>
       <slot />
     </template>
+    <!-- Dialogs of the view. They are always there: a button in the empty state opens one too. -->
+    <slot name="dialogs" />
   </section>
 </template>

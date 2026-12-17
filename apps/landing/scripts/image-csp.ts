@@ -66,16 +66,18 @@ try {
   }
   const repository = process.env.REPOSITORY_URL
   if (repository) {
-    const href = await page.getByRole('banner').getByRole('link', { name: 'GitHub' }).getAttribute('href')
+    const repositoryLink = page.getByRole('banner').getByRole('link', { name: 'Source repository on GitHub' })
+    const href = await repositoryLink.getAttribute('href')
     if (href !== repository) problems.push(`the repository link is ${href}, want ${repository}`)
   }
 
-  // The language switch and the theme switch run scripts and load a message file.
-  await page.getByRole('combobox', { name: 'Language' }).click()
-  await page.getByRole('option', { name: 'Deutsch' }).click()
+  // The menus must open without a policy violation: no inline style may be injected.
+  await page.getByRole('button', { name: 'Language: English' }).click()
+  await page.getByRole('menuitemradio', { name: 'Deutsch' }).click()
   await page.waitForURL(/\/de-DE$/)
   await page.getByRole('heading', { level: 1, name: /Coding-Agenten/ }).waitFor({ timeout: 10_000 })
-  await page.getByRole('group', { name: 'Darstellung' }).getByLabel('Dunkel').click()
+  await page.getByRole('button', { name: /^Darstellung/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Dunkel' }).click()
   await page.locator('html.dark').waitFor({ timeout: 5_000 })
 
   // The picture of the product loads in both themes.
@@ -93,6 +95,18 @@ try {
   const missing = await page.goto(new URL('/no-such-page', siteUrl).href, { waitUntil: 'networkidle' })
   if (missing?.status() !== 404) problems.push(`/no-such-page answered ${missing?.status()}, want 404`)
   await page.getByRole('heading', { level: 1 }).waitFor({ timeout: 10_000 })
+  // The menus of the 404 page open without a violation too.
+  await page
+    .getByRole('banner')
+    .getByRole('button', { name: /^(Language|Sprache)/ })
+    .click()
+  await page.getByRole('menuitemradio').first().waitFor({ timeout: 5_000 })
+  await page.keyboard.press('Escape')
+  await page
+    .getByRole('banner')
+    .getByRole('button', { name: /^(Theme|Darstellung)/ })
+    .click()
+  await page.getByRole('menuitemradio').first().waitFor({ timeout: 5_000 })
 } catch (error) {
   problems.push(`the check failed: ${error instanceof Error ? error.message : String(error)}`)
 } finally {

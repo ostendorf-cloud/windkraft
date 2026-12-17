@@ -43,6 +43,12 @@ const editOpen = computed({
         <UiEmptyTitle>{{ t('profile.empty.title') }}</UiEmptyTitle>
         <UiEmptyDescription>{{ t('profile.empty.text') }}</UiEmptyDescription>
       </UiEmptyHeader>
+      <UiEmptyContent>
+        <UiButton @click="creating = true">
+          <Plus />
+          {{ t('profile.create.button') }}
+        </UiButton>
+      </UiEmptyContent>
     </UiEmpty>
     <ul v-else class="flex flex-col gap-2">
       <li v-for="profile in items" :key="profile.id">
