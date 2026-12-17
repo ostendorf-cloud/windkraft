@@ -21,9 +21,10 @@
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
-{{/* The name of a component resource. Argument: dict "root" . "component" "api" */}}
+{{/* The name of a component resource, at most 63 characters whatever the component. Argument: dict "root" . "component" "api" */}}
 {{- define "windkraft.componentName" -}}
-{{- printf "%s-%s" (include "windkraft.fullname" .root | trunc 58 | trimSuffix "-") .component }}
+{{- $room := sub 62 (len .component) | int }}
+{{- printf "%s-%s" (include "windkraft.fullname" .root | trunc $room | trimSuffix "-") .component }}
 {{- end }}
 
 {{/* Selector labels. Argument: dict "root" . "component" "api" */}}
@@ -89,6 +90,13 @@ app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 {{/* Seconds a pod gets to stop: the drain delay, the 25 seconds of the server and a margin. */}}
 {{- define "windkraft.terminationGracePeriod" -}}
 {{- add (int .Values.api.shutdownDrainSeconds) 30 -}}
+{{- end }}
+
+{{/* Fails when nobody may sign in. */}}
+{{- define "windkraft.requireAllowList" -}}
+{{- if and (not .Values.api.allowedLogins) (not .Values.api.allowedGithubIds) -}}
+{{- fail "set api.allowedLogins or api.allowedGithubIds: without one of them nobody can sign in" -}}
+{{- end -}}
 {{- end }}
 
 {{/* The database environment variable, shared by the server and the migration. */}}

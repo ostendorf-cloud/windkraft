@@ -28,7 +28,7 @@ spec:
       {{- end }}
       serviceAccountName: {{ include "windkraft.serviceAccountName" (dict "root" . "component" "app" "values" .Values.app) }}
       automountServiceAccountToken: false
-      terminationGracePeriodSeconds: 30
+      terminationGracePeriodSeconds: {{ add 30 (int .Values.app.preStopSleepSeconds) }}
       securityContext:
         {{- toYaml .Values.app.podSecurityContext | nindent 8 }}
       containers:
@@ -55,10 +55,13 @@ spec:
               value: {{ .Values.app.behindTlsProxy | quote }}
             - name: WINDKRAFT_APP_LOG_LEVEL
               value: {{ .Values.app.logLevel | quote }}
-            {{- range $name, $value := .Values.app.extraEnv }}
-            - name: {{ $name }}
-              value: {{ $value | quote }}
+            {{- with .Values.app.extraEnv }}
+            {{- toYaml . | nindent 12 }}
             {{- end }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ .Values.app.preStopSleepSeconds }}
           livenessProbe:
             httpGet:
               path: /healthz
@@ -77,6 +80,14 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          {{- with .Values.app.extraVolumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.app.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with .Values.app.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

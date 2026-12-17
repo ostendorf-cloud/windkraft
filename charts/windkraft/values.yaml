@@ -7,6 +7,9 @@ fullnameOverride: ""
 # -- Names of existing image pull Secrets, for example `[{name: registry-pull}]`.
 imagePullSecrets: []
 
+# The API runs as exactly one replica, so the chart has no replica count for it. The server holds the
+# connections of the runners, the event bus and the rate limiter of the sign-in in memory. A second
+# pod would split them. The Deployment therefore always uses the strategy Recreate.
 api:
   # -- Repository of the API image.
   imageRepository: "ghcr.io/ostendorf-cloud/windkraft-api"
@@ -16,8 +19,6 @@ api:
   imageDigest: ""
   # -- Pull policy of the API image.
   imagePullPolicy: "IfNotPresent"
-  # -- Number of API pods. More than one needs `persistenceEnabled: false` or a claim that allows many writers.
-  replicaCount: 1
 
   # -- Public base URL of the API (`WINDKRAFT_PUBLIC_API_URL`). It must use https. Empty means `https://` plus `ingressHost`.
   publicUrl: ""
@@ -49,11 +50,17 @@ api:
   shutdownDrainSeconds: 5
   # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_LOG_LEVEL`).
   logLevel: "info"
-  # -- More environment variables of the server, as a map of name to value.
-  extraEnv: {}
+  # -- More environment variables of the server, in the form of a container `env` list. An entry may use `valueFrom`.
+  extraEnv: []
+  # -- More volumes of the API pod, for example a Secret that holds a file for a `_FILE` setting.
+  extraVolumes: []
+  # -- More volume mounts of the API container.
+  extraVolumeMounts: []
+  # -- Seconds the migration Job may run. Keep it below the timeout of `helm install --wait`, which is 5 minutes by default.
+  migrationDeadlineSeconds: 240
 
-  # -- Keep the data of the server (recordings) on a volume mounted at `/data` and set `WINDKRAFT_DATA_DIR`.
-  persistenceEnabled: false
+  # -- Keep the data of the server (recordings) on a PersistentVolumeClaim. The server always writes to `/data` (`WINDKRAFT_DATA_DIR`). With `false` an `emptyDir` is mounted there and the recordings are lost when the pod restarts.
+  persistenceEnabled: true
   # -- Name of an existing claim. Empty makes the chart create one.
   persistenceExistingClaim: ""
   # -- Size of the claim the chart creates.
@@ -110,7 +117,7 @@ app:
   imageDigest: ""
   # -- Pull policy of the app image.
   imagePullPolicy: "IfNotPresent"
-  # -- Number of app pods.
+  # -- Number of app pods. The app is stateless.
   replicaCount: 1
 
   # -- Public origin of the API as the browser reaches it (`WINDKRAFT_APP_API_URL`). Empty means the public URL of the API.
@@ -119,8 +126,14 @@ app:
   behindTlsProxy: true
   # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`).
   logLevel: "info"
-  # -- More environment variables of the app server, as a map of name to value.
-  extraEnv: {}
+  # -- More environment variables of the app server, in the form of a container `env` list. An entry may use `valueFrom`.
+  extraEnv: []
+  # -- More volumes of the app pod.
+  extraVolumes: []
+  # -- More volume mounts of the app container.
+  extraVolumeMounts: []
+  # -- Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30.
+  preStopSleepSeconds: 5
 
   # -- Host of the app Ingress and HTTPRoute. Empty creates none. It must share the registrable domain of the API host.
   ingressHost: ""
@@ -160,7 +173,7 @@ app:
   # -- Affinity of the app pods.
   affinity: {}
 
-# -- Service type of both Services.
+# -- Service type of the two Services that carry the HTTP port. The metrics ports have Services of their own, always of type ClusterIP.
 serviceType: "ClusterIP"
 
 # -- Create an Ingress for each host.

@@ -15,6 +15,9 @@ values:
   - ../ci/all-values.yaml
 release:
   name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
 tests:
   - it: creates an Ingress per host with class and TLS
     asserts:
@@ -66,16 +69,23 @@ tests:
 
   - it: limits who reaches the ports
     asserts:
-      - equal: { path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]', value: ingress }
+      - equal: { path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]', value: ingress }
         template: templates/networkpolicy-api.yaml
-      - equal: { path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]', value: monitoring }
+      - equal: { path: 'spec.ingress[2].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]', value: monitoring }
         template: templates/networkpolicy-api.yaml
+
+  - it: lets the pod of helm test reach the HTTP port
+    asserts:
+      - equal: { path: 'spec.ingress[0].from[0].podSelector.matchLabels["app.kubernetes.io/component"]', value: test }
+        template: templates/networkpolicy-api.yaml
+      - equal: { path: 'spec.ingress[0].ports[0].port', value: http }
+        template: templates/networkpolicy-app.yaml
 
   - it: allows every source without peers
     set:
       networkPolicyIngressFrom: []
     asserts:
-      - notExists: { path: 'spec.ingress[0].from' }
+      - notExists: { path: 'spec.ingress[1].from' }
         template: templates/networkpolicy-app.yaml
 
   - it: creates a ServiceMonitor per component
@@ -91,7 +101,7 @@ tests:
         template: templates/pvc-api.yaml
       - equal: { path: spec.storageClassName, value: fast }
         template: templates/pvc-api.yaml
-      - equal: { path: 'spec.accessModes[0]', value: ReadWriteMany }
+      - equal: { path: 'spec.accessModes[0]', value: ReadWriteOnce }
         template: templates/pvc-api.yaml
 
   - it: creates no claim for an existing one

@@ -1,0 +1,39 @@
+suite: app pod details
+templates:
+  - templates/deployment-app.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+tests:
+  - it: sleeps before the stop so a rolling update drops no request
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].lifecycle.preStop.sleep.seconds', value: 5 }
+      - equal: { path: spec.template.spec.terminationGracePeriodSeconds, value: 35 }
+
+  - it: takes the sleep from the values
+    set: { app.preStopSleepSeconds: 12 }
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].lifecycle.preStop.sleep.seconds', value: 12 }
+      - equal: { path: spec.template.spec.terminationGracePeriodSeconds, value: 42 }
+
+  - it: takes extra variables and volumes
+    set:
+      app.extraEnv:
+        - name: FROM_SECRET
+          valueFrom: { secretKeyRef: { name: s, key: k } }
+      app.extraVolumes:
+        - name: scratch
+          emptyDir: {}
+      app.extraVolumeMounts:
+        - name: scratch
+          mountPath: /scratch
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: FROM_SECRET, valueFrom: { secretKeyRef: { name: s, key: k } } }
+      - equal: { path: 'spec.template.spec.volumes[0].name', value: scratch }
+      - equal: { path: 'spec.template.spec.containers[0].volumeMounts[0].mountPath', value: /scratch }

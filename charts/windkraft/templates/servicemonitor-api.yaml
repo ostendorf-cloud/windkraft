@@ -13,6 +13,7 @@ spec:
   selector:
     matchLabels:
       {{- include "windkraft.selectorLabels" $ctx | nindent 6 }}
+      windkraft.dev/role: metrics
   endpoints:
     - port: metrics
       path: /metrics

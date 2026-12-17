@@ -12,7 +12,7 @@ The windkraft API server and web app. PostgreSQL is not part of the chart.
 
 ## Requirements
 
-Kubernetes: `>=1.28.0-0`
+Kubernetes: `>=1.30.0-0`
 
 ## Values
 
@@ -26,7 +26,9 @@ Kubernetes: `>=1.28.0-0`
 | api.clientIpHeader | string | `""` | Header a trusted proxy sets to the client address, for example `CF-Connecting-IP` (`WINDKRAFT_CLIENT_IP_HEADER`). Empty uses the address of the connection. |
 | api.databaseUrlSecretKey | string | `"url"` | Key in that Secret. |
 | api.databaseUrlSecretName | string | `""` | Name of the existing Secret that holds the PostgreSQL connection string (`WINDKRAFT_DATABASE_URL`). |
-| api.extraEnv | object | `{}` | More environment variables of the server, as a map of name to value. |
+| api.extraEnv | list | `[]` | More environment variables of the server, in the form of a container `env` list. An entry may use `valueFrom`. |
+| api.extraVolumeMounts | list | `[]` | More volume mounts of the API container. |
+| api.extraVolumes | list | `[]` | More volumes of the API pod, for example a Secret that holds a file for a `_FILE` setting. |
 | api.githubClientId | string | `""` | Client ID of the GitHub OAuth App (`WINDKRAFT_GITHUB_CLIENT_ID`). |
 | api.githubClientSecretKey | string | `"client-secret"` | Key in that Secret. |
 | api.githubClientSecretName | string | `""` | Name of the existing Secret that holds the client secret of the GitHub OAuth App. |
@@ -37,9 +39,10 @@ Kubernetes: `>=1.28.0-0`
 | api.ingressHost | string | `""` | Host of the API Ingress and HTTPRoute. Empty creates none. |
 | api.ingressTlsSecret | string | `""` | Name of the TLS Secret of the API host. Empty adds no TLS block. |
 | api.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_LOG_LEVEL`). |
+| api.migrationDeadlineSeconds | int | `240` |  |
 | api.nodeSelector | object | `{}` | Node selector of the API pods. |
 | api.persistenceAccessMode | string | `"ReadWriteOnce"` | Access mode of the claim the chart creates. |
-| api.persistenceEnabled | bool | `false` | Keep the data of the server (recordings) on a volume mounted at `/data` and set `WINDKRAFT_DATA_DIR`. |
+| api.persistenceEnabled | bool | `true` | Keep the data of the server (recordings) on a PersistentVolumeClaim. The server always writes to `/data` (`WINDKRAFT_DATA_DIR`). With `false` an `emptyDir` is mounted there and the recordings are lost when the pod restarts. |
 | api.persistenceExistingClaim | string | `""` | Name of an existing claim. Empty makes the chart create one. |
 | api.persistenceSize | string | `"5Gi"` | Size of the claim the chart creates. |
 | api.persistenceStorageClass | string | `""` | Storage class of the claim the chart creates. Empty uses the default class, `"-"` sets an empty class. |
@@ -47,7 +50,6 @@ Kubernetes: `>=1.28.0-0`
 | api.podLabels | object | `{}` | Labels of the API pods. |
 | api.podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context of the API pod. |
 | api.publicUrl | string | `""` | Public base URL of the API (`WINDKRAFT_PUBLIC_API_URL`). It must use https. Empty means `https://` plus `ingressHost`. |
-| api.replicaCount | int | `1` | Number of API pods. More than one needs `persistenceEnabled: false` or a claim that allows many writers. |
 | api.resources | object | `{}` | Resources of the API container. Empty by default. Example: `{requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 256Mi}}`. |
 | api.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Security context of the API container. |
 | api.serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
@@ -60,7 +62,9 @@ Kubernetes: `>=1.28.0-0`
 | app.affinity | object | `{}` | Affinity of the app pods. |
 | app.apiUrl | string | `""` | Public origin of the API as the browser reaches it (`WINDKRAFT_APP_API_URL`). Empty means the public URL of the API. |
 | app.behindTlsProxy | bool | `true` | Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`). |
-| app.extraEnv | object | `{}` | More environment variables of the app server, as a map of name to value. |
+| app.extraEnv | list | `[]` | More environment variables of the app server, in the form of a container `env` list. An entry may use `valueFrom`. |
+| app.extraVolumeMounts | list | `[]` | More volume mounts of the app container. |
+| app.extraVolumes | list | `[]` | More volumes of the app pod. |
 | app.imageDigest | string | `""` | Digest of the app image, for example `sha256:...`. It replaces the tag. |
 | app.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the app image. |
 | app.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-app"` | Repository of the app image. |
@@ -72,7 +76,8 @@ Kubernetes: `>=1.28.0-0`
 | app.podAnnotations | object | `{}` | Annotations of the app pods. |
 | app.podLabels | object | `{}` | Labels of the app pods. |
 | app.podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context of the app pod. |
-| app.replicaCount | int | `1` | Number of app pods. |
+| app.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
+| app.replicaCount | int | `1` | Number of app pods. The app is stateless. |
 | app.resources | object | `{}` | Resources of the app container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`. |
 | app.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Security context of the app container. |
 | app.serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
@@ -95,7 +100,7 @@ Kubernetes: `>=1.28.0-0`
 | serviceMonitorEnabled | bool | `false` | Create a ServiceMonitor for each component. It needs the CRD of the Prometheus Operator. |
 | serviceMonitorInterval | string | `"30s"` | Scrape interval. |
 | serviceMonitorLabels | object | `{}` | Extra labels of the ServiceMonitors, for example the release label the operator selects on. |
-| serviceType | string | `"ClusterIP"` | Service type of both Services. |
+| serviceType | string | `"ClusterIP"` | Service type of the two Services that carry the HTTP port. The metrics ports have Services of their own, always of type ClusterIP. |
 
 ----------------------------------------------
 Autogenerated from chart metadata using [helm-docs v1.16.0](https://github.com/norwoodj/helm-docs/releases/v1.16.0)

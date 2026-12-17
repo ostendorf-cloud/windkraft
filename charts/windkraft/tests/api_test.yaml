@@ -5,6 +5,9 @@ values:
   - ../ci/minimal-values.yaml
 release:
   name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
 tests:
   - it: names and labels the deployment
     asserts:
@@ -23,7 +26,7 @@ tests:
 
   - it: takes the image tag from appVersion
     asserts:
-      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-api:0.0.0" }
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-api:9.9.9" }
 
   - it: lets a tag replace the app version
     set: { api.imageTag: "1.2.3" }
@@ -96,7 +99,6 @@ tests:
   - it: sets no optional variable by default
     asserts:
       - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_CLIENT_IP_HEADER, value: "" } }
-      - notContains: { path: 'spec.template.spec.containers[0].env', any: true, content: { name: WINDKRAFT_DATA_DIR } }
 
   - it: gives the pod time for the drain delay and the shutdown of the server
     set: { api.shutdownDrainSeconds: 20 }
@@ -130,20 +132,80 @@ tests:
     asserts:
       - failedTemplate: { errorMessage: "set api.publicUrl or api.ingressHost" }
 
-  - it: mounts a claim when persistence is on
-    set: { api.persistenceEnabled: true }
+  - it: always runs one replica and recreates the pod
+    asserts:
+      - equal: { path: spec.replicas, value: 1 }
+      - equal: { path: spec.strategy.type, value: Recreate }
+
+  - it: refuses a replica count
+    set: { api.replicaCount: 2 }
+    asserts:
+      - failedTemplate: {}
+
+  - it: always sets the data directory and mounts a claim by default
     asserts:
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_DATA_DIR, value: /data } }
       - equal: { path: 'spec.template.spec.containers[0].volumeMounts[0].mountPath', value: /data }
       - equal: { path: 'spec.template.spec.volumes[0].persistentVolumeClaim.claimName', value: wk-windkraft-api }
-      - equal: { path: spec.strategy.type, value: Recreate }
 
   - it: uses an existing claim
-    set:
-      api.persistenceEnabled: true
-      api.persistenceExistingClaim: mine
+    set: { api.persistenceExistingClaim: mine }
     asserts:
       - equal: { path: 'spec.template.spec.volumes[0].persistentVolumeClaim.claimName', value: mine }
+
+  - it: mounts an emptyDir without persistence
+    set: { api.persistenceEnabled: false }
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_DATA_DIR, value: /data } }
+      - equal: { path: 'spec.template.spec.volumes[0].emptyDir', value: {} }
+      - notExists: { path: 'spec.template.spec.volumes[0].persistentVolumeClaim' }
+
+  - it: takes extra variables in the full form and extra volumes
+    set:
+      api.extraEnv:
+        - name: PLAIN
+          value: x
+        - name: FROM_SECRET
+          valueFrom: { secretKeyRef: { name: s, key: k } }
+      api.extraVolumes:
+        - name: secrets
+          secret: { secretName: s }
+      api.extraVolumeMounts:
+        - name: secrets
+          mountPath: /run/secrets/s
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: PLAIN, value: x } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: FROM_SECRET, valueFrom: { secretKeyRef: { name: s, key: k } } }
+      - contains: { path: spec.template.spec.volumes, content: { name: secrets, secret: { secretName: s } } }
+      - contains: { path: 'spec.template.spec.containers[0].volumeMounts', content: { name: secrets, mountPath: /run/secrets/s } }
+
+  - it: fails when nobody may sign in
+    set:
+      api.allowedLogins: []
+      api.allowedGithubIds: []
+    asserts:
+      - failedTemplate: { errorPattern: "set api.allowedLogins or api.allowedGithubIds" }
+
+  - it: accepts an ID list alone
+    set:
+      api.allowedLogins: []
+      api.allowedGithubIds: ["1"]
+    asserts:
+      - hasDocuments: { count: 1 }
+
+  - it: refuses a public URL with a trailing slash
+    set: { api.publicUrl: "https://api.example.com/" }
+    asserts:
+      - failedTemplate: {}
+
+  - it: works as a subchart
+    set:
+      global: { example: x }
+      enabled: true
+    asserts:
+      - hasDocuments: { count: 1 }
 
   - it: rejects a bad log level
     set: { api.logLevel: loud }

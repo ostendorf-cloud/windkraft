@@ -6,6 +6,9 @@ values:
   - ../ci/minimal-values.yaml
 release:
   name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
 tests:
   - it: runs the migrate command before install and upgrade
     asserts:
@@ -18,7 +21,7 @@ tests:
 
   - it: uses the image and the hardening of the API
     asserts:
-      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-api:0.0.0" }
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-api:9.9.9" }
         template: templates/job-migrate.yaml
       - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
         template: templates/job-migrate.yaml
@@ -34,4 +37,35 @@ tests:
       - equal: { path: 'metadata.annotations["helm.sh/hook-weight"]', value: "-10" }
         template: templates/serviceaccount-migrate.yaml
       - equal: { path: spec.template.spec.serviceAccountName, value: wk-windkraft-migrate }
+        template: templates/job-migrate.yaml
+
+  - it: takes the scheduling and the metadata of the API and its own deadline
+    set:
+      api.migrationDeadlineSeconds: 120
+      api.podLabels: { example: api }
+      api.podAnnotations: { note: api }
+      api.nodeSelector: { disk: ssd }
+      api.tolerations: [{ key: dedicated, operator: Exists }]
+      api.affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions: [{ key: zone, operator: In, values: [a] }]
+    asserts:
+      - equal: { path: spec.activeDeadlineSeconds, value: 120 }
+        template: templates/job-migrate.yaml
+      - equal: { path: spec.template.metadata.labels.example, value: api }
+        template: templates/job-migrate.yaml
+      - equal: { path: spec.template.metadata.annotations.note, value: api }
+        template: templates/job-migrate.yaml
+      - equal: { path: spec.template.spec.nodeSelector.disk, value: ssd }
+        template: templates/job-migrate.yaml
+      - equal: { path: 'spec.template.spec.tolerations[0].key', value: dedicated }
+        template: templates/job-migrate.yaml
+      - isNotNull: { path: spec.template.spec.affinity.nodeAffinity }
+        template: templates/job-migrate.yaml
+
+  - it: ends before the install timeout of Helm by default
+    asserts:
+      - equal: { path: spec.activeDeadlineSeconds, value: 240 }
         template: templates/job-migrate.yaml

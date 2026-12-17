@@ -24,7 +24,6 @@ serviceMonitorEnabled: true
 serviceMonitorLabels:
   release: prometheus
 api:
-  replicaCount: 2
   imageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
   githubClientId: "client-id"
   githubClientSecretName: "windkraft-github"
@@ -37,11 +36,25 @@ api:
   shutdownDrainSeconds: 10
   logLevel: "debug"
   extraEnv:
-    EXAMPLE: "value"
+    - name: EXAMPLE
+      value: "value"
+    - name: FROM_SECRET
+      valueFrom:
+        secretKeyRef:
+          name: example
+          key: key
+  extraVolumes:
+    - name: secrets
+      secret:
+        secretName: example
+  extraVolumeMounts:
+    - name: secrets
+      mountPath: /run/secrets/example
+      readOnly: true
+  migrationDeadlineSeconds: 120
   persistenceEnabled: true
   persistenceSize: "10Gi"
   persistenceStorageClass: "fast"
-  persistenceAccessMode: "ReadWriteMany"
   ingressHost: "api.example.com"
   ingressTlsSecret: "api-tls"
   serviceAccountAnnotations:
@@ -75,7 +88,15 @@ app:
   imageDigest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
   logLevel: "debug"
   extraEnv:
-    EXAMPLE: "value"
+    - name: EXAMPLE
+      value: "value"
+  extraVolumes:
+    - name: scratch
+      emptyDir: {}
+  extraVolumeMounts:
+    - name: scratch
+      mountPath: /scratch
+  preStopSleepSeconds: 10
   ingressHost: "app.example.com"
   ingressTlsSecret: "app-tls"
   serviceAccountAnnotations:

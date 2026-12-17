@@ -5,6 +5,9 @@ values:
   - ../ci/minimal-values.yaml
 release:
   name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
 tests:
   - it: names and labels the deployment
     asserts:
@@ -19,7 +22,7 @@ tests:
 
   - it: takes the image tag from appVersion
     asserts:
-      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-app:0.0.0" }
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-app:9.9.9" }
 
   - it: hardens the pod and the container by default
     asserts:

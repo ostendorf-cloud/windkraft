@@ -1,0 +1,43 @@
+suite: services
+templates:
+  - templates/service-api.yaml
+  - templates/service-app.yaml
+  - templates/service-api-metrics.yaml
+  - templates/service-app-metrics.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+tests:
+  - it: carries only the HTTP port on the Services an operator may publish
+    set: { serviceType: LoadBalancer }
+    asserts:
+      - equal: { path: spec.type, value: LoadBalancer }
+        template: templates/service-api.yaml
+      - lengthEqual: { path: spec.ports, count: 1 }
+        template: templates/service-api.yaml
+      - equal: { path: 'spec.ports[0].port', value: 8080 }
+        template: templates/service-api.yaml
+      - lengthEqual: { path: spec.ports, count: 1 }
+        template: templates/service-app.yaml
+      - equal: { path: 'spec.ports[0].port', value: 3000 }
+        template: templates/service-app.yaml
+
+  - it: puts the metrics ports on Services of their own, always ClusterIP
+    set: { serviceType: LoadBalancer }
+    asserts:
+      - equal: { path: metadata.name, value: wk-windkraft-api-metrics }
+        template: templates/service-api-metrics.yaml
+      - equal: { path: spec.type, value: ClusterIP }
+        template: templates/service-api-metrics.yaml
+      - equal: { path: 'spec.ports[0].port', value: 9090 }
+        template: templates/service-api-metrics.yaml
+      - equal: { path: 'spec.ports[0].name', value: metrics }
+        template: templates/service-api-metrics.yaml
+      - equal: { path: spec.type, value: ClusterIP }
+        template: templates/service-app-metrics.yaml
+      - equal: { path: 'spec.ports[0].port', value: 9091 }
+        template: templates/service-app-metrics.yaml
