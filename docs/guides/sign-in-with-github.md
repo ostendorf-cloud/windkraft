@@ -12,7 +12,7 @@ You need no GitHub App. `task dev` and `task up` start a stand-in for GitHub tha
 2. Open `http://localhost:8080/api/v1/auth/github/login` in the browser. The stand-in approves at once and sends you to the web app at `http://localhost:3000`.
 3. Open `http://localhost:8080/api/v1/me`. It shows the user `octocat`.
 
-The settings are in `compose.yaml` and `Taskfile.yaml`. The stand-in signs in as `octocat`. To use another login, set `GITHUBSTUB_LOGIN` for the `github-stub` service and the same value in `WINDKRAFT_ALLOWED_LOGINS`.
+The settings are in `compose.yaml` and `Taskfile.yaml`. The stand-in listens on `127.0.0.1:8081` by default, needs `GITHUBSTUB_REDIRECT_URI`, and signs in as `octocat`. To use another login, set `GITHUBSTUB_LOGIN` for the `github-stub` service and the same value in `WINDKRAFT_ALLOWED_LOGINS`.
 
 The local setup uses plain `http`. Browsers only accept the `__Host-` cookie prefix and the `Secure` flag over `https`, so the local setup sets `WINDKRAFT_INSECURE_COOKIES=true`. The server accepts that only when every allowed origin and the public API URL are loopback addresses. Use `localhost` for both the web app and the API: `localhost` and `127.0.0.1` count as different sites for the cookie.
 
@@ -48,14 +48,15 @@ On Kubernetes use a Secret mounted as a file. In both cases the server reads the
 |---|---|
 | `WINDKRAFT_GITHUB_CLIENT_ID` | the Client ID from step 1 |
 | `WINDKRAFT_GITHUB_CLIENT_SECRET_FILE` | `/etc/windkraft/github-client-secret` |
-| `WINDKRAFT_ALLOWED_LOGINS` | `your-github-login` (a comma separated list, case does not matter) |
+| `WINDKRAFT_ALLOWED_GITHUB_IDS` | your numeric GitHub ID, from `https://api.github.com/users/your-github-login`. IDs are the safer form: an ID never changes, a login can be renamed and taken by someone else |
+| `WINDKRAFT_ALLOWED_LOGINS` | `your-github-login` (a comma separated list, case does not matter). Use it instead of the IDs or next to them. A login is pinned to the account that signs in under it first |
 | `WINDKRAFT_PUBLIC_API_URL` | `https://api.example.com` |
 | `WINDKRAFT_ALLOWED_ORIGINS` | `https://app.example.com` |
 | `WINDKRAFT_ALLOWED_HOSTS` | `api.example.com` |
 
 The first origin in `WINDKRAFT_ALLOWED_ORIGINS` is where the API sends the browser after the sign-in. The server refuses to start without the client ID, the secret, a login on the list and the public URL. Optional settings such as the session lifetime are in the [configuration reference](../reference/configuration.md).
 
-Behind a proxy, set `WINDKRAFT_CLIENT_IP_HEADER` to the header your proxy fills with the client address, for example `CF-Connecting-IP`. Otherwise the limit on the login routes counts the proxy as one client.
+Behind a proxy, set `WINDKRAFT_CLIENT_IP_HEADER` to the header your proxy fills with the client address, for example `CF-Connecting-IP`, and only when the server is reachable through that proxy alone. Without it the limit on the login routes counts the proxy as one client, so one flood blocks the sign-in for everyone.
 
 ### 4. Check
 
@@ -71,4 +72,4 @@ If the web app opens with `?error=<code>`:
 
 ## Sessions
 
-A session lasts 30 days and ends after 7 days without use. Signing out deletes it on the server. Removing a login from `WINDKRAFT_ALLOWED_LOGINS` ends its session at the next request.
+A session lasts 30 days and ends after 7 days without use. Signing out deletes it on the server. Removing a person from both lists ends the session at the next request.
