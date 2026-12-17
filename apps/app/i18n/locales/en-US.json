@@ -18,7 +18,9 @@
   },
   "preferences": {
     "language": "Language",
-    "theme": "Theme"
+    "theme": "Colour mode",
+    "languageNow": "Language: {name}",
+    "colorModeNow": "Colour mode: {mode}. Switch to {next}."
   },
   "theme": {
     "system": "System",
@@ -411,6 +413,10 @@
           "hint": "Choose the project that gets a new task when an agent would like a new or better skill, for example one for a test setup it had to work out on its own. With no project, the idea stays a comment on the task."
         }
       }
+    },
+    "appearance": {
+      "title": "Appearance",
+      "text": "Choose the language and the colour mode of the app. Both are remembered in this browser, and the account menu in the sidebar offers the same two choices."
     }
   },
   "a11y": {
