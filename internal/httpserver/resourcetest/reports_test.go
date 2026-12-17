@@ -169,7 +169,7 @@ func TestRunFinishedUsageLimitPausesTheAccount(t *testing.T) {
 	}
 	var account string
 	var paused time.Time
-	if err := e.pool.QueryRow(t.Context(), "SELECT account, paused_until FROM limit_pauses WHERE agent_type = 'claude'").Scan(&account, &paused); err != nil || account != "personal" || !paused.Equal(until) {
+	if err := e.pool.QueryRow(t.Context(), "SELECT account, paused_until FROM limit_pauses WHERE agent_type = 'claude'").Scan(&account, &paused); err != nil || account != "personal" || paused.Sub(until).Abs() > time.Millisecond { // The database keeps microseconds.
 		t.Errorf("pause = %s until %v, %v (runner %v)", account, paused, err, runner)
 	}
 	// The pause holds the next run back and does not count as a failure.
@@ -186,7 +186,7 @@ func TestRunFinishedUsageLimitPausesTheAccount(t *testing.T) {
 	if err := e.run(engine.RunFinished{UsageLimit: true}, e.hub.lastStart(t).RunID); err != nil {
 		t.Fatalf("RunFinished: %v", err)
 	}
-	if err := e.pool.QueryRow(t.Context(), "SELECT paused_until FROM limit_pauses WHERE account = 'personal'").Scan(&paused); err != nil || !paused.Equal(e.clock.Now().Add(time.Hour)) {
+	if err := e.pool.QueryRow(t.Context(), "SELECT paused_until FROM limit_pauses WHERE account = 'personal'").Scan(&paused); err != nil || paused.Sub(e.clock.Now().Add(time.Hour)).Abs() > time.Millisecond {
 		t.Errorf("default pause until %v, %v", paused, err)
 	}
 	if st := e.getTask(task.Id).State; st != gen.TaskState("active") {

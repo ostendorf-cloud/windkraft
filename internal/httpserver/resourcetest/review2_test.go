@@ -165,7 +165,7 @@ func TestDeadlinesOfRunsAndChecks(t *testing.T) {
 	}
 	first := e.hub.lastStart(t).RunID
 	// The run was made now: the deadline counts on the clock of the database.
-	e.exec("UPDATE runs SET created_at = now() - make_interval(secs => $1::int)", int32((engine.StartingTimeout + time.Minute)/time.Second))
+	e.exec("UPDATE runs SET created_at = now() - make_interval(secs => $1::int)", int32((engine.StartingTimeout+time.Minute)/time.Second))
 	if err := e.svc.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}
