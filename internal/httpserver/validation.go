@@ -208,11 +208,6 @@ func forbidUnknownProperties(spec *openapi3.T) {
 			walk(p)
 		}
 		walk(s.Items)
-		for _, group := range [][]*openapi3.SchemaRef{s.AllOf, s.OneOf, s.AnyOf} {
-			for _, part := range group {
-				walk(part)
-			}
-		}
 	}
 	for _, item := range spec.Paths.Map() {
 		for _, op := range item.Operations() {

@@ -3,7 +3,6 @@
 package workflow
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -40,9 +39,9 @@ func Load(raw []byte) ([]gen.Step, error) {
 	var steps []gen.Step
 	switch doc.Shape {
 	case CurrentShape:
-		dec := json.NewDecoder(bytes.NewReader(doc.Steps))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&steps); err != nil {
+		// Lenient: a field this program does not know is ignored, so a newer
+		// program can add one without breaking an older reader.
+		if err := json.Unmarshal(doc.Steps, &steps); err != nil {
 			return nil, fmt.Errorf("read steps of shape %d: %w", doc.Shape, err)
 		}
 	default:

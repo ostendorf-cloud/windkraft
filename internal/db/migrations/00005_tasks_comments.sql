@@ -57,8 +57,10 @@ CREATE INDEX tasks_parent_task_id_idx ON tasks (parent_task_id);
 CREATE INDEX tasks_state_idx ON tasks (state, id DESC);
 -- The scheduler picks from the tasks that wait for a slot.
 CREATE INDEX tasks_waiting_idx ON tasks (priority_rank, created_at, id) WHERE state = 'active' AND step_status = 'waiting';
--- The inbox lists what needs a person.
+-- The inbox lists what needs a person: tasks that need attention, and tasks
+-- that wait on a human step.
 CREATE INDEX tasks_inbox_idx ON tasks (priority_rank, attention_at) WHERE state = 'needs_attention';
+CREATE INDEX tasks_inbox_human_idx ON tasks (priority_rank, step_entered_at) WHERE state = 'active' AND step_status = 'waiting_for_person';
 
 -- How often a task entered a step, and how often a run of it failed.
 CREATE TABLE task_step_counters (

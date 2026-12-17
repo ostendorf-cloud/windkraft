@@ -11,7 +11,7 @@ You judge a task that an agent created. A person has not seen it yet. Your judge
 
 ## Outcome
 
-- `judged`: always. You only give the judgement. A person approves or rejects the task in the next step.
+- `judged`: whenever you could judge. You only give the judgement. A person approves or rejects the task in the next step.
 
 ## Limits
 

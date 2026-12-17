@@ -110,7 +110,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	if err := workflow.EnsureDefaults(ctx, pool, logger); err != nil {
 		return fmt.Errorf("create the defaults: %w", err)
 	}
-	resources, err := httpserver.NewAPI(pool, authService)
+	resources, err := httpserver.NewAPI(pool, authService, logger)
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)
 	}

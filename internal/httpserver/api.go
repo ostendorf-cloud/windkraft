@@ -4,6 +4,7 @@ package httpserver
 
 import (
 	"fmt"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -40,8 +41,8 @@ type API struct {
 var _ gen.StrictServerInterface = (*API)(nil)
 
 // NewAPI builds the handlers of every domain on a database pool.
-func NewAPI(pool *pgxpool.Pool, authService *auth.Service) (*API, error) {
-	workflows, err := workflow.NewHandlers(pool)
+func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger) (*API, error) {
+	workflows, err := workflow.NewHandlers(pool, logger)
 	if err != nil {
 		return nil, fmt.Errorf("build workflow handlers: %w", err)
 	}

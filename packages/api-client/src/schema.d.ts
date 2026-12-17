@@ -1669,7 +1669,7 @@ export interface components {
          */
         AgentResult: {
             /**
-             * @description One of the outcome keys of the step.
+             * @description One of the outcome keys of the step, or `blocked`.
              * @example changes_requested
              */
             outcome: string;

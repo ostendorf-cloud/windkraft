@@ -283,7 +283,6 @@ func TestLoadRefuses(t *testing.T) {
 		"a bare array":            `[]`,
 		"a newer shape":           `{"shape":99,"steps":[]}`,
 		"no shape":                `{"steps":[]}`,
-		"an unknown field":        `{"shape":1,"steps":[{"key":"a","name":"A","type":"queue","outcomes":[{"key":"go","to":"next"}],"bogus":1}]}`,
 		"a damaged structure":     `{"shape":1,"steps":[{"key":"a","name":"A","type":"queue","outcomes":[{"key":"go","to":"ghost"}]}]}`,
 		"steps of the wrong type": `{"shape":1,"steps":"x"}`,
 	}
@@ -294,5 +293,15 @@ func TestLoadRefuses(t *testing.T) {
 				t.Error("Load accepted the document")
 			}
 		})
+	}
+}
+
+func TestLoadIgnoresUnknownFields(t *testing.T) {
+	t.Parallel()
+
+	raw := `{"shape":1,"later":true,"steps":[{"key":"a","name":"A","type":"queue","outcomes":[{"key":"go","to":"next"}],"added_later":1}]}`
+	steps, err := workflow.Load([]byte(raw))
+	if err != nil || len(steps) != 1 || steps[0].Key != "a" {
+		t.Errorf("Load = %+v, %v", steps, err)
 	}
 }

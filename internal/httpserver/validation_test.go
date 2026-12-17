@@ -161,3 +161,19 @@ func TestValidationAppliesToEveryServedRequest(t *testing.T) {
 		t.Errorf("log of a validation failure:\n%s", out)
 	}
 }
+
+func TestUnknownFieldOfAJSONBodyIsNamed(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHandler(t, nil)
+	header := map[string]string{"Origin": testOrigin, "Content-Type": "application/json"}
+
+	body := `{"name":"x","repository_url":"https://github.com/example/repo","workflow_id":"0190a000-0000-7000-8000-000000000000","nme":1}`
+	rec := do(h, http.MethodPost, "/api/v1/projects", strings.NewReader(body), header)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	p := decodeProblem(t, rec)
+	if p.Errors == nil || len(*p.Errors) != 1 || (*p.Errors)[0].Field != "nme" || (*p.Errors)[0].Code != gen.InvalidFormat {
+		t.Errorf("errors = %+v", p.Errors)
+	}
+}

@@ -279,3 +279,25 @@ func TestWorkflowPagination(t *testing.T) {
 		t.Errorf("pages = %d, names = %v", count, names)
 	}
 }
+
+func TestListSkipsAnUnreadableWorkflow(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.profile("claude-sonnet")
+	e.workflow("good", "claude-sonnet", "a")
+	// A document that passes the database checks but not the structure rules.
+	e.exec(`INSERT INTO workflows (name, document) VALUES ('damaged', '{"shape":1,"steps":[{"key":"a","name":"A","type":"queue","outcomes":[{"key":"go","to":"ghost"}]}]}')`)
+	e.workflow("later", "claude-sonnet", "a")
+
+	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
+	var names []string
+	for _, w := range list.Items {
+		names = append(names, w.Name)
+	}
+	if !slices.Equal(names, []string{"good", "later"}) {
+		t.Errorf("names = %v", names)
+	}
+	if !strings.Contains(e.logs.String(), "skip an unreadable workflow") {
+		t.Error("the skipped workflow is not logged")
+	}
+}

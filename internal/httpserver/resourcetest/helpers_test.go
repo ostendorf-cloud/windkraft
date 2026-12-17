@@ -53,13 +53,14 @@ func newEnv(t *testing.T) *env {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	api, err := httpserver.NewAPI(pool, nil)
+	logs := &bytes.Buffer{}
+	logger := slog.New(slog.NewJSONHandler(logs, nil))
+	api, err := httpserver.NewAPI(pool, nil, logger)
 	if err != nil {
 		t.Fatalf("NewAPI: %v", err)
 	}
-	logs := &bytes.Buffer{}
 	h, err := httpserver.New(httpserver.Options{
-		Logger:         slog.New(slog.NewJSONHandler(logs, nil)),
+		Logger:         logger,
 		Metrics:        httpserver.NewMetrics(),
 		Database:       pool,
 		AllowedOrigins: []string{origin},

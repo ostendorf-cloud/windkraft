@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,11 +25,12 @@ const maxImportBytes = 262144
 // Handlers implements the workflow operations of the contract.
 type Handlers struct {
 	pool   *pgxpool.Pool
+	logger *slog.Logger
 	schema *openapi3.SchemaRef
 }
 
 // NewHandlers returns the handlers on a pool.
-func NewHandlers(pool *pgxpool.Pool) (*Handlers, error) {
+func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger) (*Handlers, error) {
 	spec, err := gen.GetSpec()
 	if err != nil {
 		return nil, fmt.Errorf("load the contract: %w", err)
@@ -37,7 +39,7 @@ func NewHandlers(pool *pgxpool.Pool) (*Handlers, error) {
 	if schema == nil {
 		return nil, fmt.Errorf("the contract has no schema WorkflowWrite")
 	}
-	return &Handlers{pool: pool, schema: schema}, nil
+	return &Handlers{pool: pool, logger: logger, schema: schema}, nil
 }
 
 func toAPI(w sqlcgen.Workflow) (gen.Workflow, error) {
@@ -84,7 +86,9 @@ func (h *Handlers) ListWorkflows(ctx context.Context, req gen.ListWorkflowsReque
 	for _, r := range rows {
 		w, err := toAPI(r)
 		if err != nil {
-			return nil, err
+			// One unreadable document must not hide the others.
+			h.logger.ErrorContext(ctx, "skip an unreadable workflow", "workflow_id", r.ID, "error", err)
+			continue
 		}
 		items = append(items, w)
 	}
