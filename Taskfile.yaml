@@ -8,6 +8,12 @@ tasks:
       - check:commits
       - check:scripts-lint
       - check:scripts-test
+      - check:api-lint
+
+  check:api-lint:
+    desc: Lint of the OpenAPI file
+    cmds:
+      - vacuum lint --no-banner --details --ruleset api/vacuum.yaml api/openapi.yaml
 
   check:commits:
     desc: Commit messages of a range, by default origin/main to HEAD
