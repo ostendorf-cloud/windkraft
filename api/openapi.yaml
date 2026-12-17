@@ -106,10 +106,9 @@ info:
     agent step may define an outcome with that key. It is how an agent says
     that it cannot go on and a person must act. The task moves to
     `needs_attention` with the reason `agent_blocked`, and the comment of the
-    result becomes `attention_detail` and the result comment on the task. The
-    `description`, `questions`, `new_tasks`, `suggestions` and
-    `pull_request_url` of such a result are ignored. The run counts as
-    succeeded and is not repeated.
+    result becomes `attention_detail` and the result comment on the task. Every
+    other field of such a result is ignored, and need not be valid. The run
+    counts as succeeded and is not repeated.
 
     A check on a task without a pull request moves it to `needs_attention`
     with the reason `check_error`.
@@ -136,7 +135,9 @@ info:
     each step starts a fresh session there.
 
     A usage limit pauses the agent type for every runner with the same
-    `account` until the reset time.
+    `account` until the reset time, at most 7 days from now. A later pause never
+    shortens a longer one. Resuming the scheduler clears the pauses that have
+    ended and no other.
 
     ## Terminal
 
@@ -2271,7 +2272,10 @@ components:
           type: string
           nullable: true
           maxLength: 4000
-          description: Why the runner could not start or run the agent.
+          description: >-
+            Why the runner could not start or run the agent. A frame with an
+            `error` and no result is the failure `runner_error`. A result in the
+            frame counts whatever the error or the exit code say.
     RunnerFinishedAck:
       type: object
       required: [type, run_id]

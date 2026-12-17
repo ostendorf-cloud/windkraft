@@ -5,6 +5,7 @@ package resourcetest
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,7 +48,7 @@ func TestSchedulerStartsRunsInTheOrderOfTheContract(t *testing.T) {
 	e.exec(`WITH s AS (
 			INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
 			SELECT $1, 'build', 'Build', id, 'claude-sonnet', 'claude', 'sonnet', '{}' FROM runners LIMIT 1 RETURNING id)
-		INSERT INTO runs (session_id, attempt, state, ended_at) SELECT id, 1, 'succeeded', now() FROM s`, c.Id)
+		INSERT INTO runs (session_id, attempt, state, started_at, ended_at) SELECT id, 1, 'succeeded', now(), now() FROM s`, c.Id)
 
 	e.tick()
 	// Three slots: the urgent task, the one that ran before, the oldest normal one.
@@ -197,8 +198,9 @@ func TestStartFrameThatCannotBeSentCountsNoFailure(t *testing.T) {
 	if st, status := e.state(task.Id); st != "active" || status != "running" {
 		t.Errorf("after the runner came back: %s/%s", st, status)
 	}
-	if !e.hub.lastStart(t).Resume {
-		t.Error("the session is resumed after earlier attempts")
+	// No earlier run ever started on the runner: the session is not resumed.
+	if last := e.hub.lastStart(t); last.Resume || strings.Contains(last.Brief, "earlier session") {
+		t.Errorf("the start after unsent starts resumes a session: resume=%v", last.Resume)
 	}
 }
 

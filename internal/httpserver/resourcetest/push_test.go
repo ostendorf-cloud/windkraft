@@ -51,6 +51,20 @@ func (p *pushService) count() int {
 	return len(p.requests)
 }
 
+// waitCount waits until the worker has made n requests. It fails when it makes
+// more, after a short wait.
+func (p *pushService) waitCount(t *testing.T, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for p.count() < n && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := p.count(); got != n {
+		t.Fatalf("pushes = %d, want %d", got, n)
+	}
+}
+
 // subscription makes the keys a browser would send.
 func subscriptionKeys(t *testing.T) (p256dh, auth string) {
 	t.Helper()
@@ -141,9 +155,7 @@ func TestPushForANewInboxItemAndExpiredSubscriptions(t *testing.T) {
 	// A task that waits on a person is a new inbox item.
 	task := e.started(project.Id)
 	e.outcome(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
-	if service.count() != 1 {
-		t.Fatalf("pushes = %d, want 1", service.count())
-	}
+	service.waitCount(t, 1)
 	req := service.requests[0]
 	if req.Method != http.MethodPost || !strings.HasPrefix(req.Header.Get("Authorization"), "vapid ") ||
 		req.Header.Get("Content-Encoding") != "aes128gcm" || req.Header.Get("TTL") == "" {
@@ -152,9 +164,7 @@ func TestPushForANewInboxItemAndExpiredSubscriptions(t *testing.T) {
 
 	// A change that is no new item sends nothing.
 	e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "hi"})
-	if service.count() != 1 {
-		t.Errorf("pushes = %d", service.count())
-	}
+	service.waitCount(t, 1)
 
 	// The push service says the subscription is gone: it is removed.
 	service.mu.Lock()
@@ -162,9 +172,7 @@ func TestPushForANewInboxItemAndExpiredSubscriptions(t *testing.T) {
 	service.mu.Unlock()
 	second := e.started(project.Id)
 	e.outcome(second.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
-	if service.count() != 2 {
-		t.Fatalf("pushes = %d, want 2", service.count())
-	}
+	service.waitCount(t, 2)
 	var n int
 	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM push_subscriptions").Scan(&n); err != nil || n != 0 {
 		t.Errorf("expired subscriptions left: %d, %v", n, err)
@@ -172,9 +180,7 @@ func TestPushForANewInboxItemAndExpiredSubscriptions(t *testing.T) {
 	// And no more pushes follow.
 	third := e.started(project.Id)
 	e.outcome(third.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
-	if service.count() != 2 {
-		t.Errorf("pushes = %d after the subscription ended", service.count())
-	}
+	service.waitCount(t, 2)
 }
 
 func TestPushRefusedByTheServiceKeepsTheSubscription(t *testing.T) {
@@ -187,6 +193,7 @@ func TestPushRefusedByTheServiceKeepsTheSubscription(t *testing.T) {
 
 	task := e.started(project.Id)
 	e.outcome(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
+	service.waitCount(t, 1)
 	var n int
 	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM push_subscriptions").Scan(&n); err != nil || n != 1 {
 		t.Errorf("subscriptions = %d, %v", n, err)

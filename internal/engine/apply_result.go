@@ -44,7 +44,13 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 	cmd := Command{Kind: CmdOutcome, Outcome: res.Outcome, Comment: res.Comment, RunID: &runID}
 
 	if res.Outcome != workflow.BlockedOutcome {
-		cmd.PullRequestURL = res.PullRequestUrl
+		if res.PullRequestUrl != nil {
+			// Stored in its canonical form, built from the parsed parts.
+			if pr, err := ParsePullRequestURL(*res.PullRequestUrl); err == nil {
+				u := pr.URL()
+				cmd.PullRequestURL = &u
+			}
+		}
 		if res.Questions != nil {
 			cmd.Questions = *res.Questions
 		}
@@ -161,6 +167,10 @@ func (r *ReportsHandler) note(ctx context.Context, tx *Tx, task sqlcgen.Task, st
 // backlog unless the workflow of the project has a triage approval.
 func (r *ReportsHandler) createAgentTask(ctx context.Context, tx *Tx, project, parent uuid.UUID, title, description, priority string, target *string) (sqlcgen.Task, error) {
 	q := tx.Queries()
+	// The share lock keeps the project from being archived while the task is made.
+	if _, err := q.GetProjectForShareTask(ctx, project); err != nil {
+		return sqlcgen.Task{}, fmt.Errorf("lock project: %w", err)
+	}
 	p, err := q.GetProject(ctx, project)
 	if err != nil {
 		return sqlcgen.Task{}, fmt.Errorf("load project: %w", err)

@@ -30,6 +30,17 @@ const (
 	// when the agent names no reset time.
 	DefaultLimitPause = time.Hour
 
+	// MaxLimitPause caps a pause after a usage limit.
+	MaxLimitPause = 7 * 24 * time.Hour
+	// StartingTimeout is how long a run may stay in starting before it is lost.
+	StartingTimeout = 5 * time.Minute
+	// CheckMargin is added to the timeout of a check before the server gives up on it.
+	CheckMargin = 2 * time.Minute
+
+	// tickLockKey is the advisory lock that lets one tick run at a time, over
+	// every server process that shares the database.
+	tickLockKey = 0x57494e44
+
 	terminalCols = 200
 	terminalRows = 50
 	batch        = 500
@@ -84,6 +95,23 @@ type tick struct {
 // that are gone and, unless the scheduler is paused, starts tasks, runs and
 // checks.
 func (s *Service) Tick(ctx context.Context) error {
+	// One tick at a time: a second server process or an overlapping call skips.
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire a connection for the tick: %w", err)
+	}
+	defer conn.Release()
+	var locked bool
+	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", int64(tickLockKey)).Scan(&locked); err != nil {
+		return fmt.Errorf("lock the tick: %w", err)
+	}
+	if !locked {
+		return nil
+	}
+	defer func() {
+		_, _ = conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", int64(tickLockKey))
+	}()
+
 	t := &tick{s: s, now: s.now(), steps: map[uuid.UUID][]gen.Step{}, allowed: map[uuid.UUID][]uuid.UUID{}, types: map[string]string{}}
 	q := sqlcgen.New(s.pool)
 
@@ -95,6 +123,9 @@ func (s *Service) Tick(ctx context.Context) error {
 		return errors.Join(append(errs, err)...)
 	}
 	if err := t.goneRunners(ctx, q); err != nil {
+		errs = append(errs, err)
+	}
+	if err := t.deadlines(ctx, q); err != nil {
 		errs = append(errs, err)
 	}
 
@@ -211,8 +242,17 @@ func (t *tick) stepsOf(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) ([
 // goneRunners deals with runners that stayed away for 15 minutes and with
 // runners that are disabled.
 func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
+	// The absence counts from the later of the last sight and the start of this
+	// process, so a long outage of the server loses no run on the first tick.
 	gone := func(r *runnerState) bool {
-		return !r.connected && r.lastSeen != nil && t.now.Sub(*r.lastSeen) >= RunnerGoneAfter
+		if r.connected || r.lastSeen == nil {
+			return false
+		}
+		since := *r.lastSeen
+		if t.s.startedAt.After(since) {
+			since = t.s.startedAt
+		}
+		return t.now.Sub(since) >= RunnerGoneAfter
 	}
 	var errs []error
 
@@ -243,6 +283,32 @@ func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
 					errs = append(errs, fmt.Errorf("move task %s: %w", id, err))
 				}
 			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// deadlines ends what the runners did not answer in time: a run that stayed in
+// starting counts as a failed run, and a check that passed its timeout with a
+// margin ends as timed out.
+func (t *tick) deadlines(ctx context.Context, q *sqlcgen.Queries) error {
+	var errs []error
+	runs, err := q.ListStaleStartingRuns(ctx, sqlcgen.ListStaleStartingRunsParams{Before: t.now.Add(-StartingTimeout), PageSize: batch})
+	if err != nil {
+		return fmt.Errorf("list stale runs: %w", err)
+	}
+	for _, id := range runs {
+		if err := t.s.LoseRun(ctx, id, "The runner did not start the run in time.", false); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	checks, err := q.ListOverdueChecks(ctx, sqlcgen.ListOverdueChecksParams{MarginSeconds: int32(CheckMargin / time.Second), Now: t.now, PageSize: batch})
+	if err != nil {
+		return errors.Join(append(errs, fmt.Errorf("list overdue checks: %w", err))...)
+	}
+	for _, id := range checks {
+		if err := t.s.Reports().CheckFinished(ctx, id, "timeout", "The runner did not answer the check in time."); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
@@ -307,17 +373,48 @@ func (t *tick) startNew(ctx context.Context, q *sqlcgen.Queries) error {
 // placeWaiting walks the waiting tasks in the order of the contract: priority,
 // then tasks that already ran, then age. It starts runs and releases queues.
 func (t *tick) placeWaiting(ctx context.Context, q *sqlcgen.Queries) error {
-	rows, err := q.ListWaitingTasks(ctx, batch)
-	if err != nil {
-		return fmt.Errorf("list waiting tasks: %w", err)
-	}
 	var errs []error
-	for _, w := range rows {
-		if err := t.place(ctx, q, w); err != nil {
-			errs = append(errs, err)
+	cursor := sqlcgen.ListWaitingTasksParams{
+		AfterRank: -1, AfterNotRan: false, AfterCreated: time.Time{}, AfterID: uuid.Nil, PageSize: batch,
+	}
+	// Page on until the list ends or no runner has a free slot: tasks that
+	// cannot be placed now must not hide the ones behind them.
+	for range maxPages {
+		rows, err := q.ListWaitingTasks(ctx, cursor)
+		if err != nil {
+			return errors.Join(append(errs, fmt.Errorf("list waiting tasks: %w", err))...)
 		}
+		for _, w := range rows {
+			if err := t.place(ctx, q, w); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if len(rows) < batch || !t.anyFree() {
+			break
+		}
+		last := rows[len(rows)-1]
+		rank := int16(0)
+		if last.PriorityRank != nil {
+			rank = *last.PriorityRank
+		}
+		cursor.AfterRank, cursor.AfterNotRan, cursor.AfterCreated, cursor.AfterID = rank, last.NotRan, last.CreatedAt, last.ID
 	}
 	return errors.Join(errs...)
+}
+
+// maxPages bounds the pages of the waiting list one tick reads.
+const maxPages = 20
+
+// anyFree reports whether any runner has a free slot of any type now.
+func (t *tick) anyFree() bool {
+	for _, r := range t.runners {
+		for ty := range r.slots {
+			if t.free(r, ty) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (t *tick) allowedRunners(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID) ([]uuid.UUID, error) {
@@ -402,8 +499,11 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 			return nil
 		}
 		agentType, ok, err := t.agentTypeOf(ctx, q, step.Agent.AgentProfile)
-		if err != nil || !ok {
-			return err // A missing profile is a mistake of the workflow: the task waits.
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return t.s.profileMissing(ctx, w.ID, step.Agent.AgentProfile)
 		}
 		r, err := t.choose(ctx, q, w, agentType)
 		if err != nil || r == nil {
@@ -434,8 +534,12 @@ func (t *tick) release(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWa
 		return err
 	}
 	agentType, ok, err := t.agentTypeOf(ctx, q, steps[nextIdx].Agent.AgentProfile)
-	if err != nil || !ok {
+	if err != nil {
 		return err
+	}
+	if !ok {
+		// The task would enter a step it cannot run: it needs attention now.
+		return t.s.profileMissing(ctx, w.ID, steps[nextIdx].Agent.AgentProfile)
 	}
 	r, err := t.choose(ctx, q, w, agentType)
 	if err != nil || r == nil {
@@ -464,8 +568,8 @@ func (t *tick) sendChecks(ctx context.Context, q *sqlcgen.Queries) error {
 	}
 	var errs []error
 	for _, c := range rows {
-		if r := t.runners[c.RunnerID]; r == nil || !r.connected {
-			continue
+		if r := t.runners[c.RunnerID]; r == nil || !r.connected || !r.enabled {
+			continue // A disabled runner takes no new check.
 		}
 		start := CheckStart{
 			CheckID: c.ID, TaskID: c.TaskID, Action: c.Action, RepositoryURL: c.RepositoryUrl,
@@ -482,6 +586,18 @@ func (t *tick) sendChecks(ctx context.Context, q *sqlcgen.Queries) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// profileMissing moves a task whose step names an agent profile that does not
+// exist to needs attention, with the name as the detail.
+func (s *Service) profileMissing(ctx context.Context, taskID uuid.UUID, profile string) error {
+	_, err := s.Apply(ctx, taskID, Command{
+		Kind: CmdAttention, Reason: ReasonStepMissing, Detail: fmt.Sprintf("The agent profile %q does not exist.", profile),
+	})
+	if err != nil && !isInvalidState(err) {
+		return fmt.Errorf("move task %s: %w", taskID, err)
+	}
+	return nil
 }
 
 func deref(s *string) string {

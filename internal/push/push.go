@@ -50,12 +50,25 @@ type Service struct {
 	subject string
 	logger  *slog.Logger
 	client  webpush.HTTPClient
+
+	// queue hands the items to one worker, so no caller waits for a push service.
+	queue    chan uuid.UUID
+	startMu  sync.Once
+	closed   chan struct{}
+	done     chan struct{}
+	dropOnce sync.Once
 }
+
+// queueSize bounds the inbox items that wait for the worker.
+const queueSize = 256
 
 // New returns a service. A service without keys is off: it sends nothing and
 // answers the config endpoint with an empty key.
 func New(o Options) *Service {
-	s := &Service{pool: o.Pool, public: o.PublicKey, private: o.PrivateKey, subject: o.Subject, logger: o.Logger, client: o.Client}
+	s := &Service{
+		pool: o.Pool, public: o.PublicKey, private: o.PrivateKey, subject: o.Subject, logger: o.Logger, client: o.Client,
+		queue: make(chan uuid.UUID, queueSize), closed: make(chan struct{}), done: make(chan struct{}),
+	}
 	if s.logger == nil {
 		s.logger = slog.Default()
 	}
@@ -79,8 +92,7 @@ func safeClient() *http.Client {
 				return err
 			}
 			ip := net.ParseIP(host)
-			if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
-				ip.IsUnspecified() || ip.IsMulticast() {
+			if !publicAddress(ip) {
 				return errors.New("the address is not public")
 			}
 			return nil
@@ -91,6 +103,38 @@ func safeClient() *http.Client {
 		Transport:     &http.Transport{DialContext: dialer.DialContext, MaxIdleConns: 4, IdleConnTimeout: 30 * time.Second},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+}
+
+// notPublic are the ranges the standard library does not call private but the
+// server must not reach: shared address space (RFC 6598), the NAT64 prefix
+// and the translated prefix of the same.
+var notPublic = []*net.IPNet{
+	mustCIDR("100.64.0.0/10"),
+	mustCIDR("64:ff9b::/96"),
+	mustCIDR("64:ff9b:1::/48"),
+	mustCIDR("2002::/16"),
+}
+
+func mustCIDR(s string) *net.IPNet {
+	_, n, err := net.ParseCIDR(s)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+// publicAddress reports whether an address is one the server may call.
+func publicAddress(ip net.IP) bool {
+	if ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() {
+		return false
+	}
+	for _, n := range notPublic {
+		if n.Contains(ip) {
+			return false
+		}
+	}
+	return true
 }
 
 // GetPushConfig returns the VAPID public key, or an empty key when push is off.
@@ -135,12 +179,57 @@ var _ engine.Notifier = (*Service)(nil)
 // maxParallel bounds the pushes of one inbox item.
 const maxParallel = 8
 
-// InboxItem sends the push message of a new inbox item to every subscription.
-// A subscription the push service reports as gone (404 or 410) is removed.
+// InboxItem queues the push message of a new inbox item. It never waits for a
+// push service: a worker sends the messages. A full queue drops the item and
+// logs it once.
 func (s *Service) InboxItem(ctx context.Context, taskID uuid.UUID) {
 	if !s.Enabled() {
 		return
 	}
+	s.startMu.Do(func() { go s.work() }) //nolint:contextcheck // The worker belongs to the service, not to the caller.
+	select {
+	case <-s.closed:
+	case s.queue <- taskID:
+	default:
+		s.dropOnce.Do(func() {
+			s.logger.WarnContext(ctx, "push: the queue is full, messages are dropped", "queue_size", queueSize)
+		})
+	}
+}
+
+// Close stops the worker after the items that wait were sent, or after the
+// context ends. Nothing is queued after it.
+func (s *Service) Close(ctx context.Context) {
+	select {
+	case <-s.closed:
+		return
+	default:
+		close(s.closed)
+	}
+	s.startMu.Do(func() { close(s.done) }) // No worker ever ran.
+	select {
+	case <-s.done:
+	case <-ctx.Done():
+	}
+}
+
+func (s *Service) work() {
+	defer close(s.done)
+	for {
+		select {
+		case id := <-s.queue:
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			s.sendItem(ctx, id)
+			cancel()
+		case <-s.closed:
+			return
+		}
+	}
+}
+
+// sendItem sends the push message of a task to every subscription. A
+// subscription the push service reports as gone (404 or 410) is removed.
+func (s *Service) sendItem(ctx context.Context, taskID uuid.UUID) {
 	q := sqlcgen.New(s.pool)
 	task, err := q.GetTask(ctx, taskID)
 	if err != nil {

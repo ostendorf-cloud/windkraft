@@ -15,14 +15,40 @@ WHERE r.state IN ('starting', 'running')
 GROUP BY s.runner_id, s.agent_type;
 
 -- name: ListWaitingTasks :many
-SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
-       EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS ran_before,
-       p.workflow_id
-FROM tasks t
-JOIN projects p ON p.id = t.project_id
-WHERE t.state = 'active' AND t.step_status = 'waiting'
-ORDER BY t.priority_rank, ran_before DESC, t.created_at, t.id
+-- A page of the waiting tasks in the order of the contract, after the task the
+-- cursor names. Tasks that ran before come first (not_ran is false for them).
+WITH w AS (
+    SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
+           NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
+           p.workflow_id
+    FROM tasks t
+    JOIN projects p ON p.id = t.project_id
+    WHERE t.state = 'active' AND t.step_status = 'waiting'
+)
+SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, workflow_id
+FROM w
+WHERE (priority_rank, not_ran, created_at, id) > (@after_rank::smallint, @after_not_ran::boolean, @after_created::timestamptz, @after_id::uuid)
+ORDER BY priority_rank, not_ran, created_at, id
 LIMIT @page_size::int;
+
+-- name: ListStaleStartingRuns :many
+SELECT id FROM runs
+WHERE state = 'starting' AND created_at < @before::timestamptz
+LIMIT @page_size::int;
+
+-- name: ListOverdueChecks :many
+SELECT id FROM checks
+WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => @margin_seconds::int) < @now::timestamptz
+LIMIT @page_size::int;
+
+-- name: EndSessionOfRunIfUnstarted :exec
+UPDATE sessions
+SET ended = true, updated_at = now()
+WHERE id = (SELECT session_id FROM runs WHERE runs.id = @run_id)
+  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.session_id = sessions.id AND r.started_at IS NOT NULL);
+
+-- name: EndSession :exec
+UPDATE sessions SET ended = true, updated_at = now() WHERE id = @id;
 
 -- name: ListPendingChecksToSend :many
 SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url
@@ -64,7 +90,7 @@ VALUES (@task_id, @step_key, @step_name, @runner_id, @agent_profile, @agent_type
 RETURNING id;
 
 -- name: NextAttempt :one
-SELECT (COALESCE(max(attempt), 0) + 1)::int AS attempt, count(*) AS runs
+SELECT (COALESCE(max(attempt), 0) + 1)::int AS attempt, (count(*) FILTER (WHERE started_at IS NOT NULL)) AS runs
 FROM runs
 WHERE session_id = @session_id;
 
@@ -114,7 +140,11 @@ SELECT paused_until FROM limit_pauses WHERE account = @account AND agent_type = 
 -- name: UpsertLimitPause :exec
 INSERT INTO limit_pauses (account, agent_type, paused_until)
 VALUES (@account, @agent_type, @paused_until)
-ON CONFLICT (account, agent_type) DO UPDATE SET paused_until = EXCLUDED.paused_until, updated_at = now();
+ON CONFLICT (account, agent_type) DO UPDATE
+SET paused_until = GREATEST(limit_pauses.paused_until, EXCLUDED.paused_until), updated_at = now();
+
+-- name: DeleteExpiredLimitPauses :exec
+DELETE FROM limit_pauses WHERE paused_until <= @now::timestamptz;
 
 -- name: GetRunnerAccount :one
 SELECT account FROM runners WHERE id = @id;

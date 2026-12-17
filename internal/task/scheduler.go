@@ -27,6 +27,13 @@ func (h *Handlers) UpdateScheduler(ctx context.Context, req gen.UpdateSchedulerR
 		if err := tx.Queries().SetSchedulerPaused(ctx, req.Body.Paused); err != nil {
 			return fmt.Errorf("store the pause: %w", err)
 		}
+		if !req.Body.Paused {
+			// Resuming clears the pauses that ended, and only those: a person
+			// cannot lift a usage limit that still holds.
+			if err := tx.Queries().DeleteExpiredLimitPauses(ctx, h.svc.Now()); err != nil {
+				return fmt.Errorf("clear expired pauses: %w", err)
+			}
+		}
 		tx.Publish(events.Event{Kind: events.KindScheduler})
 		tx.After(func(context.Context) { h.svc.Wake() })
 		return nil

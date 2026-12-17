@@ -4,9 +4,11 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/brief"
@@ -26,6 +28,7 @@ const defaultAgentTimeout = 3600
 func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step gen.Step) error {
 	var start RunStart
 	var runID uuid.UUID
+	var madeBinding bool
 	err := s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
@@ -35,12 +38,23 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		if row.State != StateActive || row.StepStatus == nil || *row.StepStatus != StatusWaiting || row.StepKey == nil || *row.StepKey != step.Key {
 			return errSkip // The task moved on while the tick ran.
 		}
+		madeBinding = row.RunnerID == nil
 		profile, err := q.GetAgentProfileByName(ctx, step.Agent.AgentProfile)
+		if db.IsNoRows(err) {
+			return &errProfileMissing{name: step.Agent.AgentProfile}
+		}
 		if err != nil {
 			return fmt.Errorf("load agent profile %s: %w", step.Agent.AgentProfile, err)
 		}
 
 		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: taskID, StepKey: step.Key})
+		if err == nil && session.RunnerID != runnerID {
+			// The session lives on another runner: its workspace is not here.
+			if err := q.EndSession(ctx, session.ID); err != nil {
+				return fmt.Errorf("end session: %w", err)
+			}
+			err = pgx.ErrNoRows
+		}
 		var sessionID uuid.UUID
 		existing := false
 		switch {
@@ -78,13 +92,13 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID, ProjectID: &row.ProjectID})
 
-		text, err := s.buildBrief(ctx, q, row, step, steps, next.Runs > 0)
-		if err != nil {
-			return err
-		}
 		project, err := q.GetProject(ctx, row.ProjectID)
 		if err != nil {
 			return fmt.Errorf("load project: %w", err)
+		}
+		text, err := s.buildBrief(ctx, q, row, project.DefaultBranch, step, steps, next.Runs > 0)
+		if err != nil {
+			return err
 		}
 		timeout := defaultAgentTimeout
 		if step.Agent.TimeoutSeconds != nil {
@@ -101,25 +115,39 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 	if err == errSkip { //nolint:errorlint // The sentinel is returned as it is.
 		return nil
 	}
+	var missing *errProfileMissing
+	if errors.As(err, &missing) {
+		return s.profileMissing(ctx, taskID, missing.name)
+	}
 	if err != nil {
 		return err
 	}
 
 	if s.hub == nil {
-		return s.runNotSent(ctx, taskID, runID, "No runner hub is connected.")
+		return s.runNotSent(ctx, taskID, runID, madeBinding, "No runner hub is connected.")
 	}
 	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
-		return s.runNotSent(ctx, taskID, runID, err.Error())
+		return s.runNotSent(ctx, taskID, runID, madeBinding, err.Error())
 	}
 	return nil
 }
+
+// errProfileMissing stops the transaction of a start: the step names an agent
+// profile that does not exist.
+type errProfileMissing struct{ name string }
+
+func (e *errProfileMissing) Error() string { return "agent profile " + e.name + " does not exist" }
 
 // errSkip stops a transaction without an error: there is nothing to do.
 var errSkip = fmt.Errorf("skip")
 
 // runNotSent undoes a run whose start frame could not be sent: the run is lost
 // and the task waits again. No failure is counted.
-func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, detail string) error {
+//
+// When the start made the binding of the task to the runner, the binding is
+// undone, and a session no run of which started is ended, so the next start may
+// choose another runner.
+func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbind bool, detail string) error {
 	s.logger.WarnContext(ctx, "start frame not sent", "task_id", taskID, "run_id", runID, "error", detail)
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
@@ -127,11 +155,16 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, detai
 		if err := q.EndRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
 			return fmt.Errorf("end run: %w", err)
 		}
+		if unbind {
+			if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
+				return fmt.Errorf("end session: %w", err)
+			}
+		}
 		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
 		if err != nil {
 			return err
 		}
-		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &runID})
+		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &runID, Unbind: unbind})
 		if isInvalidState(err) {
 			return nil
 		}
@@ -140,7 +173,7 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, detai
 }
 
 // buildBrief writes the brief of a run from the task, its comments and the step.
-func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, step gen.Step, steps []gen.Step, resume bool) (string, error) {
+func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, defaultBranch string, step gen.Step, steps []gen.Step, resume bool) (string, error) {
 	rows, err := q.ListRecentComments(ctx, task.ID)
 	if err != nil {
 		return "", fmt.Errorf("list comments: %w", err)
@@ -164,6 +197,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		StepName: step.Name, StepKey: step.Key, Prompt: step.Agent.Prompt, Outcomes: outcomesOf(steps, step),
 		TaskNumber: task.Number, Title: task.Title, Description: task.Description,
 		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments,
+		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
 		CanCreateWork: step.SkipForUserTasks == nil || !*step.SkipForUserTasks, Resume: resume,
 	}
 	if task.SuggestionTarget != nil {

@@ -33,6 +33,7 @@ func input() brief.Input {
 			{Kind: "system", Body: "The run failed and is repeated once."},
 			{Kind: "comment", User: "octocat", Body: "Please keep the page size at 50.", At: at.Add(3 * time.Hour)},
 		},
+		DefaultBranch: "main", PullRequestURL: "https://github.com/example/shop/pull/42",
 		CanCreateWork: true,
 	}
 }

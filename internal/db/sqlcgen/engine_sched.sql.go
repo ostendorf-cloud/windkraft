@@ -46,6 +46,15 @@ func (q *Queries) CountLiveRunsByRunner(ctx context.Context) ([]CountLiveRunsByR
 	return items, nil
 }
 
+const deleteExpiredLimitPauses = `-- name: DeleteExpiredLimitPauses :exec
+DELETE FROM limit_pauses WHERE paused_until <= $1::timestamptz
+`
+
+func (q *Queries) DeleteExpiredLimitPauses(ctx context.Context, now time.Time) error {
+	_, err := q.db.Exec(ctx, deleteExpiredLimitPauses, now)
+	return err
+}
+
 const deletePushSubscription = `-- name: DeletePushSubscription :execrows
 DELETE FROM push_subscriptions WHERE id = $1 AND user_id = $2
 `
@@ -97,6 +106,27 @@ func (q *Queries) EndRun(ctx context.Context, arg EndRunParams) error {
 		arg.ExitCode,
 		arg.ID,
 	)
+	return err
+}
+
+const endSession = `-- name: EndSession :exec
+UPDATE sessions SET ended = true, updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) EndSession(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, endSession, id)
+	return err
+}
+
+const endSessionOfRunIfUnstarted = `-- name: EndSessionOfRunIfUnstarted :exec
+UPDATE sessions
+SET ended = true, updated_at = now()
+WHERE id = (SELECT session_id FROM runs WHERE runs.id = $1)
+  AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.session_id = sessions.id AND r.started_at IS NOT NULL)
+`
+
+func (q *Queries) EndSessionOfRunIfUnstarted(ctx context.Context, runID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, endSessionOfRunIfUnstarted, runID)
 	return err
 }
 
@@ -522,6 +552,38 @@ func (q *Queries) ListNewTaskIDs(ctx context.Context, pageSize int32) ([]uuid.UU
 	return items, nil
 }
 
+const listOverdueChecks = `-- name: ListOverdueChecks :many
+SELECT id FROM checks
+WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => $1::int) < $2::timestamptz
+LIMIT $3::int
+`
+
+type ListOverdueChecksParams struct {
+	MarginSeconds int32
+	Now           time.Time
+	PageSize      int32
+}
+
+func (q *Queries) ListOverdueChecks(ctx context.Context, arg ListOverdueChecksParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOverdueChecks, arg.MarginSeconds, arg.Now, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingChecksOfRunner = `-- name: ListPendingChecksOfRunner :many
 SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url
 FROM checks c
@@ -741,6 +803,37 @@ func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersFo
 	return items, nil
 }
 
+const listStaleStartingRuns = `-- name: ListStaleStartingRuns :many
+SELECT id FROM runs
+WHERE state = 'starting' AND created_at < $1::timestamptz
+LIMIT $2::int
+`
+
+type ListStaleStartingRunsParams struct {
+	Before   time.Time
+	PageSize int32
+}
+
+func (q *Queries) ListStaleStartingRuns(ctx context.Context, arg ListStaleStartingRunsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listStaleStartingRuns, arg.Before, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTasksOnMissingSteps = `-- name: ListTasksOnMissingSteps :many
 SELECT t.id
 FROM tasks t
@@ -808,15 +901,28 @@ func (q *Queries) ListTasksWithWorkspaceOnRunner(ctx context.Context, ids []uuid
 }
 
 const listWaitingTasks = `-- name: ListWaitingTasks :many
-SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
-       EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS ran_before,
-       p.workflow_id
-FROM tasks t
-JOIN projects p ON p.id = t.project_id
-WHERE t.state = 'active' AND t.step_status = 'waiting'
-ORDER BY t.priority_rank, ran_before DESC, t.created_at, t.id
-LIMIT $1::int
+WITH w AS (
+    SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
+           NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
+           p.workflow_id
+    FROM tasks t
+    JOIN projects p ON p.id = t.project_id
+    WHERE t.state = 'active' AND t.step_status = 'waiting'
+)
+SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, workflow_id
+FROM w
+WHERE (priority_rank, not_ran, created_at, id) > ($1::smallint, $2::boolean, $3::timestamptz, $4::uuid)
+ORDER BY priority_rank, not_ran, created_at, id
+LIMIT $5::int
 `
+
+type ListWaitingTasksParams struct {
+	AfterRank    int16
+	AfterNotRan  bool
+	AfterCreated time.Time
+	AfterID      uuid.UUID
+	PageSize     int32
+}
 
 type ListWaitingTasksRow struct {
 	ID           uuid.UUID
@@ -827,12 +933,20 @@ type ListWaitingTasksRow struct {
 	PriorityRank *int16
 	CreatedAt    time.Time
 	CreatedBy    string
-	RanBefore    bool
+	NotRan       bool
 	WorkflowID   uuid.UUID
 }
 
-func (q *Queries) ListWaitingTasks(ctx context.Context, pageSize int32) ([]ListWaitingTasksRow, error) {
-	rows, err := q.db.Query(ctx, listWaitingTasks, pageSize)
+// A page of the waiting tasks in the order of the contract, after the task the
+// cursor names. Tasks that ran before come first (not_ran is false for them).
+func (q *Queries) ListWaitingTasks(ctx context.Context, arg ListWaitingTasksParams) ([]ListWaitingTasksRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingTasks,
+		arg.AfterRank,
+		arg.AfterNotRan,
+		arg.AfterCreated,
+		arg.AfterID,
+		arg.PageSize,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -849,7 +963,7 @@ func (q *Queries) ListWaitingTasks(ctx context.Context, pageSize int32) ([]ListW
 			&i.PriorityRank,
 			&i.CreatedAt,
 			&i.CreatedBy,
-			&i.RanBefore,
+			&i.NotRan,
 			&i.WorkflowID,
 		); err != nil {
 			return nil, err
@@ -883,7 +997,7 @@ func (q *Queries) MarkRunRunning(ctx context.Context, id uuid.UUID) error {
 }
 
 const nextAttempt = `-- name: NextAttempt :one
-SELECT (COALESCE(max(attempt), 0) + 1)::int AS attempt, count(*) AS runs
+SELECT (COALESCE(max(attempt), 0) + 1)::int AS attempt, (count(*) FILTER (WHERE started_at IS NOT NULL)) AS runs
 FROM runs
 WHERE session_id = $1
 `
@@ -903,7 +1017,8 @@ func (q *Queries) NextAttempt(ctx context.Context, sessionID uuid.UUID) (NextAtt
 const upsertLimitPause = `-- name: UpsertLimitPause :exec
 INSERT INTO limit_pauses (account, agent_type, paused_until)
 VALUES ($1, $2, $3)
-ON CONFLICT (account, agent_type) DO UPDATE SET paused_until = EXCLUDED.paused_until, updated_at = now()
+ON CONFLICT (account, agent_type) DO UPDATE
+SET paused_until = GREATEST(limit_pauses.paused_until, EXCLUDED.paused_until), updated_at = now()
 `
 
 type UpsertLimitPauseParams struct {

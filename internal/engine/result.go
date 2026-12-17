@@ -17,6 +17,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // MaxResultBytes is the largest result file the server reads, as the contract
@@ -62,6 +63,23 @@ func ParseResult(raw string) (gen.AgentResult, error) {
 	if err := json.Unmarshal([]byte(raw), &generic); err != nil {
 		return gen.AgentResult{}, &errInvalidResult{"The result file is not valid JSON."}
 	}
+	if m, ok := generic.(map[string]any); ok && m["outcome"] == workflow.BlockedOutcome {
+		// A blocked result carries its comment only: every other field is
+		// ignored, so it need not be valid.
+		reduced := map[string]any{"outcome": m["outcome"]}
+		if c, ok := m["comment"]; ok {
+			reduced["comment"] = c
+		}
+		generic = reduced
+		b, err := json.Marshal(reduced)
+		if err != nil {
+			return gen.AgentResult{}, &errInvalidResult{"The result file cannot be read."}
+		}
+		raw = string(b)
+	}
+	if hasNUL(generic) {
+		return gen.AgentResult{}, &errInvalidResult{"The result holds a NUL character, which no text may hold."}
+	}
 	schema, err := agentResultSchema()
 	if err != nil {
 		return gen.AgentResult{}, err
@@ -82,7 +100,38 @@ func ParseResult(raw string) (gen.AgentResult, error) {
 	if err := json.NewDecoder(bytes.NewReader([]byte(raw))).Decode(&out); err != nil {
 		return gen.AgentResult{}, &errInvalidResult{"The result file cannot be read."}
 	}
+	if out.Questions != nil {
+		seen := map[string]bool{}
+		for _, q := range *out.Questions {
+			if seen[q.Id] {
+				return gen.AgentResult{}, &errInvalidResult{"Two questions of the result have the same id."}
+			}
+			seen[q.Id] = true
+		}
+	}
 	return out, nil
+}
+
+// hasNUL reports whether a decoded JSON value holds a NUL character in a text
+// or a name. The database cannot store one.
+func hasNUL(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return strings.ContainsRune(x, 0)
+	case []any:
+		for _, e := range x {
+			if hasNUL(e) {
+				return true
+			}
+		}
+	case map[string]any:
+		for k, e := range x {
+			if strings.ContainsRune(k, 0) || hasNUL(e) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 var (
@@ -120,6 +169,11 @@ func ParsePullRequestURL(raw string) (PullRequest, error) {
 		return PullRequest{}, bad
 	}
 	return PullRequest{Owner: parts[0], Repo: parts[1], Number: n}, nil
+}
+
+// URL is the canonical address of the pull request.
+func (p PullRequest) URL() string {
+	return "https://github.com/" + p.Owner + "/" + p.Repo + "/pull/" + strconv.Itoa(p.Number)
 }
 
 // RepositoryOf reads the owner and the name of a repository address in the SSH

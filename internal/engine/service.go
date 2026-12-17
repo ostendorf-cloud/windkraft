@@ -49,6 +49,8 @@ type Service struct {
 	now    func() time.Time
 	newID  func() uuid.UUID
 	wake   chan struct{}
+	// startedAt is when this process built the service.
+	startedAt time.Time
 }
 
 // NewService returns a service. A missing hub, bus or notifier is replaced by
@@ -67,6 +69,7 @@ func NewService(o Options) *Service {
 	if s.now == nil {
 		s.now = time.Now
 	}
+	s.startedAt = s.now()
 	if s.newID == nil {
 		s.newID = func() uuid.UUID {
 			id, err := uuid.NewV7()
@@ -217,6 +220,9 @@ func fromRow(r sqlcgen.Task) Task {
 	var q []gen.Question
 	if err := json.Unmarshal(r.KeptQuestions, &q); err == nil {
 		t.QuestionCount = len(q)
+		if len(q) > 0 {
+			t.Questions = q
+		}
 	}
 	return t
 }

@@ -363,7 +363,7 @@ func TestRespondToTask(t *testing.T) {
 			}
 		}
 		if response == nil || response.User == nil || response.User.GithubLogin != "tester" || response.Outcome == nil || *response.Outcome != "answered" ||
-			response.Body != "Thanks.\n\n**q1**: cursor\n\n**q2**: 50" {
+			response.Body != "Thanks.\n\n**Paging**\nWhich?\n\nAnswer: cursor\n\n**Limit**\nHow many?\n\nAnswer: 50" {
 			t.Errorf("response comment = %+v", response)
 		}
 	})

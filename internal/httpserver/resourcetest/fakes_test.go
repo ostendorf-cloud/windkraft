@@ -67,9 +67,12 @@ func (h *fakeHub) StartRun(_ context.Context, runner uuid.UUID, start engine.Run
 	return nil
 }
 
-func (h *fakeHub) StopRun(_ context.Context, _, run uuid.UUID) error {
+func (h *fakeHub) StopRun(_ context.Context, runner, run uuid.UUID) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if _, ok := h.connected[runner]; !ok {
+		return engine.ErrRunnerGone
+	}
 	h.stops = append(h.stops, run)
 	return nil
 }
@@ -125,7 +128,7 @@ type clock struct {
 	t  time.Time
 }
 
-func newClock() *clock { return &clock{t: time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)} }
+func newClock() *clock { return &clock{t: time.Now().UTC()} }
 
 func (c *clock) Now() time.Time {
 	c.mu.Lock()
@@ -171,6 +174,23 @@ func (e *schedEnv) tick() {
 	e.t.Helper()
 	if err := e.svc.Tick(e.t.Context()); err != nil {
 		e.t.Fatalf("Tick: %v", err)
+	}
+	e.startedFrames()
+}
+
+// startedFrames sends the started frame of every run the hub got, like a runner does.
+func (e *schedEnv) startedFrames() {
+	e.t.Helper()
+	e.hub.mu.Lock()
+	runs := make([]uuid.UUID, 0, len(e.hub.starts))
+	for _, s := range e.hub.starts {
+		runs = append(runs, s.RunID)
+	}
+	e.hub.mu.Unlock()
+	for _, id := range runs {
+		if err := e.svc.Reports().RunStarted(e.t.Context(), id); err != nil {
+			e.t.Fatalf("RunStarted: %v", err)
+		}
 	}
 }
 

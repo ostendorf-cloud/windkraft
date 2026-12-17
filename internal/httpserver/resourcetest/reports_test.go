@@ -117,7 +117,9 @@ func TestRunFinishedFailuresRepeatOnceThenNeedAttention(t *testing.T) {
 		{"a too long comment", engine.RunFinished{ExitCode: &zero, Result: ptr(`{"outcome":"no_questions","comment":"` + strings.Repeat("x", 20001) + `"}`)}, "invalid_result"},
 		{"a pull request of another repository", engine.RunFinished{ExitCode: &zero, Result: ptr(`{"outcome":"no_questions","comment":"x","pull_request_url":"https://github.com/other/repo/pull/1"}`)}, "invalid_result"},
 		{"a pull request that is no pull request", engine.RunFinished{ExitCode: &zero, Result: ptr(`{"outcome":"no_questions","comment":"x","pull_request_url":"https://github.com/example/shop/issues/1"}`)}, "invalid_result"},
-		{"the runner could not read the result as text", engine.RunFinished{ExitCode: &zero, Error: ptr("the result file is not valid UTF-8")}, "invalid_result"},
+		{"the runner could not read the result as text", engine.RunFinished{ExitCode: &zero, Error: ptr("the result file is not valid UTF-8")}, "runner_error"},
+		{"two questions with the same id", engine.RunFinished{ExitCode: &zero, Result: ptr(`{"outcome":"questions","comment":"x","questions":[{"id":"q","title":"a","body":"b"},{"id":"q","title":"c","body":"d"}]}`)}, "invalid_result"},
+		{"a NUL character in a text", engine.RunFinished{ExitCode: &zero, Result: ptr(`{"outcome":"no_questions","comment":"a\u0000b"}`)}, "invalid_result"},
 		{"a result over the size limit", engine.RunFinished{ExitCode: &zero, Result: ptr(strings.Repeat("a", engine.MaxResultBytes+1))}, "invalid_result"},
 	}
 	for _, tt := range tests {

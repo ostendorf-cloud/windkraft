@@ -68,6 +68,11 @@ type Input struct {
 	ParentNumber     int64
 	SuggestionTarget string
 
+	// DefaultBranch is the default branch of the repository.
+	DefaultBranch string
+	// PullRequestURL is the pull request of the task, when it has one.
+	PullRequestURL string
+
 	// Comments are the comments of the task, oldest first.
 	Comments []Comment
 	// CanCreateWork is false for a step that is skipped for tasks of people:
@@ -90,6 +95,7 @@ func Build(in Input) (string, error) {
 type view struct {
 	Input
 	Description string
+	TaskBranch  string
 	Origin      string
 	History     []line
 	Humans      []line
@@ -103,7 +109,9 @@ type line struct {
 
 // prepare cuts the history to its bounds.
 func prepare(in Input) view {
-	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars)}
+	in.Title = oneLine(in.Title)
+	in.StepName = oneLine(in.StepName)
+	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), TaskBranch: fmt.Sprintf("windkraft/%d", in.TaskNumber)}
 	switch {
 	case in.SuggestionTarget != "" && in.ParentNumber > 0:
 		v.Origin = fmt.Sprintf("Created by an agent as a suggestion for the %s, from task #%d.", in.SuggestionTarget, in.ParentNumber)
@@ -126,7 +134,7 @@ func prepare(in Input) view {
 	for i, c := range results {
 		head := headerOf(c)
 		if i < fullFrom {
-			v.History = append(v.History, line{Header: head + ": " + firstLine(c.Body, 120)})
+			v.History = append(v.History, line{Header: head + ": " + oneLine(firstLine(c.Body, 120))})
 			continue
 		}
 		v.History = append(v.History, line{Header: head, Body: cut(c.Body, MaxCommentChars)})
@@ -158,23 +166,27 @@ func headerOf(c Comment) string {
 	var parts []string
 	switch c.Kind {
 	case "comment":
-		parts = append(parts, "Comment of "+c.User)
+		parts = append(parts, "Comment of "+oneLine(c.User))
 	case "response":
-		parts = append(parts, "Answer of "+c.User)
+		parts = append(parts, "Answer of "+oneLine(c.User))
 	default:
 		parts = append(parts, "Result")
 	}
 	if c.StepName != "" {
-		parts = append(parts, "step "+c.StepName)
+		parts = append(parts, "step "+oneLine(c.StepName))
 	}
 	if c.Outcome != "" {
-		parts = append(parts, "outcome "+c.Outcome)
+		parts = append(parts, "outcome "+oneLine(c.Outcome))
 	}
 	if !c.At.IsZero() {
 		parts = append(parts, c.At.UTC().Format("2006-01-02 15:04"))
 	}
 	return strings.Join(parts, ", ")
 }
+
+// oneLine collapses every run of white space, newlines included, to one space,
+// so a text that is data cannot start a line of the brief.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func firstLine(s string, limit int) string {
 	s = strings.TrimSpace(s)

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
@@ -156,7 +157,23 @@ type failure struct {
 
 // RunFinished validates the end of a run and moves the task. A repeated call
 // for a run that has ended changes nothing.
+//
+// It returns an error only for a fault a retry can cure, like a database that
+// is down. A result the database refuses (SQLSTATE class 22 or 23) ends the run
+// as failed with invalid_result in a new transaction.
 func (r *ReportsHandler) RunFinished(ctx context.Context, runID uuid.UUID, fin RunFinished) error {
+	err := r.runFinished(ctx, runID, fin, nil)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && (strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "23")) {
+		r.s.logger.WarnContext(ctx, "the result of a run could not be stored", "run_id", runID, "sqlstate", pg.Code)
+		return r.runFinished(ctx, runID, fin, &failure{kind: "invalid_result", detail: "The result could not be stored."})
+	}
+	return err
+}
+
+// runFinished does the work of RunFinished. A forced failure replaces what the
+// frame says.
+func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin RunFinished, forced *failure) error {
 	s := r.s
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
@@ -206,11 +223,18 @@ func (r *ReportsHandler) RunFinished(ctx context.Context, runID uuid.UUID, fin R
 
 		step, ok := stepByKey(steps, deref(snap.StepKey))
 		if !ok {
-			// The step is gone: the repair moves the task.
+			// The step is gone: the run ends and the repair moves the task.
+			if err := end("stopped", nil, &failure{kind: "runner_error", detail: "The step does not exist any more."}); err != nil {
+				return err
+			}
 			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdWorkflowChanged})
 		}
 
-		if f := classify(fin); f != nil {
+		f := classify(fin)
+		if forced != nil {
+			f = forced
+		}
+		if f != nil {
 			if err := end("failed", nil, f); err != nil {
 				return err
 			}
@@ -270,17 +294,16 @@ func classify(fin RunFinished) *failure {
 		return &failure{kind: "usage_limit", detail: "The agent stopped at a usage limit.", usageLimit: true}
 	case fin.TimedOut:
 		return &failure{kind: "timeout", detail: "The run ran into its timeout."}
-	case fin.Error != nil && *fin.Error != "" && fin.Result == nil && fin.ExitCode != nil && *fin.ExitCode == 0:
-		// The agent ended well, but the runner could not read its result as text.
-		return &failure{kind: "invalid_result", detail: bound(*fin.Error)}
+	case fin.Result != nil && strings.TrimSpace(*fin.Result) != "":
+		// A result the runner read counts, whatever the exit code and a note of
+		// the runner say: the agent may have been ended after it wrote it.
+		return nil
 	case fin.Error != nil && *fin.Error != "":
 		return &failure{kind: "runner_error", detail: bound(*fin.Error)}
 	case fin.ExitCode != nil && *fin.ExitCode != 0:
 		return &failure{kind: "exit_code", detail: fmt.Sprintf("The agent ended with exit code %d.", *fin.ExitCode)}
-	case fin.Result == nil || strings.TrimSpace(*fin.Result) == "":
-		return &failure{kind: "no_result", detail: "The agent wrote no result."}
 	}
-	return nil
+	return &failure{kind: "no_result", detail: "The agent wrote no result."}
 }
 
 func stepByKey(steps []gen.Step, key string) (gen.Step, bool) {
@@ -298,9 +321,13 @@ func (r *ReportsHandler) pause(ctx context.Context, q *sqlcgen.Queries, runnerID
 	if err != nil {
 		return fmt.Errorf("load runner account: %w", err)
 	}
-	at := r.s.now().Add(DefaultLimitPause)
-	if until != nil && until.After(r.s.now()) {
+	now := r.s.now()
+	at := now.Add(DefaultLimitPause)
+	if until != nil && until.After(now) {
 		at = *until
+	}
+	if longest := now.Add(MaxLimitPause); at.After(longest) {
+		at = longest
 	}
 	if err := q.UpsertLimitPause(ctx, sqlcgen.UpsertLimitPauseParams{Account: account, AgentType: agentType, PausedUntil: at}); err != nil {
 		return fmt.Errorf("store limit pause: %w", err)
@@ -324,6 +351,9 @@ func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, o
 			return nil
 		}
 		detail = bound(detail)
+		if !slices.Contains([]string{"ok", "failed", "timeout", "error"}, outcome) {
+			outcome = "error" // An outcome nobody knows is an error of the check.
+		}
 		// The snapshot comes first: it sees the check as pending.
 		row, snap, steps, err := tx.Snapshot(ctx, c.TaskID, true)
 		if err != nil {
@@ -362,6 +392,9 @@ func (s *Service) StopRunByUser(ctx context.Context, runID uuid.UUID) error {
 		return problem.InvalidState("No runner is connected")
 	}
 	if err := s.hub.StopRun(ctx, run.RunnerID, runID); err != nil {
+		if errors.Is(err, ErrRunnerGone) {
+			return problem.InvalidState("The runner of the run is not connected")
+		}
 		return fmt.Errorf("stop run: %w", err)
 	}
 	return nil

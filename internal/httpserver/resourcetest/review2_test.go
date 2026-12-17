@@ -1,0 +1,401 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package resourcetest
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+)
+
+func TestADataErrorWhileApplyingEndsTheRunAsInvalid(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	// A rule of the database the result check does not know.
+	e.exec("ALTER TABLE tasks ADD CONSTRAINT no_boom CHECK (description NOT LIKE '%boom%')")
+
+	zero := 0
+	result := `{"outcome":"no_questions","comment":"ok","description":"a boom text"}`
+	if err := e.run(engine.RunFinished{ExitCode: &zero, Result: &result}, start.RunID); err != nil {
+		t.Fatalf("RunFinished must return nil for data the database refuses: %v", err)
+	}
+	var state, failure string
+	if err := e.pool.QueryRow(t.Context(), "SELECT state, failure FROM runs WHERE id = $1", start.RunID).Scan(&state, &failure); err != nil || state != "failed" || failure != "invalid_result" {
+		t.Errorf("run = %s %s, %v", state, failure, err)
+	}
+	if st, status := e.state(task.Id); st != "active" || status != "waiting" {
+		t.Errorf("the first failure repeats the run: %s/%s", st, status)
+	}
+	// A repeated frame stays quiet.
+	if err := e.run(engine.RunFinished{ExitCode: &zero, Result: &result}, start.RunID); err != nil {
+		t.Errorf("repeated: %v", err)
+	}
+}
+
+func TestBlockedIgnoresEveryOtherField(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	e.finishRun(start.RunID, `{"outcome":"blocked","comment":"No access.","new_tasks":"nonsense","questions":7,"pull_request_url":"not a url"}`)
+	got := e.getTask(task.Id)
+	if got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("agent_blocked") || *got.AttentionDetail != "No access." {
+		t.Errorf("task = %+v", got)
+	}
+}
+
+func TestAResultCountsWhateverTheExitCodeAndTheErrorSay(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	code := 143
+	result := okResult("no_questions")
+	if err := e.run(engine.RunFinished{ExitCode: &code, Result: &result, Error: ptr("the runner shut down")}, start.RunID); err != nil {
+		t.Fatalf("RunFinished: %v", err)
+	}
+	if got := e.getTask(task.Id); got.State != gen.TaskState("active") || stepOf(got) == "research" {
+		t.Errorf("task = %+v", got)
+	}
+}
+
+func TestUnknownCheckOutcomeIsAnError(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	steps := []map[string]any{
+		agentStep("build", "claude-sonnet"),
+		{
+			"key": "ci", "name": "CI", "type": "check", "check": map[string]any{"action": "wait_for_ci"},
+			"outcomes": []map[string]any{{"key": "ok", "to": "next"}, {"key": "failed", "to": "build"}},
+		},
+	}
+	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "c", "steps": steps}), http.StatusCreated)
+	project := e.project("shop", w.Id)
+	e.runnerOf("r1", "a", 1, true)
+	task := e.started(project.Id)
+	e.tick()
+	e.finishRun(e.hub.lastStart(t).RunID, `{"outcome":"ok","comment":"Done.","pull_request_url":"https://github.com/example/shop/pull/7"}`)
+	e.tick()
+	check := e.hub.checks[0].CheckID
+	if err := e.svc.Reports().CheckFinished(t.Context(), check, "surprise", "?"); err != nil {
+		t.Fatalf("CheckFinished: %v", err)
+	}
+	got := e.getTask(task.Id)
+	if got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("check_error") {
+		t.Errorf("task = %+v", got)
+	}
+}
+
+func TestStopRunByUserNeedsALiveConnection(t *testing.T) {
+	t.Parallel()
+	e, project, runner := reportsEnv(t)
+	_, start := e.running(project.Id)
+	e.hub.disconnect(runner)
+	err := e.svc.StopRunByUser(t.Context(), start.RunID)
+	if err == nil || !strings.Contains(err.Error(), "not connected") {
+		t.Errorf("StopRunByUser = %v, want invalid_state for a runner that is not connected", err)
+	}
+}
+
+func TestAbsenceCountsFromTheStartOfTheServer(t *testing.T) {
+	t.Parallel()
+	e, project, runner := reportsEnv(t)
+	task, _ := e.running(project.Id)
+	// The runner was last seen two hours ago, before the server was down.
+	e.exec("UPDATE runners SET last_seen_at = $1 WHERE id = $2", e.clock.Now().Add(-2*time.Hour), runner)
+	e.hub.disconnect(runner)
+
+	e.tick()
+	if st, status := e.state(task.Id); st != "active" || status != "running" {
+		t.Fatalf("the first tick after the start lost the run: %s/%s", st, status)
+	}
+	e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
+	e.tick()
+	if got := e.getTask(task.Id); got.State != gen.TaskState("needs_attention") {
+		t.Errorf("task = %s", got.State)
+	}
+}
+
+func TestAFinishedRunOfAMissingStepEnds(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	e.runnerOf("r1", "a", 1, true)
+	task, start := e.running(project.Id)
+	// The workflow loses the step while the run is alive.
+	e.exec(`UPDATE workflows SET document = jsonb_set(document, '{steps,0,key}', '"other"') WHERE id = $1`, w.Id)
+	e.finishRun(start.RunID, okResult("ok"))
+	var state string
+	if err := e.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", start.RunID).Scan(&state); err != nil || state != "stopped" {
+		t.Errorf("run state = %q, %v", state, err)
+	}
+	got := e.getTask(task.Id)
+	if got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("step_missing") {
+		t.Errorf("task = %+v", got)
+	}
+}
+
+func TestDeadlinesOfRunsAndChecks(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	steps := []map[string]any{
+		agentStep("build", "claude-sonnet"),
+		{
+			"key": "ci", "name": "CI", "type": "check", "check": map[string]any{"action": "wait_for_ci", "timeout_seconds": 600},
+			"outcomes": []map[string]any{{"key": "ok", "to": "next"}, {"key": "failed", "to": "build"}},
+		},
+	}
+	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "c", "steps": steps}), http.StatusCreated)
+	project := e.project("shop", w.Id)
+	e.runnerOf("r1", "a", 1, true)
+	task := e.started(project.Id)
+
+	// A start the runner never confirms: lost after the timeout, as a failed run.
+	if err := e.svc.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	first := e.hub.lastStart(t).RunID
+	e.clock.Advance(engine.StartingTimeout + time.Minute)
+	if err := e.svc.Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := e.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", first).Scan(&state); err != nil || state != "lost" {
+		t.Fatalf("run state = %q, %v", state, err)
+	}
+	var failures int
+	if err := e.pool.QueryRow(t.Context(), "SELECT COALESCE(sum(failures), 0) FROM task_step_counters WHERE task_id = $1", task.Id).Scan(&failures); err != nil || failures != 1 {
+		t.Errorf("failures = %d, %v", failures, err)
+	}
+
+	// A check nobody answers: timed out at creation plus timeout plus margin.
+	e.tick()
+	e.finishRun(e.hub.lastStart(t).RunID, `{"outcome":"ok","comment":"Done.","pull_request_url":"https://github.com/example/shop/pull/7"}`)
+	e.tick()
+	if len(e.hub.checks) != 1 {
+		t.Fatalf("checks = %d", len(e.hub.checks))
+	}
+	// The check was made now: the database and the clock of the test differ.
+	e.exec("UPDATE checks SET created_at = $1", e.clock.Now())
+	e.clock.Advance(10*time.Minute + engine.CheckMargin - time.Second)
+	e.tick()
+	if st, status := e.state(task.Id); st != "active" || status != "checking" {
+		t.Fatalf("before the deadline: %s/%s: %+v", st, status, e.getTask(task.Id))
+	}
+	e.clock.Advance(2 * time.Second)
+	e.tick()
+	got := e.getTask(task.Id)
+	if got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("check_timeout") {
+		t.Errorf("task = %+v", got)
+	}
+}
+
+func TestLimitPausesAreCappedAndNeverShortened(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	_, start := e.running(project.Id)
+
+	far := e.clock.Now().Add(30 * 24 * time.Hour)
+	if err := e.run(engine.RunFinished{UsageLimit: true, UsageLimitUntil: &far}, start.RunID); err != nil {
+		t.Fatal(err)
+	}
+	pausedUntil := func() time.Time {
+		var at time.Time
+		if err := e.pool.QueryRow(t.Context(), "SELECT paused_until FROM limit_pauses WHERE account = 'personal'").Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	if got, want := pausedUntil(), e.clock.Now().Add(engine.MaxLimitPause); got.Sub(want).Abs() > time.Second {
+		t.Errorf("paused until %v, want the cap %v", got, want)
+	}
+
+	// A later and shorter pause keeps the longer one. The runner of the second
+	// run is paused too, so place it by hand: the pause is the account's.
+	e.exec("UPDATE limit_pauses SET paused_until = $1", e.clock.Now().Add(2*time.Hour))
+	e.clock.Advance(3 * time.Hour)
+	e.exec("UPDATE limit_pauses SET paused_until = $1", e.clock.Now().Add(4*time.Hour))
+	e.tick()
+	second := e.hub.lastStart(t)
+	short := e.clock.Now().Add(time.Hour)
+	_ = second
+	if len(e.hub.starts) != 1 {
+		t.Fatalf("a run started during the pause: %d", len(e.hub.starts))
+	}
+	e.clock.Advance(5 * time.Hour)
+	e.tick()
+	if len(e.hub.starts) != 2 {
+		t.Fatalf("starts = %d", len(e.hub.starts))
+	}
+	longer := e.clock.Now().Add(6 * time.Hour)
+	e.exec("UPDATE limit_pauses SET paused_until = $1", longer)
+	if err := e.run(engine.RunFinished{UsageLimit: true, UsageLimitUntil: &short}, e.hub.lastStart(t).RunID); err != nil {
+		t.Fatal(err)
+	}
+	if got := pausedUntil(); got.Sub(longer).Abs() > time.Second {
+		t.Errorf("a shorter pause shortened the longer one: %v, want %v", got, longer)
+	}
+}
+
+func TestResumingTheSchedulerClearsOnlyExpiredPauses(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.exec("INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('old', 'claude', $1), ('live', 'claude', $2)",
+		e.clock.Now().Add(-time.Hour), e.clock.Now().Add(time.Hour))
+	decode[gen.Scheduler](t, e.do(http.MethodPatch, "/scheduler", map[string]any{"paused": true}), http.StatusOK)
+	decode[gen.Scheduler](t, e.do(http.MethodPatch, "/scheduler", map[string]any{"paused": false}), http.StatusOK)
+	var accounts []string
+	rows, err := e.pool.Query(t.Context(), "SELECT account FROM limit_pauses ORDER BY account")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			t.Fatal(err)
+		}
+		accounts = append(accounts, a)
+	}
+	if len(accounts) != 1 || accounts[0] != "live" {
+		t.Errorf("pauses left = %v", accounts)
+	}
+}
+
+func TestAMissingAgentProfileNeedsAttention(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	e.runnerOf("r1", "a", 1, true)
+	task := e.started(project.Id)
+	e.exec("DELETE FROM agent_profiles WHERE name = 'claude-sonnet'")
+	e.tick()
+	got := e.getTask(task.Id)
+	if got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("step_missing") ||
+		got.AttentionDetail == nil || !strings.Contains(*got.AttentionDetail, "claude-sonnet") {
+		t.Errorf("task = %+v", got)
+	}
+}
+
+func TestBlockedTasksDoNotHideTheRest(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	busy := e.runnerOf("busy", "a", 1, true)
+	e.runnerOf("free", "b", 1, true)
+	// More waiting tasks than a page, all bound to a runner that is full.
+	e.exec(`INSERT INTO tasks (project_id, title, state, step_key, step_status, runner_id, created_by)
+	        SELECT $1, 'blocked ' || g, 'active', 'build', 'waiting', $2, 'agent' FROM generate_series(1, 650) g`, project.Id, busy)
+	e.exec(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
+	        SELECT id, 'build', 'Build', runner_id, 'claude-sonnet', 'claude', 'sonnet', '{}' FROM tasks LIMIT 1`)
+	e.exec(`INSERT INTO runs (session_id, attempt, state, started_at) SELECT id, 1, 'running', now() FROM sessions LIMIT 1`)
+	late := e.started(project.Id)
+	e.tick()
+	if !has(e.hub.started(), int64(late.Number)) {
+		t.Errorf("the task behind %d blocked tasks was not started: %v", 650, e.hub.started())
+	}
+}
+
+func TestOneTickAtATime(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	e.runnerOf("r1", "a", 1, true)
+	e.started(project.Id)
+
+	conn, err := e.pool.Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got bool
+	if err := conn.QueryRow(t.Context(), "SELECT pg_try_advisory_lock($1)", int64(0x57494e44)).Scan(&got); err != nil || !got {
+		t.Fatalf("lock: %v %v", got, err)
+	}
+	e.tick()
+	if len(e.hub.starts) != 0 {
+		t.Error("a tick ran while another held the lock")
+	}
+	if _, err := conn.Exec(t.Context(), "SELECT pg_advisory_unlock($1)", int64(0x57494e44)); err != nil {
+		t.Fatal(err)
+	}
+	conn.Release()
+	e.tick()
+	if len(e.hub.starts) != 1 {
+		t.Errorf("starts = %d", len(e.hub.starts))
+	}
+}
+
+func TestAnUnsentStartUndoesTheBinding(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	first := e.runnerOf("first", "a", 1, true)
+	task := e.started(project.Id)
+
+	e.hub.failStart = engine.ErrRunnerGone
+	e.tick()
+	var bound *uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), "SELECT runner_id FROM tasks WHERE id = $1", task.Id).Scan(&bound); err != nil || bound != nil {
+		t.Fatalf("binding after an unsent start = %v, %v", bound, err)
+	}
+	// Another runner can take the task now.
+	e.hub.disconnect(first)
+	second := e.runnerOf("second", "b", 1, true)
+	e.hub.failStart = nil
+	e.tick()
+	if err := e.pool.QueryRow(t.Context(), "SELECT runner_id FROM tasks WHERE id = $1", task.Id).Scan(&bound); err != nil || bound == nil || *bound != second {
+		t.Errorf("binding = %v, want the second runner", bound)
+	}
+}
+
+func TestACreatedTaskLocksTheProject(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	_, start := e.running(project.Id)
+
+	tx, err := e.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A change of the project that must not interleave with the new task.
+	if _, err := tx.Exec(t.Context(), "SELECT id FROM projects WHERE id = $1 FOR UPDATE", project.Id); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		result := `{"outcome":"no_questions","comment":"x","new_tasks":[{"title":"More"}]}`
+		zero := 0
+		_ = e.run(engine.RunFinished{ExitCode: &zero, Result: &result}, start.RunID)
+	}()
+	select {
+	case <-done:
+		t.Error("the result created a task while the project was locked")
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the result did not go on after the lock ended")
+	}
+}

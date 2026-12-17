@@ -84,6 +84,8 @@ type Task struct {
 	Failures map[string]int
 	// QuestionCount is how many questions the last agent step kept.
 	QuestionCount int
+	// Questions are those questions, for the comment of the answers.
+	Questions []gen.Question
 	// OpenRequestID is the pending request for a person, if any.
 	OpenRequestID *uuid.UUID
 	// PendingCheckID is the check that waits for the runner, if any.
@@ -164,6 +166,8 @@ type Command struct {
 	// UsageLimit marks a failed run that stopped at a usage limit. It does not
 	// count as a failure.
 	UsageLimit bool
+	// Unbind undoes the binding of a run that was never sent (run_not_started).
+	Unbind bool
 	// Lost marks a run lost without a repeat, for example after the runner
 	// stayed away.
 	Lost bool
@@ -843,13 +847,14 @@ func (d *decision) respond() error {
 	d.t.OpenRequestID = nil
 	d.fx.Comments = append(d.fx.Comments, NewComment{
 		Kind: "response", UserID: d.c.UserID, StepKey: str(s.Key), StepName: str(s.Name), Outcome: &outcome,
-		Body: responseBody(r),
+		Body: responseBody(d.t.Questions, r),
 	})
 	if s.Human != nil && s.Human.Kind == gen.Answers {
 		// The questions are answered: they are not kept any more.
 		none := []gen.Question{}
 		d.fx.SetQuestions = &none
 		d.t.QuestionCount = 0
+		d.t.Questions = nil
 	}
 	d.leaveStep("canceled")
 	d.follow(idx, to)
@@ -857,12 +862,26 @@ func (d *decision) respond() error {
 }
 
 // responseBody writes the comment and the answers of a person as Markdown.
-func responseBody(r *Response) string {
+// maxQuotedQuestion is the longest question body a response comment quotes.
+const maxQuotedQuestion = 400
+
+// responseBody writes the comment of a response. Each answer comes after its
+// question, so the next agent reads both together.
+func responseBody(questions []gen.Question, r *Response) string {
 	var b strings.Builder
 	b.WriteString(r.Comment)
 	for _, a := range r.Answers {
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
+		}
+		if i := slices.IndexFunc(questions, func(q gen.Question) bool { return q.Id == a.QuestionId }); i >= 0 {
+			q := questions[i]
+			b.WriteString("**" + q.Title + "**")
+			if body := strings.TrimSpace(q.Body); body != "" && len(body) <= maxQuotedQuestion {
+				b.WriteString("\n" + body)
+			}
+			b.WriteString("\n\nAnswer: " + a.Answer)
+			continue
 		}
 		b.WriteString("**" + a.QuestionId + "**: " + a.Answer)
 	}
@@ -944,10 +963,12 @@ func (d *decision) keepQuestions(idx int, to string) {
 		q := d.c.Questions
 		d.fx.SetQuestions = &q
 		d.t.QuestionCount = len(q)
+		d.t.Questions = q
 		return
 	}
 	d.fx.SetQuestions = &empty
 	d.t.QuestionCount = 0
+	d.t.Questions = nil
 }
 
 func hasOutcome(s gen.Step, key string) bool {
@@ -986,6 +1007,9 @@ func (d *decision) runNotStarted() error {
 	}
 	d.t.StepStatus = str(StatusWaiting)
 	d.t.CurrentRunID = nil
+	if d.c.Unbind {
+		d.t.RunnerID = nil
+	}
 	return nil
 }
 
