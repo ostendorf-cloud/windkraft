@@ -19,7 +19,7 @@ export default defineNuxtConfig({
 
   typescript: { strict: true, typeCheck: false },
 
-  devServer: { host: '127.0.0.1', port: 3200 },
+  devServer: { host: '127.0.0.1', port: 3002 },
 
   runtimeConfig: { public: { ...settings } },
 

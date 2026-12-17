@@ -14,7 +14,7 @@ export default defineNuxtConfig({
 
   devServer: {
     host: '127.0.0.1',
-    port: 3100,
+    port: 3001,
   },
 
   // The origin of the site: canonical links, hreflang, the sitemap and llms.txt need it.

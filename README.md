@@ -38,6 +38,14 @@ task up      # build the images and run the server with PostgreSQL
 task down    # stop
 ```
 
+The web app, the documentation and the landing page have a development server each, with reload, and `task up` serves all three from the built images on the same ports:
+
+```sh
+task dev:web       # the web app on http://localhost:3000
+task dev:docs      # the documentation on http://localhost:3001
+task dev:landing   # the landing page on http://localhost:3002
+```
+
 The API listens on `http://localhost:8080`. Sign in locally at `http://localhost:8080/api/v1/auth/github/login`: a stand-in for GitHub approves you as `octocat`. For real GitHub see [Sign in with GitHub](docs/guides/sign-in-with-github.md). Set `COMPOSE="docker compose"` when you use Docker. All settings are in [the configuration reference](docs/reference/configuration.md).
 
 ### A first real run on one machine
