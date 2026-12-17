@@ -18,7 +18,7 @@ task up      # build the images and run the server with PostgreSQL
 task down    # stop
 ```
 
-The API listens on `http://localhost:8080`. For development with reload run `task dev`. Set `COMPOSE="podman compose"` when you use Podman. All settings are in [the configuration reference](docs/reference/configuration.md).
+The API listens on `http://localhost:8080`. Sign in locally at `http://localhost:8080/api/v1/auth/github/login`: a stand-in for GitHub approves you as `octocat`. For real GitHub see [Sign in with GitHub](docs/guides/sign-in-with-github.md). For development with reload run `task dev`. Set `COMPOSE="podman compose"` when you use Podman. All settings are in [the configuration reference](docs/reference/configuration.md).
 
 ## Licence
 
