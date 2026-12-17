@@ -20,6 +20,11 @@ info:
     - A person signs in with GitHub and holds a session cookie. A writing
       request and every websocket upgrade must carry an `Origin` header the
       server allows, or the answer is `origin_not_allowed`.
+    - The web app and the API may have different hosts, for example
+      `app.example.com` and `api.example.com`. Both must end in the same
+      registrable domain, because the session cookie is `SameSite=Lax`. The
+      server answers CORS requests with credentials for the configured origins
+      of the web app only.
     - A runner authenticates with a bearer token in the `Authorization`
       header. The token is valid on `/runner/connect` only.
     - Text of tasks, comments and agent results is untrusted. A client renders
