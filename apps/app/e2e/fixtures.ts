@@ -1,0 +1,34 @@
+import { expect, test as base, type BrowserContext } from '@playwright/test'
+
+export const apiOrigin = 'http://127.0.0.1:8787'
+
+/** The ID of task number `n` in the mock API. */
+export const taskId = (n: number) => `0192f0a0-0000-7000-8000-${String(100 + n).padStart(12, '0')}`
+
+export function signIn(context: BrowserContext) {
+  return context.addCookies([{ name: 'mock_session', value: '1', url: apiOrigin }])
+}
+
+interface Options {
+  /** HTTP statuses that a test provokes on purpose. The browser logs them as console errors. */
+  allowStatuses: number[]
+}
+
+// Every test starts from the same data, and fails on a console error or an error of the page.
+export const test = base.extend<Options>({
+  allowStatuses: [[], { option: true }],
+  page: async ({ page, request, allowStatuses }, use) => {
+    await request.post(`${apiOrigin}/__mock/reset`)
+    const problems: string[] = []
+    page.on('console', (message) => {
+      if (message.type() !== 'error') return
+      if (allowStatuses.some((status) => message.text().includes(`status of ${status}`))) return
+      problems.push(message.text())
+    })
+    page.on('pageerror', (error) => problems.push(error.message))
+    await use(page)
+    expect(problems).toEqual([])
+  },
+})
+
+export { expect }
