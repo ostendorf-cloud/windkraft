@@ -26,7 +26,7 @@ The API address is not part of the build. At start the app loads `/config.json`:
 - `api_url` is the origin of the API, without a path. The app adds `/api/v1`.
 - In development the file is `apps/app/public/config.json` and points at `http://127.0.0.1:8080`.
 - In a deployment, replace `config.json` in the static files. The build does not need a rebuild.
-- `docs_url` is optional. It is the address of the docs, for example the address of the documentation site, which is the default (`https://docs.windkraft.dev`). The runner box links to `<docs_url>/guides/run-a-runner`.
+- `docs_url` is optional. It is the address of the documentation site. The file server writes it from `WINDKRAFT_APP_DOCS_URL`. The runner box links to `<docs_url>/guides/run-a-runner`. Without it the link points at the guide in the documentation source on GitHub.
 - The browser loads the file without a cache. A missing or invalid file shows an error page.
 - The app and the API must end in the same registrable domain, for example `app.example.com` and
   `api.example.com`, because the session cookie is `SameSite=Lax`. The API must list the origin of

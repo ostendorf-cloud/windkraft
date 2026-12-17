@@ -157,3 +157,13 @@ func TestAppModeIgnoresStyleAttributes(t *testing.T) {
 		t.Errorf("the mode app has %q", csp)
 	}
 }
+
+func TestStyleAttributeWithACarriageReturnIsHashedLikeABrowserReadsIt(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{"index.html": "<html><body><p style=\"width:1px;\r\nheight:2px\">a</p></body></html>"}
+	h := newHandler(t, files, func(c *static.Config) { c.Site = true })
+	csp := do(t, h, http.MethodGet, "/", nil).Header().Get("Content-Security-Policy")
+	if want := hashOf("width:1px;\nheight:2px"); !strings.Contains(csp, want) {
+		t.Errorf("policy %q lacks %q", csp, want)
+	}
+}

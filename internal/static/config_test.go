@@ -57,6 +57,13 @@ func TestLoad(t *testing.T) {
 			env:  map[string]string{"WINDKRAFT_APP_MODE": "Site", "WINDKRAFT_APP_API_URL": "https://api.example.com/"},
 			want: static.Config{ListenAddr: ":3000", MetricsAddr: ":9091", Dir: "/public", Site: true, APIURL: "https://api.example.com", LogLevel: slog.LevelInfo},
 		},
+		{
+			name: "a docs address",
+			env:  map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_DOCS_URL": "HTTPS://Docs.Example.com/guide/"},
+			want: static.Config{ListenAddr: ":3000", MetricsAddr: ":9091", Dir: "/public", APIURL: "https://a.example.com", DocsURL: "https://docs.example.com/guide", LogLevel: slog.LevelInfo},
+		},
+		{name: "a docs address with a query", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_DOCS_URL": "https://d.example.com/?x=1"}, wantErr: "WINDKRAFT_APP_DOCS_URL"},
+		{name: "a docs address without a scheme", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_DOCS_URL": "docs.example.com"}, wantErr: "WINDKRAFT_APP_DOCS_URL"},
 		{name: "unknown mode", env: map[string]string{"WINDKRAFT_APP_MODE": "wiki", "WINDKRAFT_APP_API_URL": "https://a.example.com"}, wantErr: "WINDKRAFT_APP_MODE: must be app or site"},
 		{name: "API URL with a percent escape in the host", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a%2eexample.com"}, wantErr: "percent escape or a non-ASCII"},
 		{name: "API URL with a non-ASCII host", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://bücher.example"}, wantErr: "percent escape or a non-ASCII"},

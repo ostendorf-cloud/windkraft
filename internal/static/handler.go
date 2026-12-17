@@ -102,7 +102,11 @@ func NewApp(fsys fs.FS, cfg Config) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, err := json.Marshal(map[string]string{"api_url": cfg.APIURL})
+	settings := map[string]string{"api_url": cfg.APIURL}
+	if cfg.DocsURL != "" {
+		settings["docs_url"] = cfg.DocsURL
+	}
+	body, err := json.Marshal(settings)
 	if err != nil {
 		return nil, fmt.Errorf("encode config.json: %w", err)
 	}

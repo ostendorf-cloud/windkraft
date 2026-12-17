@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { errorMessageKey } from '../app/utils/error-code'
-import { defaultDocsUrl, loadSettings, parseSettings } from '../app/utils/runtime-settings'
+import {
+  loadSettings,
+  parseSettings,
+  runnerGuideUrl,
+  sourceRunnerGuideUrl,
+} from '../app/utils/runtime-settings'
 
 describe('parseSettings', () => {
   it('reads the origin of the API', () => {
     expect(parseSettings({ api_url: 'https://api.example.com/some/path' })).toEqual({
       api_url: 'https://api.example.com',
-      docs_url: defaultDocsUrl,
+      docs_url: null,
     })
   })
 
@@ -21,8 +26,13 @@ describe('parseSettings', () => {
 describe('docs_url', () => {
   const api = { api_url: 'https://api.example.com' }
 
-  it('defaults to the docs folder of the repository', () => {
-    expect(parseSettings(api).docs_url).toBe('https://docs.windkraft.dev')
+  it('is not set by default', () => {
+    expect(parseSettings(api).docs_url).toBeNull()
+  })
+
+  it('points the guide at the source on GitHub until it is set, then at the site', () => {
+    expect(runnerGuideUrl(null)).toBe(sourceRunnerGuideUrl)
+    expect(runnerGuideUrl('https://docs.example.com')).toBe('https://docs.example.com/guides/run-a-runner')
   })
 
   it('takes a docs address from the settings, without a trailing slash', () => {
@@ -36,7 +46,7 @@ describe('docs_url', () => {
   })
 
   it('treats an empty docs_url as not set', () => {
-    expect(parseSettings({ ...api, docs_url: '' }).docs_url).toBe(defaultDocsUrl)
+    expect(parseSettings({ ...api, docs_url: '' }).docs_url).toBeNull()
   })
 })
 
@@ -49,7 +59,7 @@ describe('loadSettings', () => {
     }) as unknown as typeof fetch
     expect(await loadSettings(fetchMock)).toEqual({
       api_url: 'http://127.0.0.1:8080',
-      docs_url: defaultDocsUrl,
+      docs_url: null,
     })
     expect(init?.cache).toBe('no-store')
   })

@@ -36,9 +36,9 @@ func hashSource(body []byte) string {
 }
 
 // hashInline parses an HTML document and returns the SHA-256 CSP source of
-// every inline script, inline style and style attribute. A script with a src
-// attribute is external and needs no hash.
-func hashInline(doc io.Reader) (inlineHashes, error) {
+// every inline script and inline style, and in the mode site every style
+// attribute. A script with a src attribute is external and needs no hash.
+func hashInline(doc io.Reader, site bool) (inlineHashes, error) {
 	var out inlineHashes
 	z := html.NewTokenizer(doc)
 	for {
@@ -49,11 +49,11 @@ func hashInline(doc io.Reader) (inlineHashes, error) {
 			}
 			return out, nil
 		case html.SelfClosingTagToken:
-			if _, _, err := hashAttributes(z, &out); err != nil {
+			if _, _, err := hashAttributes(z, site, &out); err != nil {
 				return inlineHashes{}, err
 			}
 		case html.StartTagToken:
-			tag, external, err := hashAttributes(z, &out)
+			tag, external, err := hashAttributes(z, site, &out)
 			if err != nil {
 				return inlineHashes{}, err
 			}
@@ -82,7 +82,7 @@ func hashInline(doc io.Reader) (inlineHashes, error) {
 // hashAttributes reads the attributes of the current tag. It adds the hash of
 // every style attribute to out, and reports the name of the tag and whether it
 // is a script with a src attribute.
-func hashAttributes(z *html.Tokenizer, out *inlineHashes) (tag string, external bool, err error) {
+func hashAttributes(z *html.Tokenizer, site bool, out *inlineHashes) (tag string, external bool, err error) {
 	name, hasAttr := z.TagName()
 	tag = string(name)
 	for hasAttr {
@@ -91,10 +91,8 @@ func hashAttributes(z *html.Tokenizer, out *inlineHashes) (tag string, external 
 		switch {
 		case tag == "script" && string(key) == "src" && len(bytes.TrimSpace(val)) > 0:
 			external = true
-		case string(key) == "style" && len(val) > 0:
-			if bytes.ContainsRune(val, '\r') {
-				return "", false, errors.New("a style attribute contains a carriage return: use line feeds only")
-			}
+		case site && string(key) == "style" && len(val) > 0:
+			// The tokenizer turns a carriage return into a line feed, as a browser does.
 			out.styleAttrs = appendUnique(out.styleAttrs, hashSource(val))
 		}
 	}
@@ -212,7 +210,7 @@ func documentPolicies(fsys fs.FS, site bool, apiOrigin string) (map[string]docum
 		if err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
 		}
-		hashes, err := hashInline(bytes.NewReader(data))
+		hashes, err := hashInline(bytes.NewReader(data), site)
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}

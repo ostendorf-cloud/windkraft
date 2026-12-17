@@ -265,11 +265,17 @@ func TestConfigJSONIsGenerated(t *testing.T) {
 	}{
 		{"plain origin", "https://api.example.com", `{"api_url":"https://api.example.com"}`},
 		{"with a port", "http://127.0.0.1:8080", `{"api_url":"http://127.0.0.1:8080"}`},
+		{"with a docs address", "https://api.example.com", `{"api_url":"https://api.example.com","docs_url":"https://docs.example.com"}`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h := newHandler(t, sampleFiles(), func(c *static.Config) { c.APIURL = tc.api })
+			h := newHandler(t, sampleFiles(), func(c *static.Config) {
+				c.APIURL = tc.api
+				if strings.Contains(tc.want, "docs_url") {
+					c.DocsURL = "https://docs.example.com"
+				}
+			})
 			rec := do(t, h, http.MethodGet, "/config.json", nil)
 			if rec.Code != 200 {
 				t.Fatalf("status = %d", rec.Code)

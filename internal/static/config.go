@@ -41,6 +41,9 @@ type Config struct {
 	// APIURL is the public origin of the API, without a trailing slash. It is
 	// required in the mode app.
 	APIURL string
+	// DocsURL is the address of the documentation site, without a trailing slash.
+	// The app links to it. Empty means that no site is set.
+	DocsURL string
 	// BehindTLSProxy tells the server that a proxy ends TLS in front of it, so
 	// it sends Strict-Transport-Security on every answer.
 	BehindTLSProxy bool
@@ -82,6 +85,14 @@ func Load(lookup Lookup) (Config, error) {
 		r.fail("API_URL", err)
 	} else {
 		cfg.APIURL = origin
+	}
+
+	if raw := r.value("DOCS_URL", ""); raw != "" {
+		if docs, err := ParseDocsURL(raw); err != nil {
+			r.fail("DOCS_URL", err)
+		} else {
+			cfg.DocsURL = docs
+		}
 	}
 
 	switch v := strings.ToLower(r.value("BEHIND_TLS_PROXY", "false")); v {
@@ -128,6 +139,19 @@ func ParseOrigin(s string) (string, error) {
 		return "", fmt.Errorf("%q is not an origin like https://api.example.com", s)
 	}
 	return strings.ToLower(u.Scheme + "://" + u.Host), nil
+}
+
+// ParseDocsURL checks that s is an http or https URL without user, query or
+// fragment, and returns it without a trailing slash. A path is allowed.
+func ParseDocsURL(s string) (string, error) {
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.RawQuery != "" || u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"") {
+		return "", fmt.Errorf("%q is not an address like https://docs.example.com", s)
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	return strings.TrimRight(u.String(), "/"), nil
 }
 
 type reader struct {
