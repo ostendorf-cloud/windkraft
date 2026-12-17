@@ -1,6 +1,6 @@
 /** Settings that differ per deployment. They load at start from `/config.json`. */
 export interface RuntimeSettings {
-  /** Origin of the API, for example `https://api.example.com`. No path. */
+  /** Address of the API, for example `https://api.example.com` or `https://example.com/api`. No trailing slash. */
   api_url: string
   /** Where the documentation site lives. Optional. Null means the documentation source on GitHub. */
   docs_url: string | null
@@ -58,7 +58,7 @@ export function parseSettings(value: unknown): RuntimeSettings {
     }
   }
   return {
-    api_url: url.origin,
+    api_url: url.origin + url.pathname.replace(/\/+$/, ''),
     docs_url: docsUrl,
     imprint_url: optionalLink(value as Record<string, unknown>, 'imprint_url'),
     privacy_url: optionalLink(value as Record<string, unknown>, 'privacy_url'),
@@ -81,11 +81,12 @@ function optionalLink(source: Record<string, unknown>, field: string): string | 
   return parsed.href
 }
 
-/** Loads and checks `/config.json`. The browser must not serve it from a cache. */
-export async function loadSettings(
-  fetchImpl: typeof fetch = fetch,
-  path = '/config.json',
-): Promise<RuntimeSettings> {
+/**
+ * Loads and checks `config.json`, which lives at the root of the app. `base` is the base path of the
+ * app with a trailing slash. The browser must not serve the file from a cache.
+ */
+export async function loadSettings(fetchImpl: typeof fetch = fetch, base = '/'): Promise<RuntimeSettings> {
+  const path = `${base}config.json`
   const response = await fetchImpl(path, { cache: 'no-store' })
   if (!response.ok) {
     throw new SettingsError(`config.json answered with status ${response.status}`)

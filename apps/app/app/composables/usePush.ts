@@ -21,7 +21,8 @@ export function usePush() {
   })
 
   async function registration(): Promise<ServiceWorkerRegistration> {
-    await navigator.serviceWorker.register('/sw.js')
+    // The worker sits at the root of the app, so its scope is the app, whatever the base path is.
+    await navigator.serviceWorker.register(`${useRuntimeConfig().app.baseURL}sw.js`)
     return navigator.serviceWorker.ready
   }
 

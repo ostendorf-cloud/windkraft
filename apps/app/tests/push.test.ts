@@ -23,7 +23,10 @@ vm.runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'ut
 const worker = sandbox.module.exports as unknown as {
   pickLocale: (locale: string, texts: Record<string, unknown>) => string
   fill: (text: string, values: Record<string, unknown>) => string
-  fallbackNotification: (payload: Record<string, unknown> | null) => {
+  fallbackNotification: (
+    payload: Record<string, unknown> | null,
+    base?: string,
+  ) => {
     title: string
     options: { tag: string; data: { url: string } }
   }
@@ -32,6 +35,7 @@ const worker = sandbox.module.exports as unknown as {
   buildNotification: (
     payload: Record<string, unknown>,
     texts: Record<string, { reasons: Record<string, string> }>,
+    base?: string,
   ) => { title: string; options: { body: string; tag: string; data: { url: string }; lang: string } }
 }
 const texts = require('../public/push-texts.json') as Record<string, { reasons: Record<string, string> }>
@@ -140,6 +144,11 @@ describe('the service worker', () => {
     expect(note.title).toBe('Aufgabe 42 wartet auf deine Antwort')
     expect(note.options.body).toBe('Fix the login')
     expect(note.options.tag).toBe('task-t1')
+  })
+
+  it('opens the task below the base path of the app', () => {
+    expect(worker.buildNotification(payload, texts, '/app/').options.data.url).toBe('/app/de-DE/tasks/t1')
+    expect(worker.fallbackNotification({ title: 'x' }, '/app/').options.data.url).toBe('/app/')
   })
 
   it('opens the task in that locale', () => {
