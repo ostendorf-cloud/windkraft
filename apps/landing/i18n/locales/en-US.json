@@ -1,0 +1,127 @@
+{
+  "app": {
+    "name": "windkraft"
+  },
+  "meta": {
+    "title": "windkraft: coding agents that work through your tasks",
+    "description": "windkraft takes tasks through a workflow of agent, person and check steps, from research to a merged pull request. Source available, self-hosted, on your own machines."
+  },
+  "a11y": {
+    "skip": "Skip to the content"
+  },
+  "preferences": {
+    "language": "Language",
+    "theme": "Theme"
+  },
+  "theme": {
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "nav": {
+    "label": "Main",
+    "home": "windkraft, to the top of the page",
+    "docs": "Documentation",
+    "github": "GitHub"
+  },
+  "hero": {
+    "title": "Coding agents that work through your task list",
+    "lead": "windkraft takes each task through a workflow of agent, person and check steps, from research to a merged pull request, on machines you run yourself.",
+    "start": "Get started",
+    "source": "View on GitHub",
+    "note": "A hosted service is planned. Coming later.",
+    "windowTitle": "The web app",
+    "pictureAlt": "The task list of the windkraft web app. One task is open and shows its state, the steps of its workflow, its description and its comments."
+  },
+  "features": {
+    "eyebrow": "Features",
+    "title": "What you get",
+    "intro": "A small core that you shape with one list of steps.",
+    "workflows": {
+      "title": "Workflows as ordered steps",
+      "text": "A workflow is one ordered list of steps: agent, person, check and queue. Edit it in the app, export it as YAML and import it again."
+    },
+    "runners": {
+      "title": "Runners on your own host",
+      "text": "A runner is a program on your machine. It connects out to the server and uses the git, GitHub and agent logins of its host. The server stores no secrets of your repositories."
+    },
+    "inbox": {
+      "title": "Inbox and approvals",
+      "text": "Plans, questions and tasks that need attention wait for you in one inbox. Approve, answer or send back, and the task goes on. Web push is optional."
+    },
+    "terminal": {
+      "title": "A read-only live terminal",
+      "text": "Watch an agent session in the browser while it runs. You cannot type into it, so a look never disturbs the agent."
+    },
+    "triage": {
+      "title": "Triage and suggestions",
+      "text": "A task an agent created is judged by an agent and approved by you before it runs. Agents can suggest improvements, and each suggestion becomes a task in a project you choose."
+    },
+    "scheduler": {
+      "title": "A scheduler with priorities",
+      "text": "Four priorities set the order, and the parallelism is fixed for each agent type. When an agent reports a usage limit, windkraft pauses that account and carries on after the reset."
+    }
+  },
+  "how": {
+    "eyebrow": "How it works",
+    "title": "From a task to a merged pull request",
+    "intro": "This is the default workflow. You can change every step.",
+    "step1": {
+      "title": "Create a task",
+      "text": "Describe the work in a project. A project has one repository and one workflow."
+    },
+    "step2": {
+      "title": "Research and plan",
+      "text": "An agent reads the code and asks what it needs to know. You answer, an agent writes the plan, and you approve it."
+    },
+    "step3": {
+      "title": "Implement and review",
+      "text": "On a runner, an agent implements the plan, then reviews the change, reviews it for security and opens the pull request."
+    },
+    "step4": {
+      "title": "Check and merge",
+      "text": "A check step waits for CI. The default workflow then merges the pull request by itself. You can change that in the workflow."
+    }
+  },
+  "self": {
+    "eyebrow": "Self-hosting",
+    "terminalTitle": "Install",
+    "title": "Run it yourself",
+    "intro": "windkraft is self-hosted. You run the server, the web app and one or more runners.",
+    "helm": {
+      "title": "Helm chart",
+      "text": "Install the server and the web app on Kubernetes with the chart."
+    },
+    "compose": {
+      "title": "Containers",
+      "text": "Or run the container images yourself, for example with Compose. The runner is a single binary."
+    },
+    "licence": {
+      "title": "Source available",
+      "text": "The code is public under the Elastic License 2.0. It is source available, not open source."
+    },
+    "security": {
+      "title": "The security model",
+      "text": "An unattended agent can do everything its runner user can do, so run the runner as a dedicated user on a machine of its own. The default workflow merges a pull request after review and CI, so use repositories with required status checks.",
+      "link": "Read the security model"
+    }
+  },
+  "cta": {
+    "title": "Send it a first task",
+    "text": "Run windkraft on your machine and watch a task go from an idea to a pull request."
+  },
+  "footer": {
+    "label": "Footer",
+    "licence": "Source available under the Elastic License 2.0.",
+    "docs": "Documentation",
+    "security": "Security model",
+    "github": "GitHub",
+    "licenceLink": "Licence",
+    "app": "Web app"
+  },
+  "error": {
+    "title": "This page does not exist",
+    "text": "The address is wrong or the page has moved.",
+    "home": "Go to the start page"
+  }
+}

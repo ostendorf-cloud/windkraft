@@ -1,0 +1,77 @@
+import { defaultLocale, locales, pageUrl, type Settings } from './settings'
+
+// The head of a page and the two files for search engines. Pure functions, so tests can read them.
+
+export interface HeadInput {
+  settings: Settings
+  locale: string
+  title: string
+  description: string
+  /** The absolute address of the picture for link previews, with its size. */
+  image?: { url: string; width: number; height: number; alt: string }
+}
+
+// The language of a locale in the form of Open Graph: en_US.
+const ogLocale = (locale: string) => locale.replace('-', '_')
+
+type LinkTag = { rel: 'canonical'; href: string } | { rel: 'alternate'; hreflang: string; href: string }
+
+export function buildHead(input: HeadInput) {
+  const { settings, locale, title, description, image } = input
+  const canonical = pageUrl(settings, locale)
+  const meta = [
+    { name: 'description', content: description },
+    { property: 'og:type', content: 'website' },
+    { property: 'og:site_name', content: 'windkraft' },
+    { property: 'og:title', content: title },
+    { property: 'og:description', content: description },
+    { property: 'og:url', content: canonical },
+    { property: 'og:locale', content: ogLocale(locale) },
+    ...locales
+      .filter((other) => other !== locale)
+      .map((other) => ({ property: 'og:locale:alternate', content: ogLocale(other) })),
+    { name: 'twitter:card', content: image ? 'summary_large_image' : 'summary' },
+    { name: 'twitter:title', content: title },
+    { name: 'twitter:description', content: description },
+  ]
+  if (image) {
+    meta.push(
+      { property: 'og:image', content: image.url },
+      { property: 'og:image:width', content: String(image.width) },
+      { property: 'og:image:height', content: String(image.height) },
+      { property: 'og:image:alt', content: image.alt },
+      { name: 'twitter:image', content: image.url },
+    )
+  }
+  const link: LinkTag[] = [
+    { rel: 'canonical', href: canonical },
+    ...locales.map((other) => ({
+      rel: 'alternate' as const,
+      hreflang: other,
+      href: pageUrl(settings, other),
+    })),
+    { rel: 'alternate', hreflang: 'x-default', href: pageUrl(settings, defaultLocale) },
+  ]
+  return { htmlAttrs: { lang: locale }, title, meta, link }
+}
+
+export function robotsTxt(settings: Settings): string {
+  return `User-agent: *\nAllow: /\n\nSitemap: ${settings.siteUrl}/sitemap.xml\n`
+}
+
+export function sitemapXml(settings: Settings): string {
+  const alternates = [
+    ...locales.map(
+      (other) => `    <xhtml:link rel="alternate" hreflang="${other}" href="${pageUrl(settings, other)}"/>`,
+    ),
+    `    <xhtml:link rel="alternate" hreflang="x-default" href="${pageUrl(settings, defaultLocale)}"/>`,
+  ].join('\n')
+  const entries = locales
+    .map((locale) => `  <url>\n    <loc>${pageUrl(settings, locale)}</loc>\n${alternates}\n  </url>`)
+    .join('\n')
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' +
+    `${entries}\n</urlset>\n`
+  )
+}

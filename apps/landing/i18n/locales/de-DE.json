@@ -1,0 +1,127 @@
+{
+  "app": {
+    "name": "windkraft"
+  },
+  "meta": {
+    "title": "windkraft: Coding-Agenten, die deine Aufgaben abarbeiten",
+    "description": "windkraft führt Aufgaben durch einen Workflow aus Agenten-, Personen- und Prüfschritten, von der Recherche bis zum gemergten Pull Request. Source available, selbst betrieben, auf deinen eigenen Rechnern."
+  },
+  "a11y": {
+    "skip": "Zum Inhalt springen"
+  },
+  "preferences": {
+    "language": "Sprache",
+    "theme": "Darstellung"
+  },
+  "theme": {
+    "system": "System",
+    "light": "Hell",
+    "dark": "Dunkel"
+  },
+  "nav": {
+    "label": "Hauptnavigation",
+    "home": "windkraft, zum Seitenanfang",
+    "docs": "Dokumentation",
+    "github": "GitHub"
+  },
+  "hero": {
+    "title": "Coding-Agenten, die deine Aufgabenliste abarbeiten",
+    "lead": "windkraft führt jede Aufgabe durch einen Workflow aus Agenten-, Personen- und Prüfschritten, von der Recherche bis zum gemergten Pull Request, auf Rechnern, die du selbst betreibst.",
+    "start": "Erste Schritte",
+    "source": "Auf GitHub ansehen",
+    "note": "Ein gehosteter Dienst ist geplant. Kommt später.",
+    "windowTitle": "Die Web-App",
+    "pictureAlt": "Die Aufgabenliste der windkraft-Web-App. Eine Aufgabe ist geöffnet und zeigt ihren Status, die Schritte ihres Workflows, ihre Beschreibung und ihre Kommentare."
+  },
+  "features": {
+    "eyebrow": "Funktionen",
+    "title": "Was du bekommst",
+    "intro": "Ein kleiner Kern, den du mit einer einzigen Liste von Schritten formst.",
+    "workflows": {
+      "title": "Workflows als geordnete Schritte",
+      "text": "Ein Workflow ist eine geordnete Liste von Schritten: Agent, Person, Prüfung und Warteschlange. Du bearbeitest ihn in der App, exportierst ihn als YAML und importierst ihn wieder."
+    },
+    "runners": {
+      "title": "Runner auf deinem eigenen Host",
+      "text": "Ein Runner ist ein Programm auf deinem Rechner. Er verbindet sich nach außen zum Server und nutzt die Anmeldungen seines Hosts für git, GitHub und den Agenten. Der Server speichert keine Geheimnisse deiner Repositories."
+    },
+    "inbox": {
+      "title": "Posteingang und Freigaben",
+      "text": "Pläne, Fragen und Aufgaben, die Aufmerksamkeit brauchen, warten in einem Posteingang auf dich. Du gibst frei, antwortest oder schickst zurück, und die Aufgabe geht weiter. Web Push ist optional."
+    },
+    "terminal": {
+      "title": "Ein schreibgeschütztes Live-Terminal",
+      "text": "Sieh einer Agenten-Sitzung im Browser zu, während sie läuft. Du kannst nichts eintippen, ein Blick stört den Agenten also nie."
+    },
+    "triage": {
+      "title": "Triage und Vorschläge",
+      "text": "Eine Aufgabe, die ein Agent angelegt hat, beurteilt zuerst ein Agent, und du gibst sie frei, bevor sie läuft. Agenten können Verbesserungen vorschlagen, und jeder Vorschlag wird zu einer Aufgabe in einem Projekt deiner Wahl."
+    },
+    "scheduler": {
+      "title": "Ein Scheduler mit Prioritäten",
+      "text": "Vier Prioritäten bestimmen die Reihenfolge, die Parallelität ist je Agententyp fest. Meldet ein Agent ein Nutzungslimit, pausiert windkraft dieses Konto und macht nach dem Zurücksetzen weiter."
+    }
+  },
+  "how": {
+    "eyebrow": "So funktioniert es",
+    "title": "Von der Aufgabe zum gemergten Pull Request",
+    "intro": "So läuft der Standard-Workflow. Jeden Schritt kannst du ändern.",
+    "step1": {
+      "title": "Aufgabe anlegen",
+      "text": "Beschreibe die Arbeit in einem Projekt. Ein Projekt hat genau ein Repository und einen Workflow."
+    },
+    "step2": {
+      "title": "Recherchieren und planen",
+      "text": "Ein Agent liest den Code und fragt, was er wissen muss. Du antwortest, ein Agent schreibt den Plan, und du gibst ihn frei."
+    },
+    "step3": {
+      "title": "Umsetzen und prüfen",
+      "text": "Auf einem Runner setzt ein Agent den Plan um, prüft die Änderung, prüft sie auf Sicherheit und öffnet den Pull Request."
+    },
+    "step4": {
+      "title": "Prüfen und mergen",
+      "text": "Ein Prüfschritt wartet auf die CI. Der Standard-Workflow mergt den Pull Request danach selbst. Das kannst du im Workflow ändern."
+    }
+  },
+  "self": {
+    "eyebrow": "Self-Hosting",
+    "terminalTitle": "Installation",
+    "title": "Selbst betreiben",
+    "intro": "windkraft betreibst du selbst: den Server, die Web-App und einen oder mehrere Runner.",
+    "helm": {
+      "title": "Helm-Chart",
+      "text": "Installiere Server und Web-App mit dem Chart auf Kubernetes."
+    },
+    "compose": {
+      "title": "Container",
+      "text": "Oder betreibe die Container-Images selbst, zum Beispiel mit Compose. Der Runner ist eine einzelne Binärdatei."
+    },
+    "licence": {
+      "title": "Source available",
+      "text": "Der Code ist öffentlich unter der Elastic License 2.0. Er ist source available, nicht Open Source."
+    },
+    "security": {
+      "title": "Das Sicherheitsmodell",
+      "text": "Ein Agent ohne Aufsicht kann alles, was sein Runner-Benutzer kann. Betreibe den Runner deshalb als eigener Benutzer auf einem eigenen Rechner. Der Standard-Workflow mergt einen Pull Request nach Review und CI, nutze also Repositories mit vorgeschriebenen Statusprüfungen.",
+      "link": "Das Sicherheitsmodell lesen"
+    }
+  },
+  "cta": {
+    "title": "Schick ihm eine erste Aufgabe",
+    "text": "Starte windkraft auf deinem Rechner und sieh zu, wie eine Aufgabe von der Idee zum Pull Request wird."
+  },
+  "footer": {
+    "label": "Fußbereich",
+    "licence": "Source available unter der Elastic License 2.0.",
+    "docs": "Dokumentation",
+    "security": "Sicherheitsmodell",
+    "github": "GitHub",
+    "licenceLink": "Lizenz",
+    "app": "Web-App"
+  },
+  "error": {
+    "title": "Diese Seite gibt es nicht",
+    "text": "Die Adresse stimmt nicht oder die Seite ist umgezogen.",
+    "home": "Zur Startseite"
+  }
+}
