@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # The runners have Docker. The default of the Taskfile is Podman.
+  COMPOSE: docker compose
+
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
