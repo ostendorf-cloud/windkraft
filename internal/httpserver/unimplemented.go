@@ -153,7 +153,11 @@ func (unimplemented) ActivateTask(context.Context, gen.ActivateTaskRequestObject
 	return nil, ErrNotImplemented
 }
 
-func (unimplemented) ApproveTask(context.Context, gen.ApproveTaskRequestObject) (gen.ApproveTaskResponseObject, error) {
+func (unimplemented) GetSettings(context.Context, gen.GetSettingsRequestObject) (gen.GetSettingsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ReplaceSettings(context.Context, gen.ReplaceSettingsRequestObject) (gen.ReplaceSettingsResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 
