@@ -32,7 +32,7 @@ Releases are cut with `release-me`. It keeps one release pull request open with 
 - the runner archives for `linux/amd64`, `linux/arm64` and `darwin/arm64`, with checksums and signatures, attached to the GitHub release. The archives are reproducible: the same commit gives the same checksums.
 - the chart as `oci://ghcr.io/<owner>/charts/windkraft`, signed. The version of the chart and of its `appVersion` is the release version, and the release pull request sets both.
 
-When all of them are there, the workflow makes the release public. `task release:next` shows the next version. The workflow needs the variable `APP_CLIENT_ID` and the secret `APP_PRIVATE_KEY` of a GitHub App with write access to contents, pull requests and issues.
+The images and the chart can be pulled before the release is public: they are signed and a published version is never overwritten. When a later job fails, run the workflow by hand with the tag, and it completes what is missing. When all of them are there, the workflow makes the release public. `task release:next` shows the next version. The workflow needs the variable `GH_APP_RELEASE_CLIENT_ID` and the secret `GH_APP_RELEASE_PRIVATE_KEY` of a GitHub App with write access to contents, pull requests and issues.
 
 After the first release the owner makes the three packages `windkraft-api`, `windkraft-app` and `charts/windkraft` public in the package settings, because the chart pulls without a pull secret.
 

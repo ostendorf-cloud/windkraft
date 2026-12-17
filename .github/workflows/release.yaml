@@ -11,7 +11,7 @@
 # signed if it has no signature, and an asset that is on the release is not uploaded again. A
 # version in the registry is never overwritten.
 #
-# Needs the variable APP_CLIENT_ID and the secret APP_PRIVATE_KEY of a GitHub App that is
+# Needs the variable GH_APP_RELEASE_CLIENT_ID and the secret GH_APP_RELEASE_PRIVATE_KEY of a GitHub App that is
 # installed on this repository with write access to contents, pull requests and issues.
 #
 # After the first release the three packages (windkraft-api, windkraft-app and charts/windkraft)
@@ -63,8 +63,8 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ vars.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          client-id: ${{ vars.GH_APP_RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.GH_APP_RELEASE_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
           permission-issues: write
@@ -83,14 +83,18 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
 
-  # Before anything is built: the tag is on main, has a release and matches the chart.
-  # The release job is skipped on a manual run, so the condition does not wait for it.
-  # A manual run publishes only when it was started on the default branch.
+  # Before anything is built: the tag is on main and matches the chart. On the path of a push the
+  # tag and the fact that a release was created come from the release step. This job does not look
+  # the release up: it is a draft at this point, and a token without push access does not list a
+  # draft. A pull request event never reaches the publish jobs. A manual run publishes only when it
+  # was started on the default branch. The release job is skipped on a manual run, so the
+  # condition does not wait for it.
   preflight:
     needs: release
     if: >-
       !cancelled() &&
-      (needs.release.outputs.released == 'true' ||
+      github.event_name != 'pull_request' &&
+      ((github.event_name == 'push' && needs.release.outputs.released == 'true') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -107,15 +111,38 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: python task gh
+          install_args: python task
       - run: task release:verify
+
+  # Only a manual run: the tag must have a release. A draft release is listed only to a token
+  # with push access, so this job has contents: write. It writes nothing.
+  release-exists:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python task gh
+      - run: task release:verify-release
         env:
           GH_TOKEN: ${{ github.token }}
 
   images:
-    needs: [release, preflight]
+    needs: [release, preflight, release-exists]
     if: >-
-      !cancelled() && needs.preflight.result == 'success'
+      !cancelled() && github.event_name != 'pull_request' &&
+      needs.preflight.result == 'success' &&
+      (needs.release-exists.result == 'success' || needs.release-exists.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -136,7 +163,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: python task cosign
+          install_args: python task cosign gh
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -144,12 +171,17 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # The token asks the GitHub API whether the package exists, for a registry answer of denied.
       - run: task release:image IMAGE=${{ matrix.image }} PUBLISH=true
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   runner:
-    needs: [release, preflight]
+    needs: [release, preflight, release-exists]
     if: >-
-      !cancelled() && needs.preflight.result == 'success'
+      !cancelled() && github.event_name != 'pull_request' &&
+      needs.preflight.result == 'success' &&
+      (needs.release-exists.result == 'success' || needs.release-exists.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -175,9 +207,9 @@ jobs:
 
   chart:
     # The chart comes after the images it points at.
-    needs: [release, preflight, images]
+    needs: [release, images]
     if: >-
-      !cancelled() && needs.images.result == 'success'
+      !cancelled() && github.event_name != 'pull_request' && needs.images.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -194,7 +226,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: python task helm cosign
+          install_args: python task helm cosign gh
       # Helm and cosign read the login this step writes.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -202,12 +234,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - run: task release:chart PUBLISH=true
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   # The release becomes public only when the images, the runner binaries and the chart are there.
   publish:
     needs: [release, images, runner, chart]
     if: >-
-      !cancelled() &&
+      !cancelled() && github.event_name != 'pull_request' &&
       needs.images.result == 'success' &&
       needs.runner.result == 'success' &&
       needs.chart.result == 'success'
