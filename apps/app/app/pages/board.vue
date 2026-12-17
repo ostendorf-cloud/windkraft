@@ -52,32 +52,39 @@ function retry() {
       @retry="retry"
     >
       <template #filters>
-        <BaseSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
+        <FilterSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
       </template>
       <template #empty-action>
-        <BaseLinkButton :to="localePath('/projects')">{{ t('board.empty.action') }}</BaseLinkButton>
+        <UiButton as-child variant="outline">
+          <NuxtLink :to="localePath('/projects')">{{ t('board.empty.action') }}</NuxtLink>
+        </UiButton>
       </template>
       <div v-if="board.data.value" class="flex flex-col gap-4 md:flex-row md:overflow-x-auto md:pb-2">
-        <section
+        <UiCard
           v-for="column in board.data.value.columns"
           :key="`${column.kind}:${column.key}`"
-          class="flex shrink-0 flex-col gap-2 rounded-control bg-muted p-3 md:w-64"
+          role="region"
           :aria-label="columnTitle(column)"
+          class="shrink-0 gap-3 py-4 md:w-80"
         >
-          <h2 class="flex items-center justify-between text-sm font-semibold">
-            <span class="truncate">{{ columnTitle(column) }}</span>
-            <span class="text-muted-foreground tabular-nums">{{ column.count }}</span>
-          </h2>
-          <ul class="flex flex-col gap-2">
-            <li v-for="task in column.tasks" :key="task.id">
-              <TaskRow :task="task" :selected="selected === task.id" />
-            </li>
-          </ul>
-        </section>
+          <UiCardHeader class="px-4">
+            <h2 class="flex items-center justify-between text-sm leading-none font-semibold">
+              <span class="truncate">{{ columnTitle(column) }}</span>
+              <span class="text-muted-foreground tabular-nums">{{ column.count }}</span>
+            </h2>
+          </UiCardHeader>
+          <UiCardContent class="px-4">
+            <ul class="flex flex-col gap-2">
+              <li v-for="task in column.tasks" :key="task.id">
+                <TaskRow :task="task" :selected="selected === task.id" />
+              </li>
+            </ul>
+          </UiCardContent>
+        </UiCard>
       </div>
     </ViewFrame>
     <template #detail>
-      <TaskDetail v-if="selected" :task-id="selected" />
+      <TaskDetail v-if="selected" :task-id="selected" variant="panel" />
     </template>
   </SplitView>
 </template>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { CircleAlert } from '@lucide/vue'
+
 definePageMeta({ layout: 'blank' })
 
 const { t, locale, locales } = useI18n()
@@ -26,18 +28,14 @@ function signIn() {
 
 <template>
   <section class="flex flex-col gap-6">
-    <h1 class="text-lg font-semibold">{{ t('login.title') }}</h1>
+    <h1 tabindex="-1" class="text-xl font-semibold outline-none">{{ t('login.title') }}</h1>
     <p class="text-muted-foreground">{{ t('login.text') }}</p>
-    <p
-      v-if="errorCode"
-      role="alert"
-      class="flex items-start gap-2 rounded-control border border-destructive p-3 text-sm text-destructive"
-    >
-      <Icon name="lucide:circle-alert" class="mt-0.5 shrink-0" aria-hidden="true" />
-      {{ t(errorMessageKey(errorCode)) }}
-    </p>
+    <UiAlert v-if="errorCode" variant="destructive" role="alert">
+      <CircleAlert />
+      <UiAlertDescription>{{ t(errorMessageKey(errorCode)) }}</UiAlertDescription>
+    </UiAlert>
     <div>
-      <BaseButton variant="primary" @click="signIn">{{ t('login.button') }}</BaseButton>
+      <UiButton @click="signIn">{{ t('login.button') }}</UiButton>
     </div>
   </section>
 </template>

@@ -7,6 +7,8 @@ const { t } = useI18n()
 
 <template>
   <div v-if="visible" class="pt-4">
-    <BaseButton :disabled="loading" @click="emit('more')">{{ t('states.loadMore') }}</BaseButton>
+    <UiButton variant="outline" :disabled="loading" @click="emit('more')">{{
+      t('states.loadMore')
+    }}</UiButton>
   </div>
 </template>

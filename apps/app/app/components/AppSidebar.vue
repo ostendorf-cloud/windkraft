@@ -1,33 +1,63 @@
 <script setup lang="ts">
+import { Columns3, Folder, Inbox, ListChecks, Server, Terminal, Workflow } from '@lucide/vue'
+
 const { t } = useI18n()
+const route = useRoute()
+const localePath = useLocalePath()
+const inboxCount = useInboxCountQuery()
 
 const items = [
-  { to: '/inbox', icon: 'lucide:inbox', labelKey: 'nav.inbox' },
-  { to: '/tasks', icon: 'lucide:list-checks', labelKey: 'nav.tasks' },
-  { to: '/board', icon: 'lucide:columns-3', labelKey: 'nav.board' },
-  { to: '/sessions', icon: 'lucide:terminal', labelKey: 'nav.sessions' },
-  { to: '/projects', icon: 'lucide:folder', labelKey: 'nav.projects' },
-  { to: '/workflows', icon: 'lucide:workflow', labelKey: 'nav.workflows' },
-  { to: '/runners', icon: 'lucide:server', labelKey: 'nav.runners' },
+  { to: '/inbox', icon: Inbox, labelKey: 'nav.inbox' },
+  { to: '/tasks', icon: ListChecks, labelKey: 'nav.tasks' },
+  { to: '/board', icon: Columns3, labelKey: 'nav.board' },
+  { to: '/sessions', icon: Terminal, labelKey: 'nav.sessions' },
+  { to: '/projects', icon: Folder, labelKey: 'nav.projects' },
+  { to: '/workflows', icon: Workflow, labelKey: 'nav.workflows' },
+  { to: '/runners', icon: Server, labelKey: 'nav.runners' },
 ]
+
+function active(path: string): boolean {
+  return route.path.startsWith(localePath(path))
+}
 </script>
 
 <template>
-  <div class="flex h-full flex-col gap-4 p-3">
-    <div class="px-2 py-2 text-lg font-semibold">{{ t('app.name') }}</div>
-    <nav :aria-label="t('nav.label')" class="flex-1">
-      <ul class="flex flex-col gap-1">
-        <li v-for="item in items" :key="item.to">
-          <NuxtLinkLocale
-            :to="item.to"
-            class="flex min-h-11 items-center gap-3 rounded-control px-3 text-sm hover:bg-muted aria-[current=page]:bg-muted aria-[current=page]:font-medium md:min-h-10"
-          >
-            <Icon :name="item.icon" class="size-5 shrink-0" aria-hidden="true" />
-            {{ t(item.labelKey) }}
-          </NuxtLinkLocale>
-        </li>
-      </ul>
-    </nav>
-    <UserMenu />
-  </div>
+  <UiSidebar collapsible="offcanvas" role="complementary" :aria-label="t('nav.sidebar')">
+    <UiSidebarHeader>
+      <div class="flex items-center gap-2 px-2 py-1.5">
+        <RotorMark />
+        <span class="text-base font-semibold">{{ t('app.name') }}</span>
+      </div>
+    </UiSidebarHeader>
+    <UiSidebarContent>
+      <UiSidebarGroup>
+        <UiSidebarGroupContent>
+          <nav :aria-label="t('nav.label')">
+            <UiSidebarMenu>
+              <UiSidebarMenuItem v-for="item in items" :key="item.to">
+                <UiSidebarMenuButton as-child :is-active="active(item.to)">
+                  <NuxtLink :to="localePath(item.to)">
+                    <component :is="item.icon" />
+                    <span>{{ t(item.labelKey) }}</span>
+                  </NuxtLink>
+                </UiSidebarMenuButton>
+                <UiSidebarMenuBadge
+                  v-if="item.to === '/inbox' && (inboxCount.data.value ?? 0) > 0"
+                  :aria-label="
+                    t('nav.inboxCount', { count: inboxCount.data.value ?? 0 }, inboxCount.data.value ?? 0)
+                  "
+                >
+                  {{ inboxCount.data.value }}
+                </UiSidebarMenuBadge>
+              </UiSidebarMenuItem>
+            </UiSidebarMenu>
+          </nav>
+        </UiSidebarGroupContent>
+      </UiSidebarGroup>
+    </UiSidebarContent>
+    <UiSidebarFooter>
+      <UserMenu />
+    </UiSidebarFooter>
+    <CustomSidebarRail :label="t('nav.toggle')" />
+  </UiSidebar>
 </template>

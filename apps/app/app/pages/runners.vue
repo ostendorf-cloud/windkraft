@@ -6,13 +6,14 @@ useHead({ title: () => t('nav.runners') })
 const { query, items } = useRunnerListQuery()
 const status = useViewState(query, () => items.value.length)
 
-function stateLabel(runner: (typeof items.value)[number]): string {
+type Runner = (typeof items.value)[number]
+function stateLabel(runner: Runner): string {
   if (!runner.enabled) return t('runners.state.disabled')
   return runner.connected ? t('runners.state.connected') : t('runners.state.disconnected')
 }
-function tone(runner: (typeof items.value)[number]) {
-  if (!runner.enabled) return 'neutral'
-  return runner.connected ? 'accent' : 'destructive'
+function variant(runner: Runner) {
+  if (!runner.enabled) return 'outline'
+  return runner.connected ? 'secondary' : 'destructive'
 }
 </script>
 
@@ -26,24 +27,24 @@ function tone(runner: (typeof items.value)[number]) {
     @retry="query.refetch()"
   >
     <ul class="flex flex-col gap-2">
-      <li
-        v-for="runner in items"
-        :key="runner.id"
-        class="flex flex-col gap-2 rounded-control border px-4 py-3"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="font-medium">{{ runner.name }}</span>
-          <BaseBadge :tone="tone(runner)">{{ stateLabel(runner) }}</BaseBadge>
-        </div>
-        <p class="text-sm text-muted-foreground">
-          {{ t('runners.account', { account: runner.account }) }}
-          <template v-if="runner.last_seen_at">
-            · {{ t('runners.lastSeen', { time: format.relative(runner.last_seen_at) }) }}</template
-          >
-        </p>
-        <ul v-if="runner.problems.length" class="text-sm text-destructive">
-          <li v-for="problem in runner.problems" :key="problem">{{ problem }}</li>
-        </ul>
+      <li v-for="runner in items" :key="runner.id">
+        <UiItem variant="outline" size="sm">
+          <UiItemContent>
+            <UiItemTitle>{{ runner.name }}</UiItemTitle>
+            <UiItemDescription>
+              {{ t('runners.account', { account: runner.account }) }}
+              <template v-if="runner.last_seen_at">
+                · {{ t('runners.lastSeen', { time: format.relative(runner.last_seen_at) }) }}
+              </template>
+            </UiItemDescription>
+            <ul v-if="runner.problems.length" class="text-sm text-destructive">
+              <li v-for="problem in runner.problems" :key="problem">{{ problem }}</li>
+            </ul>
+          </UiItemContent>
+          <UiItemActions>
+            <UiBadge :variant="variant(runner)">{{ stateLabel(runner) }}</UiBadge>
+          </UiItemActions>
+        </UiItem>
       </li>
     </ul>
     <LoadMore

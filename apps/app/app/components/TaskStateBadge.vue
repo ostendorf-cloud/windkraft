@@ -2,14 +2,11 @@
 import type { Schemas } from '@windkraft/api-client'
 
 const props = defineProps<{ state: Schemas['TaskState'] }>()
-const enumLabel = useEnumLabel()
-
-const label = computed(() => enumLabel('task.state', props.state))
-const tone = computed(() =>
-  props.state === 'needs_attention' ? 'destructive' : props.state === 'active' ? 'accent' : 'neutral',
-)
+const label = useEnumLabel()
 </script>
 
 <template>
-  <BaseBadge :tone="tone">{{ label }}</BaseBadge>
+  <UiBadge :variant="props.state === 'needs_attention' ? 'destructive' : 'outline'">
+    {{ label('task.state', props.state) }}
+  </UiBadge>
 </template>
