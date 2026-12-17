@@ -27,6 +27,16 @@ const projects = useProjectListQuery(false)
 const project = computed(() => projects.items.value.find((item) => item.id === task.value?.project_id))
 const workflow = useWorkflowQuery(() => project.value?.workflow_id ?? null)
 
+// The terminal of the step that runs: the session that holds the live run.
+const sessions = useTaskSessionsQuery(id, () => !!task.value?.current_run_id)
+const terminalLink = computed(() => {
+  const runId = task.value?.current_run_id
+  const session = runId
+    ? sessions.data.value?.find((item) => item.runs.some((run) => run.id === runId))
+    : undefined
+  return session && runId ? { path: localePath(`/sessions/${session.id}`), query: { run: runId } } : null
+})
+
 const closeTo = computed(() => ({ path: route.path, query: { ...route.query, task: undefined } }))
 const editing = ref(false)
 
@@ -161,6 +171,13 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
             <span v-if="task.step_status" class="text-muted-foreground">
               {{ label('task.stepStatus', task.step_status) }}
             </span>
+            <NuxtLink
+              v-if="terminalLink"
+              :to="terminalLink"
+              class="text-primary underline underline-offset-4"
+            >
+              {{ t('task.openTerminal') }}
+            </NuxtLink>
           </dd>
         </template>
         <dt class="text-muted-foreground">

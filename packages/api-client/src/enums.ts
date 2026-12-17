@@ -147,4 +147,6 @@ export const eventNames = [
   'inbox',
   'workflow',
   'project',
+  // The server lost events for this client. Read everything again.
+  'resync',
 ] as const

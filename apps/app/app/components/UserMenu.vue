@@ -74,6 +74,8 @@ async function signOut() {
             </UiDropdownMenuSubContent>
           </UiDropdownMenuSub>
           <UiDropdownMenuSeparator />
+          <PushSetting />
+          <UiDropdownMenuSeparator />
           <UiDropdownMenuItem as-child>
             <NuxtLink :to="localePath('/settings')">
               <Settings />

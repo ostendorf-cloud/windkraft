@@ -233,6 +233,11 @@
       "lost": "A running run stops and the workspace on the runner is removed. A canceled task cannot be restarted.",
       "keep": "Keep the task",
       "confirm": "Cancel the task"
+    },
+    "openTerminal": "Open the terminal",
+    "systemComment": {
+      "usage_limit": "The run stopped at a usage limit. It starts again after the pause.",
+      "run_repeated": "The run failed and is repeated once."
     }
   },
   "inbox": {
@@ -264,7 +269,10 @@
       "title": "No sessions found",
       "text": "A session starts when an agent step of a task runs.",
       "action": "Open the tasks"
-    }
+    },
+    "runner": "Runner",
+    "taskFilter": "One task only",
+    "clearTask": "Show the sessions of all tasks"
   },
   "run": {
     "state": {
@@ -282,6 +290,13 @@
       "timeout": "Timeout",
       "usage_limit": "Usage limit reached",
       "runner_error": "Runner error"
+    },
+    "stop": {
+      "button": "Stop the run",
+      "title": "Stop the run?",
+      "lost": "The agent process stops at once. The task then needs attention with the reason stopped, and the run is not repeated.",
+      "confirm": "Stop the run",
+      "done": "Run stopped"
     }
   },
   "projects": {
@@ -645,5 +660,44 @@
     "copied": "Token copied",
     "copyFailed": "The token could not be copied. Select it and copy it by hand.",
     "done": "I have copied it"
+  },
+  "session": {
+    "openTask": "Open the task",
+    "runs": "Runs",
+    "noRuns": "This session has no run yet.",
+    "attempt": "Attempt {attempt}",
+    "outcome": "Outcome: {outcome}",
+    "exitCode": "Exit code {code}",
+    "started": "Started {time}",
+    "ended": "Ended {time}",
+    "showTerminal": "Show the terminal"
+  },
+  "terminal": {
+    "title": "Terminal of attempt {attempt}",
+    "region": "Terminal output of attempt {attempt}",
+    "follow": "Follow output",
+    "help": "The terminal is read only. Scroll back with the arrow keys, Page Up and Page Down.",
+    "status": {
+      "loading": "Loading",
+      "live": "Live",
+      "reconnecting": "Connection lost, connecting again",
+      "finished": "Finished",
+      "error": "The output could not be loaded"
+    }
+  },
+  "push": {
+    "label": "Notify me on this device",
+    "hint": {
+      "device": "Shows a notification when something waits for you.",
+      "unsupported": "This browser cannot show push notifications.",
+      "unconfigured": "Push is not configured on this server.",
+      "denied": "Notifications are blocked for this site in the settings of the browser.",
+      "failed": "The setting could not be changed. Try again."
+    },
+    "reason": {
+      "human_step": "Task {number} waits for your answer",
+      "needs_attention": "Task {number} needs attention",
+      "fallback": "Task {number} needs you"
+    }
   }
 }

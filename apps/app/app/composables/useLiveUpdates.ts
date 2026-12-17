@@ -36,6 +36,10 @@ export function useLiveUpdates() {
       url: `${$settings.api_url}/api/v1/events`,
       open: (url) => new EventSource(url, { withCredentials: true }),
       onEvents: (names) => {
+        if (needsResync(names)) {
+          void queryCache.invalidateQueries()
+          return
+        }
         for (const root of queryKeysForEvents(names)) {
           void queryCache.invalidateQueries({ key: [root] })
         }

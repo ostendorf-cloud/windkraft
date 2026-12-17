@@ -3,7 +3,7 @@
 // The text of a comment is untrusted Markdown: MarkdownText shows it safely.
 const props = withDefaults(defineProps<{ taskId: string; level?: 'h2' | 'h3' }>(), { level: 'h3' })
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const format = useFormat()
 const label = useEnumLabel()
 const notify = useNotify()
@@ -16,6 +16,18 @@ const status = useViewState(comments.query, () => comments.items.value.length)
 const body = ref('')
 const fieldError = ref<string | null>(null)
 const busy = ref(false)
+
+/**
+ * The text of a comment. A system comment may carry a stable `code`. When the app has a text for the
+ * code, the person reads it in their language. Without a code, or with a code the app does not know,
+ * the body of the server shows.
+ */
+function text(comment: (typeof comments.items.value)[number]): string {
+  const code = (comment as { code?: string | null }).code
+  return comment.kind === 'system' && code && te(`task.systemComment.${code}`)
+    ? t(`task.systemComment.${code}`)
+    : comment.body
+}
 
 /** "Review: changes requested". Without a step only the kind shows. */
 function heading(comment: (typeof comments.items.value)[number]): string {
@@ -79,7 +91,7 @@ async function submit() {
             {{ heading(comment) }} · {{ comment.user?.github_login ?? '' }}
             {{ format.relative(comment.created_at) }}
           </p>
-          <MarkdownText :source="comment.body" />
+          <MarkdownText :source="text(comment)" />
         </li>
       </ul>
       <div v-if="comments.query.hasNextPage.value">

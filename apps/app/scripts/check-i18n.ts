@@ -33,6 +33,8 @@ const families: Family[] = [
   { prefix: 'errors.code', values: contract.errorCodes, extra: ['unknown'] },
   { prefix: 'errors.field', values: contract.fieldErrorCodes, extra: ['unknown'] },
   { prefix: 'inbox.reason', values: contract.inboxReasons },
+  // The texts of the push notification. The service worker reads them from public/push-texts.json.
+  { prefix: 'push.reason', values: contract.inboxReasons, extra: ['fallback'] },
   { prefix: 'run.state', values: contract.runStates },
   { prefix: 'run.failure', values: contract.runFailures },
   { prefix: 'human.kind', values: contract.humanKinds },
@@ -67,19 +69,19 @@ const sourceKeys = Object.keys(source.messages)
 const codeFiles = (await walk(join(root, 'app'))).filter((file) => /\.(vue|ts)$/.test(file))
 const sources = await Promise.all(codeFiles.map((file) => readFile(file, 'utf8')))
 
+const usage = findUsage(
+  sources,
+  sourceKeys,
+  families.map((family) => family.prefix),
+)
+// The service worker uses these through the generated push-texts.json.
+usage.prefixes.add('push.reason.')
 const findings: Finding[] = [
   ...compareLocales(
     source,
     locales.filter((locale) => locale !== source),
   ),
-  ...findUnused(
-    sourceKeys,
-    findUsage(
-      sources,
-      sourceKeys,
-      families.map((family) => family.prefix),
-    ),
-  ),
+  ...findUnused(sourceKeys, usage),
   ...checkFamilies(sourceKeys, families),
 ]
 const defined = new Set(sourceKeys)

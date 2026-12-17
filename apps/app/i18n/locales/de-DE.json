@@ -233,6 +233,11 @@
       "lost": "Ein aktiver Lauf wird gestoppt und der Arbeitsbereich auf dem Runner wird entfernt. Eine abgebrochene Aufgabe lässt sich nicht neu starten.",
       "keep": "Aufgabe behalten",
       "confirm": "Aufgabe abbrechen"
+    },
+    "openTerminal": "Terminal öffnen",
+    "systemComment": {
+      "usage_limit": "Der Lauf wurde an einem Nutzungslimit angehalten. Er startet nach der Pause neu.",
+      "run_repeated": "Der Lauf ist fehlgeschlagen und wird einmal wiederholt."
     }
   },
   "inbox": {
@@ -264,7 +269,10 @@
       "title": "Keine Sitzungen gefunden",
       "text": "Eine Sitzung beginnt, wenn ein Agentenschritt einer Aufgabe läuft.",
       "action": "Aufgaben öffnen"
-    }
+    },
+    "runner": "Runner",
+    "taskFilter": "Nur eine Aufgabe",
+    "clearTask": "Die Sitzungen aller Aufgaben zeigen"
   },
   "run": {
     "state": {
@@ -282,6 +290,13 @@
       "timeout": "Zeitlimit erreicht",
       "usage_limit": "Nutzungslimit erreicht",
       "runner_error": "Fehler des Runners"
+    },
+    "stop": {
+      "button": "Lauf stoppen",
+      "title": "Lauf stoppen?",
+      "lost": "Der Agentenprozess wird sofort beendet. Die Aufgabe braucht dann Aufmerksamkeit mit dem Grund gestoppt, und der Lauf wird nicht wiederholt.",
+      "confirm": "Lauf stoppen",
+      "done": "Lauf gestoppt"
     }
   },
   "projects": {
@@ -645,5 +660,44 @@
     "copied": "Token kopiert",
     "copyFailed": "Das Token ließ sich nicht kopieren. Markiere es und kopiere es von Hand.",
     "done": "Ich habe es kopiert"
+  },
+  "session": {
+    "openTask": "Aufgabe öffnen",
+    "runs": "Läufe",
+    "noRuns": "Diese Sitzung hat noch keinen Lauf.",
+    "attempt": "Versuch {attempt}",
+    "outcome": "Ergebnis: {outcome}",
+    "exitCode": "Exit-Code {code}",
+    "started": "Gestartet {time}",
+    "ended": "Beendet {time}",
+    "showTerminal": "Terminal zeigen"
+  },
+  "terminal": {
+    "title": "Terminal von Versuch {attempt}",
+    "region": "Terminalausgabe von Versuch {attempt}",
+    "follow": "Ausgabe verfolgen",
+    "help": "Das Terminal ist schreibgeschützt. Blättere mit den Pfeiltasten, Bild auf und Bild ab zurück.",
+    "status": {
+      "loading": "Wird geladen",
+      "live": "Live",
+      "reconnecting": "Verbindung verloren, verbindet neu",
+      "finished": "Beendet",
+      "error": "Die Ausgabe konnte nicht geladen werden"
+    }
+  },
+  "push": {
+    "label": "Auf diesem Gerät benachrichtigen",
+    "hint": {
+      "device": "Zeigt eine Benachrichtigung, wenn etwas auf dich wartet.",
+      "unsupported": "Dieser Browser kann keine Push-Benachrichtigungen anzeigen.",
+      "unconfigured": "Push ist auf diesem Server nicht eingerichtet.",
+      "denied": "Benachrichtigungen sind für diese Seite in den Einstellungen des Browsers blockiert.",
+      "failed": "Die Einstellung ließ sich nicht ändern. Versuche es erneut."
+    },
+    "reason": {
+      "human_step": "Aufgabe {number} wartet auf deine Antwort",
+      "needs_attention": "Aufgabe {number} braucht Aufmerksamkeit",
+      "fallback": "Aufgabe {number} braucht dich"
+    }
   }
 }

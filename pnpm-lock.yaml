@@ -205,6 +205,9 @@ importers:
       '@windkraft/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@xterm/headless':
+        specifier: 6.0.0
+        version: 6.0.0
       marked:
         specifier: 18.4.2
         version: 18.4.2
@@ -2670,6 +2673,9 @@ packages:
     engines: {node: '>=22'}
     peerDependencies:
       vue: ^3.5.0
+
+  '@xterm/headless@6.0.0':
+    resolution: {integrity: sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==}
 
   abbrev@3.0.1:
     resolution: {integrity: sha512-AO2ac6pjRB3SJmGJo+v5/aK6Omggp6fsLrs6wN9bd35ulu4cCwaAU9+7ZhXjeqHVkaHThLuzH0nZr0YpCDhygg==}
@@ -8369,6 +8375,8 @@ snapshots:
   '@vueuse/shared@15.1.0(vue@3.5.46(typescript@5.9.3))':
     dependencies:
       vue: 3.5.46(typescript@5.9.3)
+
+  '@xterm/headless@6.0.0': {}
 
   abbrev@3.0.1: {}
 
