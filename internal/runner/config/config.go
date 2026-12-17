@@ -17,6 +17,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v4"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // Prefix is the prefix of every environment variable of the runner.
@@ -49,6 +51,8 @@ type Config struct {
 	LogLevel slog.Level
 	// ClaudeBinary is the program of the claude agent type.
 	ClaudeBinary string
+	// Policy holds the extra agent options and the repository list.
+	Policy wire.Policy
 }
 
 // Sources are the raw values of one source, empty when unset.
@@ -58,6 +62,8 @@ type Sources struct {
 	WorkDir      string
 	LogLevel     string
 	ClaudeBinary string
+	// AllowedArguments and AllowedRepositories are lists from the command line.
+	AllowedArguments, AllowedRepositories []string
 }
 
 // File is the shape of the config file. It holds no token, only the path of a token file.
@@ -67,6 +73,10 @@ type File struct {
 	WorkDir      string `yaml:"work_dir"`
 	LogLevel     string `yaml:"log_level"`
 	ClaudeBinary string `yaml:"claude_binary"`
+	// AllowedAgentArguments are option names a start frame may pass to the agent besides the defaults.
+	AllowedAgentArguments []string `yaml:"allowed_agent_arguments"`
+	// AllowedRepositories limits the repositories: "owner" or "owner/repository".
+	AllowedRepositories []string `yaml:"allowed_repositories"`
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -112,6 +122,14 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		ClaudeBinary: pick(flags.ClaudeBinary, env("CLAUDE_BINARY"), file.ClaudeBinary, "claude"),
 	}
 
+	cfg.Policy = wire.Policy{
+		ExtraArguments: list(flags.AllowedArguments, env("ALLOWED_AGENT_ARGUMENTS"), file.AllowedAgentArguments),
+		Repositories:   list(flags.AllowedRepositories, env("ALLOWED_REPOSITORIES"), file.AllowedRepositories),
+	}
+	if err := wire.ValidatePolicy(cfg.Policy); err != nil {
+		errs = append(errs, err)
+	}
+
 	level := pick(flags.LogLevel, env("LOG_LEVEL"), file.LogLevel, "info")
 	if err := cfg.LogLevel.UnmarshalText([]byte(level)); err != nil {
 		errs = append(errs, fmt.Errorf("log level %q is not debug, info, warn or error", level))
@@ -149,6 +167,23 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		return Config{}, errors.Join(errs...)
 	}
 	return cfg, nil
+}
+
+// list returns the first non-empty source: a list, a comma separated text, a list.
+func list(fromFlag []string, fromEnv string, fromFile []string) []string {
+	if len(fromFlag) > 0 {
+		return fromFlag
+	}
+	if fromEnv != "" {
+		var out []string
+		for _, part := range strings.Split(fromEnv, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				out = append(out, part)
+			}
+		}
+		return out
+	}
+	return fromFile
 }
 
 func loadToken(direct, file string) (Secret, error) {

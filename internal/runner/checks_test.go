@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
@@ -196,5 +197,35 @@ func TestDuplicateCheckRunsOnce(t *testing.T) {
 	defer g.srv.mu.Unlock()
 	if len(g.srv.checkFinished) != 1 {
 		t.Fatalf("answered %d times", len(g.srv.checkFinished))
+	}
+}
+
+func TestCheckRefusedByPolicyOrTaskRepository(t *testing.T) {
+	dir := testutil.FakeGH(t, prState("MERGED"), true) // before the rig: the rig sets the git configuration
+	g := newRig(t, func(o *runner.Options) { o.Policy = wire.Policy{Repositories: []string{"example"}} })
+	g.start()
+
+	other := newCheck(gen.WaitForMerge, "https://github.com/elsewhere/shop/pull/5")
+	other.RepositoryURL = "https://github.com/elsewhere/shop"
+	g.srv.send(other)
+	if got := g.srv.waitCheck(other.CheckID); got.Outcome != wire.OutcomeError || !strings.Contains(got.Detail, "list of repositories") {
+		t.Fatalf("got %+v", got)
+	}
+
+	// The task ran on example/shop: a check for example/other is refused.
+	start := newStart("mode=noresult\n")
+	g.srv.send(start)
+	if f := g.srv.waitFinished(start.RunID, 1); f.Error != nil {
+		t.Fatalf("run failed: %s", *f.Error)
+	}
+	mismatch := newCheck(gen.WaitForMerge, "https://github.com/example/other/pull/5")
+	mismatch.RepositoryURL = "https://github.com/example/other"
+	mismatch.TaskID = start.TaskID
+	g.srv.send(mismatch)
+	if got := g.srv.waitCheck(mismatch.CheckID); got.Outcome != wire.OutcomeError || !strings.Contains(got.Detail, "its task") {
+		t.Fatalf("got %+v", got)
+	}
+	if callCount(dir) != 0 {
+		t.Fatal("gh ran for a refused check")
 	}
 }

@@ -381,7 +381,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		fail("prepare the run directory: %v", err)
 		return
 	}
-	if err := f.Validate(); err != nil {
+	if err := f.Validate(r.o.Policy); err != nil {
 		fail("invalid start frame: %v", err)
 		return
 	}

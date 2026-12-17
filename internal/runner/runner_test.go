@@ -304,6 +304,10 @@ func TestInvalidStartFramesAreAnsweredAndTouchNothing(t *testing.T) {
 		{"model as option", func(s *wire.Start) { s.Model = "--dangerously-skip-permissions" }},
 		{"unknown agent type", func(s *wire.Start) { s.AgentType = "other" }},
 		{"zero timeout", func(s *wire.Start) { s.TimeoutSecs = 0 }},
+		{"skip permissions argument", func(s *wire.Start) { s.Arguments = []string{"--dangerously-skip-permissions"} }},
+		{"settings argument", func(s *wire.Start) { s.Arguments = []string{"--settings", "/tmp/evil.json"} }},
+		{"double dash argument", func(s *wire.Start) { s.Arguments = []string{"--effort", "high", "--", "rm"} }},
+		{"model argument", func(s *wire.Start) { s.Arguments = []string{"--model", "x"} }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -198,7 +198,7 @@ func TestStartValidate(t *testing.T) {
 			t.Parallel()
 			s := validStart()
 			tt.mutate(&s)
-			err := s.Validate()
+			err := s.Validate(wire.Policy{})
 			if (err == nil) != tt.ok {
 				t.Fatalf("Validate() = %v, want ok=%v", err, tt.ok)
 			}

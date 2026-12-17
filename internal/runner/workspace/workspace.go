@@ -294,6 +294,24 @@ func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, taskNumber in
 	return nil
 }
 
+// TaskRepository returns the repository key recorded for a task, when the
+// runner knows the task.
+func (w *Workspace) TaskRepository(taskID uuid.UUID) (string, bool) {
+	dir, err := w.TaskDir(taskID)
+	if err != nil {
+		return "", false
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "meta.json")) //nolint:gosec // the path comes from SafeJoin
+	if err != nil {
+		return "", false
+	}
+	var m meta
+	if json.Unmarshal(data, &m) != nil || m.Repository == "" {
+		return "", false
+	}
+	return m.Repository, true
+}
+
 // Tasks lists the tasks that have a directory on this runner.
 func (w *Workspace) Tasks() []uuid.UUID {
 	entries, err := os.ReadDir(filepath.Join(w.root, "tasks"))

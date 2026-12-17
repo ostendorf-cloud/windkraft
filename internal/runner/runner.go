@@ -50,6 +50,8 @@ type Options struct {
 	Workspace *workspace.Workspace
 	// Adapters are the agent programs this runner can start.
 	Adapters []agent.Adapter
+	// Policy limits the arguments of the agent and the repositories.
+	Policy wire.Policy
 	// Checker runs the built-in checks.
 	Checker *checks.Checker
 	// HostProblems lists problems of the host for the hello. It may be nil.
@@ -600,6 +602,11 @@ func (r *Runner) cleanup(f *wire.Cleanup) {
 
 // handleCheck starts a check. Like a run, it belongs to the runner and uses workCtx.
 func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contextcheck // a check belongs to the runner and outlives the connection
+	if err := r.vetCheck(f); err != nil {
+		r.log.Warn("refused a check", "check_id", f.CheckID, "error", err.Error())
+		r.emit(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: f.CheckID, Outcome: wire.OutcomeError, Detail: clip("refused: "+err.Error(), 20000)}, f.CheckID)
+		return
+	}
 	r.mu.Lock()
 	if !r.accepting {
 		r.mu.Unlock()
@@ -640,6 +647,25 @@ func (r *Runner) handleCheckCancel(f *wire.CheckCancel) {
 	if cancel != nil {
 		cancel()
 	}
+}
+
+// vetCheck refuses a check for a repository this runner does not serve, or one
+// that differs from the repository recorded for its task.
+func (r *Runner) vetCheck(f *wire.Check) error {
+	if err := f.Validate(); err != nil {
+		return err
+	}
+	repo, err := wire.ParseRepository(f.RepositoryURL)
+	if err != nil {
+		return err
+	}
+	if !r.o.Policy.RepositoryAllowed(repo) {
+		return fmt.Errorf("repository %s is not on the list of repositories of this runner", repo.Slug())
+	}
+	if key, known := r.o.Workspace.TaskRepository(f.TaskID); known && key != repo.Key() {
+		return errors.New("the repository of the check differs from the repository of its task")
+	}
+	return nil
 }
 
 func clip(s string, n int) string {

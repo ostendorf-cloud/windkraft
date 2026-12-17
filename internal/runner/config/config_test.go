@@ -126,7 +126,7 @@ func TestLoadFile(t *testing.T) {
 	if _, err := config.LoadFile(writeFile(t, "empty.yaml", "")); err != nil {
 		t.Fatalf("empty file: %v", err)
 	}
-	if f, err := config.LoadFile(""); err != nil || f != (config.File{}) {
+	if f, err := config.LoadFile(""); err != nil || f.Server != "" {
 		t.Fatal("empty path must give an empty file")
 	}
 }
@@ -144,5 +144,34 @@ func TestConnectURL(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("%s: got %q, %v, want %q", in, got, err, want)
 		}
+	}
+}
+
+func TestResolvePolicy(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}
+	with := func(extra map[string]string) map[string]string {
+		m := map[string]string{}
+		for k, v := range base {
+			m[k] = v
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	cfg, err := config.Resolve(config.Sources{}, config.File{AllowedRepositories: []string{"file"}},
+		lookup(with(map[string]string{"WINDKRAFT_RUNNER_ALLOWED_AGENT_ARGUMENTS": "--max-turns, --foo-bar", "WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES": "example/shop"})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Policy.ExtraArguments) != 2 || cfg.Policy.ExtraArguments[1] != "--foo-bar" || cfg.Policy.Repositories[0] != "example/shop" {
+		t.Fatalf("policy %+v", cfg.Policy)
+	}
+	if _, err := config.Resolve(config.Sources{}, config.File{AllowedAgentArguments: []string{"--model"}}, lookup(base)); err == nil {
+		t.Fatal("a reserved option was accepted")
+	}
+	if _, err := config.Resolve(config.Sources{AllowedArguments: []string{"effort"}}, config.File{}, lookup(base)); err == nil {
+		t.Fatal("a bare word was accepted")
 	}
 }

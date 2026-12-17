@@ -326,7 +326,7 @@ func ParseRepository(raw string) (Repository, error) {
 func onlyDots(s string) bool { return strings.Trim(s, ".") == "" }
 
 // Validate checks a start frame. Its values end up in paths and command lines.
-func (s *Start) Validate() error {
+func (s *Start) Validate(policy Policy) error {
 	var errs []error
 	if s.RunID == uuid.Nil || s.SessionID == uuid.Nil || s.TaskID == uuid.Nil {
 		errs = append(errs, errors.New("run_id, session_id and task_id are required"))
@@ -337,8 +337,10 @@ func (s *Start) Validate() error {
 	if !stepKeyPattern.MatchString(s.StepKey) {
 		errs = append(errs, errors.New("step_key does not match the pattern"))
 	}
-	if _, err := ParseRepository(s.RepositoryURL); err != nil {
+	if repo, err := ParseRepository(s.RepositoryURL); err != nil {
 		errs = append(errs, err)
+	} else if !policy.RepositoryAllowed(repo) {
+		errs = append(errs, fmt.Errorf("repository %s is not on the list of repositories of this runner", repo.Slug()))
 	}
 	if !ValidBranch(s.DefaultBranch) {
 		errs = append(errs, errors.New("default_branch is not a valid branch name"))
@@ -346,14 +348,8 @@ func (s *Start) Validate() error {
 	if !modelPattern.MatchString(s.Model) {
 		errs = append(errs, errors.New("model does not match the pattern"))
 	}
-	if len(s.Arguments) > 20 {
-		errs = append(errs, errors.New("more than 20 arguments"))
-	}
-	for _, a := range s.Arguments {
-		if len(a) > 200 || strings.ContainsRune(a, 0) {
-			errs = append(errs, errors.New("an argument is too long or holds a NUL byte"))
-			break
-		}
+	if err := policy.CheckArguments(s.Arguments); err != nil {
+		errs = append(errs, err)
 	}
 	if len(s.Brief) > 1<<20 || strings.ContainsRune(s.Brief, 0) {
 		errs = append(errs, errors.New("brief is too long or holds a NUL byte"))
@@ -391,4 +387,19 @@ func (c *Cleanup) Validate() error {
 		return errors.New("task_number out of range")
 	}
 	return nil
+}
+
+// Validate checks a check frame.
+func (c *Check) Validate() error {
+	var errs []error
+	if c.CheckID == uuid.Nil || c.TaskID == uuid.Nil {
+		errs = append(errs, errors.New("check_id and task_id are required"))
+	}
+	if c.TimeoutSecs < 1 || c.TimeoutSecs > 7*24*3600 {
+		errs = append(errs, errors.New("timeout_seconds out of range"))
+	}
+	if !c.Action.Valid() {
+		errs = append(errs, fmt.Errorf("unknown action %q", c.Action))
+	}
+	return errors.Join(errs...)
 }
