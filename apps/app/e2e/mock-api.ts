@@ -159,6 +159,9 @@ function fresh(): State {
 
 let state = fresh()
 
+// The open event streams. A test counts them and pushes an event to them.
+const streams = new Set<ServerResponse>()
+
 const summary = (t: Schemas['Task']): Schemas['TaskSummary'] => {
   const { description: _d, actions: _a, pending_request: _p, created_at: _c, ...short } = t
   return short
@@ -348,6 +351,7 @@ function route(
     const action = one[2]
     if (!action && method === 'GET') return { status: 200, body: found }
     if (!action && method === 'PATCH') {
+      if (input.title === 'Break the server') return problem(500, 'internal')
       if (input.title === '') return problem(422, 'validation_failed', [{ field: 'title', code: 'required' }])
       Object.assign(found, input)
       return { status: 200, body: found }
@@ -409,6 +413,18 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.writeHead(204).end()
     return
   }
+  if (url.pathname === '/__mock/streams') {
+    response
+      .writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify({ open: streams.size }))
+    return
+  }
+  const emit = /^\/__mock\/emit\/([a-z]+)$/.exec(url.pathname)
+  if (emit && method === 'POST') {
+    for (const stream of streams) stream.write(`event: ${emit[1]}\ndata: {"id":"${id(1)}"}\n\n`)
+    response.writeHead(204).end()
+    return
+  }
   const rotate = /^\/__mock\/new-request\/([^/]+)$/.exec(url.pathname)
   if (rotate && method === 'POST') {
     const found = findTask(rotate[1] ?? '')
@@ -435,6 +451,8 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     }
     response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
     response.write(': connected\n\n')
+    streams.add(response)
+    request.on('close', () => streams.delete(response))
     return
   }
   const input = method === 'GET' ? {} : await readBody(request)

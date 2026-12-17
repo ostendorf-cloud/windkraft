@@ -46,4 +46,38 @@ describe('renderMarkdown', () => {
     expect(out).not.toContain('<h1')
     expect(out).toContain('font-semibold')
   })
+
+  it('shows a backslash escape as the character', async () => {
+    const out = await html('Not \\*bold\\* and \\<b\\> and a \\\\ slash')
+    expect(out).not.toContain('<em>')
+    expect(out).toContain('*bold*')
+    expect(out).not.toContain('<b>')
+    expect(out).toContain('&lt;b&gt;')
+    expect(out).toContain('a \\ slash')
+  })
+
+  it('renders a table with its head and align', async () => {
+    const out = await html('| A | B |\n|---|:-:|\n| 1 | **2** |')
+    expect(out).toContain('<table')
+    expect(out).toContain('<thead>')
+    expect(out).toMatch(/<th[^>]*>A<\/th>/)
+    expect(out).toContain('text-center')
+    expect(out).toContain('<strong>2</strong>')
+  })
+
+  it('keeps raw HTML in a table cell as text', async () => {
+    const out = await html('| A |\n|---|\n| <script>x</script> |')
+    expect(out).not.toContain('<script')
+  })
+
+  it('renders task list items as disabled checkboxes with their text', async () => {
+    const out = await html('- [x] done\n- [ ] todo')
+    expect(out.match(/<input[^>]*type="checkbox"[^>]*>/g)).toHaveLength(2)
+    expect(out).toContain('disabled')
+    expect(out).toMatch(/<input[^>]*checked/)
+    expect(out).toContain('aria-labelledby')
+    expect(out).toContain('done')
+    expect(out).toContain('todo')
+    expect(out).not.toContain('[x]')
+  })
 })

@@ -127,15 +127,97 @@ test.describe('with a session', () => {
     await expect(page.getByText('Looks good.')).toBeVisible()
   })
 
-  test('an edit that fails keeps the input', async ({ page }) => {
+  test('an edit with an empty title is refused next to the field and focuses it', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(1)}`)
     await page.getByRole('button', { name: 'Edit the task' }).click()
     const dialog = page.getByRole('dialog', { name: 'Edit task' })
     await dialog.getByLabel('Title').fill('   ')
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog.getByText('This field is required.')).toBeVisible()
+    await expect(dialog.getByLabel('Title')).toBeFocused()
     await dialog.getByLabel('Description').fill('Kept text')
     await expect(dialog.getByLabel('Description')).toHaveValue('Kept text')
+  })
+
+  test('a priority change shows a toast inside the window', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    await page.getByLabel('Priority').selectOption('urgent')
+    const toast = page.getByText('Priority changed')
+    await expect(toast).toBeVisible()
+    // The toast slides in. It ends inside the window, not below it.
+    await expect
+      .poll(async () => {
+        const box = await toast.boundingBox()
+        const viewport = page.viewportSize()
+        if (!box || !viewport) return false
+        return (
+          box.x >= 0 &&
+          box.y >= 0 &&
+          box.x + box.width <= viewport.width &&
+          box.y + box.height <= viewport.height
+        )
+      })
+      .toBe(true)
+  })
+
+  test('the focus stays in the comment field while a live event reads the task again', async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    const field = page.getByLabel('New comment')
+    await field.click()
+    await field.pressSequentially('first ')
+    const reread = page.waitForResponse((response) => response.url().endsWith(`/tasks/${taskId(1)}`))
+    await request.post(`${apiOrigin}/__mock/emit/task`)
+    await reread
+    await field.pressSequentially('second')
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue('first second')
+  })
+
+  test('the key C opens New task, but not while a menu is open', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    await page.getByRole('button', { name: 'Account menu' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
+    await page.keyboard.press('c')
+    await expect(page.getByRole('dialog', { name: 'New task' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeHidden()
+    await page.keyboard.press('c')
+    await expect(page.getByRole('dialog', { name: 'New task' })).toBeVisible()
+  })
+
+  test('the pages load data across eight different addresses', async ({ page }) => {
+    const views = [
+      ['/en-US/tasks', 'Add cursor pagination'],
+      ['/en-US/inbox', 'Fix login redirect'],
+      ['/en-US/board', 'Plan'],
+      ['/en-US/sessions', 'No sessions found'],
+      ['/en-US/projects', 'shop-api'],
+      ['/en-US/workflows', 'Default'],
+      ['/en-US/runners', 'workstation'],
+      [`/en-US/tasks/${taskId(2)}`, 'Fix login redirect'],
+    ] as const
+    for (const [path, text] of views) {
+      await page.goto(path)
+      await expect(page.getByText(text).first()).toBeVisible()
+    }
+    await page.goBack()
+    await expect(page.getByText('workstation').first()).toBeVisible()
+  })
+
+  test('a page in the back/forward cache closes its stream and opens it again', async ({ page, request }) => {
+    const open = async () =>
+      ((await (await request.get(`${apiOrigin}/__mock/streams`)).json()) as { open: number }).open
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    await expect.poll(open).toBe(1)
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+    await expect.poll(open).toBe(0)
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+    await expect.poll(open).toBe(1)
   })
 
   test('a plan is approved and the next item is selected', async ({ page }) => {
@@ -274,12 +356,34 @@ test.describe('a conflict', () => {
   }) => {
     await page.goto(`/en-US/inbox?task=${taskId(3)}`)
     await expect(page.getByRole('button', { name: 'Approve' })).toBeVisible()
+    await page.getByLabel('Comment (required to reject)').fill('Looks fine to me.')
     await request.post(`${apiOrigin}/__mock/new-request/${taskId(3)}`)
     await page.getByRole('button', { name: 'Approve' }).click()
     await expect(page.getByText('The task changed in the meantime')).toBeVisible()
-    // The form is there again for the new request.
+    // The form is there again for the new request, and the comment is still there.
+    await expect(page.getByLabel('Comment (required to reject)')).toHaveValue('Looks fine to me.')
     await page.getByRole('button', { name: 'Approve' }).click()
     await expect(page.getByText('Response sent')).toBeVisible()
+  })
+})
+
+test.describe('a server failure', () => {
+  test.use({ allowStatuses: [500] })
+
+  test.beforeEach(async ({ context }) => {
+    await signIn(context)
+  })
+
+  test('an edit that the server refuses keeps the input and shows the message', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    await page.getByRole('button', { name: 'Edit the task' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await dialog.getByLabel('Title').fill('Break the server')
+    await dialog.getByLabel('Description').fill('Kept text')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog.getByText('The server had an error. Try again later.')).toBeVisible()
+    await expect(dialog.getByLabel('Title')).toHaveValue('Break the server')
+    await expect(dialog.getByLabel('Description')).toHaveValue('Kept text')
   })
 })
 

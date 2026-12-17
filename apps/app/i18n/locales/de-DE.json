@@ -85,7 +85,7 @@
       "outcomes_do_not_fit": "Die Ergebnisse passen nicht zum Schritt.",
       "not_a_queue_step": "Der Schritt ist kein Warteschlangenschritt.",
       "not_in_repository": "Der Pull Request liegt nicht im Repository.",
-      "in_use": "Das wird verwendet und kann sich nicht ändern.",
+      "in_use": "Der Eintrag wird verwendet und kann nicht geändert werden.",
       "unknown": "Der Wert ist nicht gültig."
     }
   },
@@ -177,7 +177,7 @@
       "description": "Beschreibung",
       "write": "Schreiben",
       "preview": "Vorschau",
-      "previewEmpty": "Noch nichts für eine Vorschau.",
+      "previewEmpty": "Noch kein Text für die Vorschau.",
       "markdownHint": "Markdown wird unterstützt.",
       "priority": "Priorität",
       "backlog": "Im Backlog beginnen",
@@ -215,7 +215,7 @@
     },
     "move": {
       "title": "Aufgabe verschieben",
-      "description": "Wähle den Schritt, zu dem die Aufgabe geht. Fehlerzähler und Besuchszähler dieses Schritts beginnen von vorn.",
+      "description": "Wähle den Schritt, in den die Aufgabe wechselt. Fehlerzähler und Besuchszähler dieses Schritts beginnen von vorn.",
       "step": "Schritt",
       "submit": "Verschieben"
     },
@@ -228,7 +228,7 @@
     },
     "cancel": {
       "title": "Aufgabe {number} abbrechen?",
-      "lost": "Ein laufender Lauf wird gestoppt und der Arbeitsbereich auf dem Runner wird entfernt. Eine abgebrochene Aufgabe lässt sich nicht neu starten.",
+      "lost": "Ein aktiver Lauf wird gestoppt und der Arbeitsbereich auf dem Runner wird entfernt. Eine abgebrochene Aufgabe lässt sich nicht neu starten.",
       "keep": "Aufgabe behalten",
       "confirm": "Aufgabe abbrechen"
     }

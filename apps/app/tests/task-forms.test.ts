@@ -9,6 +9,7 @@ import {
   hasRespondErrors,
   pickOutcome,
   recommendedAnswers,
+  respondErrorsFromServer,
   validateRespond,
   validateTaskForm,
   type TaskFormValues,
@@ -198,5 +199,34 @@ describe('text helpers', () => {
     expect(nextSelection([], 'z')).toBeNull()
     expect(nextSelection(['a'], 'a')).toBeNull()
     expect(nextSelection(['a'], null)).toBeNull()
+  })
+})
+
+describe('respondErrorsFromServer', () => {
+  const questions = answers.questions ?? []
+
+  it('maps the comment and the answers by question ID', () => {
+    const errors = respondErrorsFromServer(
+      { comment: 'errors.field.required', 'answers.q2': 'errors.field.too_long' },
+      questions,
+    )
+    expect(errors.comment).toBe('errors.field.required')
+    expect(errors.answers).toEqual({ q2: 'errors.field.too_long' })
+  })
+
+  it('maps an answer by index and by bracket', () => {
+    const errors = respondErrorsFromServer(
+      { 'answers[0].answer': 'errors.field.required', 'answers[q2]': 'errors.field.too_long' },
+      questions,
+    )
+    expect(errors.answers).toEqual({ q1: 'errors.field.required', q2: 'errors.field.too_long' })
+  })
+
+  it('ignores a field it does not know', () => {
+    expect(
+      respondErrorsFromServer({ outcome: 'errors.field.invalid_format', 'answers[9]': 'x' }, questions),
+    ).toEqual({
+      answers: {},
+    })
   })
 })
