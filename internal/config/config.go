@@ -74,14 +74,11 @@ func Load(lookup Lookup) (Config, error) {
 		r.fail("METRICS_ADDR", errors.New("must differ from LISTEN_ADDR"))
 	}
 
-	switch dsn := cfg.DatabaseURL.Reveal(); {
-	case dsn == "":
+	if dsn := cfg.DatabaseURL.Reveal(); dsn == "" {
 		r.fail("DATABASE_URL", errors.New("is required"))
-	default:
+	} else if _, err := pgx.ParseConfig(dsn); err != nil {
 		// The error of the parser is dropped: it can quote the string.
-		if _, err := pgx.ParseConfig(dsn); err != nil {
-			r.fail("DATABASE_URL", errors.New("is not a valid PostgreSQL connection string"))
-		}
+		r.fail("DATABASE_URL", errors.New("is not a valid PostgreSQL connection string"))
 	}
 
 	origins, err := parseOrigins(splitList(r.value("ALLOWED_ORIGINS", "")))
