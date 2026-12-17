@@ -4,18 +4,22 @@ package httpserver_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -141,6 +145,16 @@ func (b *browser) put(name, value string) {
 
 func (b *browser) cookie(name string) *http.Cookie { return b.cookies[name] }
 
+// loginCookie returns the cookie of the sign-in in progress, or nil.
+func (b *browser) loginCookie() *http.Cookie {
+	for name, c := range b.cookies {
+		if strings.HasPrefix(name, "__Host-login-") || strings.HasPrefix(name, "windkraft_login-") {
+			return c
+		}
+	}
+	return nil
+}
+
 // signInEnv is a server with the real handler, a real PostgreSQL and the stand-in for GitHub.
 type signInEnv struct {
 	t       *testing.T
@@ -151,6 +165,7 @@ type signInEnv struct {
 	clock   *fakeClock
 	logs    *syncBuffer
 	cfg     config.Auth
+	svc     *auth.Service
 }
 
 type envOptions struct {
@@ -158,6 +173,8 @@ type envOptions struct {
 	logins    []string
 	ipHeader  string
 	runnerAPI httpserver.RunnerAuthenticator
+	ids       []int64
+	failTouch bool
 }
 
 func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
@@ -180,7 +197,7 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 	}
 	cfg := config.Auth{
 		GitHubClientID: clientID, GitHubClientSecret: config.Secret(clientSecret),
-		AllowedLogins: logins, PublicURL: publicAPI,
+		AllowedLogins: logins, AllowedGitHubIDs: o.ids, PublicURL: publicAPI,
 		SessionLifetime: config.DefaultSessionLifetime, SessionIdleTimeout: config.DefaultSessionIdleTimeout,
 		GitHubAuthorizeURL: stubSrv.URL + "/login/oauth/authorize",
 		GitHubTokenURL:     stubSrv.URL + "/login/oauth/access_token",
@@ -189,11 +206,18 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 		ClientIPHeader:     o.ipHeader,
 	}
 	clock := &fakeClock{t: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
-	svc, err := auth.New(auth.Options{Config: cfg, Origin: webOrigin, DB: pool, Now: clock.Now})
+	logs := &syncBuffer{}
+	var database auth.DB = pool
+	if o.failTouch {
+		database = failTouchDB{pool}
+	}
+	svc, err := auth.New(auth.Options{
+		Config: cfg, Origin: webOrigin, DB: database, Now: clock.Now,
+		Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+	})
 	if err != nil {
 		t.Fatalf("auth.New: %v", err)
 	}
-	logs := &syncBuffer{}
 	h, err := httpserver.New(httpserver.Options{
 		Logger:         slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Metrics:        httpserver.NewMetrics(),
@@ -210,7 +234,7 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 	}
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
-	return &signInEnv{t: t, pool: pool, stub: stub, stubURL: stubSrv.URL, srv: srv, clock: clock, logs: logs, cfg: cfg}
+	return &signInEnv{t: t, pool: pool, stub: stub, stubURL: stubSrv.URL, srv: srv, clock: clock, logs: logs, cfg: cfg, svc: svc}
 }
 
 func (e *signInEnv) newBrowser() *browser {
@@ -336,11 +360,12 @@ func TestSignIn(t *testing.T) {
 		if !strings.HasPrefix(authorize.String(), e.stubURL+"/login/oauth/authorize?") {
 			t.Errorf("authorize URL = %s", authorize)
 		}
-		login := b.cookie("__Host-login")
-		if login == nil || login.Value != q.Get("state") {
+		login := b.loginCookie()
+		if login == nil || login.Value != q.Get("state") || login.Name != e.svc.LoginCookieName(q.Get("state")) ||
+			!strings.HasPrefix(login.Name, "__Host-login-") || len(login.Name) != len("__Host-login-")+8 {
 			t.Fatalf("the login cookie does not carry the state: %+v", login)
 		}
-		assertCookie(t, resp, "__Host-login", true)
+		assertCookie(t, resp, login.Name, true)
 
 		cb := b.do(http.MethodGet, e.approve(b, authorize), nil)
 		if got, want := location(t, cb), webOrigin+"/en-US/inbox?filter=open"; got != want {
@@ -350,7 +375,7 @@ func TestSignIn(t *testing.T) {
 		if session.MaxAge != int((30 * 24 * time.Hour).Seconds()) {
 			t.Errorf("session Max-Age = %d", session.MaxAge)
 		}
-		if b.cookie("__Host-login") != nil {
+		if b.loginCookie() != nil {
 			t.Error("the login cookie was not cleared")
 		}
 
@@ -439,9 +464,9 @@ func TestSignIn(t *testing.T) {
 				q.Del("state")
 				cb.RawQuery = q.Encode()
 			}},
-			{"no login cookie", func(b *browser, _ *url.URL) { delete(b.cookies, "__Host-login") }},
+			{"no login cookie", func(b *browser, _ *url.URL) { delete(b.cookies, b.loginCookie().Name) }},
 			{"login cookie of another browser", func(b *browser, _ *url.URL) {
-				b.put("__Host-login", strings.Repeat("b", 43))
+				b.put(b.loginCookie().Name, strings.Repeat("b", 43))
 			}},
 		}
 		for _, tt := range tests {
@@ -470,14 +495,14 @@ func TestSignIn(t *testing.T) {
 		b := e.newBrowser()
 		_, authorize := e.start(b, "")
 		callback := e.approve(b, authorize)
-		stolenLoginCookie := b.cookie("__Host-login")
+		stolenLoginCookie := b.loginCookie()
 
 		if got := location(t, b.do(http.MethodGet, callback, nil)); got != webOrigin+"/" {
 			t.Fatalf("first use: Location = %q", got)
 		}
 		// The same request again with the cookie the first answer cleared.
 		replay := e.newBrowser()
-		replay.cookies["__Host-login"] = stolenLoginCookie
+		replay.cookies[stolenLoginCookie.Name] = stolenLoginCookie
 		if got, want := location(t, replay.do(http.MethodGet, callback, nil)), webOrigin+"/?error=unauthenticated"; got != want {
 			t.Errorf("replay: Location = %q, want %q", got, want)
 		}
@@ -554,11 +579,190 @@ func TestSignIn(t *testing.T) {
 		if got, want := location(t, resp), webOrigin+"/?error=login_not_allowed"; got != want {
 			t.Errorf("Location = %q, want %q", got, want)
 		}
-		if len(resp.Cookies()) != 1 || resp.Cookies()[0].Name != "__Host-login" || resp.Cookies()[0].MaxAge >= 0 {
+		if len(resp.Cookies()) != 1 || !strings.HasPrefix(resp.Cookies()[0].Name, "__Host-login-") || resp.Cookies()[0].MaxAge >= 0 {
 			t.Errorf("cookies = %v, want only the removal of the login cookie", resp.Cookies())
 		}
 		if e.count(`SELECT count(*) FROM users`) != 0 || e.count(`SELECT count(*) FROM web_sessions`) != 0 {
 			t.Error("a user or a session was stored")
+		}
+	})
+
+	t.Run("a login stays with the account that used it first", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{})
+		location(t, e.signIn(e.newBrowser(), ""))
+
+		// Another account that now holds the same login is refused.
+		e.stub.SetUser(githubstub.User{ID: 999, Login: "OctoCat"})
+		b := e.newBrowser()
+		if got, want := location(t, e.signIn(b, "")), webOrigin+"/?error=login_not_allowed"; got != want {
+			t.Errorf("Location = %q, want %q", got, want)
+		}
+		if b.cookie("__Host-session") != nil || e.count(`SELECT count(*) FROM users`) != 1 {
+			t.Error("the second account got in")
+		}
+		// The first account still signs in.
+		e.stub.SetUser(githubstub.User{ID: 583231, Login: "octocat"})
+		if got := location(t, e.signIn(e.newBrowser(), "")); got != webOrigin+"/" {
+			t.Errorf("Location = %q", got)
+		}
+	})
+
+	t.Run("a person on the list of IDs signs in under any login", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{logins: []string{"nobody"}, ids: []int64{583231}})
+		if got := location(t, e.signIn(e.newBrowser(), "")); got != webOrigin+"/" {
+			t.Errorf("Location = %q", got)
+		}
+		e.stub.SetUser(githubstub.User{ID: 5, Login: "octocat"})
+		if got, want := location(t, e.signIn(e.newBrowser(), "")), webOrigin+"/?error=login_not_allowed"; got != want {
+			t.Errorf("a login of the list with another ID: Location = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("an avatar over http is not stored outside local mode", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{})
+		e.stub.SetUser(githubstub.User{ID: 583231, Login: "octocat", AvatarURL: "http://avatars.example/a.png"})
+		b := e.newBrowser()
+		location(t, e.signIn(b, ""))
+		var user gen.User
+		if err := json.Unmarshal([]byte(e.me(b).Body), &user); err != nil || user.AvatarUrl != "" {
+			t.Errorf("avatar = %q, %v", user.AvatarUrl, err)
+		}
+	})
+
+	t.Run("two sign-ins in one browser do not break each other", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{})
+		b := e.newBrowser()
+		_, first := e.start(b, "/one")
+		firstCookie := b.loginCookie()
+		_, second := e.start(b, "/two")
+		if len(b.cookies) != 2 {
+			t.Fatalf("cookies = %d, want one per sign-in", len(b.cookies))
+		}
+		cbFirst := e.approve(b, first)
+		cbSecond := e.approve(b, second)
+		if got := location(t, b.do(http.MethodGet, cbSecond, nil)); got != webOrigin+"/two" {
+			t.Errorf("second: Location = %q", got)
+		}
+		if got := location(t, b.do(http.MethodGet, cbFirst, nil)); got != webOrigin+"/one" {
+			t.Errorf("first: Location = %q (cookie %s)", got, firstCookie.Name)
+		}
+		if b.loginCookie() != nil {
+			t.Error("a login cookie is left after both callbacks")
+		}
+	})
+
+	t.Run("a wrong PKCE verifier is refused", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{})
+		b := e.newBrowser()
+		_, authorize := e.start(b, "")
+		callback := e.approve(b, authorize)
+		if _, err := e.pool.Exec(t.Context(), `UPDATE login_attempts SET code_verifier = $1`, strings.Repeat("v", 43)); err != nil {
+			t.Fatalf("update: %v", err)
+		}
+		if got, want := location(t, b.do(http.MethodGet, callback, nil)), webOrigin+"/?error=unauthenticated"; got != want {
+			t.Errorf("Location = %q, want %q", got, want)
+		}
+		if e.count(`SELECT count(*) FROM web_sessions`) != 0 {
+			t.Error("a session was created")
+		}
+	})
+
+	t.Run("denied access with a valid state uses up the state", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{})
+		b := e.newBrowser()
+		_, authorize := e.start(b, "")
+		state := authorize.Query().Get("state")
+		cb := e.srv.URL + "/api/v1/auth/github/callback?error=access_denied&state=" + url.QueryEscape(state)
+		if got, want := location(t, b.do(http.MethodGet, cb, nil)), webOrigin+"/?error=unauthenticated"; got != want {
+			t.Errorf("Location = %q, want %q", got, want)
+		}
+		if e.count(`SELECT count(*) FROM login_attempts`) != 0 {
+			t.Error("the state is still usable")
+		}
+	})
+
+	t.Run("the clean-up deletes what expired", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{})
+		location(t, e.signIn(e.newBrowser(), ""))
+		e.start(e.newBrowser(), "")
+		if e.count(`SELECT count(*) FROM web_sessions`) != 1 || e.count(`SELECT count(*) FROM login_attempts`) != 1 {
+			t.Fatal("setup failed")
+		}
+		if err := e.svc.Cleanup(t.Context()); err != nil {
+			t.Fatalf("Cleanup: %v", err)
+		}
+		if e.count(`SELECT count(*) FROM web_sessions`) != 1 || e.count(`SELECT count(*) FROM login_attempts`) != 1 {
+			t.Error("the clean-up deleted something that is still valid")
+		}
+		e.clock.Advance(8 * 24 * time.Hour) // Past the idle timeout.
+		if err := e.svc.Cleanup(t.Context()); err != nil {
+			t.Fatalf("Cleanup: %v", err)
+		}
+		if e.count(`SELECT count(*) FROM web_sessions`) != 0 || e.count(`SELECT count(*) FROM login_attempts`) != 0 {
+			t.Error("expired rows are left")
+		}
+	})
+
+	t.Run("a failed update of the last use does not end the request", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{failTouch: true})
+		b := e.newBrowser()
+		location(t, e.signIn(b, ""))
+		e.clock.Advance(2 * time.Minute)
+		if got := e.me(b).StatusCode; got != http.StatusOK {
+			t.Errorf("me = %d, want 200", got)
+		}
+		if !strings.Contains(e.logs.String(), "update of the last use") {
+			t.Error("the failure was not logged")
+		}
+	})
+
+	t.Run("odd paths do not get around the session check", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{})
+		b := e.newBrowser()
+		if got := b.do(http.MethodHead, "/api/v1/me", nil).StatusCode; got != http.StatusUnauthorized {
+			t.Errorf("HEAD /me = %d, want 401", got)
+		}
+		for _, p := range []string{
+			"/api/v1/me/", "/api/v1%2Fme", "/api/v1/%2e%2e/api/v1/me", "/api/v1/auth/../me",
+			"/api/v1/./me", "/api/v1//me", "/api/v1/auth/github/login/", "/api/v1/ME", "/api/v1/projects%2F",
+		} {
+			resp := b.do(http.MethodGet, p, nil)
+			if resp.StatusCode == http.StatusOK || strings.Contains(resp.Body, "github_login") {
+				t.Errorf("GET %s = %d without a session", p, resp.StatusCode)
+				continue
+			}
+			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+				// A redirect to the clean path leads to the check again.
+				next := b.do(http.MethodGet, resp.Header.Get("Location"), nil)
+				if next.StatusCode != http.StatusUnauthorized && next.StatusCode != http.StatusNotFound {
+					t.Errorf("GET %s redirects to %s = %d", p, resp.Header.Get("Location"), next.StatusCode)
+				}
+			}
+		}
+		// The same with a session: the odd paths still reach nothing.
+		location(t, e.signIn(b, ""))
+		for _, p := range []string{"/api/v1/me/", "/api/v1%2Fme"} {
+			if resp := b.do(http.MethodGet, p, nil); resp.StatusCode == http.StatusOK {
+				t.Errorf("GET %s with a session = 200", p)
+			}
+		}
+	})
+
+	t.Run("a preflight from an allowed origin needs no cookie", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{})
+		b := e.newBrowser()
+		resp := b.do(http.MethodOptions, "/api/v1/auth/logout", map[string]string{
+			"Origin": webOrigin, "Access-Control-Request-Method": "POST",
+		})
+		if resp.StatusCode != http.StatusNoContent || resp.Header.Get("Access-Control-Allow-Origin") != webOrigin ||
+			resp.Header.Get("Access-Control-Allow-Credentials") != "true" {
+			t.Errorf("preflight = %d %v", resp.StatusCode, resp.Header)
+		}
+		resp = b.do(http.MethodOptions, "/api/v1/auth/logout", map[string]string{
+			"Origin": "https://evil.example", "Access-Control-Request-Method": "POST",
+		})
+		if resp.Header.Get("Access-Control-Allow-Origin") != "" {
+			t.Error("a foreign origin got CORS headers")
 		}
 	})
 
@@ -573,6 +777,9 @@ func TestSignIn(t *testing.T) {
 		if got := strict.me(b2).StatusCode; got != http.StatusUnauthorized {
 			t.Errorf("me = %d, want 401", got)
 		}
+		if n := e.count(`SELECT count(*) FROM web_sessions`); n != 0 {
+			t.Errorf("the session of a person who left the list is still stored")
+		}
 	})
 
 	t.Run("return_to attacks are refused at the start", func(t *testing.T) {
@@ -584,6 +791,12 @@ func TestSignIn(t *testing.T) {
 			"//evil.example/path",
 			"/\\evil.example",
 			"/a\\b",
+			"/a//b",
+			"/%2F%2Fevil.example",
+			"/a%5Cb",
+			"/a/../b",
+			"/a/%2e%2E/b",
+			"/a/./b",
 			"\\\\evil.example",
 			"evil.example",
 			"javascript:alert(1)",
@@ -598,6 +811,7 @@ func TestSignIn(t *testing.T) {
 		}
 		for _, v := range bad {
 			t.Run(strings.NewReplacer("\r", "CR", "\n", "LF", "\t", "TAB", "\x00", "NUL", "\x7f", "DEL").Replace(v), func(t *testing.T) {
+				e.clock.Advance(time.Minute) // Refused requests count for the rate limit too.
 				b := e.newBrowser()
 				resp, authorize := e.start(b, v)
 				if authorize != nil {
@@ -614,7 +828,7 @@ func TestSignIn(t *testing.T) {
 				}
 			})
 		}
-		for _, ok := range []string{"/", "/en-US/inbox", "/a/b?x=1&y=%5C#frag", "/%2F%2Fevil.example"} {
+		for _, ok := range []string{"/", "/en-US/inbox", "/a/b?x=1&y=%5C#frag", "/a?next=https://evil.example//x"} {
 			b := e.newBrowser()
 			if got := location(t, e.signIn(b, ok)); got != webOrigin+ok {
 				t.Errorf("return_to %q ended at %q", ok, got)
@@ -624,7 +838,7 @@ func TestSignIn(t *testing.T) {
 
 	t.Run("the redirect always goes to the web app", func(t *testing.T) {
 		e := newSignInEnv(t, pool, envOptions{})
-		for _, returnTo := range []string{"/", "/x", "/%2F%2Fevil.example", "/a?next=https://evil.example"} {
+		for _, returnTo := range []string{"/", "/x", "/a?next=https://evil.example//x"} {
 			b := e.newBrowser()
 			got := location(t, e.signIn(b, returnTo))
 			u, err := url.Parse(got)
@@ -666,7 +880,7 @@ func TestSignIn(t *testing.T) {
 		e := newSignInEnv(t, pool, envOptions{insecure: true})
 		b := e.newBrowser()
 		resp := e.signIn(b, "")
-		c := assertCookie(t, resp, "session", false)
+		c := assertCookie(t, resp, "windkraft_session", false)
 		if c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode {
 			t.Errorf("cookie = %+v", c)
 		}
@@ -797,7 +1011,7 @@ func TestSignIn(t *testing.T) {
 		// A session cookie under the name of local development is not read.
 		b := e.newBrowser()
 		location(t, e.signIn(b, ""))
-		b.put("session", b.cookie("__Host-session").Value)
+		b.put("windkraft_session", b.cookie("__Host-session").Value)
 		delete(b.cookies, "__Host-session")
 		if got := e.me(b).StatusCode; got != http.StatusUnauthorized {
 			t.Errorf("me = %d, want 401", got)
@@ -843,6 +1057,29 @@ func TestSignIn(t *testing.T) {
 		}
 	})
 
+	t.Run("the last line of the address header and its last entry count", func(t *testing.T) {
+		e := newSignInEnv(t, pool, envOptions{ipHeader: "X-Forwarded-For"})
+		var last int
+		for i := range 31 {
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.srv.URL+"/api/v1/auth/github/login", nil)
+			if err != nil {
+				t.Fatalf("request: %v", err)
+			}
+			// The client chooses the first line and the first entries. The proxy adds the last.
+			req.Header.Add("X-Forwarded-For", "198.51.100."+strconv.Itoa(i+1))
+			req.Header.Add("X-Forwarded-For", "192.0.2."+strconv.Itoa(i+1)+", 203.0.113.50")
+			resp, err := e.newBrowser().client.Do(req)
+			if err != nil {
+				t.Fatalf("do: %v", err)
+			}
+			_ = resp.Body.Close()
+			last = resp.StatusCode
+		}
+		if last != http.StatusTooManyRequests {
+			t.Errorf("request 31 = %d, want 429", last)
+		}
+	})
+
 	t.Run("a spoofed address header does not count without the setting", func(t *testing.T) {
 		e := newSignInEnv(t, pool, envOptions{})
 		b := e.newBrowser()
@@ -861,7 +1098,7 @@ func TestSignIn(t *testing.T) {
 		var answers []string
 		record := func(resp *reply) {
 			for _, c := range resp.Cookies() {
-				if c.Name == "__Host-session" || c.Name == "__Host-login" {
+				if c.Name == "__Host-session" || strings.HasPrefix(c.Name, "__Host-login-") {
 					secrets = append(secrets, c.Value)
 				}
 			}
@@ -919,6 +1156,16 @@ func (e *signInEnv) clearSessions() {
 	if _, err := e.pool.Exec(e.t.Context(), `TRUNCATE web_sessions, login_attempts`); err != nil {
 		e.t.Fatalf("truncate: %v", err)
 	}
+}
+
+// failTouchDB fails the update of the last use of a session.
+type failTouchDB struct{ auth.DB }
+
+func (d failTouchDB) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if strings.Contains(sql, "SET last_seen_at") {
+		return pgconn.CommandTag{}, errors.New("simulated failure")
+	}
+	return d.DB.Exec(ctx, sql, args...)
 }
 
 // newSignInEnvOn builds a second server over the same database, without
