@@ -6,7 +6,19 @@ windkraft is source available and self-hosted.
 
 ## Status
 
-Early development. Nothing to run yet.
+Early development. The server skeleton runs, every API operation answers 501.
+
+## Quick start
+
+You need [mise](https://mise.jdx.dev) and a container engine.
+
+```sh
+mise install
+task up      # build the images and run the server with PostgreSQL
+task down    # stop
+```
+
+The API listens on `http://localhost:8080`. For development with reload run `task dev`. Set `COMPOSE="podman compose"` when you use Podman. All settings are in [the configuration reference](docs/reference/configuration.md).
 
 ## Licence
 
