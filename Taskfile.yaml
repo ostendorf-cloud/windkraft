@@ -171,6 +171,7 @@ tasks:
     desc: Build every component
     deps:
       - build:server
+      - build:docs
       - build:static
       - build:web
       - build:runner
@@ -197,6 +198,7 @@ tasks:
     deps:
       - image:api
       - image:app
+      - image:docs
 
   image:api:
     desc: Build the image of the server
@@ -207,6 +209,11 @@ tasks:
     desc: Build the image of the web app and its file server
     cmds:
       - "{{.COMPOSE}} --profile app build app"
+
+  image:docs:
+    desc: Build the image of the documentation site and its file server
+    cmds:
+      - "{{.COMPOSE}} --profile app build docs"
 
   dev:image-githubstub:
     desc: Build the image of the GitHub stand-in for local sign-in. Not part of image, it never ships
@@ -268,7 +275,7 @@ tasks:
   clean:
     desc: Remove build output
     cmds:
-      - rm -rf bin dist tmp apps/app/.output apps/app/.nuxt apps/app/test-results apps/app/playwright-report
+      - rm -rf bin dist tmp apps/app/.output apps/app/.nuxt apps/app/test-results apps/app/playwright-report apps/docs/.output apps/docs/.nuxt apps/docs/.data
 
   release:next:
     desc: Show the next version and the changelog that the commits since the last tag demand. Writes nothing.
@@ -351,6 +358,13 @@ tasks:
     cmds:
       - pnpm --filter @windkraft/app exec nuxt prepare
 
+  prepare:docs:
+    desc: Generate the types and the ESLint config of the documentation site
+    run: once
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @windkraft/docs exec nuxt prepare
+
   install:web-browsers:
     desc: Install the browser of the end to end tests, with its system packages in CI
     run: once
@@ -365,6 +379,21 @@ tasks:
       WEB_PORT: '{{.WEB_PORT | default "3000"}}'
     cmds:
       - pnpm --filter @windkraft/app exec nuxt dev --host 127.0.0.1 --port {{.WEB_PORT}}
+
+  dev:docs:
+    desc: Start the documentation site with reload on 127.0.0.1
+    deps: [install:web]
+    vars:
+      DOCS_PORT: '{{.DOCS_PORT | default "3100"}}'
+    cmds:
+      - pnpm --filter @windkraft/docs exec nuxt dev --host 127.0.0.1 --port {{.DOCS_PORT}}
+
+  build:docs:
+    desc: Build the documentation site as static files in apps/docs/.output/public
+    run: once
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @windkraft/docs exec nuxt generate
 
   build:web:
     desc: Build the web app as static files in apps/app/.output/public
@@ -427,3 +456,38 @@ tasks:
     cmds:
       - pnpm --filter @windkraft/api-client exec tsc -p .
       - pnpm --filter @windkraft/app exec vue-tsc --noEmit
+
+  check:docs-build:
+    desc: The documentation site builds as static files
+    cmds:
+      - task: build:docs
+
+  check:docs-i18n:
+    desc: Both languages of the documentation have the same pages, the front matter is complete and a translation keeps the structure
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @windkraft/docs exec node scripts/check-i18n.ts
+
+  check:docs-lint:
+    desc: ESLint of the documentation app
+    deps: [prepare:docs]
+    cmds:
+      - pnpm --filter @windkraft/docs exec eslint .
+
+  check:docs-links:
+    desc: No broken internal link or anchor, no page without a title or description. Builds the site first, because the report reads the pages of the build
+    deps: [build:docs]
+    cmds:
+      - pnpm --filter @windkraft/docs exec node scripts/check-links.ts
+
+  check:docs-test:
+    desc: Tests of the checks of the documentation app
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @windkraft/docs exec node --test tests/*.test.ts
+
+  check:docs-typecheck:
+    desc: Type check of the scripts of the documentation app
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @windkraft/docs exec tsc -p .

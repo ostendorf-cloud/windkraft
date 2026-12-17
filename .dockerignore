@@ -8,6 +8,8 @@
 !pnpm-workspace.yaml
 !.npmrc
 !apps
+!docs
+!api/openapi.yaml
 !packages
 **/.env*
 **/dist

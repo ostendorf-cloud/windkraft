@@ -98,6 +98,52 @@ def app_problems(fetch: Fetch, api_url: str) -> list[str]:
     return problems
 
 
+# What an answer of the documentation site has to show: (path, status, a part of the body).
+DOCS_PAGES = (
+    ("/healthz", 200, '"ok"'),
+    ("/", 200, "windkraft"),
+    ("/de-DE", 200, "windkraft"),
+    ("/guides/run-a-runner", 200, "runner"),
+    ("/llms.txt", 200, "windkraft"),
+    ("/no-such-page", 404, ""),
+)
+DOCS_HEADERS = (
+    ("Content-Security-Policy", "script-src 'self' 'wasm-unsafe-eval'"),
+    ("Content-Security-Policy", "frame-ancestors 'self'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "same-origin"),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+)
+
+
+def docs_problems(fetch: Fetch) -> list[str]:
+    """Calls the documentation site and returns what is wrong with its answers.
+
+    The fetch function returns the status of an error answer too. The site has to answer
+    an unknown page with 404 and has to keep unsafe-inline and unsafe-eval out of its policy.
+    WebAssembly is allowed for the search, through 'wasm-unsafe-eval'.
+    """
+    problems: list[str] = []
+    for path, want_status, body_part in DOCS_PAGES:
+        try:
+            status, headers, body = fetch(path)
+        except OSError as error:
+            problems.append(f"{path}: {error}")
+            continue
+        lowered = {key.lower(): value for key, value in headers.items()}
+        if status != want_status:
+            problems.append(f"{path}: status {status}, want {want_status}")
+        if body_part not in body:
+            problems.append(f"{path}: the body lacks {body_part}")
+        for name, part in DOCS_HEADERS:
+            if part not in lowered.get(name.lower(), ""):
+                problems.append(f"{path}: the header {name} lacks {part}")
+        csp = lowered.get("content-security-policy", "").replace("'wasm-unsafe-eval'", "")
+        if "unsafe-inline" in csp or "unsafe-eval" in csp:
+            problems.append(f"{path}: the policy allows unsafe code")
+    return problems
+
+
 @dataclass
 class Steps:
     """What the check does to the outside world, replaceable in a test."""
@@ -109,6 +155,10 @@ class Steps:
     down: Callable[[], None]
     # Loads the app in a browser. True when it saw no policy violation.
     browser: Callable[[], bool] = field(default=lambda: True)
+    # The documentation site answers as it should.
+    docs_ready: Callable[[], bool] = field(default=lambda: True)
+    # Loads the documentation site in a browser. True when it saw no policy violation.
+    docs_browser: Callable[[], bool] = field(default=lambda: True)
 
 
 def check_image(
@@ -129,8 +179,19 @@ def check_image(
             print("image_run: the server did not become healthy", file=sys.stderr)
             steps.logs()
             return 1
+        if not wait_until(steps.docs_ready, timeout, interval, clock, sleep):
+            print("image_run: the documentation site did not answer as it should", file=sys.stderr)
+            steps.logs()
+            return 1
         if not steps.browser():
             print("image_run: the browser found a problem with the app", file=sys.stderr)
+            steps.logs()
+            return 1
+        if not steps.docs_browser():
+            print(
+                "image_run: the browser found a problem with the documentation site",
+                file=sys.stderr,
+            )
             steps.logs()
             return 1
         print("image_run: the image is healthy and ready")
@@ -153,6 +214,8 @@ def real_steps(compose: str) -> Steps:
     ready_url = f"http://127.0.0.1:{api_port}/readyz"
     app_port = free_port()
     env["APP_PORT"] = str(app_port)
+    docs_port = free_port()
+    env["DOCS_PORT"] = str(docs_port)
     api_url = f"http://localhost:{api_port}"
 
     def run(arguments: list[str]) -> subprocess.CompletedProcess[str]:
@@ -160,11 +223,32 @@ def real_steps(compose: str) -> Steps:
             [*base, *arguments], check=False, capture_output=True, text=True, env=env
         )
 
-    def fetch_app(path: str) -> tuple[int, dict[str, str], str]:
-        with urllib.request.urlopen(  # noqa: S310
-            f"http://127.0.0.1:{app_port}{path}", timeout=3
-        ) as response:
+    def fetch_url(url: str) -> tuple[int, dict[str, str], str]:
+        with urllib.request.urlopen(url, timeout=3) as response:  # noqa: S310
             return response.status, dict(response.headers), response.read().decode()
+
+    def fetch_app(path: str) -> tuple[int, dict[str, str], str]:
+        return fetch_url(f"http://127.0.0.1:{app_port}{path}")
+
+    def fetch_docs(path: str) -> tuple[int, dict[str, str], str]:
+        try:
+            return fetch_url(f"http://127.0.0.1:{docs_port}{path}")
+        except urllib.error.HTTPError as error:
+            return error.code, dict(error.headers), error.read().decode()
+
+    def docs_ready() -> bool:
+        problems = docs_problems(fetch_docs)
+        for problem in problems:
+            print(f"image_run: {problem}", file=sys.stderr)
+        return not problems
+
+    def docs_browser() -> bool:
+        # Chromium loads the site, searches it and reports policy violations and other origins.
+        command = [
+            "pnpm", "--filter", "@windkraft/docs", "exec",
+            "node", "scripts/image-csp.ts", f"http://localhost:{docs_port}",
+        ]  # fmt: skip
+        return subprocess.run(command, check=False, env=env).returncode == 0
 
     def host_ready() -> bool:
         try:
@@ -194,9 +278,12 @@ def real_steps(compose: str) -> Steps:
         healthy=lambda: (
             run(["exec", "-T", "server", "/server", "healthcheck"]).returncode == 0
             and run(["exec", "-T", "app", "/static", "healthcheck"]).returncode == 0
+            and run(["exec", "-T", "docs", "/static", "healthcheck"]).returncode == 0
         ),
         ready=host_ready,
         browser=browser,
+        docs_ready=docs_ready,
+        docs_browser=docs_browser,
         logs=lambda: subprocess.run([*base, "logs"], check=False, env=env),
         down=lambda: subprocess.run([*base, "down", "--volumes"], check=False, env=env),
     )
