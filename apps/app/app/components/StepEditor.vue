@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, Plus, Trash2 } from '@lucide/vue'
-import { checkActions, humanKinds, stepTypes, type Schemas } from '@windkraft/api-client'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Plus, Trash2 } from '@lucide/vue'
+import { checkActions, humanKinds, stepTypes } from '@windkraft/api-client'
 
-// One step of a workflow: key, name, type, the fields of its type, its outcomes and its limits.
-// The step changes in place. A change of the type or of the kind of a human step goes up as a
-// new step, because the outcomes start again.
+// One step of a workflow. Closed it is one row: position, name, key, type and where its outcomes lead.
+// Open it shows the key, the name, the fields of its type, the outcomes and the limits. The step never
+// changes itself: every change goes up as the new step in the event `update`.
 const props = defineProps<{
   item: EditorStep
   index: number
@@ -14,19 +14,34 @@ const props = defineProps<{
   profiles: string[]
   /** Message key per field path inside the step, for example `outcomes[0].to`. */
   errors: Record<string, string>
+  open: boolean
 }>()
 const emit = defineEmits<{
+  update: [item: EditorStep]
   move: [direction: -1 | 1]
   remove: []
-  replace: [item: EditorStep]
-  rename: [key: string]
+  toggle: []
 }>()
 
 const { t } = useI18n()
 const label = useEnumLabel()
-const step = computed(() => props.item.step)
-const mode = computed(() => outcomeMode(step.value))
+const mode = computed(() => outcomeMode(props.item))
 const uid = computed(() => props.item.uid)
+const name = computed(() => props.item.name || props.item.key)
+
+function patch(changes: Partial<EditorStep>) {
+  emit('update', { ...props.item, ...changes })
+}
+function patchNumbers(changes: Partial<StepNumbers>) {
+  patch({ numbers: { ...props.item.numbers, ...changes } })
+}
+function patchOutcome(row: number, changes: Partial<EditorOutcome>) {
+  patch({
+    outcomes: props.item.outcomes.map((outcome, position) =>
+      position === row ? { ...outcome, ...changes } : outcome,
+    ),
+  })
+}
 
 const typeOptions = computed(() =>
   stepTypes.map((type) => ({ value: type, label: label('workflows.stepType', type) })),
@@ -39,164 +54,110 @@ const actionOptions = computed(() =>
 )
 const profileOptions = computed(() => {
   const names = new Set(props.profiles)
-  const current = step.value.agent?.agent_profile
+  const current = props.item.agent?.agent_profile
   if (current) names.add(current)
   return [
     { value: '', label: t('workflow.step.chooseProfile') },
-    ...[...names].map((name) => ({ value: name, label: name })),
+    ...[...names].map((item) => ({ value: item, label: item })),
   ]
 })
+
+function targetLabel(target: string): string {
+  const other = props.steps.find((step) => stepTarget(step.uid) === target)
+  if (other) return other.name || other.key
+  return isSpecial(target) ? t(`workflow.target.${target}`) : target
+}
 const targets = computed(() =>
   outcomeTargets(props.steps, props.index).map((target) => ({
     value: target.value,
     label: target.special ? t(`workflow.target.${target.value}`) : target.label,
   })),
 )
-
-// Numbers are typed as text and read back as numbers.
-function numberModel(read: () => number | null | undefined, write: (value: number | null) => void) {
-  return computed({
-    get: () => (read() === null || read() === undefined ? '' : String(read())),
-    set: (value: string) => write(value.trim() === '' ? null : Number(value)),
-  })
-}
-const agentTimeout = numberModel(
-  () => step.value.agent?.timeout_seconds,
-  (value) => {
-    if (step.value.agent && value !== null) step.value.agent.timeout_seconds = value
-  },
-)
-const checkTimeout = numberModel(
-  () => step.value.check?.timeout_seconds,
-  (value) => {
-    if (step.value.check && value !== null) step.value.check.timeout_seconds = value
-  },
-)
-const maxVisits = numberModel(
-  () => step.value.max_visits,
-  (value) => {
-    step.value.max_visits = value
-  },
+const summary = computed(() =>
+  props.item.outcomes.map((outcome) => `${outcome.key} → ${targetLabel(outcome.to)}`).join(', '),
 )
 
-const keyModel = computed({
-  get: () => step.value.key,
-  set: (value: string) => emit('rename', value),
-})
-const typeModel = computed({
-  get: () => step.value.type,
-  set: (value: string) => {
-    if (value !== step.value.type)
-      emit('replace', changeType(props.item, value as StepType, props.profiles[0] ?? ''))
-  },
-})
-const kindModel = computed({
-  get: () => step.value.human?.kind ?? 'approval',
-  set: (value: string) => emit('replace', changeHumanKind(props.item, value as Schemas['HumanKind'])),
-})
-const instruction = computed({
-  get: () => step.value.human?.instruction ?? '',
-  set: (value: string) => {
-    if (step.value.human) step.value.human.instruction = value
-  },
-})
-const prompt = computed({
-  get: () => step.value.agent?.prompt ?? '',
-  set: (value: string) => {
-    if (step.value.agent) step.value.agent.prompt = value
-  },
-})
-const profile = computed({
-  get: () => step.value.agent?.agent_profile ?? '',
-  set: (value: string) => {
-    if (step.value.agent) step.value.agent.agent_profile = value
-  },
-})
-const action = computed({
-  get: () => step.value.check?.action ?? 'wait_for_ci',
-  set: (value: string) => {
-    if (step.value.check) step.value.check.action = value as Schemas['CheckAction']
-  },
-})
-const skipWithout = computed({
-  get: () => step.value.human?.skip_without_questions ?? false,
-  set: (value: boolean) => {
-    if (step.value.human) step.value.human.skip_without_questions = value
-  },
-})
-const skipForUsers = computed({
-  get: () => step.value.skip_for_user_tasks ?? false,
-  set: (value: boolean) => {
-    step.value.skip_for_user_tasks = value
-  },
-})
-
-function error(path: string): string | undefined {
-  return props.errors[path]
-}
-const name = computed(() => step.value.name || step.value.key)
+const error = (path: string): string | undefined => props.errors[path]
+const hasErrors = computed(() => Object.keys(props.errors).length > 0)
+const timeoutPath = computed(() => `${props.item.type}.timeout_seconds`)
 </script>
 
 <template>
   <UiCard
     :id="`step-${uid}`"
-    class="gap-4 py-4"
+    class="gap-0 py-0"
     role="group"
     :aria-label="t('workflow.step.label', { number: index + 1, name })"
   >
-    <UiCardHeader class="px-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="flex items-center gap-2 leading-none font-semibold">
-          <span class="text-muted-foreground tabular-nums">{{ index + 1 }}</span>
-          <span class="break-words">{{ name }}</span>
-          <UiBadge variant="outline">{{ label('workflows.stepType', step.type) }}</UiBadge>
-        </h2>
-        <div class="flex gap-1">
-          <UiButton
-            :id="`step-${uid}-up`"
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            :disabled="index === 0"
-            :aria-label="t('workflow.step.moveUp', { name })"
-            @click="emit('move', -1)"
-          >
-            <ArrowUp />
-          </UiButton>
-          <UiButton
-            :id="`step-${uid}-down`"
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            :disabled="index === count - 1"
-            :aria-label="t('workflow.step.moveDown', { name })"
-            @click="emit('move', 1)"
-          >
-            <ArrowDown />
-          </UiButton>
-          <UiButton
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            :aria-label="t('workflow.step.remove', { name })"
-            @click="emit('remove')"
-          >
-            <Trash2 />
-          </UiButton>
-        </div>
+    <div class="flex flex-wrap items-center gap-2 px-2 py-2">
+      <UiButton
+        :id="`step-${uid}-toggle`"
+        type="button"
+        variant="ghost"
+        class="h-auto min-h-11 min-w-0 flex-1 justify-start gap-3 px-2 py-2 text-left whitespace-normal"
+        :aria-expanded="open"
+        :aria-controls="`step-${uid}-body`"
+        @click="emit('toggle')"
+      >
+        <component :is="open ? ChevronDown : ChevronRight" aria-hidden="true" />
+        <span class="tabular-nums text-muted-foreground">{{ index + 1 }}</span>
+        <span class="flex min-w-0 flex-col items-start gap-0.5">
+          <span class="flex flex-wrap items-center gap-2 font-semibold">
+            <span class="break-words">{{ name }}</span>
+            <span class="font-mono text-xs font-normal text-muted-foreground">{{ item.key }}</span>
+            <UiBadge variant="outline">{{ label('workflows.stepType', item.type) }}</UiBadge>
+            <UiBadge v-if="hasErrors" variant="destructive">{{ t('workflow.step.hasErrors') }}</UiBadge>
+          </span>
+          <span class="text-sm font-normal break-words text-muted-foreground">{{ summary }}</span>
+        </span>
+      </UiButton>
+      <div class="flex gap-1">
+        <UiButton
+          :id="`step-${uid}-up`"
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          :disabled="index === 0"
+          :aria-label="t('workflow.step.moveUp', { name })"
+          @click="emit('move', -1)"
+        >
+          <ArrowUp />
+        </UiButton>
+        <UiButton
+          :id="`step-${uid}-down`"
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          :disabled="index === count - 1"
+          :aria-label="t('workflow.step.moveDown', { name })"
+          @click="emit('move', 1)"
+        >
+          <ArrowDown />
+        </UiButton>
+        <UiButton
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          :aria-label="t('workflow.step.remove', { name })"
+          @click="emit('remove')"
+        >
+          <Trash2 />
+        </UiButton>
       </div>
-    </UiCardHeader>
-    <UiCardContent class="flex flex-col gap-4 px-4">
+    </div>
+
+    <div v-if="open" :id="`step-${uid}-body`" class="flex flex-col gap-4 border-t p-4">
       <div class="grid gap-4 md:grid-cols-2">
         <TextField
-          v-model="step.name"
+          :model-value="item.name"
           :label="t('workflow.step.name')"
           :error="error('name')"
           :maxlength="60"
           required
+          @update:model-value="patch({ name: $event })"
         />
         <TextField
-          v-model="keyModel"
+          :model-value="item.key"
           :label="t('workflow.step.key')"
           :hint="item.saved ? t('workflow.step.keyFixed') : t('workflow.step.keyHint')"
           :error="error('key')"
@@ -204,25 +165,28 @@ const name = computed(() => step.value.name || step.value.key)
           :disabled="item.saved"
           mono
           required
+          @update:model-value="patch({ key: $event })"
         />
       </div>
       <SelectField
-        v-model="typeModel"
+        :model-value="item.type"
         :label="t('workflow.step.type')"
         :options="typeOptions"
         :error="error('type')"
+        @update:model-value="emit('update', changeType(item, $event as StepType, profiles[0] ?? ''))"
       />
 
-      <template v-if="step.type === 'agent'">
+      <template v-if="item.type === 'agent' && item.agent">
         <SelectField
-          v-model="profile"
+          :model-value="item.agent.agent_profile"
           :label="t('workflow.agent.profile')"
           :options="profileOptions"
           :error="error('agent.agent_profile')"
           required
+          @update:model-value="patch({ agent: { ...item.agent, agent_profile: $event } })"
         />
         <TextAreaField
-          v-model="prompt"
+          :model-value="item.agent.prompt"
           :label="t('workflow.agent.prompt')"
           :hint="t('workflow.agent.promptHint')"
           :error="error('agent.prompt')"
@@ -230,33 +194,33 @@ const name = computed(() => step.value.name || step.value.key)
           :rows="12"
           mono
           count
-        />
-        <TextField
-          v-model="agentTimeout"
-          type="number"
-          :label="t('workflow.agent.timeout')"
-          :error="error('agent.timeout_seconds')"
-          :min="60"
-          :max="86400"
+          required
+          @update:model-value="patch({ agent: { ...item.agent, prompt: $event } })"
         />
       </template>
 
-      <template v-if="step.type === 'human'">
+      <template v-if="item.type === 'human' && item.human">
         <SelectField
-          v-model="kindModel"
+          :model-value="item.human.kind"
           :label="t('workflow.human.kind')"
           :options="kindOptions"
           :error="error('human.kind')"
+          @update:model-value="emit('update', changeHumanKind(item, $event as HumanKind))"
         />
         <TextAreaField
-          v-model="instruction"
+          :model-value="item.human.instruction"
           :label="t('workflow.human.instruction')"
           :error="error('human.instruction')"
           :maxlength="2000"
           :rows="3"
+          @update:model-value="patch({ human: { ...item.human, instruction: $event } })"
         />
-        <UiField v-if="step.human?.kind === 'answers'" orientation="horizontal">
-          <UiSwitch :id="`step-${uid}-skip-questions`" v-model="skipWithout" />
+        <UiField v-if="item.human.kind === 'answers'" orientation="horizontal">
+          <UiSwitch
+            :id="`step-${uid}-skip-questions`"
+            :model-value="item.human.skip_without_questions"
+            @update:model-value="patch({ human: { ...item.human, skip_without_questions: $event === true } })"
+          />
           <UiFieldContent>
             <UiFieldLabel :for="`step-${uid}-skip-questions`">{{
               t('workflow.human.skipWithout')
@@ -266,24 +230,29 @@ const name = computed(() => step.value.name || step.value.key)
         </UiField>
       </template>
 
-      <template v-if="step.type === 'check'">
+      <template v-if="item.type === 'check' && item.check">
         <SelectField
-          v-model="action"
+          :model-value="item.check.action"
           :label="t('workflow.check.action')"
           :options="actionOptions"
           :error="error('check.action')"
-        />
-        <TextField
-          v-model="checkTimeout"
-          type="number"
-          :label="t('workflow.check.timeout')"
-          :error="error('check.timeout_seconds')"
-          :min="60"
-          :max="604800"
+          @update:model-value="patch({ check: { action: $event as CheckAction } })"
         />
       </template>
 
-      <p v-if="step.type === 'queue'" class="text-sm text-muted-foreground">{{ t('workflow.queue.hint') }}</p>
+      <TextField
+        v-if="item.type === 'agent' || item.type === 'check'"
+        :model-value="item.numbers.timeout"
+        type="number"
+        :label="item.type === 'agent' ? t('workflow.agent.timeout') : t('workflow.check.timeout')"
+        :hint="t('workflow.step.emptyDefault')"
+        :error="error(timeoutPath)"
+        :min="60"
+        :max="item.type === 'agent' ? 86400 : 604800"
+        @update:model-value="patchNumbers({ timeout: $event })"
+      />
+
+      <p v-if="item.type === 'queue'" class="text-sm text-muted-foreground">{{ t('workflow.queue.hint') }}</p>
 
       <UiFieldSet>
         <UiFieldLegend variant="label">{{ t('workflow.outcome.title') }}</UiFieldLegend>
@@ -298,17 +267,18 @@ const name = computed(() => step.value.name || step.value.key)
         </UiFieldDescription>
         <ul class="flex flex-col gap-3">
           <li
-            v-for="(outcome, row) in step.outcomes"
+            v-for="(outcome, row) in item.outcomes"
             :key="row"
             class="grid items-start gap-3 md:grid-cols-[1fr_1fr_auto]"
           >
             <TextField
               v-if="mode.mode === 'free'"
-              v-model="outcome.key"
+              :model-value="outcome.key"
               :label="t('workflow.outcome.key')"
               :error="error(`outcomes[${row}].key`)"
               :maxlength="40"
               mono
+              @update:model-value="patchOutcome(row, { key: $event })"
             />
             <UiField v-else>
               <UiFieldLabel>{{ t('workflow.outcome.key') }}</UiFieldLabel>
@@ -318,10 +288,11 @@ const name = computed(() => step.value.name || step.value.key)
               />
             </UiField>
             <SelectField
-              v-model="outcome.to"
+              :model-value="outcome.to"
               :label="t('workflow.outcome.target')"
               :options="targets"
               :error="error(`outcomes[${row}].to`)"
+              @update:model-value="patchOutcome(row, { to: $event })"
             />
             <UiButton
               v-if="mode.mode === 'free'"
@@ -329,9 +300,9 @@ const name = computed(() => step.value.name || step.value.key)
               variant="ghost"
               size="icon"
               class="md:mt-6"
-              :disabled="step.outcomes.length <= 1"
+              :disabled="item.outcomes.length <= 1"
               :aria-label="t('workflow.outcome.remove', { key: outcome.key })"
-              @click="step.outcomes = removeOutcome(step.outcomes, row)"
+              @click="patch({ outcomes: removeOutcome(item.outcomes, row) })"
             >
               <Trash2 />
             </UiButton>
@@ -343,8 +314,8 @@ const name = computed(() => step.value.name || step.value.key)
             type="button"
             variant="outline"
             size="sm"
-            :disabled="step.outcomes.length >= 10"
-            @click="step.outcomes = addOutcome(step.outcomes)"
+            :disabled="item.outcomes.length >= 10"
+            @click="patch({ outcomes: addOutcome(item.outcomes) })"
           >
             <Plus />
             {{ t('workflow.outcome.add') }}
@@ -354,22 +325,27 @@ const name = computed(() => step.value.name || step.value.key)
 
       <div class="grid gap-4 md:grid-cols-2">
         <TextField
-          v-model="maxVisits"
+          :model-value="item.numbers.maxVisits"
           type="number"
           :label="t('workflow.step.maxVisits')"
           :hint="t('workflow.step.maxVisitsHint')"
           :error="error('max_visits')"
           :min="1"
           :max="50"
+          @update:model-value="patchNumbers({ maxVisits: $event })"
         />
         <UiField orientation="horizontal" class="md:mt-6">
-          <UiSwitch :id="`step-${uid}-skip-users`" v-model="skipForUsers" />
+          <UiSwitch
+            :id="`step-${uid}-skip-users`"
+            :model-value="item.skipForUserTasks"
+            @update:model-value="patch({ skipForUserTasks: $event === true })"
+          />
           <UiFieldContent>
             <UiFieldLabel :for="`step-${uid}-skip-users`">{{ t('workflow.step.skipForUsers') }}</UiFieldLabel>
             <UiFieldDescription>{{ t('workflow.step.skipForUsersHint') }}</UiFieldDescription>
           </UiFieldContent>
         </UiField>
       </div>
-    </UiCardContent>
+    </div>
   </UiCard>
 </template>

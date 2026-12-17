@@ -2,8 +2,10 @@ import type { Ref } from 'vue'
 
 /**
  * Asks before a person leaves a page with unsaved changes. Navigation inside the app opens a dialog
- * of the app: `open` is its state, `leave` goes on, `stay` stays. Closing the tab or reloading shows
- * the dialog of the browser, which is the only one that can stop that.
+ * of the app: `open` is its state, `leave` goes on, `stay` stays. The guard covers a change of the page and
+ * a change of the route under the same page, for example another workflow. A refused Back leaves the
+ * history where it was: the router puts it back when a navigation is refused. Closing the tab or
+ * reloading shows the dialog of the browser, which is the only one that can stop that.
  */
 export function useUnsavedGuard(dirty: Ref<boolean>) {
   const router = useRouter()
@@ -11,17 +13,22 @@ export function useUnsavedGuard(dirty: Ref<boolean>) {
   let pending: string | null = null
   let allowed = false
 
-  onBeforeRouteLeave((to) => {
+  function guard(to: { fullPath: string }) {
     if (allowed || !dirty.value) return true
     pending = to.fullPath
     open.value = true
     return false
-  })
+  }
+  onBeforeRouteLeave(guard)
+  onBeforeRouteUpdate(guard)
 
-  function leave() {
+  async function leave() {
     allowed = true
     open.value = false
-    if (pending) void router.push(pending)
+    const target = pending
+    pending = null
+    if (target) await router.push(target)
+    allowed = false
   }
 
   function stay() {
