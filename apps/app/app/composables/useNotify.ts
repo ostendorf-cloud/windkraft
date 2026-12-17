@@ -7,6 +7,9 @@ export function useNotify() {
     success(text: string, action?: { label: string; onClick: () => void }) {
       toast.success(text, action ? { action } : undefined)
     },
+    error(text: string) {
+      toast.error(text)
+    },
     failure(error: unknown) {
       toast.error(t(describeFailure(error).messageKey))
     },
