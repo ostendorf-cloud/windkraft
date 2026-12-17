@@ -116,7 +116,7 @@ func TestSiteContentSecurityPolicy(t *testing.T) {
 		"style-src-attr 'unsafe-hashes' " + hashOf("") + " " + hashOf("width:10px") + " " + hashOf("fill:red") + ";",
 		"img-src 'self' data:;",
 		"connect-src 'self';",
-		"frame-ancestors 'self';",
+		"frame-ancestors 'none';",
 	} {
 		if !strings.Contains(csp, want) {
 			t.Errorf("policy %q lacks %q", csp, want)
@@ -153,7 +153,7 @@ func TestAppModeIgnoresStyleAttributes(t *testing.T) {
 	files := map[string]string{"index.html": siteStyled}
 	h := newHandler(t, files, nil)
 	csp := do(t, h, http.MethodGet, "/", nil).Header().Get("Content-Security-Policy")
-	if strings.Contains(csp, "style-src-attr") || strings.Contains(csp, "unsafe-hashes") || strings.Contains(csp, "frame-ancestors 'self'") || strings.Contains(csp, "wasm-unsafe-eval") {
+	if strings.Contains(csp, "style-src-attr") || strings.Contains(csp, "unsafe-hashes") || strings.Contains(csp, "wasm-unsafe-eval") {
 		t.Errorf("the mode app has %q", csp)
 	}
 }

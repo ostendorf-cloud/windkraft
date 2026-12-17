@@ -102,15 +102,16 @@ def app_problems(fetch: Fetch, api_url: str) -> list[str]:
 # What an answer of the documentation site has to show: (path, status, a part of the body).
 DOCS_PAGES = (
     ("/healthz", 200, '"ok"'),
-    ("/", 200, "windkraft"),
-    ("/de-DE", 200, "windkraft"),
+    # The root leads to the first page: the prerendered page names it in its refresh and its link.
+    ("/", 200, "/getting-started/what-is-windkraft"),
+    ("/de-DE", 200, "/de-DE/getting-started/what-is-windkraft"),
     ("/guides/run-a-runner", 200, "runner"),
     ("/llms.txt", 200, "windkraft"),
     ("/no-such-page", 404, ""),
 )
 DOCS_HEADERS = (
     ("Content-Security-Policy", "script-src 'self' 'wasm-unsafe-eval'"),
-    ("Content-Security-Policy", "frame-ancestors 'self'"),
+    ("Content-Security-Policy", "frame-ancestors 'none'"),
     ("X-Content-Type-Options", "nosniff"),
     ("Referrer-Policy", "same-origin"),
     ("Cross-Origin-Opener-Policy", "same-origin"),

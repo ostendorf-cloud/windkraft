@@ -585,7 +585,7 @@ test.describe('web push', () => {
     await page.getByRole('button', { name: /Account menu/ }).click()
     const item = page.getByRole('menuitemcheckbox', { name: 'Notify me on this device' })
     await expect(item).toBeDisabled()
-    await expect(page.getByText('Push is not configured on this server.')).toBeVisible()
+    await expect(page.getByText('This server does not send push notifications.')).toBeVisible()
     expect(await asked(page)).toBe(0)
   })
 })

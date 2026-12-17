@@ -126,7 +126,7 @@
     },
     "comment": {
       "title": "Kommentare",
-      "empty": "Noch keine Kommentare.",
+      "empty": "Noch keine Kommentare. Schreibe einen, um dem Agenten etwas mitzuteilen. Er liest die Kommentare, wenn der nächste Lauf startet.",
       "kind": {
         "comment": "Kommentar",
         "result": "Ergebnis",
@@ -185,11 +185,11 @@
       "markdownHint": "Markdown wird unterstützt.",
       "priority": "Priorität",
       "backlog": "Im Backlog beginnen",
-      "backlogHint": "Die Aufgabe wartet, bis du sie aktivierst."
+      "backlogHint": "Die Aufgabe wird gespeichert, aber nichts startet, bis du sie aktivierst."
     },
     "create": {
       "title": "Neue Aufgabe",
-      "description": "Beschreibe die Arbeit. Die Aufgabe startet sofort, außer du legst sie im Backlog an.",
+      "description": "Wähle das Projekt und beschreibe die Arbeit. Ein Agent beginnt sofort mit dem ersten Schritt des Workflows, außer du legst die Aufgabe ins Backlog.",
       "button": "Neue Aufgabe",
       "shortcut": "Tastenkürzel {key}",
       "submit": "Aufgabe anlegen",
@@ -199,7 +199,7 @@
     "edit": {
       "open": "Aufgabe bearbeiten",
       "title": "Aufgabe bearbeiten",
-      "description": "Ändere den Titel und die Beschreibung.",
+      "description": "Ändere, was in der Aufgabe steht. Agenten lesen den neuen Text, wenn der nächste Lauf startet.",
       "submit": "Speichern",
       "done": "Aufgabe gespeichert"
     },
@@ -219,13 +219,13 @@
     },
     "move": {
       "title": "Aufgabe verschieben",
-      "description": "Wähle den Schritt, in den die Aufgabe wechselt. Fehlerzähler und Besuchszähler dieses Schritts beginnen von vorn.",
+      "description": "Wähle den Schritt, in dem die Aufgabe weitermacht. Die Zähler für Fehler und Besuche dieses Schritts beginnen wieder bei null.",
       "step": "Schritt",
       "submit": "Verschieben"
     },
     "rebind": {
       "title": "Zu einem anderen Runner verschieben",
-      "description": "Die Sitzungen der Aufgabe enden. Der neue Runner arbeitet vom gepushten Branch.",
+      "description": "Wähle den Runner, der ab jetzt an dieser Aufgabe arbeitet. Die laufenden Sitzungen enden, und der neue Runner macht mit dem gepushten Branch weiter.",
       "runner": "Runner",
       "automatic": "Automatisch wählen",
       "submit": "Verschieben"
@@ -255,14 +255,14 @@
     },
     "empty": {
       "title": "Nichts wartet auf dich",
-      "text": "Aufgaben, die eine Antwort, eine Freigabe oder einen Blick brauchen, erscheinen hier.",
+      "text": "Hier erscheinen Aufgaben, bei denen ein Agent auf deine Antwort oder Freigabe wartet oder etwas schiefgelaufen ist. Im Moment braucht dich nichts.",
       "action": "Aufgaben öffnen"
     }
   },
   "tasks": {
     "empty": {
       "title": "Keine Aufgaben gefunden",
-      "text": "Keine Aufgabe passt zu den Filtern, oder es gibt noch keine. Aufgaben gehören zu einem Projekt."
+      "text": "Noch nichts da, oder keine Aufgabe passt zu den Filtern. Um eine anzulegen, wähle ein Projekt und beschreibe die Arbeit. Ein Agent beginnt damit am ersten Schritt des Workflows."
     }
   },
   "sessions": {
@@ -274,7 +274,7 @@
     "noRun": "Kein Lauf",
     "empty": {
       "title": "Keine Sitzungen gefunden",
-      "text": "Eine Sitzung beginnt, wenn ein Agentenschritt einer Aufgabe läuft.",
+      "text": "Eine Sitzung ist die Arbeit eines Agenten an einem Schritt einer Aufgabe. Sitzungen erscheinen hier, sobald eine Aufgabe einen Agentenschritt erreicht.",
       "action": "Aufgaben öffnen"
     },
     "runner": "Runner",
@@ -315,11 +315,11 @@
     "openBoard": "Board öffnen",
     "empty": {
       "title": "Keine Projekte gefunden",
-      "text": "Ein Projekt hat ein Repository und einen Workflow. Lege es vorerst über die API an."
+      "text": "Ein Projekt verbindet ein GitHub-Repository mit einem Workflow. Aufgaben gehören zu einem Projekt, lege also zuerst eins an."
     },
     "emptyArchived": {
       "title": "Keine archivierten Projekte",
-      "text": "Projekte, die du archivierst, erscheinen hier."
+      "text": "Hier erscheinen die Projekte, die du archivierst. Du kannst eins wiederherstellen, um es wieder zu nutzen."
     }
   },
   "workflows": {
@@ -332,7 +332,7 @@
     },
     "empty": {
       "title": "Keine Workflows gefunden",
-      "text": "Ein Workflow ist eine geordnete Liste von Schritten. Lege ihn vorerst über die API an."
+      "text": "Ein Workflow legt fest, welche Schritte eine Aufgabe durchläuft, zum Beispiel planen, bauen und prüfen. Lege einen an und wähle ihn dann in einem Projekt."
     },
     "checkAction": {
       "wait_for_ci": "Auf CI warten",
@@ -350,13 +350,13 @@
     "lastSeen": "Zuletzt gesehen {time}",
     "empty": {
       "title": "Keine Runner gefunden",
-      "text": "Ein Runner ist ein Rechner, auf dem Agenten laufen. Registriere vorerst einen über die API."
+      "text": "Ein Runner ist ein Rechner, auf dem die Agenten für deine Aufgaben laufen. Registriere hier einen und starte ihn auf dem Rechner mit dem Token, das du bekommst."
     }
   },
   "board": {
     "empty": {
       "title": "Kein Board vorhanden",
-      "text": "Das Board zeigt die Aufgaben eines Projekts. Lege zuerst ein Projekt an.",
+      "text": "Das Board zeigt die Aufgaben eines Projekts, eine Spalte pro Schritt seines Workflows. Lege zuerst ein Projekt an.",
       "action": "Projekte öffnen"
     }
   },
@@ -367,7 +367,7 @@
       "running": "Der Scheduler läuft.",
       "paused": "Der Scheduler ist pausiert.",
       "waiting": "{count} Aufgabe wartet auf einen freien Platz. | {count} Aufgaben warten auf einen freien Platz.",
-      "text": "Ein pausierter Scheduler startet keinen neuen Lauf und keine neue Prüfung. Laufende Läufe enden normal.",
+      "text": "Pausiere den Scheduler, damit keine neue Arbeit beginnt: Es startet kein neuer Lauf und keine neue Prüfung. Läufe, die schon laufen, enden normal.",
       "pause": "Pausieren",
       "resume": "Fortsetzen",
       "pauseTitle": "Scheduler pausieren?",
@@ -375,10 +375,10 @@
       "pausedDone": "Scheduler pausiert",
       "resumedDone": "Scheduler fortgesetzt",
       "slotsTitle": "Plätze",
-      "noSlots": "Noch kein Runner bietet Plätze an.",
+      "noSlots": "Noch kein Runner hat Plätze. Registriere einen Runner und gib ihm Plätze für einen Agententyp.",
       "slotsOf": "{running} von {slots} laufen",
       "limitsTitle": "Pausen nach einem Nutzungslimit",
-      "noLimits": "Keine Pause ist aktiv.",
+      "noLimits": "Im Moment ist kein Konto pausiert.",
       "limitUntil": "{type} auf {account} ist bis {time} pausiert"
     },
     "tab": {
@@ -387,16 +387,30 @@
     },
     "suggestions": {
       "title": "Vorschläge",
-      "text": "Das Projekt, das die Vorschläge eines Agenten für jedes Ziel erhält. Ohne Projekt bleiben sie Kommentare.",
+      "text": "Wenn ein Agent bei der Arbeit etwas findet, das sich verbessern ließe, kann er es vorschlagen. Wähle für jede Art von Idee das Projekt, in dem daraus eine neue Aufgabe entsteht.",
       "none": "Keines",
       "save": "Speichern",
       "done": "Einstellungen gespeichert",
       "archivedProject": "{name} (archiviert)",
-      "unknownProject": "Ein unbekanntes Projekt"
+      "unknownProject": "Ein unbekanntes Projekt",
+      "target": {
+        "tool": {
+          "label": "Ideen zu windkraft selbst",
+          "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er eine Idee für windkraft selbst hat, zum Beispiel einen fehlenden Knopf oder einen schwer verständlichen Text. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
+        },
+        "prompt": {
+          "label": "Ideen zu Prompts",
+          "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er findet, dass der Prompt eines Workflow-Schritts sich ändern sollte, zum Beispiel weil die Anweisung leicht misszuverstehen war. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
+        },
+        "skill": {
+          "label": "Ideen zu Skills",
+          "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er sich einen neuen oder besseren Skill wünscht, zum Beispiel für einen Testaufbau, den er selbst herausfinden musste. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
+        }
+      }
     },
     "appearance": {
       "title": "Darstellung",
-      "text": "Sprache und Farbmodus dieses Browsers. Das Kontomenü in der Seitenleiste bietet dieselben Auswahlen."
+      "text": "Wähle die Sprache und den Farbmodus der App. Beides merkt sich dieser Browser, und das Kontomenü in der Seitenleiste bietet dieselben zwei Auswahlen."
     }
   },
   "a11y": {
@@ -434,35 +448,35 @@
     "create": {
       "button": "Neues Projekt",
       "title": "Neues Projekt",
-      "description": "Ein Projekt hat ein Repository und einen Workflow. Das Repository muss auf GitHub existieren.",
+      "description": "Verbinde ein GitHub-Repository mit einem Workflow. Agenten bearbeiten die Aufgaben dieses Projekts in diesem Repository.",
       "submit": "Projekt anlegen",
       "done": "Projekt angelegt"
     },
     "edit": {
       "button": "Bearbeiten",
       "title": "Projekt bearbeiten",
-      "description": "Ändere das Projekt. Das Repository lässt sich nicht ändern, solange eine Aufgabe des Projekts nicht erledigt oder abgebrochen ist.",
+      "description": "Ändere Name, Branch, Workflow oder Runner. Das Repository bleibt, wie es ist, solange eine Aufgabe dieses Projekts noch offen ist.",
       "submit": "Speichern",
       "done": "Projekt gespeichert"
     },
     "field": {
       "name": "Name",
       "repository": "Repository",
-      "repositoryHint": "Ein Repository auf GitHub, als git{'@'}github.com:owner/name.git oder https://github.com/owner/name. Die Endung .git ist optional.",
+      "repositoryHint": "Das GitHub-Repository, in dem die Agenten arbeiten, als git{'@'}github.com:owner/name.git oder https://github.com/owner/name. Die Endung .git ist optional.",
       "branch": "Standard-Branch",
       "workflow": "Workflow",
       "runners": "Runner, die an diesem Projekt arbeiten dürfen",
-      "runnersHint": "Wähle keinen, um jeden Runner zu erlauben.",
+      "runnersHint": "Nur die Runner, die du wählst, arbeiten an Aufgaben dieses Projekts. Wählst du keinen, darf jeder Runner.",
       "everyRunner": "Jeder Runner"
     },
     "runnerCount": "{count} Runner | {count} Runner",
     "archive": {
       "button": "Archivieren",
       "title": "{name} archivieren?",
-      "lost": "Das Projekt verschwindet aus den Listen und vom Board und nimmt keine neuen Aufgaben an. Du kannst es später wiederherstellen. Es wird abgelehnt, solange eine Aufgabe des Projekts nicht erledigt oder abgebrochen ist.",
+      "lost": "Ein archiviertes Projekt verschwindet aus den Listen und vom Board und bekommt keine neuen Aufgaben. Du kannst es später wiederherstellen. Archivieren geht nur, wenn alle seine Aufgaben erledigt oder abgebrochen sind.",
       "confirm": "Projekt archivieren",
       "done": "Projekt archiviert",
-      "refused": "Das Projekt lässt sich nicht archivieren, solange eine Aufgabe davon nicht erledigt oder abgebrochen ist."
+      "refused": "Dieses Projekt hat noch offene Aufgaben. Erledige oder brich sie ab und archiviere es dann."
     },
     "restore": {
       "button": "Wiederherstellen",
@@ -504,17 +518,17 @@
       "addType": "Typ des neuen Schritts",
       "name": "Name",
       "key": "Schlüssel",
-      "keyHint": "Buchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben. Die Wörter next, done, canceled und backlog sind reserviert. Der Schlüssel lässt sich nach dem Speichern nicht mehr ändern.",
-      "keyFixed": "Der Schlüssel ist fest. Aufgaben können auf diesem Schritt stehen.",
+      "keyHint": "Ein kurzer Name, mit dem andere Schritte und Aufgaben diesen Schritt ansprechen: Buchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben. next, done, canceled und backlog sind vergeben. Nach dem ersten Speichern lässt sich der Schlüssel nicht mehr ändern.",
+      "keyFixed": "Der Schlüssel lässt sich nicht mehr ändern, weil Aufgaben auf diesem Schritt stehen können.",
       "type": "Typ",
       "chooseProfile": "Profil wählen",
       "moveUp": "{name} nach oben",
       "moveDown": "{name} nach unten",
       "remove": "{name} entfernen",
       "maxVisits": "Höchste Besuchszahl",
-      "maxVisitsHint": "Wie oft eine Aufgabe diesen Schritt betreten darf. Leer heißt ohne Grenze.",
+      "maxVisitsHint": "Wie oft eine Aufgabe zu diesem Schritt kommen darf, zum Beispiel nach einer Ablehnung. Ist die Grenze erreicht, braucht die Aufgabe Aufmerksamkeit. Leer heißt ohne Grenze.",
       "skipForUsers": "Für Aufgaben einer Person überspringen",
-      "skipForUsersHint": "Aufgaben, die du anlegst, überspringen diesen Schritt.",
+      "skipForUsersHint": "Aufgaben, die eine Person anlegt, überspringen diesen Schritt. Aufgaben, die ein Agent anlegt, durchlaufen ihn weiterhin.",
       "expandAll": "Alle aufklappen",
       "collapseAll": "Alle zuklappen",
       "hasErrors": "Bitte ansehen",
@@ -523,27 +537,27 @@
     "agent": {
       "profile": "Agentenprofil",
       "prompt": "Prompt",
-      "promptHint": "Was der Agent in diesem Schritt tut. Der Server ergänzt die Aufgabe, die Kommentare und den Ergebnisvertrag.",
+      "promptHint": "Sage dem Agenten, was er in diesem Schritt tun soll. Er bekommt außerdem die Aufgabe, ihre Kommentare und den Weg, sein Ergebnis zu melden.",
       "timeout": "Zeitlimit in Sekunden"
     },
     "human": {
       "kind": "Art",
       "instruction": "Anweisung",
       "skipWithout": "Ohne Fragen überspringen",
-      "skipWithoutHint": "Der Schritt endet sofort, wenn der letzte Agentenschritt nichts gefragt hat."
+      "skipWithoutHint": "Hat der Agent vor diesem Schritt keine Fragen gestellt, gibt es nichts zu beantworten, und der Schritt endet sofort."
     },
     "check": {
       "action": "Aktion",
       "timeout": "Zeitlimit in Sekunden"
     },
     "queue": {
-      "hint": "Ein Warteschlangenschritt hält Aufgaben, bis ein Platz für den nächsten Agentenschritt frei ist."
+      "hint": "Eine Aufgabe wartet in diesem Schritt, bis ein Runner einen freien Platz für den nächsten Agentenschritt hat."
     },
     "outcome": {
       "title": "Ergebnisse",
-      "freeHint": "Der Agent nennt in seinem Ergebnis eines davon. Jeder Agentenschritt kann auch mit blocked enden, das braucht eine Person.",
-      "singleHint": "Ein Warteschlangenschritt hat ein Ergebnis. Wähle, wohin es führt.",
-      "fixedHint": "Die Schlüssel dieses Schritts sind fest. Wähle, wohin jedes führt.",
+      "freeHint": "Der Agent beendet seinen Schritt mit einem dieser Ergebnisse, und jedes Ergebnis führt zu einem Schritt. Ein Agent kann auch melden, dass er blockiert ist, dann muss eine Person handeln.",
+      "singleHint": "Ein Warteschlangenschritt hat ein Ergebnis. Wähle den Schritt, zu dem es führt.",
+      "fixedHint": "Dieser Schritttyp hat feste Ergebnisse. Wähle für jedes den Schritt, zu dem es führt.",
       "key": "Ergebnis",
       "target": "Führt zu",
       "add": "Ergebnis hinzufügen",
@@ -556,14 +570,14 @@
     },
     "flow": {
       "title": "Ablauf",
-      "empty": "Die Schritte erscheinen hier, sobald du sie hinzufügst.",
+      "empty": "Füge einen Schritt hinzu, dann erscheint hier der Ablauf deines Workflows.",
       "leadsTo": "führt zu",
       "back": "springt zurück"
     },
     "import": {
       "button": "Importieren",
       "title": "Workflow importieren",
-      "description": "Importiere einen Workflow aus YAML. Er wird ein neuer Workflow.",
+      "description": "Lege einen neuen Workflow aus YAML an, zum Beispiel einen, den du aus einem anderen windkraft exportiert hast.",
       "submit": "Workflow importieren",
       "file": "YAML-Datei",
       "paste": "Oder füge das YAML ein",
@@ -586,29 +600,29 @@
     "title": "Agentenprofile",
     "empty": {
       "title": "Keine Agentenprofile",
-      "text": "Ein Agentenschritt startet Agent und Modell eines Profils."
+      "text": "Ein Agentenschritt braucht ein Profil, das Agent und Modell nennt. Lege eins an und wähle es dann in einem Workflow-Schritt."
     },
     "create": {
       "button": "Neues Profil",
       "title": "Neues Agentenprofil",
-      "description": "Ein Profil legt fest, welchen Agenten und welches Modell ein Agentenschritt startet.",
+      "description": "Ein Profil nennt den Agenten und das Modell, die ein Agentenschritt verwendet. Wähle das Profil in den Schritten deiner Workflows.",
       "submit": "Profil anlegen",
       "done": "Profil angelegt"
     },
     "edit": {
       "button": "Bearbeiten",
       "title": "Agentenprofil bearbeiten",
-      "description": "Eine Sitzung behält das Modell, mit dem sie gestartet ist. Der Name lässt sich nicht ändern, solange ein Workflow ihn verwendet.",
+      "description": "Eine Änderung gilt für Sitzungen, die ab jetzt starten. Eine laufende Sitzung behält ihr Modell. Der Name bleibt, solange ein Workflow das Profil verwendet.",
       "submit": "Speichern",
       "done": "Profil gespeichert"
     },
     "field": {
       "name": "Name",
-      "nameHint": "Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche. Ein Workflow nennt das Profil bei diesem Namen.",
+      "nameHint": "Workflow-Schritte verweisen mit diesem Namen auf das Profil. Nimm Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
       "type": "Agententyp",
       "model": "Modell",
       "arguments": "Argumente",
-      "argumentsHint": "Ein Wert pro Zeile. Der Runner reicht nur die Optionen weiter, die seine Positivliste nennt. Andere lassen den Lauf fehlschlagen.",
+      "argumentsHint": "Zusätzliche Optionen für den Agentenbefehl, ein Wert pro Zeile. Ein Runner nimmt nur Optionen von seiner Positivliste an. Bei jeder anderen Option schlägt der Lauf fehl.",
       "argument": "Argument {number}",
       "addArgument": "Argument hinzufügen",
       "removeArgument": "Argument {number} entfernen"
@@ -618,23 +632,23 @@
     "create": {
       "button": "Neuer Runner",
       "title": "Neuer Runner",
-      "description": "Registriere einen Rechner, auf dem Agenten laufen. Du bekommst sein Token einmal.",
+      "description": "Registriere einen Rechner, auf dem Agenten laufen. Du bekommst einmal ein Token. Damit startest du den Runner auf dem Rechner.",
       "submit": "Runner anlegen",
       "tokenTitle": "Token des neuen Runners"
     },
     "edit": {
       "button": "Bearbeiten",
       "title": "Runner bearbeiten",
-      "description": "Ein deaktivierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
+      "description": "Ändere Name, Konto oder Plätze. Ein deaktivierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
       "submit": "Speichern",
       "done": "Runner gespeichert"
     },
     "field": {
       "name": "Name",
       "account": "Konto",
-      "accountHint": "Eine Bezeichnung für die Agenten-Anmeldung des Rechners. Runner mit demselben Konto teilen die Pause nach einem Nutzungslimit.",
+      "accountHint": "Die Agenten-Anmeldung, die dieser Runner nutzt, zum Beispiel dein Claude-Konto. Runner mit demselben Konto pausieren gemeinsam, wenn das Konto sein Nutzungslimit erreicht.",
       "slots": "Plätze",
-      "slotsHint": "Wie viele Läufe eines Agententyps der Runner gleichzeitig ausführt.",
+      "slotsHint": "Wie viele Läufe dieses Agenten der Runner gleichzeitig bearbeitet.",
       "slotsFor": "Plätze für {type}",
       "enabled": "Aktiv"
     },
@@ -647,7 +661,7 @@
     "rotate": {
       "button": "Token ersetzen",
       "title": "Token von {name} ersetzen?",
-      "lost": "Das alte Token wird sofort ungültig und die Verbindung des Runners schließt sich. Gib dem Runner das neue Token, sonst kann er sich nicht verbinden.",
+      "lost": "Das alte Token gilt ab sofort nicht mehr, und der Runner wird getrennt. Hinterlege das neue Token auf dem Runner, sonst kann er sich nicht wieder verbinden.",
       "confirm": "Token ersetzen",
       "tokenTitle": "Neues Token von {name}"
     },
@@ -659,7 +673,7 @@
     "problems": "Probleme des Runners",
     "start": {
       "title": "Runner starten",
-      "text": "Führe das auf dem Rechner aus. Lege das Token des Runners in die Datei.",
+      "text": "Führe diesen Befehl auf dem Rechner des Runners aus. Speichere vorher das Token in der Datei, die der Befehl nennt.",
       "docs": "Dokumentation des Runners lesen"
     }
   },
@@ -675,7 +689,7 @@
   "session": {
     "openTask": "Aufgabe öffnen",
     "runs": "Läufe",
-    "noRuns": "Diese Sitzung hat noch keinen Lauf.",
+    "noRuns": "Diese Sitzung hat noch keinen Lauf gestartet. Der Lauf erscheint hier, sobald ein Runner ihn übernimmt.",
     "attempt": "Versuch {attempt}",
     "outcome": "Ergebnis: {outcome}",
     "exitCode": "Exit-Code {code}",
@@ -714,9 +728,9 @@
   "push": {
     "label": "Auf diesem Gerät benachrichtigen",
     "hint": {
-      "device": "Zeigt eine Benachrichtigung, wenn etwas auf dich wartet.",
+      "device": "Zeigt auf diesem Gerät eine Benachrichtigung, wenn etwas auf dich wartet.",
       "unsupported": "Dieser Browser kann keine Push-Benachrichtigungen anzeigen.",
-      "unconfigured": "Push ist auf diesem Server nicht eingerichtet.",
+      "unconfigured": "Dieser Server verschickt keine Push-Benachrichtigungen. Wer windkraft betreibt, muss sie einrichten.",
       "denied": "Benachrichtigungen sind für diese Seite in den Einstellungen des Browsers blockiert.",
       "failed": "Die Einstellung ließ sich nicht ändern. Versuche es erneut."
     },

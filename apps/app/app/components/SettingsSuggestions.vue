@@ -3,7 +3,6 @@ import { suggestionTargets } from '@windkraft/api-client'
 
 // The project that receives the suggestions of each target. "None" keeps them as comments only.
 const { t } = useI18n()
-const label = useEnumLabel()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const settings = useSettingsQuery()
@@ -107,7 +106,8 @@ async function save() {
           v-for="target in suggestionTargets"
           :key="target"
           v-model="choice[target]"
-          :label="label('task.suggestionTarget', target)"
+          :label="t(`settings.suggestions.target.${target}.label`)"
+          :hint="t(`settings.suggestions.target.${target}.hint`)"
           :options="optionsFor(target)"
           :error="errors[`suggestion_projects.${target}`]"
           @update:model-value="touched = true"

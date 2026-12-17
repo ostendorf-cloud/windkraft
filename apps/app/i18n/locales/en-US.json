@@ -126,7 +126,7 @@
     },
     "comment": {
       "title": "Comments",
-      "empty": "No comments yet.",
+      "empty": "No comments yet. Write one to tell the agent something. It reads the comments the next time a run starts.",
       "kind": {
         "comment": "Comment",
         "result": "Result",
@@ -185,11 +185,11 @@
       "markdownHint": "Markdown is supported.",
       "priority": "Priority",
       "backlog": "Start in the backlog",
-      "backlogHint": "The task waits until you activate it."
+      "backlogHint": "The task is saved, but nothing starts until you activate it."
     },
     "create": {
       "title": "New task",
-      "description": "Describe the work. The task starts at once, unless you start it in the backlog.",
+      "description": "Choose the project and describe the work. An agent starts on the first step of the workflow at once, unless you put the task in the backlog.",
       "button": "New task",
       "shortcut": "Shortcut {key}",
       "submit": "Create task",
@@ -199,7 +199,7 @@
     "edit": {
       "open": "Edit the task",
       "title": "Edit task",
-      "description": "Change the title and the description.",
+      "description": "Change what the task says. Agents read the new text the next time a run starts.",
       "submit": "Save",
       "done": "Task saved"
     },
@@ -219,13 +219,13 @@
     },
     "move": {
       "title": "Move the task",
-      "description": "Choose the step the task goes to. The failure count and the visit count of that step start again.",
+      "description": "Choose the step the task continues in. The counts of failures and visits for that step start again from zero.",
       "step": "Step",
       "submit": "Move"
     },
     "rebind": {
       "title": "Move to another runner",
-      "description": "The sessions of the task end. The new runner works from the pushed branch.",
+      "description": "Choose the runner that works on this task from now on. The current sessions end, and the new runner continues from the branch that was pushed.",
       "runner": "Runner",
       "automatic": "Choose automatically",
       "submit": "Move"
@@ -255,14 +255,14 @@
     },
     "empty": {
       "title": "Nothing waits for you",
-      "text": "Tasks that need an answer, an approval or a look show up here.",
+      "text": "Tasks show up here when an agent waits for your answer or approval, or when something went wrong. Right now nothing needs you.",
       "action": "Open the tasks"
     }
   },
   "tasks": {
     "empty": {
       "title": "No tasks found",
-      "text": "No task matches the filters, or none exists yet. Tasks belong to a project."
+      "text": "Nothing here yet, or no task matches the filters. To add one, choose a project and describe the work. An agent starts on it at the first step of the workflow."
     }
   },
   "sessions": {
@@ -274,7 +274,7 @@
     "noRun": "No run",
     "empty": {
       "title": "No sessions found",
-      "text": "A session starts when an agent step of a task runs.",
+      "text": "A session is the work of an agent on one step of a task. Sessions show up here as soon as a task reaches an agent step.",
       "action": "Open the tasks"
     },
     "runner": "Runner",
@@ -315,11 +315,11 @@
     "openBoard": "Open the board",
     "empty": {
       "title": "No projects found",
-      "text": "A project has one repository and one workflow. Create it through the API for now."
+      "text": "A project connects one GitHub repository with a workflow. Tasks belong to a project, so create one before you add tasks."
     },
     "emptyArchived": {
       "title": "No archived projects",
-      "text": "Projects that you archive show up here."
+      "text": "Projects you archive show up here. You can restore one to use it again."
     }
   },
   "workflows": {
@@ -332,7 +332,7 @@
     },
     "empty": {
       "title": "No workflows found",
-      "text": "A workflow is an ordered list of steps. Create it through the API for now."
+      "text": "A workflow lists the steps a task goes through, for example plan, build and review. Create one, then choose it in a project."
     },
     "checkAction": {
       "wait_for_ci": "Wait for CI",
@@ -350,13 +350,13 @@
     "lastSeen": "Last seen {time}",
     "empty": {
       "title": "No runners found",
-      "text": "A runner is a machine that runs agents. Register one through the API for now."
+      "text": "A runner is a computer that runs the agents for your tasks. Register one here, then start it on that computer with the token you get."
     }
   },
   "board": {
     "empty": {
       "title": "No board to show",
-      "text": "The board shows the tasks of one project. Create a project first.",
+      "text": "The board shows the tasks of one project, one column per step of its workflow. Create a project first.",
       "action": "Open the projects"
     }
   },
@@ -367,7 +367,7 @@
       "running": "The scheduler is running.",
       "paused": "The scheduler is paused.",
       "waiting": "{count} task waits for a free slot. | {count} tasks wait for a free slot.",
-      "text": "A paused scheduler starts no new run and no new check. Running ones finish.",
+      "text": "Pause the scheduler to stop new work: no new run and no new check starts. Runs that are already running finish normally.",
       "pause": "Pause",
       "resume": "Resume",
       "pauseTitle": "Pause the scheduler?",
@@ -375,10 +375,10 @@
       "pausedDone": "Scheduler paused",
       "resumedDone": "Scheduler resumed",
       "slotsTitle": "Slots",
-      "noSlots": "No runner offers slots yet.",
+      "noSlots": "No runner has slots yet. Register a runner and give it slots for an agent type.",
       "slotsOf": "{running} of {slots} running",
       "limitsTitle": "Pauses after a usage limit",
-      "noLimits": "No pause is active.",
+      "noLimits": "No account is paused at the moment.",
       "limitUntil": "{account} paused {type} until {time}"
     },
     "tab": {
@@ -387,16 +387,30 @@
     },
     "suggestions": {
       "title": "Suggestions",
-      "text": "The project that receives the suggestions of an agent for each target. None keeps them as comments.",
+      "text": "While an agent works, it may find something worth improving. For each kind of idea, choose the project in which it creates a new task.",
       "none": "None",
       "save": "Save",
       "done": "Settings saved",
       "archivedProject": "{name} (archived)",
-      "unknownProject": "A project that is not known"
+      "unknownProject": "A project that is not known",
+      "target": {
+        "tool": {
+          "label": "Ideas about windkraft itself",
+          "hint": "Choose the project that gets a new task when an agent has an idea for windkraft itself, for example a missing button or a text that is hard to understand. With no project, the idea stays a comment on the task."
+        },
+        "prompt": {
+          "label": "Ideas about prompts",
+          "hint": "Choose the project that gets a new task when an agent thinks the prompt of a workflow step should change, for example because the instruction was easy to misread. With no project, the idea stays a comment on the task."
+        },
+        "skill": {
+          "label": "Ideas about skills",
+          "hint": "Choose the project that gets a new task when an agent would like a new or better skill, for example one for a test setup it had to work out on its own. With no project, the idea stays a comment on the task."
+        }
+      }
     },
     "appearance": {
       "title": "Appearance",
-      "text": "The language and the colour mode of this browser. The account menu in the sidebar has the same choices."
+      "text": "Choose the language and the colour mode of the app. Both are remembered in this browser, and the account menu in the sidebar offers the same two choices."
     }
   },
   "a11y": {
@@ -434,35 +448,35 @@
     "create": {
       "button": "New project",
       "title": "New project",
-      "description": "A project has one repository and one workflow. The repository must exist on GitHub.",
+      "description": "Connect a GitHub repository with a workflow. Agents work on the tasks of this project in that repository.",
       "submit": "Create project",
       "done": "Project created"
     },
     "edit": {
       "button": "Edit",
       "title": "Edit project",
-      "description": "Change the project. The repository cannot change while a task of the project is not done or canceled.",
+      "description": "Change the name, the branch, the workflow or the runners. The repository stays as it is while a task of this project is still open.",
       "submit": "Save",
       "done": "Project saved"
     },
     "field": {
       "name": "Name",
       "repository": "Repository",
-      "repositoryHint": "A repository on GitHub, as git{'@'}github.com:owner/name.git or https://github.com/owner/name. The .git ending is optional.",
+      "repositoryHint": "The GitHub repository the agents work in, as git{'@'}github.com:owner/name.git or https://github.com/owner/name. The .git ending is optional.",
       "branch": "Default branch",
       "workflow": "Workflow",
       "runners": "Runners that may work on this project",
-      "runnersHint": "Choose none to allow every runner.",
+      "runnersHint": "Only the runners you choose work on tasks of this project. If you choose none, any runner may.",
       "everyRunner": "Every runner"
     },
     "runnerCount": "{count} runner | {count} runners",
     "archive": {
       "button": "Archive",
       "title": "Archive {name}?",
-      "lost": "The project disappears from the lists and the board and takes no new tasks. You can restore it later. It is refused while a task of the project is not done or canceled.",
+      "lost": "An archived project disappears from the lists and the board and gets no new tasks. You can restore it later. You can only archive it when all its tasks are done or canceled.",
       "confirm": "Archive project",
       "done": "Project archived",
-      "refused": "The project cannot be archived while a task of it is not done or canceled."
+      "refused": "This project still has open tasks. Finish or cancel them, then archive it."
     },
     "restore": {
       "button": "Restore",
@@ -504,17 +518,17 @@
       "addType": "Type of the new step",
       "name": "Name",
       "key": "Key",
-      "keyHint": "Letters, digits and underscores, starting with a letter. The words next, done, canceled and backlog are reserved. The key cannot change after you save.",
-      "keyFixed": "The key is fixed. Tasks may stand on this step.",
+      "keyHint": "A short name that other steps and tasks use for this step: letters, digits and underscores, starting with a letter. next, done, canceled and backlog are taken. You cannot change the key after the first save.",
+      "keyFixed": "The key cannot change any more, because tasks may be on this step.",
       "type": "Type",
       "chooseProfile": "Choose a profile",
       "moveUp": "Move {name} up",
       "moveDown": "Move {name} down",
       "remove": "Remove {name}",
       "maxVisits": "Most visits",
-      "maxVisitsHint": "How often a task may enter this step. Empty means no limit.",
+      "maxVisitsHint": "How many times a task may come to this step, for example after a rejection. When the limit is reached, the task needs attention. Empty means no limit.",
       "skipForUsers": "Skip for tasks of a person",
-      "skipForUsersHint": "Tasks you create skip this step.",
+      "skipForUsersHint": "Tasks that a person creates go past this step. Tasks that an agent creates still go through it.",
       "expandAll": "Expand all",
       "collapseAll": "Collapse all",
       "hasErrors": "Needs a look",
@@ -523,27 +537,27 @@
     "agent": {
       "profile": "Agent profile",
       "prompt": "Prompt",
-      "promptHint": "What the agent does in this step. The server adds the task, the comments and the result contract.",
+      "promptHint": "Tell the agent what to do in this step. It also gets the task, its comments and the way to report its result.",
       "timeout": "Timeout in seconds"
     },
     "human": {
       "kind": "Kind",
       "instruction": "Instruction",
       "skipWithout": "Skip without questions",
-      "skipWithoutHint": "The step ends at once when the last agent step asked nothing."
+      "skipWithoutHint": "When the agent before this step asked no questions, there is nothing to answer and the step ends at once."
     },
     "check": {
       "action": "Action",
       "timeout": "Timeout in seconds"
     },
     "queue": {
-      "hint": "A queue step holds tasks until a slot for the next agent step is free."
+      "hint": "A task waits in this step until a runner has a free slot for the next agent step."
     },
     "outcome": {
       "title": "Outcomes",
-      "freeHint": "The agent names one outcome in its result. Every agent step may also end with blocked, which needs a person.",
-      "singleHint": "A queue step has one outcome. Choose where it leads.",
-      "fixedHint": "The keys of this step are fixed. Choose where each one leads.",
+      "freeHint": "The agent ends its step with one of these outcomes, and each outcome leads to a step. An agent can also report that it is blocked, then a person has to act.",
+      "singleHint": "A queue step has one outcome. Choose the step it leads to.",
+      "fixedHint": "This step type has fixed outcomes. Choose the step each one leads to.",
       "key": "Outcome",
       "target": "Leads to",
       "add": "Add outcome",
@@ -556,14 +570,14 @@
     },
     "flow": {
       "title": "Flow",
-      "empty": "The steps show here once you add them.",
+      "empty": "Add a step and the flow of your workflow shows up here.",
       "leadsTo": "leads to",
       "back": "jumps back"
     },
     "import": {
       "button": "Import",
       "title": "Import a workflow",
-      "description": "Import a workflow from YAML. It becomes a new workflow.",
+      "description": "Create a new workflow from YAML, for example one you exported from another windkraft.",
       "submit": "Import workflow",
       "file": "YAML file",
       "paste": "Or paste the YAML",
@@ -586,29 +600,29 @@
     "title": "Agent profiles",
     "empty": {
       "title": "No agent profiles",
-      "text": "An agent step runs the agent and model of a profile."
+      "text": "An agent step needs a profile that names the agent and the model. Create one, then choose it in a workflow step."
     },
     "create": {
       "button": "New profile",
       "title": "New agent profile",
-      "description": "A profile says which agent and model an agent step runs.",
+      "description": "A profile names the agent and the model that an agent step uses. Choose the profile in the steps of your workflows.",
       "submit": "Create profile",
       "done": "Profile created"
     },
     "edit": {
       "button": "Edit",
       "title": "Edit agent profile",
-      "description": "A session keeps the model it started with. The name cannot change while a workflow uses it.",
+      "description": "A change applies to sessions that start from now on. A running session keeps its model. The name stays while a workflow uses the profile.",
       "submit": "Save",
       "done": "Profile saved"
     },
     "field": {
       "name": "Name",
-      "nameHint": "Lower case letters, digits, dots, dashes and underscores. A workflow names the profile by this name.",
+      "nameHint": "Workflow steps refer to the profile by this name. Use lower case letters, digits, dots, dashes and underscores.",
       "type": "Agent type",
       "model": "Model",
       "arguments": "Arguments",
-      "argumentsHint": "One value per row. The runner passes only the options that its allow list names. Others make the run fail.",
+      "argumentsHint": "Extra options for the agent command, one value per row. A runner only accepts options on its allow list. With any other option the run fails.",
       "argument": "Argument {number}",
       "addArgument": "Add argument",
       "removeArgument": "Remove argument {number}"
@@ -618,23 +632,23 @@
     "create": {
       "button": "New runner",
       "title": "New runner",
-      "description": "Register a machine that runs agents. You get its token once.",
+      "description": "Register a computer that runs agents. You get a token once. Use it to start the runner on that computer.",
       "submit": "Create runner",
       "tokenTitle": "Token of the new runner"
     },
     "edit": {
       "button": "Edit",
       "title": "Edit runner",
-      "description": "A disabled runner finishes its running runs and takes no new work.",
+      "description": "Change the name, the account or the slots. A disabled runner finishes the runs it has and takes no new work.",
       "submit": "Save",
       "done": "Runner saved"
     },
     "field": {
       "name": "Name",
       "account": "Account",
-      "accountHint": "A label for the agent login of the host. Runners with the same account share a pause after a usage limit.",
+      "accountHint": "The agent login this runner uses, for example your Claude account. Runners with the same account pause together when that account hits a usage limit.",
       "slots": "Slots",
-      "slotsHint": "How many runs of an agent type the runner runs at once.",
+      "slotsHint": "How many runs of this agent the runner works on at the same time.",
       "slotsFor": "Slots for {type}",
       "enabled": "Enabled"
     },
@@ -647,7 +661,7 @@
     "rotate": {
       "button": "Replace token",
       "title": "Replace the token of {name}?",
-      "lost": "The old token stops working at once and the connection of the runner closes. Give the new token to the runner, or it cannot connect.",
+      "lost": "The old token stops working now and the runner is disconnected. Put the new token on the runner, or it cannot connect again.",
       "confirm": "Replace token",
       "tokenTitle": "New token of {name}"
     },
@@ -659,7 +673,7 @@
     "problems": "Problems of the runner",
     "start": {
       "title": "Start the runner",
-      "text": "Run this on the machine. Put the token of the runner into the file.",
+      "text": "Run this command on the computer of the runner. Save the token in the file the command names first.",
       "docs": "Read the runner documentation"
     }
   },
@@ -675,7 +689,7 @@
   "session": {
     "openTask": "Open the task",
     "runs": "Runs",
-    "noRuns": "This session has no run yet.",
+    "noRuns": "This session has not started a run yet. The run shows up here when a runner picks it up.",
     "attempt": "Attempt {attempt}",
     "outcome": "Outcome: {outcome}",
     "exitCode": "Exit code {code}",
@@ -714,9 +728,9 @@
   "push": {
     "label": "Notify me on this device",
     "hint": {
-      "device": "Shows a notification when something waits for you.",
+      "device": "Shows a notification on this device when something waits for you.",
       "unsupported": "This browser cannot show push notifications.",
-      "unconfigured": "Push is not configured on this server.",
+      "unconfigured": "This server does not send push notifications. Whoever runs windkraft has to set them up.",
       "denied": "Notifications are blocked for this site in the settings of the browser.",
       "failed": "The setting could not be changed. Try again."
     },
