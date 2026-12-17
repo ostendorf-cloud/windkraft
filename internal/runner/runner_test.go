@@ -1,0 +1,599 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package runner_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+func workspacePrepare(task uuid.UUID) workspace.PrepareInput {
+	return workspace.PrepareInput{
+		TaskID: task, RunID: uuid.New(), TaskNumber: 3, RepositoryURL: "https://github.com/example/shop",
+		DefaultBranch: "main", Brief: "x",
+	}
+}
+
+func runOne(t *testing.T, g *rig, brief string, opts ...startOption) (wire.Start, wire.Finished) {
+	t.Helper()
+	start := newStart(brief, opts...)
+	g.start()
+	g.srv.send(start)
+	return start, g.srv.waitFinished(start.RunID, 1)
+}
+
+func remoteBranches(t *testing.T, remote string) string {
+	t.Helper()
+	return testutil.Git(t, remote, "branch", "--list", "windkraft/*")
+}
+
+func TestHello(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) {
+		o.HostProblems = func(context.Context) []string { return []string{"gh is not logged in"} }
+	})
+	taskID := uuid.New()
+	if _, err := g.ws.Prepare(context.Background(), workspacePrepare(taskID)); err != nil {
+		t.Fatal(err)
+	}
+	g.start()
+	g.srv.waitConns(1)
+	h := g.srv.current().hello
+	if h.Type != "hello" || h.Protocol != 1 || h.Version != "0.0.1-test" {
+		t.Fatalf("unexpected hello %+v", h)
+	}
+	if !slices.Equal(h.AgentTypes, []gen.AgentType{gen.Claude}) || !slices.Equal(h.Problems, []string{"gh is not logged in"}) {
+		t.Fatalf("agent types or problems wrong: %+v", h)
+	}
+	if !slices.Contains(h.Workspaces, taskID) || h.Runs == nil || h.Checks == nil {
+		t.Fatalf("workspaces or empty lists wrong: %+v", h)
+	}
+	g.srv.waitFor("a heartbeat", func() bool { return g.srv.heartbeats > 0 })
+}
+
+func TestRunSuccess(t *testing.T) {
+	g := newRig(t)
+	start, fin := runOne(t, g, "mode=ok\n")
+	g.srv.waitFor("started", func() bool { return g.srv.started[start.RunID] == 1 })
+
+	if fin.ExitCode == nil || *fin.ExitCode != 0 || fin.TimedOut || fin.Stopped || fin.UsageLimit || fin.Error != nil {
+		t.Fatalf("unexpected finished frame %+v", fin)
+	}
+	if fin.Result == nil {
+		t.Fatal("no result")
+	}
+	var res struct{ Outcome, Comment string }
+	if err := json.Unmarshal([]byte(*fin.Result), &res); err != nil || res.Outcome != "done" {
+		t.Fatalf("result %q: %v", *fin.Result, err)
+	}
+
+	out := g.srv.output(start.RunID)
+	if int64(len(out)) != fin.OutputSize {
+		t.Fatalf("output %d bytes, finished says %d", len(out), fin.OutputSize)
+	}
+	worktree, _ := g.ws.WorktreeDir(start.TaskID)
+	if resolved, err := filepath.EvalSymlinks(worktree); err == nil {
+		worktree = resolved
+	}
+	for _, want := range []string{"agent start mode=ok", "cwd=" + worktree, "--model sonnet", "--resume=false", "runner-env-leak=false"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "secret-token-of-the-runner") || strings.Contains(out, testToken) {
+		t.Error("a token reached the agent")
+	}
+	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
+	if err != nil || string(brief) != "mode=ok\n" {
+		t.Fatalf("brief %q %v", brief, err)
+	}
+	if got := testutil.Git(t, g.remote, "log", "--format=%s", "-1", "windkraft/7"); strings.TrimSpace(got) != "feat: work of the fake agent" {
+		t.Fatalf("branch not pushed, remote has %q", got)
+	}
+}
+
+func mustRunDir(t *testing.T, g *rig, s wire.Start) string {
+	t.Helper()
+	dir, err := g.ws.RunDir(s.TaskID, s.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestRunFailures(t *testing.T) {
+	tests := []struct {
+		name      string
+		brief     string
+		opts      []startOption
+		check     func(*testing.T, wire.Finished)
+		wantPush  bool
+		outputHas string
+	}{
+		{
+			name: "non-zero exit", brief: "mode=exit1\n", outputHas: "something broke",
+			check: func(t *testing.T, f wire.Finished) {
+				if f.ExitCode == nil || *f.ExitCode != 1 || f.Result != nil || f.Error != nil {
+					t.Fatalf("got %+v", f)
+				}
+			},
+		},
+		{
+			name: "no result", brief: "mode=noresult\n",
+			check: func(t *testing.T, f wire.Finished) {
+				if f.ExitCode == nil || *f.ExitCode != 0 || f.Result != nil {
+					t.Fatalf("got %+v", f)
+				}
+			},
+		},
+		{
+			name: "invalid result is sent raw and not pushed", brief: "mode=invalid\n",
+			check: func(t *testing.T, f wire.Finished) {
+				if f.Result == nil || *f.Result != "this is not json" {
+					t.Fatalf("got %+v", f)
+				}
+			},
+		},
+		{
+			name: "result above 1 MiB", brief: "mode=bigresult\n",
+			check: func(t *testing.T, f wire.Finished) {
+				if f.Result != nil || f.Error == nil || !strings.Contains(*f.Error, "1 MiB") {
+					t.Fatalf("got %+v", f)
+				}
+			},
+		},
+		{
+			name: "timeout", brief: "mode=hang\n", opts: []startOption{func(s *wire.Start) { s.TimeoutSecs = 1 }},
+			check: func(t *testing.T, f wire.Finished) {
+				if !f.TimedOut || f.Stopped || f.ExitCode == nil || *f.ExitCode != 143 || f.Result != nil {
+					t.Fatalf("got %+v exit=%v", f, f.ExitCode)
+				}
+			},
+		},
+		{
+			name: "timeout of an agent that ignores SIGTERM ends with SIGKILL", brief: "mode=stubborn\n",
+			opts: []startOption{func(s *wire.Start) { s.TimeoutSecs = 1 }},
+			check: func(t *testing.T, f wire.Finished) {
+				if !f.TimedOut || f.ExitCode == nil || *f.ExitCode != 137 {
+					t.Fatalf("got %+v exit=%v", f, f.ExitCode)
+				}
+			},
+		},
+		{
+			name: "result file written and agent idle: ended after the settle time", brief: "mode=result_hang\n", wantPush: true,
+			check: func(t *testing.T, f wire.Finished) {
+				if f.TimedOut || f.Stopped || f.Result == nil || !strings.Contains(*f.Result, "written, then idle") || f.ExitCode == nil || *f.ExitCode != 143 {
+					t.Fatalf("got %+v exit=%v", f, f.ExitCode)
+				}
+			},
+		},
+		{
+			name: "usage limit", brief: "mode=usage\n", outputHas: "usage limit reached",
+			check: func(t *testing.T, f wire.Finished) {
+				if !f.UsageLimit || f.UsageLimitUtil == nil || f.UsageLimitUtil.UTC().Hour() != 15 || f.Result != nil || f.TimedOut || f.Stopped {
+					t.Fatalf("got %+v until=%v", f, f.UsageLimitUtil)
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newRig(t)
+			start, fin := runOne(t, g, tt.brief, tt.opts...)
+			tt.check(t, fin)
+			if tt.outputHas != "" && !strings.Contains(g.srv.output(start.RunID), tt.outputHas) {
+				t.Errorf("output lacks %q", tt.outputHas)
+			}
+			if pushed := remoteBranches(t, g.remote) != ""; pushed != tt.wantPush {
+				t.Errorf("branch pushed = %v, want %v", pushed, tt.wantPush)
+			}
+		})
+	}
+}
+
+func TestStop(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	start := newStart("mode=hang\n")
+	g.srv.send(start)
+	g.srv.waitFor("started and output", func() bool {
+		return g.srv.started[start.RunID] == 1 && strings.Contains(string(g.srv.received[start.RunID]), "cwd=")
+	})
+	g.srv.send(wire.Stop{Type: wire.TypeStop, RunID: start.RunID})
+	fin := g.srv.waitFinished(start.RunID, 1)
+	if !fin.Stopped || fin.TimedOut || fin.Result != nil {
+		t.Fatalf("got %+v", fin)
+	}
+	if fin.ExitCode == nil || *fin.ExitCode != 143 {
+		t.Fatalf("exit code %v", fin.ExitCode)
+	}
+}
+
+func TestStopOfUnknownRunIsIgnored(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	g.srv.send(wire.Stop{Type: wire.TypeStop, RunID: uuid.New()})
+	// The connection stays usable.
+	start := newStart("mode=noresult\n")
+	g.srv.send(start)
+	g.srv.waitFinished(start.RunID, 1)
+}
+
+func TestStartWithKnownRunIDIsIgnored(t *testing.T) {
+	g := newRig(t)
+	start, _ := runOne(t, g, "mode=noresult\n")
+	g.srv.send(start)
+	g.srv.ack(start.RunID)
+	g.srv.waitFor("the run directory to hold the ack", func() bool {
+		_, err := os.Stat(filepath.Join(mustRunDir(t, g, start), "acked"))
+		return err == nil
+	})
+	g.srv.send(start) // known after the ack too
+	// A marker run proves the runner handled both duplicates.
+	marker := newStart("mode=noresult\n")
+	g.srv.send(marker)
+	g.srv.waitFinished(marker.RunID, 1)
+	g.srv.mu.Lock()
+	defer g.srv.mu.Unlock()
+	if g.srv.started[start.RunID] != 1 || len(g.srv.finished[start.RunID]) != 1 {
+		t.Fatalf("the run ran again: started %d, finished %d", g.srv.started[start.RunID], len(g.srv.finished[start.RunID]))
+	}
+}
+
+func TestResumeUsesStoredAgentSession(t *testing.T) {
+	g := newRig(t)
+	first, fin := runOne(t, g, "mode=noresult\n")
+	if fin.Error != nil {
+		t.Fatal(*fin.Error)
+	}
+	second := newStart("mode=noresult\n", func(s *wire.Start) {
+		s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true
+	})
+	g.srv.send(second)
+	g.srv.waitFinished(second.RunID, 1)
+
+	sessionOf := func(out string) string {
+		for _, line := range strings.Split(out, "\n") {
+			if _, rest, ok := strings.Cut(line, "--session "); ok {
+				return strings.Fields(rest)[0]
+			}
+		}
+		return ""
+	}
+	out1, out2 := g.srv.output(first.RunID), g.srv.output(second.RunID)
+	if sessionOf(out1) == "" || sessionOf(out1) != sessionOf(out2) {
+		t.Fatalf("agent session differs:\n%s\n%s", out1, out2)
+	}
+	if !strings.Contains(out1, "--resume=false") || !strings.Contains(out2, "--resume=true") {
+		t.Fatalf("resume flags wrong:\n%s\n%s", out1, out2)
+	}
+	if sessionOf(out1) == first.SessionID.String() {
+		t.Error("the agent session ID is the windkraft session ID: the mapping is not used")
+	}
+	// The worktree is shared: the second run does not create a new one.
+	if _, err := os.Stat(filepath.Join(mustRunDir(t, g, first), "brief.md")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInvalidStartFramesAreAnsweredAndTouchNothing(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*wire.Start)
+	}{
+		{"step key with traversal", func(s *wire.Start) { s.StepKey = "../../etc" }},
+		{"default branch as option", func(s *wire.Start) { s.DefaultBranch = "--upload-pack=touch /tmp/pwned" }},
+		{"foreign repository host", func(s *wire.Start) { s.RepositoryURL = "https://evil.example/a/b" }},
+		{"file repository", func(s *wire.Start) { s.RepositoryURL = "file:///etc" }},
+		{"repository of dots", func(s *wire.Start) { s.RepositoryURL = "https://github.com/example/.." }},
+		{"negative task number", func(s *wire.Start) { s.TaskNumber = -1 }},
+		{"model as option", func(s *wire.Start) { s.Model = "--dangerously-skip-permissions" }},
+		{"unknown agent type", func(s *wire.Start) { s.AgentType = "other" }},
+		{"zero timeout", func(s *wire.Start) { s.TimeoutSecs = 0 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newRig(t)
+			start, fin := runOne(t, g, "mode=ok\n", func(s *wire.Start) { tt.mutate(s) })
+			if fin.Error == nil || fin.ExitCode != nil || fin.Result != nil {
+				t.Fatalf("got %+v", fin)
+			}
+			if _, err := os.Stat("/tmp/pwned"); err == nil {
+				t.Fatal("a command line injection ran")
+			}
+			if entries, _ := os.ReadDir(filepath.Join(g.ws.Root(), "repos")); len(entries) != 0 {
+				t.Fatalf("a repository was cloned for an invalid frame: %v", entries)
+			}
+			if dir, _ := g.ws.WorktreeDir(start.TaskID); dirExists(dir) {
+				t.Fatal("a worktree exists for an invalid frame")
+			}
+		})
+	}
+}
+
+func dirExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+func TestReconnectInTheMiddleOfOutputResumesFromOffset(t *testing.T) {
+	g := newRig(t)
+	gate := filepath.Join(t.TempDir(), "gate")
+	start := newStart("mode=big\ngate=" + gate + "\n")
+
+	var dropped bool
+	g.srv.onOutput = func(c *conn, _ uuid.UUID, total int) {
+		g.srv.mu.Lock()
+		first := !dropped && total >= 100_000
+		if first {
+			dropped = true
+		}
+		g.srv.mu.Unlock()
+		if first {
+			_ = c.ws.CloseNow()
+		}
+	}
+	g.start()
+	g.srv.send(start)
+	g.srv.waitConns(2)
+	g.srv.mu.Lock()
+	secondHello := g.srv.conns[1].hello
+	atDrop := len(g.srv.received[start.RunID])
+	g.srv.mu.Unlock()
+	if !slices.ContainsFunc(secondHello.Runs, func(r wire.RunReport) bool { return r.RunID == start.RunID && r.State == "running" }) {
+		t.Fatalf("second hello does not list the running run: %+v", secondHello.Runs)
+	}
+	if atDrop < 100_000 {
+		t.Fatalf("dropped too early: %d", atDrop)
+	}
+
+	// Output is complete up to the gate. Open it after the reconnect.
+	g.srv.waitFor("all output before the gate", func() bool {
+		return strings.Contains(string(g.srv.received[start.RunID]), "line 004999")
+	})
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fin := g.srv.waitFinished(start.RunID, 1)
+	if fin.ExitCode == nil || *fin.ExitCode != 0 || fin.Result == nil {
+		t.Fatalf("got %+v", fin)
+	}
+	spool, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "output.spool"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := g.srv.output(start.RunID); got != string(spool) || int64(len(spool)) != fin.OutputSize {
+		t.Fatalf("server got %d bytes, spool has %d, finished says %d", len(got), len(spool), fin.OutputSize)
+	}
+	for i := range 5000 {
+		if !strings.Contains(string(spool), "line "+pad6(i)+" ") {
+			t.Fatalf("line %d is missing", i)
+		}
+	}
+}
+
+func pad6(n int) string {
+	s := "000000" + itoa(n)
+	return s[len(s)-6:]
+}
+
+func itoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}
+
+func TestFinishedIsResentUntilAcknowledged(t *testing.T) {
+	g := newRig(t)
+	start, _ := runOne(t, g, "mode=ok\n")
+
+	for i := 2; i <= 3; i++ {
+		g.srv.dropCurrent()
+		fin := g.srv.waitFinished(start.RunID, i)
+		if fin.Result == nil || fin.RunID != start.RunID {
+			t.Fatalf("resent frame %d is %+v", i, fin)
+		}
+		g.srv.mu.Lock()
+		h := g.srv.conns[len(g.srv.conns)-1].hello
+		g.srv.mu.Unlock()
+		if !slices.ContainsFunc(h.Runs, func(r wire.RunReport) bool { return r.RunID == start.RunID && r.State == "finished" }) {
+			t.Fatalf("hello %d lacks the finished run: %+v", i, h.Runs)
+		}
+	}
+	g.srv.ack(start.RunID)
+	// After the ack the run no longer shows in a hello.
+	n := g.srv.connCount()
+	g.srv.waitFor("the ack to be stored", func() bool {
+		_, err := os.Stat(filepath.Join(mustRunDir(t, g, start), "acked"))
+		return err == nil
+	})
+	g.srv.dropCurrent()
+	g.srv.waitConns(n + 1)
+	g.srv.mu.Lock()
+	defer g.srv.mu.Unlock()
+	if h := g.srv.conns[len(g.srv.conns)-1].hello; len(h.Runs) != 0 {
+		t.Fatalf("an acknowledged run is still reported: %+v", h.Runs)
+	}
+	if len(g.srv.finished[start.RunID]) != 3 {
+		t.Fatalf("finished sent %d times", len(g.srv.finished[start.RunID]))
+	}
+}
+
+func TestServerAsksForOutputAgainWith4004(t *testing.T) {
+	g := newRig(t)
+	start, _ := runOne(t, g, "mode=noresult\n")
+	n := g.srv.connCount()
+	if c := g.srv.current(); c != nil {
+		_ = c.ws.Close(4004, "short output")
+	}
+	g.srv.waitConns(n + 1)
+	g.srv.waitFinished(start.RunID, 2)
+}
+
+func TestCloseCodesEndTheRunner(t *testing.T) {
+	tests := []struct {
+		code int
+		want error
+	}{
+		{wire.CloseDisabled, runner.ErrDisabled},
+		{wire.CloseProtocol, runner.ErrProtocol},
+		{wire.CloseReplaced, runner.ErrReplaced},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want.Error(), func(t *testing.T) {
+			g := newRig(t)
+			g.srv.closeCode = tt.code
+			g.start()
+			select {
+			case err := <-g.done:
+				g.done <- err
+				if !errors.Is(err, tt.want) {
+					t.Fatalf("error %v, want %v", err, tt.want)
+				}
+			case <-time.After(15 * time.Second):
+				t.Fatal("the runner did not stop")
+			}
+			if g.srv.connCount() != 1 {
+				t.Fatalf("the runner reconnected %d times", g.srv.connCount())
+			}
+		})
+	}
+}
+
+func TestReconnectsForeverWithBackoff(t *testing.T) {
+	g := newRig(t)
+	g.srv.closeCode = 1011
+	g.start()
+	g.srv.waitConns(4)
+	g.srv.mu.Lock()
+	g.srv.closeCode = 0
+	g.srv.mu.Unlock()
+	g.srv.waitFor("a heartbeat on a working connection", func() bool { return g.srv.heartbeats > 0 })
+}
+
+func TestWrongTokenIsRetried(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.Token = "wrong" })
+	g.start()
+	g.srv.waitFor("three attempts", func() bool { return g.srv.badToken >= 3 })
+	select {
+	case err := <-g.done:
+		t.Fatalf("the runner stopped: %v", err)
+	default:
+	}
+}
+
+func TestCleanup(t *testing.T) {
+	g := newRig(t)
+	start, _ := runOne(t, g, "mode=ok\n")
+	g.srv.ack(start.RunID)
+	worktree, _ := g.ws.WorktreeDir(start.TaskID)
+	if !dirExists(worktree) {
+		t.Fatal("no worktree before the cleanup")
+	}
+	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: start.TaskID, TaskNumber: start.TaskNumber})
+	g.srv.waitFor("cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, start.TaskID) })
+	taskDir, _ := g.ws.TaskDir(start.TaskID)
+	if dirExists(taskDir) {
+		t.Fatal("the task directory is still there")
+	}
+	if slices.Contains(g.ws.Tasks(), start.TaskID) {
+		t.Fatal("the task is still listed")
+	}
+	// A cleanup of a task without a workspace is answered too.
+	other := uuid.New()
+	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: other, TaskNumber: 99})
+	g.srv.waitFor("second cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, other) })
+}
+
+func TestCleanupStopsARunningRun(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	start := newStart("mode=hang\n")
+	g.srv.send(start)
+	g.srv.waitFor("output", func() bool { return strings.Contains(string(g.srv.received[start.RunID]), "cwd=") })
+	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: start.TaskID, TaskNumber: start.TaskNumber})
+	g.srv.waitFor("cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, start.TaskID) })
+}
+
+func TestShutdownEndsRunsAndReportsThem(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	start := newStart("mode=hang\n")
+	g.srv.send(start)
+	g.srv.waitFor("output", func() bool { return strings.Contains(string(g.srv.received[start.RunID]), "cwd=") })
+	if err := g.stop(); err != nil {
+		t.Fatalf("shutdown returned %v", err)
+	}
+	g.srv.mu.Lock()
+	fins := g.srv.finished[start.RunID]
+	g.srv.mu.Unlock()
+	if len(fins) == 0 {
+		t.Fatal("the finished frame was not sent before the close")
+	}
+	if fins[0].Error == nil || !strings.Contains(*fins[0].Error, "shut down") || fins[0].Stopped {
+		t.Fatalf("got %+v", fins[0])
+	}
+}
+
+func TestNoNewWorkAfterShutdownStarts(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	g.srv.waitConns(1)
+	if err := g.stop(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRunsEndedWithTheProcessAreReportedAfterARestart(t *testing.T) {
+	g := newRig(t)
+	taskID, runID := uuid.New(), uuid.New()
+	dir, err := g.ws.RunDir(taskID, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "output.spool"), []byte("half of the output"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g.start()
+	fin := g.srv.waitFinished(runID, 1)
+	if fin.Error == nil || !strings.Contains(*fin.Error, "restarted") || fin.ExitCode != nil || fin.OutputSize != 18 {
+		t.Fatalf("got %+v", fin)
+	}
+	if got := g.srv.output(runID); got != "half of the output" {
+		t.Fatalf("output %q", got)
+	}
+	if err := g.stop(); err != nil {
+		t.Fatal(err)
+	}
+	// A finished frame that was kept on disk is resent as it was.
+	runID2 := uuid.New()
+	dir2, _ := g.ws.RunDir(taskID, runID2)
+	if err := os.MkdirAll(dir2, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	kept, _ := json.Marshal(wire.Finished{Type: wire.TypeFinished, RunID: runID2, OutputSize: 0, UsageLimit: true})
+	if err := os.WriteFile(filepath.Join(dir2, "finished.json"), kept, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g2 := newRig(t, func(o *runner.Options) { o.Workspace = g.ws })
+	g2.start()
+	if f := g2.srv.waitFinished(runID2, 1); !f.UsageLimit {
+		t.Fatalf("kept frame changed: %+v", f)
+	}
+}

@@ -1,0 +1,384 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package runner_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+func TestMain(m *testing.M) { testutil.Main(m) }
+
+const testToken = "test-token-value"
+
+// fakeAdapter starts the fake agent program. The brief picks its mode.
+type fakeAdapter struct{ bin string }
+
+func (fakeAdapter) Type() gen.AgentType { return gen.Claude }
+func (fakeAdapter) Probe() error        { return nil }
+func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
+	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}}, nil
+}
+
+func (fakeAdapter) DetectUsageLimit(tail []byte, now time.Time) agent.UsageLimit {
+	return agent.DetectUsageLimit(tail, now)
+}
+
+// conn is one connection of a runner to the fake server.
+type conn struct {
+	ws    *websocket.Conn
+	ctx   context.Context
+	hello wire.Hello
+}
+
+// server is a fake windkraft server for the runner endpoint.
+type server struct {
+	t   *testing.T
+	srv *httptest.Server
+
+	mu              sync.Mutex
+	cond            chan struct{}
+	conns           []*conn
+	received        map[uuid.UUID][]byte // contiguous output per run
+	finished        map[uuid.UUID][]wire.Finished
+	started         map[uuid.UUID]int
+	checkFinished   []wire.CheckFinished
+	cleanupFinished []uuid.UUID
+	heartbeats      int
+	badToken        int
+	// onOutput runs after bytes of a run arrived, with the connection that got them.
+	onOutput func(c *conn, run uuid.UUID, total int)
+	// closeCode closes every new connection right after the hello with this code, when not zero.
+	closeCode int
+}
+
+func newServer(t *testing.T) *server {
+	t.Helper()
+	s := &server{
+		t: t, cond: make(chan struct{}),
+		received: map[uuid.UUID][]byte{}, finished: map[uuid.UUID][]wire.Finished{}, started: map[uuid.UUID]int{},
+	}
+	s.srv = httptest.NewServer(http.HandlerFunc(s.handle))
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+func (s *server) url() string {
+	return "ws" + strings.TrimPrefix(s.srv.URL, "http") + "/api/v1/runner/connect"
+}
+
+func (s *server) broadcast() {
+	close(s.cond)
+	s.cond = make(chan struct{})
+}
+
+func (s *server) handle(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/api/v1/runner/connect" || r.Header.Get("Authorization") != "Bearer "+testToken {
+		s.mu.Lock()
+		s.badToken++
+		s.broadcast()
+		s.mu.Unlock()
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	ws, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	ws.SetReadLimit(wire.MaxTextFrame + 4096)
+	ctx := r.Context()
+	_, raw, err := ws.Read(ctx)
+	if err != nil {
+		return
+	}
+	var hello wire.Hello
+	if err := json.Unmarshal(raw, &hello); err != nil {
+		_ = ws.Close(websocket.StatusProtocolError, "bad hello")
+		return
+	}
+	c := &conn{ws: ws, ctx: ctx, hello: hello}
+
+	s.mu.Lock()
+	closeCode := s.closeCode
+	offsets := make([]wire.RunOffset, 0, len(hello.Runs))
+	for _, run := range hello.Runs {
+		offsets = append(offsets, wire.RunOffset{RunID: run.RunID, ReceivedOffset: int64(len(s.received[run.RunID]))})
+	}
+	if closeCode != 0 {
+		s.conns = append(s.conns, c)
+		s.broadcast()
+	}
+	s.mu.Unlock()
+
+	if closeCode != 0 {
+		_ = ws.Close(websocket.StatusCode(closeCode), "refused")
+		return
+	}
+	welcome, _ := json.Marshal(wire.Welcome{Type: wire.TypeWelcome, HeartbeatSeconds: 1, Runs: offsets})
+	if err := ws.Write(ctx, websocket.MessageText, welcome); err != nil {
+		return
+	}
+	// The connection counts as open only after the welcome, so a test never sends before it.
+	s.mu.Lock()
+	s.conns = append(s.conns, c)
+	s.broadcast()
+	s.mu.Unlock()
+	for {
+		typ, raw, err := ws.Read(ctx)
+		if err != nil {
+			return
+		}
+		s.receive(c, typ, raw)
+	}
+}
+
+func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
+	if typ == websocket.MessageBinary {
+		run, offset, data, err := wire.DecodeOutput(raw)
+		if err != nil {
+			s.t.Errorf("bad output frame: %v", err)
+			return
+		}
+		s.mu.Lock()
+		have := s.received[run]
+		switch {
+		case offset > int64(len(have)):
+			s.t.Errorf("gap in the output of %s: got offset %d, have %d", run, offset, len(have))
+		case offset+int64(len(data)) > int64(len(have)):
+			s.received[run] = append(have, data[int64(len(have))-offset:]...)
+		}
+		total := len(s.received[run])
+		hook := s.onOutput
+		s.broadcast()
+		s.mu.Unlock()
+		if hook != nil {
+			hook(c, run, total)
+		}
+		return
+	}
+	var head struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil {
+		s.t.Errorf("bad frame: %v", err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.broadcast()
+	switch head.Type {
+	case wire.TypeHeartbeat:
+		s.heartbeats++
+	case wire.TypeStarted:
+		var f wire.Started
+		_ = json.Unmarshal(raw, &f)
+		s.started[f.RunID]++
+	case wire.TypeFinished:
+		var f wire.Finished
+		if err := json.Unmarshal(raw, &f); err != nil {
+			s.t.Errorf("bad finished frame: %v", err)
+			return
+		}
+		if f.OutputSize != int64(len(s.received[f.RunID])) {
+			s.t.Errorf("finished before the last output frame: size %d, received %d", f.OutputSize, len(s.received[f.RunID]))
+		}
+		s.finished[f.RunID] = append(s.finished[f.RunID], f)
+	case wire.TypeCheckFinished:
+		var f wire.CheckFinished
+		_ = json.Unmarshal(raw, &f)
+		s.checkFinished = append(s.checkFinished, f)
+	case wire.TypeCleanupFinished:
+		var f wire.CleanupFinished
+		_ = json.Unmarshal(raw, &f)
+		s.cleanupFinished = append(s.cleanupFinished, f.TaskID)
+	default:
+		s.t.Errorf("unexpected frame %q", head.Type)
+	}
+}
+
+// waitFor polls a condition under the lock until it holds.
+func (s *server) waitFor(what string, cond func() bool) {
+	s.t.Helper()
+	deadline := time.After(20 * time.Second)
+	for {
+		s.mu.Lock()
+		ok := cond()
+		wait := s.cond
+		s.mu.Unlock()
+		if ok {
+			return
+		}
+		select {
+		case <-wait:
+		case <-deadline:
+			s.t.Fatalf("timeout waiting for %s", what)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (s *server) current() *conn {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.conns) == 0 {
+		return nil
+	}
+	return s.conns[len(s.conns)-1]
+}
+
+func (s *server) connCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.conns)
+}
+
+// send writes a frame to the newest connection.
+func (s *server) send(frame any) {
+	s.t.Helper()
+	s.waitFor("a connection", func() bool { return len(s.conns) > 0 })
+	c := s.current()
+	data, err := json.Marshal(frame)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.ws.Write(ctx, websocket.MessageText, data); err != nil {
+		s.t.Fatalf("send: %v", err)
+	}
+}
+
+func (s *server) dropCurrent() {
+	if c := s.current(); c != nil {
+		_ = c.ws.CloseNow()
+	}
+}
+
+func (s *server) waitConns(n int) {
+	s.t.Helper()
+	s.waitFor(fmt.Sprintf("%d connections", n), func() bool { return len(s.conns) >= n })
+}
+
+func (s *server) waitFinished(run uuid.UUID, count int) wire.Finished {
+	s.t.Helper()
+	s.waitFor("finished frame", func() bool { return len(s.finished[run]) >= count })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.finished[run][count-1]
+}
+
+func (s *server) output(run uuid.UUID) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return string(bytes.Clone(s.received[run]))
+}
+
+func (s *server) ack(run uuid.UUID) {
+	s.t.Helper()
+	s.send(wire.FinishedAck{Type: wire.TypeFinishedAck, RunID: run})
+}
+
+// rig is a runner with its server, workspace and fake remote.
+type rig struct {
+	t      *testing.T
+	srv    *server
+	ws     *workspace.Workspace
+	runner *runner.Runner
+	remote string
+	cancel context.CancelFunc
+	done   chan error
+}
+
+type rigOption func(*runner.Options)
+
+func newRig(t *testing.T, opts ...rigOption) *rig {
+	t.Helper()
+	remote := testutil.GitRemote(t, "example", "shop")
+	t.Setenv("WINDKRAFT_RUNNER_TOKEN", "secret-token-of-the-runner")
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &rig{t: t, srv: newServer(t), ws: ws, remote: remote}
+	o := runner.Options{
+		ConnectURL: g.srv.url(), Token: "", Version: "0.0.1-test", Workspace: ws,
+		Adapters: []agent.Adapter{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}},
+		Checker:  &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3}},
+		Settle:   400 * time.Millisecond, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
+		QuietLimit: 300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
+	}
+	o.Token = config.Secret(testToken)
+	for _, opt := range opts {
+		opt(&o)
+	}
+	g.runner = runner.New(o)
+	return g
+}
+
+// start runs the runner in the background. stop ends it and returns its error.
+func (g *rig) start() {
+	g.t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	g.cancel = cancel
+	g.done = make(chan error, 1)
+	go func() { g.done <- g.runner.Run(ctx) }()
+	g.t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-g.done:
+			if err != nil {
+				g.t.Logf("the runner ended with %v", err)
+			}
+		case <-time.After(30 * time.Second):
+			g.t.Error("the runner did not stop")
+		}
+	})
+}
+
+func (g *rig) stop() error {
+	g.t.Helper()
+	g.cancel()
+	select {
+	case err := <-g.done:
+		g.done <- err
+		return err
+	case <-time.After(30 * time.Second):
+		g.t.Fatal("the runner did not stop")
+		return nil
+	}
+}
+
+type startOption func(*wire.Start)
+
+func newStart(brief string, opts ...startOption) wire.Start {
+	s := wire.Start{
+		Type: wire.TypeStart, RunID: uuid.New(), SessionID: uuid.New(), TaskID: uuid.New(), TaskNumber: 7,
+		StepKey: "implement", RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main",
+		AgentType: gen.Claude, Model: "sonnet", Arguments: []string{}, Brief: brief,
+		TimeoutSecs: 60, Cols: 200, Rows: 50,
+	}
+	for _, o := range opts {
+		o(&s)
+	}
+	return s
+}

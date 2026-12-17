@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Command runner is the windkraft runner: it connects to the server and runs
+// agent sessions and checks on its host. `run` is the default, `check` verifies the host.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/spf13/cobra"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+// version is set at build time: -ldflags "-X main.version=1.2.3".
+var version = "dev"
+
+func main() {
+	os.Exit(execute(context.Background(), os.Args[1:], os.Stdout, os.Stderr, os.LookupEnv))
+}
+
+// exitError carries an exit code through cobra.
+type exitError struct{ code int }
+
+func (e exitError) Error() string { return fmt.Sprintf("exit code %d", e.code) }
+
+func execute(ctx context.Context, args []string, stdout, stderr io.Writer, lookup config.Lookup) int {
+	app := &app{stdout: stdout, stderr: stderr, lookup: lookup}
+	root := app.command()
+	root.SetArgs(args)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+	root.SilenceUsage = true
+	root.SilenceErrors = true
+	if err := root.ExecuteContext(ctx); err != nil {
+		var exit exitError
+		if errors.As(err, &exit) {
+			return exit.code
+		}
+		_, _ = fmt.Fprintln(stderr, "error:", err)
+		return 2
+	}
+	return 0
+}
+
+type app struct {
+	stdout, stderr io.Writer
+	lookup         config.Lookup
+
+	configFile string
+	flags      config.Sources
+}
+
+func (a *app) command() *cobra.Command {
+	root := &cobra.Command{
+		Use:     "runner",
+		Short:   "The windkraft runner",
+		Long:    "The windkraft runner connects to the windkraft server and runs agent sessions and checks on this host.\nWithout a command it runs. The token comes from " + config.Prefix + "TOKEN or the file named in " + config.Prefix + "TOKEN_FILE, never from the command line.",
+		Version: version,
+		Args:    cobra.NoArgs,
+		RunE:    a.run,
+	}
+	f := root.PersistentFlags()
+	f.StringVar(&a.configFile, "config", "", "path of the config file (env "+config.Prefix+"CONFIG)")
+	f.StringVar(&a.flags.ServerURL, "server", "", "base URL of the server (env "+config.Prefix+"SERVER)")
+	f.StringVar(&a.flags.TokenFile, "token-file", "", "file that holds the token (env "+config.Prefix+"TOKEN_FILE)")
+	f.StringVar(&a.flags.WorkDir, "work-dir", "", "directory for mirrors, worktrees, run directories and the spool (env "+config.Prefix+"WORK_DIR)")
+	f.StringVar(&a.flags.LogLevel, "log-level", "", "debug, info, warn or error (env "+config.Prefix+"LOG_LEVEL)")
+	f.StringVar(&a.flags.ClaudeBinary, "claude-binary", "", "the claude program (env "+config.Prefix+"CLAUDE_BINARY)")
+
+	root.AddCommand(&cobra.Command{
+		Use:   "run",
+		Short: "Connect to the server and run work (the default)",
+		Args:  cobra.NoArgs,
+		RunE:  a.run,
+	}, &cobra.Command{
+		Use:   "check",
+		Short: "Verify the host: git, gh login and the agent program",
+		Args:  cobra.NoArgs,
+		RunE:  a.check,
+	})
+	return root
+}
+
+func (a *app) file() (config.File, error) {
+	path := a.configFile
+	if path == "" {
+		path, _ = a.lookup(config.Prefix + "CONFIG")
+	}
+	return config.LoadFile(path)
+}
+
+func (a *app) run(cmd *cobra.Command, _ []string) error {
+	file, err := a.file()
+	if err != nil {
+		return a.fail(err)
+	}
+	cfg, err := config.Resolve(a.flags, file, a.lookup)
+	if err != nil {
+		return a.fail(err)
+	}
+	logger := slog.New(slog.NewJSONHandler(a.stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	url, err := cfg.ConnectURL()
+	if err != nil {
+		return a.fail(err)
+	}
+	ws, err := workspace.New(cfg.WorkDir)
+	if err != nil {
+		return a.fail(err)
+	}
+	adapters := []agent.Adapter{agent.Claude{Binary: cfg.ClaudeBinary}}
+	exec := checks.OSExec(cfg.WorkDir)
+	r := runner.New(runner.Options{
+		ConnectURL: url, Token: cfg.Token, Version: version, Workspace: ws, Adapters: adapters,
+		Checker:      &checks.Checker{Exec: exec, Opts: checks.DefaultOptions()},
+		HostProblems: func(ctx context.Context) []string { return host.Problems(ctx, exec) },
+		Logger:       logger,
+	})
+
+	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	logger.Info("runner starting", "version", version, "server", cfg.ServerURL, "work_dir", cfg.WorkDir)
+	if err := r.Run(ctx); err != nil {
+		logger.Error("runner ended", "error", err.Error())
+		_, _ = fmt.Fprintln(a.stderr, "runner stopped:", err)
+		return exitError{code: 1}
+	}
+	logger.Info("runner stopped")
+	return nil
+}
+
+func (a *app) check(cmd *cobra.Command, _ []string) error {
+	file, err := a.file()
+	if err != nil {
+		return a.fail(err)
+	}
+	binary := config.ResolveClaudeBinary(a.flags, file, a.lookup)
+	adapters := []agent.Adapter{agent.Claude{Binary: binary}}
+	types, problems := runner.Probe(cmd.Context(), adapters, func(ctx context.Context) []string {
+		return host.Problems(ctx, checks.OSExec(os.TempDir()))
+	})
+	for _, t := range types {
+		_, _ = fmt.Fprintf(a.stdout, "found agent type %s\n", t)
+	}
+	if len(problems) == 0 {
+		_, _ = fmt.Fprintln(a.stdout, "the host is ready")
+		return nil
+	}
+	for _, p := range problems {
+		_, _ = fmt.Fprintln(a.stdout, "problem:", p)
+	}
+	return exitError{code: 1}
+}
+
+// fail prints a configuration problem and ends with exit code 1.
+func (a *app) fail(err error) error {
+	_, _ = fmt.Fprintln(a.stderr, "error:", err)
+	return exitError{code: 1}
+}

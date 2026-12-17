@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+)
+
+func TestMain(m *testing.M) { testutil.Main(m) }
+
+func run(t *testing.T, env map[string]string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	lookup := func(name string) (string, bool) {
+		v, ok := env[name]
+		return v, ok
+	}
+	code = execute(context.Background(), args, &out, &errOut, lookup)
+	return code, out.String(), errOut.String()
+}
+
+func TestTokenIsNotAFlag(t *testing.T) {
+	code, _, stderr := run(t, nil, "run", "--token", "secret-value")
+	if code != 2 || !strings.Contains(stderr, "unknown flag") {
+		t.Fatalf("code %d, stderr %q", code, stderr)
+	}
+	if strings.Contains(stderr, "secret-value") {
+		// cobra repeats the flag name, never its value: keep it that way.
+		t.Fatalf("the value of the flag was printed: %q", stderr)
+	}
+}
+
+func TestRunNeedsServerAndToken(t *testing.T) {
+	code, _, stderr := run(t, nil, "run")
+	if code != 1 || !strings.Contains(stderr, "server URL is required") || !strings.Contains(stderr, "token is required") {
+		t.Fatalf("code %d, stderr %q", code, stderr)
+	}
+}
+
+func TestRunNeverPrintsTheToken(t *testing.T) {
+	env := map[string]string{
+		"WINDKRAFT_RUNNER_SERVER": "http://example.com", // refused: clear text
+		"WINDKRAFT_RUNNER_TOKEN":  "super-secret-token",
+	}
+	code, stdout, stderr := run(t, env, "run")
+	if code != 1 || strings.Contains(stdout+stderr, "super-secret-token") {
+		t.Fatalf("code %d, output %q %q", code, stdout, stderr)
+	}
+}
+
+func TestCheck(t *testing.T) {
+	bin := testutil.BuildTool(t, "fakeagent")
+	tests := []struct {
+		name     string
+		setup    func(t *testing.T) (path string)
+		args     []string
+		wantCode int
+		wantOut  []string
+	}{
+		{
+			name: "everything present",
+			setup: func(t *testing.T) string {
+				dir := testutil.FakeGH(t, map[string]any{}, true)
+				if err := os.Symlink(bin, filepath.Join(dir, "bin", "claude")); err != nil {
+					t.Fatal(err)
+				}
+				return os.Getenv("PATH")
+			},
+			wantCode: 0,
+			wantOut:  []string{"found agent type claude", "the host is ready"},
+		},
+		{
+			name: "agent missing",
+			setup: func(t *testing.T) string {
+				testutil.FakeGH(t, map[string]any{}, true)
+				return os.Getenv("PATH")
+			},
+			args:     []string{"--claude-binary", "windkraft-no-such-program"},
+			wantCode: 1,
+			wantOut:  []string{"problem: agent program", "windkraft-no-such-program"},
+		},
+		{
+			name: "gh not logged in and no identity",
+			setup: func(t *testing.T) string {
+				dir := testutil.FakeGH(t, map[string]any{"auth": []map[string]any{{"exit": 1, "stderr": "not logged in"}}}, false)
+				if err := os.Symlink(bin, filepath.Join(dir, "bin", "claude")); err != nil {
+					t.Fatal(err)
+				}
+				return os.Getenv("PATH")
+			},
+			wantCode: 1,
+			wantOut:  []string{"gh is not logged in", "user.name is not set", "user.email is not set"},
+		},
+		{
+			name: "another binary named by flag",
+			setup: func(t *testing.T) string {
+				testutil.FakeGH(t, map[string]any{}, true)
+				return os.Getenv("PATH")
+			},
+			args:     []string{"--claude-binary", bin},
+			wantCode: 0,
+			wantOut:  []string{"the host is ready"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.setup(t)
+			// Keep the system PATH for git, put the fakes first.
+			code, stdout, stderr := run(t, nil, append([]string{"check"}, tt.args...)...)
+			if code != tt.wantCode {
+				t.Fatalf("code %d, want %d\n%s\n%s", code, tt.wantCode, stdout, stderr)
+			}
+			for _, want := range tt.wantOut {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("output lacks %q:\n%s", want, stdout)
+				}
+			}
+		})
+	}
+}

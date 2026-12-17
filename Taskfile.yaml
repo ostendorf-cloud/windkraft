@@ -119,6 +119,14 @@ tasks:
       - build:server
       - build:static
       - build:web
+      - build:runner
+
+  build:runner:
+    desc: Build the runner binary into bin/
+    vars:
+      VERSION: '{{.VERSION | default "dev"}}'
+    cmds:
+      - go build -trimpath -ldflags "-X main.version={{.VERSION}}" -o bin/runner ./cmd/runner
 
   build:server:
     desc: Build the server binary into bin/

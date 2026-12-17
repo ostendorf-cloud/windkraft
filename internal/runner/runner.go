@@ -1,0 +1,642 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package runner connects to the windkraft server and runs agent sessions and
+// checks on its host. The server owns the slots: the runner starts what it is
+// told to start.
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+// Errors that end the runner.
+var (
+	// ErrDisabled is returned when the server closed the connection with 4001.
+	ErrDisabled = errors.New("the server disabled this runner (close code 4001): enable it in the web app")
+	// ErrProtocol is returned when the server closed the connection with 4002.
+	ErrProtocol = errors.New("the server refuses this protocol version (close code 4002): update the runner")
+	// ErrReplaced is returned when the server closed the connection with 4003.
+	ErrReplaced = errors.New("a newer connection replaced this one (close code 4003): another process uses the same token")
+
+	errResend = errors.New("the server asked for the output again (close code 4004)")
+)
+
+// Options configure a Runner.
+type Options struct {
+	// ConnectURL is the websocket URL of the runner endpoint.
+	ConnectURL string
+	// Token is the bearer token.
+	Token config.Secret
+	// Version is the version of the runner binary.
+	Version string
+	// Workspace holds the files of the runner.
+	Workspace *workspace.Workspace
+	// Adapters are the agent programs this runner can start.
+	Adapters []agent.Adapter
+	// Checker runs the built-in checks.
+	Checker *checks.Checker
+	// HostProblems lists problems of the host for the hello. It may be nil.
+	HostProblems func(ctx context.Context) []string
+	// Logger receives the log lines. It must never get the token.
+	Logger *slog.Logger
+
+	// Settle is how long the result file must stay unchanged before the agent is ended. Default 5 s.
+	Settle time.Duration
+	// TermGrace is the time between SIGTERM and SIGKILL. Default 10 s.
+	TermGrace time.Duration
+	// ShutdownGrace is the time runs get to end on shutdown. Default 30 s.
+	ShutdownGrace time.Duration
+	// QuietLimit is the silence of the terminal after which a usage limit message counts. Default 10 s.
+	QuietLimit time.Duration
+	// BackoffMin and BackoffMax bound the pause between two connection attempts. Default 1 s and 60 s.
+	BackoffMin, BackoffMax time.Duration
+	// Now returns the current time. Default time.Now.
+	Now func() time.Time
+}
+
+func (o *Options) defaults() {
+	if o.Settle <= 0 {
+		o.Settle = 5 * time.Second
+	}
+	if o.TermGrace <= 0 {
+		o.TermGrace = 10 * time.Second
+	}
+	if o.ShutdownGrace <= 0 {
+		o.ShutdownGrace = 30 * time.Second
+	}
+	if o.QuietLimit <= 0 {
+		o.QuietLimit = 10 * time.Second
+	}
+	if o.BackoffMin <= 0 {
+		o.BackoffMin = time.Second
+	}
+	if o.BackoffMax < o.BackoffMin {
+		o.BackoffMax = max(60*time.Second, o.BackoffMin)
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Logger == nil {
+		o.Logger = slog.New(slog.DiscardHandler)
+	}
+}
+
+type outFrame struct {
+	data    []byte
+	checkID uuid.UUID // set for check_finished, listed in the hello until it is sent
+}
+
+// Runner is the connection to the server and everything that runs on its behalf.
+type Runner struct {
+	o        Options
+	adapters map[gen.AgentType]agent.Adapter
+	log      *slog.Logger
+
+	// workCtx is the context of everything that runs. It ends after the shutdown.
+	workCtx    context.Context
+	cancelWork context.CancelFunc
+
+	mu        sync.Mutex
+	runs      map[uuid.UUID]*run
+	checkJobs map[uuid.UUID]context.CancelFunc
+	outbox    []outFrame
+	cur       *session
+	accepting bool
+	jobs      sync.WaitGroup
+}
+
+// New creates a runner.
+func New(o Options) *Runner {
+	o.defaults()
+	adapters := make(map[gen.AgentType]agent.Adapter, len(o.Adapters))
+	for _, a := range o.Adapters {
+		adapters[a.Type()] = a
+	}
+	workCtx, cancel := context.WithCancel(context.Background())
+	return &Runner{
+		o: o, adapters: adapters, log: o.Logger,
+		workCtx: workCtx, cancelWork: cancel,
+		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]context.CancelFunc{},
+		accepting: true,
+	}
+}
+
+// Probe returns the agent types found on the host and the problems of the host.
+func Probe(ctx context.Context, adapters []agent.Adapter, hostProblems func(context.Context) []string) ([]gen.AgentType, []string) {
+	types := []gen.AgentType{}
+	problems := []string{}
+	for _, a := range adapters {
+		if err := a.Probe(); err != nil {
+			problems = append(problems, err.Error())
+			continue
+		}
+		types = append(types, a.Type())
+	}
+	if hostProblems != nil {
+		problems = append(problems, hostProblems(ctx)...)
+	}
+	for i, p := range problems {
+		if len(p) > 500 {
+			problems[i] = p[:500]
+		}
+	}
+	if len(problems) > 20 {
+		problems = problems[:20]
+	}
+	return types, problems
+}
+
+// Run connects to the server and works until ctx ends or the server ends the
+// runner. On ctx it stops taking work, ends the runs gracefully, reports them
+// and closes the connection. It returns nil after a shutdown and one of the
+// Err values when the server refused the runner.
+func (r *Runner) Run(ctx context.Context) error {
+	r.recoverRuns()
+
+	loopCtx, stopLoop := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopLoop()
+	done := make(chan error, 1)
+	go func() { done <- r.loop(loopCtx) }()
+
+	select {
+	case err := <-done:
+		_ = r.shutdown(stopLoop)
+		return err
+	case <-ctx.Done():
+		_ = r.shutdown(stopLoop)
+		if err := <-done; err != nil {
+			r.log.Debug("connection loop ended", "error", err)
+		}
+		return nil
+	}
+}
+
+// shutdown stops taking work, ends the runs and gives their final frames time to leave.
+func (r *Runner) shutdown(stopLoop context.CancelFunc) error {
+	r.mu.Lock()
+	r.accepting = false
+	for _, run := range r.runs {
+		run.requestStop(stopShutdown)
+	}
+	for _, cancel := range r.checkJobs {
+		cancel()
+	}
+	r.mu.Unlock()
+
+	waited := make(chan struct{})
+	go func() { r.jobs.Wait(); close(waited) }()
+	select {
+	case <-waited:
+	case <-time.After(r.o.ShutdownGrace):
+		r.log.Warn("runs did not end within the shutdown deadline")
+	}
+	r.cancelWork()
+	r.flushFinished(5 * time.Second)
+	stopLoop()
+	return nil
+}
+
+// flushFinished waits until the final frame of every run has been sent, at most d.
+// An acknowledgement is not awaited: the frame stays on disk and is sent again after a restart.
+func (r *Runner) flushFinished(d time.Duration) {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
+		r.mu.Lock()
+		pending := 0
+		connected := r.cur != nil
+		for _, run := range r.runs {
+			if run.waitingToSend() {
+				pending++
+			}
+		}
+		r.mu.Unlock()
+		if pending == 0 || !connected {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func (r *Runner) loop(ctx context.Context) error {
+	backoff := r.o.BackoffMin
+	for {
+		welcomed, err := r.serve(ctx)
+		switch {
+		case ctx.Err() != nil:
+			return nil
+		case errors.Is(err, ErrDisabled), errors.Is(err, ErrProtocol), errors.Is(err, ErrReplaced):
+			r.log.Error("server ended the runner", "reason", err.Error())
+			return err
+		case errors.Is(err, errResend):
+			r.log.Info("server asked for the output again, reconnecting")
+			backoff = r.o.BackoffMin
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(250 * time.Millisecond):
+			}
+			continue
+		}
+		if welcomed {
+			backoff = r.o.BackoffMin
+		}
+		pause := jitter(backoff)
+		r.log.Warn("connection to the server ended", "error", err, "retry_in", pause.String())
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(pause):
+		}
+		backoff = min(backoff*2, r.o.BackoffMax)
+	}
+}
+
+// jitter returns a duration between half of d and d.
+func jitter(d time.Duration) time.Duration {
+	return d/2 + time.Duration(rand.Int64N(int64(d/2)+1)) //nolint:gosec // jitter needs no strong randomness
+}
+
+type session struct {
+	conn *websocket.Conn
+	ctx  context.Context
+	wg   sync.WaitGroup
+}
+
+func (r *Runner) serve(ctx context.Context) (welcomed bool, err error) {
+	dialCtx, cancelDial := context.WithTimeout(ctx, 20*time.Second)
+	conn, resp, err := websocket.Dial(dialCtx, r.o.ConnectURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + r.o.Token.Reveal()}},
+	})
+	cancelDial()
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		if resp != nil {
+			return false, fmt.Errorf("connect: HTTP status %d", resp.StatusCode)
+		}
+		return false, fmt.Errorf("connect: %w", errorWithoutURL(err))
+	}
+	conn.SetReadLimit(wire.MaxTextFrame + 4096)
+	sctx, cancel := context.WithCancel(ctx)
+	s := &session{conn: conn, ctx: sctx}
+	defer func() {
+		cancel()
+		s.wg.Wait()
+		_ = conn.CloseNow()
+	}()
+	go func() {
+		<-sctx.Done()
+		if ctx.Err() != nil {
+			_ = conn.Close(websocket.StatusNormalClosure, "runner shutting down")
+		}
+	}()
+
+	hello, err := r.buildHello(sctx)
+	if err != nil {
+		return false, err
+	}
+	data, err := wire.Marshal(hello)
+	if err != nil {
+		return false, err
+	}
+	if err := conn.Write(sctx, websocket.MessageText, data); err != nil {
+		return false, closeError(err)
+	}
+
+	readCtx, cancelRead := context.WithTimeout(sctx, 30*time.Second)
+	_, raw, err := conn.Read(readCtx)
+	cancelRead()
+	if err != nil {
+		return false, closeError(err)
+	}
+	frame, err := wire.Parse(raw)
+	if err != nil {
+		return false, fmt.Errorf("read welcome: %w", err)
+	}
+	welcome, ok := frame.(*wire.Welcome)
+	if !ok {
+		return false, errors.New("the first frame of the server is not a welcome")
+	}
+	r.log.Info("connected", "heartbeat_seconds", welcome.HeartbeatSeconds, "runs", len(welcome.Runs))
+
+	r.attach(s, welcome)
+	defer r.detach(s)
+
+	s.wg.Go(func() { r.heartbeat(sctx, s, welcome.HeartbeatSeconds, cancel) })
+
+	for {
+		typ, raw, err := conn.Read(sctx)
+		if err != nil {
+			return true, closeError(err)
+		}
+		if typ != websocket.MessageText {
+			continue
+		}
+		r.dispatch(sctx, raw)
+	}
+}
+
+// errorWithoutURL drops the request URL from an error, in case the URL ever holds something private.
+func errorWithoutURL(err error) error {
+	var ue interface{ Unwrap() error }
+	if errors.As(err, &ue) && ue.Unwrap() != nil {
+		return ue.Unwrap()
+	}
+	return err
+}
+
+func closeError(err error) error {
+	switch websocket.CloseStatus(err) {
+	case wire.CloseDisabled:
+		return ErrDisabled
+	case wire.CloseProtocol:
+		return ErrProtocol
+	case wire.CloseReplaced:
+		return ErrReplaced
+	case wire.CloseResendOutput:
+		return errResend
+	}
+	return err
+}
+
+func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop context.CancelFunc) {
+	if seconds < 1 {
+		seconds = 15
+	}
+	t := time.NewTicker(time.Duration(seconds) * time.Second)
+	defer t.Stop()
+	hb, _ := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := s.conn.Write(wctx, websocket.MessageText, hb)
+		if err == nil {
+			err = s.conn.Ping(wctx)
+		}
+		cancel()
+		if err != nil {
+			if ctx.Err() == nil {
+				r.log.Warn("heartbeat failed", "error", err)
+			}
+			stop()
+			return
+		}
+	}
+}
+
+func (r *Runner) buildHello(ctx context.Context) (wire.Hello, error) {
+	types, problems := Probe(ctx, r.o.Adapters, r.o.HostProblems)
+	h := wire.Hello{
+		Type: wire.TypeHello, Protocol: wire.Protocol, Version: r.o.Version,
+		AgentTypes: types, Problems: problems,
+		Runs: []wire.RunReport{}, Checks: []uuid.UUID{}, Workspaces: []uuid.UUID{},
+	}
+	r.mu.Lock()
+	for _, run := range r.runs {
+		if state := run.reportState(); state != "" {
+			h.Runs = append(h.Runs, wire.RunReport{RunID: run.id, State: state})
+		}
+	}
+	for id := range r.checkJobs {
+		h.Checks = append(h.Checks, id)
+	}
+	for _, f := range r.outbox {
+		if f.checkID != uuid.Nil {
+			h.Checks = append(h.Checks, f.checkID)
+		}
+	}
+	r.mu.Unlock()
+	h.Workspaces = append(h.Workspaces, r.o.Workspace.Tasks()...)
+	return h, nil
+}
+
+// attach makes s the current session, starts the output of every run from the
+// offset of the welcome and sends the frames that waited for a connection.
+func (r *Runner) attach(s *session, w *wire.Welcome) {
+	offsets := make(map[uuid.UUID]int64, len(w.Runs))
+	for _, ro := range w.Runs {
+		offsets[ro.RunID] = max(ro.ReceivedOffset, 0)
+	}
+	r.mu.Lock()
+	r.cur = s
+	for _, run := range r.runs {
+		if run.pendingAck() {
+			r.startPump(s, run, offsets[run.id])
+		}
+	}
+	queued := r.outbox
+	r.outbox = nil
+	r.mu.Unlock()
+
+	for i, f := range queued {
+		if err := s.conn.Write(s.ctx, websocket.MessageText, f.data); err != nil {
+			r.mu.Lock()
+			r.outbox = append(append([]outFrame{}, queued[i:]...), r.outbox...)
+			r.mu.Unlock()
+			return
+		}
+	}
+}
+
+func (r *Runner) detach(s *session) {
+	r.mu.Lock()
+	if r.cur == s {
+		r.cur = nil
+	}
+	r.mu.Unlock()
+}
+
+// startPump sends the output of a run from offset on and then its finished
+// frame. The caller holds r.mu or owns the session.
+func (r *Runner) startPump(s *session, run *run, offset int64) {
+	s.wg.Go(func() { r.pump(s, run, offset) })
+}
+
+// emit sends a frame now, or keeps it until the next connection.
+func (r *Runner) emit(frame any, checkID uuid.UUID) {
+	data, err := wire.Marshal(frame)
+	if err != nil {
+		r.log.Error("encode frame", "error", err)
+		return
+	}
+	r.mu.Lock()
+	s := r.cur
+	r.mu.Unlock()
+	if s != nil {
+		if err := s.conn.Write(s.ctx, websocket.MessageText, data); err == nil {
+			return
+		}
+	}
+	r.mu.Lock()
+	r.outbox = append(r.outbox, outFrame{data: data, checkID: checkID})
+	r.mu.Unlock()
+}
+
+func (r *Runner) dispatch(ctx context.Context, raw []byte) {
+	frame, err := wire.Parse(raw)
+	if err != nil {
+		r.log.Warn("ignored a frame", "error", err)
+		return
+	}
+	switch f := frame.(type) {
+	case *wire.Start:
+		r.handleStart(ctx, f)
+	case *wire.Stop:
+		r.handleStop(f)
+	case *wire.FinishedAck:
+		r.handleAck(f)
+	case *wire.Check:
+		r.handleCheck(ctx, f)
+	case *wire.CheckCancel:
+		r.handleCheckCancel(f)
+	case *wire.Cleanup:
+		r.handleCleanup(f)
+	default:
+		r.log.Warn("ignored a frame of an unexpected type")
+	}
+}
+
+func (r *Runner) handleStop(f *wire.Stop) {
+	r.mu.Lock()
+	run := r.runs[f.RunID]
+	r.mu.Unlock()
+	if run == nil {
+		r.log.Warn("stop for an unknown run", "run_id", f.RunID)
+		return
+	}
+	run.requestStop(stopServer)
+}
+
+func (r *Runner) handleAck(f *wire.FinishedAck) {
+	r.mu.Lock()
+	run := r.runs[f.RunID]
+	r.mu.Unlock()
+	if run == nil {
+		return
+	}
+	if err := run.ack(); err != nil {
+		r.log.Warn("clean up after the acknowledgement", "run_id", f.RunID, "error", err)
+	}
+}
+
+func (r *Runner) handleCleanup(f *wire.Cleanup) {
+	if err := f.Validate(); err != nil {
+		r.log.Warn("refused a cleanup", "error", err)
+		return
+	}
+	r.mu.Lock()
+	if !r.accepting {
+		r.mu.Unlock()
+		return
+	}
+	r.jobs.Add(1)
+	r.mu.Unlock()
+	go func() {
+		defer r.jobs.Done()
+		r.cleanup(f)
+	}()
+}
+
+func (r *Runner) cleanup(f *wire.Cleanup) {
+	r.mu.Lock()
+	var mine []*run
+	for _, run := range r.runs {
+		if run.taskID == f.TaskID {
+			mine = append(mine, run)
+		}
+	}
+	r.mu.Unlock()
+	for _, run := range mine {
+		run.requestStop(stopServer)
+		select {
+		case <-run.wait():
+		case <-time.After(r.o.TermGrace + 10*time.Second):
+		case <-r.workCtx.Done():
+			return
+		}
+	}
+	if err := r.o.Workspace.Cleanup(r.workCtx, f.TaskID, f.TaskNumber); err != nil {
+		r.log.Error("clean up the task", "task_id", f.TaskID, "error", err)
+		return
+	}
+	r.mu.Lock()
+	for _, run := range mine {
+		delete(r.runs, run.id)
+	}
+	r.mu.Unlock()
+	r.log.Info("task cleaned up", "task_id", f.TaskID)
+	r.emit(wire.CleanupFinished{Type: wire.TypeCleanupFinished, TaskID: f.TaskID}, uuid.Nil)
+}
+
+// handleCheck starts a check. Like a run, it belongs to the runner and uses workCtx.
+func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contextcheck // a check belongs to the runner and outlives the connection
+	r.mu.Lock()
+	if !r.accepting {
+		r.mu.Unlock()
+		return
+	}
+	if _, alive := r.checkJobs[f.CheckID]; alive {
+		r.mu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(r.workCtx)
+	r.checkJobs[f.CheckID] = cancel
+	r.jobs.Add(1)
+	r.mu.Unlock()
+
+	go func() {
+		defer r.jobs.Done()
+		defer cancel()
+		res, err := r.o.Checker.Run(ctx, checks.Request{
+			Action: f.Action, RepositoryURL: f.RepositoryURL, PullRequestURL: f.PullRequestURL,
+			Timeout: time.Duration(f.TimeoutSecs) * time.Second,
+		})
+		if err == nil {
+			r.log.Info("check finished", "check_id", f.CheckID, "action", f.Action, "outcome", res.Outcome)
+			r.emit(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: f.CheckID, Outcome: res.Outcome, Detail: clip(res.Detail, 20000)}, f.CheckID)
+		} else {
+			r.log.Info("check ended without an answer", "check_id", f.CheckID, "reason", err.Error())
+		}
+		r.mu.Lock()
+		delete(r.checkJobs, f.CheckID)
+		r.mu.Unlock()
+	}()
+}
+
+func (r *Runner) handleCheckCancel(f *wire.CheckCancel) {
+	r.mu.Lock()
+	cancel := r.checkJobs[f.CheckID]
+	r.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}
