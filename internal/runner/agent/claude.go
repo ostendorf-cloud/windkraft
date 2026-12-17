@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package agent
+
+import (
+	"errors"
+	"fmt"
+	"os/exec"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+)
+
+// Prompt is the first message of every run. The brief holds everything else.
+const Prompt = "Read the brief in the file named by the environment variable " + EnvBriefFile +
+	" and do what it says. When you are done, write your result as JSON to the file named by the environment variable " +
+	EnvResultFile + ". The brief describes the result."
+
+// Claude starts the Claude Code CLI in an interactive session.
+type Claude struct {
+	// Binary is the program name or path.
+	Binary string
+}
+
+// Type returns the agent type.
+func (Claude) Type() gen.AgentType { return gen.Claude }
+
+// Probe looks for the program.
+func (c Claude) Probe() error {
+	if _, err := exec.LookPath(c.Binary); err != nil {
+		return fmt.Errorf("agent program %q not found: %w", c.Binary, err)
+	}
+	return nil
+}
+
+// Command builds an interactive session without permission prompts, so that an
+// unattended run never waits for a person. The session ID is fixed on the first
+// run and resumed afterwards. The arguments of the profile come before the
+// prompt, and `--` ends the options so that the prompt is never read as a value.
+func (c Claude) Command(spec Spec) (Command, error) {
+	if _, err := uuid.Parse(spec.SessionID); err != nil {
+		return Command{}, errors.New("agent session ID is not a UUID")
+	}
+	args := []string{"--model", spec.Model, "--permission-mode", "bypassPermissions"}
+	if spec.Resume {
+		args = append(args, "--resume", spec.SessionID)
+	} else {
+		args = append(args, "--session-id", spec.SessionID)
+	}
+	args = append(args, spec.Arguments...)
+	args = append(args, "--", Prompt)
+	return Command{Path: c.Binary, Args: args}, nil
+}
+
+// DetectUsageLimit reads the tail of the output.
+func (Claude) DetectUsageLimit(tail []byte, now time.Time) UsageLimit {
+	return DetectUsageLimit(tail, now)
+}
