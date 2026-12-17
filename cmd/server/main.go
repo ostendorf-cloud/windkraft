@@ -17,6 +17,8 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -110,7 +112,10 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	if err := workflow.EnsureDefaults(ctx, pool, logger); err != nil {
 		return fmt.Errorf("create the defaults: %w", err)
 	}
-	resources, err := httpserver.NewAPI(pool, authService, logger)
+	bus := events.NewMemory()
+	// The runner hub joins the engine in a later step: Hub stays nil here.
+	engineService := engine.NewService(engine.Options{Pool: pool, Bus: bus, Logger: logger})
+	resources, err := httpserver.NewAPI(pool, authService, logger, engineService)
 	if err != nil {
 		return fmt.Errorf("build the API: %w", err)
 	}
@@ -125,6 +130,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 		AllowedHosts:   cfg.AllowedHosts,
 		Lifecycle:      lifecycle,
 		API:            resources,
+		Events:         bus,
 		Sessions:       authService,
 		ClientIPHeader: cfg.Auth.ClientIPHeader,
 	})

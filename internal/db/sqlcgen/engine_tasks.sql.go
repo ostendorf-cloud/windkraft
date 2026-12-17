@@ -307,6 +307,33 @@ func (q *Queries) GetOpenRequest(ctx context.Context, taskID uuid.UUID) (GetOpen
 	return i, err
 }
 
+const getOpenRequestByID = `-- name: GetOpenRequestByID :one
+SELECT id, task_id, step_key, kind, outcomes
+FROM human_requests
+WHERE id = $1 AND closed_at IS NULL
+`
+
+type GetOpenRequestByIDRow struct {
+	ID       uuid.UUID
+	TaskID   uuid.UUID
+	StepKey  string
+	Kind     string
+	Outcomes []string
+}
+
+func (q *Queries) GetOpenRequestByID(ctx context.Context, id uuid.UUID) (GetOpenRequestByIDRow, error) {
+	row := q.db.QueryRow(ctx, getOpenRequestByID, id)
+	var i GetOpenRequestByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.StepKey,
+		&i.Kind,
+		&i.Outcomes,
+	)
+	return i, err
+}
+
 const getPendingCheckID = `-- name: GetPendingCheckID :one
 SELECT id
 FROM checks

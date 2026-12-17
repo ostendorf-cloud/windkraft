@@ -445,3 +445,15 @@ func (s *Service) CreateTask(ctx context.Context, p sqlcgen.InsertTaskParams) (s
 	})
 	return out, err
 }
+
+// TaskCreated publishes a new task and wakes the scheduler after the commit.
+func (t *Tx) TaskCreated(row sqlcgen.Task) {
+	t.TaskChanged(row)
+	t.After(func(context.Context) { t.s.Wake() })
+}
+
+// TaskChanged publishes a task after the commit.
+func (t *Tx) TaskChanged(row sqlcgen.Task) {
+	pid, tid := row.ProjectID, row.ID
+	t.Publish(events.Event{Kind: events.KindTask, ID: tid, TaskID: &tid, ProjectID: &pid})
+}

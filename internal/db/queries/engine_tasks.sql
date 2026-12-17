@@ -89,6 +89,11 @@ SELECT id, task_id, step_key, kind, instruction, outcomes, created_at
 FROM human_requests
 WHERE task_id = @task_id AND closed_at IS NULL;
 
+-- name: GetOpenRequestByID :one
+SELECT id, task_id, step_key, kind, outcomes
+FROM human_requests
+WHERE id = @id AND closed_at IS NULL;
+
 -- name: InsertRequest :exec
 INSERT INTO human_requests (id, task_id, step_key, kind, instruction, outcomes)
 VALUES (@id, @task_id, @step_key, @kind, @instruction, @outcomes);
