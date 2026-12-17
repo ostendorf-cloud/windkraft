@@ -194,7 +194,7 @@ test.describe('with a session', () => {
       ['/en-US/tasks', 'Add cursor pagination'],
       ['/en-US/inbox', 'Fix login redirect'],
       ['/en-US/board', 'Plan'],
-      ['/en-US/sessions', 'No sessions found'],
+      ['/en-US/sessions', 'Fix login redirect'],
       ['/en-US/projects', 'shop-api'],
       ['/en-US/workflows', 'Default'],
       ['/en-US/runners', 'workstation'],
