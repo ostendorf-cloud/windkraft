@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package config_test
+
+import (
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+)
+
+func lookup(env map[string]string) config.Lookup {
+	return func(name string) (string, bool) {
+		v, ok := env[name]
+		return v, ok
+	}
+}
+
+func writeFile(t *testing.T, name, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestResolve(t *testing.T) {
+	t.Parallel()
+	tokenFile := writeFile(t, "token", "  file-token\n")
+	tests := []struct {
+		name    string
+		flags   config.Sources
+		file    config.File
+		env     map[string]string
+		check   func(*testing.T, config.Config)
+		wantErr string
+	}{
+		{
+			name: "env only",
+			env:  map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://api.example.com", "WINDKRAFT_RUNNER_TOKEN": "t0k", "WINDKRAFT_RUNNER_WORK_DIR": "/var/lib/wk"},
+			check: func(t *testing.T, c config.Config) {
+				if c.ServerURL != "https://api.example.com" || c.Token.Reveal() != "t0k" || c.WorkDir != "/var/lib/wk" || c.ClaudeBinary != "claude" || c.LogLevel != slog.LevelInfo {
+					t.Fatalf("unexpected %+v", c)
+				}
+			},
+		},
+		{
+			name:  "flag beats env beats file",
+			flags: config.Sources{ServerURL: "https://flag.example.com", LogLevel: "debug"},
+			file:  config.File{Server: "https://file.example.com", WorkDir: "/file", LogLevel: "error"},
+			env:   map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://env.example.com", "WINDKRAFT_RUNNER_WORK_DIR": "/env", "WINDKRAFT_RUNNER_TOKEN": "x"},
+			check: func(t *testing.T, c config.Config) {
+				if c.ServerURL != "https://flag.example.com" || c.WorkDir != "/env" || c.LogLevel != slog.LevelDebug {
+					t.Fatalf("unexpected %+v", c)
+				}
+			},
+		},
+		{
+			name: "token from file",
+			env:  map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN_FILE": tokenFile},
+			check: func(t *testing.T, c config.Config) {
+				if c.Token.Reveal() != "file-token" {
+					t.Fatal("token not read from file")
+				}
+			},
+		},
+		{name: "loopback http allowed", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "http://127.0.0.1:8080", "WINDKRAFT_RUNNER_TOKEN": "x"}},
+		{name: "remote http refused", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "http://api.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}, wantErr: "https"},
+		{name: "no server", env: map[string]string{"WINDKRAFT_RUNNER_TOKEN": "x"}, wantErr: "server URL is required"},
+		{name: "no token", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com"}, wantErr: "token is required"},
+		{name: "token with space", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "a b"}, wantErr: "white space"},
+		{name: "bad level", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x", "WINDKRAFT_RUNNER_LOG_LEVEL": "loud"}, wantErr: "log level"},
+		{name: "server with query", env: map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com/?x=1", "WINDKRAFT_RUNNER_TOKEN": "x"}, wantErr: "query"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := config.Resolve(tt.flags, tt.file, lookup(tt.env))
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("error %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.check != nil {
+				tt.check(t, cfg)
+			}
+		})
+	}
+}
+
+func TestSecretNeverPrints(t *testing.T) {
+	t.Parallel()
+	s := config.Secret("super-secret")
+	for _, out := range []string{fmt.Sprint(s), fmt.Sprintf("%v %+v %#v %s", s, s, s, s), fmt.Sprint(config.Config{Token: s})} {
+		if strings.Contains(out, "super-secret") {
+			t.Fatalf("secret leaked: %s", out)
+		}
+	}
+}
+
+func TestLoadFile(t *testing.T) {
+	t.Parallel()
+	p := writeFile(t, "c.yaml", "server: https://a.example.com\nlog_level: warn\nclaude_binary: /opt/claude\n")
+	f, err := config.LoadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Server != "https://a.example.com" || f.LogLevel != "warn" || f.ClaudeBinary != "/opt/claude" {
+		t.Fatalf("unexpected %+v", f)
+	}
+	if _, err := config.LoadFile(writeFile(t, "bad.yaml", "token: abc\n")); err == nil {
+		t.Fatal("a token key in the file must be refused")
+	}
+	if _, err := config.LoadFile(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatal("missing file accepted")
+	}
+	if _, err := config.LoadFile(writeFile(t, "empty.yaml", "")); err != nil {
+		t.Fatalf("empty file: %v", err)
+	}
+	if f, err := config.LoadFile(""); err != nil || f != (config.File{}) {
+		t.Fatal("empty path must give an empty file")
+	}
+}
+
+func TestConnectURL(t *testing.T) {
+	t.Parallel()
+	tests := map[string]string{
+		"https://api.example.com":       "wss://api.example.com/api/v1/runner/connect",
+		"https://api.example.com/":      "wss://api.example.com/api/v1/runner/connect",
+		"http://127.0.0.1:8080":         "ws://127.0.0.1:8080/api/v1/runner/connect",
+		"https://example.com/windkraft": "wss://example.com/windkraft/api/v1/runner/connect",
+	}
+	for in, want := range tests {
+		got, err := config.Config{ServerURL: in}.ConnectURL()
+		if err != nil || got != want {
+			t.Errorf("%s: got %q, %v, want %q", in, got, err, want)
+		}
+	}
+}

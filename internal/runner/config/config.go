@@ -1,0 +1,227 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package config reads the settings of the runner from flags, the environment
+// and an optional file. A flag wins over the environment, the environment over
+// the file, the file over the default.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"go.yaml.in/yaml/v4"
+)
+
+// Prefix is the prefix of every environment variable of the runner.
+const Prefix = "WINDKRAFT_RUNNER_"
+
+// Secret is a string that never shows itself in a log line or an error.
+type Secret string
+
+// String hides the value.
+func (Secret) String() string { return "[redacted]" }
+
+// GoString hides the value.
+func (Secret) GoString() string { return "[redacted]" }
+
+// LogValue hides the value in a structured log line.
+func (Secret) LogValue() slog.Value { return slog.StringValue("[redacted]") }
+
+// Reveal returns the value.
+func (s Secret) Reveal() string { return string(s) }
+
+// Config holds every setting of the runner.
+type Config struct {
+	// ServerURL is the base URL of the server, for example https://api.example.com.
+	ServerURL string
+	// Token is the bearer token of the runner.
+	Token Secret
+	// WorkDir holds mirrors, worktrees, run directories and the spool.
+	WorkDir string
+	// LogLevel is the minimum level of the log.
+	LogLevel slog.Level
+	// ClaudeBinary is the program of the claude agent type.
+	ClaudeBinary string
+}
+
+// Sources are the raw values of one source, empty when unset.
+type Sources struct {
+	ServerURL    string
+	TokenFile    string
+	WorkDir      string
+	LogLevel     string
+	ClaudeBinary string
+}
+
+// File is the shape of the config file. It holds no token, only the path of a token file.
+type File struct {
+	Server       string `yaml:"server"`
+	TokenFile    string `yaml:"token_file"`
+	WorkDir      string `yaml:"work_dir"`
+	LogLevel     string `yaml:"log_level"`
+	ClaudeBinary string `yaml:"claude_binary"`
+}
+
+// Lookup reads one environment variable. os.LookupEnv is the production value.
+type Lookup func(name string) (string, bool)
+
+// LoadFile reads the config file. An empty path returns an empty file.
+func LoadFile(path string) (File, error) {
+	var f File
+	if path == "" {
+		return f, nil
+	}
+	data, err := os.ReadFile(path) //nolint:gosec // the path is the config file the operator named
+	if err != nil {
+		return f, fmt.Errorf("read config file: %w", err)
+	}
+	dec := yaml.NewDecoder(strings.NewReader(string(data)))
+	dec.KnownFields(true)
+	if err := dec.Decode(&f); err != nil && !errors.Is(err, io.EOF) {
+		return f, fmt.Errorf("parse config file %s: %w", path, err)
+	}
+	return f, nil
+}
+
+// Resolve merges the sources and validates the result. It reports every problem at once.
+func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
+	var errs []error
+	env := func(name string) string {
+		v, _ := lookup(Prefix + name)
+		return v
+	}
+	pick := func(values ...string) string {
+		for _, v := range values {
+			if v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+
+	cfg := Config{
+		ServerURL:    pick(flags.ServerURL, env("SERVER"), file.Server),
+		WorkDir:      pick(flags.WorkDir, env("WORK_DIR"), file.WorkDir),
+		ClaudeBinary: pick(flags.ClaudeBinary, env("CLAUDE_BINARY"), file.ClaudeBinary, "claude"),
+	}
+
+	level := pick(flags.LogLevel, env("LOG_LEVEL"), file.LogLevel, "info")
+	if err := cfg.LogLevel.UnmarshalText([]byte(level)); err != nil {
+		errs = append(errs, fmt.Errorf("log level %q is not debug, info, warn or error", level))
+	}
+
+	if cfg.ServerURL == "" {
+		errs = append(errs, errors.New("server URL is required: flag --server or "+Prefix+"SERVER"))
+	} else if err := validateServerURL(cfg.ServerURL); err != nil {
+		errs = append(errs, err)
+	}
+
+	if cfg.WorkDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			errs = append(errs, errors.New("work directory is required: flag --work-dir or "+Prefix+"WORK_DIR"))
+		} else {
+			cfg.WorkDir = filepath.Join(home, ".windkraft-runner")
+		}
+	}
+	if cfg.WorkDir != "" {
+		abs, err := filepath.Abs(cfg.WorkDir)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("work directory: %w", err))
+		}
+		cfg.WorkDir = abs
+	}
+
+	token, err := loadToken(env("TOKEN"), pick(flags.TokenFile, env("TOKEN_FILE"), file.TokenFile))
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.Token = token
+
+	if len(errs) > 0 {
+		return Config{}, errors.Join(errs...)
+	}
+	return cfg, nil
+}
+
+func loadToken(direct, file string) (Secret, error) {
+	token := direct
+	if token == "" && file != "" {
+		data, err := os.ReadFile(file) //nolint:gosec // the path is the token file the operator named
+		if err != nil {
+			return "", fmt.Errorf("read token file: %w", err)
+		}
+		token = string(data)
+	}
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return "", errors.New("token is required: " + Prefix + "TOKEN or " + Prefix + "TOKEN_FILE")
+	}
+	if strings.ContainsAny(token, "\r\n\x00 ") {
+		return "", errors.New("token holds white space or control characters")
+	}
+	return Secret(token), nil
+}
+
+func validateServerURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return errors.New("server URL is not a valid URL")
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return errors.New("server URL must have no user info, query or fragment")
+	}
+	switch u.Scheme {
+	case "https", "wss":
+		return nil
+	case "http", "ws":
+		host := u.Hostname()
+		if host == "localhost" {
+			return nil
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return nil
+		}
+		return errors.New("server URL must use https: the token would travel in clear text")
+	default:
+		return fmt.Errorf("server URL scheme %q is not https", u.Scheme)
+	}
+}
+
+// ConnectURL returns the websocket URL of the runner endpoint.
+func (c Config) ConnectURL() (string, error) {
+	u, err := url.Parse(c.ServerURL)
+	if err != nil {
+		return "", fmt.Errorf("parse server URL: %w", err)
+	}
+	switch u.Scheme {
+	case "https":
+		u.Scheme = "wss"
+	case "http":
+		u.Scheme = "ws"
+	}
+	u.Path = strings.TrimRight(u.Path, "/") + "/api/v1/runner/connect"
+	return u.String(), nil
+}
+
+// ResolveClaudeBinary returns the agent program of the claude type. The check
+// command needs nothing else.
+func ResolveClaudeBinary(flags Sources, file File, lookup Lookup) string {
+	if flags.ClaudeBinary != "" {
+		return flags.ClaudeBinary
+	}
+	if v, _ := lookup(Prefix + "CLAUDE_BINARY"); v != "" {
+		return v
+	}
+	if file.ClaudeBinary != "" {
+		return file.ClaudeBinary
+	}
+	return "claude"
+}

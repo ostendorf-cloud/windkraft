@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package wire holds the frames of the runner protocol and their codec.
+//
+// The frames follow the schemas Runner* of api/openapi.yaml. The generated
+// code does not contain them, because no operation references them, so they
+// are written here. The enums come from the generated package.
+package wire
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+)
+
+// Protocol is the protocol version the runner speaks.
+const Protocol = 1
+
+// Limits of the protocol.
+const (
+	// MaxTextFrame is the size of a JSON frame at most.
+	MaxTextFrame = 2 << 20
+	// MaxOutputPayload is the number of terminal bytes in one binary frame at most.
+	MaxOutputPayload = 64 << 10
+	// MaxResultSize is the size of the result file at most.
+	MaxResultSize = 1 << 20
+	// OutputHeaderSize is the length of the header of a binary frame.
+	OutputHeaderSize = 24
+)
+
+// Close codes of the server.
+const (
+	CloseDisabled     = 4001
+	CloseProtocol     = 4002
+	CloseReplaced     = 4003
+	CloseResendOutput = 4004
+)
+
+// Types of the JSON frames.
+const (
+	TypeHello           = "hello"
+	TypeWelcome         = "welcome"
+	TypeHeartbeat       = "heartbeat"
+	TypeStart           = "start"
+	TypeStarted         = "started"
+	TypeFinished        = "finished"
+	TypeFinishedAck     = "finished_ack"
+	TypeStop            = "stop"
+	TypeCheck           = "check"
+	TypeCheckFinished   = "check_finished"
+	TypeCheckCancel     = "check_cancel"
+	TypeCleanup         = "cleanup"
+	TypeCleanupFinished = "cleanup_finished"
+)
+
+// Run states of the hello.
+const (
+	RunRunning  = "running"
+	RunFinished = "finished"
+)
+
+// Check outcomes.
+const (
+	OutcomeOK      = "ok"
+	OutcomeFailed  = "failed"
+	OutcomeTimeout = "timeout"
+	OutcomeError   = "error"
+)
+
+// Hello is the first frame of the runner.
+type Hello struct {
+	Type       string          `json:"type"`
+	Protocol   int             `json:"protocol"`
+	Version    string          `json:"version"`
+	AgentTypes []gen.AgentType `json:"agent_types"`
+	Problems   []string        `json:"problems"`
+	Runs       []RunReport     `json:"runs"`
+	Checks     []uuid.UUID     `json:"checks"`
+	Workspaces []uuid.UUID     `json:"workspaces"`
+}
+
+// RunReport is a run of the hello.
+type RunReport struct {
+	RunID uuid.UUID `json:"run_id"`
+	State string    `json:"state"`
+}
+
+// Welcome answers the hello.
+type Welcome struct {
+	Type             string      `json:"type"`
+	HeartbeatSeconds int         `json:"heartbeat_seconds"`
+	Runs             []RunOffset `json:"runs"`
+}
+
+// RunOffset is the number of bytes the server holds of a run.
+type RunOffset struct {
+	RunID          uuid.UUID `json:"run_id"`
+	ReceivedOffset int64     `json:"received_offset"`
+}
+
+// Heartbeat keeps the connection alive.
+type Heartbeat struct {
+	Type string `json:"type"`
+}
+
+// Start asks the runner to start a run.
+type Start struct {
+	Type          string        `json:"type"`
+	RunID         uuid.UUID     `json:"run_id"`
+	SessionID     uuid.UUID     `json:"session_id"`
+	TaskID        uuid.UUID     `json:"task_id"`
+	TaskNumber    int64         `json:"task_number"`
+	StepKey       string        `json:"step_key"`
+	Resume        bool          `json:"resume"`
+	RepositoryURL string        `json:"repository_url"`
+	DefaultBranch string        `json:"default_branch"`
+	AgentType     gen.AgentType `json:"agent_type"`
+	Model         string        `json:"model"`
+	Arguments     []string      `json:"arguments"`
+	Brief         string        `json:"brief"`
+	TimeoutSecs   int64         `json:"timeout_seconds"`
+	Cols          int           `json:"cols"`
+	Rows          int           `json:"rows"`
+}
+
+// Started tells that the agent runs.
+type Started struct {
+	Type  string    `json:"type"`
+	RunID uuid.UUID `json:"run_id"`
+}
+
+// Finished tells that a run ended.
+type Finished struct {
+	Type           string     `json:"type"`
+	RunID          uuid.UUID  `json:"run_id"`
+	ExitCode       *int       `json:"exit_code"`
+	OutputSize     int64      `json:"output_size"`
+	TimedOut       bool       `json:"timed_out"`
+	Stopped        bool       `json:"stopped"`
+	UsageLimit     bool       `json:"usage_limit"`
+	UsageLimitUtil *time.Time `json:"usage_limit_until,omitempty"`
+	Result         *string    `json:"result"`
+	Error          *string    `json:"error"`
+}
+
+// FinishedAck confirms a finished frame.
+type FinishedAck struct {
+	Type  string    `json:"type"`
+	RunID uuid.UUID `json:"run_id"`
+}
+
+// Stop asks the runner to end a run.
+type Stop struct {
+	Type  string    `json:"type"`
+	RunID uuid.UUID `json:"run_id"`
+}
+
+// Check asks the runner to run a built-in action.
+type Check struct {
+	Type           string          `json:"type"`
+	CheckID        uuid.UUID       `json:"check_id"`
+	TaskID         uuid.UUID       `json:"task_id"`
+	Action         gen.CheckAction `json:"action"`
+	RepositoryURL  string          `json:"repository_url"`
+	PullRequestURL string          `json:"pull_request_url"`
+	TimeoutSecs    int64           `json:"timeout_seconds"`
+}
+
+// CheckFinished answers a check.
+type CheckFinished struct {
+	Type    string    `json:"type"`
+	CheckID uuid.UUID `json:"check_id"`
+	Outcome string    `json:"outcome"`
+	Detail  string    `json:"detail,omitempty"`
+}
+
+// CheckCancel ends a check.
+type CheckCancel struct {
+	Type    string    `json:"type"`
+	CheckID uuid.UUID `json:"check_id"`
+}
+
+// Cleanup asks the runner to remove the workspace of a task.
+type Cleanup struct {
+	Type       string    `json:"type"`
+	TaskID     uuid.UUID `json:"task_id"`
+	TaskNumber int64     `json:"task_number"`
+}
+
+// CleanupFinished answers a cleanup.
+type CleanupFinished struct {
+	Type   string    `json:"type"`
+	TaskID uuid.UUID `json:"task_id"`
+}
+
+// Marshal encodes a frame. It refuses a frame above the text limit.
+func Marshal(v any) ([]byte, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("encode frame: %w", err)
+	}
+	if len(b) > MaxTextFrame {
+		return nil, fmt.Errorf("frame of %d bytes exceeds %d", len(b), MaxTextFrame)
+	}
+	return b, nil
+}
+
+// ErrUnknownType is returned for a frame type the runner does not know.
+var ErrUnknownType = errors.New("unknown frame type")
+
+// Parse decodes a JSON frame sent by the server into a pointer to its struct.
+// The pointer type is Welcome, Start, Stop, FinishedAck, Check, CheckCancel or
+// Cleanup. A frame of another known type is ErrUnknownType too, because the
+// server never sends it.
+func Parse(data []byte) (any, error) {
+	if len(data) > MaxTextFrame {
+		return nil, fmt.Errorf("frame of %d bytes exceeds %d", len(data), MaxTextFrame)
+	}
+	var head struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(data, &head); err != nil {
+		return nil, fmt.Errorf("decode frame type: %w", err)
+	}
+	var target any
+	switch head.Type {
+	case TypeWelcome:
+		target = &Welcome{}
+	case TypeStart:
+		target = &Start{}
+	case TypeStop:
+		target = &Stop{}
+	case TypeFinishedAck:
+		target = &FinishedAck{}
+	case TypeCheck:
+		target = &Check{}
+	case TypeCheckCancel:
+		target = &CheckCancel{}
+	case TypeCleanup:
+		target = &Cleanup{}
+	default:
+		return nil, fmt.Errorf("%w: %q", ErrUnknownType, head.Type)
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		return nil, fmt.Errorf("decode %s frame: %w", head.Type, err)
+	}
+	return target, nil
+}
+
+// EncodeOutput builds a binary frame: 16 bytes run ID, 8 bytes big endian
+// offset, then the terminal bytes.
+func EncodeOutput(runID uuid.UUID, offset int64, data []byte) ([]byte, error) {
+	if len(data) > MaxOutputPayload {
+		return nil, fmt.Errorf("output frame of %d bytes exceeds %d", len(data), MaxOutputPayload)
+	}
+	if offset < 0 {
+		return nil, errors.New("negative output offset")
+	}
+	out := make([]byte, OutputHeaderSize, OutputHeaderSize+len(data))
+	copy(out, runID[:])
+	binary.BigEndian.PutUint64(out[16:], uint64(offset)) //nolint:gosec // checked above, never negative
+	return append(out, data...), nil
+}
+
+// DecodeOutput reads a binary frame.
+func DecodeOutput(frame []byte) (runID uuid.UUID, offset int64, data []byte, err error) {
+	if len(frame) < OutputHeaderSize {
+		return uuid.Nil, 0, nil, fmt.Errorf("output frame of %d bytes is shorter than its header", len(frame))
+	}
+	if len(frame)-OutputHeaderSize > MaxOutputPayload {
+		return uuid.Nil, 0, nil, errors.New("output frame is larger than 64 KiB")
+	}
+	copy(runID[:], frame[:16])
+	raw := binary.BigEndian.Uint64(frame[16:24])
+	if raw > 1<<62 {
+		return uuid.Nil, 0, nil, errors.New("output offset out of range")
+	}
+	return runID, int64(raw), frame[OutputHeaderSize:], nil
+}
+
+var (
+	stepKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+	repoPattern    = regexp.MustCompile(`^(git@github\.com:|https://github\.com/)([A-Za-z0-9][A-Za-z0-9._-]*)/([A-Za-z0-9._-]+?)(\.git)?$`)
+	branchPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
+	modelPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`)
+)
+
+// Repository is a parsed repository URL.
+type Repository struct {
+	Owner string
+	Name  string
+}
+
+// Key is a name for the repository that is safe as a directory name.
+func (r Repository) Key() string {
+	return strings.ToLower(r.Owner) + "__" + strings.ToLower(r.Name)
+}
+
+// Slug is owner/name.
+func (r Repository) Slug() string { return r.Owner + "/" + r.Name }
+
+// ParseRepository checks a repository URL against the pattern of the contract.
+func ParseRepository(raw string) (Repository, error) {
+	if len(raw) > 300 {
+		return Repository{}, errors.New("repository URL is longer than 300 characters")
+	}
+	m := repoPattern.FindStringSubmatch(raw)
+	if m == nil {
+		return Repository{}, errors.New("repository URL is not a GitHub repository in the SSH or HTTPS form")
+	}
+	repo := Repository{Owner: m[2], Name: m[3]}
+	if onlyDots(repo.Owner) || onlyDots(repo.Name) {
+		return Repository{}, errors.New("repository URL has an invalid name")
+	}
+	return repo, nil
+}
+
+func onlyDots(s string) bool { return strings.Trim(s, ".") == "" }
+
+// Validate checks a start frame. Its values end up in paths and command lines.
+func (s *Start) Validate() error {
+	var errs []error
+	if s.RunID == uuid.Nil || s.SessionID == uuid.Nil || s.TaskID == uuid.Nil {
+		errs = append(errs, errors.New("run_id, session_id and task_id are required"))
+	}
+	if s.TaskNumber < 1 || s.TaskNumber > 1<<40 {
+		errs = append(errs, errors.New("task_number out of range"))
+	}
+	if !stepKeyPattern.MatchString(s.StepKey) {
+		errs = append(errs, errors.New("step_key does not match the pattern"))
+	}
+	if _, err := ParseRepository(s.RepositoryURL); err != nil {
+		errs = append(errs, err)
+	}
+	if !ValidBranch(s.DefaultBranch) {
+		errs = append(errs, errors.New("default_branch is not a valid branch name"))
+	}
+	if !modelPattern.MatchString(s.Model) {
+		errs = append(errs, errors.New("model does not match the pattern"))
+	}
+	if len(s.Arguments) > 20 {
+		errs = append(errs, errors.New("more than 20 arguments"))
+	}
+	for _, a := range s.Arguments {
+		if len(a) > 200 || strings.ContainsRune(a, 0) {
+			errs = append(errs, errors.New("an argument is too long or holds a NUL byte"))
+			break
+		}
+	}
+	if len(s.Brief) > 1<<20 || strings.ContainsRune(s.Brief, 0) {
+		errs = append(errs, errors.New("brief is too long or holds a NUL byte"))
+	}
+	if s.TimeoutSecs < 1 || s.TimeoutSecs > 7*24*3600 {
+		errs = append(errs, errors.New("timeout_seconds out of range"))
+	}
+	if s.Cols < 1 || s.Cols > 1000 || s.Rows < 1 || s.Rows > 1000 {
+		errs = append(errs, errors.New("cols or rows out of range"))
+	}
+	if !s.AgentType.Valid() {
+		errs = append(errs, fmt.Errorf("unknown agent type %q", s.AgentType))
+	}
+	return errors.Join(errs...)
+}
+
+// ValidBranch reports whether a name is safe as a branch name in a command line and a ref.
+func ValidBranch(name string) bool {
+	if !branchPattern.MatchString(name) {
+		return false
+	}
+	if strings.Contains(name, "..") || strings.Contains(name, "//") || strings.HasSuffix(name, "/") ||
+		strings.HasSuffix(name, ".") || strings.HasSuffix(name, ".lock") || strings.Contains(name, "/.") {
+		return false
+	}
+	return true
+}
+
+// Validate checks a cleanup frame.
+func (c *Cleanup) Validate() error {
+	if c.TaskID == uuid.Nil {
+		return errors.New("task_id is required")
+	}
+	if c.TaskNumber < 1 || c.TaskNumber > 1<<40 {
+		return errors.New("task_number out of range")
+	}
+	return nil
+}
