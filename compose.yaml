@@ -165,6 +165,30 @@ services:
       timeout: 5s
       retries: 10
 
+  landing:
+    profiles: [app]
+    image: windkraft-landing:local
+    build:
+      context: .
+      dockerfile: build/landing/Containerfile
+      args:
+        VERSION: ${VERSION:-dev}
+        REVISION: ${REVISION:-unknown}
+        # The addresses on the page are build-time settings. Locally they name the published ports.
+        LANDING_URL: http://localhost:${LANDING_PORT:-3200}
+        DOCS_URL: http://localhost:${DOCS_PORT:-3100}
+    environment:
+      WINDKRAFT_APP_LISTEN_ADDR: ":3000"
+      WINDKRAFT_APP_LOG_LEVEL: info
+    read_only: true
+    ports:
+      - "127.0.0.1:${LANDING_PORT:-3200}:3000"
+    healthcheck:
+      test: ["CMD", "/static", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes:
   postgres-data:
   server-data:

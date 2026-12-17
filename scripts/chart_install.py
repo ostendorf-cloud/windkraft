@@ -33,7 +33,12 @@ NAMESPACE = "windkraft"
 RELEASE = "windkraft"
 # Compose builds these. The engines name them differently (Podman adds localhost/), so the
 # check tags each one as localhost/<name>:local and loads that name into the cluster.
-BUILT_IMAGES = ("windkraft-api:local", "windkraft-app:local", "windkraft-docs:local")
+BUILT_IMAGES = (
+    "windkraft-api:local",
+    "windkraft-app:local",
+    "windkraft-docs:local",
+    "windkraft-landing:local",
+)
 POSTGRES_IMAGE = "windkraft-ci-postgres:local"
 IMAGES = tuple(f"localhost/{name}" for name in (*BUILT_IMAGES, POSTGRES_IMAGE))
 # The image of the database fixture, as in compose.yaml. The check tags it with the name
@@ -90,6 +95,10 @@ def install_arguments() -> list[str]:
         "docs.imageRepository": "localhost/windkraft-docs",
         "docs.imageTag": "local",
         "docs.imagePullPolicy": "Never",
+        "landing.enabled": "true",
+        "landing.imageRepository": "localhost/windkraft-landing",
+        "landing.imageTag": "local",
+        "landing.imagePullPolicy": "Never",
         "api.publicUrl": "https://api.example.test",
         "api.allowedOrigins": "{https://app.example.test}",
         "api.allowedHosts": "{api.example.test}",

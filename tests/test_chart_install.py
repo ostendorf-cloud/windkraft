@@ -62,7 +62,9 @@ class InstallArgumentsTest(unittest.TestCase):
         self.assertIn("app.imageRepository=localhost/windkraft-app", joined)
         self.assertIn("docs.enabled=true", joined)
         self.assertIn("docs.imageRepository=localhost/windkraft-docs", joined)
-        self.assertEqual(joined.count("imagePullPolicy=Never"), 3)
+        self.assertIn("landing.enabled=true", joined)
+        self.assertIn("landing.imageRepository=localhost/windkraft-landing", joined)
+        self.assertEqual(joined.count("imagePullPolicy=Never"), 4)
 
 
 class RunInstallTest(unittest.TestCase):
@@ -81,7 +83,7 @@ class RunInstallTest(unittest.TestCase):
         flat = [" ".join(c) for c in run.commands]
         loads = [i for i, c in enumerate(flat) if "kind load image-archive" in c]
         install = next(i for i, c in enumerate(flat) if c.startswith("helm install"))
-        self.assertEqual(len(loads), 4)
+        self.assertEqual(len(loads), 5)
         self.assertTrue(all(i < install for i in loads))
 
     def test_a_failed_step_prints_diagnostics_and_still_deletes_the_cluster(self) -> None:

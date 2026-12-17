@@ -23,6 +23,14 @@ tests:
       - equal: { path: 'spec.containers[1].args', value: ["healthcheck"] }
       - contains: { path: 'spec.containers[1].env', content: { name: WINDKRAFT_APP_LISTEN_ADDR, value: "wk-windkraft-app:3000" } }
 
+  - it: checks the landing page too when it is on
+    set:
+      landing.enabled: true
+    asserts:
+      - equal: { path: 'spec.containers[2].name', value: landing }
+      - equal: { path: 'spec.containers[2].args', value: ["healthcheck"] }
+      - contains: { path: 'spec.containers[2].env', content: { name: WINDKRAFT_APP_LISTEN_ADDR, value: "wk-windkraft-landing:3000" } }
+
   - it: tries again while a Service starts to route
     asserts:
       - equal: { path: spec.restartPolicy, value: OnFailure }

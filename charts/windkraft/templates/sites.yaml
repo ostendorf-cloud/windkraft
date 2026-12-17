@@ -3,7 +3,7 @@ The static site components: the file server of the app image in the mode `site`,
 Deployment each. They share the named templates of `_site.tpl`. To add a site component, add its block of values
 with the keys of `docs`, its schema entry and its name to this list and to `windkraft.site.enabled`.
 */}}
-{{- range $component := list "docs" }}
+{{- range $component := list "docs" "landing" }}
 {{- $values := index $.Values $component }}
 {{- if $values.enabled }}
 {{- $ctx := dict "root" $ "component" $component "values" $values }}

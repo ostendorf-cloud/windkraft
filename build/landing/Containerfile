@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: Elastic-2.0
+
+# The Node and pnpm versions match mise.toml.
+FROM node:26.15.0-alpine3.25@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS site
+
+RUN npm install --global pnpm@12.29.0
+
+WORKDIR /src
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
+COPY apps/app/package.json apps/app/package.json
+COPY apps/docs/package.json apps/docs/package.json
+COPY apps/landing/package.json apps/landing/package.json
+COPY packages/api-client/package.json packages/api-client/package.json
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter @windkraft/landing...
+
+COPY apps/landing ./apps/landing
+# The addresses on the page are build-time settings: the public address of the site, and where the
+# links to the documentation and the source point. The defaults are the public ones.
+# Canonical links, hreflang, the sitemap and robots.txt carry the address of the site.
+ARG LANDING_URL=https://windkraft.dev
+ARG DOCS_URL=https://docs.windkraft.dev
+ARG REPOSITORY_URL=https://github.com/ostendorf-cloud/windkraft
+ENV WINDKRAFT_LANDING_URL=${LANDING_URL} \
+    WINDKRAFT_DOCS_URL=${DOCS_URL} \
+    WINDKRAFT_REPOSITORY_URL=${REPOSITORY_URL}
+# The result is in apps/landing/.output/public.
+RUN pnpm --filter @windkraft/landing exec nuxt generate
+
+# The Go version matches mise.toml.
+FROM golang:1.27.5-alpine3.25@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS server
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+
+COPY cmd ./cmd
+COPY internal ./internal
+ARG VERSION=dev
+ARG REVISION=unknown
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath \
+    -ldflags="-s -w -X main.version=${VERSION} -X main.revision=${REVISION}" \
+    -o /out/static ./cmd/static
+
+FROM scratch
+
+ARG VERSION=dev
+ARG REVISION=unknown
+
+LABEL org.opencontainers.image.title="windkraft landing page" \
+      org.opencontainers.image.description="The windkraft landing page and its file server" \
+      org.opencontainers.image.source="https://github.com/ostendorf-cloud/windkraft" \
+      org.opencontainers.image.licenses="Elastic-2.0" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+
+COPY --from=server /out/static /static
+COPY --from=site /src/apps/landing/.output/public /public
+
+ENV WINDKRAFT_APP_MODE=site \
+    WINDKRAFT_APP_DIR=/public \
+    WINDKRAFT_APP_LISTEN_ADDR=:3000
+
+USER 65532:65532
+EXPOSE 3000 9091
+ENTRYPOINT ["/static"]
+CMD ["serve"]

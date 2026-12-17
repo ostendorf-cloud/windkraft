@@ -49,7 +49,7 @@ CHART_FILE = ROOT / "charts" / "windkraft" / "Chart.yaml"
 REGISTRY = "ghcr.io"
 IMAGE_PLATFORMS = ("linux/amd64", "linux/arm64")
 RUNNER_PLATFORMS = (("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64"))
-IMAGES = ("api", "app", "docs")
+IMAGES = ("api", "app", "docs", "landing")
 WORKFLOW = "release"
 # The scanner of the build writes one SBOM attestation per platform into the image index. The
 # signature of the index covers them. The scanner is pinned like every other image.

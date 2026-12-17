@@ -11,8 +11,16 @@ Documentation: no host is set. Route a host to the Service {{ include "windkraft
 {{- end }}
 {{- end }}
 
+{{- if .Values.landing.enabled }}
+{{- if .Values.landing.ingressHost }}
+Landing page: https://{{ .Values.landing.ingressHost }}
+{{- else }}
+Landing page: no host is set. Route a host to the Service {{ include "windkraft.componentName" (dict "root" . "component" "landing") }} yourself.
+{{- end }}
+{{- end }}
+
 Wait for the deployments:
-  kubectl --namespace {{ .Release.Namespace }} rollout status deployment/{{ include "windkraft.componentName" (dict "root" . "component" "api") }} deployment/{{ include "windkraft.componentName" (dict "root" . "component" "app") }}{{ if .Values.docs.enabled }} deployment/{{ include "windkraft.componentName" (dict "root" . "component" "docs") }}{{ end }}
+  kubectl --namespace {{ .Release.Namespace }} rollout status deployment/{{ include "windkraft.componentName" (dict "root" . "component" "api") }} deployment/{{ include "windkraft.componentName" (dict "root" . "component" "app") }}{{ if .Values.docs.enabled }} deployment/{{ include "windkraft.componentName" (dict "root" . "component" "docs") }}{{ end }}{{ if .Values.landing.enabled }} deployment/{{ include "windkraft.componentName" (dict "root" . "component" "landing") }}{{ end }}
 
 Check the Services from inside the cluster:
   helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}
