@@ -35,40 +35,7 @@ export function usePush() {
     }
   }
 
-  async function browserSubscription(): Promise<PushSubscription | null> {
-    try {
-      const existing = await navigator.serviceWorker.getRegistration('/sw.js')
-      return (await existing?.pushManager.getSubscription()) ?? null
-    } catch {
-      return null
-    }
-  }
-
-  /**
-   * Removes the subscription of this device on the server and in the browser. Every step goes on when the
-   * one before failed, so that a device never keeps a subscription it cannot reach. Returns whether the
-   * server was reached, or had nothing to remove.
-   */
-  async function forget(): Promise<boolean> {
-    let removed = true
-    const stored = readStored(localStorage)
-    if (stored) {
-      try {
-        await $api.DELETE('/push/subscriptions/{push_subscription_id}', {
-          params: { path: { push_subscription_id: stored.id } },
-        })
-      } catch {
-        removed = false
-      }
-    }
-    writeStored(localStorage, null)
-    try {
-      await (await browserSubscription())?.unsubscribe()
-    } catch {
-      // The browser keeps it until the next try. The server no longer sends to it.
-    }
-    return removed
-  }
+  const forget = () => forgetSubscription($api, localStorage)
 
   /** Reads what the browser and the API say. Call it when the setting shows. */
   async function refresh() {
@@ -78,7 +45,7 @@ export function usePush() {
       return
     }
     key = await loadKey()
-    let subscribed = (await browserSubscription()) != null
+    let subscribed = (await browserSubscription()) !== null
     // A subscription of another person on this device does not count and is removed.
     if (subscribed && isForeign(readStored(localStorage), session.user?.id)) {
       await forget()
