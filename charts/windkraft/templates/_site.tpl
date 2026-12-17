@@ -61,6 +61,19 @@ spec:
               value: ":3000"
             - name: WINDKRAFT_APP_METRICS_LISTEN_ADDR
               value: ":9091"
+            {{- with include "windkraft.legalEnv" .root }}
+            {{- . | nindent 12 }}
+            {{- end }}
+            {{- if eq .component "landing" }}
+            {{- with default (include "windkraft.docsUrl" .root) $values.docsUrl }}
+            - name: WINDKRAFT_APP_DOCS_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with $values.repositoryUrl }}
+            - name: WINDKRAFT_APP_REPOSITORY_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
             - name: WINDKRAFT_APP_BEHIND_TLS_PROXY
               value: {{ $values.behindTlsProxy | quote }}
             - name: WINDKRAFT_APP_LOG_LEVEL

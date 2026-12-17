@@ -99,6 +99,21 @@ app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 {{- end -}}
 {{- end }}
 
+{{/*
+The links to the imprint and the privacy policy for the file server of the app, the documentation and the
+landing page. A value that is empty gives no variable, so the page shows no link.
+*/}}
+{{- define "windkraft.legalEnv" -}}
+{{- with .Values.legal.imprintUrl }}
+- name: WINDKRAFT_APP_IMPRINT_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.legal.privacyUrl }}
+- name: WINDKRAFT_APP_PRIVACY_URL
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+
 {{/* The database environment variable, shared by the server and the migration. */}}
 {{- define "windkraft.databaseEnv" -}}
 - name: WINDKRAFT_DATABASE_URL
