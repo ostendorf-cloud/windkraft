@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	apiBasePath        = "/api/v1"
+	apiBasePath        = "/v1"
 	readHeaderTimeout  = 10 * time.Second
 	idleTimeout        = 2 * time.Minute
 	readyTimeout       = 2 * time.Second
@@ -30,7 +30,7 @@ const (
 var routePattern = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /[^\s]*$`)
 
 // Route is a handler mounted by hand under a method and path pattern, for
-// example "GET /api/v1/runner/connect".
+// example "GET /v1/runner/connect".
 type Route struct {
 	Pattern string
 	Handler http.Handler
@@ -56,7 +56,7 @@ type Options struct {
 	// Lifecycle tells the handlers about the shutdown. The default never ends.
 	Lifecycle *Lifecycle
 	// Sessions authenticates the session cookie of every route under
-	// /api/v1 except the login routes and the runner connection. Required.
+	// /v1 except the login routes and the runner connection. Required.
 	Sessions SessionAuthenticator
 	// RunnerAuth checks the bearer token of the runner connection. Without it a
 	// mounted runner connection answers 401 to every request.
@@ -68,14 +68,14 @@ type Options struct {
 	// the client, for the limit of the login routes. Empty uses the address
 	// of the connection.
 	ClientIPHeader string
-	// Events serves the stream of events at /api/v1/events. Without a bus the
+	// Events serves the stream of events at /v1/events. Without a bus the
 	// route is not mounted.
 	Events events.Bus
 	// EventsKeepAlive is how often the stream sends a comment line. The
 	// default is 20 seconds.
 	EventsKeepAlive time.Duration
 	// Routes are handlers the router mounts by hand, for the websockets and
-	// streams the contract generates no code for. A route under /api/v1 needs a
+	// streams the contract generates no code for. A route under /v1 needs a
 	// session like any other, except the runner connection, which has its own
 	// check (RunnerAuth).
 	Routes []Route
@@ -114,7 +114,7 @@ func New(opts Options) (http.Handler, error) {
 
 	for _, rt := range opts.Routes {
 		if !routePattern.MatchString(rt.Pattern) || rt.Handler == nil {
-			return nil, fmt.Errorf("httpserver: route %q needs a handler and a pattern like \"GET /api/v1/path\"", rt.Pattern)
+			return nil, fmt.Errorf("httpserver: route %q needs a handler and a pattern like \"GET /v1/path\"", rt.Pattern)
 		}
 	}
 

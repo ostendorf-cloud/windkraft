@@ -87,17 +87,17 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
       return
     }
     const answer = (body: unknown, status = 200) => route.fulfill({ ...json(body, status), headers })
-    if (path === '/api/v1/me')
+    if (path === '/v1/me')
       return answer({
         id: id(1),
         github_login: 'octocat',
         name: 'Mona Lisa',
         avatar_url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=',
       })
-    if (path === '/api/v1/projects') return answer({ items: [project], next_cursor: null })
-    if (path === '/api/v1/sessions') return answer({ items: [session], next_cursor: null })
-    if (path === `/api/v1/sessions/${session.id}`) return answer(session)
-    if (path === `/api/v1/runs/${run.id}/recording`) {
+    if (path === '/v1/projects') return answer({ items: [project], next_cursor: null })
+    if (path === '/v1/sessions') return answer({ items: [session], next_cursor: null })
+    if (path === `/v1/sessions/${session.id}`) return answer(session)
+    if (path === `/v1/runs/${run.id}/recording`) {
       await route.fulfill({
         status: 200,
         contentType: 'application/octet-stream',
@@ -106,7 +106,7 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
       })
       return
     }
-    if (path === '/api/v1/tasks' && request.method() === 'POST')
+    if (path === '/v1/tasks' && request.method() === 'POST')
       return answer(
         {
           id: id(106),
@@ -129,7 +129,7 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
         201,
       )
     return answer({ type: 'about:blank', title: 'internal_error', status: 500, code: 'internal_error' }, 500)
-    if (path === '/api/v1/events') {
+    if (path === '/v1/events') {
       await route.fulfill({ status: 200, contentType: 'text/event-stream', headers, body: ': ready\n\n' })
       return
     }
@@ -138,7 +138,7 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
     return answer({ items: [], next_cursor: null })
   })
   // The terminal connects with a websocket. The page answers one frame and the end of the run.
-  await page.routeWebSocket(/\/api\/v1\/runs\/[^/]+\/terminal/, (socket) => {
+  await page.routeWebSocket(/\/v1\/runs\/[^/]+\/terminal/, (socket) => {
     socket.send(Buffer.from(recording))
     socket.send(JSON.stringify({ type: 'end' }))
   })

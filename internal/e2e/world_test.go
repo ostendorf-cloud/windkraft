@@ -268,7 +268,7 @@ func (w *world) stopServer() {
 	}
 }
 
-func (w *world) base() string { return "http://" + w.addr + "/api/v1" }
+func (w *world) base() string { return "http://" + w.addr + "/v1" }
 
 // do sends a request as the signed-in user.
 func (w *world) do(method, path string, body any) (int, []byte) {
@@ -339,7 +339,7 @@ func (w *world) startRunner(token string) {
 		w.t.Fatal(err)
 	}
 	r := runner.New(runner.Options{
-		ConnectURL: "ws://" + w.addr + "/api/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
+		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: w.fakeBin}},
 		Checker: &checks.Checker{
 			Exec: checks.OSExec(w.t.TempDir()),

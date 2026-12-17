@@ -140,8 +140,8 @@ func New(o Options) (*App, error) {
 		RunnerAuth:     hub,
 		ClientIPHeader: cfg.Auth.ClientIPHeader,
 		Routes: []httpserver.Route{
-			{Pattern: "GET /api/v1/runner/connect", Handler: hub.ServeConnect()},
-			{Pattern: "GET /api/v1/runs/{run_id}/terminal", Handler: runHandlers.ServeTerminal()},
+			{Pattern: "GET /v1/runner/connect", Handler: hub.ServeConnect()},
+			{Pattern: "GET /v1/runs/{run_id}/terminal", Handler: runHandlers.ServeTerminal()},
 		},
 	})
 	if err != nil {

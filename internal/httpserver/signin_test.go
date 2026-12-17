@@ -34,7 +34,7 @@ import (
 const (
 	webOrigin    = "http://localhost:3000"
 	publicAPI    = "https://api.example.com"
-	callbackPath = "/api/v1/auth/github/callback"
+	callbackPath = "/v1/auth/github/callback"
 	clientSecret = "very-secret-client-secret"
 	clientID     = "windkraft-test"
 )
@@ -250,7 +250,7 @@ func (e *signInEnv) newBrowser() *browser {
 // start opens the sign-in and returns the answer and the authorize URL.
 func (e *signInEnv) start(b *browser, returnTo string) (*reply, *url.URL) {
 	e.t.Helper()
-	target := "/api/v1/auth/github/login"
+	target := "/v1/auth/github/login"
 	if returnTo != "" {
 		target += "?return_to=" + url.QueryEscape(returnTo)
 	}
@@ -307,7 +307,7 @@ func (e *signInEnv) count(query string, args ...any) int {
 
 func (e *signInEnv) me(b *browser) *reply {
 	e.t.Helper()
-	return b.do(http.MethodGet, "/api/v1/me", nil)
+	return b.do(http.MethodGet, "/v1/me", nil)
 }
 
 func location(t *testing.T, resp *reply) string {
@@ -720,7 +720,7 @@ func TestSignIn(t *testing.T) {
 		b := e.newBrowser()
 		_, authorize := e.start(b, "")
 		state := authorize.Query().Get("state")
-		cb := e.srv.URL + "/api/v1/auth/github/callback?error=access_denied&state=" + url.QueryEscape(state)
+		cb := e.srv.URL + "/v1/auth/github/callback?error=access_denied&state=" + url.QueryEscape(state)
 		if got, want := location(t, b.do(http.MethodGet, cb, nil)), webOrigin+"/?error=unauthenticated"; got != want {
 			t.Errorf("Location = %q, want %q", got, want)
 		}
@@ -767,12 +767,12 @@ func TestSignIn(t *testing.T) {
 	t.Run("odd paths do not get around the session check", func(t *testing.T) {
 		e := newSignInEnv(t, pool, envOptions{})
 		b := e.newBrowser()
-		if got := b.do(http.MethodHead, "/api/v1/me", nil).StatusCode; got != http.StatusUnauthorized {
+		if got := b.do(http.MethodHead, "/v1/me", nil).StatusCode; got != http.StatusUnauthorized {
 			t.Errorf("HEAD /me = %d, want 401", got)
 		}
 		for _, p := range []string{
-			"/api/v1/me/", "/api/v1%2Fme", "/api/v1/%2e%2e/api/v1/me", "/api/v1/auth/../me",
-			"/api/v1/./me", "/api/v1//me", "/api/v1/auth/github/login/", "/api/v1/ME", "/api/v1/projects%2F",
+			"/v1/me/", "/v1%2Fme", "/v1/%2e%2e/v1/me", "/v1/auth/../me",
+			"/v1/./me", "/v1//me", "/v1/auth/github/login/", "/v1/ME", "/v1/projects%2F",
 		} {
 			resp := b.do(http.MethodGet, p, nil)
 			if resp.StatusCode == http.StatusOK || strings.Contains(resp.Body, "github_login") {
@@ -789,7 +789,7 @@ func TestSignIn(t *testing.T) {
 		}
 		// The same with a session: the odd paths still reach nothing.
 		location(t, e.signIn(b, ""))
-		for _, p := range []string{"/api/v1/me/", "/api/v1%2Fme"} {
+		for _, p := range []string{"/v1/me/", "/v1%2Fme"} {
 			if resp := b.do(http.MethodGet, p, nil); resp.StatusCode == http.StatusOK {
 				t.Errorf("GET %s with a session = 200", p)
 			}
@@ -799,14 +799,14 @@ func TestSignIn(t *testing.T) {
 	t.Run("a preflight from an allowed origin needs no cookie", func(t *testing.T) {
 		e := newSignInEnv(t, pool, envOptions{})
 		b := e.newBrowser()
-		resp := b.do(http.MethodOptions, "/api/v1/auth/logout", map[string]string{
+		resp := b.do(http.MethodOptions, "/v1/auth/logout", map[string]string{
 			"Origin": webOrigin, "Access-Control-Request-Method": "POST",
 		})
 		if resp.StatusCode != http.StatusNoContent || resp.Header.Get("Access-Control-Allow-Origin") != webOrigin ||
 			resp.Header.Get("Access-Control-Allow-Credentials") != "true" {
 			t.Errorf("preflight = %d %v", resp.StatusCode, resp.Header)
 		}
-		resp = b.do(http.MethodOptions, "/api/v1/auth/logout", map[string]string{
+		resp = b.do(http.MethodOptions, "/v1/auth/logout", map[string]string{
 			"Origin": "https://evil.example", "Access-Control-Request-Method": "POST",
 		})
 		if resp.Header.Get("Access-Control-Allow-Origin") != "" {
@@ -1010,7 +1010,7 @@ func TestSignIn(t *testing.T) {
 		token := b.cookie("__Host-session").Value
 
 		// A foreign origin is refused, also with a session.
-		resp := b.do(http.MethodPost, "/api/v1/auth/logout", map[string]string{"Origin": "https://evil.example"})
+		resp := b.do(http.MethodPost, "/v1/auth/logout", map[string]string{"Origin": "https://evil.example"})
 		if resp.StatusCode != http.StatusForbidden {
 			t.Errorf("foreign origin: status = %d, want 403", resp.StatusCode)
 		}
@@ -1018,7 +1018,7 @@ func TestSignIn(t *testing.T) {
 			t.Fatalf("the session ended without a logout: me = %d", got)
 		}
 
-		resp = b.do(http.MethodPost, "/api/v1/auth/logout", map[string]string{"Origin": webOrigin})
+		resp = b.do(http.MethodPost, "/v1/auth/logout", map[string]string{"Origin": webOrigin})
 		if resp.StatusCode != http.StatusNoContent {
 			t.Fatalf("logout = %d", resp.StatusCode)
 		}
@@ -1041,7 +1041,7 @@ func TestSignIn(t *testing.T) {
 			t.Errorf("after logout: me = %d, want 401", got)
 		}
 		// Logout without a session is not allowed either.
-		resp = b.do(http.MethodPost, "/api/v1/auth/logout", map[string]string{"Origin": webOrigin})
+		resp = b.do(http.MethodPost, "/v1/auth/logout", map[string]string{"Origin": webOrigin})
 		if resp.StatusCode != http.StatusUnauthorized {
 			t.Errorf("logout without session = %d, want 401", resp.StatusCode)
 		}
@@ -1073,15 +1073,15 @@ func TestSignIn(t *testing.T) {
 			return b.do(http.MethodGet, path, map[string]string{"X-Real-Ip": ip})
 		}
 		for i := range 30 {
-			path := "/api/v1/auth/github/login"
+			path := "/v1/auth/github/login"
 			if i%2 == 1 {
-				path = "/api/v1/auth/github/callback" // Both routes count into one limit.
+				path = "/v1/auth/github/callback" // Both routes count into one limit.
 			}
 			if got := from("203.0.113.7", path).StatusCode; got != http.StatusFound {
 				t.Fatalf("request %d = %d, want 302", i+1, got)
 			}
 		}
-		resp := from("203.0.113.7", "/api/v1/auth/github/login")
+		resp := from("203.0.113.7", "/v1/auth/github/login")
 		if resp.StatusCode != http.StatusTooManyRequests {
 			t.Fatalf("request 31 = %d, want 429", resp.StatusCode)
 		}
@@ -1091,16 +1091,16 @@ func TestSignIn(t *testing.T) {
 		if resp.Header.Get("Retry-After") == "" {
 			t.Error("no Retry-After header")
 		}
-		if got := from("203.0.113.8", "/api/v1/auth/github/login").StatusCode; got != http.StatusFound {
+		if got := from("203.0.113.8", "/v1/auth/github/login").StatusCode; got != http.StatusFound {
 			t.Errorf("another address = %d, want 302", got)
 		}
 		// Other routes do not count.
 		b := e.newBrowser()
-		if got := b.do(http.MethodGet, "/api/v1/me", map[string]string{"X-Real-Ip": "203.0.113.7"}).StatusCode; got != http.StatusUnauthorized {
+		if got := b.do(http.MethodGet, "/v1/me", map[string]string{"X-Real-Ip": "203.0.113.7"}).StatusCode; got != http.StatusUnauthorized {
 			t.Errorf("me from the limited address = %d, want 401", got)
 		}
 		e.clock.Advance(61 * time.Second)
-		if got := from("203.0.113.7", "/api/v1/auth/github/login").StatusCode; got != http.StatusFound {
+		if got := from("203.0.113.7", "/v1/auth/github/login").StatusCode; got != http.StatusFound {
 			t.Errorf("after the window = %d, want 302", got)
 		}
 	})
@@ -1109,7 +1109,7 @@ func TestSignIn(t *testing.T) {
 		e := newSignInEnv(t, pool, envOptions{ipHeader: "X-Forwarded-For"})
 		var last int
 		for i := range 31 {
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.srv.URL+"/api/v1/auth/github/login", nil)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.srv.URL+"/v1/auth/github/login", nil)
 			if err != nil {
 				t.Fatalf("request: %v", err)
 			}
@@ -1133,7 +1133,7 @@ func TestSignIn(t *testing.T) {
 		b := e.newBrowser()
 		var last int
 		for i := range 31 {
-			last = b.do(http.MethodGet, "/api/v1/auth/github/login", map[string]string{"X-Forwarded-For": "198.51.100." + string(rune('0'+i%10))}).StatusCode
+			last = b.do(http.MethodGet, "/v1/auth/github/login", map[string]string{"X-Forwarded-For": "198.51.100." + string(rune('0'+i%10))}).StatusCode
 		}
 		if last != http.StatusTooManyRequests {
 			t.Errorf("request 31 = %d, want 429", last)
@@ -1173,7 +1173,7 @@ func TestSignIn(t *testing.T) {
 		e.stub.SetUser(githubstub.User{ID: 9, Login: "mallory"})
 		record(e.signIn(e.newBrowser(), ""))
 
-		record(e.newBrowser().do(http.MethodGet, "/api/v1/auth/github/callback?code=abc&state=def", nil))
+		record(e.newBrowser().do(http.MethodGet, "/v1/auth/github/callback?code=abc&state=def", nil))
 
 		logs := e.logs.String()
 		if !strings.Contains(logs, "sign-in failed") {

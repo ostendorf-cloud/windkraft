@@ -88,7 +88,7 @@ func (h *Handlers) pollEnd(ctx context.Context, runID uuid.UUID) {
 const endFrame = `{"type":"end"}`
 
 // ServeTerminal answers the read-only terminal websocket of a run. The router
-// mounts it for GET /api/v1/runs/{run_id}/terminal behind the session check and
+// mounts it for GET /v1/runs/{run_id}/terminal behind the session check and
 // the Origin rule.
 func (h *Handlers) ServeTerminal() http.Handler {
 	return http.HandlerFunc(h.serveTerminal)

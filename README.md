@@ -46,7 +46,7 @@ task dev:docs      # the documentation on http://localhost:3100
 task dev:landing   # the landing page on http://localhost:3200
 ```
 
-The API listens on `http://localhost:8080`. Sign in locally at `http://localhost:8080/api/v1/auth/github/login`: a stand-in for GitHub approves you as `octocat`. For real GitHub see [Sign in with GitHub](docs/02.guides/1.sign-in-with-github.md). Set `COMPOSE="docker compose"` when you use Docker. All settings are in [the configuration reference](docs/04.reference/1.server-configuration.md).
+The API listens on `http://localhost:8080`. Sign in locally at `http://localhost:8080/v1/auth/github/login`: a stand-in for GitHub approves you as `octocat`. For real GitHub see [Sign in with GitHub](docs/02.guides/1.sign-in-with-github.md). Set `COMPOSE="docker compose"` when you use Docker. All settings are in [the configuration reference](docs/04.reference/1.server-configuration.md).
 
 ### A first real run on one machine
 

@@ -27,7 +27,7 @@ func TestRequestValidation(t *testing.T) {
 		want   []gen.FieldError
 	}{
 		{
-			name: "missing required fields", method: http.MethodPost, target: "/api/v1/projects", body: `{}`,
+			name: "missing required fields", method: http.MethodPost, target: "/v1/projects", body: `{}`,
 			want: []gen.FieldError{
 				{Field: "name", Code: gen.Required},
 				{Field: "repository_url", Code: gen.Required},
@@ -35,39 +35,39 @@ func TestRequestValidation(t *testing.T) {
 			},
 		},
 		{
-			name: "too long", method: http.MethodPost, target: "/api/v1/projects",
+			name: "too long", method: http.MethodPost, target: "/v1/projects",
 			body: `{"name":"` + strings.Repeat("a", 101) + `","repository_url":"https://github.com/example/repo","workflow_id":"0190a000-0000-7000-8000-000000000000"}`,
 			want: []gen.FieldError{{Field: "name", Code: gen.TooLong}},
 		},
 		{
-			name: "too short", method: http.MethodPost, target: "/api/v1/projects",
+			name: "too short", method: http.MethodPost, target: "/v1/projects",
 			body: `{"name":"","repository_url":"https://github.com/example/repo","workflow_id":"0190a000-0000-7000-8000-000000000000"}`,
 			want: []gen.FieldError{{Field: "name", Code: gen.TooShort}},
 		},
 		{
-			name: "wrong type", method: http.MethodPost, target: "/api/v1/projects",
+			name: "wrong type", method: http.MethodPost, target: "/v1/projects",
 			body: `{"name":5,"repository_url":"https://github.com/example/repo","workflow_id":"0190a000-0000-7000-8000-000000000000"}`,
 			want: []gen.FieldError{{Field: "name", Code: gen.InvalidFormat}},
 		},
 		{
-			name: "bad format in a nested array", method: http.MethodPost, target: "/api/v1/projects",
+			name: "bad format in a nested array", method: http.MethodPost, target: "/v1/projects",
 			body: `{"name":"x","repository_url":"https://github.com/example/repo","workflow_id":"0190a000-0000-7000-8000-000000000000","runner_ids":["not-a-uuid"]}`,
 			want: []gen.FieldError{{Field: "runner_ids[0]", Code: gen.InvalidFormat}},
 		},
 		{
-			name: "query out of range", method: http.MethodGet, target: "/api/v1/tasks?limit=0",
+			name: "query out of range", method: http.MethodGet, target: "/v1/tasks?limit=0",
 			want: []gen.FieldError{{Field: "limit", Code: gen.OutOfRange}},
 		},
 		{
-			name: "query not a number", method: http.MethodGet, target: "/api/v1/tasks?limit=abc",
+			name: "query not a number", method: http.MethodGet, target: "/v1/tasks?limit=abc",
 			want: []gen.FieldError{{Field: "limit", Code: gen.InvalidFormat}},
 		},
 		{
-			name: "path not a uuid", method: http.MethodGet, target: "/api/v1/projects/nope",
+			name: "path not a uuid", method: http.MethodGet, target: "/v1/projects/nope",
 			want: []gen.FieldError{{Field: "project_id", Code: gen.InvalidFormat}},
 		},
 		{
-			name: "missing body", method: http.MethodPost, target: "/api/v1/projects",
+			name: "missing body", method: http.MethodPost, target: "/v1/projects",
 			want: []gen.FieldError{{Field: "body", Code: gen.Required}},
 		},
 	}
@@ -102,7 +102,7 @@ func TestValidationAnswerHasNoLibraryText(t *testing.T) {
 	header := map[string]string{"Origin": testOrigin, "Content-Type": "application/json"}
 
 	for _, body := range []string{`{"name":`, `not json`, `[1,2]`, `{"name":"x","extra":{"a":[}`} {
-		resp := do(h, http.MethodPost, "/api/v1/projects", strings.NewReader(body), header)
+		resp := do(h, http.MethodPost, "/v1/projects", strings.NewReader(body), header)
 		if resp.Code != http.StatusBadRequest {
 			t.Fatalf("body %q: status = %d", body, resp.Code)
 		}
@@ -123,7 +123,7 @@ func TestValidRequestPasses(t *testing.T) {
 	t.Parallel()
 	h, _, _ := newTestHandler(t, nil)
 
-	resp := do(h, http.MethodPost, "/api/v1/projects", strings.NewReader(validProject),
+	resp := do(h, http.MethodPost, "/v1/projects", strings.NewReader(validProject),
 		map[string]string{"Origin": testOrigin, "Content-Type": "application/json"})
 	if resp.Code != http.StatusNotImplemented {
 		t.Errorf("status = %d, want 501: %s", resp.Code, resp.Body.String())
@@ -140,11 +140,11 @@ func TestValidationAppliesToEveryServedRequest(t *testing.T) {
 		target string
 		want   int
 	}{
-		{"HEAD is checked like GET", http.MethodHead, "/api/v1/projects?limit=999999", http.StatusBadRequest},
-		{"HEAD with a valid query passes", http.MethodHead, "/api/v1/projects?limit=5", http.StatusNotImplemented},
-		{"GET is checked", http.MethodGet, "/api/v1/projects?limit=999999", http.StatusBadRequest},
-		{"trailing slash is not served", http.MethodGet, "/api/v1/projects/?limit=999999", http.StatusNotFound},
-		{"trailing slash of an item is not served", http.MethodGet, "/api/v1/projects/nope/", http.StatusNotFound},
+		{"HEAD is checked like GET", http.MethodHead, "/v1/projects?limit=999999", http.StatusBadRequest},
+		{"HEAD with a valid query passes", http.MethodHead, "/v1/projects?limit=5", http.StatusNotImplemented},
+		{"GET is checked", http.MethodGet, "/v1/projects?limit=999999", http.StatusBadRequest},
+		{"trailing slash is not served", http.MethodGet, "/v1/projects/?limit=999999", http.StatusNotFound},
+		{"trailing slash of an item is not served", http.MethodGet, "/v1/projects/nope/", http.StatusNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -155,7 +155,7 @@ func TestValidationAppliesToEveryServedRequest(t *testing.T) {
 	}
 
 	// The log names fields and codes, not the text of the library.
-	do(h, http.MethodGet, "/api/v1/tasks?limit=secret-value", nil, nil)
+	do(h, http.MethodGet, "/v1/tasks?limit=secret-value", nil, nil)
 	out := logs.String()
 	if !strings.Contains(out, "limit:invalid_format") || strings.Contains(out, "secret-value") {
 		t.Errorf("log of a validation failure:\n%s", out)
@@ -168,7 +168,7 @@ func TestUnknownFieldOfAJSONBodyIsNamed(t *testing.T) {
 	header := map[string]string{"Origin": testOrigin, "Content-Type": "application/json"}
 
 	body := `{"name":"x","repository_url":"https://github.com/example/repo","workflow_id":"0190a000-0000-7000-8000-000000000000","nme":1}`
-	rec := do(h, http.MethodPost, "/api/v1/projects", strings.NewReader(body), header)
+	rec := do(h, http.MethodPost, "/v1/projects", strings.NewReader(body), header)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}

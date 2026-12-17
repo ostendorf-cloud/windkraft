@@ -65,7 +65,7 @@ export interface ClientOptions {
 
 export function createApiClient(apiUrl: string, options: ClientOptions = {}) {
   const client = createClient<paths>({
-    baseUrl: `${trimSlashes(apiUrl)}/api/v1`,
+    baseUrl: `${trimSlashes(apiUrl)}/v1`,
     credentials: 'include',
     ...(options.fetch ? { fetch: options.fetch } : {}),
   })

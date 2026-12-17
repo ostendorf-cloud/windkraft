@@ -62,7 +62,7 @@ function spanClass(span: Span): string[] {
 }
 
 function socketUrl(offset: number): string {
-  const url = new URL(`/api/v1/runs/${props.run.id}/terminal`, $settings.api_url)
+  const url = new URL(`/v1/runs/${props.run.id}/terminal`, $settings.api_url)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   url.searchParams.set('offset', String(offset))
   return url.href

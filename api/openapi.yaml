@@ -151,7 +151,7 @@ info:
     `watchRunTerminal`, `connectRunner` and `watchEvents` are a websocket, a
     websocket and an event stream. Server and client implement them by hand.
 servers:
-  - url: /api/v1
+  - url: /v1
 tags:
   - name: auth
     description: Sign-in with GitHub and the session.

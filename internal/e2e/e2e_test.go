@@ -124,7 +124,7 @@ func (w *world) recording(run uuid.UUID) string {
 	if status != http.StatusOK {
 		w.t.Fatalf("recording = %d: %s", status, data)
 	}
-	ws, resp, err := websocket.Dial(w.t.Context(), "ws://"+w.addr+"/api/v1/runs/"+run.String()+"/terminal", &websocket.DialOptions{
+	ws, resp, err := websocket.Dial(w.t.Context(), "ws://"+w.addr+"/v1/runs/"+run.String()+"/terminal", &websocket.DialOptions{
 		HTTPHeader: http.Header{"Cookie": {"__Host-session=test"}, "Origin": {origin}},
 	})
 	if resp != nil && resp.Body != nil {

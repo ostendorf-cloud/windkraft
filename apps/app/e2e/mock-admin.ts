@@ -195,11 +195,11 @@ export function createAdmin(seed: Seed) {
     raw: string,
   ): Answer | null {
     // Projects
-    if (path === '/api/v1/projects' && method === 'GET') {
+    if (path === '/v1/projects' && method === 'GET') {
       const archived = url.searchParams.get('archived') === 'true'
       return { status: 200, body: page(projects.filter((p) => p.archived === archived)) }
     }
-    if (path === '/api/v1/projects' && method === 'POST') {
+    if (path === '/v1/projects' && method === 'POST') {
       const body = input as unknown as Schemas['ProjectCreate']
       const errors: Schemas['FieldError'][] = []
       if (!repositoryPattern.test(body.repository_url ?? ''))
@@ -225,7 +225,7 @@ export function createAdmin(seed: Seed) {
       projects.push(created)
       return { status: 201, body: created }
     }
-    const project = /^\/api\/v1\/projects\/([^/]+)$/.exec(path)
+    const project = /^\/v1\/projects\/([^/]+)$/.exec(path)
     if (project && method === 'PATCH') {
       const found = projects.find((p) => p.id === project[1])
       if (!found) return problem(404, 'not_found')
@@ -245,8 +245,8 @@ export function createAdmin(seed: Seed) {
     }
 
     // Workflows
-    if (path === '/api/v1/workflows' && method === 'GET') return { status: 200, body: page(workflows) }
-    if (path === '/api/v1/workflows' && method === 'POST') {
+    if (path === '/v1/workflows' && method === 'GET') return { status: 200, body: page(workflows) }
+    if (path === '/v1/workflows' && method === 'POST') {
       const body = input as unknown as Schemas['WorkflowWrite']
       const errors = checkWorkflow(input, ['name', 'steps'])
       if (errors.length > 0) return invalid(errors)
@@ -262,7 +262,7 @@ export function createAdmin(seed: Seed) {
       workflows.push(created)
       return { status: 201, body: created }
     }
-    if (path === '/api/v1/workflows/import' && method === 'POST') {
+    if (path === '/v1/workflows/import' && method === 'POST') {
       // The stand-in reads the name and one marker. A real server parses the YAML.
       const name = /^name:\s*(.+)$/m.exec(raw)?.[1]?.trim() ?? 'Imported'
       if (raw.includes('unknown_target'))
@@ -278,7 +278,7 @@ export function createAdmin(seed: Seed) {
       workflows.push(created)
       return { status: 201, body: created }
     }
-    const workflow = /^\/api\/v1\/workflows\/([^/]+)(\/export)?$/.exec(path)
+    const workflow = /^\/v1\/workflows\/([^/]+)(\/export)?$/.exec(path)
     if (workflow) {
       const found = workflows.find((w) => w.id === workflow[1])
       if (!found) return problem(404, 'not_found')
@@ -303,8 +303,8 @@ export function createAdmin(seed: Seed) {
     }
 
     // Agent profiles
-    if (path === '/api/v1/agent-profiles' && method === 'GET') return { status: 200, body: page(profiles) }
-    if (path === '/api/v1/agent-profiles' && method === 'POST') {
+    if (path === '/v1/agent-profiles' && method === 'GET') return { status: 200, body: page(profiles) }
+    if (path === '/v1/agent-profiles' && method === 'POST') {
       const body = input as unknown as Schemas['AgentProfileWrite']
       if (profiles.some((p) => p.name === body.name)) return invalid([{ field: 'name', code: 'not_unique' }])
       const created = {
@@ -317,7 +317,7 @@ export function createAdmin(seed: Seed) {
       profiles.push(created)
       return { status: 201, body: created }
     }
-    const profile = /^\/api\/v1\/agent-profiles\/([^/]+)$/.exec(path)
+    const profile = /^\/v1\/agent-profiles\/([^/]+)$/.exec(path)
     if (profile && method === 'PUT') {
       const found = profiles.find((p) => p.id === profile[1])
       if (!found) return problem(404, 'not_found')
@@ -329,8 +329,8 @@ export function createAdmin(seed: Seed) {
     }
 
     // Runners
-    if (path === '/api/v1/runners' && method === 'GET') return { status: 200, body: page(runners) }
-    if (path === '/api/v1/runners' && method === 'POST') {
+    if (path === '/v1/runners' && method === 'GET') return { status: 200, body: page(runners) }
+    if (path === '/v1/runners' && method === 'POST') {
       const body = input as unknown as Schemas['RunnerWrite']
       const created = {
         id: next(),
@@ -349,7 +349,7 @@ export function createAdmin(seed: Seed) {
         body: { runner: created, token: `wkr_mock_token_${counter}` } satisfies Schemas['RunnerWithToken'],
       }
     }
-    const runner = /^\/api\/v1\/runners\/([^/]+)(\/rotate-token)?$/.exec(path)
+    const runner = /^\/v1\/runners\/([^/]+)(\/rotate-token)?$/.exec(path)
     if (runner) {
       const found = runners.find((r) => r.id === runner[1])
       if (!found) return problem(404, 'not_found')
@@ -370,8 +370,8 @@ export function createAdmin(seed: Seed) {
     }
 
     // Settings and scheduler
-    if (path === '/api/v1/settings' && method === 'GET') return { status: 200, body: settings }
-    if (path === '/api/v1/settings' && method === 'PUT') {
+    if (path === '/v1/settings' && method === 'GET') return { status: 200, body: settings }
+    if (path === '/v1/settings' && method === 'PUT') {
       const body = input as unknown as Schemas['Settings']
       const errors: Schemas['FieldError'][] = []
       for (const [target, projectId] of Object.entries(body.suggestion_projects)) {
@@ -385,8 +385,8 @@ export function createAdmin(seed: Seed) {
       settings = body
       return { status: 200, body: settings }
     }
-    if (path === '/api/v1/scheduler' && method === 'GET') return { status: 200, body: scheduler }
-    if (path === '/api/v1/scheduler' && method === 'PATCH') {
+    if (path === '/v1/scheduler' && method === 'GET') return { status: 200, body: scheduler }
+    if (path === '/v1/scheduler' && method === 'PATCH') {
       scheduler = { ...scheduler, paused: (input as Schemas['SchedulerUpdate']).paused }
       return { status: 200, body: scheduler }
     }

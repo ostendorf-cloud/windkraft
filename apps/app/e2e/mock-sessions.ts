@@ -250,7 +250,7 @@ export function createSessions(seed: { cookieName: string }) {
   const all = () => [ids.liveSession, ids.doneSession].map((sessionId) => sessionOf(sessionId)!)
 
   function route(method: string, path: string, url: URL, input: Record<string, unknown>): Answer | null {
-    if (path === '/api/v1/sessions' && method === 'GET') {
+    if (path === '/v1/sessions' && method === 'GET') {
       let items = all()
       if (url.searchParams.get('running') === 'true')
         items = items.filter((s) => s.runs.some((r) => r.state === 'running'))
@@ -260,7 +260,7 @@ export function createSessions(seed: { cookieName: string }) {
       if (runner) items = items.filter((s) => s.runner_id === runner)
       return { status: 200, body: { items, next_cursor: null } satisfies Schemas['SessionList'] }
     }
-    const session = /^\/api\/v1\/sessions\/([^/]+)$/.exec(path)
+    const session = /^\/v1\/sessions\/([^/]+)$/.exec(path)
     if (session) {
       const sessionId = session[1] ?? ''
       if (sessionId === ids.ghostSession) {
@@ -271,7 +271,7 @@ export function createSessions(seed: { cookieName: string }) {
       const found = sessionOf(sessionId)
       return found ? { status: 200, body: found } : problem(404, 'not_found')
     }
-    const stop = /^\/api\/v1\/runs\/([^/]+)\/stop$/.exec(path)
+    const stop = /^\/v1\/runs\/([^/]+)\/stop$/.exec(path)
     if (stop && method === 'POST') {
       const found = runs[stop[1] ?? '']
       if (!found) return problem(404, 'not_found')
@@ -281,7 +281,7 @@ export function createSessions(seed: { cookieName: string }) {
       for (const socket of sockets) socket.write(frame(0x1, Buffer.from('{"type":"end"}')))
       return { status: 200, body: found }
     }
-    const recording = /^\/api\/v1\/runs\/([^/]+)\/recording$/.exec(path)
+    const recording = /^\/v1\/runs\/([^/]+)\/recording$/.exec(path)
     if (recording && method === 'GET') {
       const runId = recording[1] ?? ''
       const contents: Record<string, Buffer> = {
@@ -303,12 +303,12 @@ export function createSessions(seed: { cookieName: string }) {
     }
 
     // Web push
-    if (path === '/api/v1/push/config' && method === 'GET') {
+    if (path === '/v1/push/config' && method === 'GET') {
       return pushKey
         ? { status: 200, body: { public_key: pushKey } satisfies Schemas['PushConfig'] }
         : problem(404, 'not_found')
     }
-    if (path === '/api/v1/push/subscriptions' && method === 'POST') {
+    if (path === '/v1/push/subscriptions' && method === 'POST') {
       // The same endpoint twice is one subscription: the second call changes it.
       const created = input as unknown as Schemas['PushSubscriptionCreate']
       subscriptions = subscriptions.filter((item) => item.endpoint !== created.endpoint)
@@ -321,7 +321,7 @@ export function createSessions(seed: { cookieName: string }) {
         } satisfies Schemas['PushSubscription'],
       }
     }
-    if (/^\/api\/v1\/push\/subscriptions\/[^/]+$/.test(path) && method === 'DELETE') {
+    if (/^\/v1\/push\/subscriptions\/[^/]+$/.test(path) && method === 'DELETE') {
       subscriptions = []
       return { status: 204 }
     }
@@ -361,7 +361,7 @@ export function createSessions(seed: { cookieName: string }) {
   /** A websocket upgrade of the terminal. */
   function upgrade(request: IncomingMessage, socket: Duplex) {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1')
-    const match = /^\/api\/v1\/runs\/([^/]+)\/terminal$/.exec(url.pathname)
+    const match = /^\/v1\/runs\/([^/]+)\/terminal$/.exec(url.pathname)
     const signedIn = (request.headers.cookie ?? '').split(/;\s*/).includes(`${seed.cookieName}=1`)
     const key = request.headers['sec-websocket-key']
     if (!match || !signedIn || typeof key !== 'string') {

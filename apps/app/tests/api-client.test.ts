@@ -41,7 +41,7 @@ describe('createApiClient', () => {
 
     expect(data?.github_login).toBe('octocat')
     const request = fetchMock.mock.calls[0]?.[0]
-    expect(request?.url).toBe('https://api.example.com/api/v1/me')
+    expect(request?.url).toBe('https://api.example.com/v1/me')
     expect(request?.credentials).toBe('include')
   })
 

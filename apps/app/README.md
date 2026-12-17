@@ -23,7 +23,7 @@ The API address is not part of the build. At start the app loads `/config.json`:
 }
 ```
 
-- `api_url` is the origin of the API, without a path. The app adds `/api/v1`.
+- `api_url` is the origin of the API, without a path. The app adds `/v1`.
 - In development the file is `apps/app/public/config.json` and points at `http://localhost:8080`.
 - In a deployment, replace `config.json` in the static files. The build does not need a rebuild.
 - `docs_url` is optional. It is the address of the documentation site. The file server writes it from `WINDKRAFT_APP_DOCS_URL`. The runner box links to `<docs_url>/guides/run-a-runner`. Without it the link points at the guide in the documentation source on GitHub.

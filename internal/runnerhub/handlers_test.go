@@ -51,26 +51,26 @@ func TestRecordingDownload(t *testing.T) {
 	s := e.seedRun(e.runnerID, "running")
 	e.append(s.RunID, 0, []byte("0123456789"))
 
-	resp, data := e.get("/api/v1/runs/"+s.RunID.String()+"/recording", true)
+	resp, data := e.get("/v1/runs/"+s.RunID.String()+"/recording", true)
 	if resp.StatusCode != http.StatusOK || string(data) != "0123456789" || resp.Header.Get("X-Recording-Size") != "10" ||
 		resp.Header.Get("Content-Type") != "application/octet-stream" {
 		t.Errorf("download = %d %q %v", resp.StatusCode, data, resp.Header)
 	}
-	resp, data = e.get("/api/v1/runs/"+s.RunID.String()+"/recording?offset=4", true)
+	resp, data = e.get("/v1/runs/"+s.RunID.String()+"/recording?offset=4", true)
 	if string(data) != "456789" || resp.Header.Get("X-Recording-Size") != "10" {
 		t.Errorf("from offset 4 = %q %v", data, resp.Header)
 	}
-	resp, data = e.get("/api/v1/runs/"+s.RunID.String()+"/recording?offset=99", true)
+	resp, data = e.get("/v1/runs/"+s.RunID.String()+"/recording?offset=99", true)
 	if resp.StatusCode != http.StatusOK || len(data) != 0 || resp.Header.Get("X-Recording-Size") != "10" {
 		t.Errorf("beyond the end = %d %q %v", resp.StatusCode, data, resp.Header)
 	}
-	if resp, _ := e.get("/api/v1/runs/"+s.RunID.String()+"/recording?offset=-1", true); resp.StatusCode != http.StatusBadRequest {
+	if resp, _ := e.get("/v1/runs/"+s.RunID.String()+"/recording?offset=-1", true); resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("negative offset = %d, want 400", resp.StatusCode)
 	}
-	if resp, _ := e.get("/api/v1/runs/"+uuid.NewString()+"/recording", true); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := e.get("/v1/runs/"+uuid.NewString()+"/recording", true); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown run = %d, want 404", resp.StatusCode)
 	}
-	if resp, _ := e.get("/api/v1/runs/"+s.RunID.String()+"/recording", false); resp.StatusCode != http.StatusUnauthorized {
+	if resp, _ := e.get("/v1/runs/"+s.RunID.String()+"/recording", false); resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("without a session = %d, want 401", resp.StatusCode)
 	}
 }
@@ -87,7 +87,7 @@ func TestLargeRecordingDownload(t *testing.T) {
 		e.append(s.RunID, off, chunk)
 		off += int64(len(chunk))
 	}
-	resp, data := e.get("/api/v1/runs/"+s.RunID.String()+"/recording", true)
+	resp, data := e.get("/v1/runs/"+s.RunID.String()+"/recording", true)
 	if resp.StatusCode != http.StatusOK || int64(len(data)) != off || resp.Header.Get("X-Recording-Size") != strconv.FormatInt(off, 10) {
 		t.Errorf("large download = %d, %d bytes of %d", resp.StatusCode, len(data), off)
 	}
@@ -131,7 +131,7 @@ func TestRetentionDeletesOldRecordings(t *testing.T) {
 		t.Errorf("recording rows = %d, %v", rows, err)
 	}
 	// The run keeps its size, the bytes are gone: the download says not found.
-	if resp, _ := e.get("/api/v1/runs/"+s.RunID.String()+"/recording", true); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := e.get("/v1/runs/"+s.RunID.String()+"/recording", true); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("download of a deleted recording = %d, want 404", resp.StatusCode)
 	}
 }
@@ -140,7 +140,7 @@ func TestTerminalWebsocket(t *testing.T) {
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	e.append(s.RunID, 0, []byte("0123456789"))
-	url := e.wsURL("/api/v1/runs/" + s.RunID.String() + "/terminal")
+	url := e.wsURL("/v1/runs/" + s.RunID.String() + "/terminal")
 	cookie := http.Header{"Cookie": {"__Host-session=" + sessionCookie}, "Origin": {webOrigin}}
 
 	t.Run("no session", func(t *testing.T) {
@@ -160,7 +160,7 @@ func TestTerminalWebsocket(t *testing.T) {
 		}
 	})
 	t.Run("unknown run", func(t *testing.T) {
-		if got := dialStatus(t, e.wsURL("/api/v1/runs/"+uuid.NewString()+"/terminal"), cookie); got != http.StatusNotFound {
+		if got := dialStatus(t, e.wsURL("/v1/runs/"+uuid.NewString()+"/terminal"), cookie); got != http.StatusNotFound {
 			t.Errorf("unknown run: status %d", got)
 		}
 	})
@@ -204,7 +204,7 @@ func TestTerminalWebsocket(t *testing.T) {
 	t.Run("a finished run sends everything and ends", func(t *testing.T) {
 		done := e.seedRun(e.runnerID, "failed")
 		e.append(done.RunID, 0, []byte("all of it"))
-		ws := dialOK(t, e.wsURL("/api/v1/runs/"+done.RunID.String()+"/terminal"), cookie)
+		ws := dialOK(t, e.wsURL("/v1/runs/"+done.RunID.String()+"/terminal"), cookie)
 		t.Cleanup(func() { _ = ws.CloseNow() })
 		var got string
 		for {
@@ -241,7 +241,7 @@ func TestSessionsAndRuns(t *testing.T) {
 
 	list := func(query string) gen.SessionList {
 		t.Helper()
-		resp, data := e.get("/api/v1/sessions"+query, true)
+		resp, data := e.get("/v1/sessions"+query, true)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("GET /sessions%s = %d: %s", query, resp.StatusCode, data)
 		}
@@ -291,19 +291,19 @@ func TestSessionsAndRuns(t *testing.T) {
 	if len(seen) != 3 || seen[0] != a.SessionID || seen[0] == seen[1] || seen[1] == seen[2] {
 		t.Errorf("paged sessions = %v", seen)
 	}
-	if resp, _ := e.get("/api/v1/sessions?cursor=bogus", true); resp.StatusCode != http.StatusBadRequest {
+	if resp, _ := e.get("/v1/sessions?cursor=bogus", true); resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("bad cursor = %d, want 400", resp.StatusCode)
 	}
 
-	resp, data := e.get("/api/v1/sessions/"+b.SessionID.String(), true)
+	resp, data := e.get("/v1/sessions/"+b.SessionID.String(), true)
 	var one gen.Session
 	if err := json.Unmarshal(data, &one); err != nil || resp.StatusCode != http.StatusOK || one.Id != b.SessionID || len(one.Runs) != 2 {
 		t.Errorf("GET session = %d %s", resp.StatusCode, data)
 	}
-	if resp, _ := e.get("/api/v1/sessions/"+uuid.NewString(), true); resp.StatusCode != http.StatusNotFound {
+	if resp, _ := e.get("/v1/sessions/"+uuid.NewString(), true); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("unknown session = %d, want 404", resp.StatusCode)
 	}
-	if resp, _ := e.get("/api/v1/sessions", false); resp.StatusCode != http.StatusUnauthorized {
+	if resp, _ := e.get("/v1/sessions", false); resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("without a session = %d, want 401", resp.StatusCode)
 	}
 }
@@ -312,7 +312,7 @@ func TestStopRun(t *testing.T) {
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	post := func(id uuid.UUID) int {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, e.srv.URL+"/api/v1/runs/"+id.String()+"/stop", nil)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, e.srv.URL+"/v1/runs/"+id.String()+"/stop", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -339,7 +339,7 @@ func TestStopRun(t *testing.T) {
 func TestTerminalEndsAtShutdown(t *testing.T) {
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
-	ws := dialOK(t, e.wsURL("/api/v1/runs/"+s.RunID.String()+"/terminal"),
+	ws := dialOK(t, e.wsURL("/v1/runs/"+s.RunID.String()+"/terminal"),
 		http.Header{"Cookie": {"__Host-session=" + sessionCookie}, "Origin": {webOrigin}})
 	close(e.shutdown)
 	ctx, cancel := context.WithTimeout(t.Context(), wait)

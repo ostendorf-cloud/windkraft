@@ -31,7 +31,7 @@ func (refuseAll) SessionCookieName() string { return "__Host-session" }
 // stream connects to the event stream and returns its lines on a channel.
 func stream(ctx context.Context, t *testing.T, url string, cancel context.CancelFunc) (*http.Response, <-chan string) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/api/v1/events", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/v1/events", nil)
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestEventStreamNeedsASession(t *testing.T) {
 	h, _, _ := newTestHandler(t, func(o *httpserver.Options) {
 		o.Events, o.Sessions = events.NewMemory(), refuseAll{}
 	})
-	rec := do(h, http.MethodGet, "/api/v1/events", nil, nil)
+	rec := do(h, http.MethodGet, "/v1/events", nil, nil)
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("status = %d, want 401", rec.Code)
 	}

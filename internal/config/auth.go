@@ -76,7 +76,7 @@ func (a Auth) cookiePrefix() string {
 }
 
 // CallbackURL is the redirect URL registered at GitHub.
-func (a Auth) CallbackURL() string { return a.PublicURL + "/api/v1/auth/github/callback" }
+func (a Auth) CallbackURL() string { return a.PublicURL + "/v1/auth/github/callback" }
 
 var (
 	loginPattern    = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$`)

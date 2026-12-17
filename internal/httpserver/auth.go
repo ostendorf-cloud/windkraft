@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	pathLogin    = "GET /api/v1/auth/github/login"
-	pathCallback = "GET /api/v1/auth/github/callback"
+	pathLogin    = "GET /v1/auth/github/login"
+	pathCallback = "GET /v1/auth/github/callback"
 	// patternRunnerConnect is the pattern the websocket of the runner gets
 	// when it is mounted.
 	patternRunnerConnect = "GET " + runnerConnectPath
@@ -47,7 +47,7 @@ type SessionAuthenticator interface {
 }
 
 // RunnerAuthenticator checks the bearer token of a runner. The route
-// /api/v1/runner/connect is exempt from the session and is guarded by this
+// /v1/runner/connect is exempt from the session and is guarded by this
 // check alone: when the route is mounted without one, every request to it is
 // answered 401.
 type RunnerAuthenticator interface {
@@ -59,7 +59,7 @@ type RunnerAuthenticator interface {
 }
 
 // exemptFromSession lists the routes that need no session. Everything else
-// under /api/v1 does, also a path no route matches.
+// under /v1 does, also a path no route matches.
 var exemptFromSession = map[string]bool{
 	pathLogin:    true,
 	pathCallback: true,
@@ -79,7 +79,7 @@ func protected(pattern, path string) bool {
 	return strings.HasPrefix(p, apiBasePath+"/")
 }
 
-// sessionMiddleware requires a session for every route under /api/v1 except
+// sessionMiddleware requires a session for every route under /v1 except
 // the list above and the runner connection, and puts the user into the
 // context. The runner connection is checked by runner instead.
 func sessionMiddleware(sessions SessionAuthenticator, runner RunnerAuthenticator, route func(*http.Request) string) Middleware {

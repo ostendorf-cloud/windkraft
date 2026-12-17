@@ -288,7 +288,7 @@ func (c Config) ConnectURL() (string, error) {
 	case "http":
 		u.Scheme = "ws"
 	}
-	u.Path = strings.TrimRight(u.Path, "/") + "/api/v1/runner/connect"
+	u.Path = strings.TrimRight(u.Path, "/") + "/v1/runner/connect"
 	return u.String(), nil
 }
 

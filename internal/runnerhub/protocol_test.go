@@ -41,7 +41,7 @@ func TestTokenCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e.hubLimiterReset(t)
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.srv.URL+"/api/v1/runner/connect"+tt.query, nil)
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.srv.URL+"/v1/runner/connect"+tt.query, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,7 +93,7 @@ func (e *env) hubLimiterReset(t *testing.T) {
 func TestFailedTokensAreRateLimited(t *testing.T) {
 	e := newEnv(t)
 	status := func() int {
-		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, e.srv.URL+"/api/v1/runner/connect", nil)
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, e.srv.URL+"/v1/runner/connect", nil)
 		req.Header.Set("Authorization", "Bearer wkr_wrong")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
