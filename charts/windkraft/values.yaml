@@ -122,6 +122,8 @@ app:
 
   # -- Public origin of the API as the browser reaches it (`WINDKRAFT_APP_API_URL`). Empty means the public URL of the API.
   apiUrl: ""
+  # -- Address of the documentation site the app links to (`WINDKRAFT_APP_DOCS_URL`). Empty means the host of `docs` when `docs.enabled`, and else the documentation source on GitHub.
+  docsUrl: ""
   # -- Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`).
   behindTlsProxy: true
   # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`).
@@ -171,6 +173,71 @@ app:
   # -- Tolerations of the app pods.
   tolerations: []
   # -- Affinity of the app pods.
+  affinity: {}
+
+docs:
+  # -- Deploy the documentation site. It is the docs image, the file server of the app image in the mode `site`. With a host, the app links to it unless `app.docsUrl` is set.
+  enabled: false
+  # -- Repository of the docs image.
+  imageRepository: "ghcr.io/ostendorf-cloud/windkraft-docs"
+  # -- Tag of the docs image. Empty means the `appVersion` of the chart.
+  imageTag: ""
+  # -- Digest of the docs image, for example `sha256:...`. It replaces the tag.
+  imageDigest: ""
+  # -- Pull policy of the docs image.
+  imagePullPolicy: "IfNotPresent"
+  # -- Number of docs pods. The site is stateless.
+  replicaCount: 1
+
+  # -- Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`).
+  behindTlsProxy: true
+  # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`).
+  logLevel: "info"
+  # -- More environment variables of the docs server, in the form of a container `env` list. An entry may use `valueFrom`.
+  extraEnv: []
+  # -- More volumes of the docs pod.
+  extraVolumes: []
+  # -- More volume mounts of the docs container.
+  extraVolumeMounts: []
+  # -- Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30.
+  preStopSleepSeconds: 5
+
+  # -- Host of the docs Ingress and HTTPRoute, for example `docs.example.com`. Empty creates none.
+  ingressHost: ""
+  # -- Name of the TLS Secret of the docs host. Empty adds no TLS block.
+  ingressTlsSecret: ""
+
+  # -- Create a ServiceAccount for the docs.
+  serviceAccountCreate: true
+  # -- Name of the ServiceAccount. Empty means the name of the component.
+  serviceAccountName: ""
+  # -- Annotations of the ServiceAccount.
+  serviceAccountAnnotations: {}
+  # -- Resources of the docs container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`.
+  resources: {}
+  # -- Annotations of the docs pods.
+  podAnnotations: {}
+  # -- Labels of the docs pods.
+  podLabels: {}
+  # -- Security context of the docs pod.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  # -- Security context of the docs container.
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  # -- Node selector of the docs pods.
+  nodeSelector: {}
+  # -- Tolerations of the docs pods.
+  tolerations: []
+  # -- Affinity of the docs pods.
   affinity: {}
 
 # -- Service type of the two Services that carry the HTTP port. The metrics ports have Services of their own, always of type ClusterIP.

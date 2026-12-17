@@ -51,6 +51,10 @@ spec:
               value: ":9091"
             - name: WINDKRAFT_APP_API_URL
               value: {{ default (include "windkraft.publicApiUrl" .) .Values.app.apiUrl | quote }}
+            {{- with include "windkraft.docsUrl" . }}
+            - name: WINDKRAFT_APP_DOCS_URL
+              value: {{ . | quote }}
+            {{- end }}
             - name: WINDKRAFT_APP_BEHIND_TLS_PROXY
               value: {{ .Values.app.behindTlsProxy | quote }}
             - name: WINDKRAFT_APP_LOG_LEVEL

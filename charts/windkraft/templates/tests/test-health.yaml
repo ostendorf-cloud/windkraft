@@ -38,3 +38,14 @@ spec:
       env:
         - name: WINDKRAFT_APP_LISTEN_ADDR
           value: {{ printf "%s:3000" (include "windkraft.componentName" (dict "root" . "component" "app")) | quote }}
+{{- if .Values.docs.enabled }}
+    - name: docs
+      image: {{ include "windkraft.image" (dict "root" . "repository" .Values.docs.imageRepository "tag" .Values.docs.imageTag "digest" .Values.docs.imageDigest) | quote }}
+      imagePullPolicy: {{ .Values.docs.imagePullPolicy }}
+      args: ["healthcheck"]
+      securityContext:
+        {{- toYaml .Values.docs.securityContext | nindent 8 }}
+      env:
+        - name: WINDKRAFT_APP_LISTEN_ADDR
+          value: {{ printf "%s:3000" (include "windkraft.componentName" (dict "root" . "component" "docs")) | quote }}
+{{- end }}
