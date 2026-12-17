@@ -236,3 +236,34 @@ func TestLoopbackAddressesAreAccepted(t *testing.T) {
 		t.Errorf("Load: %v", err)
 	}
 }
+
+func TestPlainHTTPHostsForGitHub(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		host string
+		ok   bool
+	}{
+		{"github-stub:8081", true},
+		{"stub", true},
+		{"localhost:8081", true},
+		{"127.0.0.1:8081", true},
+		{"[::1]:8081", true},
+		{"123:8081", false},
+		{"1-2:8081", false},
+		{"localhost.evil:8081", false},
+		{"github.example.com", false},
+		{"-stub", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.host, func(t *testing.T) {
+			t.Parallel()
+			env := localEnv()
+			env["WINDKRAFT_GITHUB_TOKEN_URL"] = "http://" + tt.host + "/token"
+			_, err := config.Load(lookup(env))
+			if (err == nil) != tt.ok {
+				t.Errorf("Load error = %v, want ok = %v", err, tt.ok)
+			}
+		})
+	}
+}
