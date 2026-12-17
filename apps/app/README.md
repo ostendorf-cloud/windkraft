@@ -9,8 +9,9 @@ mise install
 task dev:web
 ```
 
-The app listens on `http://127.0.0.1:3000`. It expects the API on `http://127.0.0.1:8080`. The API must allow the origin of the app that you open
-in the browser, for example `http://127.0.0.1:3000`.
+`task dev:web` runs the app. Run it next to `task dev`, which starts the server.
+
+The app listens on `http://127.0.0.1:3000`. It expects the API on `http://127.0.0.1:8080`. `task dev` allows both `http://localhost:3000` and `http://127.0.0.1:3000`.
 
 ## Runtime settings
 

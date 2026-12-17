@@ -139,7 +139,7 @@ tasks:
       WINDKRAFT_DATABASE_URL: postgres://windkraft:windkraft@127.0.0.1:5432/windkraft?sslmode=disable
       WINDKRAFT_LISTEN_ADDR: 127.0.0.1:8080
       WINDKRAFT_METRICS_ADDR: 127.0.0.1:9090
-      WINDKRAFT_ALLOWED_ORIGINS: http://localhost:3000
+      WINDKRAFT_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
       WINDKRAFT_ALLOWED_HOSTS: localhost,127.0.0.1
       WINDKRAFT_LOG_LEVEL: debug
     cmds:
