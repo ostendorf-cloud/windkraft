@@ -41,12 +41,12 @@ const shownDescriptions: Record<string, string> = {
 const shownComments = new Set(['usage_limit', 'run_repeated', 'step_changed'])
 
 async function showcase(context: BrowserContext, locale: string) {
-  await context.route(`${apiOrigin}/api/v1/tasks/${shownTask}`, async (route) => {
+  await context.route(`${apiOrigin}/v1/tasks/${shownTask}`, async (route) => {
     const response = await route.fetch()
     const task = (await response.json()) as Record<string, unknown>
     await route.fulfill({ response, json: { ...task, description: shownDescriptions[locale] } })
   })
-  await context.route(new RegExp(`${apiOrigin}/api/v1/tasks/${shownTask}/comments`), async (route) => {
+  await context.route(new RegExp(`${apiOrigin}/v1/tasks/${shownTask}/comments`), async (route) => {
     const response = await route.fetch()
     const page = (await response.json()) as { items: { code?: string }[] }
     const items = page.items.filter((item) => item.code && shownComments.has(item.code))

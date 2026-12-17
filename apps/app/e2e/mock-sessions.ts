@@ -250,7 +250,7 @@ export function createSessions(seed: { cookieName: string }) {
   const all = () => [ids.liveSession, ids.doneSession].map((sessionId) => sessionOf(sessionId)!)
 
   function route(method: string, path: string, url: URL, input: Record<string, unknown>): Answer | null {
-    if (path === '/api/v1/sessions' && method === 'GET') {
+    if (path === '/v1/sessions' && method === 'GET') {
       let items = all()
       if (url.searchParams.get('running') === 'true')
         items = items.filter((s) => s.runs.some((r) => r.state === 'running'))
@@ -303,12 +303,12 @@ export function createSessions(seed: { cookieName: string }) {
     }
 
     // Web push
-    if (path === '/api/v1/push/config' && method === 'GET') {
+    if (path === '/v1/push/config' && method === 'GET') {
       return pushKey
         ? { status: 200, body: { public_key: pushKey } satisfies Schemas['PushConfig'] }
         : problem(404, 'not_found')
     }
-    if (path === '/api/v1/push/subscriptions' && method === 'POST') {
+    if (path === '/v1/push/subscriptions' && method === 'POST') {
       // The same endpoint twice is one subscription: the second call changes it.
       const created = input as unknown as Schemas['PushSubscriptionCreate']
       subscriptions = subscriptions.filter((item) => item.endpoint !== created.endpoint)

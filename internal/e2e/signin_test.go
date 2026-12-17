@@ -90,14 +90,14 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 	}
 
 	// Without a session the API refuses.
-	if status, _, _ := get(srv.URL + "/api/v1/projects"); status != http.StatusUnauthorized {
+	if status, _, _ := get(srv.URL + "/v1/projects"); status != http.StatusUnauthorized {
 		t.Fatalf("projects without a session = %d, want 401", status)
 	}
 
 	// The sign-in: the server sends the browser to the stand-in, the stand-in
 	// to the callback of the server.
 	signIn := func() string {
-		status, authorize, body := get(srv.URL + "/api/v1/auth/github/login")
+		status, authorize, body := get(srv.URL + "/v1/auth/github/login")
 		if status != http.StatusFound || !strings.HasPrefix(authorize, stubSrv.URL) {
 			t.Fatalf("login = %d %q: %s", status, authorize, body)
 		}
@@ -120,10 +120,10 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 	}
 
 	// With the session cookie one API call works, and it is the right user.
-	if status, _, body := get(srv.URL + "/api/v1/projects"); status != http.StatusOK {
+	if status, _, body := get(srv.URL + "/v1/projects"); status != http.StatusOK {
 		t.Fatalf("projects with a session = %d: %s", status, body)
 	}
-	if status, _, body := get(srv.URL + "/api/v1/me"); status != http.StatusOK || !strings.Contains(body, `"octocat"`) {
+	if status, _, body := get(srv.URL + "/v1/me"); status != http.StatusOK || !strings.Contains(body, `"octocat"`) {
 		t.Fatalf("me = %d: %s", status, body)
 	}
 
@@ -134,7 +134,7 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 	if back := signIn(); !strings.Contains(back, "error=") {
 		t.Errorf("a login off the allow list ended at %q", back)
 	}
-	if status, _, _ := get(srv.URL + "/api/v1/projects"); status != http.StatusUnauthorized {
+	if status, _, _ := get(srv.URL + "/v1/projects"); status != http.StatusUnauthorized {
 		t.Errorf("projects of a refused login = %d, want 401", status)
 	}
 }

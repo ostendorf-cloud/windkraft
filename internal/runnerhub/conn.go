@@ -69,7 +69,7 @@ type conn struct {
 }
 
 // ServeConnect answers the websocket of a runner. The router mounts it for
-// GET /api/v1/runner/connect without the session check and the Origin rule.
+// GET /v1/runner/connect without the session check and the Origin rule.
 func (h *Hub) ServeConnect() http.Handler {
 	return http.HandlerFunc(h.serveConnect)
 }

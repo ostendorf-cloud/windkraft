@@ -74,7 +74,7 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := runner.New(runner.Options{
-		ConnectURL: e.wsURL("/api/v1/runner/connect"), Token: config.Secret(e.token), Version: "0.0.1-test", Workspace: ws,
+		ConnectURL: e.wsURL("/v1/runner/connect"), Token: config.Secret(e.token), Version: "0.0.1-test", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: buildFakeAgent(t)}},
 		Checker:  &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3}},
 		Settle:   400 * time.Millisecond, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,

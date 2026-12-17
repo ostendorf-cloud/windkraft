@@ -288,7 +288,7 @@ func TestRecordingSizeIsWhatTheServerHolds(t *testing.T) {
 		e.append(s.RunID, off, chunk)
 		off += int64(len(chunk))
 	}
-	resp, data := e.get("/api/v1/runs/"+s.RunID.String()+"/recording?offset="+strconv.Itoa(50<<20), true)
+	resp, data := e.get("/v1/runs/"+s.RunID.String()+"/recording?offset="+strconv.Itoa(50<<20), true)
 	if resp.StatusCode != http.StatusOK || len(data) != 0 || resp.Header.Get("X-Recording-Size") != strconv.Itoa(50<<20) {
 		t.Errorf("tail = %d, %d bytes, size %q", resp.StatusCode, len(data), resp.Header.Get("X-Recording-Size"))
 	}
@@ -317,7 +317,7 @@ func TestCleanupsOfADeletedRunnerAreDropped(t *testing.T) {
 func TestTerminalViewersAreLimited(t *testing.T) {
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
-	url := e.wsURL("/api/v1/runs/" + s.RunID.String() + "/terminal")
+	url := e.wsURL("/v1/runs/" + s.RunID.String() + "/terminal")
 	header := http.Header{"Cookie": {"__Host-session=" + sessionCookie}, "Origin": {webOrigin}}
 	for range runnerhub.MaxViewers {
 		dialOK(t, url, header)
@@ -331,7 +331,7 @@ func TestTerminalViewersAreLimited(t *testing.T) {
 func TestTerminalEndsWhenTheRunEndsWithoutTheHub(t *testing.T) {
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
-	ws := dialOK(t, e.wsURL("/api/v1/runs/"+s.RunID.String()+"/terminal"),
+	ws := dialOK(t, e.wsURL("/v1/runs/"+s.RunID.String()+"/terminal"),
 		http.Header{"Cookie": {"__Host-session=" + sessionCookie}, "Origin": {webOrigin}})
 	// The engine marks the run lost: no finished frame, no call of the hub.
 	e.exec(`UPDATE runs SET state = 'lost', ended_at = now() WHERE id = $1`, s.RunID)
@@ -346,7 +346,7 @@ func TestTerminalEndsWhenTheRunEndsWithoutTheHub(t *testing.T) {
 func TestAuthenticationFaultIsAnErrorOfTheServer(t *testing.T) {
 	e := newEnv(t)
 	e.pool.Close() // Every query fails now.
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.srv.URL+"/api/v1/runner/connect", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.srv.URL+"/v1/runner/connect", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

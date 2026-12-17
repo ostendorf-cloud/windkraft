@@ -10,12 +10,12 @@ func TestProtectedHandlesPatternsWithoutAMethod(t *testing.T) {
 		pattern, path string
 		want          bool
 	}{
-		{"GET /api/v1/me", "/api/v1/me", true},
-		{"/api/v1/me", "/api/v1/me", true},
-		{"/api/v1/runs/{id}/terminal", "/api/v1/runs/x/terminal", true},
+		{"GET /v1/me", "/v1/me", true},
+		{"/v1/me", "/v1/me", true},
+		{"/v1/runs/{id}/terminal", "/v1/runs/x/terminal", true},
 		{"GET /healthz", "/healthz", false},
 		{"/healthz", "/healthz", false},
-		{"unmatched", "/api/v1/anything", true},
+		{"unmatched", "/v1/anything", true},
 		{"unmatched", "/other", false},
 	}
 	for _, tt := range tests {

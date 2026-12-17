@@ -33,7 +33,7 @@ export function useLiveUpdates() {
   function open() {
     current?.stop()
     current = createEventStream({
-      url: `${$settings.api_url}/api/v1/events`,
+      url: `${$settings.api_url}/v1/events`,
       open: (url) => new EventSource(url, { withCredentials: true }),
       onEvents: (names) => {
         if (needsResync(names)) {

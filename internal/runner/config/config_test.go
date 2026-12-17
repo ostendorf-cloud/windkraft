@@ -134,10 +134,10 @@ func TestLoadFile(t *testing.T) {
 func TestConnectURL(t *testing.T) {
 	t.Parallel()
 	tests := map[string]string{
-		"https://api.example.com":       "wss://api.example.com/api/v1/runner/connect",
-		"https://api.example.com/":      "wss://api.example.com/api/v1/runner/connect",
-		"http://127.0.0.1:8080":         "ws://127.0.0.1:8080/api/v1/runner/connect",
-		"https://example.com/windkraft": "wss://example.com/windkraft/api/v1/runner/connect",
+		"https://api.example.com":       "wss://api.example.com/v1/runner/connect",
+		"https://api.example.com/":      "wss://api.example.com/v1/runner/connect",
+		"http://127.0.0.1:8080":         "ws://127.0.0.1:8080/v1/runner/connect",
+		"https://example.com/windkraft": "wss://example.com/windkraft/v1/runner/connect",
 	}
 	for in, want := range tests {
 		got, err := config.Config{ServerURL: in}.ConnectURL()

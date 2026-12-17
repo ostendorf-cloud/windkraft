@@ -338,25 +338,25 @@ function route(
   raw: string,
   signedIn: boolean,
 ): Answer | null {
-  if (path === '/api/v1/auth/logout' && method === 'POST') return { status: 204 }
+  if (path === '/v1/auth/logout' && method === 'POST') return { status: 204 }
   if (!signedIn) return problem(401, 'unauthenticated')
-  if (path === '/api/v1/me')
+  if (path === '/v1/me')
     return {
       status: 200,
       body: otherUser ? { ...user, id: id(2), github_login: 'hubot', name: 'Hubot' } : user,
     }
-  if (path === '/api/v1/inbox') return { status: 200, body: inbox() }
+  if (path === '/v1/inbox') return { status: 200, body: inbox() }
   const adminAnswer = admin.route(method, path, url, input, raw)
   if (adminAnswer) return adminAnswer
   const sessionAnswer = sessions.route(method, path, url, input)
   if (sessionAnswer) return sessionAnswer
-  if (path === '/api/v1/scheduler') {
+  if (path === '/v1/scheduler') {
     return {
       status: 200,
       body: { paused: false, agent_types: [], limit_pauses: [], waiting: 0 } satisfies Schemas['Scheduler'],
     }
   }
-  if (path === `/api/v1/projects/${project.id}/board`) {
+  if (path === `/v1/projects/${project.id}/board`) {
     const columns = [
       { kind: 'state', key: 'new', name: null, step_type: null, count: 0, tasks: [] },
       {
@@ -382,12 +382,12 @@ function route(
     }
   }
 
-  if (path === '/api/v1/tasks' && method === 'GET') {
+  if (path === '/v1/tasks' && method === 'GET') {
     const wanted = url.searchParams.get('state')
     const items = state.tasks.filter((t) => !wanted || t.state === wanted).map(summary)
     return { status: 200, body: page(items) }
   }
-  if (path === '/api/v1/tasks' && method === 'POST') {
+  if (path === '/v1/tasks' && method === 'POST') {
     const errors: Schemas['FieldError'][] = []
     if (!input.title) errors.push({ field: 'title', code: 'required' })
     if (!input.project_id) errors.push({ field: 'project_id', code: 'required' })
@@ -522,7 +522,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.writeHead(204).end()
     return
   }
-  if (url.pathname === '/api/v1/auth/github/login') {
+  if (url.pathname === '/v1/auth/github/login') {
     // The real server goes to GitHub and back. The stand-in signs in at once.
     const back = url.searchParams.get('return_to') ?? '/'
     response.writeHead(302, {
@@ -532,7 +532,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.end()
     return
   }
-  if (url.pathname === '/api/v1/events') {
+  if (url.pathname === '/v1/events') {
     if (!signedIn) {
       response
         .writeHead(401, { 'Content-Type': 'application/problem+json' })
@@ -551,7 +551,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.writeHead(404).end()
     return
   }
-  if (url.pathname === '/api/v1/auth/logout') {
+  if (url.pathname === '/v1/auth/logout') {
     response.setHeader('Set-Cookie', `${cookieName}=; Path=/; Max-Age=0`)
   }
   const isProblem = answer.status >= 400

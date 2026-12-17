@@ -43,7 +43,7 @@ function setup() {
   const onReconnect = vi.fn()
   const onTrouble = vi.fn()
   const stream = createEventStream({
-    url: 'https://api.example.com/api/v1/events',
+    url: 'https://api.example.com/v1/events',
     open: () => {
       const source = new FakeSource()
       sources.push(source)

@@ -363,8 +363,8 @@ func newEnvWith(t *testing.T, limit int64, mutate func(*runnerhub.Options)) *env
 		AllowedOrigins: []string{webOrigin}, AllowedHosts: []string{"127.0.0.1", apiHost},
 		API: api, Sessions: sessionAuth{}, RunnerAuth: e.hub,
 		Routes: []httpserver.Route{
-			{Pattern: "GET /api/v1/runner/connect", Handler: e.hub.ServeConnect()},
-			{Pattern: "GET /api/v1/runs/{run_id}/terminal", Handler: handlers.ServeTerminal()},
+			{Pattern: "GET /v1/runner/connect", Handler: e.hub.ServeConnect()},
+			{Pattern: "GET /v1/runs/{run_id}/terminal", Handler: handlers.ServeTerminal()},
 		},
 	})
 	if err != nil {
@@ -481,7 +481,7 @@ func (e *env) dial(tok string, header http.Header) (*client, int, error) {
 	if tok != "" {
 		header.Set("Authorization", "Bearer "+tok)
 	}
-	ws, resp, err := websocket.Dial(e.t.Context(), e.wsURL("/api/v1/runner/connect"), &websocket.DialOptions{HTTPHeader: header})
+	ws, resp, err := websocket.Dial(e.t.Context(), e.wsURL("/v1/runner/connect"), &websocket.DialOptions{HTTPHeader: header})
 	status := 0
 	if resp != nil {
 		status = resp.StatusCode

@@ -122,7 +122,7 @@ func (e *env) do(method, path string, body any) *httptest.ResponseRecorder {
 		}
 		reader = bytes.NewReader(raw)
 	}
-	req := httptest.NewRequestWithContext(context.Background(), method, "/api/v1"+path, reader)
+	req := httptest.NewRequestWithContext(context.Background(), method, "/v1"+path, reader)
 	req.Host = host
 	req.Header.Set("Origin", origin)
 	if reader != nil {

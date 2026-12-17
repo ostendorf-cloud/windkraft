@@ -87,7 +87,7 @@ func newServer(t *testing.T) *server {
 }
 
 func (s *server) url() string {
-	return "ws" + strings.TrimPrefix(s.srv.URL, "http") + "/api/v1/runner/connect"
+	return "ws" + strings.TrimPrefix(s.srv.URL, "http") + "/v1/runner/connect"
 }
 
 func (s *server) broadcast() {
@@ -96,7 +96,7 @@ func (s *server) broadcast() {
 }
 
 func (s *server) handle(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/api/v1/runner/connect" || r.Header.Get("Authorization") != "Bearer "+testToken {
+	if r.URL.Path != "/v1/runner/connect" || r.Header.Get("Authorization") != "Bearer "+testToken {
 		s.mu.Lock()
 		s.badToken++
 		s.broadcast()

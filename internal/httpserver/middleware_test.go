@@ -84,15 +84,15 @@ func TestRequestLog(t *testing.T) {
 	t.Parallel()
 	h, logs, _ := newTestHandler(t, nil)
 
-	do(h, http.MethodGet, "/api/v1/projects?cursor=secret-cursor", nil, nil)
+	do(h, http.MethodGet, "/v1/projects?cursor=secret-cursor", nil, nil)
 
 	lines := logs.lines(t)
 	if len(lines) != 1 {
 		t.Fatalf("got %d log lines, want 1: %v", len(lines), lines)
 	}
 	l := lines[0]
-	if l["msg"] != "request" || l["method"] != "GET" || l["path"] != "/api/v1/projects" ||
-		l["route"] != "GET /api/v1/projects" || l["status"] != float64(501) {
+	if l["msg"] != "request" || l["method"] != "GET" || l["path"] != "/v1/projects" ||
+		l["route"] != "GET /v1/projects" || l["status"] != float64(501) {
 		t.Errorf("unexpected log line: %v", l)
 	}
 	if strings.Contains(logs.String(), "secret-cursor") {
@@ -104,7 +104,7 @@ func TestServerErrorIsLoggedOnceWithItsCause(t *testing.T) {
 	t.Parallel()
 	h, logs, _ := newTestHandler(t, func(o *httpserver.Options) { o.API = failingAPI{} })
 
-	rec := do(h, http.MethodGet, "/api/v1/me", nil, nil)
+	rec := do(h, http.MethodGet, "/v1/me", nil, nil)
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -145,7 +145,7 @@ func TestHostCheck(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.host, func(t *testing.T) {
-			rec := do(h, http.MethodGet, "/api/v1/projects", nil, map[string]string{"Host": tt.host})
+			rec := do(h, http.MethodGet, "/v1/projects", nil, map[string]string{"Host": tt.host})
 			if rec.Code != tt.want {
 				t.Errorf("status = %d, want %d", rec.Code, tt.want)
 			}
@@ -181,15 +181,15 @@ func TestOriginCheckOnWrites(t *testing.T) {
 		origin string
 		want   int
 	}{
-		{"write with allowed origin", http.MethodPost, "/api/v1/auth/logout", testOrigin, http.StatusNotImplemented},
-		{"delete with allowed origin", http.MethodDelete, "/api/v1/push/subscriptions/" + id, testOrigin, http.StatusNotImplemented},
-		{"write with foreign origin", http.MethodPost, "/api/v1/auth/logout", "https://evil.example.com", http.StatusForbidden},
-		{"write without origin", http.MethodPost, "/api/v1/auth/logout", "", http.StatusForbidden},
-		{"delete with null origin", http.MethodDelete, "/api/v1/push/subscriptions/" + id, "null", http.StatusForbidden},
-		{"put with foreign origin", http.MethodPut, "/api/v1/runners/" + id, "https://evil.example.com", http.StatusForbidden},
-		{"patch without origin", http.MethodPatch, "/api/v1/projects/" + id, "", http.StatusForbidden},
-		{"read without origin", http.MethodGet, "/api/v1/projects", "", http.StatusNotImplemented},
-		{"read with foreign origin", http.MethodGet, "/api/v1/projects", "https://evil.example.com", http.StatusNotImplemented},
+		{"write with allowed origin", http.MethodPost, "/v1/auth/logout", testOrigin, http.StatusNotImplemented},
+		{"delete with allowed origin", http.MethodDelete, "/v1/push/subscriptions/" + id, testOrigin, http.StatusNotImplemented},
+		{"write with foreign origin", http.MethodPost, "/v1/auth/logout", "https://evil.example.com", http.StatusForbidden},
+		{"write without origin", http.MethodPost, "/v1/auth/logout", "", http.StatusForbidden},
+		{"delete with null origin", http.MethodDelete, "/v1/push/subscriptions/" + id, "null", http.StatusForbidden},
+		{"put with foreign origin", http.MethodPut, "/v1/runners/" + id, "https://evil.example.com", http.StatusForbidden},
+		{"patch without origin", http.MethodPatch, "/v1/projects/" + id, "", http.StatusForbidden},
+		{"read without origin", http.MethodGet, "/v1/projects", "", http.StatusNotImplemented},
+		{"read with foreign origin", http.MethodGet, "/v1/projects", "https://evil.example.com", http.StatusNotImplemented},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -227,13 +227,13 @@ func TestOriginCheckOnWebsocketUpgrades(t *testing.T) {
 		header map[string]string
 		want   int
 	}{
-		{"foreign origin", "/api/v1/runs/0190a000-0000-7000-8000-000000000000/terminal", upgrade("https://evil.example.com"), http.StatusForbidden},
-		{"missing origin", "/api/v1/runs/0190a000-0000-7000-8000-000000000000/terminal", upgrade(""), http.StatusForbidden},
-		{"foreign origin on the event stream", "/api/v1/events", upgrade("https://evil.example.com"), http.StatusForbidden},
-		{"allowed origin", "/api/v1/runs/0190a000-0000-7000-8000-000000000000/terminal", upgrade(testOrigin), http.StatusNotFound},
-		{"runner connection needs no origin", "/api/v1/runner/connect", upgrade(""), http.StatusNotFound},
-		{"runner path prefix is not exempt", "/api/v1/runner/connect/x", upgrade(""), http.StatusForbidden},
-		{"plain read of the same path", "/api/v1/events", map[string]string{}, http.StatusNotFound},
+		{"foreign origin", "/v1/runs/0190a000-0000-7000-8000-000000000000/terminal", upgrade("https://evil.example.com"), http.StatusForbidden},
+		{"missing origin", "/v1/runs/0190a000-0000-7000-8000-000000000000/terminal", upgrade(""), http.StatusForbidden},
+		{"foreign origin on the event stream", "/v1/events", upgrade("https://evil.example.com"), http.StatusForbidden},
+		{"allowed origin", "/v1/runs/0190a000-0000-7000-8000-000000000000/terminal", upgrade(testOrigin), http.StatusNotFound},
+		{"runner connection needs no origin", "/v1/runner/connect", upgrade(""), http.StatusNotFound},
+		{"runner path prefix is not exempt", "/v1/runner/connect/x", upgrade(""), http.StatusForbidden},
+		{"plain read of the same path", "/v1/events", map[string]string{}, http.StatusNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -255,7 +255,7 @@ func TestCORS(t *testing.T) {
 	h, _, _ := newTestHandler(t, nil)
 
 	t.Run("allowed origin gets credentials and the exposed headers", func(t *testing.T) {
-		rec := do(h, http.MethodGet, "/api/v1/projects", nil, map[string]string{"Origin": testOrigin})
+		rec := do(h, http.MethodGet, "/v1/projects", nil, map[string]string{"Origin": testOrigin})
 		hd := rec.Header()
 		if hd.Get("Access-Control-Allow-Origin") != testOrigin || hd.Get("Access-Control-Allow-Credentials") != "true" ||
 			hd.Get("Access-Control-Expose-Headers") != "X-Recording-Size, X-Request-ID" {
@@ -263,7 +263,7 @@ func TestCORS(t *testing.T) {
 		}
 	})
 	t.Run("foreign origin gets nothing but Vary", func(t *testing.T) {
-		rec := do(h, http.MethodGet, "/api/v1/projects", nil, map[string]string{"Origin": "https://evil.example.com"})
+		rec := do(h, http.MethodGet, "/v1/projects", nil, map[string]string{"Origin": "https://evil.example.com"})
 		for name := range rec.Header() {
 			if strings.HasPrefix(name, "Access-Control-") {
 				t.Errorf("unexpected header %s", name)
@@ -276,7 +276,7 @@ func TestCORS(t *testing.T) {
 			if origin != "" {
 				header["Origin"] = origin
 			}
-			for _, path := range []string{"/api/v1/projects", "/nowhere", "/healthz"} {
+			for _, path := range []string{"/v1/projects", "/nowhere", "/healthz"} {
 				if v := do(h, http.MethodGet, path, nil, header).Header().Values("Vary"); !strings.Contains(strings.Join(v, ","), "Origin") {
 					t.Errorf("%s with origin %q: Vary = %v", path, origin, v)
 				}
@@ -284,7 +284,7 @@ func TestCORS(t *testing.T) {
 		}
 	})
 	t.Run("preflight of an allowed origin", func(t *testing.T) {
-		rec := do(h, http.MethodOptions, "/api/v1/tasks", nil, map[string]string{
+		rec := do(h, http.MethodOptions, "/v1/tasks", nil, map[string]string{
 			"Origin": testOrigin, "Access-Control-Request-Method": "POST",
 		})
 		if rec.Code != http.StatusNoContent || rec.Header().Get("Access-Control-Allow-Methods") == "" ||
@@ -293,7 +293,7 @@ func TestCORS(t *testing.T) {
 		}
 	})
 	t.Run("preflight of a foreign origin", func(t *testing.T) {
-		rec := do(h, http.MethodOptions, "/api/v1/tasks", nil, map[string]string{
+		rec := do(h, http.MethodOptions, "/v1/tasks", nil, map[string]string{
 			"Origin": "https://evil.example.com", "Access-Control-Request-Method": "POST",
 		})
 		if rec.Header().Get("Access-Control-Allow-Origin") != "" || rec.Header().Get("Access-Control-Allow-Methods") != "" {
@@ -312,17 +312,17 @@ func TestSecurityHeadersOnEveryAnswer(t *testing.T) {
 		path   string
 		header map[string]string
 	}{
-		{"not implemented", http.MethodGet, "/api/v1/projects", nil},
+		{"not implemented", http.MethodGet, "/v1/projects", nil},
 		{"health", http.MethodGet, "/healthz", nil},
 		{"not found", http.MethodGet, "/nowhere", nil},
 		{"method not allowed", http.MethodPost, "/healthz", map[string]string{"Origin": testOrigin}},
-		{"host rejected", http.MethodGet, "/api/v1/projects", map[string]string{"Host": "evil.example.com"}},
-		{"empty host rejected", http.MethodGet, "/api/v1/projects", map[string]string{"Host": ""}},
-		{"origin rejected", http.MethodPost, "/api/v1/auth/logout", nil},
-		{"body too large", http.MethodPost, "/api/v1/projects", map[string]string{"Origin": testOrigin, "Content-Length": "9999999"}},
-		{"validation failed", http.MethodGet, "/api/v1/projects?limit=0", nil},
-		{"recovered panic", http.MethodGet, "/api/v1/me", nil},
-		{"preflight", http.MethodOptions, "/api/v1/tasks", map[string]string{"Origin": testOrigin, "Access-Control-Request-Method": "POST"}},
+		{"host rejected", http.MethodGet, "/v1/projects", map[string]string{"Host": "evil.example.com"}},
+		{"empty host rejected", http.MethodGet, "/v1/projects", map[string]string{"Host": ""}},
+		{"origin rejected", http.MethodPost, "/v1/auth/logout", nil},
+		{"body too large", http.MethodPost, "/v1/projects", map[string]string{"Origin": testOrigin, "Content-Length": "9999999"}},
+		{"validation failed", http.MethodGet, "/v1/projects?limit=0", nil},
+		{"recovered panic", http.MethodGet, "/v1/me", nil},
+		{"preflight", http.MethodOptions, "/v1/tasks", map[string]string{"Origin": testOrigin, "Access-Control-Request-Method": "POST"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -346,7 +346,7 @@ func TestBodyLimit(t *testing.T) {
 
 	t.Run("declared length too large", func(t *testing.T) {
 		body := strings.NewReader(`{"name":"` + strings.Repeat("a", httpserver.MaxBodyBytes) + `"}`)
-		rec := do(h, http.MethodPost, "/api/v1/projects", body, header)
+		rec := do(h, http.MethodPost, "/v1/projects", body, header)
 		if rec.Code != http.StatusRequestEntityTooLarge {
 			t.Fatalf("status = %d", rec.Code)
 		}
@@ -360,7 +360,7 @@ func TestBodyLimit(t *testing.T) {
 			strings.NewReader(strings.Repeat("a", 2*httpserver.MaxBodyBytes)),
 			strings.NewReader(`"}`),
 		))
-		rec := do(h, http.MethodPost, "/api/v1/projects", body, header)
+		rec := do(h, http.MethodPost, "/v1/projects", body, header)
 		if rec.Code != http.StatusRequestEntityTooLarge {
 			t.Fatalf("status = %d, want 413", rec.Code)
 		}
@@ -369,7 +369,7 @@ func TestBodyLimit(t *testing.T) {
 		}
 	})
 	t.Run("small body passes", func(t *testing.T) {
-		rec := do(h, http.MethodPost, "/api/v1/projects", strings.NewReader(validProject), header)
+		rec := do(h, http.MethodPost, "/v1/projects", strings.NewReader(validProject), header)
 		if rec.Code != http.StatusNotImplemented {
 			t.Errorf("status = %d, want 501: %s", rec.Code, rec.Body.String())
 		}
@@ -385,7 +385,7 @@ func TestBodyReadDeadline(t *testing.T) {
 	// The client announces a body and sends only the start of it.
 	pr, pw := io.Pipe()
 	t.Cleanup(func() { _ = pw.Close() })
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/api/v1/projects", pr)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/v1/projects", pr)
 	if err != nil {
 		t.Fatalf("build request: %v", err)
 	}
@@ -424,7 +424,7 @@ func TestRecovery(t *testing.T) {
 	t.Parallel()
 	h, logs, _ := newTestHandler(t, func(o *httpserver.Options) { o.API = panicAPI{} })
 
-	rec := do(h, http.MethodGet, "/api/v1/me", nil, nil)
+	rec := do(h, http.MethodGet, "/v1/me", nil, nil)
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rec.Code)
 	}
@@ -461,7 +461,7 @@ func TestPanicAfterTheHeaderAbortsTheConnection(t *testing.T) {
 	var got any
 	func() {
 		defer func() { got = recover() }()
-		do(h, http.MethodGet, "/api/v1/me", nil, nil)
+		do(h, http.MethodGet, "/v1/me", nil, nil)
 	}()
 	if got != http.ErrAbortHandler { //nolint:errorlint // The sentinel is compared by value on purpose.
 		t.Errorf("panic value = %v, want http.ErrAbortHandler", got)
@@ -488,7 +488,7 @@ func TestWrongMethodAnswers405WithAllow(t *testing.T) {
 	t.Parallel()
 	h, _, _ := newTestHandler(t, nil)
 
-	for _, path := range []string{"/healthz", "/api/v1/projects"} {
+	for _, path := range []string{"/healthz", "/v1/projects"} {
 		rec := do(h, http.MethodPut, path, nil, map[string]string{"Origin": testOrigin})
 		if rec.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("PUT %s = %d, want 405", path, rec.Code)
@@ -571,10 +571,10 @@ func TestBodyDeadlineDoesNotBoundTheHandler(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	if got := send(http.MethodGet, "/api/v1/me", ""); got != http.StatusOK {
+	if got := send(http.MethodGet, "/v1/me", ""); got != http.StatusOK {
 		t.Errorf("a request without a body that outlives the deadline = %d, want 200", got)
 	}
-	if got := send(http.MethodPost, "/api/v1/projects", validProject); got != http.StatusOK {
+	if got := send(http.MethodPost, "/v1/projects", validProject); got != http.StatusOK {
 		t.Errorf("a request with a body that outlives the deadline = %d, want 200", got)
 	}
 }

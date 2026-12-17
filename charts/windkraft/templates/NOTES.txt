@@ -26,7 +26,7 @@ Check the Services from inside the cluster:
   helm test {{ .Release.Name }} --namespace {{ .Release.Namespace }}
 
 The callback URL of the GitHub OAuth App is
-  {{ include "windkraft.publicApiUrl" . }}/api/v1/auth/github/callback
+  {{ include "windkraft.publicApiUrl" . }}/v1/auth/github/callback
 
 The app and the API must end in the same registrable domain.
 {{- if not .Values.ingressEnabled }}

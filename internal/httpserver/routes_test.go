@@ -32,7 +32,7 @@ var pathParam = regexp.MustCompile(`\{[^}]+\}`)
 // required query parameters and a body that fits the schema.
 func buildRequest(t *testing.T, path string, item *openapi3.PathItem, op *openapi3.Operation) (target string, body io.Reader, header map[string]string) {
 	t.Helper()
-	target = "/api/v1" + pathParam.ReplaceAllString(path, sampleUUID)
+	target = "/v1" + pathParam.ReplaceAllString(path, sampleUUID)
 	header = map[string]string{"Origin": testOrigin}
 
 	query := url.Values{}
@@ -111,7 +111,7 @@ func TestHandByHandRoutesAreNotMounted(t *testing.T) {
 	t.Parallel()
 	h, _, _ := newTestHandler(t, nil)
 
-	for _, path := range []string{"/api/v1/events", "/api/v1/runner/connect", "/api/v1/runs/0190a000-0000-7000-8000-000000000000/terminal"} {
+	for _, path := range []string{"/v1/events", "/v1/runner/connect", "/v1/runs/0190a000-0000-7000-8000-000000000000/terminal"} {
 		if rec := do(h, http.MethodGet, path, nil, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404 until it is mounted by hand", path, rec.Code)
 		}
@@ -122,9 +122,9 @@ func TestMetricsUseRouteTemplatesAndBoundedMethods(t *testing.T) {
 	t.Parallel()
 	h, _, metrics := newTestHandler(t, nil)
 
-	do(h, http.MethodGet, "/api/v1/projects/0190a000-0000-7000-8000-000000000000", nil, nil)
+	do(h, http.MethodGet, "/v1/projects/0190a000-0000-7000-8000-000000000000", nil, nil)
 	do(h, http.MethodGet, "/random/0190a000", nil, nil)
-	do(h, "MADE-UP-METHOD", "/api/v1/projects", nil, nil)
+	do(h, "MADE-UP-METHOD", "/v1/projects", nil, nil)
 	do(h, "ANOTHER", "/healthz", nil, nil)
 
 	rec := httptest.NewRecorder()
@@ -132,10 +132,10 @@ func TestMetricsUseRouteTemplatesAndBoundedMethods(t *testing.T) {
 	out := rec.Body.String()
 
 	for _, want := range []string{
-		`windkraft_http_requests_total{method="GET",route="GET /api/v1/projects/{project_id}",status="501"} 1`,
+		`windkraft_http_requests_total{method="GET",route="GET /v1/projects/{project_id}",status="501"} 1`,
 		`windkraft_http_requests_total{method="GET",route="unmatched",status="404"} 1`,
 		`windkraft_http_requests_total{method="other",route="unmatched",status="405"} 2`,
-		`windkraft_http_request_duration_seconds_bucket{method="GET",route="GET /api/v1/projects/{project_id}"`,
+		`windkraft_http_request_duration_seconds_bucket{method="GET",route="GET /v1/projects/{project_id}"`,
 		"go_goroutines",
 	} {
 		if !strings.Contains(out, want) {

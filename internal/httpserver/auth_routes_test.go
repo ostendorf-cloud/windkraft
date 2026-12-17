@@ -120,14 +120,14 @@ func TestEveryRouteRequiresASession(t *testing.T) {
 
 	t.Run("a bad cookie", func(t *testing.T) {
 		for _, v := range []string{"", "short", "%%%"} {
-			rec := do(h, http.MethodGet, "/api/v1/projects", nil, map[string]string{"Cookie": "__Host-session=" + v})
+			rec := do(h, http.MethodGet, "/v1/projects", nil, map[string]string{"Cookie": "__Host-session=" + v})
 			if rec.Code != http.StatusUnauthorized {
 				t.Errorf("cookie %q = %d, want 401", v, rec.Code)
 			}
 		}
 	})
 	t.Run("routes of later steps are closed too", func(t *testing.T) {
-		for _, p := range []string{"/api/v1/events", "/api/v1/runs/0190a000-0000-7000-8000-000000000000/terminal", "/api/v1/nothing"} {
+		for _, p := range []string{"/v1/events", "/v1/runs/0190a000-0000-7000-8000-000000000000/terminal", "/v1/nothing"} {
 			if rec := do(h, http.MethodGet, p, nil, nil); rec.Code != http.StatusUnauthorized {
 				t.Errorf("GET %s = %d, want 401", p, rec.Code)
 			}
@@ -185,7 +185,7 @@ func TestRunnerConnectHook(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
-			if rec := do(h, http.MethodGet, "/api/v1/runner/connect", nil, nil); rec.Code != tt.want {
+			if rec := do(h, http.MethodGet, "/v1/runner/connect", nil, nil); rec.Code != tt.want {
 				t.Errorf("status = %d, want %d", rec.Code, tt.want)
 			}
 		})

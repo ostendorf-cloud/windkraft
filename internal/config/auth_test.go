@@ -44,7 +44,7 @@ func TestAuthValues(t *testing.T) {
 	if diff := cmp.Diff([]string{"octocat", "hubot"}, a.AllowedLogins); diff != "" {
 		t.Errorf("logins mismatch (-want +got):\n%s", diff)
 	}
-	if a.PublicURL != "https://api.example.com" || a.CallbackURL() != "https://api.example.com/api/v1/auth/github/callback" {
+	if a.PublicURL != "https://api.example.com" || a.CallbackURL() != "https://api.example.com/v1/auth/github/callback" {
 		t.Errorf("public URL = %q, callback = %q", a.PublicURL, a.CallbackURL())
 	}
 	if a.SessionLifetime != 48*time.Hour || a.SessionIdleTimeout != 2*time.Hour {

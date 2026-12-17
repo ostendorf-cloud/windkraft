@@ -20,7 +20,7 @@ const errorCode = computed(() => {
 })
 
 function signIn() {
-  const url = new URL(`${$settings.api_url}/api/v1/auth/github/login`)
+  const url = new URL(`${$settings.api_url}/v1/auth/github/login`)
   url.searchParams.set('return_to', returnTo.value)
   window.location.assign(url.toString())
 }

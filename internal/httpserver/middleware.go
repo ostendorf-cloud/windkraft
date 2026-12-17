@@ -27,9 +27,9 @@ const (
 
 	// runnerConnectPath is the one websocket a runner opens. A runner is not a
 	// browser: it sends no Origin and authenticates with a bearer token.
-	runnerConnectPath = "/api/v1/runner/connect"
+	runnerConnectPath = "/v1/runner/connect"
 	// eventsPath is the event stream, which lives longer than a body read.
-	eventsPath = "/api/v1/events"
+	eventsPath = "/v1/events"
 )
 
 // Middleware wraps a handler.
