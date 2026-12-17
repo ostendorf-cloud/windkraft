@@ -250,7 +250,10 @@ func TestWaitForCI(t *testing.T) {
 
 func TestMergePullRequest(t *testing.T) {
 	green := script{
-		View:     []step{view("OPEN", "deadbeef", "Why this.\n\n🤖 Generated with Claude\nCo-Authored-By: Claude <noreply@anthropic.com>\nSigned-off-by: Old <o@example.com>")},
+		View: []step{
+			view("OPEN", "deadbeef", "Why this.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nCo-Authored-By: Claude <noreply@anthropic.com>\nCo-authored-by: Alice <alice@example.com>\nSigned-off-by: Old <o@example.com>"),
+			view("MERGED", "deadbeef", ""),
+		},
 		Required: []step{list("check / all", "pass")},
 		Merge:    []step{{}},
 	}
@@ -276,7 +279,12 @@ func TestMergePullRequest(t *testing.T) {
 				t.Errorf("merge call lacks %q: %q", want, merge)
 			}
 		}
-		for _, bad := range []string{"Claude", "anthropic", "Generated", "Old <o@example.com>", "--delete-branch", "--admin"} {
+		for _, want := range []string{"--delete-branch", "Co-authored-by: Alice <alice@example.com>", "Signed-off-by: Old <o@example.com>"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("merge call lacks %q: %q", want, merge)
+			}
+		}
+		for _, bad := range []string{"Claude", "anthropic", "Generated", "--admin"} {
 			if strings.Contains(joined, bad) {
 				t.Errorf("merge call holds %q: %q", bad, merge)
 			}
@@ -326,6 +334,7 @@ func TestMergePullRequest(t *testing.T) {
 	})
 	t.Run("merge fails for real", func(t *testing.T) {
 		s := green
+		s.View = []step{view("OPEN", "deadbeef", "")}
 		s.Merge = []step{{Stderr: "Head branch was modified", Exit: 1}}
 		fakeGH(t, s, true)
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
@@ -406,5 +415,53 @@ func TestMissingGH(t *testing.T) {
 	res := run(t, newChecker(), gen.WaitForMerge, time.Second)
 	if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "gh") {
 		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestMergeWithoutChecksFailsAfterTheGrace(t *testing.T) {
+	dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}}, true)
+	res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+	if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "no checks reported") {
+		t.Fatalf("got %+v", res)
+	}
+	if hasCall(calls(t, dir), "pr merge") {
+		t.Fatal("merge called without checks")
+	}
+}
+
+func TestMergeThatDoesNotMergeIsNotOK(t *testing.T) {
+	// A merge queue accepts the command and merges later: the state stays open.
+	s := script{
+		View:     []step{view("OPEN", "abc", "")},
+		Required: []step{list("check / all", "pass")},
+		Merge:    []step{{}},
+	}
+	fakeGH(t, s, true)
+	res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+	if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "not merged") {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestMergeBody(t *testing.T) {
+	t.Parallel()
+	const sign = "Signed-off-by: Me <me@example.com>"
+	tests := []struct{ name, body, want string }{
+		{"empty", "", sign},
+		{"plain", "Why.", "Why.\n\n" + sign},
+		{"keeps people", "Why.\n\nCo-authored-by: Alice <a@example.com>\nSigned-off-by: Bob <b@example.com>", "Why.\n\nCo-authored-by: Alice <a@example.com>\nSigned-off-by: Bob <b@example.com>\n" + sign},
+		{"drops AI trailers", "Why.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nco-authored-by: GitHub Copilot <c@example.com>", "Why.\n\n" + sign},
+		{"drops generated lines", "Why.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)", "Why.\n\n" + sign},
+		{"keeps emoji of people", "Why 🤖 robots.", "Why 🤖 robots.\n\n" + sign},
+		{"own sign-off once", "Why.\n\n" + sign, "Why.\n\n" + sign},
+		{"keeps a person named Claude as author line in text", "Claude wrote this chapter.", "Claude wrote this chapter.\n\n" + sign},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := checks.MergeBody(tt.body, sign); got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

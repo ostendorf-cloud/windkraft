@@ -31,8 +31,14 @@ func Problems(ctx context.Context, run checks.Exec) []string {
 	}
 	if out, err := run(ctx, "gh", "auth", "status"); err != nil {
 		problems = append(problems, "gh is not installed: checks cannot run")
-	} else if out.ExitCode != 0 {
-		problems = append(problems, "gh is not logged in: run gh auth login")
+	} else {
+		if out.ExitCode != 0 {
+			problems = append(problems, "gh is not logged in: run gh auth login")
+		}
+		// wait_for_ci reads the bucket of every check: an old gh lacks it.
+		if help, err := run(ctx, "gh", "pr", "checks", "--help"); err != nil || !strings.Contains(help.Stdout+help.Stderr, "bucket") {
+			problems = append(problems, "this gh cannot print the bucket of a check (gh pr checks --json bucket): update gh")
+		}
 	}
 	return problems
 }

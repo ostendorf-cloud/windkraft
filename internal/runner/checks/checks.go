@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -326,9 +327,12 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 	if st.HeadSHA == "" {
 		return Result{Outcome: wire.OutcomeError, Detail: "GitHub did not name the head commit"}
 	}
-	v, err := c.verdict(ctx, pr)
+	v, err := c.verdictAfterGrace(ctx, pr)
 	if err != nil {
 		return failure(ctx, err)
+	}
+	if v.total == 0 {
+		return Result{Outcome: wire.OutcomeFailed, Detail: "no checks reported"}
 	}
 	if v.pending {
 		return Result{Outcome: wire.OutcomeFailed, Detail: "checks of the head commit have not finished"}
@@ -341,7 +345,7 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 		return failure(ctx, err)
 	}
 	body := mergeBody(st.Body, signoff)
-	out, err := c.Exec(ctx, "gh", "pr", "merge", pr.URL(), "--squash", "--match-head-commit", st.HeadSHA, "--body="+body)
+	out, err := c.Exec(ctx, "gh", "pr", "merge", pr.URL(), "--squash", "--match-head-commit", st.HeadSHA, "--delete-branch", "--body="+body)
 	if err != nil {
 		return failure(ctx, err)
 	}
@@ -352,7 +356,30 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 		}
 		return Result{Outcome: wire.OutcomeError, Detail: ghError("gh pr merge", out).Error()}
 	}
+	// The command can succeed without a merge, for example when a merge queue takes over.
+	after, err := c.view(ctx, pr)
+	if err != nil {
+		return failure(ctx, err)
+	}
+	if after.State != "MERGED" {
+		return Result{Outcome: wire.OutcomeFailed, Detail: "the merge command succeeded but the pull request is " + strings.ToLower(after.State) + ", not merged (merge queue or branch rules)"}
+	}
 	return Result{Outcome: wire.OutcomeOK}
+}
+
+// verdictAfterGrace reads the checks. A pull request without any check is
+// looked at again until the grace period ended, like in wait_for_ci.
+func (c *Checker) verdictAfterGrace(ctx context.Context, pr PullRequest) (verdict, error) {
+	started := time.Now()
+	for {
+		v, err := c.verdict(ctx, pr)
+		if err != nil || v.total > 0 || time.Since(started) >= c.Opts.NoChecksGrace {
+			return v, err
+		}
+		if !sleep(ctx, c.Opts.Poll) {
+			return v, ctx.Err()
+		}
+	}
 }
 
 // signoff returns the Signed-off-by line of the git identity of the host.
@@ -379,23 +406,33 @@ func (c *Checker) signoff(ctx context.Context) (string, error) {
 	return "Signed-off-by: " + name + " <" + email + ">", nil
 }
 
-var attribution = regexp.MustCompile(`(?i)^\s*(co-authored-by:.*(claude|anthropic|copilot|chatgpt|openai|gemini|\bai\b|\bllm\b).*|.*generated (with|by) .*(claude|anthropic|copilot|chatgpt|openai|gemini).*|🤖.*)$`)
+const aiTools = `claude|anthropic|copilot|chatgpt|openai|gemini|cursor|codex|\bai\b|\bllm\b`
 
-// mergeBody keeps the description of the pull request, drops lines that name
-// an AI as author and ends with the sign-off.
+// attribution matches the trailers that name an AI tool as co-author and the
+// "Generated with" lines. A Signed-off-by line of a person is never one.
+var attribution = regexp.MustCompile(`(?i)^\s*(co-authored-by:.*(` + aiTools + `).*|.*generated (with|by) .*(` + aiTools + `).*)$`)
+
+// mergeBody keeps the description of the pull request, drops the lines that
+// name an AI tool as author and ends with the sign-off of the host, once.
 func mergeBody(prBody, signoff string) string {
 	var kept []string
 	for _, line := range strings.Split(strings.ReplaceAll(prBody, "\r\n", "\n"), "\n") {
-		if attribution.MatchString(line) || strings.HasPrefix(strings.TrimSpace(line), "Signed-off-by:") {
+		if attribution.MatchString(line) {
 			continue
 		}
-		kept = append(kept, line)
+		kept = append(kept, strings.TrimRight(line, " \t"))
 	}
 	text := strings.TrimSpace(strings.Join(kept, "\n"))
-	if text == "" {
+	switch {
+	case text == "":
 		return signoff
+	case slices.Contains(kept, signoff):
+		return text
+	case strings.HasPrefix(text[strings.LastIndex(text, "\n")+1:], "Signed-off-by:"):
+		return text + "\n" + signoff
+	default:
+		return text + "\n\n" + signoff
 	}
-	return text + "\n\n" + signoff
 }
 
 func failure(ctx context.Context, err error) Result {
@@ -433,3 +470,6 @@ func sleep(ctx context.Context, d time.Duration) bool {
 		return true
 	}
 }
+
+// MergeBody builds the body of the squash commit from the description of the pull request.
+func MergeBody(prBody, signoff string) string { return mergeBody(prBody, signoff) }

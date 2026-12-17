@@ -26,6 +26,7 @@ type state struct {
 	Checks   []step `json:"checks"`
 	Merge    []step `json:"merge"`
 	Auth     []step `json:"auth"`
+	NoBucket bool   `json:"no_bucket"`
 }
 
 func main() {
@@ -59,6 +60,15 @@ func main() {
 		fmt.Fprintln(os.Stderr, "unexpected call")
 		os.Exit(98)
 	}
+	if strings.Contains(strings.Join(args, " "), "--help") {
+		fmt.Println("JSON FIELDS")
+		if st.NoBucket {
+			fmt.Println("  name, state")
+		} else {
+			fmt.Println("  bucket, name, state")
+		}
+		return
+	}
 	var list *[]step
 	if args[0] == "auth" {
 		args = []string{"auth", "auth"}
@@ -83,14 +93,21 @@ func main() {
 	var s step
 	if len(*list) > 0 {
 		s = (*list)[0]
-		if len(*list) > 1 {
-			*list = (*list)[1:]
-		}
 	}
-	out, _ := json.Marshal(st)
-	if err := os.WriteFile(filepath.Join(dir, "state.json"), out, 0o600); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(99)
+	if len(*list) > 1 {
+		// A step was consumed: write the state through a rename, so a test that
+		// replaces the script never races with this write.
+		*list = (*list)[1:]
+		out, _ := json.Marshal(st)
+		tmp := filepath.Join(dir, fmt.Sprintf("state.%d.tmp", os.Getpid()))
+		if err := os.WriteFile(tmp, out, 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(99)
+		}
+		if err := os.Rename(tmp, filepath.Join(dir, "state.json")); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(99)
+		}
 	}
 	fmt.Fprint(os.Stdout, s.Stdout)
 	fmt.Fprint(os.Stderr, s.Stderr)
