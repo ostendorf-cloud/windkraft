@@ -1,0 +1,32 @@
+/** Dates, times and numbers through `Intl` with the active locale. */
+export function useFormat() {
+  const { locale } = useI18n()
+
+  function dateTime(value: string | null | undefined): string {
+    if (!value) return ''
+    return new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }).format(
+      new Date(value),
+    )
+  }
+
+  function relative(value: string | null | undefined, now: number = Date.now()): string {
+    if (!value) return ''
+    const seconds = Math.round((new Date(value).getTime() - now) / 1000)
+    const formatter = new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto' })
+    const units: [Intl.RelativeTimeFormatUnit, number][] = [
+      ['day', 86400],
+      ['hour', 3600],
+      ['minute', 60],
+    ]
+    for (const [unit, size] of units) {
+      if (Math.abs(seconds) >= size) return formatter.format(Math.round(seconds / size), unit)
+    }
+    return formatter.format(seconds, 'second')
+  }
+
+  function number(value: number): string {
+    return new Intl.NumberFormat(locale.value).format(value)
+  }
+
+  return { dateTime, relative, number }
+}

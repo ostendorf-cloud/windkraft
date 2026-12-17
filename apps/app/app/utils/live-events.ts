@@ -1,0 +1,166 @@
+import { eventNames } from '@windkraft/api-client'
+
+export { eventNames }
+export type EventName = (typeof eventNames)[number]
+
+/**
+ * The root of every query key the app uses. A key starts with one of these
+ * names, so an event invalidates a whole family of queries by prefix.
+ */
+const keysByEvent: Record<EventName, readonly string[]> = {
+  task: ['tasks', 'task', 'inbox', 'board'],
+  comment: ['task'],
+  session: ['sessions', 'session'],
+  run: ['sessions', 'session', 'task', 'tasks', 'inbox', 'board'],
+  runner: ['runners'],
+  scheduler: ['scheduler'],
+  inbox: ['inbox'],
+  workflow: ['workflows'],
+  project: ['projects', 'board'],
+}
+
+/** The query key roots an event invalidates. An unknown event invalidates nothing. */
+export function queryKeysForEvent(name: string): readonly string[] {
+  return (keysByEvent as Record<string, readonly string[] | undefined>)[name] ?? []
+}
+
+/** The query key roots of several events, each once. */
+export function queryKeysForEvents(names: Iterable<string>): string[] {
+  const roots = new Set<string>()
+  for (const name of names) for (const root of queryKeysForEvent(name)) roots.add(root)
+  return [...roots]
+}
+
+export interface EventSourceLike {
+  addEventListener: (type: string, listener: (event: MessageEvent) => void) => void
+  close: () => void
+  onopen: ((event: Event) => void) | null
+  onerror: ((event: Event) => void) | null
+}
+
+export interface EventStreamOptions {
+  url: string
+  /** Creates the connection. The app passes `new EventSource(url, { withCredentials: true })`. */
+  open: (url: string) => EventSourceLike
+  /** Called with the names of the events of one batch, each once. */
+  onEvents: (names: string[]) => void
+  /** Called after a reconnect. The client reads everything again, there is no replay. */
+  onReconnect: () => void
+  /** Called when `troubleAfter` connects in a row failed. */
+  onTrouble?: () => void
+  /** First wait in milliseconds. It doubles up to `maxDelayMs`. */
+  baseDelayMs?: number
+  maxDelayMs?: number
+  /** A connection counts as stable after this long. Only then the wait starts small again. */
+  stableAfterMs?: number
+  /** Events of this window are passed on together. */
+  batchMs?: number
+  /** Failed connects in a row before `onTrouble`. */
+  troubleAfter?: number
+  setTimer?: (fn: () => void, ms: number) => unknown
+  clearTimer?: (handle: unknown) => void
+  /** Returns a number from 0 to 1, for jitter. */
+  random?: () => number
+}
+
+export interface EventStream {
+  start: () => void
+  stop: () => void
+}
+
+/** The wait before attempt number `attempt` (starting at 0): exponential, capped, with jitter. */
+export function backoffDelay(attempt: number, base: number, max: number, random: number): number {
+  const capped = Math.min(max, base * 2 ** attempt)
+  return Math.round(capped / 2 + (capped / 2) * random)
+}
+
+/**
+ * An event stream that reconnects with backoff. The browser would reconnect by
+ * itself, but without a pause that grows and without a signal to the app.
+ */
+export function createEventStream(options: EventStreamOptions): EventStream {
+  const baseDelay = options.baseDelayMs ?? 1000
+  const maxDelay = options.maxDelayMs ?? 30000
+  const stableAfter = options.stableAfterMs ?? 30000
+  const batchMs = options.batchMs ?? 200
+  const troubleAfter = options.troubleAfter ?? 3
+  const setTimer = options.setTimer ?? ((fn, ms) => setTimeout(fn, ms))
+  const clearTimer = options.clearTimer ?? ((handle) => clearTimeout(handle as number))
+  const random = options.random ?? Math.random
+
+  let source: EventSourceLike | null = null
+  let retryTimer: unknown = null
+  let stableTimer: unknown = null
+  let batchTimer: unknown = null
+  let pending = new Set<string>()
+  let attempt = 0
+  let failures = 0
+  let running = false
+  let hadConnection = false
+
+  function clear(handle: unknown) {
+    if (handle !== null) clearTimer(handle)
+  }
+
+  function flush() {
+    batchTimer = null
+    const names = [...pending]
+    pending = new Set()
+    if (names.length > 0) options.onEvents(names)
+  }
+
+  function connect() {
+    retryTimer = null
+    const current = options.open(options.url)
+    source = current
+    for (const name of eventNames) {
+      current.addEventListener(name, () => {
+        pending.add(name)
+        batchTimer ??= setTimer(flush, batchMs)
+      })
+    }
+    current.onopen = () => {
+      // A connection after a failure is a reconnect, also when the first one never opened.
+      const reconnected = hadConnection || failures > 0
+      hadConnection = true
+      failures = 0
+      // The wait starts small again only when the connection stays up.
+      clear(stableTimer)
+      stableTimer = setTimer(() => {
+        stableTimer = null
+        attempt = 0
+      }, stableAfter)
+      if (reconnected) options.onReconnect()
+    }
+    current.onerror = () => {
+      current.close()
+      if (source === current) source = null
+      clear(stableTimer)
+      stableTimer = null
+      if (!running) return
+      failures += 1
+      const wait = backoffDelay(attempt, baseDelay, maxDelay, random())
+      attempt += 1
+      retryTimer = setTimer(connect, wait)
+      if (failures === troubleAfter) options.onTrouble?.()
+    }
+  }
+
+  return {
+    start() {
+      if (running) return
+      running = true
+      connect()
+    },
+    stop() {
+      running = false
+      clear(retryTimer)
+      clear(stableTimer)
+      clear(batchTimer)
+      retryTimer = stableTimer = batchTimer = null
+      pending = new Set()
+      source?.close()
+      source = null
+    },
+  }
+}

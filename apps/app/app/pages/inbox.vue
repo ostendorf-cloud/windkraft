@@ -1,0 +1,51 @@
+<script setup lang="ts">
+const { t } = useI18n()
+const label = useEnumLabel()
+const localePath = useLocalePath()
+useHead({ title: () => t('nav.inbox') })
+
+const { query, items, total } = useInboxQuery()
+const status = useViewState(query, () => items.value.length)
+const selected = useQueryParam('task')
+
+function reason(item: (typeof items.value)[number]): string {
+  const parts = [label('inbox.reason', item.reason)]
+  if (item.human_kind) parts.push(label('human.kind', item.human_kind))
+  return parts.join(' · ')
+}
+</script>
+
+<template>
+  <SplitView :detail="selected !== null">
+    <ViewFrame
+      :title="total > 0 ? t('inbox.titleWithCount', { count: total }) : t('nav.inbox')"
+      :status="status"
+      :error="query.error.value"
+      :empty-title="t('inbox.empty.title')"
+      :empty-text="t('inbox.empty.text')"
+      @retry="query.refetch()"
+    >
+      <template #empty-action>
+        <BaseLinkButton :to="localePath('/tasks')">{{ t('inbox.empty.action') }}</BaseLinkButton>
+      </template>
+      <ul class="flex flex-col gap-2">
+        <li v-for="item in items" :key="item.task.id">
+          <TaskRow
+            :task="item.task"
+            :selected="selected === item.task.id"
+            :project-name="item.project_name"
+            :note="reason(item)"
+          />
+        </li>
+      </ul>
+      <LoadMore
+        :visible="query.hasNextPage.value"
+        :loading="query.isLoading.value"
+        @more="query.loadNextPage()"
+      />
+    </ViewFrame>
+    <template #detail>
+      <TaskDetail v-if="selected" :task-id="selected" />
+    </template>
+  </SplitView>
+</template>

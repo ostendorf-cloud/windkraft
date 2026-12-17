@@ -1,0 +1,52 @@
+# windkraft web app
+
+A Nuxt 4 single-page app (`ssr: false`). It talks to the windkraft API and holds no server code.
+
+## Quick start
+
+```sh
+mise install
+task dev:web
+```
+
+`task dev:web` runs the app. Run it next to `task dev`, which starts the server.
+
+The app listens on `http://127.0.0.1:3000`. It expects the API on `http://127.0.0.1:8080`. `task dev` allows both `http://localhost:3000` and `http://127.0.0.1:3000`.
+
+## Runtime settings
+
+The API address is not part of the build. At start the app loads `/config.json`:
+
+```json
+{
+  "api_url": "https://api.example.com"
+}
+```
+
+- `api_url` is the origin of the API, without a path. The app adds `/api/v1`.
+- In development the file is `apps/app/public/config.json` and points at `http://127.0.0.1:8080`.
+- In a deployment, replace `config.json` in the static files. The build does not need a rebuild.
+- The browser loads the file without a cache. A missing or invalid file shows an error page.
+- The app and the API must end in the same registrable domain, for example `app.example.com` and
+  `api.example.com`, because the session cookie is `SameSite=Lax`. The API must list the origin of
+  the app in its allowed origins.
+
+## Checks
+
+`task check` runs every check. The web checks are `check:web-lint`, `check:web-format`,
+`check:web-typecheck`, `check:web-test`, `check:web-e2e`, `check:web-build`, `check:web-generate` and
+`check:web-i18n`.
+
+- `check:web-e2e` builds the app and runs the Playwright tests in `e2e/` against a small mock API
+  (`e2e/mock-api.ts`). `install:web-browsers` installs the browser. The tests include an `axe` check.
+- `task generate` writes the API types of `packages/api-client` from `api/openapi.yaml`.
+- `task fmt` formats the code.
+- `check:web-i18n` fails on a missing, unknown or unused message key and on fixed text in a template.
+  A key built from a template literal such as ``t(`task.state.${state}`)`` marks every key with that
+  prefix as used.
+
+## Text and theme
+
+- Every visible text is a message key in `i18n/locales/en-US.json` (source) and `de-DE.json`.
+- Colours are semantic variables in `app/assets/css/tokens.css`. Nothing else holds a colour value.
+- The controls in `app/components/base` are stand-ins. The shared UI library replaces them.

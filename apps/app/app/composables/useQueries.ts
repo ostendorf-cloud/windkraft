@@ -1,0 +1,210 @@
+import { useInfiniteQuery, useQuery } from '@pinia/colada'
+import type { EntryKey } from '@pinia/colada'
+import type { MaybeRefOrGetter } from 'vue'
+import type { Schemas } from '@windkraft/api-client'
+
+// Every server read of the app. The first part of each key is a root that the
+// live events invalidate: see utils/live-events.ts.
+
+interface Page<T> {
+  items: T[]
+  next_cursor: string | null
+}
+
+/** The body of a successful answer. The client throws for every failure. */
+function body<T>(result: { data?: T }): T {
+  if (result.data === undefined) throw new Error('The API answered without a body')
+  return result.data
+}
+
+function useCursorList<T, P extends Page<T>>(
+  key: () => EntryKey,
+  fetchPage: (cursor: string | null, signal: AbortSignal) => Promise<P>,
+  /** `all` reads every page, for lists the app needs whole: names and filter options. */
+  options: { all?: boolean } = {},
+) {
+  const query = useInfiniteQuery({
+    key,
+    query: ({ pageParam, signal }) => fetchPage(pageParam, signal),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+  })
+  if (options.all) {
+    watch(
+      () => query.hasNextPage.value && query.asyncStatus.value === 'idle' && query.status.value !== 'error',
+      (more) => {
+        if (more) void query.loadNextPage()
+      },
+      { immediate: true },
+    )
+  }
+  const pages = computed(() => query.data.value?.pages ?? [])
+  const items = computed(() => pages.value.flatMap((page) => page.items))
+  return { query, pages, items }
+}
+
+export interface TaskFilters {
+  project_id?: string
+  state?: Schemas['TaskState']
+  priority?: Schemas['Priority']
+}
+
+export function useInboxQuery() {
+  const { $api } = useNuxtApp()
+  const list = useCursorList<Schemas['InboxItem'], Schemas['InboxList']>(
+    () => ['inbox'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/inbox', {
+          params: { query: { limit: 50, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+  )
+  const total = computed(() => list.pages.value.at(-1)?.total ?? 0)
+  return { ...list, total }
+}
+
+export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['TaskSummary'], Schemas['TaskList']>(
+    () => ['tasks', toValue(filters)],
+    async (cursor, signal) => {
+      const f = toValue(filters)
+      return body(
+        await $api.GET('/tasks', {
+          params: {
+            query: {
+              limit: 50,
+              ...(cursor ? { cursor } : {}),
+              ...(f.project_id ? { project_id: f.project_id } : {}),
+              ...(f.state ? { state: [f.state] } : {}),
+              ...(f.priority ? { priority: f.priority } : {}),
+            },
+          },
+          signal,
+        }),
+      )
+    },
+  )
+}
+
+export function useTaskQuery(id: MaybeRefOrGetter<string | null>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['task', toValue(id)],
+    enabled: () => toValue(id) !== null,
+    query: async ({ signal }) =>
+      body(await $api.GET('/tasks/{task_id}', { params: { path: { task_id: toValue(id) ?? '' } }, signal })),
+  })
+}
+
+export function useCommentsQuery(id: MaybeRefOrGetter<string | null>) {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['Comment'], Schemas['CommentList']>(
+    () => ['task', toValue(id), 'comments'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/tasks/{task_id}/comments', {
+          params: {
+            path: { task_id: toValue(id) ?? '' },
+            query: { limit: 50, ...(cursor ? { cursor } : {}) },
+          },
+          signal,
+        }),
+      ),
+  )
+}
+
+export function useSessionListQuery(running: MaybeRefOrGetter<boolean>) {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['Session'], Schemas['SessionList']>(
+    () => ['sessions', { running: toValue(running) }],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/sessions', {
+          params: {
+            query: {
+              limit: 50,
+              ...(cursor ? { cursor } : {}),
+              ...(toValue(running) ? { running: true } : {}),
+            },
+          },
+          signal,
+        }),
+      ),
+  )
+}
+
+export function useProjectListQuery(archived: MaybeRefOrGetter<boolean>) {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['Project'], Schemas['ProjectList']>(
+    () => ['projects', { archived: toValue(archived) }],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/projects', {
+          params: {
+            query: {
+              limit: 200,
+              ...(cursor ? { cursor } : {}),
+              ...(toValue(archived) ? { archived: true } : {}),
+            },
+          },
+          signal,
+        }),
+      ),
+    { all: true },
+  )
+}
+
+export function useWorkflowListQuery() {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['Workflow'], Schemas['WorkflowList']>(
+    () => ['workflows'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/workflows', {
+          params: { query: { limit: 200, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+    { all: true },
+  )
+}
+
+export function useRunnerListQuery() {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['Runner'], Schemas['RunnerList']>(
+    () => ['runners'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/runners', {
+          params: { query: { limit: 200, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+  )
+}
+
+export function useBoardQuery(projectId: MaybeRefOrGetter<string | null>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['board', toValue(projectId)],
+    enabled: () => toValue(projectId) !== null,
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/projects/{project_id}/board', {
+          params: { path: { project_id: toValue(projectId) ?? '' } },
+          signal,
+        }),
+      ),
+  })
+}
+
+export function useSchedulerQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['scheduler'],
+    query: async ({ signal }) => body(await $api.GET('/scheduler', { signal })),
+  })
+}
