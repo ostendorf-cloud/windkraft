@@ -21,7 +21,7 @@ The binary is `bin/runner`. It runs on Linux and macOS. Create the runner in the
 | `runner run` | Connects to the server and works. This is the default without a command. |
 | `runner check` | Verifies the host and prints the problems. Exit code 0 means ready, 1 means a problem. |
 
-`runner check` looks for `git`, a git identity (`user.name` and `user.email`), a logged-in `gh` and the agent program. Run it after every change of the host.
+`runner check` looks for `git`, a git identity (`user.name` and `user.email`), a logged-in `gh` that prints the bucket of a check (`gh pr checks --json bucket`) and the agent program. Run it after every change of the host.
 
 ## Configuration
 
@@ -36,6 +36,9 @@ A flag wins over the environment, the environment wins over the config file, the
 | `--work-dir` | `WINDKRAFT_RUNNER_WORK_DIR` | `work_dir` | `~/.windkraft-runner` | Directory for the clones, worktrees, run directories and the output spool. |
 | `--log-level` | `WINDKRAFT_RUNNER_LOG_LEVEL` | `log_level` | `info` | `debug`, `info`, `warn` or `error`. |
 | `--claude-binary` | `WINDKRAFT_RUNNER_CLAUDE_BINARY` | `claude_binary` | `claude` | Program of the agent type `claude`. |
+| `--allowed-agent-argument` (repeatable) | `WINDKRAFT_RUNNER_ALLOWED_AGENT_ARGUMENTS` (comma separated) | `allowed_agent_arguments` | none | Option names a start frame may pass to the agent besides the defaults. See "Agent arguments". |
+| `--allowed-repository` (repeatable) | `WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES` (comma separated) | `allowed_repositories` | none, every repository | `owner` or `owner/repository`. The runner refuses a start or a check for any other repository. |
+| `--max-output-mib` | `WINDKRAFT_RUNNER_MAX_OUTPUT_MIB` | `max_output_mib` | `256` | Most terminal output a run keeps. A run that passes it ends with an error. |
 
 The token has no flag on purpose: a command line is visible to every user of the host. The config file holds no token either, only the path of a token file. Keep the token file readable by the runner user only (`chmod 600`).
 
@@ -48,18 +51,72 @@ work_dir: /var/lib/windkraft-runner
 log_level: info
 ```
 
+Example with the lists:
+
+```yaml
+allowed_repositories: [example/shop, example/docs]
+allowed_agent_arguments: ["--max-turns"]
+```
+
 The runner writes JSON log lines to standard output. It never logs the token. The environment variables `WINDKRAFT_RUNNER_*` are not passed on to the agent.
 
 ## What the host needs
 
 - `git` with an identity: `git config --global user.name` and `user.email`. The merge check signs off the squash commit with it.
-- Access to the repositories. The runner clones with the URL of the project, in the SSH or the HTTPS form. SSH needs a key of the host user that GitHub accepts. HTTPS needs a credential helper, for example the one `gh auth setup-git` installs.
+- Access to the repositories. Nothing may ask a question: the runner sets `GIT_TERMINAL_PROMPT=0` and, when `GIT_SSH_COMMAND` is unset, `ssh -oBatchMode=yes`, so an SSH key needs no passphrase prompt (use an agent or an unencrypted key of the dedicated user). The runner clones with the URL of the project, in the SSH or the HTTPS form. SSH needs a key of the host user that GitHub accepts. HTTPS needs a credential helper, for example the one `gh auth setup-git` installs.
 - `gh`, logged in with `gh auth login` as a user who may read the pull requests and merge them. The three checks `wait_for_ci`, `merge_pull_request` and `wait_for_merge` use it.
 - The agent program, logged in. For `claude` start it once by hand as the runner user and sign in. The runner starts it with `--permission-mode bypassPermissions`, so that no permission prompt blocks a run. Claude Code asks for a confirmation the first time you use that mode: accept it once by hand with `claude --permission-mode bypassPermissions`.
 - Signing: the runner makes no commit itself, the agent does. Configure commit signing for the host user in git if the repositories require it, for example `git config --global commit.gpgsign true` with a key the agent can use without a prompt.
 - Disk space under the work directory. A run keeps its terminal output on disk until the server confirms the end of the run. A task keeps its worktree until it is done, canceled or rebound.
 
 Agents run with the rights of the runner user and without permission prompts. Run the runner under its own user, on a machine you accept this for.
+
+## Agent arguments
+
+A start frame carries the extra arguments of the agent profile. The runner passes only these options, each with one value, as `--name value` or `--name=value`:
+
+- `--effort`
+- `--fallback-model`
+- `--append-system-prompt`
+
+The runner refuses every other option, a literal `--`, a word that is no option, a value that starts with a dash and every option the runner sets itself (`--model`, `--permission-mode`, `--session-id`, `--resume`, `--dangerously-skip-permissions`). The run then ends at once with an error that names the argument, and the server shows it as a failed start. Extend the list with `allowed_agent_arguments`: option names only, each takes one value.
+
+The list limits the profile, not the agent. The brief still steers an agent that runs without permission prompts. See "Risks".
+
+## Risks
+
+The agent runs unattended, without permission prompts, with the rights of the runner user. It can read and do everything this user can:
+
+- the token file of the runner and the work directory,
+- the `gh` login and everything it can do on GitHub: push, open and merge pull requests, read private repositories,
+- SSH keys, the credential helper and the agent login of the user,
+- every repository these logins can push to or merge in.
+
+Text steers the agent: the description of a task, comments, the content of the repository and every page the agent reads. Treat all of it as input of someone who can run commands as the runner user.
+
+Recommendations:
+
+- Run the runner as a dedicated user on a dedicated machine or virtual machine that holds nothing else.
+- Give that user a GitHub login with a narrow scope: a fine-grained token or a bot account that reaches only the repositories of windkraft, with the lowest rights that still allow a push and a merge. Require reviews or status checks in the repositories, so a push alone changes nothing important.
+- Keep the token file readable by that user only and out of the work directory. The runner removes its own settings from the environment of git, `gh` and the agent, but the agent can still read a file the user can read.
+- Set `allowed_repositories` to the repositories the runner serves.
+- Do not put other secrets on the machine: other SSH keys, cloud credentials, password stores.
+
+Limits of the runner: it ends the process group of an agent. A process the agent starts outside that group, for example with `setsid`, survives the end of the run. The runner does not use a container, a cgroup or a systemd scope per run. A systemd unit with `KillMode=control-group` ends such processes when the runner stops.
+
+## wait_for_ci
+
+The check `wait_for_ci` asks `gh pr checks` for the checks of the pull request every 15 seconds.
+
+- It looks at the required checks. When the pull request has no required checks, it looks at all checks.
+- A check passes when its bucket is `pass` or `skipping`. A skipped check counts as passed.
+- The bucket `fail` and `cancel` are red. Any other bucket is pending.
+- The check ends when no check is pending. It answers `ok` when none is red, and `failed` with the names of the red checks otherwise.
+- A pull request without any check is looked at again for 90 seconds. Then the answer is `ok` with the note that there are no checks.
+- A closed pull request is `failed`, a merged one is `ok`.
+- The check answers `timeout` after `timeout_seconds` and `error` after five failed calls of `gh` in a row.
+
+The check `merge_pull_request` needs the same state: all checks passed and at least one check reported, with the same wait for the first check, otherwise it answers `failed` with "no checks reported". It squash merges, pinned to the head commit it looked at, with the body of the pull request and a `Signed-off-by` line of the git identity of the host. It removes lines that name an AI tool as author and keeps the sign-offs of people. It deletes the branch after the merge. It reads the pull request again and answers `ok` only when its state is merged.
 
 ## What the runner does
 
