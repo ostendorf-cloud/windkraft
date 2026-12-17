@@ -26,6 +26,42 @@ func authEnv() map[string]string {
 	return env
 }
 
+func TestAPIBelowAPathPrefix(t *testing.T) {
+	t.Parallel()
+
+	env := authEnv()
+	env["WINDKRAFT_PUBLIC_API_URL"] = "https://example.com/api/"
+	env["WINDKRAFT_ALLOWED_ORIGINS"] = "https://example.com"
+	env["WINDKRAFT_ALLOWED_HOSTS"] = "example.com"
+	env["WINDKRAFT_WEB_PATH"] = "/app"
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := got.ValidateServe(); err != nil {
+		t.Fatalf("ValidateServe: %v", err)
+	}
+	// The server speaks /v1. The route in front of it removes /api. The registered callback keeps it.
+	if got.Auth.CallbackURL() != "https://example.com/api/v1/auth/github/callback" {
+		t.Errorf("callback = %q", got.Auth.CallbackURL())
+	}
+	if got.Auth.WebPath != "/app" {
+		t.Errorf("web path = %q", got.Auth.WebPath)
+	}
+}
+
+func TestWebPathMustBeAPath(t *testing.T) {
+	t.Parallel()
+
+	for _, bad := range []string{"app", "/app/", "/a b", "//x", "/../x", "https://example.com/app"} {
+		env := authEnv()
+		env["WINDKRAFT_WEB_PATH"] = bad
+		if _, err := config.Load(lookup(env)); err == nil || !strings.Contains(err.Error(), "WEB_PATH") {
+			t.Errorf("%q: error = %v", bad, err)
+		}
+	}
+}
+
 func TestAuthValues(t *testing.T) {
 	t.Parallel()
 
