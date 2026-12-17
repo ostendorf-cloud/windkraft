@@ -1,0 +1,139 @@
+import { agentTypes, type Schemas } from '@windkraft/api-client'
+import type { FormErrors } from './task-forms'
+
+// The rules of the forms for projects, agent profiles and runners.
+
+/** The pattern of the contract for the repository of a project. */
+export const repositoryPattern =
+  /^(git@github\.com:|https:\/\/github\.com\/)[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9._-]+(\.git)?$/
+export const branchPattern = /^[A-Za-z0-9._/-]+$/
+export const profileNamePattern = /^[a-z0-9][a-z0-9._-]*$/
+export const accountPattern = /^[a-z0-9][a-z0-9._-]*$/
+
+export interface ProjectValues {
+  name: string
+  repository_url: string
+  default_branch: string
+  workflow_id: string
+  /** Empty means every runner. */
+  runner_ids: string[]
+}
+
+export function validateProject(values: ProjectValues): FormErrors {
+  const errors: FormErrors = {}
+  const name = values.name.trim()
+  if (name === '') errors.name = 'errors.field.required'
+  else if (name.length > 100) errors.name = 'errors.field.too_long'
+  const url = values.repository_url.trim()
+  if (url === '') errors.repository_url = 'errors.field.required'
+  else if (url.length > 300) errors.repository_url = 'errors.field.too_long'
+  else if (!repositoryPattern.test(url)) errors.repository_url = 'errors.field.invalid_format'
+  const branch = values.default_branch.trim()
+  if (branch === '') errors.default_branch = 'errors.field.required'
+  else if (branch.length > 200) errors.default_branch = 'errors.field.too_long'
+  else if (!branchPattern.test(branch)) errors.default_branch = 'errors.field.invalid_format'
+  if (values.workflow_id === '') errors.workflow_id = 'errors.field.required'
+  return errors
+}
+
+export function projectBody(values: ProjectValues): Schemas['ProjectCreate'] {
+  return {
+    name: values.name.trim(),
+    repository_url: values.repository_url.trim(),
+    default_branch: values.default_branch.trim(),
+    workflow_id: values.workflow_id,
+    runner_ids: [...values.runner_ids],
+  }
+}
+
+export interface ProfileValues {
+  name: string
+  agent_type: Schemas['AgentType']
+  model: string
+  arguments: string[]
+}
+
+export function validateProfile(values: ProfileValues): FormErrors {
+  const errors: FormErrors = {}
+  const name = values.name.trim()
+  if (name === '') errors.name = 'errors.field.required'
+  else if (name.length > 60) errors.name = 'errors.field.too_long'
+  else if (!profileNamePattern.test(name)) errors.name = 'errors.field.invalid_format'
+  const model = values.model.trim()
+  if (model === '') errors.model = 'errors.field.required'
+  else if (model.length > 100) errors.model = 'errors.field.too_long'
+  if (values.arguments.length > 20) errors.arguments = 'errors.field.too_long'
+  values.arguments.forEach((argument, index) => {
+    if (argument.length > 200) errors[`arguments[${index}]`] = 'errors.field.too_long'
+  })
+  return errors
+}
+
+/** Empty rows are dropped. Every other value is one argument and is kept as typed. */
+export function profileBody(values: ProfileValues): Schemas['AgentProfileWrite'] {
+  return {
+    name: values.name.trim(),
+    agent_type: values.agent_type,
+    model: values.model.trim(),
+    arguments: values.arguments.filter((argument) => argument.trim() !== ''),
+  }
+}
+
+export interface RunnerValues {
+  name: string
+  account: string
+  enabled: boolean
+  /** Slots per agent type, as typed. */
+  slots: Record<string, string>
+}
+
+export function emptySlots(): Record<string, string> {
+  return Object.fromEntries(agentTypes.map((type) => [type, '1']))
+}
+
+export function validateRunner(values: RunnerValues): FormErrors {
+  const errors: FormErrors = {}
+  const name = values.name.trim()
+  if (name === '') errors.name = 'errors.field.required'
+  else if (name.length > 60) errors.name = 'errors.field.too_long'
+  const account = values.account.trim()
+  if (account === '') errors.account = 'errors.field.required'
+  else if (account.length > 60) errors.account = 'errors.field.too_long'
+  else if (!accountPattern.test(account)) errors.account = 'errors.field.invalid_format'
+  for (const [type, text] of Object.entries(values.slots)) {
+    const slots = Number(text)
+    if (text.trim() === '' || !Number.isInteger(slots) || slots < 0 || slots > 50) {
+      errors[`capacity.${type}`] = 'errors.field.out_of_range'
+    }
+  }
+  return errors
+}
+
+export function runnerBody(values: RunnerValues): Schemas['RunnerWrite'] {
+  return {
+    name: values.name.trim(),
+    account: values.account.trim(),
+    enabled: values.enabled,
+    capacity: agentTypes.map((type) => ({ agent_type: type, slots: Number(values.slots[type] ?? 0) })),
+  }
+}
+
+export function runnerValues(runner: Schemas['Runner']): RunnerValues {
+  const slots = emptySlots()
+  for (const item of runner.capacity) slots[item.agent_type] = String(item.slots)
+  return { name: runner.name, account: runner.account, enabled: runner.enabled, slots }
+}
+
+/** Toggles a runner in the list of allowed runners. `null` as the ID chooses every runner. */
+export function toggleRunner(ids: readonly string[], id: string | null): string[] {
+  if (id === null) return []
+  return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]
+}
+
+/** The change a settings form sends. An empty choice is `null`: the suggestions stay comments. */
+export function settingsBody(choice: Record<'tool' | 'prompt' | 'skill', string>): Schemas['Settings'] {
+  const pick = (value: string) => (value === '' ? null : value)
+  return {
+    suggestion_projects: { tool: pick(choice.tool), prompt: pick(choice.prompt), skill: pick(choice.skill) },
+  }
+}

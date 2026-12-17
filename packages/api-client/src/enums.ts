@@ -43,6 +43,10 @@ export const fieldErrorCodes = listOf<Schemas['FieldErrorCode']>({
   archived_project: true,
 })
 
+export const agentTypes = listOf<Schemas['AgentType']>({
+  claude: true,
+})
+
 export const taskStates = listOf<Schemas['TaskState']>({
   backlog: true,
   new: true,

@@ -3,45 +3,38 @@ const { t } = useI18n()
 useHead({ title: () => t('nav.settings') })
 
 const session = useSessionStore()
-const scheduler = useSchedulerQuery()
-const status = useViewState(scheduler, () => (scheduler.data.value ? 1 : 0))
+
+// The tab lives in the URL, so that a reload and a shared link show the same thing.
+const tab = useQueryParam('tab')
+const tabModel = computed({
+  get: () => (tab.value === 'profiles' ? 'profiles' : 'general'),
+  set: (value: string) => {
+    tab.value = value === 'profiles' ? 'profiles' : null
+  },
+})
 </script>
 
 <template>
-  <ViewFrame
-    :title="t('nav.settings')"
-    :status="status"
-    :error="scheduler.error.value"
-    :empty-title="t('settings.empty.title')"
-    :empty-text="t('settings.empty.text')"
-    @retry="scheduler.refetch()"
-  >
-    <div v-if="scheduler.data.value" class="flex max-w-xl flex-col gap-6">
-      <UiCard>
-        <UiCardHeader>
-          <h2 class="leading-none font-semibold">{{ t('settings.account') }}</h2>
-          <UiCardDescription>{{ session.user?.github_login }}</UiCardDescription>
-        </UiCardHeader>
-      </UiCard>
-      <UiCard>
-        <UiCardHeader>
-          <h2 class="leading-none font-semibold">{{ t('settings.scheduler.title') }}</h2>
-          <UiCardDescription>
-            {{
-              scheduler.data.value.paused ? t('settings.scheduler.paused') : t('settings.scheduler.running')
-            }}
-          </UiCardDescription>
-        </UiCardHeader>
-        <UiCardContent class="text-sm text-muted-foreground">
-          {{
-            t(
-              'settings.scheduler.waiting',
-              { count: scheduler.data.value.waiting },
-              scheduler.data.value.waiting,
-            )
-          }}
-        </UiCardContent>
-      </UiCard>
-    </div>
-  </ViewFrame>
+  <section class="flex max-w-3xl flex-col gap-6">
+    <h1 tabindex="-1" class="text-xl font-semibold outline-none">{{ t('nav.settings') }}</h1>
+    <UiTabs v-model="tabModel" class="w-full">
+      <UiTabsList>
+        <UiTabsTrigger value="general">{{ t('settings.tab.general') }}</UiTabsTrigger>
+        <UiTabsTrigger value="profiles">{{ t('settings.tab.profiles') }}</UiTabsTrigger>
+      </UiTabsList>
+      <UiTabsContent value="general" class="flex flex-col gap-6 pt-4">
+        <UiCard>
+          <UiCardHeader>
+            <h2 class="leading-none font-semibold">{{ t('settings.account') }}</h2>
+            <UiCardDescription>{{ session.user?.github_login }}</UiCardDescription>
+          </UiCardHeader>
+        </UiCard>
+        <SettingsSuggestions />
+        <SettingsScheduler />
+      </UiTabsContent>
+      <UiTabsContent value="profiles" class="pt-4">
+        <SettingsProfiles />
+      </UiTabsContent>
+    </UiTabs>
+  </section>
 </template>

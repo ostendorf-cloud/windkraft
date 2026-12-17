@@ -1,0 +1,153 @@
+<script setup lang="ts">
+import type { Schemas } from '@windkraft/api-client'
+
+// Create or edit a project: name, repository, default branch, workflow and the runners that may work on it.
+const props = defineProps<{ project?: Schemas['Project'] }>()
+const open = defineModel<boolean>('open', { required: true })
+
+const { t } = useI18n()
+const notify = useNotify()
+const mutations = useAdminMutations()
+const workflows = useWorkflowListQuery()
+const runners = useRunnerListQuery()
+const dialog = ref<{ focusInvalid: () => void } | null>(null)
+
+function blank(): ProjectValues {
+  return {
+    name: props.project?.name ?? '',
+    repository_url: props.project?.repository_url ?? '',
+    default_branch: props.project?.default_branch ?? 'main',
+    workflow_id: props.project?.workflow_id ?? workflows.items.value[0]?.id ?? '',
+    runner_ids: [...(props.project?.runner_ids ?? [])],
+  }
+}
+
+const values = ref<ProjectValues>(blank())
+const errors = ref<FormErrors>({})
+const failure = ref<string | null>(null)
+const busy = ref(false)
+
+// Opening the dialog starts from the project as it is now.
+watch(open, (isOpen) => {
+  if (!isOpen) return
+  values.value = blank()
+  errors.value = {}
+  failure.value = null
+})
+// A workflow is chosen once the list is there, unless the person chose one.
+watch(
+  () => workflows.items.value.length,
+  () => {
+    if (!values.value.workflow_id) values.value.workflow_id = workflows.items.value[0]?.id ?? ''
+  },
+)
+
+const workflowOptions = computed(() =>
+  workflows.items.value.map((item) => ({ value: item.id, label: item.name })),
+)
+const everyRunner = computed(() => values.value.runner_ids.length === 0)
+
+function toggle(id: string | null) {
+  values.value.runner_ids = toggleRunner(values.value.runner_ids, id)
+}
+
+async function submit() {
+  failure.value = null
+  errors.value = validateProject(values.value)
+  if (Object.keys(errors.value).length > 0) {
+    dialog.value?.focusInvalid()
+    return
+  }
+  busy.value = true
+  try {
+    const body = projectBody(values.value)
+    if (props.project) {
+      await mutations.updateProject.mutateAsync({ id: props.project.id, changes: body })
+      notify.success(t('project.edit.done'))
+    } else {
+      await mutations.createProject.mutateAsync(body)
+      notify.success(t('project.create.done'))
+    }
+    open.value = false
+  } catch (error) {
+    const result = describeFailure(error)
+    errors.value = result.fields
+    // The runners are one field in the form. The server names one of them, for example `runner_ids[1]`.
+    for (const [field, key] of Object.entries(result.fields)) {
+      if (field.startsWith('runner_ids')) errors.value.runner_ids = key
+    }
+    failure.value = t(result.messageKey)
+    dialog.value?.focusInvalid()
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <FormDialog
+    ref="dialog"
+    v-model:open="open"
+    :title="project ? t('project.edit.title') : t('project.create.title')"
+    :description="project ? t('project.edit.description') : t('project.create.description')"
+    :submit-label="project ? t('project.edit.submit') : t('project.create.submit')"
+    :busy="busy"
+    :failure="failure"
+    @submit="submit"
+  >
+    <UiFieldGroup>
+      <TextField
+        v-model="values.name"
+        :label="t('project.field.name')"
+        :error="errors.name"
+        :maxlength="100"
+        required
+      />
+      <TextField
+        v-model="values.repository_url"
+        :label="t('project.field.repository')"
+        :hint="t('project.field.repositoryHint')"
+        :error="errors.repository_url"
+        :maxlength="300"
+        required
+      />
+      <TextField
+        v-model="values.default_branch"
+        :label="t('project.field.branch')"
+        :error="errors.default_branch"
+        :maxlength="200"
+        required
+      />
+      <SelectField
+        v-model="values.workflow_id"
+        :label="t('project.field.workflow')"
+        :options="workflowOptions"
+        :error="errors.workflow_id"
+        required
+      />
+      <UiFieldSet :data-invalid="!!errors.runner_ids">
+        <UiFieldLegend variant="label">{{ t('project.field.runners') }}</UiFieldLegend>
+        <UiFieldDescription>{{ t('project.field.runnersHint') }}</UiFieldDescription>
+        <UiFieldGroup class="gap-3">
+          <UiField orientation="horizontal">
+            <UiCheckbox
+              id="project-every-runner"
+              :model-value="everyRunner"
+              @update:model-value="toggle(null)"
+            />
+            <UiFieldLabel for="project-every-runner">{{ t('project.field.everyRunner') }}</UiFieldLabel>
+          </UiField>
+          <UiField v-for="runner in runners.items.value" :key="runner.id" orientation="horizontal">
+            <UiCheckbox
+              :id="`project-runner-${runner.id}`"
+              :model-value="values.runner_ids.includes(runner.id)"
+              @update:model-value="toggle(runner.id)"
+            />
+            <UiFieldLabel :for="`project-runner-${runner.id}`">{{ runner.name }}</UiFieldLabel>
+          </UiField>
+        </UiFieldGroup>
+        <UiFieldError :errors="errors.runner_ids ? [t(errors.runner_ids)] : []" />
+      </UiFieldSet>
+    </UiFieldGroup>
+  </FormDialog>
+</template>

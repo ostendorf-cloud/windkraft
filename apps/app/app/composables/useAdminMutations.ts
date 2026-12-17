@@ -1,0 +1,142 @@
+import { useMutation, useQueryCache } from '@pinia/colada'
+import type { Schemas } from '@windkraft/api-client'
+
+/** The body of a successful answer. The client throws for every failure. */
+function body<T>(result: { data?: T }): T {
+  if (result.data === undefined) throw new Error('The API answered without a body')
+  return result.data
+}
+
+/** The changes of projects, workflows, agent profiles, runners, settings and the scheduler. */
+export function useAdminMutations() {
+  const { $api } = useNuxtApp()
+  const cache = useQueryCache()
+
+  function refresh(...roots: string[]) {
+    for (const root of roots) void cache.invalidateQueries({ key: [root] })
+  }
+
+  const createProject = useMutation({
+    mutation: async (input: Schemas['ProjectCreate']) => body(await $api.POST('/projects', { body: input })),
+    onSettled: () => refresh('projects', 'board'),
+  })
+
+  const updateProject = useMutation({
+    mutation: async (input: { id: string; changes: Schemas['ProjectUpdate'] }) =>
+      body(
+        await $api.PATCH('/projects/{project_id}', {
+          params: { path: { project_id: input.id } },
+          body: input.changes,
+        }),
+      ),
+    onSettled: () => refresh('projects', 'board', 'tasks'),
+  })
+
+  const createWorkflow = useMutation({
+    mutation: async (input: Schemas['WorkflowWrite']) => body(await $api.POST('/workflows', { body: input })),
+    onSettled: () => refresh('workflows'),
+  })
+
+  const replaceWorkflow = useMutation({
+    mutation: async (input: { id: string; workflow: Schemas['WorkflowReplace'] }) =>
+      body(
+        await $api.PUT('/workflows/{workflow_id}', {
+          params: { path: { workflow_id: input.id } },
+          body: input.workflow,
+        }),
+      ),
+    onSettled: () => refresh('workflows', 'board', 'tasks'),
+  })
+
+  const importWorkflow = useMutation({
+    mutation: async (yaml: string) =>
+      body(
+        await $api.POST('/workflows/import', {
+          body: yaml,
+          bodySerializer: (value) => value as string,
+          headers: { 'Content-Type': 'application/yaml' },
+        }),
+      ),
+    onSettled: () => refresh('workflows'),
+  })
+
+  /** The workflow as YAML text. */
+  async function exportWorkflow(id: string): Promise<string> {
+    const result = await $api.GET('/workflows/{workflow_id}/export', {
+      params: { path: { workflow_id: id } },
+      parseAs: 'text',
+    })
+    return body(result) as string
+  }
+
+  const createProfile = useMutation({
+    mutation: async (input: Schemas['AgentProfileWrite']) =>
+      body(await $api.POST('/agent-profiles', { body: input })),
+    onSettled: () => refresh('profiles'),
+  })
+
+  const replaceProfile = useMutation({
+    mutation: async (input: { id: string; profile: Schemas['AgentProfileWrite'] }) =>
+      body(
+        await $api.PUT('/agent-profiles/{agent_profile_id}', {
+          params: { path: { agent_profile_id: input.id } },
+          body: input.profile,
+        }),
+      ),
+    onSettled: () => refresh('profiles', 'workflows'),
+  })
+
+  const replaceRunner = useMutation({
+    mutation: async (input: { id: string; runner: Schemas['RunnerWrite'] }) =>
+      body(
+        await $api.PUT('/runners/{runner_id}', {
+          params: { path: { runner_id: input.id } },
+          body: input.runner,
+        }),
+      ),
+    onSettled: () => refresh('runners'),
+  })
+
+  // The token of a runner is shown once. These two calls are plain calls of the client, outside the
+  // query library: the library keeps the result of a mutation, and the token must live nowhere else
+  // than in the dialog that shows it. The list of runners is read again by hand.
+  async function createRunner(input: Schemas['RunnerWrite']): Promise<Schemas['RunnerWithToken']> {
+    const result = body(await $api.POST('/runners', { body: input }))
+    await cache.invalidateQueries({ key: ['runners'] })
+    return result
+  }
+
+  async function rotateToken(id: string): Promise<Schemas['RunnerWithToken']> {
+    const result = body(
+      await $api.POST('/runners/{runner_id}/rotate-token', { params: { path: { runner_id: id } } }),
+    )
+    await cache.invalidateQueries({ key: ['runners'] })
+    return result
+  }
+
+  const replaceSettings = useMutation({
+    mutation: async (input: Schemas['Settings']) => body(await $api.PUT('/settings', { body: input })),
+    onSettled: () => refresh('settings'),
+  })
+
+  const updateScheduler = useMutation({
+    mutation: async (paused: boolean) => body(await $api.PATCH('/scheduler', { body: { paused } })),
+    onSettled: () => refresh('scheduler'),
+  })
+
+  return {
+    createProject,
+    updateProject,
+    createWorkflow,
+    replaceWorkflow,
+    importWorkflow,
+    exportWorkflow,
+    createProfile,
+    replaceProfile,
+    createRunner,
+    replaceRunner,
+    rotateToken,
+    replaceSettings,
+    updateScheduler,
+  }
+}
