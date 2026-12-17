@@ -73,6 +73,32 @@ func TestSubstitutionWritesOriginAndBasePath(t *testing.T) {
 	}
 }
 
+func TestSubstitutionReachesEscapedSlashes(t *testing.T) {
+	t.Parallel()
+	// The payload of Nuxt writes a slash as a backslash and u002F.
+	u := "\\" + "u002F"
+	page := `<!DOCTYPE html><html><body><script>window.__NUXT__={site:"https:` + u + u + `__wk_origin__.invalid",base:"` + u + `__wk_base__` + u + `x"};` +
+		`</script></body></html>`
+	json := `{"a":"https:\/\/__wk_origin__.invalid\/__wk_base__"}`
+	h := newHandler(t, map[string]string{"index.html": page, "a.json": json}, underPath("https://example.com/docs", "https://example.com", "/docs"))
+	want := `site:"https:` + u + u + `example.com",base:"` + u + `docs` + u + `x"`
+	if got, _ := body(t, h, "/docs/"); !strings.Contains(got, want) {
+		t.Errorf("page = %q, want it to contain %q", got, want)
+	}
+	if got, _ := body(t, h, "/docs/a.json"); got != `{"a":"https:\/\/example.com\/docs"}` {
+		t.Errorf("json = %q", got)
+	}
+}
+
+func TestADoubledBasePathBecomesOne(t *testing.T) {
+	t.Parallel()
+	files := map[string]string{"index.html": "<!DOCTYPE html><html></html>", "sitemap.xml": originToken + baseToken + baseToken + "/page"}
+	h := newHandler(t, files, underPath("https://example.com/docs", "https://example.com", "/docs"))
+	if got, _ := body(t, h, "/docs/sitemap.xml"); got != "https://example.com/docs/page" {
+		t.Errorf("sitemap = %q", got)
+	}
+}
+
 func TestSubstitutionAtTheRootOfAHost(t *testing.T) {
 	t.Parallel()
 	h := newHandler(t, tokenFiles(), underPath("https://example.com", "https://example.com", ""))

@@ -227,17 +227,32 @@ func substituteFile(name string, data []byte, cfg Config, values map[string]stri
 	case ext == ".txt" || ext == ".md":
 		data = removeLines(data, empty)
 	}
-	text := string(data)
+	// A build may write the base path twice: the sitemap module adds it to an address that has it.
+	text := strings.ReplaceAll(string(data), BaseToken+BaseToken, BaseToken)
 	pairs := make([]string, 0, 2*len(values)+2)
 	for key, value := range values {
 		if key == "origin" && originWithBase[path.Base(name)] && path.Dir(name) == "." {
 			value += cfg.BasePath
 		}
 		pairs = append(pairs, ValueToken(key), value)
+		pairs = appendEscaped(pairs, ValueToken(key), value)
 	}
 	// The longest token first is not needed: a token ends in __.invalid, so none is a prefix of another.
 	pairs = append(pairs, BaseToken, cfg.BasePath)
+	pairs = appendEscaped(pairs, BaseToken, cfg.BasePath)
 	return []byte(strings.NewReplacer(pairs...).Replace(text)), nil
+}
+
+// unicodeSlash is how the payload of Nuxt writes a slash in a string: a backslash and u002F.
+const unicodeSlash = "\\" + "u002F"
+
+// appendEscaped adds the pair in the two forms in which a build writes a slash
+// inside a string: the payload of Nuxt writes /, JSON may write \/.
+func appendEscaped(pairs []string, token, value string) []string {
+	for _, escape := range []string{unicodeSlash, `\/`} {
+		pairs = append(pairs, strings.ReplaceAll(token, "/", escape), strings.ReplaceAll(value, "/", escape))
+	}
+	return pairs
 }
 
 // emptyTokens lists the tokens of the settings that are empty.
