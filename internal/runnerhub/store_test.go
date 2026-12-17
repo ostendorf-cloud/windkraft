@@ -200,3 +200,46 @@ func TestStoreWatchAndEnd(t *testing.T) {
 		t.Errorf("recording after delete = %q", got)
 	}
 }
+
+func TestStoreForgetsAnEndedRunWithoutWatchers(t *testing.T) {
+	t.Parallel()
+	s, err := openStore(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatalf("openStore: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	count := func() int {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.runs)
+	}
+	plain := uuid.New()
+	if _, err := s.Append(plain, 0, 0, []byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	s.End(plain)
+	if got := count(); got != 0 {
+		t.Errorf("entries after the end without a watcher = %d, want 0", got)
+	}
+	// The bytes are still there for a viewer that comes later.
+	if got := readAll(t, s, plain, 0); got != "a" {
+		t.Errorf("recording = %q", got)
+	}
+
+	watched := uuid.New()
+	ch, stop := s.Watch(watched)
+	s.End(watched)
+	select {
+	case <-ch:
+	default:
+		t.Error("the watcher was not told")
+	}
+	if got := count(); got != 1 {
+		t.Errorf("entries while watched = %d, want 1", got)
+	}
+	stop()
+	if got := count(); got != 0 {
+		t.Errorf("entries after the last watcher left = %d, want 0", got)
+	}
+}

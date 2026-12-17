@@ -180,13 +180,9 @@ func TestOldProtocolAndBadHello(t *testing.T) {
 		hello wire.Hello
 		code  int
 	}{
-		"old protocol":    {wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol - 1, Version: "1"}, wire.CloseProtocol},
-		"newer protocol":  {wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol + 1, Version: "1"}, wire.CloseProtocol},
-		"nil run id":      {wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol, Version: "1", Runs: []wire.RunReport{{State: wire.RunRunning}}}, 1002},
-		"unknown state":   {wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol, Version: "1", Runs: []wire.RunReport{{RunID: uuid.New(), State: "weird"}}}, 1002},
-		"long version":    {wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol, Version: strings.Repeat("v", 101)}, 1002},
-		"too many issues": {wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol, Version: "1", Problems: make([]string, 21)}, 1002},
-		"wrong type":      {wire.Hello{Type: wire.TypeHeartbeat, Protocol: wire.Protocol, Version: "1"}, 1002},
+		"old protocol":   {wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol - 1, Version: "1"}, wire.CloseProtocol},
+		"newer protocol": {wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol + 1, Version: "1"}, wire.CloseProtocol},
+		"wrong type":     {wire.Hello{Type: wire.TypeHeartbeat, Protocol: wire.Protocol, Version: "1"}, 1002},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e.clock.Advance(2 * time.Minute)
@@ -199,6 +195,31 @@ func TestOldProtocolAndBadHello(t *testing.T) {
 				t.Errorf("close code = %d, want %d", got, tt.code)
 			}
 		})
+	}
+}
+
+// A hello with odd values is cleaned, not refused: the runner would only
+// reconnect and send it again.
+func TestOddHelloIsCleanedNotRefused(t *testing.T) {
+	e := newEnv(t)
+	good := e.seedRun(e.runnerID, "running")
+	_, welcome := e.connect(wire.Hello{
+		Version:  strings.Repeat("v", 150) + "\x00",
+		Problems: append(make([]string, 25), "a\x00b"),
+		Runs: []wire.RunReport{
+			{State: wire.RunRunning},
+			{RunID: uuid.New(), State: "weird"},
+			{RunID: good.RunID, State: wire.RunRunning},
+		},
+		Checks:     []uuid.UUID{uuid.Nil, uuid.New()},
+		Workspaces: []uuid.UUID{uuid.Nil},
+	})
+	hello := recv(t, e.reports.hellos, "hello")
+	if len(hello.Version) != 100 || len(hello.Problems) != 20 || len(hello.LiveRuns) != 1 || len(hello.Checks) != 1 || len(hello.Workspaces) != 0 {
+		t.Errorf("hello for the engine = %+v", hello)
+	}
+	if len(welcome.Runs) != 1 || welcome.Runs[0].RunID != good.RunID {
+		t.Errorf("welcome runs = %+v", welcome.Runs)
 	}
 }
 
@@ -233,7 +254,7 @@ func TestHeartbeatTimeout(t *testing.T) {
 	for range 3 {
 		e.clock.Advance(30 * time.Second)
 		c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat})
-		time.Sleep(50 * time.Millisecond)
+		recv(t, e.handled, "the heartbeat to be handled")
 	}
 	noRecv(t, e.reports.disconnected, "RunnerDisconnected while heartbeats arrive")
 
@@ -456,25 +477,99 @@ func TestFinishedOfAnUnknownRunIsAcknowledged(t *testing.T) {
 	noRecv(t, e.reports.finished, "RunFinished for an unknown run")
 }
 
-func TestFinishedFramesAreValidated(t *testing.T) {
-	e := newEnv(t)
-	s := e.seedRun(e.runnerID, "running")
+// The runner keeps a finished frame of its run and sends it after every
+// reconnect: the content of the frame is never a reason to close, it is
+// cleaned and handed to the engine, and the frame is acknowledged.
+func TestFinishedWithOddContentIsCleanedAndAcknowledged(t *testing.T) {
 	bigExit := 1 << 20
-	for name, f := range map[string]wire.Finished{
-		"negative size": {Type: wire.TypeFinished, RunID: s.RunID, OutputSize: -1},
-		"nil run":       {Type: wire.TypeFinished},
-		"exit code":     {Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &bigExit},
-	} {
-		t.Run(name, func(t *testing.T) {
-			e.clock.Advance(2 * time.Minute)
+	nul := "text\x00with a NUL"
+	bad := "{\"outcome\":\"done\"}\x00"
+	long := strings.Repeat("e", 9000)
+	huge := strings.Repeat("r", wire.MaxResultSize+1)
+	tests := []struct {
+		name  string
+		frame func(run uuid.UUID) wire.Finished
+		check func(t *testing.T, got finishedCall)
+	}{
+		{"a NUL in the result", func(run uuid.UUID) wire.Finished {
+			return wire.Finished{Type: wire.TypeFinished, RunID: run, Result: &bad}
+		}, func(t *testing.T, got finishedCall) {
+			if got.Info.Result != nil || got.Info.Error == nil || *got.Info.Error != "the result is not valid text" {
+				t.Errorf("result = %v, error = %v", got.Info.Result, got.Info.Error)
+			}
+		}},
+		{"a result that is too large", func(run uuid.UUID) wire.Finished {
+			return wire.Finished{Type: wire.TypeFinished, RunID: run, Result: &huge}
+		}, func(t *testing.T, got finishedCall) {
+			if got.Info.Result != nil || got.Info.Error == nil || !strings.Contains(*got.Info.Error, "too large") {
+				t.Errorf("result = %v, error = %v", got.Info.Result, got.Info.Error)
+			}
+		}},
+		{"a NUL in the error", func(run uuid.UUID) wire.Finished {
+			return wire.Finished{Type: wire.TypeFinished, RunID: run, Error: &nul}
+		}, func(t *testing.T, got finishedCall) {
+			if got.Info.Error == nil || *got.Info.Error != "textwith a NUL" {
+				t.Errorf("error = %v", got.Info.Error)
+			}
+		}},
+		{"an error that is too long", func(run uuid.UUID) wire.Finished {
+			return wire.Finished{Type: wire.TypeFinished, RunID: run, Error: &long}
+		}, func(t *testing.T, got finishedCall) {
+			if got.Info.Error == nil || len(*got.Info.Error) != 8000 {
+				t.Errorf("error length = %d", len(*got.Info.Error))
+			}
+		}},
+		{"a negative size", func(run uuid.UUID) wire.Finished {
+			return wire.Finished{Type: wire.TypeFinished, RunID: run, OutputSize: -1}
+		}, func(t *testing.T, got finishedCall) {
+			if got.Info.OutputSize != 0 {
+				t.Errorf("output size = %d", got.Info.OutputSize)
+			}
+		}},
+		{"an exit code out of range", func(run uuid.UUID) wire.Finished {
+			return wire.Finished{Type: wire.TypeFinished, RunID: run, ExitCode: &bigExit}
+		}, func(t *testing.T, got finishedCall) {
+			if got.Info.ExitCode != nil {
+				t.Errorf("exit code = %d", *got.Info.ExitCode)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			s := e.seedRun(e.runnerID, "running")
 			c, _ := e.connect(wire.Hello{Version: "1"})
 			recv(t, e.reports.hellos, "hello")
-			c.sendJSON(f)
-			if got := c.closeCode(); got != 1002 {
-				t.Errorf("close code = %d, want 1002", got)
+			c.sendJSON(tt.frame(s.RunID))
+			tt.check(t, recv(t, e.reports.finished, "RunFinished"))
+			if ack := expect[*wire.FinishedAck](c); ack.RunID != s.RunID {
+				t.Errorf("ack = %+v", ack)
 			}
+			// The connection stays.
+			c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat})
+			noRecv(t, e.reports.disconnected, "a disconnect")
 		})
 	}
+
+	t.Run("a frame without a run is dropped", func(t *testing.T) {
+		e := newEnv(t)
+		c, _ := e.connect(wire.Hello{Version: "1"})
+		recv(t, e.reports.hellos, "hello")
+		c.sendJSON(wire.Finished{Type: wire.TypeFinished})
+		c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat})
+		noRecv(t, e.reports.finished, "RunFinished")
+		noRecv(t, e.reports.disconnected, "a disconnect")
+	})
+
+	t.Run("a frame that does not decode closes", func(t *testing.T) {
+		e := newEnv(t)
+		c, _ := e.connect(wire.Hello{Version: "1"})
+		recv(t, e.reports.hellos, "hello")
+		c.sendJSON(map[string]any{"type": wire.TypeFinished, "run_id": 5})
+		if got := c.closeCode(); got != 1002 {
+			t.Errorf("close code = %d, want 1002", got)
+		}
+	})
 }
 
 func TestChecks(t *testing.T) {
@@ -524,13 +619,23 @@ func TestChecks(t *testing.T) {
 	if got := recv(t, e.reports.checksFinished, "CheckFinished"); got.CheckID != check || got.Outcome != "ok" || got.Detail != "green" {
 		t.Errorf("CheckFinished = %+v", got)
 	}
-	// A bad outcome ends the connection, a foreign check is dropped.
+	// A foreign check is dropped. An unknown outcome counts as an error of the
+	// check, a long detail is kept up to 20000 characters, a NUL byte is removed.
 	c.sendJSON(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: uuid.New(), Outcome: wire.OutcomeOK})
 	noRecv(t, e.reports.checksFinished, "CheckFinished for an unknown check")
-	c.sendJSON(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: check, Outcome: "great"})
-	if got := c.closeCode(); got != 1002 {
-		t.Errorf("close code = %d, want 1002", got)
+	c.sendJSON(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: check, Outcome: "great", Detail: "a\x00b"})
+	if got := recv(t, e.reports.checksFinished, "CheckFinished"); got.Outcome != wire.OutcomeError || !strings.HasSuffix(got.Detail, "ab") {
+		t.Errorf("CheckFinished = %+v", got)
 	}
+	c.sendJSON(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: check, Outcome: wire.OutcomeFailed, Detail: strings.Repeat("d", 20000)})
+	if got := recv(t, e.reports.checksFinished, "CheckFinished"); len(got.Detail) != 20000 {
+		t.Errorf("detail length = %d, want 20000", len(got.Detail))
+	}
+	c.sendJSON(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: check, Outcome: wire.OutcomeFailed, Detail: strings.Repeat("d", 20500)})
+	if got := recv(t, e.reports.checksFinished, "CheckFinished"); len(got.Detail) != 20000 {
+		t.Errorf("cut detail length = %d, want 20000", len(got.Detail))
+	}
+	_ = c.ws.CloseNow()
 	// Stop and cancel without a connection are not errors.
 	recv(t, e.reports.disconnected, "disconnect")
 	if err := e.hub.StopRun(t.Context(), e.runnerID, s.RunID); err != nil {

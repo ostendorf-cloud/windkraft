@@ -110,7 +110,16 @@ func TestRetentionDeletesOldRecordings(t *testing.T) {
 		t.Fatalf("a recording of today was deleted: %q", got)
 	}
 
+	// A run that is still alive keeps its recording, whatever its age.
 	e.clock.Advance(30*24*time.Hour + time.Minute)
+	if err := e.hub.ExpireRecordings(t.Context()); err != nil {
+		t.Fatalf("ExpireRecordings: %v", err)
+	}
+	if got := e.recording(s.RunID, 0); string(got) != "old output" {
+		t.Fatalf("the recording of a live run was deleted: %q", got)
+	}
+
+	e.exec(`UPDATE runs SET state = 'succeeded', ended_at = now() WHERE id = $1`, s.RunID)
 	if err := e.hub.ExpireRecordings(t.Context()); err != nil {
 		t.Fatalf("ExpireRecordings: %v", err)
 	}

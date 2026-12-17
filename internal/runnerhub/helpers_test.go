@@ -114,6 +114,12 @@ type fakeReports struct {
 	finishErr error
 	reconcile engine.Reconcile
 
+	// disconnectGate, when set, blocks RunnerDisconnected until it is closed.
+	disconnectGate chan struct{}
+	// finishGate, when set, blocks RunFinished until it is closed.
+	finishGate chan struct{}
+	order      []string
+
 	hellos          chan engine.Hello
 	disconnected    chan uuid.UUID
 	started         chan uuid.UUID
@@ -142,13 +148,30 @@ func (f *fakeReports) setReconcile(r engine.Reconcile) {
 }
 
 func (f *fakeReports) RunnerConnected(_ context.Context, _ uuid.UUID, h engine.Hello) (engine.Reconcile, error) {
-	f.hellos <- h
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.reconcile, nil
+	f.order = append(f.order, "connected "+h.Version)
+	r := f.reconcile
+	f.mu.Unlock()
+	f.hellos <- h
+	return r, nil
 }
 
-func (f *fakeReports) RunnerDisconnected(_ context.Context, id uuid.UUID) { f.disconnected <- id }
+func (f *fakeReports) RunnerDisconnected(_ context.Context, id uuid.UUID) {
+	f.mu.Lock()
+	f.order = append(f.order, "disconnected")
+	gate := f.disconnectGate
+	f.mu.Unlock()
+	f.disconnected <- id
+	if gate != nil {
+		<-gate
+	}
+}
+
+func (f *fakeReports) orderNow() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.order...)
+}
 
 func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID) error {
 	f.started <- id
@@ -157,6 +180,12 @@ func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID) error {
 
 func (f *fakeReports) RunFinished(_ context.Context, id uuid.UUID, r engine.RunFinished) error {
 	f.finished <- finishedCall{id, r}
+	f.mu.Lock()
+	gate := f.finishGate
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.finishErr
@@ -242,6 +271,8 @@ type env struct {
 	token    string
 	// shutdown ends the connections when it is closed.
 	shutdown chan struct{}
+	// handled gets a value after the hub handled a frame of a runner.
+	handled chan uuid.UUID
 }
 
 type syncBuffer struct {
@@ -279,8 +310,15 @@ func newEnv(t *testing.T) *env {
 		clock: newFakeClock(), stopper: &fakeStopper{}, logs: &syncBuffer{}, shutdown: make(chan struct{}),
 	}
 	logger := slog.New(slog.NewJSONHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	e.handled = make(chan uuid.UUID, 256)
 	e.hub, err = runnerhub.New(runnerhub.Options{
 		Pool: pool, Reports: e.reports, Store: store, Bus: e.bus, Logger: logger, Clock: e.clock, Shutdown: e.shutdown,
+		FrameHandled: func(id uuid.UUID) {
+			select {
+			case e.handled <- id:
+			default:
+			}
+		},
 	})
 	if err != nil {
 		t.Fatalf("runnerhub.New: %v", err)
