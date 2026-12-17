@@ -62,6 +62,8 @@ type Config struct {
 	ShutdownDrainDelay time.Duration
 	// Auth holds the settings of the sign-in.
 	Auth Auth
+	// Recordings holds the settings of the terminal recordings.
+	Recordings Recordings
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -104,6 +106,7 @@ func Load(lookup Lookup) (Config, error) {
 
 	cfg.Auth = loadAuth(&r)
 	cfg.Auth.check(&r, cfg.AllowedOrigins)
+	cfg.Recordings = loadRecordings(&r)
 
 	drain, err := time.ParseDuration(r.value("SHUTDOWN_DRAIN_DELAY", "0s"))
 	if err != nil || drain < 0 || drain > MaxDrainDelay {

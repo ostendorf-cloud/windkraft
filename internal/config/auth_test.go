@@ -267,3 +267,24 @@ func TestPlainHTTPHostsForGitHub(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordings(t *testing.T) {
+	t.Parallel()
+
+	env := validEnv()
+	env["WINDKRAFT_DATA_DIR"] = "/var/lib/windkraft"
+	env["WINDKRAFT_RECORDING_RETENTION"] = "48h"
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.Recordings.DataDir != "/var/lib/windkraft" || got.Recordings.Retention != 48*time.Hour {
+		t.Errorf("recordings = %+v", got.Recordings)
+	}
+	for _, bad := range []string{"soon", "1m", "-5h", "999999h"} {
+		env["WINDKRAFT_RECORDING_RETENTION"] = bad
+		if _, err := config.Load(lookup(env)); err == nil || !strings.Contains(err.Error(), "RECORDING_RETENTION") {
+			t.Errorf("%q: error = %v", bad, err)
+		}
+	}
+}

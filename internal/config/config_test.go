@@ -43,6 +43,7 @@ func TestLoadDefaults(t *testing.T) {
 		MetricsAddr: ":9090",
 		DatabaseURL: "postgres://db:5432/w",
 		LogLevel:    slog.LevelInfo,
+		Recordings:  config.Recordings{Retention: config.DefaultRecordingRetention},
 		Auth: config.Auth{ //nolint:gosec // The URLs are public endpoints, not credentials.
 			SessionLifetime:    config.DefaultSessionLifetime,
 			SessionIdleTimeout: config.DefaultSessionIdleTimeout,
