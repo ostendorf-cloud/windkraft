@@ -49,24 +49,38 @@ info:
     `Task.actions` lists the actions valid now. An action in another state is
     answered with `invalid_state`.
 
-    Every task starts by itself. A step with `skip_for_user_tasks` is skipped
-    by a task a person created and entered by every other task. This is how
-    triage works: the first steps of a workflow let an agent judge whether a
-    task of an agent makes sense, and a person approve it.
+    Every task starts by itself. A task a person created never enters a step
+    with `skip_for_user_tasks`, whatever leads there: it goes on to the step
+    after it, and past the last step it is `done`. Such a step counts no visit
+    and creates no `pending_request` for it. Every other task enters the step.
+    This is how triage works: the first steps of a workflow let an agent judge
+    whether a task of an agent makes sense, and a person approve it.
+
+    A task that no person created, in a workflow without a human step that has
+    `skip_for_user_tasks`, is created in `backlog`. So no such task runs
+    without a person having seen it.
 
     `defer` stops a running run and remembers state and step. `activate`
     restores them. A step ends with one of its outcomes. The outcome names the
     next step, `next` for the step after it, `done` or `canceled`. `next` on
-    the last step is `done`.
+    the last step is `done`. Every step type may name `canceled`. A task that
+    reaches `canceled` through an outcome is treated like the action `cancel`:
+    its run is stopped and its workspace removed.
 
     ## Suggestions
 
     The result of an agent step may hold suggestions to improve the tool, the
     prompt of a step or a skill. The settings name one project per target. The
-    server creates a task there, with `created_by` `agent` and
-    `suggestion_target` set. It runs through the workflow of that project,
-    triage steps included. Without a project for the target the suggestion is
-    only a comment on the task it came from.
+    server creates a task there with `created_by` `agent`, `suggestion_target`
+    set, `parent_task_id` of the task it came from and priority `normal`, and
+    writes a `system` comment with the new task number on the source task. The
+    new task runs through the workflow of that project, triage steps included.
+    Without a project for the target the suggestion is only a comment on the
+    task it came from.
+
+    The server ignores `new_tasks` and `suggestions` in the result of a step
+    with `skip_for_user_tasks` and notes that in a comment. A triage step
+    cannot create work.
 
     ## Steps
 
@@ -277,7 +291,8 @@ paths:
       summary: Change a project
       description: |
         Changes the given fields. `archived` hides the project and is refused
-        with `invalid_state` while a task of it is not `done` or `canceled`.
+        with `invalid_state` while a task of it is not `done` or `canceled`, or
+        while the settings name the project.
         `repository_url` cannot change while such a task exists. A changed
         `workflow_id` applies to every task: one that stands on a step key the
         new workflow lacks moves to `needs_attention`.
@@ -1419,7 +1434,7 @@ components:
         skip_without_questions:
           type: boolean
           default: false
-          description: For the kind `answers`. The step ends at once with `answered` when the step before asked nothing.
+          description: For the kind `answers`. The step ends at once with `answered` when the last agent step the task ran asked nothing.
     CheckStep:
       type: object
       required: [action]
@@ -1777,7 +1792,7 @@ components:
             - { $ref: "#/components/schemas/StepKey" }
           type: string
           nullable: true
-          description: Must name a queue step. `null` is the first step.
+          description: Must name a queue step. `null` is the first step. Only for a task of a person, every other task enters at the first step.
         state:
           type: string
           enum: [new, backlog]
