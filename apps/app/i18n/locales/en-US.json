@@ -18,7 +18,9 @@
   },
   "preferences": {
     "language": "Language",
-    "theme": "Theme"
+    "theme": "Colour mode",
+    "languageNow": "Language: {name}",
+    "colorModeNow": "Colour mode: {mode}. Switch to {next}."
   },
   "theme": {
     "system": "System",
@@ -391,6 +393,10 @@
       "done": "Settings saved",
       "archivedProject": "{name} (archived)",
       "unknownProject": "A project that is not known"
+    },
+    "appearance": {
+      "title": "Appearance",
+      "text": "The language and the colour mode of this browser. The account menu in the sidebar has the same choices."
     }
   },
   "a11y": {

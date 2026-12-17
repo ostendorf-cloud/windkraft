@@ -18,7 +18,9 @@
   },
   "preferences": {
     "language": "Sprache",
-    "theme": "Darstellung"
+    "theme": "Farbmodus",
+    "languageNow": "Sprache: {name}",
+    "colorModeNow": "Farbmodus: {mode}. Wechseln zu {next}."
   },
   "theme": {
     "system": "System",
@@ -391,6 +393,10 @@
       "done": "Einstellungen gespeichert",
       "archivedProject": "{name} (archiviert)",
       "unknownProject": "Ein unbekanntes Projekt"
+    },
+    "appearance": {
+      "title": "Darstellung",
+      "text": "Sprache und Farbmodus dieses Browsers. Das Kontomenü in der Seitenleiste bietet dieselben Auswahlen."
     }
   },
   "a11y": {

@@ -1,28 +1,16 @@
 <script setup lang="ts">
-import { ChevronsUpDown, LogOut, Settings } from '@lucide/vue'
+import { ChevronsUpDown, LogOut, Monitor, Moon, Settings, Sun } from '@lucide/vue'
 
 // The menu of the person at the bottom of the sidebar: language, theme, settings, sign out.
-const { t, locale, locales, setLocale } = useI18n()
-const colorMode = useColorMode()
+const { t, locale } = useI18n()
+const { languages, language, mode } = useAppearance()
+const modeIcons = { light: Sun, dark: Moon, system: Monitor }
 const session = useSessionStore()
 const localePath = useLocalePath()
 const notify = useNotify()
 const push = usePush()
 
 const name = computed(() => session.user?.name ?? session.user?.github_login ?? '')
-
-const language = computed({
-  get: () => locale.value,
-  set: (code: string) => {
-    void setLocale(code as typeof locale.value)
-  },
-})
-const theme = computed({
-  get: () => colorMode.preference,
-  set: (value: string) => {
-    colorMode.preference = value
-  },
-})
 
 // The notifications follow the language of the person.
 watch(locale, () => void push.updateLocale())
@@ -63,7 +51,8 @@ async function signOut() {
             <UiDropdownMenuSubTrigger>{{ t('preferences.language') }}</UiDropdownMenuSubTrigger>
             <UiDropdownMenuSubContent>
               <UiDropdownMenuRadioGroup v-model="language">
-                <UiDropdownMenuRadioItem v-for="item in locales" :key="item.code" :value="item.code">
+                <UiDropdownMenuRadioItem v-for="item in languages" :key="item.code" :value="item.code">
+                  <LocaleFlag :code="item.code" />
                   {{ item.name }}
                 </UiDropdownMenuRadioItem>
               </UiDropdownMenuRadioGroup>
@@ -72,10 +61,11 @@ async function signOut() {
           <UiDropdownMenuSub>
             <UiDropdownMenuSubTrigger>{{ t('preferences.theme') }}</UiDropdownMenuSubTrigger>
             <UiDropdownMenuSubContent>
-              <UiDropdownMenuRadioGroup v-model="theme">
-                <UiDropdownMenuRadioItem value="system">{{ t('theme.system') }}</UiDropdownMenuRadioItem>
-                <UiDropdownMenuRadioItem value="light">{{ t('theme.light') }}</UiDropdownMenuRadioItem>
-                <UiDropdownMenuRadioItem value="dark">{{ t('theme.dark') }}</UiDropdownMenuRadioItem>
+              <UiDropdownMenuRadioGroup v-model="mode">
+                <UiDropdownMenuRadioItem v-for="value in colorModes" :key="value" :value="value">
+                  <component :is="modeIcons[value]" aria-hidden="true" />
+                  {{ t(`theme.${value}`) }}
+                </UiDropdownMenuRadioItem>
               </UiDropdownMenuRadioGroup>
             </UiDropdownMenuSubContent>
           </UiDropdownMenuSub>
