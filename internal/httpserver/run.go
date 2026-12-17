@@ -83,13 +83,16 @@ func Run(ctx context.Context, logger *slog.Logger, deadline, drain time.Duration
 	}
 
 	var runErr error
+	signaled := false
 	select {
 	case <-ctx.Done():
+		signaled = true
 		logger.InfoContext(ctx, "shutting down")
 	case runErr = <-failed:
 	}
 	lc.Begin()
-	if drain > 0 {
+	// A server that failed has nothing left to drain.
+	if drain > 0 && signaled {
 		logger.InfoContext(ctx, "draining", "delay", drain.String())
 		select {
 		case <-time.After(drain):

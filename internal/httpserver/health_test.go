@@ -225,3 +225,24 @@ func TestRunKeepsListeningDuringTheDrainDelay(t *testing.T) {
 		t.Errorf("Run = %v", err)
 	}
 }
+
+func TestRunSkipsTheDrainDelayWhenAServerFailed(t *testing.T) {
+	t.Parallel()
+
+	svc, err := httpserver.Listen(t.Context(), httpserver.NewServer("127.0.0.1:0", http.NotFoundHandler()))
+	if err != nil {
+		t.Fatalf("Listen: %v", err)
+	}
+	// A closed listener makes Serve fail at once.
+	if err := svc.Listener.Close(); err != nil {
+		t.Fatalf("close listener: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- httpserver.Run(t.Context(), nopLogger(), time.Second, time.Hour, httpserver.NewLifecycle(), svc)
+	}()
+	if err := recv(t, done, "Run to return without the drain delay"); err == nil {
+		t.Error("Run returned nil for a failed server")
+	}
+}
