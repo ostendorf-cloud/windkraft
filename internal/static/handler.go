@@ -31,6 +31,7 @@ const (
 	buildsPrefix = "_nuxt/builds/"
 
 	indexName      = "index.html"
+	notFoundName   = "404.html"
 	configPath     = "/config.json"
 	healthPath     = "/healthz"
 	minGzipBytes   = 256
@@ -62,17 +63,20 @@ var contentTypes = map[string]string{
 	".woff2":       "font/woff2",
 	".ttf":         "font/ttf",
 	".wasm":        "application/wasm",
+	".md":          "text/markdown; charset=utf-8",
 }
 
 // compressible lists the extensions that gzip on the fly helps.
 var compressible = map[string]bool{
 	".html": true, ".js": true, ".mjs": true, ".css": true, ".json": true,
 	".map": true, ".webmanifest": true, ".svg": true, ".txt": true, ".xml": true,
+	".md": true,
 }
 
 // App serves the built app and its generated settings.
 type App struct {
 	fsys       fs.FS
+	site       bool
 	configBody []byte
 	configETag string
 	baseCSP    string
@@ -89,12 +93,12 @@ type gzipEntry struct {
 
 // NewApp reads the files below fsys once: it parses every HTML document for
 // inline code, builds its policy and generates the settings file. The root
-// must hold an index.html.
+// must hold an index.html. In the mode site there is no settings file.
 func NewApp(fsys fs.FS, cfg Config) (*App, error) {
 	if _, err := fs.Stat(fsys, indexName); err != nil {
 		return nil, fmt.Errorf("the app directory needs an %s: %w", indexName, err)
 	}
-	policies, err := documentPolicies(fsys, cfg.APIURL)
+	policies, err := documentPolicies(fsys, cfg.Site, cfg.APIURL)
 	if err != nil {
 		return nil, err
 	}
@@ -106,9 +110,10 @@ func NewApp(fsys fs.FS, cfg Config) (*App, error) {
 	sum := sha256.Sum256(body)
 	return &App{
 		fsys:       fsys,
+		site:       cfg.Site,
 		configBody: body,
 		configETag: `"` + hex.EncodeToString(sum[:8]) + `"`,
-		baseCSP:    policy(cfg.APIURL, inlineHashes{}),
+		baseCSP:    policy(cfg.Site, cfg.APIURL, inlineHashes{}),
 		documents:  policies,
 		gzip:       map[string]gzipEntry{},
 	}, nil
@@ -119,14 +124,13 @@ func (a *App) BaseCSP() string { return a.baseCSP }
 
 // ServeHTTP serves a GET or HEAD request. The caller checks the method.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if cleanPath(r.URL.Path) == configPath {
+	if !a.site && cleanPath(r.URL.Path) == configPath {
 		a.serveConfig(w, r)
 		return
 	}
 	name, ok := a.resolve(r.URL.Path)
 	if !ok {
-		w.Header().Set("Cache-Control", "no-store")
-		http.Error(w, "not found", http.StatusNotFound)
+		a.notFound(w, r)
 		return
 	}
 	if err := a.serveFile(w, r, name); err != nil {
@@ -146,6 +150,25 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// notFound answers 404. The mode site sends its own 404.html as the body.
+func (a *App) notFound(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	if doc, found := a.documents[notFoundName]; a.site && found {
+		if body, err := fs.ReadFile(a.fsys, notFoundName); err == nil {
+			h.Set("Content-Type", contentTypes[".html"])
+			h.Set("Content-Security-Policy", doc.csp)
+			h.Set("Content-Length", strconv.Itoa(len(body)))
+			w.WriteHeader(http.StatusNotFound)
+			if r.Method != http.MethodHead {
+				_, _ = w.Write(body)
+			}
+			return
+		}
+	}
+	http.Error(w, "not found", http.StatusNotFound)
+}
+
 func (a *App) serveConfig(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
@@ -158,8 +181,10 @@ func (a *App) serveConfig(w http.ResponseWriter, r *http.Request) {
 func cleanPath(urlPath string) string { return path.Clean("/" + urlPath) }
 
 // resolve maps a URL path to the name of the file to serve, below the root.
-// A path that is no file and has no extension is a route of the app and gets
-// the index. It reports false for a path that must not be served.
+// In the mode app a path that is no file and has no extension is a route of the
+// app and gets the index. In the mode site such a path is not found, and a
+// directory without an index.html is not found either. It reports false for a
+// path that must not be served.
 func (a *App) resolve(urlPath string) (string, bool) {
 	if strings.ContainsAny(urlPath, "\x00\\") {
 		return "", false
@@ -179,11 +204,11 @@ func (a *App) resolve(urlPath string) (string, bool) {
 		if index := name + "/" + indexName; a.isFile(index) {
 			return index, true
 		}
-		return indexName, true
+		return indexName, !a.site
 	case err == nil:
 		return name, true
 	case path.Ext(name) == "":
-		return indexName, true
+		return indexName, !a.site
 	default:
 		return "", false
 	}

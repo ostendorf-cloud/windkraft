@@ -47,6 +47,17 @@ func TestLoad(t *testing.T) {
 				BehindTLSProxy: true, LogLevel: slog.LevelDebug,
 			},
 		},
+		{
+			name: "site mode needs no API URL",
+			env:  map[string]string{"WINDKRAFT_APP_MODE": "site"},
+			want: static.Config{ListenAddr: ":3000", MetricsAddr: ":9091", Dir: "/public", Site: true, LogLevel: slog.LevelInfo},
+		},
+		{
+			name: "site mode takes an API URL",
+			env:  map[string]string{"WINDKRAFT_APP_MODE": "Site", "WINDKRAFT_APP_API_URL": "https://api.example.com/"},
+			want: static.Config{ListenAddr: ":3000", MetricsAddr: ":9091", Dir: "/public", Site: true, APIURL: "https://api.example.com", LogLevel: slog.LevelInfo},
+		},
+		{name: "unknown mode", env: map[string]string{"WINDKRAFT_APP_MODE": "wiki", "WINDKRAFT_APP_API_URL": "https://a.example.com"}, wantErr: "WINDKRAFT_APP_MODE: must be app or site"},
 		{name: "API URL with a percent escape in the host", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a%2eexample.com"}, wantErr: "percent escape or a non-ASCII"},
 		{name: "API URL with a non-ASCII host", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://bücher.example"}, wantErr: "percent escape or a non-ASCII"},
 		{
