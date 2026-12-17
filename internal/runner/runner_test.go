@@ -157,6 +157,30 @@ func TestRunFailures(t *testing.T) {
 			},
 		},
 		{
+			name: "result is a symlink", brief: "mode=symlink_result\n",
+			check: func(t *testing.T, f wire.Finished) {
+				if f.Result != nil || f.Error == nil || !strings.Contains(*f.Error, "not a regular file") {
+					t.Fatalf("got %+v", f)
+				}
+			},
+		},
+		{
+			name: "result is a pipe", brief: "mode=fifo_result\n",
+			check: func(t *testing.T, f wire.Finished) {
+				if f.Result != nil || f.Error == nil || !strings.Contains(*f.Error, "not a regular file") {
+					t.Fatalf("got %+v", f)
+				}
+			},
+		},
+		{
+			name: "result is not UTF-8", brief: "mode=bad_utf8\n",
+			check: func(t *testing.T, f wire.Finished) {
+				if f.Result != nil || f.Error == nil || !strings.Contains(*f.Error, "UTF-8") {
+					t.Fatalf("got %+v", f)
+				}
+			},
+		},
+		{
 			name: "timeout", brief: "mode=hang\n", opts: []startOption{func(s *wire.Start) { s.TimeoutSecs = 1 }},
 			check: func(t *testing.T, f wire.Finished) {
 				if !f.TimedOut || f.Stopped || f.ExitCode == nil || *f.ExitCode != 143 || f.Result != nil {
@@ -608,5 +632,58 @@ func TestRunsEndedWithTheProcessAreReportedAfterARestart(t *testing.T) {
 	g2.start()
 	if f := g2.srv.waitFinished(runID2, 1); !f.UsageLimit {
 		t.Fatalf("kept frame changed: %+v", f)
+	}
+}
+
+func TestOutputAboveTheLimitEndsTheRun(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.SpoolLimit = 64 << 10 })
+	gate := filepath.Join(t.TempDir(), "never")
+	start, fin := runOne(t, g, "mode=big\ngate="+gate+"\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "larger than the limit") || fin.Result != nil {
+		t.Fatalf("got %+v", fin)
+	}
+	if fin.OutputSize > 64<<10 || int64(len(g.srv.output(start.RunID))) != fin.OutputSize {
+		t.Fatalf("output size %d, received %d", fin.OutputSize, len(g.srv.output(start.RunID)))
+	}
+}
+
+func TestResumeFallsBackToAFreshSession(t *testing.T) {
+	g := newRig(t)
+	first, _ := runOne(t, g, "mode=noresult\n")
+	second := newStart("mode=resume_fail\n", func(s *wire.Start) {
+		s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true
+	})
+	g.srv.send(second)
+	fin := g.srv.waitFinished(second.RunID, 1)
+	if fin.Result == nil || !strings.Contains(*fin.Result, "fresh session") {
+		t.Fatalf("got %+v", fin)
+	}
+	out := g.srv.output(second.RunID)
+	if !strings.Contains(out, "--resume=true") || !strings.Contains(out, "--resume=false") || !strings.Contains(out, "No conversation found") {
+		t.Fatalf("both attempts expected in the output:\n%s", out)
+	}
+	g.srv.waitFor("one started frame", func() bool { return g.srv.started[second.RunID] == 1 })
+}
+
+func TestRestartWithAValidResultReportsItAndPushesTheBranch(t *testing.T) {
+	g := newRig(t)
+	taskID, runID := uuid.New(), uuid.New()
+	prep, err := g.ws.Prepare(context.Background(), workspace.PrepareInput{
+		TaskID: taskID, RunID: runID, TaskNumber: 11, RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", Brief: "x",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, prep.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: before the restart")
+	if err := os.WriteFile(prep.ResultFile, []byte(`{"outcome":"done","comment":"c"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g.start()
+	fin := g.srv.waitFinished(runID, 1)
+	if fin.Result == nil || fin.Error != nil {
+		t.Fatalf("got %+v", fin)
+	}
+	if got := testutil.Git(t, g.remote, "log", "--format=%s", "-1", "windkraft/11"); strings.TrimSpace(got) != "feat: before the restart" {
+		t.Fatalf("branch not pushed: %q", got)
 	}
 }

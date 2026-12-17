@@ -241,20 +241,17 @@ func TestAgentSessionMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	task, session := uuid.New(), uuid.New()
-	first, resumed, err := ws.AgentSession(task, session, false)
-	if err != nil || resumed {
-		t.Fatalf("first: %v %v", resumed, err)
+	if _, ok := ws.StoredAgentSession(task, session); ok {
+		t.Fatal("a session is stored before any run")
 	}
-	again, resumed, err := ws.AgentSession(task, session, true)
-	if err != nil || !resumed || again != first {
-		t.Fatalf("resume: %q %q %v %v", again, first, resumed, err)
+	agentID := uuid.NewString()
+	if err := ws.StoreAgentSession(task, session, agentID); err != nil {
+		t.Fatal(err)
 	}
-	other, resumed, err := ws.AgentSession(task, uuid.New(), true)
-	if err != nil || resumed || other == first {
-		t.Fatalf("unknown session must start fresh: %q %v %v", other, resumed, err)
+	if got, ok := ws.StoredAgentSession(task, session); !ok || got != agentID {
+		t.Fatalf("got %q %v", got, ok)
 	}
-	fresh, resumed, err := ws.AgentSession(task, session, false)
-	if err != nil || resumed || fresh == first {
-		t.Fatalf("no resume must start fresh: %q %v %v", fresh, resumed, err)
+	if _, ok := ws.StoredAgentSession(task, uuid.New()); ok {
+		t.Fatal("another session shares the mapping")
 	}
 }

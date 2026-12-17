@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v4"
@@ -51,6 +52,8 @@ type Config struct {
 	LogLevel slog.Level
 	// ClaudeBinary is the program of the claude agent type.
 	ClaudeBinary string
+	// MaxOutputMiB is the most terminal output a run keeps.
+	MaxOutputMiB int
 	// Policy holds the extra agent options and the repository list.
 	Policy wire.Policy
 }
@@ -64,6 +67,8 @@ type Sources struct {
 	ClaudeBinary string
 	// AllowedArguments and AllowedRepositories are lists from the command line.
 	AllowedArguments, AllowedRepositories []string
+	// MaxOutputMiB is the limit of the terminal output of a run, 0 when unset.
+	MaxOutputMiB int
 }
 
 // File is the shape of the config file. It holds no token, only the path of a token file.
@@ -77,6 +82,8 @@ type File struct {
 	AllowedAgentArguments []string `yaml:"allowed_agent_arguments"`
 	// AllowedRepositories limits the repositories: "owner" or "owner/repository".
 	AllowedRepositories []string `yaml:"allowed_repositories"`
+	// MaxOutputMiB limits the terminal output a run keeps.
+	MaxOutputMiB int `yaml:"max_output_mib"`
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -128,6 +135,24 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	}
 	if err := wire.ValidatePolicy(cfg.Policy); err != nil {
 		errs = append(errs, err)
+	}
+
+	cfg.MaxOutputMiB = 256
+	if text := env("MAX_OUTPUT_MIB"); flags.MaxOutputMiB == 0 && text != "" {
+		n, err := strconv.Atoi(text)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("max output %q is not a number of MiB", text))
+		}
+		flags.MaxOutputMiB = n
+	}
+	for _, n := range []int{flags.MaxOutputMiB, file.MaxOutputMiB} {
+		if n != 0 {
+			cfg.MaxOutputMiB = n
+			break
+		}
+	}
+	if cfg.MaxOutputMiB < 1 || cfg.MaxOutputMiB > 100000 {
+		errs = append(errs, errors.New("max output must be between 1 and 100000 MiB"))
 	}
 
 	level := pick(flags.LogLevel, env("LOG_LEVEL"), file.LogLevel, "info")

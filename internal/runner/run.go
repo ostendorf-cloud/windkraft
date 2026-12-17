@@ -34,6 +34,7 @@ const (
 	stopNone stopReason = iota
 	stopServer
 	stopShutdown
+	stopOutput
 )
 
 const (
@@ -64,11 +65,15 @@ type run struct {
 	changed    chan struct{}
 	tail       []byte
 	lastOutput time.Time
+	limit      int64  // the most output the spool keeps
+	failure    string // why the output could not be stored
+	startedOut bool   // the started frame was emitted
 }
 
-func newRun(id, taskID, sessionID uuid.UUID, number int64, log *slog.Logger) *run {
+func newRun(id, taskID, sessionID uuid.UUID, number int64, limit int64, log *slog.Logger) *run {
 	return &run{
-		id: id, taskID: taskID, sessionID: sessionID, taskNumber: number,
+		limit: limit,
+		id:    id, taskID: taskID, sessionID: sessionID, taskNumber: number,
 		log:    log.With("run_id", id, "task_id", taskID),
 		stopCh: make(chan struct{}), doneCh: make(chan struct{}), changed: make(chan struct{}),
 	}
@@ -115,15 +120,31 @@ func (u *run) setDir(dir string) error {
 	return nil
 }
 
-// appendOutput writes terminal bytes to the spool and tells the pumps.
+// appendOutput writes terminal bytes to the spool and tells the pumps. It keeps
+// the spool and the size in step: a write that fails or would pass the limit
+// leaves the spool as it was, so no offset ever shifts. The first failure ends
+// the run.
 func (u *run) appendOutput(p []byte, now time.Time) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.spool == nil {
-		return errors.New("run has no spool")
+	if u.failure != "" {
+		return nil // the run is ending, the bytes are dropped
 	}
-	if _, err := u.spool.Write(p); err != nil {
-		return fmt.Errorf("write spool: %w", err)
+	if u.spool == nil {
+		return u.failLocked("the run has no spool")
+	}
+	if u.size+int64(len(p)) > u.limit {
+		return u.failLocked(fmt.Sprintf("the terminal output is larger than the limit of %d MiB", u.limit>>20))
+	}
+	n, err := u.spool.Write(p)
+	if err != nil || n != len(p) {
+		if terr := u.spool.Truncate(u.size); terr != nil {
+			u.log.Error("cut the spool back", "error", terr)
+		}
+		if err == nil {
+			err = io.ErrShortWrite
+		}
+		return u.failLocked("the terminal output could not be stored: " + err.Error())
 	}
 	u.size += int64(len(p))
 	u.tail = append(u.tail, p...)
@@ -133,6 +154,34 @@ func (u *run) appendOutput(p []byte, now time.Time) error {
 	u.lastOutput = now
 	u.broadcastLocked()
 	return nil
+}
+
+// failLocked records the first output failure and stops the run.
+func (u *run) failLocked(reason string) error {
+	u.failure = reason
+	u.requestStop(stopOutput)
+	return errors.New(reason)
+}
+
+// markStartedOnce is true for the first caller only.
+func (u *run) markStartedOnce() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	first := !u.startedOut
+	u.startedOut = true
+	return first
+}
+
+func (u *run) outputFailure() string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.failure
+}
+
+func (u *run) outputSize() int64 {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.size
 }
 
 func (u *run) tailBytes() ([]byte, time.Time) {
@@ -200,12 +249,20 @@ func (u *run) finish(f wire.Finished) {
 	f.Type = wire.TypeFinished
 	f.RunID = u.id
 	f.OutputSize = u.size
+	if _, err := wire.Marshal(f); err != nil {
+		// A result that cannot be sent must not leave the run unreported.
+		msg := "the result cannot be sent: " + err.Error()
+		if f.Error != nil {
+			msg = *f.Error + "; " + msg
+		}
+		f.Result, f.Error = nil, &msg
+	}
 	if u.spool != nil {
 		_ = u.spool.Close()
 		u.spool = nil
 	}
 	if u.dir != "" {
-		if data, err := json.Marshal(f); err == nil {
+		if data, err := wire.Marshal(f); err == nil {
 			if err := workspace.WriteFileAtomic(filepath.Join(u.dir, finishedName), data); err != nil {
 				u.log.Error("keep the finished frame on disk", "error", err)
 			}
@@ -239,10 +296,12 @@ func (u *run) ack() error {
 }
 
 // recoverRuns reads the run directories of earlier processes. A run without a
-// finished frame was running when the process ended: it is reported as ended.
-func (r *Runner) recoverRuns() {
+// finished frame was running when the process ended. When it left a valid
+// result file, it is reported with that result and its branch is pushed.
+// Otherwise it is reported as ended.
+func (r *Runner) recoverRuns(ctx context.Context) {
 	for _, ref := range r.o.Workspace.Runs() {
-		run := newRun(ref.RunID, ref.TaskID, uuid.Nil, 0, r.log)
+		run := newRun(ref.RunID, ref.TaskID, uuid.Nil, 0, r.o.SpoolLimit, r.log)
 		run.dir = ref.Dir
 		if st, err := os.Stat(filepath.Join(ref.Dir, spoolName)); err == nil {
 			run.size = st.Size()
@@ -259,12 +318,36 @@ func (r *Runner) recoverRuns() {
 			}
 		}
 		if run.finished == nil {
-			msg := "the runner restarted while the run was active"
-			run.finish(wire.Finished{Error: &msg})
-			r.log.Warn("run ended with the runner", "run_id", ref.RunID)
+			r.finishRecovered(ctx, run, ref)
 		}
 		r.runs[ref.RunID] = run
 	}
+}
+
+func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.RunRef) {
+	msg := "the runner restarted while the run was active"
+	result, valid, rerr := readResult(filepath.Join(ref.Dir, workspace.ResultFile))
+	if rerr != nil {
+		msg += "; " + rerr.Error()
+	}
+	if valid {
+		number, known := r.o.Workspace.TaskNumber(ref.TaskID)
+		if !known {
+			msg += "; the task number is unknown, the branch was not pushed"
+		} else {
+			pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			err := r.o.Workspace.Push(pushCtx, ref.TaskID, number)
+			cancel()
+			if err == nil {
+				r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
+				run.finish(wire.Finished{Result: result})
+				return
+			}
+			msg += fmt.Sprintf("; push the branch %s: %v", workspace.Branch(number), err)
+		}
+	}
+	run.finish(wire.Finished{Error: &msg})
+	r.log.Warn("run ended with the runner", "run_id", ref.RunID)
 }
 
 // pump sends the output of a run from offset on, then its finished frame.
@@ -351,15 +434,23 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 		r.log.Info("ignored a start with a known run_id", "run_id", f.RunID)
 		return
 	}
-	run := newRun(f.RunID, f.TaskID, f.SessionID, f.TaskNumber, r.log)
+	run := newRun(f.RunID, f.TaskID, f.SessionID, f.TaskNumber, r.o.SpoolLimit, r.log)
 	r.runs[f.RunID] = run
-	r.jobs.Add(1)
-	s := r.cur
-	if s != nil {
+	cleaning := r.cleaning[f.TaskID]
+	if !cleaning {
+		r.jobs.Add(1)
+	}
+	if s := r.cur; s != nil {
 		r.startPump(s, run, 0)
 	}
 	r.mu.Unlock()
 
+	if cleaning {
+		msg := "the task is being cleaned up"
+		run.log.Warn("refused a start for a task under cleanup")
+		run.finish(wire.Finished{Error: &msg})
+		return
+	}
 	go func() {
 		defer r.jobs.Done()
 		r.execute(r.workCtx, run, f)
@@ -390,24 +481,21 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		fail("agent type %s is not available on this runner", f.AgentType)
 		return
 	}
-	prep, err := r.o.Workspace.Prepare(ctx, workspace.PrepareInput{
+
+	// A stop during the preparation ends it.
+	prepCtx, cancelPrep := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-run.stopCh:
+			cancelPrep()
+		case <-prepCtx.Done():
+		}
+	}()
+	prep, err := r.o.Workspace.Prepare(prepCtx, workspace.PrepareInput{
 		TaskID: f.TaskID, RunID: f.RunID, TaskNumber: f.TaskNumber,
 		RepositoryURL: f.RepositoryURL, DefaultBranch: f.DefaultBranch, Brief: f.Brief,
 	})
-	if err != nil {
-		fail("prepare the workspace: %v", err)
-		return
-	}
-	agentSession, resumed, err := r.o.Workspace.AgentSession(f.TaskID, f.SessionID, f.Resume)
-	if err != nil {
-		fail("%v", err)
-		return
-	}
-	command, err := adapter.Command(agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: agentSession, Resume: resumed})
-	if err != nil {
-		fail("build the agent command: %v", err)
-		return
-	}
+	cancelPrep()
 	if run.stopRequested() {
 		fin := wire.Finished{Stopped: run.stopReason() == stopServer}
 		if !fin.Stopped {
@@ -417,17 +505,68 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		run.finish(fin)
 		return
 	}
+	if err != nil {
+		fail("prepare the workspace: %v", err)
+		return
+	}
 
-	cmd := exec.Command(command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, arguments are an argument list
+	spec := agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString()}
+	if stored, ok := r.o.Workspace.StoredAgentSession(f.TaskID, f.SessionID); ok && f.Resume {
+		spec.SessionID, spec.Resume = stored, true
+	}
+	began := r.o.Now()
+	out, ps, err := r.runAgent(run, f, adapter, prep, spec)
+	if err == nil && spec.Resume && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
+		run.log.Warn("the resumed agent session ended at once without a result, starting a fresh session")
+		spec = agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString()}
+		out, ps, err = r.runAgent(run, f, adapter, prep, spec)
+	}
+	if err != nil {
+		fail("%v", err)
+		return
+	}
+	if run.outputSize() > 0 {
+		// The agent has a session to resume only after a run that produced output.
+		if err := r.o.Workspace.StoreAgentSession(f.TaskID, f.SessionID, spec.SessionID); err != nil {
+			run.log.Warn("store the agent session", "error", err)
+		}
+	}
+	r.report(ctx, run, f, ps, out, prep)
+}
+
+// resumeFailed tells that a resumed start ended within the probe time with
+// nothing useful: no result, no stop, no timeout, no output failure.
+func (r *Runner) resumeFailed(run *run, out outcome, ps *os.ProcessState, prep workspace.Prepared, took time.Duration) bool {
+	if took > r.o.ResumeProbe || out.timedOut || out.stopped || out.shutdown || out.failed || out.usageLimit.Hit || ps == nil {
+		return false
+	}
+	if _, err := os.Lstat(prep.ResultFile); err == nil {
+		return false
+	}
+	return !run.stopRequested()
+}
+
+// runAgent starts the agent in a pseudo terminal, copies its output to the spool
+// and waits for its end. The first call of a run announces the start.
+func (r *Runner) runAgent(run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, spec agent.Spec) (outcome, *os.ProcessState, error) {
+	command, err := adapter.Command(spec)
+	if err != nil {
+		return outcome{}, nil, fmt.Errorf("build the agent command: %w", err)
+	}
+	// A result file of an earlier attempt of this run must not count for the next.
+	_ = os.Remove(prep.ResultFile)
+
+	cmd := exec.Command(command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
 	cmd.Dir = prep.Worktree
 	cmd.Env = agentEnv(os.Environ(), prep)
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: uint16(f.Rows), Cols: uint16(f.Cols)}) //nolint:gosec // validated to 1..1000
 	if err != nil {
-		fail("start the agent: %v", err)
-		return
+		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
 	}
-	run.log.Info("agent started", "pid", cmd.Process.Pid, "step_key", f.StepKey, "resume", resumed)
-	r.emit(wire.Started{Type: wire.TypeStarted, RunID: f.RunID}, uuid.Nil)
+	run.log.Info("agent started", "pid", cmd.Process.Pid, "step_key", f.StepKey, "resume", spec.Resume)
+	if run.markStartedOnce() {
+		r.emit(wire.Started{Type: wire.TypeStarted, RunID: f.RunID}, uuid.Nil)
+	}
 
 	readerDone := make(chan struct{})
 	go func() {
@@ -451,7 +590,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		close(exitCh)
 	}()
 
-	outcome := r.monitor(run, f, adapter, cmd, exitCh, prep)
+	out := r.monitor(run, f, adapter, cmd, exitCh, prep)
 
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // stragglers of the process group
 	select {
@@ -460,11 +599,11 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	}
 	_ = ptmx.Close()
 	<-readerDone
-
-	r.report(ctx, run, f, cmd.ProcessState, outcome, prep)
+	return out, cmd.ProcessState, nil
 }
 
 type outcome struct {
+	failed     bool
 	timedOut   bool
 	stopped    bool
 	shutdown   bool
@@ -496,10 +635,14 @@ func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *ex
 		case <-run.stopCh:
 			out.stopped = run.stopReason() == stopServer
 			out.shutdown = run.stopReason() == stopShutdown
+			out.failed = run.stopReason() == stopOutput
 			run.log.Info("stop requested, ending the agent")
 		case now := <-tick.C:
-			st, err := os.Stat(prep.ResultFile)
+			st, err := os.Lstat(prep.ResultFile)
 			if err == nil {
+				if !st.Mode().IsRegular() {
+					continue // refused when the result is read
+				}
 				key := fileKey{st.Size(), st.ModTime()}
 				if key != last {
 					last, stable = key, now
@@ -559,6 +702,9 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	if rerr != nil {
 		problems = append(problems, rerr.Error())
 	}
+	if why := run.outputFailure(); why != "" {
+		problems = append(problems, why)
+	}
 	if valid {
 		pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		err := r.o.Workspace.Push(pushCtx, f.TaskID, f.TaskNumber)
@@ -582,31 +728,6 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	}
 	run.log.Info("run ended", "timed_out", fin.TimedOut, "stopped", fin.Stopped, "valid_result", valid, "usage_limit", fin.UsageLimit)
 	run.finish(fin)
-}
-
-// readResult reads the result file. It returns the raw text when the file is
-// there and small enough, and whether it is JSON with an outcome.
-func readResult(path string) (raw *string, valid bool, err error) {
-	f, err := os.Open(path) //nolint:gosec // the path is built by workspace.SafeJoin
-	if err != nil {
-		return nil, false, nil //nolint:nilerr // a missing result is no error of the runner: the server fails the run
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, wire.MaxResultSize+1))
-	if err != nil {
-		return nil, false, fmt.Errorf("read the result file: %w", err)
-	}
-	if len(data) > wire.MaxResultSize {
-		return nil, false, errors.New("the result file is larger than 1 MiB")
-	}
-	text := string(data)
-	var head struct {
-		Outcome string `json:"outcome"`
-	}
-	if json.Unmarshal(data, &head) == nil && head.Outcome != "" {
-		return &text, true, nil
-	}
-	return &text, false, nil
 }
 
 // agentEnv is the environment of the agent: the one of the runner without its

@@ -65,6 +65,10 @@ type Options struct {
 	TermGrace time.Duration
 	// ShutdownGrace is the time runs get to end on shutdown. Default 30 s.
 	ShutdownGrace time.Duration
+	// SpoolLimit is the most terminal output a run keeps, in bytes. Default 256 MiB.
+	SpoolLimit int64
+	// ResumeProbe is the time within which a resumed run that ends without a result counts as a failed resume. Default 5 s.
+	ResumeProbe time.Duration
 	// QuietLimit is the silence of the terminal after which a usage limit message counts. Default 10 s.
 	QuietLimit time.Duration
 	// BackoffMin and BackoffMax bound the pause between two connection attempts. Default 1 s and 60 s.
@@ -82,6 +86,12 @@ func (o *Options) defaults() {
 	}
 	if o.ShutdownGrace <= 0 {
 		o.ShutdownGrace = 30 * time.Second
+	}
+	if o.SpoolLimit <= 0 {
+		o.SpoolLimit = 256 << 20
+	}
+	if o.ResumeProbe <= 0 {
+		o.ResumeProbe = 5 * time.Second
 	}
 	if o.QuietLimit <= 0 {
 		o.QuietLimit = 10 * time.Second
@@ -127,6 +137,7 @@ type Runner struct {
 	outbox    []outFrame
 	cur       *session
 	accepting bool
+	cleaning  map[uuid.UUID]bool // tasks under cleanup: no run starts for them
 	jobs      sync.WaitGroup
 }
 
@@ -142,7 +153,7 @@ func New(o Options) *Runner {
 		o: o, adapters: adapters, log: o.Logger,
 		workCtx: workCtx, cancelWork: cancel,
 		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]context.CancelFunc{},
-		accepting: true,
+		accepting: true, cleaning: map[uuid.UUID]bool{},
 	}
 }
 
@@ -176,7 +187,7 @@ func Probe(ctx context.Context, adapters []agent.Adapter, hostProblems func(cont
 // and closes the connection. It returns nil after a shutdown and one of the
 // Err values when the server refused the runner.
 func (r *Runner) Run(ctx context.Context) error {
-	r.recoverRuns()
+	r.recoverRuns(context.WithoutCancel(ctx))
 
 	loopCtx, stopLoop := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopLoop()
@@ -449,23 +460,30 @@ func (r *Runner) attach(s *session, w *wire.Welcome) {
 	for _, ro := range w.Runs {
 		offsets[ro.RunID] = max(ro.ReceivedOffset, 0)
 	}
-	r.mu.Lock()
-	r.cur = s
-	for _, run := range r.runs {
-		if run.pendingAck() {
-			r.startPump(s, run, offsets[run.id])
-		}
-	}
-	queued := r.outbox
-	r.outbox = nil
-	r.mu.Unlock()
-
-	for i, f := range queued {
-		if err := s.conn.Write(s.ctx, websocket.MessageText, f.data); err != nil {
-			r.mu.Lock()
-			r.outbox = append(append([]outFrame{}, queued[i:]...), r.outbox...)
+	// The frames that waited go out first, so a started frame never comes after
+	// the finished frame of its run. The session becomes current when none is left.
+	for {
+		r.mu.Lock()
+		queued := r.outbox
+		r.outbox = nil
+		if len(queued) == 0 {
+			r.cur = s
+			for _, run := range r.runs {
+				if run.pendingAck() {
+					r.startPump(s, run, offsets[run.id])
+				}
+			}
 			r.mu.Unlock()
 			return
+		}
+		r.mu.Unlock()
+		for i, f := range queued {
+			if err := s.conn.Write(s.ctx, websocket.MessageText, f.data); err != nil {
+				r.mu.Lock()
+				r.outbox = append(append([]outFrame{}, queued[i:]...), r.outbox...)
+				r.mu.Unlock()
+				return
+			}
 		}
 	}
 }
@@ -571,6 +589,11 @@ func (r *Runner) handleCleanup(f *wire.Cleanup) {
 
 func (r *Runner) cleanup(f *wire.Cleanup) {
 	r.mu.Lock()
+	if r.cleaning[f.TaskID] {
+		r.mu.Unlock()
+		return
+	}
+	r.cleaning[f.TaskID] = true
 	var mine []*run
 	for _, run := range r.runs {
 		if run.taskID == f.TaskID {
@@ -578,11 +601,19 @@ func (r *Runner) cleanup(f *wire.Cleanup) {
 		}
 	}
 	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		delete(r.cleaning, f.TaskID)
+		r.mu.Unlock()
+	}()
 	for _, run := range mine {
 		run.requestStop(stopServer)
 		select {
 		case <-run.wait():
 		case <-time.After(r.o.TermGrace + 10*time.Second):
+			// The directory stays while a run uses it. The server asks again after the next hello.
+			r.log.Error("a run of the task did not end, the task directory stays", "task_id", f.TaskID, "run_id", run.id)
+			return
 		case <-r.workCtx.Done():
 			return
 		}

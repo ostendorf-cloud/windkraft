@@ -240,3 +240,15 @@ func TestCleanupValidate(t *testing.T) {
 		t.Error("zero number accepted")
 	}
 }
+
+func TestMarshalDoesNotEscapeHTML(t *testing.T) {
+	t.Parallel()
+	text := "a <b> & c"
+	b, err := wire.Marshal(wire.Finished{Type: wire.TypeFinished, RunID: uuid.New(), Result: &text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"a <b> & c"`) || strings.HasSuffix(string(b), "\n") {
+		t.Fatalf("got %s", b)
+	}
+}

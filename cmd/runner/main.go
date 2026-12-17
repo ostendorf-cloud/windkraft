@@ -83,6 +83,8 @@ func (a *app) command() *cobra.Command {
 	f.StringSliceVar(&a.flags.AllowedArguments, "allowed-agent-argument", nil, "agent option a start frame may pass besides the defaults, repeatable (env "+config.Prefix+"ALLOWED_AGENT_ARGUMENTS)")
 	f.StringSliceVar(&a.flags.AllowedRepositories, "allowed-repository", nil, "owner or owner/repository this runner serves, repeatable, empty means all (env "+config.Prefix+"ALLOWED_REPOSITORIES)")
 
+	f.IntVar(&a.flags.MaxOutputMiB, "max-output-mib", 0, "most terminal output a run keeps, default 256 (env "+config.Prefix+"MAX_OUTPUT_MIB)")
+
 	root.AddCommand(&cobra.Command{
 		Use:   "run",
 		Short: "Connect to the server and run work (the default)",
@@ -127,7 +129,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	adapters := []agent.Adapter{agent.Claude{Binary: cfg.ClaudeBinary}}
 	exec := checks.OSExec(cfg.WorkDir)
 	r := runner.New(runner.Options{
-		ConnectURL: url, Token: cfg.Token, Policy: cfg.Policy, Version: version, Workspace: ws, Adapters: adapters,
+		ConnectURL: url, Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters,
 		Checker:      &checks.Checker{Exec: exec, Opts: checks.DefaultOptions()},
 		HostProblems: func(ctx context.Context) []string { return host.Problems(ctx, exec) },
 		Logger:       logger,

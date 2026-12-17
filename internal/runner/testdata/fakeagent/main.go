@@ -55,6 +55,26 @@ func main() {
 	case "noresult":
 	case "invalid":
 		writeResult(resultPath, "this is not json")
+	case "symlink_result":
+		if err := os.Symlink(briefPath, resultPath); err != nil {
+			fmt.Println("cannot link:", err)
+			os.Exit(5)
+		}
+	case "fifo_result":
+		if err := syscall.Mkfifo(resultPath, 0o600); err != nil {
+			fmt.Println("cannot make a fifo:", err)
+			os.Exit(5)
+		}
+	case "bad_utf8":
+		writeResult(resultPath, "{\"outcome\":\"done\",\"comment\":\"\xff\xfe\"}")
+	case "resume_fail":
+		for _, a := range os.Args[1:] {
+			if a == "--resume=true" {
+				fmt.Println("No conversation found with that session ID")
+				os.Exit(1)
+			}
+		}
+		writeResult(resultPath, `{"outcome":"done","comment":"fresh session"}`)
 	case "bigresult":
 		writeResult(resultPath, `{"outcome":"done","comment":"`+strings.Repeat("a", 2<<20)+`"}`)
 	case "hang":

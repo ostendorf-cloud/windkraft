@@ -355,34 +355,62 @@ func (w *Workspace) Runs() []RunRef {
 	return refs
 }
 
-// AgentSession returns the session ID the agent program uses for a session of
-// windkraft. With resume it returns the stored one; without it or when none is
-// stored it creates a new one. The second result tells whether the agent
-// resumes an existing session.
-func (w *Workspace) AgentSession(taskID, sessionID uuid.UUID, resume bool) (id string, resumed bool, err error) {
-	dir, err := SafeJoin(w.root, "tasks", taskID.String(), "sessions")
+func (w *Workspace) sessionFile(taskID, sessionID uuid.UUID) (dir, file string, err error) {
+	dir, err = SafeJoin(w.root, "tasks", taskID.String(), "sessions")
 	if err != nil {
-		return "", false, err
+		return "", "", err
 	}
-	file, err := SafeJoin(dir, sessionID.String())
+	file, err = SafeJoin(dir, sessionID.String())
+	return dir, file, err
+}
+
+// StoredAgentSession returns the session ID the agent program uses for a
+// session of windkraft, when an earlier run stored one.
+func (w *Workspace) StoredAgentSession(taskID, sessionID uuid.UUID) (string, bool) {
+	_, file, err := w.sessionFile(taskID, sessionID)
 	if err != nil {
-		return "", false, err
+		return "", false
 	}
-	if resume {
-		if data, err := os.ReadFile(file); err == nil { //nolint:gosec // the path comes from SafeJoin
-			if stored, err := uuid.Parse(strings.TrimSpace(string(data))); err == nil {
-				return stored.String(), true, nil
-			}
-		}
+	data, err := os.ReadFile(file) //nolint:gosec // the path comes from SafeJoin
+	if err != nil {
+		return "", false
+	}
+	id, err := uuid.Parse(strings.TrimSpace(string(data)))
+	if err != nil {
+		return "", false
+	}
+	return id.String(), true
+}
+
+// StoreAgentSession remembers the agent session ID of a session of windkraft.
+// Call it only after a run that produced output: the agent program has a
+// session to resume then.
+func (w *Workspace) StoreAgentSession(taskID, sessionID uuid.UUID, agentSession string) error {
+	dir, file, err := w.sessionFile(taskID, sessionID)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", false, fmt.Errorf("create session directory: %w", err)
+		return fmt.Errorf("create session directory: %w", err)
 	}
-	fresh := uuid.NewString()
-	if err := os.WriteFile(file, []byte(fresh+"\n"), 0o600); err != nil {
-		return "", false, fmt.Errorf("store agent session: %w", err)
+	return WriteFileAtomic(file, []byte(agentSession+"\n"))
+}
+
+// TaskNumber returns the task number recorded for a task.
+func (w *Workspace) TaskNumber(taskID uuid.UUID) (int64, bool) {
+	dir, err := w.TaskDir(taskID)
+	if err != nil {
+		return 0, false
 	}
-	return fresh, false, nil
+	data, err := os.ReadFile(filepath.Join(dir, "meta.json")) //nolint:gosec // the path comes from SafeJoin
+	if err != nil {
+		return 0, false
+	}
+	var m meta
+	if json.Unmarshal(data, &m) != nil || m.TaskNumber < 1 {
+		return 0, false
+	}
+	return m.TaskNumber, true
 }
 
 func writeJSON(path string, v any) error {
