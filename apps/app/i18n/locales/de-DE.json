@@ -12,10 +12,11 @@
     "projects": "Projekte",
     "workflows": "Workflows",
     "runners": "Runner",
-    "settings": "Einstellungen"
+    "settings": "Einstellungen",
+    "inboxCount": "{count} Eintrag wartet auf dich | {count} Einträge warten auf dich",
+    "sidebar": "Seitenleiste"
   },
   "preferences": {
-    "label": "Sprache und Darstellung",
     "language": "Sprache",
     "theme": "Darstellung"
   },
@@ -26,8 +27,7 @@
   },
   "userMenu": {
     "label": "Kontomenü",
-    "signOut": "Abmelden",
-    "signOutFailed": "Das Abmelden ist fehlgeschlagen. Versuche es erneut."
+    "signOut": "Abmelden"
   },
   "login": {
     "title": "Anmelden",
@@ -69,6 +69,24 @@
     "unreachable": {
       "title": "Der Server ist nicht erreichbar",
       "text": "Prüfe die Verbindung und versuche es erneut."
+    },
+    "field": {
+      "required": "Dieses Feld ist erforderlich.",
+      "invalid_format": "Das Format ist nicht gültig.",
+      "too_long": "Der Text ist zu lang.",
+      "too_short": "Der Text ist zu kurz.",
+      "out_of_range": "Der Wert liegt außerhalb des erlaubten Bereichs.",
+      "not_unique": "Dieser Wert wird schon verwendet.",
+      "unknown_step": "Der Schritt existiert nicht.",
+      "unknown_agent_profile": "Das Agentenprofil existiert nicht.",
+      "unknown_runner": "Der Runner existiert nicht.",
+      "unknown_workflow": "Der Workflow existiert nicht.",
+      "reserved_key": "Dieser Schlüssel ist reserviert.",
+      "outcomes_do_not_fit": "Die Ergebnisse passen nicht zum Schritt.",
+      "not_a_queue_step": "Der Schritt ist kein Warteschlangenschritt.",
+      "not_in_repository": "Der Pull Request liegt nicht im Repository.",
+      "in_use": "Das wird verwendet und kann sich nicht ändern.",
+      "unknown": "Der Wert ist nicht gültig."
     }
   },
   "filters": {
@@ -111,14 +129,20 @@
         "response": "Antwort",
         "system": "Hinweis"
       },
-      "error": "Die Kommentare konnten nicht geladen werden."
+      "error": "Die Kommentare konnten nicht geladen werden.",
+      "stepOutcome": "{step}: {outcome}",
+      "stepOnly": "{kind}: {step}",
+      "added": "Kommentar hinzugefügt",
+      "new": "Neuer Kommentar",
+      "submit": "Kommentar hinzufügen"
     },
     "detail": {
       "label": "Details der Aufgabe",
       "title": "Aufgabe",
       "close": "Details schließen",
       "noDescription": "Diese Aufgabe hat keine Beschreibung.",
-      "pullRequest": "Pull Request öffnen"
+      "pullRequest": "Pull Request öffnen",
+      "openFull": "In der Vollansicht öffnen"
     },
     "stepStatus": {
       "waiting": "Wartet",
@@ -131,7 +155,83 @@
       "prompt": "Prompt",
       "skill": "Skill"
     },
-    "suggestion": "Vorschlag: {target}"
+    "suggestion": "Vorschlag: {target}",
+    "number": "Aufgabe {number}",
+    "field": {
+      "state": "Status",
+      "step": "Schritt",
+      "priority": "Priorität",
+      "updated": "Geändert",
+      "pullRequest": "Pull Request",
+      "description": "Beschreibung"
+    },
+    "priorityChanged": "Priorität geändert",
+    "progress": {
+      "label": "Schritte des Workflows",
+      "current": "(aktueller Schritt)"
+    },
+    "form": {
+      "project": "Projekt",
+      "projectPlaceholder": "Projekt wählen",
+      "title": "Titel",
+      "description": "Beschreibung",
+      "write": "Schreiben",
+      "preview": "Vorschau",
+      "previewEmpty": "Noch nichts für eine Vorschau.",
+      "markdownHint": "Markdown wird unterstützt.",
+      "priority": "Priorität",
+      "backlog": "Im Backlog beginnen",
+      "backlogHint": "Die Aufgabe wartet, bis du sie aktivierst."
+    },
+    "create": {
+      "title": "Neue Aufgabe",
+      "description": "Beschreibe die Arbeit. Die Aufgabe startet sofort, außer du legst sie im Backlog an.",
+      "button": "Neue Aufgabe",
+      "shortcut": "Tastenkürzel {key}",
+      "submit": "Aufgabe anlegen",
+      "done": "Aufgabe {number} angelegt",
+      "open": "Öffnen"
+    },
+    "edit": {
+      "open": "Aufgabe bearbeiten",
+      "title": "Aufgabe bearbeiten",
+      "description": "Ändere den Titel und die Beschreibung.",
+      "submit": "Speichern",
+      "done": "Aufgabe gespeichert"
+    },
+    "action": {
+      "activate": "Aktivieren",
+      "retry": "Erneut versuchen",
+      "move": "Zu einem Schritt verschieben",
+      "rebind": "Zu einem anderen Runner verschieben",
+      "defer": "Ins Backlog verschieben",
+      "cancel": "Aufgabe abbrechen",
+      "deferred": "Aufgabe ins Backlog verschoben",
+      "activated": "Aufgabe aktiviert",
+      "retried": "Aufgabe läuft erneut",
+      "moved": "Aufgabe verschoben",
+      "rebound": "Aufgabe an den Runner gebunden",
+      "canceled": "Aufgabe abgebrochen"
+    },
+    "move": {
+      "title": "Aufgabe verschieben",
+      "description": "Wähle den Schritt, zu dem die Aufgabe geht. Fehlerzähler und Besuchszähler dieses Schritts beginnen von vorn.",
+      "step": "Schritt",
+      "submit": "Verschieben"
+    },
+    "rebind": {
+      "title": "Zu einem anderen Runner verschieben",
+      "description": "Die Sitzungen der Aufgabe enden. Der neue Runner arbeitet vom gepushten Branch.",
+      "runner": "Runner",
+      "automatic": "Automatisch wählen",
+      "submit": "Verschieben"
+    },
+    "cancel": {
+      "title": "Aufgabe {number} abbrechen?",
+      "lost": "Ein laufender Lauf wird gestoppt und der Arbeitsbereich auf dem Runner wird entfernt. Eine abgebrochene Aufgabe lässt sich nicht neu starten.",
+      "keep": "Aufgabe behalten",
+      "confirm": "Aufgabe abbrechen"
+    }
   },
   "inbox": {
     "titleWithCount": "Posteingang ({count})",
@@ -148,8 +248,7 @@
   "tasks": {
     "empty": {
       "title": "Keine Aufgaben gefunden",
-      "text": "Keine Aufgabe passt zu den Filtern, oder es gibt noch keine. Aufgaben gehören zu einem Projekt.",
-      "action": "Projekte öffnen"
+      "text": "Keine Aufgabe passt zu den Filtern, oder es gibt noch keine. Aufgaben gehören zu einem Projekt."
     }
   },
   "sessions": {
@@ -255,5 +354,23 @@
       "answers": "Antworten",
       "action": "Aktion"
     }
+  },
+  "dialog": {
+    "close": "Schließen",
+    "cancel": "Abbrechen"
+  },
+  "respond": {
+    "title": "Wartet auf deine Antwort",
+    "conflict": "Die Aufgabe hat sich in der Zwischenzeit geändert. Sie wird neu geladen und zeigt die aktuelle Anfrage.",
+    "useAll": "Alle Empfehlungen übernehmen",
+    "recommended": "Empfohlene Antwort",
+    "useThis": "Diese Antwort übernehmen",
+    "comment": "Kommentar (optional)",
+    "commentApproval": "Kommentar (zum Ablehnen erforderlich)",
+    "approve": "Freigeben",
+    "reject": "Ablehnen",
+    "send": "Antworten senden",
+    "actionDone": "Erledigt",
+    "done": "Antwort gesendet"
   }
 }

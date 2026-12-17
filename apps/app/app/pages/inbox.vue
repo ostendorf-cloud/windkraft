@@ -13,6 +13,13 @@ function reason(item: (typeof items.value)[number]): string {
   if (item.human_kind) parts.push(label('human.kind', item.human_kind))
   return parts.join(' · ')
 }
+
+// After a response the next item is selected. The list is read again by then, so the order
+// is taken before the answer goes out: the item after the selected one, else the one before.
+function selectNext() {
+  const ids = items.value.map((item) => item.task.id)
+  selected.value = nextSelection(ids, selected.value)
+}
 </script>
 
 <template>
@@ -26,7 +33,9 @@ function reason(item: (typeof items.value)[number]): string {
       @retry="query.refetch()"
     >
       <template #empty-action>
-        <BaseLinkButton :to="localePath('/tasks')">{{ t('inbox.empty.action') }}</BaseLinkButton>
+        <UiButton as-child variant="outline">
+          <NuxtLink :to="localePath('/tasks')">{{ t('inbox.empty.action') }}</NuxtLink>
+        </UiButton>
       </template>
       <ul class="flex flex-col gap-2">
         <li v-for="item in items" :key="item.task.id">
@@ -45,7 +54,7 @@ function reason(item: (typeof items.value)[number]): string {
       />
     </ViewFrame>
     <template #detail>
-      <TaskDetail v-if="selected" :task-id="selected" />
+      <TaskDetail v-if="selected" :task-id="selected" variant="panel" @responded="selectNext" />
     </template>
   </SplitView>
 </template>

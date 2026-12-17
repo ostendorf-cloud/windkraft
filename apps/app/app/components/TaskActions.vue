@@ -1,0 +1,145 @@
+<script setup lang="ts">
+import { CircleAlert } from '@lucide/vue'
+import type { Schemas } from '@windkraft/api-client'
+
+// The actions of `Task.actions`, and only those. `respond` has its own form. Cancel asks first
+// and names what is lost. Move and rebind ask for the step or the runner.
+const props = defineProps<{ task: Schemas['Task']; workflow: Schemas['Workflow'] | undefined }>()
+
+const { t } = useI18n()
+const notify = useNotify()
+const mutations = useTaskMutations()
+const runners = useRunnerListQuery()
+
+const has = (action: Schemas['TaskAction']) => props.task.actions.includes(action)
+
+type Dialog = 'move' | 'rebind' | 'cancel' | null
+const dialog = ref<Dialog>(null)
+const open = computed({
+  get: () => dialog.value !== null,
+  set: (value: boolean) => {
+    if (!value) dialog.value = null
+  },
+})
+const step = ref('')
+const runner = ref('')
+const failure = ref<string | null>(null)
+const busy = ref(false)
+
+watch(dialog, (next) => {
+  failure.value = null
+  if (next === 'move') step.value = props.task.step_key ?? props.workflow?.steps[0]?.key ?? ''
+  if (next === 'rebind') runner.value = ''
+})
+
+async function run(action: () => Promise<unknown>, done: string, closeDialog: boolean) {
+  failure.value = null
+  busy.value = true
+  try {
+    await action()
+    if (closeDialog) dialog.value = null
+    notify.success(done)
+  } catch (error) {
+    // The input stays. The dialog shows the message, a plain button shows a toast.
+    if (closeDialog) failure.value = t(describeFailure(error).messageKey)
+    else notify.failure(error)
+  } finally {
+    busy.value = false
+  }
+}
+
+const id = computed(() => props.task.id)
+const defer = () => run(() => mutations.defer.mutateAsync(id.value), t('task.action.deferred'), false)
+const activate = () => run(() => mutations.activate.mutateAsync(id.value), t('task.action.activated'), false)
+const retry = () => run(() => mutations.retry.mutateAsync(id.value), t('task.action.retried'), false)
+const move = () =>
+  run(() => mutations.move.mutateAsync({ id: id.value, step_key: step.value }), t('task.action.moved'), true)
+const rebind = () =>
+  run(
+    () =>
+      mutations.rebind.mutateAsync({ id: id.value, runner_id: runner.value === '' ? null : runner.value }),
+    t('task.action.rebound'),
+    true,
+  )
+// The dialog closes by itself. A failure shows as a toast, there is no input to keep.
+const cancel = () => run(() => mutations.cancel.mutateAsync(id.value), t('task.action.canceled'), false)
+</script>
+
+<template>
+  <div class="flex flex-wrap gap-2">
+    <UiButton v-if="has('activate')" variant="outline" size="sm" :disabled="busy" @click="activate">
+      {{ t('task.action.activate') }}
+    </UiButton>
+    <UiButton v-if="has('retry')" variant="outline" size="sm" :disabled="busy" @click="retry">
+      {{ t('task.action.retry') }}
+    </UiButton>
+    <UiButton v-if="has('move')" variant="outline" size="sm" @click="dialog = 'move'">
+      {{ t('task.action.move') }}
+    </UiButton>
+    <UiButton v-if="has('rebind')" variant="outline" size="sm" @click="dialog = 'rebind'">
+      {{ t('task.action.rebind') }}
+    </UiButton>
+    <UiButton v-if="has('defer')" variant="outline" size="sm" :disabled="busy" @click="defer">
+      {{ t('task.action.defer') }}
+    </UiButton>
+    <UiButton v-if="has('cancel')" variant="outline" size="sm" @click="dialog = 'cancel'">
+      {{ t('task.action.cancel') }}
+    </UiButton>
+
+    <UiDialog :open="dialog === 'move' || dialog === 'rebind'" @update:open="open = $event">
+      <CustomDialogContent :close-label="t('dialog.close')">
+        <UiDialogHeader>
+          <UiDialogTitle>{{
+            dialog === 'rebind' ? t('task.rebind.title') : t('task.move.title')
+          }}</UiDialogTitle>
+          <UiDialogDescription>
+            {{ dialog === 'rebind' ? t('task.rebind.description') : t('task.move.description') }}
+          </UiDialogDescription>
+        </UiDialogHeader>
+        <UiAlert v-if="failure" variant="destructive" role="alert">
+          <CircleAlert />
+          <UiAlertDescription>{{ failure }}</UiAlertDescription>
+        </UiAlert>
+        <UiField v-if="dialog === 'move'">
+          <UiFieldLabel for="move-step">{{ t('task.move.step') }}</UiFieldLabel>
+          <UiNativeSelect id="move-step" v-model="step" class="w-full">
+            <UiNativeSelectOption v-for="item in workflow?.steps ?? []" :key="item.key" :value="item.key">
+              {{ item.name }}
+            </UiNativeSelectOption>
+          </UiNativeSelect>
+        </UiField>
+        <UiField v-if="dialog === 'rebind'">
+          <UiFieldLabel for="rebind-runner">{{ t('task.rebind.runner') }}</UiFieldLabel>
+          <UiNativeSelect id="rebind-runner" v-model="runner" class="w-full">
+            <UiNativeSelectOption value="">{{ t('task.rebind.automatic') }}</UiNativeSelectOption>
+            <UiNativeSelectOption v-for="item in runners.items.value" :key="item.id" :value="item.id">
+              {{ item.name }}
+            </UiNativeSelectOption>
+          </UiNativeSelect>
+        </UiField>
+        <CustomDialogFooter :close-label="t('dialog.cancel')">
+          <UiButton :disabled="busy" @click="dialog === 'rebind' ? rebind() : move()">
+            {{ dialog === 'rebind' ? t('task.rebind.submit') : t('task.move.submit') }}
+          </UiButton>
+        </CustomDialogFooter>
+      </CustomDialogContent>
+    </UiDialog>
+
+    <UiAlertDialog :open="dialog === 'cancel'" @update:open="open = $event">
+      <UiAlertDialogContent>
+        <UiAlertDialogHeader>
+          <UiAlertDialogTitle>{{ t('task.cancel.title', { number: task.number }) }}</UiAlertDialogTitle>
+          <UiAlertDialogDescription>{{ t('task.cancel.lost') }}</UiAlertDialogDescription>
+        </UiAlertDialogHeader>
+        <UiAlertDialogFooter>
+          <UiAlertDialogCancel>{{ t('task.cancel.keep') }}</UiAlertDialogCancel>
+          <UiAlertDialogAction as-child>
+            <UiButton variant="destructive" :disabled="busy" @click="cancel">{{
+              t('task.cancel.confirm')
+            }}</UiButton>
+          </UiAlertDialogAction>
+        </UiAlertDialogFooter>
+      </UiAlertDialogContent>
+    </UiAlertDialog>
+  </div>
+</template>

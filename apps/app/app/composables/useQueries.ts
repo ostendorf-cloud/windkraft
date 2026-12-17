@@ -208,3 +208,28 @@ export function useSchedulerQuery() {
     query: async ({ signal }) => body(await $api.GET('/scheduler', { signal })),
   })
 }
+
+/** The number of items that wait for a person, for the badge of the navigation. */
+export function useInboxCountQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['inbox', 'count'],
+    query: async ({ signal }) =>
+      body(await $api.GET('/inbox', { params: { query: { limit: 1 } }, signal })).total,
+  })
+}
+
+export function useWorkflowQuery(id: MaybeRefOrGetter<string | null>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['workflows', toValue(id)],
+    enabled: () => toValue(id) !== null,
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/workflows/{workflow_id}', {
+          params: { path: { workflow_id: toValue(id) ?? '' } },
+          signal,
+        }),
+      ),
+  })
+}

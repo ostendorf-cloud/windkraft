@@ -1,0 +1,85 @@
+<script setup lang="ts">
+import { CircleAlert } from '@lucide/vue'
+import type { Schemas } from '@windkraft/api-client'
+
+// "Edit task": title and description. The input stays when the request fails.
+const props = defineProps<{ task: Schemas['Task'] }>()
+const open = defineModel<boolean>('open', { required: true })
+
+const { t } = useI18n()
+const notify = useNotify()
+const mutations = useTaskMutations()
+
+const values = ref<TaskFormValues>(fromTask())
+const errors = ref<FormErrors>({})
+const failure = ref<string | null>(null)
+const busy = ref(false)
+
+function fromTask(): TaskFormValues {
+  return {
+    project_id: props.task.project_id,
+    title: props.task.title,
+    description: props.task.description,
+    priority: props.task.priority,
+    backlog: false,
+  }
+}
+
+// Opening the dialog starts from the task as it is now.
+watch(open, (isOpen) => {
+  if (!isOpen) return
+  values.value = fromTask()
+  errors.value = {}
+  failure.value = null
+})
+
+async function submit() {
+  failure.value = null
+  errors.value = validateTaskForm(values.value, false)
+  if (Object.keys(errors.value).length > 0) return
+  busy.value = true
+  try {
+    await mutations.update.mutateAsync({
+      id: props.task.id,
+      changes: { title: values.value.title.trim(), description: values.value.description },
+    })
+    open.value = false
+    notify.success(t('task.edit.done'))
+  } catch (error) {
+    const result = describeFailure(error)
+    errors.value = result.fields
+    failure.value = t(result.messageKey)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <UiDialog v-model:open="open">
+    <CustomDialogContent :close-label="t('dialog.close')" class="max-h-dvh overflow-y-auto sm:max-w-xl">
+      <UiDialogHeader>
+        <UiDialogTitle>{{ t('task.edit.title') }}</UiDialogTitle>
+        <UiDialogDescription>{{ t('task.edit.description') }}</UiDialogDescription>
+      </UiDialogHeader>
+      <form id="edit-task-form" novalidate class="flex flex-col gap-4" @submit.prevent="submit">
+        <UiAlert v-if="failure" variant="destructive" role="alert">
+          <CircleAlert />
+          <UiAlertDescription>{{ failure }}</UiAlertDescription>
+        </UiAlert>
+        <TaskFormFields
+          v-model="values"
+          id-prefix="edit"
+          :projects="[]"
+          :show-project="false"
+          :show-priority="false"
+          :show-backlog="false"
+          :errors="errors"
+        />
+      </form>
+      <CustomDialogFooter :close-label="t('dialog.cancel')">
+        <UiButton type="submit" form="edit-task-form" :disabled="busy">{{ t('task.edit.submit') }}</UiButton>
+      </CustomDialogFooter>
+    </CustomDialogContent>
+  </UiDialog>
+</template>

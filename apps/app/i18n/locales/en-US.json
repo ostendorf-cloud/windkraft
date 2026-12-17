@@ -12,10 +12,11 @@
     "projects": "Projects",
     "workflows": "Workflows",
     "runners": "Runners",
-    "settings": "Settings"
+    "settings": "Settings",
+    "inboxCount": "{count} item waits for you | {count} items wait for you",
+    "sidebar": "Sidebar"
   },
   "preferences": {
-    "label": "Language and theme",
     "language": "Language",
     "theme": "Theme"
   },
@@ -26,8 +27,7 @@
   },
   "userMenu": {
     "label": "Account menu",
-    "signOut": "Sign out",
-    "signOutFailed": "Signing out failed. Try again."
+    "signOut": "Sign out"
   },
   "login": {
     "title": "Sign in",
@@ -69,6 +69,24 @@
     "unreachable": {
       "title": "The server cannot be reached",
       "text": "Check the connection and try again."
+    },
+    "field": {
+      "required": "This field is required.",
+      "invalid_format": "The format is not valid.",
+      "too_long": "The text is too long.",
+      "too_short": "The text is too short.",
+      "out_of_range": "The value is out of range.",
+      "not_unique": "This value is already in use.",
+      "unknown_step": "The step does not exist.",
+      "unknown_agent_profile": "The agent profile does not exist.",
+      "unknown_runner": "The runner does not exist.",
+      "unknown_workflow": "The workflow does not exist.",
+      "reserved_key": "This key is reserved.",
+      "outcomes_do_not_fit": "The outcomes do not fit the step.",
+      "not_a_queue_step": "The step is not a queue step.",
+      "not_in_repository": "The pull request is not in the repository.",
+      "in_use": "This is in use and cannot change.",
+      "unknown": "The value is not valid."
     }
   },
   "filters": {
@@ -111,14 +129,20 @@
         "response": "Answer",
         "system": "Note"
       },
-      "error": "The comments could not be loaded."
+      "error": "The comments could not be loaded.",
+      "stepOutcome": "{step}: {outcome}",
+      "stepOnly": "{kind}: {step}",
+      "added": "Comment added",
+      "new": "New comment",
+      "submit": "Add comment"
     },
     "detail": {
       "label": "Task details",
       "title": "Task",
       "close": "Close the details",
       "noDescription": "This task has no description.",
-      "pullRequest": "Open the pull request"
+      "pullRequest": "Open the pull request",
+      "openFull": "Open in full view"
     },
     "stepStatus": {
       "waiting": "Waiting",
@@ -131,7 +155,83 @@
       "prompt": "Prompt",
       "skill": "Skill"
     },
-    "suggestion": "Suggestion: {target}"
+    "suggestion": "Suggestion: {target}",
+    "number": "Task {number}",
+    "field": {
+      "state": "State",
+      "step": "Step",
+      "priority": "Priority",
+      "updated": "Updated",
+      "pullRequest": "Pull request",
+      "description": "Description"
+    },
+    "priorityChanged": "Priority changed",
+    "progress": {
+      "label": "Steps of the workflow",
+      "current": "(current step)"
+    },
+    "form": {
+      "project": "Project",
+      "projectPlaceholder": "Choose a project",
+      "title": "Title",
+      "description": "Description",
+      "write": "Write",
+      "preview": "Preview",
+      "previewEmpty": "Nothing to preview yet.",
+      "markdownHint": "Markdown is supported.",
+      "priority": "Priority",
+      "backlog": "Start in the backlog",
+      "backlogHint": "The task waits until you activate it."
+    },
+    "create": {
+      "title": "New task",
+      "description": "Describe the work. The task starts at once, unless you start it in the backlog.",
+      "button": "New task",
+      "shortcut": "Shortcut {key}",
+      "submit": "Create task",
+      "done": "Task {number} created",
+      "open": "Open"
+    },
+    "edit": {
+      "open": "Edit the task",
+      "title": "Edit task",
+      "description": "Change the title and the description.",
+      "submit": "Save",
+      "done": "Task saved"
+    },
+    "action": {
+      "activate": "Activate",
+      "retry": "Retry",
+      "move": "Move to a step",
+      "rebind": "Move to another runner",
+      "defer": "Move to the backlog",
+      "cancel": "Cancel task",
+      "deferred": "Task moved to the backlog",
+      "activated": "Task activated",
+      "retried": "Task runs again",
+      "moved": "Task moved",
+      "rebound": "Task bound to the runner",
+      "canceled": "Task canceled"
+    },
+    "move": {
+      "title": "Move the task",
+      "description": "Choose the step the task goes to. The failure count and the visit count of that step start again.",
+      "step": "Step",
+      "submit": "Move"
+    },
+    "rebind": {
+      "title": "Move to another runner",
+      "description": "The sessions of the task end. The new runner works from the pushed branch.",
+      "runner": "Runner",
+      "automatic": "Choose automatically",
+      "submit": "Move"
+    },
+    "cancel": {
+      "title": "Cancel task {number}?",
+      "lost": "A running run stops and the workspace on the runner is removed. A canceled task cannot be restarted.",
+      "keep": "Keep the task",
+      "confirm": "Cancel the task"
+    }
   },
   "inbox": {
     "titleWithCount": "Inbox ({count})",
@@ -148,8 +248,7 @@
   "tasks": {
     "empty": {
       "title": "No tasks found",
-      "text": "No task matches the filters, or none exists yet. Tasks belong to a project.",
-      "action": "Open the projects"
+      "text": "No task matches the filters, or none exists yet. Tasks belong to a project."
     }
   },
   "sessions": {
@@ -255,5 +354,23 @@
       "answers": "Answers",
       "action": "Action"
     }
+  },
+  "dialog": {
+    "close": "Close",
+    "cancel": "Cancel"
+  },
+  "respond": {
+    "title": "Waiting for your response",
+    "conflict": "The task changed in the meantime. It is loaded again and shows the current request.",
+    "useAll": "Use all recommendations",
+    "recommended": "Recommended answer",
+    "useThis": "Use this answer",
+    "comment": "Comment (optional)",
+    "commentApproval": "Comment (required to reject)",
+    "approve": "Approve",
+    "reject": "Reject",
+    "send": "Send answers",
+    "actionDone": "Done",
+    "done": "Response sent"
   }
 }

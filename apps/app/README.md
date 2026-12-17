@@ -45,8 +45,18 @@ The API address is not part of the build. At start the app loads `/config.json`:
   A key built from a template literal such as ``t(`task.state.${state}`)`` marks every key with that
   prefix as used.
 
+## UI library
+
+The app extends the Nuxt layer of the shared UI library `@ostendorf-cloud/ui`. It is a git dependency
+pinned to a commit, until the first release. The components are `Ui…` (from shadcn-vue) and `Custom…`.
+
+- The brand is the token file `app/assets/css/app.css`. It overrides the tokens of the library. No component changes.
+- Tailwind classes in the app are for layout and spacing.
+- The mark of the product is a small rotor. It turns slowly next to a task or a session that runs.
+- The key `C` opens "New task" from anywhere in the app.
+
 ## Text and theme
 
 - Every visible text is a message key in `i18n/locales/en-US.json` (source) and `de-DE.json`.
-- Colours are semantic variables in `app/assets/css/tokens.css`. Nothing else holds a colour value.
-- The controls in `app/components/base` are stand-ins. The shared UI library replaces them.
+- A message key that a variable carries is declared with `messageKey('…')`, so that the check sees it.
+- Colours are semantic variables, only in `app/assets/css/app.css`.

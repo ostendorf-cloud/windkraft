@@ -1,0 +1,99 @@
+<script setup lang="ts">
+import { priorities, type Schemas } from '@windkraft/api-client'
+
+// The fields of a task, for "New task" and "Edit task". The parent owns the values, the
+// errors per field and the request. The description is Markdown with a preview.
+const props = defineProps<{
+  idPrefix: string
+  projects: Schemas['Project'][]
+  /** The project is chosen only when a task is created. */
+  showProject: boolean
+  showPriority: boolean
+  showBacklog: boolean
+  /** Message key per field path. */
+  errors: Record<string, string>
+}>()
+
+const values = defineModel<TaskFormValues>({ required: true })
+const { t } = useI18n()
+const label = useEnumLabel()
+
+const id = (name: string) => `${props.idPrefix}-${name}`
+const message = (field: string) => (props.errors[field] ? t(props.errors[field]) : undefined)
+</script>
+
+<template>
+  <UiFieldGroup>
+    <UiField v-if="showProject" :data-invalid="!!errors.project_id">
+      <UiFieldLabel :for="id('project')">{{ t('task.form.project') }}</UiFieldLabel>
+      <UiNativeSelect
+        :id="id('project')"
+        v-model="values.project_id"
+        class="w-full"
+        :aria-invalid="!!errors.project_id"
+        :aria-describedby="errors.project_id ? id('project-error') : undefined"
+      >
+        <UiNativeSelectOption value="" disabled>{{ t('task.form.projectPlaceholder') }}</UiNativeSelectOption>
+        <UiNativeSelectOption v-for="project in projects" :key="project.id" :value="project.id">
+          {{ project.name }}
+        </UiNativeSelectOption>
+      </UiNativeSelect>
+      <UiFieldError :id="id('project-error')" :errors="[message('project_id')]" />
+    </UiField>
+
+    <UiField :data-invalid="!!errors.title">
+      <UiFieldLabel :for="id('title')">{{ t('task.form.title') }}</UiFieldLabel>
+      <UiInput
+        :id="id('title')"
+        v-model="values.title"
+        maxlength="200"
+        autocomplete="off"
+        :aria-invalid="!!errors.title"
+        :aria-describedby="errors.title ? id('title-error') : undefined"
+      />
+      <UiFieldError :id="id('title-error')" :errors="[message('title')]" />
+    </UiField>
+
+    <UiField :data-invalid="!!errors.description">
+      <UiFieldLabel :for="id('description')">{{ t('task.form.description') }}</UiFieldLabel>
+      <UiTabs default-value="write" class="w-full">
+        <UiTabsList>
+          <UiTabsTrigger value="write">{{ t('task.form.write') }}</UiTabsTrigger>
+          <UiTabsTrigger value="preview">{{ t('task.form.preview') }}</UiTabsTrigger>
+        </UiTabsList>
+        <UiTabsContent value="write">
+          <UiTextarea
+            :id="id('description')"
+            v-model="values.description"
+            rows="8"
+            :aria-invalid="!!errors.description"
+            :aria-describedby="id('description-hint')"
+          />
+        </UiTabsContent>
+        <UiTabsContent value="preview" class="min-h-32 rounded-md border p-3">
+          <MarkdownText v-if="values.description.trim()" :source="values.description" />
+          <p v-else class="text-sm text-muted-foreground">{{ t('task.form.previewEmpty') }}</p>
+        </UiTabsContent>
+      </UiTabs>
+      <UiFieldDescription :id="id('description-hint')">{{ t('task.form.markdownHint') }}</UiFieldDescription>
+      <UiFieldError :errors="[message('description')]" />
+    </UiField>
+
+    <UiField v-if="showPriority">
+      <UiFieldLabel :for="id('priority')">{{ t('task.form.priority') }}</UiFieldLabel>
+      <UiNativeSelect :id="id('priority')" v-model="values.priority">
+        <UiNativeSelectOption v-for="priority in priorities" :key="priority" :value="priority">
+          {{ label('task.priority', priority) }}
+        </UiNativeSelectOption>
+      </UiNativeSelect>
+    </UiField>
+
+    <UiField v-if="showBacklog" orientation="horizontal">
+      <UiCheckbox :id="id('backlog')" v-model="values.backlog" />
+      <UiFieldContent>
+        <UiFieldLabel :for="id('backlog')">{{ t('task.form.backlog') }}</UiFieldLabel>
+        <UiFieldDescription>{{ t('task.form.backlogHint') }}</UiFieldDescription>
+      </UiFieldContent>
+    </UiField>
+  </UiFieldGroup>
+</template>

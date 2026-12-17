@@ -1,0 +1,89 @@
+<script setup lang="ts">
+import { CircleAlert } from '@lucide/vue'
+
+// "New task": project, title, description, priority, and the choice to start in the backlog.
+// The input stays when the request fails. Errors show next to their fields.
+const { t } = useI18n()
+const localePath = useLocalePath()
+const createTask = useCreateTask()
+const notify = useNotify()
+const mutations = useTaskMutations()
+const projects = useProjectListQuery(false)
+
+function blank(): TaskFormValues {
+  const first = projects.items.value.at(0)?.id
+  return { project_id: first ?? '', title: '', description: '', priority: 'normal', backlog: false }
+}
+
+const values = ref<TaskFormValues>(blank())
+const errors = ref<FormErrors>({})
+const failure = ref<string | null>(null)
+const busy = ref(false)
+
+// A project is preselected once the list is there, unless the person chose one.
+watch(
+  () => projects.items.value.length,
+  () => {
+    if (!values.value.project_id) values.value.project_id = projects.items.value.at(0)?.id ?? ''
+  },
+)
+
+watch(createTask.open, (open) => {
+  if (open) return
+  errors.value = {}
+  failure.value = null
+})
+
+async function submit() {
+  failure.value = null
+  errors.value = validateTaskForm(values.value, true)
+  if (Object.keys(errors.value).length > 0) return
+  busy.value = true
+  try {
+    const task = await mutations.create.mutateAsync(buildTaskCreate(values.value))
+    createTask.open.value = false
+    values.value = blank()
+    notify.success(t('task.create.done', { number: task.number }), {
+      label: t('task.create.open'),
+      onClick: () => void navigateTo(localePath(`/tasks/${task.id}`)),
+    })
+  } catch (error) {
+    const result = describeFailure(error)
+    errors.value = result.fields
+    failure.value = t(result.messageKey)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <UiDialog v-model:open="createTask.open.value">
+    <CustomDialogContent :close-label="t('dialog.close')" class="max-h-dvh overflow-y-auto sm:max-w-xl">
+      <UiDialogHeader>
+        <UiDialogTitle>{{ t('task.create.title') }}</UiDialogTitle>
+        <UiDialogDescription>{{ t('task.create.description') }}</UiDialogDescription>
+      </UiDialogHeader>
+      <form id="create-task-form" novalidate class="flex flex-col gap-4" @submit.prevent="submit">
+        <UiAlert v-if="failure" variant="destructive" role="alert">
+          <CircleAlert />
+          <UiAlertDescription>{{ failure }}</UiAlertDescription>
+        </UiAlert>
+        <TaskFormFields
+          v-model="values"
+          id-prefix="create"
+          :projects="projects.items.value"
+          show-project
+          show-priority
+          show-backlog
+          :errors="errors"
+        />
+      </form>
+      <CustomDialogFooter :close-label="t('dialog.cancel')">
+        <UiButton type="submit" form="create-task-form" :disabled="busy">{{
+          t('task.create.submit')
+        }}</UiButton>
+      </CustomDialogFooter>
+    </CustomDialogContent>
+  </UiDialog>
+</template>
