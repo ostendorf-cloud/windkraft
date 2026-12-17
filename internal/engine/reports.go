@@ -32,6 +32,7 @@ func (s *Service) Reports() *ReportsHandler { return &ReportsHandler{s: s} }
 const maxDetail = 20000
 
 func bound(s string) string {
+	s = strings.ReplaceAll(s, "\x00", "") // The database cannot store a NUL.
 	if len(s) <= maxDetail {
 		return s
 	}

@@ -113,6 +113,9 @@ type Hub struct {
 	handled      func(uuid.UUID)
 	frameTimeout time.Duration
 
+	// conns2 counts the connection handlers that run, for Wait.
+	conns2 sync.WaitGroup
+
 	mu    sync.Mutex
 	conns map[uuid.UUID]*conn
 	// acked holds the runs whose finished frame the hub acknowledged. Output of
@@ -205,6 +208,18 @@ func (h *Hub) runnerLock(id uuid.UUID) *sync.Mutex {
 		h.locks[id] = l
 	}
 	return l
+}
+
+// Wait blocks until every connection handler has returned, or until ctx ends.
+// Call it after the servers stopped, so no new connection arrives, and before
+// the database pool closes.
+func (h *Hub) Wait(ctx context.Context) {
+	done := make(chan struct{})
+	go func() { h.conns2.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 // Drop ends the live connection of a runner at once, for example after the

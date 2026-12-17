@@ -102,6 +102,8 @@ func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.conns2.Add(1)
+	defer h.conns2.Done()
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	c := &conn{

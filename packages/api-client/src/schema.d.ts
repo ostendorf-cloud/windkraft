@@ -1800,7 +1800,7 @@ export interface components {
             usage_limit_until?: string | null;
             /** @description The raw content of the result file. */
             result?: string | null;
-            /** @description Why the runner could not start or run the agent. A frame with an `error` and no result is the failure `runner_error`. A result in the frame counts whatever the error or the exit code say. */
+            /** @description Why the runner could not start or run the agent. A frame with an `error` and no result is the failure `runner_error`. A non-empty result wins over a non-zero exit code and over an error of the runner. */
             error?: string | null;
         };
         RunnerFinishedAck: {

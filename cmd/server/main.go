@@ -120,7 +120,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 		return err
 	}
 	defer func() {
-		if err := server.Close(); err != nil {
+		if err := server.Close(ctx); err != nil {
 			logger.ErrorContext(ctx, "close the server", "error", err)
 		}
 	}()

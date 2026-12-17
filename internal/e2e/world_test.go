@@ -228,10 +228,19 @@ func (w *world) startServer(addr string) {
 		w.t.Fatalf("app.New: %v", err)
 	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(w.t.Context()))
-	api, err := httpserver.Listen(ctx, httpserver.NewServer(addr, a.Handler))
-	if err != nil {
-		cancel()
-		w.t.Fatalf("listen: %v", err)
+	// After a restart the old listener may need a moment to let go of the port.
+	var api httpserver.Service
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		api, err = httpserver.Listen(ctx, httpserver.NewServer(addr, a.Handler))
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			w.t.Fatalf("listen: %v", err)
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 	w.addr = api.Listener.Addr().String()
 	a.Start(ctx)
@@ -254,7 +263,7 @@ func (w *world) stopServer() {
 	case <-time.After(30 * time.Second):
 		w.t.Error("the server did not stop")
 	}
-	if err := s.app.Close(); err != nil {
+	if err := s.app.Close(w.t.Context()); err != nil {
 		w.t.Errorf("close the server: %v", err)
 	}
 }

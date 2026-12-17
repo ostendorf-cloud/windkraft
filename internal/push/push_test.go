@@ -8,6 +8,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -56,4 +57,22 @@ func TestAFullQueueDropsAndLogsOnce(t *testing.T) {
 	if n := strings.Count(logs.String(), "the queue is full"); n != 1 {
 		t.Errorf("logged %d times, want once:\n%s", n, logs.String())
 	}
+}
+
+func TestCloseEndsTheWorker(t *testing.T) {
+	t.Parallel()
+	s := New(Options{PublicKey: "p", PrivateKey: "k", Subject: "mailto:a@example.com", Logger: slog.New(slog.DiscardHandler)})
+	s.startMu.Do(func() { go s.work() })
+	done := make(chan struct{})
+	go func() { s.Close(t.Context()); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close did not return")
+	}
+	s.InboxItem(t.Context(), uuid.New()) // Nothing is queued after Close, and nothing panics.
+	if len(s.queue) != 0 {
+		t.Errorf("queued after Close = %d", len(s.queue))
+	}
+	s.Close(t.Context()) // A second call returns.
 }

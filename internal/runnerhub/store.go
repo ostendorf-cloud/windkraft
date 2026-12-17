@@ -72,6 +72,19 @@ func openStore(dataDir string, limit int64) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open the recording directory: %w", err)
 	}
+	// A directory the server cannot write to would fail on the first run, long
+	// after the start: probe it now.
+	const probe = ".write-probe"
+	f, err := root.Create(probe)
+	if err != nil {
+		_ = root.Close()
+		return nil, fmt.Errorf("the data directory %s is not writable by the server: %w", dataDir, err)
+	}
+	_ = f.Close()
+	if err := root.Remove(probe); err != nil {
+		_ = root.Close()
+		return nil, fmt.Errorf("the data directory %s is not writable by the server: %w", dataDir, err)
+	}
 	return &Store{root: root, max: limit, runs: map[uuid.UUID]*runFile{}}, nil
 }
 

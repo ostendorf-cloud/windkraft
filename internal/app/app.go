@@ -58,6 +58,7 @@ type App struct {
 	Hub       *runnerhub.Hub
 	Store     *runnerhub.Store
 	Bus       events.Bus
+	push      *push.Service
 
 	tick   time.Duration
 	logger *slog.Logger
@@ -148,7 +149,7 @@ func New(o Options) (*App, error) {
 		return nil, fmt.Errorf("build the handler: %w", err)
 	}
 	return &App{
-		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus,
+		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, push: pushService,
 		tick: o.Tick, logger: o.Logger, cfg: cfg,
 	}, nil
 }
@@ -185,8 +186,17 @@ func (a *App) Stop() {
 	a.running.Wait()
 }
 
-// Close stops the jobs and closes the recording store.
-func (a *App) Close() error {
+// closeWait is how long Close waits for the connections and the push worker.
+const closeWait = 10 * time.Second
+
+// Close stops the jobs, waits for the runner connections and the push worker
+// to end and closes the recording store. Call it after the servers stopped and
+// before the pool closes.
+func (a *App) Close(ctx context.Context) error {
 	a.Stop()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeWait)
+	defer cancel()
+	a.Hub.Wait(ctx)
+	a.push.Close(ctx)
 	return a.Store.Close()
 }

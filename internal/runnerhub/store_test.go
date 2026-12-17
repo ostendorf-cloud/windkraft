@@ -243,3 +243,23 @@ func TestStoreForgetsAnEndedRunWithoutWatchers(t *testing.T) {
 		t.Errorf("entries after the last watcher left = %d, want 0", got)
 	}
 }
+
+func TestOpenStoreRefusesAnUnwritableDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	dir := t.TempDir()
+	rec := filepath.Join(dir, "recordings")
+	if err := os.Mkdir(rec, 0o500); err != nil { //nolint:gosec // A read-only directory is the point.
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(rec, 0o700) }) //nolint:gosec // So the test directory can be removed.
+	store, err := OpenStore(dir)
+	if err == nil {
+		_ = store.Close()
+		t.Fatal("OpenStore accepted a directory it cannot write to")
+	}
+	if !strings.Contains(err.Error(), "not writable") || !strings.Contains(err.Error(), dir) {
+		t.Errorf("error = %v, want it to name the directory and say it is not writable", err)
+	}
+}

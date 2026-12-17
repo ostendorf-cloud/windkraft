@@ -186,6 +186,11 @@ func (s *Service) InboxItem(ctx context.Context, taskID uuid.UUID) {
 	if !s.Enabled() {
 		return
 	}
+	select {
+	case <-s.closed:
+		return
+	default:
+	}
 	s.startMu.Do(func() { go s.work() }) //nolint:contextcheck // The worker belongs to the service, not to the caller.
 	select {
 	case <-s.closed:
