@@ -139,3 +139,19 @@ func TestRunnerPagination(t *testing.T) {
 		t.Errorf("pages = %d, names = %v", count, names)
 	}
 }
+
+func TestTokenAnswersAreNotCached(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+
+	rec := e.do(http.MethodPost, "/runners", runnerBody("one"))
+	created := decode[gen.RunnerWithToken](t, rec, http.StatusCreated)
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("create: Cache-Control = %q", rec.Header().Get("Cache-Control"))
+	}
+	rec = e.do(http.MethodPost, "/runners/"+created.Runner.Id.String()+"/rotate-token", nil)
+	decode[gen.RunnerWithToken](t, rec, http.StatusOK)
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("rotate: Cache-Control = %q", rec.Header().Get("Cache-Control"))
+	}
+}

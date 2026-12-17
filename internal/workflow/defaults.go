@@ -5,7 +5,6 @@ package workflow
 import (
 	"context"
 	"embed"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -32,34 +31,37 @@ var DefaultProfiles = []gen.AgentProfileWrite{
 	{Name: "claude-opus", AgentType: gen.Claude, Model: "opus"},
 }
 
-func prompt(file string, extra ...string) string {
-	parts := []string{readPrompt(file)}
-	for _, e := range extra {
-		parts = append(parts, readPrompt(e))
+func prompt(file string, extra ...string) (string, error) {
+	var parts []string
+	for _, name := range append([]string{file}, extra...) {
+		data, err := promptFiles.ReadFile("defaults/" + name + ".md")
+		if err != nil {
+			return "", fmt.Errorf("read prompt %s: %w", name, err)
+		}
+		parts = append(parts, strings.TrimSpace(string(data))+"\n")
 	}
-	return strings.TrimSpace(strings.Join(parts, "\n"))
-}
-
-func readPrompt(name string) string {
-	data, err := promptFiles.ReadFile("defaults/" + name + ".md")
-	if err != nil {
-		// The files are embedded at build time, so a missing one is a build error that the tests catch.
-		return ""
-	}
-	return strings.TrimSpace(string(data)) + "\n"
+	return strings.TrimSpace(strings.Join(parts, "\n")), nil
 }
 
 // DefaultSteps returns the steps of the default workflow.
-func DefaultSteps() []gen.Step {
+func DefaultSteps() ([]gen.Step, error) {
 	yes := true
 	visits := func(n int) *int { return &n }
-	agent := func(key, name, profile, text string, outcomes ...gen.Outcome) gen.Step {
-		return gen.Step{Key: key, Name: name, Type: gen.StepTypeAgent, Outcomes: outcomes, Agent: &gen.AgentStep{AgentProfile: profile, Prompt: text}}
+	var promptErr error
+	text := func(file string, extra ...string) string {
+		t, err := prompt(file, extra...)
+		if err != nil && promptErr == nil {
+			promptErr = err
+		}
+		return t
+	}
+	agent := func(key, name, profile, prompt string, outcomes ...gen.Outcome) gen.Step {
+		return gen.Step{Key: key, Name: name, Type: gen.StepTypeAgent, Outcomes: outcomes, Agent: &gen.AgentStep{AgentProfile: profile, Prompt: prompt}}
 	}
 	to := func(key, target string) gen.Outcome { return gen.Outcome{Key: key, To: target} }
 
 	// The triage steps cannot create work, so their prompts name no tasks and no suggestions.
-	triage := agent("triage", "Triage", "claude-sonnet", prompt("triage", "common"), to("judged", "next"))
+	triage := agent("triage", "Triage", "claude-sonnet", text("triage", "common"), to("judged", "next"))
 	triage.SkipForUserTasks = &yes
 	approval := gen.Step{
 		Key: "triage_approval", Name: "Triage approval", Type: gen.StepTypeHuman, SkipForUserTasks: &yes,
@@ -71,18 +73,17 @@ func DefaultSteps() []gen.Step {
 	}
 
 	work := func(file string, extra ...string) string {
-		return prompt(file, append([]string{"common", "suggestions"}, extra...)...)
+		return text(file, append([]string{"common", "suggestions"}, extra...)...)
 	}
 	review := agent("review", "Review", "claude-opus", work("review", "conventions"), to("approved", "next"), to("changes_requested", "implement"))
 	review.MaxVisits = visits(5)
 	security := agent("security", "Security", "claude-opus", work("security", "conventions"), to("approved", "next"), to("changes_requested", "implement"))
 	security.MaxVisits = visits(3)
 
-	return []gen.Step{
+	steps := []gen.Step{
 		triage,
 		approval,
-		agent("research", "Research", "claude-sonnet", work("research"), to("researched", "next")),
-		agent("questions", "Questions", "claude-sonnet", work("questions"), to("questions", "next"), to("no_questions", "plan")),
+		agent("research", "Research", "claude-sonnet", work("research"), to("questions", "answers"), to("no_questions", "plan")),
 		{
 			Key: "answers", Name: "Answers", Type: gen.StepTypeHuman,
 			Human: &gen.HumanStep{
@@ -115,6 +116,7 @@ func DefaultSteps() []gen.Step {
 			Outcomes: []gen.Outcome{to("ok", "next"), to("failed", "implement")},
 		},
 	}
+	return steps, promptErr
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -136,22 +138,25 @@ func EnsureDefaults(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger
 			return nil
 		}
 		for _, p := range DefaultProfiles {
-			args := []string{}
-			if _, err := q.CreateAgentProfile(ctx, sqlcgen.CreateAgentProfileParams{
-				Name: p.Name, AgentType: string(p.AgentType), Model: p.Model, Arguments: args,
-			}); err != nil && !db.IsUniqueViolation(err, "agent_profiles_name_key") {
+			if err := q.CreateAgentProfileIfAbsent(ctx, sqlcgen.CreateAgentProfileIfAbsentParams{
+				Name: p.Name, AgentType: string(p.AgentType), Model: p.Model, Arguments: []string{},
+			}); err != nil {
 				return fmt.Errorf("create agent profile %s: %w", p.Name, err)
 			}
 		}
-		steps := Normalize(DefaultSteps())
+		defaults, err := DefaultSteps()
+		if err != nil {
+			return err
+		}
+		steps := Normalize(defaults)
 		if err := check(ctx, q, steps); err != nil {
 			return fmt.Errorf("the default workflow is invalid: %w", err)
 		}
-		raw, err := json.Marshal(steps)
+		raw, err := Marshal(steps)
 		if err != nil {
-			return fmt.Errorf("encode default steps: %w", err)
+			return err
 		}
-		if _, err := q.CreateWorkflow(ctx, sqlcgen.CreateWorkflowParams{Name: DefaultWorkflowName, Steps: raw}); err != nil {
+		if _, err := q.CreateWorkflow(ctx, sqlcgen.CreateWorkflowParams{Name: DefaultWorkflowName, Document: raw}); err != nil {
 			return fmt.Errorf("create default workflow: %w", err)
 		}
 		logger.InfoContext(ctx, "created the default workflow and agent profiles")

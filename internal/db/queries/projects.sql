@@ -34,9 +34,9 @@ RETURNING id, name, repository_url, default_branch, workflow_id, archived, creat
 -- name: DeleteProjectRunners :exec
 DELETE FROM project_runners WHERE project_id = @project_id;
 
--- name: InsertProjectRunner :exec
+-- name: InsertProjectRunners :exec
 INSERT INTO project_runners (project_id, runner_id)
-VALUES (@project_id, @runner_id);
+SELECT @project_id::uuid, unnest(@runner_ids::uuid[]);
 
 -- name: ListProjectRunners :many
 SELECT project_id, runner_id
@@ -49,12 +49,8 @@ SELECT count(*)
 FROM tasks
 WHERE project_id = @project_id AND state NOT IN ('done', 'canceled');
 
--- name: CountSettingsNamingProject :one
-SELECT count(*)
-FROM settings
-WHERE @project_id::uuid IN (suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill);
-
 -- name: ListProjectStates :many
 SELECT id, archived
 FROM projects
-WHERE id = ANY(@ids::uuid[]);
+WHERE id = ANY(@ids::uuid[])
+FOR SHARE;

@@ -13,7 +13,7 @@ import (
 
 const getSettings = `-- name: GetSettings :one
 
-SELECT singleton, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at
 FROM settings
 WHERE singleton
 `
@@ -24,6 +24,29 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 	var i Setting
 	err := row.Scan(
 		&i.Singleton,
+		&i.SchedulerPaused,
+		&i.SuggestionProjectTool,
+		&i.SuggestionProjectPrompt,
+		&i.SuggestionProjectSkill,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getSettingsForShare = `-- name: GetSettingsForShare :one
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at
+FROM settings
+WHERE singleton
+FOR SHARE
+`
+
+func (q *Queries) GetSettingsForShare(ctx context.Context) (Setting, error) {
+	row := q.db.QueryRow(ctx, getSettingsForShare)
+	var i Setting
+	err := row.Scan(
+		&i.Singleton,
+		&i.SchedulerPaused,
 		&i.SuggestionProjectTool,
 		&i.SuggestionProjectPrompt,
 		&i.SuggestionProjectSkill,
@@ -38,7 +61,7 @@ UPDATE settings
 SET suggestion_project_tool = $1, suggestion_project_prompt = $2,
     suggestion_project_skill = $3, updated_at = now()
 WHERE singleton
-RETURNING singleton, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at
+RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at
 `
 
 type UpdateSettingsParams struct {
@@ -52,6 +75,7 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 	var i Setting
 	err := row.Scan(
 		&i.Singleton,
+		&i.SchedulerPaused,
 		&i.SuggestionProjectTool,
 		&i.SuggestionProjectPrompt,
 		&i.SuggestionProjectSkill,

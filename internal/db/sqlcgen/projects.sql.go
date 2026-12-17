@@ -24,19 +24,6 @@ func (q *Queries) CountOpenTasksOfProject(ctx context.Context, projectID uuid.UU
 	return count, err
 }
 
-const countSettingsNamingProject = `-- name: CountSettingsNamingProject :one
-SELECT count(*)
-FROM settings
-WHERE $1::uuid IN (suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill)
-`
-
-func (q *Queries) CountSettingsNamingProject(ctx context.Context, projectID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countSettingsNamingProject, projectID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createProject = `-- name: CreateProject :one
 
 INSERT INTO projects (name, repository_url, default_branch, workflow_id)
@@ -127,18 +114,18 @@ func (q *Queries) GetProjectForUpdate(ctx context.Context, id uuid.UUID) (Projec
 	return i, err
 }
 
-const insertProjectRunner = `-- name: InsertProjectRunner :exec
+const insertProjectRunners = `-- name: InsertProjectRunners :exec
 INSERT INTO project_runners (project_id, runner_id)
-VALUES ($1, $2)
+SELECT $1::uuid, unnest($2::uuid[])
 `
 
-type InsertProjectRunnerParams struct {
+type InsertProjectRunnersParams struct {
 	ProjectID uuid.UUID
-	RunnerID  uuid.UUID
+	RunnerIds []uuid.UUID
 }
 
-func (q *Queries) InsertProjectRunner(ctx context.Context, arg InsertProjectRunnerParams) error {
-	_, err := q.db.Exec(ctx, insertProjectRunner, arg.ProjectID, arg.RunnerID)
+func (q *Queries) InsertProjectRunners(ctx context.Context, arg InsertProjectRunnersParams) error {
+	_, err := q.db.Exec(ctx, insertProjectRunners, arg.ProjectID, arg.RunnerIds)
 	return err
 }
 
@@ -178,6 +165,7 @@ const listProjectStates = `-- name: ListProjectStates :many
 SELECT id, archived
 FROM projects
 WHERE id = ANY($1::uuid[])
+FOR SHARE
 `
 
 type ListProjectStatesRow struct {

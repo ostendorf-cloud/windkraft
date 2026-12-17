@@ -16,8 +16,10 @@ CREATE TABLE tasks (
     step_status         text        CHECK (step_status IN ('waiting', 'running', 'waiting_for_person', 'checking')),
     step_entered_at     timestamptz,
     entry_step_key      text,
-    pull_request_url    text,
-    attention_reason    text        CHECK (attention_reason IN ('run_failed', 'visit_limit', 'step_missing', 'stopped', 'runner_lost', 'check_timeout', 'check_error')),
+    pull_request_url    text        CHECK (char_length(pull_request_url) <= 300),
+    -- Stays set while a deferred task sits in the backlog. The API shows it
+    -- only in needs_attention.
+    attention_reason    text        CHECK (attention_reason IN ('run_failed', 'visit_limit', 'step_missing', 'stopped', 'runner_lost', 'check_timeout', 'check_error', 'agent_blocked')),
     attention_detail    text,
     runner_id           uuid        REFERENCES runners (id),
     created_by          text        NOT NULL CHECK (created_by IN ('user', 'agent')),
@@ -29,15 +31,34 @@ CREATE TABLE tasks (
     deferred_state      text        CHECK (deferred_state IN ('new', 'active', 'needs_attention')),
     deferred_step_key   text,
     deferred_step_status text       CHECK (deferred_step_status IN ('waiting', 'running', 'waiting_for_person', 'checking')),
+    -- A stored rank for sorting: urgent first.
+    priority_rank       smallint    GENERATED ALWAYS AS (
+        CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END
+    ) STORED,
+    -- When the task entered needs_attention. The inbox orders by it.
+    attention_at        timestamptz,
+    -- When the state changed last.
+    state_changed_at    timestamptz NOT NULL DEFAULT now(),
     created_at          timestamptz NOT NULL DEFAULT now(),
-    updated_at          timestamptz NOT NULL DEFAULT now()
+    updated_at          timestamptz NOT NULL DEFAULT now(),
+    CHECK ((state = 'active') = (step_status IS NOT NULL)),
+    CHECK (state <> 'active' OR step_key IS NOT NULL),
+    CHECK (state <> 'needs_attention' OR attention_reason IS NOT NULL),
+    CHECK ((created_by = 'user') = (created_by_user_id IS NOT NULL)),
+    CHECK (suggestion_target IS NULL OR created_by = 'agent'),
+    CHECK (deferred_state IS NULL OR state = 'backlog')
 );
 
-CREATE INDEX tasks_project_id_idx ON tasks (project_id);
+CREATE INDEX tasks_project_state_step_idx ON tasks (project_id, state, step_key);
 CREATE INDEX tasks_runner_id_idx ON tasks (runner_id);
 CREATE INDEX tasks_created_by_user_id_idx ON tasks (created_by_user_id);
 CREATE INDEX tasks_parent_task_id_idx ON tasks (parent_task_id);
-CREATE INDEX tasks_state_idx ON tasks (state, updated_at DESC, id);
+-- Lists order by id, newest first.
+CREATE INDEX tasks_state_idx ON tasks (state, id DESC);
+-- The scheduler picks from the tasks that wait for a slot.
+CREATE INDEX tasks_waiting_idx ON tasks (priority_rank, created_at, id) WHERE state = 'active' AND step_status = 'waiting';
+-- The inbox lists what needs a person.
+CREATE INDEX tasks_inbox_idx ON tasks (priority_rank, attention_at) WHERE state = 'needs_attention';
 
 -- How often a task entered a step, and how often a run of it failed.
 CREATE TABLE task_step_counters (
@@ -63,7 +84,9 @@ CREATE TABLE comments (
     run_id     uuid,
     body       text        NOT NULL CHECK (char_length(body) <= 100000),
     created_at timestamptz NOT NULL DEFAULT now(),
-    updated_at timestamptz NOT NULL DEFAULT now()
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK ((kind IN ('comment', 'response')) = (user_id IS NOT NULL)),
+    CHECK (outcome IS NULL OR kind IN ('result', 'response'))
 );
 
 CREATE INDEX comments_task_id_created_at_idx ON comments (task_id, created_at, id);

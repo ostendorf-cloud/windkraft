@@ -28,5 +28,5 @@ sql:
               import: time
               type: Time
               pointer: true
-          - column: workflows.steps
+          - column: workflows.document
             go_type: encoding/json.RawMessage

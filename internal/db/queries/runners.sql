@@ -3,16 +3,16 @@
 -- name: CreateRunner :one
 INSERT INTO runners (name, account, enabled, token_hash)
 VALUES (@name, @account, @enabled, @token_hash)
-RETURNING id, name, account, enabled, token_hash, last_seen_at, version, agent_types, problems, created_at, updated_at;
+RETURNING id;
 
 -- name: GetRunner :one
-SELECT id, name, account, enabled, token_hash, last_seen_at, version, agent_types, problems, created_at, updated_at
-FROM runners
+SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at
+FROM runners_public
 WHERE id = @id;
 
 -- name: ListRunners :many
-SELECT id, name, account, enabled, token_hash, last_seen_at, version, agent_types, problems, created_at, updated_at
-FROM runners
+SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at
+FROM runners_public
 WHERE (name, id) > (@after_name::text, @after_id::uuid)
 ORDER BY name, id
 LIMIT @page_size::int;
@@ -21,20 +21,20 @@ LIMIT @page_size::int;
 UPDATE runners
 SET name = @name, account = @account, enabled = @enabled, updated_at = now()
 WHERE id = @id
-RETURNING id, name, account, enabled, token_hash, last_seen_at, version, agent_types, problems, created_at, updated_at;
+RETURNING id;
 
 -- name: SetRunnerTokenHash :one
 UPDATE runners
 SET token_hash = @token_hash, updated_at = now()
 WHERE id = @id
-RETURNING id, name, account, enabled, token_hash, last_seen_at, version, agent_types, problems, created_at, updated_at;
+RETURNING id;
 
 -- name: DeleteRunnerCapacities :exec
 DELETE FROM runner_capacities WHERE runner_id = @runner_id;
 
--- name: InsertRunnerCapacity :exec
+-- name: InsertRunnerCapacities :exec
 INSERT INTO runner_capacities (runner_id, agent_type, slots)
-VALUES (@runner_id, @agent_type, @slots);
+SELECT @runner_id::uuid, unnest(@agent_types::text[]), unnest(@slots::int[]);
 
 -- name: ListRunnerCapacities :many
 SELECT runner_id, agent_type, slots
@@ -46,3 +46,9 @@ ORDER BY runner_id, agent_type;
 SELECT id
 FROM runners
 WHERE id = ANY(@ids::uuid[]);
+
+-- The one query that reads the hash: the lookup by the token a runner presents.
+-- name: GetRunnerByTokenHash :one
+SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at
+FROM runners
+WHERE token_hash = @token_hash;

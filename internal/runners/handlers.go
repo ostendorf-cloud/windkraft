@@ -7,6 +7,7 @@ package runners
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,7 +23,7 @@ import (
 // Handlers implements the runner operations of the contract.
 type Handlers struct {
 	pool *pgxpool.Pool
-	// newToken makes a token and its hash. Tests replace it.
+	// newToken makes a token and its hash.
 	newToken func() (string, []byte, error)
 }
 
@@ -31,7 +32,7 @@ func NewHandlers(pool *pgxpool.Pool) *Handlers {
 	return &Handlers{pool: pool, newToken: token.Generate}
 }
 
-func toAPI(r sqlcgen.Runner, capacities []sqlcgen.RunnerCapacity) gen.Runner {
+func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity) gen.Runner {
 	types := make([]gen.AgentType, 0, len(r.AgentTypes))
 	for _, t := range r.AgentTypes {
 		types = append(types, gen.AgentType(t))
@@ -86,12 +87,55 @@ func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, list
 	if err := q.DeleteRunnerCapacities(ctx, id); err != nil {
 		return fmt.Errorf("delete runner capacities: %w", err)
 	}
+	types := make([]string, 0, len(list))
+	slots := make([]int32, 0, len(list))
 	for _, c := range list {
-		if err := q.InsertRunnerCapacity(ctx, sqlcgen.InsertRunnerCapacityParams{RunnerID: id, AgentType: string(c.AgentType), Slots: int32(c.Slots)}); err != nil { //nolint:gosec // The schema limits slots to 50.
-			return fmt.Errorf("insert runner capacity: %w", err)
-		}
+		types = append(types, string(c.AgentType))
+		slots = append(slots, int32(c.Slots)) //nolint:gosec // The schema limits slots to 50.
+	}
+	if err := q.InsertRunnerCapacities(ctx, sqlcgen.InsertRunnerCapacitiesParams{RunnerID: id, AgentTypes: types, Slots: slots}); err != nil {
+		return fmt.Errorf("insert runner capacities: %w", err)
 	}
 	return nil
+}
+
+// noStore marks an answer that carries a token: no cache may keep it.
+func noStore(w http.ResponseWriter) { w.Header().Set("Cache-Control", "no-store") }
+
+// createdWithToken is the answer of a created runner. It is not cached.
+type createdWithToken struct {
+	gen.CreateRunner201JSONResponse
+}
+
+func (r createdWithToken) VisitCreateRunnerResponse(w http.ResponseWriter) error {
+	noStore(w)
+	return r.CreateRunner201JSONResponse.VisitCreateRunnerResponse(w)
+}
+
+// rotatedWithToken is the answer of a rotated token. It is not cached.
+type rotatedWithToken struct {
+	gen.RotateRunnerToken200JSONResponse
+}
+
+func (r rotatedWithToken) VisitRotateRunnerTokenResponse(w http.ResponseWriter) error {
+	noStore(w)
+	return r.RotateRunnerToken200JSONResponse.VisitRotateRunnerTokenResponse(w)
+}
+
+// read loads one runner with its capacities through the view without the hash.
+func read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Runner, error) {
+	row, err := q.GetRunner(ctx, id)
+	if db.IsNoRows(err) {
+		return gen.Runner{}, problem.ErrNotFound
+	}
+	if err != nil {
+		return gen.Runner{}, fmt.Errorf("get runner: %w", err)
+	}
+	caps, err := capacities(ctx, q, []uuid.UUID{id})
+	if err != nil {
+		return gen.Runner{}, err
+	}
+	return toAPI(row, caps[id]), nil
 }
 
 // ListRunners returns a page of runners ordered by name.
@@ -107,7 +151,7 @@ func (h *Handlers) ListRunners(ctx context.Context, req gen.ListRunnersRequestOb
 	if err != nil {
 		return nil, fmt.Errorf("list runners: %w", err)
 	}
-	rows, next := page.Cut(rows, size, func(r sqlcgen.Runner) page.Cursor { return page.Cursor{Name: r.Name, ID: r.ID} })
+	rows, next := page.Cut(rows, size, func(r sqlcgen.RunnersPublic) page.Cursor { return page.Cursor{Name: r.Name, ID: r.ID} })
 	ids := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		ids = append(ids, r.ID)
@@ -134,43 +178,31 @@ func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequest
 	}
 	var out gen.Runner
 	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		row, err := q.CreateRunner(ctx, sqlcgen.CreateRunnerParams{
+		id, err := q.CreateRunner(ctx, sqlcgen.CreateRunnerParams{
 			Name: req.Body.Name, Account: req.Body.Account, Enabled: req.Body.Enabled, TokenHash: hash,
 		})
 		if err != nil {
 			return fmt.Errorf("create runner: %w", err)
 		}
-		if err := writeCapacities(ctx, q, row.ID, req.Body.Capacity); err != nil {
+		if err := writeCapacities(ctx, q, id, req.Body.Capacity); err != nil {
 			return err
 		}
-		caps, err := capacities(ctx, q, []uuid.UUID{row.ID})
-		if err != nil {
-			return err
-		}
-		out = toAPI(row, caps[row.ID])
-		return nil
+		out, err = read(ctx, q, id)
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return gen.CreateRunner201JSONResponse{Runner: out, Token: tok}, nil
+	return createdWithToken{gen.CreateRunner201JSONResponse{Runner: out, Token: tok}}, nil
 }
 
 // GetRunner returns one runner.
 func (h *Handlers) GetRunner(ctx context.Context, req gen.GetRunnerRequestObject) (gen.GetRunnerResponseObject, error) {
-	q := sqlcgen.New(h.pool)
-	row, err := q.GetRunner(ctx, req.RunnerId)
-	if db.IsNoRows(err) {
-		return nil, problem.ErrNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get runner: %w", err)
-	}
-	caps, err := capacities(ctx, q, []uuid.UUID{row.ID})
+	out, err := read(ctx, sqlcgen.New(h.pool), req.RunnerId)
 	if err != nil {
 		return nil, err
 	}
-	return gen.GetRunner200JSONResponse(toAPI(row, caps[row.ID])), nil
+	return gen.GetRunner200JSONResponse(out), nil
 }
 
 // ReplaceRunner changes name, account, capacity and enabled.
@@ -180,7 +212,7 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 	}
 	var out gen.Runner
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		row, err := q.UpdateRunner(ctx, sqlcgen.UpdateRunnerParams{
+		id, err := q.UpdateRunner(ctx, sqlcgen.UpdateRunnerParams{
 			ID: req.RunnerId, Name: req.Body.Name, Account: req.Body.Account, Enabled: req.Body.Enabled,
 		})
 		if db.IsNoRows(err) {
@@ -189,15 +221,11 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 		if err != nil {
 			return fmt.Errorf("update runner: %w", err)
 		}
-		if err := writeCapacities(ctx, q, row.ID, req.Body.Capacity); err != nil {
+		if err := writeCapacities(ctx, q, id, req.Body.Capacity); err != nil {
 			return err
 		}
-		caps, err := capacities(ctx, q, []uuid.UUID{row.ID})
-		if err != nil {
-			return err
-		}
-		out = toAPI(row, caps[row.ID])
-		return nil
+		out, err = read(ctx, q, id)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -212,17 +240,17 @@ func (h *Handlers) RotateRunnerToken(ctx context.Context, req gen.RotateRunnerTo
 		return nil, fmt.Errorf("make runner token: %w", err)
 	}
 	q := sqlcgen.New(h.pool)
-	row, err := q.SetRunnerTokenHash(ctx, sqlcgen.SetRunnerTokenHashParams{ID: req.RunnerId, TokenHash: hash})
+	id, err := q.SetRunnerTokenHash(ctx, sqlcgen.SetRunnerTokenHashParams{ID: req.RunnerId, TokenHash: hash})
 	if db.IsNoRows(err) {
 		return nil, problem.ErrNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("set runner token: %w", err)
 	}
-	caps, err := capacities(ctx, q, []uuid.UUID{row.ID})
+	out, err := read(ctx, q, id)
 	if err != nil {
 		return nil, err
 	}
 	// Closing the open connection of the runner follows with the connection.
-	return gen.RotateRunnerToken200JSONResponse{Runner: toAPI(row, caps[row.ID]), Token: tok}, nil
+	return rotatedWithToken{gen.RotateRunnerToken200JSONResponse{Runner: out, Token: tok}}, nil
 }

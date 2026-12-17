@@ -52,11 +52,11 @@ func TestSettingsErrors(t *testing.T) {
 
 	t.Run("unknown project", func(t *testing.T) {
 		p := expectProblem(t, e.do(http.MethodPut, "/settings", settingsBody(live.Id, uuid.New(), nil)), http.StatusBadRequest, gen.ValidationFailed)
-		expectField(t, p, "suggestion_projects.prompt", gen.InvalidFormat)
+		expectField(t, p, "suggestion_projects.prompt", gen.UnknownProject)
 	})
 	t.Run("archived project", func(t *testing.T) {
 		p := expectProblem(t, e.do(http.MethodPut, "/settings", settingsBody(nil, nil, gone.Id)), http.StatusBadRequest, gen.ValidationFailed)
-		expectField(t, p, "suggestion_projects.skill", gen.InvalidFormat)
+		expectField(t, p, "suggestion_projects.skill", gen.ArchivedProject)
 	})
 	t.Run("missing field", func(t *testing.T) {
 		expectProblem(t, e.do(http.MethodPut, "/settings", map[string]any{}), http.StatusBadRequest, gen.ValidationFailed)
@@ -80,7 +80,7 @@ func TestDefaultsAreCreatedOnceAndPass(t *testing.T) {
 		}
 	}
 	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
-	if len(list.Items) != 1 || list.Items[0].Name != workflow.DefaultWorkflowName || len(list.Items[0].Steps) != 14 {
+	if len(list.Items) != 1 || list.Items[0].Name != workflow.DefaultWorkflowName || len(list.Items[0].Steps) != 13 {
 		t.Fatalf("workflows = %+v", list.Items)
 	}
 	profiles := decode[gen.AgentProfileList](t, e.do(http.MethodGet, "/agent-profiles", nil), http.StatusOK)
@@ -90,7 +90,7 @@ func TestDefaultsAreCreatedOnceAndPass(t *testing.T) {
 
 	// A person can change the default: it stays changed at the next start.
 	w := list.Items[0]
-	steps := w.Steps[:3]
+	steps := w.Steps[:2]
 	decode[gen.Workflow](t, e.do(http.MethodPut, "/workflows/"+w.Id.String(), map[string]any{"name": "mine", "version": w.Version, "steps": steps}), http.StatusOK)
 	if err := workflow.EnsureDefaults(t.Context(), e.pool, logger); err != nil {
 		t.Fatalf("EnsureDefaults: %v", err)

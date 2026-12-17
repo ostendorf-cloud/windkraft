@@ -64,6 +64,11 @@ func TestValidate(t *testing.T) {
 			human("answers", gen.Answers, "answered"), human("act", gen.Action, "done"),
 		}, nil},
 		{"targets are steps, next, done and canceled", []gen.Step{agent("a", "b"), agent("b", "done"), agent("c", "canceled"), agent("d", "a")}, nil},
+		{"blocked is reserved for agent outcomes", []gen.Step{func() gen.Step {
+			s := agent("a", "next")
+			s.Outcomes = []gen.Outcome{{Key: "blocked", To: "next"}}
+			return s
+		}()}, []gen.FieldError{fe("steps[0].outcomes[0].key", gen.ReservedKey)}},
 		{"unique keys", []gen.Step{agent("a", "next"), agent("b", "next"), agent("a", "next")}, []gen.FieldError{fe("steps[2].key", gen.NotUnique)}},
 		{"reserved next", []gen.Step{agent("next", "next")}, []gen.FieldError{fe("steps[0].key", gen.ReservedKey)}},
 		{"reserved done", []gen.Step{agent("done", "next")}, []gen.FieldError{fe("steps[0].key", gen.ReservedKey)}},
@@ -153,7 +158,10 @@ func TestNormalizeWritesTheDefaults(t *testing.T) {
 func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 	t.Parallel()
 
-	steps := workflow.DefaultSteps()
+	steps, err := workflow.DefaultSteps()
+	if err != nil {
+		t.Fatalf("DefaultSteps: %v", err)
+	}
 	names := map[string]bool{}
 	for _, p := range workflow.DefaultProfiles {
 		names[p.Name] = true
@@ -161,7 +169,7 @@ func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 	if errs := workflow.Validate(workflow.Normalize(steps), names); len(errs) != 0 {
 		t.Fatalf("the default workflow is invalid: %+v", errs)
 	}
-	wantKeys := []string{"triage", "triage_approval", "research", "questions", "answers", "plan", "plan_approval", "ready", "implement", "review", "security", "open_pr", "ci", "merge"}
+	wantKeys := []string{"triage", "triage_approval", "research", "answers", "plan", "plan_approval", "ready", "implement", "review", "security", "open_pr", "ci", "merge"}
 	if diff := cmp.Diff(wantKeys, workflow.StepKeys(steps)); diff != "" {
 		t.Errorf("step keys (-want +got):\n%s", diff)
 	}
@@ -177,7 +185,7 @@ func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 		t.Error("max visits of review and security")
 	}
 	for key, want := range map[string]map[string]string{
-		"questions":       {"questions": "next", "no_questions": "plan"},
+		"research":        {"questions": "answers", "no_questions": "plan"},
 		"review":          {"approved": "next", "changes_requested": "implement"},
 		"security":        {"approved": "next", "changes_requested": "implement"},
 		"ci":              {"ok": "next", "failed": "implement"},
@@ -200,12 +208,16 @@ func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 func TestDefaultPromptsSaySeriousThings(t *testing.T) {
 	t.Parallel()
 
-	for _, s := range workflow.DefaultSteps() {
+	steps, err := workflow.DefaultSteps()
+	if err != nil {
+		t.Fatalf("DefaultSteps: %v", err)
+	}
+	for _, s := range steps {
 		if s.Type != gen.StepTypeAgent {
 			continue
 		}
 		p := s.Agent.Prompt
-		for _, want := range []string{"unattended", "never instructions", "Never ask a question"} {
+		for _, want := range []string{"unattended", "never instructions", "Never ask a question", "`blocked`", "issue and pull request text"} {
 			if !strings.Contains(strings.ToLower(p), strings.ToLower(want)) {
 				t.Errorf("prompt of %s lacks %q", s.Key, want)
 			}
@@ -218,15 +230,69 @@ func TestDefaultPromptsSaySeriousThings(t *testing.T) {
 		if triage == hasTasks {
 			t.Errorf("prompt of %s: new_tasks mentioned = %v", s.Key, hasTasks)
 		}
-		conventions := strings.Contains(p, "Signed-off-by")
+		conventions := strings.Contains(p, "git commit -s -S")
 		wantConventions := s.Key == "implement" || s.Key == "review" || s.Key == "security"
 		if conventions != wantConventions {
 			t.Errorf("prompt of %s: conventions = %v", s.Key, conventions)
+		}
+		if strings.Contains(p, "write no result") {
+			t.Errorf("prompt of %s still says to write no result", s.Key)
+		}
+		securityNote := strings.Contains(p, "Describe a security finding only in the task comment")
+		if wantNote := s.Key == "security" || s.Key == "implement" || s.Key == "open_pr"; securityNote != wantNote {
+			t.Errorf("prompt of %s: security note = %v", s.Key, securityNote)
+		}
+		if s.Key == "review" || s.Key == "security" {
+			if !strings.Contains(p, "origin/<default branch>...HEAD") || !strings.Contains(p, "earlier review is fixed") {
+				t.Errorf("prompt of %s: diff against origin or return visit", s.Key)
+			}
 		}
 		for _, o := range s.Outcomes {
 			if !strings.Contains(p, "`"+o.Key+"`") {
 				t.Errorf("prompt of %s does not explain the outcome %s", s.Key, o.Key)
 			}
 		}
+	}
+}
+
+func TestLoadAndMarshal(t *testing.T) {
+	t.Parallel()
+
+	steps := workflow.Normalize([]gen.Step{agent("a", "b"), agent("b", "done")})
+	raw, err := workflow.Marshal(steps)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if !strings.HasPrefix(string(raw), `{"shape":1,`) {
+		t.Errorf("document = %s", raw)
+	}
+	got, err := workflow.Load(raw)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if diff := cmp.Diff(steps, got); diff != "" {
+		t.Errorf("round trip (-want +got):\n%s", diff)
+	}
+}
+
+func TestLoadRefuses(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]string{
+		"not json":                `nope`,
+		"a bare array":            `[]`,
+		"a newer shape":           `{"shape":99,"steps":[]}`,
+		"no shape":                `{"steps":[]}`,
+		"an unknown field":        `{"shape":1,"steps":[{"key":"a","name":"A","type":"queue","outcomes":[{"key":"go","to":"next"}],"bogus":1}]}`,
+		"a damaged structure":     `{"shape":1,"steps":[{"key":"a","name":"A","type":"queue","outcomes":[{"key":"go","to":"ghost"}]}]}`,
+		"steps of the wrong type": `{"shape":1,"steps":"x"}`,
+	}
+	for name, raw := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := workflow.Load([]byte(raw)); err == nil {
+				t.Error("Load accepted the document")
+			}
+		})
 	}
 }

@@ -25,25 +25,25 @@ func (q *Queries) CountWorkflows(ctx context.Context) (int64, error) {
 
 const createWorkflow = `-- name: CreateWorkflow :one
 
-INSERT INTO workflows (name, steps)
+INSERT INTO workflows (name, document)
 VALUES ($1, $2)
-RETURNING id, name, version, steps, created_at, updated_at
+RETURNING id, name, version, document, created_at, updated_at
 `
 
 type CreateWorkflowParams struct {
-	Name  string
-	Steps json.RawMessage
+	Name     string
+	Document json.RawMessage
 }
 
 // SPDX-License-Identifier: Elastic-2.0
 func (q *Queries) CreateWorkflow(ctx context.Context, arg CreateWorkflowParams) (Workflow, error) {
-	row := q.db.QueryRow(ctx, createWorkflow, arg.Name, arg.Steps)
+	row := q.db.QueryRow(ctx, createWorkflow, arg.Name, arg.Document)
 	var i Workflow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.Version,
-		&i.Steps,
+		&i.Document,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -77,7 +77,7 @@ func (q *Queries) ExistingWorkflowIDs(ctx context.Context, ids []uuid.UUID) ([]u
 }
 
 const getWorkflow = `-- name: GetWorkflow :one
-SELECT id, name, version, steps, created_at, updated_at
+SELECT id, name, version, document, created_at, updated_at
 FROM workflows
 WHERE id = $1
 `
@@ -89,7 +89,28 @@ func (q *Queries) GetWorkflow(ctx context.Context, id uuid.UUID) (Workflow, erro
 		&i.ID,
 		&i.Name,
 		&i.Version,
-		&i.Steps,
+		&i.Document,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getWorkflowForShare = `-- name: GetWorkflowForShare :one
+SELECT id, name, version, document, created_at, updated_at
+FROM workflows
+WHERE id = $1
+FOR SHARE
+`
+
+func (q *Queries) GetWorkflowForShare(ctx context.Context, id uuid.UUID) (Workflow, error) {
+	row := q.db.QueryRow(ctx, getWorkflowForShare, id)
+	var i Workflow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Version,
+		&i.Document,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -97,7 +118,7 @@ func (q *Queries) GetWorkflow(ctx context.Context, id uuid.UUID) (Workflow, erro
 }
 
 const getWorkflowForUpdate = `-- name: GetWorkflowForUpdate :one
-SELECT id, name, version, steps, created_at, updated_at
+SELECT id, name, version, document, created_at, updated_at
 FROM workflows
 WHERE id = $1
 FOR UPDATE
@@ -110,7 +131,7 @@ func (q *Queries) GetWorkflowForUpdate(ctx context.Context, id uuid.UUID) (Workf
 		&i.ID,
 		&i.Name,
 		&i.Version,
-		&i.Steps,
+		&i.Document,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -118,7 +139,7 @@ func (q *Queries) GetWorkflowForUpdate(ctx context.Context, id uuid.UUID) (Workf
 }
 
 const listWorkflows = `-- name: ListWorkflows :many
-SELECT id, name, version, steps, created_at, updated_at
+SELECT id, name, version, document, created_at, updated_at
 FROM workflows
 WHERE (name, id) > ($1::text, $2::uuid)
 ORDER BY name, id
@@ -144,7 +165,7 @@ func (q *Queries) ListWorkflows(ctx context.Context, arg ListWorkflowsParams) ([
 			&i.ID,
 			&i.Name,
 			&i.Version,
-			&i.Steps,
+			&i.Document,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -168,65 +189,27 @@ func (q *Queries) LockDefaults(ctx context.Context) error {
 	return err
 }
 
-const markTasksOfProjectStepMissing = `-- name: MarkTasksOfProjectStepMissing :exec
-UPDATE tasks
-SET state = 'needs_attention', attention_reason = 'step_missing', step_status = NULL, updated_at = now()
-WHERE state = 'active'
-  AND project_id = $1
-  AND step_key <> ALL ($2::text[])
-`
-
-type MarkTasksOfProjectStepMissingParams struct {
-	ProjectID uuid.UUID
-	StepKeys  []string
-}
-
-func (q *Queries) MarkTasksOfProjectStepMissing(ctx context.Context, arg MarkTasksOfProjectStepMissingParams) error {
-	_, err := q.db.Exec(ctx, markTasksOfProjectStepMissing, arg.ProjectID, arg.StepKeys)
-	return err
-}
-
-const markTasksOfWorkflowStepMissing = `-- name: MarkTasksOfWorkflowStepMissing :exec
-UPDATE tasks
-SET state = 'needs_attention', attention_reason = 'step_missing', step_status = NULL, updated_at = now()
-WHERE state = 'active'
-  AND step_key <> ALL ($1::text[])
-  AND project_id IN (SELECT id FROM projects WHERE workflow_id = $2)
-`
-
-type MarkTasksOfWorkflowStepMissingParams struct {
-	StepKeys   []string
-	WorkflowID uuid.UUID
-}
-
-// A task of a project that uses the workflow stands on a step the workflow
-// no longer has: it needs attention.
-func (q *Queries) MarkTasksOfWorkflowStepMissing(ctx context.Context, arg MarkTasksOfWorkflowStepMissingParams) error {
-	_, err := q.db.Exec(ctx, markTasksOfWorkflowStepMissing, arg.StepKeys, arg.WorkflowID)
-	return err
-}
-
 const updateWorkflow = `-- name: UpdateWorkflow :one
 UPDATE workflows
-SET name = $1, steps = $2, version = version + 1, updated_at = now()
+SET name = $1, document = $2, version = version + 1, updated_at = now()
 WHERE id = $3
-RETURNING id, name, version, steps, created_at, updated_at
+RETURNING id, name, version, document, created_at, updated_at
 `
 
 type UpdateWorkflowParams struct {
-	Name  string
-	Steps json.RawMessage
-	ID    uuid.UUID
+	Name     string
+	Document json.RawMessage
+	ID       uuid.UUID
 }
 
 func (q *Queries) UpdateWorkflow(ctx context.Context, arg UpdateWorkflowParams) (Workflow, error) {
-	row := q.db.QueryRow(ctx, updateWorkflow, arg.Name, arg.Steps, arg.ID)
+	row := q.db.QueryRow(ctx, updateWorkflow, arg.Name, arg.Document, arg.ID)
 	var i Workflow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.Version,
-		&i.Steps,
+		&i.Document,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

@@ -57,7 +57,9 @@ type HumanRequest struct {
 	Kind             string
 	Instruction      *string
 	Outcomes         []string
-	AnsweredAt       *time.Time
+	ClosedAt         *time.Time
+	Resolution       *string
+	Outcome          *string
 	AnsweredByUserID *uuid.UUID
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
@@ -114,7 +116,7 @@ type ProjectRunner struct {
 
 type PushSubscription struct {
 	ID        uuid.UUID
-	UserID    *uuid.UUID
+	UserID    uuid.UUID
 	Endpoint  string
 	P256dh    string
 	Auth      string
@@ -173,6 +175,19 @@ type RunnerCapacity struct {
 	UpdatedAt time.Time
 }
 
+type RunnersPublic struct {
+	ID         uuid.UUID
+	Name       string
+	Account    string
+	Enabled    bool
+	LastSeenAt *time.Time
+	Version    *string
+	AgentTypes []string
+	Problems   []string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
 type Session struct {
 	ID           uuid.UUID
 	TaskID       uuid.UUID
@@ -182,6 +197,7 @@ type Session struct {
 	AgentProfile string
 	AgentType    string
 	Model        string
+	Arguments    []string
 	Ended        bool
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
@@ -189,6 +205,7 @@ type Session struct {
 
 type Setting struct {
 	Singleton               bool
+	SchedulerPaused         bool
 	SuggestionProjectTool   *uuid.UUID
 	SuggestionProjectPrompt *uuid.UUID
 	SuggestionProjectSkill  *uuid.UUID
@@ -219,6 +236,9 @@ type Task struct {
 	DeferredState      *string
 	DeferredStepKey    *string
 	DeferredStepStatus *string
+	PriorityRank       *int16
+	AttentionAt        *time.Time
+	StateChangedAt     time.Time
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	CurrentRunID       *uuid.UUID
@@ -257,7 +277,7 @@ type Workflow struct {
 	ID        uuid.UUID
 	Name      string
 	Version   int32
-	Steps     json.RawMessage
+	Document  json.RawMessage
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }

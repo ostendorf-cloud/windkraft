@@ -14,12 +14,15 @@ CREATE TABLE checks (
     detail          text,
     finished_at     timestamptz,
     created_at      timestamptz NOT NULL DEFAULT now(),
-    updated_at      timestamptz NOT NULL DEFAULT now()
+    updated_at      timestamptz NOT NULL DEFAULT now(),
+    CHECK ((state = 'finished') = (outcome IS NOT NULL AND finished_at IS NOT NULL))
 );
 
 CREATE INDEX checks_task_id_idx ON checks (task_id);
 CREATE INDEX checks_runner_id_idx ON checks (runner_id);
 CREATE INDEX checks_pending_idx ON checks (runner_id) WHERE state = 'pending';
+-- A task has at most one check in flight.
+CREATE UNIQUE INDEX checks_one_pending_idx ON checks (task_id) WHERE state = 'pending';
 
 -- What a human step asks of a person. The ID is new every time the task
 -- enters the step.
@@ -30,16 +33,21 @@ CREATE TABLE human_requests (
     kind        text        NOT NULL CHECK (kind IN ('approval', 'answers', 'action')),
     instruction text,
     outcomes    text[]      NOT NULL,
-    answered_at timestamptz,
-    -- The person who answered.
+    -- A request is open until it is closed: answered by a person, or canceled
+    -- when the task left the step.
+    closed_at   timestamptz,
+    resolution  text        CHECK (resolution IN ('answered', 'canceled')),
+    outcome     text,
     answered_by_user_id uuid REFERENCES users (id),
     created_at  timestamptz NOT NULL DEFAULT now(),
-    updated_at  timestamptz NOT NULL DEFAULT now()
+    updated_at  timestamptz NOT NULL DEFAULT now(),
+    CHECK ((closed_at IS NOT NULL) = (resolution IS NOT NULL)),
+    CHECK ((answered_by_user_id IS NOT NULL) = (resolution IS NOT DISTINCT FROM 'answered'))
 );
 
 CREATE INDEX human_requests_task_id_idx ON human_requests (task_id);
 CREATE INDEX human_requests_answered_by_user_id_idx ON human_requests (answered_by_user_id);
-CREATE UNIQUE INDEX human_requests_open_idx ON human_requests (task_id) WHERE answered_at IS NULL;
+CREATE UNIQUE INDEX human_requests_open_idx ON human_requests (task_id) WHERE closed_at IS NULL;
 
 CREATE TABLE human_request_questions (
     id          uuid        PRIMARY KEY DEFAULT uuidv7(),
@@ -57,7 +65,7 @@ CREATE TABLE human_request_questions (
 
 CREATE TABLE push_subscriptions (
     id         uuid        PRIMARY KEY DEFAULT uuidv7(),
-    user_id    uuid        REFERENCES users (id) ON DELETE CASCADE,
+    user_id    uuid        NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     endpoint   text        NOT NULL UNIQUE CHECK (endpoint LIKE 'https://%' AND char_length(endpoint) <= 2000),
     p256dh     text        NOT NULL CHECK (char_length(p256dh) <= 200),
     auth       text        NOT NULL CHECK (char_length(auth) <= 200),

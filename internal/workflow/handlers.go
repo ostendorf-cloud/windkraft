@@ -5,7 +5,6 @@ package workflow
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 
@@ -42,9 +41,9 @@ func NewHandlers(pool *pgxpool.Pool) (*Handlers, error) {
 }
 
 func toAPI(w sqlcgen.Workflow) (gen.Workflow, error) {
-	var steps []gen.Step
-	if err := json.Unmarshal(w.Steps, &steps); err != nil {
-		return gen.Workflow{}, fmt.Errorf("read the steps of workflow %s: %w", w.ID, err)
+	steps, err := Load(w.Document)
+	if err != nil {
+		return gen.Workflow{}, fmt.Errorf("load workflow %s: %w", w.ID, err)
 	}
 	return gen.Workflow{
 		Id: w.ID, Name: w.Name, Version: int(w.Version), Steps: steps,
@@ -108,11 +107,11 @@ func (h *Handlers) create(ctx context.Context, body gen.WorkflowWrite) (gen.Work
 		if err := check(ctx, q, steps); err != nil {
 			return err
 		}
-		raw, err := json.Marshal(steps)
+		raw, err := Marshal(steps)
 		if err != nil {
-			return fmt.Errorf("encode steps: %w", err)
+			return err
 		}
-		out, err = q.CreateWorkflow(ctx, sqlcgen.CreateWorkflowParams{Name: body.Name, Steps: raw})
+		out, err = q.CreateWorkflow(ctx, sqlcgen.CreateWorkflowParams{Name: body.Name, Document: raw})
 		if err != nil {
 			return fmt.Errorf("create workflow: %w", err)
 		}
@@ -140,8 +139,7 @@ func (h *Handlers) GetWorkflow(ctx context.Context, req gen.GetWorkflowRequestOb
 	return gen.GetWorkflow200JSONResponse(w), nil
 }
 
-// ReplaceWorkflow replaces name and steps when the version matches. A task on
-// a step that no longer exists needs attention.
+// ReplaceWorkflow replaces name and steps when the version matches.
 func (h *Handlers) ReplaceWorkflow(ctx context.Context, req gen.ReplaceWorkflowRequestObject) (gen.ReplaceWorkflowResponseObject, error) {
 	steps := Normalize(req.Body.Steps)
 	var out sqlcgen.Workflow
@@ -159,19 +157,17 @@ func (h *Handlers) ReplaceWorkflow(ctx context.Context, req gen.ReplaceWorkflowR
 		if err := check(ctx, q, steps); err != nil {
 			return err
 		}
-		raw, err := json.Marshal(steps)
+		raw, err := Marshal(steps)
 		if err != nil {
-			return fmt.Errorf("encode steps: %w", err)
+			return err
 		}
-		out, err = q.UpdateWorkflow(ctx, sqlcgen.UpdateWorkflowParams{ID: req.WorkflowId, Name: req.Body.Name, Steps: raw})
+		out, err = q.UpdateWorkflow(ctx, sqlcgen.UpdateWorkflowParams{ID: req.WorkflowId, Name: req.Body.Name, Document: raw})
 		if err != nil {
 			return fmt.Errorf("update workflow: %w", err)
 		}
-		if err := q.MarkTasksOfWorkflowStepMissing(ctx, sqlcgen.MarkTasksOfWorkflowStepMissingParams{
-			StepKeys: StepKeys(steps), WorkflowID: req.WorkflowId,
-		}); err != nil {
-			return fmt.Errorf("mark tasks on missing steps: %w", err)
-		}
+		// A task that stands on a step whose key is gone needs attention with
+		// the reason step_missing. The task domain hooks in here: the step
+		// after this one routes it through its one transition function.
 		return nil
 	})
 	if err != nil {

@@ -7,6 +7,8 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"io"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -103,22 +105,41 @@ func sortKeys(keys []string) {
 	})
 }
 
+var unknownField = regexp.MustCompile(`unknown field "([^"]+)"`)
+
 // ParseYAML reads the YAML of an import into a WorkflowWrite. The schema of
-// the contract decides what is valid. The answer names fields and codes and
-// never quotes the text of the parser.
+// the contract decides what is valid. One document only, no anchors and no
+// aliases. The answer names fields and codes and never quotes the text of the
+// parser.
 func ParseYAML(data []byte, schema *openapi3.SchemaRef) (gen.WorkflowWrite, error) {
+	invalid := func(field string, cause error) error {
+		return problem.Invalid(problem.Field(field, gen.InvalidFormat)).WithCause(cause)
+	}
+
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var root yaml.Node
+	if err := dec.Decode(&root); err != nil {
+		return gen.WorkflowWrite{}, invalid("body", err)
+	}
+	var second yaml.Node
+	if err := dec.Decode(&second); !errors.Is(err, io.EOF) {
+		return gen.WorkflowWrite{}, invalid("body", errors.New("the import holds more than one document"))
+	}
+	if hasAlias(&root) {
+		return gen.WorkflowWrite{}, invalid("body", errors.New("the import uses an anchor or an alias"))
+	}
 	var value any
-	if err := yaml.Unmarshal(data, &value); err != nil {
-		return gen.WorkflowWrite{}, problem.Invalid(problem.Field("body", gen.InvalidFormat)).WithCause(err)
+	if err := root.Decode(&value); err != nil {
+		return gen.WorkflowWrite{}, invalid("body", err)
 	}
 	raw, err := json.Marshal(value)
 	if err != nil {
-		return gen.WorkflowWrite{}, problem.Invalid(problem.Field("body", gen.InvalidFormat)).WithCause(err)
+		return gen.WorkflowWrite{}, invalid("body", err)
 	}
 	// Numbers read as float64, like in a request body.
 	var generic any
 	if err := json.Unmarshal(raw, &generic); err != nil {
-		return gen.WorkflowWrite{}, problem.Invalid(problem.Field("body", gen.InvalidFormat)).WithCause(err)
+		return gen.WorkflowWrite{}, invalid("body", err)
 	}
 	if err := schema.Value.VisitJSON(generic, openapi3.MultiErrors(), openapi3.DisableSchemaErrorDetails()); err != nil {
 		fields := problem.Dedupe(problem.SchemaFields(err))
@@ -128,10 +149,26 @@ func ParseYAML(data []byte, schema *openapi3.SchemaRef) (gen.WorkflowWrite, erro
 		return gen.WorkflowWrite{}, problem.Invalid(fields...).WithCause(errors.New("import does not match the schema"))
 	}
 	var out gen.WorkflowWrite
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&out); err != nil {
-		return gen.WorkflowWrite{}, problem.Invalid(problem.Field("body", gen.InvalidFormat)).WithCause(err)
+	strict := json.NewDecoder(bytes.NewReader(raw))
+	strict.DisallowUnknownFields()
+	if err := strict.Decode(&out); err != nil {
+		field := "body"
+		if m := unknownField.FindStringSubmatch(err.Error()); m != nil {
+			field = m[1]
+		}
+		return gen.WorkflowWrite{}, invalid(field, err)
 	}
 	return out, nil
+}
+
+func hasAlias(n *yaml.Node) bool {
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
+		return true
+	}
+	for _, c := range n.Content {
+		if hasAlias(c) {
+			return true
+		}
+	}
+	return false
 }

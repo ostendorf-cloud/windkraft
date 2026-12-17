@@ -26,6 +26,7 @@ import (
 // matches no operation of the contract is answered with not found, never
 // passed on.
 func validationMiddleware(spec *openapi3.T) (Middleware, error) {
+	forbidUnknownProperties(spec)
 	router, err := legacy.NewRouter(spec)
 	if err != nil {
 		return nil, err
@@ -183,4 +184,44 @@ func hasTextBody(op *openapi3.Operation) bool {
 		}
 	}
 	return len(op.RequestBody.Value.Content) > 0
+}
+
+// forbidUnknownProperties makes every object in a request body refuse
+// properties its schema does not name, so a typo is an error and not silence.
+// It changes only the copy of the contract that the validation uses.
+func forbidUnknownProperties(spec *openapi3.T) {
+	seen := map[*openapi3.Schema]bool{}
+	var walk func(ref *openapi3.SchemaRef)
+	walk = func(ref *openapi3.SchemaRef) {
+		if ref == nil || ref.Value == nil || seen[ref.Value] {
+			return
+		}
+		s := ref.Value
+		seen[s] = true
+		combined := len(s.AllOf) > 0 || len(s.OneOf) > 0 || len(s.AnyOf) > 0
+		if s.Type.Is("object") && len(s.Properties) > 0 && !combined &&
+			s.AdditionalProperties.Has == nil && s.AdditionalProperties.Schema == nil {
+			no := false
+			s.AdditionalProperties.Has = &no
+		}
+		for _, p := range s.Properties {
+			walk(p)
+		}
+		walk(s.Items)
+		for _, group := range [][]*openapi3.SchemaRef{s.AllOf, s.OneOf, s.AnyOf} {
+			for _, part := range group {
+				walk(part)
+			}
+		}
+	}
+	for _, item := range spec.Paths.Map() {
+		for _, op := range item.Operations() {
+			if op.RequestBody == nil || op.RequestBody.Value == nil {
+				continue
+			}
+			for _, content := range op.RequestBody.Value.Content {
+				walk(content.Schema)
+			}
+		}
+	}
 }

@@ -12,12 +12,16 @@ CREATE TABLE sessions (
     agent_profile text        NOT NULL,
     agent_type    text        NOT NULL CHECK (agent_type IN ('claude')),
     model         text        NOT NULL,
+    -- A session keeps the model and the arguments it started with.
+    arguments     text[]      NOT NULL,
     ended         boolean     NOT NULL DEFAULT false,
     created_at    timestamptz NOT NULL DEFAULT now(),
     updated_at    timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX sessions_task_id_idx ON sessions (task_id);
+-- The list of sessions shows the most recently active first.
+CREATE INDEX sessions_recent_idx ON sessions (updated_at DESC, id DESC);
 CREATE INDEX sessions_runner_id_idx ON sessions (runner_id);
 CREATE UNIQUE INDEX sessions_alive_idx ON sessions (task_id, step_key) WHERE NOT ended;
 
@@ -38,10 +42,13 @@ CREATE TABLE runs (
     ended_at       timestamptz,
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (session_id, attempt)
+    UNIQUE (session_id, attempt),
+    CHECK (failure IS NULL OR state = 'failed'),
+    CHECK ((state IN ('starting', 'running')) = (ended_at IS NULL))
 );
 
-CREATE INDEX runs_state_idx ON runs (state);
+-- Only the live runs are looked up by state.
+CREATE INDEX runs_live_idx ON runs (state) WHERE state IN ('starting', 'running');
 
 -- The terminal bytes of a run are a file in the data directory. The row says
 -- which file, how big it is and when it expires.

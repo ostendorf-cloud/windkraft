@@ -5,7 +5,6 @@ package project
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -83,10 +82,8 @@ func writeRunners(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, id
 	if err := q.DeleteProjectRunners(ctx, project); err != nil {
 		return fmt.Errorf("delete project runners: %w", err)
 	}
-	for _, id := range ids {
-		if err := q.InsertProjectRunner(ctx, sqlcgen.InsertProjectRunnerParams{ProjectID: project, RunnerID: id}); err != nil {
-			return fmt.Errorf("insert project runner: %w", err)
-		}
+	if err := q.InsertProjectRunners(ctx, sqlcgen.InsertProjectRunnersParams{ProjectID: project, RunnerIds: ids}); err != nil {
+		return fmt.Errorf("insert project runners: %w", err)
 	}
 	return nil
 }
@@ -94,16 +91,17 @@ func writeRunners(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, id
 // workflowSteps returns the step keys of a workflow, or a validation error
 // when it does not exist.
 func workflowSteps(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) ([]string, error) {
-	w, err := q.GetWorkflow(ctx, id)
+	// FOR SHARE: the workflow cannot go away while the project switches to it.
+	w, err := q.GetWorkflowForShare(ctx, id)
 	if db.IsNoRows(err) {
 		return nil, problem.Invalid(problem.Field("workflow_id", gen.UnknownWorkflow))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get workflow: %w", err)
 	}
-	var steps []gen.Step
-	if err := json.Unmarshal(w.Steps, &steps); err != nil {
-		return nil, fmt.Errorf("read the steps of workflow %s: %w", id, err)
+	steps, err := workflow.Load(w.Document)
+	if err != nil {
+		return nil, fmt.Errorf("load workflow %s: %w", id, err)
 	}
 	return workflow.StepKeys(steps), nil
 }
@@ -235,18 +233,18 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 			if open > 0 {
 				return problem.InvalidState("The project cannot be archived while a task of it is open")
 			}
-			named, err := q.CountSettingsNamingProject(ctx, current.ID)
+			// FOR SHARE: the settings cannot name the project while it is archived.
+			settings, err := q.GetSettingsForShare(ctx)
 			if err != nil {
-				return fmt.Errorf("count settings naming the project: %w", err)
+				return fmt.Errorf("read settings: %w", err)
 			}
-			if named > 0 {
+			if namesProject(settings, current.ID) {
 				return problem.InvalidState("The project cannot be archived while the settings name it")
 			}
 		}
 
-		var newKeys []string
 		if body.WorkflowId != nil && *body.WorkflowId != current.WorkflowID {
-			if newKeys, err = workflowSteps(ctx, q, *body.WorkflowId); err != nil {
+			if _, err := workflowSteps(ctx, q, *body.WorkflowId); err != nil {
 				return err
 			}
 			params.WorkflowID = *body.WorkflowId
@@ -266,11 +264,9 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 				return err
 			}
 		}
-		if newKeys != nil {
-			if err := q.MarkTasksOfProjectStepMissing(ctx, sqlcgen.MarkTasksOfProjectStepMissingParams{ProjectID: row.ID, StepKeys: newKeys}); err != nil {
-				return fmt.Errorf("mark tasks on missing steps: %w", err)
-			}
-		}
+		// A task that stands on a step the new workflow lacks needs attention
+		// with the reason step_missing. The task domain hooks in here: the step
+		// after this one routes it through its one transition function.
 		runners, err := runnerIDs(ctx, q, []uuid.UUID{row.ID})
 		if err != nil {
 			return err
@@ -282,4 +278,14 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 		return nil, err
 	}
 	return gen.UpdateProject200JSONResponse(out), nil
+}
+
+// namesProject reports whether the settings send suggestions to the project.
+func namesProject(s sqlcgen.Setting, id uuid.UUID) bool {
+	for _, p := range []*uuid.UUID{s.SuggestionProjectTool, s.SuggestionProjectPrompt, s.SuggestionProjectSkill} {
+		if p != nil && *p == id {
+			return true
+		}
+	}
+	return false
 }

@@ -18,6 +18,10 @@ var (
 	specialTargets = []string{"next", "done", "canceled"}
 )
 
+// BlockedOutcome is the outcome every agent step accepts without listing it:
+// the agent cannot go on and a person must act. No agent step defines it.
+const BlockedOutcome = "blocked"
+
 // humanOutcomes are the fixed outcome keys per kind of human step.
 var humanOutcomes = map[gen.HumanKind][]string{
 	gen.Approval: {"approve", "reject"},
@@ -38,6 +42,23 @@ const (
 // outcomes that fit the type of the step, and agent profiles that exist. It
 // returns one field error per problem, with the path of the field.
 func Validate(steps []gen.Step, profiles map[string]bool) []gen.FieldError {
+	return append(ValidateStructure(steps), ValidateProfiles(steps, profiles)...)
+}
+
+// ValidateProfiles checks that every agent step names a profile that exists.
+func ValidateProfiles(steps []gen.Step, profiles map[string]bool) []gen.FieldError {
+	var errs []gen.FieldError
+	for i, s := range steps {
+		if s.Type == gen.StepTypeAgent && s.Agent != nil && !profiles[s.Agent.AgentProfile] {
+			errs = append(errs, problem.FieldWithDetail(fmt.Sprintf("steps[%d].agent.agent_profile", i), gen.UnknownAgentProfile, s.Agent.AgentProfile))
+		}
+	}
+	return errs
+}
+
+// ValidateStructure checks everything that needs no other table: keys,
+// outcomes and the objects of each step type.
+func ValidateStructure(steps []gen.Step) []gen.FieldError {
 	var errs []gen.FieldError
 	add := func(field string, code gen.FieldErrorCode) { errs = append(errs, problem.Field(field, code)) }
 
@@ -54,12 +75,12 @@ func Validate(steps []gen.Step, profiles map[string]bool) []gen.FieldError {
 	}
 
 	for i, s := range steps {
-		errs = append(errs, validateStep(i, s, keys, profiles)...)
+		errs = append(errs, validateStep(i, s, keys)...)
 	}
 	return errs
 }
 
-func validateStep(i int, s gen.Step, keys map[string]bool, profiles map[string]bool) []gen.FieldError {
+func validateStep(i int, s gen.Step, keys map[string]bool) []gen.FieldError {
 	var errs []gen.FieldError
 	prefix := fmt.Sprintf("steps[%d]", i)
 	add := func(field string, code gen.FieldErrorCode) { errs = append(errs, problem.Field(field, code)) }
@@ -82,9 +103,6 @@ func validateStep(i int, s gen.Step, keys map[string]bool, profiles map[string]b
 		}
 	}
 
-	if s.Agent != nil && s.Type == gen.StepTypeAgent && !profiles[s.Agent.AgentProfile] {
-		errs = append(errs, problem.FieldWithDetail(prefix+".agent.agent_profile", gen.UnknownAgentProfile, s.Agent.AgentProfile))
-	}
 	if s.Human != nil && s.Human.SkipWithoutQuestions != nil && *s.Human.SkipWithoutQuestions && s.Human.Kind != gen.Answers {
 		add(prefix+".human.skip_without_questions", gen.InvalidFormat)
 	}
@@ -96,6 +114,9 @@ func validateStep(i int, s gen.Step, keys map[string]bool, profiles map[string]b
 			add(field+".key", gen.NotUnique)
 		}
 		seen[o.Key] = true
+		if s.Type == gen.StepTypeAgent && o.Key == BlockedOutcome {
+			add(field+".key", gen.ReservedKey)
+		}
 		if !keys[o.To] && !slices.Contains(specialTargets, o.To) {
 			errs = append(errs, problem.FieldWithDetail(field+".to", gen.UnknownStep, o.To))
 		}

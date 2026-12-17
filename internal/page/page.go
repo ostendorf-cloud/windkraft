@@ -7,6 +7,8 @@ package page
 import (
 	"encoding/base64"
 	"encoding/json"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -35,6 +37,10 @@ func Decode(raw *string) (Cursor, error) {
 	}
 	var c Cursor
 	if err := json.Unmarshal(data, &c); err != nil {
+		return Cursor{}, invalidCursor()
+	}
+	// PostgreSQL refuses a NUL byte and invalid UTF-8 in text.
+	if strings.ContainsRune(c.Name, 0) || !utf8.ValidString(c.Name) || strings.ContainsRune(c.Name, utf8.RuneError) {
 		return Cursor{}, invalidCursor()
 	}
 	return c, nil

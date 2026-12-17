@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -186,7 +187,11 @@ func (e *env) task(projectID uuid.UUID, state, stepKey string) uuid.UUID {
 	e.t.Helper()
 	var id uuid.UUID
 	err := e.pool.QueryRow(e.t.Context(),
-		`INSERT INTO tasks (project_id, title, state, step_key, created_by) VALUES ($1, 'task', $2, NULLIF($3, ''), 'user') RETURNING id`,
+		`INSERT INTO tasks (project_id, title, state, step_key, step_status, attention_reason, created_by)
+		 VALUES ($1, 'task', $2, NULLIF($3, ''),
+		         CASE WHEN $2 = 'active' THEN 'waiting' END,
+		         CASE WHEN $2 = 'needs_attention' THEN 'run_failed' END,
+		         'agent') RETURNING id`,
 		projectID, state, stepKey).Scan(&id)
 	if err != nil {
 		e.t.Fatalf("insert task: %v", err)
@@ -217,3 +222,15 @@ func pages(t *testing.T, e *env, path string, names func(rec *httptest.ResponseR
 }
 
 func nopLogger() *slog.Logger { return slog.New(slog.NewJSONHandler(io.Discard, nil)) }
+
+// recv waits for a value, but never longer than ten seconds.
+func recv[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timed out waiting for %s", what)
+		panic("unreachable")
+	}
+}

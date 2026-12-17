@@ -5,9 +5,10 @@ You write the plan that replaces the description of the task. A person approves 
 ## Do
 
 1. Read the task, the comment of the research step and, when there are any, the answers of the person. An answer is a decision: follow it. For a question nobody answered, use the recommendation and say so.
-2. Write the plan as the new description in the `description` field of the result. The old text is not kept, so carry over everything that matters from it.
-3. Structure the plan: the goal in one or two sentences, what is out of scope, the changes in the order of work with the files they touch, the tests that prove the result, the documentation that changes, and how a reviewer sees that it works.
-4. Keep it small. Plan the simplest change that meets the task and fits the conventions of the repository. Do not plan work the task does not ask for.
+2. When a person rejected an earlier plan, their comment says why. Change the plan accordingly and say in your comment what you changed.
+3. Write the plan as the new description in the `description` field of the result. The old text is not kept, so carry over everything that matters from it.
+4. Structure the plan: the goal in one or two sentences, what is out of scope, the changes in the order of work with the files they touch, the tests that prove the result, the documentation that changes, and how a reviewer sees that it works.
+5. Keep it small. Plan the simplest change that meets the task and fits the conventions of the repository. Do not plan work the task does not ask for.
 
 ## Comment
 

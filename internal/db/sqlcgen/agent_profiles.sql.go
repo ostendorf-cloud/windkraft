@@ -16,7 +16,7 @@ SELECT count(*)
 FROM workflows
 WHERE EXISTS (
     SELECT 1
-    FROM jsonb_array_elements(steps) AS step
+    FROM jsonb_array_elements(document -> 'steps') AS step
     WHERE step -> 'agent' ->> 'agent_profile' = $1::text
 )
 `
@@ -63,10 +63,34 @@ func (q *Queries) CreateAgentProfile(ctx context.Context, arg CreateAgentProfile
 	return i, err
 }
 
+const createAgentProfileIfAbsent = `-- name: CreateAgentProfileIfAbsent :exec
+INSERT INTO agent_profiles (name, agent_type, model, arguments)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (name) DO NOTHING
+`
+
+type CreateAgentProfileIfAbsentParams struct {
+	Name      string
+	AgentType string
+	Model     string
+	Arguments []string
+}
+
+func (q *Queries) CreateAgentProfileIfAbsent(ctx context.Context, arg CreateAgentProfileIfAbsentParams) error {
+	_, err := q.db.Exec(ctx, createAgentProfileIfAbsent,
+		arg.Name,
+		arg.AgentType,
+		arg.Model,
+		arg.Arguments,
+	)
+	return err
+}
+
 const existingAgentProfileNames = `-- name: ExistingAgentProfileNames :many
 SELECT name
 FROM agent_profiles
 WHERE name = ANY($1::text[])
+FOR SHARE
 `
 
 func (q *Queries) ExistingAgentProfileNames(ctx context.Context, names []string) ([]string, error) {

@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -15,7 +16,7 @@ const createRunner = `-- name: CreateRunner :one
 
 INSERT INTO runners (name, account, enabled, token_hash)
 VALUES ($1, $2, $3, $4)
-RETURNING id, name, account, enabled, token_hash, last_seen_at, version, agent_types, problems, created_at, updated_at
+RETURNING id
 `
 
 type CreateRunnerParams struct {
@@ -26,28 +27,16 @@ type CreateRunnerParams struct {
 }
 
 // SPDX-License-Identifier: Elastic-2.0
-func (q *Queries) CreateRunner(ctx context.Context, arg CreateRunnerParams) (Runner, error) {
+func (q *Queries) CreateRunner(ctx context.Context, arg CreateRunnerParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createRunner,
 		arg.Name,
 		arg.Account,
 		arg.Enabled,
 		arg.TokenHash,
 	)
-	var i Runner
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Account,
-		&i.Enabled,
-		&i.TokenHash,
-		&i.LastSeenAt,
-		&i.Version,
-		&i.AgentTypes,
-		&i.Problems,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const deleteRunnerCapacities = `-- name: DeleteRunnerCapacities :exec
@@ -86,20 +75,19 @@ func (q *Queries) ExistingRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uui
 }
 
 const getRunner = `-- name: GetRunner :one
-SELECT id, name, account, enabled, token_hash, last_seen_at, version, agent_types, problems, created_at, updated_at
-FROM runners
+SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at
+FROM runners_public
 WHERE id = $1
 `
 
-func (q *Queries) GetRunner(ctx context.Context, id uuid.UUID) (Runner, error) {
+func (q *Queries) GetRunner(ctx context.Context, id uuid.UUID) (RunnersPublic, error) {
 	row := q.db.QueryRow(ctx, getRunner, id)
-	var i Runner
+	var i RunnersPublic
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.Account,
 		&i.Enabled,
-		&i.TokenHash,
 		&i.LastSeenAt,
 		&i.Version,
 		&i.AgentTypes,
@@ -110,19 +98,57 @@ func (q *Queries) GetRunner(ctx context.Context, id uuid.UUID) (Runner, error) {
 	return i, err
 }
 
-const insertRunnerCapacity = `-- name: InsertRunnerCapacity :exec
-INSERT INTO runner_capacities (runner_id, agent_type, slots)
-VALUES ($1, $2, $3)
+const getRunnerByTokenHash = `-- name: GetRunnerByTokenHash :one
+SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at
+FROM runners
+WHERE token_hash = $1
 `
 
-type InsertRunnerCapacityParams struct {
-	RunnerID  uuid.UUID
-	AgentType string
-	Slots     int32
+type GetRunnerByTokenHashRow struct {
+	ID         uuid.UUID
+	Name       string
+	Account    string
+	Enabled    bool
+	LastSeenAt *time.Time
+	Version    *string
+	AgentTypes []string
+	Problems   []string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
-func (q *Queries) InsertRunnerCapacity(ctx context.Context, arg InsertRunnerCapacityParams) error {
-	_, err := q.db.Exec(ctx, insertRunnerCapacity, arg.RunnerID, arg.AgentType, arg.Slots)
+// The one query that reads the hash: the lookup by the token a runner presents.
+func (q *Queries) GetRunnerByTokenHash(ctx context.Context, tokenHash []byte) (GetRunnerByTokenHashRow, error) {
+	row := q.db.QueryRow(ctx, getRunnerByTokenHash, tokenHash)
+	var i GetRunnerByTokenHashRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Account,
+		&i.Enabled,
+		&i.LastSeenAt,
+		&i.Version,
+		&i.AgentTypes,
+		&i.Problems,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const insertRunnerCapacities = `-- name: InsertRunnerCapacities :exec
+INSERT INTO runner_capacities (runner_id, agent_type, slots)
+SELECT $1::uuid, unnest($2::text[]), unnest($3::int[])
+`
+
+type InsertRunnerCapacitiesParams struct {
+	RunnerID   uuid.UUID
+	AgentTypes []string
+	Slots      []int32
+}
+
+func (q *Queries) InsertRunnerCapacities(ctx context.Context, arg InsertRunnerCapacitiesParams) error {
+	_, err := q.db.Exec(ctx, insertRunnerCapacities, arg.RunnerID, arg.AgentTypes, arg.Slots)
 	return err
 }
 
@@ -160,8 +186,8 @@ func (q *Queries) ListRunnerCapacities(ctx context.Context, runnerIds []uuid.UUI
 }
 
 const listRunners = `-- name: ListRunners :many
-SELECT id, name, account, enabled, token_hash, last_seen_at, version, agent_types, problems, created_at, updated_at
-FROM runners
+SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at
+FROM runners_public
 WHERE (name, id) > ($1::text, $2::uuid)
 ORDER BY name, id
 LIMIT $3::int
@@ -173,21 +199,20 @@ type ListRunnersParams struct {
 	PageSize  int32
 }
 
-func (q *Queries) ListRunners(ctx context.Context, arg ListRunnersParams) ([]Runner, error) {
+func (q *Queries) ListRunners(ctx context.Context, arg ListRunnersParams) ([]RunnersPublic, error) {
 	rows, err := q.db.Query(ctx, listRunners, arg.AfterName, arg.AfterID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Runner{}
+	items := []RunnersPublic{}
 	for rows.Next() {
-		var i Runner
+		var i RunnersPublic
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
 			&i.Account,
 			&i.Enabled,
-			&i.TokenHash,
 			&i.LastSeenAt,
 			&i.Version,
 			&i.AgentTypes,
@@ -209,7 +234,7 @@ const setRunnerTokenHash = `-- name: SetRunnerTokenHash :one
 UPDATE runners
 SET token_hash = $1, updated_at = now()
 WHERE id = $2
-RETURNING id, name, account, enabled, token_hash, last_seen_at, version, agent_types, problems, created_at, updated_at
+RETURNING id
 `
 
 type SetRunnerTokenHashParams struct {
@@ -217,30 +242,18 @@ type SetRunnerTokenHashParams struct {
 	ID        uuid.UUID
 }
 
-func (q *Queries) SetRunnerTokenHash(ctx context.Context, arg SetRunnerTokenHashParams) (Runner, error) {
+func (q *Queries) SetRunnerTokenHash(ctx context.Context, arg SetRunnerTokenHashParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, setRunnerTokenHash, arg.TokenHash, arg.ID)
-	var i Runner
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Account,
-		&i.Enabled,
-		&i.TokenHash,
-		&i.LastSeenAt,
-		&i.Version,
-		&i.AgentTypes,
-		&i.Problems,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const updateRunner = `-- name: UpdateRunner :one
 UPDATE runners
 SET name = $1, account = $2, enabled = $3, updated_at = now()
 WHERE id = $4
-RETURNING id, name, account, enabled, token_hash, last_seen_at, version, agent_types, problems, created_at, updated_at
+RETURNING id
 `
 
 type UpdateRunnerParams struct {
@@ -250,26 +263,14 @@ type UpdateRunnerParams struct {
 	ID      uuid.UUID
 }
 
-func (q *Queries) UpdateRunner(ctx context.Context, arg UpdateRunnerParams) (Runner, error) {
+func (q *Queries) UpdateRunner(ctx context.Context, arg UpdateRunnerParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, updateRunner,
 		arg.Name,
 		arg.Account,
 		arg.Enabled,
 		arg.ID,
 	)
-	var i Runner
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Account,
-		&i.Enabled,
-		&i.TokenHash,
-		&i.LastSeenAt,
-		&i.Version,
-		&i.AgentTypes,
-		&i.Problems,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }

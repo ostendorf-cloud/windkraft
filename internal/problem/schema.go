@@ -3,6 +3,7 @@
 package problem
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -20,6 +21,12 @@ func SchemaFields(err error) []gen.FieldError {
 			// The pointer already ends at the missing property.
 			out = append(out, gen.FieldError{Field: path, Code: gen.Required})
 			continue
+		}
+		if strings.HasSuffix(se.Reason, "is unsupported") {
+			// A property the schema does not know: name it.
+			if m := quoted.FindStringSubmatch(se.Reason); m != nil {
+				path = joinPath(path, m[1])
+			}
 		}
 		if path == "" {
 			path = "body"
@@ -97,4 +104,13 @@ func Dedupe(in []gen.FieldError) []gen.FieldError {
 		}
 	}
 	return out
+}
+
+var quoted = regexp.MustCompile(`"([^"]+)"`)
+
+func joinPath(base, name string) string {
+	if base == "" {
+		return name
+	}
+	return base + "." + name
 }

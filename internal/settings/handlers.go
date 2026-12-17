@@ -76,9 +76,9 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 			}
 			switch isArchived, exists := archived[*n.id]; {
 			case !exists:
-				fields = append(fields, problem.FieldWithDetail(n.field, gen.InvalidFormat, "unknown project"))
+				fields = append(fields, problem.Field(n.field, gen.UnknownProject))
 			case isArchived:
-				fields = append(fields, problem.FieldWithDetail(n.field, gen.InvalidFormat, "archived project"))
+				fields = append(fields, problem.Field(n.field, gen.ArchivedProject))
 			}
 		}
 		if len(fields) > 0 {

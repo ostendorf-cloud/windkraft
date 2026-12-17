@@ -124,19 +124,15 @@ func TestProjectUpdateRules(t *testing.T) {
 		// The same repository is not a change.
 		decode[gen.Project](t, e.do(http.MethodPatch, path, map[string]any{"repository_url": p.RepositoryUrl, "name": "renamed"}), http.StatusOK)
 	})
-	t.Run("a new workflow moves tasks on missing steps", func(t *testing.T) {
+	t.Run("a new workflow applies", func(t *testing.T) {
 		other := e.workflow("other", "claude-sonnet", "plan")
 		changed := decode[gen.Project](t, e.do(http.MethodPatch, path, map[string]any{"workflow_id": other.Id}), http.StatusOK)
 		if changed.WorkflowId != other.Id {
 			t.Errorf("workflow = %s", changed.WorkflowId)
 		}
-		var state string
-		if err := e.pool.QueryRow(t.Context(), "SELECT state FROM tasks WHERE id = $1", task).Scan(&state); err != nil || state != "needs_attention" {
-			t.Errorf("task state = %q, %v", state, err)
-		}
 	})
 	t.Run("closed tasks do not block", func(t *testing.T) {
-		e.exec("UPDATE tasks SET state = 'done' WHERE id = $1", task)
+		e.exec("UPDATE tasks SET state = 'done', step_status = NULL WHERE id = $1", task)
 		got := decode[gen.Project](t, e.do(http.MethodPatch, path, map[string]any{"archived": true}), http.StatusOK)
 		if !got.Archived {
 			t.Errorf("project = %+v", got)
@@ -174,5 +170,48 @@ func TestProjectListArchivedAndPagination(t *testing.T) {
 	all, _ := names(e.do(http.MethodGet, "/projects?archived=true&limit=50", nil))
 	if !slices.Equal(all, []string{"a", "b", "c", "d", "e", "z"}) {
 		t.Errorf("with archived = %v", all)
+	}
+}
+
+func TestPaginationWithEqualNamesAndAnInsertBetweenPages(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.base()
+	// Five projects, three of them with the same name.
+	for _, n := range []string{"b", "b", "a", "b", "c"} {
+		e.project(n, w.Id)
+	}
+
+	first := decode[gen.ProjectList](t, e.do(http.MethodGet, "/projects?limit=2", nil), http.StatusOK)
+	if len(first.Items) != 2 || first.NextCursor == nil {
+		t.Fatalf("first page = %+v", first)
+	}
+	// A project that sorts before the cursor appears between the pages: it
+	// must not shift or repeat anything on the next pages.
+	e.project("0-early", w.Id)
+	// And one that sorts after: it shows up.
+	e.project("d", w.Id)
+
+	var rest []gen.Project
+	cursor := first.NextCursor
+	for range 10 {
+		page := decode[gen.ProjectList](t, e.do(http.MethodGet, "/projects?limit=2&cursor="+*cursor, nil), http.StatusOK)
+		rest = append(rest, page.Items...)
+		if page.NextCursor == nil {
+			break
+		}
+		cursor = page.NextCursor
+	}
+	seen := map[uuid.UUID]bool{}
+	var names []string
+	for _, p := range append(first.Items, rest...) {
+		if seen[p.Id] {
+			t.Errorf("project %s appears twice", p.Id)
+		}
+		seen[p.Id] = true
+		names = append(names, p.Name)
+	}
+	if !slices.Equal(names, []string{"a", "b", "b", "b", "c", "d"}) {
+		t.Errorf("names across the pages = %v", names)
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -82,15 +84,11 @@ func TestWorkflowValidationThroughTheAPI(t *testing.T) {
 	})
 }
 
-func TestWorkflowReplaceConflictAndMissingSteps(t *testing.T) {
+func TestWorkflowReplaceConflict(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	e.profile("claude-sonnet")
 	w := e.workflow("flow", "claude-sonnet", "plan", "build")
-	project := e.project("shop", w.Id)
-	onBuild := e.task(project.Id, "active", "build")
-	onPlan := e.task(project.Id, "active", "plan")
-	backlog := e.task(project.Id, "backlog", "")
 
 	body := func(version int, keys ...string) map[string]any {
 		steps := []map[string]any{}
@@ -104,26 +102,6 @@ func TestWorkflowReplaceConflictAndMissingSteps(t *testing.T) {
 		decode[gen.Workflow](t, e.do(http.MethodPut, "/workflows/"+w.Id.String(), body(1, "plan", "build")), http.StatusOK)
 		expectProblem(t, e.do(http.MethodPut, "/workflows/"+w.Id.String(), body(1, "plan", "build")), http.StatusConflict, gen.Conflict)
 	})
-	t.Run("a task on a removed step needs attention", func(t *testing.T) {
-		decode[gen.Workflow](t, e.do(http.MethodPut, "/workflows/"+w.Id.String(), body(2, "plan")), http.StatusOK)
-		state := func(id uuid.UUID) (string, *string) {
-			var s string
-			var reason *string
-			if err := e.pool.QueryRow(t.Context(), "SELECT state, attention_reason FROM tasks WHERE id = $1", id).Scan(&s, &reason); err != nil {
-				t.Fatalf("read task: %v", err)
-			}
-			return s, reason
-		}
-		if s, r := state(onBuild); s != "needs_attention" || r == nil || *r != "step_missing" {
-			t.Errorf("task on a removed step: %s %v", s, r)
-		}
-		if s, _ := state(onPlan); s != "active" {
-			t.Errorf("task on a kept step: %s", s)
-		}
-		if s, _ := state(backlog); s != "backlog" {
-			t.Errorf("backlog task: %s", s)
-		}
-	})
 	t.Run("not found", func(t *testing.T) {
 		expectProblem(t, e.do(http.MethodPut, "/workflows/"+uuid.NewString(), body(1, "plan")), http.StatusNotFound, gen.NotFound)
 	})
@@ -136,6 +114,12 @@ func TestWorkflowReplaceConflictAndMissingSteps(t *testing.T) {
 		if after.Version != before.Version {
 			t.Errorf("version moved from %d to %d", before.Version, after.Version)
 		}
+	})
+	t.Run("the outcome blocked is reserved", func(t *testing.T) {
+		s := agentStep("a", "claude-sonnet")
+		s["outcomes"] = []map[string]any{{"key": "blocked", "to": "next"}}
+		p := expectProblem(t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "x", "steps": []map[string]any{s}}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "steps[0].outcomes[0].key", gen.ReservedKey)
 	})
 }
 
@@ -176,14 +160,11 @@ func TestWorkflowExportAndImport(t *testing.T) {
 	}
 
 	imported := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows/import", yaml), http.StatusCreated)
-	if imported.Id == original.Id || imported.Name != original.Name || len(imported.Steps) != len(original.Steps) {
+	if imported.Id == original.Id || imported.Name != original.Name {
 		t.Fatalf("imported = %+v", imported)
 	}
-	for i := range original.Steps {
-		a, b := original.Steps[i], imported.Steps[i]
-		if a.Key != b.Key || a.Type != b.Type || len(a.Outcomes) != len(b.Outcomes) || *a.SkipForUserTasks != *b.SkipForUserTasks {
-			t.Errorf("step %d differs: %+v vs %+v", i, a, b)
-		}
+	if diff := cmp.Diff(original.Steps, imported.Steps); diff != "" {
+		t.Errorf("the imported steps differ from the exported ones (-original +imported):\n%s", diff)
 	}
 	if imported.Steps[0].Agent.Prompt != "Line one.\nLine two.\n" {
 		t.Errorf("prompt = %q", imported.Steps[0].Agent.Prompt)
@@ -206,7 +187,7 @@ func TestWorkflowImportErrors(t *testing.T) {
 		{"not yaml", "name: [unclosed", "body", gen.InvalidFormat},
 		{"not a mapping", "- just\n- a list\n", "body", gen.InvalidFormat},
 		{"missing steps", "name: x\n", "steps", gen.Required},
-		{"unknown field", "name: x\nbogus: 1\nsteps:\n  - key: a\n    name: A\n    type: queue\n    outcomes:\n      - key: ok\n        to: next\n", "body", gen.InvalidFormat},
+		{"unknown field", "name: x\nbogus: 1\nsteps:\n  - key: a\n    name: A\n    type: queue\n    outcomes:\n      - key: ok\n        to: next\n", "bogus", gen.InvalidFormat},
 		{"unknown profile", "name: x\nsteps:\n  - key: a\n    name: A\n    type: agent\n    agent:\n      agent_profile: nope\n      prompt: p\n    outcomes:\n      - key: ok\n        to: next\n", "steps[0].agent.agent_profile", gen.UnknownAgentProfile},
 		{"bad key", "name: x\nsteps:\n  - key: Bad-Key\n    name: A\n    type: queue\n    outcomes:\n      - key: ok\n        to: next\n", "steps[0].key", gen.InvalidFormat},
 	}
@@ -219,6 +200,57 @@ func TestWorkflowImportErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWorkflowImportRefusals(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.profile("claude-sonnet")
+	step := "  - key: a\n    name: A\n    type: queue\n    outcomes:\n      - key: ok\n        to: next\n"
+
+	t.Run("a second document", func(t *testing.T) {
+		p := expectProblem(t, e.do(http.MethodPost, "/workflows/import", "name: x\nsteps:\n"+step+"---\nname: y\n"), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "body", gen.InvalidFormat)
+	})
+	t.Run("an alias", func(t *testing.T) {
+		doc := "name: x\nsteps:\n  - &s\n    key: a\n    name: A\n    type: queue\n    outcomes:\n      - key: ok\n        to: next\n  - <<: *s\n    key: b\n"
+		p := expectProblem(t, e.do(http.MethodPost, "/workflows/import", doc), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "body", gen.InvalidFormat)
+	})
+	t.Run("an expansion bomb of aliases", func(t *testing.T) {
+		var b strings.Builder
+		b.WriteString("a: &a [x, x, x, x, x, x, x, x, x]\n")
+		prev := "a"
+		for i := 0; i < 9; i++ {
+			name := string(rune('b' + i))
+			b.WriteString(name + ": &" + name + " [*" + prev + ", *" + prev + ", *" + prev + ", *" + prev + ", *" + prev + ", *" + prev + ", *" + prev + ", *" + prev + ", *" + prev + "]\n")
+			prev = name
+		}
+		expectProblem(t, e.do(http.MethodPost, "/workflows/import", b.String()), http.StatusBadRequest, gen.ValidationFailed)
+	})
+	t.Run("an unknown field is named", func(t *testing.T) {
+		p := expectProblem(t, e.do(http.MethodPost, "/workflows/import", "name: x\nbogus: 1\nsteps:\n"+step), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "bogus", gen.InvalidFormat)
+	})
+	t.Run("the size limit", func(t *testing.T) {
+		big := "name: x\n# " + strings.Repeat("a", 262144) + "\nsteps:\n" + step
+		p := expectProblem(t, e.do(http.MethodPost, "/workflows/import", big), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "body", gen.TooLong)
+	})
+}
+
+func TestUnknownFieldsAreRefusedInJSON(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+
+	body := profileBody("typo")
+	body["unknown_field"] = "x"
+	p := expectProblem(t, e.do(http.MethodPost, "/agent-profiles", body), http.StatusBadRequest, gen.ValidationFailed)
+	expectField(t, p, "unknown_field", gen.InvalidFormat)
+
+	// Nested objects too.
+	p = expectProblem(t, e.do(http.MethodPut, "/settings", map[string]any{"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil, "extra": nil}}), http.StatusBadRequest, gen.ValidationFailed)
+	expectField(t, p, "suggestion_projects.extra", gen.InvalidFormat)
 }
 
 func deref(s *string) string {

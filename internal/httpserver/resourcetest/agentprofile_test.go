@@ -3,8 +3,11 @@
 package resourcetest
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"testing"
 
@@ -117,4 +120,58 @@ func TestAgentProfilePagination(t *testing.T) {
 	p := expectProblem(t, e.do(http.MethodGet, "/agent-profiles?cursor=not-a-cursor", nil), http.StatusBadRequest, gen.ValidationFailed)
 	expectField(t, p, "cursor", gen.InvalidFormat)
 	expectProblem(t, e.do(http.MethodGet, "/agent-profiles?limit=0", nil), http.StatusBadRequest, gen.ValidationFailed)
+}
+
+func TestConcurrentCreatesWithOneNameLeaveOne(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+
+	const n = 8
+	codes := make(chan int, n)
+	start := make(chan struct{})
+	for range n {
+		go func() {
+			<-start
+			codes <- e.do(http.MethodPost, "/agent-profiles", profileBody("same")).Code
+		}()
+	}
+	close(start)
+	created, refused := 0, 0
+	for range n {
+		switch code := recv(t, codes, "an answer"); code {
+		case http.StatusCreated:
+			created++
+		case http.StatusBadRequest:
+			refused++
+		default:
+			t.Errorf("status = %d", code)
+		}
+	}
+	if created != 1 || refused != n-1 {
+		t.Errorf("created %d, refused %d", created, refused)
+	}
+}
+
+func TestInvalidCursorsThroughTheRouter(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+
+	enc := func(name string) string {
+		raw, _ := json.Marshal(map[string]any{"n": name, "i": uuid.New()})
+		return base64.RawURLEncoding.EncodeToString(raw)
+	}
+	for name, cursor := range map[string]string{
+		"not base64":    "%%%",
+		"not json":      base64.RawURLEncoding.EncodeToString([]byte("nope")),
+		"a NUL byte":    enc("a\x00b"),
+		"invalid UTF-8": base64.RawURLEncoding.EncodeToString([]byte(`{"n":"a\xffb","i":"` + uuid.NewString() + `"}`)),
+		"a replacement": enc("a\ufffdb"),
+		"a bad id":      base64.RawURLEncoding.EncodeToString([]byte(`{"n":"a","i":"nope"}`)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := e.do(http.MethodGet, "/agent-profiles?cursor="+url.QueryEscape(cursor), nil)
+			p := expectProblem(t, rec, http.StatusBadRequest, gen.ValidationFailed)
+			expectField(t, p, "cursor", gen.InvalidFormat)
+		})
+	}
 }
