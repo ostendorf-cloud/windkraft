@@ -50,9 +50,12 @@ try {
     const response = await page.goto(new URL(path, siteUrl).href, { waitUntil: 'networkidle' })
     if (response?.status() !== 200) problems.push(`${path} answered ${response?.status()}`)
     const header = response?.headers()['content-security-policy'] ?? ''
-    if (!header.includes("script-src 'self' 'wasm-unsafe-eval' 'sha256-"))
-      problems.push(`${path}: the policy has no script hashes`)
     const target = roots[path]
+    // A page has hashes for its inline scripts. The redirect page has no script at all.
+    const wanted = target
+      ? "script-src 'self' 'wasm-unsafe-eval'"
+      : "script-src 'self' 'wasm-unsafe-eval' 'sha256-"
+    if (!header.includes(wanted)) problems.push(`${path}: the policy lacks ${wanted}`)
     if (target) {
       await page.waitForURL(`**${target}`, { timeout: 10_000 })
       await page.waitForLoadState('networkidle')
