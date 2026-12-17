@@ -225,7 +225,7 @@ export function createAdmin(seed: Seed) {
       projects.push(created)
       return { status: 201, body: created }
     }
-    const project = /^\/api\/v1\/projects\/([^/]+)$/.exec(path)
+    const project = /^\/v1\/projects\/([^/]+)$/.exec(path)
     if (project && method === 'PATCH') {
       const found = projects.find((p) => p.id === project[1])
       if (!found) return problem(404, 'not_found')
@@ -278,7 +278,7 @@ export function createAdmin(seed: Seed) {
       workflows.push(created)
       return { status: 201, body: created }
     }
-    const workflow = /^\/api\/v1\/workflows\/([^/]+)(\/export)?$/.exec(path)
+    const workflow = /^\/v1\/workflows\/([^/]+)(\/export)?$/.exec(path)
     if (workflow) {
       const found = workflows.find((w) => w.id === workflow[1])
       if (!found) return problem(404, 'not_found')
@@ -317,7 +317,7 @@ export function createAdmin(seed: Seed) {
       profiles.push(created)
       return { status: 201, body: created }
     }
-    const profile = /^\/api\/v1\/agent-profiles\/([^/]+)$/.exec(path)
+    const profile = /^\/v1\/agent-profiles\/([^/]+)$/.exec(path)
     if (profile && method === 'PUT') {
       const found = profiles.find((p) => p.id === profile[1])
       if (!found) return problem(404, 'not_found')
@@ -349,7 +349,7 @@ export function createAdmin(seed: Seed) {
         body: { runner: created, token: `wkr_mock_token_${counter}` } satisfies Schemas['RunnerWithToken'],
       }
     }
-    const runner = /^\/api\/v1\/runners\/([^/]+)(\/rotate-token)?$/.exec(path)
+    const runner = /^\/v1\/runners\/([^/]+)(\/rotate-token)?$/.exec(path)
     if (runner) {
       const found = runners.find((r) => r.id === runner[1])
       if (!found) return problem(404, 'not_found')

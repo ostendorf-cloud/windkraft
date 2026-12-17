@@ -404,7 +404,7 @@ function route(
     return { status: 201, body: created }
   }
 
-  const one = /^\/api\/v1\/tasks\/([^/]+)(?:\/([a-z]+))?$/.exec(path)
+  const one = /^\/v1\/tasks\/([^/]+)(?:\/([a-z]+))?$/.exec(path)
   if (one) {
     const found = findTask(one[1] ?? '')
     if (!found) return problem(404, 'not_found')
