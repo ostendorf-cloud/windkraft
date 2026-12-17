@@ -1,18 +1,16 @@
-import tailwindcss from '@tailwindcss/vite'
-
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
   ssr: false,
   devtools: { enabled: false },
   telemetry: false,
 
-  modules: ['@nuxt/eslint', '@nuxtjs/i18n', '@nuxtjs/color-mode', '@pinia/nuxt', '@nuxt/icon'],
+  // The shared UI library, from a pinned commit. It becomes the registry package after the first release.
+  extends: ['@ostendorf-cloud/ui'],
 
-  css: ['~/assets/css/tokens.css', '~/assets/css/main.css'],
+  modules: ['@nuxt/eslint', '@nuxtjs/i18n', '@pinia/nuxt'],
 
-  vite: {
-    plugins: [tailwindcss()],
-  },
+  // The tokens of the app, loaded after the layer. They override the defaults of the library.
+  css: ['~/assets/css/app.css'],
 
   typescript: {
     strict: true,
@@ -49,32 +47,5 @@ export default defineNuxtConfig({
       alwaysRedirect: false,
       fallbackLocale: 'en-US',
     },
-  },
-
-  colorMode: {
-    preference: 'system',
-    fallback: 'light',
-    storageKey: 'windkraft-color-mode',
-    classSuffix: '',
-  },
-
-  icon: {
-    // Icons are bundled with the app. No request to an icon service.
-    provider: 'none',
-    clientBundle: {
-      scan: true,
-      sizeLimitKb: 256,
-      // Icons named in data, not in a template, are listed here.
-      icons: [
-        'lucide:inbox',
-        'lucide:list-checks',
-        'lucide:columns-3',
-        'lucide:terminal',
-        'lucide:folder',
-        'lucide:workflow',
-        'lucide:server',
-      ],
-    },
-    mode: 'svg',
   },
 })

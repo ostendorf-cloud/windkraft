@@ -23,6 +23,24 @@ export const errorCodes = listOf<Schemas['ErrorCode']>({
   internal: true,
 })
 
+export const fieldErrorCodes = listOf<Schemas['FieldErrorCode']>({
+  required: true,
+  invalid_format: true,
+  too_long: true,
+  too_short: true,
+  out_of_range: true,
+  not_unique: true,
+  unknown_step: true,
+  unknown_agent_profile: true,
+  unknown_runner: true,
+  unknown_workflow: true,
+  reserved_key: true,
+  outcomes_do_not_fit: true,
+  not_a_queue_step: true,
+  not_in_repository: true,
+  in_use: true,
+})
+
 export const taskStates = listOf<Schemas['TaskState']>({
   backlog: true,
   new: true,
