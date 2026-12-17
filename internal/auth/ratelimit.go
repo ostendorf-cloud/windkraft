@@ -68,6 +68,23 @@ func (l *Limiter) Allow(key string) (bool, time.Duration) {
 	return l.verdict(w, now)
 }
 
+// Over reports whether a key is over its limit now, without counting a
+// request. It returns the time until its window ends.
+func (l *Limiter) Over(key string) (bool, time.Duration) {
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	el, ok := l.entries[key]
+	if !ok {
+		return false, 0
+	}
+	w := el.Value.(*window) //nolint:forcetypeassert,errcheck // The list holds windows only.
+	if !now.Before(w.start.Add(l.window)) || w.count <= l.limit {
+		return false, 0
+	}
+	return true, w.start.Add(l.window).Sub(now)
+}
+
 func (l *Limiter) verdict(w *window, now time.Time) (bool, time.Duration) {
 	if w.count > l.limit {
 		return false, w.start.Add(l.window).Sub(now)

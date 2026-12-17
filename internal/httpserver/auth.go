@@ -6,9 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -95,6 +93,12 @@ func sessionMiddleware(sessions SessionAuthenticator, runner RunnerAuthenticator
 				switch {
 				case runner != nil:
 					if err := runner.AuthenticateRunner(r); err != nil {
+						// A problem of its own, like the rate limit, is answered as it is.
+						var pe *Error
+						if errors.As(err, &pe) {
+							WriteProblem(w, r, err)
+							return
+						}
 						WriteProblem(w, r, ErrUnauthenticated.WithCause(err))
 						return
 					}
@@ -144,40 +148,7 @@ func rateLimitMiddleware(l *auth.Limiter, ipHeader string, route func(*http.Requ
 	}
 }
 
-// clientKey names the client of a request. An IPv6 address counts by its /64
-// network, because one host owns a whole network of them. The header of a
-// trusted proxy wins when it is configured and holds an address: the last
-// line and its last entry count, which is the one the proxy added. The header
-// is only safe when the server is reachable through that proxy alone.
-func clientKey(r *http.Request, header string) string {
-	if values := r.Header.Values(header); header != "" && len(values) > 0 {
-		v := values[len(values)-1]
-		if i := strings.LastIndex(v, ","); i >= 0 {
-			v = v[i+1:]
-		}
-		if addr, err := netip.ParseAddr(strings.TrimSpace(v)); err == nil {
-			return networkOf(addr)
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if addr, err := netip.ParseAddr(host); err == nil {
-		return networkOf(addr)
-	}
-	return host
-}
-
-func networkOf(addr netip.Addr) string {
-	addr = addr.Unmap()
-	if addr.Is6() {
-		if p, err := addr.Prefix(64); err == nil {
-			return p.String()
-		}
-	}
-	return addr.String()
-}
+func clientKey(r *http.Request, header string) string { return auth.ClientKey(r, header) }
 
 // withRequest hands the request to the operations, which the generated
 // interface does not.
