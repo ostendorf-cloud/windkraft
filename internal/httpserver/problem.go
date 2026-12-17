@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -144,9 +145,32 @@ func requestError(w http.ResponseWriter, r *http.Request, err error) {
 		WriteProblem(w, r, ErrPayloadTooLarge.WithCause(err))
 		return
 	}
-	e := ErrValidation.WithCause(err)
-	e.Detail = "The request could not be read."
-	WriteProblem(w, r, e)
+	e := *ErrValidation
+	var invalid *gen.InvalidParamFormatError
+	var required *gen.RequiredParamError
+	var requiredHeader *gen.RequiredHeaderError
+	var unmarshal *gen.UnmarshalingParamError
+	var tooMany *gen.TooManyValuesForParamError
+	switch {
+	case errors.As(err, &invalid):
+		e.Fields = []gen.FieldError{{Field: invalid.ParamName, Code: gen.InvalidFormat}}
+	case errors.As(err, &unmarshal):
+		e.Fields = []gen.FieldError{{Field: unmarshal.ParamName, Code: gen.InvalidFormat}}
+	case errors.As(err, &tooMany):
+		e.Fields = []gen.FieldError{{Field: tooMany.ParamName, Code: gen.InvalidFormat}}
+	case errors.As(err, &required):
+		e.Fields = []gen.FieldError{{Field: required.ParamName, Code: gen.Required}}
+	case errors.As(err, &requiredHeader):
+		e.Fields = []gen.FieldError{{Field: requiredHeader.ParamName, Code: gen.Required}}
+	default:
+		e.Detail = "The request could not be read."
+	}
+	// The text of the decoder can quote request values: log the type only.
+	e.Err = fmt.Errorf("request could not be decoded (%T)", err)
+	if len(e.Fields) > 0 {
+		e.Err = fmt.Errorf("request could not be decoded: %s:%s", e.Fields[0].Field, e.Fields[0].Code)
+	}
+	WriteProblem(w, r, &e)
 }
 
 // requestState carries what the request log line needs from deeper layers.

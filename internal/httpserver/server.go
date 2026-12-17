@@ -86,8 +86,14 @@ func New(opts Options) (http.Handler, error) {
 		BaseURL:          apiBasePath,
 		BaseRouter:       mux,
 		ErrorHandlerFunc: requestError,
+		// Attached to every operation: it runs for exactly the requests this router serves.
+		Middlewares: []gen.MiddlewareFunc{gen.MiddlewareFunc(validate)},
 	})
 	// Websocket and event stream operations are mounted here by hand in later steps.
+	// A stream or websocket handler must select on ShuttingDown(ctx) and end when
+	// it fires, or the shutdown waits for it until the deadline. An exemption for
+	// such a route, like the Origin rule of the runner connection, must go by the
+	// matched pattern (r.Pattern), not by the decoded path of the request.
 
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, pattern := mux.Handler(r)
@@ -114,7 +120,6 @@ func New(opts Options) (http.Handler, error) {
 		corsMiddleware(opts.AllowedOrigins),
 		originMiddleware(opts.AllowedOrigins),
 		bodyLimitMiddleware(opts.BodyReadTimeout),
-		validate,
 	), nil
 }
 

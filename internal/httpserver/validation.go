@@ -4,6 +4,7 @@ package httpserver
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -17,10 +18,13 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
 
-// validationMiddleware checks every request of the API against the schemas
-// of the contract before a handler runs: path and query parameters, and the
-// body. A request that does not match an operation passes on to the router,
-// which answers 404 or 405.
+// validationMiddleware checks a request against the schemas of the contract:
+// path and query parameters, and the body. The router attaches it to every
+// operation, so it runs for exactly the requests the router serves. The
+// operation comes from the pattern the router matched, so a HEAD request is
+// checked like the GET it is served by. It fails closed: a request that
+// matches no operation of the contract is an error of the server, never a
+// pass.
 func validationMiddleware(spec *openapi3.T) (Middleware, error) {
 	router, err := legacy.NewRouter(spec)
 	if err != nil {
@@ -38,14 +42,24 @@ func validationMiddleware(spec *openapi3.T) (Middleware, error) {
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			method, _, ok := strings.Cut(r.Pattern, " ")
+			if !ok {
+				WriteProblem(w, r, ErrInternal.WithCause(errors.New("validation: the request has no matched pattern")))
+				return
+			}
+			// Look the operation up under the method of the pattern, then restore it.
+			served := r.Method
+			r.Method = method
 			route, params, err := router.FindRoute(r)
 			if err != nil {
-				next.ServeHTTP(w, r)
+				r.Method = served
+				WriteProblem(w, r, ErrInternal.WithCause(errors.New("validation: the matched route is not in the contract")))
 				return
 			}
 			err = openapi3filter.ValidateRequest(r.Context(), &openapi3filter.RequestValidationInput{
 				Request: r, PathParams: params, Route: route, Options: opts,
 			})
+			r.Method = served
 			if err != nil {
 				WriteProblem(w, r, validationProblem(err))
 				return
@@ -65,7 +79,23 @@ func validationProblem(err error) *Error {
 		return ErrPayloadTooLarge.WithCause(err)
 	}
 
-	e := ErrValidation.WithCause(err)
+	e := validationProblemFields(err)
+	// The log gets the fields and codes. The text of the library can quote
+	// request values.
+	if len(e.Fields) > 0 {
+		parts := make([]string, 0, len(e.Fields))
+		for _, f := range e.Fields {
+			parts = append(parts, f.Field+":"+string(f.Code))
+		}
+		e.Err = errors.New("validation failed: " + strings.Join(parts, ", "))
+	} else {
+		e.Err = fmt.Errorf("validation failed: the request could not be read (%T)", err)
+	}
+	return e
+}
+
+func validationProblemFields(err error) *Error {
+	e := ErrValidation.WithCause(nil)
 	var reqErr *openapi3filter.RequestError
 	if !errors.As(err, &reqErr) {
 		var multi openapi3.MultiError

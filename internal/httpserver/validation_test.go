@@ -129,3 +129,35 @@ func TestValidRequestPasses(t *testing.T) {
 		t.Errorf("status = %d, want 501: %s", resp.Code, resp.Body.String())
 	}
 }
+
+func TestValidationAppliesToEveryServedRequest(t *testing.T) {
+	t.Parallel()
+	h, logs, _ := newTestHandler(t, nil)
+
+	tests := []struct {
+		name   string
+		method string
+		target string
+		want   int
+	}{
+		{"HEAD is checked like GET", http.MethodHead, "/api/v1/projects?limit=999999", http.StatusBadRequest},
+		{"HEAD with a valid query passes", http.MethodHead, "/api/v1/projects?limit=5", http.StatusNotImplemented},
+		{"GET is checked", http.MethodGet, "/api/v1/projects?limit=999999", http.StatusBadRequest},
+		{"trailing slash is not served", http.MethodGet, "/api/v1/projects/?limit=999999", http.StatusNotFound},
+		{"trailing slash of an item is not served", http.MethodGet, "/api/v1/projects/nope/", http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if rec := do(h, tt.method, tt.target, nil, nil); rec.Code != tt.want {
+				t.Errorf("status = %d, want %d", rec.Code, tt.want)
+			}
+		})
+	}
+
+	// The log names fields and codes, not the text of the library.
+	do(h, http.MethodGet, "/api/v1/tasks?limit=secret-value", nil, nil)
+	out := logs.String()
+	if !strings.Contains(out, "limit:invalid_format") || strings.Contains(out, "secret-value") {
+		t.Errorf("log of a validation failure:\n%s", out)
+	}
+}
