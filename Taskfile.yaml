@@ -267,7 +267,55 @@ tasks:
   clean:
     desc: Remove build output
     cmds:
-      - rm -rf bin tmp apps/app/.output apps/app/.nuxt apps/app/test-results apps/app/playwright-report
+      - rm -rf bin dist tmp apps/app/.output apps/app/.nuxt apps/app/test-results apps/app/playwright-report
+
+  release:next:
+    desc: Show the next version and the changelog that the commits since the last tag demand. Writes nothing.
+    cmds:
+      - release-me next
+      - release-me changelog
+
+  release:verify:
+    desc: Check that RELEASE_TAG is on main and matches the version of the chart. Runs only in the release workflow.
+    cmds:
+      - python scripts/release.py verify
+
+  release:verify-release:
+    desc: The same as release:verify, and the tag must have a GitHub release, draft or not. For a manual run, with a token that has push access.
+    cmds:
+      - python scripts/release.py verify-release
+
+  release:image:
+    desc: Build one release image for amd64 and arm64. With PUBLISH=true push it with its SBOM and sign it. Needs RELEASE_TAG and REPO_OWNER.
+    vars:
+      IMAGE: '{{.IMAGE | default "api"}}'
+      PUBLISH: '{{.PUBLISH | default "false"}}'
+    cmds:
+      - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}image {{.IMAGE}}
+
+  release:runner:
+    desc: Build the runner archives and checksums into dist/. With PUBLISH=true sign them. Needs RELEASE_TAG.
+    vars:
+      PUBLISH: '{{.PUBLISH | default "false"}}'
+    cmds:
+      - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}runner
+
+  release:runner-upload:
+    desc: Upload the runner archives, checksums and signatures that are not on the release yet. Runs only in the release workflow.
+    cmds:
+      - python scripts/release.py runner-upload
+
+  release:chart:
+    desc: Package the chart into dist/. With PUBLISH=true push it as OCI and sign it. Needs RELEASE_TAG and REPO_OWNER.
+    vars:
+      PUBLISH: '{{.PUBLISH | default "false"}}'
+    cmds:
+      - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}chart
+
+  release:publish:
+    desc: Make the draft release public once its assets are attached. Runs only in the release workflow.
+    cmds:
+      - python scripts/release.py publish
 
   install:helm-unittest:
     desc: Install the helm-unittest plugin at a pinned version into .task/helm-plugins, after a checksum check
