@@ -118,7 +118,9 @@ type fakeReports struct {
 	disconnectGate chan struct{}
 	// finishGate, when set, blocks RunFinished until it is closed.
 	finishGate chan struct{}
-	order      []string
+	// finishWaitsForContext makes RunFinished wait until its context ends.
+	finishWaitsForContext bool
+	order                 []string
 
 	hellos          chan engine.Hello
 	disconnected    chan uuid.UUID
@@ -178,13 +180,18 @@ func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (f *fakeReports) RunFinished(_ context.Context, id uuid.UUID, r engine.RunFinished) error {
+func (f *fakeReports) RunFinished(ctx context.Context, id uuid.UUID, r engine.RunFinished) error {
 	f.finished <- finishedCall{id, r}
 	f.mu.Lock()
 	gate := f.finishGate
+	waits := f.finishWaitsForContext
 	f.mu.Unlock()
 	if gate != nil {
 		<-gate
+	}
+	if waits {
+		<-ctx.Done()
+		return ctx.Err()
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -292,7 +299,9 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, nil) }
+
+func newEnvWith(t *testing.T, mutate func(*runnerhub.Options)) *env {
 	t.Helper()
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
@@ -311,7 +320,7 @@ func newEnv(t *testing.T) *env {
 	}
 	logger := slog.New(slog.NewJSONHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.handled = make(chan uuid.UUID, 256)
-	e.hub, err = runnerhub.New(runnerhub.Options{
+	opts := runnerhub.Options{
 		Pool: pool, Reports: e.reports, Store: store, Bus: e.bus, Logger: logger, Clock: e.clock, Shutdown: e.shutdown,
 		FrameHandled: func(id uuid.UUID) {
 			select {
@@ -319,7 +328,11 @@ func newEnv(t *testing.T) *env {
 			default:
 			}
 		},
-	})
+	}
+	if mutate != nil {
+		mutate(&opts)
+	}
+	e.hub, err = runnerhub.New(opts)
 	if err != nil {
 		t.Fatalf("runnerhub.New: %v", err)
 	}
