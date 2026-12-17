@@ -24,6 +24,10 @@ try {
   page.on('console', (message) => {
     if (message.type() !== 'error') return
     const text = message.text()
+    // The footer of the theme reads its configuration once, so the plugin of this site adds the
+    // legal links before the first render. The prerendered page has no such row, and Vue reports
+    // the row it adds. This is the only mismatch the page has, and it is no policy problem.
+    if (process.env.IMPRINT_URL && text.startsWith('Hydration completed but contains mismatches')) return
     problems.push(`console error: ${text}`)
   })
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
