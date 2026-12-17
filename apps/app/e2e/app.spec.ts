@@ -331,13 +331,11 @@ test.describe('with a session', () => {
     await expect(page.getByRole('region', { name: 'Needs attention' })).toBeVisible()
   })
 
-  test('a workflow opens as a disclosure button', async ({ page }) => {
+  test('a workflow opens in its editor', async ({ page }) => {
     await page.goto('/en-US/workflows')
-    const button = page.getByRole('button', { name: /Default/ })
-    await expect(button).toHaveAttribute('aria-expanded', 'false')
-    await button.click()
-    await expect(button).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.getByText('Plan approval')).toBeVisible()
+    await page.getByRole('link', { name: /Default/ }).click()
+    await expect(page.getByRole('heading', { name: 'Default', level: 1 })).toBeVisible()
+    await expect(page.getByRole('group', { name: /^Step 2: Plan approval/ })).toBeVisible()
   })
 
   test('the user menu holds language, theme, settings and sign out', async ({ page }) => {

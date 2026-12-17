@@ -5,6 +5,7 @@
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
+import { createAdmin } from './mock-admin.ts'
 
 type Schemas = components['schemas']
 
@@ -157,7 +158,8 @@ function fresh(): State {
       state: 'needs_attention',
       step_key: 'implement',
       attention_reason: 'agent_blocked',
-      attention_detail: 'The **tests** need a database that this machine does not have.',
+      attention_detail:
+        'The **tests** need a database that this machine does not have: postgres://user:password@database.internal.example.com:5432/windkraft_test?sslmode=disable&application_name=windkraft-agent',
       actions: ['retry', 'move', 'rebind', 'defer', 'cancel'],
     }),
   ]
@@ -165,6 +167,13 @@ function fresh(): State {
 }
 
 let state = fresh()
+
+const admin = createAdmin({
+  project,
+  workflow,
+  runner,
+  openTasks: () => state.tasks.some((t) => t.state !== 'done' && t.state !== 'canceled'),
+})
 
 // The open event streams. A test counts them and pushes an event to them.
 const streams = new Set<ServerResponse>()
@@ -190,6 +199,8 @@ function inbox(): Schemas['InboxList'] {
 interface Answer {
   status: number
   body?: unknown
+  /** The media type of a body that is not JSON. */
+  type?: string
 }
 const problem = (status: number, code: Schemas['ErrorCode'], errors?: Schemas['FieldError'][]): Answer => ({
   status,
@@ -286,16 +297,15 @@ function route(
   path: string,
   url: URL,
   input: Record<string, unknown>,
+  raw: string,
   signedIn: boolean,
 ): Answer | null {
   if (path === '/api/v1/auth/logout' && method === 'POST') return { status: 204 }
   if (!signedIn) return problem(401, 'unauthenticated')
   if (path === '/api/v1/me') return { status: 200, body: user }
   if (path === '/api/v1/inbox') return { status: 200, body: inbox() }
-  if (path === '/api/v1/projects') return { status: 200, body: page([project]) }
-  if (path === '/api/v1/workflows') return { status: 200, body: page([workflow]) }
-  if (path === `/api/v1/workflows/${workflow.id}`) return { status: 200, body: workflow }
-  if (path === '/api/v1/runners') return { status: 200, body: page([runner]) }
+  const adminAnswer = admin.route(method, path, url, input, raw)
+  if (adminAnswer) return adminAnswer
   if (path === '/api/v1/sessions') return { status: 200, body: page([]) }
   if (path === '/api/v1/scheduler') {
     return {
@@ -383,15 +393,17 @@ function route(
   return problem(404, 'not_found')
 }
 
-function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+function readBody(request: IncomingMessage): Promise<{ input: Record<string, unknown>; raw: string }> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = []
     request.on('data', (chunk: Buffer) => chunks.push(chunk))
     request.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8')
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>)
+        resolve({ input: JSON.parse(raw || '{}') as Record<string, unknown>, raw })
       } catch {
-        resolve({})
+        // A body that is not JSON, such as the YAML of an import.
+        resolve({ input: {}, raw })
       }
     })
   })
@@ -417,6 +429,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/__mock/reset' && method === 'POST') {
     state = fresh()
+    admin.reset()
     response.writeHead(204).end()
     return
   }
@@ -429,6 +442,12 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   const emit = /^\/__mock\/emit\/([a-z]+)$/.exec(url.pathname)
   if (emit && method === 'POST') {
     for (const stream of streams) stream.write(`event: ${emit[1]}\ndata: {"id":"${id(1)}"}\n\n`)
+    response.writeHead(204).end()
+    return
+  }
+  const bump = /^\/__mock\/bump-workflow\/([^/]+)$/.exec(url.pathname)
+  if (bump && method === 'POST') {
+    admin.bump(bump[1] ?? '')
     response.writeHead(204).end()
     return
   }
@@ -462,8 +481,8 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     request.on('close', () => streams.delete(response))
     return
   }
-  const input = method === 'GET' ? {} : await readBody(request)
-  const answer = route(method, url.pathname, url, input, signedIn)
+  const { input, raw } = method === 'GET' ? { input: {}, raw: '' } : await readBody(request)
+  const answer = route(method, url.pathname, url, input, raw, signedIn)
   if (!answer) {
     response.writeHead(404).end()
     return
@@ -473,9 +492,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   const isProblem = answer.status >= 400
   response.writeHead(answer.status, {
-    'Content-Type': isProblem ? 'application/problem+json' : 'application/json',
+    'Content-Type': isProblem ? 'application/problem+json' : (answer.type ?? 'application/json'),
   })
-  response.end(answer.body === undefined ? undefined : JSON.stringify(answer.body))
+  const text =
+    answer.body === undefined ? undefined : answer.type ? String(answer.body) : JSON.stringify(answer.body)
+  response.end(text)
 }
 
 createServer((request, response) => void handle(request, response)).listen(port, '127.0.0.1', () => {

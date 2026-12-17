@@ -1,0 +1,144 @@
+import { describe, expect, it } from 'vitest'
+import type { Schemas } from '@windkraft/api-client'
+import {
+  emptySlots,
+  profileBody,
+  projectBody,
+  runnerBody,
+  runnerValues,
+  settingsBody,
+  toggleRunner,
+  validateProfile,
+  validateProject,
+  validateRunner,
+  type ProjectValues,
+} from '../app/utils/admin-forms'
+
+const project: ProjectValues = {
+  name: ' shop-api ',
+  repository_url: 'git@github.com:example/shop-api.git',
+  default_branch: 'main',
+  workflow_id: 'w1',
+  runner_ids: [],
+}
+
+describe('validateProject', () => {
+  it('accepts a complete project', () => {
+    expect(validateProject(project)).toEqual({})
+  })
+
+  it.each([
+    'git@github.com:example/shop',
+    'https://github.com/example/shop-api.git',
+    'https://github.com/example/shop.api',
+  ])('accepts the repository %s', (url) => {
+    expect(validateProject({ ...project, repository_url: url }).repository_url).toBeUndefined()
+  })
+
+  it.each([
+    '',
+    'github.com/example/shop',
+    'https://gitlab.com/example/shop',
+    'git@github.com:example',
+    'https://github.com/a/b/c',
+  ])('refuses the repository %j', (url) => {
+    expect(validateProject({ ...project, repository_url: url }).repository_url).toBeDefined()
+  })
+
+  it('needs a name, a branch and a workflow', () => {
+    const errors = validateProject({ ...project, name: ' ', default_branch: '', workflow_id: '' })
+    expect(Object.keys(errors).sort()).toEqual(['default_branch', 'name', 'workflow_id'])
+  })
+
+  it('refuses a branch with characters the contract does not allow', () => {
+    expect(validateProject({ ...project, default_branch: 'my branch' }).default_branch).toBe(
+      'errors.field.invalid_format',
+    )
+  })
+
+  it('sends the trimmed values', () => {
+    expect(projectBody(project).name).toBe('shop-api')
+  })
+})
+
+describe('toggleRunner', () => {
+  it('chooses every runner with null', () => {
+    expect(toggleRunner(['a', 'b'], null)).toEqual([])
+  })
+
+  it('adds and removes a runner', () => {
+    expect(toggleRunner([], 'a')).toEqual(['a'])
+    expect(toggleRunner(['a', 'b'], 'a')).toEqual(['b'])
+  })
+})
+
+describe('profiles', () => {
+  const values = {
+    name: 'claude-opus',
+    agent_type: 'claude' as const,
+    model: 'opus',
+    arguments: ['--max-turns', ''],
+  }
+
+  it('accepts a profile and drops empty arguments', () => {
+    expect(validateProfile(values)).toEqual({})
+    expect(profileBody(values).arguments).toEqual(['--max-turns'])
+  })
+
+  it('refuses a name the contract does not allow', () => {
+    expect(validateProfile({ ...values, name: 'Claude Opus' }).name).toBe('errors.field.invalid_format')
+    expect(validateProfile({ ...values, name: '' }).name).toBe('errors.field.required')
+  })
+
+  it('limits the arguments', () => {
+    expect(validateProfile({ ...values, arguments: Array(21).fill('x') }).arguments).toBe(
+      'errors.field.too_long',
+    )
+    expect(validateProfile({ ...values, arguments: ['x'.repeat(201)] })['arguments[0]']).toBe(
+      'errors.field.too_long',
+    )
+  })
+})
+
+describe('runners', () => {
+  const values = { name: 'workstation', account: 'personal', enabled: true, slots: { claude: '2' } }
+
+  it('accepts a runner and sends the slots as numbers', () => {
+    expect(validateRunner(values)).toEqual({})
+    expect(runnerBody(values)).toEqual({
+      name: 'workstation',
+      account: 'personal',
+      enabled: true,
+      capacity: [{ agent_type: 'claude', slots: 2 }],
+    })
+  })
+
+  it('refuses an account label in capitals', () => {
+    expect(validateRunner({ ...values, account: 'Personal' }).account).toBe('errors.field.invalid_format')
+  })
+
+  it.each(['', '-1', '51', '1.5', 'many'])('refuses %j slots', (text) => {
+    expect(validateRunner({ ...values, slots: { claude: text } })['capacity.claude']).toBe(
+      'errors.field.out_of_range',
+    )
+  })
+
+  it('reads the slots of a runner back into the form', () => {
+    const runner = {
+      name: 'a',
+      account: 'b',
+      enabled: false,
+      capacity: [{ agent_type: 'claude', slots: 3 }],
+    } as Schemas['Runner']
+    expect(runnerValues(runner).slots).toEqual({ claude: '3' })
+    expect(emptySlots()).toEqual({ claude: '1' })
+  })
+})
+
+describe('settingsBody', () => {
+  it('turns an empty choice into null', () => {
+    expect(settingsBody({ tool: 'p1', prompt: '', skill: '' })).toEqual({
+      suggestion_projects: { tool: 'p1', prompt: null, skill: null },
+    })
+  })
+})
