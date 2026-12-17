@@ -51,15 +51,16 @@ type Comment struct {
 }
 
 type HumanRequest struct {
-	ID          uuid.UUID
-	TaskID      uuid.UUID
-	StepKey     string
-	Kind        string
-	Instruction *string
-	Outcomes    []string
-	AnsweredAt  *time.Time
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID               uuid.UUID
+	TaskID           uuid.UUID
+	StepKey          string
+	Kind             string
+	Instruction      *string
+	Outcomes         []string
+	AnsweredAt       *time.Time
+	AnsweredByUserID *uuid.UUID
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 type HumanRequestQuestion struct {
@@ -81,6 +82,16 @@ type LimitPause struct {
 	PausedUntil time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type LoginAttempt struct {
+	ID           uuid.UUID
+	StateHash    []byte
+	CodeVerifier string
+	ReturnTo     string
+	ExpiresAt    time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type Project struct {
@@ -202,6 +213,7 @@ type Task struct {
 	AttentionDetail    *string
 	RunnerID           *uuid.UUID
 	CreatedBy          string
+	CreatedByUserID    *uuid.UUID
 	ParentTaskID       *uuid.UUID
 	SuggestionTarget   *string
 	DeferredState      *string
@@ -219,6 +231,26 @@ type TaskStepCounter struct {
 	Failures  int32
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type User struct {
+	ID          uuid.UUID
+	GithubID    int64
+	GithubLogin string
+	Name        *string
+	AvatarUrl   string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type WebSession struct {
+	ID         uuid.UUID
+	TokenHash  []byte
+	UserID     uuid.UUID
+	LastSeenAt time.Time
+	ExpiresAt  time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type Workflow struct {

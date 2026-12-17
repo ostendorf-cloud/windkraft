@@ -21,6 +21,8 @@ CREATE TABLE tasks (
     attention_detail    text,
     runner_id           uuid        REFERENCES runners (id),
     created_by          text        NOT NULL CHECK (created_by IN ('user', 'agent')),
+    -- The person who created the task, when created_by is user.
+    created_by_user_id  uuid        REFERENCES users (id),
     parent_task_id      uuid        REFERENCES tasks (id),
     suggestion_target   text        CHECK (suggestion_target IN ('tool', 'prompt', 'skill')),
     -- What defer remembers, and activate restores.
@@ -33,6 +35,7 @@ CREATE TABLE tasks (
 
 CREATE INDEX tasks_project_id_idx ON tasks (project_id);
 CREATE INDEX tasks_runner_id_idx ON tasks (runner_id);
+CREATE INDEX tasks_created_by_user_id_idx ON tasks (created_by_user_id);
 CREATE INDEX tasks_parent_task_id_idx ON tasks (parent_task_id);
 CREATE INDEX tasks_state_idx ON tasks (state, updated_at DESC, id);
 
@@ -51,9 +54,8 @@ CREATE TABLE comments (
     id         uuid        PRIMARY KEY DEFAULT uuidv7(),
     task_id    uuid        NOT NULL REFERENCES tasks (id),
     kind       text        NOT NULL CHECK (kind IN ('comment', 'result', 'response', 'system')),
-    -- The person, for comment and response. The foreign key to the users
-    -- table follows with the sign-in.
-    user_id    uuid,
+    -- The person, for comment and response.
+    user_id    uuid        REFERENCES users (id),
     step_key   text,
     step_name  text,
     outcome    text,

@@ -31,11 +31,14 @@ CREATE TABLE human_requests (
     instruction text,
     outcomes    text[]      NOT NULL,
     answered_at timestamptz,
+    -- The person who answered.
+    answered_by_user_id uuid REFERENCES users (id),
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE INDEX human_requests_task_id_idx ON human_requests (task_id);
+CREATE INDEX human_requests_answered_by_user_id_idx ON human_requests (answered_by_user_id);
 CREATE UNIQUE INDEX human_requests_open_idx ON human_requests (task_id) WHERE answered_at IS NULL;
 
 CREATE TABLE human_request_questions (
@@ -52,10 +55,9 @@ CREATE TABLE human_request_questions (
     UNIQUE (request_id, position)
 );
 
--- The foreign key to the users table follows with the sign-in.
 CREATE TABLE push_subscriptions (
     id         uuid        PRIMARY KEY DEFAULT uuidv7(),
-    user_id    uuid,
+    user_id    uuid        REFERENCES users (id) ON DELETE CASCADE,
     endpoint   text        NOT NULL UNIQUE CHECK (endpoint LIKE 'https://%' AND char_length(endpoint) <= 2000),
     p256dh     text        NOT NULL CHECK (char_length(p256dh) <= 200),
     auth       text        NOT NULL CHECK (char_length(auth) <= 200),
