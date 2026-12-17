@@ -60,13 +60,22 @@ const priorityModel = computed({
 
 // The heading takes the focus when the task opens and when another one is selected.
 const heading = ref<HTMLElement | null>(null)
+// Only a new task moves the focus. A read that brings new data for the same task must not,
+// a person may be typing in a field.
+let focusedFor: string | null = null
 watch(
-  () => [props.taskId, task.value?.id],
+  [() => props.taskId, () => task.value?.id],
   async () => {
+    if (!task.value || focusedFor === props.taskId) return
+    focusedFor = props.taskId
     await nextTick()
     heading.value?.focus()
   },
   { immediate: true },
+)
+// The agent stopped and explains why. The explanation is the most important text of the task.
+const blocked = computed(
+  () => (task.value?.attention_reason as string | null | undefined) === 'agent_blocked',
 )
 </script>
 
@@ -190,7 +199,14 @@ watch(
         :current="task.step_key"
       />
 
-      <UiAlert v-if="task.attention_reason" variant="destructive" role="alert">
+      <UiAlert v-if="task.attention_reason && blocked" variant="destructive" role="alert">
+        <CircleAlert />
+        <UiAlertTitle>{{ label('task.attention', task.attention_reason) }}</UiAlertTitle>
+        <UiAlertDescription>
+          <MarkdownText v-if="task.attention_detail" :source="task.attention_detail" class="text-base" />
+        </UiAlertDescription>
+      </UiAlert>
+      <UiAlert v-else-if="task.attention_reason" variant="destructive" role="alert">
         <CircleAlert />
         <UiAlertTitle>{{ label('task.attention', task.attention_reason) }}</UiAlertTitle>
         <UiAlertDescription v-if="task.attention_detail">{{ task.attention_detail }}</UiAlertDescription>
