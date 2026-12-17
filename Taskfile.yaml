@@ -244,7 +244,35 @@ tasks:
   clean:
     desc: Remove build output
     cmds:
-      - rm -rf bin tmp apps/app/.output apps/app/.nuxt apps/app/test-results apps/app/playwright-report
+      - rm -rf bin dist tmp apps/app/.output apps/app/.nuxt apps/app/test-results apps/app/playwright-report
+
+  release:next:
+    desc: Show the next version and the changelog that the commits since the last tag demand. Writes nothing.
+    cmds:
+      - release-me next
+      - release-me changelog
+
+  release:image:
+    desc: Build one release image for amd64 and arm64. With PUBLISH=true push it, sign it and attach its SBOM. Needs RELEASE_TAG and REPO_OWNER.
+    vars:
+      IMAGE: '{{.IMAGE | default "api"}}'
+      PUBLISH: '{{.PUBLISH | default "false"}}'
+    cmds:
+      - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}image {{.IMAGE}}
+
+  release:runner:
+    desc: Build the runner archives and checksums into dist/. With PUBLISH=true sign them and attach them to the release. Needs RELEASE_TAG.
+    vars:
+      PUBLISH: '{{.PUBLISH | default "false"}}'
+    cmds:
+      - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}runner
+
+  release:chart:
+    desc: Package the chart into dist/. With PUBLISH=true push it as OCI and sign it. Needs RELEASE_TAG and REPO_OWNER.
+    vars:
+      PUBLISH: '{{.PUBLISH | default "false"}}'
+    cmds:
+      - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}chart
 
   install:helm-unittest:
     desc: Install the helm-unittest plugin at a pinned version into .task/helm-plugins, after a checksum check

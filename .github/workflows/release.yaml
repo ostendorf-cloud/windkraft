@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: Elastic-2.0
+#
+# release-me opens and updates the release pull request. The merge of that pull request is the
+# approval: this workflow then tags the commit and creates the release. After that it builds,
+# signs and publishes the two images, the runner binaries and the chart. Nobody runs a release by
+# hand.
+#
+# A manual run with a tag runs only the publish jobs for that existing tag, for example to repeat
+# a publish that failed. It works only on the default branch. A version that is already in the
+# registry is never overwritten: a repeat only signs an existing image again and refuses an
+# existing chart.
+#
+# Needs the variable APP_CLIENT_ID and the secret APP_PRIVATE_KEY of a GitHub App that is
+# installed on this repository with write access to contents, pull requests and issues.
+name: release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [labeled, unlabeled]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The existing release tag to publish, for example v1.2.3
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # A label event only counts on a release pull request of this repository. The list is the
+    # default of release-me.yaml, spelled out: a condition cannot read the configuration.
+    # A manual run skips this job.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.event.pull_request.head.ref, 'release-me/') &&
+      contains(
+        fromJSON('["release: pending", "release: tagged", "release: alpha", "release: beta", "release: rc"]'),
+        github.event.label.name
+      ))
+    outputs:
+      released: ${{ steps.release-me.outputs.released }}
+      tag: ${{ fromJSON(steps.release-me.outputs.components).main.tag }}
+    steps:
+      # The token is the credential of the checkout and of release-me, so it is minted first.
+      - name: Mint an app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          # A label event checks out the base branch, never the merge ref.
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.sha }}
+          fetch-depth: 0
+      - name: Open the release pull request, tag and release
+        id: release-me
+        uses: ostendorf-cloud/release-me/action@deda6fa9a590e500fa1502d5ff81817c5bca714a # v0.6.0
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+
+  images:
+    needs: release
+    # The release job is skipped on a manual run, so the condition does not wait for it.
+    # A manual run publishes only when it was started on the default branch.
+    if: >-
+      !cancelled() &&
+      (needs.release.outputs.released == 'true' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, app]
+    env:
+      RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
+      REPO_OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python task cosign syft
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: task release:image IMAGE=${{ matrix.image }} PUBLISH=true
+
+  runner:
+    needs: release
+    if: >-
+      !cancelled() &&
+      (needs.release.outputs.released == 'true' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # The binaries go to the release, so the job writes contents.
+      contents: write
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python task go cosign
+      - run: task release:runner PUBLISH=true
+
+  chart:
+    # The chart comes after the images it points at.
+    needs: [release, images]
+    if: >-
+      !cancelled() && needs.images.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
+      REPO_OWNER: ${{ github.repository_owner }}
+      REGISTRY_ACTOR: ${{ github.actor }}
+      REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python task helm cosign
+      - run: task release:chart PUBLISH=true
