@@ -99,7 +99,8 @@
       "stopped": "A person stopped the run.",
       "runner_lost": "The runner of the task was lost.",
       "check_timeout": "A check ran into its timeout.",
-      "check_error": "A check could not run."
+      "check_error": "A check could not run.",
+      "agent_blocked": "The agent cannot go on. A person must act."
     },
     "comment": {
       "title": "Comments",

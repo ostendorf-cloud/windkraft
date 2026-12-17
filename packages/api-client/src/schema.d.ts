@@ -999,7 +999,7 @@ export interface components {
          * @example unknown_step
          * @enum {string}
          */
-        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_agent_profile" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use";
+        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_agent_profile" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project";
         User: {
             /** Format: uuid */
             id: string;
@@ -1110,7 +1110,10 @@ export interface components {
         CheckAction: "wait_for_ci" | "merge_pull_request" | "wait_for_merge";
         /** @description Where a task goes when a step ends with this outcome. */
         Outcome: {
-            /** @example changes_requested */
+            /**
+             * @description The key of the outcome. An agent step cannot define `blocked`, it is reserved.
+             * @example changes_requested
+             */
             key: string;
             /**
              * @description The key of a step, `next` for the step after this one, `done` or `canceled`.
@@ -1304,7 +1307,7 @@ export interface components {
          * @description Why a task is in `needs_attention`.
          * @enum {string}
          */
-        AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error";
+        AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error" | "agent_blocked";
         /**
          * @description `user`: a person. `agent`: an agent step of another task, through
          *     `new_tasks` or `suggestions`. Connectors to other systems follow.
