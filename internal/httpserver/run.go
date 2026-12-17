@@ -60,10 +60,11 @@ func Listen(ctx context.Context, s *http.Server) (Service, error) {
 }
 
 // Run serves every service until ctx ends or one of them fails. Then it marks
-// the shutdown in lc, stops accepting, waits for running requests up to the
+// the shutdown in lc, so readiness fails and streams end, waits for the drain
+// delay so a load balancer notices, stops accepting, waits for running requests up to the
 // deadline and returns. The base context of the requests ends after the
 // deadline. A clean stop returns nil.
-func Run(ctx context.Context, logger *slog.Logger, deadline time.Duration, lc *Lifecycle, services ...Service) error {
+func Run(ctx context.Context, logger *slog.Logger, deadline, drain time.Duration, lc *Lifecycle, services ...Service) error {
 	baseCtx, cancelBase := context.WithCancel(context.WithValue(context.WithoutCancel(ctx), keyLifecycle, lc))
 	defer cancelBase()
 
@@ -88,6 +89,14 @@ func Run(ctx context.Context, logger *slog.Logger, deadline time.Duration, lc *L
 	case runErr = <-failed:
 	}
 	lc.Begin()
+	if drain > 0 {
+		logger.InfoContext(ctx, "draining", "delay", drain.String())
+		select {
+		case <-time.After(drain):
+		case err := <-failed:
+			runErr = errors.Join(runErr, err)
+		}
+	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deadline)
 	defer cancel()

@@ -115,7 +115,7 @@ func TestRunFinishesRunningRequestsAfterTheSignal(t *testing.T) {
 	t.Parallel()
 
 	started, release := make(chan struct{}), make(chan struct{})
-	streamEnded := make(chan struct{})
+	streamStarted, streamEnded := make(chan struct{}), make(chan struct{})
 	mux := http.NewServeMux()
 	mux.HandleFunc("/slow", func(w http.ResponseWriter, _ *http.Request) {
 		close(started)
@@ -124,6 +124,7 @@ func TestRunFinishesRunningRequestsAfterTheSignal(t *testing.T) {
 	})
 	// A stream ends as soon as the shutdown begins.
 	mux.HandleFunc("/stream", func(_ http.ResponseWriter, r *http.Request) {
+		close(streamStarted)
 		<-httpserver.ShuttingDown(r.Context())
 		close(streamEnded)
 	})
@@ -138,7 +139,7 @@ func TestRunFinishesRunningRequestsAfterTheSignal(t *testing.T) {
 	defer cancel()
 	lc := httpserver.NewLifecycle()
 	runDone := make(chan error, 1)
-	go func() { runDone <- httpserver.Run(ctx, nopLogger(), 5*time.Second, lc, svc) }()
+	go func() { runDone <- httpserver.Run(ctx, nopLogger(), 5*time.Second, 0, lc, svc) }()
 
 	get := func(path string) <-chan int {
 		out := make(chan int, 1)
@@ -157,6 +158,7 @@ func TestRunFinishesRunningRequestsAfterTheSignal(t *testing.T) {
 	slow := get("/slow")
 	stream := get("/stream")
 	recv(t, started, "the slow request to start")
+	recv(t, streamStarted, "the stream request to start")
 
 	cancel() // The signal: stop accepting, tell the streams, finish the running request.
 	recv(t, lc.Done(), "the shutdown to begin")
@@ -184,5 +186,42 @@ func TestListenReportsAnError(t *testing.T) {
 
 	if _, err := httpserver.Listen(t.Context(), httpserver.NewServer("not-an-address", http.NotFoundHandler())); err == nil {
 		t.Error("Listen succeeded with a bad address")
+	}
+}
+
+func TestRunKeepsListeningDuringTheDrainDelay(t *testing.T) {
+	t.Parallel()
+
+	lc := httpserver.NewLifecycle()
+	h, _, _ := newTestHandler(t, func(o *httpserver.Options) { o.Lifecycle = lc })
+	svc, err := httpserver.Listen(t.Context(), httpserver.NewServer("127.0.0.1:0", h))
+	if err != nil {
+		t.Fatalf("Listen: %v", err)
+	}
+	base := "http://" + svc.Listener.Addr().String()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	runDone := make(chan error, 1)
+	go func() { runDone <- httpserver.Run(ctx, nopLogger(), 5*time.Second, 400*time.Millisecond, lc, svc) }()
+
+	cancel()
+	recv(t, lc.Done(), "the shutdown to begin")
+	// The listener is still open for the drain delay, and readiness fails.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/readyz", nil)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	req.Host = testHost
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("readyz during the drain: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("readyz during the drain = %d, want 503", resp.StatusCode)
+	}
+	if err := recv(t, runDone, "Run to return"); err != nil {
+		t.Errorf("Run = %v", err)
 	}
 }

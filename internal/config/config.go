@@ -13,9 +13,13 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
+
+// MaxDrainDelay is the longest drain delay the server accepts.
+const MaxDrainDelay = 60 * time.Second
 
 // Prefix is the prefix of every environment variable of the server.
 const Prefix = "WINDKRAFT_"
@@ -53,6 +57,9 @@ type Config struct {
 	AllowedHosts []string
 	// LogLevel is the minimum level of the log.
 	LogLevel slog.Level
+	// ShutdownDrainDelay is how long the server waits between failing
+	// readiness and closing the listener.
+	ShutdownDrainDelay time.Duration
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -92,6 +99,12 @@ func Load(lookup Lookup) (Config, error) {
 		r.fail("ALLOWED_HOSTS", err)
 	}
 	cfg.AllowedHosts = hosts
+
+	drain, err := time.ParseDuration(r.value("SHUTDOWN_DRAIN_DELAY", "0s"))
+	if err != nil || drain < 0 || drain > MaxDrainDelay {
+		r.fail("SHUTDOWN_DRAIN_DELAY", fmt.Errorf("must be a duration like 5s between 0s and %s", MaxDrainDelay))
+	}
+	cfg.ShutdownDrainDelay = drain
 
 	if err := cfg.LogLevel.UnmarshalText([]byte(r.value("LOG_LEVEL", "info"))); err != nil {
 		r.fail("LOG_LEVEL", errors.New("must be debug, info, warn or error"))

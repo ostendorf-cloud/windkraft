@@ -256,3 +256,23 @@ func TestConfigAsJSONHidesSecret(t *testing.T) {
 		t.Errorf("config JSON = %s", out)
 	}
 }
+
+func TestShutdownDrainDelay(t *testing.T) {
+	t.Parallel()
+
+	got, err := config.Load(lookup(validEnv()))
+	if err != nil || got.ShutdownDrainDelay != 0 {
+		t.Fatalf("default = %v, %v", got.ShutdownDrainDelay, err)
+	}
+	env := validEnv()
+	env["WINDKRAFT_SHUTDOWN_DRAIN_DELAY"] = "10s"
+	if got, err := config.Load(lookup(env)); err != nil || got.ShutdownDrainDelay.Seconds() != 10 {
+		t.Errorf("10s = %v, %v", got.ShutdownDrainDelay, err)
+	}
+	for _, bad := range []string{"-1s", "soon", "10m"} {
+		env["WINDKRAFT_SHUTDOWN_DRAIN_DELAY"] = bad
+		if _, err := config.Load(lookup(env)); err == nil || !strings.Contains(err.Error(), "SHUTDOWN_DRAIN_DELAY") {
+			t.Errorf("%q: error = %v", bad, err)
+		}
+	}
+}

@@ -121,7 +121,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 		return err
 	}
 
-	err = httpserver.Run(ctx, logger, httpserver.ShutdownTimeout, lifecycle, api, metricsServer)
+	err = httpserver.Run(ctx, logger, httpserver.ShutdownTimeout, cfg.ShutdownDrainDelay, lifecycle, api, metricsServer)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("run servers: %w", err)
 	}
