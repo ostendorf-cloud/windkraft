@@ -53,24 +53,31 @@ func callCount(dir string) int {
 	return strings.Count(string(data), "\n")
 }
 
-// waitIdle returns when gh has not been called for a while: the check ended.
-func waitIdle(t *testing.T, dir string) {
+// checkEnds collects the ends of check jobs, to wait for them without a pause.
+type checkEnds struct{ ch chan checkEnd }
+
+type checkEnd struct {
+	id       uuid.UUID
+	answered bool
+}
+
+func newCheckEnds() *checkEnds { return &checkEnds{ch: make(chan checkEnd, 16)} }
+
+func (c *checkEnds) hook(id uuid.UUID, answered bool) { c.ch <- checkEnd{id, answered} }
+
+func (c *checkEnds) wait(t *testing.T, id uuid.UUID) checkEnd {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	last, stable := -1, 0
-	for time.Now().Before(deadline) {
-		n := callCount(dir)
-		if n == last {
-			stable++
-		} else {
-			last, stable = n, 0
+	timeout := time.After(20 * time.Second)
+	for {
+		select {
+		case e := <-c.ch:
+			if e.id == id {
+				return e
+			}
+		case <-timeout:
+			t.Fatal("the check job did not end")
 		}
-		if stable >= 5 {
-			return
-		}
-		time.Sleep(40 * time.Millisecond)
 	}
-	t.Fatal("gh is still called")
 }
 
 func (s *server) waitCheck(id uuid.UUID) wire.CheckFinished {
@@ -115,7 +122,8 @@ func TestCheckRefusesForeignPullRequest(t *testing.T) {
 }
 
 func TestCheckSurvivesReconnectAndIsListedInTheHello(t *testing.T) {
-	g := newRig(t)
+	ends := newCheckEnds()
+	g := newRig(t, func(o *runner.Options) { o.CheckEnded = ends.hook })
 	dir := testutil.FakeGH(t, prState("OPEN"), true)
 	g.start()
 	check := newCheck(gen.WaitForMerge, "https://github.com/example/shop/pull/5")
@@ -130,7 +138,7 @@ func TestCheckSurvivesReconnectAndIsListedInTheHello(t *testing.T) {
 	g.srv.dropCurrent()
 	g.srv.waitConns(n + 1)
 	testutil.WriteGHScript(t, dir, prState("MERGED"))
-	waitIdle(t, dir)
+	ends.wait(t, check.CheckID) // the check ended while nobody listened
 	g.srv.mu.Lock()
 	g.srv.closeCode = 0
 	g.srv.mu.Unlock()
@@ -153,16 +161,17 @@ func TestCheckSurvivesReconnectAndIsListedInTheHello(t *testing.T) {
 }
 
 func TestCheckCancelEndsTheCheckWithoutAnAnswer(t *testing.T) {
-	g := newRig(t)
+	ends := newCheckEnds()
+	g := newRig(t, func(o *runner.Options) { o.CheckEnded = ends.hook })
 	dir := testutil.FakeGH(t, prState("OPEN"), true)
 	g.start()
 	check := newCheck(gen.WaitForMerge, "https://github.com/example/shop/pull/5")
 	g.srv.send(check)
 	g.srv.waitFor("gh to be called", func() bool { _, err := readFile(dir + "/calls.log"); return err == nil })
 	g.srv.send(wire.CheckCancel{Type: wire.TypeCheckCancel, CheckID: check.CheckID})
-	time.Sleep(200 * time.Millisecond)
-	testutil.WriteGHScript(t, dir, prState("MERGED"))
-	time.Sleep(300 * time.Millisecond)
+	if end := ends.wait(t, check.CheckID); end.answered {
+		t.Fatal("a canceled check answered")
+	}
 	g.srv.mu.Lock()
 	defer g.srv.mu.Unlock()
 	if len(g.srv.checkFinished) != 0 {
@@ -183,20 +192,24 @@ func TestCheckTimeout(t *testing.T) {
 }
 
 func TestDuplicateCheckRunsOnce(t *testing.T) {
-	g := newRig(t)
+	ends := newCheckEnds()
+	g := newRig(t, func(o *runner.Options) { o.CheckEnded = ends.hook })
 	dir := testutil.FakeGH(t, prState("OPEN"), true)
 	g.start()
 	check := newCheck(gen.WaitForMerge, "https://github.com/example/shop/pull/5")
 	g.srv.send(check)
-	g.srv.send(check)
-	time.Sleep(300 * time.Millisecond)
+	g.srv.send(check) // the runner reads frames in order: the second one meets a living job
 	testutil.WriteGHScript(t, dir, prState("MERGED"))
 	g.srv.waitCheck(check.CheckID)
-	time.Sleep(200 * time.Millisecond)
+	ends.wait(t, check.CheckID)
+	// A marker check ends after the first one: a duplicate job would have answered by now.
+	marker := newCheck(gen.WaitForMerge, "https://github.com/example/shop/pull/5")
+	g.srv.send(marker)
+	g.srv.waitCheck(marker.CheckID)
 	g.srv.mu.Lock()
 	defer g.srv.mu.Unlock()
-	if len(g.srv.checkFinished) != 1 {
-		t.Fatalf("answered %d times", len(g.srv.checkFinished))
+	if len(g.srv.checkFinished) != 2 {
+		t.Fatalf("answered %d times, want the check and the marker", len(g.srv.checkFinished))
 	}
 }
 

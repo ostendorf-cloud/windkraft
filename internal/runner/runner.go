@@ -73,6 +73,8 @@ type Options struct {
 	QuietLimit time.Duration
 	// BackoffMin and BackoffMax bound the pause between two connection attempts. Default 1 s and 60 s.
 	BackoffMin, BackoffMax time.Duration
+	// CheckEnded is called when a check job ends, with whether it answered. It is a hook for tests and may be nil.
+	CheckEnded func(id uuid.UUID, answered bool)
 	// Now returns the current time. Default time.Now.
 	Now func() time.Time
 }
@@ -668,6 +670,9 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 		r.mu.Lock()
 		delete(r.checkJobs, f.CheckID)
 		r.mu.Unlock()
+		if r.o.CheckEnded != nil {
+			r.o.CheckEnded(f.CheckID, err == nil)
+		}
 	}()
 }
 
