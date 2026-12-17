@@ -8,7 +8,7 @@ useFocusMainHeading()
 // The key `c` opens "New task", except while a person types or a dialog is open.
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== createTaskKey || event.metaKey || event.ctrlKey || event.altKey) return
-  if (isTyping(event.target) || document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+  if (isTyping(event.target) || isOverlayOpen()) return
   event.preventDefault()
   createTask.show()
 }

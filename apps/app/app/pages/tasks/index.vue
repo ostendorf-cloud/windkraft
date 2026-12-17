@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { Plus } from '@lucide/vue'
 import { priorities, taskStates } from '@windkraft/api-client'
 
 const { t } = useI18n()
-const createTask = useCreateTask()
 useHead({ title: () => t('nav.tasks') })
 
 const { state, priority, project, filters } = useTaskFilters()
@@ -56,18 +54,10 @@ const projectModel = bind(project)
         <FilterSelect v-model="stateModel" :label="t('filters.state')" :options="stateOptions" />
         <FilterSelect v-model="priorityModel" :label="t('filters.priority')" :options="priorityOptions" />
         <FilterSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
-        <UiButton @click="createTask.show()">
-          <Plus />
-          {{ t('task.create.button') }}
-          <UiKbd aria-hidden="true">{{ createTaskKey.toUpperCase() }}</UiKbd>
-          <span class="sr-only">{{ t('task.create.shortcut', { key: createTaskKey.toUpperCase() }) }}</span>
-        </UiButton>
+        <NewTaskButton />
       </template>
       <template #empty-action>
-        <UiButton @click="createTask.show()">
-          <Plus />
-          {{ t('task.create.button') }}
-        </UiButton>
+        <NewTaskButton />
       </template>
       <ul class="flex flex-col gap-2">
         <li v-for="task in items" :key="task.id">

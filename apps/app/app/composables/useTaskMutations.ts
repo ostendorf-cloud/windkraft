@@ -20,6 +20,8 @@ export function useTaskMutations() {
     for (const root of ['tasks', 'task', 'inbox', 'board']) void cache.invalidateQueries({ key: [root] })
   }
 
+  const priorityChanges = createOptimisticTracker<Schemas['Priority'] | undefined>()
+
   const create = useMutation({
     mutation: async (input: Schemas['TaskCreate']) => body(await $api.POST('/tasks', { body: input })),
     onSettled: refresh,
@@ -46,14 +48,22 @@ export function useTaskMutations() {
       ),
     onMutate(input) {
       const key = ['task', input.id]
-      const before = cache.getQueryData<Schemas['Task']>(key)
-      if (before) cache.setQueryData(key, { ...before, priority: input.priority })
-      return { before }
+      // A read that is on its way would bring back the old value over the new one.
+      cache.cancelQueries({ key })
+      const current = cache.getQueryData<Schemas['Task']>(key)
+      const change = priorityChanges.begin(input.id, current?.priority)
+      if (current) cache.setQueryData(key, { ...current, priority: input.priority })
+      return { change }
     },
     onError(_error, input, context) {
-      if (context?.before) cache.setQueryData(['task', input.id], context.before)
+      const original = context?.change !== undefined ? priorityChanges.fail(input.id, context.change) : null
+      const current = cache.getQueryData<Schemas['Task']>(['task', input.id])
+      if (original && current) cache.setQueryData(['task', input.id], { ...current, priority: original })
     },
-    onSettled: refresh,
+    onSettled(_data, _error, input) {
+      priorityChanges.settle(input.id)
+      refresh()
+    },
   })
 
   type Plain = 'defer' | 'activate' | 'retry' | 'cancel'

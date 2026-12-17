@@ -41,6 +41,9 @@ function inline(tokens: Token[] | undefined): VNodeChild[] {
       }
       case 'image':
         return (token as Tokens.Image).text
+      case 'escape':
+        // A backslash escape such as `\\*` shows the character, not the backslash.
+        return (token as Tokens.Escape).text
       case 'text': {
         const text = token as Tokens.Text
         return text.tokens ? inline(text.tokens) : text.text
@@ -79,15 +82,64 @@ function block(tokens: Token[]): VNodeChild[] {
         return h('hr')
       case 'list': {
         const list = token as Tokens.List
-        const items = list.items.map((item) => h('li', block(item.tokens)))
-        return list.ordered
-          ? h('ol', { class: 'list-decimal pl-6' }, items)
-          : h('ul', { class: 'list-disc pl-6' }, items)
+        const items = list.items.map((item) => listItem(item))
+        const tasks = list.items.some((item) => item.task)
+        if (list.ordered) return h('ol', { class: 'list-decimal pl-6' }, items)
+        return h('ul', { class: tasks ? 'flex flex-col gap-1' : 'list-disc pl-6' }, items)
       }
+      case 'table':
+        return table(token as Tokens.Table)
       default:
         return h('p', (token as { raw: string }).raw)
     }
   })
+}
+
+let itemCounter = 0
+
+// A task list item is a disabled checkbox with its text. The text names the checkbox.
+function listItem(item: Tokens.ListItem): VNode {
+  const content = block(item.tokens.filter((token) => token.type !== 'checkbox'))
+  if (!item.task) return h('li', content)
+  itemCounter += 1
+  const id = `markdown-task-${itemCounter}`
+  return h('li', { class: 'flex items-start gap-2' }, [
+    h('input', {
+      type: 'checkbox',
+      disabled: true,
+      checked: item.checked === true,
+      'aria-labelledby': id,
+      class: 'mt-1',
+    }),
+    h('div', { id }, content),
+  ])
+}
+
+const alignClass = { left: 'text-left', center: 'text-center', right: 'text-right' } as const
+
+// A table scrolls inside its own box, so that the page does not scroll sideways.
+function table(token: Tokens.Table): VNode {
+  const cell = (tag: 'th' | 'td', item: Tokens.TableCell) =>
+    h(tag, { class: `border px-2 py-1 ${item.align ? alignClass[item.align] : ''}` }, inline(item.tokens))
+  return h('div', { class: 'overflow-x-auto' }, [
+    h('table', { class: 'w-full border-collapse text-sm' }, [
+      h('thead', [
+        h(
+          'tr',
+          token.header.map((item) => cell('th', item)),
+        ),
+      ]),
+      h(
+        'tbody',
+        token.rows.map((row) =>
+          h(
+            'tr',
+            row.map((item) => cell('td', item)),
+          ),
+        ),
+      ),
+    ]),
+  ])
 }
 
 /** The elements of a Markdown text. Headings are bold paragraphs, so they never break the heading order. */
