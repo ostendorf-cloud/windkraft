@@ -52,4 +52,4 @@ When a workflow is replaced, or a project switches its workflow, every active ta
 
 ## Events
 
-`GET /api/v1/events` is a stream of server-sent events behind the session check. The event name is one of `task`, `comment`, `session`, `run`, `runner`, `scheduler`, `inbox`, `workflow` and `project`, and the data is `{"id", "task_id", "project_id"}`. A comment line `: keep-alive` goes out every 20 seconds. A client that is too slow loses events and gets one `resync` event: it reads everything again. The stream ends when the server shuts down.
+`GET /api/v1/events` is a stream of server-sent events behind the session check. The event name is one of `task`, `comment`, `session`, `run`, `runner`, `scheduler`, `inbox`, `workflow` and `project`, and the data is `{"id", "task_id", "project_id"}`. A comment line `: keep-alive` goes out every 20 seconds. A client that is too slow loses events and gets one `resync` event: it reads everything again. A write that takes longer than 10 seconds closes the stream. One user can hold 20 streams at once; another one is refused with `rate_limited`. The stream ends when the server shuts down.
