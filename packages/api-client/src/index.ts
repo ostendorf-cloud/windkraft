@@ -50,6 +50,12 @@ export function toApiError(status: number, body: unknown): ApiError {
  * settings. The client sends the session cookie and throws an `ApiError` for
  * every answer that is not successful.
  */
+function trimSlashes(value: string): string {
+  let end = value.length
+  while (end > 0 && value[end - 1] === '/') end -= 1
+  return value.slice(0, end)
+}
+
 export interface ClientOptions {
   /** Replaces the global `fetch`, for tests. */
   fetch?: typeof fetch
@@ -59,7 +65,7 @@ export interface ClientOptions {
 
 export function createApiClient(apiUrl: string, options: ClientOptions = {}) {
   const client = createClient<paths>({
-    baseUrl: `${apiUrl.replace(/\/+$/, '')}/api/v1`,
+    baseUrl: `${trimSlashes(apiUrl)}/api/v1`,
     credentials: 'include',
     ...(options.fetch ? { fetch: options.fetch } : {}),
   })
