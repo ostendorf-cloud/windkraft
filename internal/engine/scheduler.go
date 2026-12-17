@@ -293,7 +293,7 @@ func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
 // margin ends as timed out.
 func (t *tick) deadlines(ctx context.Context, q *sqlcgen.Queries) error {
 	var errs []error
-	runs, err := q.ListStaleStartingRuns(ctx, sqlcgen.ListStaleStartingRunsParams{Before: t.now.Add(-StartingTimeout), PageSize: batch})
+	runs, err := q.ListStaleStartingRuns(ctx, sqlcgen.ListStaleStartingRunsParams{TimeoutSeconds: int32(StartingTimeout / time.Second), PageSize: batch})
 	if err != nil {
 		return fmt.Errorf("list stale runs: %w", err)
 	}
@@ -302,7 +302,7 @@ func (t *tick) deadlines(ctx context.Context, q *sqlcgen.Queries) error {
 			errs = append(errs, err)
 		}
 	}
-	checks, err := q.ListOverdueChecks(ctx, sqlcgen.ListOverdueChecksParams{MarginSeconds: int32(CheckMargin / time.Second), Now: t.now, PageSize: batch})
+	checks, err := q.ListOverdueChecks(ctx, sqlcgen.ListOverdueChecksParams{MarginSeconds: int32(CheckMargin / time.Second), PageSize: batch})
 	if err != nil {
 		return errors.Join(append(errs, fmt.Errorf("list overdue checks: %w", err))...)
 	}

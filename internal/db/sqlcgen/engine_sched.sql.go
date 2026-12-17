@@ -554,18 +554,17 @@ func (q *Queries) ListNewTaskIDs(ctx context.Context, pageSize int32) ([]uuid.UU
 
 const listOverdueChecks = `-- name: ListOverdueChecks :many
 SELECT id FROM checks
-WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => $1::int) < $2::timestamptz
-LIMIT $3::int
+WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => $1::int) < now()
+LIMIT $2::int
 `
 
 type ListOverdueChecksParams struct {
 	MarginSeconds int32
-	Now           time.Time
 	PageSize      int32
 }
 
 func (q *Queries) ListOverdueChecks(ctx context.Context, arg ListOverdueChecksParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listOverdueChecks, arg.MarginSeconds, arg.Now, arg.PageSize)
+	rows, err := q.db.Query(ctx, listOverdueChecks, arg.MarginSeconds, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -805,17 +804,18 @@ func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersFo
 
 const listStaleStartingRuns = `-- name: ListStaleStartingRuns :many
 SELECT id FROM runs
-WHERE state = 'starting' AND created_at < $1::timestamptz
+WHERE state = 'starting' AND created_at < now() - make_interval(secs => $1::int)
 LIMIT $2::int
 `
 
 type ListStaleStartingRunsParams struct {
-	Before   time.Time
-	PageSize int32
+	TimeoutSeconds int32
+	PageSize       int32
 }
 
+// The age counts on the clock of the database, the clock the rows were made with.
 func (q *Queries) ListStaleStartingRuns(ctx context.Context, arg ListStaleStartingRunsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listStaleStartingRuns, arg.Before, arg.PageSize)
+	rows, err := q.db.Query(ctx, listStaleStartingRuns, arg.TimeoutSeconds, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}

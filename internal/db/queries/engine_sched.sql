@@ -32,13 +32,14 @@ ORDER BY priority_rank, not_ran, created_at, id
 LIMIT @page_size::int;
 
 -- name: ListStaleStartingRuns :many
+-- The age counts on the clock of the database, the clock the rows were made with.
 SELECT id FROM runs
-WHERE state = 'starting' AND created_at < @before::timestamptz
+WHERE state = 'starting' AND created_at < now() - make_interval(secs => @timeout_seconds::int)
 LIMIT @page_size::int;
 
 -- name: ListOverdueChecks :many
 SELECT id FROM checks
-WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => @margin_seconds::int) < @now::timestamptz
+WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => @margin_seconds::int) < now()
 LIMIT @page_size::int;
 
 -- name: EndSessionOfRunIfUnstarted :exec

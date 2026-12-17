@@ -164,7 +164,8 @@ func TestDeadlinesOfRunsAndChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := e.hub.lastStart(t).RunID
-	e.clock.Advance(engine.StartingTimeout + time.Minute)
+	// The run was made now: the deadline counts on the clock of the database.
+	e.exec("UPDATE runs SET created_at = now() - make_interval(secs => $1::int)", int32((engine.StartingTimeout + time.Minute)/time.Second))
 	if err := e.svc.Tick(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -184,14 +185,13 @@ func TestDeadlinesOfRunsAndChecks(t *testing.T) {
 	if len(e.hub.checks) != 1 {
 		t.Fatalf("checks = %d", len(e.hub.checks))
 	}
-	// The check was made now: the database and the clock of the test differ.
-	e.exec("UPDATE checks SET created_at = $1", e.clock.Now())
-	e.clock.Advance(10*time.Minute + engine.CheckMargin - time.Second)
+	// The deadline counts on the clock of the database: make the check older.
+	e.exec("UPDATE checks SET created_at = now() - make_interval(secs => $1::int)", int32((10*time.Minute+engine.CheckMargin-time.Second)/time.Second))
 	e.tick()
 	if st, status := e.state(task.Id); st != "active" || status != "checking" {
 		t.Fatalf("before the deadline: %s/%s: %+v", st, status, e.getTask(task.Id))
 	}
-	e.clock.Advance(2 * time.Second)
+	e.exec("UPDATE checks SET created_at = created_at - interval '2 seconds'")
 	e.tick()
 	got := e.getTask(task.Id)
 	if got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("check_timeout") {
