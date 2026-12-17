@@ -20,11 +20,24 @@ There is one session per task and step. The first run starts it, later runs resu
 
 ## Results
 
-A result of a run or a check is accepted once. A result that does not match the current run or check of the task changes nothing and is acknowledged. A run that ended with an exit code other than 0, with a timeout, with an error of the runner, without a result file or with a result that does not fit the schema is a failed run with the failure `exit_code`, `timeout`, `runner_error`, `no_result` or `invalid_result`. The first one repeats, the second needs attention.
+A result of a run or a check is accepted once. A result that holds a NUL character or two questions with one id is invalid. A `blocked` result needs only its comment. A result in a finished frame counts whatever the exit code and the error of the runner say. If the database refuses a result, the run ends as failed with `invalid_result` and the frame is still acknowledged. A result that does not match the current run or check of the task changes nothing and is acknowledged. A run that ended with an exit code other than 0, with a timeout, with an error of the runner, without a result file or with a result that does not fit the schema is a failed run with the failure `exit_code`, `timeout`, `runner_error`, `no_result` or `invalid_result`. The first one repeats, the second needs attention.
 
 A usage limit pauses the account of the runner for the agent type until the time the agent named, or for one hour. It is not a failure and the run repeats after the pause.
 
 The result of an agent can carry `new_tasks` and `suggestions`. A step with `skip_for_user_tasks` is a triage step: it creates no work, and a comment notes what was ignored. Suggestions become tasks in the project of the settings that matches the target, and a note on the task when the settings name no project.
+
+## Deadlines and limits
+
+- A run that stays in `starting` for 5 minutes is lost and counts as a failed run.
+- A check ends as timed out when its timeout and a margin of 2 minutes passed since its creation. The task then needs attention with `check_timeout`.
+- The absence of a runner counts from the later of its last sight and the start of the server process, so a long outage of the server loses no run on the first pass.
+- A usage limit pause lasts at most 7 days, and a later, shorter pause never shortens a longer one. Resuming the scheduler clears the pauses that have ended and no other.
+- A disabled runner finishes its running runs and takes no new run and no new check. A task bound to it that has no live run needs attention with `runner_lost`.
+- A step whose agent profile does not exist moves the task to `needs_attention` with `step_missing` and the profile name as detail.
+- Only one pass runs at a time, also across server processes (an advisory lock of the database).
+- The waiting list is read in pages, so tasks that cannot be placed now do not hide the ones behind them.
+- A start frame that could not be sent undoes the binding it made, so the next pass may choose another runner.
+- Resume is true only when an earlier run of the session started on the runner.
 
 ## A runner that connects
 
