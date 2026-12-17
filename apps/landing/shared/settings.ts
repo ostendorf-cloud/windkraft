@@ -10,8 +10,6 @@ export interface Settings {
   siteUrl: string
   /** The documentation site. The buttons and the links to the pages of the documentation use it. */
   docsUrl: string
-  /** The web app. */
-  appUrl: string
   /** The source repository. */
   repositoryUrl: string
 }
@@ -19,7 +17,6 @@ export interface Settings {
 const defaults: Settings = {
   siteUrl: 'https://windkraft.dev',
   docsUrl: 'https://docs.windkraft.dev',
-  appUrl: 'https://app.windkraft.dev',
   repositoryUrl: 'https://github.com/ostendorf-cloud/windkraft',
 }
 
@@ -27,7 +24,6 @@ const defaults: Settings = {
 export const variables: Record<keyof Settings, string> = {
   siteUrl: 'WINDKRAFT_LANDING_URL',
   docsUrl: 'WINDKRAFT_DOCS_URL',
-  appUrl: 'WINDKRAFT_WEBAPP_URL',
   repositoryUrl: 'WINDKRAFT_REPOSITORY_URL',
 }
 

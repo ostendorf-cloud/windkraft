@@ -177,7 +177,6 @@ services:
         # The addresses on the page are build-time settings. Locally they name the published ports.
         LANDING_URL: http://localhost:${LANDING_PORT:-3200}
         DOCS_URL: http://localhost:${DOCS_PORT:-3100}
-        WEBAPP_URL: http://localhost:${APP_PORT:-3000}
     environment:
       WINDKRAFT_APP_LISTEN_ADDR: ":3000"
       WINDKRAFT_APP_LOG_LEVEL: info

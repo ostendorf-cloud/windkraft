@@ -55,7 +55,7 @@
     },
     "triage": {
       "title": "Triage und Vorschläge",
-      "text": "Eine Aufgabe, die ein Agent angelegt hat, beurteilt zuerst ein Agent, und du gibst sie frei, bevor sie läuft. Agenten können Verbesserungen vorschlagen, und jeder Vorschlag wird zu einer Aufgabe in einem Projekt deiner Wahl."
+      "text": "Im Standard-Workflow beurteilt zuerst ein Agent eine Aufgabe, die ein Agent angelegt hat, und du gibst sie frei, bevor sie läuft. Agenten können Verbesserungen vorschlagen, und jeder Vorschlag wird zu einer Aufgabe in einem Projekt deiner Wahl."
     },
     "scheduler": {
       "title": "Ein Scheduler mit Prioritäten",
@@ -116,8 +116,7 @@
     "docs": "Dokumentation",
     "security": "Sicherheitsmodell",
     "github": "GitHub",
-    "licenceLink": "Lizenz",
-    "app": "Web-App"
+    "licenceLink": "Lizenz"
   },
   "error": {
     "title": "Diese Seite gibt es nicht",

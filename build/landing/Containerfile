@@ -15,15 +15,13 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --froze
 
 COPY apps/landing ./apps/landing
 # The addresses on the page are build-time settings: the public address of the site, and where the
-# links to the documentation, the web app and the source point. The defaults are the public ones.
+# links to the documentation and the source point. The defaults are the public ones.
 # Canonical links, hreflang, the sitemap and robots.txt carry the address of the site.
 ARG LANDING_URL=https://windkraft.dev
 ARG DOCS_URL=https://docs.windkraft.dev
-ARG WEBAPP_URL=https://app.windkraft.dev
 ARG REPOSITORY_URL=https://github.com/ostendorf-cloud/windkraft
 ENV WINDKRAFT_LANDING_URL=${LANDING_URL} \
     WINDKRAFT_DOCS_URL=${DOCS_URL} \
-    WINDKRAFT_WEBAPP_URL=${WEBAPP_URL} \
     WINDKRAFT_REPOSITORY_URL=${REPOSITORY_URL}
 # The result is in apps/landing/.output/public.
 RUN pnpm --filter @windkraft/landing exec nuxt generate

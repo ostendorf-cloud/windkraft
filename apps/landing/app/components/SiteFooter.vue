@@ -43,13 +43,6 @@ const links = useSiteLinks()
               >{{ t('footer.licenceLink') }}</a
             >
           </li>
-          <li>
-            <a
-              class="rounded-sm underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-              :href="links.app"
-              >{{ t('footer.app') }}</a
-            >
-          </li>
         </ul>
       </nav>
     </div>

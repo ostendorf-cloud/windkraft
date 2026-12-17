@@ -89,8 +89,8 @@ for (const { locale, heading } of pages) {
         page.getByRole('main').getByRole('link', { name: /security model|Sicherheitsmodell/i }),
       ).toHaveAttribute('href', `${docs}${prefix}/concepts/security-model`)
       await expect(
-        page.getByRole('contentinfo').getByRole('link', { name: /Web app|Web-App/ }),
-      ).toHaveAttribute('href', 'https://app.windkraft.dev')
+        page.getByRole('contentinfo').getByRole('link', { name: /Licence|Lizenz/ }),
+      ).toHaveAttribute('href', `${repository}/blob/main/LICENSE`)
     })
 
     test('says a hosted service is planned, with no date and no form', async ({ page }) => {
@@ -212,6 +212,9 @@ test('the root page links both languages without a script', async ({ browser, ba
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('windkraft')
   await expect(page.getByRole('link', { name: 'Deutsch' })).toHaveAttribute('href', '/de-DE')
   await expect(page.getByRole('link', { name: 'English' })).toHaveAttribute('href', '/en-US')
+  // The page is parsed by the browser: no inline script, no inline style, no style attribute.
+  await expect(page.locator('script:not([src]), style, [style]')).toHaveCount(0)
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/)
   await context.close()
 })
 

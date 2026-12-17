@@ -55,7 +55,7 @@
     },
     "triage": {
       "title": "Triage and suggestions",
-      "text": "A task an agent created is judged by an agent and approved by you before it runs. Agents can suggest improvements, and each suggestion becomes a task in a project you choose."
+      "text": "In the default workflow, a task an agent created is judged by an agent and approved by you before it runs. Agents can suggest improvements, and each suggestion becomes a task in a project you choose."
     },
     "scheduler": {
       "title": "A scheduler with priorities",
@@ -116,8 +116,7 @@
     "docs": "Documentation",
     "security": "Security model",
     "github": "GitHub",
-    "licenceLink": "Licence",
-    "app": "Web app"
+    "licenceLink": "Licence"
   },
   "error": {
     "title": "This page does not exist",

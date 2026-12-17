@@ -6,7 +6,6 @@ describe('readSettings', () => {
     expect(readSettings({})).toEqual({
       siteUrl: 'https://windkraft.dev',
       docsUrl: 'https://docs.windkraft.dev',
-      appUrl: 'https://app.windkraft.dev',
       repositoryUrl: 'https://github.com/ostendorf-cloud/windkraft',
     })
   })
@@ -15,13 +14,11 @@ describe('readSettings', () => {
     const settings = readSettings({
       [variables.siteUrl]: 'https://example.com/',
       [variables.docsUrl]: 'https://docs.example.com',
-      [variables.appUrl]: 'http://localhost:3000///',
-      [variables.repositoryUrl]: 'https://git.example.com/org/windkraft',
+      [variables.repositoryUrl]: 'https://git.example.com/org/windkraft///',
     })
     expect(settings).toEqual({
       siteUrl: 'https://example.com',
       docsUrl: 'https://docs.example.com',
-      appUrl: 'http://localhost:3000',
       repositoryUrl: 'https://git.example.com/org/windkraft',
     })
   })
@@ -32,7 +29,7 @@ describe('readSettings', () => {
 
   it('refuses a value that is no http address and names the variable', () => {
     expect(() => readSettings({ [variables.docsUrl]: 'docs.example.com' })).toThrow(/WINDKRAFT_DOCS_URL/)
-    expect(() => readSettings({ [variables.appUrl]: 'ftp://example.com' })).toThrow(/http/)
+    expect(() => readSettings({ [variables.repositoryUrl]: 'ftp://example.com' })).toThrow(/http/)
   })
 })
 

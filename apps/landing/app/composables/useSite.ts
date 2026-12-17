@@ -15,7 +15,6 @@ export function useSiteLinks() {
     security: docsLink(settings, locale.value, '/concepts/security-model'),
     repository: settings.repositoryUrl,
     licence: `${settings.repositoryUrl}/blob/main/LICENSE`,
-    app: settings.appUrl,
   }))
 }
 
