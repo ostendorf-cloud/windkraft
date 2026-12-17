@@ -33,7 +33,6 @@ const (
 	indexName      = "index.html"
 	notFoundName   = "404.html"
 	configPath     = "/config.json"
-	siteConfigPath = "/site-config.json"
 	healthPath     = "/healthz"
 	minGzipBytes   = 256
 	maxGzipBytes   = 8 << 20
@@ -77,6 +76,7 @@ var compressible = map[string]bool{
 // App serves the built app and its generated settings.
 type App struct {
 	fsys       fs.FS
+	overlay    *overlay
 	site       bool
 	configBody []byte
 	configETag string
@@ -92,62 +92,57 @@ type gzipEntry struct {
 	body []byte
 }
 
-// NewApp reads the files below fsys once: it parses every HTML document for
-// inline code, builds its policy and generates the settings file. The root
-// must hold an index.html. In the mode site there is no settings file.
+// NewApp reads the files below fsys once. It writes the settings of cfg into
+// the files that hold a placeholder, parses every HTML document for inline code
+// and builds its policy, and generates the settings file of the web app. The
+// root must hold an index.html. It fails when a placeholder is left in a file.
+// In the mode site there is no settings file: the pages carry their settings.
 func NewApp(fsys fs.FS, cfg Config) (*App, error) {
 	if _, err := fs.Stat(fsys, indexName); err != nil {
 		return nil, fmt.Errorf("the app directory needs an %s: %w", indexName, err)
 	}
-	policies, err := documentPolicies(fsys, cfg.Site, cfg.APIURL)
+	over, err := substitute(fsys, cfg)
+	if err != nil {
+		return nil, err
+	}
+	apiOrigin := ""
+	if cfg.APIURL != "" {
+		apiOrigin, _ = splitPublicURL(cfg.APIURL)
+	}
+	policies, err := documentPolicies(over, cfg.Site, apiOrigin)
 	if err != nil {
 		return nil, err
 	}
 	body, err := json.Marshal(settingsOf(cfg))
 	if err != nil {
-		return nil, fmt.Errorf("encode %s: %w", settingsPath(cfg.Site), err)
+		return nil, fmt.Errorf("encode %s: %w", configPath, err)
 	}
 	body = append(body, '\n')
 	sum := sha256.Sum256(body)
 	return &App{
-		fsys:       fsys,
+		fsys:       over,
+		overlay:    over,
 		site:       cfg.Site,
 		configBody: body,
 		configETag: `"` + hex.EncodeToString(sum[:8]) + `"`,
-		baseCSP:    policy(cfg.Site, cfg.APIURL, inlineHashes{}),
+		baseCSP:    policy(cfg.Site, apiOrigin, inlineHashes{}),
 		documents:  policies,
 		gzip:       map[string]gzipEntry{},
 	}, nil
 }
 
-// settingsPath is the generated settings file. The web app reads /config.json. A static site reads
-// /site-config.json, so a site that ships a file of its own named config.json keeps it.
-func settingsPath(site bool) string {
-	if site {
-		return siteConfigPath
-	}
-	return configPath
-}
-
-// settingsOf lists the settings a page reads at run time. An empty value is left out, so a page
-// that finds no key shows no link and keeps the value it was built with.
+// settingsOf lists the settings the web app reads at run time from /config.json.
+// An empty value is left out.
 func settingsOf(cfg Config) map[string]string {
-	settings := map[string]string{}
-	if !cfg.Site {
-		settings["api_url"] = cfg.APIURL
-	}
+	settings := map[string]string{"api_url": cfg.APIURL}
 	for key, value := range map[string]string{
-		"docs_url":       cfg.DocsURL,
-		"imprint_url":    cfg.ImprintURL,
-		"privacy_url":    cfg.PrivacyURL,
-		"repository_url": cfg.RepositoryURL,
+		"docs_url":    cfg.DocsURL,
+		"imprint_url": cfg.ImprintURL,
+		"privacy_url": cfg.PrivacyURL,
 	} {
-		// The web app uses the documentation address and the legal links. The repository address
-		// belongs to the landing page only.
-		if value == "" || (key == "repository_url" && !cfg.Site) {
-			continue
+		if value != "" {
+			settings[key] = value
 		}
-		settings[key] = value
 	}
 	return settings
 }
@@ -157,7 +152,7 @@ func (a *App) BaseCSP() string { return a.baseCSP }
 
 // ServeHTTP serves a GET or HEAD request. The caller checks the method.
 func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if cleanPath(r.URL.Path) == settingsPath(a.site) {
+	if !a.site && cleanPath(r.URL.Path) == configPath {
 		a.serveConfig(w, r)
 		return
 	}
@@ -272,7 +267,13 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request, name string) err
 		contentType = "application/octet-stream"
 	}
 	h.Set("Content-Type", contentType)
-	h.Set("Cache-Control", cacheControl(name))
+	_, written := a.overlay.files[name]
+	if written {
+		// The settings changed the content under a name that does not change.
+		h.Set("Cache-Control", cacheRevalidate)
+	} else {
+		h.Set("Cache-Control", cacheControl(name))
+	}
 	if ext == ".html" {
 		if doc, found := a.documents[name]; found {
 			h.Set("Content-Security-Policy", doc.csp)
@@ -284,7 +285,8 @@ func (a *App) serveFile(w http.ResponseWriter, r *http.Request, name string) err
 
 	accept := r.Header.Get("Accept-Encoding")
 	for _, enc := range []struct{ coding, suffix string }{{"br", ".br"}, {"gzip", ".gz"}} {
-		if !acceptsCoding(accept, enc.coding) || !compressible[ext] {
+		// A file that was written again has no valid companion from the build.
+		if written || !acceptsCoding(accept, enc.coding) || !compressible[ext] {
 			continue
 		}
 		served, err := a.serveEncoded(w, r, name, name+enc.suffix, enc.coding)
@@ -411,6 +413,9 @@ func serveReader(w http.ResponseWriter, r *http.Request, name string, modTime ti
 func (a *App) fileETag(name string, info fs.FileInfo, suffix string) string {
 	if doc, ok := a.documents[name]; ok {
 		return `"` + doc.etag + suffix + `"`
+	}
+	if f, ok := a.overlay.files[name]; ok {
+		return `"` + f.etag + suffix + `"`
 	}
 	return fmt.Sprintf(`"%x-%x%s"`, info.ModTime().UnixNano(), info.Size(), suffix)
 }

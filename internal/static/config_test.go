@@ -4,6 +4,7 @@ package static_test
 
 import (
 	"log/slog"
+	"net"
 	"strings"
 	"testing"
 
@@ -73,9 +74,27 @@ func TestLoad(t *testing.T) {
 			wantErr: "must differ",
 		},
 		{name: "no API URL", env: map[string]string{}, wantErr: "WINDKRAFT_APP_API_URL: is required"},
-		{name: "API URL with a path", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com/api"}, wantErr: "not an origin"},
-		{name: "API URL without a scheme", env: map[string]string{"WINDKRAFT_APP_API_URL": "api.example.com"}, wantErr: "not an origin"},
-		{name: "API URL that breaks the policy", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com; script-src *"}, wantErr: "not an origin"},
+		{
+			name: "API URL with a path",
+			env:  map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com/api/"},
+			want: static.Config{ListenAddr: ":3000", MetricsAddr: ":9091", Dir: "/public", APIURL: "https://a.example.com/api", LogLevel: slog.LevelInfo},
+		},
+		{
+			name: "a public URL with a path",
+			env: map[string]string{
+				"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_PUBLIC_URL": "HTTPS://Example.com/app/",
+				"WINDKRAFT_APP_WEBAPP_URL": "https://example.com/app",
+			},
+			want: static.Config{
+				ListenAddr: ":3000", MetricsAddr: ":9091", Dir: "/public", APIURL: "https://a.example.com", LogLevel: slog.LevelInfo,
+				PublicURL: "https://example.com/app", PublicOrigin: "https://example.com", BasePath: "/app", WebAppURL: "https://example.com/app",
+			},
+		},
+		{name: "a public URL with a dot segment", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_PUBLIC_URL": "https://example.com/a/../b"}, wantErr: "WINDKRAFT_APP_PUBLIC_URL"},
+		{name: "a public URL with a query", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_PUBLIC_URL": "https://example.com/?a=b"}, wantErr: "WINDKRAFT_APP_PUBLIC_URL"},
+		{name: "a public URL with a percent escape in the path", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_PUBLIC_URL": "https://example.com/%2e%2e"}, wantErr: "WINDKRAFT_APP_PUBLIC_URL"},
+		{name: "API URL without a scheme", env: map[string]string{"WINDKRAFT_APP_API_URL": "api.example.com"}, wantErr: "WINDKRAFT_APP_API_URL"},
+		{name: "API URL that breaks the policy", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com; script-src *"}, wantErr: "WINDKRAFT_APP_API_URL"},
 		{
 			name:    "bad address",
 			env:     map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_LISTEN_ADDR": "nonsense"},
@@ -109,6 +128,12 @@ func TestLoad(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.want.PublicURL == "" {
+				// The default is the local address with the port of the listen address.
+				_, port, _ := net.SplitHostPort(tc.want.ListenAddr)
+				tc.want.PublicURL = "http://localhost:" + port
+				tc.want.PublicOrigin = tc.want.PublicURL
 			}
 			if diff := cmp.Diff(tc.want, got); diff != "" {
 				t.Errorf("config differs (-want +got):\n%s", diff)
