@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
@@ -97,6 +98,11 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	}
 	defer pool.Close()
 
+	authService, err := auth.New(auth.Options{Config: cfg.Auth, Origin: cfg.AllowedOrigins[0], DB: pool})
+	if err != nil {
+		return fmt.Errorf("build the sign-in: %w", err)
+	}
+
 	metrics := httpserver.NewMetrics()
 	lifecycle := httpserver.NewLifecycle()
 	handler, err := httpserver.New(httpserver.Options{
@@ -106,6 +112,9 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 		AllowedOrigins: cfg.AllowedOrigins,
 		AllowedHosts:   cfg.AllowedHosts,
 		Lifecycle:      lifecycle,
+		API:            httpserver.Server{Auth: authService},
+		Sessions:       authService,
+		ClientIPHeader: cfg.Auth.ClientIPHeader,
 	})
 	if err != nil {
 		return fmt.Errorf("build the handler: %w", err)

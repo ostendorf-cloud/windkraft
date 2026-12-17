@@ -14,7 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 )
 
@@ -25,6 +28,16 @@ const (
 	// waitLimit bounds every wait on a channel in a test.
 	waitLimit = 10 * time.Second
 )
+
+// allowAll is a session authenticator for tests that are not about the
+// sign-in: it accepts every request.
+type allowAll struct{}
+
+func (allowAll) Authenticate(context.Context, string) (auth.User, uuid.UUID, error) {
+	return auth.User{ID: uuid.Nil, Login: "tester"}, uuid.Nil, nil
+}
+
+func (allowAll) SessionCookieName() string { return "__Host-session" }
 
 type fakePinger struct{ err error }
 
@@ -60,6 +73,7 @@ func newTestHandler(t *testing.T, mutate func(*httpserver.Options)) (http.Handle
 		AllowedOrigins: []string{testOrigin},
 		AllowedHosts:   []string{testHost},
 		NewID:          func() string { return "generated-id" },
+		Sessions:       allowAll{},
 	}
 	if mutate != nil {
 		mutate(&opts)
