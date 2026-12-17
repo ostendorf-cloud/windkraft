@@ -48,8 +48,8 @@ On Kubernetes use a Secret mounted as a file. In both cases the server reads the
 |---|---|
 | `WINDKRAFT_GITHUB_CLIENT_ID` | the Client ID from step 1 |
 | `WINDKRAFT_GITHUB_CLIENT_SECRET_FILE` | `/etc/windkraft/github-client-secret` |
-| `WINDKRAFT_ALLOWED_GITHUB_IDS` | your numeric GitHub ID, from `https://api.github.com/users/your-github-login`. IDs are the safer form: an ID never changes, a login can be renamed and taken by someone else |
-| `WINDKRAFT_ALLOWED_LOGINS` | `your-github-login` (a comma separated list, case does not matter). Use it instead of the IDs or next to them. A login is pinned to the account that signs in under it first |
+| `WINDKRAFT_ALLOWED_GITHUB_IDS` | your numeric GitHub ID. Find it with `gh api users/your-github-login --jq .id`. Use this list: an ID never changes, a login can be renamed and taken by someone else |
+| `WINDKRAFT_ALLOWED_LOGINS` | `your-github-login` (a comma separated list, case does not matter). A login is pinned to the account that signs in under it first. A login that nobody has used on this instance is not pinned yet: whoever owns it on GitHub can sign in. After you rename your account, remove the old login from this list |
 | `WINDKRAFT_PUBLIC_API_URL` | `https://api.example.com` |
 | `WINDKRAFT_ALLOWED_ORIGINS` | `https://app.example.com` |
 | `WINDKRAFT_ALLOWED_HOSTS` | `api.example.com` |
