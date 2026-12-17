@@ -18,9 +18,71 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
-// stateCheckInterval is how often the terminal asks the database whether the
-// run ended, in case no one told the store.
-const stateCheckInterval = time.Second
+// stateCheckInterval is how often the one poller of a run asks the database
+// whether the run ended, in case no one told the store.
+const stateCheckInterval = 2 * time.Second
+
+// MaxViewers is how many people may watch the terminal of one run at once.
+const MaxViewers = 20
+
+var errTooManyViewers = &problem.Error{Code: gen.RateLimited, Title: "Too many viewers of this run"}
+
+// runWatch is what the handlers hold of a run that people watch.
+type runWatch struct {
+	viewers int
+	stop    context.CancelFunc
+}
+
+// join counts a viewer of a live run. The first viewer starts the poll that
+// tells the store when the run ended, one per run however many watch. The
+// returned function removes the viewer and ends the poll with the last one.
+func (h *Handlers) join(ctx context.Context, runID uuid.UUID) (leave func(), err error) {
+	h.watchMu.Lock()
+	defer h.watchMu.Unlock()
+	w := h.watching[runID]
+	if w == nil {
+		// The poll belongs to the run, not to the first viewer.
+		pollCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		w = &runWatch{stop: cancel}
+		h.watching[runID] = w
+		go h.pollEnd(pollCtx, runID)
+	}
+	if w.viewers >= MaxViewers {
+		return nil, errTooManyViewers
+	}
+	w.viewers++
+	return func() {
+		h.watchMu.Lock()
+		defer h.watchMu.Unlock()
+		w.viewers--
+		if w.viewers == 0 {
+			w.stop()
+			if h.watching[runID] == w {
+				delete(h.watching, runID)
+			}
+		}
+	}, nil
+}
+
+// pollEnd asks the database now and then whether a run ended and tells the
+// store when it did.
+func (h *Handlers) pollEnd(ctx context.Context, runID uuid.UUID) {
+	ticker := time.NewTicker(stateCheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.shutdown:
+			return
+		case <-ticker.C:
+			if st, err := h.q.GetRunState(ctx, runID); err == nil && !isLive(st.State) {
+				h.store.End(runID)
+				return
+			}
+		}
+	}
+}
 
 // endFrame is the text frame that tells the viewer the run ended.
 const endFrame = `{"type":"end"}`
@@ -60,6 +122,16 @@ func (h *Handlers) serveTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	live := isLive(state.State)
+	if live {
+		leave, err := h.join(r.Context(), runID)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		defer leave()
+	}
+
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		OriginPatterns:  h.origins,
 		CompressionMode: websocket.CompressionDisabled,
@@ -83,7 +155,7 @@ func (h *Handlers) serveTerminal(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	h.stream(ctx, ws, runID, offset, isLive(state.State), clientGone)
+	h.stream(ctx, ws, runID, offset, live, clientGone)
 }
 
 func isLive(state string) bool { return state == "starting" || state == "running" }
@@ -93,9 +165,6 @@ func isLive(state string) bool { return state == "starting" || state == "running
 func (h *Handlers) stream(ctx context.Context, ws *websocket.Conn, runID uuid.UUID, offset int64, live bool, clientGone <-chan struct{}) {
 	changed, stop := h.store.Watch(runID)
 	defer stop()
-	ticker := time.NewTicker(stateCheckInterval)
-	defer ticker.Stop()
-
 	buf := make([]byte, wire.MaxOutputPayload)
 	for {
 		// Learn about the end before the last read, so no byte is lost between them.
@@ -124,10 +193,6 @@ func (h *Handlers) stream(ctx context.Context, ws *websocket.Conn, runID uuid.UU
 			_ = ws.Close(websocket.StatusGoingAway, "the server is shutting down")
 			return
 		case <-changed:
-		case <-ticker.C:
-			if st, err := h.q.GetRunState(ctx, runID); err == nil && !isLive(st.State) {
-				live = false
-			}
 		}
 	}
 }

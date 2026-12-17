@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -32,7 +33,9 @@ const (
 	// DefaultRetention is how long a recording is kept.
 	DefaultRetention = 30 * 24 * time.Hour
 
-	helloTimeout     = 10 * time.Second
+	// helloTimeout is how long a runner may take to send its hello. It dials
+	// first and may need half a minute to build the hello.
+	helloTimeout     = 60 * time.Second
 	writeTimeout     = 10 * time.Second
 	sendQueue        = 256
 	runEventInterval = time.Second
@@ -79,6 +82,9 @@ type Options struct {
 	ClientIPHeader string
 	// Shutdown is closed when the server begins to shut down. Connections end then.
 	Shutdown <-chan struct{}
+	// FrameHandled is called after a frame of a runner was handled and the
+	// watchdog was armed again. It is a hook for tests and may be nil.
+	FrameHandled func(runnerID uuid.UUID)
 }
 
 // Hub holds the connections of the runners.
@@ -96,9 +102,12 @@ type Hub struct {
 	failedAuth *auth.Limiter
 	ipHeader   string
 	shutdown   <-chan struct{}
+	handled    func(uuid.UUID)
 
 	mu    sync.Mutex
 	conns map[uuid.UUID]*conn
+	// locks order the arrival and the departure of the connections of a runner.
+	locks map[uuid.UUID]*sync.Mutex
 	// cleanups are the clean-ups a runner has not confirmed, per runner.
 	cleanups map[uuid.UUID]map[uuid.UUID]int64
 }
@@ -114,7 +123,7 @@ func New(o Options) (*Hub, error) {
 		pool: o.Pool, q: sqlcgen.New(o.Pool), reports: o.Reports, store: o.Store, bus: o.Bus,
 		log: o.Logger, clock: o.Clock, interval: o.HeartbeatInterval, timeout: o.HeartbeatTimeout,
 		retention: o.Retention, failedAuth: o.FailedAuth, ipHeader: o.ClientIPHeader, shutdown: o.Shutdown,
-		conns: map[uuid.UUID]*conn{}, cleanups: map[uuid.UUID]map[uuid.UUID]int64{},
+		handled: o.FrameHandled, locks: map[uuid.UUID]*sync.Mutex{}, conns: map[uuid.UUID]*conn{}, cleanups: map[uuid.UUID]map[uuid.UUID]int64{},
 	}
 	if h.bus == nil {
 		h.bus = events.Discard{}
@@ -169,16 +178,38 @@ func (h *Hub) conn(id uuid.UUID) *conn {
 	return h.conns[id]
 }
 
-// sendJSON queues a frame for a runner. ErrRunnerGone without a connection.
+// runnerLock returns the lock that orders "a connection of this runner
+// arrives" and "a connection of this runner leaves", so the engine hears about
+// them in the order they happened.
+func (h *Hub) runnerLock(id uuid.UUID) *sync.Mutex {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	l, ok := h.locks[id]
+	if !ok {
+		l = &sync.Mutex{}
+		h.locks[id] = l
+	}
+	return l
+}
+
+// Drop ends the live connection of a runner at once, for example after the
+// runner was disabled, deleted or got a new token. The runner reconnects and
+// is refused if it may not connect any more. The connection also ends by
+// itself at the next heartbeat.
+func (h *Hub) Drop(runnerID uuid.UUID) {
+	if c := h.conn(runnerID); c != nil {
+		c.fail(websocket.StatusPolicyViolation, "the runner was changed")
+	}
+}
+
+// sendJSON queues a frame for a runner. engine.ErrRunnerGone without a live
+// connection. A frame that cannot be encoded is another error.
 func (h *Hub) sendJSON(runnerID uuid.UUID, frame any) error {
 	c := h.conn(runnerID)
 	if c == nil {
 		return engine.ErrRunnerGone
 	}
-	if err := c.sendJSON(frame); err != nil {
-		return fmt.Errorf("%w: %w", engine.ErrRunnerGone, err)
-	}
-	return nil
+	return c.sendJSON(frame)
 }
 
 // StartRun sends a start frame.
@@ -258,6 +289,9 @@ func (h *Hub) RunRetention(ctx context.Context, interval time.Duration) {
 		if err := h.ExpireRecordings(ctx); err != nil && ctx.Err() == nil {
 			h.log.ErrorContext(ctx, "deleting expired recordings failed", "error", err)
 		}
+		if err := h.PruneCleanups(ctx); err != nil && ctx.Err() == nil {
+			h.log.ErrorContext(ctx, "pruning the pending clean-ups failed", "error", err)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -285,6 +319,46 @@ func (h *Hub) ExpireRecordings(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// PruneCleanups forgets the pending clean-ups of runners that no longer exist.
+func (h *Hub) PruneCleanups(ctx context.Context) error {
+	h.mu.Lock()
+	ids := make([]uuid.UUID, 0, len(h.cleanups))
+	for id := range h.cleanups {
+		ids = append(ids, id)
+	}
+	h.mu.Unlock()
+	if len(ids) == 0 {
+		return nil
+	}
+	existing, err := h.q.ExistingRunnerIDs(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("look up runners: %w", err)
+	}
+	alive := make(map[uuid.UUID]bool, len(existing))
+	for _, id := range existing {
+		alive[id] = true
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, id := range ids {
+		if !alive[id] {
+			delete(h.cleanups, id)
+		}
+	}
+	return nil
+}
+
+// PendingCleanups is the number of clean-ups no runner confirmed yet.
+func (h *Hub) PendingCleanups() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := 0
+	for _, m := range h.cleanups {
+		n += len(m)
+	}
+	return n
 }
 
 func (h *Hub) publish(kind events.Kind, id uuid.UUID, taskID *uuid.UUID) {

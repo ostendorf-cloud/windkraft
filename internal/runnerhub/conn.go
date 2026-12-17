@@ -3,6 +3,7 @@
 package runnerhub
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,25 +25,32 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
+// runStateRefresh is how long the state of a run stays in the memory of a
+// connection before the next frame of the run looks it up again.
+const runStateRefresh = 5 * time.Second
+
 type outFrame struct {
 	typ  websocket.MessageType
 	data []byte
 }
 
-// owned is what the hub knows about a run of a connection.
+// owned is what a connection knows about a run of its runner.
 type owned struct {
-	taskID uuid.UUID
+	taskID  uuid.UUID
+	final   bool
+	checked time.Time
 }
 
 // conn is the connection of one runner. The handler goroutine reads. One
 // writer goroutine writes. Everything else only queues frames.
 type conn struct {
-	h        *Hub
-	runnerID uuid.UUID
-	ws       *websocket.Conn
-	ctx      context.Context
-	cancel   context.CancelFunc
-	out      chan outFrame
+	h         *Hub
+	runnerID  uuid.UUID
+	tokenHash []byte
+	ws        *websocket.Conn
+	ctx       context.Context
+	cancel    context.CancelFunc
+	out       chan outFrame
 
 	agentTypes []string
 
@@ -62,19 +70,18 @@ func (h *Hub) ServeConnect() http.Handler {
 }
 
 func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
-	id, err := h.authenticate(r.Context(), r)
+	id, err := h.identityFor(r)
 	if err != nil {
 		var pe *problem.Error
-		if errors.As(err, &pe) {
+		switch {
+		case errors.As(err, &pe):
 			writeError(w, err)
-			return
-		}
-		if errors.Is(err, auth.ErrUnauthenticated) {
+		case errors.Is(err, auth.ErrUnauthenticated):
 			writeProblemJSON(w, http.StatusUnauthorized, gen.Unauthenticated, "A valid runner token is required", nil)
-			return
+		default:
+			h.log.ErrorContext(r.Context(), "runner authentication failed", "error", err)
+			writeProblemJSON(w, http.StatusInternalServerError, gen.Internal, "The server failed to handle the request", nil)
 		}
-		h.log.ErrorContext(r.Context(), "runner authentication failed", "error", err)
-		writeProblemJSON(w, http.StatusInternalServerError, gen.Internal, "The server failed to handle the request", nil)
 		return
 	}
 
@@ -91,7 +98,7 @@ func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	c := &conn{
-		h: h, runnerID: id.ID, ws: ws, ctx: ctx, cancel: cancel, out: make(chan outFrame, sendQueue),
+		h: h, runnerID: id.ID, tokenHash: id.TokenHash, ws: ws, ctx: ctx, cancel: cancel, out: make(chan outFrame, sendQueue),
 		runs: map[uuid.UUID]owned{}, flushedAt: map[uuid.UUID]time.Time{}, dirty: map[uuid.UUID]bool{},
 	}
 	c.serve(ctx)
@@ -128,17 +135,20 @@ func (c *conn) dropped() {
 	})
 }
 
+// sendJSON queues a frame. A frame that cannot be encoded is an error of its
+// own. A connection that is closing or whose queue is full is
+// engine.ErrRunnerGone.
 func (c *conn) sendJSON(frame any) error {
 	data, err := wire.Marshal(frame)
 	if err != nil {
-		return fmt.Errorf("encode frame: %w", err)
+		return fmt.Errorf("encode the frame: %w", err)
 	}
 	return c.enqueue(outFrame{typ: websocket.MessageText, data: data})
 }
 
 func (c *conn) enqueue(f outFrame) error {
 	if c.closing.Load() {
-		return errors.New("the connection is closing")
+		return fmt.Errorf("%w: the connection is closing", engine.ErrRunnerGone)
 	}
 	select {
 	case c.out <- f:
@@ -146,7 +156,7 @@ func (c *conn) enqueue(f outFrame) error {
 	default:
 		// A runner that does not read: end the connection, it reconnects.
 		c.dropped()
-		return errors.New("the send queue of the connection is full")
+		return fmt.Errorf("%w: the send queue is full", engine.ErrRunnerGone)
 	}
 }
 
@@ -168,12 +178,19 @@ func (c *conn) writer(ctx context.Context, done chan<- struct{}) {
 	}
 }
 
-// watchdog ends the connection when no frame arrives within d.
+// watchdog ends the connection when it is not disarmed or armed again within d.
 func (c *conn) watchdog(d time.Duration) {
+	c.disarm()
+	c.wdStop = c.h.clock.AfterFunc(d, func() { c.dropped() })
+}
+
+// disarm stops the watchdog. The reading goroutine does it while it handles a
+// frame, so a slow engine never looks like a silent runner.
+func (c *conn) disarm() {
 	if c.wdStop != nil {
 		c.wdStop()
+		c.wdStop = nil
 	}
-	c.wdStop = c.h.clock.AfterFunc(d, func() { c.dropped() })
 }
 
 func (c *conn) readFrame() (websocket.MessageType, []byte, error) {
@@ -183,21 +200,18 @@ func (c *conn) readFrame() (websocket.MessageType, []byte, error) {
 func (c *conn) serve(ctx context.Context) {
 	h := c.h
 	c.watchdog(helloTimeout)
-	defer func() {
-		if c.wdStop != nil {
-			c.wdStop()
-		}
-	}()
+	defer c.disarm()
 
-	hello, types, ok := c.readHello()
+	hello, ok := c.readHello()
 	if !ok {
 		return
 	}
-	c.agentTypes = types
+	c.disarm()
+	c.agentTypes = hello.AgentTypes
 
 	// Order of the first steps: store the hello, answer with the welcome, then
 	// become visible to the engine and let it decide.
-	if !c.admit(hello, types) {
+	if !c.admit(hello) {
 		return
 	}
 	writerDone := make(chan struct{})
@@ -217,57 +231,52 @@ func (c *conn) serve(ctx context.Context) {
 		}
 	}()
 
-	if !c.reconcile(hello) {
+	if !c.connect(hello) {
 		return
 	}
 	c.watchdog(h.timeout)
 	c.readLoop()
 }
 
-// readHello reads and validates the first frame. A failure closes the connection.
-func (c *conn) readHello() (*wire.Hello, []string, bool) {
+// readHello reads the first frame. A failure closes the connection. The
+// content of the hello is cleaned, not refused.
+func (c *conn) readHello() (helloContent, bool) {
 	typ, data, err := c.readFrame()
 	if err != nil {
 		c.dropped()
-		return nil, nil, false
+		return helloContent{}, false
 	}
 	if typ != websocket.MessageText {
 		c.closeNow(websocket.StatusProtocolError, "the first frame must be the hello")
-		return nil, nil, false
+		return helloContent{}, false
 	}
 	frame, err := parseFrame(data)
 	hello, isHello := frame.(*wire.Hello)
 	if err != nil || !isHello {
 		c.closeNow(websocket.StatusProtocolError, "the first frame must be the hello")
-		return nil, nil, false
+		return helloContent{}, false
 	}
 	if hello.Protocol != wire.Protocol {
 		c.closeNow(websocket.StatusCode(wire.CloseProtocol), "the protocol is not supported")
-		return nil, nil, false
+		return helloContent{}, false
 	}
-	types, err := checkHello(hello)
-	if err != nil {
-		c.closeNow(websocket.StatusProtocolError, "the hello is not valid")
-		return nil, nil, false
-	}
-	return hello, types, true
+	return readHelloContent(hello), true
 }
 
-// admit stores the hello of the runner, registers the connection, replaces an
-// older one and queues the welcome.
-func (c *conn) admit(hello *wire.Hello, types []string) bool {
+// admit stores the hello of the runner and queues the welcome.
+func (c *conn) admit(hello helloContent) bool {
 	h := c.h
 	ctx := c.ctx
-	now := h.clock.Now()
 	problems := hello.Problems
 	if problems == nil {
 		problems = []string{}
 	}
+	types := hello.AgentTypes
 	if types == nil {
 		types = []string{}
 	}
 	if err := h.q.UpdateRunnerHello(ctx, sqlcgen.UpdateRunnerHelloParams{
-		ID: c.runnerID, Version: &hello.Version, AgentTypes: types, Problems: problems, SeenAt: now,
+		ID: c.runnerID, Version: &hello.Version, AgentTypes: types, Problems: problems, SeenAt: h.clock.Now(),
 	}); err != nil {
 		h.log.ErrorContext(ctx, "store the hello of a runner failed", "runner_id", c.runnerID, "error", err)
 		c.closeNow(websocket.StatusInternalError, "the server failed")
@@ -297,23 +306,6 @@ func (c *conn) admit(hello *wire.Hello, types []string) bool {
 		c.dropped()
 		return false
 	}
-
-	h.mu.Lock()
-	old := h.conns[c.runnerID]
-	h.conns[c.runnerID] = c
-	pending := make(map[uuid.UUID]int64, len(h.cleanups[c.runnerID]))
-	for k, v := range h.cleanups[c.runnerID] {
-		pending[k] = v
-	}
-	h.mu.Unlock()
-	if old != nil {
-		old.fail(websocket.StatusCode(wire.CloseReplaced), "replaced by a newer connection")
-	}
-	h.publish(events.KindRunner, c.runnerID, nil)
-
-	for taskID, number := range pending {
-		_ = c.sendJSON(wire.Cleanup{Type: wire.TypeCleanup, TaskID: taskID, TaskNumber: number})
-	}
 	return true
 }
 
@@ -321,7 +313,10 @@ type runInfo struct {
 	taskID uuid.UUID
 	state  string
 	size   int64
+	final  bool
 }
+
+func finalState(state string) bool { return state != "starting" && state != "running" }
 
 // own looks up a run and returns it when it belongs to this runner. It returns
 // nil for an unknown run and for a run of another runner.
@@ -336,15 +331,52 @@ func (c *conn) own(runID uuid.UUID) (*runInfo, error) {
 	if row.RunnerID != c.runnerID {
 		return nil, nil //nolint:nilnil // Not this runner's run.
 	}
-	c.runs[runID] = owned{taskID: row.TaskID}
-	return &runInfo{taskID: row.TaskID, state: row.State, size: row.RecordingSize}, nil
+	final := finalState(row.State)
+	c.runs[runID] = owned{taskID: row.TaskID, final: final, checked: c.h.clock.Now()}
+	return &runInfo{taskID: row.TaskID, state: row.State, size: row.RecordingSize, final: final}, nil
 }
 
-// reconcile hands the hello to the engine and acts on its answer.
-func (c *conn) reconcile(hello *wire.Hello) bool {
+// ownedRun returns what the connection knows about a run of its runner, looking
+// the state up again when it is older than a few seconds. It returns nil for a
+// run that is not this runner's.
+func (c *conn) ownedRun(runID uuid.UUID) (*owned, error) {
+	if o, ok := c.runs[runID]; ok && c.h.clock.Now().Sub(o.checked) < runStateRefresh {
+		return &o, nil
+	}
+	if _, err := c.own(runID); err != nil {
+		return nil, err
+	}
+	if o, ok := c.runs[runID]; ok {
+		return &o, nil
+	}
+	return nil, nil //nolint:nilnil // Not this runner's run.
+}
+
+// connect makes the connection visible to the engine and acts on its answer.
+// The lock of the runner keeps "arrived" and "left" in the order they happened:
+// the engine never hears about the end of an older connection after the start
+// of a newer one.
+func (c *conn) connect(hello helloContent) bool {
 	h := c.h
+	lock := h.runnerLock(c.runnerID)
+	lock.Lock()
+	defer lock.Unlock()
+
+	h.mu.Lock()
+	old := h.conns[c.runnerID]
+	h.conns[c.runnerID] = c
+	pending := make(map[uuid.UUID]int64, len(h.cleanups[c.runnerID]))
+	for k, v := range h.cleanups[c.runnerID] {
+		pending[k] = v
+	}
+	h.mu.Unlock()
+	if old != nil {
+		old.fail(websocket.StatusCode(wire.CloseReplaced), "replaced by a newer connection")
+	}
+	h.publish(events.KindRunner, c.runnerID, nil)
+
 	eh := engine.Hello{
-		Version: hello.Version, AgentTypes: c.agentTypes, Problems: hello.Problems,
+		Version: hello.Version, AgentTypes: hello.AgentTypes, Problems: hello.Problems,
 		Checks: hello.Checks, Workspaces: hello.Workspaces,
 	}
 	for _, r := range hello.Runs {
@@ -362,6 +394,9 @@ func (c *conn) reconcile(hello *wire.Hello) bool {
 		h.log.ErrorContext(c.ctx, "the engine could not take the hello", "runner_id", c.runnerID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
+	}
+	for taskID, number := range pending {
+		_ = c.sendJSON(wire.Cleanup{Type: wire.TypeCleanup, TaskID: taskID, TaskNumber: number})
 	}
 	for _, id := range rec.StopRuns {
 		_ = c.sendJSON(wire.Stop{Type: wire.TypeStop, RunID: id})
@@ -385,6 +420,10 @@ func (c *conn) reconcile(hello *wire.Hello) bool {
 // connection of the runner took its place.
 func (c *conn) unregister(ctx context.Context) {
 	h := c.h
+	lock := h.runnerLock(c.runnerID)
+	lock.Lock()
+	defer lock.Unlock()
+
 	h.mu.Lock()
 	current := h.conns[c.runnerID] == c
 	if current {
@@ -396,7 +435,7 @@ func (c *conn) unregister(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	if err := h.q.TouchRunner(ctx, sqlcgen.TouchRunnerParams{ID: c.runnerID, SeenAt: h.clock.Now()}); err != nil {
+	if _, err := h.q.TouchRunner(ctx, sqlcgen.TouchRunnerParams{ID: c.runnerID, SeenAt: h.clock.Now()}); err != nil && !db.IsNoRows(err) {
 		h.log.WarnContext(ctx, "update of the last seen time failed", "runner_id", c.runnerID, "error", err)
 	}
 	h.reports.RunnerDisconnected(ctx, c.runnerID)
@@ -409,22 +448,31 @@ func (c *conn) readLoop() {
 		if err != nil {
 			return
 		}
+		// While the frame is handled the runner is not silent, the engine is slow.
+		c.disarm()
+		ok := c.handle(typ, data)
+		if !ok {
+			return
+		}
 		c.watchdog(c.h.timeout)
-		if typ == websocket.MessageBinary {
-			if !c.onOutput(data) {
-				return
-			}
-			continue
-		}
-		frame, err := parseFrame(data)
-		if err != nil {
-			c.closeNow(websocket.StatusProtocolError, "the frame is not valid")
-			return
-		}
-		if !c.onFrame(frame) {
-			return
+		if c.h.handled != nil {
+			c.h.handled(c.runnerID)
 		}
 	}
+}
+
+// handle takes one frame. It returns false when the connection ended.
+func (c *conn) handle(typ websocket.MessageType, data []byte) bool {
+	if typ == websocket.MessageBinary {
+		return c.onOutput(data)
+	}
+	frame, err := parseFrame(data)
+	if err != nil {
+		// Only a frame that does not decode ends the connection.
+		c.closeNow(websocket.StatusProtocolError, "the frame is not valid")
+		return false
+	}
+	return c.onFrame(frame)
 }
 
 // onFrame handles a JSON frame. It returns false when the connection ended.
@@ -436,9 +484,7 @@ func (c *conn) onFrame(frame any) bool {
 		c.closeNow(websocket.StatusProtocolError, "a second hello")
 		return false
 	case *wire.Heartbeat:
-		if err := h.q.TouchRunner(c.ctx, sqlcgen.TouchRunnerParams{ID: c.runnerID, SeenAt: h.clock.Now()}); err != nil {
-			h.log.WarnContext(c.ctx, "update of the last seen time failed", "runner_id", c.runnerID, "error", err)
-		}
+		return c.onHeartbeat()
 	case *wire.Started:
 		return c.onStarted(f)
 	case *wire.Finished:
@@ -447,8 +493,7 @@ func (c *conn) onFrame(frame any) bool {
 		return c.onCheckFinished(f)
 	case *wire.CleanupFinished:
 		if f.TaskID == uuid.Nil {
-			c.closeNow(websocket.StatusProtocolError, "the frame is not valid")
-			return false
+			return true
 		}
 		if err := h.reports.CleanupFinished(c.ctx, c.runnerID, f.TaskID); err != nil {
 			h.log.ErrorContext(c.ctx, "the engine could not take a cleanup", "runner_id", c.runnerID, "error", err)
@@ -460,22 +505,34 @@ func (c *conn) onFrame(frame any) bool {
 	return true
 }
 
-// knows returns whether a run belongs to this runner, looking it up once.
-func (c *conn) knows(runID uuid.UUID) (bool, error) {
-	if _, ok := c.runs[runID]; ok {
-		return true, nil
+// onHeartbeat records the sign of life and checks that the runner may still
+// stay: it must not be disabled, deleted or have a new token.
+func (c *conn) onHeartbeat() bool {
+	h := c.h
+	row, err := h.q.TouchRunner(c.ctx, sqlcgen.TouchRunnerParams{ID: c.runnerID, SeenAt: h.clock.Now()})
+	switch {
+	case db.IsNoRows(err):
+		c.closeNow(websocket.StatusPolicyViolation, "the runner was removed")
+		return false
+	case err != nil:
+		h.log.WarnContext(c.ctx, "update of the last seen time failed", "runner_id", c.runnerID, "error", err)
+	case !row.Enabled:
+		c.closeNow(websocket.StatusCode(wire.CloseDisabled), "the runner is disabled")
+		return false
+	case !bytes.Equal(row.TokenHash, c.tokenHash):
+		c.closeNow(websocket.StatusPolicyViolation, "the token of the runner changed")
+		return false
 	}
-	info, err := c.own(runID)
-	return info != nil, err
+	return true
 }
 
 func (c *conn) onStarted(f *wire.Started) bool {
-	ok, err := c.knows(f.RunID)
+	o, err := c.ownedRun(f.RunID)
 	if err != nil {
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}
-	if !ok {
+	if o == nil {
 		c.h.log.WarnContext(c.ctx, "started frame for a run of no one", "runner_id", c.runnerID)
 		return true
 	}
@@ -487,7 +544,8 @@ func (c *conn) onStarted(f *wire.Started) bool {
 	return true
 }
 
-// onOutput stores a binary frame.
+// onOutput stores a binary frame. Output of a run that is not this runner's or
+// that ended already is dropped.
 func (c *conn) onOutput(frame []byte) bool {
 	h := c.h
 	runID, offset, data, err := wire.DecodeOutput(frame)
@@ -495,19 +553,15 @@ func (c *conn) onOutput(frame []byte) bool {
 		c.closeNow(websocket.StatusProtocolError, "the output frame is not valid")
 		return false
 	}
-	var known int64
-	if _, ok := c.runs[runID]; !ok {
-		in, err := c.own(runID)
-		if err != nil {
-			c.fail(websocket.StatusInternalError, "the server failed")
-			return false
-		}
-		if in == nil {
-			return true // Output of a run that is not this runner's: dropped.
-		}
-		known = in.size
+	o, err := c.ownedRun(runID)
+	if err != nil {
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
 	}
-	size, err := h.store.Append(runID, known, offset, data)
+	if o == nil || o.final {
+		return true
+	}
+	size, err := h.store.Append(runID, 0, offset, data)
 	switch {
 	case errors.Is(err, ErrGap):
 		c.closeNow(websocket.StatusCode(wire.CloseResendOutput), "output is missing, send it again")
@@ -532,16 +586,18 @@ func (c *conn) note(ctx context.Context, runID uuid.UUID, size int64) {
 	c.flush(ctx, runID, size, now)
 }
 
+// flush writes the size of a recording down: the number of bytes the server
+// holds, which is what a client can read.
 func (c *conn) flush(ctx context.Context, runID uuid.UUID, size int64, now time.Time) {
 	h := c.h
 	ctx = context.WithoutCancel(ctx)
-	if err := h.q.UpdateRunRecordingSize(ctx, sqlcgen.UpdateRunRecordingSizeParams{ID: runID, Size: size, Now: now}); err != nil {
+	held := min(size, h.store.max)
+	if err := h.q.UpdateRunRecordingSize(ctx, sqlcgen.UpdateRunRecordingSizeParams{ID: runID, Size: held, Now: now}); err != nil {
 		h.log.WarnContext(ctx, "update of the recording size failed", "run_id", runID, "error", err)
 		return
 	}
-	stored := min(size, h.store.max)
 	if err := h.q.UpsertRecording(ctx, sqlcgen.UpsertRecordingParams{
-		RunID: runID, FileName: FileName(runID), SizeBytes: stored, ExpiresAt: ptr(now.Add(h.retention)), Now: now,
+		RunID: runID, FileName: FileName(runID), SizeBytes: held, ExpiresAt: ptr(now.Add(h.retention)), Now: now,
 	}); err != nil {
 		h.log.WarnContext(ctx, "update of the recording row failed", "run_id", runID, "error", err)
 		return
@@ -569,11 +625,14 @@ func (c *conn) flushAll(ctx context.Context) {
 
 func ptr[T any](v T) *T { return &v }
 
+func (c *conn) ack(runID uuid.UUID) {
+	_ = c.sendJSON(wire.FinishedAck{Type: wire.TypeFinishedAck, RunID: runID})
+}
+
 func (c *conn) onFinished(f *wire.Finished) bool {
 	h := c.h
-	if err := checkFinished(f); err != nil {
-		c.closeNow(websocket.StatusProtocolError, "the finished frame is not valid")
-		return false
+	if !normalizeFinished(f) {
+		return true // Names no run: nothing to answer.
 	}
 	info, err := c.own(f.RunID)
 	if err != nil {
@@ -584,21 +643,26 @@ func (c *conn) onFinished(f *wire.Finished) bool {
 		// The server does not know the run, or it is another runner's. A run no
 		// one knows is acknowledged, so the runner stops sending it.
 		if _, err := h.q.GetRunOwner(c.ctx, f.RunID); db.IsNoRows(err) {
-			_ = c.sendJSON(wire.FinishedAck{Type: wire.TypeFinishedAck, RunID: f.RunID})
+			c.ack(f.RunID)
 		}
 		return true
 	}
 
-	received, err := h.store.Received(f.RunID, info.size)
-	if err != nil {
-		c.fail(websocket.StatusInternalError, "the server failed")
-		return false
+	// A run that ended already takes no more output: its frame is repeated or
+	// late, and the engine ignores its result. Only a live run waits for the
+	// last bytes.
+	if !info.final {
+		received, err := h.store.Received(f.RunID, info.size)
+		if err != nil {
+			c.fail(websocket.StatusInternalError, "the server failed")
+			return false
+		}
+		if received < f.OutputSize {
+			c.closeNow(websocket.StatusCode(wire.CloseResendOutput), "output is missing, send it again")
+			return false
+		}
+		c.flush(c.ctx, f.RunID, received, h.clock.Now())
 	}
-	if received < f.OutputSize {
-		c.closeNow(websocket.StatusCode(wire.CloseResendOutput), "output is missing, send it again")
-		return false
-	}
-	c.flush(c.ctx, f.RunID, received, h.clock.Now())
 
 	err = h.reports.RunFinished(c.ctx, f.RunID, engine.RunFinished{
 		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped,
@@ -611,15 +675,26 @@ func (c *conn) onFinished(f *wire.Finished) bool {
 		return false
 	}
 	h.store.End(f.RunID)
-	_ = c.sendJSON(wire.FinishedAck{Type: wire.TypeFinishedAck, RunID: f.RunID})
+	o := c.runs[f.RunID]
+	o.final = true
+	o.checked = h.clock.Now()
+	c.runs[f.RunID] = o
+	c.ack(f.RunID)
 	return true
+}
+
+// usageLimitUntil is the reset time of a usage limit, only when the run ended at one.
+func usageLimitUntil(f *wire.Finished) *time.Time {
+	if !f.UsageLimit {
+		return nil
+	}
+	return f.UsageLimitUtil
 }
 
 func (c *conn) onCheckFinished(f *wire.CheckFinished) bool {
 	h := c.h
-	if err := checkCheckFinished(f); err != nil {
-		c.closeNow(websocket.StatusProtocolError, "the frame is not valid")
-		return false
+	if !normalizeCheckFinished(f) {
+		return true
 	}
 	row, err := h.q.GetCheckOwner(c.ctx, f.CheckID)
 	if db.IsNoRows(err) || (err == nil && row.RunnerID != c.runnerID) {

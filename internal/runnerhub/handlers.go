@@ -5,6 +5,9 @@ package runnerhub
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,13 +48,16 @@ type Handlers struct {
 	stopper  RunStopper
 	origins  []string
 	shutdown <-chan struct{}
+
+	watchMu  sync.Mutex
+	watching map[uuid.UUID]*runWatch
 }
 
 // NewHandlers builds the handlers.
 func NewHandlers(o HandlerOptions) *Handlers {
 	return &Handlers{
 		pool: o.Pool, q: sqlcgen.New(o.Pool), store: o.Store, stopper: o.Stopper,
-		origins: OriginPatterns(o.AllowedOrigins), shutdown: o.Shutdown,
+		origins: OriginPatterns(o.AllowedOrigins), shutdown: o.Shutdown, watching: map[uuid.UUID]*runWatch{},
 	}
 }
 
@@ -236,7 +242,8 @@ func (h *Handlers) GetRunRecording(ctx context.Context, req gen.GetRunRecordingR
 	} else if err != nil && !db.IsNoRows(err) {
 		return nil, fmt.Errorf("get recording: %w", err)
 	}
-	total, err := h.store.Received(req.RunId, run.RecordingSize)
+	// The header is what the server holds, which a client can read.
+	total, err := h.store.Held(req.RunId, run.RecordingSize)
 	if err != nil {
 		return nil, fmt.Errorf("read recording size: %w", err)
 	}
@@ -244,7 +251,44 @@ func (h *Handlers) GetRunRecording(ctx context.Context, req gen.GetRunRecordingR
 	if err != nil {
 		return nil, fmt.Errorf("open recording: %w", err)
 	}
-	return gen.GetRunRecording200ApplicationoctetStreamResponse{
-		Body: body, ContentLength: n, Headers: gen.GetRunRecording200ResponseHeaders{XRecordingSize: &total},
-	}, nil
+	return recordingResponse{body: body, length: n, size: total}, nil
+}
+
+// downloadWindow is how long a client may take to read one chunk of a
+// download. The deadline moves with every chunk, so a large recording needs
+// no fixed time and a stalled client does not hold the connection.
+const downloadWindow = 30 * time.Second
+
+// recordingResponse sends the bytes of a recording and moves the write
+// deadline with the progress.
+type recordingResponse struct {
+	body   io.ReadCloser
+	length int64
+	size   int64
+}
+
+func (p recordingResponse) VisitGetRunRecordingResponse(w http.ResponseWriter) error {
+	defer func() { _ = p.body.Close() }()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", fmt.Sprint(p.length))
+	w.Header().Set("X-Recording-Size", fmt.Sprint(p.size))
+	w.WriteHeader(http.StatusOK)
+
+	rc := http.NewResponseController(w)
+	buf := make([]byte, 64<<10)
+	for {
+		n, err := p.body.Read(buf)
+		if n > 0 {
+			_ = rc.SetWriteDeadline(time.Now().Add(downloadWindow)) // Not every writer has one.
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return werr
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }

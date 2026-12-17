@@ -146,6 +146,13 @@ func (s *Store) Received(id uuid.UUID, known int64) (int64, error) {
 	return r.counted, nil
 }
 
+// Held returns the number of bytes the store holds of a run, which a client can
+// read: the counted size, at most the limit.
+func (s *Store) Held(id uuid.UUID, known int64) (int64, error) {
+	n, err := s.Received(id, known)
+	return min(n, s.max), err
+}
+
 // Append stores a chunk that starts at offset. Bytes the store has already
 // are ignored. A chunk that starts behind the end is a gap, ErrGap. Bytes
 // beyond the limit are counted and dropped. It returns the counted size.
@@ -185,13 +192,27 @@ func (s *Store) Append(id uuid.UUID, known, offset int64, data []byte) (int64, e
 	return r.counted, nil
 }
 
-// End tells the watchers of a run that no more output follows.
+// End tells the watchers of a run that no more output follows. The state of
+// the run in memory is dropped when no one watches it: a viewer that comes
+// later learns about the end from the database.
 func (s *Store) End(id uuid.UUID) {
 	r := s.run(id)
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.ended = true
 	r.notify()
+	r.mu.Unlock()
+	s.forgetIfIdle(id, r)
+}
+
+// forgetIfIdle removes the entry of an ended run that has no watcher.
+func (s *Store) forgetIfIdle(id uuid.UUID, r *runFile) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.ended && len(r.watchers) == 0 && s.runs[id] == r {
+		delete(s.runs, id)
+	}
 }
 
 func (r *runFile) notify() {
@@ -215,6 +236,7 @@ func (s *Store) Watch(id uuid.UUID) (<-chan struct{}, func()) {
 		r.mu.Lock()
 		delete(r.watchers, ch)
 		r.mu.Unlock()
+		s.forgetIfIdle(id, r)
 	}
 }
 

@@ -27,9 +27,12 @@ const maxTokenLength = 200
 
 // runnerIdentity is the runner a valid token belongs to.
 type runnerIdentity struct {
-	ID      uuid.UUID
-	Enabled bool
+	ID        uuid.UUID
+	Enabled   bool
+	TokenHash []byte
 }
+
+type identityKey struct{}
 
 var rateLimited = &problem.Error{Code: gen.RateLimited, Title: "Too many requests"}
 
@@ -92,15 +95,30 @@ func (h *Hub) authenticate(ctx context.Context, r *http.Request) (runnerIdentity
 	if subtle.ConstantTimeCompare(row.TokenHash, hash) != 1 {
 		return fail()
 	}
-	return runnerIdentity{ID: row.ID, Enabled: row.Enabled}, nil
+	return runnerIdentity{ID: row.ID, Enabled: row.Enabled, TokenHash: row.TokenHash}, nil
 }
 
 // AuthenticateRunner is the hook the router calls before the connection. It
 // accepts every valid token, also of a disabled runner: the connection
-// refuses that one with a close code.
-func (h *Hub) AuthenticateRunner(r *http.Request) error {
-	_, err := h.authenticate(r.Context(), r)
-	return err
+// refuses that one with a close code. It returns the request with the runner
+// in its context, so the connection does not look the token up again. An
+// error that is not auth.ErrUnauthenticated or a problem is a fault of the
+// server.
+func (h *Hub) AuthenticateRunner(r *http.Request) (*http.Request, error) {
+	id, err := h.authenticate(r.Context(), r)
+	if err != nil {
+		return r, err
+	}
+	return r.WithContext(context.WithValue(r.Context(), identityKey{}, id)), nil
+}
+
+// identityFor returns the runner the hook found, or looks the token up when
+// the route was mounted without the hook.
+func (h *Hub) identityFor(r *http.Request) (runnerIdentity, error) {
+	if id, ok := r.Context().Value(identityKey{}).(runnerIdentity); ok {
+		return id, nil
+	}
+	return h.authenticate(r.Context(), r)
 }
 
 // writeProblemJSON answers with a problem document.
