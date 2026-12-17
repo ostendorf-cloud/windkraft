@@ -499,3 +499,82 @@ func TestWrongMethodAnswers405WithAllow(t *testing.T) {
 		decodeProblem(t, rec)
 	}
 }
+
+// slowAPI answers after longer than the body read deadline and reports
+// whether its request context was still alive.
+type slowAPI struct {
+	httpserver.Server
+	wait time.Duration
+}
+
+func (a slowAPI) alive(ctx context.Context) bool {
+	select {
+	case <-time.After(a.wait):
+		return ctx.Err() == nil
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (a slowAPI) GetMe(ctx context.Context, _ gen.GetMeRequestObject) (gen.GetMeResponseObject, error) {
+	return aliveResponse{alive: a.alive(ctx)}, nil
+}
+
+func (a slowAPI) CreateProject(ctx context.Context, _ gen.CreateProjectRequestObject) (gen.CreateProjectResponseObject, error) {
+	return aliveCreate{alive: a.alive(ctx)}, nil
+}
+
+type aliveResponse struct{ alive bool }
+
+func (r aliveResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+	if !r.alive {
+		w.WriteHeader(http.StatusGone)
+	}
+	return nil
+}
+
+type aliveCreate struct{ alive bool }
+
+func (r aliveCreate) VisitCreateProjectResponse(w http.ResponseWriter) error {
+	if !r.alive {
+		w.WriteHeader(http.StatusGone)
+	}
+	return nil
+}
+
+func TestBodyDeadlineDoesNotBoundTheHandler(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHandler(t, func(o *httpserver.Options) {
+		o.BodyReadTimeout = 150 * time.Millisecond
+		o.API = slowAPI{wait: 500 * time.Millisecond}
+	})
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+
+	send := func(method, path, body string) int {
+		var reader io.Reader
+		if body != "" {
+			reader = strings.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(t.Context(), method, srv.URL+path, reader)
+		if err != nil {
+			t.Fatalf("build request: %v", err)
+		}
+		req.Host = testHost
+		req.Header.Set("Origin", testOrigin)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	if got := send(http.MethodGet, "/api/v1/me", ""); got != http.StatusOK {
+		t.Errorf("a request without a body that outlives the deadline = %d, want 200", got)
+	}
+	if got := send(http.MethodPost, "/api/v1/projects", validProject); got != http.StatusOK {
+		t.Errorf("a request with a body that outlives the deadline = %d, want 200", got)
+	}
+}

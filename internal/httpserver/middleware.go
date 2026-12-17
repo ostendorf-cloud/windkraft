@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -367,7 +368,9 @@ func needsOrigin(r *http.Request) bool {
 }
 
 // bodyLimitMiddleware limits the request body to MaxBodyBytes and gives a
-// non-streaming request a deadline to send it.
+// non-streaming request with a body a deadline to send it. The deadline bounds
+// the read of the body only: the end of the body clears it, so a handler may
+// run as long as it needs afterwards.
 func bodyLimitMiddleware(readTimeout time.Duration) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -376,11 +379,44 @@ func bodyLimitMiddleware(readTimeout time.Duration) Middleware {
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
-			if readTimeout > 0 && !isWebsocketUpgrade(r) && r.URL.Path != eventsPath {
+			if readTimeout > 0 && r.ContentLength != 0 && !isWebsocketUpgrade(r) && r.URL.Path != eventsPath {
+				rc := http.NewResponseController(w)
 				// Not every writer supports a deadline, for example a test recorder.
-				_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(readTimeout))
+				if err := rc.SetReadDeadline(time.Now().Add(readTimeout)); err == nil {
+					r.Body = &deadlineBody{
+						ReadCloser: r.Body,
+						clear:      func() { _ = rc.SetReadDeadline(time.Time{}) },
+					}
+				}
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// deadlineBody clears the read deadline when the body ends or closes. After a
+// failed read the deadline stays, so a slow sender cannot hold the server
+// while it discards the rest of the body.
+type deadlineBody struct {
+	io.ReadCloser
+	clear  func()
+	failed bool
+}
+
+func (b *deadlineBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	switch {
+	case errors.Is(err, io.EOF):
+		b.clear()
+	case err != nil:
+		b.failed = true
+	}
+	return n, err
+}
+
+func (b *deadlineBody) Close() error {
+	if !b.failed {
+		b.clear()
+	}
+	return b.ReadCloser.Close()
 }
