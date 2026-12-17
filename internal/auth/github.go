@@ -98,14 +98,17 @@ func (s *Service) fetchUser(ctx context.Context, accessToken string) (githubUser
 	if out.ID <= 0 || !githubLogin.MatchString(out.Login) {
 		return githubUser{}, errors.New("the user endpoint answered with an unusable user")
 	}
-	if u, err := url.Parse(out.AvatarURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return githubUser{}, errors.New("the user endpoint answered with an unusable avatar URL")
+	// The web app shows the avatar. Only https is stored, in local mode http too.
+	avatar := out.AvatarURL
+	if u, err := url.Parse(avatar); err != nil || u.Host == "" ||
+		(u.Scheme != "https" && (u.Scheme != "http" || !s.cfg.InsecureCookies)) {
+		avatar = ""
 	}
 	name := out.Name
 	if name != nil && strings.TrimSpace(*name) == "" {
 		name = nil
 	}
-	return githubUser{ID: out.ID, Login: out.Login, Name: name, AvatarURL: out.AvatarURL}, nil
+	return githubUser{ID: out.ID, Login: out.Login, Name: name, AvatarURL: avatar}, nil
 }
 
 // doJSON sends the request and decodes a JSON body of at most 1 MiB. The

@@ -12,9 +12,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -43,7 +45,7 @@ func run(args []string) int {
 	defer stop()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	addr := env("LISTEN_ADDR", ":8081")
+	addr := env("LISTEN_ADDR", "127.0.0.1:8081")
 	var err error
 	if args[0] == "healthcheck" {
 		err = healthcheck(ctx, addr)
@@ -58,6 +60,10 @@ func run(args []string) int {
 }
 
 func serve(ctx context.Context, logger *slog.Logger, addr string) error {
+	redirect := env("REDIRECT_URI", "")
+	if err := checkRedirectURI(redirect); err != nil {
+		return err
+	}
 	id, err := strconv.ParseInt(env("USER_ID", "583231"), 10, 64)
 	if err != nil || id <= 0 {
 		return errors.New("GITHUBSTUB_USER_ID must be a positive number")
@@ -65,7 +71,7 @@ func serve(ctx context.Context, logger *slog.Logger, addr string) error {
 	stub := githubstub.New(githubstub.Config{
 		ClientID:     env("CLIENT_ID", "windkraft-local"),
 		ClientSecret: env("CLIENT_SECRET", "windkraft-local-secret"),
-		RedirectURI:  env("REDIRECT_URI", ""),
+		RedirectURI:  redirect,
 		User: githubstub.User{
 			ID: id, Login: env("LOGIN", "octocat"), Name: env("NAME", "Mona Lisa"),
 			AvatarURL: env("AVATAR_URL", "https://github.githubassets.com/images/gravatars/gravatar-user-420.png"),
@@ -89,6 +95,25 @@ func serve(ctx context.Context, logger *slog.Logger, addr string) error {
 		return fmt.Errorf("serve: %w", err)
 	}
 	return nil
+}
+
+// checkRedirectURI makes the stand-in refuse to run for a real host: it
+// approves every sign-in, so the callback must be on this machine or on a
+// host name without dots, like a Compose service.
+func checkRedirectURI(raw string) error {
+	if raw == "" {
+		return errors.New("GITHUBSTUB_REDIRECT_URI is required")
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("GITHUBSTUB_REDIRECT_URI is not a URL")
+	}
+	host := u.Hostname()
+	ip := net.ParseIP(host)
+	if host == "localhost" || (ip != nil && ip.IsLoopback()) || (ip == nil && !strings.Contains(host, ".") && !strings.Contains(host, ":")) {
+		return nil
+	}
+	return errors.New("GITHUBSTUB_REDIRECT_URI must point to localhost, a loopback address or a host name without dots")
 }
 
 // healthcheck calls /healthz on the own listen port.

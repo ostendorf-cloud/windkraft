@@ -3,12 +3,13 @@
 package auth
 
 import (
+	"container/list"
 	"sync"
 	"time"
 )
 
 // maxLimiterKeys bounds the memory of a Limiter. When it is reached, the
-// windows that ended are dropped first.
+// windows that ended go first and then the oldest ones.
 const maxLimiterKeys = 10000
 
 // Limiter allows a number of requests per key in a fixed window. It lives in
@@ -19,10 +20,13 @@ type Limiter struct {
 	now    func() time.Time
 
 	mu      sync.Mutex
-	entries map[string]*window
+	entries map[string]*list.Element
+	// order holds the windows from the oldest to the newest start.
+	order *list.List
 }
 
 type window struct {
+	key   string
 	start time.Time
 	count int
 }
@@ -33,7 +37,7 @@ func NewLimiter(limit int, windowSize time.Duration, now func() time.Time) *Limi
 	if now == nil {
 		now = time.Now
 	}
-	return &Limiter{limit: limit, window: windowSize, now: now, entries: map[string]*window{}}
+	return &Limiter{limit: limit, window: windowSize, now: now, entries: map[string]*list.Element{}, order: list.New()}
 }
 
 // Allow counts a request of key. When the key is over its limit it returns
@@ -43,30 +47,30 @@ func (l *Limiter) Allow(key string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	w, ok := l.entries[key]
-	if !ok || !now.Before(w.start.Add(l.window)) {
-		if !ok && len(l.entries) >= maxLimiterKeys {
-			l.sweep(now)
+	var w *window
+	if el, ok := l.entries[key]; ok {
+		w = el.Value.(*window) //nolint:forcetypeassert,errcheck // The list holds windows only.
+		if now.Before(w.start.Add(l.window)) {
+			w.count++
+			return l.verdict(w, now)
 		}
-		w = &window{start: now}
-		l.entries[key] = w
+		// The window ended: the key starts a new one at the back.
+		l.order.Remove(el)
+		delete(l.entries, key)
 	}
-	w.count++
+	for len(l.entries) >= maxLimiterKeys {
+		oldest := l.order.Front()
+		delete(l.entries, oldest.Value.(*window).key) //nolint:forcetypeassert,errcheck // The list holds windows only.
+		l.order.Remove(oldest)
+	}
+	w = &window{key: key, start: now, count: 1}
+	l.entries[key] = l.order.PushBack(w)
+	return l.verdict(w, now)
+}
+
+func (l *Limiter) verdict(w *window, now time.Time) (bool, time.Duration) {
 	if w.count > l.limit {
 		return false, w.start.Add(l.window).Sub(now)
 	}
 	return true, 0
-}
-
-// sweep drops the windows that ended. When none ended, it drops all: a flood
-// of new keys must not grow the memory without bound.
-func (l *Limiter) sweep(now time.Time) {
-	for k, w := range l.entries {
-		if !now.Before(w.start.Add(l.window)) {
-			delete(l.entries, k)
-		}
-	}
-	if len(l.entries) >= maxLimiterKeys {
-		clear(l.entries)
-	}
 }

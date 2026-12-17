@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -22,8 +23,10 @@ const MaxReturnTo = 512
 
 // CleanReturnTo checks a return_to and returns it. An empty value means the
 // root of the web app. A valid value is a path: it starts with one slash and
-// holds no backslash, no control character and no second slash at the start,
-// so it can only ever name a place on the origin of the web app.
+// holds no backslash, no control character, no empty segment ("//") and no
+// "." or ".." segment, in plain or percent-encoded form, so it can only ever
+// name a place on the origin of the web app. The query and the fragment are
+// not looked at.
 func CleanReturnTo(v string) (string, error) {
 	if v == "" {
 		return "/", nil
@@ -36,6 +39,17 @@ func CleanReturnTo(v string) (string, error) {
 	}
 	for i := range len(v) {
 		if c := v[i]; c < 0x20 || c == 0x7f || c == '\\' || c >= 0x80 {
+			return "", ErrReturnTo
+		}
+	}
+	path, _, _ := strings.Cut(v, "?")
+	path, _, _ = strings.Cut(path, "#")
+	decoded, err := url.PathUnescape(path)
+	if err != nil || strings.Contains(decoded, "\\") || strings.Contains(decoded, "//") {
+		return "", ErrReturnTo
+	}
+	for seg := range strings.SplitSeq(decoded, "/") {
+		if seg == "." || seg == ".." {
 			return "", ErrReturnTo
 		}
 	}
@@ -89,7 +103,7 @@ func (s *Service) StartLogin(ctx context.Context, returnTo string) (StartResult,
 
 	return StartResult{
 		Location: u.String(),
-		Cookie:   s.newCookie(s.cfg.LoginCookieName(), state, loginAttemptTTL),
+		Cookie:   s.newCookie(s.LoginCookieName(state), state, loginAttemptTTL),
 	}, nil
 }
 
@@ -98,7 +112,8 @@ type FinishInput struct {
 	Code          string
 	State         string
 	ProviderError string
-	// LoginCookie is the value of the cookie StartLogin set.
+	// LoginCookie is the value of the cookie StartLogin set. Its name is
+	// Service.LoginCookieName of the state.
 	LoginCookie string
 	// SessionToken is the session the browser holds, or empty. It is replaced.
 	SessionToken string
@@ -122,7 +137,10 @@ type FinishResult struct {
 // FinishLogin completes a sign-in. It never returns an error: every failure
 // is a redirect to the web app with an error code.
 func (s *Service) FinishLogin(ctx context.Context, in FinishInput) FinishResult {
-	res := FinishResult{Cookies: []*http.Cookie{s.clear(s.cfg.LoginCookieName())}}
+	res := FinishResult{}
+	if in.State != "" {
+		res.Cookies = append(res.Cookies, s.clear(s.LoginCookieName(in.State)))
+	}
 	fail := func(code, reason string, err error) FinishResult {
 		res.Location = s.origin + "/?error=" + code
 		res.Code, res.Reason, res.Err = code, reason, err
@@ -161,8 +179,8 @@ func (s *Service) FinishLogin(ctx context.Context, in FinishInput) FinishResult 
 	if err != nil {
 		return fail(CodeInternal, "read the github user", err)
 	}
-	if !s.cfg.LoginAllowed(gh.Login) {
-		return fail(CodeLoginNotAllowed, "login is not on the list", nil)
+	if !s.cfg.Allowed(gh.ID, gh.Login) {
+		return fail(CodeLoginNotAllowed, "person is not on the list", nil)
 	}
 
 	sessionToken, err := s.randomToken()
@@ -174,6 +192,9 @@ func (s *Service) FinishLogin(ctx context.Context, in FinishInput) FinishResult 
 		oldHash = hashToken(in.SessionToken)
 	}
 	if _, err := s.startSession(ctx, gh, hashToken(sessionToken), oldHash); err != nil {
+		if errors.Is(err, errLoginTaken) {
+			return fail(CodeLoginNotAllowed, "login belongs to another account", nil)
+		}
 		return fail(CodeInternal, "store the session", err)
 	}
 	if clean, err := CleanReturnTo(returnTo); err == nil {

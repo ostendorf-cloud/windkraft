@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -35,6 +36,9 @@ type Auth struct {
 	GitHubClientSecret Secret
 	// AllowedLogins are the GitHub logins that may sign in, in lower case.
 	AllowedLogins []string
+	// AllowedGitHubIDs are the numeric GitHub IDs that may sign in. An ID
+	// survives a rename of the account, so it is the safer form.
+	AllowedGitHubIDs []int64
 	// PublicURL is the public base URL of the API without a trailing slash.
 	PublicURL string
 	// SessionLifetime is the absolute lifetime of a session.
@@ -58,12 +62,15 @@ type Auth struct {
 // SessionCookieName is the name of the session cookie.
 func (a Auth) SessionCookieName() string { return a.cookiePrefix() + "session" }
 
-// LoginCookieName is the name of the cookie that binds a sign-in to its browser.
-func (a Auth) LoginCookieName() string { return a.cookiePrefix() + "login" }
+// LoginCookieName is the name of the cookie that binds one started sign-in to
+// its browser. The suffix tells two sign-ins in one browser apart.
+func (a Auth) LoginCookieName(suffix string) string {
+	return a.cookiePrefix() + "login-" + suffix
+}
 
 func (a Auth) cookiePrefix() string {
 	if a.InsecureCookies {
-		return ""
+		return "windkraft_"
 	}
 	return "__Host-"
 }
@@ -111,6 +118,17 @@ func loadAuth(r *reader) Auth {
 		}
 	}
 
+	for _, raw := range splitList(r.value("ALLOWED_GITHUB_IDS", "")) {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 || strconv.FormatInt(id, 10) != raw {
+			r.fail("ALLOWED_GITHUB_IDS", fmt.Errorf("%q is not a numeric GitHub ID", raw))
+			continue
+		}
+		if !slices.Contains(a.AllowedGitHubIDs, id) {
+			a.AllowedGitHubIDs = append(a.AllowedGitHubIDs, id)
+		}
+	}
+
 	if raw := r.value("PUBLIC_API_URL", ""); raw != "" {
 		pub, err := parseBaseURL(raw)
 		if err != nil {
@@ -139,8 +157,8 @@ func (a Auth) check(r *reader, origins []string) {
 		switch {
 		case err != nil || u.Host == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http"):
 			r.fail(name, errors.New("must be an http or https URL"))
-		case u.Scheme == "http" && !a.InsecureCookies:
-			r.fail(name, errors.New("must use https unless "+Prefix+"INSECURE_COOKIES is set"))
+		case u.Scheme == "http" && (!a.InsecureCookies || !localHost(u.Hostname())):
+			r.fail(name, errors.New("must use https. Plain http is allowed with "+Prefix+"INSECURE_COOKIES for a loopback address or a host name without dots, such as a Compose service"))
 		}
 	}
 	if a.PublicURL != "" {
@@ -170,8 +188,8 @@ func (a Auth) validateServe() []error {
 	if a.GitHubClientSecret.Reveal() == "" {
 		errs = append(errs, fmt.Errorf("%sGITHUB_CLIENT_SECRET: is required", Prefix))
 	}
-	if len(a.AllowedLogins) == 0 {
-		errs = append(errs, fmt.Errorf("%sALLOWED_LOGINS: at least one login is required", Prefix))
+	if len(a.AllowedLogins) == 0 && len(a.AllowedGitHubIDs) == 0 {
+		errs = append(errs, fmt.Errorf("%sALLOWED_LOGINS: at least one login or %sALLOWED_GITHUB_IDS entry is required", Prefix, Prefix))
 	}
 	if a.PublicURL == "" {
 		errs = append(errs, fmt.Errorf("%sPUBLIC_API_URL: is required", Prefix))
@@ -179,9 +197,10 @@ func (a Auth) validateServe() []error {
 	return errs
 }
 
-// LoginAllowed reports whether a GitHub login is on the list, ignoring case.
-func (a Auth) LoginAllowed(login string) bool {
-	return slices.Contains(a.AllowedLogins, strings.ToLower(login))
+// Allowed reports whether a person may sign in: the GitHub ID is on the list
+// of IDs, or the login is on the list of logins, ignoring case.
+func (a Auth) Allowed(id int64, login string) bool {
+	return slices.Contains(a.AllowedGitHubIDs, id) || slices.Contains(a.AllowedLogins, strings.ToLower(login))
 }
 
 func (r *reader) duration(name string, fallback time.Duration) time.Duration {
@@ -214,6 +233,16 @@ func parseBaseURL(raw string) (string, error) {
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
 	return strings.TrimRight(u.String(), "/"), nil
+}
+
+// localHost reports whether a host is localhost, a loopback address or a name
+// without dots, like the name of a Compose service.
+func localHost(host string) bool {
+	if host == "localhost" || (host != "" && !strings.Contains(host, ".") && !strings.Contains(host, ":")) {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // loopbackURL reports whether the host of a URL is localhost or a loopback address.

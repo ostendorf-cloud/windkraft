@@ -52,11 +52,38 @@ func TestAuthValues(t *testing.T) {
 	if a.ClientIPHeader != "Cf-Connecting-Ip" {
 		t.Errorf("header = %q", a.ClientIPHeader)
 	}
-	if a.SessionCookieName() != "__Host-session" || a.LoginCookieName() != "__Host-login" {
-		t.Errorf("cookie names = %q, %q", a.SessionCookieName(), a.LoginCookieName())
+	if a.SessionCookieName() != "__Host-session" || a.LoginCookieName("ab12") != "__Host-login-ab12" {
+		t.Errorf("cookie names = %q, %q", a.SessionCookieName(), a.LoginCookieName("ab12"))
 	}
-	if !a.LoginAllowed("OCTOCAT") || a.LoginAllowed("mallory") {
-		t.Error("LoginAllowed ignores case wrongly")
+	if !a.Allowed(1, "OCTOCAT") || a.Allowed(1, "mallory") {
+		t.Error("Allowed ignores case wrongly")
+	}
+}
+
+func TestAllowedGitHubIDs(t *testing.T) {
+	t.Parallel()
+
+	env := authEnv()
+	delete(env, "WINDKRAFT_ALLOWED_LOGINS")
+	env["WINDKRAFT_ALLOWED_GITHUB_IDS"] = "583231, 42,42"
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := got.ValidateServe(); err != nil {
+		t.Errorf("ValidateServe with IDs only: %v", err)
+	}
+	if diff := cmp.Diff([]int64{583231, 42}, got.Auth.AllowedGitHubIDs); diff != "" {
+		t.Errorf("ids mismatch (-want +got):\n%s", diff)
+	}
+	if !got.Auth.Allowed(42, "anyone") || got.Auth.Allowed(43, "anyone") {
+		t.Error("Allowed does not go by the ID")
+	}
+	for _, bad := range []string{"octocat", "-1", "0", "1.5", "007"} {
+		env["WINDKRAFT_ALLOWED_GITHUB_IDS"] = bad
+		if _, err := config.Load(lookup(env)); err == nil || !strings.Contains(err.Error(), "ALLOWED_GITHUB_IDS") {
+			t.Errorf("%q: error = %v", bad, err)
+		}
 	}
 }
 
@@ -120,6 +147,12 @@ func TestAuthInvalid(t *testing.T) {
 			e["WINDKRAFT_SESSION_LIFETIME"] = "1h"
 			e["WINDKRAFT_SESSION_IDLE_TIMEOUT"] = "2h"
 		}, "SESSION_IDLE_TIMEOUT"},
+		{"token url over http to a public host", func(e map[string]string) {
+			e["WINDKRAFT_ALLOWED_ORIGINS"] = "http://localhost:3000"
+			e["WINDKRAFT_PUBLIC_API_URL"] = "http://localhost:8080"
+			e["WINDKRAFT_INSECURE_COOKIES"] = "true"
+			e["WINDKRAFT_GITHUB_TOKEN_URL"] = "http://github.example.com/token"
+		}, "GITHUB_TOKEN_URL"},
 		{"token url over http", func(e map[string]string) { e["WINDKRAFT_GITHUB_TOKEN_URL"] = "http://github.example.com/token" }, "GITHUB_TOKEN_URL"},
 		{"user url not a url", func(e map[string]string) { e["WINDKRAFT_GITHUB_USER_URL"] = "nonsense" }, "GITHUB_USER_URL"},
 		{"bad bool", func(e map[string]string) { e["WINDKRAFT_INSECURE_COOKIES"] = "maybe" }, "INSECURE_COOKIES"},
@@ -161,7 +194,7 @@ func TestInsecureCookiesOnLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if got.Auth.SessionCookieName() != "session" || got.Auth.LoginCookieName() != "login" || !got.Auth.InsecureCookies {
+	if got.Auth.SessionCookieName() != "windkraft_session" || got.Auth.LoginCookieName("x") != "windkraft_login-x" || !got.Auth.InsecureCookies {
 		t.Errorf("auth = %+v", got.Auth)
 	}
 }

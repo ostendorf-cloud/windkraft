@@ -2,8 +2,8 @@
 
 // Package auth signs a person in with GitHub and keeps the web session.
 //
-// The package never writes a log line: it returns what happened and the
-// caller logs it with the request in hand. No error of this package holds the
+// The package writes no log line about a sign-in: it returns what happened and
+// the caller logs it with the request in hand. No error of this package holds the
 // client secret, a code, an access token or a session token.
 package auth
 
@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -77,6 +78,9 @@ type Options struct {
 	Now func() time.Time
 	// NewID makes a UUIDv7. The default reads the system clock and randomness.
 	NewID func() (uuid.UUID, error)
+	// Logger receives the few warnings of the package: a failed update of the
+	// last use of a session and a failed clean-up. The default discards them.
+	Logger *slog.Logger
 	// Random is the source of tokens. The default is crypto/rand.
 	Random io.Reader
 }
@@ -90,6 +94,7 @@ type Service struct {
 	now    func() time.Time
 	newID  func() (uuid.UUID, error)
 	random io.Reader
+	log    *slog.Logger
 }
 
 // New builds a Service.
@@ -102,7 +107,7 @@ func New(o Options) (*Service, error) {
 	}
 	s := &Service{
 		cfg: o.Config, origin: o.Origin, db: o.DB, http: o.HTTPClient,
-		now: o.Now, newID: o.NewID, random: o.Random,
+		now: o.Now, newID: o.NewID, random: o.Random, log: o.Logger,
 	}
 	if s.http == nil {
 		s.http = &http.Client{
@@ -110,6 +115,9 @@ func New(o Options) (*Service, error) {
 			// A redirect from GitHub would carry the client secret to another host.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
+	}
+	if s.log == nil {
+		s.log = slog.New(slog.DiscardHandler)
 	}
 	if s.now == nil {
 		s.now = func() time.Time { return time.Now().UTC() }

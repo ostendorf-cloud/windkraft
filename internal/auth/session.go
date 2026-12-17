@@ -4,6 +4,7 @@ package auth
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -67,12 +68,17 @@ func (s *Service) Authenticate(ctx context.Context, token string) (User, uuid.UU
 		}
 		return User{}, uuid.Nil, ErrUnauthenticated
 	}
-	if !s.cfg.LoginAllowed(row.user.Login) {
+	if !s.cfg.Allowed(row.user.GitHubID, row.user.Login) {
+		// The person left the list: the session goes with it.
+		if err := s.deleteSession(ctx, row.id); err != nil {
+			return User{}, uuid.Nil, fmt.Errorf("delete a session of a person who is not allowed: %w", err)
+		}
 		return User{}, uuid.Nil, ErrUnauthenticated
 	}
 	if now.Sub(row.lastSeenAt) >= touchInterval {
+		// The session is valid either way: a failed update must not sign the person out.
 		if err := s.touchSession(ctx, row.id, now); err != nil {
-			return User{}, uuid.Nil, fmt.Errorf("update the session: %w", err)
+			s.log.WarnContext(ctx, "update of the last use of a session failed", "error", err)
 		}
 	}
 	return row.user, row.id, nil
@@ -89,8 +95,13 @@ func (s *Service) Logout(ctx context.Context, id uuid.UUID) error {
 // SessionCookieName is the name of the session cookie.
 func (s *Service) SessionCookieName() string { return s.cfg.SessionCookieName() }
 
-// LoginCookieName is the name of the cookie that binds a sign-in to its browser.
-func (s *Service) LoginCookieName() string { return s.cfg.LoginCookieName() }
+// LoginCookieName is the name of the cookie that binds the sign-in with this
+// state to its browser. Every started sign-in has its own cookie, so two tabs
+// do not break each other.
+func (s *Service) LoginCookieName(state string) string {
+	sum := hashToken(state)
+	return s.cfg.LoginCookieName(hex.EncodeToString(sum[:4]))
+}
 
 // newCookie builds a cookie with the attributes every cookie of the service has.
 func (s *Service) newCookie(name, value string, maxAge time.Duration) *http.Cookie {

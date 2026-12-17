@@ -4,11 +4,47 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
+
+// errLoginTaken says another GitHub account holds the login.
+var errLoginTaken = errors.New("the login belongs to another account")
+
+// Cleanup deletes the sessions that expired by lifetime or by idle time and
+// the sign-ins that were never finished.
+func (s *Service) Cleanup(ctx context.Context) error {
+	now := s.now()
+	if _, err := s.db.Exec(ctx, `DELETE FROM web_sessions WHERE expires_at <= $1 OR last_seen_at <= $2`,
+		now, now.Add(-s.cfg.SessionIdleTimeout)); err != nil {
+		return fmt.Errorf("delete expired sessions: %w", err)
+	}
+	if _, err := s.db.Exec(ctx, `DELETE FROM login_attempts WHERE expires_at <= $1`, now); err != nil {
+		return fmt.Errorf("delete old sign-ins: %w", err)
+	}
+	return nil
+}
+
+// RunCleanup calls Cleanup now and then every interval, until ctx ends.
+func (s *Service) RunCleanup(ctx context.Context, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if err := s.Cleanup(ctx); err != nil && ctx.Err() == nil {
+			s.log.ErrorContext(ctx, "clean-up of expired sessions failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
 
 func (s *Service) sessionByHash(ctx context.Context, hash []byte) (sessionRow, error) {
 	var r sessionRow
@@ -39,9 +75,6 @@ func (s *Service) insertLoginAttempt(ctx context.Context, stateHash []byte, veri
 	id, err := s.newID()
 	if err != nil {
 		return fmt.Errorf("make an ID: %w", err)
-	}
-	if _, err := s.db.Exec(ctx, `DELETE FROM login_attempts WHERE expires_at <= $1`, now); err != nil {
-		return fmt.Errorf("delete old sign-ins: %w", err)
 	}
 	_, err = s.db.Exec(ctx, `
 		INSERT INTO login_attempts (id, state_hash, code_verifier, return_to, expires_at, created_at, updated_at)
@@ -79,6 +112,17 @@ func (s *Service) startSession(ctx context.Context, gh githubUser, tokenHash, ol
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
+	// A login is pinned to the account that used it first. Another account that
+	// holds the name now, or took it later, is refused.
+	var holder int64
+	switch err := tx.QueryRow(ctx, `SELECT github_id FROM users WHERE lower(github_login) = lower($1)`, gh.Login).Scan(&holder); {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return User{}, fmt.Errorf("look up the login: %w", err)
+	case holder != gh.ID:
+		return User{}, errLoginTaken
+	}
+
 	u := User{GitHubID: gh.ID}
 	err = tx.QueryRow(ctx, `
 		INSERT INTO users (id, github_id, github_login, name, avatar_url, created_at, updated_at)
@@ -89,6 +133,10 @@ func (s *Service) startSession(ctx context.Context, gh githubUser, tokenHash, ol
 		RETURNING id, github_login, name, avatar_url`,
 		userID, gh.ID, gh.Login, gh.Name, gh.AvatarURL, now).
 		Scan(&u.ID, &u.Login, &u.Name, &u.AvatarURL)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "users_github_login_lower_idx" {
+		return User{}, errLoginTaken // Another sign-in took the login in the meantime.
+	}
 	if err != nil {
 		return User{}, fmt.Errorf("store the user: %w", err)
 	}
@@ -96,9 +144,6 @@ func (s *Service) startSession(ctx context.Context, gh githubUser, tokenHash, ol
 		if _, err := tx.Exec(ctx, `DELETE FROM web_sessions WHERE token_hash = $1`, oldHash); err != nil {
 			return User{}, fmt.Errorf("delete the old session: %w", err)
 		}
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM web_sessions WHERE expires_at <= $1`, now); err != nil {
-		return User{}, fmt.Errorf("delete expired sessions: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO web_sessions (id, token_hash, user_id, last_seen_at, expires_at, created_at, updated_at)
