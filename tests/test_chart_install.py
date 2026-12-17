@@ -13,15 +13,22 @@ import chart_install  # noqa: E402
 
 
 class Recorder:
-    def __init__(self, failing: str | None = None) -> None:
+    """Records commands. A capture answers with the phase of the test pod."""
+
+    def __init__(self, failing: str | None = None, phase: str = "Succeeded") -> None:
         self.commands: list[list[str]] = []
         self.failing = failing
+        self.phase = phase
 
     def __call__(self, command: Sequence[str]) -> int:
         self.commands.append(list(command))
         if self.failing and self.failing in command:
             return 1
         return 0
+
+    def capture(self, command: Sequence[str]) -> tuple[int, str]:
+        self.commands.append(list(command))
+        return 0, self.phase
 
     def verbs(self) -> list[str]:
         return [" ".join(c[:3]) for c in self.commands]
@@ -59,16 +66,16 @@ class InstallArgumentsTest(unittest.TestCase):
 class RunInstallTest(unittest.TestCase):
     def test_runs_every_step_and_deletes_the_cluster(self) -> None:
         run = Recorder()
-        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run), 0)
+        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture), 0)
         verbs = run.verbs()
         self.assertEqual(verbs[0], "kind create cluster")
         self.assertIn("helm install windkraft", " ".join(run.verbs()))
-        self.assertTrue(any(v.startswith("helm test") for v in verbs))
+        self.assertEqual(sum(v.startswith("helm test") for v in verbs), 3)
         self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
 
     def test_loads_the_images_before_the_install(self) -> None:
         run = Recorder()
-        chart_install.run_install("docker", "c1", "/tmp/x", run)
+        chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture)
         flat = [" ".join(c) for c in run.commands]
         loads = [i for i, c in enumerate(flat) if "kind load image-archive" in c]
         install = next(i for i, c in enumerate(flat) if c.startswith("helm install"))
@@ -77,11 +84,34 @@ class RunInstallTest(unittest.TestCase):
 
     def test_a_failed_step_prints_diagnostics_and_still_deletes_the_cluster(self) -> None:
         run = Recorder(failing="install")
-        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run), 1)
+        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture), 1)
         flat = [" ".join(c) for c in run.commands]
         self.assertFalse(any(c.startswith("helm test") for c in flat))
         self.assertTrue(any("describe pods" in c for c in flat))
         self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
+
+
+class UpgradeAndTestPodTest(unittest.TestCase):
+    def test_upgrades_twice_with_the_hook_and_tests_after_each(self) -> None:
+        run = Recorder()
+        chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture)
+        flat = [" ".join(c) for c in run.commands]
+        upgrades = [c for c in flat if c.startswith("helm upgrade")]
+        self.assertEqual(len(upgrades), 2)
+        self.assertIn("api.logLevel=debug", upgrades[0])
+        self.assertIn("api.persistenceEnabled=false", upgrades[1])
+        self.assertIn("--wait", upgrades[0])
+
+    def test_a_test_that_never_ran_fails_the_check(self) -> None:
+        run = Recorder(phase="")
+        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture), 1)
+        self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
+        flat = [" ".join(c) for c in run.commands]
+        self.assertFalse(any(c.startswith("helm upgrade") for c in flat))
+
+    def test_a_test_pod_that_failed_fails_the_check(self) -> None:
+        run = Recorder(phase="Failed")
+        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture), 1)
 
 
 class MainTest(unittest.TestCase):

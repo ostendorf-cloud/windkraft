@@ -65,7 +65,7 @@ tasks:
   check:chart-kubeconform:
     desc: The rendered chart is valid Kubernetes, with the minimal values and with every option on
     vars:
-      SCHEMAS: "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{`{{.Group}}`}}/{{`{{.ResourceKind}}`}}_{{`{{.ResourceAPIVersion}}`}}.json"
+      SCHEMAS: "https://raw.githubusercontent.com/datreeio/CRDs-catalog/3b743852b824013b4c6f16fbe7668882adb3e9af/{{`{{.Group}}`}}/{{`{{.ResourceKind}}`}}_{{`{{.ResourceAPIVersion}}`}}.json"
     cmds:
       - for: [minimal-values.yaml, all-values.yaml]
         cmd: helm template windkraft charts/windkraft --values charts/windkraft/ci/{{.ITEM}} | kubeconform -strict -summary -kubernetes-version 1.33.0 -schema-location default -schema-location "{{.SCHEMAS}}" -
@@ -78,6 +78,8 @@ tasks:
   check:chart-unittest:
     desc: Unit tests of the chart templates
     deps: [install:helm-unittest]
+    env:
+      HELM_PLUGINS: "{{.ROOT_DIR}}/.task/helm-plugins"
     cmds:
       - helm unittest charts/windkraft
 
@@ -245,10 +247,12 @@ tasks:
       - rm -rf bin tmp apps/app/.output apps/app/.nuxt apps/app/test-results apps/app/playwright-report
 
   install:helm-unittest:
-    desc: Install the helm-unittest plugin at a pinned version
+    desc: Install the helm-unittest plugin at a pinned version into .task/helm-plugins, after a checksum check
     run: once
+    env:
+      HELM_PLUGINS: "{{.ROOT_DIR}}/.task/helm-plugins"
     cmds:
-      - helm plugin list | grep -q "^unittest[[:space:]]*1.3.0" || helm plugin install https://github.com/helm-unittest/helm-unittest --version v1.3.0 --verify=false
+      - python scripts/install_helm_plugin.py
 
   generate:web-client:
     desc: Generate the TypeScript API types from api/openapi.yaml
