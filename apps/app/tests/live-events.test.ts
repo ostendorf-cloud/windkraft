@@ -69,7 +69,10 @@ function setup() {
 
 describe('queryKeysForEvent', () => {
   it('names the query roots of every event', () => {
-    for (const name of eventNames) expect(queryKeysForEvent(name).length).toBeGreaterThan(0)
+    // `resync` means everything and names no family.
+    for (const name of eventNames.filter((item) => item !== 'resync')) {
+      expect(queryKeysForEvent(name).length).toBeGreaterThan(0)
+    }
     expect(queryKeysForEvent('task')).toContain('tasks')
     expect(queryKeysForEvent('runner')).toEqual(['runners'])
   })

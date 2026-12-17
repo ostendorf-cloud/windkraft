@@ -42,7 +42,7 @@ export function usePush() {
       return
     }
     key = await loadKey()
-    let subscribed = false
+    let subscribed: boolean
     try {
       const existing = await navigator.serviceWorker.getRegistration('/sw.js')
       subscribed = (await existing?.pushManager.getSubscription()) != null

@@ -23,7 +23,7 @@ for (const file of (await readdir(dir)).filter((name) => name.endsWith('.json'))
 const output = `${JSON.stringify(texts, null, 2)}\n`
 
 if (process.argv.includes('--check')) {
-  let current = ''
+  let current: string
   try {
     current = await readFile(target, 'utf8')
   } catch {

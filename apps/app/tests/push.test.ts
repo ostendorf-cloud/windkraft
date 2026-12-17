@@ -1,0 +1,151 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import vm from 'node:vm'
+import { describe, expect, it } from 'vitest'
+import {
+  keyToBytes,
+  pushState,
+  readStoredId,
+  storageKey,
+  subscriptionBody,
+  writeStoredId,
+} from '../app/utils/push'
+import { needsResync, queryKeysForEvents } from '../app/utils/live-events'
+
+const require = createRequire(import.meta.url)
+// The service worker is a classic script, not a module. The test runs it in a context of its own, where
+// `module` exists, and takes the pure functions it exports there.
+const sandbox = { module: { exports: {} as Record<string, unknown> } }
+vm.runInNewContext(readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8'), sandbox)
+const worker = sandbox.module.exports as unknown as {
+  pickLocale: (locale: string, texts: Record<string, unknown>) => string
+  fill: (text: string, values: Record<string, unknown>) => string
+  buildNotification: (
+    payload: Record<string, unknown>,
+    texts: Record<string, { reasons: Record<string, string> }>,
+  ) => { title: string; options: { body: string; tag: string; data: { url: string }; lang: string } }
+}
+const texts = require('../public/push-texts.json') as Record<string, { reasons: Record<string, string> }>
+
+describe('keyToBytes', () => {
+  it('reads a base64url key', () => {
+    expect([...keyToBytes('AQID')]).toEqual([1, 2, 3])
+    expect([...keyToBytes('-_8')]).toEqual([251, 255])
+  })
+})
+
+describe('subscriptionBody', () => {
+  it('takes the endpoint, the keys and the locale', () => {
+    expect(
+      subscriptionBody({ endpoint: 'https://push.example/abc', keys: { p256dh: 'k', auth: 'a' } }, 'de-DE'),
+    ).toEqual({ endpoint: 'https://push.example/abc', keys: { p256dh: 'k', auth: 'a' }, locale: 'de-DE' })
+  })
+
+  it('refuses a subscription that lacks a part', () => {
+    expect(subscriptionBody({ endpoint: 'https://x', keys: { p256dh: 'k' } }, 'en-US')).toBeNull()
+    expect(subscriptionBody({ keys: { p256dh: 'k', auth: 'a' } }, 'en-US')).toBeNull()
+  })
+})
+
+describe('pushState', () => {
+  const ok = {
+    hasServiceWorker: true,
+    hasPushManager: true,
+    hasNotification: true,
+    permission: 'default' as const,
+  }
+
+  it('says what the setting shows', () => {
+    expect(pushState({ ...ok, hasPushManager: false }, 'key', false)).toBe('unsupported')
+    expect(pushState(ok, null, false)).toBe('unconfigured')
+    expect(pushState({ ...ok, permission: 'denied' }, 'key', false)).toBe('denied')
+    expect(pushState(ok, 'key', false)).toBe('off')
+    expect(pushState({ ...ok, permission: 'granted' }, 'key', true)).toBe('on')
+  })
+})
+
+describe('the stored id', () => {
+  it('is written and read back', () => {
+    const data = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => void data.set(key, value),
+      removeItem: (key: string) => void data.delete(key),
+    }
+    writeStoredId(storage, 'abc')
+    expect(readStoredId(storage)).toBe('abc')
+    expect(data.has(storageKey)).toBe(true)
+    writeStoredId(storage, null)
+    expect(readStoredId(storage)).toBeNull()
+  })
+
+  it('works without storage', () => {
+    const blocked = {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('blocked')
+      },
+      removeItem: () => {
+        throw new Error('blocked')
+      },
+    }
+    expect(readStoredId(blocked)).toBeNull()
+    expect(() => writeStoredId(blocked, 'x')).not.toThrow()
+    expect(readStoredId(undefined)).toBeNull()
+  })
+})
+
+describe('the service worker', () => {
+  const payload = {
+    task_id: 't1',
+    task_number: 42,
+    title: 'Fix the login',
+    reason: 'human_step',
+    locale: 'de-DE',
+  }
+
+  it('builds the text from the reason, in the locale of the payload', () => {
+    const note = worker.buildNotification(payload, texts)
+    expect(note.title).toBe('Aufgabe 42 wartet auf deine Antwort')
+    expect(note.options.body).toBe('Fix the login')
+    expect(note.options.tag).toBe('task-t1')
+  })
+
+  it('opens the task in that locale', () => {
+    expect(worker.buildNotification(payload, texts).options.data.url).toBe('/de-DE/tasks/t1')
+    expect(worker.buildNotification({ ...payload, locale: 'en-US' }, texts).options.data.url).toBe(
+      '/en-US/tasks/t1',
+    )
+  })
+
+  it('finds a locale of the same language, else the first one', () => {
+    expect(worker.pickLocale('de-AT', texts)).toBe('de-DE')
+    expect(worker.pickLocale('fr-FR', texts)).toBe(Object.keys(texts)[0])
+  })
+
+  it('has a text for every reason and a fallback for a new one', () => {
+    for (const locale of Object.keys(texts)) {
+      expect(texts[locale]?.reasons.human_step).toBeTruthy()
+      expect(texts[locale]?.reasons.needs_attention).toBeTruthy()
+    }
+    const note = worker.buildNotification({ ...payload, reason: 'something_new', locale: 'en-US' }, texts)
+    expect(note.title).toBe('Task 42 needs you')
+  })
+
+  it('fills named placeholders and leaves unknown ones', () => {
+    expect(worker.fill('Task {number} {other}', { number: 3 })).toBe('Task 3 {other}')
+  })
+})
+
+describe('resync', () => {
+  it('is recognised among the events of a batch', () => {
+    expect(needsResync(['task', 'resync'])).toBe(true)
+    expect(needsResync(['task'])).toBe(false)
+  })
+
+  it('names no family of queries of its own', () => {
+    expect(queryKeysForEvents(['resync'])).toEqual([])
+  })
+})
