@@ -79,9 +79,9 @@ func SafeJoin(root string, elems ...string) (string, error) {
 			return "", fmt.Errorf("%w: element %q", ErrOutside, e)
 		}
 	}
-	p := filepath.Join(append([]string{root}, elems...)...)
-	rel, err := filepath.Rel(root, p)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+	clean := filepath.Clean(root)
+	p := filepath.Join(append([]string{clean}, elems...)...)
+	if !strings.HasPrefix(p, clean+string(filepath.Separator)) {
 		return "", fmt.Errorf("%w: %q", ErrOutside, p)
 	}
 	return p, nil
