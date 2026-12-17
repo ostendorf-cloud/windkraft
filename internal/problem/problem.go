@@ -11,7 +11,7 @@ import (
 )
 
 // StatusByCode is the one table of HTTP statuses for the error codes of the
-// contract. docs/reference/errors.md lists the same table, and a test keeps
+// contract. docs/04.reference/6.errors.md lists the same table, and a test keeps
 // both in step with the contract.
 var StatusByCode = map[gen.ErrorCode]int{
 	gen.Unauthenticated:  http.StatusUnauthorized,

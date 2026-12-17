@@ -179,7 +179,7 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
         ><code>{{ startCommand }}</code></pre>
         <p>
           <a
-            :href="`${$settings.docs_url}/reference/runner.md`"
+            :href="`${$settings.docs_url}/guides/run-a-runner`"
             target="_blank"
             rel="noopener noreferrer"
             class="text-sm text-primary underline underline-offset-4"

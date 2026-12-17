@@ -22,7 +22,7 @@ describe('docs_url', () => {
   const api = { api_url: 'https://api.example.com' }
 
   it('defaults to the docs folder of the repository', () => {
-    expect(parseSettings(api).docs_url).toBe('https://github.com/ostendorf-cloud/windkraft/blob/main/docs')
+    expect(parseSettings(api).docs_url).toBe('https://docs.windkraft.dev')
   })
 
   it('takes a docs address from the settings, without a trailing slash', () => {

@@ -582,7 +582,7 @@ test.describe('runners', () => {
     await expect(page.getByText('runner run --server http://127.0.0.1:8787')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Read the runner documentation' })).toHaveAttribute(
       'href',
-      'https://github.com/ostendorf-cloud/windkraft/blob/main/docs/reference/runner.md',
+      'https://docs.windkraft.dev/guides/run-a-runner',
     )
   })
 })

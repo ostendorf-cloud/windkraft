@@ -6,7 +6,7 @@ export interface RuntimeSettings {
   docs_url: string
 }
 
-export const defaultDocsUrl = 'https://github.com/ostendorf-cloud/windkraft/blob/main/docs'
+export const defaultDocsUrl = 'https://docs.windkraft.dev'
 
 export class SettingsError extends Error {
   constructor(message: string) {

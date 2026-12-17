@@ -160,7 +160,7 @@ func TestStatusTableCoversEveryErrorCode(t *testing.T) {
 	if len(enum) != len(httpserver.StatusByCode) {
 		t.Errorf("the contract has %d codes, the table %d", len(enum), len(httpserver.StatusByCode))
 	}
-	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", "errors.md"))
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "04.reference", "6.errors.md"))
 	if err != nil {
 		t.Fatalf("read the reference: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestStatusTableCoversEveryErrorCode(t *testing.T) {
 			continue
 		}
 		if row := "| `" + string(code) + "` | " + strconv.Itoa(status) + " |"; !strings.Contains(string(doc), row) {
-			t.Errorf("docs/reference/errors.md lacks the row %q", row)
+			t.Errorf("docs/04.reference/6.errors.md lacks the row %q", row)
 		}
 	}
 }
