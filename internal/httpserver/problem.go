@@ -3,6 +3,7 @@
 package httpserver
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -14,6 +15,22 @@ import (
 // ProblemContentType is the media type of every error answer.
 const ProblemContentType = "application/problem+json"
 
+// StatusByCode is the one table of HTTP statuses for the error codes of the
+// contract. docs/reference/errors.md lists the same table, and a test keeps
+// both in step with the contract.
+var StatusByCode = map[gen.ErrorCode]int{
+	gen.Unauthenticated:  http.StatusUnauthorized,
+	gen.LoginNotAllowed:  http.StatusForbidden,
+	gen.OriginNotAllowed: http.StatusForbidden,
+	gen.NotFound:         http.StatusNotFound,
+	gen.ValidationFailed: http.StatusBadRequest,
+	gen.Conflict:         http.StatusConflict,
+	gen.InvalidState:     http.StatusConflict,
+	gen.PayloadTooLarge:  http.StatusRequestEntityTooLarge,
+	gen.RateLimited:      http.StatusTooManyRequests,
+	gen.Internal:         http.StatusInternalServerError,
+}
+
 // Error is an error with a stable code. A handler returns it, and
 // WriteProblem turns it into the answer.
 type Error struct {
@@ -23,10 +40,12 @@ type Error struct {
 	Status int
 	// Title is a short, fixed text. It never holds internal details.
 	Title string
-	// Detail is an optional text for the person, safe to show.
+	// Detail is an optional fixed text for the person, safe to show.
 	Detail string
 	// Fields lists the fields that failed validation.
 	Fields []gen.FieldError
+	// Header holds extra response headers, for example Allow.
+	Header http.Header
 	// Err is the cause. It is logged and never sent.
 	Err error
 }
@@ -42,39 +61,25 @@ func (e *Error) Error() string {
 // Unwrap returns the cause.
 func (e *Error) Unwrap() error { return e.Err }
 
+// WithCause returns a copy of e that carries err as its cause.
+func (e *Error) WithCause(err error) *Error {
+	c := *e
+	c.Err = err
+	return &c
+}
+
 // The errors the middleware and the router answer with.
 var (
-	ErrNotImplemented    = &Error{Code: gen.Internal, Status: http.StatusNotImplemented, Title: "This operation is not implemented yet"}
-	ErrNotFound          = &Error{Code: gen.NotFound, Title: "The resource does not exist"}
-	ErrOriginNotAllowed  = &Error{Code: gen.OriginNotAllowed, Title: "The origin is not allowed"}
-	ErrHostNotAllowed    = &Error{Code: gen.ValidationFailed, Title: "The host is not allowed"}
-	ErrPayloadTooLarge   = &Error{Code: gen.PayloadTooLarge, Title: "The request body is too large"}
-	ErrServiceNotReady   = &Error{Code: gen.Internal, Status: http.StatusServiceUnavailable, Title: "The service is not ready"}
-	errInternalDefault   = &Error{Code: gen.Internal, Title: "The server failed to handle the request"}
-	errValidationDefault = &Error{Code: gen.ValidationFailed, Title: "The request is not valid"}
+	ErrNotImplemented   = &Error{Code: gen.Internal, Status: http.StatusNotImplemented, Title: "This operation is not implemented yet"}
+	ErrNotFound         = &Error{Code: gen.NotFound, Title: "The resource does not exist"}
+	ErrMethodNotAllowed = &Error{Code: gen.NotFound, Status: http.StatusMethodNotAllowed, Title: "The method is not allowed for this resource"}
+	ErrOriginNotAllowed = &Error{Code: gen.OriginNotAllowed, Title: "The origin is not allowed"}
+	ErrHostNotAllowed   = &Error{Code: gen.ValidationFailed, Status: http.StatusMisdirectedRequest, Title: "The host is not allowed"}
+	ErrPayloadTooLarge  = &Error{Code: gen.PayloadTooLarge, Title: "The request body is too large"}
+	ErrServiceNotReady  = &Error{Code: gen.Internal, Status: http.StatusServiceUnavailable, Title: "The service is not ready"}
+	ErrInternal         = &Error{Code: gen.Internal, Title: "The server failed to handle the request"}
+	ErrValidation       = &Error{Code: gen.ValidationFailed, Title: "The request is not valid"}
 )
-
-// statusOf maps a code to its HTTP status.
-func statusOf(code gen.ErrorCode) int {
-	switch code {
-	case gen.Unauthenticated:
-		return http.StatusUnauthorized
-	case gen.LoginNotAllowed, gen.OriginNotAllowed:
-		return http.StatusForbidden
-	case gen.NotFound:
-		return http.StatusNotFound
-	case gen.ValidationFailed:
-		return http.StatusBadRequest
-	case gen.Conflict, gen.InvalidState:
-		return http.StatusConflict
-	case gen.PayloadTooLarge:
-		return http.StatusRequestEntityTooLarge
-	case gen.RateLimited:
-		return http.StatusTooManyRequests
-	default:
-		return http.StatusInternalServerError
-	}
-}
 
 // ProblemFrom builds the answer for an error. An error that is not an *Error
 // becomes a generic internal error: its text never leaves the server.
@@ -86,12 +91,15 @@ func ProblemFrom(err error) gen.Problem {
 	case errors.As(err, &tooLarge):
 		e = ErrPayloadTooLarge
 	default:
-		e = errInternalDefault
+		e = ErrInternal
 	}
 
 	status := e.Status
 	if status == 0 {
-		status = statusOf(e.Code)
+		status = StatusByCode[e.Code]
+	}
+	if status == 0 {
+		status = http.StatusInternalServerError
 	}
 	p := gen.Problem{Type: "about:blank", Title: e.Title, Status: status, Code: e.Code}
 	if e.Detail != "" {
@@ -103,12 +111,12 @@ func ProblemFrom(err error) gen.Problem {
 	return p
 }
 
-// WriteProblem is the one place that writes an error answer. It logs an error
-// that ends in a 5xx.
+// WriteProblem is the one place that writes an error answer. It hands the
+// cause to the request log line, which is written once per request.
 func WriteProblem(w http.ResponseWriter, r *http.Request, err error) {
 	p := ProblemFrom(err)
-	if p.Status >= http.StatusInternalServerError && !errors.Is(err, ErrNotImplemented) {
-		loggerFrom(r.Context()).ErrorContext(r.Context(), "request failed", "code", p.Code, "error", err)
+	if st := stateFrom(r.Context()); st != nil && !errors.Is(err, ErrNotImplemented) {
+		st.err = err
 	}
 
 	body, mErr := json.Marshal(p)
@@ -116,20 +124,37 @@ func WriteProblem(w http.ResponseWriter, r *http.Request, err error) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	var e *Error
+	if errors.As(err, &e) {
+		for k, v := range e.Header {
+			w.Header()[k] = v
+		}
+	}
 	w.Header().Set("Content-Type", ProblemContentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(p.Status)
 	_, _ = w.Write(body)
 }
 
-// requestError answers a request the generated code could not decode.
+// requestError answers a request the generated code could not decode. The
+// cause goes to the log, never into the answer.
 func requestError(w http.ResponseWriter, r *http.Request, err error) {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		WriteProblem(w, r, ErrPayloadTooLarge)
+		WriteProblem(w, r, ErrPayloadTooLarge.WithCause(err))
 		return
 	}
-	e := *errValidationDefault
-	e.Detail = err.Error()
-	WriteProblem(w, r, &e)
+	e := ErrValidation.WithCause(err)
+	e.Detail = "The request could not be read."
+	WriteProblem(w, r, e)
+}
+
+// requestState carries what the request log line needs from deeper layers.
+type requestState struct {
+	err error
+}
+
+func stateFrom(ctx context.Context) *requestState {
+	st, _ := ctx.Value(keyState).(*requestState)
+	return st
 }

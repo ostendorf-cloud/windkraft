@@ -8,11 +8,11 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
@@ -21,6 +21,9 @@ import (
 const (
 	testOrigin = "https://app.example.com"
 	testHost   = "api.example.com"
+
+	// waitLimit bounds every wait on a channel in a test.
+	waitLimit = 10 * time.Second
 )
 
 type fakePinger struct{ err error }
@@ -61,7 +64,11 @@ func newTestHandler(t *testing.T, mutate func(*httpserver.Options)) (http.Handle
 	if mutate != nil {
 		mutate(&opts)
 	}
-	return httpserver.New(opts), logs, metrics
+	h, err := httpserver.New(opts)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return h, logs, metrics
 }
 
 // do sends a request through the handler. The host is allowed unless the
@@ -98,15 +105,14 @@ func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder) gen.Problem {
 
 func nopLogger() *slog.Logger { return slog.New(slog.NewJSONHandler(io.Discard, nil)) }
 
-// freeAddr returns a local address nothing listens on right now.
-func freeAddr(t *testing.T) string {
+// recv waits for a value, but never longer than waitLimit.
+func recv[T any](t *testing.T, ch <-chan T, what string) T {
 	t.Helper()
-	var lc net.ListenConfig
-	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("find a free address: %v", err)
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(waitLimit):
+		t.Fatalf("timed out waiting for %s", what)
+		panic("unreachable")
 	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
-	return addr
 }

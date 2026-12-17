@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Command server is the windkraft server: `serve`, `migrate` and `healthcheck`.
+// Command server is the windkraft server: `serve`, `migrate`, `healthcheck`
+// and `version`.
 package main
 
 import (
@@ -17,45 +18,73 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 )
 
-const usage = "usage: server <serve|migrate|healthcheck>"
+// Set by the linker: -X main.version=... -X main.revision=...
+var (
+	version  = "dev"
+	revision = "unknown"
+)
+
+const usage = "usage: server <serve|migrate|healthcheck|version>"
 
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
 func run(args []string) int {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if len(args) != 1 {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-
-	cfg, err := config.Load(os.LookupEnv)
-	if err != nil {
-		logger.ErrorContext(ctx, "load configuration", "error", err)
-		return 1
-	}
-	logger = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
-
-	switch args[0] {
-	case "serve":
-		err = serve(ctx, logger, cfg)
-	case "migrate":
-		err = db.Migrate(ctx, cfg.DatabaseURL.Reveal(), logger)
-	case "healthcheck":
-		err = httpserver.Healthcheck(ctx, cfg.ListenAddr)
+	command := args[0]
+	switch command {
+	case "serve", "migrate", "healthcheck", "version":
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
 	}
-	if err != nil {
-		logger.ErrorContext(ctx, "command failed", "command", args[0], "error", err)
+
+	if command == "version" {
+		fmt.Printf("windkraft %s (%s)\n", version, revision)
+		return 0
+	}
+
+	// The first signal starts a clean shutdown. After it the default action is
+	// back, so a second signal ends the process at once.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := execute(ctx, command); err != nil {
+		logger.ErrorContext(ctx, "command failed", "command", command, "error", err)
 		return 1
 	}
 	return 0
+}
+
+func execute(ctx context.Context, command string) error {
+	if command == "healthcheck" {
+		addr, err := config.LoadListenAddr(os.LookupEnv)
+		if err != nil {
+			return err
+		}
+		return httpserver.Healthcheck(ctx, addr)
+	}
+
+	cfg, err := config.Load(os.LookupEnv)
+	if err != nil {
+		return err
+	}
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	logger.InfoContext(ctx, "starting", "command", command, "version", version, "revision", revision)
+
+	if command == "migrate" {
+		return db.Migrate(ctx, cfg.DatabaseURL.Reveal(), logger)
+	}
+	return serve(ctx, logger, cfg)
 }
 
 func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
@@ -69,18 +98,30 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	defer pool.Close()
 
 	metrics := httpserver.NewMetrics()
-	handler := httpserver.New(httpserver.Options{
+	lifecycle := httpserver.NewLifecycle()
+	handler, err := httpserver.New(httpserver.Options{
 		Logger:         logger,
 		Metrics:        metrics,
 		Database:       pool,
 		AllowedOrigins: cfg.AllowedOrigins,
 		AllowedHosts:   cfg.AllowedHosts,
+		Lifecycle:      lifecycle,
 	})
+	if err != nil {
+		return fmt.Errorf("build the handler: %w", err)
+	}
 
-	err = httpserver.Run(ctx, logger, httpserver.ShutdownTimeout,
-		httpserver.NewServer(cfg.ListenAddr, handler),
-		httpserver.NewMetricsServer(cfg.MetricsAddr, metrics),
-	)
+	api, err := httpserver.Listen(ctx, httpserver.NewServer(cfg.ListenAddr, handler))
+	if err != nil {
+		return err
+	}
+	metricsServer, err := httpserver.Listen(ctx, httpserver.NewMetricsServer(cfg.MetricsAddr, metrics))
+	if err != nil {
+		_ = api.Listener.Close()
+		return err
+	}
+
+	err = httpserver.Run(ctx, logger, httpserver.ShutdownTimeout, lifecycle, api, metricsServer)
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("run servers: %w", err)
 	}

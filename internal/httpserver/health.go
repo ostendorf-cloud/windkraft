@@ -16,16 +16,21 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(`{"status":"ok"}`))
 }
 
-// readyz says the process can serve: the database answers.
-func readyz(db Pinger) http.HandlerFunc {
+// readyz says the process can serve: the database answers and the server is
+// not shutting down.
+func readyz(db Pinger, lc *Lifecycle) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-lc.Done():
+			WriteProblem(w, r, ErrServiceNotReady)
+			return
+		default:
+		}
 		if db != nil {
 			ctx, cancel := context.WithTimeout(r.Context(), readyTimeout)
 			defer cancel()
 			if err := db.Ping(ctx); err != nil {
-				e := *ErrServiceNotReady
-				e.Err = err
-				WriteProblem(w, r, &e)
+				WriteProblem(w, r, ErrServiceNotReady.WithCause(err))
 				return
 			}
 		}

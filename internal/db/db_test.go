@@ -22,7 +22,7 @@ func TestMigrateConnectAndReadyz(t *testing.T) {
 	ctx := t.Context()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 
-	// Migrating twice is fine: the second run applies nothing.
+	// There are no migrations yet: running them is a no-op that still needs a live database.
 	for range 2 {
 		if err := db.Migrate(ctx, url, logger); err != nil {
 			t.Fatalf("Migrate: %v", err)
@@ -35,19 +35,14 @@ func TestMigrateConnectAndReadyz(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
-	var comment string
-	if err := pool.QueryRow(ctx, "SELECT obj_description('public'::regnamespace, 'pg_namespace')").Scan(&comment); err != nil {
-		t.Fatalf("read schema marker: %v", err)
-	}
-	if comment != "windkraft" {
-		t.Errorf("schema comment = %q, want windkraft", comment)
-	}
-
-	h := httpserver.New(httpserver.Options{
+	h, err := httpserver.New(httpserver.Options{
 		Logger:   logger,
 		Metrics:  httpserver.NewMetrics(),
 		Database: pool,
 	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	readyz := func() int {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/readyz", nil))

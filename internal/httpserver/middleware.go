@@ -23,6 +23,12 @@ const (
 
 	headerRequestID     = "X-Request-ID"
 	headerRecordingSize = "X-Recording-Size"
+
+	// runnerConnectPath is the one websocket a runner opens. A runner is not a
+	// browser: it sends no Origin and authenticates with a bearer token.
+	runnerConnectPath = "/api/v1/runner/connect"
+	// eventsPath is the event stream, which lives longer than a body read.
+	eventsPath = "/api/v1/events"
 )
 
 // Middleware wraps a handler.
@@ -41,6 +47,8 @@ type ctxKey int
 const (
 	keyRequestID ctxKey = iota
 	keyLogger
+	keyState
+	keyLifecycle
 )
 
 // RequestID returns the ID of the request in ctx, or an empty string.
@@ -86,6 +94,9 @@ func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 // Flush supports streaming answers.
 func (r *recorder) Flush() {
+	if !r.wroteHeader {
+		r.WriteHeader(http.StatusOK)
+	}
 	if f, ok := r.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
@@ -142,40 +153,68 @@ func NewRequestID() string {
 	return id.String()
 }
 
+// methodLabel bounds the method to a fixed set before it becomes a label.
+func methodLabel(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut,
+		http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return method
+	default:
+		return "other"
+	}
+}
+
 // observeMiddleware logs one line per request and records the metrics.
-// route gives the pattern of the router for the request.
+// route gives the pattern of the router for the request. The line also
+// carries the cause of an error answer, so an error is logged once.
 func observeMiddleware(m *Metrics, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			rec := &recorder{ResponseWriter: w, status: http.StatusOK}
+			st := &requestState{}
+			r = r.WithContext(context.WithValue(r.Context(), keyState, st))
+
+			// The deferred line also covers a handler that aborts the answer.
+			defer logRequest(r, rec, st, start, m, route)
 			next.ServeHTTP(rec, r)
-
-			elapsed := time.Since(start)
-			pattern := route(r)
-			m.observe(r.Method, pattern, rec.status, elapsed)
-
-			level := slog.LevelInfo
-			switch {
-			case rec.status >= http.StatusInternalServerError && rec.status != http.StatusNotImplemented:
-				level = slog.LevelError
-			case isProbe(r.URL.Path):
-				level = slog.LevelDebug
-			}
-			// The query is left out on purpose: it can carry codes and tokens.
-			loggerFrom(r.Context()).LogAttrs(r.Context(), level, "request",
-				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
-				slog.String("route", pattern),
-				slog.Int("status", rec.status),
-				slog.Int("bytes", rec.bytes),
-				slog.Float64("duration_ms", float64(elapsed.Microseconds())/1000),
-			)
 		})
 	}
 }
 
-// recoverMiddleware turns a panic of a handler into a 500 answer.
+// logRequest records the metrics and writes the one log line of a request.
+func logRequest(r *http.Request, rec *recorder, st *requestState, start time.Time, m *Metrics, route func(*http.Request) string) {
+	elapsed := time.Since(start)
+	pattern := route(r)
+	method := methodLabel(r.Method)
+	m.observe(method, pattern, rec.status, elapsed)
+
+	level := slog.LevelInfo
+	switch {
+	case rec.status == http.StatusServiceUnavailable:
+		level = slog.LevelWarn
+	case rec.status >= http.StatusInternalServerError && rec.status != http.StatusNotImplemented:
+		level = slog.LevelError
+	case isProbe(r.URL.Path):
+		level = slog.LevelDebug
+	}
+	// The query is left out on purpose: it can carry codes and tokens.
+	attrs := []slog.Attr{
+		slog.String("method", method),
+		slog.String("path", r.URL.Path),
+		slog.String("route", pattern),
+		slog.Int("status", rec.status),
+		slog.Int("bytes", rec.bytes),
+		slog.Float64("duration_ms", float64(elapsed.Microseconds())/1000),
+	}
+	if st.err != nil {
+		attrs = append(attrs, slog.String("error", st.err.Error()))
+	}
+	loggerFrom(r.Context()).LogAttrs(r.Context(), level, "request", attrs...)
+}
+
+// recoverMiddleware turns a panic of a handler into a 500 answer. When the
+// answer has begun already, it aborts the connection instead.
 func recoverMiddleware() Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -197,18 +236,18 @@ func recoverPanic(w http.ResponseWriter, r *http.Request) {
 	loggerFrom(r.Context()).ErrorContext(r.Context(), "panic in handler",
 		"panic", v, "stack", string(debug.Stack()))
 	if rec, ok := w.(*recorder); ok && rec.wroteHeader {
-		return
+		// A half written answer cannot be repaired: close the connection.
+		panic(http.ErrAbortHandler)
 	}
-	WriteProblem(w, r, errInternalDefault)
+	WriteProblem(w, r, ErrInternal)
 }
 
-// isProbe reports whether the path is a health endpoint, which no browser
-// and no Host header sets apart from the infrastructure.
+// isProbe reports whether the path is a health endpoint, which the
+// infrastructure calls by address.
 func isProbe(path string) bool { return path == "/healthz" || path == "/readyz" }
 
 // hostMiddleware rejects a request whose Host is not allowed. An entry without
-// a port matches every port. The probes are exempt: the orchestrator calls
-// them by address.
+// a port matches every port. The probes are exempt.
 func hostMiddleware(allowed []string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -222,6 +261,9 @@ func hostMiddleware(allowed []string) Middleware {
 }
 
 func hostAllowed(allowed []string, host string) bool {
+	if host == "" {
+		return false
+	}
 	host = strings.ToLower(host)
 	name := host
 	if h, _, err := net.SplitHostPort(host); err == nil {
@@ -262,14 +304,13 @@ func corsMiddleware(origins []string) Middleware {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := r.Header.Get("Origin")
 			allowed := origin != "" && slices.Contains(origins, strings.ToLower(origin))
-			if origin != "" {
-				w.Header().Add("Vary", "Origin")
-			}
+			// The answer depends on the Origin header, so a cache must know.
+			w.Header().Add("Vary", "Origin")
 			if allowed {
 				h := w.Header()
 				h.Set("Access-Control-Allow-Origin", origin)
 				h.Set("Access-Control-Allow-Credentials", "true")
-				h.Set("Access-Control-Expose-Headers", headerRecordingSize)
+				h.Set("Access-Control-Expose-Headers", headerRecordingSize+", "+headerRequestID)
 			}
 			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 				if allowed {
@@ -288,24 +329,46 @@ func corsMiddleware(origins []string) Middleware {
 	}
 }
 
-// originMiddleware rejects a writing request without an allowed Origin.
+// isWebsocketUpgrade reports whether the request asks to upgrade to a websocket.
+func isWebsocketUpgrade(r *http.Request) bool {
+	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
+		return false
+	}
+	for _, value := range r.Header.Values("Connection") {
+		for token := range strings.SplitSeq(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "upgrade") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// originMiddleware rejects a writing request and a websocket upgrade without
+// an allowed Origin. The runner connection is exempt: it has no cookie.
 func originMiddleware(origins []string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch r.Method {
-			case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-				if !slices.Contains(origins, strings.ToLower(r.Header.Get("Origin"))) {
-					WriteProblem(w, r, ErrOriginNotAllowed)
-					return
-				}
+			if needsOrigin(r) && !slices.Contains(origins, strings.ToLower(r.Header.Get("Origin"))) {
+				WriteProblem(w, r, ErrOriginNotAllowed)
+				return
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
 }
 
-// bodyLimitMiddleware limits the request body to MaxBodyBytes.
-func bodyLimitMiddleware() Middleware {
+func needsOrigin(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	}
+	return isWebsocketUpgrade(r) && r.URL.Path != runnerConnectPath
+}
+
+// bodyLimitMiddleware limits the request body to MaxBodyBytes and gives a
+// non-streaming request a deadline to send it.
+func bodyLimitMiddleware(readTimeout time.Duration) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.ContentLength > MaxBodyBytes {
@@ -313,6 +376,10 @@ func bodyLimitMiddleware() Middleware {
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+			if readTimeout > 0 && !isWebsocketUpgrade(r) && r.URL.Path != eventsPath {
+				// Not every writer supports a deadline, for example a test recorder.
+				_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(readTimeout))
+			}
 			next.ServeHTTP(w, r)
 		})
 	}

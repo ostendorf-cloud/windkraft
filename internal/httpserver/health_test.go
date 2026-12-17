@@ -52,11 +52,19 @@ func TestReadyz(t *testing.T) {
 			t.Error("the cause is in the answer")
 		}
 	})
-	t.Run("without sign-in", func(t *testing.T) {
+	t.Run("shutdown began", func(t *testing.T) {
 		t.Parallel()
-		h, _, _ := newTestHandler(t, nil)
-		if rec := do(h, http.MethodGet, "/readyz", nil, map[string]string{}); rec.Code != http.StatusOK {
-			t.Errorf("readyz = %d", rec.Code)
+		lc := httpserver.NewLifecycle()
+		h, _, _ := newTestHandler(t, func(o *httpserver.Options) { o.Lifecycle = lc })
+		if rec := do(h, http.MethodGet, "/readyz", nil, nil); rec.Code != http.StatusOK {
+			t.Fatalf("readyz before shutdown = %d", rec.Code)
+		}
+		lc.Begin()
+		if rec := do(h, http.MethodGet, "/readyz", nil, nil); rec.Code != http.StatusServiceUnavailable {
+			t.Errorf("readyz after shutdown began = %d, want 503", rec.Code)
+		}
+		if rec := do(h, http.MethodGet, "/healthz", nil, nil); rec.Code != http.StatusOK {
+			t.Errorf("healthz after shutdown began = %d, want 200", rec.Code)
 		}
 	})
 }
@@ -103,69 +111,78 @@ func TestHealthcheck(t *testing.T) {
 	})
 }
 
-func TestRunStopsOnContextAndFinishesRequests(t *testing.T) {
+func TestRunFinishesRunningRequestsAfterTheSignal(t *testing.T) {
 	t.Parallel()
 
-	addr := freeAddr(t)
 	started, release := make(chan struct{}), make(chan struct{})
-	srv := httpserver.NewServer(addr, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	streamEnded := make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("/slow", func(w http.ResponseWriter, _ *http.Request) {
 		close(started)
 		<-release
 		w.WriteHeader(http.StatusAccepted)
-	}))
+	})
+	// A stream ends as soon as the shutdown begins.
+	mux.HandleFunc("/stream", func(_ http.ResponseWriter, r *http.Request) {
+		<-httpserver.ShuttingDown(r.Context())
+		close(streamEnded)
+	})
+
+	svc, err := httpserver.Listen(t.Context(), httpserver.NewServer("127.0.0.1:0", mux))
+	if err != nil {
+		t.Fatalf("Listen: %v", err)
+	}
+	base := "http://" + svc.Listener.Addr().String()
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	lc := httpserver.NewLifecycle()
 	runDone := make(chan error, 1)
-	go func() { runDone <- httpserver.Run(ctx, nopLogger(), 5*time.Second, srv) }()
+	go func() { runDone <- httpserver.Run(ctx, nopLogger(), 5*time.Second, lc, svc) }()
 
-	type result struct {
-		status int
-		err    error
-	}
-	got := make(chan result, 1)
-	go func() {
-		var resp *http.Response
-		var err error
-		// The listener opens inside Run, so retry until it is up.
-		for range 100 {
-			var req *http.Request
-			req, err = http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/", nil)
+	get := func(path string) <-chan int {
+		out := make(chan int, 1)
+		go func() {
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, base+path, nil)
+			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
-				break
-			}
-			if resp, err = http.DefaultClient.Do(req); err == nil {
-				_ = resp.Body.Close()
-				got <- result{status: resp.StatusCode}
+				out <- -1
 				return
 			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		got <- result{err: err}
-	}()
+			_ = resp.Body.Close()
+			out <- resp.StatusCode
+		}()
+		return out
+	}
+	slow := get("/slow")
+	stream := get("/stream")
+	recv(t, started, "the slow request to start")
 
-	<-started
-	cancel() // The signal: stop accepting, finish the running request.
+	cancel() // The signal: stop accepting, tell the streams, finish the running request.
+	recv(t, lc.Done(), "the shutdown to begin")
+	recv(t, streamEnded, "the stream handler to end")
+	if got := recv(t, stream, "the stream answer"); got != http.StatusOK {
+		t.Errorf("stream answer = %d", got)
+	}
 	select {
 	case err := <-runDone:
-		t.Fatalf("Run returned before the request finished: %v", err)
-	case <-time.After(100 * time.Millisecond):
+		t.Fatalf("Run returned while a request was running: %v", err)
+	default:
 	}
-	close(release)
 
-	if r := <-got; r.err != nil || r.status != http.StatusAccepted {
-		t.Errorf("request = %+v, want 202", r)
+	close(release)
+	if got := recv(t, slow, "the slow answer"); got != http.StatusAccepted {
+		t.Errorf("slow answer = %d, want 202", got)
 	}
-	if err := <-runDone; err != nil {
+	if err := recv(t, runDone, "Run to return"); err != nil {
 		t.Errorf("Run = %v, want nil", err)
 	}
 }
 
-func TestRunReportsListenError(t *testing.T) {
+func TestListenReportsAnError(t *testing.T) {
 	t.Parallel()
 
-	srv := httpserver.NewServer("not-an-address", http.NotFoundHandler())
-	if err := httpserver.Run(t.Context(), nopLogger(), time.Second, srv); err == nil {
-		t.Error("Run succeeded with a bad address")
+	if _, err := httpserver.Listen(t.Context(), httpserver.NewServer("not-an-address", http.NotFoundHandler())); err == nil {
+		t.Error("Listen succeeded with a bad address")
 	}
 }
