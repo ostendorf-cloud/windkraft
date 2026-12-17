@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -118,6 +119,27 @@ func (s *Service) newCookie(name, value string, maxAge time.Duration) *http.Cook
 		c.Expires = s.now().Add(maxAge)
 	}
 	return c
+}
+
+// maxLoginCookies is how many login cookies a request may carry before the
+// next sign-in removes them all, so abandoned sign-ins cannot grow the cookie
+// header without bound.
+const maxLoginCookies = 5
+
+// StaleLoginCookies returns the cookies that remove every login cookie of a
+// request when it carries more than five. Otherwise it returns nil.
+func (s *Service) StaleLoginCookies(cookies []*http.Cookie) []*http.Cookie {
+	prefix := s.cfg.LoginCookieName("")
+	var out []*http.Cookie
+	for _, c := range cookies {
+		if strings.HasPrefix(c.Name, prefix) {
+			out = append(out, s.clear(c.Name))
+		}
+	}
+	if len(out) <= maxLoginCookies {
+		return nil
+	}
+	return out
 }
 
 // ClearSessionCookie returns the cookie that removes the session cookie.

@@ -243,7 +243,12 @@ func (s Server) StartGithubLogin(ctx context.Context, req gen.StartGithubLoginRe
 	if err != nil {
 		return nil, ErrInternal.WithCause(err)
 	}
-	return redirectResponse{location: res.Location, cookies: []*http.Cookie{res.Cookie}}, nil
+	cookies := []*http.Cookie{res.Cookie}
+	if r := requestFrom(ctx); r != nil {
+		// Many abandoned sign-ins: remove their cookies before the new one.
+		cookies = append(s.Auth.StaleLoginCookies(r.Cookies()), cookies...)
+	}
+	return redirectResponse{location: res.Location, cookies: cookies}, nil
 }
 
 // FinishGithubLogin completes the sign-in. Every outcome is a redirect to the
