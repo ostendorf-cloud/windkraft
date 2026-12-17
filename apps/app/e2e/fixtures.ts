@@ -22,7 +22,15 @@ export const test = base.extend<Options>({
     const problems: string[] = []
     page.on('console', (message) => {
       if (message.type() !== 'error') return
-      if (allowStatuses.some((status) => message.text().includes(`status of ${status}`))) return
+      // A refused websocket upgrade is logged with the code of the answer.
+      if (
+        allowStatuses.some(
+          (status) =>
+            message.text().includes(`status of ${status}`) ||
+            message.text().includes(`response code: ${status}`),
+        )
+      )
+        return
       problems.push(message.text())
     })
     page.on('pageerror', (error) => problems.push(error.message))

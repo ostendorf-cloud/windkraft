@@ -33,6 +33,20 @@ export const ids = {
   /** The session of task 2, with a finished run. */
   doneSession: id(601),
   doneRun: id(702),
+  /** A session with a recording that is gone, a run without output and a live run that refuses viewers. */
+  troubleSession: id(602),
+  expiredRun: id(703),
+  emptyRun: id(704),
+  limitRun: id(705),
+  /** A session whose run is known to the page but not to the server when the page asks again. */
+  ghostSession: id(605),
+  ghostRun: id(708),
+  /** A full-screen program on the alternate screen. */
+  screenSession: id(603),
+  screenRun: id(706),
+  /** More lines than the terminal keeps. */
+  longSession: id(604),
+  longRun: id(707),
   vapidKey: 'BNbxGYNMhEIi9zrneh7mqV4oUanjLUK3m-mYZBc_i7bQ_a2UM2oHLzHKvEAHmGgnYNBsxO3b2KRD5V_nwbFhqEE',
 }
 
@@ -42,9 +56,44 @@ function finishedOutput(): Buffer {
     '\x1b[1mwindkraft agent\x1b[0m starting',
     '\x1b[32mgreen line\x1b[0m and \x1b[31mred line\x1b[0m',
   ]
+  lines.push('wide: 漢字 and \u{1F600} end')
   for (let n = 1; n <= 400; n += 1) lines.push(`step ${n}: ${'x'.repeat(n % 7)} done`)
   lines.push('\x1b[7mfinished\x1b[0m')
   return bytes(`${lines.join('\r\n')}\r\n`)
+}
+
+/**
+ * A full-screen redraw on the alternate screen: the screen is cleared, text goes to cursor positions, a
+ * region is cleared again, and the last row is a status bar in inverse colours.
+ */
+export const screenOutput = Buffer.from(
+  [
+    '\x1b[?1049h\x1b[2J\x1b[H',
+    '\x1b[1;1Hfull screen program',
+    '\x1b[3;5Hcolumn five on row three',
+    '\x1b[4;1Hthis whole row is cleared',
+    '\x1b[4;1H\x1b[2K',
+    '\x1b[5;10Hnine blanks before this',
+    '\x1b[6;1Hold text here\x1b[6;5H\x1b[Knew',
+    '\x1b[50;1H\x1b[7m status bar \x1b[0m',
+    '\x1b[1;1H',
+  ].join(''),
+)
+
+/** The rows the screen output leaves on a screen of 200 columns and 50 rows. */
+export const screenRows: Record<number, string> = {
+  1: 'full screen program',
+  3: '    column five on row three',
+  4: '',
+  5: '         nine blanks before this',
+  6: 'old new',
+  50: ' status bar',
+}
+
+/** More lines than the scrollback holds. */
+export const longLines = 10250
+function longOutput(): Buffer {
+  return bytes(Array.from({ length: longLines }, (_, n) => `line ${n + 1}`).join('\r\n') + '\r\n')
 }
 
 function frame(opcode: number, payload: Buffer): Buffer {
@@ -60,9 +109,21 @@ export function createSessions(seed: { cookieName: string }) {
   let liveOutput = Buffer.alloc(0)
   let runs: Record<string, Schemas['Run']> = {}
   let finished = finishedOutput()
+  const long = longOutput()
+  let sessionReads = 0
   let sockets: Duplex[] = []
   let pushKey: string | null = ids.vapidKey
   let subscriptions: Schemas['PushSubscriptionCreate'][] = []
+
+  const sessionOfRun: Record<string, string> = {
+    [ids.doneRun]: ids.doneSession,
+    [ids.expiredRun]: ids.troubleSession,
+    [ids.emptyRun]: ids.troubleSession,
+    [ids.limitRun]: ids.troubleSession,
+    [ids.ghostRun]: ids.ghostSession,
+    [ids.screenRun]: ids.screenSession,
+    [ids.longRun]: ids.longSession,
+  }
 
   const run = (
     runId: string,
@@ -73,11 +134,11 @@ export function createSessions(seed: { cookieName: string }) {
   ) =>
     ({
       id: runId,
-      session_id: runId === ids.doneRun ? ids.doneSession : ids.liveSession,
+      session_id: sessionOfRun[runId] ?? ids.liveSession,
       attempt,
       state,
-      cols: 80,
-      rows: 24,
+      cols: 200,
+      rows: 50,
       recording_size: size,
       created_at: '2026-12-17T08:00:00Z',
       started_at: '2026-12-17T08:00:05Z',
@@ -102,7 +163,19 @@ export function createSessions(seed: { cookieName: string }) {
         exit_code: 0,
         ended_at: '2026-12-17T08:20:00Z',
       }),
+      [ids.expiredRun]: run(ids.expiredRun, 1, 'succeeded', 1200, { ended_at: '2026-12-01T08:20:00Z' }),
+      [ids.emptyRun]: run(ids.emptyRun, 2, 'failed', 0, {
+        failure: 'no_result',
+        ended_at: '2026-12-17T08:20:00Z',
+      }),
+      [ids.limitRun]: run(ids.limitRun, 3, 'running', 0),
+      [ids.ghostRun]: run(ids.ghostRun, 1, 'running', 0),
+      [ids.screenRun]: run(ids.screenRun, 1, 'succeeded', screenOutput.length, {
+        ended_at: '2026-12-17T08:20:00Z',
+      }),
+      [ids.longRun]: run(ids.longRun, 1, 'succeeded', long.length, { ended_at: '2026-12-17T08:20:00Z' }),
     }
+    sessionReads = 0
     pushKey = ids.vapidKey
     subscriptions = []
   }
@@ -145,9 +218,36 @@ export function createSessions(seed: { cookieName: string }) {
         updated_at: '2026-12-17T07:30:00Z',
       } satisfies Schemas['Session']
     }
+    const others: Record<string, { number: number; title: string; runs: string[]; ended: boolean }> = {
+      [ids.troubleSession]: {
+        number: 3,
+        title: 'Update the changelog',
+        runs: [ids.expiredRun, ids.emptyRun, ids.limitRun],
+        ended: false,
+      },
+      [ids.ghostSession]: { number: 3, title: 'A run that goes away', runs: [ids.ghostRun], ended: false },
+      [ids.screenSession]: { number: 4, title: 'Full screen program', runs: [ids.screenRun], ended: true },
+      [ids.longSession]: { number: 5, title: 'Very long output', runs: [ids.longRun], ended: true },
+    }
+    const other = others[sessionId]
+    if (other) {
+      return {
+        id: sessionId,
+        task_id: id(100 + other.number),
+        task_number: other.number,
+        task_title: other.title,
+        step_key: 'implement',
+        step_name: 'Implement',
+        ...common,
+        runs: other.runs.map((runId) => runs[runId]!),
+        ended: other.ended,
+        created_at: '2026-12-17T06:00:00Z',
+        updated_at: '2026-12-17T06:30:00Z',
+      } satisfies Schemas['Session']
+    }
     return null
   }
-  const all = () => [sessionOf(ids.liveSession)!, sessionOf(ids.doneSession)!]
+  const all = () => [ids.liveSession, ids.doneSession].map((sessionId) => sessionOf(sessionId)!)
 
   function route(method: string, path: string, url: URL, input: Record<string, unknown>): Answer | null {
     if (path === '/api/v1/sessions' && method === 'GET') {
@@ -162,7 +262,13 @@ export function createSessions(seed: { cookieName: string }) {
     }
     const session = /^\/api\/v1\/sessions\/([^/]+)$/.exec(path)
     if (session) {
-      const found = sessionOf(session[1] ?? '')
+      const sessionId = session[1] ?? ''
+      if (sessionId === ids.ghostSession) {
+        // The first read has the run. Every later one finds it gone.
+        sessionReads += 1
+        if (sessionReads > 1) return problem(404, 'not_found')
+      }
+      const found = sessionOf(sessionId)
       return found ? { status: 200, body: found } : problem(404, 'not_found')
     }
     const stop = /^\/api\/v1\/runs\/([^/]+)\/stop$/.exec(path)
@@ -178,14 +284,20 @@ export function createSessions(seed: { cookieName: string }) {
     const recording = /^\/api\/v1\/runs\/([^/]+)\/recording$/.exec(path)
     if (recording && method === 'GET') {
       const runId = recording[1] ?? ''
-      const content = runId === ids.liveRun ? liveOutput : runs[runId] ? finished : null
-      if (!content) return problem(404, 'not_found')
+      const contents: Record<string, Buffer> = {
+        [ids.liveRun]: liveOutput,
+        [ids.screenRun]: screenOutput,
+        [ids.longRun]: long,
+        [ids.emptyRun]: Buffer.alloc(0),
+      }
+      if (!runs[runId] || runId === ids.expiredRun) return problem(404, 'not_found')
+      const content = contents[runId] ?? finished
       const offset = Number(url.searchParams.get('offset') ?? 0)
       return {
         status: 200,
         type: 'application/octet-stream',
-        // The mock answers at most 4 KiB per call, so that the client has to read in several steps.
-        body: content.subarray(offset, offset + 4096),
+        // Like the real server: everything from the offset in one response.
+        body: content.subarray(offset),
         headers: { 'X-Recording-Size': String(content.length) },
       }
     }
@@ -197,7 +309,10 @@ export function createSessions(seed: { cookieName: string }) {
         : problem(404, 'not_found')
     }
     if (path === '/api/v1/push/subscriptions' && method === 'POST') {
-      subscriptions.push(input as unknown as Schemas['PushSubscriptionCreate'])
+      // The same endpoint twice is one subscription: the second call changes it.
+      const created = input as unknown as Schemas['PushSubscriptionCreate']
+      subscriptions = subscriptions.filter((item) => item.endpoint !== created.endpoint)
+      subscriptions.push(created)
       return {
         status: 201,
         body: {
@@ -251,6 +366,16 @@ export function createSessions(seed: { cookieName: string }) {
     const key = request.headers['sec-websocket-key']
     if (!match || !signedIn || typeof key !== 'string') {
       socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n')
+      return
+    }
+    const runIdOf = match[1] ?? ''
+    // The viewer limit is a 429, a run the server does not know a 404.
+    if (runIdOf === ids.limitRun) {
+      socket.end('HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n')
+      return
+    }
+    if (!runs[runIdOf] || runIdOf === ids.ghostRun) {
+      socket.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n')
       return
     }
     const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
