@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package static
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"mime"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	cacheImmutable  = "public, max-age=31536000, immutable"
+	cacheRevalidate = "no-cache"
+
+	// hashedPrefix is the directory of the build whose files carry a content
+	// hash in their name. buildsPrefix inside it holds files that do not.
+	hashedPrefix = "_nuxt/"
+	buildsPrefix = "_nuxt/builds/"
+
+	indexName      = "index.html"
+	configPath     = "/config.json"
+	healthPath     = "/healthz"
+	minGzipBytes   = 256
+	maxGzipBytes   = 8 << 20
+	headerEncoding = "Content-Encoding"
+)
+
+// contentTypes covers the types a build ships. The system table of types is
+// missing in an image without files, so the common ones are listed here.
+var contentTypes = map[string]string{
+	".html":        "text/html; charset=utf-8",
+	".js":          "text/javascript; charset=utf-8",
+	".mjs":         "text/javascript; charset=utf-8",
+	".css":         "text/css; charset=utf-8",
+	".json":        "application/json",
+	".map":         "application/json",
+	".webmanifest": "application/manifest+json",
+	".svg":         "image/svg+xml",
+	".txt":         "text/plain; charset=utf-8",
+	".xml":         "application/xml",
+	".png":         "image/png",
+	".jpg":         "image/jpeg",
+	".jpeg":        "image/jpeg",
+	".gif":         "image/gif",
+	".webp":        "image/webp",
+	".avif":        "image/avif",
+	".ico":         "image/x-icon",
+	".woff":        "font/woff",
+	".woff2":       "font/woff2",
+	".ttf":         "font/ttf",
+	".wasm":        "application/wasm",
+}
+
+// compressible lists the extensions that gzip on the fly helps.
+var compressible = map[string]bool{
+	".html": true, ".js": true, ".mjs": true, ".css": true, ".json": true,
+	".map": true, ".webmanifest": true, ".svg": true, ".txt": true, ".xml": true,
+}
+
+// App serves the built app and its generated settings.
+type App struct {
+	fsys        fs.FS
+	configBody  []byte
+	configETag  string
+	baseCSP     string
+	documentCSP map[string]string
+
+	mu   sync.Mutex
+	gzip map[string]gzipEntry
+}
+
+type gzipEntry struct {
+	etag string
+	body []byte
+}
+
+// NewApp reads the files below fsys once: it parses every HTML document for
+// inline code, builds its policy and generates the settings file. The root
+// must hold an index.html.
+func NewApp(fsys fs.FS, cfg Config) (*App, error) {
+	if _, err := fs.Stat(fsys, indexName); err != nil {
+		return nil, fmt.Errorf("the app directory needs an %s: %w", indexName, err)
+	}
+	policies, err := documentPolicies(fsys, cfg.APIURL)
+	if err != nil {
+		return nil, err
+	}
+	body := []byte(`{"api_url":` + strconv.Quote(cfg.APIURL) + "}\n")
+	sum := sha256.Sum256(body)
+	return &App{
+		fsys:        fsys,
+		configBody:  body,
+		configETag:  `"` + hex.EncodeToString(sum[:8]) + `"`,
+		baseCSP:     policy(cfg.APIURL, inlineHashes{}),
+		documentCSP: policies,
+		gzip:        map[string]gzipEntry{},
+	}, nil
+}
+
+// BaseCSP is the policy of every answer that is not an HTML document.
+func (a *App) BaseCSP() string { return a.baseCSP }
+
+// ServeHTTP serves a GET or HEAD request. The caller checks the method.
+func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == configPath {
+		a.serveConfig(w, r)
+		return
+	}
+	name, ok := a.resolve(r.URL.Path)
+	if !ok {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	if err := a.serveFile(w, r, name); err != nil {
+		// The headers of the file do not apply to the error answer.
+		h := w.Header()
+		for _, key := range []string{"ETag", headerEncoding, "Vary"} {
+			h.Del(key)
+		}
+		h.Set("Cache-Control", "no-store")
+		h.Set("Content-Security-Policy", a.baseCSP)
+		if errors.Is(err, fs.ErrNotExist) {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		loggerFrom(r.Context()).ErrorContext(r.Context(), "serve file", "file", name, "error", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+	}
+}
+
+func (a *App) serveConfig(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("Cache-Control", cacheRevalidate)
+	h.Set("ETag", a.configETag)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(a.configBody))
+}
+
+// resolve maps a URL path to the name of the file to serve, below the root.
+// A path that is no file and has no extension is a route of the app and gets
+// the index. It reports false for a path that must not be served.
+func (a *App) resolve(urlPath string) (string, bool) {
+	if strings.ContainsAny(urlPath, "\x00\\") {
+		return "", false
+	}
+	name := strings.TrimPrefix(path.Clean("/"+urlPath), "/")
+	if name == "" {
+		return indexName, true
+	}
+	for segment := range strings.SplitSeq(name, "/") {
+		if strings.HasPrefix(segment, ".") {
+			return "", false
+		}
+	}
+	info, err := fs.Stat(a.fsys, name)
+	switch {
+	case err == nil && info.IsDir():
+		if index := name + "/" + indexName; a.isFile(index) {
+			return index, true
+		}
+		return indexName, true
+	case err == nil:
+		return name, true
+	case path.Ext(name) == "":
+		return indexName, true
+	default:
+		return "", false
+	}
+}
+
+func (a *App) isFile(name string) bool {
+	info, err := fs.Stat(a.fsys, name)
+	return err == nil && info.Mode().IsRegular()
+}
+
+// cacheControl is long for files with a hash in their name and revalidates
+// everything else.
+func cacheControl(name string) string {
+	if strings.HasPrefix(name, hashedPrefix) && !strings.HasPrefix(name, buildsPrefix) {
+		return cacheImmutable
+	}
+	return cacheRevalidate
+}
+
+func (a *App) serveFile(w http.ResponseWriter, r *http.Request, name string) error {
+	ext := strings.ToLower(path.Ext(name))
+	h := w.Header()
+	contentType, ok := contentTypes[ext]
+	if !ok {
+		contentType = mime.TypeByExtension(ext)
+	}
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	h.Set("Content-Type", contentType)
+	h.Set("Cache-Control", cacheControl(name))
+	if ext == ".html" {
+		if csp, found := a.documentCSP[name]; found {
+			h.Set("Content-Security-Policy", csp)
+		}
+	}
+	if compressible[ext] {
+		h.Add("Vary", "Accept-Encoding")
+	}
+
+	accept := r.Header.Get("Accept-Encoding")
+	for _, enc := range []struct{ coding, suffix string }{{"br", ".br"}, {"gzip", ".gz"}} {
+		if !acceptsCoding(accept, enc.coding) || !compressible[ext] {
+			continue
+		}
+		served, err := a.serveEncoded(w, r, name, name+enc.suffix, enc.coding)
+		if err != nil || served {
+			return err
+		}
+	}
+
+	f, err := a.fsys.Open(name)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", name, err)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", name, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fs.ErrNotExist
+	}
+	etag := fileETag(info, "")
+
+	if acceptsCoding(accept, "gzip") && compressible[ext] &&
+		info.Size() >= minGzipBytes && info.Size() <= maxGzipBytes {
+		body, err := a.gzipped(name, etag, f)
+		if err != nil {
+			return err
+		}
+		if body != nil {
+			h.Set(headerEncoding, "gzip")
+			h.Set("ETag", fileETag(info, "-gzip"))
+			http.ServeContent(w, r, name, info.ModTime(), bytes.NewReader(body))
+			return nil
+		}
+	}
+	h.Set("ETag", etag)
+	return serveReader(w, r, name, info.ModTime(), f)
+}
+
+// serveEncoded serves a file the build compressed ahead of time. It reports
+// false when no such file exists.
+func (a *App) serveEncoded(w http.ResponseWriter, r *http.Request, name, encodedName, coding string) (bool, error) {
+	f, err := a.fsys.Open(encodedName)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("open %s: %w", encodedName, err)
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return false, nil //nolint:nilerr // A broken companion file falls back to the plain file.
+	}
+	w.Header().Set(headerEncoding, coding)
+	w.Header().Set("ETag", fileETag(info, "-"+coding))
+	return true, serveReader(w, r, name, info.ModTime(), f)
+}
+
+// gzipped returns the gzip form of a file, from memory when the file did not
+// change. It returns nil when the gzip form is not smaller.
+func (a *App) gzipped(name, etag string, f io.Reader) ([]byte, error) {
+	a.mu.Lock()
+	entry, found := a.gzip[name]
+	a.mu.Unlock()
+	if found && entry.etag == etag {
+		if len(entry.body) == 0 {
+			return nil, nil
+		}
+		return entry.body, nil
+	}
+	raw, err := io.ReadAll(f)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", name, err)
+	}
+	var buf bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	if err != nil {
+		return nil, fmt.Errorf("gzip %s: %w", name, err)
+	}
+	if _, err := zw.Write(raw); err != nil {
+		return nil, fmt.Errorf("gzip %s: %w", name, err)
+	}
+	if err := zw.Close(); err != nil {
+		return nil, fmt.Errorf("gzip %s: %w", name, err)
+	}
+	body := buf.Bytes()
+	if len(body) >= len(raw) {
+		body = []byte{}
+	}
+	a.mu.Lock()
+	a.gzip[name] = gzipEntry{etag: etag, body: body}
+	a.mu.Unlock()
+	if len(body) == 0 {
+		return nil, nil
+	}
+	return body, nil
+}
+
+func serveReader(w http.ResponseWriter, r *http.Request, name string, modTime time.Time, f fs.File) error {
+	if rs, ok := f.(io.ReadSeeker); ok {
+		http.ServeContent(w, r, name, modTime, rs)
+		return nil
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", name, err)
+	}
+	http.ServeContent(w, r, name, modTime, bytes.NewReader(data))
+	return nil
+}
+
+func fileETag(info fs.FileInfo, suffix string) string {
+	return fmt.Sprintf(`"%x-%x%s"`, info.ModTime().UnixNano(), info.Size(), suffix)
+}
+
+// acceptsCoding reports whether an Accept-Encoding header allows a coding.
+func acceptsCoding(header, coding string) bool {
+	for part := range strings.SplitSeq(header, ",") {
+		token, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if !strings.EqualFold(strings.TrimSpace(token), coding) {
+			continue
+		}
+		params = strings.ReplaceAll(strings.ToLower(params), " ", "")
+		if q, found := strings.CutPrefix(params, "q="); found {
+			if v, err := strconv.ParseFloat(q, 64); err == nil && v <= 0 {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}

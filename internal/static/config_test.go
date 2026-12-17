@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package static_test
+
+import (
+	"log/slog"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/ostendorf-cloud/windkraft/internal/static"
+)
+
+func lookupFrom(env map[string]string) static.Lookup {
+	return func(name string) (string, bool) {
+		v, ok := env[name]
+		return v, ok
+	}
+}
+
+func TestLoad(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		env     map[string]string
+		want    static.Config
+		wantErr string
+	}{
+		{
+			name: "defaults",
+			env:  map[string]string{"WINDKRAFT_APP_API_URL": "https://api.example.com"},
+			want: static.Config{ListenAddr: ":3000", Dir: "/public", APIURL: "https://api.example.com", LogLevel: slog.LevelInfo},
+		},
+		{
+			name: "everything set",
+			env: map[string]string{
+				"WINDKRAFT_APP_LISTEN_ADDR":      "127.0.0.1:4000",
+				"WINDKRAFT_APP_DIR":              "/srv/app",
+				"WINDKRAFT_APP_API_URL":          "HTTP://API.Example.com:8080/",
+				"WINDKRAFT_APP_BEHIND_TLS_PROXY": "true",
+				"WINDKRAFT_APP_LOG_LEVEL":        "debug",
+			},
+			want: static.Config{
+				ListenAddr: "127.0.0.1:4000", Dir: "/srv/app", APIURL: "http://api.example.com:8080",
+				BehindTLSProxy: true, LogLevel: slog.LevelDebug,
+			},
+		},
+		{name: "no API URL", env: map[string]string{}, wantErr: "WINDKRAFT_APP_API_URL: is required"},
+		{name: "API URL with a path", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com/api"}, wantErr: "not an origin"},
+		{name: "API URL without a scheme", env: map[string]string{"WINDKRAFT_APP_API_URL": "api.example.com"}, wantErr: "not an origin"},
+		{name: "API URL that breaks the policy", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com; script-src *"}, wantErr: "not an origin"},
+		{
+			name:    "bad address",
+			env:     map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_LISTEN_ADDR": "nonsense"},
+			wantErr: "WINDKRAFT_APP_LISTEN_ADDR",
+		},
+		{
+			name:    "bad port",
+			env:     map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_LISTEN_ADDR": ":99999"},
+			wantErr: "WINDKRAFT_APP_LISTEN_ADDR",
+		},
+		{
+			name:    "bad level",
+			env:     map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_LOG_LEVEL": "loud"},
+			wantErr: "WINDKRAFT_APP_LOG_LEVEL",
+		},
+		{
+			name:    "bad bool",
+			env:     map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_BEHIND_TLS_PROXY": "maybe"},
+			wantErr: "WINDKRAFT_APP_BEHIND_TLS_PROXY",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := static.Load(lookupFrom(tc.env))
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v, want one with %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("config differs (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestLoadListenAddr(t *testing.T) {
+	t.Parallel()
+	got, err := static.LoadListenAddr(lookupFrom(map[string]string{}))
+	if err != nil || got != ":3000" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if _, err := static.LoadListenAddr(lookupFrom(map[string]string{"WINDKRAFT_APP_LISTEN_ADDR": "x"})); err == nil {
+		t.Fatal("want an error for a bad address")
+	}
+}
