@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Command fakegh stands in for the gh CLI in tests. FAKE_GH_DIR names a
+// directory with state.json. Every call logs its arguments to calls.log and
+// answers with the first scripted step of its kind. A step is removed after
+// it ran, except the last one of a list.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type step struct {
+	Stdout string `json:"stdout"`
+	Stderr string `json:"stderr"`
+	Exit   int    `json:"exit"`
+}
+
+type state struct {
+	View     []step `json:"view"`
+	Required []step `json:"required"`
+	Checks   []step `json:"checks"`
+	Merge    []step `json:"merge"`
+	Auth     []step `json:"auth"`
+}
+
+func main() {
+	dir := os.Getenv("FAKE_GH_DIR")
+	if dir == "" {
+		fmt.Fprintln(os.Stderr, "FAKE_GH_DIR is not set")
+		os.Exit(99)
+	}
+	log, err := os.OpenFile(filepath.Join(dir, "calls.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(99)
+	}
+	line, _ := json.Marshal(os.Args[1:])
+	fmt.Fprintf(log, "%s\n", line)
+	_ = log.Close()
+
+	data, err := os.ReadFile(filepath.Join(dir, "state.json"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(99)
+	}
+	var st state
+	if err := json.Unmarshal(data, &st); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(99)
+	}
+
+	args := os.Args[1:]
+	if len(args) < 2 || (args[0] != "pr" && args[0] != "auth") {
+		fmt.Fprintln(os.Stderr, "unexpected call")
+		os.Exit(98)
+	}
+	var list *[]step
+	if args[0] == "auth" {
+		args = []string{"auth", "auth"}
+	}
+	switch args[1] {
+	case "auth":
+		list = &st.Auth
+	case "view":
+		list = &st.View
+	case "merge":
+		list = &st.Merge
+	case "checks":
+		if strings.Contains(strings.Join(args, " "), "--required") {
+			list = &st.Required
+		} else {
+			list = &st.Checks
+		}
+	default:
+		fmt.Fprintln(os.Stderr, "unexpected call")
+		os.Exit(98)
+	}
+	var s step
+	if len(*list) > 0 {
+		s = (*list)[0]
+		if len(*list) > 1 {
+			*list = (*list)[1:]
+		}
+	}
+	out, _ := json.Marshal(st)
+	if err := os.WriteFile(filepath.Join(dir, "state.json"), out, 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(99)
+	}
+	fmt.Fprint(os.Stdout, s.Stdout)
+	fmt.Fprint(os.Stderr, s.Stderr)
+	os.Exit(s.Exit)
+}
