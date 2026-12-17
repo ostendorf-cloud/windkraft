@@ -200,7 +200,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
       <UiAlert v-if="task.attention_reason && blocked" variant="destructive" role="alert">
         <CircleAlert />
         <UiAlertTitle>{{ label('task.attention', task.attention_reason) }}</UiAlertTitle>
-        <UiAlertDescription>
+        <UiAlertDescription class="min-w-0 wrap-anywhere">
           <MarkdownText v-if="task.attention_detail" :source="task.attention_detail" class="text-base" />
         </UiAlertDescription>
       </UiAlert>

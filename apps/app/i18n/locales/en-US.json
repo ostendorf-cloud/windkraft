@@ -294,6 +294,10 @@
     "empty": {
       "title": "No projects found",
       "text": "A project has one repository and one workflow. Create it through the API for now."
+    },
+    "emptyArchived": {
+      "title": "No archived projects",
+      "text": "Projects that you archive show up here."
     }
   },
   "workflows": {
@@ -336,15 +340,35 @@
   },
   "settings": {
     "account": "Account",
-    "empty": {
-      "title": "No settings found",
-      "text": "The state of the scheduler could not be read."
-    },
     "scheduler": {
       "title": "Scheduler",
       "running": "The scheduler is running.",
       "paused": "The scheduler is paused.",
-      "waiting": "{count} task waits for a free slot. | {count} tasks wait for a free slot."
+      "waiting": "{count} task waits for a free slot. | {count} tasks wait for a free slot.",
+      "text": "A paused scheduler starts no new run and no new check. Running ones finish.",
+      "pause": "Pause",
+      "resume": "Resume",
+      "pauseTitle": "Pause the scheduler?",
+      "pauseLost": "No new run and no new check starts until you resume. Runs that are running finish.",
+      "pausedDone": "Scheduler paused",
+      "resumedDone": "Scheduler resumed",
+      "slotsTitle": "Slots",
+      "noSlots": "No runner offers slots yet.",
+      "slotsOf": "{running} of {slots} running",
+      "limitsTitle": "Pauses after a usage limit",
+      "noLimits": "No pause is active.",
+      "limitUntil": "{account} paused {type} until {time}"
+    },
+    "tab": {
+      "general": "General",
+      "profiles": "Agent profiles"
+    },
+    "suggestions": {
+      "title": "Suggestions",
+      "text": "The project that receives the suggestions of an agent for each target. None keeps them as comments.",
+      "none": "None",
+      "save": "Save",
+      "done": "Settings saved"
     }
   },
   "a11y": {
@@ -374,5 +398,235 @@
     "send": "Send answers",
     "actionDone": "Done",
     "done": "Response sent"
+  },
+  "field": {
+    "count": "{count} of {max} characters"
+  },
+  "project": {
+    "create": {
+      "button": "New project",
+      "title": "New project",
+      "description": "A project has one repository and one workflow. The repository must exist on GitHub.",
+      "submit": "Create project",
+      "done": "Project created"
+    },
+    "edit": {
+      "button": "Edit",
+      "title": "Edit project",
+      "description": "Change the project. The repository cannot change while a task of the project is not done or canceled.",
+      "submit": "Save",
+      "done": "Project saved"
+    },
+    "field": {
+      "name": "Name",
+      "repository": "Repository",
+      "repositoryHint": "A repository on GitHub, as git{'@'}github.com:owner/name.git or https://github.com/owner/name. The .git ending is optional.",
+      "branch": "Default branch",
+      "workflow": "Workflow",
+      "runners": "Runners that may work on this project",
+      "runnersHint": "Choose none to allow every runner.",
+      "everyRunner": "Every runner"
+    },
+    "runnerCount": "{count} runner | {count} runners",
+    "archive": {
+      "button": "Archive",
+      "title": "Archive {name}?",
+      "lost": "The project disappears from the lists and the board and takes no new tasks. You can restore it later. It is refused while a task of the project is not done or canceled.",
+      "confirm": "Archive project",
+      "done": "Project archived",
+      "refused": "The project cannot be archived while a task of it is not done or canceled."
+    },
+    "restore": {
+      "button": "Restore",
+      "done": "Project restored"
+    }
+  },
+  "workflow": {
+    "name": "Name",
+    "unsaved": "Unsaved changes",
+    "export": "Export as YAML",
+    "outdated": "The workflow changed on the server. Your changes stay here. Save to replace it, or reload to see the new version.",
+    "create": {
+      "button": "New workflow",
+      "title": "New workflow",
+      "done": "Workflow created"
+    },
+    "save": {
+      "button": "Save workflow",
+      "done": "Workflow saved"
+    },
+    "error": {
+      "noSteps": "A workflow needs at least one step."
+    },
+    "conflict": {
+      "title": "The workflow changed in the meantime",
+      "text": "Somebody saved a newer version. Nothing was saved. Your changes stay in the editor until you reload.",
+      "reload": "Reload and discard my changes",
+      "reloaded": "Workflow reloaded"
+    },
+    "leave": {
+      "title": "Leave without saving?",
+      "lost": "Your changes to the workflow are lost.",
+      "confirm": "Leave without saving",
+      "stay": "Stay and keep editing"
+    },
+    "step": {
+      "label": "Step {number}: {name}",
+      "add": "Add step",
+      "addType": "Type of the new step",
+      "name": "Name",
+      "key": "Key",
+      "keyHint": "Letters, digits and underscores, starting with a letter. The words next, done, canceled and backlog are reserved. The key cannot change after you save.",
+      "keyFixed": "The key is fixed. Tasks may stand on this step.",
+      "type": "Type",
+      "chooseProfile": "Choose a profile",
+      "moveUp": "Move {name} up",
+      "moveDown": "Move {name} down",
+      "remove": "Remove {name}",
+      "maxVisits": "Most visits",
+      "maxVisitsHint": "How often a task may enter this step. Empty means no limit.",
+      "skipForUsers": "Skip for tasks of a person",
+      "skipForUsersHint": "Tasks you create skip this step."
+    },
+    "agent": {
+      "profile": "Agent profile",
+      "prompt": "Prompt",
+      "promptHint": "What the agent does in this step. The server adds the task, the comments and the result contract.",
+      "timeout": "Timeout in seconds"
+    },
+    "human": {
+      "kind": "Kind",
+      "instruction": "Instruction",
+      "skipWithout": "Skip without questions",
+      "skipWithoutHint": "The step ends at once when the last agent step asked nothing."
+    },
+    "check": {
+      "action": "Action",
+      "timeout": "Timeout in seconds"
+    },
+    "queue": {
+      "hint": "A queue step holds tasks until a slot for the next agent step is free."
+    },
+    "outcome": {
+      "title": "Outcomes",
+      "freeHint": "The agent names one outcome in its result. Every agent step may also end with blocked, which needs a person.",
+      "singleHint": "A queue step has one outcome. Choose where it leads.",
+      "fixedHint": "The keys of this step are fixed. Choose where each one leads.",
+      "key": "Outcome",
+      "target": "Leads to",
+      "add": "Add outcome",
+      "remove": "Remove the outcome {key}"
+    },
+    "target": {
+      "next": "The next step",
+      "done": "Done",
+      "canceled": "Canceled"
+    },
+    "flow": {
+      "title": "Flow",
+      "empty": "The steps show here once you add them.",
+      "leadsTo": "leads to",
+      "back": "jumps back"
+    },
+    "import": {
+      "button": "Import",
+      "title": "Import a workflow",
+      "description": "Import a workflow from YAML. It becomes a new workflow.",
+      "submit": "Import workflow",
+      "file": "YAML file",
+      "paste": "Or paste the YAML",
+      "errors": "Errors of the import",
+      "done": "Workflow imported"
+    }
+  },
+  "profile": {
+    "title": "Agent profiles",
+    "empty": {
+      "title": "No agent profiles",
+      "text": "An agent step runs the agent and model of a profile."
+    },
+    "create": {
+      "button": "New profile",
+      "title": "New agent profile",
+      "description": "A profile says which agent and model an agent step runs.",
+      "submit": "Create profile",
+      "done": "Profile created"
+    },
+    "edit": {
+      "button": "Edit",
+      "title": "Edit agent profile",
+      "description": "A session keeps the model it started with. The name cannot change while a workflow uses it.",
+      "submit": "Save",
+      "done": "Profile saved"
+    },
+    "field": {
+      "name": "Name",
+      "nameHint": "Lower case letters, digits, dots, dashes and underscores. A workflow names the profile by this name.",
+      "type": "Agent type",
+      "model": "Model",
+      "arguments": "Arguments",
+      "argumentsHint": "One value per row. The runner passes only the options that its allow list names. Others make the run fail.",
+      "argument": "Argument {number}",
+      "addArgument": "Add argument",
+      "removeArgument": "Remove argument {number}"
+    }
+  },
+  "runner": {
+    "create": {
+      "button": "New runner",
+      "title": "New runner",
+      "description": "Register a machine that runs agents. You get its token once.",
+      "submit": "Create runner",
+      "tokenTitle": "Token of the new runner"
+    },
+    "edit": {
+      "button": "Edit",
+      "title": "Edit runner",
+      "description": "A disabled runner finishes its running runs and takes no new work.",
+      "submit": "Save",
+      "done": "Runner saved"
+    },
+    "field": {
+      "name": "Name",
+      "account": "Account",
+      "accountHint": "A label for the agent login of the host. Runners with the same account share a pause after a usage limit.",
+      "slots": "Slots",
+      "slotsHint": "How many runs of an agent type the runner runs at once.",
+      "slotsFor": "Slots for {type}",
+      "enabled": "Enabled"
+    },
+    "enable": {
+      "done": "Runner enabled"
+    },
+    "disable": {
+      "done": "Runner disabled"
+    },
+    "rotate": {
+      "button": "Replace token",
+      "title": "Replace the token of {name}?",
+      "lost": "The old token stops working at once and the connection of the runner closes. Give the new token to the runner, or it cannot connect.",
+      "confirm": "Replace token",
+      "tokenTitle": "New token of {name}"
+    },
+    "version": "Version {version}",
+    "agentTypes": "Agent types: {types}",
+    "none": "none",
+    "capacityOf": "{type}: {slots} slots",
+    "noCapacity": "no slots",
+    "problems": "Problems of the runner",
+    "start": {
+      "title": "Start the runner",
+      "text": "Run this on the machine. Put the token of the runner into the file.",
+      "docs": "Read the runner documentation"
+    }
+  },
+  "token": {
+    "once": "This is the token of the runner.",
+    "warning": "You will not see this token again. Copy it now and keep it safe.",
+    "label": "Token",
+    "copy": "Copy token",
+    "copied": "Token copied",
+    "copyFailed": "The token could not be copied. Select it and copy it by hand.",
+    "done": "I have copied it"
   }
 }
