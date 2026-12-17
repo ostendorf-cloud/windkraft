@@ -24,7 +24,7 @@ info:
       `app.example.com` and `api.example.com`. Both must end in the same
       registrable domain, because the session cookie is `SameSite=Lax`. The
       server answers CORS requests with credentials for the configured origins
-      of the web app only.
+      of the web app only. It exposes the header `X-Recording-Size`.
     - A runner authenticates with a bearer token in the `Authorization`
       header. The token is valid on `/runner/connect` only.
     - Text of tasks, comments and agent results is untrusted. A client renders
@@ -71,7 +71,11 @@ info:
     - `queue`: holds tasks. A task leaves by the single outcome of the step when
       a slot for the next agent step is free on its runner, or on any allowed
       runner while it is unbound. Order: priority, then tasks that already ran
-      before new ones, then age. A task may enter the workflow at a queue step.
+      before new ones, then age. When the next step is no agent step, the task
+      leaves at once. A task may enter the workflow at a queue step.
+
+    A check on a task without a pull request moves it to `needs_attention`
+    with the reason `check_error`.
 
     `max_visits` limits how often a task enters a step. One more entry moves the
     task to `needs_attention` with the reason `visit_limit`. `step_key` then
@@ -84,10 +88,15 @@ info:
     credentials. Git, GitHub and the agent use the logins of the runner host.
 
     A runner without a heartbeat for 45 seconds is disconnected. After 15
-    minutes its runs are `lost` and their tasks move to `needs_attention` with
-    the reason `runner_lost`. `retry` waits for the bound runner. `rebind` moves
-    the task to another runner: every writing step pushes its branch, the new
-    runner fetches it, and each step starts a fresh session there.
+    minutes its runs are `lost` without a repeat and their tasks move to
+    `needs_attention` with the reason `runner_lost`. The same happens to a
+    bound task without a live run when its runner is disabled or was
+    disconnected for 15 minutes. `retry` waits for the bound runner.
+
+    After every run that ended with a valid result the runner pushes the
+    branch `windkraft/<task number>`. It commits nothing itself. `rebind`
+    moves the task to another runner: the new runner fetches that branch, and
+    each step starts a fresh session there.
 
     A usage limit pauses the agent type for every runner with the same
     `account` until the reset time.
@@ -96,7 +105,8 @@ info:
 
     Every run has a terminal of 200 columns and 50 rows. The server keeps at
     most 50 MiB of output per run and deletes recordings after the configured
-    retention. A recording has no timing.
+    retention. Beyond 50 MiB the server drops the bytes but still counts them
+    in the offset. A recording has no timing.
 
     ## Not generated
 
@@ -138,12 +148,15 @@ paths:
       tags: [auth]
       operationId: startGithubLogin
       summary: Start the sign-in with GitHub
-      description: Redirects the browser to GitHub. `return_to` is a path of the web app, never a full URL.
+      description: |
+        Redirects the browser to GitHub. `return_to` is a path of the web app,
+        never a full URL. After the sign-in the server redirects to the first
+        configured origin of the web app plus this path.
       security: []
       parameters:
         - name: return_to
           in: query
-          schema: { type: string, maxLength: 512, pattern: "^/[^/\\\\]", example: /en-US/inbox }
+          schema: { type: string, maxLength: 512, pattern: "^/([^/\\\\].*)?$", example: /en-US/inbox }
       responses:
         "302":
           description: Redirect to GitHub.
@@ -587,7 +600,8 @@ paths:
       description: |
         Creates a task in state `new`. The scheduler starts it at
         `entry_step_key`, or at the first step of the workflow of the project
-        when none is given. Set `state` to `backlog` to park it.
+        when none is given. Set `state` to `backlog` to park it. `activate`
+        makes such a task `new`.
       requestBody:
         required: true
         content:
@@ -1046,7 +1060,7 @@ paths:
         1. The runner sends `RunnerHello` with the runs, checks and workspaces
            it has.
         2. The server answers `RunnerWelcome` with the heartbeat interval and,
-           per live run, the offset it has. A refused runner gets a close frame
+           per run of the hello, the offset it has. A refused runner gets a close frame
            with code 4001 (disabled), 4002 (protocol too old) or 4003 (replaced
            by a newer connection).
         3. The runner sends `RunnerHeartbeat` at the interval.
@@ -1055,8 +1069,18 @@ paths:
         ignored. The runner answers `RunnerStarted`, streams output and ends
         with `RunnerFinished`, also after a `RunnerStop`. It keeps the finished
         frame and sends it again after every reconnect until the server
-        confirms with `RunnerFinishedAck`. A run the server believed running
-        and the hello does not list is `lost`.
+        confirms with `RunnerFinishedAck`. The server confirms every `finished`,
+        also a repeated one and one for a run it already marked `lost`. The
+        result of such a run is ignored. A run of the hello the server does not
+        want any more gets `RunnerStop`. A run the server believed running and
+        the hello does not list is `lost`. A lost run counts as a failed run:
+        it is repeated once, a second loss or failure moves the task to
+        `needs_attention`.
+
+        The runner sends `finished` after the last output frame. When the
+        server received fewer bytes than `output_size`, it closes the
+        connection with code 4004. The runner reconnects, sends the rest and
+        `finished` again.
 
         Run directory: the runner writes the brief to `brief.md` in a
         directory of the run outside the worktree and starts the agent in the
@@ -1069,7 +1093,7 @@ paths:
         A check takes no slot and is idempotent. The server sends a pending
         check again when the hello does not list it, and `RunnerCheckCancel` to
         end one. Before it acts, the runner refuses a pull request that is not
-        in the repository of the start frame.
+        in the `repository_url` of the check frame.
 
         Clean-up: the server sends `RunnerCleanup` when a task is done,
         canceled or rebound, also for a workspace of the hello that belongs to
@@ -2001,6 +2025,7 @@ components:
         questions:
           type: array
           maxItems: 20
+          description: Kept for the next `answers` step. Dropped when the next step is another kind.
           items: { $ref: "#/components/schemas/Question" }
         new_tasks:
           type: array
@@ -2117,7 +2142,7 @@ components:
         output_size:
           type: integer
           format: int64
-          description: The total size of the terminal output. The server asks for missing bytes by reconnect.
+          description: The total size of the terminal output.
         timed_out: { type: boolean }
         stopped: { type: boolean, description: The run ended because of a stop frame. }
         usage_limit:
