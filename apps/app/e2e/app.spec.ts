@@ -63,6 +63,7 @@ test.describe('with a session', () => {
     await page.goto('/en-US/tasks')
     await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
     await expect(page.getByRole('link', { name: /Fix login redirect/ })).toBeVisible()
+    await expect(page.getByText('Suggestion: Skill')).toBeVisible()
   })
 
   test('a filter lives in the URL', async ({ page }) => {

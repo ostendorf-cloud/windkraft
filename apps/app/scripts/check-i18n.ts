@@ -28,6 +28,7 @@ const families: Family[] = [
   { prefix: 'task.stepStatus', values: contract.stepStatuses },
   { prefix: 'task.attention', values: contract.attentionReasons },
   { prefix: 'task.priority', values: contract.priorities },
+  { prefix: 'task.suggestionTarget', values: contract.suggestionTargets },
   { prefix: 'task.comment.kind', values: contract.commentKinds },
   { prefix: 'errors.code', values: contract.errorCodes, extra: ['unknown'] },
   { prefix: 'inbox.reason', values: contract.inboxReasons },

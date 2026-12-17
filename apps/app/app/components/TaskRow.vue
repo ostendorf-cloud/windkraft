@@ -10,10 +10,16 @@ const props = defineProps<{
   note?: string
 }>()
 
+const { t } = useI18n()
 const enumLabel = useEnumLabel()
 const route = useRoute()
 
 const to = computed(() => ({ query: { ...route.query, task: props.task.id } }))
+const suggestion = computed(() =>
+  props.task.suggestion_target
+    ? t('task.suggestion', { target: enumLabel('task.suggestionTarget', props.task.suggestion_target) })
+    : null,
+)
 const priority = computed(() => enumLabel('task.priority', props.task.priority))
 </script>
 
@@ -32,6 +38,7 @@ const priority = computed(() => enumLabel('task.priority', props.task.priority))
     </span>
     <span class="flex items-center gap-2">
       <span class="text-sm text-muted-foreground">{{ priority }}</span>
+      <BaseBadge v-if="suggestion">{{ suggestion }}</BaseBadge>
       <TaskStateBadge :state="task.state" />
     </span>
   </NuxtLink>

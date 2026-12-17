@@ -59,7 +59,6 @@ function task(n: number, title: string, state: string, extra: Record<string, unk
     step_key: null,
     step_status: null,
     current_run_id: null,
-    approval_required: false,
     attention_reason: null,
     runner_id: null,
     created_by: 'user',
@@ -68,7 +67,11 @@ function task(n: number, title: string, state: string, extra: Record<string, unk
   }
 }
 const tasks = [
-  task(1, 'Add cursor pagination', 'active', { step_key: 'plan', step_status: 'running' }),
+  task(1, 'Add cursor pagination', 'active', {
+    step_key: 'plan',
+    step_status: 'running',
+    suggestion_target: 'skill',
+  }),
   task(2, 'Fix login redirect', 'needs_attention', { attention_reason: 'run_failed' }),
 ]
 const fullTask = (summary: ReturnType<typeof task>) => ({

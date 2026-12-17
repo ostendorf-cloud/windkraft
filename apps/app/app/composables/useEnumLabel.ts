@@ -8,6 +8,7 @@ export type LabelFamily =
   | 'task.stepStatus'
   | 'task.attention'
   | 'task.priority'
+  | 'task.suggestionTarget'
   | 'task.comment.kind'
   | 'inbox.reason'
   | 'run.state'

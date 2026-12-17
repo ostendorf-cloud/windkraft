@@ -124,14 +124,19 @@
       "running": "Running",
       "waiting_for_person": "Waiting for a person",
       "checking": "Checking"
-    }
+    },
+    "suggestionTarget": {
+      "tool": "Tool",
+      "prompt": "Prompt",
+      "skill": "Skill"
+    },
+    "suggestion": "Suggestion: {target}"
   },
   "inbox": {
     "titleWithCount": "Inbox ({count})",
     "reason": {
       "human_step": "Waits for your answer",
-      "needs_attention": "Needs attention",
-      "task_approval": "Waits for your approval"
+      "needs_attention": "Needs attention"
     },
     "empty": {
       "title": "Nothing waits for you",

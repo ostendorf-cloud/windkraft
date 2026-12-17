@@ -124,14 +124,19 @@
       "running": "Läuft",
       "waiting_for_person": "Wartet auf eine Person",
       "checking": "Wird geprüft"
-    }
+    },
+    "suggestionTarget": {
+      "tool": "Werkzeug",
+      "prompt": "Prompt",
+      "skill": "Skill"
+    },
+    "suggestion": "Vorschlag: {target}"
   },
   "inbox": {
     "titleWithCount": "Posteingang ({count})",
     "reason": {
       "human_step": "Wartet auf deine Antwort",
-      "needs_attention": "Braucht Aufmerksamkeit",
-      "task_approval": "Wartet auf deine Freigabe"
+      "needs_attention": "Braucht Aufmerksamkeit"
     },
     "empty": {
       "title": "Nichts wartet auf dich",
