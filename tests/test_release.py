@@ -141,7 +141,7 @@ class BuildCommandTest(unittest.TestCase):
         self.assertEqual(command[-1], ".")
 
     def test_every_image_has_a_containerfile(self) -> None:
-        self.assertEqual(release.IMAGES, ("api", "app", "docs"))
+        self.assertEqual(release.IMAGES, ("api", "app", "docs", "landing"))
         for name in release.IMAGES:
             self.assertTrue((release.ROOT / "build" / name / "Containerfile").is_file(), name)
 
@@ -150,6 +150,14 @@ class BuildCommandTest(unittest.TestCase):
         joined = " ".join(command)
         self.assertIn("--file build/docs/Containerfile", joined)
         self.assertIn("--tag ghcr.io/owner/windkraft-docs:1.0.0", joined)
+
+    def test_the_landing_image_builds_from_its_own_containerfile(self) -> None:
+        command = release.build_command(
+            "landing", "1.0.0", REVISION, "Owner", "now", "m.json", True
+        )
+        joined = " ".join(command)
+        self.assertIn("--file build/landing/Containerfile", joined)
+        self.assertIn("--tag ghcr.io/owner/windkraft-landing:1.0.0", joined)
 
     def test_a_pre_release_gets_no_latest(self) -> None:
         command = release.build_command("app", "1.0.0-rc.1", "abc", "o", "now", "m", True)

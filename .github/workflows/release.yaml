@@ -14,8 +14,8 @@
 # Needs the variable GH_APP_RELEASE_CLIENT_ID and the secret GH_APP_RELEASE_PRIVATE_KEY of a GitHub App that is
 # installed on this repository with write access to contents, pull requests and issues.
 #
-# After the first release the packages windkraft-api, windkraft-app, windkraft-docs and charts/windkraft
-# must be made public in the settings of GitHub, because the chart pulls without a pull secret.
+# After the first release the packages windkraft-api, windkraft-app, windkraft-docs, windkraft-landing and
+# charts/windkraft must be made public in the settings of GitHub, because the chart pulls without a pull secret.
 name: release
 
 on:
@@ -154,7 +154,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [api, app, docs]
+        image: [api, app, docs, landing]
     env:
       RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
       REPO_OWNER: ${{ github.repository_owner }}
