@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Elastic-2.0
+# The least an install needs. Everything else keeps its default.
+api:
+  publicUrl: "https://api.example.com"
+  allowedOrigins: ["https://app.example.com"]
+  allowedHosts: ["api.example.com"]
+  allowedLogins: ["octocat"]
+  githubClientId: "client-id"
+  githubClientSecretName: "windkraft-github"
+  databaseUrlSecretName: "windkraft-database"

@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: Elastic-2.0
+
+# -- Replaces the chart name in resource names.
+nameOverride: ""
+# -- Replaces the whole resource name prefix.
+fullnameOverride: ""
+# -- Names of existing image pull Secrets, for example `[{name: registry-pull}]`.
+imagePullSecrets: []
+
+api:
+  # -- Repository of the API image.
+  imageRepository: "ghcr.io/ostendorf-cloud/windkraft-api"
+  # -- Tag of the API image. Empty means the `appVersion` of the chart.
+  imageTag: ""
+  # -- Digest of the API image, for example `sha256:...`. It replaces the tag.
+  imageDigest: ""
+  # -- Pull policy of the API image.
+  imagePullPolicy: "IfNotPresent"
+  # -- Number of API pods. More than one needs `persistenceEnabled: false` or a claim that allows many writers.
+  replicaCount: 1
+
+  # -- Public base URL of the API (`WINDKRAFT_PUBLIC_API_URL`). It must use https. Empty means `https://` plus `ingressHost`.
+  publicUrl: ""
+  # -- Origins of the web app (`WINDKRAFT_ALLOWED_ORIGINS`). Empty means `https://` plus `app.ingressHost`.
+  allowedOrigins: []
+  # -- Host names the API answers to (`WINDKRAFT_ALLOWED_HOSTS`). Empty means `ingressHost`.
+  allowedHosts: []
+  # -- GitHub logins that may sign in (`WINDKRAFT_ALLOWED_LOGINS`). At least one of the two lists is needed.
+  allowedLogins: []
+  # -- Numeric GitHub IDs that may sign in (`WINDKRAFT_ALLOWED_GITHUB_IDS`), as strings.
+  allowedGithubIds: []
+  # -- Client ID of the GitHub OAuth App (`WINDKRAFT_GITHUB_CLIENT_ID`).
+  githubClientId: ""
+  # -- Name of the existing Secret that holds the client secret of the GitHub OAuth App.
+  githubClientSecretName: ""
+  # -- Key in that Secret.
+  githubClientSecretKey: "client-secret"
+  # -- Name of the existing Secret that holds the PostgreSQL connection string (`WINDKRAFT_DATABASE_URL`).
+  databaseUrlSecretName: ""
+  # -- Key in that Secret.
+  databaseUrlSecretKey: "url"
+  # -- Header a trusted proxy sets to the client address, for example `CF-Connecting-IP` (`WINDKRAFT_CLIENT_IP_HEADER`). Empty uses the address of the connection.
+  clientIpHeader: ""
+  # -- Absolute lifetime of a session (`WINDKRAFT_SESSION_LIFETIME`). Empty uses the default of the server.
+  sessionLifetime: ""
+  # -- Idle time after which a session ends (`WINDKRAFT_SESSION_IDLE_TIMEOUT`). Empty uses the default of the server.
+  sessionIdleTimeout: ""
+  # -- Seconds the server waits between failing `/readyz` and closing the listener (`WINDKRAFT_SHUTDOWN_DRAIN_DELAY`), 0 to 60. The pod gets this plus 30 seconds to stop.
+  shutdownDrainSeconds: 5
+  # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_LOG_LEVEL`).
+  logLevel: "info"
+  # -- More environment variables of the server, as a map of name to value.
+  extraEnv: {}
+
+  # -- Keep the data of the server (recordings) on a volume mounted at `/data` and set `WINDKRAFT_DATA_DIR`.
+  persistenceEnabled: false
+  # -- Name of an existing claim. Empty makes the chart create one.
+  persistenceExistingClaim: ""
+  # -- Size of the claim the chart creates.
+  persistenceSize: "5Gi"
+  # -- Storage class of the claim the chart creates. Empty uses the default class, `"-"` sets an empty class.
+  persistenceStorageClass: ""
+  # -- Access mode of the claim the chart creates.
+  persistenceAccessMode: "ReadWriteOnce"
+
+  # -- Host of the API Ingress and HTTPRoute. Empty creates none.
+  ingressHost: ""
+  # -- Name of the TLS Secret of the API host. Empty adds no TLS block.
+  ingressTlsSecret: ""
+
+  # -- Create a ServiceAccount for the API.
+  serviceAccountCreate: true
+  # -- Name of the ServiceAccount. Empty means the name of the component.
+  serviceAccountName: ""
+  # -- Annotations of the ServiceAccount.
+  serviceAccountAnnotations: {}
+  # -- Resources of the API container. Empty by default. Example: `{requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 256Mi}}`.
+  resources: {}
+  # -- Annotations of the API pods.
+  podAnnotations: {}
+  # -- Labels of the API pods.
+  podLabels: {}
+  # -- Security context of the API pod.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  # -- Security context of the API container.
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  # -- Node selector of the API pods.
+  nodeSelector: {}
+  # -- Tolerations of the API pods.
+  tolerations: []
+  # -- Affinity of the API pods.
+  affinity: {}
+
+app:
+  # -- Repository of the app image.
+  imageRepository: "ghcr.io/ostendorf-cloud/windkraft-app"
+  # -- Tag of the app image. Empty means the `appVersion` of the chart.
+  imageTag: ""
+  # -- Digest of the app image, for example `sha256:...`. It replaces the tag.
+  imageDigest: ""
+  # -- Pull policy of the app image.
+  imagePullPolicy: "IfNotPresent"
+  # -- Number of app pods.
+  replicaCount: 1
+
+  # -- Public origin of the API as the browser reaches it (`WINDKRAFT_APP_API_URL`). Empty means the public URL of the API.
+  apiUrl: ""
+  # -- Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`).
+  behindTlsProxy: true
+  # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`).
+  logLevel: "info"
+  # -- More environment variables of the app server, as a map of name to value.
+  extraEnv: {}
+
+  # -- Host of the app Ingress and HTTPRoute. Empty creates none. It must share the registrable domain of the API host.
+  ingressHost: ""
+  # -- Name of the TLS Secret of the app host. Empty adds no TLS block.
+  ingressTlsSecret: ""
+
+  # -- Create a ServiceAccount for the app.
+  serviceAccountCreate: true
+  # -- Name of the ServiceAccount. Empty means the name of the component.
+  serviceAccountName: ""
+  # -- Annotations of the ServiceAccount.
+  serviceAccountAnnotations: {}
+  # -- Resources of the app container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`.
+  resources: {}
+  # -- Annotations of the app pods.
+  podAnnotations: {}
+  # -- Labels of the app pods.
+  podLabels: {}
+  # -- Security context of the app pod.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  # -- Security context of the app container.
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  # -- Node selector of the app pods.
+  nodeSelector: {}
+  # -- Tolerations of the app pods.
+  tolerations: []
+  # -- Affinity of the app pods.
+  affinity: {}
+
+# -- Service type of both Services.
+serviceType: "ClusterIP"
+
+# -- Create an Ingress for each host.
+ingressEnabled: false
+# -- Ingress class, for example `nginx` or `traefik`. Empty uses the default class.
+ingressClassName: ""
+# -- Annotations of both Ingresses.
+ingressAnnotations: {}
+
+# -- Create a Gateway API HTTPRoute for each host. The chart does not create the Gateway.
+httpRouteEnabled: false
+# -- Parent references of the HTTPRoutes, for example `[{name: gateway, namespace: infra}]`.
+httpRouteParentRefs: []
+
+# -- Create a PodDisruptionBudget for each component.
+podDisruptionBudgetEnabled: false
+# -- Pods that may be unavailable during a voluntary disruption.
+podDisruptionBudgetMaxUnavailable: 1
+
+# -- Create a NetworkPolicy for each component. It limits ingress only.
+networkPolicyEnabled: false
+# -- Peers that may reach the HTTP ports, in the form of `NetworkPolicy` `from` entries. Empty allows every source.
+networkPolicyIngressFrom: []
+# -- Peers that may reach the metrics ports, in the form of `NetworkPolicy` `from` entries. Empty allows every source.
+networkPolicyMetricsFrom: []
+
+# -- Create a ServiceMonitor for each component. It needs the CRD of the Prometheus Operator.
+serviceMonitorEnabled: false
+# -- Scrape interval.
+serviceMonitorInterval: "30s"
+# -- Extra labels of the ServiceMonitors, for example the release label the operator selects on.
+serviceMonitorLabels: {}

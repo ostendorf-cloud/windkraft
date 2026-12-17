@@ -1,0 +1,37 @@
+suite: migration hook
+templates:
+  - templates/job-migrate.yaml
+  - templates/serviceaccount-migrate.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+tests:
+  - it: runs the migrate command before install and upgrade
+    asserts:
+      - equal: { path: 'metadata.annotations["helm.sh/hook"]', value: "pre-install,pre-upgrade" }
+        template: templates/job-migrate.yaml
+      - equal: { path: 'spec.template.spec.containers[0].args', value: ["migrate"] }
+        template: templates/job-migrate.yaml
+      - equal: { path: spec.template.spec.restartPolicy, value: Never }
+        template: templates/job-migrate.yaml
+
+  - it: uses the image and the hardening of the API
+    asserts:
+      - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-api:0.0.0" }
+        template: templates/job-migrate.yaml
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+        template: templates/job-migrate.yaml
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WINDKRAFT_DATABASE_URL
+            valueFrom: { secretKeyRef: { name: windkraft-database, key: url } }
+        template: templates/job-migrate.yaml
+
+  - it: has a ServiceAccount of its own that exists before the Job
+    asserts:
+      - equal: { path: 'metadata.annotations["helm.sh/hook-weight"]', value: "-10" }
+        template: templates/serviceaccount-migrate.yaml
+      - equal: { path: spec.template.spec.serviceAccountName, value: wk-windkraft-migrate }
+        template: templates/job-migrate.yaml

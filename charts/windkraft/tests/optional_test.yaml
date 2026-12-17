@@ -1,0 +1,102 @@
+suite: optional resources
+templates:
+  - templates/ingress-api.yaml
+  - templates/ingress-app.yaml
+  - templates/httproute-api.yaml
+  - templates/httproute-app.yaml
+  - templates/pdb-api.yaml
+  - templates/pdb-app.yaml
+  - templates/networkpolicy-api.yaml
+  - templates/networkpolicy-app.yaml
+  - templates/servicemonitor-api.yaml
+  - templates/servicemonitor-app.yaml
+  - templates/pvc-api.yaml
+values:
+  - ../ci/all-values.yaml
+release:
+  name: wk
+tests:
+  - it: creates an Ingress per host with class and TLS
+    asserts:
+      - equal: { path: spec.ingressClassName, value: nginx }
+        template: templates/ingress-api.yaml
+      - equal: { path: 'spec.rules[0].host', value: api.example.com }
+        template: templates/ingress-api.yaml
+      - equal: { path: 'spec.tls[0].secretName', value: api-tls }
+        template: templates/ingress-api.yaml
+      - equal: { path: 'spec.rules[0].host', value: app.example.com }
+        template: templates/ingress-app.yaml
+      - equal: { path: 'spec.tls[0].secretName', value: app-tls }
+        template: templates/ingress-app.yaml
+      - equal: { path: 'spec.rules[0].http.paths[0].backend.service.name', value: wk-windkraft-app }
+        template: templates/ingress-app.yaml
+
+  - it: creates no Ingress and no HTTPRoute by default
+    set:
+      ingressEnabled: false
+      httpRouteEnabled: false
+    asserts:
+      - hasDocuments: { count: 0 }
+        template: templates/ingress-api.yaml
+      - hasDocuments: { count: 0 }
+        template: templates/httproute-app.yaml
+
+  - it: leaves out the TLS block without a secret name
+    set:
+      api.ingressTlsSecret: ""
+    asserts:
+      - notExists: { path: spec.tls }
+        template: templates/ingress-api.yaml
+
+  - it: creates an HTTPRoute per host
+    asserts:
+      - equal: { path: 'spec.hostnames[0]', value: api.example.com }
+        template: templates/httproute-api.yaml
+      - equal: { path: 'spec.parentRefs[0].name', value: gateway }
+        template: templates/httproute-api.yaml
+      - equal: { path: 'spec.rules[0].backendRefs[0].port', value: 3000 }
+        template: templates/httproute-app.yaml
+
+  - it: creates a PodDisruptionBudget per component
+    asserts:
+      - equal: { path: spec.maxUnavailable, value: 1 }
+        template: templates/pdb-api.yaml
+      - equal: { path: 'spec.selector.matchLabels["app.kubernetes.io/component"]', value: app }
+        template: templates/pdb-app.yaml
+
+  - it: limits who reaches the ports
+    asserts:
+      - equal: { path: 'spec.ingress[0].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]', value: ingress }
+        template: templates/networkpolicy-api.yaml
+      - equal: { path: 'spec.ingress[1].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]', value: monitoring }
+        template: templates/networkpolicy-api.yaml
+
+  - it: allows every source without peers
+    set:
+      networkPolicyIngressFrom: []
+    asserts:
+      - notExists: { path: 'spec.ingress[0].from' }
+        template: templates/networkpolicy-app.yaml
+
+  - it: creates a ServiceMonitor per component
+    asserts:
+      - equal: { path: 'spec.endpoints[0].port', value: metrics }
+        template: templates/servicemonitor-api.yaml
+      - equal: { path: metadata.labels.release, value: prometheus }
+        template: templates/servicemonitor-app.yaml
+
+  - it: creates the claim with size, class and access mode
+    asserts:
+      - equal: { path: spec.resources.requests.storage, value: 10Gi }
+        template: templates/pvc-api.yaml
+      - equal: { path: spec.storageClassName, value: fast }
+        template: templates/pvc-api.yaml
+      - equal: { path: 'spec.accessModes[0]', value: ReadWriteMany }
+        template: templates/pvc-api.yaml
+
+  - it: creates no claim for an existing one
+    set:
+      api.persistenceExistingClaim: mine
+    asserts:
+      - hasDocuments: { count: 0 }
+        template: templates/pvc-api.yaml

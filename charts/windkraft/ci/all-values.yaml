@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: Elastic-2.0
+# Every optional part turned on.
+imagePullSecrets:
+  - name: registry-pull
+ingressEnabled: true
+ingressClassName: nginx
+ingressAnnotations:
+  example.com/annotation: "value"
+httpRouteEnabled: true
+httpRouteParentRefs:
+  - name: gateway
+    namespace: infra
+podDisruptionBudgetEnabled: true
+networkPolicyEnabled: true
+networkPolicyIngressFrom:
+  - namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ingress
+networkPolicyMetricsFrom:
+  - namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring
+serviceMonitorEnabled: true
+serviceMonitorLabels:
+  release: prometheus
+api:
+  replicaCount: 2
+  imageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  githubClientId: "client-id"
+  githubClientSecretName: "windkraft-github"
+  databaseUrlSecretName: "windkraft-database"
+  allowedLogins: ["octocat", "hubot"]
+  allowedGithubIds: ["583231"]
+  clientIpHeader: "CF-Connecting-IP"
+  sessionLifetime: "336h"
+  sessionIdleTimeout: "72h"
+  shutdownDrainSeconds: 10
+  logLevel: "debug"
+  extraEnv:
+    EXAMPLE: "value"
+  persistenceEnabled: true
+  persistenceSize: "10Gi"
+  persistenceStorageClass: "fast"
+  persistenceAccessMode: "ReadWriteMany"
+  ingressHost: "api.example.com"
+  ingressTlsSecret: "api-tls"
+  serviceAccountAnnotations:
+    example.com/role: "api"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  podAnnotations:
+    example.com/note: "api"
+  podLabels:
+    example: "api"
+  nodeSelector:
+    kubernetes.io/os: linux
+  tolerations:
+    - key: dedicated
+      operator: Exists
+  affinity:
+    podAntiAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          podAffinityTerm:
+            topologyKey: kubernetes.io/hostname
+            labelSelector:
+              matchLabels:
+                app.kubernetes.io/component: api
+app:
+  replicaCount: 2
+  imageDigest: "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  logLevel: "debug"
+  extraEnv:
+    EXAMPLE: "value"
+  ingressHost: "app.example.com"
+  ingressTlsSecret: "app-tls"
+  serviceAccountAnnotations:
+    example.com/role: "app"
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      memory: 64Mi
+  podAnnotations:
+    example.com/note: "app"
+  podLabels:
+    example: "app"
