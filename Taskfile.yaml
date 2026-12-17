@@ -421,15 +421,15 @@ tasks:
     desc: Start the documentation site with reload on 127.0.0.1
     deps: [install:web]
     vars:
-      DOCS_PORT: '{{.DOCS_PORT | default "3001"}}'
+      DOCS_PORT: '{{.DOCS_PORT | default "3100"}}'
     cmds:
       - pnpm --filter @windkraft/docs exec nuxt dev --host 127.0.0.1 --port {{.DOCS_PORT}}
 
   dev:landing:
-    desc: Start the landing page with reload on 127.0.0.1. The addresses on the page are the build defaults, set WINDKRAFT_DOCS_URL and the others to change them
+    desc: Start the landing page with reload on 127.0.0.1. The addresses on the page are the defaults, set WINDKRAFT_DOCS_URL and the others to change them
     deps: [prepare:landing]
     vars:
-      LANDING_PORT: '{{.LANDING_PORT | default "3002"}}'
+      LANDING_PORT: '{{.LANDING_PORT | default "3200"}}'
     cmds:
       - pnpm --filter @windkraft/landing exec nuxt dev --host 127.0.0.1 --port {{.LANDING_PORT}}
 
