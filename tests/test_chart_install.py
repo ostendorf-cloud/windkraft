@@ -33,6 +33,21 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(chart_install.engine_of("docker compose"), "docker")
 
 
+class SaveCommandTest(unittest.TestCase):
+    def test_docker_saves_one_platform(self) -> None:
+        self.assertEqual(
+            chart_install.save_command("docker", "img", "a.tar", "x86_64"),
+            ["docker", "save", "--output", "a.tar", "--platform", "linux/amd64", "img"],
+        )
+        self.assertIn("linux/arm64", chart_install.save_command("docker", "i", "a", "aarch64"))
+
+    def test_podman_has_no_platform_flag(self) -> None:
+        self.assertEqual(
+            chart_install.save_command("podman", "img", "a.tar", "arm64"),
+            ["podman", "save", "--output", "a.tar", "img"],
+        )
+
+
 class InstallArgumentsTest(unittest.TestCase):
     def test_points_the_chart_at_the_local_images_and_never_pulls(self) -> None:
         joined = " ".join(chart_install.install_arguments())

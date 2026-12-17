@@ -15,6 +15,7 @@ The container engine is the first word of the Compose command.
 from __future__ import annotations
 
 import os
+import platform
 import shlex
 import subprocess
 import sys
@@ -44,6 +45,18 @@ Runner = Callable[[Sequence[str]], int]
 def engine_of(compose: str) -> str:
     """Returns the container engine, the first word of the Compose command."""
     return shlex.split(compose)[0]
+
+
+def save_command(engine: str, image: str, archive: str, machine: str) -> list[str]:
+    """Saves one image to an archive. Docker saves only the platform of the cluster: an image
+    pulled by digest has no content for the other platforms, and the import would fail."""
+    command = [engine, "save", "--output", archive]
+    if engine == "docker":
+        arch = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64"}.get(
+            machine.lower(), machine
+        )
+        command += ["--platform", f"linux/{arch}"]
+    return [*command, image]
 
 
 def cluster_name(pid: int) -> str:
@@ -86,7 +99,7 @@ def steps(engine: str, name: str, archive_dir: str) -> list[tuple[str, list[str]
         plan.append((f"tag {target}", [engine, "tag", source, target]))
     for image in IMAGES:
         archive = str(Path(archive_dir) / (image.split("/")[-1].split(":")[0] + ".tar"))
-        plan.append((f"save {image}", [engine, "save", "--output", archive, image]))
+        plan.append((f"save {image}", save_command(engine, image, archive, platform.machine())))
         plan.append((f"load {image}", ["kind", "load", "image-archive", archive, "--name", name]))
     plan += [
         (
