@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -17,7 +18,9 @@ import (
 	"github.com/pressly/goose/v3/lock"
 )
 
-//go:embed migrations/*.sql
+// The directory holds the numbered SQL files. "all:" keeps it embeddable while it only holds .gitkeep.
+//
+//go:embed all:migrations
 var migrationFiles embed.FS
 
 // Connect opens a pool and checks that the database answers. The URL is a
@@ -48,6 +51,10 @@ func Migrate(ctx context.Context, url string, logger *slog.Logger) error {
 	conn := sql.OpenDB(stdlib.GetConnector(*cfg.ConnConfig))
 	defer func() { _ = conn.Close() }()
 
+	if err := conn.PingContext(ctx); err != nil {
+		return fmt.Errorf("ping database: %w", err)
+	}
+
 	files, err := fs.Sub(migrationFiles, "migrations")
 	if err != nil {
 		return fmt.Errorf("open embedded migrations: %w", err)
@@ -57,6 +64,10 @@ func Migrate(ctx context.Context, url string, logger *slog.Logger) error {
 		return fmt.Errorf("create migration lock: %w", err)
 	}
 	provider, err := goose.NewProvider(goose.DialectPostgres, conn, files, goose.WithSessionLocker(locker))
+	if errors.Is(err, goose.ErrNoMigrations) {
+		logger.InfoContext(ctx, "migrations done", "applied", 0)
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("create migration provider: %w", err)
 	}
