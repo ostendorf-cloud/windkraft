@@ -116,7 +116,11 @@
     "docs": "Documentation",
     "security": "Security model",
     "github": "GitHub",
-    "licenceLink": "Licence"
+    "licenceLink": "Licence",
+    "legalLabel": "Legal",
+    "imprint": "Imprint",
+    "privacy": "Privacy",
+    "newTab": "(opens in a new tab)"
   },
   "error": {
     "title": "This page does not exist",

@@ -35,6 +35,13 @@ async function find(pathname: string): Promise<string | null> {
 
 createServer(async (request, response) => {
   const url = new URL(request.url ?? '/', `http://127.0.0.1:${port}`)
+  // The file server of the image generates this file from its environment. The test server does it
+  // from E2E_SITE_CONFIG, a JSON object, so the tests can run with and without settings.
+  if (url.pathname === '/site-config.json') {
+    response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' })
+    response.end(process.env.E2E_SITE_CONFIG ?? '{}')
+    return
+  }
   const file = await find(url.pathname)
   const status = file ? 200 : 404
   const path = file ?? join(root, '404.html')

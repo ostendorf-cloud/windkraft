@@ -49,8 +49,28 @@ try {
       problems.push(`${path}: the policy has no script hashes`)
   }
 
-  // The language switch and the theme switch run scripts and load a message file.
+  // The settings of the running image: the page reads /site-config.json after it has loaded and
+  // shows the legal links and the addresses of the documentation and the repository.
   await page.goto(new URL('/en-US', siteUrl).href, { waitUntil: 'networkidle' })
+  for (const [name, href] of [
+    ['Imprint', process.env.IMPRINT_URL],
+    ['Privacy', process.env.PRIVACY_URL],
+  ]) {
+    if (!href) continue
+    const link = page.getByRole('navigation', { name: 'Legal' }).getByRole('link', { name })
+    await link.waitFor({ timeout: 10_000 })
+    if ((await link.getAttribute('href')) !== href)
+      problems.push(`the ${name} link does not point to ${href}`)
+    if ((await link.getAttribute('rel')) !== 'noopener noreferrer')
+      problems.push(`the ${name} link has no rel`)
+  }
+  const repository = process.env.REPOSITORY_URL
+  if (repository) {
+    const href = await page.getByRole('banner').getByRole('link', { name: 'GitHub' }).getAttribute('href')
+    if (href !== repository) problems.push(`the repository link is ${href}, want ${repository}`)
+  }
+
+  // The language switch and the theme switch run scripts and load a message file.
   await page.getByRole('combobox', { name: 'Language' }).click()
   await page.getByRole('option', { name: 'Deutsch' }).click()
   await page.waitForURL(/\/de-DE$/)
