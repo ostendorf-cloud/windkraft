@@ -66,7 +66,12 @@ export const commentKinds = listOf<Schemas['CommentKind']>({
 export const inboxReasons = listOf<Schemas['InboxReason']>({
   human_step: true,
   needs_attention: true,
-  task_approval: true,
+})
+
+export const suggestionTargets = listOf<Schemas['SuggestionTarget']>({
+  tool: true,
+  prompt: true,
+  skill: true,
 })
 
 export const runStates = listOf<Schemas['RunState']>({

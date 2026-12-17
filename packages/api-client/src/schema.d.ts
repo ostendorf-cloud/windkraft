@@ -132,7 +132,8 @@ export interface paths {
         /**
          * Change a project
          * @description Changes the given fields. `archived` hides the project and is refused
-         *     with `invalid_state` while a task of it is not `done` or `canceled`.
+         *     with `invalid_state` while a task of it is not `done` or `canceled`, or
+         *     while the settings name the project.
          *     `repository_url` cannot change while such a task exists. A changed
          *     `workflow_id` applies to every task: one that stands on a step key the
          *     new workflow lacks moves to `needs_attention`.
@@ -441,28 +442,6 @@ export interface paths {
         patch: operations["updateTask"];
         trace?: never;
     };
-    "/tasks/{task_id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                task_id: components["parameters"]["TaskId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Let a task of an agent start
-         * @description Valid for a task in `new` with `approval_required`. Clears the flag. The scheduler then starts the task.
-         */
-        post: operations["approveTask"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/tasks/{task_id}/respond": {
         parameters: {
             query?: never;
@@ -659,7 +638,7 @@ export interface paths {
         /**
          * List what waits for a person
          * @description Returns the tasks that wait on a human step, the tasks in
-         *     `needs_attention` and the tasks of agents that wait for approval.
+         *     `needs_attention`.
          *     Highest priority first, then longest waiting. `total` is the number of
          *     all items, for the badge.
          */
@@ -779,6 +758,30 @@ export interface paths {
          */
         get: operations["watchRunTerminal"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Settings of the instance
+         * @description Returns the settings a person can change in the web app.
+         */
+        get: operations["getSettings"];
+        /**
+         * Replace the settings of the instance
+         * @description Replaces the settings. Every project named must exist and must not be archived.
+         */
+        put: operations["replaceSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1013,7 +1016,7 @@ export interface components {
          */
         Priority: "urgent" | "high" | "normal" | "low";
         /**
-         * @description Stable identity of a step inside its workflow. `next`, `done` and `backlog` are reserved.
+         * @description Stable identity of a step inside its workflow. `next`, `done`, `canceled` and `backlog` are reserved.
          * @example review
          */
         StepKey: string;
@@ -1110,7 +1113,7 @@ export interface components {
             /** @example changes_requested */
             key: string;
             /**
-             * @description The key of a step, `next` for the step after this one, or `done`.
+             * @description The key of a step, `next` for the step after this one, `done` or `canceled`.
              * @example implement
              */
             to: string;
@@ -1131,7 +1134,7 @@ export interface components {
             /** @description What the person is asked to do. */
             instruction?: string;
             /**
-             * @description For the kind `answers`. The step ends at once with `answered` when the step before asked nothing.
+             * @description For the kind `answers`. The step ends at once with `answered` when the last agent step the task ran asked nothing.
              * @default false
              */
             skip_without_questions: boolean;
@@ -1161,6 +1164,12 @@ export interface components {
              * @example 5
              */
             max_visits?: number | null;
+            /**
+             * @description A task a person created skips this step and goes to the step after
+             *     it. Every other task enters it. Used for triage.
+             * @default false
+             */
+            skip_for_user_tasks: boolean;
         };
         Workflow: {
             /** Format: uuid */
@@ -1290,14 +1299,15 @@ export interface components {
          */
         StepStatus: "waiting" | "running" | "waiting_for_person" | "checking";
         /** @enum {string} */
-        TaskAction: "approve" | "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel";
+        TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel";
         /**
          * @description Why a task is in `needs_attention`.
          * @enum {string}
          */
         AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error";
         /**
-         * @description A person or an agent step of another task.
+         * @description `user`: a person. `agent`: an agent step of another task, through
+         *     `new_tasks` or `suggestions`. Connectors to other systems follow.
          * @enum {string}
          */
         TaskCreator: "user" | "agent";
@@ -1365,8 +1375,8 @@ export interface components {
              * @description The live run, for the link to the terminal.
              */
             current_run_id?: string | null;
-            /** @description An agent created the task. It starts after `approve`. */
-            approval_required: boolean;
+            /** @description Set when the task came from a suggestion of an agent. */
+            suggestion_target?: (string & components["schemas"]["SuggestionTarget"]) | null;
             attention_reason?: (string & components["schemas"]["AttentionReason"]) | null;
             /**
              * Format: uuid
@@ -1405,7 +1415,7 @@ export interface components {
             /** @default  */
             description: string;
             priority?: components["schemas"]["Priority"];
-            /** @description Must name a queue step. `null` is the first step. */
+            /** @description Must name a queue step. `null` is the first step. Only for a task of a person, every other task enters at the first step. */
             entry_step_key?: (string & components["schemas"]["StepKey"]) | null;
             /**
              * @default new
@@ -1469,11 +1479,10 @@ export interface components {
         };
         /**
          * @description `human_step`: read the task for its `pending_request`.
-         *     `needs_attention`: see `task.attention_reason`. `task_approval`: an
-         *     agent created the task.
+         *     `needs_attention`: see `task.attention_reason`.
          * @enum {string}
          */
-        InboxReason: "human_step" | "needs_attention" | "task_approval";
+        InboxReason: "human_step" | "needs_attention";
         InboxItem: {
             task: components["schemas"]["TaskSummary"];
             project_name: string;
@@ -1623,6 +1632,29 @@ export interface components {
             /** Format: uuid */
             project_id?: string | null;
         };
+        /**
+         * @description `tool`: windkraft itself. `prompt`: the prompt of a workflow step.
+         *     `skill`: a convention skill the agents load.
+         * @enum {string}
+         */
+        SuggestionTarget: "tool" | "prompt" | "skill";
+        Suggestion: {
+            target: components["schemas"]["SuggestionTarget"];
+            title: string;
+            /** @description What to change and what was observed that speaks for it. */
+            description: string;
+        };
+        Settings: {
+            /** @description The project that receives the suggestions of a target. `null` keeps them as comments only. */
+            suggestion_projects: {
+                /** Format: uuid */
+                tool: string | null;
+                /** Format: uuid */
+                prompt: string | null;
+                /** Format: uuid */
+                skill: string | null;
+            };
+        };
         NewTask: {
             title: string;
             description?: string;
@@ -1644,8 +1676,10 @@ export interface components {
             description?: string;
             /** @description Kept for the next `answers` step. Dropped when the next step is another kind. */
             questions?: components["schemas"]["Question"][];
-            /** @description Tasks to create in the same project. They wait for the approval of a person. */
+            /** @description Tasks to create in the same project, with `created_by` `agent`. */
             new_tasks?: components["schemas"]["NewTask"][];
+            /** @description See "Suggestions" in the description of the API. */
+            suggestions?: components["schemas"]["Suggestion"][];
             /**
              * Format: uri
              * @description Must be a pull request of the repository of the project, or the result is invalid.
@@ -2536,29 +2570,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    approveTask: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                task_id: components["parameters"]["TaskId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The task. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Task"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     respondToTask: {
         parameters: {
             query?: never;
@@ -2934,6 +2945,52 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Settings"];
+            };
+        };
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings"];
+                };
             };
             default: components["responses"]["Problem"];
         };
