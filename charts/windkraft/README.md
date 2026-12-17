@@ -117,6 +117,31 @@ Kubernetes: `>=1.30.0-0`
 | ingressAnnotations | object | `{}` | Annotations of both Ingresses. |
 | ingressClassName | string | `""` | Ingress class, for example `nginx` or `traefik`. Empty uses the default class. |
 | ingressEnabled | bool | `false` | Create an Ingress for each host. |
+| landing.affinity | object | `{}` | Affinity of the landing pods. |
+| landing.behindTlsProxy | bool | `true` | Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`). |
+| landing.enabled | bool | `false` | Deploy the landing page. It is the landing image, the file server of the app image in the mode `site`. The addresses of the documentation and the app on the page are build-time settings of the image, not values of the chart. |
+| landing.extraEnv | list | `[]` | More environment variables of the landing server, in the form of a container `env` list. An entry may use `valueFrom`. |
+| landing.extraVolumeMounts | list | `[]` | More volume mounts of the landing container. |
+| landing.extraVolumes | list | `[]` | More volumes of the landing pod. |
+| landing.imageDigest | string | `""` | Digest of the landing image, for example `sha256:...`. It replaces the tag. |
+| landing.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the landing image. |
+| landing.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-landing"` | Repository of the landing image. |
+| landing.imageTag | string | `""` | Tag of the landing image. Empty means the `appVersion` of the chart. |
+| landing.ingressHost | string | `""` | Host of the landing Ingress and HTTPRoute, for example `windkraft.example.com`. Empty creates none. |
+| landing.ingressTlsSecret | string | `""` | Name of the TLS Secret of the landing host. Empty adds no TLS block. |
+| landing.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`). |
+| landing.nodeSelector | object | `{}` | Node selector of the landing pods. |
+| landing.podAnnotations | object | `{}` | Annotations of the landing pods. |
+| landing.podLabels | object | `{}` | Labels of the landing pods. |
+| landing.podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context of the landing pod. |
+| landing.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
+| landing.replicaCount | int | `1` | Number of landing pods. The site is stateless. |
+| landing.resources | object | `{}` | Resources of the landing container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`. |
+| landing.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Security context of the landing container. |
+| landing.serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
+| landing.serviceAccountCreate | bool | `true` | Create a ServiceAccount for the landing page. |
+| landing.serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the component. |
+| landing.tolerations | list | `[]` | Tolerations of the landing pods. |
 | nameOverride | string | `""` | Replaces the chart name in resource names. |
 | networkPolicyEnabled | bool | `false` | Create a NetworkPolicy for each component. It limits ingress only. |
 | networkPolicyIngressFrom | list | `[]` | Peers that may reach the HTTP ports, in the form of `NetworkPolicy` `from` entries. Empty allows every source. |

@@ -2,7 +2,7 @@
 
 {{/*
 A static site component: the file server of the app image in the mode `site`, with its own image and host.
-The documentation is one. Another site component is a block of values with the same keys as `docs`, and one more
+The documentation and the landing page are two. Another site component is a block of values with the same keys as `docs`, and one more
 name in the list of `sites.yaml`.
 Argument: dict "root" . "component" "docs" "values" .Values.docs
 */}}
@@ -324,7 +324,7 @@ spec:
 {{/* The site components that are turned on, as a list of component names. */}}
 {{- define "windkraft.site.enabled" -}}
 {{- $enabled := list }}
-{{- range $name := list "docs" }}
+{{- range $name := list "docs" "landing" }}
 {{- if (index $.Values $name).enabled }}{{ $enabled = append $enabled $name }}{{ end }}
 {{- end }}
 {{- join "," $enabled -}}

@@ -123,3 +123,15 @@ docs:
   resources:
     requests: { cpu: 20m, memory: 32Mi }
     limits: { memory: 64Mi }
+landing:
+  enabled: true
+  imageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  replicaCount: 2
+  logLevel: "debug"
+  ingressHost: "windkraft.example.com"
+  ingressTlsSecret: "landing-tls"
+  serviceAccountAnnotations:
+    example.com/annotation: "value"
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { memory: 64Mi }

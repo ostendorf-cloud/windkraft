@@ -49,3 +49,14 @@ spec:
         - name: WINDKRAFT_APP_LISTEN_ADDR
           value: {{ printf "%s:3000" (include "windkraft.componentName" (dict "root" . "component" "docs")) | quote }}
 {{- end }}
+{{- if .Values.landing.enabled }}
+    - name: landing
+      image: {{ include "windkraft.image" (dict "root" . "repository" .Values.landing.imageRepository "tag" .Values.landing.imageTag "digest" .Values.landing.imageDigest) | quote }}
+      imagePullPolicy: {{ .Values.landing.imagePullPolicy }}
+      args: ["healthcheck"]
+      securityContext:
+        {{- toYaml .Values.landing.securityContext | nindent 8 }}
+      env:
+        - name: WINDKRAFT_APP_LISTEN_ADDR
+          value: {{ printf "%s:3000" (include "windkraft.componentName" (dict "root" . "component" "landing")) | quote }}
+{{- end }}

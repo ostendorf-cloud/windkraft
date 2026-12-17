@@ -240,6 +240,71 @@ docs:
   # -- Affinity of the docs pods.
   affinity: {}
 
+landing:
+  # -- Deploy the landing page. It is the landing image, the file server of the app image in the mode `site`. The addresses of the documentation and the app on the page are build-time settings of the image, not values of the chart.
+  enabled: false
+  # -- Repository of the landing image.
+  imageRepository: "ghcr.io/ostendorf-cloud/windkraft-landing"
+  # -- Tag of the landing image. Empty means the `appVersion` of the chart.
+  imageTag: ""
+  # -- Digest of the landing image, for example `sha256:...`. It replaces the tag.
+  imageDigest: ""
+  # -- Pull policy of the landing image.
+  imagePullPolicy: "IfNotPresent"
+  # -- Number of landing pods. The site is stateless.
+  replicaCount: 1
+
+  # -- Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`).
+  behindTlsProxy: true
+  # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`).
+  logLevel: "info"
+  # -- More environment variables of the landing server, in the form of a container `env` list. An entry may use `valueFrom`.
+  extraEnv: []
+  # -- More volumes of the landing pod.
+  extraVolumes: []
+  # -- More volume mounts of the landing container.
+  extraVolumeMounts: []
+  # -- Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30.
+  preStopSleepSeconds: 5
+
+  # -- Host of the landing Ingress and HTTPRoute, for example `windkraft.example.com`. Empty creates none.
+  ingressHost: ""
+  # -- Name of the TLS Secret of the landing host. Empty adds no TLS block.
+  ingressTlsSecret: ""
+
+  # -- Create a ServiceAccount for the landing page.
+  serviceAccountCreate: true
+  # -- Name of the ServiceAccount. Empty means the name of the component.
+  serviceAccountName: ""
+  # -- Annotations of the ServiceAccount.
+  serviceAccountAnnotations: {}
+  # -- Resources of the landing container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`.
+  resources: {}
+  # -- Annotations of the landing pods.
+  podAnnotations: {}
+  # -- Labels of the landing pods.
+  podLabels: {}
+  # -- Security context of the landing pod.
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  # -- Security context of the landing container.
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+  # -- Node selector of the landing pods.
+  nodeSelector: {}
+  # -- Tolerations of the landing pods.
+  tolerations: []
+  # -- Affinity of the landing pods.
+  affinity: {}
+
 # -- Service type of the two Services that carry the HTTP port. The metrics ports have Services of their own, always of type ClusterIP.
 serviceType: "ClusterIP"
 
