@@ -122,13 +122,25 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 	}
 
 	// The runner got the acknowledgement: after a reconnect it lists the run
-	// as finished no more, and it does not send the frame again.
-	e.hub.Drop(e.runnerID)
-	again := recvWithin(t, e.reports.hellos, 30*time.Second, "the hello after the reconnect")
+	// as finished no more. The acknowledgement travels while the first drop
+	// happens, so the runner may need a reconnect or two to have seen it.
+	var again engine.Hello
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		e.hub.Drop(e.runnerID)
+		again = recvWithin(t, e.reports.hellos, 30*time.Second, "the hello after the reconnect")
+		if len(again.FinishedRuns) == 0 {
+			break
+		}
+		// The runner sends the finished frame again. Wait until the hub handled it.
+		recvWithin(t, e.handled, 30*time.Second, "the repeated finished frame to be handled")
+		time.Sleep(200 * time.Millisecond) // Polling with a deadline: the acknowledgement is on its way.
+	}
 	if len(again.FinishedRuns) != 0 || len(again.LiveRuns) != 0 {
 		t.Errorf("hello after the acknowledgement = %+v", again)
 	}
-	noRecv(t, e.reports.finished, "a second finished frame after the acknowledgement")
+	// A frame sent again after the first drop is acknowledged without a second report.
+	noRecv(t, e.reports.finished, "a second finished report")
 }
 
 func recvWithin[T any](t *testing.T, ch <-chan T, d time.Duration, what string) T {

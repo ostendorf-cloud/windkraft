@@ -118,7 +118,11 @@ type fakeReports struct {
 	disconnectGate chan struct{}
 	// finishGate, when set, blocks RunFinished until it is closed.
 	finishGate chan struct{}
-	order      []string
+	// connectWaitsForContext makes RunnerConnected wait until its context ends.
+	connectWaitsForContext bool
+	// finishWaitsForContext makes RunFinished wait until its context ends.
+	finishWaitsForContext bool
+	order                 []string
 
 	hellos          chan engine.Hello
 	disconnected    chan uuid.UUID
@@ -147,12 +151,17 @@ func (f *fakeReports) setReconcile(r engine.Reconcile) {
 	f.reconcile = r
 }
 
-func (f *fakeReports) RunnerConnected(_ context.Context, _ uuid.UUID, h engine.Hello) (engine.Reconcile, error) {
+func (f *fakeReports) RunnerConnected(ctx context.Context, _ uuid.UUID, h engine.Hello) (engine.Reconcile, error) {
 	f.mu.Lock()
 	f.order = append(f.order, "connected "+h.Version)
 	r := f.reconcile
+	waits := f.connectWaitsForContext
 	f.mu.Unlock()
 	f.hellos <- h
+	if waits {
+		<-ctx.Done()
+		return engine.Reconcile{}, ctx.Err()
+	}
 	return r, nil
 }
 
@@ -178,13 +187,18 @@ func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (f *fakeReports) RunFinished(_ context.Context, id uuid.UUID, r engine.RunFinished) error {
+func (f *fakeReports) RunFinished(ctx context.Context, id uuid.UUID, r engine.RunFinished) error {
 	f.finished <- finishedCall{id, r}
 	f.mu.Lock()
 	gate := f.finishGate
+	waits := f.finishWaitsForContext
 	f.mu.Unlock()
 	if gate != nil {
 		<-gate
+	}
+	if waits {
+		<-ctx.Done()
+		return ctx.Err()
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -292,14 +306,23 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWith(t, 0, nil) }
+
+// newEnvWith builds an env. A limit above zero is the number of bytes the
+// store keeps per run, instead of 50 MiB.
+func newEnvWith(t *testing.T, limit int64, mutate func(*runnerhub.Options)) *env {
 	t.Helper()
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	store, err := runnerhub.OpenStore(t.TempDir())
+	var store *runnerhub.Store
+	if limit > 0 {
+		store, err = runnerhub.OpenStoreLimit(t.TempDir(), limit)
+	} else {
+		store, err = runnerhub.OpenStore(t.TempDir())
+	}
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
@@ -311,7 +334,7 @@ func newEnv(t *testing.T) *env {
 	}
 	logger := slog.New(slog.NewJSONHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.handled = make(chan uuid.UUID, 256)
-	e.hub, err = runnerhub.New(runnerhub.Options{
+	opts := runnerhub.Options{
 		Pool: pool, Reports: e.reports, Store: store, Bus: e.bus, Logger: logger, Clock: e.clock, Shutdown: e.shutdown,
 		FrameHandled: func(id uuid.UUID) {
 			select {
@@ -319,7 +342,11 @@ func newEnv(t *testing.T) *env {
 			default:
 			}
 		},
-	})
+	}
+	if mutate != nil {
+		mutate(&opts)
+	}
+	e.hub, err = runnerhub.New(opts)
 	if err != nil {
 		t.Fatalf("runnerhub.New: %v", err)
 	}

@@ -126,21 +126,22 @@ type PushSubscription struct {
 }
 
 type Run struct {
-	ID            uuid.UUID
-	SessionID     uuid.UUID
-	Attempt       int32
-	State         string
-	Outcome       *string
-	Failure       *string
-	FailureDetail *string
-	ExitCode      *int32
-	Cols          int32
-	Rows          int32
-	RecordingSize int64
-	StartedAt     *time.Time
-	EndedAt       *time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID                 uuid.UUID
+	SessionID          uuid.UUID
+	Attempt            int32
+	State              string
+	Outcome            *string
+	Failure            *string
+	FailureDetail      *string
+	ExitCode           *int32
+	Cols               int32
+	Rows               int32
+	RecordingSize      int64
+	StartedAt          *time.Time
+	EndedAt            *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	FinishedReceivedAt *time.Time
 }
 
 type RunRecording struct {

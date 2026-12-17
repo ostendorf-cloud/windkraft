@@ -12,6 +12,20 @@ import (
 	"github.com/google/uuid"
 )
 
+const countLiveWorkOfRunner = `-- name: CountLiveWorkOfRunner :one
+SELECT (SELECT count(*) FROM runs r JOIN sessions s ON s.id = r.session_id
+        WHERE s.runner_id = $1 AND r.state IN ('starting', 'running'))
+     + (SELECT count(*) FROM checks c WHERE c.runner_id = $1 AND c.state = 'pending')
+`
+
+// What keeps a disabled runner connected: runs that live and checks that wait.
+func (q *Queries) CountLiveWorkOfRunner(ctx context.Context, runnerID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countLiveWorkOfRunner, runnerID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const deleteRecording = `-- name: DeleteRecording :exec
 DELETE FROM run_recordings WHERE run_id = $1
 `
@@ -69,21 +83,22 @@ func (q *Queries) GetRecording(ctx context.Context, runID uuid.UUID) (GetRecordi
 
 const getRunOwner = `-- name: GetRunOwner :one
 
-SELECT r.id, r.state, r.recording_size, r.cols, r.rows, r.ended_at, s.runner_id, s.task_id
+SELECT r.id, r.state, r.recording_size, r.cols, r.rows, r.ended_at, r.finished_received_at, s.runner_id, s.task_id
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = $1
 `
 
 type GetRunOwnerRow struct {
-	ID            uuid.UUID
-	State         string
-	RecordingSize int64
-	Cols          int32
-	Rows          int32
-	EndedAt       *time.Time
-	RunnerID      uuid.UUID
-	TaskID        uuid.UUID
+	ID                 uuid.UUID
+	State              string
+	RecordingSize      int64
+	Cols               int32
+	Rows               int32
+	EndedAt            *time.Time
+	FinishedReceivedAt *time.Time
+	RunnerID           uuid.UUID
+	TaskID             uuid.UUID
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -98,6 +113,7 @@ func (q *Queries) GetRunOwner(ctx context.Context, id uuid.UUID) (GetRunOwnerRow
 		&i.Cols,
 		&i.Rows,
 		&i.EndedAt,
+		&i.FinishedReceivedAt,
 		&i.RunnerID,
 		&i.TaskID,
 	)
@@ -161,6 +177,22 @@ func (q *Queries) ListExpiredRecordings(ctx context.Context, arg ListExpiredReco
 		return nil, err
 	}
 	return items, nil
+}
+
+const markRunFinishedReceived = `-- name: MarkRunFinishedReceived :exec
+UPDATE runs
+SET finished_received_at = COALESCE(finished_received_at, $1::timestamptz), updated_at = $1::timestamptz
+WHERE id = $2
+`
+
+type MarkRunFinishedReceivedParams struct {
+	Now time.Time
+	ID  uuid.UUID
+}
+
+func (q *Queries) MarkRunFinishedReceived(ctx context.Context, arg MarkRunFinishedReceivedParams) error {
+	_, err := q.db.Exec(ctx, markRunFinishedReceived, arg.Now, arg.ID)
+	return err
 }
 
 const updateRunRecordingSize = `-- name: UpdateRunRecordingSize :exec

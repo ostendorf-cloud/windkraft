@@ -30,6 +30,10 @@ const (
 	// DefaultHeartbeatTimeout is how long a connection may be silent: the
 	// contract disconnects a runner without a heartbeat for 45 seconds.
 	DefaultHeartbeatTimeout = 45 * time.Second
+	// DefaultFrameTimeout bounds the handling of one frame.
+	DefaultFrameTimeout = 2 * time.Minute
+	// maxAcked bounds the memory of acknowledged runs.
+	maxAcked = 50000
 	// DefaultRetention is how long a recording is kept.
 	DefaultRetention = 30 * 24 * time.Hour
 
@@ -85,27 +89,35 @@ type Options struct {
 	// FrameHandled is called after a frame of a runner was handled and the
 	// watchdog was armed again. It is a hook for tests and may be nil.
 	FrameHandled func(runnerID uuid.UUID)
+	// FrameTimeout bounds the handling of one frame, the call to the engine
+	// included. The default is 2 minutes. At the end the connection closes with
+	// an internal error and the runner sends the frame again.
+	FrameTimeout time.Duration
 }
 
 // Hub holds the connections of the runners.
 type Hub struct {
-	pool       *pgxpool.Pool
-	q          *sqlcgen.Queries
-	reports    engine.Reports
-	store      *Store
-	bus        events.Bus
-	log        *slog.Logger
-	clock      Clock
-	interval   time.Duration
-	timeout    time.Duration
-	retention  time.Duration
-	failedAuth *auth.Limiter
-	ipHeader   string
-	shutdown   <-chan struct{}
-	handled    func(uuid.UUID)
+	pool         *pgxpool.Pool
+	q            *sqlcgen.Queries
+	reports      engine.Reports
+	store        *Store
+	bus          events.Bus
+	log          *slog.Logger
+	clock        Clock
+	interval     time.Duration
+	timeout      time.Duration
+	retention    time.Duration
+	failedAuth   *auth.Limiter
+	ipHeader     string
+	shutdown     <-chan struct{}
+	handled      func(uuid.UUID)
+	frameTimeout time.Duration
 
 	mu    sync.Mutex
 	conns map[uuid.UUID]*conn
+	// acked holds the runs whose finished frame the hub acknowledged. Output of
+	// such a run is dropped.
+	acked map[uuid.UUID]struct{}
 	// locks order the arrival and the departure of the connections of a runner.
 	locks map[uuid.UUID]*sync.Mutex
 	// cleanups are the clean-ups a runner has not confirmed, per runner.
@@ -123,7 +135,7 @@ func New(o Options) (*Hub, error) {
 		pool: o.Pool, q: sqlcgen.New(o.Pool), reports: o.Reports, store: o.Store, bus: o.Bus,
 		log: o.Logger, clock: o.Clock, interval: o.HeartbeatInterval, timeout: o.HeartbeatTimeout,
 		retention: o.Retention, failedAuth: o.FailedAuth, ipHeader: o.ClientIPHeader, shutdown: o.Shutdown,
-		handled: o.FrameHandled, locks: map[uuid.UUID]*sync.Mutex{}, conns: map[uuid.UUID]*conn{}, cleanups: map[uuid.UUID]map[uuid.UUID]int64{},
+		handled: o.FrameHandled, frameTimeout: o.FrameTimeout, acked: map[uuid.UUID]struct{}{}, locks: map[uuid.UUID]*sync.Mutex{}, conns: map[uuid.UUID]*conn{}, cleanups: map[uuid.UUID]map[uuid.UUID]int64{},
 	}
 	if h.bus == nil {
 		h.bus = events.Discard{}
@@ -139,6 +151,9 @@ func New(o Options) (*Hub, error) {
 	}
 	if h.timeout <= 0 {
 		h.timeout = DefaultHeartbeatTimeout
+	}
+	if h.frameTimeout <= 0 {
+		h.frameTimeout = DefaultFrameTimeout
 	}
 	if h.retention <= 0 {
 		h.retention = DefaultRetention
@@ -324,11 +339,18 @@ func (h *Hub) ExpireRecordings(ctx context.Context) error {
 // PruneCleanups forgets the pending clean-ups of runners that no longer exist.
 func (h *Hub) PruneCleanups(ctx context.Context) error {
 	h.mu.Lock()
-	ids := make([]uuid.UUID, 0, len(h.cleanups))
+	seen := make(map[uuid.UUID]struct{}, len(h.cleanups)+len(h.locks))
 	for id := range h.cleanups {
-		ids = append(ids, id)
+		seen[id] = struct{}{}
+	}
+	for id := range h.locks {
+		seen[id] = struct{}{}
 	}
 	h.mu.Unlock()
+	ids := make([]uuid.UUID, 0, len(seen))
+	for id := range seen {
+		ids = append(ids, id)
+	}
 	if len(ids) == 0 {
 		return nil
 	}
@@ -343,11 +365,48 @@ func (h *Hub) PruneCleanups(ctx context.Context) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, id := range ids {
-		if !alive[id] {
-			delete(h.cleanups, id)
+		if alive[id] {
+			continue
+		}
+		delete(h.cleanups, id)
+		// A runner that is gone has no connection. Its lock goes unless a late
+		// connection holds it.
+		if l, ok := h.locks[id]; ok && h.conns[id] == nil && l.TryLock() {
+			delete(h.locks, id)
+			l.Unlock()
 		}
 	}
 	return nil
+}
+
+func (h *Hub) markAcked(id uuid.UUID) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.acked) >= maxAcked {
+		clear(h.acked) // A run that ended long ago sends no more output anyway.
+	}
+	h.acked[id] = struct{}{}
+}
+
+func (h *Hub) isAcked(id uuid.UUID) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, ok := h.acked[id]
+	return ok
+}
+
+// hasLiveWork reports whether a runner has runs in state starting or running
+// or checks that wait for its answer.
+func (h *Hub) hasLiveWork(ctx context.Context, runnerID uuid.UUID) bool {
+	n, err := h.q.CountLiveWorkOfRunner(ctx, runnerID)
+	return err != nil || n > 0 // On a fault the runner may connect.
+}
+
+// TrackedRunners is the number of runners the hub keeps a lock for.
+func (h *Hub) TrackedRunners() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.locks)
 }
 
 // PendingCleanups is the number of clean-ups no runner confirmed yet.

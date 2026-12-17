@@ -56,7 +56,7 @@ One binary, three commands.
 | Path | Port | Purpose |
 |---|---|---|
 | `/api/v1/...` | API | The API of the contract in `api/openapi.yaml`. |
-| `/api/v1/runner/connect` | API | The websocket a runner keeps. It needs no session and no `Origin`: the runner sends its token as `Authorization: Bearer <token>`. A token in the query string is refused. The server answers 429 after 10 failed token checks a minute from one client address. It closes the connection with code 4001 for a disabled runner, 4002 for a protocol it does not speak, 4003 when a newer connection of the same runner replaced it and 4004 when output is missing. |
+| `/api/v1/runner/connect` | API | The websocket a runner keeps. It needs no session and no `Origin`: the runner sends its token as `Authorization: Bearer <token>`. A token in the query string is refused. The server answers 429 after 10 failed token checks a minute from one client address. It closes the connection with code 4001 for a disabled runner that has no live run (one with live runs may connect and finish them), 4002 for a protocol it does not speak, 4003 when a newer connection of the same runner replaced it and 4004 when output is missing. |
 | `/healthz` | API | The process lives. No sign-in. |
 | `/readyz` | API | The database answers and the server is not shutting down. No sign-in. |
 | `/metrics` | metrics | Prometheus metrics. |

@@ -2,7 +2,7 @@
 
 -- Who a run belongs to: the runner of its session, and the task it belongs to.
 -- name: GetRunOwner :one
-SELECT r.id, r.state, r.recording_size, r.cols, r.rows, r.ended_at, s.runner_id, s.task_id
+SELECT r.id, r.state, r.recording_size, r.cols, r.rows, r.ended_at, r.finished_received_at, s.runner_id, s.task_id
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = @id;
@@ -46,4 +46,15 @@ DELETE FROM run_recordings WHERE run_id = @run_id;
 -- name: GetRunState :one
 SELECT state, recording_size
 FROM runs
+WHERE id = @id;
+
+-- What keeps a disabled runner connected: runs that live and checks that wait.
+-- name: CountLiveWorkOfRunner :one
+SELECT (SELECT count(*) FROM runs r JOIN sessions s ON s.id = r.session_id
+        WHERE s.runner_id = @runner_id AND r.state IN ('starting', 'running'))
+     + (SELECT count(*) FROM checks c WHERE c.runner_id = @runner_id AND c.state = 'pending');
+
+-- name: MarkRunFinishedReceived :exec
+UPDATE runs
+SET finished_received_at = COALESCE(finished_received_at, @now::timestamptz), updated_at = @now::timestamptz
 WHERE id = @id;

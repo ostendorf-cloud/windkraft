@@ -460,7 +460,6 @@ func TestFinishedIsRepeatedUntilAcknowledged(t *testing.T) {
 	expect[*wire.FinishedAck](c2)
 	// A repeat after the acknowledgement is acknowledged again.
 	c2.sendJSON(finished)
-	recv(t, e.reports.finished, "the third RunFinished")
 	expect[*wire.FinishedAck](c2)
 }
 
