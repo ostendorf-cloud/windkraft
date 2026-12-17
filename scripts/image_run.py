@@ -16,6 +16,7 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import socket
@@ -128,6 +129,41 @@ LANDING_PAGES = (
     ("/sitemap.xml", 200, "<urlset"),
     ("/no-such-page", 404, ""),
 )
+
+
+# The settings of the running images that the check sets, the same for the three images. The
+# browser scripts read the two legal addresses from the same environment variables.
+LEGAL_SETTINGS = {
+    "imprint_url": "https://legal.example.test/imprint",
+    "privacy_url": "https://legal.example.test/privacy",
+}
+LANDING_SETTINGS = {
+    **LEGAL_SETTINGS,
+    "docs_url": "https://docs.example.test",
+    "repository_url": "https://git.example.test/org/windkraft",
+}
+
+
+def settings_problems(fetch: Fetch, path: str, want: dict[str, str]) -> list[str]:
+    """Reads the generated settings file of an image and compares it with what the check set."""
+    try:
+        status, headers, body = fetch(path)
+    except OSError as error:
+        return [f"{path}: {error}"]
+    problems: list[str] = []
+    if status != 200:
+        problems.append(f"{path}: status {status}")
+    lowered = {key.lower(): value for key, value in headers.items()}
+    if lowered.get("cache-control") != "no-cache":
+        problems.append(f"{path}: Cache-Control is not no-cache")
+    try:
+        got = json.loads(body)
+    except ValueError:
+        return [*problems, f"{path}: the body is no JSON"]
+    for key, value in want.items():
+        if got.get(key) != value:
+            problems.append(f"{path}: {key} is {got.get(key)!r}, want {value!r}")
+    return problems
 
 
 def docs_problems(fetch: Fetch) -> list[str]:
@@ -249,6 +285,12 @@ def real_steps(compose: str) -> Steps:
         "METRICS_PORT": str(free_port()),
         "POSTGRES_PORT": str(free_port()),
         "GITHUB_STUB_PORT": str(free_port()),
+        # The settings of the running images. Compose passes them to the app, the documentation
+        # and the landing page, and the browser scripts expect the links they make.
+        "IMPRINT_URL": LEGAL_SETTINGS["imprint_url"],
+        "PRIVACY_URL": LEGAL_SETTINGS["privacy_url"],
+        "LANDING_DOCS_URL": LANDING_SETTINGS["docs_url"],
+        "REPOSITORY_URL": LANDING_SETTINGS["repository_url"],
     }
     ready_url = f"http://127.0.0.1:{api_port}/readyz"
     app_port = free_port()
@@ -284,7 +326,10 @@ def real_steps(compose: str) -> Steps:
             return error.code, dict(error.headers), error.read().decode()
 
     def landing_ready() -> bool:
-        problems = landing_problems(fetch_landing)
+        problems = [
+            *landing_problems(fetch_landing),
+            *settings_problems(fetch_landing, "/site-config.json", LANDING_SETTINGS),
+        ]
         for problem in problems:
             print(f"image_run: {problem}", file=sys.stderr)
         return not problems
@@ -299,7 +344,10 @@ def real_steps(compose: str) -> Steps:
         return subprocess.run(command, check=False, env=env).returncode == 0
 
     def docs_ready() -> bool:
-        problems = docs_problems(fetch_docs)
+        problems = [
+            *docs_problems(fetch_docs),
+            *settings_problems(fetch_docs, "/site-config.json", LEGAL_SETTINGS),
+        ]
         for problem in problems:
             print(f"image_run: {problem}", file=sys.stderr)
         return not problems
@@ -319,7 +367,10 @@ def real_steps(compose: str) -> Steps:
                     return False
         except OSError:
             return False
-        problems = app_problems(fetch_app, api_url)
+        problems = [
+            *app_problems(fetch_app, api_url),
+            *settings_problems(fetch_app, "/config.json", LEGAL_SETTINGS),
+        ]
         for problem in problems:
             print(f"image_run: {problem}", file=sys.stderr)
         return not problems

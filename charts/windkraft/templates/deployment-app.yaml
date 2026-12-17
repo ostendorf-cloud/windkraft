@@ -55,6 +55,9 @@ spec:
             - name: WINDKRAFT_APP_DOCS_URL
               value: {{ . | quote }}
             {{- end }}
+            {{- with include "windkraft.legalEnv" . }}
+            {{- . | nindent 12 }}
+            {{- end }}
             - name: WINDKRAFT_APP_BEHIND_TLS_PROXY
               value: {{ .Values.app.behindTlsProxy | quote }}
             - name: WINDKRAFT_APP_LOG_LEVEL

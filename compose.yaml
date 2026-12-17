@@ -131,6 +131,9 @@ services:
       WINDKRAFT_APP_API_URL: http://localhost:${API_PORT:-8080}
       # The documentation site of the same Compose project.
       WINDKRAFT_APP_DOCS_URL: http://localhost:${DOCS_PORT:-3100}
+      # The links to the imprint and the privacy policy, hosted elsewhere. Empty means no link.
+      WINDKRAFT_APP_IMPRINT_URL: ${IMPRINT_URL:-}
+      WINDKRAFT_APP_PRIVACY_URL: ${PRIVACY_URL:-}
       WINDKRAFT_APP_LOG_LEVEL: info
     read_only: true
     ports:
@@ -155,6 +158,8 @@ services:
         REVISION: ${REVISION:-unknown}
     environment:
       WINDKRAFT_APP_LISTEN_ADDR: ":3000"
+      WINDKRAFT_APP_IMPRINT_URL: ${IMPRINT_URL:-}
+      WINDKRAFT_APP_PRIVACY_URL: ${PRIVACY_URL:-}
       WINDKRAFT_APP_LOG_LEVEL: info
     read_only: true
     ports:
@@ -179,6 +184,12 @@ services:
         DOCS_URL: http://localhost:${DOCS_PORT:-3100}
     environment:
       WINDKRAFT_APP_LISTEN_ADDR: ":3000"
+      # Settings of the running image. They override the addresses the image was built with. Empty
+      # means the build keeps its address, and no link for the imprint and the privacy policy.
+      WINDKRAFT_APP_DOCS_URL: ${LANDING_DOCS_URL:-}
+      WINDKRAFT_APP_REPOSITORY_URL: ${REPOSITORY_URL:-}
+      WINDKRAFT_APP_IMPRINT_URL: ${IMPRINT_URL:-}
+      WINDKRAFT_APP_PRIVACY_URL: ${PRIVACY_URL:-}
       WINDKRAFT_APP_LOG_LEVEL: info
     read_only: true
     ports:

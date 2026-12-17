@@ -232,6 +232,16 @@ try {
   const header = response?.headers()['content-security-policy'] ?? ''
   if (!header.includes("script-src 'self' 'sha256-")) problems.push('the policy has no script hashes')
 
+  // The links to the imprint and the privacy policy come from config.json of the running image.
+  for (const href of [process.env.IMPRINT_URL, process.env.PRIVACY_URL]) {
+    if (!href) continue
+    await page
+      .locator(`a[href="${href}"][rel="noopener noreferrer"][target="_blank"]`)
+      .first()
+      .waitFor({ timeout: 10_000 })
+      .catch(() => problems.push(`the login page has no link to ${href}`))
+  }
+
   await signedIn(page, appUrl, apiOrigin, problems)
 } finally {
   await browser.close()

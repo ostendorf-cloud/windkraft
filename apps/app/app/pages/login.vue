@@ -37,5 +37,6 @@ function signIn() {
     <div>
       <UiButton @click="signIn">{{ t('login.button') }}</UiButton>
     </div>
+    <LegalLinks />
   </section>
 </template>

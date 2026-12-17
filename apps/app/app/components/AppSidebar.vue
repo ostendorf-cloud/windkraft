@@ -56,6 +56,9 @@ function active(path: string): boolean {
       </UiSidebarGroup>
     </UiSidebarContent>
     <UiSidebarFooter>
+      <div class="px-2 pt-1">
+        <LegalLinks />
+      </div>
       <UserMenu />
     </UiSidebarFooter>
     <CustomSidebarRail :label="t('nav.toggle')" />

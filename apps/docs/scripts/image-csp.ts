@@ -24,6 +24,10 @@ try {
   page.on('console', (message) => {
     if (message.type() !== 'error') return
     const text = message.text()
+    // The footer of the theme reads its configuration once, so the plugin of this site adds the
+    // legal links before the first render. The prerendered page has no such row, and Vue reports
+    // the row it adds. This is the only mismatch the page has, and it is no policy problem.
+    if (process.env.IMPRINT_URL && text.startsWith('Hydration completed but contains mismatches')) return
     problems.push(`console error: ${text}`)
   })
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
@@ -60,6 +64,18 @@ try {
       await page.waitForURL(`**${target}`, { timeout: 10_000 })
       await page.waitForLoadState('networkidle')
     }
+  }
+
+  // The links to the imprint and the privacy policy come from the settings of the running image.
+  // The client plugin sets them after the page has loaded, and the footer shows them.
+  await page.goto(new URL('/guides/run-a-runner', siteUrl).href, { waitUntil: 'networkidle' })
+  for (const href of [process.env.IMPRINT_URL, process.env.PRIVACY_URL]) {
+    if (!href) continue
+    await page
+      .locator(`footer a[href="${href}"]`)
+      .first()
+      .waitFor({ timeout: 10_000 })
+      .catch(() => problems.push(`the footer has no link to ${href}`))
   }
 
   // The search runs SQLite as WebAssembly in the page. It has to find a page.

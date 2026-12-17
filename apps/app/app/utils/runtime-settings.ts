@@ -4,6 +4,10 @@ export interface RuntimeSettings {
   api_url: string
   /** Where the documentation site lives. Optional. Null means the documentation source on GitHub. */
   docs_url: string | null
+  /** Where the operator hosts the imprint. Optional. Null means no link. */
+  imprint_url: string | null
+  /** Where the operator hosts the privacy policy. Optional. Null means no link. */
+  privacy_url: string | null
 }
 
 /** The guide of the runner in the documentation source, until a documentation site is set. */
@@ -53,7 +57,28 @@ export function parseSettings(value: unknown): RuntimeSettings {
       throw new SettingsError('docs_url in config.json is not a valid URL')
     }
   }
-  return { api_url: url.origin, docs_url: docsUrl }
+  return {
+    api_url: url.origin,
+    docs_url: docsUrl,
+    imprint_url: optionalLink(value as Record<string, unknown>, 'imprint_url'),
+    privacy_url: optionalLink(value as Record<string, unknown>, 'privacy_url'),
+  }
+}
+
+/** An address the operator set for a link. Absent or empty gives null, so the page shows no link. */
+function optionalLink(source: Record<string, unknown>, field: string): string | null {
+  const raw = source[field]
+  if (raw === undefined || raw === null || raw === '') return null
+  let parsed: URL
+  try {
+    parsed = new URL(String(raw))
+  } catch {
+    throw new SettingsError(`${field} in config.json is not a valid URL`)
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new SettingsError(`${field} in config.json must start with http or https`)
+  }
+  return parsed.href
 }
 
 /** Loads and checks `/config.json`. The browser must not serve it from a cache. */
