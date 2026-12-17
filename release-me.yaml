@@ -4,6 +4,8 @@ bump-minor-pre-major: true
 changelog-source: squash
 # The release commit carries the sign-off that the commit check requires.
 signoff: Simon Ostendorf <github@simon-ostendorf.de>
+# A release stays a draft until the workflow has attached every asset and published every package.
+github-release-draft-until-assets-attach: true
 # The only file that holds the version. The images take it from the tag and the runner
 # from the build, so the chart is the one place a release rewrites.
 files:

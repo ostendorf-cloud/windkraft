@@ -1,23 +1,35 @@
 # SPDX-License-Identifier: Elastic-2.0
 """The publish steps of a release: images, runner binaries and the chart.
 
-The release workflow calls these steps through the tasks `release:image`,
-`release:runner` and `release:chart`. Without `--publish` a step builds what it
-can without pushing, signing or uploading anything.
+The release workflow calls these steps through the tasks `release:verify`,
+`release:image`, `release:runner`, `release:runner-upload`, `release:chart` and
+`release:publish`. Without `--publish` a step builds what it can without
+pushing, signing or uploading anything. With `--publish` it refuses to run
+outside the workflow `release` of GitHub Actions.
 
 The tag comes from RELEASE_TAG, for example `v1.2.3`. The registry owner comes
-from REPO_OWNER and is written in lower case. The revision comes from REVISION.
+from REPO_OWNER and is written in lower case. The revision is the full commit
+hash of the checkout.
+
+A step completes what is missing and never overwrites: an image or a chart that
+is already in the registry is only signed if it has no signature, and a runner
+asset that is already on the release is not uploaded again.
 
 Usage:
-    python scripts/release.py image api|app [--publish]
-    python scripts/release.py runner [--publish]
-    python scripts/release.py chart [--publish]
+    python scripts/release.py verify
+    python scripts/release.py [--publish] image api|app
+    python scripts/release.py [--publish] runner
+    python scripts/release.py runner-upload
+    python scripts/release.py [--publish] chart
+    python scripts/release.py publish
 """
 
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -25,20 +37,36 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
+CHART_FILE = ROOT / "charts" / "windkraft" / "Chart.yaml"
 REGISTRY = "ghcr.io"
 IMAGE_PLATFORMS = ("linux/amd64", "linux/arm64")
 RUNNER_PLATFORMS = (("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64"))
 IMAGES = ("api", "app")
+WORKFLOW = "release"
+# The scanner of the build writes one SBOM attestation per platform into the image index. The
+# signature of the index covers them. The scanner is pinned like every other image.
+SBOM_SCANNER = (
+    "docker/buildkit-syft-scanner:1.9.0@sha256:"
+    "e930c2697be77cb7271d316ecfa78768b5eac73de3b16018ed38eb0ea0b5a7cb"
+)
+OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 TAG_PATTERN = re.compile(r"v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)")
 DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
+# What a registry or a tool says about something that is not there. Any other error stops the run.
+NOT_FOUND = re.compile(r"not found|manifest unknown|name unknown|no such manifest|404", re.I)
+NO_SIGNATURE = re.compile(r"no signatures found|no matching signatures", re.I)
 
-Runner = Callable[[Sequence[str], dict[str, str] | None, str | None], str]
+Runner = Callable[[Sequence[str], Mapping[str, str] | None, str | None], str]
+
+
+class Missing(Exception):
+    """A lookup found nothing."""
 
 
 def version_from_tag(tag: str) -> str:
@@ -69,10 +97,29 @@ def image_tags(reference: str, version: str) -> list[str]:
     return tags
 
 
+def require_workflow(env: Mapping[str, str]) -> None:
+    """Publishing happens in the release workflow of GitHub Actions and nowhere else."""
+    if env.get("GITHUB_ACTIONS") != "true" or env.get("GITHUB_WORKFLOW") != WORKFLOW:
+        raise ValueError(f"this step runs only in the workflow {WORKFLOW!r} of GitHub Actions")
+
+
+def signer_identity(repository: str) -> str:
+    """The identity in the certificate of a signature made by the release workflow."""
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
+        raise ValueError(f"{repository!r} is not a repository like owner/name")
+    return f"https://github.com/{repository}/.github/workflows/{WORKFLOW}.yaml@refs/heads/main"
+
+
 def build_command(
-    name: str, version: str, revision: str, owner: str, created: str, metadata_file: str
+    name: str,
+    version: str,
+    revision: str,
+    owner: str,
+    created: str,
+    metadata_file: str,
+    publish: bool,
 ) -> list[str]:
-    """The multi-platform build and push of one image."""
+    """The multi-platform build of one image. With publish it pushes and adds the SBOM."""
     reference = registry_path(owner, f"windkraft-{name}")
     command = [
         "docker",
@@ -88,10 +135,10 @@ def build_command(
         f"REVISION={revision}",
         "--label",
         f"org.opencontainers.image.created={created}",
-        "--metadata-file",
-        metadata_file,
-        "--push",
     ]
+    if publish:
+        command += ["--metadata-file", metadata_file, "--sbom", f"generator={SBOM_SCANNER}"]
+        command += ["--push"]
     for tag in image_tags(reference, version):
         command += ["--tag", tag]
     return [*command, "."]
@@ -105,12 +152,86 @@ def digest_from_metadata(text: str) -> str:
     return digest
 
 
-def digest_from_push(output: str) -> str:
-    """Reads the digest from the output of `helm push`."""
+def digest_from_output(output: str) -> str:
+    """Reads the digest from the output of `helm push` or `helm pull`."""
     found = DIGEST_PATTERN.findall(output)
     if not found:
-        raise ValueError("helm push printed no digest")
+        raise ValueError("the command printed no digest")
     return found[-1]
+
+
+def lookup(run: Runner, command: Sequence[str], env: Mapping[str, str] | None = None) -> str:
+    """Runs a lookup. Only "not found" raises Missing. Any other error stops the run."""
+    try:
+        return run(command, env, None)
+    except subprocess.CalledProcessError as error:
+        if NOT_FOUND.search(error.output or ""):
+            raise Missing from error
+        raise
+
+
+def published_digest(run: Runner, reference: str, version: str) -> str | None:
+    """The digest of an image version that is already in the registry, or None."""
+    command = ["docker", "buildx", "imagetools", "inspect", f"{reference}:{version}"]
+    try:
+        output = lookup(run, [*command, "--format", "{{.Manifest.Digest}}"])
+    except Missing:
+        return None
+    found = DIGEST_PATTERN.findall(output)
+    return found[0] if found else None
+
+
+def is_signed(run: Runner, target: str, repository: str) -> bool:
+    """Whether the release workflow already signed this digest."""
+    command = [
+        "cosign",
+        "verify",
+        "--certificate-identity",
+        signer_identity(repository),
+        "--certificate-oidc-issuer",
+        OIDC_ISSUER,
+        target,
+    ]
+    try:
+        run(command, None, None)
+    except subprocess.CalledProcessError as error:
+        if NO_SIGNATURE.search(error.output or ""):
+            return False
+        raise
+    return True
+
+
+def sign_if_missing(run: Runner, reference: str, digest: str, repository: str) -> None:
+    """Signs an image or a chart by digest, unless the workflow already did."""
+    target = f"{reference}@{digest}"
+    if not is_signed(run, target, repository):
+        run(["cosign", "sign", "--yes", target], None, None)
+
+
+def release_image(
+    run: Runner,
+    name: str,
+    tag: str,
+    owner: str,
+    repository: str,
+    revision: str,
+    publish: bool,
+    now: datetime,
+) -> None:
+    version = version_from_tag(tag)
+    reference = registry_path(owner, f"windkraft-{name}")
+    created = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    if not publish:
+        run(build_command(name, version, revision, owner, created, "", False), None, None)
+        return
+    digest = published_digest(run, reference, version)
+    if digest is None:
+        with tempfile.TemporaryDirectory() as tmp:
+            metadata = Path(tmp) / "metadata.json"
+            command = build_command(name, version, revision, owner, created, str(metadata), True)
+            run(command, None, None)
+            digest = digest_from_metadata(metadata.read_text())
+    sign_if_missing(run, reference, digest, repository)
 
 
 def runner_archive_name(version: str, goos: str, goarch: str) -> str:
@@ -128,19 +249,38 @@ def checksum_lines(files: dict[str, bytes]) -> str:
     )
 
 
+def archive_bytes(binary: bytes, licence: bytes) -> bytes:
+    """A tar.gz that is the same for the same input: sorted entries, no time, no owner."""
+    raw = io.BytesIO()
+    entries = sorted([("LICENSE", licence, 0o644), ("windkraft-runner", binary, 0o755)])
+    with (
+        gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as zipped,
+        tarfile.open(fileobj=zipped, mode="w", format=tarfile.USTAR_FORMAT) as archive,
+    ):
+        for name, data, mode in entries:
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            info.mode = mode
+            info.mtime = 0
+            info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            archive.addfile(info, io.BytesIO(data))
+    return raw.getvalue()
+
+
 def runner_build_command(version: str, revision: str, output: str) -> list[str]:
     ldflags = f"-s -w -X main.version={version} -X main.revision={revision}"
     return ["go", "build", "-trimpath", "-ldflags", ldflags, "-o", output, "./cmd/runner"]
 
 
 def subprocess_runner(
-    command: Sequence[str], env: dict[str, str] | None = None, stdin: str | None = None
+    command: Sequence[str], env: Mapping[str, str] | None = None, stdin: str | None = None
 ) -> str:
-    """Runs a command, lets its output through and returns it."""
+    """Runs a command, lets its output through and returns it. A failure keeps the output."""
     merged = {**os.environ, **(env or {})}
     result = subprocess.run(  # noqa: S603
         list(command),
-        check=True,
+        check=False,
         env=merged,
         input=stdin,
         text=True,
@@ -148,105 +288,18 @@ def subprocess_runner(
         stderr=subprocess.STDOUT,
     )
     print(result.stdout, end="")
+    if result.returncode != 0:
+        raise subprocess.CalledProcessError(result.returncode, list(command), output=result.stdout)
     return result.stdout
-
-
-def sign_and_attest(run: Runner, reference: str, digest: str, sbom: Path) -> None:
-    """Signs an image by digest and attaches its SBOM as a signed attestation."""
-    target = f"{reference}@{digest}"
-    run(["syft", "scan", target, "--output", f"spdx-json={sbom}"], None, None)
-    run(["cosign", "sign", "--yes", target], None, None)
-    run(
-        [
-            "cosign",
-            "attest",
-            "--yes",
-            "--type",
-            "spdxjson",
-            "--predicate",
-            str(sbom),
-            target,
-        ],
-        None,
-        None,
-    )
-
-
-def published_digest(run: Runner, reference: str, version: str) -> str | None:
-    """The digest of an image version that is already in the registry, or None."""
-    try:
-        output = run(
-            [
-                "docker",
-                "buildx",
-                "imagetools",
-                "inspect",
-                f"{reference}:{version}",
-                "--format",
-                "{{.Manifest.Digest}}",
-            ],
-            None,
-            None,
-        )
-    except subprocess.CalledProcessError:
-        return None
-    found = DIGEST_PATTERN.findall(output)
-    return found[0] if found else None
-
-
-def chart_published(run: Runner, owner: str, version: str) -> bool:
-    """Whether the chart version is already in the registry."""
-    try:
-        run(
-            [
-                "helm",
-                "show",
-                "chart",
-                f"oci://{registry_path(owner, 'charts', 'windkraft')}",
-                "--version",
-                version,
-            ],
-            None,
-            None,
-        )
-    except subprocess.CalledProcessError:
-        return False
-    return True
-
-
-def release_image(
-    run: Runner, name: str, tag: str, owner: str, revision: str, publish: bool, now: datetime
-) -> None:
-    version = version_from_tag(tag)
-    reference = registry_path(owner, f"windkraft-{name}")
-    with tempfile.TemporaryDirectory() as tmp:
-        if publish:
-            # A published version is never overwritten. A repeat after a failure that came
-            # later, in the signing, only signs what is there.
-            existing = published_digest(run, reference, version)
-            if existing:
-                sign_and_attest(run, reference, existing, Path(tmp) / "sbom.spdx.json")
-                return
-        metadata = Path(tmp) / "metadata.json"
-        command = build_command(
-            name, version, revision, owner, now.strftime("%Y-%m-%dT%H:%M:%SZ"), str(metadata)
-        )
-        if not publish:
-            command.remove("--push")
-            command.remove("--metadata-file")
-            command.remove(str(metadata))
-        run(command, None, None)
-        if publish:
-            digest = digest_from_metadata(metadata.read_text())
-            sign_and_attest(run, reference, digest, Path(tmp) / "sbom.spdx.json")
 
 
 def release_runner(
     run: Runner, tag: str, revision: str, publish: bool, dist: Path = DIST
 ) -> list[Path]:
-    """Builds the archives and the checksum file, and with publish signs and uploads them."""
+    """Builds the archives and the checksum file, and with publish signs them."""
     version = version_from_tag(tag)
     dist.mkdir(parents=True, exist_ok=True)
+    licence = (ROOT / "LICENSE").read_bytes()
     archives: dict[str, bytes] = {}
     for goos, goarch in RUNNER_PLATFORMS:
         with tempfile.TemporaryDirectory() as tmp:
@@ -256,70 +309,125 @@ def release_runner(
                 {"CGO_ENABLED": "0", "GOOS": goos, "GOARCH": goarch},
                 None,
             )
+            data = archive_bytes(binary.read_bytes(), licence)
             name = runner_archive_name(version, goos, goarch)
-            path = dist / name
-            with tarfile.open(path, "w:gz") as archive:
-                archive.add(binary, arcname="windkraft-runner")
-                archive.add(ROOT / "LICENSE", arcname="LICENSE")
-            archives[name] = path.read_bytes()
+            (dist / name).write_bytes(data)
+            archives[name] = data
     checksums = dist / checksums_name(version)
     checksums.write_text(checksum_lines(archives))
     files = [dist / name for name in sorted(archives)] + [checksums]
     if publish:
-        bundles: list[Path] = []
         for file in files:
             bundle = file.with_name(file.name + ".sigstore.json")
             run(["cosign", "sign-blob", "--yes", "--bundle", str(bundle), str(file)], None, None)
-            bundles.append(bundle)
-        run(["gh", "release", "upload", tag, *map(str, files), *map(str, bundles)], None, None)
-        files += bundles
     return files
+
+
+def upload_runner(run: Runner, tag: str, dist: Path = DIST) -> list[str]:
+    """Uploads what is not on the release yet: archives, checksum file and signature bundles."""
+    version = version_from_tag(tag)
+    wanted = sorted(
+        [dist / runner_archive_name(version, goos, goarch) for goos, goarch in RUNNER_PLATFORMS]
+        + [dist / checksums_name(version)]
+    )
+    wanted += [file.with_name(file.name + ".sigstore.json") for file in wanted]
+    for file in wanted:
+        if not file.is_file():
+            raise ValueError(f"{file.name} was not built")
+    listing = run(
+        ["gh", "release", "view", tag, "--json", "assets", "--jq", ".assets[].name"], None, None
+    )
+    present = set(listing.split())
+    missing = [file for file in wanted if file.name not in present]
+    if missing:
+        run(["gh", "release", "upload", tag, *map(str, missing)], None, None)
+    return [file.name for file in missing]
+
+
+def publish_release(run: Runner, tag: str) -> None:
+    """Makes the draft release public once every asset is there. Does nothing to a public one."""
+    version_from_tag(tag)
+    run(["gh", "release", "edit", tag, "--draft=false"], None, None)
+
+
+def chart_versions(text: str) -> tuple[str, str]:
+    """The `version` and the `appVersion` of a Chart.yaml."""
+    version = re.search(r"^version:\s*[\"']?([^\s\"']+)", text, re.M)
+    app_version = re.search(r"^appVersion:\s*[\"']?([^\s\"']+)", text, re.M)
+    if not version or not app_version:
+        raise ValueError("Chart.yaml has no version or no appVersion")
+    return version.group(1), app_version.group(1)
+
+
+def check_chart_versions(text: str, version: str) -> None:
+    """The tag and both versions of the chart must agree. Nothing is overwritten to make them."""
+    chart_version, app_version = chart_versions(text)
+    if chart_version != version or app_version != version:
+        raise ValueError(
+            f"the tag is {version}, Chart.yaml has version {chart_version} "
+            f"and appVersion {app_version}"
+        )
+
+
+def registry_env() -> dict[str, str]:
+    """Helm reads the login that docker/login-action wrote."""
+    return {"HELM_REGISTRY_CONFIG": str(Path.home() / ".docker" / "config.json")}
+
+
+def verify_tag(run: Runner, tag: str) -> None:
+    """Before anything is built: the tag is on main, has a release and matches the chart."""
+    version = version_from_tag(tag)
+    try:
+        run(["git", "merge-base", "--is-ancestor", f"refs/tags/{tag}", "origin/main"], None, None)
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f"the tag {tag} is not an ancestor of main") from error
+    listing = run(
+        ["gh", "release", "list", "--limit", "1000", "--json", "tagName", "--jq", ".[].tagName"],
+        None,
+        None,
+    )
+    if tag not in listing.split():
+        raise ValueError(f"there is no GitHub release for {tag}")
+    shown = run(["git", "show", f"refs/tags/{tag}:charts/windkraft/Chart.yaml"], None, None)
+    check_chart_versions(shown, version)
 
 
 def release_chart(
     run: Runner,
     tag: str,
     owner: str,
+    repository: str,
     publish: bool,
-    actor: str,
-    token: str,
     dist: Path = DIST,
+    chart_file: Path = CHART_FILE,
 ) -> None:
     """Packages the chart and with publish pushes it as OCI and signs its digest."""
     version = version_from_tag(tag)
+    check_chart_versions(chart_file.read_text(), version)
     dist.mkdir(parents=True, exist_ok=True)
-    run(
-        [
-            "helm",
-            "package",
-            "charts/windkraft",
-            "--version",
-            version,
-            "--app-version",
-            version,
-            "--destination",
-            str(dist),
-        ],
-        None,
-        None,
-    )
+    run(["helm", "package", str(chart_file.parent), "--destination", str(dist)], None, None)
     if not publish:
         return
-    run(
-        ["helm", "registry", "login", REGISTRY, "--username", actor, "--password-stdin"],
-        None,
-        token,
-    )
-    if chart_published(run, owner, version):
-        raise ValueError(f"the chart {version} is already published and is never overwritten")
-    destination = f"oci://{registry_path(owner, 'charts')}"
-    pushed = run(["helm", "push", str(dist / f"windkraft-{version}.tgz"), destination], None, None)
-    digest = digest_from_push(pushed)
-    run(
-        ["cosign", "sign", "--yes", f"{registry_path(owner, 'charts', 'windkraft')}@{digest}"],
-        None,
-        None,
-    )
+    reference = registry_path(owner, "charts", "windkraft")
+    env = registry_env()
+    with tempfile.TemporaryDirectory() as tmp:
+        pull = ["helm", "pull", f"oci://{reference}", "--version", version, "--destination", tmp]
+        try:
+            output = lookup(run, pull, env)
+        except Missing:
+            package = str(dist / f"windkraft-{version}.tgz")
+            output = run(
+                ["helm", "push", package, f"oci://{registry_path(owner, 'charts')}"], env, None
+            )
+    sign_if_missing(run, reference, digest_from_output(output), repository)
+
+
+def git_revision(run: Runner) -> str:
+    """The full hash of the commit that is checked out."""
+    revision = run(["git", "rev-parse", "HEAD"], None, None).strip()
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("git gave no commit hash")
+    return revision
 
 
 def main(argv: list[str]) -> int:
@@ -328,29 +436,33 @@ def main(argv: list[str]) -> int:
     sub = parser.add_subparsers(dest="step", required=True)
     image = sub.add_parser("image")
     image.add_argument("name", choices=IMAGES)
-    sub.add_parser("runner")
-    sub.add_parser("chart")
+    for step in ("runner", "runner-upload", "chart", "verify", "publish"):
+        sub.add_parser(step)
     args = parser.parse_args(argv[1:])
 
-    tag = os.environ.get("RELEASE_TAG", "")
-    owner = os.environ.get("REPO_OWNER", "")
-    revision = os.environ.get("REVISION", "") or "unknown"
+    env = os.environ
+    tag = env.get("RELEASE_TAG", "")
+    owner = env.get("REPO_OWNER", "")
+    repository = env.get("GITHUB_REPOSITORY", "")
+    run = subprocess_runner
     try:
+        if args.publish or args.step in ("runner-upload", "publish", "verify"):
+            require_workflow(env)
         if args.step == "image":
+            revision = git_revision(run)
             release_image(
-                subprocess_runner, args.name, tag, owner, revision, args.publish, datetime.now(UTC)
+                run, args.name, tag, owner, repository, revision, args.publish, datetime.now(UTC)
             )
         elif args.step == "runner":
-            release_runner(subprocess_runner, tag, revision, args.publish)
+            release_runner(run, tag, git_revision(run), args.publish)
+        elif args.step == "runner-upload":
+            upload_runner(run, tag)
+        elif args.step == "chart":
+            release_chart(run, tag, owner, repository, args.publish)
+        elif args.step == "verify":
+            verify_tag(run, tag)
         else:
-            release_chart(
-                subprocess_runner,
-                tag,
-                owner,
-                args.publish,
-                os.environ.get("REGISTRY_ACTOR", ""),
-                os.environ.get("REGISTRY_TOKEN", ""),
-            )
+            publish_release(run, tag)
     except (ValueError, subprocess.CalledProcessError) as error:
         print(f"release: {error}", file=sys.stderr)
         return 1
