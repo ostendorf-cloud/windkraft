@@ -43,7 +43,6 @@ const describedBy = computed(
     <UiInput
       :id="id"
       :model-value="model"
-      @update:model-value="model = String($event ?? '')"
       :type="type"
       :maxlength="maxlength"
       :min="min"
@@ -54,6 +53,7 @@ const describedBy = computed(
       :aria-required="required ? 'true' : undefined"
       :aria-invalid="!!error"
       :aria-describedby="describedBy"
+      @update:model-value="model = String($event ?? '')"
     />
     <UiFieldDescription v-if="hint" :id="`${id}-hint`">{{ hint }}</UiFieldDescription>
     <UiFieldError :id="`${id}-error`" :errors="error ? [t(error)] : []" />
