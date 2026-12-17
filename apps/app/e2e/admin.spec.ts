@@ -98,9 +98,7 @@ test.describe('projects', () => {
     const dialog = page.getByRole('alertdialog', { name: 'Archive shop-api?' })
     await expect(dialog).toContainText('disappears from the lists')
     await dialog.getByRole('button', { name: 'Archive project' }).click()
-    await expect(
-      page.getByText('cannot be archived while a task of it is not done or canceled.'),
-    ).toBeVisible()
+    await expect(page.getByText('This project still has open tasks.')).toBeVisible()
 
     // A project without tasks can go and come back.
     await page.getByRole('button', { name: 'New project' }).first().click()
@@ -526,7 +524,7 @@ test.describe('runners', () => {
     await page.goto('/en-US/runners')
     await page.getByRole('button', { name: 'New runner' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'New runner' })
-    await expect(dialog.getByText(/share a pause after a usage limit/)).toBeVisible()
+    await expect(dialog.getByText(/pause together when that account hits a usage limit/)).toBeVisible()
     await dialog.getByLabel('Name').fill('build-box')
     await dialog.getByLabel('Account').fill('work')
     await dialog.getByLabel('Slots for claude').fill('3')
@@ -553,7 +551,7 @@ test.describe('runners', () => {
     await page.goto('/en-US/runners')
     await page.getByRole('button', { name: 'Replace token' }).click()
     const confirm = page.getByRole('alertdialog', { name: 'Replace the token of workstation?' })
-    await expect(confirm).toContainText('stops working at once')
+    await expect(confirm).toContainText('stops working now')
     await confirm.getByRole('button', { name: 'Replace token' }).click()
     const token = page.getByRole('dialog', { name: 'New token of workstation' })
     await expect(token.getByLabel('Token')).toHaveValue(/^wkr_rotated_token_/)
@@ -605,12 +603,12 @@ test.describe('settings', () => {
 
   test('the project for suggestions is chosen', async ({ page }) => {
     await page.goto('/en-US/settings')
-    await page.getByLabel('Tool').selectOption({ label: 'shop-api' })
+    await page.getByLabel('Ideas about windkraft itself').selectOption({ label: 'shop-api' })
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
     await page.reload()
-    await expect(page.getByLabel('Tool')).toHaveValue(/0192f0a0/)
-    await expect(page.getByLabel('Skill')).toHaveValue('')
+    await expect(page.getByLabel('Ideas about windkraft itself')).toHaveValue(/0192f0a0/)
+    await expect(page.getByLabel('Ideas about skills')).toHaveValue('')
   })
 
   test('a project that is chosen and then archived shows as archived with its name', async ({ page }) => {
@@ -623,7 +621,7 @@ test.describe('settings', () => {
     await expect(page.getByText('Project created')).toBeVisible()
 
     await page.goto('/en-US/settings')
-    await page.getByLabel('Prompt').selectOption({ label: 'docs' })
+    await page.getByLabel('Ideas about prompts').selectOption({ label: 'docs' })
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
 
@@ -634,8 +632,10 @@ test.describe('settings', () => {
     await expect(page.getByText('Project archived')).toBeVisible()
 
     await page.goto('/en-US/settings')
-    await expect(page.getByLabel('Prompt')).toHaveValue(/0192f0a0/)
-    await expect(page.getByLabel('Prompt').locator('option:checked')).toHaveText('docs (archived)')
+    await expect(page.getByLabel('Ideas about prompts')).toHaveValue(/0192f0a0/)
+    await expect(page.getByLabel('Ideas about prompts').locator('option:checked')).toHaveText(
+      'docs (archived)',
+    )
   })
 
   test('an agent profile is created and edited, with its arguments as rows', async ({ page }) => {
