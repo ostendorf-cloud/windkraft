@@ -45,15 +45,17 @@ jobs:
     # A label event only counts on a release pull request of this repository. The list is the
     # default of release-me.yaml, spelled out: a condition cannot read the configuration.
     # A manual run skips this job.
+    # The job mints the App token. Without the variable it is skipped, not failed, and nothing publishes.
     if: >-
-      github.event_name == 'push' ||
+      vars.GH_APP_RELEASE_CLIENT_ID != '' &&
+      (github.event_name == 'push' ||
       (github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.event.pull_request.head.ref, 'release-me/') &&
       contains(
         fromJSON('["release: pending", "release: tagged", "release: alpha", "release: beta", "release: rc"]'),
         github.event.label.name
-      ))
+      )))
     outputs:
       released: ${{ steps.release-me.outputs.released }}
       tag: ${{ fromJSON(steps.release-me.outputs.components).main.tag }}
