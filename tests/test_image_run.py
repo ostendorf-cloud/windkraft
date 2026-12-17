@@ -80,6 +80,14 @@ class CheckImageTest(unittest.TestCase):
         self.assertEqual(self.run_check(fake), 0)
         self.assertEqual(fake.calls, ["up", "healthy", "ready", "down"])
 
+    def test_a_browser_problem_fails_and_stops_the_project(self) -> None:
+        fake = FakeSteps()
+        steps = fake.steps()
+        steps.browser = lambda: fake.record("browser", False)
+        clock = FakeClock()
+        self.assertEqual(image_run.check_image(steps, 6, 2, clock.clock, clock.sleep), 1)
+        self.assertEqual(fake.calls[-3:], ["browser", "logs", "down"])
+
     def test_failed_up_stops_the_project_and_never_waits(self) -> None:
         fake = FakeSteps(up=1)
         self.assertEqual(self.run_check(fake), 1)
@@ -95,6 +103,66 @@ class CheckImageTest(unittest.TestCase):
         fake = FakeSteps(ready=False)
         self.assertEqual(self.run_check(fake), 1)
         self.assertEqual(fake.calls[-2:], ["logs", "down"])
+
+
+GOOD_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self' 'sha256-x'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+API = "http://localhost:8080"
+
+
+def good_fetch(path: str) -> tuple[int, dict[str, str], str]:
+    bodies = {
+        "/healthz": '{"status":"ok"}',
+        "/config.json": '{"api_url":"' + API + '"}',
+        "/en-US/login": '<div id="__nuxt"></div>',
+    }
+    return 200, dict(GOOD_HEADERS), bodies[path]
+
+
+class AppProblemsTest(unittest.TestCase):
+    def test_a_good_app_has_no_problems(self) -> None:
+        self.assertEqual(image_run.app_problems(good_fetch, API), [])
+
+    def test_a_wrong_status_is_reported(self) -> None:
+        def fetch(path: str) -> tuple[int, dict[str, str], str]:
+            status, headers, body = good_fetch(path)
+            return (404 if path == "/en-US/login" else status), headers, body
+
+        self.assertEqual(image_run.app_problems(fetch, API), ["/en-US/login: status 404"])
+
+    def test_a_missing_header_is_reported(self) -> None:
+        def fetch(path: str) -> tuple[int, dict[str, str], str]:
+            status, headers, body = good_fetch(path)
+            headers.pop("Referrer-Policy")
+            return status, headers, body
+
+        problems = image_run.app_problems(fetch, API)
+        self.assertEqual(len(problems), 3)
+        self.assertIn("Referrer-Policy", problems[0])
+
+    def test_unsafe_code_in_the_policy_is_reported(self) -> None:
+        def fetch(path: str) -> tuple[int, dict[str, str], str]:
+            status, headers, body = good_fetch(path)
+            headers["Content-Security-Policy"] += "; script-src 'self' 'unsafe-inline'"
+            return status, headers, body
+
+        self.assertEqual(len(image_run.app_problems(fetch, API)), 3)
+
+    def test_a_wrong_api_url_is_reported(self) -> None:
+        problems = image_run.app_problems(good_fetch, "http://other:1")
+        self.assertEqual(problems, ["/config.json: the body lacks http://other:1"])
+
+    def test_a_connection_error_is_reported(self) -> None:
+        def fetch(path: str) -> tuple[int, dict[str, str], str]:
+            raise ConnectionRefusedError("refused")
+
+        self.assertEqual(len(image_run.app_problems(fetch, API)), 3)
 
 
 class ComposeCommandTest(unittest.TestCase):

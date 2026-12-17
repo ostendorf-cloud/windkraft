@@ -83,7 +83,8 @@ tasks:
       - task: image
 
   check:image-run:
-    desc: Starts the built image as it ships, waits until it is healthy, then stops it. Uses free ports and its own project, so it runs next to task dev.
+    desc: Starts the built images as they ship, waits until they are healthy, loads the app in Chromium, then stops them. Uses free ports and its own project, so it runs next to task dev.
+    deps: [install:web-browsers]
     cmds:
       - python scripts/image_run.py "{{.COMPOSE}}"
 
@@ -116,6 +117,7 @@ tasks:
     desc: Build every component
     deps:
       - build:server
+      - build:static
       - build:web
 
   build:server:
@@ -123,15 +125,26 @@ tasks:
     cmds:
       - go build -trimpath -ldflags "-X main.version={{.VERSION}} -X main.revision={{.REVISION}}" -o bin/server ./cmd/server
 
+  build:static:
+    desc: Build the binary of the file server of the web app into bin/
+    cmds:
+      - go build -trimpath -ldflags "-X main.version={{.VERSION}} -X main.revision={{.REVISION}}" -o bin/static ./cmd/static
+
   image:
     desc: Build every container image through Compose
     deps:
       - image:api
+      - image:app
 
   image:api:
     desc: Build the image of the server
     cmds:
       - "{{.COMPOSE}} --profile app build server"
+
+  image:app:
+    desc: Build the image of the web app and its file server
+    cmds:
+      - "{{.COMPOSE}} --profile app build app"
 
   dev:image-githubstub:
     desc: Build the image of the GitHub stand-in for local sign-in. Not part of image, it never ships

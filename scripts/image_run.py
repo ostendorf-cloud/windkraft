@@ -2,9 +2,12 @@
 """Starts the built image the way it ships and waits until it is healthy.
 
 Runs the Compose profile `app` in a project of its own on free ports, waits
-until the health check of the server image succeeds inside the container and
-until `/readyz` answers on the host, then stops everything and removes the
-volumes. It runs next to `task dev` and `task up`.
+until the health checks of the server and app images succeed inside their
+containers, until `/readyz` answers on the host and until the app answers
+`/healthz`, `/config.json` and `/en-US/login` with its security headers and until
+Chromium loads the login page without a policy violation, then
+stops everything and removes the volumes. It runs next to `task dev` and
+`task up`.
 
 Usage:
     python scripts/image_run.py "<compose command>"
@@ -18,9 +21,10 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 TIMEOUT_SECONDS = 180.0
 INTERVAL_SECONDS = 2.0
@@ -55,6 +59,45 @@ def wait_until(
         sleep(interval)
 
 
+# What an answer of the app has to show: (header, a part of its value).
+APP_HEADERS = (
+    ("Content-Security-Policy", "script-src 'self'"),
+    ("Content-Security-Policy", "frame-ancestors 'none'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "same-origin"),
+    ("Cross-Origin-Opener-Policy", "same-origin"),
+)
+
+Fetch = Callable[[str], tuple[int, dict[str, str], str]]
+
+
+def app_problems(fetch: Fetch, api_url: str) -> list[str]:
+    """Calls the app and returns what is wrong with its answers, empty when all is well."""
+    problems: list[str] = []
+    for path, body_part in (
+        ("/healthz", '"ok"'),
+        ("/config.json", api_url),
+        ("/en-US/login", "__nuxt"),
+    ):
+        try:
+            status, headers, body = fetch(path)
+        except OSError as error:
+            problems.append(f"{path}: {error}")
+            continue
+        lowered = {key.lower(): value for key, value in headers.items()}
+        if status != 200:
+            problems.append(f"{path}: status {status}")
+        if body_part not in body:
+            problems.append(f"{path}: the body lacks {body_part}")
+        for name, part in APP_HEADERS:
+            if part not in lowered.get(name.lower(), ""):
+                problems.append(f"{path}: the header {name} lacks {part}")
+        csp = lowered.get("content-security-policy", "")
+        if "unsafe-inline" in csp or "unsafe-eval" in csp:
+            problems.append(f"{path}: the policy allows unsafe code")
+    return problems
+
+
 @dataclass
 class Steps:
     """What the check does to the outside world, replaceable in a test."""
@@ -64,6 +107,8 @@ class Steps:
     ready: Callable[[], bool]
     logs: Callable[[], None]
     down: Callable[[], None]
+    # Loads the app in a browser. True when it saw no policy violation.
+    browser: Callable[[], bool] = field(default=lambda: True)
 
 
 def check_image(
@@ -84,6 +129,10 @@ def check_image(
             print("image_run: the server did not become healthy", file=sys.stderr)
             steps.logs()
             return 1
+        if not steps.browser():
+            print("image_run: the browser found a problem with the app", file=sys.stderr)
+            steps.logs()
+            return 1
         print("image_run: the image is healthy and ready")
         return 0
     finally:
@@ -102,26 +151,52 @@ def real_steps(compose: str) -> Steps:
         "GITHUB_STUB_PORT": str(free_port()),
     }
     ready_url = f"http://127.0.0.1:{api_port}/readyz"
+    app_port = free_port()
+    env["APP_PORT"] = str(app_port)
+    api_url = f"http://localhost:{api_port}"
 
     def run(arguments: list[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [*base, *arguments], check=False, capture_output=True, text=True, env=env
         )
 
+    def fetch_app(path: str) -> tuple[int, dict[str, str], str]:
+        with urllib.request.urlopen(  # noqa: S310
+            f"http://127.0.0.1:{app_port}{path}", timeout=3
+        ) as response:
+            return response.status, dict(response.headers), response.read().decode()
+
     def host_ready() -> bool:
         try:
             with urllib.request.urlopen(ready_url, timeout=3) as response:  # noqa: S310
-                return response.status == 200
+                if response.status != 200:
+                    return False
         except OSError:
             return False
+        problems = app_problems(fetch_app, api_url)
+        for problem in problems:
+            print(f"image_run: {problem}", file=sys.stderr)
+        return not problems
+
+    def browser() -> bool:
+        # Chromium loads the login page and reports policy violations and console errors.
+        command = [
+            "pnpm", "--filter", "@windkraft/app", "exec",
+            "node", "e2e/image-csp.ts", f"http://localhost:{app_port}",
+        ]  # fmt: skip
+        return subprocess.run(command, check=False, env=env).returncode == 0
 
     return Steps(
         up=lambda: (
             subprocess.run([*base, "up", "--build", "--detach"], check=False, env=env).returncode
         ),
         # The health check of the image, run inside the container.
-        healthy=lambda: run(["exec", "-T", "server", "/server", "healthcheck"]).returncode == 0,
+        healthy=lambda: (
+            run(["exec", "-T", "server", "/server", "healthcheck"]).returncode == 0
+            and run(["exec", "-T", "app", "/static", "healthcheck"]).returncode == 0
+        ),
         ready=host_ready,
+        browser=browser,
         logs=lambda: subprocess.run([*base, "logs"], check=False, env=env),
         down=lambda: subprocess.run([*base, "down", "--volumes"], check=False, env=env),
     )

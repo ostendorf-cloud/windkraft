@@ -2,7 +2,9 @@
 #
 # The local environment. The credentials below are for local use only.
 # Ports are bound to 127.0.0.1: PostgreSQL 5432, API 8080, metrics 9090,
-# GitHub stand-in 8081.
+# GitHub stand-in 8081, app 3000.
+# Open the app at http://localhost:3000. Use localhost for the app and the API, so
+# the browser treats both as one site.
 #
 # Sign-in runs against github-stub, a stand-in for GitHub that approves every
 # sign-in as the user octocat. The cookie settings below are for plain http on
@@ -12,7 +14,7 @@ x-api-environment: &api-environment
   WINDKRAFT_DATABASE_URL: postgres://windkraft:windkraft@postgres:5432/windkraft?sslmode=disable
   WINDKRAFT_LISTEN_ADDR: ":8080"
   WINDKRAFT_METRICS_ADDR: ":9090"
-  WINDKRAFT_ALLOWED_ORIGINS: http://localhost:3000
+  WINDKRAFT_ALLOWED_ORIGINS: http://localhost:${APP_PORT:-3000}
   WINDKRAFT_ALLOWED_HOSTS: localhost,127.0.0.1
   WINDKRAFT_LOG_LEVEL: info
   WINDKRAFT_PUBLIC_API_URL: http://localhost:${API_PORT:-8080}
@@ -105,6 +107,32 @@ services:
       migrate:
         condition: service_completed_successfully
       github-stub:
+        condition: service_healthy
+
+  app:
+    profiles: [app]
+    image: windkraft-app:local
+    build:
+      context: .
+      dockerfile: build/app/Containerfile
+      args:
+        VERSION: ${VERSION:-dev}
+        REVISION: ${REVISION:-unknown}
+    environment:
+      WINDKRAFT_APP_LISTEN_ADDR: ":3000"
+      # The address the browser calls, so it names the published port of the server.
+      WINDKRAFT_APP_API_URL: http://localhost:${API_PORT:-8080}
+      WINDKRAFT_APP_LOG_LEVEL: info
+    read_only: true
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "/static", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    depends_on:
+      server:
         condition: service_healthy
 
 volumes:
