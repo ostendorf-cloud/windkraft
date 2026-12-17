@@ -49,6 +49,23 @@ describe('robotsTxt and sitemapXml', () => {
     expect(robotsTxt(settings)).toContain('Sitemap: https://windkraft.dev/sitemap.xml')
   })
 
+  it('disallows the web app and names the documentation sitemap only when they are set', () => {
+    expect(robotsTxt(settings)).not.toContain('Disallow')
+    const shared = readSettings({
+      WINDKRAFT_WEBAPP_PATH: '/app/',
+      WINDKRAFT_DOCS_SITEMAP: 'https://windkraft.dev/docs/sitemap_index.xml',
+    })
+    const text = robotsTxt(shared)
+    expect(text).toContain('Disallow: /app/\n')
+    expect(text).toContain('Sitemap: https://windkraft.dev/docs/sitemap_index.xml\n')
+  })
+
+  it('writes the base path into the links of the root page', () => {
+    const page = rootPage(readSettings({ WINDKRAFT_LANDING_BASE: '/site' }))
+    expect(page).toContain('href="/site/en-US"')
+    expect(page).toContain('src="/site/choose-language.js"')
+  })
+
   it('lists each page once with the alternates', () => {
     const xml = sitemapXml(settings)
     expect(xml.split('<url>')).toHaveLength(3)

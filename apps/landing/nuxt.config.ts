@@ -2,7 +2,6 @@ import { defaultLocale, readSettings } from './shared/settings'
 
 // The addresses are build-time settings, read in one place: shared/settings.ts.
 const settings = readSettings(process.env)
-
 // The landing page of windkraft. A static site: every page is rendered to HTML at build time.
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
@@ -35,7 +34,6 @@ export default defineNuxtConfig({
   app: {
     head: {
       meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }],
-      link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
     },
   },
 

@@ -44,6 +44,11 @@ const (
 	tokenMarkerEnc   = "%5F%5Fwk"
 )
 
+// anyAttribute names the attribute of an element that stays while at least one of
+// the settings in its value is set. Any other attribute with a token of an empty
+// setting removes the element at once.
+const anyAttribute = "data-wk-any"
+
 // ValueToken returns the placeholder of the setting name.
 func ValueToken(name string) string { return valueTokenPrefix + name + valueTokenSuffix }
 
@@ -312,9 +317,17 @@ func removeElements(data []byte, empty []string) ([]byte, error) {
 		tag := string(name)
 		hit := false
 		for hasAttr {
-			var val []byte
-			_, val, hasAttr = z.TagAttr()
-			if containsAny(string(val), empty) {
+			var key, val []byte
+			key, val, hasAttr = z.TagAttr()
+			if string(key) == anyAttribute {
+				// The element stays while one of the settings it names is set.
+				fields := strings.Fields(string(val))
+				all := len(fields) > 0
+				for _, field := range fields {
+					all = all && containsAny(field, empty)
+				}
+				hit = hit || all
+			} else if containsAny(string(val), empty) {
 				hit = true
 			}
 		}

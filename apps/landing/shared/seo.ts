@@ -55,8 +55,15 @@ export function buildHead(input: HeadInput) {
   return { htmlAttrs: { lang: locale }, title, meta, link }
 }
 
+// robots.txt exists at the root of a host only. When the web app shares the host, its path is
+// disallowed, and the sitemap of the documentation on the host is named too. A line of an empty
+// setting is left out by the file server, and by this function in a build for development.
 export function robotsTxt(settings: Settings): string {
-  return `User-agent: *\nAllow: /\n\nSitemap: ${settings.siteUrl}/sitemap.xml\n`
+  const lines = ['User-agent: *', 'Allow: /']
+  if (settings.webappPath) lines.push(`Disallow: ${settings.webappPath}`)
+  lines.push('', `Sitemap: ${settings.siteUrl}/sitemap.xml`)
+  if (settings.docsSitemap) lines.push(`Sitemap: ${settings.docsSitemap}`)
+  return `${lines.join('\n')}\n`
 }
 
 export function sitemapXml(settings: Settings): string {

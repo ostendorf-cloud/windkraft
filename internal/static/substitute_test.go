@@ -203,6 +203,21 @@ func TestAnElementWithAnEmptySettingIsRemoved(t *testing.T) {
 	}
 }
 
+func TestAnElementStaysWhileOneOfItsSettingsIsSet(t *testing.T) {
+	t.Parallel()
+	page := `<!DOCTYPE html><html><body><nav data-wk-any="` + static.ValueToken("imprint_url") + ` ` + static.ValueToken("privacy_url") +
+		`"><a href="` + static.ValueToken("privacy_url") + `">Privacy</a></nav></body></html>`
+	files := map[string]string{"index.html": page}
+	none := newHandler(t, files, func(c *static.Config) { c.Site, c.APIURL = true, "" })
+	if got, _ := body(t, none, "/"); strings.Contains(got, "<nav") {
+		t.Errorf("no setting is set, page = %q", got)
+	}
+	one := newHandler(t, files, func(c *static.Config) { c.Site, c.APIURL, c.PrivacyURL = true, "", "https://example.com/p" })
+	if got, _ := body(t, one, "/"); !strings.Contains(got, `<a href="https://example.com/p">Privacy</a>`) {
+		t.Errorf("one setting is set, page = %q", got)
+	}
+}
+
 func TestALineWithAnEmptySettingIsRemoved(t *testing.T) {
 	t.Parallel()
 	robots := "User-agent: *\nAllow: /\nDisallow: " + static.ValueToken("webapp_path") + "\nSitemap: " + static.ValueToken("docs_sitemap") + "\nSitemap: " +

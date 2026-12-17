@@ -1,39 +1,36 @@
-import { applyRuntime, type RuntimeLinks } from '../../shared/runtime'
 import { docsLink, type Settings } from '../../shared/settings'
 import { shotsFor } from '../../shared/shots'
 
-// The settings of the build: shared/settings.ts. They are written into every page.
+// The settings of the build: shared/settings.ts. They are written into every page. The file server
+// writes the real addresses into the page when it starts, so the page a browser or a crawler gets
+// is complete and the page the browser renders agrees with it.
 export function useSiteSettings(): Settings {
   return useRuntimeConfig().public as unknown as Settings
 }
 
-// What the operator set when the image runs. The prerendered page has none, and the page that the
-// browser hydrates has none either, so both agree. The plugin site-settings.client.ts fills it
-// after the page has loaded.
-export function useRuntimeLinks() {
-  return useState<RuntimeLinks>('runtime-links', () => ({}))
-}
-
+// A link is null when its address is not set. The component then renders nothing: the file server
+// leaves no element in the HTML for it either.
 export function useSiteLinks() {
-  const built = useSiteSettings()
-  const runtime = useRuntimeLinks()
+  const settings = useSiteSettings()
   const { locale } = useI18n()
   return computed(() => {
-    const settings = applyRuntime(built, runtime.value)
+    const repository = settings.repositoryUrl || null
     return {
       docs: docsLink(settings, locale.value),
       start: docsLink(settings, locale.value, '/getting-started'),
       security: docsLink(settings, locale.value, '/concepts/security-model'),
-      repository: settings.repositoryUrl,
-      licence: `${settings.repositoryUrl}/blob/main/LICENSE`,
+      repository,
+      licence: repository ? `${repository}/blob/main/LICENSE` : null,
       // The legal pages have no default: no address, no link.
-      imprint: runtime.value.imprintUrl ?? null,
-      privacy: runtime.value.privacyUrl ?? null,
+      imprint: settings.imprintUrl || null,
+      privacy: settings.privacyUrl || null,
     }
   })
 }
 
 export function useShots() {
   const { locale } = useI18n()
-  return computed(() => shotsFor(locale.value))
+  // The pictures are files of the site: their address starts with the base path.
+  const base = useRuntimeConfig().app.baseURL.replace(/\/+$/, '')
+  return computed(() => shotsFor(locale.value, base))
 }

@@ -22,14 +22,14 @@ export function shotName(locale: string, theme: Theme, scale: number): string {
   return `task-${locale}-${theme}-${shotWidth * scale}.webp`
 }
 
-const address = (locale: string, theme: Theme, scale: number) =>
-  `/${shotDirectory}/${shotName(locale, theme, scale)}`
+const address = (base: string, locale: string, theme: Theme, scale: number) =>
+  `${base}/${shotDirectory}/${shotName(locale, theme, scale)}`
 
-/** The pictures of one locale, in both themes. */
-export function shotsFor(locale: string): Record<Theme, Shot> {
+/** The pictures of one locale, in both themes. `base` is the path of the site, without a trailing slash. */
+export function shotsFor(locale: string, base = ''): Record<Theme, Shot> {
   const one = (theme: Theme): Shot => ({
-    src: address(locale, theme, 1),
-    srcset: shotScales.map((scale) => `${address(locale, theme, scale)} ${shotWidth * scale}w`).join(', '),
+    src: address(base, locale, theme, 1),
+    srcset: shotScales.map((scale) => `${address(base, locale, theme, scale)} ${shotWidth * scale}w`).join(', '),
   })
   return { light: one('light'), dark: one('dark') }
 }
