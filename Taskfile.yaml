@@ -58,11 +58,12 @@ tasks:
       - defer: rm -rf "{{.TMP}}"
       - oapi-codegen -config api/oapi-codegen.yaml -o "{{.TMP}}/api.gen.go" api/openapi.yaml
       - git diff --no-index --exit-code -- internal/api/gen/api.gen.go "{{.TMP}}/api.gen.go"
+      - sqlc diff
 
   check:go-lint:
     desc: Lint and format check of the Go code
     cmds:
-      - golangci-lint run ./...
+      - golangci-lint run --allow-parallel-runners ./...
       - golangci-lint fmt --diff ./...
 
   check:go-test:
@@ -111,6 +112,7 @@ tasks:
     desc: Run every generator
     cmds:
       - oapi-codegen -config api/oapi-codegen.yaml -o internal/api/gen/api.gen.go api/openapi.yaml
+      - sqlc generate
       - task: generate:web-client
 
   build:

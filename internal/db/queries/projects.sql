@@ -1,0 +1,60 @@
+-- SPDX-License-Identifier: Elastic-2.0
+
+-- name: CreateProject :one
+INSERT INTO projects (name, repository_url, default_branch, workflow_id)
+VALUES (@name, @repository_url, @default_branch, @workflow_id)
+RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at;
+
+-- name: GetProject :one
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at
+FROM projects
+WHERE id = @id;
+
+-- name: GetProjectForUpdate :one
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at
+FROM projects
+WHERE id = @id
+FOR UPDATE;
+
+-- name: ListProjects :many
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at
+FROM projects
+WHERE (name, id) > (@after_name::text, @after_id::uuid)
+  AND (@include_archived::boolean OR NOT archived)
+ORDER BY name, id
+LIMIT @page_size::int;
+
+-- name: UpdateProject :one
+UPDATE projects
+SET name = @name, repository_url = @repository_url, default_branch = @default_branch,
+    workflow_id = @workflow_id, archived = @archived, updated_at = now()
+WHERE id = @id
+RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at;
+
+-- name: DeleteProjectRunners :exec
+DELETE FROM project_runners WHERE project_id = @project_id;
+
+-- name: InsertProjectRunner :exec
+INSERT INTO project_runners (project_id, runner_id)
+VALUES (@project_id, @runner_id);
+
+-- name: ListProjectRunners :many
+SELECT project_id, runner_id
+FROM project_runners
+WHERE project_id = ANY(@project_ids::uuid[])
+ORDER BY project_id, runner_id;
+
+-- name: CountOpenTasksOfProject :one
+SELECT count(*)
+FROM tasks
+WHERE project_id = @project_id AND state NOT IN ('done', 'canceled');
+
+-- name: CountSettingsNamingProject :one
+SELECT count(*)
+FROM settings
+WHERE @project_id::uuid IN (suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill);
+
+-- name: ListProjectStates :many
+SELECT id, archived
+FROM projects
+WHERE id = ANY(@ids::uuid[]);

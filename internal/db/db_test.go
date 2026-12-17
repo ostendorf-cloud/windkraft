@@ -3,11 +3,14 @@
 package db_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -17,20 +20,109 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 )
 
-func TestMigrateConnectAndReadyz(t *testing.T) {
+func TestMain(m *testing.M) {
+	os.Exit(dbtest.Run(m))
+}
+
+// applied reads the number of migrations a run applied from its log line.
+func applied(t *testing.T, logs *bytes.Buffer) int {
+	t.Helper()
+	lines := strings.Split(strings.TrimSpace(logs.String()), "\n")
+	var entry struct {
+		Msg     string `json:"msg"`
+		Applied int    `json:"applied"`
+	}
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &entry); err != nil || entry.Msg != "migrations done" {
+		t.Fatalf("last log line = %q: %v", lines[len(lines)-1], err)
+	}
+	return entry.Applied
+}
+
+func TestMigrateAppliesOnceToAnEmptyDatabase(t *testing.T) {
 	t.Parallel()
 	url := dbtest.New(t)
+
+	var first, second bytes.Buffer
+	if err := db.Migrate(t.Context(), url, slog.New(slog.NewJSONHandler(&first, nil))); err != nil {
+		t.Fatalf("first Migrate: %v", err)
+	}
+	if n := applied(t, &first); n < 6 {
+		t.Errorf("the first run applied %d migrations", n)
+	}
+	if err := db.Migrate(t.Context(), url, slog.New(slog.NewJSONHandler(&second, nil))); err != nil {
+		t.Fatalf("second Migrate: %v", err)
+	}
+	if n := applied(t, &second); n != 0 {
+		t.Errorf("the second run applied %d migrations, want 0", n)
+	}
+}
+
+// TestSchemaFollowsTheSkill checks the rules of the skill postgres on the
+// migrated schema, so a later migration cannot break them unseen.
+func TestSchemaFollowsTheSkill(t *testing.T) {
+	t.Parallel()
+	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	column := func(query string) []string {
+		t.Helper()
+		rows, err := pool.Query(t.Context(), query)
+		if err != nil {
+			t.Fatalf("query: %v", err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				t.Fatalf("scan: %v", err)
+			}
+			out = append(out, v)
+		}
+		return out
+	}
+
+	if got := column(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
+		AND table_name <> 'goose_db_version'
+		AND NOT (EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = tables.table_name AND c.column_name = 'created_at' AND c.data_type = 'timestamp with time zone')
+		     AND EXISTS (SELECT 1 FROM information_schema.columns c WHERE c.table_schema = 'public' AND c.table_name = tables.table_name AND c.column_name = 'updated_at' AND c.data_type = 'timestamp with time zone'))`); len(got) > 0 {
+		t.Errorf("tables without created_at and updated_at as timestamptz: %v", got)
+	}
+	if got := column(`SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> 'goose_db_version' AND data_type = 'timestamp without time zone'`); len(got) > 0 {
+		t.Errorf("timestamp without time zone: %v", got)
+	}
+	if got := column(`SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> 'goose_db_version' AND column_default LIKE 'nextval(%' AND column_name <> 'number'`); len(got) > 0 {
+		t.Errorf("serial columns: %v", got)
+	}
+	if got := column(`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname NOT IN ('goose_db_version', 'settings', 'runner_capacities', 'project_runners', 'task_step_counters')
+		AND NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+			WHERE i.indrelid = c.oid AND i.indisprimary AND a.attname = 'id' AND format_type(a.atttypid, a.atttypmod) = 'uuid')`); len(got) > 0 {
+		t.Errorf("tables without a uuid primary key named id: %v", got)
+	}
+	// Every foreign key column leads an index.
+	if got := column(`SELECT con.conrelid::regclass::text || '.' || a.attname
+		FROM pg_constraint con
+		JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+		WHERE con.contype = 'f' AND NOT EXISTS (
+			SELECT 1 FROM pg_index i WHERE i.indrelid = con.conrelid AND i.indkey[0] = con.conkey[1])`); len(got) > 0 {
+		t.Errorf("foreign keys without an index: %v", got)
+	}
+	// An enumeration is text with a check, never an enum type.
+	if got := column(`SELECT typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'public' AND t.typtype = 'e'`); len(got) > 0 {
+		t.Errorf("enum types: %v", got)
+	}
+}
+
+func TestConnectAndReadyz(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 
-	// Running the migrations twice proves they are safe to repeat.
-	for range 2 {
-		if err := db.Migrate(ctx, url, logger); err != nil {
-			t.Fatalf("Migrate: %v", err)
-		}
-	}
-
-	pool, err := db.Connect(ctx, url)
+	pool, err := db.Connect(ctx, dbtest.NewMigrated(t))
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
