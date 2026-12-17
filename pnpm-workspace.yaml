@@ -12,3 +12,4 @@ minimumReleaseAgeExclude:
   - vue-tsc@3.4.3
 allowBuilds:
   esbuild: true
+  vue-demi: true
