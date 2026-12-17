@@ -99,6 +99,11 @@ type Options struct {
 	MaxErrors int
 }
 
+// noChecksDetail is the detail of the answer for a pull request without any
+// check. It is an error, not a failure: a failure sends the task back to the
+// agent, and the agent cannot add a CI to the repository.
+const noChecksDetail = "no checks reported after the grace period. The repository has no CI for this pull request. Set allow_merge_without_checks on the runner (--allow-merge-without-checks) to accept a pull request without checks."
+
 // DefaultOptions are the values of production.
 func DefaultOptions() Options {
 	return Options{Poll: 15 * time.Second, NoChecksGrace: 90 * time.Second, MaxErrors: 5}
@@ -278,7 +283,10 @@ func (c *Checker) ciStep(ctx context.Context, pr PullRequest, waited time.Durati
 	switch {
 	case v.total == 0:
 		if waited >= c.Opts.NoChecksGrace {
-			return Result{Outcome: wire.OutcomeOK, Detail: "the pull request has no checks"}, true, nil
+			if c.Opts.AllowMergeWithoutChecks {
+				return Result{Outcome: wire.OutcomeOK, Detail: "the pull request has no checks"}, true, nil
+			}
+			return Result{Outcome: wire.OutcomeError, Detail: noChecksDetail}, true, nil
 		}
 		return Result{}, false, nil
 	case v.pending:
@@ -334,7 +342,7 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 		return failure(ctx, err)
 	}
 	if v.total == 0 && !c.Opts.AllowMergeWithoutChecks {
-		return Result{Outcome: wire.OutcomeFailed, Detail: "no checks reported"}
+		return Result{Outcome: wire.OutcomeError, Detail: noChecksDetail}
 	}
 	if v.pending {
 		return Result{Outcome: wire.OutcomeFailed, Detail: "checks of the head commit have not finished"}

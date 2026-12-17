@@ -113,6 +113,9 @@ type Hub struct {
 	handled      func(uuid.UUID)
 	frameTimeout time.Duration
 
+	// conns2 counts the connection handlers that run, for Wait.
+	conns2 sync.WaitGroup
+
 	mu    sync.Mutex
 	conns map[uuid.UUID]*conn
 	// acked holds the runs whose finished frame the hub acknowledged. Output of
@@ -207,6 +210,18 @@ func (h *Hub) runnerLock(id uuid.UUID) *sync.Mutex {
 	return l
 }
 
+// Wait blocks until every connection handler has returned, or until ctx ends.
+// Call it after the servers stopped, so no new connection arrives, and before
+// the database pool closes.
+func (h *Hub) Wait(ctx context.Context) {
+	done := make(chan struct{})
+	go func() { h.conns2.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
 // Drop ends the live connection of a runner at once, for example after the
 // runner was disabled, deleted or got a new token. The runner reconnects and
 // is refused if it may not connect any more. The connection also ends by
@@ -244,10 +259,9 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 // StopRun sends a stop frame. Without a connection there is nothing to send:
 // the runner lists its runs in the next hello and the engine decides then.
 func (h *Hub) StopRun(_ context.Context, runnerID, runID uuid.UUID) error {
-	if err := h.sendJSON(runnerID, wire.Stop{Type: wire.TypeStop, RunID: runID}); err != nil && !errors.Is(err, engine.ErrRunnerGone) {
-		return err
-	}
-	return nil
+	// A runner without a live connection is reported: the stop reaches nobody
+	// and the engine must tell the person.
+	return h.sendJSON(runnerID, wire.Stop{Type: wire.TypeStop, RunID: runID})
 }
 
 // StartCheck sends a check frame.

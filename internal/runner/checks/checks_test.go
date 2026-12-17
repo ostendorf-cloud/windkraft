@@ -200,9 +200,10 @@ func TestWaitForCI(t *testing.T) {
 			wantDetail:  "x",
 		},
 		{
-			name:        "no checks at all is ok after the grace period",
+			name:        "no checks at all is an error after the grace period",
 			script:      script{View: []step{open}, Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}},
-			wantOutcome: wire.OutcomeOK,
+			wantOutcome: wire.OutcomeError,
+			wantDetail:  "allow_merge_without_checks",
 		},
 		{
 			name:        "closed pull request",
@@ -418,10 +419,19 @@ func TestMissingGH(t *testing.T) {
 	}
 }
 
+func TestWaitForCIWithoutChecksIsOkWhenAllowed(t *testing.T) {
+	fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}}, true)
+	c := newChecker()
+	c.Opts.AllowMergeWithoutChecks = true
+	if res := run(t, c, gen.WaitForCi, 5*time.Second); res.Outcome != wire.OutcomeOK {
+		t.Fatalf("got %+v", res)
+	}
+}
+
 func TestMergeWithoutChecksFailsAfterTheGrace(t *testing.T) {
 	dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}}, true)
 	res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-	if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "no checks reported") {
+	if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "no checks reported") || !strings.Contains(res.Detail, "allow_merge_without_checks") {
 		t.Fatalf("got %+v", res)
 	}
 	if hasCall(calls(t, dir), "pr merge") {

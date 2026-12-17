@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package app builds the server: the engine, the runner hub, the recording
+// store, web push and the router, wired together. The server command and the
+// end-to-end test build it the same way.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/config"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/push"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
+)
+
+// RetentionInterval is how often the job deletes expired recordings.
+const RetentionInterval = time.Hour
+
+// Options are the inputs of the server.
+type Options struct {
+	Config config.Config
+	Pool   *pgxpool.Pool
+	Logger *slog.Logger
+	// Auth serves the login routes. Tests that do not sign in leave it nil.
+	Auth *auth.Service
+	// Sessions authenticates the session cookie. The default is Auth.
+	Sessions httpserver.SessionAuthenticator
+	// Lifecycle is shared with httpserver.Run. The default is a new one.
+	Lifecycle *httpserver.Lifecycle
+	Metrics   *httpserver.Metrics
+	// Now is the clock of the engine. The default is the wall clock.
+	Now func() time.Time
+	// Tick is the interval of the scheduler. The default is engine.DefaultTick.
+	Tick time.Duration
+	// Hub options a test may set: heartbeat timing and the clock of the hub.
+	HubClock          runnerhub.Clock
+	HeartbeatInterval time.Duration
+	HeartbeatTimeout  time.Duration
+}
+
+// App is the built server.
+type App struct {
+	Handler   http.Handler
+	Lifecycle *httpserver.Lifecycle
+	Engine    *engine.Service
+	Hub       *runnerhub.Hub
+	Store     *runnerhub.Store
+	Bus       events.Bus
+	push      *push.Service
+
+	tick   time.Duration
+	logger *slog.Logger
+	cfg    config.Config
+
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	running sync.WaitGroup
+}
+
+// New builds the server. It opens the recording store under the data
+// directory. Call Start to run the scheduler and the retention job, and Close
+// when the server has stopped.
+func New(o Options) (*App, error) {
+	cfg := o.Config
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	if cfg.Recordings.DataDir == "" {
+		return nil, errors.New("app: the data directory is required")
+	}
+	store, err := runnerhub.OpenStore(cfg.Recordings.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("open the recording store: %w", err)
+	}
+	lifecycle := o.Lifecycle
+	if lifecycle == nil {
+		lifecycle = httpserver.NewLifecycle()
+	}
+	bus := events.NewMemory()
+	pushService := push.New(push.Options{
+		Pool: o.Pool, PublicKey: cfg.VAPID.PublicKey, PrivateKey: cfg.VAPID.PrivateKey.Reveal(), Subject: cfg.VAPID.Subject, Logger: o.Logger,
+	})
+	// The hub needs the reports of the engine and the engine needs the hub:
+	// the engine is built first and gets the hub right after.
+	engineService := engine.NewService(engine.Options{Pool: o.Pool, Bus: bus, Notify: pushService, Logger: o.Logger, Now: o.Now})
+	hub, err := runnerhub.New(runnerhub.Options{
+		Pool: o.Pool, Reports: engineService.Reports(), Store: store, Bus: bus, Logger: o.Logger, Clock: o.HubClock,
+		HeartbeatInterval: o.HeartbeatInterval, HeartbeatTimeout: o.HeartbeatTimeout,
+		Retention: cfg.Recordings.Retention, ClientIPHeader: cfg.Auth.ClientIPHeader, Shutdown: lifecycle.Done(),
+	})
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("build the runner hub: %w", err)
+	}
+	engineService.SetHub(hub)
+
+	runHandlers := runnerhub.NewHandlers(runnerhub.HandlerOptions{
+		Pool: o.Pool, Store: store, Stopper: engineService, AllowedOrigins: cfg.AllowedOrigins, Shutdown: lifecycle.Done(),
+	})
+	resources, err := httpserver.NewAPI(o.Pool, o.Auth, o.Logger, engineService,
+		httpserver.WithPush(pushService), httpserver.WithRunHandlers(runHandlers), httpserver.WithRunnerHub(hub))
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("build the API: %w", err)
+	}
+	sessions := o.Sessions
+	if sessions == nil {
+		if o.Auth == nil {
+			_ = store.Close()
+			return nil, errors.New("app: Auth or Sessions is required")
+		}
+		sessions = o.Auth
+	}
+	metrics := o.Metrics
+	if metrics == nil {
+		metrics = httpserver.NewMetrics()
+	}
+	handler, err := httpserver.New(httpserver.Options{
+		Logger:         o.Logger,
+		Metrics:        metrics,
+		Database:       o.Pool,
+		AllowedOrigins: cfg.AllowedOrigins,
+		AllowedHosts:   cfg.AllowedHosts,
+		Lifecycle:      lifecycle,
+		API:            resources,
+		Events:         bus,
+		Sessions:       sessions,
+		RunnerAuth:     hub,
+		ClientIPHeader: cfg.Auth.ClientIPHeader,
+		Routes: []httpserver.Route{
+			{Pattern: "GET /api/v1/runner/connect", Handler: hub.ServeConnect()},
+			{Pattern: "GET /api/v1/runs/{run_id}/terminal", Handler: runHandlers.ServeTerminal()},
+		},
+	})
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("build the handler: %w", err)
+	}
+	return &App{
+		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, push: pushService,
+		tick: o.Tick, logger: o.Logger, cfg: cfg,
+	}, nil
+}
+
+// Start runs the scheduler and the retention job until ctx ends or Stop is
+// called.
+func (a *App) Start(ctx context.Context) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.cancel != nil {
+		return
+	}
+	ctx, a.cancel = context.WithCancel(ctx)
+	a.running.Add(2)
+	go func() {
+		defer a.running.Done()
+		a.Engine.RunScheduler(ctx, a.tick)
+	}()
+	go func() {
+		defer a.running.Done()
+		a.Hub.RunRetention(ctx, RetentionInterval)
+	}()
+}
+
+// Stop ends the scheduler and the retention job and waits for them. Call it
+// after the servers stopped and before the pool closes.
+func (a *App) Stop() {
+	a.mu.Lock()
+	cancel := a.cancel
+	a.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	a.running.Wait()
+}
+
+// closeWait is how long Close waits for the connections and the push worker.
+const closeWait = 10 * time.Second
+
+// Close stops the jobs, waits for the runner connections and the push worker
+// to end and closes the recording store. Call it after the servers stopped and
+// before the pool closes.
+func (a *App) Close(ctx context.Context) error {
+	a.Stop()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeWait)
+	defer cancel()
+	a.Hub.Wait(ctx)
+	a.push.Close(ctx)
+	return a.Store.Close()
+}

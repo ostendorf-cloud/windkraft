@@ -399,3 +399,31 @@ func TestACreatedTaskLocksTheProject(t *testing.T) {
 		t.Fatal("the result did not go on after the lock ended")
 	}
 }
+
+func TestACheckDetailWithNULIsStored(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	steps := []map[string]any{
+		agentStep("build", "claude-sonnet"),
+		{
+			"key": "ci", "name": "CI", "type": "check", "check": map[string]any{"action": "wait_for_ci"},
+			"outcomes": []map[string]any{{"key": "ok", "to": "next"}, {"key": "failed", "to": "build"}},
+		},
+	}
+	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "c", "steps": steps}), http.StatusCreated)
+	project := e.project("shop", w.Id)
+	e.runnerOf("r1", "a", 1, true)
+	task := e.started(project.Id)
+	e.tick()
+	e.finishRun(e.hub.lastStart(t).RunID, `{"outcome":"ok","comment":"Done.","pull_request_url":"https://github.com/example/shop/pull/7"}`)
+	e.tick()
+	check := e.hub.checks[0].CheckID
+	if err := e.svc.Reports().CheckFinished(t.Context(), check, "error", "gh said\x00 something"); err != nil {
+		t.Fatalf("CheckFinished: %v", err)
+	}
+	got := e.getTask(task.Id)
+	if got.State != gen.TaskState("needs_attention") || got.AttentionDetail == nil || *got.AttentionDetail != "gh said something" {
+		t.Errorf("task = %+v", got)
+	}
+}

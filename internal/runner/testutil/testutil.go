@@ -22,12 +22,18 @@ var (
 // Main is for TestMain: it runs the tests and removes the built programs.
 func Main(m *testing.M) {
 	code := m.Run()
+	Cleanup()
+	os.Exit(code)
+}
+
+// Cleanup removes the built programs. A package that has its own TestMain
+// calls it after the tests.
+func Cleanup() {
 	toolMu.Lock()
 	if toolDir != "" {
 		_ = os.RemoveAll(toolDir)
 	}
 	toolMu.Unlock()
-	os.Exit(code)
 }
 
 // BuildTool builds a program of internal/runner/testdata with go build and

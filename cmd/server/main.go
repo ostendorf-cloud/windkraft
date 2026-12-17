@@ -14,13 +14,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ostendorf-cloud/windkraft/internal/app"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
-	"github.com/ostendorf-cloud/windkraft/internal/engine"
-	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
-	"github.com/ostendorf-cloud/windkraft/internal/push"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -113,36 +111,21 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	if err := workflow.EnsureDefaults(ctx, pool, logger); err != nil {
 		return fmt.Errorf("create the defaults: %w", err)
 	}
-	bus := events.NewMemory()
-	// The runner hub joins the engine in a later step: Hub stays nil here.
-	pushService := push.New(push.Options{
-		Pool: pool, PublicKey: cfg.VAPID.PublicKey, PrivateKey: cfg.VAPID.PrivateKey.Reveal(), Subject: cfg.VAPID.Subject, Logger: logger,
-	})
-	engineService := engine.NewService(engine.Options{Pool: pool, Bus: bus, Notify: pushService, Logger: logger})
-	resources, err := httpserver.NewAPI(pool, authService, logger, engineService, httpserver.WithPush(pushService))
-	if err != nil {
-		return fmt.Errorf("build the API: %w", err)
-	}
-
-	metrics := httpserver.NewMetrics()
 	lifecycle := httpserver.NewLifecycle()
-	handler, err := httpserver.New(httpserver.Options{
-		Logger:         logger,
-		Metrics:        metrics,
-		Database:       pool,
-		AllowedOrigins: cfg.AllowedOrigins,
-		AllowedHosts:   cfg.AllowedHosts,
-		Lifecycle:      lifecycle,
-		API:            resources,
-		Events:         bus,
-		Sessions:       authService,
-		ClientIPHeader: cfg.Auth.ClientIPHeader,
+	metrics := httpserver.NewMetrics()
+	server, err := app.New(app.Options{
+		Config: cfg, Pool: pool, Logger: logger, Auth: authService, Lifecycle: lifecycle, Metrics: metrics,
 	})
 	if err != nil {
-		return fmt.Errorf("build the handler: %w", err)
+		return err
 	}
+	defer func() {
+		if err := server.Close(ctx); err != nil {
+			logger.ErrorContext(ctx, "close the server", "error", err)
+		}
+	}()
 
-	api, err := httpserver.Listen(ctx, httpserver.NewServer(cfg.ListenAddr, handler))
+	api, err := httpserver.Listen(ctx, httpserver.NewServer(cfg.ListenAddr, server.Handler))
 	if err != nil {
 		return err
 	}
@@ -164,16 +147,11 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 		<-cleanupDone
 	}()
 
-	// The scheduler stops before the pool closes.
-	schedCtx, stopScheduler := context.WithCancel(ctx)
-	schedulerDone := make(chan struct{})
-	go func() {
-		defer close(schedulerDone)
-		engineService.RunScheduler(schedCtx, engine.DefaultTick)
-	}()
+	// The scheduler and the retention job stop when the shutdown signal comes,
+	// and Stop waits for them before the pool closes.
+	server.Start(ctx)
 	err = httpserver.Run(ctx, logger, httpserver.ShutdownTimeout, cfg.ShutdownDrainDelay, lifecycle, api, metricsServer)
-	stopScheduler()
-	<-schedulerDone
+	server.Stop()
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return fmt.Errorf("run servers: %w", err)
 	}

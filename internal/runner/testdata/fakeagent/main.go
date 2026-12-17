@@ -2,16 +2,21 @@
 
 // Command fakeagent stands in for the agent program in tests. It reads the
 // brief named by WINDKRAFT_BRIEF_FILE. The line "mode=<name>" of the brief
-// picks what it does. The line "gate=<path>" names a file it waits for in the
+// picks what it does. When FAKE_AGENT_DIR is set, the first entry of its
+// queue.json picks the mode and the result instead, and the entry is removed:
+// a test scripts the agent from outside. The brief and the arguments of every
+// start are kept in the directory as brief-<n>.txt and args-<n>.txt. The line "gate=<path>" names a file it waits for in the
 // mode "big". Its arguments are printed, so a test sees how it was started.
 package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -38,6 +43,17 @@ func main() {
 		}
 	}
 	cwd, _ := os.Getwd()
+	scripted := ""
+	if dir := os.Getenv("FAKE_AGENT_DIR"); dir != "" {
+		e := nextEntry(dir, brief)
+		mode, scripted = e.Mode, e.Result
+		if e.Mode == "" {
+			mode = "ok"
+		}
+		if e.Output != "" {
+			fmt.Println(e.Output)
+		}
+	}
 	for _, d := range strings.Split(dialogs, ",") {
 		showDialog(d, cwd)
 	}
@@ -59,7 +75,21 @@ func main() {
 	switch mode {
 	case "ok":
 		commit(cwd)
-		writeResult(resultPath, `{"outcome":"done","comment":"all good"}`)
+		if scripted == "" {
+			scripted = `{"outcome":"done","comment":"all good"}`
+		}
+		writeResult(resultPath, scripted)
+	case "gate_ok":
+		// Waits for the file gate in FAKE_AGENT_DIR, then ends like "ok".
+		gateFile := filepath.Join(os.Getenv("FAKE_AGENT_DIR"), "gate")
+		for {
+			if _, err := os.Stat(gateFile); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		commit(cwd)
+		writeResult(resultPath, scripted)
 	case "exit1":
 		fmt.Println("something broke")
 		os.Exit(1)
@@ -95,7 +125,10 @@ func main() {
 		time.Sleep(time.Hour)
 	case "result_hang":
 		commit(cwd)
-		writeResult(resultPath, `{"outcome":"done","comment":"written, then idle"}`)
+		if scripted == "" {
+			scripted = `{"outcome":"done","comment":"written, then idle"}`
+		}
+		writeResult(resultPath, scripted)
 		time.Sleep(time.Hour)
 	case "usage":
 		fmt.Println("Claude usage limit reached. Your limit will reset at 3pm (UTC).")
@@ -178,6 +211,42 @@ func showDialog(name, cwd string) {
 		}
 		os.Exit(1)
 	}
+}
+
+// entry is one scripted start of the agent.
+type entry struct {
+	Mode   string `json:"mode"`
+	Result string `json:"result"`
+	Output string `json:"output"`
+}
+
+// nextEntry removes and returns the first entry of queue.json and keeps the
+// brief of the start. Starts run one at a time in the tests.
+func nextEntry(dir string, brief []byte) entry {
+	var queue []entry
+	path := filepath.Join(dir, "queue.json")
+	if data, err := os.ReadFile(path); err == nil { //nolint:gosec // A path of the test.
+		_ = json.Unmarshal(data, &queue)
+	}
+	var e entry
+	if len(queue) > 0 {
+		e, queue = queue[0], queue[1:]
+		out, _ := json.Marshal(queue)
+		tmp := path + fmt.Sprintf(".%d", os.Getpid())
+		if err := os.WriteFile(tmp, out, 0o600); err == nil {
+			_ = os.Rename(tmp, path)
+		}
+	}
+	n := 1
+	for {
+		if _, err := os.Stat(filepath.Join(dir, fmt.Sprintf("brief-%d.txt", n))); err != nil {
+			break
+		}
+		n++
+	}
+	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("brief-%d.txt", n)), brief, 0o600)
+	_ = os.WriteFile(filepath.Join(dir, fmt.Sprintf("args-%d.txt", n)), []byte(strings.Join(os.Args[1:], " ")), 0o600)
+	return e
 }
 
 func commit(dir string) {

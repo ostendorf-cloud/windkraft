@@ -23,6 +23,10 @@ The binary is `bin/runner`. It runs on Linux and macOS. Create the runner in the
 
 `runner check` looks for `git`, a git identity (`user.name` and `user.email`), a logged-in `gh` that prints the bucket of a check (`gh pr checks --json bucket`) and the agent program. Run it after every change of the host.
 
+## Rotating the token
+
+Rotating the token of a runner in the app ends its live connection at once, and the old token is refused. Live runs are not lost at that moment: put the new token into the token file and restart the runner within 15 minutes. Its hello then lists the runs it still has, and the server keeps them. After 15 minutes without a connection the server loses the live runs of the runner.
+
 ## Configuration
 
 A flag wins over the environment, the environment wins over the config file, the config file wins over the default. The runner reads the settings once at start and exits with a message when one is wrong.
@@ -128,13 +132,13 @@ The check `wait_for_ci` asks `gh pr checks` for the checks of the pull request e
 - A check passes when its bucket is `pass` or `skipping`. A skipped check counts as passed.
 - The bucket `fail` and `cancel` are red. Any other bucket is pending.
 - The check ends when no check is pending. It answers `ok` when none is red, and `failed` with the names of the red checks otherwise.
-- A pull request without any check is looked at again for 90 seconds. Then the answer is `ok` with the note that there are no checks.
+- A pull request without any check is looked at again for 90 seconds. Then the answer is `error` and the detail names the setting `allow_merge_without_checks`, unless that setting is on: then it is `ok` with the note that there are no checks. The answer is not `failed`, because `failed` sends the task back to the agent, which cannot add a CI to the repository. The task needs attention with `check_error`.
 - A closed pull request is `failed`, a merged one is `ok`.
 - The check answers `timeout` after `timeout_seconds` and `error` after five failed calls of `gh` in a row.
 
-For a repository without any CI, `wait_for_ci` answers `ok` after the grace period, but `merge_pull_request` refuses with `failed` and "no checks reported". Set `allow_merge_without_checks` to `true` to let the merge check merge such a pull request. The default is `false`.
+For a repository without any CI both checks agree: after the grace period they answer `error` with "no checks reported", and the task needs attention. Set `allow_merge_without_checks` to `true` to let `wait_for_ci` answer `ok` and `merge_pull_request` merge such a pull request. The default is `false`.
 
-The check `merge_pull_request` needs the same state: all checks passed and at least one check reported, with the same wait for the first check, otherwise it answers `failed` with "no checks reported" (unless `allow_merge_without_checks` is set). It squash merges, pinned to the head commit it looked at, with the body of the pull request and a `Signed-off-by` line of the git identity of the host. It removes lines that name an AI tool as author and keeps the sign-offs of people. It deletes the branch after the merge. It reads the pull request again and answers `ok` only when its state is merged.
+The check `merge_pull_request` needs the same state: all checks passed and at least one check reported, with the same wait for the first check, otherwise it answers `error` with "no checks reported" (unless `allow_merge_without_checks` is set). It squash merges, pinned to the head commit it looked at, with the body of the pull request and a `Signed-off-by` line of the git identity of the host. It removes lines that name an AI tool as author and keeps the sign-offs of people. It deletes the branch after the merge. It reads the pull request again and answers `ok` only when its state is merged.
 
 ## What the runner does
 

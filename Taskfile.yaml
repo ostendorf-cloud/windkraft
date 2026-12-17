@@ -26,6 +26,7 @@ tasks:
       - check:chart-kubeconform
       - check:chart-lint
       - check:chart-unittest
+      - check:go-e2e
       - check:go-lint
       - check:go-test
       - check:go-vuln
@@ -101,6 +102,13 @@ tasks:
       - oapi-codegen -config api/oapi-codegen.yaml -o "{{.TMP}}/api.gen.go" api/openapi.yaml
       - git diff --no-index --exit-code -- internal/api/gen/api.gen.go "{{.TMP}}/api.gen.go"
       - sqlc diff
+
+  check:go-e2e:
+    desc: One run of the real server, runner and fake agent from a new task to done, and the cases around it. Needs PostgreSQL through Compose and git.
+    env:
+      COMPOSE: "{{.COMPOSE}}"
+    cmds:
+      - go test -race -count=1 -tags e2e ./internal/e2e/...
 
   check:go-lint:
     desc: Lint and format check of the Go code
@@ -213,6 +221,7 @@ tasks:
       WINDKRAFT_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
       WINDKRAFT_ALLOWED_HOSTS: localhost,127.0.0.1
       WINDKRAFT_LOG_LEVEL: debug
+      WINDKRAFT_DATA_DIR: .tmp/data
       WINDKRAFT_PUBLIC_API_URL: http://localhost:8080
       WINDKRAFT_INSECURE_COOKIES: "true"
       WINDKRAFT_ALLOWED_LOGINS: octocat
@@ -225,6 +234,20 @@ tasks:
       - "{{.COMPOSE}} up --detach --build postgres github-stub"
       - "{{.COMPOSE}} run --rm --build migrate"
       - air
+
+  dev:runner:
+    desc: Build the runner and start it on the host against the local server. Needs the token in .tmp/runner/token. RUNNER_ALLOWED_REPOSITORIES narrows the repositories (optional)
+    vars:
+      TOKEN_FILE: .tmp/runner/token
+    preconditions:
+      - sh: test -s {{.TOKEN_FILE}}
+        msg: "The token file {{.TOKEN_FILE}} is missing or empty. Create a runner in the app, then run: mkdir -p .tmp/runner; (umask 077; cat > {{.TOKEN_FILE}}) and paste the token, then press Ctrl-D. This keeps the token out of the shell history."
+    cmds:
+      - task: build:runner
+      - mkdir -p .tmp/runner/work
+      - cmd: bin/runner run --server http://localhost:8080 --token-file {{.TOKEN_FILE}} --work-dir .tmp/runner/work
+        env:
+          WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES: "{{.RUNNER_ALLOWED_REPOSITORIES}}"
 
   up:
     desc: Build the images and run the whole application through Compose
