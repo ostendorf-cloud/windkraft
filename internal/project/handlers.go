@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package project serves the projects: one repository and one workflow each.
+package project
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/page"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
+)
+
+const defaultBranch = "main"
+
+// Handlers implements the project operations of the contract.
+type Handlers struct {
+	pool *pgxpool.Pool
+}
+
+// NewHandlers returns the handlers on a pool.
+func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool} }
+
+func toAPI(p sqlcgen.Project, runnerIDs []uuid.UUID) gen.Project {
+	if runnerIDs == nil {
+		runnerIDs = []uuid.UUID{}
+	}
+	return gen.Project{
+		Id: p.ID, Name: p.Name, RepositoryUrl: p.RepositoryUrl, DefaultBranch: p.DefaultBranch,
+		WorkflowId: p.WorkflowID, RunnerIds: runnerIDs, Archived: p.Archived,
+		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+	}
+}
+
+// runnerIDs loads the allowed runners of projects, grouped by project.
+func runnerIDs(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+	rows, err := q.ListProjectRunners(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list project runners: %w", err)
+	}
+	out := make(map[uuid.UUID][]uuid.UUID)
+	for _, r := range rows {
+		out[r.ProjectID] = append(out[r.ProjectID], r.RunnerID)
+	}
+	return out, nil
+}
+
+// checkRunners validates a list of runner IDs: no repeats, all of them exist.
+func checkRunners(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) error {
+	var fields []gen.FieldError
+	seen := map[uuid.UUID]bool{}
+	for i, id := range ids {
+		if seen[id] {
+			fields = append(fields, problem.Field(fmt.Sprintf("runner_ids[%d]", i), gen.NotUnique))
+		}
+		seen[id] = true
+	}
+	existing, err := q.ExistingRunnerIDs(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("look up runners: %w", err)
+	}
+	for i, id := range ids {
+		if !slices.Contains(existing, id) {
+			fields = append(fields, problem.Field(fmt.Sprintf("runner_ids[%d]", i), gen.UnknownRunner))
+		}
+	}
+	if len(fields) > 0 {
+		return problem.Invalid(fields...)
+	}
+	return nil
+}
+
+func writeRunners(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, ids []uuid.UUID) error {
+	if err := q.DeleteProjectRunners(ctx, project); err != nil {
+		return fmt.Errorf("delete project runners: %w", err)
+	}
+	for _, id := range ids {
+		if err := q.InsertProjectRunner(ctx, sqlcgen.InsertProjectRunnerParams{ProjectID: project, RunnerID: id}); err != nil {
+			return fmt.Errorf("insert project runner: %w", err)
+		}
+	}
+	return nil
+}
+
+// workflowSteps returns the step keys of a workflow, or a validation error
+// when it does not exist.
+func workflowSteps(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) ([]string, error) {
+	w, err := q.GetWorkflow(ctx, id)
+	if db.IsNoRows(err) {
+		return nil, problem.Invalid(problem.Field("workflow_id", gen.UnknownWorkflow))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get workflow: %w", err)
+	}
+	var steps []gen.Step
+	if err := json.Unmarshal(w.Steps, &steps); err != nil {
+		return nil, fmt.Errorf("read the steps of workflow %s: %w", id, err)
+	}
+	return workflow.StepKeys(steps), nil
+}
+
+// ListProjects returns a page of projects ordered by name.
+func (h *Handlers) ListProjects(ctx context.Context, req gen.ListProjectsRequestObject) (gen.ListProjectsResponseObject, error) {
+	cursor, err := page.Decode(req.Params.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	size := page.Size(req.Params.Limit)
+	name, id := cursor.After()
+	q := sqlcgen.New(h.pool)
+	rows, err := q.ListProjects(ctx, sqlcgen.ListProjectsParams{
+		AfterName: name, AfterID: id, IncludeArchived: req.Params.Archived != nil && *req.Params.Archived,
+		PageSize: page.Fetch(size),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list projects: %w", err)
+	}
+	rows, next := page.Cut(rows, size, func(p sqlcgen.Project) page.Cursor { return page.Cursor{Name: p.Name, ID: p.ID} })
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	runners, err := runnerIDs(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]gen.Project, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, toAPI(r, runners[r.ID]))
+	}
+	return gen.ListProjects200JSONResponse{Items: items, NextCursor: next}, nil
+}
+
+// CreateProject creates a project.
+func (h *Handlers) CreateProject(ctx context.Context, req gen.CreateProjectRequestObject) (gen.CreateProjectResponseObject, error) {
+	body := req.Body
+	branch := defaultBranch
+	if body.DefaultBranch != nil {
+		branch = *body.DefaultBranch
+	}
+	var ids []uuid.UUID
+	if body.RunnerIds != nil {
+		ids = *body.RunnerIds
+	}
+	var out gen.Project
+	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if _, err := workflowSteps(ctx, q, body.WorkflowId); err != nil {
+			return err
+		}
+		if err := checkRunners(ctx, q, ids); err != nil {
+			return err
+		}
+		row, err := q.CreateProject(ctx, sqlcgen.CreateProjectParams{
+			Name: body.Name, RepositoryUrl: body.RepositoryUrl, DefaultBranch: branch, WorkflowID: body.WorkflowId,
+		})
+		if err != nil {
+			return fmt.Errorf("create project: %w", err)
+		}
+		if err := writeRunners(ctx, q, row.ID, ids); err != nil {
+			return err
+		}
+		out = toAPI(row, ids)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gen.CreateProject201JSONResponse(out), nil
+}
+
+// GetProject returns one project.
+func (h *Handlers) GetProject(ctx context.Context, req gen.GetProjectRequestObject) (gen.GetProjectResponseObject, error) {
+	q := sqlcgen.New(h.pool)
+	row, err := q.GetProject(ctx, req.ProjectId)
+	if db.IsNoRows(err) {
+		return nil, problem.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get project: %w", err)
+	}
+	runners, err := runnerIDs(ctx, q, []uuid.UUID{row.ID})
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetProject200JSONResponse(toAPI(row, runners[row.ID])), nil
+}
+
+// UpdateProject changes the given fields. Archiving and a new repository need
+// that no task is open, a new workflow applies to every task.
+func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectRequestObject) (gen.UpdateProjectResponseObject, error) {
+	body := req.Body
+	var out gen.Project
+	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		current, err := q.GetProjectForUpdate(ctx, req.ProjectId)
+		if db.IsNoRows(err) {
+			return problem.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock project: %w", err)
+		}
+		params := sqlcgen.UpdateProjectParams{
+			ID: current.ID, Name: current.Name, RepositoryUrl: current.RepositoryUrl,
+			DefaultBranch: current.DefaultBranch, WorkflowID: current.WorkflowID, Archived: current.Archived,
+		}
+		if body.Name != nil {
+			params.Name = *body.Name
+		}
+		if body.DefaultBranch != nil {
+			params.DefaultBranch = *body.DefaultBranch
+		}
+		if body.Archived != nil {
+			params.Archived = *body.Archived
+		}
+		if body.RepositoryUrl != nil {
+			params.RepositoryUrl = *body.RepositoryUrl
+		}
+
+		open, err := q.CountOpenTasksOfProject(ctx, current.ID)
+		if err != nil {
+			return fmt.Errorf("count open tasks: %w", err)
+		}
+		if params.RepositoryUrl != current.RepositoryUrl && open > 0 {
+			return problem.InvalidState("The repository cannot change while a task of the project is open")
+		}
+		if params.Archived && !current.Archived {
+			if open > 0 {
+				return problem.InvalidState("The project cannot be archived while a task of it is open")
+			}
+			named, err := q.CountSettingsNamingProject(ctx, current.ID)
+			if err != nil {
+				return fmt.Errorf("count settings naming the project: %w", err)
+			}
+			if named > 0 {
+				return problem.InvalidState("The project cannot be archived while the settings name it")
+			}
+		}
+
+		var newKeys []string
+		if body.WorkflowId != nil && *body.WorkflowId != current.WorkflowID {
+			if newKeys, err = workflowSteps(ctx, q, *body.WorkflowId); err != nil {
+				return err
+			}
+			params.WorkflowID = *body.WorkflowId
+		}
+		if body.RunnerIds != nil {
+			if err := checkRunners(ctx, q, *body.RunnerIds); err != nil {
+				return err
+			}
+		}
+
+		row, err := q.UpdateProject(ctx, params)
+		if err != nil {
+			return fmt.Errorf("update project: %w", err)
+		}
+		if body.RunnerIds != nil {
+			if err := writeRunners(ctx, q, row.ID, *body.RunnerIds); err != nil {
+				return err
+			}
+		}
+		if newKeys != nil {
+			if err := q.MarkTasksOfProjectStepMissing(ctx, sqlcgen.MarkTasksOfProjectStepMissingParams{ProjectID: row.ID, StepKeys: newKeys}); err != nil {
+				return fmt.Errorf("mark tasks on missing steps: %w", err)
+			}
+		}
+		runners, err := runnerIDs(ctx, q, []uuid.UUID{row.ID})
+		if err != nil {
+			return err
+		}
+		out = toAPI(row, runners[row.ID])
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gen.UpdateProject200JSONResponse(out), nil
+}
