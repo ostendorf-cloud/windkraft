@@ -12,6 +12,8 @@ describe('parseSettings', () => {
     expect(parseSettings({ api_url: 'https://api.example.com/some/path' })).toEqual({
       api_url: 'https://api.example.com',
       docs_url: null,
+      imprint_url: null,
+      privacy_url: null,
     })
   })
 
@@ -50,6 +52,35 @@ describe('docs_url', () => {
   })
 })
 
+describe('imprint_url and privacy_url', () => {
+  const api = { api_url: 'https://api.example.com' }
+
+  it('show no link by default', () => {
+    const settings = parseSettings(api)
+    expect(settings.imprint_url).toBeNull()
+    expect(settings.privacy_url).toBeNull()
+  })
+
+  it('take an address from the settings', () => {
+    const settings = parseSettings({
+      ...api,
+      imprint_url: 'https://example.com/imprint',
+      privacy_url: 'https://example.com/privacy?lang=en',
+    })
+    expect(settings.imprint_url).toBe('https://example.com/imprint')
+    expect(settings.privacy_url).toBe('https://example.com/privacy?lang=en')
+  })
+
+  it('treat an empty value as not set', () => {
+    expect(parseSettings({ ...api, imprint_url: '', privacy_url: null }).imprint_url).toBeNull()
+  })
+
+  it.each(['not a url', 'javascript:alert(1)', 'ftp://x.test/legal'])('refuse %j', (value) => {
+    expect(() => parseSettings({ ...api, privacy_url: value })).toThrow('privacy_url')
+    expect(() => parseSettings({ ...api, imprint_url: value })).toThrow('imprint_url')
+  })
+})
+
 describe('loadSettings', () => {
   it('loads config.json without the cache', async () => {
     let init: RequestInit | undefined
@@ -60,6 +91,8 @@ describe('loadSettings', () => {
     expect(await loadSettings(fetchMock)).toEqual({
       api_url: 'http://127.0.0.1:8080',
       docs_url: null,
+      imprint_url: null,
+      privacy_url: null,
     })
     expect(init?.cache).toBe('no-store')
   })

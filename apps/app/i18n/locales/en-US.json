@@ -34,6 +34,12 @@
     "text": "Sign in with your GitHub account to use windkraft.",
     "button": "Sign in with GitHub"
   },
+  "legal": {
+    "label": "Legal",
+    "imprint": "Imprint",
+    "privacy": "Privacy policy",
+    "newTab": "(opens in a new tab)"
+  },
   "states": {
     "loading": "Loading",
     "loadMore": "Load more",
