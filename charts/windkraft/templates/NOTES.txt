@@ -1,11 +1,11 @@
 windkraft {{ .Chart.AppVersion }} is installed as {{ .Release.Name }} in {{ .Release.Namespace }}.
 
 API: {{ include "windkraft.publicApiUrl" . }}
-App: {{ include "windkraft.allowedOrigins" . }}
+App: {{ default (include "windkraft.allowedOrigins" .) (include "windkraft.appUrl" .) }}
 
 {{- if .Values.docs.enabled }}
 {{- if .Values.docs.ingressHost }}
-Documentation: https://{{ .Values.docs.ingressHost }}
+Documentation: {{ include "windkraft.componentUrl" .Values.docs }}
 {{- else }}
 Documentation: no host is set. Route a host to the Service {{ include "windkraft.componentName" (dict "root" . "component" "docs") }} yourself.
 {{- end }}
@@ -13,7 +13,7 @@ Documentation: no host is set. Route a host to the Service {{ include "windkraft
 
 {{- if .Values.landing.enabled }}
 {{- if .Values.landing.ingressHost }}
-Landing page: https://{{ .Values.landing.ingressHost }}
+Landing page: {{ include "windkraft.componentUrl" .Values.landing }}
 {{- else }}
 Landing page: no host is set. Route a host to the Service {{ include "windkraft.componentName" (dict "root" . "component" "landing") }} yourself.
 {{- end }}
@@ -28,7 +28,13 @@ Check the Services from inside the cluster:
 The callback URL of the GitHub OAuth App is
   {{ include "windkraft.publicApiUrl" . }}/v1/auth/github/callback
 
-The app and the API must end in the same registrable domain.
+The app and the API must end in the same registrable domain, or share one host with different paths.
+{{- if or (include "windkraft.path" .Values.api.ingressPath) (include "windkraft.path" .Values.app.ingressPath) (include "windkraft.path" .Values.docs.ingressPath) }}
+
+A component below a path needs its route to keep the path (the app, the documentation and the landing page serve themselves
+below it). The API route must remove its prefix. The HTTPRoute of the chart does that. An Ingress needs the rewrite
+annotation of your controller in api.ingressAnnotations.
+{{- end }}
 {{- if not .Values.ingressEnabled }}
 {{- if not .Values.httpRouteEnabled }}
 

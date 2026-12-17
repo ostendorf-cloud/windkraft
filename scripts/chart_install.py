@@ -59,6 +59,21 @@ class Step:
     label: str
     command: list[str]
     expect: str | None = None
+    contains: str | None = None
+
+
+# The install runs in the layout with one host and paths. The cluster has no ingress controller, so
+# the check loads each address through the Service, with the path the host would send. The first
+# column is the component, the second the path below the Service, the third text that proves the
+# page carries the address of the layout.
+ADDRESSES = (
+    ("landing", "/", "https://example.test/en-US"),
+    ("landing", "/robots.txt", "Disallow: /app/"),
+    ("app", "/app/", 'baseURL:"/app/"'),
+    ("app", "/app/config.json", "https://example.test/api"),
+    ("docs", "/docs/guides/run-a-runner", "https://example.test/docs/guides/run-a-runner"),
+    ("api", "/healthz", "ok"),
+)
 
 
 def engine_of(compose: str) -> str:
@@ -99,9 +114,14 @@ def install_arguments() -> list[str]:
         "landing.imageRepository": "localhost/windkraft-landing",
         "landing.imageTag": "local",
         "landing.imagePullPolicy": "Never",
-        "api.publicUrl": "https://api.example.test",
-        "api.allowedOrigins": "{https://app.example.test}",
-        "api.allowedHosts": "{api.example.test}",
+        # One host with paths. The chart derives every public address from host and path.
+        "api.ingressHost": "example.test",
+        "api.ingressPath": "/api",
+        "app.ingressHost": "example.test",
+        "app.ingressPath": "/app",
+        "docs.ingressHost": "example.test",
+        "docs.ingressPath": "/docs",
+        "landing.ingressHost": "example.test",
         "api.allowedLogins": "{octocat}",
         "api.githubClientId": "ci-client",
         "api.githubClientSecretName": "windkraft-github",
@@ -158,6 +178,22 @@ def setup_steps(engine: str, name: str, archive_dir: str) -> list[Step]:
     return plan
 
 
+def address_steps(context: str) -> list[Step]:
+    """Loads the addresses of the layout through the Services and looks for the settings in them."""
+    steps_: list[Step] = []
+    for component, path, text in ADDRESSES:
+        service = f"{RELEASE}-{component}"
+        raw = f"/api/v1/namespaces/{NAMESPACE}/services/{service}:http/proxy{path}"
+        steps_.append(
+            Step(
+                f"load {component} {path}",
+                ["kubectl", "--context", context, "get", "--raw", raw],
+                contains=text,
+            )
+        )
+    return steps_
+
+
 def helm_steps(context: str) -> list[Step]:
     """Install, then two upgrades, each followed by the chart tests and a look at their pod."""
     kubectl = ["kubectl", "--context", context, "--namespace", NAMESPACE]
@@ -182,6 +218,7 @@ def helm_steps(context: str) -> list[Step]:
         ),
         Step("run the chart tests", chart_test),
         Step("see the chart test pod pass", test_pod, "Succeeded"),
+        *address_steps(context),
         # The pre-upgrade hook runs the migration again.
         Step("upgrade with a changed log level", [*upgrade, "--set", "api.logLevel=debug"]),
         Step("run the chart tests after the upgrade", chart_test),
@@ -211,7 +248,12 @@ def run_install(engine: str, name: str, archive_dir: str, run: Runner, capture: 
     """Runs the plan and always deletes the cluster. Returns the exit code."""
     try:
         for step in steps(engine, name, archive_dir):
-            if step.expect is None:
+            if step.contains is not None:
+                code, output = capture(step.command)
+                ok = code == 0 and step.contains in output
+                if not ok:
+                    print(f"chart_install: {step.contains!r} is not in the answer", file=sys.stderr)
+            elif step.expect is None:
                 ok = run(step.command) == 0
             else:
                 code, output = capture(step.command)

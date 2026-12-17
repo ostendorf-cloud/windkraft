@@ -8,6 +8,24 @@
 
 How to install it: [Install with Helm](https://github.com/ostendorf-cloud/windkraft/blob/main/docs/02.guides/2.install-with-helm.md).
 
+## Hosts and paths
+
+Every component has `ingressHost` and `ingressPath`. The chart derives the public address of each component from them (`https://` plus host plus path) and gives it to the image as `WINDKRAFT_APP_PUBLIC_URL`. Both layouts work with the same images:
+
+| Layout | Values |
+|---|---|
+| One host per component | `ingressHost` of each component, no `ingressPath`. |
+| One host with paths | The same `ingressHost` everywhere. `app.ingressPath: /app`, `docs.ingressPath: /docs`, `api.ingressPath: /api`. The landing page has no path: its `robots.txt` counts only at the root of a host. |
+
+The chart creates an Ingress with `ingressEnabled` and a Gateway API HTTPRoute with `httpRouteEnabled`. Both are off by default.
+
+The app, the documentation and the landing page serve themselves below their path, so their routes keep the path. The server answers only `/v1`, so the route of the API removes its prefix:
+
+- The HTTPRoute of the chart has a `URLRewrite` filter with `ReplacePrefixMatch: /`.
+- An Ingress needs the rewrite of its controller, set in `api.ingressAnnotations`. The chart does not hide the differences. For ingress-nginx set `api.ingressRulePath: /api(/|$)(.*)` and the annotations `nginx.ingress.kubernetes.io/use-regex: "true"` and `nginx.ingress.kubernetes.io/rewrite-target: /$2`. For Traefik create a `StripPrefix` middleware and name it in `traefik.ingress.kubernetes.io/router.middlewares`.
+
+The sign-in cookie belongs to the API and has the path `/`, so the app and the API work on one host. The app tells the API its path as `WINDKRAFT_WEB_PATH`, so the redirects after the sign-in land in the app.
+
 {{ template "chart.sourcesSection" . }}
 
 {{ template "chart.requirementsSection" . }}

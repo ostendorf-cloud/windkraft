@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Elastic-2.0
+# One host with paths: the landing page at the root, the app at /app, the documentation at /docs and
+# the API at /api. Both routing resources are on. The API route removes its prefix.
+ingressEnabled: true
+ingressClassName: nginx
+httpRouteEnabled: true
+httpRouteParentRefs:
+  - name: gateway
+    namespace: infra
+api:
+  allowedLogins: ["octocat"]
+  githubClientId: "client-id"
+  githubClientSecretName: "windkraft-github"
+  databaseUrlSecretName: "windkraft-database"
+  ingressHost: "example.com"
+  ingressPath: "/api"
+  # ingress-nginx removes the prefix with a regular expression. The HTTPRoute does not use these two.
+  ingressRulePath: "/api(/|$)(.*)"
+  ingressTlsSecret: "example-tls"
+  ingressAnnotations:
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
+app:
+  ingressHost: "example.com"
+  ingressPath: "/app"
+  ingressTlsSecret: "example-tls"
+docs:
+  enabled: true
+  ingressHost: "example.com"
+  ingressPath: "/docs"
+  ingressTlsSecret: "example-tls"
+landing:
+  enabled: true
+  ingressHost: "example.com"
+  ingressTlsSecret: "example-tls"

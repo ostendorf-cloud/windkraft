@@ -80,6 +80,12 @@ api:
 
   # -- Host of the API Ingress and HTTPRoute. Empty creates none.
   ingressHost: ""
+  # -- Path prefix of the API on its host, for example `/api`. Empty means the root. The server always speaks `/v1`: the HTTPRoute removes the prefix with a `URLRewrite` filter, and an Ingress needs the rewrite annotation of its controller in `ingressAnnotations` (see the README).
+  ingressPath: ""
+  # -- More annotations of the API Ingress, added to the ones of `ingressAnnotations` (for example the path rewrite of the controller).
+  ingressAnnotations: {}
+  # -- The path of the API Ingress rule when it differs from the prefix. ingress-nginx removes a prefix with a regular expression, for example `/api(/|$)(.*)`. The rule then has the path type `ImplementationSpecific`. Empty uses `ingressPath` with the path type `Prefix`.
+  ingressRulePath: ""
   # -- Name of the TLS Secret of the API host. Empty adds no TLS block.
   ingressTlsSecret: ""
 
@@ -147,6 +153,10 @@ app:
 
   # -- Host of the app Ingress and HTTPRoute. Empty creates none. It must share the registrable domain of the API host.
   ingressHost: ""
+  # -- Path prefix of the app on its host, for example `/app`. Empty means the root. The app serves itself below this path, so no rewrite is needed.
+  ingressPath: ""
+  # -- More annotations of the app Ingress, added to the ones of `ingressAnnotations`.
+  ingressAnnotations: {}
   # -- Name of the TLS Secret of the app host. Empty adds no TLS block.
   ingressTlsSecret: ""
 
@@ -212,6 +222,10 @@ docs:
 
   # -- Host of the docs Ingress and HTTPRoute, for example `docs.example.com`. Empty creates none.
   ingressHost: ""
+  # -- Path prefix of the documentation on its host, for example `/docs`. Empty means the root. The site serves itself below this path, so no rewrite is needed.
+  ingressPath: ""
+  # -- More annotations of the docs Ingress, added to the ones of `ingressAnnotations`.
+  ingressAnnotations: {}
   # -- Name of the TLS Secret of the docs host. Empty adds no TLS block.
   ingressTlsSecret: ""
 
@@ -281,6 +295,10 @@ landing:
 
   # -- Host of the landing Ingress and HTTPRoute, for example `windkraft.example.com`. Empty creates none.
   ingressHost: ""
+  # -- Path prefix of the landing page on its host. Empty means the root, which is what a landing page needs: its `robots.txt` only counts at the root of a host.
+  ingressPath: ""
+  # -- More annotations of the landing Ingress, added to the ones of `ingressAnnotations`.
+  ingressAnnotations: {}
   # -- Name of the TLS Secret of the landing host. Empty adds no TLS block.
   ingressTlsSecret: ""
 

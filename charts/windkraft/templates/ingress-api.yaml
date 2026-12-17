@@ -6,9 +6,8 @@ metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
-  {{- with .Values.ingressAnnotations }}
-  annotations:
-    {{- toYaml . | nindent 4 }}
+  {{- with include "windkraft.ingressAnnotations" (dict "root" . "values" .Values.api) }}
+  {{- . | nindent 2 }}
   {{- end }}
 spec:
   {{- with .Values.ingressClassName }}
@@ -24,8 +23,13 @@ spec:
     - host: {{ .Values.api.ingressHost | quote }}
       http:
         paths:
-          - path: /
+          {{- if .Values.api.ingressRulePath }}
+          - path: {{ .Values.api.ingressRulePath | quote }}
+            pathType: ImplementationSpecific
+          {{- else }}
+          - path: {{ include "windkraft.rulePath" .Values.api.ingressPath }}
             pathType: Prefix
+          {{- end }}
             backend:
               service:
                 name: {{ include "windkraft.componentName" $ctx }}
