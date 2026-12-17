@@ -11,6 +11,10 @@ CREATE TABLE users (
     updated_at timestamptz NOT NULL
 );
 
+-- A login belongs to one GitHub account: once a user holds it, no other account
+-- may sign in under it.
+CREATE UNIQUE INDEX users_github_login_lower_idx ON users (lower(github_login));
+
 -- The token of a session is random. Only its SHA-256 hash is stored.
 CREATE TABLE web_sessions (
     id uuid PRIMARY KEY,
