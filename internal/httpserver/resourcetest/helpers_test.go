@@ -21,6 +21,8 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 )
 
@@ -29,11 +31,12 @@ const (
 	host   = "api.example.com"
 )
 
-// allowAll accepts every session: the tests here are not about the sign-in.
-type allowAll struct{}
+// allowAll accepts every session as one user: the tests here are not about
+// the sign-in.
+type allowAll struct{ user auth.User }
 
-func (allowAll) Authenticate(context.Context, string) (auth.User, uuid.UUID, error) {
-	return auth.User{ID: uuid.Nil, Login: "tester"}, uuid.Nil, nil
+func (a allowAll) Authenticate(context.Context, string) (auth.User, uuid.UUID, error) {
+	return a.user, uuid.Nil, nil
 }
 
 func (allowAll) SessionCookieName() string { return "__Host-session" }
@@ -44,6 +47,9 @@ type env struct {
 	h    http.Handler
 	pool *pgxpool.Pool
 	logs *bytes.Buffer
+	svc  *engine.Service
+	bus  events.Bus
+	user auth.User
 }
 
 func newEnv(t *testing.T) *env {
@@ -53,9 +59,17 @@ func newEnv(t *testing.T) *env {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
+	user := auth.User{ID: uuid.New(), Login: "tester"}
+	if _, err := pool.Exec(t.Context(),
+		`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES ($1, 1, 'tester', 'https://example.com/a.png', now(), now())`,
+		user.ID); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	bus := events.NewMemory()
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
-	api, err := httpserver.NewAPI(pool, nil, logger)
+	svc := engine.NewService(engine.Options{Pool: pool, Bus: bus, Logger: logger})
+	api, err := httpserver.NewAPI(pool, nil, logger, svc)
 	if err != nil {
 		t.Fatalf("NewAPI: %v", err)
 	}
@@ -66,12 +80,13 @@ func newEnv(t *testing.T) *env {
 		AllowedOrigins: []string{origin},
 		AllowedHosts:   []string{host},
 		API:            api,
-		Sessions:       allowAll{},
+		Events:         bus,
+		Sessions:       allowAll{user: user},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	return &env{t: t, h: h, pool: pool, logs: logs}
+	return &env{t: t, h: h, pool: pool, logs: logs, svc: svc, bus: bus, user: user}
 }
 
 // do sends a request. A body that is not a string or nil is sent as JSON.

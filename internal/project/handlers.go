@@ -6,6 +6,7 @@ package project
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"slices"
 
 	"github.com/google/uuid"
@@ -24,10 +25,16 @@ const defaultBranch = "main"
 // Handlers implements the project operations of the contract.
 type Handlers struct {
 	pool *pgxpool.Pool
+	// onSwitched runs after a project changed its workflow. The task domain
+	// moves tasks on a missing step to needs attention. It may be nil.
+	onSwitched func(ctx context.Context, projectID uuid.UUID) error
+	logger     *slog.Logger
 }
 
 // NewHandlers returns the handlers on a pool.
-func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool} }
+func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger, onSwitched func(context.Context, uuid.UUID) error) *Handlers {
+	return &Handlers{pool: pool, logger: logger, onSwitched: onSwitched}
+}
 
 func toAPI(p sqlcgen.Project, runnerIDs []uuid.UUID) gen.Project {
 	if runnerIDs == nil {
@@ -197,6 +204,7 @@ func (h *Handlers) GetProject(ctx context.Context, req gen.GetProjectRequestObje
 func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectRequestObject) (gen.UpdateProjectResponseObject, error) {
 	body := req.Body
 	var out gen.Project
+	switched := false
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		current, err := q.GetProjectForUpdate(ctx, req.ProjectId)
 		if db.IsNoRows(err) {
@@ -248,6 +256,7 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 				return err
 			}
 			params.WorkflowID = *body.WorkflowId
+			switched = true
 		}
 		if body.RunnerIds != nil {
 			if err := checkRunners(ctx, q, *body.RunnerIds); err != nil {
@@ -264,9 +273,6 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 				return err
 			}
 		}
-		// A task that stands on a step the new workflow lacks needs attention
-		// with the reason step_missing. The task domain hooks in here: the step
-		// after this one routes it through its one transition function.
 		runners, err := runnerIDs(ctx, q, []uuid.UUID{row.ID})
 		if err != nil {
 			return err
@@ -276,6 +282,11 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 	})
 	if err != nil {
 		return nil, err
+	}
+	if switched && h.onSwitched != nil {
+		if err := h.onSwitched(ctx, out.Id); err != nil {
+			h.logger.ErrorContext(ctx, "check the steps of the tasks", "project_id", out.Id, "error", err)
+		}
 	}
 	return gen.UpdateProject200JSONResponse(out), nil
 }

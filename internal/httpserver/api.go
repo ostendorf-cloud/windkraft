@@ -11,9 +11,11 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/agentprofile"
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/project"
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
 	"github.com/ostendorf-cloud/windkraft/internal/settings"
+	"github.com/ostendorf-cloud/windkraft/internal/task"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -24,6 +26,7 @@ type (
 	projectHandlers      = project.Handlers
 	runnerHandlers       = runners.Handlers
 	settingsHandlers     = settings.Handlers
+	taskHandlers         = task.Handlers
 )
 
 // API implements the operations of the contract. The handlers of the domains
@@ -35,23 +38,25 @@ type API struct {
 	*projectHandlers
 	*runnerHandlers
 	*settingsHandlers
+	*taskHandlers
 	Server
 }
 
 var _ gen.StrictServerInterface = (*API)(nil)
 
 // NewAPI builds the handlers of every domain on a database pool.
-func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger) (*API, error) {
-	workflows, err := workflow.NewHandlers(pool, logger)
+func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, svc *engine.Service) (*API, error) {
+	workflows, err := workflow.NewHandlers(pool, logger, svc.WorkflowReplaced)
 	if err != nil {
 		return nil, fmt.Errorf("build workflow handlers: %w", err)
 	}
 	return &API{
 		agentProfileHandlers: agentprofile.NewHandlers(pool),
 		workflowHandlers:     workflows,
-		projectHandlers:      project.NewHandlers(pool),
+		projectHandlers:      project.NewHandlers(pool, logger, svc.ProjectSwitched),
 		runnerHandlers:       runners.NewHandlers(pool),
 		settingsHandlers:     settings.NewHandlers(pool),
+		taskHandlers:         task.NewHandlers(svc),
 		Server:               Server{Auth: authService},
 	}, nil
 }

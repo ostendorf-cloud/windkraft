@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package task serves the tasks, their comments, the inbox, the board and the
+// scheduler. Every change of a task goes through package engine.
+package task
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+)
+
+// reasonOf returns the attention reason the API shows: only in needs_attention.
+func reasonOf(t sqlcgen.Task) *gen.AttentionReason {
+	if t.State != engine.StateNeedsAttention || t.AttentionReason == nil {
+		return nil
+	}
+	r := gen.AttentionReason(*t.AttentionReason)
+	return &r
+}
+
+func stepStatusOf(s *string) *gen.StepStatus {
+	if s == nil {
+		return nil
+	}
+	v := gen.StepStatus(*s)
+	return &v
+}
+
+func suggestionOf(s *string) *gen.SuggestionTarget {
+	if s == nil {
+		return nil
+	}
+	v := gen.SuggestionTarget(*s)
+	return &v
+}
+
+// summary converts a task row to the short form.
+func summary(t sqlcgen.Task) gen.TaskSummary {
+	return gen.TaskSummary{
+		Id: t.ID, Number: int(t.Number), ProjectId: t.ProjectID, Title: t.Title,
+		Priority: gen.Priority(t.Priority), State: gen.TaskState(t.State), StepKey: t.StepKey,
+		StepStatus: stepStatusOf(t.StepStatus), CurrentRunId: t.CurrentRunID,
+		SuggestionTarget: suggestionOf(t.SuggestionTarget), AttentionReason: reasonOf(t),
+		RunnerId: t.RunnerID, CreatedBy: gen.TaskCreator(t.CreatedBy), UpdatedAt: t.UpdatedAt,
+	}
+}
+
+// full converts a task row to the full form. pending is the open request.
+func full(t sqlcgen.Task, pending *gen.HumanRequest) gen.Task {
+	out := gen.Task{
+		Id: t.ID, Number: int(t.Number), ProjectId: t.ProjectID, Title: t.Title, Description: t.Description,
+		Priority: gen.Priority(t.Priority), State: gen.TaskState(t.State), StepKey: t.StepKey,
+		StepStatus: stepStatusOf(t.StepStatus), CurrentRunId: t.CurrentRunID,
+		SuggestionTarget: suggestionOf(t.SuggestionTarget), AttentionReason: reasonOf(t), RunnerId: t.RunnerID,
+		CreatedBy: gen.TaskCreator(t.CreatedBy), UpdatedAt: t.UpdatedAt, CreatedAt: t.CreatedAt,
+		EntryStepKey: t.EntryStepKey, StepEnteredAt: t.StepEnteredAt, PullRequestUrl: t.PullRequestUrl,
+		ParentTaskId: t.ParentTaskID, PendingRequest: pending,
+		Actions: engine.Actions(engine.Task{State: t.State, StepStatus: t.StepStatus}),
+	}
+	if t.State == engine.StateNeedsAttention {
+		out.AttentionDetail = t.AttentionDetail
+	}
+	return out
+}
+
+// pendingRequest loads the open request of a task with its questions.
+func pendingRequest(ctx context.Context, q *sqlcgen.Queries, t sqlcgen.Task) (*gen.HumanRequest, error) {
+	if t.State != engine.StateActive {
+		return nil, nil
+	}
+	req, err := q.GetOpenRequest(ctx, t.ID)
+	if db.IsNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load request: %w", err)
+	}
+	out := &gen.HumanRequest{Id: req.ID, Kind: gen.HumanKind(req.Kind), Instruction: req.Instruction, Outcomes: req.Outcomes}
+	rows, err := q.ListRequestQuestions(ctx, req.ID)
+	if err != nil {
+		return nil, fmt.Errorf("load questions: %w", err)
+	}
+	if len(rows) > 0 {
+		questions := make([]gen.Question, 0, len(rows))
+		for _, r := range rows {
+			questions = append(questions, gen.Question{Id: r.QuestionID, Title: r.Title, Body: r.Body, Recommended: r.Recommended})
+		}
+		out.Questions = &questions
+	}
+	return out, nil
+}
+
+// load returns one task in the full form.
+func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, error) {
+	t, err := q.GetTask(ctx, id)
+	if err != nil {
+		return gen.Task{}, err
+	}
+	pending, err := pendingRequest(ctx, q, t)
+	if err != nil {
+		return gen.Task{}, err
+	}
+	return full(t, pending), nil
+}

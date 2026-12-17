@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package resourcetest
+
+import (
+	"net/http"
+	"slices"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+)
+
+// taskFlow creates a workflow with an agent step that can ask questions, an
+// answers step, an approval, a queue and an agent step.
+func (e *env) taskFlow() (gen.Workflow, gen.Project) {
+	e.t.Helper()
+	e.profile("claude-sonnet")
+	steps := []map[string]any{
+		{
+			"key": "research", "name": "Research", "type": "agent",
+			"agent":    map[string]any{"agent_profile": "claude-sonnet", "prompt": "p"},
+			"outcomes": []map[string]any{{"key": "questions", "to": "answers"}, {"key": "no_questions", "to": "approve"}},
+		},
+		{
+			"key": "answers", "name": "Answers", "type": "human",
+			"human":    map[string]any{"kind": "answers", "skip_without_questions": true},
+			"outcomes": []map[string]any{{"key": "answered", "to": "next"}},
+		},
+		{
+			"key": "approve", "name": "Approve", "type": "human",
+			"human":    map[string]any{"kind": "approval", "instruction": "Read it."},
+			"outcomes": []map[string]any{{"key": "approve", "to": "next"}, {"key": "reject", "to": "research"}},
+		},
+		{"key": "ready", "name": "Ready", "type": "queue", "outcomes": []map[string]any{{"key": "go", "to": "next"}}},
+		{
+			"key": "build", "name": "Build", "type": "agent",
+			"agent":    map[string]any{"agent_profile": "claude-sonnet", "prompt": "p"},
+			"outcomes": []map[string]any{{"key": "built", "to": "next"}},
+		},
+	}
+	w := decode[gen.Workflow](e.t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "flow", "steps": steps}), http.StatusCreated)
+	return w, e.project("shop", w.Id)
+}
+
+func (e *env) newTask(project uuid.UUID, title string) gen.Task {
+	e.t.Helper()
+	return decode[gen.Task](e.t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": project, "title": title}), http.StatusCreated)
+}
+
+func (e *env) apply(id uuid.UUID, c engine.Command) {
+	e.t.Helper()
+	if _, err := e.svc.Apply(e.t.Context(), id, c); err != nil {
+		e.t.Fatalf("apply %s: %v", c.Kind, err)
+	}
+}
+
+func (e *env) getTask(id uuid.UUID) gen.Task {
+	e.t.Helper()
+	return decode[gen.Task](e.t, e.do(http.MethodGet, "/tasks/"+id.String(), nil), http.StatusOK)
+}
+
+// started returns a task of the person that the scheduler started.
+func (e *env) started(project uuid.UUID) gen.Task {
+	e.t.Helper()
+	task := e.newTask(project, "task")
+	e.apply(task.Id, engine.Command{Kind: engine.CmdStart})
+	return e.getTask(task.Id)
+}
+
+func stepOf(t gen.Task) string {
+	if t.StepKey == nil {
+		return ""
+	}
+	return *t.StepKey
+}
+
+func TestCreateTask(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+
+	created := decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{
+		"project_id": project.Id, "title": "Add paging", "description": "Please.", "priority": "high",
+	}), http.StatusCreated)
+	if created.State != gen.TaskState("new") || created.Priority != gen.High || created.Description != "Please." ||
+		created.CreatedBy != gen.TaskCreator("user") || created.Number < 1 || len(created.Actions) != 2 {
+		t.Errorf("created = %+v", created)
+	}
+	var by *uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), "SELECT created_by_user_id FROM tasks WHERE id = $1", created.Id).Scan(&by); err != nil || by == nil || *by != e.user.ID {
+		t.Errorf("created_by_user_id = %v, %v", by, err)
+	}
+
+	second := e.newTask(project.Id, "Second")
+	if second.Number != created.Number+1 {
+		t.Errorf("numbers = %d, %d", created.Number, second.Number)
+	}
+
+	parked := decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": project.Id, "title": "Later", "state": "backlog"}), http.StatusCreated)
+	if parked.State != gen.TaskState("backlog") || !slices.Equal(parked.Actions, []gen.TaskAction{gen.Activate, gen.Cancel}) {
+		t.Errorf("parked = %+v", parked)
+	}
+
+	entry := decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": project.Id, "title": "At the queue", "entry_step_key": "ready"}), http.StatusCreated)
+	if entry.EntryStepKey == nil || *entry.EntryStepKey != "ready" {
+		t.Errorf("entry = %+v", entry)
+	}
+}
+
+func TestCreateTaskErrors(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w, project := e.taskFlow()
+	archived := e.project("old", w.Id)
+	decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+archived.Id.String(), map[string]any{"archived": true}), http.StatusOK)
+
+	post := func(body map[string]any) gen.Problem {
+		t.Helper()
+		return expectProblem(t, e.do(http.MethodPost, "/tasks", body), http.StatusBadRequest, gen.ValidationFailed)
+	}
+	t.Run("unknown project", func(t *testing.T) {
+		expectField(t, post(map[string]any{"project_id": uuid.New(), "title": "x"}), "project_id", gen.UnknownProject)
+	})
+	t.Run("archived project", func(t *testing.T) {
+		expectField(t, post(map[string]any{"project_id": archived.Id, "title": "x"}), "project_id", gen.ArchivedProject)
+	})
+	t.Run("entry step must be a queue step", func(t *testing.T) {
+		expectField(t, post(map[string]any{"project_id": project.Id, "title": "x", "entry_step_key": "build"}), "entry_step_key", gen.NotAQueueStep)
+	})
+	t.Run("unknown entry step", func(t *testing.T) {
+		expectField(t, post(map[string]any{"project_id": project.Id, "title": "x", "entry_step_key": "nowhere"}), "entry_step_key", gen.UnknownStep)
+	})
+	t.Run("missing title", func(t *testing.T) {
+		expectField(t, post(map[string]any{"project_id": project.Id}), "title", gen.Required)
+	})
+	t.Run("a state a person cannot ask for", func(t *testing.T) {
+		expectField(t, post(map[string]any{"project_id": project.Id, "title": "x", "state": "done"}), "state", gen.InvalidFormat)
+	})
+}
+
+func TestListAndGetTasks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w, project := e.taskFlow()
+	other := e.project("other", w.Id)
+	var ids []uuid.UUID
+	for i := range 5 {
+		task := e.newTask(project.Id, "t"+string(rune('a'+i)))
+		ids = append(ids, task.Id)
+	}
+	e.newTask(other.Id, "elsewhere")
+	e.do(http.MethodPost, "/tasks/"+ids[0].String()+"/cancel", nil)
+	decode[gen.Task](t, e.do(http.MethodPatch, "/tasks/"+ids[1].String(), map[string]any{"priority": "urgent"}), http.StatusOK)
+
+	t.Run("newest first across pages", func(t *testing.T) {
+		var seen []uuid.UUID
+		cursor := ""
+		for range 10 {
+			target := "/tasks?limit=2&project_id=" + project.Id.String()
+			if cursor != "" {
+				target += "&cursor=" + cursor
+			}
+			list := decode[gen.TaskList](t, e.do(http.MethodGet, target, nil), http.StatusOK)
+			for _, it := range list.Items {
+				seen = append(seen, it.Id)
+			}
+			if list.NextCursor == nil {
+				break
+			}
+			cursor = *list.NextCursor
+		}
+		slices.Reverse(ids)
+		if !slices.Equal(seen, ids) {
+			t.Errorf("order = %v, want %v", seen, ids)
+		}
+	})
+	t.Run("filters combine", func(t *testing.T) {
+		count := func(query string) int {
+			return len(decode[gen.TaskList](t, e.do(http.MethodGet, "/tasks?"+query, nil), http.StatusOK).Items)
+		}
+		if n := count("project_id=" + project.Id.String() + "&state=canceled"); n != 1 {
+			t.Errorf("canceled = %d", n)
+		}
+		if n := count("project_id=" + project.Id.String() + "&state=new,canceled"); n != 5 {
+			t.Errorf("new or canceled = %d", n)
+		}
+		if n := count("project_id=" + project.Id.String() + "&priority=urgent"); n != 1 {
+			t.Errorf("urgent = %d", n)
+		}
+		if n := count("state=active"); n != 0 {
+			t.Errorf("active = %d", n)
+		}
+		if n := count("state=new"); n != 5 {
+			t.Errorf("new = %d", n)
+		}
+	})
+	t.Run("a bad filter", func(t *testing.T) {
+		expectProblem(t, e.do(http.MethodGet, "/tasks?state=bogus", nil), http.StatusBadRequest, gen.ValidationFailed)
+		expectProblem(t, e.do(http.MethodGet, "/tasks?cursor=nope", nil), http.StatusBadRequest, gen.ValidationFailed)
+	})
+	t.Run("get and not found", func(t *testing.T) {
+		got := e.getTask(ids[2])
+		if got.Id != ids[2] {
+			t.Errorf("get = %+v", got)
+		}
+		expectProblem(t, e.do(http.MethodGet, "/tasks/"+uuid.NewString(), nil), http.StatusNotFound, gen.NotFound)
+	})
+}
+
+func TestUpdateTask(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	task := e.newTask(project.Id, "Old")
+
+	updated := decode[gen.Task](t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"title": "New", "description": "Text"}), http.StatusOK)
+	if updated.Title != "New" || updated.Description != "Text" || updated.Priority != gen.Normal {
+		t.Errorf("updated = %+v", updated)
+	}
+	expectProblem(t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"title": ""}), http.StatusBadRequest, gen.ValidationFailed)
+	expectProblem(t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"state": "done"}), http.StatusBadRequest, gen.ValidationFailed)
+	expectProblem(t, e.do(http.MethodPatch, "/tasks/"+uuid.NewString(), map[string]any{"title": "x"}), http.StatusNotFound, gen.NotFound)
+
+	e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/cancel", nil)
+	expectProblem(t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"title": "late"}), http.StatusConflict, gen.InvalidState)
+}
+
+func TestActionsOnTasks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+
+	t.Run("defer, activate and cancel", func(t *testing.T) {
+		task := e.newTask(project.Id, "a")
+		deferred := decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/defer", nil), http.StatusOK)
+		if deferred.State != gen.TaskState("backlog") {
+			t.Fatalf("deferred = %+v", deferred)
+		}
+		back := decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/activate", nil), http.StatusOK)
+		if back.State != gen.TaskState("new") {
+			t.Errorf("activated = %+v", back)
+		}
+		canceled := decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/cancel", nil), http.StatusOK)
+		if canceled.State != gen.TaskState("canceled") || len(canceled.Actions) != 0 {
+			t.Errorf("canceled = %+v", canceled)
+		}
+	})
+	t.Run("an action in another state is invalid_state", func(t *testing.T) {
+		task := e.newTask(project.Id, "b")
+		for _, action := range []string{"activate", "retry"} {
+			expectProblem(t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/"+action, nil), http.StatusConflict, gen.InvalidState)
+		}
+		expectProblem(t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/rebind", map[string]any{}), http.StatusConflict, gen.InvalidState)
+		expectProblem(t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/move", map[string]any{"step_key": "build"}), http.StatusConflict, gen.InvalidState)
+		e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/cancel", nil)
+		for _, action := range []string{"defer", "cancel"} {
+			expectProblem(t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/"+action, nil), http.StatusConflict, gen.InvalidState)
+		}
+	})
+	t.Run("not found", func(t *testing.T) {
+		for _, action := range []string{"defer", "activate", "retry", "cancel"} {
+			expectProblem(t, e.do(http.MethodPost, "/tasks/"+uuid.NewString()+"/"+action, nil), http.StatusNotFound, gen.NotFound)
+		}
+	})
+	t.Run("retry, move and rebind from needs_attention", func(t *testing.T) {
+		task := e.started(project.Id)
+		if stepOf(task) != "research" || task.State != gen.TaskState("active") {
+			t.Fatalf("started = %+v", task)
+		}
+		reason := "run_failed"
+		e.apply(task.Id, engine.Command{Kind: engine.CmdAttention, Reason: reason, Detail: "boom"})
+		got := e.getTask(task.Id)
+		if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason(reason) ||
+			got.AttentionDetail == nil || *got.AttentionDetail != "boom" {
+			t.Fatalf("needs attention = %+v", got)
+		}
+
+		retried := decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/retry", nil), http.StatusOK)
+		if retried.State != gen.TaskState("active") || stepOf(retried) != "research" || retried.AttentionReason != nil {
+			t.Errorf("retried = %+v", retried)
+		}
+
+		e.apply(task.Id, engine.Command{Kind: engine.CmdAttention, Reason: "stopped"})
+		moved := decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/move", map[string]any{"step_key": "build"}), http.StatusOK)
+		if stepOf(moved) != "build" || moved.State != gen.TaskState("active") {
+			t.Errorf("moved = %+v", moved)
+		}
+		expectProblem(t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/move", map[string]any{"step_key": "build"}), http.StatusConflict, gen.InvalidState)
+
+		e.apply(task.Id, engine.Command{Kind: engine.CmdAttention, Reason: "stopped"})
+		bad := expectProblem(t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/move", map[string]any{"step_key": "nowhere"}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, bad, "step_key", gen.UnknownStep)
+
+		runner := e.runner("r1")
+		rebound := decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/rebind", map[string]any{"runner_id": runner}), http.StatusOK)
+		if rebound.RunnerId == nil || *rebound.RunnerId != runner || rebound.State != gen.TaskState("active") {
+			t.Errorf("rebound = %+v", rebound)
+		}
+	})
+	t.Run("rebind to a runner the project does not allow", func(t *testing.T) {
+		task := e.started(project.Id)
+		e.apply(task.Id, engine.Command{Kind: engine.CmdAttention, Reason: "stopped"})
+		allowed, stranger := e.runner("allowed"), e.runner("stranger")
+		decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+project.Id.String(), map[string]any{"runner_ids": []uuid.UUID{allowed}}), http.StatusOK)
+		p := expectProblem(t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/rebind", map[string]any{"runner_id": stranger}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "runner_id", gen.UnknownRunner)
+		p = expectProblem(t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/rebind", map[string]any{"runner_id": uuid.New()}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "runner_id", gen.UnknownRunner)
+		decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/rebind", map[string]any{"runner_id": allowed}), http.StatusOK)
+	})
+}
+
+func TestRespondToTask(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	// research -> questions -> answers
+	task := e.started(project.Id)
+	e.apply(task.Id, engine.Command{
+		Kind: engine.CmdOutcome, Outcome: "questions", Comment: "I have questions",
+		Questions: []gen.Question{{Id: "q1", Title: "Paging", Body: "Which?", Recommended: sp("cursor")}, {Id: "q2", Title: "Limit", Body: "How many?"}},
+	})
+	waiting := e.getTask(task.Id)
+	pending := waiting.PendingRequest
+	if waiting.State != gen.TaskState("active") || stepOf(waiting) != "answers" || pending == nil || pending.Kind != gen.Answers ||
+		pending.Questions == nil || len(*pending.Questions) != 2 || (*pending.Questions)[0].Recommended == nil ||
+		!slices.Equal(waiting.Actions, []gen.TaskAction{gen.Respond, gen.Defer, gen.Cancel}) {
+		t.Fatalf("waiting = %+v", waiting)
+	}
+	path := "/tasks/" + task.Id.String() + "/respond"
+
+	t.Run("a wrong request ID is a conflict", func(t *testing.T) {
+		expectProblem(t, e.do(http.MethodPost, path, map[string]any{"request_id": uuid.New(), "outcome": "answered", "answers": []map[string]any{{"question_id": "q1", "answer": "a"}, {"question_id": "q2", "answer": "b"}}}), http.StatusConflict, gen.Conflict)
+	})
+	t.Run("every question needs an answer", func(t *testing.T) {
+		p := expectProblem(t, e.do(http.MethodPost, path, map[string]any{"request_id": pending.Id, "outcome": "answered", "answers": []map[string]any{{"question_id": "q1", "answer": "a"}}}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "answers", gen.Required)
+	})
+	t.Run("an unknown question", func(t *testing.T) {
+		p := expectProblem(t, e.do(http.MethodPost, path, map[string]any{"request_id": pending.Id, "outcome": "answered", "answers": []map[string]any{{"question_id": "zz", "answer": "a"}}}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "answers[0].question_id", gen.InvalidFormat)
+	})
+	t.Run("an outcome the request does not have", func(t *testing.T) {
+		p := expectProblem(t, e.do(http.MethodPost, path, map[string]any{"request_id": pending.Id, "outcome": "approve"}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "outcome", gen.InvalidFormat)
+	})
+	t.Run("the answers become a comment and the task moves on", func(t *testing.T) {
+		moved := decode[gen.Task](t, e.do(http.MethodPost, path, map[string]any{
+			"request_id": pending.Id, "outcome": "answered", "comment": "Thanks.",
+			"answers": []map[string]any{{"question_id": "q1", "answer": "cursor"}, {"question_id": "q2", "answer": "50"}},
+		}), http.StatusOK)
+		if stepOf(moved) != "approve" || moved.PendingRequest == nil || moved.PendingRequest.Kind != gen.Approval || moved.PendingRequest.Id == pending.Id {
+			t.Fatalf("moved = %+v", moved)
+		}
+		list := decode[gen.CommentList](t, e.do(http.MethodGet, "/tasks/"+task.Id.String()+"/comments", nil), http.StatusOK)
+		var response *gen.Comment
+		for i := range list.Items {
+			if list.Items[i].Kind == gen.CommentKind("response") {
+				response = &list.Items[i]
+			}
+		}
+		if response == nil || response.User == nil || response.User.GithubLogin != "tester" || response.Outcome == nil || *response.Outcome != "answered" ||
+			response.Body != "Thanks.\n\n**q1**: cursor\n\n**q2**: 50" {
+			t.Errorf("response comment = %+v", response)
+		}
+	})
+	t.Run("a reject needs a comment", func(t *testing.T) {
+		now := e.getTask(task.Id)
+		p := expectProblem(t, e.do(http.MethodPost, path, map[string]any{"request_id": now.PendingRequest.Id, "outcome": "reject"}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "comment", gen.Required)
+		back := decode[gen.Task](t, e.do(http.MethodPost, path, map[string]any{"request_id": now.PendingRequest.Id, "outcome": "reject", "comment": "Not good."}), http.StatusOK)
+		if stepOf(back) != "research" || back.PendingRequest != nil {
+			t.Errorf("rejected = %+v", back)
+		}
+	})
+	t.Run("a task that waits on no person", func(t *testing.T) {
+		expectProblem(t, e.do(http.MethodPost, path, map[string]any{"request_id": uuid.New(), "outcome": "approve"}), http.StatusConflict, gen.InvalidState)
+	})
+}
+
+func sp(s string) *string { return &s }
+
+func TestAnswersStepIsSkippedWithoutQuestions(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+
+	task := e.started(project.Id)
+	e.apply(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "questions", Comment: "none after all"})
+	got := e.getTask(task.Id)
+	if stepOf(got) != "approve" || got.PendingRequest == nil || got.PendingRequest.Kind != gen.Approval {
+		t.Errorf("task = %+v", got)
+	}
+}
+
+func TestDeferAndActivateKeepTheRequestOpenForThePerson(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+
+	task := e.started(project.Id)
+	e.apply(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
+	waiting := e.getTask(task.Id)
+	if waiting.PendingRequest == nil {
+		t.Fatalf("task = %+v", waiting)
+	}
+	deferred := decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/defer", nil), http.StatusOK)
+	if deferred.State != gen.TaskState("backlog") || deferred.PendingRequest != nil {
+		t.Errorf("deferred = %+v", deferred)
+	}
+	back := decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/activate", nil), http.StatusOK)
+	if back.State != gen.TaskState("active") || back.PendingRequest == nil || back.PendingRequest.Kind != gen.Approval || stepOf(back) != "approve" {
+		t.Errorf("activated = %+v", back)
+	}
+}

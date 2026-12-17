@@ -101,7 +101,7 @@ func NewMigrated(t *testing.T) string {
 func start(ctx context.Context) (*instance, error) {
 	compose := strings.Fields(os.Getenv("COMPOSE"))
 	if len(compose) == 0 {
-		compose = []string{"docker", "compose"}
+		compose = []string{"podman", "compose"}
 	}
 	root, err := repoRoot()
 	if err != nil {

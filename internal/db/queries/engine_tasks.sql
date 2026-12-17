@@ -1,0 +1,237 @@
+-- SPDX-License-Identifier: Elastic-2.0
+
+-- name: InsertTask :one
+INSERT INTO tasks (project_id, title, description, priority, state, entry_step_key, created_by,
+                   created_by_user_id, parent_task_id, suggestion_target)
+VALUES (@project_id, @title, @description, @priority, @state, @entry_step_key, @created_by,
+        @created_by_user_id, @parent_task_id, @suggestion_target)
+RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
+          entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
+          created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
+          deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+          current_run_id, kept_questions;
+
+-- name: GetTask :one
+SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
+       entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
+       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
+       deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+       current_run_id, kept_questions
+FROM tasks
+WHERE id = @id;
+
+-- name: GetTaskForUpdate :one
+SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
+       entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
+       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
+       deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+       current_run_id, kept_questions
+FROM tasks
+WHERE id = @id
+FOR UPDATE;
+
+-- name: SaveTask :exec
+UPDATE tasks
+SET state = @state,
+    step_key = @step_key,
+    step_status = @step_status,
+    step_entered_at = @step_entered_at,
+    pull_request_url = @pull_request_url,
+    attention_reason = @attention_reason,
+    attention_detail = @attention_detail,
+    attention_at = @attention_at,
+    runner_id = @runner_id,
+    deferred_state = @deferred_state,
+    deferred_step_status = @deferred_step_status,
+    current_run_id = @current_run_id,
+    kept_questions = @kept_questions,
+    state_changed_at = CASE WHEN state IS DISTINCT FROM @state THEN now() ELSE state_changed_at END,
+    updated_at = now()
+WHERE id = @id;
+
+-- name: UpdateTaskFields :exec
+UPDATE tasks
+SET title = @title, description = @description, priority = @priority, updated_at = now()
+WHERE id = @id;
+
+-- name: ListTasks :many
+SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
+       entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
+       created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_key,
+       deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
+       current_run_id, kept_questions
+FROM tasks
+WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
+  AND (cardinality(@states::text[]) = 0 OR state = ANY(@states::text[]))
+  AND (sqlc.narg('step_key')::text IS NULL OR step_key = sqlc.narg('step_key'))
+  AND (sqlc.narg('priority')::text IS NULL OR priority = sqlc.narg('priority'))
+  AND (NOT @has_cursor::boolean OR id < @after_id::uuid)
+ORDER BY id DESC
+LIMIT @page_size::int;
+
+-- name: ListCounters :many
+SELECT step_key, visits, failures
+FROM task_step_counters
+WHERE task_id = @task_id;
+
+-- name: UpsertCounters :exec
+INSERT INTO task_step_counters (task_id, step_key, visits, failures)
+SELECT @task_id::uuid, unnest(@step_keys::text[]), unnest(@visits::int[]), unnest(@failures::int[])
+ON CONFLICT (task_id, step_key) DO UPDATE
+SET visits = EXCLUDED.visits, failures = EXCLUDED.failures, updated_at = now();
+
+-- name: DeleteCountersExcept :exec
+DELETE FROM task_step_counters
+WHERE task_id = @task_id AND step_key <> ALL (@step_keys::text[]);
+
+-- name: GetOpenRequest :one
+SELECT id, task_id, step_key, kind, instruction, outcomes, created_at
+FROM human_requests
+WHERE task_id = @task_id AND closed_at IS NULL;
+
+-- name: GetOpenRequestByID :one
+SELECT id, task_id, step_key, kind, outcomes
+FROM human_requests
+WHERE id = @id AND closed_at IS NULL;
+
+-- name: InsertRequest :exec
+INSERT INTO human_requests (id, task_id, step_key, kind, instruction, outcomes)
+VALUES (@id, @task_id, @step_key, @kind, @instruction, @outcomes);
+
+-- name: InsertRequestQuestions :exec
+INSERT INTO human_request_questions (request_id, question_id, position, title, body, recommended)
+SELECT @request_id::uuid, unnest(@question_ids::text[]), unnest(@positions::int[]), unnest(@titles::text[]),
+       unnest(@bodies::text[]), NULLIF(unnest(@recommended::text[]), '');
+
+-- name: ListRequestQuestions :many
+SELECT question_id, title, body, recommended
+FROM human_request_questions
+WHERE request_id = @request_id
+ORDER BY position;
+
+-- name: CloseRequest :exec
+UPDATE human_requests
+SET closed_at = now(), resolution = @resolution, outcome = @outcome, answered_by_user_id = @user_id, updated_at = now()
+WHERE id = @id AND closed_at IS NULL;
+
+-- name: InsertCheck :exec
+INSERT INTO checks (id, task_id, runner_id, step_key, action, timeout_seconds)
+VALUES (@id, @task_id, @runner_id, @step_key, @action, @timeout_seconds);
+
+-- name: GetPendingCheckID :one
+SELECT id
+FROM checks
+WHERE task_id = @task_id AND state = 'pending';
+
+-- name: CancelCheck :exec
+UPDATE checks
+SET state = 'canceled', updated_at = now()
+WHERE id = @id AND state = 'pending';
+
+-- name: InsertComment :one
+INSERT INTO comments (task_id, kind, user_id, step_key, step_name, outcome, run_id, body)
+VALUES (@task_id, @kind, @user_id, @step_key, @step_name, @outcome, @run_id, @body)
+RETURNING id, task_id, kind, user_id, step_key, step_name, outcome, run_id, body, created_at, updated_at;
+
+-- name: ListComments :many
+SELECT c.id, c.task_id, c.kind, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
+       u.github_login AS user_login, u.name AS user_name, u.avatar_url AS user_avatar_url
+FROM comments c
+LEFT JOIN users u ON u.id = c.user_id
+WHERE c.task_id = @task_id AND (NOT @has_cursor::boolean OR c.id > @after_id::uuid)
+ORDER BY c.id
+LIMIT @page_size::int;
+
+-- name: GetCommentWithUser :one
+SELECT c.id, c.task_id, c.kind, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
+       u.github_login AS user_login, u.name AS user_name, u.avatar_url AS user_avatar_url
+FROM comments c
+LEFT JOIN users u ON u.id = c.user_id
+WHERE c.id = @id;
+
+-- name: EndSessionsOfTask :exec
+UPDATE sessions
+SET ended = true, updated_at = now()
+WHERE task_id = @task_id AND NOT ended;
+
+-- name: GetRunRunner :one
+SELECT r.id AS run_id, s.runner_id, r.state
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE r.id = @run_id;
+
+-- name: ListInbox :many
+SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
+       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at, t.priority_rank,
+       p.name AS project_name,
+       COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
+       hr.kind AS human_kind
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+LEFT JOIN human_requests hr ON hr.task_id = t.id AND hr.closed_at IS NULL
+WHERE (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
+  AND (t.priority_rank, COALESCE(t.attention_at, t.step_entered_at, t.updated_at), t.id)
+      > (@after_rank::smallint, @after_since::timestamptz, @after_id::uuid)
+ORDER BY t.priority_rank, COALESCE(t.attention_at, t.step_entered_at, t.updated_at), t.id
+LIMIT @page_size::int;
+
+-- name: CountInbox :one
+SELECT count(*)
+FROM tasks
+WHERE state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_for_person');
+
+-- name: BoardCounts :many
+SELECT state, step_key, count(*) AS tasks
+FROM tasks
+WHERE project_id = @project_id
+GROUP BY state, step_key;
+
+-- name: BoardTasks :many
+SELECT id, number, project_id, title, priority, state, step_key, step_status, current_run_id, suggestion_target,
+       attention_reason, runner_id, created_by, updated_at
+FROM (
+    SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
+           t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at,
+           row_number() OVER (
+               PARTITION BY t.state, (CASE WHEN t.state = 'active' THEN t.step_key END)
+               ORDER BY t.priority_rank, t.id
+           ) AS rn
+    FROM tasks t
+    WHERE t.project_id = @project_id
+) ranked
+WHERE rn <= 50
+ORDER BY state, step_key, rn;
+
+-- name: SetSchedulerPaused :exec
+UPDATE settings SET scheduler_paused = @paused, updated_at = now() WHERE singleton;
+
+-- name: ListRunnerSlots :many
+SELECT r.id, r.account, r.enabled, c.agent_type, c.slots
+FROM runners r
+JOIN runner_capacities c ON c.runner_id = r.id
+ORDER BY r.id, c.agent_type;
+
+-- name: CountLiveRunsByAgentType :many
+SELECT s.agent_type, count(*) AS running
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE r.state IN ('starting', 'running')
+GROUP BY s.agent_type;
+
+-- name: ListActiveLimitPauses :many
+SELECT account, agent_type, paused_until
+FROM limit_pauses
+WHERE paused_until > @now::timestamptz
+ORDER BY account, agent_type;
+
+-- name: CountWaitingTasks :one
+SELECT count(*) FROM tasks WHERE state = 'active' AND step_status = 'waiting';
+
+-- name: ListTasksOfWorkflow :many
+SELECT t.id
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+WHERE p.workflow_id = @workflow_id AND t.state = 'active';
+
+-- name: ListActiveTasksOfProject :many
+SELECT id FROM tasks WHERE project_id = @project_id AND state = 'active';

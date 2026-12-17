@@ -10,6 +10,7 @@ import (
 	"log/slog"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -26,11 +27,14 @@ const maxImportBytes = 262144
 type Handlers struct {
 	pool   *pgxpool.Pool
 	logger *slog.Logger
-	schema *openapi3.SchemaRef
+	// onReplaced runs after a replace committed. The task domain moves tasks
+	// on a removed step to needs attention. It may be nil.
+	onReplaced func(ctx context.Context, workflowID uuid.UUID) error
+	schema     *openapi3.SchemaRef
 }
 
 // NewHandlers returns the handlers on a pool.
-func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger) (*Handlers, error) {
+func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger, onReplaced func(context.Context, uuid.UUID) error) (*Handlers, error) {
 	spec, err := gen.GetSpec()
 	if err != nil {
 		return nil, fmt.Errorf("load the contract: %w", err)
@@ -39,7 +43,7 @@ func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger) (*Handlers, error) {
 	if schema == nil {
 		return nil, fmt.Errorf("the contract has no schema WorkflowWrite")
 	}
-	return &Handlers{pool: pool, logger: logger, schema: schema}, nil
+	return &Handlers{pool: pool, logger: logger, onReplaced: onReplaced, schema: schema}, nil
 }
 
 func toAPI(w sqlcgen.Workflow) (gen.Workflow, error) {
@@ -169,13 +173,17 @@ func (h *Handlers) ReplaceWorkflow(ctx context.Context, req gen.ReplaceWorkflowR
 		if err != nil {
 			return fmt.Errorf("update workflow: %w", err)
 		}
-		// A task that stands on a step whose key is gone needs attention with
-		// the reason step_missing. The task domain hooks in here: the step
-		// after this one routes it through its one transition function.
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	// A task that stands on a step whose key is gone needs attention with the
+	// reason step_missing. The scheduler repeats this check on every tick.
+	if h.onReplaced != nil {
+		if err := h.onReplaced(ctx, req.WorkflowId); err != nil {
+			h.logger.ErrorContext(ctx, "check the steps of the tasks", "workflow_id", req.WorkflowId, "error", err)
+		}
 	}
 	w, err := toAPI(out)
 	if err != nil {

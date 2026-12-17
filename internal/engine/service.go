@@ -1,0 +1,459 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
+)
+
+// Notifier tells people about a new inbox item, for example by web push.
+type Notifier interface {
+	// InboxItem is called after the transaction that created the item.
+	InboxItem(ctx context.Context, taskID uuid.UUID)
+}
+
+// Options are the inputs of a Service.
+type Options struct {
+	Pool   *pgxpool.Pool
+	Bus    events.Bus
+	Hub    Hub
+	Notify Notifier
+	Logger *slog.Logger
+	// Now and NewID are injected for tests.
+	Now   func() time.Time
+	NewID func() uuid.UUID
+}
+
+// Service runs the transitions of tasks. Everything that changes a task goes
+// through Service.Do and Tx.Transition.
+type Service struct {
+	pool   *pgxpool.Pool
+	bus    events.Bus
+	hub    Hub
+	notify Notifier
+	logger *slog.Logger
+	now    func() time.Time
+	newID  func() uuid.UUID
+	wake   chan struct{}
+}
+
+// NewService returns a service. A missing hub, bus or notifier is replaced by
+// one that does nothing.
+func NewService(o Options) *Service {
+	s := &Service{
+		pool: o.Pool, bus: o.Bus, hub: o.Hub, notify: o.Notify, logger: o.Logger,
+		now: o.Now, newID: o.NewID, wake: make(chan struct{}, 1),
+	}
+	if s.bus == nil {
+		s.bus = events.Discard{}
+	}
+	if s.logger == nil {
+		s.logger = slog.Default()
+	}
+	if s.now == nil {
+		s.now = time.Now
+	}
+	if s.newID == nil {
+		s.newID = func() uuid.UUID {
+			id, err := uuid.NewV7()
+			if err != nil {
+				return uuid.New()
+			}
+			return id
+		}
+	}
+	return s
+}
+
+// Pool returns the database pool.
+func (s *Service) Pool() *pgxpool.Pool { return s.pool }
+
+// Bus returns the event bus.
+func (s *Service) Bus() events.Bus { return s.bus }
+
+// Now returns the time of the service.
+func (s *Service) Now() time.Time { return s.now() }
+
+// Wake asks the scheduler to look at the tasks now, without waiting for its tick.
+func (s *Service) Wake() {
+	select {
+	case s.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Tx is one transaction of the service. The effects that reach beyond the
+// database (events, frames to the hub, push) run after the commit.
+type Tx struct {
+	s     *Service
+	q     *sqlcgen.Queries
+	after []func(context.Context)
+}
+
+// Queries returns the queries of the transaction.
+func (t *Tx) Queries() *sqlcgen.Queries { return t.q }
+
+// Service returns the service of the transaction.
+func (t *Tx) Service() *Service { return t.s }
+
+// After queues work for after the commit. It does not run when the
+// transaction rolls back.
+func (t *Tx) After(f func(context.Context)) { t.after = append(t.after, f) }
+
+// Publish queues an event for after the commit.
+func (t *Tx) Publish(e events.Event) { t.After(func(context.Context) { t.s.bus.Publish(e) }) }
+
+// Do runs fn in one transaction and then the queued work.
+func (s *Service) Do(ctx context.Context, fn func(tx *Tx) error) error {
+	tx := &Tx{s: s}
+	err := db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+		tx.q = q
+		return fn(tx)
+	})
+	if err != nil {
+		return err
+	}
+	for _, f := range tx.after {
+		f(ctx)
+	}
+	return nil
+}
+
+// Apply runs one command on one task in its own transaction and returns the
+// task after it.
+func (s *Service) Apply(ctx context.Context, taskID uuid.UUID, cmd Command) (sqlcgen.Task, error) {
+	var out sqlcgen.Task
+	err := s.Do(ctx, func(tx *Tx) error {
+		change, err := tx.Transition(ctx, taskID, cmd)
+		if err != nil {
+			return err
+		}
+		out, err = tx.q.GetTask(ctx, change.Task.ID)
+		return err
+	})
+	return out, err
+}
+
+// Snapshot loads what the decision needs for a task and its workflow. The task
+// row is locked when lock is true.
+func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen.Task, Task, []gen.Step, error) {
+	var row sqlcgen.Task
+	var err error
+	if lock {
+		row, err = t.q.GetTaskForUpdate(ctx, taskID)
+	} else {
+		row, err = t.q.GetTask(ctx, taskID)
+	}
+	if db.IsNoRows(err) {
+		return row, Task{}, nil, problem.ErrNotFound
+	}
+	if err != nil {
+		return row, Task{}, nil, fmt.Errorf("load task: %w", err)
+	}
+	project, err := t.q.GetProject(ctx, row.ProjectID)
+	if err != nil {
+		return row, Task{}, nil, fmt.Errorf("load project: %w", err)
+	}
+	wf, err := t.q.GetWorkflow(ctx, project.WorkflowID)
+	if err != nil {
+		return row, Task{}, nil, fmt.Errorf("load workflow: %w", err)
+	}
+	steps, err := workflow.Load(wf.Document)
+	if err != nil {
+		return row, Task{}, nil, fmt.Errorf("load workflow %s: %w", wf.ID, err)
+	}
+
+	counters, err := t.q.ListCounters(ctx, taskID)
+	if err != nil {
+		return row, Task{}, nil, fmt.Errorf("load counters: %w", err)
+	}
+	snap := fromRow(row)
+	for _, c := range counters {
+		snap.Visits[c.StepKey] = int(c.Visits)
+		snap.Failures[c.StepKey] = int(c.Failures)
+	}
+	if req, err := t.q.GetOpenRequest(ctx, taskID); err == nil {
+		snap.OpenRequestID = &req.ID
+	} else if !db.IsNoRows(err) {
+		return row, Task{}, nil, fmt.Errorf("load request: %w", err)
+	}
+	if id, err := t.q.GetPendingCheckID(ctx, taskID); err == nil {
+		snap.PendingCheckID = &id
+	} else if !db.IsNoRows(err) {
+		return row, Task{}, nil, fmt.Errorf("load check: %w", err)
+	}
+	return row, snap, steps, nil
+}
+
+func fromRow(r sqlcgen.Task) Task {
+	t := Task{
+		ID: r.ID, ProjectID: r.ProjectID, Number: r.Number, Priority: r.Priority, CreatedBy: r.CreatedBy,
+		State: r.State, StepKey: r.StepKey, StepStatus: r.StepStatus, EntryStepKey: r.EntryStepKey,
+		StepEntered: r.StepEnteredAt, RunnerID: r.RunnerID, PullRequestURL: r.PullRequestUrl,
+		CurrentRunID: r.CurrentRunID, AttentionReason: r.AttentionReason, AttentionDetail: r.AttentionDetail,
+		AttentionAt: r.AttentionAt, DeferredState: r.DeferredState, DeferredStepStatus: r.DeferredStepStatus,
+		Visits: map[string]int{}, Failures: map[string]int{},
+	}
+	var q []gen.Question
+	if err := json.Unmarshal(r.KeptQuestions, &q); err == nil {
+		t.QuestionCount = len(q)
+	}
+	return t
+}
+
+// Transition applies a command to a task inside the transaction: it locks the
+// task, decides, saves and queues the effects.
+func (t *Tx) Transition(ctx context.Context, taskID uuid.UUID, cmd Command) (Change, error) {
+	row, snap, steps, err := t.Snapshot(ctx, taskID, true)
+	if err != nil {
+		return Change{}, err
+	}
+	return t.TransitionFrom(ctx, row, snap, steps, cmd)
+}
+
+// TransitionFrom is Transition for a caller that loaded the snapshot itself,
+// for example to change it first. The task must be locked.
+func (t *Tx) TransitionFrom(ctx context.Context, row sqlcgen.Task, snap Task, steps []gen.Step, cmd Command) (Change, error) {
+	if cmd.Now.IsZero() {
+		cmd.Now = t.s.now()
+	}
+	if cmd.NewID == nil {
+		cmd.NewID = t.s.newID
+	}
+	change, err := Decide(snap, steps, cmd)
+	if err != nil {
+		return Change{}, err
+	}
+	if err := t.save(ctx, row, change); err != nil {
+		return Change{}, err
+	}
+	t.publishChange(snap, change)
+	return change, nil
+}
+
+func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
+	task, fx := c.Task, c.Effects
+	kept := row.KeptQuestions
+	if fx.SetQuestions != nil {
+		raw, err := json.Marshal(*fx.SetQuestions)
+		if err != nil {
+			return fmt.Errorf("encode questions: %w", err)
+		}
+		kept = raw
+	}
+	if err := t.q.SaveTask(ctx, sqlcgen.SaveTaskParams{
+		ID: task.ID, State: task.State, StepKey: task.StepKey, StepStatus: task.StepStatus,
+		StepEnteredAt: task.StepEntered, PullRequestUrl: task.PullRequestURL,
+		AttentionReason: task.AttentionReason, AttentionDetail: task.AttentionDetail, AttentionAt: task.AttentionAt,
+		RunnerID: task.RunnerID, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
+		CurrentRunID: task.CurrentRunID, KeptQuestions: kept,
+	}); err != nil {
+		return fmt.Errorf("save task: %w", err)
+	}
+	if err := t.saveCounters(ctx, task); err != nil {
+		return err
+	}
+
+	if fx.CloseRequest != nil {
+		if err := t.q.CloseRequest(ctx, sqlcgen.CloseRequestParams{
+			ID: fx.CloseRequest.ID, Resolution: &fx.CloseRequest.Resolution, Outcome: fx.CloseRequest.Outcome,
+			UserID: fx.CloseRequest.UserID,
+		}); err != nil {
+			return fmt.Errorf("close request: %w", err)
+		}
+	}
+	if fx.CancelCheck != nil {
+		if err := t.q.CancelCheck(ctx, *fx.CancelCheck); err != nil {
+			return fmt.Errorf("cancel check: %w", err)
+		}
+	}
+	if fx.OpenRequest != nil {
+		if err := t.openRequest(ctx, task, fx.OpenRequest, kept); err != nil {
+			return err
+		}
+	}
+	if fx.OpenCheck != nil {
+		if err := t.q.InsertCheck(ctx, sqlcgen.InsertCheckParams{
+			ID: fx.OpenCheck.ID, TaskID: task.ID, RunnerID: fx.OpenCheck.RunnerID, StepKey: fx.OpenCheck.StepKey,
+			Action: fx.OpenCheck.Action, TimeoutSeconds: int32(fx.OpenCheck.TimeoutSeconds), //nolint:gosec // The schema limits the timeout to a week.
+		}); err != nil {
+			return fmt.Errorf("insert check: %w", err)
+		}
+		t.s.Wake()
+	}
+	if fx.EndSessions {
+		if err := t.q.EndSessionsOfTask(ctx, task.ID); err != nil {
+			return fmt.Errorf("end sessions: %w", err)
+		}
+	}
+	for _, c := range fx.Comments {
+		id, err := t.q.InsertComment(ctx, sqlcgen.InsertCommentParams{
+			TaskID: task.ID, Kind: c.Kind, UserID: c.UserID, StepKey: c.StepKey, StepName: c.StepName,
+			Outcome: c.Outcome, RunID: c.RunID, Body: c.Body,
+		})
+		if err != nil {
+			return fmt.Errorf("insert comment: %w", err)
+		}
+		pid, tid := task.ProjectID, task.ID
+		t.Publish(events.Event{Kind: events.KindComment, ID: id.ID, TaskID: &tid, ProjectID: &pid})
+	}
+	return t.hubEffects(ctx, task, fx)
+}
+
+func (t *Tx) saveCounters(ctx context.Context, task Task) error {
+	keys := make([]string, 0, len(task.Visits)+len(task.Failures))
+	seen := map[string]bool{}
+	for k := range task.Visits {
+		keys, seen[k] = append(keys, k), true
+	}
+	for k := range task.Failures {
+		if !seen[k] {
+			keys = append(keys, k)
+		}
+	}
+	visits := make([]int32, len(keys))
+	failures := make([]int32, len(keys))
+	for i, k := range keys {
+		visits[i], failures[i] = int32(task.Visits[k]), int32(task.Failures[k]) //nolint:gosec // The counts stay small.
+	}
+	if err := t.q.DeleteCountersExcept(ctx, sqlcgen.DeleteCountersExceptParams{TaskID: task.ID, StepKeys: keys}); err != nil {
+		return fmt.Errorf("delete counters: %w", err)
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	if err := t.q.UpsertCounters(ctx, sqlcgen.UpsertCountersParams{TaskID: task.ID, StepKeys: keys, Visits: visits, Failures: failures}); err != nil {
+		return fmt.Errorf("save counters: %w", err)
+	}
+	return nil
+}
+
+func (t *Tx) openRequest(ctx context.Context, task Task, r *RequestOpen, kept json.RawMessage) error {
+	if err := t.q.InsertRequest(ctx, sqlcgen.InsertRequestParams{
+		ID: r.ID, TaskID: task.ID, StepKey: r.StepKey, Kind: r.Kind, Instruction: r.Instruction, Outcomes: r.Outcomes,
+	}); err != nil {
+		return fmt.Errorf("insert request: %w", err)
+	}
+	if !r.WithQuestions {
+		return nil
+	}
+	var questions []gen.Question
+	if err := json.Unmarshal(kept, &questions); err != nil {
+		return fmt.Errorf("read kept questions: %w", err)
+	}
+	p := sqlcgen.InsertRequestQuestionsParams{RequestID: r.ID}
+	for i, q := range questions {
+		p.QuestionIds = append(p.QuestionIds, q.Id)
+		p.Positions = append(p.Positions, int32(i)) //nolint:gosec // At most 20 questions.
+		p.Titles = append(p.Titles, q.Title)
+		p.Bodies = append(p.Bodies, q.Body)
+		rec := ""
+		if q.Recommended != nil {
+			rec = *q.Recommended
+		}
+		p.Recommended = append(p.Recommended, rec)
+	}
+	if err := t.q.InsertRequestQuestions(ctx, p); err != nil {
+		return fmt.Errorf("insert request questions: %w", err)
+	}
+	return nil
+}
+
+// hubEffects queues the frames the effects need after the commit.
+func (t *Tx) hubEffects(ctx context.Context, task Task, fx Effects) error {
+	hub := t.s.hub
+	if hub == nil {
+		return nil
+	}
+	if fx.StopRun != nil {
+		run, err := t.q.GetRunRunner(ctx, *fx.StopRun)
+		if err == nil {
+			t.After(func(ctx context.Context) {
+				if err := hub.StopRun(ctx, run.RunnerID, run.RunID); err != nil {
+					t.s.logger.WarnContext(ctx, "stop run", "run_id", run.RunID, "error", err)
+				}
+			})
+		} else if !db.IsNoRows(err) {
+			return fmt.Errorf("find the runner of the run: %w", err)
+		}
+	}
+	if fx.CancelCheck != nil && task.RunnerID != nil {
+		id, runner := *fx.CancelCheck, *task.RunnerID
+		t.After(func(ctx context.Context) {
+			if err := hub.CancelCheck(ctx, runner, id); err != nil {
+				t.s.logger.WarnContext(ctx, "cancel check", "check_id", id, "error", err)
+			}
+		})
+	}
+	if fx.Cleanup != nil {
+		runner, id, number := *fx.Cleanup, task.ID, task.Number
+		t.After(func(ctx context.Context) {
+			if err := hub.Cleanup(ctx, runner, id, number); err != nil {
+				t.s.logger.WarnContext(ctx, "ask for cleanup", "task_id", id, "error", err)
+			}
+		})
+	}
+	return nil
+}
+
+// inInbox reports whether a task shows in the inbox.
+func inInbox(t Task) bool {
+	return t.State == StateNeedsAttention ||
+		(t.State == StateActive && t.StepStatus != nil && *t.StepStatus == StatusWaitingForPerson)
+}
+
+func (t *Tx) publishChange(before Task, c Change) {
+	pid, tid := c.Task.ProjectID, c.Task.ID
+	t.Publish(events.Event{Kind: events.KindTask, ID: tid, TaskID: &tid, ProjectID: &pid})
+	if inInbox(before) || inInbox(c.Task) {
+		t.Publish(events.Event{Kind: events.KindInbox, ID: tid, TaskID: &tid, ProjectID: &pid})
+	}
+	if c.Effects.Inbox && t.s.notify != nil {
+		t.After(func(ctx context.Context) { t.s.notify.InboxItem(ctx, tid) })
+	}
+	// A transition can free a slot or start a task: the scheduler looks again.
+	t.After(func(context.Context) { t.s.Wake() })
+}
+
+// CreateTask inserts a task and publishes it. The scheduler starts a task in new.
+func (s *Service) CreateTask(ctx context.Context, p sqlcgen.InsertTaskParams) (sqlcgen.Task, error) {
+	var out sqlcgen.Task
+	err := s.Do(ctx, func(tx *Tx) error {
+		var err error
+		out, err = tx.q.InsertTask(ctx, p)
+		if err != nil {
+			return fmt.Errorf("insert task: %w", err)
+		}
+		pid, tid := out.ProjectID, out.ID
+		tx.Publish(events.Event{Kind: events.KindTask, ID: tid, TaskID: &tid, ProjectID: &pid})
+		tx.After(func(context.Context) { s.Wake() })
+		return nil
+	})
+	return out, err
+}
+
+// TaskCreated publishes a new task and wakes the scheduler after the commit.
+func (t *Tx) TaskCreated(row sqlcgen.Task) {
+	t.TaskChanged(row)
+	t.After(func(context.Context) { t.s.Wake() })
+}
+
+// TaskChanged publishes a task after the commit.
+func (t *Tx) TaskChanged(row sqlcgen.Task) {
+	pid, tid := row.ProjectID, row.ID
+	t.Publish(events.Event{Kind: events.KindTask, ID: tid, TaskID: &tid, ProjectID: &pid})
+}

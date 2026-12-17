@@ -14,6 +14,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 )
 
 const (
@@ -56,6 +57,12 @@ type Options struct {
 	// the client, for the limit of the login routes. Empty uses the address
 	// of the connection.
 	ClientIPHeader string
+	// Events serves the stream of events at /api/v1/events. Without a bus the
+	// route is not mounted.
+	Events events.Bus
+	// EventsKeepAlive is how often the stream sends a comment line. The
+	// default is 20 seconds.
+	EventsKeepAlive time.Duration
 	// BodyReadTimeout is how long a non-streaming request has to send its
 	// body. The default is 30 seconds.
 	BodyReadTimeout time.Duration
@@ -111,11 +118,20 @@ func New(opts Options) (http.Handler, error) {
 		// Attached to every operation: it runs for exactly the requests this router serves.
 		Middlewares: []gen.MiddlewareFunc{gen.MiddlewareFunc(validate)},
 	})
-	// Websocket and event stream operations are mounted here by hand in later steps.
+	// The event stream is mounted here by hand. The websocket operations follow
+	// in later steps.
 	// A stream or websocket handler must select on ShuttingDown(ctx) and end when
 	// it fires, or the shutdown waits for it until the deadline. An exemption for
 	// such a route, like the Origin rule of the runner connection, must go by the
 	// matched pattern (r.Pattern), not by the decoded path of the request.
+
+	if opts.Events != nil {
+		keepAlive := opts.EventsKeepAlive
+		if keepAlive <= 0 {
+			keepAlive = defaultKeepAlive
+		}
+		mux.Handle(patternEvents, eventsHandler(opts.Events, keepAlive))
+	}
 
 	router := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, pattern := mux.Handler(r)

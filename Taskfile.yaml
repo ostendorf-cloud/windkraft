@@ -2,8 +2,8 @@
 version: "3"
 
 vars:
-  # The Compose command. Override it from the environment, for example COMPOSE="podman compose".
-  COMPOSE: '{{.COMPOSE | default "docker compose"}}'
+  # The Compose command. Override it from the environment, for example COMPOSE="docker compose".
+  COMPOSE: '{{.COMPOSE | default "podman compose"}}'
   # Built into the binary and shown by `server version` and in the start log line.
   VERSION: '{{.VERSION | default "dev"}}'
   REVISION:
