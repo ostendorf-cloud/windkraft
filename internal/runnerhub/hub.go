@@ -395,9 +395,10 @@ func (h *Hub) isAcked(id uuid.UUID) bool {
 	return ok
 }
 
-// hasLiveRuns reports whether a runner has runs in state starting or running.
-func (h *Hub) hasLiveRuns(ctx context.Context, runnerID uuid.UUID) bool {
-	n, err := h.q.CountLiveRunsOfRunner(ctx, runnerID)
+// hasLiveWork reports whether a runner has runs in state starting or running
+// or checks that wait for its answer.
+func (h *Hub) hasLiveWork(ctx context.Context, runnerID uuid.UUID) bool {
+	n, err := h.q.CountLiveWorkOfRunner(ctx, runnerID)
 	return err != nil || n > 0 // On a fault the runner may connect.
 }
 

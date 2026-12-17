@@ -38,6 +38,8 @@ type outFrame struct {
 type owned struct {
 	taskID  uuid.UUID
 	checked time.Time
+	// done is set when the engine took the finished frame of the run.
+	done bool
 }
 
 // conn is the connection of one runner. The handler goroutine reads. One
@@ -93,9 +95,9 @@ func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
 		return // Accept has answered.
 	}
 	ws.SetReadLimit(wire.MaxTextFrame)
-	if !id.Enabled && !h.hasLiveRuns(r.Context(), id.ID) {
-		// A disabled runner takes no new work. One that still has runs may stay
-		// to report them.
+	if !id.Enabled && !h.hasLiveWork(r.Context(), id.ID) {
+		// A disabled runner takes no new work. One that still has runs or checks
+		// may stay to report them.
 		_ = ws.Close(websocket.StatusCode(wire.CloseDisabled), "the runner is disabled")
 		return
 	}
@@ -236,11 +238,11 @@ func (c *conn) serve(ctx context.Context) {
 		}
 	}()
 
-	if !c.connect(hello) {
+	if !c.connect(ctx, hello) {
 		return
 	}
 	c.watchdog(h.timeout)
-	c.readLoop()
+	c.readLoop(ctx)
 }
 
 // readHello reads the first frame. A failure closes the connection. The
@@ -318,6 +320,7 @@ type runInfo struct {
 	taskID uuid.UUID
 	state  string
 	size   int64
+	done   bool
 }
 
 // own looks up a run and returns it when it belongs to this runner. It returns
@@ -333,8 +336,9 @@ func (c *conn) own(runID uuid.UUID) (*runInfo, error) {
 	if row.RunnerID != c.runnerID {
 		return nil, nil //nolint:nilnil // Not this runner's run.
 	}
-	c.runs[runID] = owned{taskID: row.TaskID, checked: c.h.clock.Now()}
-	return &runInfo{taskID: row.TaskID, state: row.State, size: row.RecordingSize}, nil
+	done := row.FinishedReceivedAt != nil
+	c.runs[runID] = owned{taskID: row.TaskID, checked: c.h.clock.Now(), done: done}
+	return &runInfo{taskID: row.TaskID, state: row.State, size: row.RecordingSize, done: done}, nil
 }
 
 // ownedRun returns what the connection knows about a run of its runner, looking
@@ -357,7 +361,7 @@ func (c *conn) ownedRun(runID uuid.UUID) (*owned, error) {
 // The lock of the runner keeps "arrived" and "left" in the order they happened:
 // the engine never hears about the end of an older connection after the start
 // of a newer one.
-func (c *conn) connect(hello helloContent) bool {
+func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 	h := c.h
 	lock := h.runnerLock(c.runnerID)
 	lock.Lock()
@@ -390,9 +394,12 @@ func (c *conn) connect(hello helloContent) bool {
 			eh.FinishedRuns = append(eh.FinishedRuns, r.RunID)
 		}
 	}
-	rec, err := h.reports.RunnerConnected(c.ctx, c.runnerID, eh)
+	// A call that hangs must not block the next connection of this runner.
+	cctx, cancelConnect := context.WithTimeout(ctx, h.frameTimeout)
+	defer cancelConnect()
+	rec, err := h.reports.RunnerConnected(cctx, c.runnerID, eh)
 	if err != nil {
-		h.log.ErrorContext(c.ctx, "the engine could not take the hello", "runner_id", c.runnerID, "error", err)
+		h.log.ErrorContext(ctx, "the engine could not take the hello", "runner_id", c.runnerID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}
@@ -443,7 +450,7 @@ func (c *conn) unregister(ctx context.Context) {
 	h.publish(events.KindRunner, c.runnerID, nil)
 }
 
-func (c *conn) readLoop() {
+func (c *conn) readLoop(ctx context.Context) {
 	for {
 		typ, data, err := c.readFrame()
 		if err != nil {
@@ -452,8 +459,10 @@ func (c *conn) readLoop() {
 		// While the frame is handled the runner is not silent, the engine is slow.
 		c.disarm()
 		var cancel context.CancelFunc
-		c.hctx, cancel = context.WithTimeout(c.ctx, c.h.frameTimeout)
-		ok := c.handle(typ, data)
+		var fctx context.Context
+		fctx, cancel = context.WithTimeout(ctx, c.h.frameTimeout)
+		c.hctx = fctx
+		ok := c.handle(fctx, typ, data)
 		cancel()
 		c.hctx = c.ctx
 		if !ok {
@@ -467,7 +476,7 @@ func (c *conn) readLoop() {
 }
 
 // handle takes one frame. It returns false when the connection ended.
-func (c *conn) handle(typ websocket.MessageType, data []byte) bool {
+func (c *conn) handle(ctx context.Context, typ websocket.MessageType, data []byte) bool {
 	if typ == websocket.MessageBinary {
 		return c.onOutput(data)
 	}
@@ -477,11 +486,11 @@ func (c *conn) handle(typ websocket.MessageType, data []byte) bool {
 		c.closeNow(websocket.StatusProtocolError, "the frame is not valid")
 		return false
 	}
-	return c.onFrame(frame)
+	return c.onFrame(ctx, frame)
 }
 
 // onFrame handles a JSON frame. It returns false when the connection ended.
-func (c *conn) onFrame(frame any) bool {
+func (c *conn) onFrame(ctx context.Context, frame any) bool {
 	h := c.h
 	switch f := frame.(type) {
 	case nil:
@@ -493,15 +502,15 @@ func (c *conn) onFrame(frame any) bool {
 	case *wire.Started:
 		return c.onStarted(f)
 	case *wire.Finished:
-		return c.onFinished(f)
+		return c.onFinished(ctx, f)
 	case *wire.CheckFinished:
 		return c.onCheckFinished(f)
 	case *wire.CleanupFinished:
 		if f.TaskID == uuid.Nil {
 			return true
 		}
-		if err := h.reports.CleanupFinished(c.hctx, c.runnerID, f.TaskID); err != nil {
-			h.log.ErrorContext(c.hctx, "the engine could not take a cleanup", "runner_id", c.runnerID, "error", err)
+		if err := h.reports.CleanupFinished(ctx, c.runnerID, f.TaskID); err != nil {
+			h.log.ErrorContext(ctx, "the engine could not take a cleanup", "runner_id", c.runnerID, "error", err)
 			c.fail(websocket.StatusInternalError, "the server failed")
 			return false
 		}
@@ -561,8 +570,8 @@ func (c *conn) onOutput(frame []byte) bool {
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}
-	if o == nil || h.isAcked(runID) {
-		return true // Not this runner's, or finished and acknowledged already.
+	if o == nil || o.done || h.isAcked(runID) {
+		return true // Not this runner's, or the engine took its finished frame already.
 	}
 	size, err := h.store.Append(runID, 0, offset, data)
 	switch {
@@ -632,7 +641,7 @@ func (c *conn) ack(runID uuid.UUID) {
 	_ = c.sendJSON(wire.FinishedAck{Type: wire.TypeFinishedAck, RunID: runID})
 }
 
-func (c *conn) onFinished(f *wire.Finished) bool {
+func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 	h := c.h
 	if !normalizeFinished(f) {
 		return true // Names no run: nothing to answer.
@@ -645,9 +654,18 @@ func (c *conn) onFinished(f *wire.Finished) bool {
 	if info == nil {
 		// The server does not know the run, or it is another runner's. A run no
 		// one knows is acknowledged, so the runner stops sending it.
-		if _, err := h.q.GetRunOwner(c.hctx, f.RunID); db.IsNoRows(err) {
+		if _, err := h.q.GetRunOwner(ctx, f.RunID); db.IsNoRows(err) {
 			c.ack(f.RunID)
 		}
+		return true
+	}
+
+	// A run the hub acknowledged, or whose finished frame the engine took
+	// before this process started, is acknowledged again at once: its output is
+	// complete, and a recording above the cap would never match the size.
+	if info.done || h.isAcked(f.RunID) {
+		h.markAcked(f.RunID)
+		c.ack(f.RunID)
 		return true
 	}
 
@@ -662,20 +680,27 @@ func (c *conn) onFinished(f *wire.Finished) bool {
 		c.closeNow(websocket.StatusCode(wire.CloseResendOutput), "output is missing, send it again")
 		return false
 	}
-	c.flush(c.hctx, f.RunID, received, h.clock.Now())
+	c.flush(ctx, f.RunID, received, h.clock.Now())
 
-	err = h.reports.RunFinished(c.hctx, f.RunID, engine.RunFinished{
+	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{
 		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped,
 		UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
 	})
 	if err != nil {
 		// No acknowledgement: the runner keeps the frame and sends it after it reconnects.
-		h.log.ErrorContext(c.hctx, "the engine could not take a finished run", "run_id", f.RunID, "error", err)
+		h.log.ErrorContext(ctx, "the engine could not take a finished run", "run_id", f.RunID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}
+	if err := h.q.MarkRunFinishedReceived(context.WithoutCancel(ctx), sqlcgen.MarkRunFinishedReceivedParams{ID: f.RunID, Now: h.clock.Now()}); err != nil {
+		h.log.WarnContext(ctx, "marking the finished frame as received failed", "run_id", f.RunID, "error", err)
+	}
 	h.store.End(f.RunID)
 	h.markAcked(f.RunID)
+	if o, ok := c.runs[f.RunID]; ok {
+		o.done = true
+		c.runs[f.RunID] = o
+	}
 	c.ack(f.RunID)
 	return true
 }
