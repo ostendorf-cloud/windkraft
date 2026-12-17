@@ -116,7 +116,11 @@
     "docs": "Dokumentation",
     "security": "Sicherheitsmodell",
     "github": "GitHub",
-    "licenceLink": "Lizenz"
+    "licenceLink": "Lizenz",
+    "legalLabel": "Rechtliches",
+    "imprint": "Impressum",
+    "privacy": "Datenschutz",
+    "newTab": "(öffnet in einem neuen Tab)"
   },
   "error": {
     "title": "Diese Seite gibt es nicht",

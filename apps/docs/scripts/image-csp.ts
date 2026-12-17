@@ -51,6 +51,18 @@ try {
       problems.push(`${path}: the policy has no script hashes`)
   }
 
+  // The links to the imprint and the privacy policy come from the settings of the running image.
+  // The client plugin sets them after the page has loaded, and the footer shows them.
+  await page.goto(new URL('/guides/run-a-runner', siteUrl).href, { waitUntil: 'networkidle' })
+  for (const href of [process.env.IMPRINT_URL, process.env.PRIVACY_URL]) {
+    if (!href) continue
+    await page
+      .locator(`footer a[href="${href}"]`)
+      .first()
+      .waitFor({ timeout: 10_000 })
+      .catch(() => problems.push(`the footer has no link to ${href}`))
+  }
+
   // The search runs SQLite as WebAssembly in the page. It has to find a page.
   await page.goto(new URL('/guides/run-a-runner', siteUrl).href, { waitUntil: 'networkidle' })
   await page.keyboard.press('Control+k')
