@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package auth
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// ErrReturnTo says the return_to of a sign-in is not a path of the web app.
+var ErrReturnTo = errors.New("return_to is not a path of the web app")
+
+// MaxReturnTo is the longest return_to the contract allows.
+const MaxReturnTo = 512
+
+// CleanReturnTo checks a return_to and returns it. An empty value means the
+// root of the web app. A valid value is a path: it starts with one slash and
+// holds no backslash, no control character and no second slash at the start,
+// so it can only ever name a place on the origin of the web app.
+func CleanReturnTo(v string) (string, error) {
+	if v == "" {
+		return "/", nil
+	}
+	if len(v) > MaxReturnTo || v[0] != '/' {
+		return "", ErrReturnTo
+	}
+	if len(v) > 1 && (v[1] == '/' || v[1] == '\\') {
+		return "", ErrReturnTo
+	}
+	for i := range len(v) {
+		if c := v[i]; c < 0x20 || c == 0x7f || c == '\\' || c >= 0x80 {
+			return "", ErrReturnTo
+		}
+	}
+	// Resolved against the origin the path must stay on the origin.
+	u, err := url.Parse("https://origin.invalid" + v)
+	if err != nil || u.Host != "origin.invalid" || u.User != nil {
+		return "", ErrReturnTo
+	}
+	return v, nil
+}
+
+// StartResult is the answer to the start of a sign-in.
+type StartResult struct {
+	// Location is the authorize URL of GitHub.
+	Location string
+	// Cookie binds the sign-in to the browser that started it.
+	Cookie *http.Cookie
+}
+
+// StartLogin begins a sign-in: it stores a state and a PKCE verifier and
+// returns the URL of GitHub. returnTo must have passed CleanReturnTo.
+func (s *Service) StartLogin(ctx context.Context, returnTo string) (StartResult, error) {
+	returnTo, err := CleanReturnTo(returnTo)
+	if err != nil {
+		return StartResult{}, err
+	}
+	state, err := s.randomToken()
+	if err != nil {
+		return StartResult{}, err
+	}
+	verifier, err := s.randomToken()
+	if err != nil {
+		return StartResult{}, err
+	}
+	if err := s.insertLoginAttempt(ctx, hashToken(state), verifier, returnTo, s.now()); err != nil {
+		return StartResult{}, fmt.Errorf("store the sign-in: %w", err)
+	}
+
+	challenge := sha256.Sum256([]byte(verifier))
+	u, err := url.Parse(s.cfg.GitHubAuthorizeURL)
+	if err != nil {
+		return StartResult{}, errors.New("the authorize URL is not valid")
+	}
+	q := u.Query()
+	q.Set("client_id", s.cfg.GitHubClientID)
+	q.Set("redirect_uri", s.cfg.CallbackURL())
+	q.Set("state", state)
+	q.Set("code_challenge", base64.RawURLEncoding.EncodeToString(challenge[:]))
+	q.Set("code_challenge_method", "S256")
+	u.RawQuery = q.Encode()
+
+	return StartResult{
+		Location: u.String(),
+		Cookie:   s.newCookie(s.cfg.LoginCookieName(), state, loginAttemptTTL),
+	}, nil
+}
+
+// FinishInput is what the callback of GitHub carries.
+type FinishInput struct {
+	Code          string
+	State         string
+	ProviderError string
+	// LoginCookie is the value of the cookie StartLogin set.
+	LoginCookie string
+	// SessionToken is the session the browser holds, or empty. It is replaced.
+	SessionToken string
+}
+
+// FinishResult tells the caller where to send the browser. The caller always
+// redirects to Location and sets the cookies.
+type FinishResult struct {
+	// Location is on the origin of the web app.
+	Location string
+	// Cookies are the cookies to set: the new session on success, and the
+	// removal of the login cookie always.
+	Cookies []*http.Cookie
+	// Code is empty on success, else one of the error codes of the redirect.
+	Code string
+	// Reason is a fixed text for the log, and Err the cause. Neither holds a secret.
+	Reason string
+	Err    error
+}
+
+// FinishLogin completes a sign-in. It never returns an error: every failure
+// is a redirect to the web app with an error code.
+func (s *Service) FinishLogin(ctx context.Context, in FinishInput) FinishResult {
+	res := FinishResult{Cookies: []*http.Cookie{s.clear(s.cfg.LoginCookieName())}}
+	fail := func(code, reason string, err error) FinishResult {
+		res.Location = s.origin + "/?error=" + code
+		res.Code, res.Reason, res.Err = code, reason, err
+		return res
+	}
+
+	// The state of the URL must be the one of the cookie: the sign-in ends in
+	// the browser that started it.
+	if in.State == "" || in.LoginCookie == "" || !equal([]byte(in.State), []byte(in.LoginCookie)) {
+		return fail(CodeUnauthenticated, "state does not match the browser", nil)
+	}
+	verifier, returnTo, expiresAt, err := s.consumeLoginAttempt(ctx, hashToken(in.State))
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return fail(CodeUnauthenticated, "state is unknown or used", nil)
+	case err != nil:
+		return fail(CodeInternal, "read the sign-in", err)
+	case !s.now().Before(expiresAt):
+		return fail(CodeUnauthenticated, "state expired", nil)
+	}
+	if in.ProviderError != "" {
+		return fail(CodeUnauthenticated, "github reported an error", nil)
+	}
+	if in.Code == "" {
+		return fail(CodeUnauthenticated, "no code", nil)
+	}
+
+	token, err := s.exchangeCode(ctx, in.Code, verifier)
+	switch {
+	case errors.Is(err, errRejected):
+		return fail(CodeUnauthenticated, "github rejected the code", nil)
+	case err != nil:
+		return fail(CodeInternal, "exchange the code", err)
+	}
+	gh, err := s.fetchUser(ctx, token)
+	if err != nil {
+		return fail(CodeInternal, "read the github user", err)
+	}
+	if !s.cfg.LoginAllowed(gh.Login) {
+		return fail(CodeLoginNotAllowed, "login is not on the list", nil)
+	}
+
+	sessionToken, err := s.randomToken()
+	if err != nil {
+		return fail(CodeInternal, "make a session token", err)
+	}
+	var oldHash []byte
+	if validToken(in.SessionToken) {
+		oldHash = hashToken(in.SessionToken)
+	}
+	if _, err := s.startSession(ctx, gh, hashToken(sessionToken), oldHash); err != nil {
+		return fail(CodeInternal, "store the session", err)
+	}
+	if clean, err := CleanReturnTo(returnTo); err == nil {
+		returnTo = clean
+	} else {
+		returnTo = "/"
+	}
+	res.Location = s.origin + returnTo
+	res.Cookies = append(res.Cookies, s.newCookie(s.cfg.SessionCookieName(), sessionToken, s.cfg.SessionLifetime))
+	return res
+}
