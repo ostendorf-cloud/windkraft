@@ -12,9 +12,9 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/static"
 )
 
-const (
-	originToken = "https://__wk_origin__.invalid"
-	baseToken   = "/__wk_base__"
+var (
+	originToken = static.ValueToken("origin")
+	baseToken   = static.BaseToken
 )
 
 func underPath(public, origin, base string) func(*static.Config) {
