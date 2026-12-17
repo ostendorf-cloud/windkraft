@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package runnerhub_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+// fakeAdapter starts the fake agent program of the runner tests.
+type fakeAdapter struct{ bin string }
+
+func (fakeAdapter) Type() gen.AgentType { return gen.Claude }
+func (fakeAdapter) Probe() error        { return nil }
+func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
+	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}}, nil
+}
+
+func (fakeAdapter) Startup(screen []byte) agent.Startup { return agent.Claude{}.Startup(screen) }
+
+func (fakeAdapter) DetectUsageLimit(tail []byte, now time.Time) agent.UsageLimit {
+	return agent.DetectUsageLimit(tail, now)
+}
+
+// buildFakeAgent builds the fake agent of the runner tests into a directory of the test.
+func buildFakeAgent(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("go.mod not found")
+		}
+		dir = parent
+	}
+	out := filepath.Join(t.TempDir(), "fakeagent")
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", out, "./internal/runner/testdata/fakeagent") //nolint:gosec // A fixed program of the tests.
+	cmd.Dir = dir
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build the fake agent: %v\n%s", err, b)
+	}
+	return out
+}
+
+// TestRealRunnerAgainstTheHub runs the runner of this repository with its
+// fake agent against the hub: the hello, a run with real terminal output, the
+// result, the acknowledgement and the hello of the reconnect.
+func TestRealRunnerAgainstTheHub(t *testing.T) {
+	e := newEnv(t)
+	testutil.GitRemote(t, "example", "shop")
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := runner.New(runner.Options{
+		ConnectURL: e.wsURL("/api/v1/runner/connect"), Token: config.Secret(e.token), Version: "0.0.1-test", Workspace: ws,
+		Adapters: []agent.Adapter{fakeAdapter{bin: buildFakeAgent(t)}},
+		Checker:  &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3}},
+		Settle:   400 * time.Millisecond, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
+		QuietLimit: 300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Logf("the runner ended with %v", err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Error("the runner did not stop")
+		}
+	})
+
+	hello := recvWithin(t, e.reports.hellos, 30*time.Second, "the hello of the runner")
+	if hello.Version != "0.0.1-test" || len(hello.AgentTypes) != 1 || hello.AgentTypes[0] != "claude" {
+		t.Fatalf("hello = %+v", hello)
+	}
+
+	s := e.seedRun(e.runnerID, "starting")
+	err = e.hub.StartRun(t.Context(), e.runnerID, engine.RunStart{
+		RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, StepKey: "implement",
+		RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", AgentType: "claude", Model: "sonnet",
+		Brief: "mode=ok\n", TimeoutSeconds: 60, Cols: 200, Rows: 50,
+	})
+	if err != nil {
+		t.Fatalf("StartRun: %v", err)
+	}
+	if got := recvWithin(t, e.reports.started, 30*time.Second, "RunStarted"); got != s.RunID {
+		t.Errorf("started = %v", got)
+	}
+	call := recvWithin(t, e.reports.finished, 60*time.Second, "RunFinished")
+	if call.RunID != s.RunID || call.Info.Result == nil || !strings.Contains(*call.Info.Result, "all good") || call.Info.OutputSize == 0 {
+		t.Fatalf("RunFinished = %+v", call)
+	}
+	recorded := e.recording(s.RunID, 0)
+	if int64(len(recorded)) != call.Info.OutputSize || !strings.Contains(string(recorded), "agent start mode=ok") {
+		t.Errorf("recording of %d bytes does not match the output size %d", len(recorded), call.Info.OutputSize)
+	}
+
+	// The runner got the acknowledgement: after a reconnect it lists the run
+	// as finished no more, and it does not send the frame again.
+	e.hub.Drop(e.runnerID)
+	again := recvWithin(t, e.reports.hellos, 30*time.Second, "the hello after the reconnect")
+	if len(again.FinishedRuns) != 0 || len(again.LiveRuns) != 0 {
+		t.Errorf("hello after the acknowledgement = %+v", again)
+	}
+	noRecv(t, e.reports.finished, "a second finished frame after the acknowledgement")
+}
+
+func recvWithin[T any](t *testing.T, ch <-chan T, d time.Duration, what string) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(d):
+		t.Fatalf("timed out waiting for %s", what)
+		panic("unreachable")
+	}
+}

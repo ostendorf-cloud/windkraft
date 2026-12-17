@@ -347,10 +347,10 @@ func isWebsocketUpgrade(r *http.Request) bool {
 
 // originMiddleware rejects a writing request and a websocket upgrade without
 // an allowed Origin. The runner connection is exempt: it has no cookie.
-func originMiddleware(origins []string) Middleware {
+func originMiddleware(origins []string, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if needsOrigin(r) && !slices.Contains(origins, strings.ToLower(r.Header.Get("Origin"))) {
+			if needsOrigin(r, route(r)) && !slices.Contains(origins, strings.ToLower(r.Header.Get("Origin"))) {
 				WriteProblem(w, r, ErrOriginNotAllowed)
 				return
 			}
@@ -359,12 +359,15 @@ func originMiddleware(origins []string) Middleware {
 	}
 }
 
-func needsOrigin(r *http.Request) bool {
+func needsOrigin(r *http.Request, pattern string) bool {
 	switch r.Method {
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 		return true
 	}
-	return isWebsocketUpgrade(r) && r.URL.Path != runnerConnectPath
+	// The runner connection is exempt, by its matched pattern. Where it is not
+	// mounted, the path stands in, like in the session check.
+	runnerConnection := pattern == patternRunnerConnect || (pattern == "unmatched" && r.URL.Path == runnerConnectPath)
+	return isWebsocketUpgrade(r) && !runnerConnection
 }
 
 // bodyLimitMiddleware limits the request body to MaxBodyBytes and gives a

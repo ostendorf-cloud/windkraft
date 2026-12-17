@@ -25,6 +25,8 @@ A secret can also come from a file: set `WINDKRAFT_<NAME>_FILE` to the path of a
 | `WINDKRAFT_GITHUB_USER_URL` | `https://api.github.com/user` | no | The user endpoint the server calls. |
 | `WINDKRAFT_CLIENT_IP_HEADER` | none | no | Name of a header a trusted proxy sets to the address of the client, for example `CF-Connecting-IP`. The rate limit of the login routes counts per client address. Without it the server uses the address of the connection, which behind a proxy is the proxy. If the header comes in several lines, the last line counts, and in it the last entry. Set it only when the server is reachable through that proxy alone, and the proxy sets the header itself: otherwise a client can choose its own address. Without the setting every client behind a proxy shares one bucket, so a flood from one address blocks the sign-in for all. |
 | `WINDKRAFT_INSECURE_COOKIES` | `false` | no | Local development only. Turns the `__Host-` prefix and the `Secure` flag of the cookies off, so they work over plain `http` (the cookies are then named `windkraft_session` and `windkraft_login-<id>`), and allows `http` URLs for the three GitHub endpoints when their host is a loopback address or a name without dots, such as a Compose service. It also keeps an `http` avatar URL. The server refuses to start unless every origin in `WINDKRAFT_ALLOWED_ORIGINS` and `WINDKRAFT_PUBLIC_API_URL` is a loopback address: `localhost`, `127.0.0.1` or `[::1]`. Never set it in production. |
+| `WINDKRAFT_DATA_DIR` | none | with runners | Directory the server writes terminal recordings to, one file per run under `recordings/`. The server creates it. Put it on a volume: recordings live there, not in the database. Keep at most 50 MiB per run: output beyond that is counted and dropped. |
+| `WINDKRAFT_RECORDING_RETENTION` | `720h` | no | How long a recording is kept after its last output, 30 days by default. A duration like `168h`, from `1h` to `87600h`. A job deletes older recordings every hour. |
 | `WINDKRAFT_SHUTDOWN_DRAIN_DELAY` | `0s` | no | How long the server waits between failing `/readyz` and closing the listener, up to `60s`. Set it to the time a load balancer needs to notice, for example `10s`. Running requests then get 25 seconds more to finish. |
 | `WINDKRAFT_LOG_LEVEL` | `info` | no | `debug`, `info`, `warn` or `error`. |
 
@@ -54,6 +56,7 @@ One binary, three commands.
 | Path | Port | Purpose |
 |---|---|---|
 | `/api/v1/...` | API | The API of the contract in `api/openapi.yaml`. |
+| `/api/v1/runner/connect` | API | The websocket a runner keeps. It needs no session and no `Origin`: the runner sends its token as `Authorization: Bearer <token>`. A token in the query string is refused. The server answers 429 after 10 failed token checks a minute from one client address. It closes the connection with code 4001 for a disabled runner, 4002 for a protocol it does not speak, 4003 when a newer connection of the same runner replaced it and 4004 when output is missing. |
 | `/healthz` | API | The process lives. No sign-in. |
 | `/readyz` | API | The database answers and the server is not shutting down. No sign-in. |
 | `/metrics` | metrics | Prometheus metrics. |

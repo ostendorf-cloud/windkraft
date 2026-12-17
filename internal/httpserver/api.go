@@ -13,6 +13,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/project"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
 	"github.com/ostendorf-cloud/windkraft/internal/settings"
 	"github.com/ostendorf-cloud/windkraft/internal/task"
@@ -25,6 +26,7 @@ type (
 	workflowHandlers     = workflow.Handlers
 	projectHandlers      = project.Handlers
 	runnerHandlers       = runners.Handlers
+	runHandlers          = runnerhub.Handlers
 	settingsHandlers     = settings.Handlers
 	taskHandlers         = task.Handlers
 )
@@ -37,6 +39,7 @@ type API struct {
 	*workflowHandlers
 	*projectHandlers
 	*runnerHandlers
+	*runHandlers
 	*settingsHandlers
 	*taskHandlers
 	Server
@@ -45,12 +48,17 @@ type API struct {
 var _ gen.StrictServerInterface = (*API)(nil)
 
 // NewAPI builds the handlers of every domain on a database pool.
-func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, svc *engine.Service) (*API, error) {
+//
+// The session and run operations need the recording store and the stop
+// function of the engine. Without them they answer 501 where they need them:
+// pass WithRunHandlers.
+func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, svc *engine.Service, opts ...APIOption) (*API, error) {
 	workflows, err := workflow.NewHandlers(pool, logger, svc.WorkflowReplaced)
 	if err != nil {
 		return nil, fmt.Errorf("build workflow handlers: %w", err)
 	}
-	return &API{
+	api := &API{
+		runHandlers:          runnerhub.NewHandlers(runnerhub.HandlerOptions{Pool: pool}),
 		agentProfileHandlers: agentprofile.NewHandlers(pool),
 		workflowHandlers:     workflows,
 		projectHandlers:      project.NewHandlers(pool, logger, svc.ProjectSwitched),
@@ -58,5 +66,18 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		settingsHandlers:     settings.NewHandlers(pool),
 		taskHandlers:         task.NewHandlers(svc),
 		Server:               Server{Auth: authService},
-	}, nil
+	}
+	for _, o := range opts {
+		o(api)
+	}
+	return api, nil
+}
+
+// APIOption changes the API NewAPI builds.
+type APIOption func(*API)
+
+// WithRunHandlers replaces the handlers of sessions and runs, which the wiring
+// builds with the recording store and the engine.
+func WithRunHandlers(h *runnerhub.Handlers) APIOption {
+	return func(a *API) { a.runHandlers = h }
 }

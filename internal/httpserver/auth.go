@@ -6,9 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -53,8 +51,11 @@ type SessionAuthenticator interface {
 // check alone: when the route is mounted without one, every request to it is
 // answered 401.
 type RunnerAuthenticator interface {
-	// AuthenticateRunner returns auth.ErrUnauthenticated for a token that is not valid.
-	AuthenticateRunner(r *http.Request) error
+	// AuthenticateRunner returns auth.ErrUnauthenticated for a token that is not
+	// valid, a problem to be answered as it is, or any other error for a fault
+	// of the server. It returns the request to hand on, which may carry what it
+	// found in its context.
+	AuthenticateRunner(r *http.Request) (*http.Request, error)
 }
 
 // exemptFromSession lists the routes that need no session. Everything else
@@ -70,7 +71,11 @@ func protected(pattern, path string) bool {
 	if pattern == "unmatched" {
 		return strings.HasPrefix(path, apiBasePath+"/")
 	}
-	_, p, _ := strings.Cut(pattern, " ")
+	// A pattern without a method is the path itself: it counts as protected.
+	p := pattern
+	if _, rest, ok := strings.Cut(pattern, " "); ok {
+		p = rest
+	}
 	return strings.HasPrefix(p, apiBasePath+"/")
 }
 
@@ -94,8 +99,20 @@ func sessionMiddleware(sessions SessionAuthenticator, runner RunnerAuthenticator
 			if pattern == patternRunnerConnect || (pattern == "unmatched" && r.URL.Path == runnerConnectPath) {
 				switch {
 				case runner != nil:
-					if err := runner.AuthenticateRunner(r); err != nil {
+					next2, err := runner.AuthenticateRunner(r)
+					var pe *Error
+					switch {
+					case err == nil:
+						r = next2
+					case errors.As(err, &pe):
+						// A problem of its own, like the rate limit, is answered as it is.
+						WriteProblem(w, r, err)
+						return
+					case errors.Is(err, auth.ErrUnauthenticated):
 						WriteProblem(w, r, ErrUnauthenticated.WithCause(err))
+						return
+					default:
+						WriteProblem(w, r, ErrInternal.WithCause(err))
 						return
 					}
 				case pattern == patternRunnerConnect:
@@ -144,40 +161,7 @@ func rateLimitMiddleware(l *auth.Limiter, ipHeader string, route func(*http.Requ
 	}
 }
 
-// clientKey names the client of a request. An IPv6 address counts by its /64
-// network, because one host owns a whole network of them. The header of a
-// trusted proxy wins when it is configured and holds an address: the last
-// line and its last entry count, which is the one the proxy added. The header
-// is only safe when the server is reachable through that proxy alone.
-func clientKey(r *http.Request, header string) string {
-	if values := r.Header.Values(header); header != "" && len(values) > 0 {
-		v := values[len(values)-1]
-		if i := strings.LastIndex(v, ","); i >= 0 {
-			v = v[i+1:]
-		}
-		if addr, err := netip.ParseAddr(strings.TrimSpace(v)); err == nil {
-			return networkOf(addr)
-		}
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if addr, err := netip.ParseAddr(host); err == nil {
-		return networkOf(addr)
-	}
-	return host
-}
-
-func networkOf(addr netip.Addr) string {
-	addr = addr.Unmap()
-	if addr.Is6() {
-		if p, err := addr.Prefix(64); err == nil {
-			return p.String()
-		}
-	}
-	return addr.String()
-}
+func clientKey(r *http.Request, header string) string { return auth.ClientKey(r, header) }
 
 // withRequest hands the request to the operations, which the generated
 // interface does not.

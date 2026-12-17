@@ -1,0 +1,576 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package runnerhub_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
+	"github.com/ostendorf-cloud/windkraft/internal/token"
+)
+
+func TestMain(m *testing.M) { os.Exit(dbtest.Run(m)) }
+
+const (
+	webOrigin     = "https://app.example.com"
+	apiHost       = "api.example.com"
+	sessionCookie = "ok-session"
+	wait          = 10 * time.Second
+)
+
+// fakeClock is the time of the hub in a test.
+type fakeClock struct {
+	mu     sync.Mutex
+	now    time.Time
+	next   int
+	timers map[int]*fakeTimer
+}
+
+type fakeTimer struct {
+	at time.Time
+	fn func()
+}
+
+func newFakeClock() *fakeClock {
+	return &fakeClock{now: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC), timers: map[int]*fakeTimer{}}
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) AfterFunc(d time.Duration, f func()) func() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.next++
+	id := c.next
+	c.timers[id] = &fakeTimer{at: c.now.Add(d), fn: f}
+	return func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		_, ok := c.timers[id]
+		delete(c.timers, id)
+		return ok
+	}
+}
+
+// Advance moves the time and runs the timers that are due.
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	c.now = c.now.Add(d)
+	var due []func()
+	for id, t := range c.timers {
+		if !t.at.After(c.now) {
+			due = append(due, t.fn)
+			delete(c.timers, id)
+		}
+	}
+	c.mu.Unlock()
+	for _, f := range due {
+		f()
+	}
+}
+
+// finishedCall is a call of Reports.RunFinished.
+type finishedCall struct {
+	RunID uuid.UUID
+	Info  engine.RunFinished
+}
+
+type checkCall struct {
+	CheckID         uuid.UUID
+	Outcome, Detail string
+}
+
+type cleanupCall struct{ RunnerID, TaskID uuid.UUID }
+
+// fakeReports is the engine side in a test.
+type fakeReports struct {
+	mu        sync.Mutex
+	finishErr error
+	reconcile engine.Reconcile
+
+	// disconnectGate, when set, blocks RunnerDisconnected until it is closed.
+	disconnectGate chan struct{}
+	// finishGate, when set, blocks RunFinished until it is closed.
+	finishGate chan struct{}
+	order      []string
+
+	hellos          chan engine.Hello
+	disconnected    chan uuid.UUID
+	started         chan uuid.UUID
+	finished        chan finishedCall
+	checksFinished  chan checkCall
+	cleanupFinished chan cleanupCall
+}
+
+func newFakeReports() *fakeReports {
+	return &fakeReports{
+		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64),
+		finished: make(chan finishedCall, 64), checksFinished: make(chan checkCall, 64), cleanupFinished: make(chan cleanupCall, 64),
+	}
+}
+
+func (f *fakeReports) setFinishErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.finishErr = err
+}
+
+func (f *fakeReports) setReconcile(r engine.Reconcile) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reconcile = r
+}
+
+func (f *fakeReports) RunnerConnected(_ context.Context, _ uuid.UUID, h engine.Hello) (engine.Reconcile, error) {
+	f.mu.Lock()
+	f.order = append(f.order, "connected "+h.Version)
+	r := f.reconcile
+	f.mu.Unlock()
+	f.hellos <- h
+	return r, nil
+}
+
+func (f *fakeReports) RunnerDisconnected(_ context.Context, id uuid.UUID) {
+	f.mu.Lock()
+	f.order = append(f.order, "disconnected")
+	gate := f.disconnectGate
+	f.mu.Unlock()
+	f.disconnected <- id
+	if gate != nil {
+		<-gate
+	}
+}
+
+func (f *fakeReports) orderNow() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.order...)
+}
+
+func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID) error {
+	f.started <- id
+	return nil
+}
+
+func (f *fakeReports) RunFinished(_ context.Context, id uuid.UUID, r engine.RunFinished) error {
+	f.finished <- finishedCall{id, r}
+	f.mu.Lock()
+	gate := f.finishGate
+	f.mu.Unlock()
+	if gate != nil {
+		<-gate
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.finishErr
+}
+
+func (f *fakeReports) CheckFinished(_ context.Context, id uuid.UUID, outcome, detail string) error {
+	f.checksFinished <- checkCall{id, outcome, detail}
+	return nil
+}
+
+func (f *fakeReports) CleanupFinished(_ context.Context, runnerID, taskID uuid.UUID) error {
+	f.cleanupFinished <- cleanupCall{runnerID, taskID}
+	return nil
+}
+
+// recordBus keeps the events.
+type recordBus struct {
+	mu     sync.Mutex
+	events []events.Event
+}
+
+func (b *recordBus) Publish(e events.Event) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.events = append(b.events, e)
+}
+
+func (b *recordBus) Subscribe(ctx context.Context) <-chan events.Event {
+	return events.Discard{}.Subscribe(ctx)
+}
+
+func (b *recordBus) count(kind events.Kind, id uuid.UUID) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := 0
+	for _, e := range b.events {
+		if e.Kind == kind && e.ID == id {
+			n++
+		}
+	}
+	return n
+}
+
+type fakeStopper struct {
+	mu    sync.Mutex
+	calls []uuid.UUID
+	err   error
+}
+
+func (s *fakeStopper) StopRunByUser(_ context.Context, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, id)
+	return s.err
+}
+
+// sessionAuth accepts one cookie.
+type sessionAuth struct{}
+
+func (sessionAuth) Authenticate(_ context.Context, tok string) (auth.User, uuid.UUID, error) {
+	if tok != sessionCookie {
+		return auth.User{}, uuid.Nil, auth.ErrUnauthenticated
+	}
+	return auth.User{Login: "tester"}, uuid.Nil, nil
+}
+
+func (sessionAuth) SessionCookieName() string { return "__Host-session" }
+
+// env is a server with the hub, the handlers and a real PostgreSQL.
+type env struct {
+	t       *testing.T
+	pool    *pgxpool.Pool
+	hub     *runnerhub.Hub
+	store   *runnerhub.Store
+	reports *fakeReports
+	bus     *recordBus
+	clock   *fakeClock
+	stopper *fakeStopper
+	srv     *httptest.Server
+	logs    *syncBuffer
+	// failedAuth is the limiter of the failed token checks.
+	runnerID uuid.UUID
+	token    string
+	// shutdown ends the connections when it is closed.
+	shutdown chan struct{}
+	// handled gets a value after the hub handled a frame of a runner.
+	handled chan uuid.UUID
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	store, err := runnerhub.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	e := &env{
+		t: t, pool: pool, store: store, reports: newFakeReports(), bus: &recordBus{},
+		clock: newFakeClock(), stopper: &fakeStopper{}, logs: &syncBuffer{}, shutdown: make(chan struct{}),
+	}
+	logger := slog.New(slog.NewJSONHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	e.handled = make(chan uuid.UUID, 256)
+	e.hub, err = runnerhub.New(runnerhub.Options{
+		Pool: pool, Reports: e.reports, Store: store, Bus: e.bus, Logger: logger, Clock: e.clock, Shutdown: e.shutdown,
+		FrameHandled: func(id uuid.UUID) {
+			select {
+			case e.handled <- id:
+			default:
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("runnerhub.New: %v", err)
+	}
+	handlers := runnerhub.NewHandlers(runnerhub.HandlerOptions{
+		Pool: pool, Store: store, Stopper: e.stopper, AllowedOrigins: []string{webOrigin}, Shutdown: e.shutdown,
+	})
+	svc := engine.NewService(engine.Options{Pool: pool, Bus: e.bus, Logger: logger})
+	api, err := httpserver.NewAPI(pool, nil, logger, svc, httpserver.WithRunHandlers(handlers))
+	if err != nil {
+		t.Fatalf("NewAPI: %v", err)
+	}
+	h, err := httpserver.New(httpserver.Options{
+		Logger: logger, Metrics: httpserver.NewMetrics(), Database: pool,
+		AllowedOrigins: []string{webOrigin}, AllowedHosts: []string{"127.0.0.1", apiHost},
+		API: api, Sessions: sessionAuth{}, RunnerAuth: e.hub,
+		Routes: []httpserver.Route{
+			{Pattern: "GET /api/v1/runner/connect", Handler: e.hub.ServeConnect()},
+			{Pattern: "GET /api/v1/runs/{run_id}/terminal", Handler: handlers.ServeTerminal()},
+		},
+	})
+	if err != nil {
+		t.Fatalf("httpserver.New: %v", err)
+	}
+	e.srv = httptest.NewServer(h)
+	t.Cleanup(e.srv.Close)
+	e.runnerID, e.token = e.addRunner("r1", true)
+	return e
+}
+
+// append writes bytes to the store as the hub does.
+func (e *env) append(run uuid.UUID, offset int64, data []byte) {
+	e.t.Helper()
+	if _, err := e.store.Append(run, 0, offset, data); err != nil {
+		e.t.Fatalf("Append: %v", err)
+	}
+}
+
+// recording reads the stored bytes of a run from an offset.
+func (e *env) recording(run uuid.UUID, offset int64) []byte {
+	e.t.Helper()
+	rd, _, err := e.store.Reader(run, offset)
+	if err != nil {
+		e.t.Fatalf("Reader: %v", err)
+	}
+	defer func() { _ = rd.Close() }()
+	data, err := io.ReadAll(rd)
+	if err != nil {
+		e.t.Fatalf("read: %v", err)
+	}
+	return data
+}
+
+// waitSize waits until the store counted n bytes of a run.
+func (e *env) waitSize(run uuid.UUID, n int64) {
+	e.t.Helper()
+	deadline := time.Now().Add(wait)
+	for time.Now().Before(deadline) {
+		if got, err := e.store.Received(run, 0); err == nil && got >= n {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.t.Fatalf("the store did not reach %d bytes", n)
+}
+
+func (e *env) exec(sql string, args ...any) {
+	e.t.Helper()
+	if _, err := e.pool.Exec(e.t.Context(), sql, args...); err != nil {
+		e.t.Fatalf("exec %q: %v", sql, err)
+	}
+}
+
+func (e *env) queryID(sql string, args ...any) uuid.UUID {
+	e.t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(e.t.Context(), sql, args...).Scan(&id); err != nil {
+		e.t.Fatalf("query %q: %v", sql, err)
+	}
+	return id
+}
+
+func (e *env) addRunner(name string, enabled bool) (uuid.UUID, string) {
+	e.t.Helper()
+	tok, hash, err := token.Generate()
+	if err != nil {
+		e.t.Fatalf("token: %v", err)
+	}
+	id := e.queryID(`INSERT INTO runners (name, account, enabled, token_hash) VALUES ($1, 'acc', $2, $3) RETURNING id`, name, enabled, hash)
+	return id, tok
+}
+
+// seeded is a task with a session and a run on a runner.
+type seeded struct {
+	TaskID, SessionID, RunID uuid.UUID
+	Number                   int64
+}
+
+func (e *env) seedRun(runner uuid.UUID, state string) seeded {
+	e.t.Helper()
+	var s seeded
+	wf := e.queryID(`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{}]}') RETURNING id`)
+	project := e.queryID(`INSERT INTO projects (name, repository_url, workflow_id) VALUES ('p', 'https://github.com/o/r', $1) RETURNING id`, wf)
+	s.TaskID = e.queryID(`INSERT INTO tasks (project_id, title, state, created_by) VALUES ($1, 'A task', 'new', 'agent') RETURNING id`, project)
+	if err := e.pool.QueryRow(e.t.Context(), `SELECT number FROM tasks WHERE id = $1`, s.TaskID).Scan(&s.Number); err != nil {
+		e.t.Fatalf("number: %v", err)
+	}
+	s.SessionID = e.queryID(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
+		VALUES ($1, 'implement', 'Implement', $2, 'p', 'claude', 'm', '{}') RETURNING id`, s.TaskID, runner)
+	endedAt := "NULL"
+	if state != "starting" && state != "running" {
+		endedAt = "now()"
+	}
+	s.RunID = e.queryID(`INSERT INTO runs (session_id, attempt, state, ended_at) VALUES ($1, 1, $2, `+endedAt+`) RETURNING id`, s.SessionID, state)
+	return s
+}
+
+// client is a scripted runner on the websocket.
+type client struct {
+	t   *testing.T
+	ws  *websocket.Conn
+	ctx context.Context
+}
+
+func (e *env) wsURL(path string) string { return "ws" + e.srv.URL[len("http"):] + path }
+
+// dial opens the connection with a token. A failed upgrade returns the HTTP status.
+func (e *env) dial(tok string, header http.Header) (*client, int, error) {
+	e.t.Helper()
+	if header == nil {
+		header = http.Header{}
+	}
+	if tok != "" {
+		header.Set("Authorization", "Bearer "+tok)
+	}
+	ws, resp, err := websocket.Dial(e.t.Context(), e.wsURL("/api/v1/runner/connect"), &websocket.DialOptions{HTTPHeader: header})
+	status := 0
+	if resp != nil {
+		status = resp.StatusCode
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+	}
+	if err != nil {
+		return nil, status, err
+	}
+	ws.SetReadLimit(wire.MaxTextFrame)
+	e.t.Cleanup(func() { _ = ws.CloseNow() })
+	return &client{t: e.t, ws: ws, ctx: e.t.Context()}, status, nil
+}
+
+// connect dials with the token of the runner of the env and sends a hello.
+func (e *env) connect(hello wire.Hello) (*client, wire.Welcome) {
+	e.t.Helper()
+	c, _, err := e.dial(e.token, nil)
+	if err != nil {
+		e.t.Fatalf("dial: %v", err)
+	}
+	if hello.Type == "" {
+		hello.Type = wire.TypeHello
+	}
+	if hello.Protocol == 0 {
+		hello.Protocol = wire.Protocol
+	}
+	c.sendJSON(hello)
+	w := expect[*wire.Welcome](c)
+	return c, *w
+}
+
+func (c *client) sendJSON(v any) {
+	c.t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		c.t.Fatalf("marshal: %v", err)
+	}
+	if err := c.ws.Write(c.ctx, websocket.MessageText, data); err != nil {
+		c.t.Fatalf("write: %v", err)
+	}
+}
+
+func (c *client) sendOutput(run uuid.UUID, offset int64, data []byte) {
+	c.t.Helper()
+	frame, err := wire.EncodeOutput(run, offset, data)
+	if err != nil {
+		c.t.Fatalf("encode: %v", err)
+	}
+	if err := c.ws.Write(c.ctx, websocket.MessageBinary, frame); err != nil {
+		c.t.Fatalf("write: %v", err)
+	}
+}
+
+// next reads the next frame of the server.
+func (c *client) next() (any, error) {
+	ctx, cancel := context.WithTimeout(c.ctx, wait)
+	defer cancel()
+	_, data, err := c.ws.Read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return wire.Parse(data)
+}
+
+func expect[T any](c *client) T {
+	c.t.Helper()
+	f, err := c.next()
+	if err != nil {
+		c.t.Fatalf("read a frame: %v", err)
+	}
+	v, ok := f.(T)
+	if !ok {
+		var zero T
+		c.t.Fatalf("got frame %T, want %T", f, zero)
+	}
+	return v
+}
+
+// closeCode reads until the connection ends and returns its close code.
+func (c *client) closeCode() int {
+	c.t.Helper()
+	for {
+		ctx, cancel := context.WithTimeout(c.ctx, wait)
+		_, _, err := c.ws.Read(ctx)
+		cancel()
+		if err != nil {
+			code := websocket.CloseStatus(err)
+			if code == -1 {
+				c.t.Fatalf("the connection ended without a close code: %v", err)
+			}
+			return int(code)
+		}
+	}
+}
+
+func recv[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(wait):
+		t.Fatalf("timed out waiting for %s", what)
+		panic("unreachable")
+	}
+}
+
+// noRecv proves that nothing arrives for a short while.
+func noRecv[T any](t *testing.T, ch <-chan T, what string) {
+	t.Helper()
+	select {
+	case <-ch:
+		t.Fatalf("unexpected %s", what)
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+var errTest = errors.New("simulated failure")

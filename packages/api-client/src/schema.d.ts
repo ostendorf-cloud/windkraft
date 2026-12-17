@@ -727,8 +727,10 @@ export interface paths {
         /**
          * Read the terminal output of a run
          * @description Returns the raw terminal bytes the run wrote so far. `offset` skips the
-         *     bytes a client already has. The header `X-Recording-Size` is the total
-         *     size. A generated client must read the body as bytes.
+         *     bytes a client already has. The header `X-Recording-Size` is the number
+         *     of bytes the server holds, which a client can read. The server keeps at
+         *     most 50 MiB per run and drops later output. A generated client must
+         *     read the body as bytes.
          */
         get: operations["getRunRecording"];
         put?: never;
@@ -1530,6 +1532,7 @@ export interface components {
             rows: number;
             /**
              * Format: int64
+             * @description The number of bytes of terminal output the server holds, at most 50 MiB. Later output is not kept.
              * @example 48213
              */
             recording_size: number;

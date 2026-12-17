@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -24,6 +25,16 @@ const (
 	readyTimeout       = 2 * time.Second
 	defaultBodyTimeout = 30 * time.Second
 )
+
+// routePattern is the form of a route: a method, a space and an absolute path.
+var routePattern = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /[^\s]*$`)
+
+// Route is a handler mounted by hand under a method and path pattern, for
+// example "GET /api/v1/runner/connect".
+type Route struct {
+	Pattern string
+	Handler http.Handler
+}
 
 // Pinger checks that a backing service answers.
 type Pinger interface {
@@ -63,6 +74,11 @@ type Options struct {
 	// EventsKeepAlive is how often the stream sends a comment line. The
 	// default is 20 seconds.
 	EventsKeepAlive time.Duration
+	// Routes are handlers the router mounts by hand, for the websockets and
+	// streams the contract generates no code for. A route under /api/v1 needs a
+	// session like any other, except the runner connection, which has its own
+	// check (RunnerAuth).
+	Routes []Route
 	// BodyReadTimeout is how long a non-streaming request has to send its
 	// body. The default is 30 seconds.
 	BodyReadTimeout time.Duration
@@ -93,6 +109,12 @@ func New(opts Options) (http.Handler, error) {
 		opts.LoginLimiter = auth.NewLimiter(loginRateLimit, loginRateWindow, nil)
 	}
 
+	for _, rt := range opts.Routes {
+		if !routePattern.MatchString(rt.Pattern) || rt.Handler == nil {
+			return nil, fmt.Errorf("httpserver: route %q needs a handler and a pattern like \"GET /api/v1/path\"", rt.Pattern)
+		}
+	}
+
 	spec, err := gen.GetSpec()
 	if err != nil {
 		return nil, fmt.Errorf("load the embedded contract: %w", err)
@@ -118,8 +140,11 @@ func New(opts Options) (http.Handler, error) {
 		// Attached to every operation: it runs for exactly the requests this router serves.
 		Middlewares: []gen.MiddlewareFunc{gen.MiddlewareFunc(validate)},
 	})
-	// The event stream is mounted here by hand. The websocket operations follow
-	// in later steps.
+	for _, rt := range opts.Routes {
+		mux.Handle(rt.Pattern, rt.Handler)
+	}
+	// The event stream is mounted here by hand, and the routes of Options.Routes
+	// with it.
 	// A stream or websocket handler must select on ShuttingDown(ctx) and end when
 	// it fires, or the shutdown waits for it until the deadline. An exemption for
 	// such a route, like the Origin rule of the runner connection, must go by the
@@ -156,7 +181,7 @@ func New(opts Options) (http.Handler, error) {
 		securityHeadersMiddleware(),
 		hostMiddleware(opts.AllowedHosts),
 		corsMiddleware(opts.AllowedOrigins),
-		originMiddleware(opts.AllowedOrigins),
+		originMiddleware(opts.AllowedOrigins, route),
 		rateLimitMiddleware(opts.LoginLimiter, opts.ClientIPHeader, route),
 		sessionMiddleware(opts.Sessions, opts.RunnerAuth, route),
 		bodyLimitMiddleware(opts.BodyReadTimeout),

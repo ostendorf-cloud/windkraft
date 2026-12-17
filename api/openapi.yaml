@@ -934,8 +934,10 @@ paths:
       summary: Read the terminal output of a run
       description: |
         Returns the raw terminal bytes the run wrote so far. `offset` skips the
-        bytes a client already has. The header `X-Recording-Size` is the total
-        size. A generated client must read the body as bytes.
+        bytes a client already has. The header `X-Recording-Size` is the number
+        of bytes the server holds, which a client can read. The server keeps at
+        most 50 MiB per run and drops later output. A generated client must
+        read the body as bytes.
       parameters:
         - name: offset
           in: query
@@ -1942,7 +1944,7 @@ components:
         exit_code: { type: integer, nullable: true }
         cols: { type: integer, example: 200 }
         rows: { type: integer, example: 50 }
-        recording_size: { type: integer, format: int64, example: 48213 }
+        recording_size: { type: integer, format: int64, example: 48213, description: "The number of bytes of terminal output the server holds, at most 50 MiB. Later output is not kept." }
         started_at: { type: string, format: date-time, nullable: true }
         ended_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }

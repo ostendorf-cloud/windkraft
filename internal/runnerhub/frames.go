@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package runnerhub
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+)
+
+// Limits of the values in the frames of a runner. A value beyond its limit is
+// cut or left out: the runner keeps a frame of a run and sends it again after
+// every reconnect, so a frame is never a reason to close the connection when
+// it decodes.
+const (
+	maxVersionLength  = 100
+	maxProblems       = 20
+	maxProblemLength  = 500
+	maxHelloRuns      = 1000
+	maxHelloChecks    = 1000
+	maxHelloSpaces    = 10000
+	maxErrorLength    = 8000
+	maxDetailLength   = 20000
+	maxExitCodeAbs    = 1 << 16
+	maxOutputSizeBits = 1 << 62
+)
+
+var errFrame = errors.New("invalid frame")
+
+// parseFrame decodes a JSON frame of a runner. An unknown type returns a nil
+// frame and no error: a newer runner may send more than this server knows. An
+// error means the frame does not decode.
+func parseFrame(data []byte) (any, error) {
+	if len(data) > wire.MaxTextFrame {
+		return nil, fmt.Errorf("%w: too large", errFrame)
+	}
+	var head struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(data, &head); err != nil {
+		return nil, fmt.Errorf("%w: not JSON", errFrame)
+	}
+	var target any
+	switch head.Type {
+	case wire.TypeHello:
+		target = &wire.Hello{}
+	case wire.TypeHeartbeat:
+		target = &wire.Heartbeat{}
+	case wire.TypeStarted:
+		target = &wire.Started{}
+	case wire.TypeFinished:
+		target = &wire.Finished{}
+	case wire.TypeCheckFinished:
+		target = &wire.CheckFinished{}
+	case wire.TypeCleanupFinished:
+		target = &wire.CleanupFinished{}
+	default:
+		return nil, nil //nolint:nilnil // An unknown type is ignored on purpose.
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		return nil, fmt.Errorf("%w: %s does not decode", errFrame, head.Type)
+	}
+	return target, nil
+}
+
+// clean makes a text safe to store: valid UTF-8, no NUL byte, at most limit
+// characters.
+func clean(s string, limit int) string {
+	if !utf8.ValidString(s) {
+		s = strings.ToValidUTF8(s, "�")
+	}
+	s = strings.ReplaceAll(s, "\x00", "")
+	if utf8.RuneCountInString(s) > limit {
+		s = string([]rune(s)[:limit])
+	}
+	return s
+}
+
+// helloContent is the usable part of a hello.
+type helloContent struct {
+	Version    string
+	AgentTypes []string
+	Problems   []string
+	Runs       []wire.RunReport
+	Checks     []uuid.UUID
+	Workspaces []uuid.UUID
+}
+
+// readHelloContent keeps what is usable in a hello: texts are cleaned and cut,
+// lists are cut, entries that make no sense are left out, and agent types are
+// filtered to the ones this server knows, without duplicates.
+func readHelloContent(h *wire.Hello) helloContent {
+	out := helloContent{Version: clean(h.Version, maxVersionLength)}
+	for _, p := range h.Problems {
+		if len(out.Problems) == maxProblems {
+			break
+		}
+		out.Problems = append(out.Problems, clean(p, maxProblemLength))
+	}
+	for _, r := range h.Runs {
+		if len(out.Runs) == maxHelloRuns {
+			break
+		}
+		if r.RunID != uuid.Nil && (r.State == wire.RunRunning || r.State == wire.RunFinished) {
+			out.Runs = append(out.Runs, r)
+		}
+	}
+	out.Checks = idsOf(h.Checks, maxHelloChecks)
+	out.Workspaces = idsOf(h.Workspaces, maxHelloSpaces)
+	for i, t := range h.AgentTypes {
+		if i >= 100 {
+			break
+		}
+		if t.Valid() && !contains(out.AgentTypes, string(t)) {
+			out.AgentTypes = append(out.AgentTypes, string(t))
+		}
+	}
+	return out
+}
+
+func idsOf(in []uuid.UUID, limit int) []uuid.UUID {
+	var out []uuid.UUID
+	for _, id := range in {
+		if len(out) == limit {
+			break
+		}
+		if id != uuid.Nil {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// note joins two texts for the error of a run.
+func note(existing *string, text string) *string {
+	if existing == nil || *existing == "" {
+		return &text
+	}
+	joined := clean(*existing+"; "+text, maxErrorLength)
+	return &joined
+}
+
+// normalizeFinished makes a finished frame fit what the engine takes. It never
+// refuses the frame: a result that is not valid text or too large is left out
+// and the error of the run says so. It returns false for a frame that names
+// no run.
+func normalizeFinished(f *wire.Finished) bool {
+	if f.RunID == uuid.Nil {
+		return false
+	}
+	if f.OutputSize < 0 || f.OutputSize > maxOutputSizeBits {
+		f.OutputSize = 0
+		f.Error = note(f.Error, "the output size is not valid")
+	}
+	if f.ExitCode != nil && (*f.ExitCode < -maxExitCodeAbs || *f.ExitCode > maxExitCodeAbs) {
+		f.ExitCode = nil
+		f.Error = note(f.Error, "the exit code is not valid")
+	}
+	if f.Error != nil {
+		e := clean(*f.Error, maxErrorLength)
+		f.Error = &e
+	}
+	if f.Result != nil {
+		switch {
+		case len(*f.Result) > wire.MaxResultSize:
+			f.Result = nil
+			f.Error = note(f.Error, "the result is too large")
+		case !utf8.ValidString(*f.Result) || strings.ContainsRune(*f.Result, 0):
+			f.Result = nil
+			f.Error = note(f.Error, "the result is not valid text")
+		}
+	}
+	return true
+}
+
+// normalizeCheckFinished makes a check_finished frame fit what the engine
+// takes. An outcome the server does not know counts as an error of the check.
+// It returns false for a frame that names no check.
+func normalizeCheckFinished(f *wire.CheckFinished) bool {
+	if f.CheckID == uuid.Nil {
+		return false
+	}
+	switch f.Outcome {
+	case wire.OutcomeOK, wire.OutcomeFailed, wire.OutcomeTimeout, wire.OutcomeError:
+	default:
+		f.Outcome = wire.OutcomeError
+		f.Detail = "the runner reported an unknown outcome. " + f.Detail
+	}
+	f.Detail = clean(f.Detail, maxDetailLength)
+	return true
+}
