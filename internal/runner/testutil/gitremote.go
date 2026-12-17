@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package testutil
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+// Git runs git in a directory and fails the test on an error. It returns the output.
+func Git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...) //nolint:gosec // a test helper with fixed programs
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return string(out)
+}
+
+// GitRemote creates a bare repository with the branch main and one commit, and
+// points every https://github.com/ and git@github.com: URL at a directory of
+// the test through the global git configuration. It returns the bare repository
+// of owner/name. The test must not run in parallel, because it sets the
+// environment.
+func GitRemote(t *testing.T, owner, name string) string {
+	t.Helper()
+	base := t.TempDir()
+	config := filepath.Join(base, "gitconfig")
+	hosted := filepath.Join(base, "hosted") + string(os.PathSeparator)
+	content := "[user]\n\tname = Test Runner\n\temail = runner@example.com\n" +
+		"[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n" +
+		"[protocol \"file\"]\n\tallow = always\n" +
+		"[url \"" + hosted + "\"]\n\tinsteadOf = https://github.com/\n\tinsteadOf = git@github.com:\n"
+	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+	bare := filepath.Join(hosted, owner, name+".git")
+	if err := os.MkdirAll(bare, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	Git(t, bare, "init", "--bare", "--quiet")
+
+	seed := filepath.Join(base, "seed")
+	if err := os.MkdirAll(seed, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	Git(t, seed, "init", "--quiet", "-b", "main")
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("hello\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	Git(t, seed, "add", "README.md")
+	Git(t, seed, "commit", "--quiet", "-m", "chore: seed")
+	Git(t, seed, "push", "--quiet", bare, "main:main")
+	return bare
+}

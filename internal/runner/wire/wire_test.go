@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package wire_test
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+)
+
+func TestOutputRoundTrip(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	tests := []struct {
+		name   string
+		offset int64
+		data   []byte
+	}{
+		{"empty", 0, nil},
+		{"small", 5, []byte("hello")},
+		{"large offset", 1 << 40, []byte("x")},
+		{"full frame", 99, bytes.Repeat([]byte{0xff}, wire.MaxOutputPayload)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			frame, err := wire.EncodeOutput(id, tt.offset, tt.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(frame) != wire.OutputHeaderSize+len(tt.data) {
+				t.Fatalf("frame length %d", len(frame))
+			}
+			gotID, gotOffset, gotData, err := wire.DecodeOutput(frame)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gotID != id || gotOffset != tt.offset || !bytes.Equal(gotData, tt.data) {
+				t.Fatalf("round trip mismatch: %v %d", gotID, gotOffset)
+			}
+		})
+	}
+}
+
+func TestOutputHeaderLayout(t *testing.T) {
+	t.Parallel()
+	id := uuid.MustParse("01934f2a-0000-7000-8000-000000000001")
+	frame, err := wire.EncodeOutput(id, 0x0102030405060708, []byte("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(append([]byte{}, id[:]...), 1, 2, 3, 4, 5, 6, 7, 8, 'a')
+	if !bytes.Equal(frame, want) {
+		t.Fatalf("got %x, want %x", frame, want)
+	}
+}
+
+func TestOutputErrors(t *testing.T) {
+	t.Parallel()
+	if _, err := wire.EncodeOutput(uuid.New(), 0, make([]byte, wire.MaxOutputPayload+1)); err == nil {
+		t.Error("oversized payload accepted")
+	}
+	if _, err := wire.EncodeOutput(uuid.New(), -1, nil); err == nil {
+		t.Error("negative offset accepted")
+	}
+	if _, _, _, err := wire.DecodeOutput(make([]byte, 23)); err == nil {
+		t.Error("short frame accepted")
+	}
+	if _, _, _, err := wire.DecodeOutput(make([]byte, wire.OutputHeaderSize+wire.MaxOutputPayload+1)); err == nil {
+		t.Error("oversized frame accepted")
+	}
+	huge := make([]byte, wire.OutputHeaderSize)
+	for i := 16; i < 24; i++ {
+		huge[i] = 0xff
+	}
+	if _, _, _, err := wire.DecodeOutput(huge); err == nil {
+		t.Error("offset out of range accepted")
+	}
+}
+
+func TestParse(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	tests := []struct {
+		name    string
+		json    string
+		want    string
+		wantErr error
+	}{
+		{"welcome", `{"type":"welcome","heartbeat_seconds":15,"runs":[{"run_id":"` + id.String() + `","received_offset":10}]}`, "*wire.Welcome", nil},
+		{"stop", `{"type":"stop","run_id":"` + id.String() + `"}`, "*wire.Stop", nil},
+		{"ack", `{"type":"finished_ack","run_id":"` + id.String() + `"}`, "*wire.FinishedAck", nil},
+		{"cancel", `{"type":"check_cancel","check_id":"` + id.String() + `"}`, "*wire.CheckCancel", nil},
+		{"unknown fields tolerated", `{"type":"stop","run_id":"` + id.String() + `","extra":1}`, "*wire.Stop", nil},
+		{"unknown type", `{"type":"nope"}`, "", wire.ErrUnknownType},
+		{"not json", `x`, "", errAny},
+		{"bad id", `{"type":"stop","run_id":"zzz"}`, "", errAny},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := wire.Parse([]byte(tt.json))
+			if tt.wantErr != nil {
+				if err == nil || (!errors.Is(tt.wantErr, errAny) && !errors.Is(err, tt.wantErr)) {
+					t.Fatalf("error %v, want %v", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if typeName(got) != tt.want {
+				t.Fatalf("type %s, want %s", typeName(got), tt.want)
+			}
+		})
+	}
+}
+
+var errAny = errors.New("any error")
+
+func typeName(v any) string {
+	switch v.(type) {
+	case *wire.Welcome:
+		return "*wire.Welcome"
+	case *wire.Stop:
+		return "*wire.Stop"
+	case *wire.FinishedAck:
+		return "*wire.FinishedAck"
+	case *wire.CheckCancel:
+		return "*wire.CheckCancel"
+	default:
+		return "other"
+	}
+}
+
+func TestMarshalFinishedKeepsNulls(t *testing.T) {
+	t.Parallel()
+	b, err := wire.Marshal(wire.Finished{Type: wire.TypeFinished, RunID: uuid.New(), OutputSize: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"exit_code":null`) {
+		t.Fatalf("exit_code must be null: %s", b)
+	}
+}
+
+func TestMarshalLimit(t *testing.T) {
+	t.Parallel()
+	big := strings.Repeat("a", wire.MaxTextFrame)
+	if _, err := wire.Marshal(wire.CheckFinished{Type: wire.TypeCheckFinished, Detail: big}); err == nil {
+		t.Fatal("frame above the limit accepted")
+	}
+}
+
+func validStart() wire.Start {
+	return wire.Start{
+		Type: wire.TypeStart, RunID: uuid.New(), SessionID: uuid.New(), TaskID: uuid.New(),
+		TaskNumber: 7, StepKey: "implement", RepositoryURL: "git@github.com:example/shop-api.git",
+		DefaultBranch: "main", AgentType: "claude", Model: "sonnet", Arguments: []string{"--effort", "high"},
+		Brief: "do it", TimeoutSecs: 600, Cols: 200, Rows: 50,
+	}
+}
+
+func TestStartValidate(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		mutate func(*wire.Start)
+		ok     bool
+	}{
+		{"valid", func(*wire.Start) {}, true},
+		{"https url", func(s *wire.Start) { s.RepositoryURL = "https://github.com/example/shop-api" }, true},
+		{"slash in step key", func(s *wire.Start) { s.StepKey = "../x" }, false},
+		{"upper step key", func(s *wire.Start) { s.StepKey = "Review" }, false},
+		{"zero task number", func(s *wire.Start) { s.TaskNumber = 0 }, false},
+		{"negative task number", func(s *wire.Start) { s.TaskNumber = -3 }, false},
+		{"other host", func(s *wire.Start) { s.RepositoryURL = "https://evil.example/a/b" }, false},
+		{"file url", func(s *wire.Start) { s.RepositoryURL = "file:///etc/passwd" }, false},
+		{"dots repo", func(s *wire.Start) { s.RepositoryURL = "https://github.com/example/.." }, false},
+		{"option branch", func(s *wire.Start) { s.DefaultBranch = "--upload-pack=x" }, false},
+		{"traversal branch", func(s *wire.Start) { s.DefaultBranch = "a/../b" }, false},
+		{"branch with space", func(s *wire.Start) { s.DefaultBranch = "a b" }, false},
+		{"option model", func(s *wire.Start) { s.Model = "--dangerously" }, false},
+		{"too many args", func(s *wire.Start) { s.Arguments = make([]string, 21) }, false},
+		{"nul arg", func(s *wire.Start) { s.Arguments = []string{"a\x00b"} }, false},
+		{"no timeout", func(s *wire.Start) { s.TimeoutSecs = 0 }, false},
+		{"huge terminal", func(s *wire.Start) { s.Cols = 100000 }, false},
+		{"unknown agent", func(s *wire.Start) { s.AgentType = "other" }, false},
+		{"nil ids", func(s *wire.Start) { s.RunID = uuid.Nil }, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := validStart()
+			tt.mutate(&s)
+			err := s.Validate(wire.Policy{})
+			if (err == nil) != tt.ok {
+				t.Fatalf("Validate() = %v, want ok=%v", err, tt.ok)
+			}
+		})
+	}
+}
+
+func TestParseRepository(t *testing.T) {
+	t.Parallel()
+	got, err := wire.ParseRepository("git@github.com:Example/Shop-API.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Slug() != "Example/Shop-API" || got.Key() != "example__shop-api" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestValidBranch(t *testing.T) {
+	t.Parallel()
+	for _, ok := range []string{"main", "release/1.2", "windkraft/12", "feature_x-y"} {
+		if !wire.ValidBranch(ok) {
+			t.Errorf("%q rejected", ok)
+		}
+	}
+	for _, bad := range []string{"", "-x", "a..b", "a//b", "a/", "a.lock", "a/.b", "a b", "a\nb", "a~b", "a:b"} {
+		if wire.ValidBranch(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestCleanupValidate(t *testing.T) {
+	t.Parallel()
+	if err := (&wire.Cleanup{TaskID: uuid.New(), TaskNumber: 1}).Validate(); err != nil {
+		t.Error(err)
+	}
+	if err := (&wire.Cleanup{TaskID: uuid.New(), TaskNumber: 0}).Validate(); err == nil {
+		t.Error("zero number accepted")
+	}
+}
+
+func TestMarshalDoesNotEscapeHTML(t *testing.T) {
+	t.Parallel()
+	text := "a <b> & c"
+	b, err := wire.Marshal(wire.Finished{Type: wire.TypeFinished, RunID: uuid.New(), Result: &text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"a <b> & c"`) || strings.HasSuffix(string(b), "\n") {
+		t.Fatalf("got %s", b)
+	}
+}

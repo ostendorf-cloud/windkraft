@@ -1,0 +1,484 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package checks_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+)
+
+func TestMain(m *testing.M) { testutil.Main(m) }
+
+const (
+	repoURL = "git@github.com:example/shop.git"
+	prURL   = "https://github.com/example/shop/pull/42"
+)
+
+func TestParsePullRequest(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		url  string
+		repo string
+		ok   bool
+	}{
+		{"plain", prURL, repoURL, true},
+		{"https repository", prURL, "https://github.com/example/shop", true},
+		{"case insensitive", "https://github.com/Example/Shop/pull/42", repoURL, true},
+		{"other repository", "https://github.com/example/other/pull/42", repoURL, false},
+		{"other owner", "https://github.com/evil/shop/pull/42", repoURL, false},
+		{"other host", "https://evil.example/example/shop/pull/42", repoURL, false},
+		{"lookalike host", "https://github.com.evil.example/example/shop/pull/42", repoURL, false},
+		{"user info", "https://example@github.com/example/shop/pull/42", repoURL, false},
+		{"user info with host trick", "https://github.com@evil.example/example/shop/pull/42", repoURL, false},
+		{"port", "https://github.com:444/example/shop/pull/42", repoURL, false},
+		{"http", "http://github.com/example/shop/pull/42", repoURL, false},
+		{"ssh", "git@github.com:example/shop/pull/42", repoURL, false},
+		{"query", prURL + "?x=1", repoURL, false},
+		{"empty query mark", prURL + "?", repoURL, false},
+		{"fragment", prURL + "#a", repoURL, false},
+		{"trailing slash", prURL + "/", repoURL, false},
+		{"trailing path", prURL + "/files", repoURL, false},
+		{"issue", "https://github.com/example/shop/issues/42", repoURL, false},
+		{"zero", "https://github.com/example/shop/pull/0", repoURL, false},
+		{"leading zero", "https://github.com/example/shop/pull/042", repoURL, false},
+		{"not a number", "https://github.com/example/shop/pull/4x", repoURL, false},
+		{"huge number", "https://github.com/example/shop/pull/12345678901", repoURL, false},
+		{"escaped slash", "https://github.com/example/shop%2F..%2Fx/pull/42", repoURL, false},
+		{"traversal", "https://github.com/example/shop/../shop/pull/42", repoURL, false},
+		{"space", "https://github.com/example/shop/pull/42 --flag", repoURL, false},
+		{"newline", prURL + "\n", repoURL, false},
+		{"option", "--help", repoURL, false},
+		{"empty", "", repoURL, false},
+		{"bad repository", prURL, "https://example.org/x/y", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pr, err := checks.ParsePullRequest(tt.url, tt.repo)
+			if (err == nil) != tt.ok {
+				t.Fatalf("ParsePullRequest(%q) = %+v, %v", tt.url, pr, err)
+			}
+			if err == nil && (pr.Number != 42 || pr.URL() != "https://github.com/"+pr.Owner+"/"+pr.Repo+"/pull/42") {
+				t.Fatalf("unexpected %+v", pr)
+			}
+		})
+	}
+}
+
+type step struct {
+	Stdout string `json:"stdout"`
+	Stderr string `json:"stderr"`
+	Exit   int    `json:"exit"`
+}
+
+type script struct {
+	View     []step `json:"view"`
+	Required []step `json:"required"`
+	Checks   []step `json:"checks"`
+	Merge    []step `json:"merge"`
+}
+
+func fakeGH(t *testing.T, s script, identity bool) string {
+	t.Helper()
+	return testutil.FakeGH(t, s, identity)
+}
+
+func calls(t *testing.T, dir string) [][]string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, "calls.log")) //nolint:gosec // a path of the test
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out [][]string
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var args []string
+		if err := json.Unmarshal([]byte(line), &args); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, args)
+	}
+	return out
+}
+
+func hasCall(all [][]string, sub string) bool {
+	for _, c := range all {
+		if strings.Contains(strings.Join(c, " "), sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func view(state, sha, body string) step {
+	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": sha, "body": body})
+	return step{Stdout: string(b)}
+}
+
+func list(items ...string) step {
+	var all []map[string]string
+	for i := 0; i+1 < len(items); i += 2 {
+		all = append(all, map[string]string{"name": items[i], "bucket": items[i+1]})
+	}
+	b, _ := json.Marshal(all)
+	return step{Stdout: string(b)}
+}
+
+func newChecker() *checks.Checker {
+	return &checks.Checker{
+		Exec: checks.OSExec(os.TempDir()),
+		Opts: checks.Options{Poll: 5 * time.Millisecond, NoChecksGrace: 30 * time.Millisecond, MaxErrors: 3},
+	}
+}
+
+func run(t *testing.T, c *checks.Checker, action gen.CheckAction, timeout time.Duration) checks.Result {
+	t.Helper()
+	res, err := c.Run(context.Background(), checks.Request{Action: action, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: timeout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestWaitForCI(t *testing.T) {
+	open := view("OPEN", "abc123", "")
+	tests := []struct {
+		name        string
+		script      script
+		wantOutcome string
+		wantDetail  string
+		timeout     time.Duration
+	}{
+		{
+			name:        "pending then green",
+			script:      script{View: []step{open}, Required: []step{list("build", "pending"), list("build", "pass", "lint", "skipping")}},
+			wantOutcome: wire.OutcomeOK,
+		},
+		{
+			name:        "red check named after the others ended",
+			script:      script{View: []step{open}, Required: []step{list("b", "fail", "a", "pending"), list("b", "fail", "a", "fail", "c", "pass")}},
+			wantOutcome: wire.OutcomeFailed,
+			wantDetail:  "Checks failed: a, b",
+		},
+		{
+			name:        "cancelled counts as red",
+			script:      script{View: []step{open}, Required: []step{list("e2e", "cancel")}},
+			wantOutcome: wire.OutcomeFailed,
+			wantDetail:  "e2e",
+		},
+		{
+			name: "no required checks falls back to all checks",
+			script: script{
+				View:     []step{open},
+				Required: []step{{Stdout: "[]"}},
+				Checks:   []step{list("x", "pass")},
+			},
+			wantOutcome: wire.OutcomeOK,
+		},
+		{
+			name: "gh message without json counts as no checks",
+			script: script{
+				View:     []step{open},
+				Required: []step{{Stderr: "no required checks reported on the 'a' branch", Exit: 1}},
+				Checks:   []step{list("x", "fail")},
+			},
+			wantOutcome: wire.OutcomeFailed,
+			wantDetail:  "x",
+		},
+		{
+			name:        "no checks at all is ok after the grace period",
+			script:      script{View: []step{open}, Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}},
+			wantOutcome: wire.OutcomeOK,
+		},
+		{
+			name:        "closed pull request",
+			script:      script{View: []step{view("CLOSED", "abc", "")}},
+			wantOutcome: wire.OutcomeFailed,
+			wantDetail:  "closed",
+		},
+		{
+			name:        "already merged",
+			script:      script{View: []step{view("MERGED", "abc", "")}},
+			wantOutcome: wire.OutcomeOK,
+		},
+		{
+			name:        "checks never end",
+			script:      script{View: []step{open}, Required: []step{list("build", "pending")}},
+			wantOutcome: wire.OutcomeTimeout,
+			timeout:     80 * time.Millisecond,
+		},
+		{
+			name:        "gh keeps failing",
+			script:      script{View: []step{{Stderr: "HTTP 502", Exit: 1}}},
+			wantOutcome: wire.OutcomeError,
+			wantDetail:  "HTTP 502",
+		},
+		{
+			name:        "a single failed look is tolerated",
+			script:      script{View: []step{{Stderr: "HTTP 502", Exit: 1}, open}, Required: []step{list("b", "pass")}},
+			wantOutcome: wire.OutcomeOK,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fakeGH(t, tt.script, true)
+			timeout := tt.timeout
+			if timeout == 0 {
+				timeout = 5 * time.Second
+			}
+			res := run(t, newChecker(), gen.WaitForCi, timeout)
+			if res.Outcome != tt.wantOutcome || !strings.Contains(res.Detail, tt.wantDetail) {
+				t.Fatalf("got %+v, want %s containing %q", res, tt.wantOutcome, tt.wantDetail)
+			}
+		})
+	}
+}
+
+func TestMergePullRequest(t *testing.T) {
+	green := script{
+		View: []step{
+			view("OPEN", "deadbeef", "Why this.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nCo-Authored-By: Claude <noreply@anthropic.com>\nCo-authored-by: Alice <alice@example.com>\nSigned-off-by: Old <o@example.com>"),
+			view("MERGED", "deadbeef", ""),
+		},
+		Required: []step{list("check / all", "pass")},
+		Merge:    []step{{}},
+	}
+	t.Run("squash merge pinned to the head with a sign-off", func(t *testing.T) {
+		dir := fakeGH(t, green, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeOK {
+			t.Fatalf("got %+v", res)
+		}
+		all := calls(t, dir)
+		var merge []string
+		for _, c := range all {
+			if len(c) > 1 && c[1] == "merge" {
+				merge = c
+			}
+		}
+		if merge == nil {
+			t.Fatal("no merge call")
+		}
+		joined := strings.Join(merge, "\x00")
+		for _, want := range []string{prURL, "--squash", "--match-head-commit\x00deadbeef", "Why this.", "Signed-off-by: Test Owner <owner@example.com>"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("merge call lacks %q: %q", want, merge)
+			}
+		}
+		for _, want := range []string{"--delete-branch", "Co-authored-by: Alice <alice@example.com>", "Signed-off-by: Old <o@example.com>"} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("merge call lacks %q: %q", want, merge)
+			}
+		}
+		for _, bad := range []string{"Claude", "anthropic", "Generated", "--admin"} {
+			if strings.Contains(joined, bad) {
+				t.Errorf("merge call holds %q: %q", bad, merge)
+			}
+		}
+	})
+	t.Run("already merged needs no merge call", func(t *testing.T) {
+		dir := fakeGH(t, script{View: []step{view("MERGED", "x", "")}}, true)
+		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeOK {
+			t.Fatalf("got %+v", res)
+		}
+		if hasCall(calls(t, dir), "pr merge") {
+			t.Fatal("merge called for a merged pull request")
+		}
+	})
+	t.Run("closed", func(t *testing.T) {
+		fakeGH(t, script{View: []step{view("CLOSED", "x", "")}}, true)
+		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeFailed {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("red check blocks the merge", func(t *testing.T) {
+		dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Required: []step{list("build", "fail")}}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "build") {
+			t.Fatalf("got %+v", res)
+		}
+		if hasCall(calls(t, dir), "pr merge") {
+			t.Fatal("merge called with a red check")
+		}
+	})
+	t.Run("pending check blocks the merge", func(t *testing.T) {
+		fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Required: []step{list("build", "pending")}}, true)
+		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeFailed {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("merge fails and somebody merged meanwhile", func(t *testing.T) {
+		s := green
+		s.View = []step{view("OPEN", "abc", ""), view("MERGED", "abc", "")}
+		s.Merge = []step{{Stderr: "not mergeable", Exit: 1}}
+		fakeGH(t, s, true)
+		// The view steps are consumed in order: open, then merged after the failed merge.
+		s.Required = []step{list("c", "pass")}
+		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeOK {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("merge fails for real", func(t *testing.T) {
+		s := green
+		s.View = []step{view("OPEN", "deadbeef", "")}
+		s.Merge = []step{{Stderr: "Head branch was modified", Exit: 1}}
+		fakeGH(t, s, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "Head branch was modified") {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("no git identity", func(t *testing.T) {
+		dir := fakeGH(t, green, false)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "user.name") {
+			t.Fatalf("got %+v", res)
+		}
+		if hasCall(calls(t, dir), "pr merge") {
+			t.Fatal("merge called without identity")
+		}
+	})
+}
+
+func TestWaitForMerge(t *testing.T) {
+	t.Run("merged later", func(t *testing.T) {
+		fakeGH(t, script{View: []step{view("OPEN", "a", ""), view("OPEN", "a", ""), view("MERGED", "a", "")}}, true)
+		if res := run(t, newChecker(), gen.WaitForMerge, 5*time.Second); res.Outcome != wire.OutcomeOK {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("closed", func(t *testing.T) {
+		fakeGH(t, script{View: []step{view("CLOSED", "a", "")}}, true)
+		if res := run(t, newChecker(), gen.WaitForMerge, 5*time.Second); res.Outcome != wire.OutcomeFailed {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("timeout", func(t *testing.T) {
+		fakeGH(t, script{View: []step{view("OPEN", "a", "")}}, true)
+		if res := run(t, newChecker(), gen.WaitForMerge, 60*time.Millisecond); res.Outcome != wire.OutcomeTimeout {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("cancel", func(t *testing.T) {
+		fakeGH(t, script{View: []step{view("OPEN", "a", "")}}, true)
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(30*time.Millisecond, cancel)
+		_, err := newChecker().Run(ctx, checks.Request{Action: gen.WaitForMerge, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("error %v", err)
+		}
+	})
+}
+
+func TestForeignPullRequestRefusedBeforeAnyCall(t *testing.T) {
+	for _, action := range []gen.CheckAction{gen.WaitForCi, gen.MergePullRequest, gen.WaitForMerge} {
+		t.Run(string(action), func(t *testing.T) {
+			dir := fakeGH(t, script{View: []step{view("OPEN", "a", "")}}, true)
+			res, err := newChecker().Run(context.Background(), checks.Request{
+				Action: action, RepositoryURL: repoURL,
+				PullRequestURL: "https://github.com/evil/other/pull/1", Timeout: time.Second,
+			})
+			if err != nil || res.Outcome != wire.OutcomeError {
+				t.Fatalf("got %+v, %v", res, err)
+			}
+			if n := len(calls(t, dir)); n != 0 {
+				t.Fatalf("%d programs ran for a refused pull request", n)
+			}
+		})
+	}
+}
+
+func TestUnknownAction(t *testing.T) {
+	dir := fakeGH(t, script{}, true)
+	res, err := newChecker().Run(context.Background(), checks.Request{Action: "rm_rf", RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: time.Second})
+	if err != nil || res.Outcome != wire.OutcomeError || len(calls(t, dir)) != 0 {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+}
+
+func TestMissingGH(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	res := run(t, newChecker(), gen.WaitForMerge, time.Second)
+	if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "gh") {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestMergeWithoutChecksFailsAfterTheGrace(t *testing.T) {
+	dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}}, true)
+	res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+	if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "no checks reported") {
+		t.Fatalf("got %+v", res)
+	}
+	if hasCall(calls(t, dir), "pr merge") {
+		t.Fatal("merge called without checks")
+	}
+}
+
+func TestMergeThatDoesNotMergeIsNotOK(t *testing.T) {
+	// A merge queue accepts the command and merges later: the state stays open.
+	s := script{
+		View:     []step{view("OPEN", "abc", "")},
+		Required: []step{list("check / all", "pass")},
+		Merge:    []step{{}},
+	}
+	fakeGH(t, s, true)
+	res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+	if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "not merged") {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestMergeBody(t *testing.T) {
+	t.Parallel()
+	const sign = "Signed-off-by: Me <me@example.com>"
+	tests := []struct{ name, body, want string }{
+		{"empty", "", sign},
+		{"plain", "Why.", "Why.\n\n" + sign},
+		{"keeps people", "Why.\n\nCo-authored-by: Alice <a@example.com>\nSigned-off-by: Bob <b@example.com>", "Why.\n\nCo-authored-by: Alice <a@example.com>\nSigned-off-by: Bob <b@example.com>\n" + sign},
+		{"drops AI trailers", "Why.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nco-authored-by: GitHub Copilot <c@example.com>", "Why.\n\n" + sign},
+		{"keeps a person whose name holds a short word", "Why.\n\nCo-authored-by: Rai Kowalski <rai@example.com>\nCo-authored-by: Ali <ali@example.com>", "Why.\n\nCo-authored-by: Rai Kowalski <rai@example.com>\nCo-authored-by: Ali <ali@example.com>\n\n" + sign},
+		{"keeps text that mentions AI and generated", "This AI feature generated with care a report.\nGenerated tests were added.", "This AI feature generated with care a report.\nGenerated tests were added.\n\n" + sign},
+		{"drops a robot line", "Why.\n🤖 Made by a bot", "Why.\n\n" + sign},
+		{"drops generated lines", "Why.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)", "Why.\n\n" + sign},
+		{"keeps emoji of people", "Why 🤖 robots.", "Why 🤖 robots.\n\n" + sign},
+		{"own sign-off once", "Why.\n\n" + sign, "Why.\n\n" + sign},
+		{"keeps a person named Claude as author line in text", "Claude wrote this chapter.", "Claude wrote this chapter.\n\n" + sign},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := checks.MergeBody(tt.body, sign); got != tt.want {
+				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestMergeWithoutChecksWhenAllowed(t *testing.T) {
+	s := script{
+		View:     []step{view("OPEN", "abc", ""), view("MERGED", "abc", "")},
+		Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}, Merge: []step{{}},
+	}
+	dir := fakeGH(t, s, true)
+	c := newChecker()
+	c.Opts.AllowMergeWithoutChecks = true
+	res := run(t, c, gen.MergePullRequest, 5*time.Second)
+	if res.Outcome != wire.OutcomeOK || !hasCall(calls(t, dir), "pr merge") {
+		t.Fatalf("got %+v", res)
+	}
+}
