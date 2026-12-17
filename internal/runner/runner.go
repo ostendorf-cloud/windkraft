@@ -69,6 +69,12 @@ type Options struct {
 	SpoolLimit int64
 	// ResumeProbe is the time within which a resumed run that ends without a result counts as a failed resume. Default 5 s.
 	ResumeProbe time.Duration
+	// StartupWindow is how long after the start the runner watches for dialogs. Default 60 s.
+	StartupWindow time.Duration
+	// StartupSettle is how long a dialog may stay after its answer, and a prompt may wait, before the run ends. Default 3 s.
+	StartupSettle time.Duration
+	// StartupQuiet is the silence that tells a dialog is drawn completely. Default 300 ms.
+	StartupQuiet time.Duration
 	// QuietLimit is the silence of the terminal after which a usage limit message counts. Default 10 s.
 	QuietLimit time.Duration
 	// BackoffMin and BackoffMax bound the pause between two connection attempts. Default 1 s and 60 s.
@@ -94,6 +100,15 @@ func (o *Options) defaults() {
 	}
 	if o.ResumeProbe <= 0 {
 		o.ResumeProbe = 5 * time.Second
+	}
+	if o.StartupWindow <= 0 {
+		o.StartupWindow = 60 * time.Second
+	}
+	if o.StartupSettle <= 0 {
+		o.StartupSettle = 3 * time.Second
+	}
+	if o.StartupQuiet <= 0 {
+		o.StartupQuiet = 300 * time.Millisecond
 	}
 	if o.QuietLimit <= 0 {
 		o.QuietLimit = 10 * time.Second
@@ -189,7 +204,7 @@ func Probe(ctx context.Context, adapters []agent.Adapter, hostProblems func(cont
 // and closes the connection. It returns nil after a shutdown and one of the
 // Err values when the server refused the runner.
 func (r *Runner) Run(ctx context.Context) error {
-	r.recoverRuns(context.WithoutCancel(ctx))
+	r.recoverRuns(r.workCtx) //nolint:contextcheck // recovered runs belong to the runner, not to its caller
 
 	loopCtx, stopLoop := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopLoop()
@@ -400,11 +415,13 @@ func closeError(err error) error {
 	return err
 }
 
+// heartbeatInterval clamps the interval the server names to 1..300 seconds.
+func heartbeatInterval(seconds int) time.Duration {
+	return time.Duration(min(max(seconds, 1), 300)) * time.Second
+}
+
 func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop context.CancelFunc) {
-	if seconds < 1 {
-		seconds = 15
-	}
-	t := time.NewTicker(time.Duration(seconds) * time.Second)
+	t := time.NewTicker(heartbeatInterval(seconds))
 	defer t.Stop()
 	hb, _ := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
 	for {
@@ -581,21 +598,27 @@ func (r *Runner) handleCleanup(f *wire.Cleanup) {
 		r.mu.Unlock()
 		return
 	}
+	if r.cleaning[f.TaskID] {
+		r.mu.Unlock()
+		return
+	}
+	// From here on no run starts for the task, the next frame already sees it.
+	r.cleaning[f.TaskID] = true
 	r.jobs.Add(1)
 	r.mu.Unlock()
 	go func() {
 		defer r.jobs.Done()
+		defer func() {
+			r.mu.Lock()
+			delete(r.cleaning, f.TaskID)
+			r.mu.Unlock()
+		}()
 		r.cleanup(f)
 	}()
 }
 
 func (r *Runner) cleanup(f *wire.Cleanup) {
 	r.mu.Lock()
-	if r.cleaning[f.TaskID] {
-		r.mu.Unlock()
-		return
-	}
-	r.cleaning[f.TaskID] = true
 	var mine []*run
 	for _, run := range r.runs {
 		if run.taskID == f.TaskID {
@@ -603,11 +626,6 @@ func (r *Runner) cleanup(f *wire.Cleanup) {
 		}
 	}
 	r.mu.Unlock()
-	defer func() {
-		r.mu.Lock()
-		delete(r.cleaning, f.TaskID)
-		r.mu.Unlock()
-	}()
 	for _, run := range mine {
 		run.requestStop(stopServer)
 		select {

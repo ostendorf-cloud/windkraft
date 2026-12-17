@@ -156,6 +156,15 @@ func (u *run) appendOutput(p []byte, now time.Time) error {
 	return nil
 }
 
+// fail records the first failure of the run and stops it.
+func (u *run) fail(reason string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.failure == "" {
+		_ = u.failLocked(reason)
+	}
+}
+
 // failLocked records the first output failure and stops the run.
 func (u *run) failLocked(reason string) error {
 	u.failure = reason
@@ -182,6 +191,18 @@ func (u *run) outputSize() int64 {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.size
+}
+
+// tailSince returns the output after the given offset, as far as the tail still holds it,
+// and the time of the last output.
+func (u *run) tailSince(offset int64) ([]byte, time.Time) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	start := max(offset-(u.size-int64(len(u.tail))), 0)
+	if start > int64(len(u.tail)) {
+		start = int64(len(u.tail))
+	}
+	return append([]byte(nil), u.tail[start:]...), u.lastOutput
 }
 
 func (u *run) tailBytes() ([]byte, time.Time) {
@@ -317,10 +338,15 @@ func (r *Runner) recoverRuns(ctx context.Context) {
 				close(run.doneCh)
 			}
 		}
-		if run.finished == nil {
-			r.finishRecovered(ctx, run, ref)
-		}
 		r.runs[ref.RunID] = run
+		if run.finished == nil {
+			// The push can take minutes: the connection must not wait for it.
+			r.jobs.Add(1)
+			go func() {
+				defer r.jobs.Done()
+				r.finishRecovered(ctx, run, ref)
+			}()
+		}
 	}
 }
 
@@ -338,6 +364,9 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 			pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 			err := r.o.Workspace.Push(pushCtx, ref.TaskID, number)
 			cancel()
+			if ctx.Err() != nil {
+				return // shut down: the next start recovers the run again
+			}
 			if err == nil {
 				r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
 				run.finish(wire.Finished{Result: result})
@@ -434,23 +463,22 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 		r.log.Info("ignored a start with a known run_id", "run_id", f.RunID)
 		return
 	}
+	if r.cleaning[f.TaskID] {
+		// The run is not kept: the answer is a frame that waits for a connection when needed.
+		r.mu.Unlock()
+		msg := "the task is being cleaned up"
+		r.log.Warn("refused a start for a task under cleanup", "run_id", f.RunID, "task_id", f.TaskID)
+		r.emit(wire.Finished{Type: wire.TypeFinished, RunID: f.RunID, Error: &msg}, uuid.Nil)
+		return
+	}
 	run := newRun(f.RunID, f.TaskID, f.SessionID, f.TaskNumber, r.o.SpoolLimit, r.log)
 	r.runs[f.RunID] = run
-	cleaning := r.cleaning[f.TaskID]
-	if !cleaning {
-		r.jobs.Add(1)
-	}
+	r.jobs.Add(1)
 	if s := r.cur; s != nil {
 		r.startPump(s, run, 0)
 	}
 	r.mu.Unlock()
 
-	if cleaning {
-		msg := "the task is being cleaned up"
-		run.log.Warn("refused a start for a task under cleanup")
-		run.finish(wire.Finished{Error: &msg})
-		return
-	}
 	go func() {
 		defer r.jobs.Done()
 		r.execute(r.workCtx, run, f)
@@ -590,7 +618,8 @@ func (r *Runner) runAgent(run *run, f *wire.Start, adapter agent.Adapter, prep w
 		close(exitCh)
 	}()
 
-	out := r.monitor(run, f, adapter, cmd, exitCh, prep)
+	send := func(b []byte) { _, _ = ptmx.Write(b) }
+	out := r.monitor(run, f, adapter, cmd, exitCh, prep, send)
 
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // stragglers of the process group
 	select {
@@ -602,6 +631,59 @@ func (r *Runner) runAgent(run *run, f *wire.Start, adapter agent.Adapter, prep w
 	return out, cmd.ProcessState, nil
 }
 
+// startupWatch is the state of the watch for start-up dialogs.
+type startupWatch struct {
+	active     bool
+	began      time.Time
+	offset     int64 // output before this offset belongs to answered dialogs
+	answered   map[string]bool
+	answeredAt time.Time
+}
+
+// watchStartup answers the known start-up dialogs once each and ends the run
+// when a dialog stays after its answer or an unknown prompt waits for input.
+// It returns true when the run must end.
+func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch, send func([]byte), now time.Time) bool {
+	if now.Sub(sw.began) > r.o.StartupWindow {
+		sw.active = false
+		return false
+	}
+	screen, last := run.tailSince(sw.offset)
+	if len(screen) == 0 {
+		return false
+	}
+	st := adapter.Startup(screen)
+	switch {
+	case st.Working:
+		sw.active = false
+	case st.Dialog != "":
+		if sw.answered[st.Dialog] {
+			if now.Sub(sw.answeredAt) >= r.o.StartupSettle {
+				run.fail("the agent waits for input at start: the " + st.Dialog + " dialog is still shown after the answer")
+				return true
+			}
+			return false
+		}
+		if now.Sub(last) < r.o.StartupQuiet {
+			return false // the dialog is still drawn
+		}
+		run.log.Info("answering a start-up dialog", "dialog", st.Dialog)
+		for _, step := range st.Keys {
+			send(step.Keys)
+			time.Sleep(step.Pause)
+		}
+		sw.answered[st.Dialog] = true
+		sw.answeredAt = now
+		sw.offset = run.outputSize()
+	case st.Blocked != "":
+		if now.Sub(last) >= r.o.StartupSettle {
+			run.fail("the agent waits for input at start: " + st.Blocked)
+			return true
+		}
+	}
+	return false
+}
+
 type outcome struct {
 	failed     bool
 	timedOut   bool
@@ -611,8 +693,9 @@ type outcome struct {
 }
 
 // monitor waits for the end of the agent and ends it when it must.
-func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *exec.Cmd, exitCh <-chan struct{}, prep workspace.Prepared) outcome {
+func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *exec.Cmd, exitCh <-chan struct{}, prep workspace.Prepared, send func([]byte)) outcome {
 	var out outcome
+	sw := startupWatch{active: true, began: r.o.Now(), answered: map[string]bool{}}
 	timeout := time.NewTimer(time.Duration(f.TimeoutSecs) * time.Second)
 	defer timeout.Stop()
 	tick := time.NewTicker(250 * time.Millisecond)
@@ -638,6 +721,11 @@ func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *ex
 			out.failed = run.stopReason() == stopOutput
 			run.log.Info("stop requested, ending the agent")
 		case now := <-tick.C:
+			if sw.active && r.watchStartup(run, adapter, &sw, send, now) {
+				out.failed = true
+				r.terminate(cmd, exitCh)
+				return out
+			}
 			st, err := os.Lstat(prep.ResultFile)
 			if err == nil {
 				if !st.Mode().IsRegular() {

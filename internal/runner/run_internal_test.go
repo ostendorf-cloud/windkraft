@@ -89,3 +89,12 @@ func TestFinishNeverLeavesARunUnreported(t *testing.T) {
 		t.Fatalf("the stored frame does not encode: %v", err)
 	}
 }
+
+func TestHeartbeatIntervalIsClamped(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[int]time.Duration{-5: time.Second, 0: time.Second, 1: time.Second, 15: 15 * time.Second, 300: 300 * time.Second, 100000: 300 * time.Second} {
+		if got := heartbeatInterval(in); got != want {
+			t.Errorf("heartbeatInterval(%d) = %v, want %v", in, got, want)
+		}
+	}
+}

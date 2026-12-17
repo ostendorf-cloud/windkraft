@@ -17,12 +17,15 @@ const (
 		`you(?:'|’)ve (?:hit|reached) your (?:[a-z0-9-]+ )*limit)`
 	resetPart = `(?:your limit will )?resets?(?: at)? (?:[a-z]{3,9} \d{1,2},? )?(\d{1,2})(?::(\d{2}))? ?(am|pm)` +
 		`(?: \(([a-z_]+(?:/[a-z_+-]+){0,2}|utc)\))?`
-	linePrefix = `^[\s│┃]*`
+	// The glyphs the CLI puts before a message are not all known. A real limit screen
+	// was not observed, so the prefix allows box bars, bullets and spinner glyphs but
+	// not the markers of a diff, a quote or a list: + - > # *.
+	linePrefix = `^[\s│┃╭╰●⏺⎿✻✽✶✳✢·•⚠✗✘❯▎▐!]*`
 	lineSuffix = `[\s.]*[│┃]?\s*$`
 )
 
 var (
-	cursorForward = regexp.MustCompile(`\x1b\[[0-9]*C`)
+	cursorForward = regexp.MustCompile(`\x1b\[[0-9]*[CG]`)
 	ansiSequence  = regexp.MustCompile(`\x1b\[[0-9;?<=>]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][A-Za-z0-9]|\x1b[=>78]`)
 	lineBreak     = regexp.MustCompile(`\r\n|\r|\n`)
 	spaces        = regexp.MustCompile(`[ \t\x00-\x08\x0b\x0c\x0e-\x1f]+`)
@@ -70,11 +73,14 @@ func DetectUsageLimit(tail []byte, now time.Time) UsageLimit {
 }
 
 // plain removes terminal control sequences and folds white space.
-func plain(raw []byte) string {
+func plain(raw []byte) string { return strings.ToLower(plainCase(raw)) }
+
+// plainCase removes the control sequences and keeps the case. A cursor move to a column
+// or forward counts as a space: the CLI draws words that way.
+func plainCase(raw []byte) string {
 	s := cursorForward.ReplaceAllString(string(raw), " ")
 	s = ansiSequence.ReplaceAllString(s, "")
-	s = spaces.ReplaceAllString(s, " ")
-	return strings.ToLower(s)
+	return spaces.ReplaceAllString(s, " ")
 }
 
 // nextClock returns the next time after now at which the wall clock in the zone shows the given time.

@@ -109,3 +109,49 @@ func TestDetectUsageLimit(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// The screens are the ones Claude Code 2.1.345 drew in a pseudo terminal: words placed
+// with "ESC [ n G" instead of spaces.
+const (
+	trustScreen = "\x1b[38;2;255;193;7m\x1b[1mAccessing\x1b[12Gworkspace:\x1b[22m\x1b[39m\r\r\n\r\r\n\x1b[2G/tmp/x\r\r\n\r\r\n" +
+		"\x1b[2GQuick\x1b[8Gsafety\x1b[15Gcheck:\x1b[22GIs\x1b[25Gthis\x1b[30Ga\x1b[32Gproject\x1b[40Gyou\x1b[44Gcreated\x1b[52Gor\x1b[55Gone\x1b[59Gyou\x1b[63Gtrust?\r\r\n" +
+		"\x1b[2G\x1b[36m❯\x1b[39m No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10GI\x1b[12Gtrust\x1b[18Gthis\x1b[23Gfolder\r\r\n\r\r\n\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
+	bypassScreen = "\x1b[2GWARNING:\x1b[10GClaude\x1b[17GCode\x1b[22Grunning\x1b[30Gin\x1b[33GBypass\x1b[40GPermissions\x1b[52Gmode\r\r\n" +
+		"\x1b[2G❯ No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10GI\x1b[12Gaccept\r\r\n\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
+	workingScreen = "\x1b[2GClaude\x1b[9GCode\r\n\x1b[2Gv2.1.345\r\n\x1b[2G⏵⏵ bypass\x1b[12Gpermissions\x1b[24Gon\r\n"
+)
+
+func TestClaudeStartup(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		screen  string
+		dialog  string
+		working bool
+		blocked string
+	}{
+		{"nothing yet", "\x1b[?25l\x1b[?2004h", "", false, ""},
+		{"trust dialog", trustScreen, "workspace trust", false, ""},
+		{"bypass dialog", bypassScreen, "bypass permissions", false, ""},
+		{"working session", workingScreen, "", true, ""},
+		{"working after a dialog", trustScreen + workingScreen, "", true, ""},
+		{"unknown prompt", "\x1b[2GDo you want to proceed?\r\n\x1b[2G❯ 1. Yes\r\n\x1b[2Genter to confirm · esc to cancel", "", false, "Do you want to proceed?"},
+		{"yes no prompt", "Overwrite the file? (y/n)", "", false, "Overwrite the file? (y/n)"},
+		{"ordinary output", "building the project\r\nall tests passed\r\n", "", false, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := agent.Claude{}.Startup([]byte(tt.screen))
+			if got.Dialog != tt.dialog || got.Working != tt.working || got.Blocked != tt.blocked {
+				t.Fatalf("got %+v", got)
+			}
+			if tt.dialog != "" {
+				// One step down selects "yes", then Enter confirms.
+				if len(got.Keys) != 2 || string(got.Keys[0].Keys) != "\x1b[B" || string(got.Keys[1].Keys) != "\r" {
+					t.Fatalf("keys %q", got.Keys)
+				}
+			}
+		})
+	}
+}

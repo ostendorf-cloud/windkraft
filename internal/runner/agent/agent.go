@@ -51,4 +51,23 @@ type Adapter interface {
 	Command(spec Spec) (Command, error)
 	// DetectUsageLimit reads the tail of the terminal output.
 	DetectUsageLimit(tail []byte, now time.Time) UsageLimit
+	// Startup reads the output since the last answer and tells whether the session works, shows a known dialog or waits at an unknown prompt.
+	Startup(screen []byte) Startup
+}
+
+// KeyStep is a write to the terminal of the agent, then a pause.
+type KeyStep struct {
+	Keys  []byte
+	Pause time.Duration
+}
+
+// Startup is what an adapter reads from the screen of an agent that starts.
+type Startup struct {
+	// Working is true once the session shows it works: no dialog follows.
+	Working bool
+	// Dialog names a known start-up dialog on the screen. Keys answers it.
+	Dialog string
+	Keys   []KeyStep
+	// Blocked is the first line of a prompt that waits for input and is not known.
+	Blocked string
 }

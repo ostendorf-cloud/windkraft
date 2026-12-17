@@ -40,6 +40,8 @@ func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}}, nil
 }
 
+func (fakeAdapter) Startup(screen []byte) agent.Startup { return agent.Claude{}.Startup(screen) }
+
 func (fakeAdapter) DetectUsageLimit(tail []byte, now time.Time) agent.UsageLimit {
 	return agent.DetectUsageLimit(tail, now)
 }
@@ -62,6 +64,7 @@ type server struct {
 	received        map[uuid.UUID][]byte // contiguous output per run
 	finished        map[uuid.UUID][]wire.Finished
 	started         map[uuid.UUID]int
+	frames          []string // started and finished frames in the order they arrived
 	checkFinished   []wire.CheckFinished
 	cleanupFinished []uuid.UUID
 	heartbeats      int
@@ -193,6 +196,7 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		var f wire.Started
 		_ = json.Unmarshal(raw, &f)
 		s.started[f.RunID]++
+		s.frames = append(s.frames, "started "+f.RunID.String())
 	case wire.TypeFinished:
 		var f wire.Finished
 		if err := json.Unmarshal(raw, &f); err != nil {
@@ -203,6 +207,7 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 			s.t.Errorf("finished before the last output frame: size %d, received %d", f.OutputSize, len(s.received[f.RunID]))
 		}
 		s.finished[f.RunID] = append(s.finished[f.RunID], f)
+		s.frames = append(s.frames, "finished "+f.RunID.String())
 	case wire.TypeCheckFinished:
 		var f wire.CheckFinished
 		_ = json.Unmarshal(raw, &f)
@@ -325,7 +330,7 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 		Adapters: []agent.Adapter{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}},
 		Checker:  &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3}},
 		Settle:   400 * time.Millisecond, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
-		QuietLimit: 300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
+		QuietLimit: 300 * time.Millisecond, StartupSettle: 800 * time.Millisecond, StartupQuiet: 100 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 	}
 	o.Token = config.Secret(testToken)
 	for _, opt := range opts {

@@ -687,3 +687,97 @@ func TestRestartWithAValidResultReportsItAndPushesTheBranch(t *testing.T) {
 		t.Fatalf("branch not pushed: %q", got)
 	}
 }
+
+func TestStartupDialogsAreAnswered(t *testing.T) {
+	g := newRig(t)
+	start, fin := runOne(t, g, "mode=ok\ndialogs=trust,bypass\n")
+	if fin.Error != nil || fin.Result == nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
+		t.Fatalf("got %+v", fin)
+	}
+	out := g.srv.output(start.RunID)
+	for _, want := range []string{"Quick", "WARNING:", "Claude Code v2.1.345", "agent start mode=ok"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q", want)
+		}
+	}
+}
+
+func TestStartupDialogThatStaysEndsTheRun(t *testing.T) {
+	g := newRig(t)
+	_, fin := runOne(t, g, "mode=ok\ndialogs=trust_stuck\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start") || !strings.Contains(*fin.Error, "still shown") || fin.TimedOut || fin.Result != nil {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestUnknownPromptAtStartEndsTheRun(t *testing.T) {
+	g := newRig(t)
+	_, fin := runOne(t, g, "mode=ok\ndialogs=unknown\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "Do you want to proceed?") || fin.TimedOut {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestStartForATaskUnderCleanupIsRefusedAndNotKept(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	first := newStart("mode=stubborn\n")
+	g.srv.send(first)
+	g.srv.waitFor("output", func() bool { return strings.Contains(string(g.srv.received[first.RunID]), "cwd=") })
+	// The cleanup waits for the run that ignores SIGTERM. The next frame already sees the task under cleanup.
+	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: first.TaskID, TaskNumber: first.TaskNumber})
+	second := newStart("mode=noresult\n", func(s *wire.Start) { s.TaskID = first.TaskID })
+	g.srv.send(second)
+	fin := g.srv.waitFinished(second.RunID, 1)
+	if fin.Error == nil || !strings.Contains(*fin.Error, "being cleaned up") {
+		t.Fatalf("got %+v", fin)
+	}
+	g.srv.waitFor("cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, first.TaskID) })
+	g.srv.mu.Lock()
+	n := len(g.srv.conns)
+	started := g.srv.started[second.RunID]
+	g.srv.mu.Unlock()
+	if started != 0 {
+		t.Fatal("the refused run started")
+	}
+	g.srv.dropCurrent()
+	g.srv.waitConns(n + 1)
+	g.srv.mu.Lock()
+	defer g.srv.mu.Unlock()
+	for _, r := range g.srv.conns[len(g.srv.conns)-1].hello.Runs {
+		if r.RunID == second.RunID {
+			t.Fatal("the refused run is still in the run map")
+		}
+	}
+}
+
+func TestStartedComesBeforeFinishedAfterAReconnect(t *testing.T) {
+	g := newRig(t)
+	g.start()
+	g.srv.waitConns(1)
+	start := newStart("mode=noresult\n")
+	// Refuse new connections, send the start and drop the connection at once: the run
+	// starts and ends while nobody listens.
+	g.srv.mu.Lock()
+	g.srv.closeCode = 1011
+	n := len(g.srv.conns)
+	g.srv.mu.Unlock()
+	g.srv.send(start)
+	g.srv.dropCurrent()
+	g.srv.waitFor("refused reconnects", func() bool { return len(g.srv.conns) >= n+3 })
+	g.srv.mu.Lock()
+	g.srv.closeCode = 0
+	g.srv.mu.Unlock()
+	g.srv.waitFinished(start.RunID, 1)
+	g.srv.mu.Lock()
+	defer g.srv.mu.Unlock()
+	var order []string
+	for _, f := range g.srv.frames {
+		if strings.HasSuffix(f, start.RunID.String()) {
+			order = append(order, strings.Fields(f)[0])
+		}
+	}
+	if len(order) < 2 || order[0] != "started" || order[1] != "finished" {
+		t.Fatalf("order of the frames: %v", order)
+	}
+}
