@@ -40,7 +40,6 @@ info:
 
     | State | Valid actions |
     |---|---|
-    | `new` with `approval_required` | approve, defer, cancel |
     | `new` | defer, cancel |
     | `backlog` | activate, cancel |
     | `active` | defer, cancel, and respond while `step_status` is `waiting_for_person` |
@@ -50,13 +49,24 @@ info:
     `Task.actions` lists the actions valid now. An action in another state is
     answered with `invalid_state`.
 
-    A task a person creates starts by itself. A task an agent creates has
-    `approval_required` and waits in the inbox for `approve`.
+    Every task starts by itself. A step with `skip_for_user_tasks` is skipped
+    by a task a person created and entered by every other task. This is how
+    triage works: the first steps of a workflow let an agent judge whether a
+    task of an agent makes sense, and a person approve it.
 
     `defer` stops a running run and remembers state and step. `activate`
     restores them. A step ends with one of its outcomes. The outcome names the
-    next step, `next` for the step after it, or `done`. `next` on the last step
-    is `done`.
+    next step, `next` for the step after it, `done` or `canceled`. `next` on
+    the last step is `done`.
+
+    ## Suggestions
+
+    The result of an agent step may hold suggestions to improve the tool, the
+    prompt of a step or a skill. The settings name one project per target. The
+    server creates a task there, with `created_by` `agent` and
+    `suggestion_target` set. It runs through the workflow of that project,
+    triage steps included. Without a project for the target the suggestion is
+    only a comment on the task it came from.
 
     ## Steps
 
@@ -649,21 +659,6 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
         default: { $ref: "#/components/responses/Problem" }
-  /tasks/{task_id}/approve:
-    parameters:
-      - { $ref: "#/components/parameters/TaskId" }
-    post:
-      tags: [tasks]
-      operationId: approveTask
-      summary: Let a task of an agent start
-      description: Valid for a task in `new` with `approval_required`. Clears the flag. The scheduler then starts the task.
-      responses:
-        "200":
-          description: The task.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Task" }
-        default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/respond:
     parameters:
       - { $ref: "#/components/parameters/TaskId" }
@@ -835,7 +830,7 @@ paths:
       summary: List what waits for a person
       description: |
         Returns the tasks that wait on a human step, the tasks in
-        `needs_attention` and the tasks of agents that wait for approval.
+        `needs_attention`.
         Highest priority first, then longest waiting. `total` is the number of
         all items, for the badge.
       parameters:
@@ -950,6 +945,36 @@ paths:
         "101": { description: Switching to the websocket protocol. }
         default: { $ref: "#/components/responses/Problem" }
 
+  /settings:
+    get:
+      tags: [scheduler]
+      operationId: getSettings
+      summary: Settings of the instance
+      description: Returns the settings a person can change in the web app.
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [scheduler]
+      operationId: replaceSettings
+      summary: Replace the settings of the instance
+      description: Replaces the settings. Every project named must exist and must not be archived.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Settings" }
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        default: { $ref: "#/components/responses/Problem" }
   /scheduler:
     get:
       tags: [scheduler]
@@ -1245,7 +1270,7 @@ components:
     StepKey:
       type: string
       pattern: "^[a-z][a-z0-9_]{0,39}$"
-      description: Stable identity of a step inside its workflow. `next`, `done` and `backlog` are reserved.
+      description: Stable identity of a step inside its workflow. `next`, `done`, `canceled` and `backlog` are reserved.
       example: review
     RepositoryUrl:
       type: string
@@ -1366,7 +1391,7 @@ components:
         to:
           type: string
           maxLength: 40
-          description: The key of a step, `next` for the step after this one, or `done`.
+          description: The key of a step, `next` for the step after this one, `done` or `canceled`.
           example: implement
     AgentStep:
       type: object
@@ -1428,6 +1453,12 @@ components:
           nullable: true
           description: How often a task may enter this step.
           example: 5
+        skip_for_user_tasks:
+          type: boolean
+          default: false
+          description: |
+            A task a person created skips this step and goes to the step after
+            it. Every other task enters it. Used for triage.
     Workflow:
       type: object
       required: [id, name, version, steps, created_at, updated_at]
@@ -1591,14 +1622,16 @@ components:
       enum: [waiting, running, waiting_for_person, checking]
     TaskAction:
       type: string
-      enum: [approve, respond, defer, activate, retry, move, rebind, cancel]
+      enum: [respond, defer, activate, retry, move, rebind, cancel]
     AttentionReason:
       type: string
       description: Why a task is in `needs_attention`.
       enum: [run_failed, visit_limit, step_missing, stopped, runner_lost, check_timeout, check_error]
     TaskCreator:
       type: string
-      description: A person or an agent step of another task.
+      description: |
+        `user`: a person. `agent`: an agent step of another task, through
+        `new_tasks` or `suggestions`. Connectors to other systems follow.
       enum: [user, agent]
     Question:
       type: object
@@ -1653,7 +1686,7 @@ components:
     TaskSummary:
       type: object
       description: The short form of a task, for lists, the inbox and the board.
-      required: [id, number, project_id, title, priority, state, approval_required, created_by, updated_at]
+      required: [id, number, project_id, title, priority, state, created_by, updated_at]
       properties:
         id: { type: string, format: uuid }
         number:
@@ -1680,9 +1713,12 @@ components:
           format: uuid
           nullable: true
           description: The live run, for the link to the terminal.
-        approval_required:
-          type: boolean
-          description: An agent created the task. It starts after `approve`.
+        suggestion_target:
+          allOf:
+            - { $ref: "#/components/schemas/SuggestionTarget" }
+          type: string
+          nullable: true
+          description: Set when the task came from a suggestion of an agent.
         attention_reason:
           allOf:
             - { $ref: "#/components/schemas/AttentionReason" }
@@ -1823,9 +1859,8 @@ components:
       type: string
       description: |
         `human_step`: read the task for its `pending_request`.
-        `needs_attention`: see `task.attention_reason`. `task_approval`: an
-        agent created the task.
-      enum: [human_step, needs_attention, task_approval]
+        `needs_attention`: see `task.attention_reason`.
+      enum: [human_step, needs_attention]
     InboxItem:
       type: object
       required: [task, project_name, reason, waiting_since]
@@ -1998,6 +2033,34 @@ components:
         task_id: { type: string, format: uuid, nullable: true }
         project_id: { type: string, format: uuid, nullable: true }
 
+    SuggestionTarget:
+      type: string
+      description: |
+        `tool`: windkraft itself. `prompt`: the prompt of a workflow step.
+        `skill`: a convention skill the agents load.
+      enum: [tool, prompt, skill]
+    Suggestion:
+      type: object
+      required: [target, title, description]
+      properties:
+        target: { $ref: "#/components/schemas/SuggestionTarget" }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description:
+          type: string
+          maxLength: 20000
+          description: What to change and what was observed that speaks for it.
+    Settings:
+      type: object
+      required: [suggestion_projects]
+      properties:
+        suggestion_projects:
+          type: object
+          description: The project that receives the suggestions of a target. `null` keeps them as comments only.
+          required: [tool, prompt, skill]
+          properties:
+            tool: { type: string, format: uuid, nullable: true }
+            prompt: { type: string, format: uuid, nullable: true }
+            skill: { type: string, format: uuid, nullable: true }
     NewTask:
       type: object
       required: [title]
@@ -2033,8 +2096,13 @@ components:
         new_tasks:
           type: array
           maxItems: 10
-          description: Tasks to create in the same project. They wait for the approval of a person.
+          description: Tasks to create in the same project, with `created_by` `agent`.
           items: { $ref: "#/components/schemas/NewTask" }
+        suggestions:
+          type: array
+          maxItems: 5
+          description: See "Suggestions" in the description of the API.
+          items: { $ref: "#/components/schemas/Suggestion" }
         pull_request_url:
           type: string
           format: uri
