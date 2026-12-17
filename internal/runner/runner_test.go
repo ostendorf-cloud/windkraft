@@ -574,12 +574,11 @@ func TestShutdownEndsRunsAndReportsThem(t *testing.T) {
 	if err := g.stop(); err != nil {
 		t.Fatalf("shutdown returned %v", err)
 	}
+	// The frame may still be in flight to the fake server when the runner has closed.
+	g.srv.waitFinished(start.RunID, 1)
 	g.srv.mu.Lock()
 	fins := g.srv.finished[start.RunID]
 	g.srv.mu.Unlock()
-	if len(fins) == 0 {
-		t.Fatal("the finished frame was not sent before the close")
-	}
 	if fins[0].Error == nil || !strings.Contains(*fins[0].Error, "shut down") || fins[0].Stopped {
 		t.Fatalf("got %+v", fins[0])
 	}
