@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package httpserver_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+)
+
+// handByHand are the operations the server mounts by hand later.
+var handByHand = []string{"watchRunTerminal", "connectRunner", "watchEvents"}
+
+var pathParam = regexp.MustCompile(`\{[^}]+\}`)
+
+// buildRequest makes a valid request for an operation: path parameters, the
+// required query parameters and a body that fits the schema.
+func buildRequest(t *testing.T, path string, item *openapi3.PathItem, op *openapi3.Operation) (target string, body io.Reader, header map[string]string) {
+	t.Helper()
+	target = "/api/v1" + pathParam.ReplaceAllString(path, sampleUUID)
+	header = map[string]string{"Origin": testOrigin}
+
+	query := url.Values{}
+	for _, p := range append(slices.Clone(item.Parameters), op.Parameters...) {
+		if p.Value.In == "query" && p.Value.Required {
+			query.Set(p.Value.Name, toString(sample(p.Value.Schema)))
+		}
+	}
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+
+	if op.RequestBody != nil && op.RequestBody.Value != nil {
+		for mediaType, content := range op.RequestBody.Value.Content {
+			header["Content-Type"] = mediaType
+			v := sample(content.Schema)
+			if s, ok := v.(string); ok && !strings.HasSuffix(mediaType, "json") {
+				return target, strings.NewReader(s), header
+			}
+			raw, err := json.Marshal(v)
+			if err != nil {
+				t.Fatalf("encode the sample body: %v", err)
+			}
+			return target, bytes.NewReader(raw), header
+		}
+	}
+	return target, nil, header
+}
+
+func toString(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	raw, _ := json.Marshal(v)
+	return string(raw)
+}
+
+// TestEveryGeneratedRouteAnswers501 walks every operation of the contract and
+// proves it answers 501 as problem+json until a step implements it. Replace
+// the case of an operation here when its handler lands.
+func TestEveryGeneratedRouteAnswers501(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHandler(t, nil)
+
+	spec, err := gen.GetSpec()
+	if err != nil {
+		t.Fatalf("load the embedded spec: %v", err)
+	}
+
+	var tested int
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			if slices.Contains(handByHand, op.OperationID) {
+				continue
+			}
+			t.Run(op.OperationID, func(t *testing.T) {
+				target, body, header := buildRequest(t, path, item, op)
+				rec := do(h, method, target, body, header)
+
+				if rec.Code != http.StatusNotImplemented {
+					t.Fatalf("%s %s = %d, want 501: %s", method, target, rec.Code, rec.Body.String())
+				}
+				if p := decodeProblem(t, rec); p.Code != gen.Internal {
+					t.Errorf("code = %s, want internal", p.Code)
+				}
+			})
+			tested++
+		}
+	}
+	if tested < 40 {
+		t.Errorf("walked only %d operations, the contract has more", tested)
+	}
+}
+
+func TestHandByHandRoutesAreNotMounted(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHandler(t, nil)
+
+	for _, path := range []string{"/api/v1/events", "/api/v1/runner/connect", "/api/v1/runs/0190a000-0000-7000-8000-000000000000/terminal"} {
+		if rec := do(h, http.MethodGet, path, nil, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404 until it is mounted by hand", path, rec.Code)
+		}
+	}
+}
+
+func TestMetricsUseRouteTemplatesAndBoundedMethods(t *testing.T) {
+	t.Parallel()
+	h, _, metrics := newTestHandler(t, nil)
+
+	do(h, http.MethodGet, "/api/v1/projects/0190a000-0000-7000-8000-000000000000", nil, nil)
+	do(h, http.MethodGet, "/random/0190a000", nil, nil)
+	do(h, "MADE-UP-METHOD", "/api/v1/projects", nil, nil)
+	do(h, "ANOTHER", "/healthz", nil, nil)
+
+	rec := httptest.NewRecorder()
+	metrics.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+	out := rec.Body.String()
+
+	for _, want := range []string{
+		`windkraft_http_requests_total{method="GET",route="GET /api/v1/projects/{project_id}",status="501"} 1`,
+		`windkraft_http_requests_total{method="GET",route="unmatched",status="404"} 1`,
+		`windkraft_http_requests_total{method="other",route="unmatched",status="405"} 2`,
+		`windkraft_http_request_duration_seconds_bucket{method="GET",route="GET /api/v1/projects/{project_id}"`,
+		"go_goroutines",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metrics lack %q", want)
+		}
+	}
+	for _, leak := range []string{"0190a000", "MADE-UP", "ANOTHER"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("%q reached a metric label", leak)
+		}
+	}
+}
+
+func TestStatusTableCoversEveryErrorCode(t *testing.T) {
+	t.Parallel()
+
+	spec, err := gen.GetSpec()
+	if err != nil {
+		t.Fatalf("load the embedded spec: %v", err)
+	}
+	enum := spec.Components.Schemas["ErrorCode"].Value.Enum
+	if len(enum) != len(httpserver.StatusByCode) {
+		t.Errorf("the contract has %d codes, the table %d", len(enum), len(httpserver.StatusByCode))
+	}
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", "errors.md"))
+	if err != nil {
+		t.Fatalf("read the reference: %v", err)
+	}
+	for _, v := range enum {
+		code := gen.ErrorCode(v.(string)) //nolint:forcetypeassert // The enum holds strings.
+		status, ok := httpserver.StatusByCode[code]
+		if !ok {
+			t.Errorf("no status for %s", code)
+			continue
+		}
+		if row := "| `" + string(code) + "` | " + strconv.Itoa(status) + " |"; !strings.Contains(string(doc), row) {
+			t.Errorf("docs/reference/errors.md lacks the row %q", row)
+		}
+	}
+}

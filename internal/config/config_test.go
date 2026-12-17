@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package config_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+
+	"github.com/ostendorf-cloud/windkraft/internal/config"
+)
+
+func lookup(env map[string]string) config.Lookup {
+	return func(name string) (string, bool) {
+		v, ok := env[name]
+		return v, ok
+	}
+}
+
+func validEnv() map[string]string {
+	return map[string]string{
+		"WINDKRAFT_DATABASE_URL": "postgres://db:5432/w",
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	t.Parallel()
+
+	got, err := config.Load(lookup(validEnv()))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := config.Config{
+		ListenAddr:  ":8080",
+		MetricsAddr: ":9090",
+		DatabaseURL: "postgres://db:5432/w",
+		LogLevel:    slog.LevelInfo,
+	}
+	if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
+		t.Errorf("config mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestLoadValues(t *testing.T) {
+	t.Parallel()
+
+	env := validEnv()
+	env["WINDKRAFT_LISTEN_ADDR"] = "127.0.0.1:9000"
+	env["WINDKRAFT_METRICS_ADDR"] = "127.0.0.1:9001"
+	env["WINDKRAFT_ALLOWED_ORIGINS"] = "https://App.Example.com, http://localhost:3000/"
+	env["WINDKRAFT_ALLOWED_HOSTS"] = "API.example.com,localhost:8080"
+	env["WINDKRAFT_LOG_LEVEL"] = "debug"
+
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if diff := cmp.Diff([]string{"https://app.example.com", "http://localhost:3000"}, got.AllowedOrigins); diff != "" {
+		t.Errorf("origins mismatch (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"api.example.com", "localhost:8080"}, got.AllowedHosts); diff != "" {
+		t.Errorf("hosts mismatch (-want +got):\n%s", diff)
+	}
+	if got.LogLevel != slog.LevelDebug || got.ListenAddr != "127.0.0.1:9000" || got.MetricsAddr != "127.0.0.1:9001" {
+		t.Errorf("unexpected values: %+v", got)
+	}
+	if err := got.ValidateServe(); err != nil {
+		t.Errorf("ValidateServe: %v", err)
+	}
+}
+
+func TestLoadInvalid(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		mutate  func(map[string]string)
+		wantErr string
+	}{
+		{"missing database url", func(e map[string]string) { delete(e, "WINDKRAFT_DATABASE_URL") }, "WINDKRAFT_DATABASE_URL: is required"},
+		{"wrong database scheme", func(e map[string]string) { e["WINDKRAFT_DATABASE_URL"] = "mysql://x" }, "not a valid PostgreSQL connection string"},
+		{"bad listen address", func(e map[string]string) { e["WINDKRAFT_LISTEN_ADDR"] = "nonsense" }, "WINDKRAFT_LISTEN_ADDR"},
+		{"same addresses", func(e map[string]string) { e["WINDKRAFT_METRICS_ADDR"] = ":8080" }, "must differ"},
+		{"origin with path", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "https://a.example.com/app" }, "WINDKRAFT_ALLOWED_ORIGINS"},
+		{"origin without scheme", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "a.example.com" }, "WINDKRAFT_ALLOWED_ORIGINS"},
+		{"host with scheme", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "https://a.example.com" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"origin with default https port", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "https://a.example.com:443" }, "default port"},
+		{"origin with default http port", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "http://a.example.com:80" }, "default port"},
+		{"origin with trailing dot", func(e map[string]string) { e["WINDKRAFT_ALLOWED_ORIGINS"] = "https://a.example.com." }, "trailing dot"},
+		{"host with trailing dot", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "a.example.com." }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"host with path", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "a.example.com/x" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"host with bad port", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "a.example.com:99999" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"host with underscore", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "a_b.example.com" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"host with leading hyphen", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "-a.example.com" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"unclosed ipv6", func(e map[string]string) { e["WINDKRAFT_ALLOWED_HOSTS"] = "[::1" }, "WINDKRAFT_ALLOWED_HOSTS"},
+		{"bad log level", func(e map[string]string) { e["WINDKRAFT_LOG_LEVEL"] = "loud" }, "WINDKRAFT_LOG_LEVEL"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			env := validEnv()
+			tt.mutate(env)
+			_, err := config.Load(lookup(env))
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Errorf("Load error = %v, want it to contain %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestLoadReportsEveryProblem(t *testing.T) {
+	t.Parallel()
+
+	_, err := config.Load(lookup(map[string]string{"WINDKRAFT_LOG_LEVEL": "loud", "WINDKRAFT_LISTEN_ADDR": "x"}))
+	if err == nil {
+		t.Fatal("Load succeeded")
+	}
+	for _, name := range []string{"DATABASE_URL", "LOG_LEVEL", "LISTEN_ADDR"} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error %q does not mention %s", err, name)
+		}
+	}
+}
+
+func TestValidateServe(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := config.Load(lookup(validEnv()))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	err = cfg.ValidateServe()
+	if err == nil || !strings.Contains(err.Error(), "ALLOWED_ORIGINS") || !strings.Contains(err.Error(), "ALLOWED_HOSTS") {
+		t.Errorf("ValidateServe = %v, want both settings named", err)
+	}
+}
+
+func TestSecretFromFile(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "db")
+	if err := os.WriteFile(path, []byte("postgres://db/w?from=file\n"), 0o600); err != nil {
+		t.Fatalf("write secret file: %v", err)
+	}
+	got, err := config.Load(lookup(map[string]string{"WINDKRAFT_DATABASE_URL_FILE": path}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.DatabaseURL.Reveal() != "postgres://db/w?from=file" {
+		t.Errorf("secret from file was not read and trimmed")
+	}
+}
+
+func TestSecretErrors(t *testing.T) {
+	t.Parallel()
+
+	t.Run("both set", func(t *testing.T) {
+		t.Parallel()
+		env := validEnv()
+		env["WINDKRAFT_DATABASE_URL_FILE"] = "/x"
+		if _, err := config.Load(lookup(env)); err == nil || !strings.Contains(err.Error(), "not both") {
+			t.Errorf("Load error = %v, want 'not both'", err)
+		}
+	})
+	t.Run("missing file", func(t *testing.T) {
+		t.Parallel()
+		_, err := config.Load(lookup(map[string]string{"WINDKRAFT_DATABASE_URL_FILE": "/does/not/exist"}))
+		if err == nil || !strings.Contains(err.Error(), "WINDKRAFT_DATABASE_URL_FILE") {
+			t.Errorf("Load error = %v, want the file setting named", err)
+		}
+	})
+}
+
+func TestSecretNeverPrints(t *testing.T) {
+	t.Parallel()
+
+	s := config.Secret("hunter2")
+	var buf bytes.Buffer
+	slog.New(slog.NewJSONHandler(&buf, nil)).Info("test", "secret", s)
+
+	outputs := map[string]string{
+		"%s":   s.String(),
+		"%v":   fmt.Sprintf("%v", s),
+		"%#v":  fmt.Sprintf("%#v", s),
+		"slog": buf.String(),
+	}
+	for name, out := range outputs {
+		if strings.Contains(out, "hunter2") {
+			t.Errorf("%s leaks the secret: %s", name, out)
+		}
+	}
+}
+
+func TestValidHostsAccepted(t *testing.T) {
+	t.Parallel()
+
+	env := validEnv()
+	env["WINDKRAFT_ALLOWED_HOSTS"] = "localhost,127.0.0.1:8080,[::1],[::1]:8080,api-1.example.com:8443"
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(got.AllowedHosts) != 5 {
+		t.Errorf("hosts = %v", got.AllowedHosts)
+	}
+}
+
+func TestBlankValueUsesDefault(t *testing.T) {
+	t.Parallel()
+
+	env := validEnv()
+	env["WINDKRAFT_LISTEN_ADDR"] = "   "
+	env["WINDKRAFT_DATABASE_URL_FILE"] = "  "
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.ListenAddr != ":8080" {
+		t.Errorf("ListenAddr = %q, want the default", got.ListenAddr)
+	}
+}
+
+func TestLoadListenAddrNeedsNoDatabase(t *testing.T) {
+	t.Parallel()
+
+	if got, err := config.LoadListenAddr(lookup(nil)); err != nil || got != ":8080" {
+		t.Errorf("LoadListenAddr = %q, %v", got, err)
+	}
+	if _, err := config.LoadListenAddr(lookup(map[string]string{"WINDKRAFT_LISTEN_ADDR": "x"})); err == nil {
+		t.Error("LoadListenAddr accepted a bad address")
+	}
+}
+
+func TestConfigAsJSONHidesSecret(t *testing.T) {
+	t.Parallel()
+
+	env := validEnv()
+	env["WINDKRAFT_DATABASE_URL"] = "postgres://user:hunter2@db:5432/w"
+	cfg, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	out, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if strings.Contains(string(out), "hunter2") || !strings.Contains(string(out), "[redacted]") {
+		t.Errorf("config JSON = %s", out)
+	}
+}
+
+func TestShutdownDrainDelay(t *testing.T) {
+	t.Parallel()
+
+	got, err := config.Load(lookup(validEnv()))
+	if err != nil || got.ShutdownDrainDelay != 0 {
+		t.Fatalf("default = %v, %v", got.ShutdownDrainDelay, err)
+	}
+	env := validEnv()
+	env["WINDKRAFT_SHUTDOWN_DRAIN_DELAY"] = "10s"
+	if got, err := config.Load(lookup(env)); err != nil || got.ShutdownDrainDelay.Seconds() != 10 {
+		t.Errorf("10s = %v, %v", got.ShutdownDrainDelay, err)
+	}
+	for _, bad := range []string{"-1s", "soon", "10m"} {
+		env["WINDKRAFT_SHUTDOWN_DRAIN_DELAY"] = bad
+		if _, err := config.Load(lookup(env)); err == nil || !strings.Contains(err.Error(), "SHUTDOWN_DRAIN_DELAY") {
+			t.Errorf("%q: error = %v", bad, err)
+		}
+	}
+}

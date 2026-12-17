@@ -18,13 +18,16 @@ info:
     - A request body is at most 1 MiB.
     - A client tolerates unknown fields and unknown enum values.
     - A person signs in with GitHub and holds a session cookie. A writing
-      request and every websocket upgrade must carry an `Origin` header the
-      server allows, or the answer is `origin_not_allowed`.
+      request and every websocket upgrade of the web app must carry an
+      `Origin` header the server allows, or the answer is
+      `origin_not_allowed`. The runner connection is exempt: it has no cookie
+      and needs the bearer token.
     - The web app and the API may have different hosts, for example
       `app.example.com` and `api.example.com`. Both must end in the same
       registrable domain, because the session cookie is `SameSite=Lax`. The
       server answers CORS requests with credentials for the configured origins
-      of the web app only. It exposes the header `X-Recording-Size`.
+      of the web app only. It exposes the headers `X-Recording-Size` and
+      `X-Request-ID`.
     - A runner authenticates with a bearer token in the `Authorization`
       header. The token is valid on `/runner/connect` only.
     - Text of tasks, comments and agent results is untrusted. A client renders

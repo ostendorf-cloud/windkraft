@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: Elastic-2.0
+"""Starts the built image the way it ships and waits until it is healthy.
+
+Runs the Compose profile `app` in a project of its own on free ports, waits
+until the health check of the server image succeeds inside the container and
+until `/readyz` answers on the host, then stops everything and removes the
+volumes. It runs next to `task dev` and `task up`.
+
+Usage:
+    python scripts/image_run.py "<compose command>"
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+
+TIMEOUT_SECONDS = 180.0
+INTERVAL_SECONDS = 2.0
+
+
+def compose_command(compose: str, project: str) -> list[str]:
+    """Returns the Compose command with the project and the profile of the check."""
+    return [*shlex.split(compose), "--project-name", project, "--profile", "app"]
+
+
+def free_port() -> int:
+    """Asks the system for a port nothing listens on."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def wait_until(
+    check: Callable[[], bool],
+    timeout: float,
+    interval: float,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Calls check until it returns True or the timeout passed."""
+    deadline = clock() + timeout
+    while True:
+        if check():
+            return True
+        if clock() >= deadline:
+            return False
+        sleep(interval)
+
+
+@dataclass
+class Steps:
+    """What the check does to the outside world, replaceable in a test."""
+
+    up: Callable[[], int]
+    healthy: Callable[[], bool]
+    ready: Callable[[], bool]
+    logs: Callable[[], None]
+    down: Callable[[], None]
+
+
+def check_image(
+    steps: Steps,
+    timeout: float = TIMEOUT_SECONDS,
+    interval: float = INTERVAL_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Runs the steps and always stops the project. Returns the exit code."""
+    try:
+        if steps.up() != 0:
+            print("image_run: compose up failed", file=sys.stderr)
+            steps.logs()
+            return 1
+        healthy = wait_until(steps.healthy, timeout, interval, clock, sleep)
+        if not healthy or not wait_until(steps.ready, timeout, interval, clock, sleep):
+            print("image_run: the server did not become healthy", file=sys.stderr)
+            steps.logs()
+            return 1
+        print("image_run: the image is healthy and ready")
+        return 0
+    finally:
+        steps.down()
+
+
+def real_steps(compose: str) -> Steps:
+    """The steps against a real container engine, on free ports."""
+    base = compose_command(compose, f"windkraft-image-run-{os.getpid()}")
+    api_port = free_port()
+    env = {
+        **os.environ,
+        "API_PORT": str(api_port),
+        "METRICS_PORT": str(free_port()),
+        "POSTGRES_PORT": str(free_port()),
+    }
+    ready_url = f"http://127.0.0.1:{api_port}/readyz"
+
+    def run(arguments: list[str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*base, *arguments], check=False, capture_output=True, text=True, env=env
+        )
+
+    def host_ready() -> bool:
+        try:
+            with urllib.request.urlopen(ready_url, timeout=3) as response:  # noqa: S310
+                return response.status == 200
+        except OSError:
+            return False
+
+    return Steps(
+        up=lambda: (
+            subprocess.run([*base, "up", "--build", "--detach"], check=False, env=env).returncode
+        ),
+        # The health check of the image, run inside the container.
+        healthy=lambda: run(["exec", "-T", "server", "/server", "healthcheck"]).returncode == 0,
+        ready=host_ready,
+        logs=lambda: subprocess.run([*base, "logs"], check=False, env=env),
+        down=lambda: subprocess.run([*base, "down", "--volumes"], check=False, env=env),
+    )
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) != 2:
+        print("usage: image_run.py <compose command>", file=sys.stderr)
+        return 2
+    return check_image(real_steps(argv[1]))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

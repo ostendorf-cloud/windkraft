@@ -1,6 +1,18 @@
 # SPDX-License-Identifier: Elastic-2.0
 version: "3"
 
+vars:
+  # The Compose command. Override it from the environment, for example COMPOSE="podman compose".
+  COMPOSE: '{{.COMPOSE | default "docker compose"}}'
+  # Built into the binary and shown by `server version` and in the start log line.
+  VERSION: '{{.VERSION | default "dev"}}'
+  REVISION:
+    sh: git rev-parse --short=12 HEAD 2>/dev/null || echo unknown
+
+env:
+  VERSION: "{{.VERSION}}"
+  REVISION: "{{.REVISION}}"
+
 tasks:
   check:
     desc: Every check, in parallel
@@ -9,6 +21,12 @@ tasks:
       - check:scripts-lint
       - check:scripts-test
       - check:api-lint
+      - check:go-lint
+      - check:go-test
+      - check:go-vuln
+      - check:generate
+      - check:image-build
+      - check:image-run
 
   check:api-lint:
     desc: Lint of the OpenAPI file
@@ -23,6 +41,44 @@ tasks:
     cmds:
       - python scripts/check_commits.py "{{.BASE}}" "{{.HEAD}}"
 
+  check:generate:
+    desc: Fails when the generated code is stale
+    vars:
+      TMP:
+        sh: mktemp -d
+    cmds:
+      - defer: rm -rf "{{.TMP}}"
+      - oapi-codegen -config api/oapi-codegen.yaml -o "{{.TMP}}/api.gen.go" api/openapi.yaml
+      - git diff --no-index --exit-code -- internal/api/gen/api.gen.go "{{.TMP}}/api.gen.go"
+
+  check:go-lint:
+    desc: Lint and format check of the Go code
+    cmds:
+      - golangci-lint run ./...
+      - golangci-lint fmt --diff ./...
+
+  check:go-test:
+    desc: Go tests with the race detector. Tests that need PostgreSQL start it through Compose.
+    env:
+      COMPOSE: "{{.COMPOSE}}"
+    cmds:
+      - go test -race -count=1 ./...
+
+  check:go-vuln:
+    desc: Known vulnerabilities in the Go dependencies
+    cmds:
+      - govulncheck ./...
+
+  check:image-build:
+    desc: Builds the container images
+    cmds:
+      - task: image
+
+  check:image-run:
+    desc: Starts the built image as it ships, waits until it is healthy, then stops it. Uses free ports and its own project, so it runs next to task dev.
+    cmds:
+      - python scripts/image_run.py "{{.COMPOSE}}"
+
   check:scripts-lint:
     desc: Lint and format check of the Python scripts
     cmds:
@@ -35,7 +91,67 @@ tasks:
       - python -m unittest discover -s tests -p "test_*.py"
 
   fmt:
-    desc: Format the Python scripts
+    desc: Format the Go code and the Python scripts
     cmds:
+      - golangci-lint fmt ./...
       - ruff format .
       - ruff check --fix .
+
+  generate:
+    desc: Run every generator
+    cmds:
+      - oapi-codegen -config api/oapi-codegen.yaml -o internal/api/gen/api.gen.go api/openapi.yaml
+
+  build:
+    desc: Build every component
+    deps:
+      - build:server
+
+  build:server:
+    desc: Build the server binary into bin/
+    cmds:
+      - go build -trimpath -ldflags "-X main.version={{.VERSION}} -X main.revision={{.REVISION}}" -o bin/server ./cmd/server
+
+  image:
+    desc: Build every container image through Compose
+    deps:
+      - image:api
+
+  image:api:
+    desc: Build the image of the server
+    cmds:
+      - "{{.COMPOSE}} --profile app build server"
+
+  dev:
+    desc: Backing services and migrations through Compose, the server on the host with reload
+    env:
+      WINDKRAFT_DATABASE_URL: postgres://windkraft:windkraft@127.0.0.1:5432/windkraft?sslmode=disable
+      WINDKRAFT_LISTEN_ADDR: 127.0.0.1:8080
+      WINDKRAFT_METRICS_ADDR: 127.0.0.1:9090
+      WINDKRAFT_ALLOWED_ORIGINS: http://localhost:3000
+      WINDKRAFT_ALLOWED_HOSTS: localhost,127.0.0.1
+      WINDKRAFT_LOG_LEVEL: debug
+    cmds:
+      - "{{.COMPOSE}} up --detach postgres"
+      - "{{.COMPOSE}} run --rm --build migrate"
+      - air
+
+  up:
+    desc: Build the images and run the whole application through Compose
+    cmds:
+      - "{{.COMPOSE}} --profile app up --build --detach"
+
+  down:
+    desc: Stop the Compose services
+    cmds:
+      - "{{.COMPOSE}} --profile app down"
+
+  reset:
+    desc: Stop the Compose services and remove their volumes
+    cmds:
+      - "{{.COMPOSE}} --profile app down --volumes"
+
+  clean:
+    desc: Remove build output
+    cmds:
+      - rm -rf bin tmp
