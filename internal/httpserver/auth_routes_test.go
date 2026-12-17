@@ -145,11 +145,11 @@ func TestEveryRouteRequiresASession(t *testing.T) {
 
 type fakeRunnerAuth struct{ accept bool }
 
-func (f fakeRunnerAuth) AuthenticateRunner(*http.Request) error {
+func (f fakeRunnerAuth) AuthenticateRunner(r *http.Request) (*http.Request, error) {
 	if f.accept {
-		return nil
+		return r, nil
 	}
-	return auth.ErrUnauthenticated
+	return r, auth.ErrUnauthenticated
 }
 
 // TestRunnerConnectHook proves the runner connection leaves the session check

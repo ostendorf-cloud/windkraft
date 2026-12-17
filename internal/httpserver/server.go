@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -24,6 +25,9 @@ const (
 	readyTimeout       = 2 * time.Second
 	defaultBodyTimeout = 30 * time.Second
 )
+
+// routePattern is the form of a route: a method, a space and an absolute path.
+var routePattern = regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /[^\s]*$`)
 
 // Route is a handler mounted by hand under a method and path pattern, for
 // example "GET /api/v1/runner/connect".
@@ -103,6 +107,12 @@ func New(opts Options) (http.Handler, error) {
 	}
 	if opts.LoginLimiter == nil {
 		opts.LoginLimiter = auth.NewLimiter(loginRateLimit, loginRateWindow, nil)
+	}
+
+	for _, rt := range opts.Routes {
+		if !routePattern.MatchString(rt.Pattern) || rt.Handler == nil {
+			return nil, fmt.Errorf("httpserver: route %q needs a handler and a pattern like \"GET /api/v1/path\"", rt.Pattern)
+		}
 	}
 
 	spec, err := gen.GetSpec()

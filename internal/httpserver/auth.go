@@ -51,8 +51,11 @@ type SessionAuthenticator interface {
 // check alone: when the route is mounted without one, every request to it is
 // answered 401.
 type RunnerAuthenticator interface {
-	// AuthenticateRunner returns auth.ErrUnauthenticated for a token that is not valid.
-	AuthenticateRunner(r *http.Request) error
+	// AuthenticateRunner returns auth.ErrUnauthenticated for a token that is not
+	// valid, a problem to be answered as it is, or any other error for a fault
+	// of the server. It returns the request to hand on, which may carry what it
+	// found in its context.
+	AuthenticateRunner(r *http.Request) (*http.Request, error)
 }
 
 // exemptFromSession lists the routes that need no session. Everything else
@@ -68,7 +71,11 @@ func protected(pattern, path string) bool {
 	if pattern == "unmatched" {
 		return strings.HasPrefix(path, apiBasePath+"/")
 	}
-	_, p, _ := strings.Cut(pattern, " ")
+	// A pattern without a method is the path itself: it counts as protected.
+	p := pattern
+	if _, rest, ok := strings.Cut(pattern, " "); ok {
+		p = rest
+	}
 	return strings.HasPrefix(p, apiBasePath+"/")
 }
 
@@ -92,14 +99,20 @@ func sessionMiddleware(sessions SessionAuthenticator, runner RunnerAuthenticator
 			if pattern == patternRunnerConnect || (pattern == "unmatched" && r.URL.Path == runnerConnectPath) {
 				switch {
 				case runner != nil:
-					if err := runner.AuthenticateRunner(r); err != nil {
+					next2, err := runner.AuthenticateRunner(r)
+					var pe *Error
+					switch {
+					case err == nil:
+						r = next2
+					case errors.As(err, &pe):
 						// A problem of its own, like the rate limit, is answered as it is.
-						var pe *Error
-						if errors.As(err, &pe) {
-							WriteProblem(w, r, err)
-							return
-						}
+						WriteProblem(w, r, err)
+						return
+					case errors.Is(err, auth.ErrUnauthenticated):
 						WriteProblem(w, r, ErrUnauthenticated.WithCause(err))
+						return
+					default:
+						WriteProblem(w, r, ErrInternal.WithCause(err))
 						return
 					}
 				case pattern == patternRunnerConnect:
