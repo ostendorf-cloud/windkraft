@@ -69,8 +69,8 @@ type Sources struct {
 	ClaudeBinary string
 	// AllowedArguments and AllowedRepositories are lists from the command line.
 	AllowedArguments, AllowedFlags, AllowedRepositories []string
-	// AllowMergeWithoutChecks lets the merge check merge a pull request without any check.
-	AllowMergeWithoutChecks bool
+	// AllowMergeWithoutChecks is nil when the flag is not given: a flag wins over the environment, the environment over the file.
+	AllowMergeWithoutChecks *bool
 	// MaxOutputMiB is the limit of the terminal output of a run, 0 when unset.
 	MaxOutputMiB int
 }
@@ -164,13 +164,16 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		errs = append(errs, errors.New("max output must be between 1 and 100000 MiB"))
 	}
 
-	cfg.AllowMergeWithoutChecks = flags.AllowMergeWithoutChecks || file.AllowMergeWithoutChecks
+	cfg.AllowMergeWithoutChecks = file.AllowMergeWithoutChecks
 	if text := env("ALLOW_MERGE_WITHOUT_CHECKS"); text != "" {
 		on, err := strconv.ParseBool(text)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("allow merge without checks %q is not true or false", text))
 		}
 		cfg.AllowMergeWithoutChecks = on
+	}
+	if flags.AllowMergeWithoutChecks != nil {
+		cfg.AllowMergeWithoutChecks = *flags.AllowMergeWithoutChecks
 	}
 
 	level := pick(flags.LogLevel, env("LOG_LEVEL"), file.LogLevel, "info")

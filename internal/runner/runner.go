@@ -71,8 +71,12 @@ type Options struct {
 	ResumeProbe time.Duration
 	// StartupWindow is how long after the start the runner watches for dialogs. Default 60 s.
 	StartupWindow time.Duration
-	// StartupSettle is how long a dialog may stay after its answer, and a prompt may wait, before the run ends. Default 3 s.
+	// StartupSettle is how long an unknown prompt may wait before the run ends. Default 3 s.
 	StartupSettle time.Duration
+	// StartupStuck is how long an answered dialog may stay the newest thing on screen. Default 15 s.
+	StartupStuck time.Duration
+	// StartupRearm is the silence a dialog must keep after its answer, before it counts as stuck. A late redraw restarts it. Default 1 s.
+	StartupRearm time.Duration
 	// StartupQuiet is the silence that tells a dialog is drawn completely. Default 300 ms.
 	StartupQuiet time.Duration
 	// QuietLimit is the silence of the terminal after which a usage limit message counts. Default 10 s.
@@ -106,6 +110,12 @@ func (o *Options) defaults() {
 	}
 	if o.StartupSettle <= 0 {
 		o.StartupSettle = 3 * time.Second
+	}
+	if o.StartupStuck <= 0 {
+		o.StartupStuck = 15 * time.Second
+	}
+	if o.StartupRearm <= 0 {
+		o.StartupRearm = time.Second
 	}
 	if o.StartupQuiet <= 0 {
 		o.StartupQuiet = 300 * time.Millisecond

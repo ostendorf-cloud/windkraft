@@ -574,12 +574,11 @@ func TestShutdownEndsRunsAndReportsThem(t *testing.T) {
 	if err := g.stop(); err != nil {
 		t.Fatalf("shutdown returned %v", err)
 	}
+	// The frame may still be in flight to the fake server when the runner has closed.
+	g.srv.waitFinished(start.RunID, 1)
 	g.srv.mu.Lock()
 	fins := g.srv.finished[start.RunID]
 	g.srv.mu.Unlock()
-	if len(fins) == 0 {
-		t.Fatal("the finished frame was not sent before the close")
-	}
 	if fins[0].Error == nil || !strings.Contains(*fins[0].Error, "shut down") || fins[0].Stopped {
 		t.Fatalf("got %+v", fins[0])
 	}
@@ -702,8 +701,24 @@ func TestStartupDialogsAreAnswered(t *testing.T) {
 	}
 }
 
+func TestSlowHealthyStartIsNotEnded(t *testing.T) {
+	g := newRig(t) // the default windows: 5 s of silence after the answer is far below the settle time
+	_, fin := runOne(t, g, "mode=ok\ndialogs=trust_slow\n")
+	if fin.Error != nil || fin.Result == nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestPromptThatKeepsRedrawingEndsWhenTheWindowEnds(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 3 * time.Second })
+	_, fin := runOne(t, g, "mode=ok\ndialogs=unknown_redraw\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "enter to confirm") || fin.TimedOut {
+		t.Fatalf("got %+v error=%v", fin, *fin.Error)
+	}
+}
+
 func TestStartupDialogThatStaysEndsTheRun(t *testing.T) {
-	g := newRig(t)
+	g := newRig(t, func(o *runner.Options) { o.StartupStuck = 3 * time.Second })
 	_, fin := runOne(t, g, "mode=ok\ndialogs=trust_stuck\n")
 	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start") || !strings.Contains(*fin.Error, "still shown") || fin.TimedOut || fin.Result != nil {
 		t.Fatalf("got %+v", fin)

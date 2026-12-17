@@ -108,7 +108,17 @@ Recommendations:
 
 Start-up dialogs: the first time the agent starts in a directory, Claude Code asks whether you trust the folder, and the first time it runs in the permission mode `bypassPermissions`, it asks for a confirmation. The runner answers both dialogs with "yes", each at most once per run, during the first 60 seconds. This is acceptable because the runner created the directory itself, from a repository on its allow list (`allowed_repositories`). Without that list the runner trusts every repository the server names, so set the list. When a dialog is still shown after the answer, or an unknown prompt waits for input at the start, the run ends at once with the error "the agent waits for input at start" and the first line of the prompt. The runner reads the texts of Claude Code 2.1.345. Another version can show other texts and end the run with that error.
 
+Accepting the trust dialog loads the `.claude/settings.json`, the hooks and the MCP configuration of the cloned repository. Content of a repository can therefore run commands on the host without the model taking part. The repository allow list of the runner (`allowed_repositories`) is the boundary: it should hold only repositories whose content the owner controls.
+
+A repository whose `.mcp.json` or plugins raise an approval prompt fails its runs with "the agent waits for input at start". Approve it once by hand as the runner user in the work directory of the task (`<work dir>/tasks/<task id>/worktree`), or remove the cause of the prompt from the repository.
+
+The runner reads the last 15 rows of the screen to find a dialog. The runner cuts the output at the last erase of the screen, so a dialog that left the screen is no longer seen. An answered dialog counts as stuck only when it is still the newest thing on the screen 15 seconds after the answer and the terminal has been quiet for 1 second. An unknown prompt ends the run after 3 seconds of silence. When the 60 second watch ends while the last reading was a dialog or a prompt, the run ends with the same error.
+
 Limits of the runner: it ends the process group of an agent. A process the agent starts outside that group, for example with `setsid`, survives the end of the run. The runner does not use a container, a cgroup or a systemd scope per run. A systemd unit with `KillMode=control-group` ends such processes when the runner stops.
+
+## Usage limit
+
+When the agent stops at a usage limit, the runner can report it, and the server pauses the account until the reset time. The detection reads whole lines of the terminal output while the agent runs. It is not verified against a real limit screen: it matches the lines Claude Code has been known to print, and it is tolerant about the glyphs in front of a line. When the runner does not recognise the screen, the run fails like any other failed run. It counts as a failure and is repeated once. After the repeat the task goes to needs attention.
 
 ## wait_for_ci
 

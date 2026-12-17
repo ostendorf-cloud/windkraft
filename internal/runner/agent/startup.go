@@ -11,9 +11,9 @@ import (
 var (
 	// "Quick safety check ... Is this a project you created or one you trust?" with the options
 	// "No, exit" (selected) and "Yes, I trust this folder".
-	trustDialog = regexp.MustCompile(`quick safety check.*yes, i trust this folder`)
+	trustDialog = regexp.MustCompile(`quick safety check.*yes, i trust this folder(?: enter to confirm . esc to cancel)?`)
 	// "WARNING: Claude Code running in Bypass Permissions mode" with "No, exit" (selected) and "Yes, I accept".
-	bypassDialog = regexp.MustCompile(`bypass permissions mode.*yes, i accept`)
+	bypassDialog = regexp.MustCompile(`bypass permissions mode.*yes, i accept(?: enter to confirm . esc to cancel)?`)
 	// A running session shows its banner, the mode line or the interrupt hint.
 	working = regexp.MustCompile(`claude code v\d|bypass permissions on|esc to interrupt`)
 	// Any selection or confirmation prompt that waits for a key.
@@ -27,18 +27,65 @@ var (
 // dialogs the selected option is "No, exit", so the answer moves down once and
 // confirms with Enter. The dialogs were observed with Claude Code 2.1.345.
 func (Claude) Startup(screen []byte) Startup {
-	flat := strings.Join(strings.Fields(plain(screen)), " ")
+	// Only the last rows count: a dialog that is gone can still stand above them.
+	rows := lastRows(plainCase(afterLastErase(screen)), screenRows)
+	flat := strings.ToLower(strings.Join(strings.Fields(rows), " "))
+	// Rows of an older screen can stand above the newest one: what ends last wins.
+	end := func(re *regexp.Regexp) int {
+		if m := re.FindAllStringIndex(flat, -1); len(m) > 0 {
+			return m[len(m)-1][1]
+		}
+		return -1
+	}
+	trust, bypass, work, wait := end(trustDialog), end(bypassDialog), end(working), end(waiting)
+	newest := max(trust, bypass, work, wait)
 	switch {
-	case working.MatchString(flat):
+	case newest < 0:
+	case newest == work:
 		return Startup{Working: true}
-	case trustDialog.MatchString(flat):
-		return Startup{Dialog: "workspace trust", Keys: []KeyStep{{Keys: keyDown, Pause: 300 * time.Millisecond}, {Keys: keyEnter}}}
-	case bypassDialog.MatchString(flat):
-		return Startup{Dialog: "bypass permissions", Keys: []KeyStep{{Keys: keyDown, Pause: 300 * time.Millisecond}, {Keys: keyEnter}}}
-	case waiting.MatchString(flat):
-		return Startup{Blocked: firstPromptLine(plainCase(screen))}
+	case newest == trust:
+		return Startup{Dialog: "workspace trust", Keys: dialogKeys()}
+	case newest == bypass:
+		return Startup{Dialog: "bypass permissions", Keys: dialogKeys()}
+	default:
+		return Startup{Blocked: firstPromptLine(rows)}
 	}
 	return Startup{}
+}
+
+func dialogKeys() []KeyStep {
+	return []KeyStep{{Keys: keyDown, Pause: 300 * time.Millisecond}, {Keys: keyEnter}}
+}
+
+// erased matches an erase of the screen or of the part below the cursor, and a run of
+// erased lines: the way a dialog leaves the screen without new text.
+var erased = regexp.MustCompile(`\x1b\[[0-3]?J|(?:\x1b\[2K(?:\x1b\[1A)?){3,}`)
+
+// afterLastErase returns the output after the last erase. An erased dialog is gone from the
+// screen even when no text replaced it yet. Which sequence the CLI uses to erase a dialog was
+// not observed; the settle time of an answered dialog is the second guard.
+func afterLastErase(raw []byte) []byte {
+	if m := erased.FindAllIndex(raw, -1); len(m) > 0 {
+		return raw[m[len(m)-1][1]:]
+	}
+	return raw
+}
+
+// screenRows is how many of the last lines of the output the detection reads.
+const screenRows = 15
+
+// lastRows returns the last n lines that hold text.
+func lastRows(text string, n int) string {
+	var rows []string
+	for _, line := range lineBreak.Split(text, -1) {
+		if strings.TrimSpace(line) != "" {
+			rows = append(rows, line)
+		}
+	}
+	if len(rows) > n {
+		rows = rows[len(rows)-n:]
+	}
+	return strings.Join(rows, "\n")
 }
 
 // firstPromptLine returns the first line of the prompt that is not a rule or a mark.
