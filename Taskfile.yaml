@@ -26,6 +26,12 @@ tasks:
       - check:chart-kubeconform
       - check:chart-lint
       - check:chart-unittest
+      - check:docs-build
+      - check:docs-i18n
+      - check:docs-lint
+      - check:docs-links
+      - check:docs-test
+      - check:docs-typecheck
       - check:go-e2e
       - check:go-lint
       - check:go-test
