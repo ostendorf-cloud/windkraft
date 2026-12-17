@@ -5,7 +5,8 @@ Runs the Compose profile `app` in a project of its own on free ports, waits
 until the health checks of the server and app images succeed inside their
 containers, until `/readyz` answers on the host and until the app answers
 `/healthz`, `/config.json` and `/en-US/login` with its security headers and until
-Chromium loads the login page without a policy violation, then
+Chromium loads the login page without a policy violation. It does the same for the
+documentation site and the landing page, which are static sites in the mode `site`. Then it
 stops everything and removes the volumes. It runs next to `task dev` and
 `task up`.
 
@@ -116,15 +117,37 @@ DOCS_HEADERS = (
 )
 
 
+# What an answer of the landing page has to show. The file server serves it in the mode site too.
+LANDING_PAGES = (
+    ("/healthz", 200, '"ok"'),
+    ("/", 200, "choose-language.js"),
+    ("/en-US", 200, "Coding agents that work through your task list"),
+    ("/de-DE", 200, "Coding-Agenten, die deine Aufgabenliste abarbeiten"),
+    ("/robots.txt", 200, "Sitemap:"),
+    ("/sitemap.xml", 200, "<urlset"),
+    ("/no-such-page", 404, ""),
+)
+
+
 def docs_problems(fetch: Fetch) -> list[str]:
-    """Calls the documentation site and returns what is wrong with its answers.
+    """Calls the documentation site and returns what is wrong with its answers."""
+    return site_problems(fetch, DOCS_PAGES)
+
+
+def landing_problems(fetch: Fetch) -> list[str]:
+    """Calls the landing page and returns what is wrong with its answers."""
+    return site_problems(fetch, LANDING_PAGES)
+
+
+def site_problems(fetch: Fetch, pages: tuple[tuple[str, int, str], ...]) -> list[str]:
+    """Calls a static site in the mode site and returns what is wrong with its answers.
 
     The fetch function returns the status of an error answer too. The site has to answer
     an unknown page with 404 and has to keep unsafe-inline and unsafe-eval out of its policy.
-    WebAssembly is allowed for the search, through 'wasm-unsafe-eval'.
+    WebAssembly is allowed for the search of the documentation, through 'wasm-unsafe-eval'.
     """
     problems: list[str] = []
-    for path, want_status, body_part in DOCS_PAGES:
+    for path, want_status, body_part in pages:
         try:
             status, headers, body = fetch(path)
         except OSError as error:
@@ -159,6 +182,10 @@ class Steps:
     docs_ready: Callable[[], bool] = field(default=lambda: True)
     # Loads the documentation site in a browser. True when it saw no policy violation.
     docs_browser: Callable[[], bool] = field(default=lambda: True)
+    # The landing page answers as it should.
+    landing_ready: Callable[[], bool] = field(default=lambda: True)
+    # Loads the landing page in a browser. True when it saw no policy violation.
+    landing_browser: Callable[[], bool] = field(default=lambda: True)
 
 
 def check_image(
@@ -183,6 +210,10 @@ def check_image(
             print("image_run: the documentation site did not answer as it should", file=sys.stderr)
             steps.logs()
             return 1
+        if not wait_until(steps.landing_ready, timeout, interval, clock, sleep):
+            print("image_run: the landing page did not answer as it should", file=sys.stderr)
+            steps.logs()
+            return 1
         if not steps.browser():
             print("image_run: the browser found a problem with the app", file=sys.stderr)
             steps.logs()
@@ -190,6 +221,13 @@ def check_image(
         if not steps.docs_browser():
             print(
                 "image_run: the browser found a problem with the documentation site",
+                file=sys.stderr,
+            )
+            steps.logs()
+            return 1
+        if not steps.landing_browser():
+            print(
+                "image_run: the browser found a problem with the landing page",
                 file=sys.stderr,
             )
             steps.logs()
@@ -216,6 +254,8 @@ def real_steps(compose: str) -> Steps:
     env["APP_PORT"] = str(app_port)
     docs_port = free_port()
     env["DOCS_PORT"] = str(docs_port)
+    landing_port = free_port()
+    env["LANDING_PORT"] = str(landing_port)
     api_url = f"http://localhost:{api_port}"
 
     def run(arguments: list[str]) -> subprocess.CompletedProcess[str]:
@@ -235,6 +275,27 @@ def real_steps(compose: str) -> Steps:
             return fetch_url(f"http://127.0.0.1:{docs_port}{path}")
         except urllib.error.HTTPError as error:
             return error.code, dict(error.headers), error.read().decode()
+
+    def fetch_landing(path: str) -> tuple[int, dict[str, str], str]:
+        try:
+            return fetch_url(f"http://127.0.0.1:{landing_port}{path}")
+        except urllib.error.HTTPError as error:
+            return error.code, dict(error.headers), error.read().decode()
+
+    def landing_ready() -> bool:
+        problems = landing_problems(fetch_landing)
+        for problem in problems:
+            print(f"image_run: {problem}", file=sys.stderr)
+        return not problems
+
+    def landing_browser() -> bool:
+        # Chromium loads both languages, switches the language and the theme, and reports policy
+        # violations and requests to other origins.
+        command = [
+            "pnpm", "--filter", "@windkraft/landing", "exec",
+            "node", "scripts/image-csp.ts", f"http://localhost:{landing_port}",
+        ]  # fmt: skip
+        return subprocess.run(command, check=False, env=env).returncode == 0
 
     def docs_ready() -> bool:
         problems = docs_problems(fetch_docs)
@@ -279,11 +340,14 @@ def real_steps(compose: str) -> Steps:
             run(["exec", "-T", "server", "/server", "healthcheck"]).returncode == 0
             and run(["exec", "-T", "app", "/static", "healthcheck"]).returncode == 0
             and run(["exec", "-T", "docs", "/static", "healthcheck"]).returncode == 0
+            and run(["exec", "-T", "landing", "/static", "healthcheck"]).returncode == 0
         ),
         ready=host_ready,
         browser=browser,
         docs_ready=docs_ready,
         docs_browser=docs_browser,
+        landing_ready=landing_ready,
+        landing_browser=landing_browser,
         logs=lambda: subprocess.run([*base, "logs"], check=False, env=env),
         down=lambda: subprocess.run([*base, "down", "--volumes"], check=False, env=env),
     )

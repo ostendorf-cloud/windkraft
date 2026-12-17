@@ -87,6 +87,21 @@ class CheckImageTest(unittest.TestCase):
         self.assertEqual(image_run.check_image(steps, 10, 1, FakeClock().clock, lambda _: None), 1)
         self.assertEqual(fake.calls[-2:], ["logs", "down"])
 
+    def test_a_landing_browser_problem_fails_and_stops_the_project(self) -> None:
+        fake = FakeSteps()
+        steps = fake.steps()
+        steps.landing_browser = lambda: False
+        self.assertEqual(image_run.check_image(steps, 10, 1, FakeClock().clock, lambda _: None), 1)
+        self.assertEqual(fake.calls[-2:], ["logs", "down"])
+
+    def test_a_landing_page_that_never_answers_fails(self) -> None:
+        fake = FakeSteps()
+        steps = fake.steps()
+        steps.landing_ready = lambda: False
+        clock = FakeClock()
+        self.assertEqual(image_run.check_image(steps, 6, 2, clock.clock, clock.sleep), 1)
+        self.assertEqual(fake.calls[-2:], ["logs", "down"])
+
     def test_a_browser_problem_fails_and_stops_the_project(self) -> None:
         fake = FakeSteps()
         steps = fake.steps()
@@ -184,6 +199,40 @@ class DocsProblemsTest(unittest.TestCase):
             raise ConnectionRefusedError("refused")
 
         self.assertEqual(len(image_run.docs_problems(fetch)), len(image_run.DOCS_PAGES))
+
+
+def good_landing_fetch(path: str) -> tuple[int, dict[str, str], str]:
+    headers = {**GOOD_HEADERS, "Content-Security-Policy": DOCS_CSP}
+    bodies = {
+        "/healthz": '{"status":"ok"}',
+        "/": '<script src="/choose-language.js"></script>',
+        "/en-US": "Coding agents that work through your task list",
+        "/de-DE": "Coding-Agenten, die deine Aufgabenliste abarbeiten",
+        "/robots.txt": "Sitemap: https://windkraft.dev/sitemap.xml",
+        "/sitemap.xml": "<urlset></urlset>",
+        "/no-such-page": "not found",
+    }
+    return (404 if path == "/no-such-page" else 200), headers, bodies[path]
+
+
+class LandingProblemsTest(unittest.TestCase):
+    def test_a_good_landing_page_has_no_problems(self) -> None:
+        self.assertEqual(image_run.landing_problems(good_landing_fetch), [])
+
+    def test_a_missing_page_is_reported(self) -> None:
+        def fetch(path: str) -> tuple[int, dict[str, str], str]:
+            status, headers, body = good_landing_fetch(path)
+            return (404, headers, body) if path == "/de-DE" else (status, headers, body)
+
+        self.assertEqual(image_run.landing_problems(fetch), ["/de-DE: status 404, want 200"])
+
+    def test_unsafe_code_in_the_policy_is_reported(self) -> None:
+        def fetch(path: str) -> tuple[int, dict[str, str], str]:
+            status, headers, body = good_landing_fetch(path)
+            headers["Content-Security-Policy"] = DOCS_CSP + "; script-src 'unsafe-inline'"
+            return status, headers, body
+
+        self.assertEqual(len(image_run.landing_problems(fetch)), len(image_run.LANDING_PAGES))
 
 
 class AppProblemsTest(unittest.TestCase):

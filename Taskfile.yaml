@@ -39,6 +39,12 @@ tasks:
       - check:generate
       - check:image-build
       - check:image-run
+      - check:landing-build
+      - check:landing-e2e
+      - check:landing-i18n
+      - check:landing-lint
+      - check:landing-test
+      - check:landing-typecheck
       - check:web-build
       - check:web-e2e
       - check:web-format
@@ -178,6 +184,7 @@ tasks:
     deps:
       - build:server
       - build:docs
+      - build:landing
       - build:static
       - build:web
       - build:runner
@@ -205,6 +212,7 @@ tasks:
       - image:api
       - image:app
       - image:docs
+      - image:landing
 
   image:api:
     desc: Build the image of the server
@@ -220,6 +228,11 @@ tasks:
     desc: Build the image of the documentation site and its file server
     cmds:
       - "{{.COMPOSE}} --profile app build docs"
+
+  image:landing:
+    desc: Build the image of the landing page and its file server
+    cmds:
+      - "{{.COMPOSE}} --profile app build landing"
 
   dev:image-githubstub:
     desc: Build the image of the GitHub stand-in for local sign-in. Not part of image, it never ships
@@ -281,7 +294,7 @@ tasks:
   clean:
     desc: Remove build output
     cmds:
-      - rm -rf bin dist tmp apps/app/.output apps/app/.nuxt apps/app/test-results apps/app/playwright-report apps/docs/.output apps/docs/.nuxt apps/docs/.data
+      - rm -rf bin dist tmp apps/app/.output apps/app/.nuxt apps/app/test-results apps/app/playwright-report apps/docs/.output apps/docs/.nuxt apps/docs/.data apps/landing/.output apps/landing/.nuxt apps/landing/test-results apps/landing/playwright-report
 
   release:next:
     desc: Show the next version and the changelog that the commits since the last tag demand. Writes nothing.
@@ -371,6 +384,13 @@ tasks:
     cmds:
       - pnpm --filter @windkraft/docs exec nuxt prepare
 
+  prepare:landing:
+    desc: Generate the types and the ESLint config of the landing page
+    run: once
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @windkraft/landing exec nuxt prepare
+
   install:web-browsers:
     desc: Install the browser of the end to end tests, with its system packages in CI
     run: once
@@ -394,12 +414,33 @@ tasks:
     cmds:
       - pnpm --filter @windkraft/docs exec nuxt dev --host 127.0.0.1 --port {{.DOCS_PORT}}
 
+  dev:landing:
+    desc: Start the landing page with reload on 127.0.0.1. The addresses on the page are the defaults, set WINDKRAFT_DOCS_URL and the others to change them
+    deps: [prepare:landing]
+    vars:
+      LANDING_PORT: '{{.LANDING_PORT | default "3200"}}'
+    cmds:
+      - pnpm --filter @windkraft/landing exec nuxt dev --host 127.0.0.1 --port {{.LANDING_PORT}}
+
   build:docs:
     desc: Build the documentation site as static files in apps/docs/.output/public
     run: once
     deps: [install:web]
     cmds:
       - pnpm --filter @windkraft/docs exec nuxt generate
+
+  build:landing:
+    desc: Build the landing page as static files in apps/landing/.output/public
+    run: once
+    deps: [prepare:landing]
+    cmds:
+      - pnpm --filter @windkraft/landing exec nuxt generate
+
+  landing:screenshots:
+    desc: Take the pictures of the hero from the real web app with the mock API of its browser tests and write them, optimised, into apps/landing. Needs ports 8787 and 4173 free
+    deps: [build:web, install:web-browsers]
+    cmds:
+      - pnpm --filter @windkraft/landing exec node scripts/screenshots.ts
 
   build:web:
     desc: Build the web app as static files in apps/app/.output/public
@@ -497,3 +538,38 @@ tasks:
     deps: [install:web]
     cmds:
       - pnpm --filter @windkraft/docs exec tsc -p .
+
+  check:landing-build:
+    desc: The landing page builds as static files
+    cmds:
+      - task: build:landing
+
+  check:landing-e2e:
+    desc: Browser tests of the static landing page, in both languages, both themes and at 360 pixels, with an accessibility scan
+    deps: [build:landing, install:web-browsers]
+    cmds:
+      - pnpm --filter @windkraft/landing exec playwright test
+
+  check:landing-i18n:
+    desc: Both languages of the landing page have the same keys, no key is unused and no template holds fixed text
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @windkraft/landing exec node scripts/check-i18n.ts
+
+  check:landing-lint:
+    desc: ESLint of the landing page
+    deps: [prepare:landing]
+    cmds:
+      - pnpm --filter @windkraft/landing exec eslint .
+
+  check:landing-test:
+    desc: Vitest tests of the settings, the head and the pictures of the landing page
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @windkraft/landing exec vitest run
+
+  check:landing-typecheck:
+    desc: Type check of the landing page
+    deps: [prepare:landing]
+    cmds:
+      - pnpm --filter @windkraft/landing exec vue-tsc --noEmit
