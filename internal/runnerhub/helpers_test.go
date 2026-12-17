@@ -118,6 +118,8 @@ type fakeReports struct {
 	disconnectGate chan struct{}
 	// finishGate, when set, blocks RunFinished until it is closed.
 	finishGate chan struct{}
+	// connectWaitsForContext makes RunnerConnected wait until its context ends.
+	connectWaitsForContext bool
 	// finishWaitsForContext makes RunFinished wait until its context ends.
 	finishWaitsForContext bool
 	order                 []string
@@ -149,12 +151,17 @@ func (f *fakeReports) setReconcile(r engine.Reconcile) {
 	f.reconcile = r
 }
 
-func (f *fakeReports) RunnerConnected(_ context.Context, _ uuid.UUID, h engine.Hello) (engine.Reconcile, error) {
+func (f *fakeReports) RunnerConnected(ctx context.Context, _ uuid.UUID, h engine.Hello) (engine.Reconcile, error) {
 	f.mu.Lock()
 	f.order = append(f.order, "connected "+h.Version)
 	r := f.reconcile
+	waits := f.connectWaitsForContext
 	f.mu.Unlock()
 	f.hellos <- h
+	if waits {
+		<-ctx.Done()
+		return engine.Reconcile{}, ctx.Err()
+	}
 	return r, nil
 }
 
@@ -299,16 +306,23 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-func newEnv(t *testing.T) *env { return newEnvWith(t, nil) }
+func newEnv(t *testing.T) *env { return newEnvWith(t, 0, nil) }
 
-func newEnvWith(t *testing.T, mutate func(*runnerhub.Options)) *env {
+// newEnvWith builds an env. A limit above zero is the number of bytes the
+// store keeps per run, instead of 50 MiB.
+func newEnvWith(t *testing.T, limit int64, mutate func(*runnerhub.Options)) *env {
 	t.Helper()
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	store, err := runnerhub.OpenStore(t.TempDir())
+	var store *runnerhub.Store
+	if limit > 0 {
+		store, err = runnerhub.OpenStoreLimit(t.TempDir(), limit)
+	} else {
+		store, err = runnerhub.OpenStore(t.TempDir())
+	}
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}

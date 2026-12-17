@@ -215,18 +215,18 @@ func TestTailOfARunTheEngineEndedIsKept(t *testing.T) {
 	}
 
 	// After the acknowledgement further output is dropped, and a repeated
-	// finished frame is acknowledged again.
+	// finished frame is acknowledged again without a second report.
 	c.sendOutput(s.RunID, 6, []byte("late"))
 	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: 6})
-	recv(t, e.reports.finished, "the repeated RunFinished")
 	expect[*wire.FinishedAck](c)
+	noRecv(t, e.reports.finished, "a second RunFinished")
 	if got := string(e.recording(s.RunID, 0)); got != "abcdef" {
 		t.Errorf("recording after the acknowledgement = %q", got)
 	}
 }
 
 func TestStuckEngineCallEndsTheConnection(t *testing.T) {
-	e := newEnvWith(t, func(o *runnerhub.Options) { o.FrameTimeout = 300 * time.Millisecond })
+	e := newEnvWith(t, 0, func(o *runnerhub.Options) { o.FrameTimeout = 300 * time.Millisecond })
 	s := e.seedRun(e.runnerID, "running")
 	e.reports.mu.Lock()
 	e.reports.finishWaitsForContext = true
@@ -397,4 +397,74 @@ func TestRecordingDownloadMovesTheWriteDeadline(t *testing.T) {
 	if w.Body.Len() != 3*len(chunk) || w.deadlines < 3 {
 		t.Errorf("body = %d bytes, deadlines set = %d, want one per chunk", w.Body.Len(), w.deadlines)
 	}
+}
+
+// A run above the cap that the hub acknowledged is acknowledged again, also
+// after a restart: the recording never holds the bytes the size counts.
+func TestRepeatedFinishedAboveTheCapIsAcknowledged(t *testing.T) {
+	e := newEnvWith(t, 10, nil)
+	s := e.seedRun(e.runnerID, "running")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	c.sendOutput(s.RunID, 0, []byte("0123456789"))
+	c.sendOutput(s.RunID, 10, []byte("ab")) // Above the cap: counted, not kept.
+	exit := 0
+	finished := wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: 12}
+	c.sendJSON(finished)
+	recv(t, e.reports.finished, "RunFinished")
+	expect[*wire.FinishedAck](c)
+
+	// The acknowledgement is lost: the runner sends the frame again.
+	c.sendJSON(finished)
+	expect[*wire.FinishedAck](c)
+
+	// After a restart the set is empty. The row remembers.
+	e.hub.ForgetAcked()
+	_ = c.ws.CloseNow()
+	recv(t, e.reports.disconnected, "disconnect")
+	c2, welcome := e.connect(wire.Hello{Version: "1", Runs: []wire.RunReport{{RunID: s.RunID, State: wire.RunFinished}}})
+	recv(t, e.reports.hellos, "second hello")
+	_ = welcome
+	c2.sendJSON(finished)
+	expect[*wire.FinishedAck](c2)
+	noRecv(t, e.reports.finished, "a second RunFinished")
+
+	// Output of the run is dropped, also with an empty set.
+	c2.sendOutput(s.RunID, 12, []byte("late"))
+	c2.sendJSON(finished)
+	expect[*wire.FinishedAck](c2)
+	if got := string(e.recording(s.RunID, 0)); got != "0123456789" {
+		t.Errorf("recording = %q", got)
+	}
+}
+
+func TestDisabledRunnerWithAPendingCheckMayConnect(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "succeeded")
+	e.exec(`INSERT INTO checks (task_id, runner_id, step_key, action, timeout_seconds) VALUES ($1, $2, 'ci', 'wait_for_ci', 60)`, s.TaskID, e.runnerID)
+	e.exec(`UPDATE runners SET enabled = false WHERE id = $1`, e.runnerID)
+	if c, _ := e.connect(wire.Hello{Version: "1"}); c == nil {
+		t.Fatal("no connection")
+	}
+	recv(t, e.reports.hellos, "hello")
+}
+
+func TestHangingConnectCallDoesNotBlockTheNextConnection(t *testing.T) {
+	e := newEnvWith(t, 0, func(o *runnerhub.Options) { o.FrameTimeout = 300 * time.Millisecond })
+	e.reports.mu.Lock()
+	e.reports.connectWaitsForContext = true
+	e.reports.mu.Unlock()
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	if got := c.closeCode(); got != int(websocket.StatusInternalError) {
+		t.Errorf("close code = %d, want an internal error", got)
+	}
+	e.reports.mu.Lock()
+	e.reports.connectWaitsForContext = false
+	e.reports.mu.Unlock()
+	c2, _ := e.connect(wire.Hello{Version: "2"})
+	if hello := recv(t, e.reports.hellos, "second hello"); hello.Version != "2" {
+		t.Errorf("hello = %+v", hello)
+	}
+	_ = c2
 }
