@@ -86,11 +86,6 @@ export function useAdminMutations() {
     onSettled: () => refresh('profiles', 'workflows'),
   })
 
-  const createRunner = useMutation({
-    mutation: async (input: Schemas['RunnerWrite']) => body(await $api.POST('/runners', { body: input })),
-    onSettled: () => refresh('runners'),
-  })
-
   const replaceRunner = useMutation({
     mutation: async (input: { id: string; runner: Schemas['RunnerWrite'] }) =>
       body(
@@ -102,11 +97,22 @@ export function useAdminMutations() {
     onSettled: () => refresh('runners'),
   })
 
-  const rotateToken = useMutation({
-    mutation: async (id: string) =>
-      body(await $api.POST('/runners/{runner_id}/rotate-token', { params: { path: { runner_id: id } } })),
-    onSettled: () => refresh('runners'),
-  })
+  // The token of a runner is shown once. These two calls are plain calls of the client, outside the
+  // query library: the library keeps the result of a mutation, and the token must live nowhere else
+  // than in the dialog that shows it. The list of runners is read again by hand.
+  async function createRunner(input: Schemas['RunnerWrite']): Promise<Schemas['RunnerWithToken']> {
+    const result = body(await $api.POST('/runners', { body: input }))
+    await cache.invalidateQueries({ key: ['runners'] })
+    return result
+  }
+
+  async function rotateToken(id: string): Promise<Schemas['RunnerWithToken']> {
+    const result = body(
+      await $api.POST('/runners/{runner_id}/rotate-token', { params: { path: { runner_id: id } } }),
+    )
+    await cache.invalidateQueries({ key: ['runners'] })
+    return result
+  }
 
   const replaceSettings = useMutation({
     mutation: async (input: Schemas['Settings']) => body(await $api.PUT('/settings', { body: input })),

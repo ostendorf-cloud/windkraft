@@ -20,9 +20,19 @@ watch(open, (isOpen) => {
   fieldErrors.value = []
 })
 
+// The server takes a body of 1 MiB at most. A larger file is not read at all.
+const maxFileBytes = 1024 * 1024
+
 async function onFile(event: Event) {
-  const file = (event.target as HTMLInputElement).files?.[0]
-  if (file) text.value = await file.text()
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  failure.value = null
+  if (!file) return
+  if (file.size > maxFileBytes) {
+    failure.value = t('workflow.import.tooLarge')
+    return
+  }
+  text.value = await file.text()
 }
 
 async function submit() {

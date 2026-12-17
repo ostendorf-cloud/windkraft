@@ -69,8 +69,7 @@ async function setEnabled(runner: Runner, enabled: boolean) {
 async function rotate(runner: Runner) {
   busy.value = true
   try {
-    const result = await mutations.rotateToken.mutateAsync(runner.id)
-    mutations.rotateToken.reset()
+    const result = await mutations.rotateToken(runner.id)
     showToken(result.token, t('runner.rotate.tokenTitle', { name: runner.name }))
   } catch (error) {
     notify.failure(error)
@@ -180,7 +179,7 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
         ><code>{{ startCommand }}</code></pre>
         <p>
           <a
-            href="https://docs.windkraft.dev/reference/runner"
+            :href="`${$settings.docs_url}/reference/runner.md`"
             target="_blank"
             rel="noopener noreferrer"
             class="text-sm text-primary underline underline-offset-4"

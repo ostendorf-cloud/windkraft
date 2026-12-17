@@ -2,7 +2,11 @@
 export interface RuntimeSettings {
   /** Origin of the API, for example `https://api.example.com`. No path. */
   api_url: string
+  /** Where the docs live. Optional. The default is the docs folder in the repository. */
+  docs_url: string
 }
+
+export const defaultDocsUrl = 'https://github.com/ostendorf-cloud/windkraft/blob/main/docs'
 
 export class SettingsError extends Error {
   constructor(message: string) {
@@ -29,7 +33,20 @@ export function parseSettings(value: unknown): RuntimeSettings {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new SettingsError('api_url in config.json must start with http or https')
   }
-  return { api_url: url.origin }
+  const docs = (value as Record<string, unknown>).docs_url
+  let docsUrl = defaultDocsUrl
+  if (docs !== undefined && docs !== null && docs !== '') {
+    try {
+      const parsed = new URL(String(docs))
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+        throw new SettingsError('docs_url in config.json must start with http or https')
+      docsUrl = parsed.href.replace(/\/+$/, '')
+    } catch (error) {
+      if (error instanceof SettingsError) throw error
+      throw new SettingsError('docs_url in config.json is not a valid URL')
+    }
+  }
+  return { api_url: url.origin, docs_url: docsUrl }
 }
 
 /** Loads and checks `/config.json`. The browser must not serve it from a cache. */

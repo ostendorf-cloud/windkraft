@@ -20,7 +20,14 @@ async function copy(token: string) {
 
 <template>
   <UiDialog v-model:open="open">
-    <CustomDialogContent :close-label="t('dialog.close')" class="sm:max-w-xl">
+    <!-- The token is shown once. Only the button closes the dialog: Escape and a click outside do not. -->
+    <UiDialogContent
+      class="sm:max-w-xl"
+      :show-close-button="false"
+      @escape-key-down.prevent
+      @interact-outside.prevent
+      @pointer-down-outside.prevent
+    >
       <UiDialogHeader>
         <UiDialogTitle>{{ title }}</UiDialogTitle>
         <UiDialogDescription>{{ t('token.once') }}</UiDialogDescription>
@@ -44,6 +51,6 @@ async function copy(token: string) {
           {{ t('token.copy') }}
         </UiButton>
       </CustomDialogFooter>
-    </CustomDialogContent>
+    </UiDialogContent>
   </UiDialog>
 </template>

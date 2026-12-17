@@ -44,9 +44,8 @@ async function submit() {
       await mutations.replaceRunner.mutateAsync({ id: props.runner.id, runner: body })
       notify.success(t('runner.edit.done'))
     } else {
-      const result = await mutations.createRunner.mutateAsync(body)
-      // The token goes to the dialog that shows it. The mutation forgets it at once.
-      mutations.createRunner.reset()
+      // The token goes to the dialog that shows it and to nothing else.
+      const result = await mutations.createRunner(body)
       emit('created', result.token)
     }
     open.value = false
@@ -93,12 +92,12 @@ async function submit() {
         <UiFieldLegend variant="label">{{ t('runner.field.slots') }}</UiFieldLegend>
         <UiFieldDescription>{{ t('runner.field.slotsHint') }}</UiFieldDescription>
         <TextField
-          v-for="type in agentTypes"
+          v-for="(type, index) in agentTypes"
           :key="type"
           :model-value="values.slots[type] ?? ''"
           type="number"
           :label="t('runner.field.slotsFor', { type })"
-          :error="errors[`capacity.${type}`] ?? errors[`capacity[0].slots`]"
+          :error="errors[`capacity.${type}`] ?? errors[`capacity[${index}].slots`]"
           :min="0"
           :max="50"
           @update:model-value="values.slots[type] = $event"

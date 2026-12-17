@@ -1,4 +1,5 @@
 import { agentTypes, type Schemas } from '@windkraft/api-client'
+import type { FormErrors } from './task-forms'
 
 // The rules of the forms for projects, agent profiles and runners.
 
@@ -8,8 +9,6 @@ export const repositoryPattern =
 export const branchPattern = /^[A-Za-z0-9._/-]+$/
 export const profileNamePattern = /^[a-z0-9][a-z0-9._-]*$/
 export const accountPattern = /^[a-z0-9][a-z0-9._-]*$/
-
-export type FormErrors = Record<string, string>
 
 export interface ProjectValues {
   name: string

@@ -8,6 +8,7 @@ const notify = useNotify()
 const mutations = useAdminMutations()
 const settings = useSettingsQuery()
 const projects = useProjectListQuery(false)
+const archived = useProjectListQuery(true)
 
 const choice = ref<Record<'tool' | 'prompt' | 'skill', string>>({ tool: '', prompt: '', skill: '' })
 const errors = ref<Record<string, string>>({})
@@ -25,6 +26,23 @@ watch(
   },
   { immediate: true },
 )
+
+/** The options of one target. A project that is chosen and archived stays in the list, marked as archived. */
+function optionsFor(target: 'tool' | 'prompt' | 'skill') {
+  const current = choice.value[target]
+  const list = options.value
+  if (!current || list.some((option) => option.value === current)) return list
+  const gone = archived.items.value.find((project) => project.id === current)
+  return [
+    ...list,
+    {
+      value: current,
+      label: gone
+        ? t('settings.suggestions.archivedProject', { name: gone.name })
+        : t('settings.suggestions.unknownProject'),
+    },
+  ]
+}
 
 const options = computed(() => [
   { value: '', label: t('settings.suggestions.none') },
@@ -61,7 +79,11 @@ async function save() {
         <UiSkeleton class="h-10" />
         <UiSkeleton class="h-10" />
       </div>
-      <UiAlert v-else-if="settings.status.value === 'error'" variant="destructive" role="alert">
+      <UiAlert
+        v-else-if="settings.status.value === 'error' && !settings.data.value"
+        variant="destructive"
+        role="alert"
+      >
         <UiAlertDescription>
           <p>{{ t(describeFailure(settings.error.value).messageKey) }}</p>
           <UiButton variant="outline" size="sm" class="mt-3" @click="settings.refetch()">{{
@@ -70,6 +92,14 @@ async function save() {
         </UiAlertDescription>
       </UiAlert>
       <form v-else novalidate class="flex flex-col gap-4" @submit.prevent="save">
+        <UiAlert v-if="settings.status.value === 'error'" variant="destructive" role="alert">
+          <UiAlertDescription>
+            <p>{{ t(describeFailure(settings.error.value).messageKey) }}</p>
+            <UiButton type="button" variant="outline" size="sm" class="mt-3" @click="settings.refetch()">
+              {{ t('states.error.retry') }}
+            </UiButton>
+          </UiAlertDescription>
+        </UiAlert>
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription>{{ failure }}</UiAlertDescription>
         </UiAlert>
@@ -78,7 +108,7 @@ async function save() {
           :key="target"
           v-model="choice[target]"
           :label="label('task.suggestionTarget', target)"
-          :options="options"
+          :options="optionsFor(target)"
           :error="errors[`suggestion_projects.${target}`]"
           @update:model-value="touched = true"
         />
