@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/oapi-codegen/oapi-codegen/HEAD/configuration-schema.json
+package: gen
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  embedded-spec: true
+output-options:
+  # A websocket and an event stream. The server mounts them by hand.
+  exclude-operation-ids:
+    - watchRunTerminal
+    - connectRunner
+    - watchEvents
