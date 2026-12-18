@@ -17,6 +17,10 @@ export default defineNuxtConfig({
     port: 3100,
   },
 
+  // The robots module answers /robots.txt at run time only. The image has no server, so the build
+  // writes the file. It names the sitemap of the site.
+  nitro: { prerender: { routes: ['/robots.txt'] } },
+
   // The public settings of the page. The legal links are placeholders in the image build, and the
   // file server writes the addresses into the HTML (see app/plugins/legal-links.ts).
   runtimeConfig: { public: { legal: legalUrls } },
