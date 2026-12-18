@@ -49,14 +49,9 @@ func hashInline(doc io.Reader, site bool) (inlineHashes, error) {
 			}
 			return out, nil
 		case html.SelfClosingTagToken:
-			if _, _, err := hashAttributes(z, site, &out); err != nil {
-				return inlineHashes{}, err
-			}
+			hashAttributes(z, site, &out)
 		case html.StartTagToken:
-			tag, external, err := hashAttributes(z, site, &out)
-			if err != nil {
-				return inlineHashes{}, err
-			}
+			tag, external := hashAttributes(z, site, &out)
 			if tag != "script" && tag != "style" {
 				continue
 			}
@@ -75,6 +70,8 @@ func hashInline(doc io.Reader, site bool) (inlineHashes, error) {
 			} else {
 				out.styles = appendUnique(out.styles, source)
 			}
+		case html.TextToken, html.EndTagToken, html.CommentToken, html.DoctypeToken:
+			// Only tags with code or attributes carry something to hash.
 		}
 	}
 }
@@ -82,7 +79,7 @@ func hashInline(doc io.Reader, site bool) (inlineHashes, error) {
 // hashAttributes reads the attributes of the current tag. It adds the hash of
 // every style attribute to out, and reports the name of the tag and whether it
 // is a script with a src attribute.
-func hashAttributes(z *html.Tokenizer, site bool, out *inlineHashes) (tag string, external bool, err error) {
+func hashAttributes(z *html.Tokenizer, site bool, out *inlineHashes) (tag string, external bool) {
 	name, hasAttr := z.TagName()
 	tag = string(name)
 	for hasAttr {
@@ -96,7 +93,7 @@ func hashAttributes(z *html.Tokenizer, site bool, out *inlineHashes) (tag string
 			out.styleAttrs = appendUnique(out.styleAttrs, hashSource(val))
 		}
 	}
-	return tag, external, nil
+	return tag, external
 }
 
 // readRawText returns the raw text between a start tag of a raw text element
@@ -107,7 +104,7 @@ func readRawText(z *html.Tokenizer) []byte {
 		switch z.Next() {
 		case html.TextToken:
 			body = append(body, z.Raw()...)
-		default:
+		case html.ErrorToken, html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken, html.CommentToken, html.DoctypeToken:
 			return body
 		}
 	}

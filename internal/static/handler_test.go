@@ -93,12 +93,12 @@ func newHandler(t *testing.T, files map[string]string, mutate func(*static.Confi
 	if err != nil {
 		t.Fatal(err)
 	}
-	return static.Handler(app, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), static.NewMetrics())
+	return static.Handler(app, cfg, slog.New(slog.DiscardHandler), static.NewMetrics())
 }
 
 func do(t *testing.T, h http.Handler, method, target string, header map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, "http://app.example.com"+target, nil)
+	req := httptest.NewRequestWithContext(t.Context(), method, "http://app.example.com"+target, nil)
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
@@ -168,7 +168,7 @@ func TestTraversalIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := static.Handler(app, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), nil)
+	h := static.Handler(app, cfg, slog.New(slog.DiscardHandler), nil)
 
 	tests := []struct {
 		name   string
@@ -359,7 +359,7 @@ func TestSecurityHeaders(t *testing.T) {
 func TestHSTSOverTLS(t *testing.T) {
 	t.Parallel()
 	h := newHandler(t, sampleFiles(), nil)
-	req := httptest.NewRequest(http.MethodGet, "https://app.example.com/", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://app.example.com/", nil)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Header().Get("Strict-Transport-Security") == "" {
@@ -626,7 +626,7 @@ func TestHealthcheckAndShutdown(t *testing.T) {
 	srv := static.NewServer(ln.Addr().String(), h)
 	done := make(chan error, 1)
 	go func() {
-		done <- static.Run(ctx, slog.New(slog.NewJSONHandler(io.Discard, nil)), static.Service{Server: srv, Listener: ln})
+		done <- static.Run(ctx, slog.New(slog.DiscardHandler), static.Service{Server: srv, Listener: ln})
 	}()
 
 	if err := static.Healthcheck(ctx, ln.Addr().String()); err != nil {
@@ -703,7 +703,7 @@ func TestDocumentETagComesFromContent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h := static.Handler(app, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), nil)
+		h := static.Handler(app, cfg, slog.New(slog.DiscardHandler), nil)
 		rec := do(t, h, http.MethodGet, "/", nil)
 		if rec.Header().Get("Last-Modified") != "" {
 			t.Error("a document has a Last-Modified header")
@@ -805,12 +805,12 @@ func TestMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	metrics := static.NewMetrics()
-	h := static.Handler(app, cfg, slog.New(slog.NewJSONHandler(io.Discard, nil)), metrics)
+	h := static.Handler(app, cfg, slog.New(slog.DiscardHandler), metrics)
 	for _, target := range []string{"/", "/en-US/login", "/_nuxt/entry.js", "/favicon.ico", "/config.json", "/healthz", "/nope.js", "/a/b/c/d/e"} {
 		do(t, h, http.MethodGet, target, nil)
 	}
 	rec := httptest.NewRecorder()
-	metrics.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	metrics.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
 	body := rec.Body.String()
 	for _, want := range []string{
 		`windkraft_app_http_requests_total{kind="index",status="200"} 3`,

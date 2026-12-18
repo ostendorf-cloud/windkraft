@@ -117,7 +117,7 @@ func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder) gen.Problem {
 	return p
 }
 
-func nopLogger() *slog.Logger { return slog.New(slog.NewJSONHandler(io.Discard, nil)) }
+func nopLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 // recv waits for a value, but never longer than waitLimit.
 func recv[T any](t *testing.T, ch <-chan T, what string) T {

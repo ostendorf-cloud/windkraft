@@ -406,8 +406,8 @@ func (d *decision) system(code, body string) {
 }
 
 // leaveStep ends everything that belongs to the step the task stands on:
-// the run, the check and the open request.
-func (d *decision) leaveStep(requestResolution string) {
+// the run, the check and the open request, which closes as canceled.
+func (d *decision) leaveStep() {
 	if d.t.CurrentRunID != nil {
 		id := *d.t.CurrentRunID
 		d.fx.StopRun = &id
@@ -419,7 +419,7 @@ func (d *decision) leaveStep(requestResolution string) {
 		d.t.PendingCheckID = nil
 	}
 	if d.t.OpenRequestID != nil {
-		d.fx.CloseRequest = &RequestClose{ID: *d.t.OpenRequestID, Resolution: requestResolution}
+		d.fx.CloseRequest = &RequestClose{ID: *d.t.OpenRequestID, Resolution: "canceled"}
 		d.t.OpenRequestID = nil
 	}
 	d.t.StepStatus = nil
@@ -429,7 +429,7 @@ func (d *decision) setState(state string) { d.t.State = state }
 
 // finish ends the task as done or canceled.
 func (d *decision) finish(state string) {
-	d.leaveStep("canceled")
+	d.leaveStep()
 	d.setState(state)
 	d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
 	d.t.DeferredState, d.t.DeferredStepStatus = nil, nil
@@ -445,7 +445,7 @@ func (d *decision) attention(reason, detail string) error {
 	if d.t.State != StateActive && d.t.State != StateNew {
 		return d.invalid("The task is not on a step")
 	}
-	d.leaveStep("canceled")
+	d.leaveStep()
 	d.setState(StateNeedsAttention)
 	d.t.AttentionReason = &reason
 	if detail == "" {
@@ -598,6 +598,8 @@ func (d *decision) openRequest(s gen.Step) {
 		req.Outcomes = []string{"approve", "reject"}
 	case gen.Answers:
 		req.Outcomes = []string{"answered"}
+	case gen.Action:
+		fallthrough
 	default:
 		req.Outcomes = []string{"done"}
 	}
@@ -674,7 +676,7 @@ func (d *decision) deferTask() error {
 	}
 	state, status := d.t.State, d.t.StepStatus
 	d.deferred(state, status)
-	d.leaveStep("canceled")
+	d.leaveStep()
 	d.setState(StateBacklog)
 	return nil
 }
@@ -778,7 +780,7 @@ func (d *decision) retry() error {
 	if !ok {
 		return d.invalid("The step does not exist any more: move the task to another step")
 	}
-	d.leaveStep("canceled")
+	d.leaveStep()
 	d.resetCounters(d.steps[idx].Key)
 	d.enter(idx, true)
 	return nil
@@ -792,7 +794,7 @@ func (d *decision) move() error {
 	if idx < 0 {
 		return problem.Invalid(problem.Field("step_key", gen.UnknownStep))
 	}
-	d.leaveStep("canceled")
+	d.leaveStep()
 	d.resetCounters(d.c.StepKey)
 	d.enter(idx, true)
 	return nil
@@ -806,7 +808,7 @@ func (d *decision) rebind() error {
 	if !ok {
 		return d.invalid("The step does not exist any more: move the task to another step")
 	}
-	d.leaveStep("canceled")
+	d.leaveStep()
 	d.fx.EndSessions = true
 	if d.t.RunnerID != nil {
 		old := *d.t.RunnerID
@@ -856,7 +858,7 @@ func (d *decision) respond() error {
 		d.t.QuestionCount = 0
 		d.t.Questions = nil
 	}
-	d.leaveStep("canceled")
+	d.leaveStep()
 	d.follow(idx, to)
 	return nil
 }
@@ -922,6 +924,8 @@ func (d *decision) outcome() error {
 		if status != StatusWaiting {
 			return nil
 		}
+	case gen.StepTypeHuman:
+		fallthrough
 	default:
 		return nil
 	}
@@ -946,7 +950,7 @@ func (d *decision) outcome() error {
 		delete(d.t.Failures, s.Key) // The step succeeded.
 		d.keepQuestions(idx, outcomeTo(s, key))
 	}
-	d.leaveStep("canceled")
+	d.leaveStep()
 	d.follow(idx, outcomeTo(s, key))
 	return nil
 }
@@ -1066,7 +1070,7 @@ func (d *decision) workflowChanged() error {
 		return d.attention(ReasonStepMissing, "The step "+*d.t.StepKey+" does not exist any more.")
 	}
 	if d.t.StepStatus != nil && !compatible(*d.t.StepStatus, d.steps[idx].Type) {
-		d.leaveStep("canceled")
+		d.leaveStep()
 		d.system(CodeStepChanged, "The step changed. The task entered it again.")
 		d.enter(idx, false)
 	}

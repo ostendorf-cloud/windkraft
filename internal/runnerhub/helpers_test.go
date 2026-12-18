@@ -384,10 +384,10 @@ func (e *env) append(run uuid.UUID, offset int64, data []byte) {
 	}
 }
 
-// recording reads the stored bytes of a run from an offset.
-func (e *env) recording(run uuid.UUID, offset int64) []byte {
+// recording reads the stored bytes of a run from the start.
+func (e *env) recording(run uuid.UUID) []byte {
 	e.t.Helper()
-	rd, _, err := e.store.Reader(run, offset)
+	rd, _, err := e.store.Reader(run, 0)
 	if err != nil {
 		e.t.Fatalf("Reader: %v", err)
 	}
@@ -473,11 +473,9 @@ type client struct {
 func (e *env) wsURL(path string) string { return "ws" + e.srv.URL[len("http"):] + path }
 
 // dial opens the connection with a token. A failed upgrade returns the HTTP status.
-func (e *env) dial(tok string, header http.Header) (*client, int, error) {
+func (e *env) dial(tok string) (*client, int, error) {
 	e.t.Helper()
-	if header == nil {
-		header = http.Header{}
-	}
+	header := http.Header{}
 	if tok != "" {
 		header.Set("Authorization", "Bearer "+tok)
 	}
@@ -500,7 +498,7 @@ func (e *env) dial(tok string, header http.Header) (*client, int, error) {
 // connect dials with the token of the runner of the env and sends a hello.
 func (e *env) connect(hello wire.Hello) (*client, wire.Welcome) {
 	e.t.Helper()
-	c, _, err := e.dial(e.token, nil)
+	c, _, err := e.dial(e.token)
 	if err != nil {
 		e.t.Fatalf("dial: %v", err)
 	}

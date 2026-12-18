@@ -179,12 +179,12 @@ func (e *env) exec(sql string, args ...any) {
 	}
 }
 
-// profile creates an agent profile and returns its ID.
-func (e *env) profile(name string) uuid.UUID {
+// profile creates an agent profile.
+func (e *env) profile(name string) {
 	e.t.Helper()
-	return decode[gen.AgentProfile](e.t, e.do(http.MethodPost, "/agent-profiles", map[string]any{
+	decode[gen.AgentProfile](e.t, e.do(http.MethodPost, "/agent-profiles", map[string]any{
 		"name": name, "agent_type": "claude", "model": "sonnet",
-	}), http.StatusCreated).Id
+	}), http.StatusCreated)
 }
 
 // agentStep is a valid agent step that goes to the next step.
@@ -253,7 +253,7 @@ func pages(t *testing.T, e *env, path string, names func(rec *httptest.ResponseR
 	return 0, nil
 }
 
-func nopLogger() *slog.Logger { return slog.New(slog.NewJSONHandler(io.Discard, nil)) }
+func nopLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 // recv waits for a value, but never longer than ten seconds.
 func recv[T any](t *testing.T, ch <-chan T, what string) T {

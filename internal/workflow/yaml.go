@@ -35,7 +35,7 @@ func ExportYAML(name string, steps []gen.Step) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(node(value, "")); err != nil {
+	if err := enc.Encode(node(value)); err != nil {
 		return nil, err
 	}
 	if err := enc.Close(); err != nil {
@@ -52,7 +52,7 @@ var keyOrder = []string{
 	"max_visits", "outcomes", "to",
 }
 
-func node(v any, key string) *yaml.Node {
+func node(v any) *yaml.Node {
 	switch t := v.(type) {
 	case map[string]any:
 		keys := make([]string, 0, len(t))
@@ -62,13 +62,13 @@ func node(v any, key string) *yaml.Node {
 		sortKeys(keys)
 		n := &yaml.Node{Kind: yaml.MappingNode}
 		for _, k := range keys {
-			n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: k}, node(t[k], k))
+			n.Content = append(n.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: k}, node(t[k]))
 		}
 		return n
 	case []any:
 		n := &yaml.Node{Kind: yaml.SequenceNode}
 		for _, item := range t {
-			n.Content = append(n.Content, node(item, key))
+			n.Content = append(n.Content, node(item))
 		}
 		return n
 	case string:

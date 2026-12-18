@@ -115,9 +115,9 @@ func calls(t *testing.T, dir string) [][]string {
 	return out
 }
 
-func hasCall(all [][]string, sub string) bool {
+func hasMergeCall(all [][]string) bool {
 	for _, c := range all {
-		if strings.Contains(strings.Join(c, " "), sub) {
+		if strings.Contains(strings.Join(c, " "), "pr merge") {
 			return true
 		}
 	}
@@ -296,7 +296,7 @@ func TestMergePullRequest(t *testing.T) {
 		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeOK {
 			t.Fatalf("got %+v", res)
 		}
-		if hasCall(calls(t, dir), "pr merge") {
+		if hasMergeCall(calls(t, dir)) {
 			t.Fatal("merge called for a merged pull request")
 		}
 	})
@@ -312,7 +312,7 @@ func TestMergePullRequest(t *testing.T) {
 		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "build") {
 			t.Fatalf("got %+v", res)
 		}
-		if hasCall(calls(t, dir), "pr merge") {
+		if hasMergeCall(calls(t, dir)) {
 			t.Fatal("merge called with a red check")
 		}
 	})
@@ -349,7 +349,7 @@ func TestMergePullRequest(t *testing.T) {
 		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "user.name") {
 			t.Fatalf("got %+v", res)
 		}
-		if hasCall(calls(t, dir), "pr merge") {
+		if hasMergeCall(calls(t, dir)) {
 			t.Fatal("merge called without identity")
 		}
 	})
@@ -434,7 +434,7 @@ func TestMergeWithoutChecksFailsAfterTheGrace(t *testing.T) {
 	if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "no checks reported") || !strings.Contains(res.Detail, "allow_merge_without_checks") {
 		t.Fatalf("got %+v", res)
 	}
-	if hasCall(calls(t, dir), "pr merge") {
+	if hasMergeCall(calls(t, dir)) {
 		t.Fatal("merge called without checks")
 	}
 }
@@ -488,7 +488,7 @@ func TestMergeWithoutChecksWhenAllowed(t *testing.T) {
 	c := newChecker()
 	c.Opts.AllowMergeWithoutChecks = true
 	res := run(t, c, gen.MergePullRequest, 5*time.Second)
-	if res.Outcome != wire.OutcomeOK || !hasCall(calls(t, dir), "pr merge") {
+	if res.Outcome != wire.OutcomeOK || !hasMergeCall(calls(t, dir)) {
 		t.Fatalf("got %+v", res)
 	}
 }

@@ -531,11 +531,11 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		spec.SessionID, spec.Resume = stored, true
 	}
 	began := r.o.Now()
-	out, ps, err := r.runAgent(run, f, adapter, prep, spec)
+	out, ps, err := r.runAgent(ctx, run, f, adapter, prep, spec)
 	if err == nil && spec.Resume && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
 		run.log.Warn("the resumed agent session ended at once without a result, starting a fresh session")
 		spec = agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString()}
-		out, ps, err = r.runAgent(run, f, adapter, prep, spec)
+		out, ps, err = r.runAgent(ctx, run, f, adapter, prep, spec)
 	}
 	if err != nil {
 		fail("%v", err)
@@ -563,8 +563,9 @@ func (r *Runner) resumeFailed(run *run, out outcome, ps *os.ProcessState, prep w
 }
 
 // runAgent starts the agent in a pseudo terminal, copies its output to the spool
-// and waits for its end. The first call of a run announces the start.
-func (r *Runner) runAgent(run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, spec agent.Spec) (outcome, *os.ProcessState, error) {
+// and waits for its end. The first call of a run announces the start. The
+// context ends only after the runs ended, so the monitor stops the agent first.
+func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, spec agent.Spec) (outcome, *os.ProcessState, error) {
 	command, err := adapter.Command(spec)
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("build the agent command: %w", err)
@@ -572,7 +573,7 @@ func (r *Runner) runAgent(run *run, f *wire.Start, adapter agent.Adapter, prep w
 	// A result file of an earlier attempt of this run must not count for the next.
 	_ = os.Remove(prep.ResultFile)
 
-	cmd := exec.Command(command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
+	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
 	cmd.Dir = prep.Worktree
 	cmd.Env = agentEnv(os.Environ(), prep)
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: uint16(f.Rows), Cols: uint16(f.Cols)}) //nolint:gosec // validated to 1..1000

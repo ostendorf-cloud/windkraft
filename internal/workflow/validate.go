@@ -143,9 +143,9 @@ func fixedOutcomes(s gen.Step) ([]string, bool) {
 		return want, ok
 	case gen.StepTypeCheck:
 		return checkOutcomes, true
-	default:
-		return nil, false
+	case gen.StepTypeAgent, gen.StepTypeQueue:
 	}
+	return nil, false
 }
 
 func outcomeKeys(outcomes []gen.Outcome) []string {

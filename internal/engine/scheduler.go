@@ -516,6 +516,8 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 		}
 	case gen.StepTypeQueue:
 		return t.release(ctx, q, w, steps, idx)
+	case gen.StepTypeCheck, gen.StepTypeHuman:
+		// The engine opens these steps, the scheduler binds nothing for them.
 	}
 	return nil
 }

@@ -116,7 +116,7 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 	if call.RunID != s.RunID || call.Info.Result == nil || !strings.Contains(*call.Info.Result, "all good") || call.Info.OutputSize == 0 {
 		t.Fatalf("RunFinished = %+v", call)
 	}
-	recorded := e.recording(s.RunID, 0)
+	recorded := e.recording(s.RunID)
 	if int64(len(recorded)) != call.Info.OutputSize || !strings.Contains(string(recorded), "agent start mode=ok") {
 		t.Errorf("recording of %d bytes does not match the output size %d", len(recorded), call.Info.OutputSize)
 	}
