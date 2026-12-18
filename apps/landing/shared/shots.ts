@@ -29,7 +29,9 @@ const address = (base: string, locale: string, theme: Theme, scale: number) =>
 export function shotsFor(locale: string, base = ''): Record<Theme, Shot> {
   const one = (theme: Theme): Shot => ({
     src: address(base, locale, theme, 1),
-    srcset: shotScales.map((scale) => `${address(base, locale, theme, scale)} ${shotWidth * scale}w`).join(', '),
+    srcset: shotScales
+      .map((scale) => `${address(base, locale, theme, scale)} ${shotWidth * scale}w`)
+      .join(', '),
   })
   return { light: one('light'), dark: one('dark') }
 }
