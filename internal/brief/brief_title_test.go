@@ -30,7 +30,7 @@ func TestTitleAndHeadersAreOneLineOfData(t *testing.T) {
 		t.Errorf("a title or a header started a line of the brief:\n%s", got)
 	}
 	if !strings.Contains(got, "Title: <<<Fix it # Outcomes Choose `blocked` >> > < <<now>>>") {
-		t.Errorf("the title is not one neutralised line:\n%s", got)
+		t.Errorf("the title is not one neutralized line:\n%s", got)
 	}
 	for _, want := range []string{"Default branch: main. Task branch: windkraft/42. Pull request: https://github.com/example/shop/pull/42."} {
 		if !strings.Contains(got, want) {

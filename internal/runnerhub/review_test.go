@@ -214,14 +214,14 @@ func TestTailOfARunTheEngineEndedIsKept(t *testing.T) {
 		t.Errorf("recording = %q, want the tail too", got)
 	}
 
-	// After the acknowledgement further output is dropped, and a repeated
+	// After the acknowledgment further output is dropped, and a repeated
 	// finished frame is acknowledged again without a second report.
 	c.sendOutput(s.RunID, 6, []byte("late"))
 	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: 6})
 	expect[*wire.FinishedAck](c)
 	noRecv(t, e.reports.finished, "a second RunFinished")
 	if got := string(e.recording(s.RunID)); got != "abcdef" {
-		t.Errorf("recording after the acknowledgement = %q", got)
+		t.Errorf("recording after the acknowledgment = %q", got)
 	}
 }
 
@@ -414,7 +414,7 @@ func TestRepeatedFinishedAboveTheCapIsAcknowledged(t *testing.T) {
 	recv(t, e.reports.finished, "RunFinished")
 	expect[*wire.FinishedAck](c)
 
-	// The acknowledgement is lost: the runner sends the frame again.
+	// The acknowledgment is lost: the runner sends the frame again.
 	c.sendJSON(finished)
 	expect[*wire.FinishedAck](c)
 

@@ -183,7 +183,7 @@ const lockDefaults = `-- name: LockDefaults :exec
 SELECT pg_advisory_xact_lock(7001)
 `
 
-// Serialises the creation of the defaults when several servers start at once.
+// Serializes the creation of the defaults when several servers start at once.
 func (q *Queries) LockDefaults(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockDefaults)
 	return err

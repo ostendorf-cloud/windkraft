@@ -411,7 +411,7 @@ func TestChecks(t *testing.T) {
 		ch := decide(t, tk, steps, c)
 		at(t, ch, "implement", "waiting")
 		if ch.Effects.CancelCheck != nil {
-			t.Error("the check that ended was cancelled")
+			t.Error("the check that ended was canceled")
 		}
 		if ch.Effects.Comments[0].Kind != "result" || ch.Effects.Comments[0].Body != "red: lint" {
 			t.Errorf("comments = %+v", ch.Effects.Comments)

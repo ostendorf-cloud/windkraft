@@ -216,7 +216,7 @@ func looksLikeAPlaceholder(s string) bool {
 // WINDKRAFT_WEB_PATH of the API.
 var pathPattern = regexp.MustCompile(`^(/[A-Za-z0-9][A-Za-z0-9._~-]*)+$`)
 
-// splitPublicURL cuts a normalised public URL into its origin and its path.
+// splitPublicURL cuts a normalized public URL into its origin and its path.
 func splitPublicURL(public string) (origin, basePath string) {
 	u, err := url.Parse(public)
 	if err != nil {

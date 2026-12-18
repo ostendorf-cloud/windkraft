@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Runs in the head before the first paint. It copies the stored colour mode choice to the html
-// element, so the colour mode control shows the icon of the choice and not of the default. The key
-// is the one the UI library uses (`storageKey` of its colour mode). Anything but light and dark
+// Runs in the head before the first paint. It copies the stored color mode choice to the html
+// element, so the color mode control shows the icon of the choice and not of the default. The key
+// is the one the UI library uses (`storageKey` of its color mode). Anything but light and dark
 // means system.
 ;(function () {
   var choice = 'system'

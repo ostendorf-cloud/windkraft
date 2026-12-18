@@ -19,7 +19,7 @@ import {
 
 export interface Span {
   text: string
-  /** A CSS colour, or `null` for the default colour of the terminal. */
+  /** A CSS color, or `null` for the default color of the terminal. */
   fg: string | null
   bg: string | null
   bold: boolean
@@ -31,7 +31,7 @@ export interface Span {
   wide: boolean
 }
 
-/** The value of a colour of the 256 colour palette. */
+/** The value of a color of the 256 color palette. */
 export function paletteRgb(n: number): Rgb {
   if (n < 16) return hexToRgb(terminalPalette[n]!)
   if (n < 232) {
@@ -39,13 +39,13 @@ export function paletteRgb(n: number): Rgb {
     const level = (c: number) => (c === 0 ? 0 : 55 + 40 * c)
     return [level(Math.floor(v / 36)), level(Math.floor(v / 6) % 6), level(v % 6)]
   }
-  const grey = 8 + 10 * (n - 232)
-  return [grey, grey, grey]
+  const gray = 8 + 10 * (n - 232)
+  return [gray, gray, gray]
 }
 
 const css = (rgb: Rgb) => `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`
 
-/** The colour of a cell. The first sixteen come from the tokens of the app. */
+/** The color of a cell. The first sixteen come from the tokens of the app. */
 export function paletteColor(n: number): string {
   return n < 16 ? `var(--terminal-${n})` : css(paletteRgb(n))
 }
@@ -94,7 +94,7 @@ const defaultForeground: Color = { css: 'var(--terminal-foreground)', rgb: hexTo
 const defaultBackground: Color = { css: 'var(--terminal-background)', rgb: hexToRgb(terminalBackground) }
 
 /**
- * The colours of a cell as CSS. Text on a coloured cell background that would be below 4.5:1 is drawn in
+ * The colors of a cell as CSS. Text on a colored cell background that would be below 4.5:1 is drawn in
  * white or black instead, whichever stands out more, so that a pair like white on yellow stays readable.
  */
 export function cellColors(

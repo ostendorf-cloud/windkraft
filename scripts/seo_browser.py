@@ -324,7 +324,7 @@ def served_problems(layout: str, site: Site, docs_url: str) -> list[str]:
 
 
 def owned(site: Site, address: str) -> bool:
-    """Whether a sitemap address belongs to this site and not to a neighbour on the same host."""
+    """Whether a sitemap address belongs to this site and not to a neighbor on the same host."""
     path = urlsplit(address).path
     if not address.startswith(site.origin or f"http://localhost:{site.port}"):
         return False

@@ -64,7 +64,7 @@ const lessThan = '\\' + 'u003c'
 /**
  * The structured data of the page for search engines: the site and the software it presents. It
  * holds only what the page says and what is true: the name, the description, the address, the
- * language and the picture. There is no organisation and no rating, because there is none to name.
+ * language and the picture. There is no organization and no rating, because there is none to name.
  * The data block is no script: the content security policy does not apply to it.
  */
 export function structuredData(input: HeadInput): string {

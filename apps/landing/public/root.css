@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Elastic-2.0 */
-/* The root page is shown for a moment, or without a script. It takes the colours of the browser. */
+/* The root page is shown for a moment, or without a script. It takes the colors of the browser. */
 :root {
   color-scheme: light dark;
   font-family: system-ui, sans-serif;

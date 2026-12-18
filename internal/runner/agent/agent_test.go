@@ -76,7 +76,7 @@ func TestDetectUsageLimit(t *testing.T) {
 		{"typographic apostrophe", "You’ve hit your weekly limit · resets 3pm (UTC)", true, ptr(time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC))},
 		{"with a date", "weekly limit reached ∙ resets dec 18, 9am (UTC)", true, ptr(time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC))},
 		{"inside a box", "│ You've hit your limit · resets 3pm (UTC) │", true, ptr(time.Date(2026, 12, 17, 15, 0, 0, 0, time.UTC))},
-		{"colour codes and cursor moves", "\x1b[31mClaude\x1b[0m usage\x1b[1Climit\x1b[1Creached. Your limit will reset at 3:30pm (UTC).\x1b[0m", true, ptr(time.Date(2026, 12, 17, 15, 30, 0, 0, time.UTC))},
+		{"color codes and cursor moves", "\x1b[31mClaude\x1b[0m usage\x1b[1Climit\x1b[1Creached. Your limit will reset at 3:30pm (UTC).\x1b[0m", true, ptr(time.Date(2026, 12, 17, 15, 30, 0, 0, time.UTC))},
 		{"time already passed rolls to the next day", "session limit reached ∙ resets 9am (UTC)", true, ptr(time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC))},
 		{"zone missing uses the zone of the clock", "session limit reached ∙ resets 11am", true, ptr(time.Date(2026, 12, 17, 11, 0, 0, 0, time.UTC))},
 

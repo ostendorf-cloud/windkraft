@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-// A labelled select for the filters of a list. The value lives in the URL, the parent binds it.
+// A labeled select for the filters of a list. The value lives in the URL, the parent binds it.
 defineProps<{
   label: string
   options: { value: string; label: string }[]

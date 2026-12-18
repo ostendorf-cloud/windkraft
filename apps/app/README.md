@@ -58,7 +58,7 @@ pinned to a commit, until the first release. The components are `Ui…` (from sh
 
 ## Terminal and web push
 
-- The terminal of a run is read only. `@xterm/headless` parses the bytes, the app draws the lines itself. The DOM renderer of xterm.js writes an inline `<style>` element, which `style-src 'self'` forbids, so the app does not use it. Colours come from the `--terminal-*` tokens.
+- The terminal of a run is read only. `@xterm/headless` parses the bytes, the app draws the lines itself. The DOM renderer of xterm.js writes an inline `<style>` element, which `style-src 'self'` forbids, so the app does not use it. Colors come from the `--terminal-*` tokens.
 - A finished run is read from its recording until the offset reaches the header `X-Recording-Size`. A live run connects with a websocket from that offset and opens again after a drop.
 - Web push is a setting in the account menu. The browser asks for the permission only after the click. `public/sw.js` is the service worker. Its texts per reason are in `public/push-texts.json`, which `task generate` writes from the locale files.
 - A server without push keys shows "not configured" in the setting.
@@ -67,4 +67,4 @@ pinned to a commit, until the first release. The components are `Ui…` (from sh
 
 - Every visible text is a message key in `i18n/locales/en-US.json` (source) and `de-DE.json`.
 - A message key that a variable carries is declared with `messageKey('…')`, so that the check sees it.
-- Colours are semantic variables, only in `app/assets/css/app.css`.
+- Colors are semantic variables, only in `app/assets/css/app.css`.

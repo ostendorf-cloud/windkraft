@@ -399,7 +399,7 @@ test.describe('with a session', () => {
     await page.goto('/en-US/tasks')
     await page.getByRole('button', { name: 'Account menu' }).click()
     await expect(page.getByRole('menuitem', { name: 'Language' })).toBeVisible()
-    await expect(page.getByRole('menuitem', { name: 'Colour mode' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Color mode' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Settings' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
   })

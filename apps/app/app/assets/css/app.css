@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: Elastic-2.0 */
 /*
- * The brand of the app: calm neutral greys and one restrained accent in a cool green-blue.
+ * The brand of the app: calm neutral grays and one restrained accent in a cool green-blue.
  * It overrides the tokens of the UI library. The accent is the role `primary`: it marks the
  * main action, the focus ring and the running mark, and nothing else.
- * This is the only place of the app with colour values.
+ * This is the only place of the app with color values.
  */
 :root {
   --radius: 0.5rem;
@@ -39,7 +39,7 @@
   --sidebar-ring: oklch(0.46 0.085 205);
 
   /* The terminal is a dark surface in both themes, with one palette. The values are the same under light
-     and dark, so that the colours agents write for a dark terminal stay readable. `tests/terminal-palette.test.ts`
+     and dark, so that the colors agents write for a dark terminal stay readable. `tests/terminal-palette.test.ts`
      checks the contrast and that `app/utils/terminal-palette.ts` has the same values. */
   --terminal-background: #0d1117;
   --terminal-foreground: #e6edf3;

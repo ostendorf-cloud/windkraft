@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
 
-// The heading of a section: a small label with an icon in the accent colour, the title and one
+// The heading of a section: a small label with an icon in the accent color, the title and one
 // line below it. The text comes from the caller.
 withDefaults(
   defineProps<{

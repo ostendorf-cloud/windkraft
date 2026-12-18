@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-// A labelled text area with a hint, an optional character count and the error of its field.
+// A labeled text area with a hint, an optional character count and the error of its field.
 const props = withDefaults(
   defineProps<{
     label: string

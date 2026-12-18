@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-/** The language and the colour mode of the person, for the places that offer them. */
+/** The language and the color mode of the person, for the places that offer them. */
 export const colorModes = ['light', 'dark', 'system'] as const
 export type ColorMode = (typeof colorModes)[number]
 

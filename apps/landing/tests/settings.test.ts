@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { describe, expect, it } from 'vitest'
-import { docsLink, normaliseUrl, pageUrl, readSettings, variables } from '../shared/settings'
+import { docsLink, normalizeUrl, pageUrl, readSettings, variables } from '../shared/settings'
 
 describe('readSettings', () => {
   it('has the public addresses as defaults', () => {
@@ -39,10 +39,10 @@ describe('readSettings', () => {
   })
 })
 
-describe('normaliseUrl', () => {
+describe('normalizeUrl', () => {
   it('refuses a query and a fragment', () => {
-    expect(() => normaliseUrl('X', 'https://example.com/?a=1')).toThrow(/query/)
-    expect(() => normaliseUrl('X', 'https://example.com/#a')).toThrow(/fragment/)
+    expect(() => normalizeUrl('X', 'https://example.com/?a=1')).toThrow(/query/)
+    expect(() => normalizeUrl('X', 'https://example.com/#a')).toThrow(/fragment/)
   })
 })
 

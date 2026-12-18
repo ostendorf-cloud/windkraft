@@ -408,7 +408,7 @@ func TestCheckFinished(t *testing.T) {
 			t.Error("a repeated frame moved the task")
 		}
 		if len(e.hub.cancels) != 0 {
-			t.Error("the check that ended was cancelled")
+			t.Error("the check that ended was canceled")
 		}
 	})
 	t.Run("failed goes where the outcome says, with the detail as a comment", func(t *testing.T) {

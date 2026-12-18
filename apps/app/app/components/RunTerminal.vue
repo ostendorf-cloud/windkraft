@@ -198,7 +198,7 @@ async function download() {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
-/** The text of every line that is kept, without colours. */
+/** The text of every line that is kept, without colors. */
 async function copyAll() {
   try {
     await navigator.clipboard.writeText(screen.value?.text() ?? '')

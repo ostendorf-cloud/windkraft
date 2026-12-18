@@ -3,7 +3,7 @@
 // `task landing:screenshots`: takes the pictures of the hero from the real web app.
 //
 // It starts the mock API of the browser tests of the app and the static build of the app, opens
-// the board in Chromium in both languages and both themes, and writes optimised WebP files into
+// the board in Chromium in both languages and both themes, and writes optimized WebP files into
 // public/screenshots. The files are committed. Run it again when the web app changes its look.
 //
 // The static build of the app must exist: the task builds it first.
@@ -28,7 +28,7 @@ const appOrigin = `http://127.0.0.1:${appPort}`
 const now = new Date('2026-12-17T10:00:00Z')
 
 // The picture shows the task list with the first task open. The mock API holds test data for the
-// browser tests of the app, among it text that provokes the sanitiser. Two answers are replaced
+// browser tests of the app, among it text that provokes the sanitizer. Two answers are replaced
 // here, so the picture shows a plain task. Every other answer is the mock as it is.
 const shownTask = '0192f0a0-0000-7000-8000-000000000101'
 const shownDescriptions: Record<string, string> = {

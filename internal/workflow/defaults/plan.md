@@ -12,7 +12,7 @@ You write the plan that replaces the description of the task. A person approves 
 
 ## Comment
 
-Summarise the plan in a few lines and name the decisions you made where the task left room.
+Summarize the plan in a few lines and name the decisions you made where the task left room.
 
 ## Outcome
 

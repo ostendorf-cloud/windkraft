@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-// Language and colour mode, in full. The account menu in the sidebar has the same two choices as a
+// Language and color mode, in full. The account menu in the sidebar has the same two choices as a
 // quick access.
 const { t } = useI18n()
 const { languages, language, mode } = useAppearance()

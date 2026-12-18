@@ -18,9 +18,9 @@
   },
   "preferences": {
     "language": "Language",
-    "theme": "Colour mode",
+    "theme": "Color mode",
     "languageNow": "Language: {name}",
-    "colorModeNow": "Colour mode: {mode}. Switch to {next}."
+    "colorModeNow": "Color mode: {mode}. Switch to {next}."
   },
   "theme": {
     "system": "System",
@@ -416,7 +416,7 @@
     },
     "appearance": {
       "title": "Appearance",
-      "text": "Choose the language and the colour mode of the app. Both are remembered in this browser, and the account menu in the sidebar offers the same two choices."
+      "text": "Choose the language and the color mode of the app. Both are remembered in this browser, and the account menu in the sidebar offers the same two choices."
     }
   },
   "a11y": {

@@ -175,7 +175,7 @@ func TestWaitForCI(t *testing.T) {
 			wantDetail:  "Checks failed: a, b",
 		},
 		{
-			name:        "cancelled counts as red",
+			name:        "canceled counts as red",
 			script:      script{View: []step{open}, Required: []step{list("e2e", "cancel")}},
 			wantOutcome: wire.OutcomeFailed,
 			wantDetail:  "e2e",

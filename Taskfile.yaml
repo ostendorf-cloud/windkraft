@@ -20,6 +20,7 @@ tasks:
       - check:commits
       - check:scripts-lint
       - check:scripts-test
+      - check:spelling
       - check:api-lint
       - check:chart-docs
       - check:chart-install
@@ -195,6 +196,11 @@ tasks:
     desc: Unit tests of the Python scripts
     cmds:
       - python -m unittest discover -s tests -p "test_*.py"
+
+  check:spelling:
+    desc: English text uses American spelling. A line marked spelling-ok with a reason is exempt
+    cmds:
+      - python scripts/check_spelling.py
 
   check:seo:
     desc: Search engine data of the three sites, built as the images build them, in both layouts (every site at its own host, and one host with paths). Every indexable page has one h1, a unique title, a description, one absolute canonical link, alternate links for every language and x-default, Open Graph data and valid structured data, all below the base path. The sitemaps list exactly the indexable pages, every listed address answers 200, robots.txt names the sitemap. Every page of the web app says noindex. The three sites then load in Chromium under their content security policy. Uses free ports
@@ -496,7 +502,7 @@ tasks:
       - pnpm --filter @windkraft/landing exec nuxt generate
 
   landing:screenshots:
-    desc: Take the pictures of the hero from the real web app with the mock API of its browser tests and write them, optimised, into apps/landing. Needs ports 8787 and 4173 free
+    desc: Take the pictures of the hero from the real web app with the mock API of its browser tests and write them, optimized, into apps/landing. Needs ports 8787 and 4173 free
     deps: [build:web, install:web-browsers]
     cmds:
       - pnpm --filter @windkraft/landing exec node scripts/screenshots.ts

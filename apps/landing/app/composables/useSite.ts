@@ -22,7 +22,7 @@ export function useSiteLinks() {
       start: docsLink(settings, locale.value, '/getting-started'),
       security: docsLink(settings, locale.value, '/concepts/security-model'),
       repository,
-      licence: repository ? `${repository}/blob/main/LICENSE` : null,
+      license: repository ? `${repository}/blob/main/LICENSE` : null,
       // The legal pages have no default: no address, no link.
       imprint: settings.imprintUrl || null,
       privacy: settings.privacyUrl || null,

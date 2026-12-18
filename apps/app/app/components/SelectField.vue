@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-// A labelled select with a hint and the error of its field. The error is a message key.
+// A labeled select with a hint and the error of its field. The error is a message key.
 const props = withDefaults(
   defineProps<{
     label: string

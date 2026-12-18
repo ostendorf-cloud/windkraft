@@ -53,7 +53,7 @@ const optional: (keyof Settings)[] = ['imprintUrl', 'privacyUrl', 'docsSitemap',
 const plain: (keyof Settings)[] = ['docsSitemap', 'basePath']
 
 /** Checks that a value is an http or https address and returns it without a trailing slash. */
-export function normaliseUrl(name: string, value: string): string {
+export function normalizeUrl(name: string, value: string): string {
   let url: URL
   try {
     url = new URL(value)
@@ -80,7 +80,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     } else if (plain.includes(key)) {
       result[key] = value ?? ''
     } else {
-      result[key] = normaliseUrl(name, value || defaults[key])
+      result[key] = normalizeUrl(name, value || defaults[key])
     }
   }
   return result
