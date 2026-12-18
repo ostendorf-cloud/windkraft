@@ -161,3 +161,36 @@ landing page. A value that is empty gives no variable, so the page shows no link
       name: {{ required "set api.databaseUrlSecretName" .Values.api.databaseUrlSecretName }}
       key: {{ .Values.api.databaseUrlSecretKey }}
 {{- end }}
+
+{{/*
+The security context of a pod. With `hardeningEnabled` the fixed hardened context, else the value `podSecurityContext`.
+The result is empty when that value is empty. Argument: the block of values of the component.
+*/}}
+{{- define "windkraft.podSecurityContext" -}}
+{{- if .hardeningEnabled -}}
+fsGroup: 65532
+runAsGroup: 65532
+runAsNonRoot: true
+runAsUser: 65532
+seccompProfile:
+  type: RuntimeDefault
+{{- else if .podSecurityContext -}}
+{{ toYaml .podSecurityContext }}
+{{- end -}}
+{{- end }}
+
+{{/*
+The security context of a container. With `hardeningEnabled` the fixed hardened context, else the value `securityContext`.
+The result is empty when that value is empty. Argument: the block of values of the component.
+*/}}
+{{- define "windkraft.securityContext" -}}
+{{- if .hardeningEnabled -}}
+allowPrivilegeEscalation: false
+capabilities:
+  drop:
+  - ALL
+readOnlyRootFilesystem: true
+{{- else if .securityContext -}}
+{{ toYaml .securityContext }}
+{{- end -}}
+{{- end }}

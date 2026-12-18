@@ -17,15 +17,19 @@ spec:
   imagePullSecrets:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- with include "windkraft.podSecurityContext" .Values.api }}
   securityContext:
-    {{- toYaml .Values.api.podSecurityContext | nindent 4 }}
+    {{- . | nindent 4 }}
+  {{- end }}
   containers:
     - name: api
       image: {{ include "windkraft.image" (dict "root" . "repository" .Values.api.imageRepository "tag" .Values.api.imageTag "digest" .Values.api.imageDigest) | quote }}
       imagePullPolicy: {{ .Values.api.imagePullPolicy }}
       args: ["healthcheck"]
+      {{- with include "windkraft.securityContext" .Values.api }}
       securityContext:
-        {{- toYaml .Values.api.securityContext | nindent 8 }}
+        {{- . | nindent 8 }}
+      {{- end }}
       env:
         - name: WINDKRAFT_LISTEN_ADDR
           value: {{ printf "%s:8080" (include "windkraft.componentName" (dict "root" . "component" "api")) | quote }}
@@ -33,8 +37,10 @@ spec:
       image: {{ include "windkraft.image" (dict "root" . "repository" .Values.app.imageRepository "tag" .Values.app.imageTag "digest" .Values.app.imageDigest) | quote }}
       imagePullPolicy: {{ .Values.app.imagePullPolicy }}
       args: ["healthcheck"]
+      {{- with include "windkraft.securityContext" .Values.app }}
       securityContext:
-        {{- toYaml .Values.app.securityContext | nindent 8 }}
+        {{- . | nindent 8 }}
+      {{- end }}
       env:
         - name: WINDKRAFT_APP_LISTEN_ADDR
           value: {{ printf "%s:3000" (include "windkraft.componentName" (dict "root" . "component" "app")) | quote }}
@@ -43,8 +49,10 @@ spec:
       image: {{ include "windkraft.image" (dict "root" . "repository" .Values.docs.imageRepository "tag" .Values.docs.imageTag "digest" .Values.docs.imageDigest) | quote }}
       imagePullPolicy: {{ .Values.docs.imagePullPolicy }}
       args: ["healthcheck"]
+      {{- with include "windkraft.securityContext" .Values.docs }}
       securityContext:
-        {{- toYaml .Values.docs.securityContext | nindent 8 }}
+        {{- . | nindent 8 }}
+      {{- end }}
       env:
         - name: WINDKRAFT_APP_LISTEN_ADDR
           value: {{ printf "%s:3000" (include "windkraft.componentName" (dict "root" . "component" "docs")) | quote }}
@@ -54,8 +62,10 @@ spec:
       image: {{ include "windkraft.image" (dict "root" . "repository" .Values.landing.imageRepository "tag" .Values.landing.imageTag "digest" .Values.landing.imageDigest) | quote }}
       imagePullPolicy: {{ .Values.landing.imagePullPolicy }}
       args: ["healthcheck"]
+      {{- with include "windkraft.securityContext" .Values.landing }}
       securityContext:
-        {{- toYaml .Values.landing.securityContext | nindent 8 }}
+        {{- . | nindent 8 }}
+      {{- end }}
       env:
         - name: WINDKRAFT_APP_LISTEN_ADDR
           value: {{ printf "%s:3000" (include "windkraft.componentName" (dict "root" . "component" "landing")) | quote }}

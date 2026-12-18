@@ -77,7 +77,7 @@ class RunInstallTest(unittest.TestCase):
         verbs = run.verbs()
         self.assertEqual(verbs[0], "kind create cluster")
         self.assertIn("helm install windkraft", " ".join(run.verbs()))
-        self.assertEqual(sum(v.startswith("helm test") for v in verbs), 3)
+        self.assertEqual(sum(v.startswith("helm test") for v in verbs), 4)
         self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
 
     def test_loads_the_images_before_the_install(self) -> None:
@@ -126,14 +126,15 @@ class AddressesTest(unittest.TestCase):
 
 
 class UpgradeAndTestPodTest(unittest.TestCase):
-    def test_upgrades_twice_with_the_hook_and_tests_after_each(self) -> None:
+    def test_upgrades_three_times_with_the_hook_and_tests_after_each(self) -> None:
         run = Recorder()
         chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture)
         flat = [" ".join(c) for c in run.commands]
         upgrades = [c for c in flat if c.startswith("helm upgrade")]
-        self.assertEqual(len(upgrades), 2)
+        self.assertEqual(len(upgrades), 3)
         self.assertIn("api.logLevel=debug", upgrades[0])
         self.assertIn("api.persistenceEnabled=false", upgrades[1])
+        self.assertIn("ci/hardening-off.yaml", upgrades[2])
         self.assertIn("--wait", upgrades[0])
 
     def test_a_test_that_never_ran_fails_the_check(self) -> None:

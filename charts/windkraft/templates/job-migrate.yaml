@@ -32,15 +32,19 @@ spec:
       {{- end }}
       serviceAccountName: {{ include "windkraft.componentName" $ctx }}
       automountServiceAccountToken: false
+      {{- with include "windkraft.podSecurityContext" .Values.api }}
       securityContext:
-        {{- toYaml .Values.api.podSecurityContext | nindent 8 }}
+        {{- . | nindent 8 }}
+      {{- end }}
       containers:
         - name: migrate
           image: {{ include "windkraft.image" (dict "root" . "repository" .Values.api.imageRepository "tag" .Values.api.imageTag "digest" .Values.api.imageDigest) | quote }}
           imagePullPolicy: {{ .Values.api.imagePullPolicy }}
           args: ["migrate"]
+          {{- with include "windkraft.securityContext" .Values.api }}
           securityContext:
-            {{- toYaml .Values.api.securityContext | nindent 12 }}
+            {{- . | nindent 12 }}
+          {{- end }}
           env:
             {{- include "windkraft.databaseEnv" . | nindent 12 }}
             - name: WINDKRAFT_LOG_LEVEL

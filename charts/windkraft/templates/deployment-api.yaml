@@ -33,14 +33,18 @@ spec:
       serviceAccountName: {{ include "windkraft.serviceAccountName" (dict "root" . "component" "api" "values" .Values.api) }}
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ include "windkraft.terminationGracePeriod" . }}
+      {{- with include "windkraft.podSecurityContext" .Values.api }}
       securityContext:
-        {{- toYaml .Values.api.podSecurityContext | nindent 8 }}
+        {{- . | nindent 8 }}
+      {{- end }}
       containers:
         - name: api
           image: {{ include "windkraft.image" (dict "root" . "repository" .Values.api.imageRepository "tag" .Values.api.imageTag "digest" .Values.api.imageDigest) | quote }}
           imagePullPolicy: {{ .Values.api.imagePullPolicy }}
+          {{- with include "windkraft.securityContext" .Values.api }}
           securityContext:
-            {{- toYaml .Values.api.securityContext | nindent 12 }}
+            {{- . | nindent 12 }}
+          {{- end }}
           ports:
             - name: http
               containerPort: 8080

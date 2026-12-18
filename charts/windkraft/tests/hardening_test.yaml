@@ -1,0 +1,176 @@
+suite: container hardening switch
+templates:
+  - templates/deployment-api.yaml
+  - templates/deployment-app.yaml
+  - templates/job-migrate.yaml
+  - templates/sites.yaml
+  - templates/tests/test-health.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+tests:
+  - it: hardens the API pod and container by default
+    template: templates/deployment-api.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext
+          value: { fsGroup: 65532, runAsGroup: 65532, runAsNonRoot: true, runAsUser: 65532, seccompProfile: { type: RuntimeDefault } }
+      - equal:
+          path: 'spec.template.spec.containers[0].securityContext'
+          value: { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] }, readOnlyRootFilesystem: true }
+
+  - it: ignores the security context values of the API while the hardening is on
+    template: templates/deployment-api.yaml
+    set:
+      api.podSecurityContext: { runAsUser: 1000 }
+      api.securityContext: { privileged: true }
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsUser, value: 65532 }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation', value: false }
+      - notExists: { path: 'spec.template.spec.containers[0].securityContext.privileged' }
+
+  - it: sets no security context for the API with the hardening off and no values
+    template: templates/deployment-api.yaml
+    set:
+      api.hardeningEnabled: false
+    asserts:
+      - notExists: { path: spec.template.spec.securityContext }
+      - notExists: { path: 'spec.template.spec.containers[0].securityContext' }
+
+  - it: passes the security context values of the API through with the hardening off
+    template: templates/deployment-api.yaml
+    set:
+      api.hardeningEnabled: false
+      api.podSecurityContext: { runAsUser: 1000, fsGroup: 2000 }
+      api.securityContext: { readOnlyRootFilesystem: false }
+    asserts:
+      - equal: { path: spec.template.spec.securityContext, value: { runAsUser: 1000, fsGroup: 2000 } }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext', value: { readOnlyRootFilesystem: false } }
+
+  - it: hardens the migration Job by default
+    template: templates/job-migrate.yaml
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+
+  - it: lets the migration Job follow the API switch
+    template: templates/job-migrate.yaml
+    set:
+      api.hardeningEnabled: false
+      api.podSecurityContext: { runAsUser: 1000 }
+    asserts:
+      - equal: { path: spec.template.spec.securityContext, value: { runAsUser: 1000 } }
+      - notExists: { path: 'spec.template.spec.containers[0].securityContext' }
+
+  - it: hardens the app pod and container by default
+    template: templates/deployment-app.yaml
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.seccompProfile.type, value: RuntimeDefault }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.capabilities.drop', value: ["ALL"] }
+
+  - it: sets no security context for the app with the hardening off and no values
+    template: templates/deployment-app.yaml
+    set:
+      app.hardeningEnabled: false
+    asserts:
+      - notExists: { path: spec.template.spec.securityContext }
+      - notExists: { path: 'spec.template.spec.containers[0].securityContext' }
+
+  - it: passes the security context values of the app through with the hardening off
+    template: templates/deployment-app.yaml
+    set:
+      app.hardeningEnabled: false
+      app.podSecurityContext: { runAsUser: 1000 }
+      app.securityContext: { readOnlyRootFilesystem: false }
+    asserts:
+      - equal: { path: spec.template.spec.securityContext, value: { runAsUser: 1000 } }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext', value: { readOnlyRootFilesystem: false } }
+
+  - it: hardens the docs pod and container by default
+    template: templates/sites.yaml
+    documentSelector: { path: kind, value: Deployment }
+    set:
+      docs.enabled: true
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsUser, value: 65532 }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation', value: false }
+
+  - it: passes the security context values of the docs through with the hardening off
+    template: templates/sites.yaml
+    documentSelector: { path: kind, value: Deployment }
+    set:
+      docs.enabled: true
+      docs.hardeningEnabled: false
+      docs.podSecurityContext: { runAsUser: 1000 }
+    asserts:
+      - equal: { path: spec.template.spec.securityContext, value: { runAsUser: 1000 } }
+      - notExists: { path: 'spec.template.spec.containers[0].securityContext' }
+
+  - it: hardens the landing pod and container by default
+    template: templates/sites.yaml
+    documentSelector: { path: kind, value: Deployment }
+    set:
+      landing.enabled: true
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsUser, value: 65532 }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+
+  - it: passes the security context values of the landing page through with the hardening off
+    template: templates/sites.yaml
+    documentSelector: { path: kind, value: Deployment }
+    set:
+      landing.enabled: true
+      landing.hardeningEnabled: false
+      landing.securityContext: { readOnlyRootFilesystem: false }
+    asserts:
+      - notExists: { path: spec.template.spec.securityContext }
+      - equal: { path: 'spec.template.spec.containers[0].securityContext', value: { readOnlyRootFilesystem: false } }
+
+  - it: keeps the switch of one component from changing another
+    template: templates/deployment-app.yaml
+    set:
+      api.hardeningEnabled: false
+    asserts:
+      - equal: { path: spec.template.spec.securityContext.runAsNonRoot, value: true }
+
+  - it: hardens every container of the test pod by default
+    template: templates/tests/test-health.yaml
+    set:
+      docs.enabled: true
+      landing.enabled: true
+    asserts:
+      - equal: { path: spec.securityContext.runAsNonRoot, value: true }
+      - equal: { path: 'spec.containers[0].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.containers[1].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.containers[2].securityContext.readOnlyRootFilesystem', value: true }
+      - equal: { path: 'spec.containers[3].securityContext.readOnlyRootFilesystem', value: true }
+
+  - it: lets every container of the test pod follow the switch of its component
+    template: templates/tests/test-health.yaml
+    set:
+      docs.enabled: true
+      landing.enabled: true
+      api.hardeningEnabled: false
+      api.podSecurityContext: { runAsUser: 1000 }
+      app.hardeningEnabled: false
+      app.securityContext: { readOnlyRootFilesystem: false }
+      docs.hardeningEnabled: false
+      landing.hardeningEnabled: false
+      landing.securityContext: { privileged: false }
+    asserts:
+      - equal: { path: spec.securityContext, value: { runAsUser: 1000 } }
+      - notExists: { path: 'spec.containers[0].securityContext' }
+      - equal: { path: 'spec.containers[1].securityContext', value: { readOnlyRootFilesystem: false } }
+      - notExists: { path: 'spec.containers[2].securityContext' }
+      - equal: { path: 'spec.containers[3].securityContext', value: { privileged: false } }
+
+  - it: accepts only a boolean for the switch
+    template: templates/deployment-api.yaml
+    set:
+      api.hardeningEnabled: "no"
+    asserts:
+      - failedTemplate: {}
