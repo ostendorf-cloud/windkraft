@@ -65,7 +65,7 @@ func buildFakeAgent(t *testing.T) string {
 
 // TestRealRunnerAgainstTheHub runs the runner of this repository with its
 // fake agent against the hub: the hello, a run with real terminal output, the
-// result, the acknowledgement and the hello of the reconnect.
+// result, the acknowledgment and the hello of the reconnect.
 func TestRealRunnerAgainstTheHub(t *testing.T) {
 	e := newEnv(t)
 	testutil.GitRemote(t, "example", "shop")
@@ -121,8 +121,8 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 		t.Errorf("recording of %d bytes does not match the output size %d", len(recorded), call.Info.OutputSize)
 	}
 
-	// The runner got the acknowledgement: after a reconnect it lists the run
-	// as finished no more. The acknowledgement travels while the first drop
+	// The runner got the acknowledgment: after a reconnect it lists the run
+	// as finished no more. The acknowledgment travels while the first drop
 	// happens, so the runner may need a reconnect or two to have seen it.
 	var again engine.Hello
 	deadline := time.Now().Add(20 * time.Second)
@@ -134,10 +134,10 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 		}
 		// The runner sends the finished frame again. Wait until the hub handled it.
 		recvWithin(t, e.handled, 30*time.Second, "the repeated finished frame to be handled")
-		time.Sleep(200 * time.Millisecond) // Polling with a deadline: the acknowledgement is on its way.
+		time.Sleep(200 * time.Millisecond) // Polling with a deadline: the acknowledgment is on its way.
 	}
 	if len(again.FinishedRuns) != 0 || len(again.LiveRuns) != 0 {
-		t.Errorf("hello after the acknowledgement = %+v", again)
+		t.Errorf("hello after the acknowledgment = %+v", again)
 	}
 	// A frame sent again after the first drop is acknowledged without a second report.
 	noRecv(t, e.reports.finished, "a second finished report")

@@ -97,7 +97,7 @@
       "title": "Container",
       "text": "Oder betreibe die Container-Images selbst, zum Beispiel mit Compose. Der Runner ist eine einzelne Binärdatei."
     },
-    "licence": {
+    "license": {
       "title": "Source available",
       "text": "Der Code ist öffentlich unter der Elastic License 2.0. Er ist source available, nicht Open Source."
     },
@@ -113,11 +113,11 @@
   },
   "footer": {
     "label": "Fußbereich",
-    "licence": "Source available unter der Elastic License 2.0.",
+    "license": "Source available unter der Elastic License 2.0.",
     "docs": "Dokumentation",
     "security": "Sicherheitsmodell",
     "github": "GitHub",
-    "licenceLink": "Lizenz",
+    "licenseLink": "Lizenz",
     "legalLabel": "Rechtliches",
     "imprint": "Impressum",
     "privacy": "Datenschutz",

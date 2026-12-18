@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { Monitor, Moon, Sun } from '@lucide/vue'
 
-// One icon button for the colour mode. The icon shows the mode that is set, and a click goes to the next
+// One icon button for the color mode. The icon shows the mode that is set, and a click goes to the next
 // one: light, dark, system. The accessible name says both.
 const { t } = useI18n()
 const { mode, nextMode, cycleMode } = useAppearance()

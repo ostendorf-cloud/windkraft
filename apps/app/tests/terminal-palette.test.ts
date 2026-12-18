@@ -23,7 +23,7 @@ describe('the tokens of the terminal', () => {
   it('are the values of the palette in code', () => {
     expect(token('terminal-background')).toBe(terminalBackground)
     expect(token('terminal-foreground')).toBe(terminalForeground)
-    terminalPalette.forEach((color, n) => expect(token(`terminal-${n}`), `colour ${n}`).toBe(color))
+    terminalPalette.forEach((color, n) => expect(token(`terminal-${n}`), `color ${n}`).toBe(color))
     expect(token('terminal-ink-light')).toBe(terminalInk.light)
     expect(token('terminal-ink-dark')).toBe(terminalInk.dark)
   })
@@ -35,17 +35,17 @@ describe('the tokens of the terminal', () => {
   })
 })
 
-describe('contrast of the sixteen colours on the terminal background', () => {
-  it('is at least 4.5:1 for the text colour and every colour', () => {
+describe('contrast of the sixteen colors on the terminal background', () => {
+  it('is at least 4.5:1 for the text color and every color', () => {
     expect(contrast(hexToRgb(terminalForeground), background)).toBeGreaterThanOrEqual(4.5)
     terminalPalette.forEach((color, n) => {
-      expect(contrast(hexToRgb(color), background), `colour ${n}`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(hexToRgb(color), background), `color ${n}`).toBeGreaterThanOrEqual(4.5)
     })
   })
 
   it('is at least 3:1 for the dim variants', () => {
     terminalPalette.forEach((color, n) => {
-      expect(contrast(dimmed(hexToRgb(color), background), background), `colour ${n}`).toBeGreaterThanOrEqual(
+      expect(contrast(dimmed(hexToRgb(color), background), background), `color ${n}`).toBeGreaterThanOrEqual(
         3,
       )
     })
@@ -55,7 +55,7 @@ describe('contrast of the sixteen colours on the terminal background', () => {
 
 describe('foreground on background pairs', () => {
   const ratioOf = (fg: string | null, bg: string, dim = false) => {
-    // Resolve what is drawn: the colour the cell asks for, or the ink the app chose instead.
+    // Resolve what is drawn: the color the cell asks for, or the ink the app chose instead.
     const resolve = (value: string | null) => {
       if (value === null) return hexToRgb(terminalForeground)
       if (value === 'var(--terminal-ink-light)') return hexToRgb(terminalInk.light)
@@ -86,7 +86,7 @@ describe('foreground on background pairs', () => {
     }
   })
 
-  it('reach 4.5:1 for the default text on each colour', () => {
+  it('reach 4.5:1 for the default text on each color', () => {
     for (let bg = 0; bg < 16; bg += 1) {
       expect(ratioOf(null, String(bg)), `default on ${bg}`).toBeGreaterThanOrEqual(minimumContrast)
     }
@@ -107,12 +107,12 @@ describe('foreground on background pairs', () => {
     }
   })
 
-  it('has an ink that stands out on every colour of 256', () => {
+  it('has an ink that stands out on every color of 256', () => {
     for (let n = 0; n < 256; n += 1) {
       const rgb = paletteRgb(n)
       const ink = inkFor(rgb)
       const value = hexToRgb(ink === 'var(--terminal-ink-light)' ? terminalInk.light : terminalInk.dark)
-      expect(contrast(value, rgb), `colour ${n}`).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(value, rgb), `color ${n}`).toBeGreaterThanOrEqual(4.5)
     }
   })
 })

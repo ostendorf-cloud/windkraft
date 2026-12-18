@@ -9,7 +9,7 @@ repository of the owner. Only EXEMPT_PATHS differs.
 Covered: the files of a type that takes a comment on its first lines, listed by git
 (tracked files and new files that are not ignored). Not covered, on purpose:
 
-- types without a comment or where a comment changes behaviour: JSON, lockfiles,
+- types without a comment or where a comment changes behavior: JSON, lockfiles,
   Markdown, plain text, SVG, images, golden files, license texts, `.yml` files of
   the documentation content
 - generated files that name themselves in their first lines

@@ -8,7 +8,7 @@ Usage:
 Without an argument the script only reads. It prints one line for each file that lacks
 the SPDX line in its first five lines and exits 1. With --fix it adds the line, in the
 comment style of the file type, with the identifier of LICENSE, and exits 0. Exits 2
-when the usage is wrong or LICENSE is missing or not recognised.
+when the usage is wrong or LICENSE is missing or not recognized.
 
 The file set is scripts/license_files.py. An empty set fails instead of passing. This
 check looks for the line only. check_license_spdx.py checks that it names the license.
@@ -57,7 +57,7 @@ def main(argv: Sequence[str], root: Path | None = None) -> int:
         return 2
     identifier, first, second = license_files.identify(license_path.read_text(encoding="utf-8"))
     if identifier is None:
-        print(f"LICENSE is not recognised: opens with '{first}' / '{second}'.", file=sys.stderr)
+        print(f"LICENSE is not recognized: opens with '{first}' / '{second}'.", file=sys.stderr)
         return 2
 
     files = license_files.covered_files(base)

@@ -222,7 +222,7 @@ test('the language list marks the current language and names each language in it
 })
 
 for (const choice of ['light', 'dark', 'system'] as const) {
-  test(`the colour mode control shows the icon of the stored choice ${choice} before the first script`, async ({
+  test(`the color mode control shows the icon of the stored choice ${choice} before the first script`, async ({
     page,
   }) => {
     await page.addInitScript(
@@ -240,7 +240,7 @@ for (const choice of ['light', 'dark', 'system'] as const) {
   })
 }
 
-test('the colour mode control updates at once, changes the page and the picture, and survives a reload', async ({
+test('the color mode control updates at once, changes the page and the picture, and survives a reload', async ({
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'light' })
@@ -283,7 +283,7 @@ test('the colour mode control updates at once, changes the page and the picture,
   await expect(html).not.toHaveClass(/dark/)
 })
 
-test('the colour mode menu lists light, dark and system and marks the current one', async ({ page }) => {
+test('the color mode menu lists light, dark and system and marks the current one', async ({ page }) => {
   await page.goto('/en-US')
   await page
     .getByRole('banner')
@@ -293,7 +293,7 @@ test('the colour mode menu lists light, dark and system and marks the current on
   await expect(page.getByRole('menuitemradio')).toHaveCount(3)
 })
 
-test('the header has the documentation, the language, the colour mode and the repository, in that order', async ({
+test('the header has the documentation, the language, the color mode and the repository, in that order', async ({
   page,
 }) => {
   await page.goto('/en-US')

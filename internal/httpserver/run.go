@@ -34,7 +34,7 @@ func (l *Lifecycle) Done() <-chan struct{} { return l.done }
 
 // ShuttingDown returns a channel that is closed when the shutdown of the
 // server begins. A stream or websocket handler selects on it and ends. The
-// context of a request is not cancelled at that point: a normal request gets
+// context of a request is not canceled at that point: a normal request gets
 // the deadline of the shutdown to finish.
 func ShuttingDown(ctx context.Context) <-chan struct{} {
 	if l, ok := ctx.Value(keyLifecycle).(*Lifecycle); ok {

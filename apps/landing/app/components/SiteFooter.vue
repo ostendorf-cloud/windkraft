@@ -26,7 +26,7 @@ const legalSettings = computed(() => legal.value.map((item) => item.href).join('
           <RotorMark />
           {{ t('app.name') }}
         </span>
-        <p class="text-sm text-muted-foreground">{{ t('footer.licence') }}</p>
+        <p class="text-sm text-muted-foreground">{{ t('footer.license') }}</p>
       </div>
       <div class="flex flex-col gap-3 sm:items-end">
         <nav :aria-label="t('footer.label')">
@@ -40,8 +40,8 @@ const legalSettings = computed(() => legal.value.map((item) => item.href).join('
             <li v-if="links.repository" :data-wk-any="links.repository">
               <a :class="linkClass" :href="links.repository">{{ t('footer.github') }}</a>
             </li>
-            <li v-if="links.licence" :data-wk-any="links.licence">
-              <a :class="linkClass" :href="links.licence">{{ t('footer.licenceLink') }}</a>
+            <li v-if="links.license" :data-wk-any="links.license">
+              <a :class="linkClass" :href="links.license">{{ t('footer.licenseLink') }}</a>
             </li>
           </ul>
         </nav>

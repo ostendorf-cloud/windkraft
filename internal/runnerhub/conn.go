@@ -689,7 +689,7 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 		UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
 	})
 	if err != nil {
-		// No acknowledgement: the runner keeps the frame and sends it after it reconnects.
+		// No acknowledgment: the runner keeps the frame and sends it after it reconnects.
 		h.log.ErrorContext(ctx, "the engine could not take a finished run", "run_id", f.RunID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false

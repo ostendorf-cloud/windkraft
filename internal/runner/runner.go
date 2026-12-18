@@ -259,7 +259,7 @@ func (r *Runner) shutdown(stopLoop context.CancelFunc) {
 }
 
 // flushFinished waits until the final frame of every run has been sent, at most d.
-// An acknowledgement is not awaited: the frame stays on disk and is sent again after a restart.
+// An acknowledgment is not awaited: the frame stays on disk and is sent again after a restart.
 func (r *Runner) flushFinished(d time.Duration) {
 	deadline := time.Now().Add(d)
 	for time.Now().Before(deadline) {
@@ -591,7 +591,7 @@ func (r *Runner) handleAck(f *wire.FinishedAck) {
 		return
 	}
 	if err := run.ack(); err != nil {
-		r.log.Warn("clean up after the acknowledgement", "run_id", f.RunID, "error", err)
+		r.log.Warn("clean up after the acknowledgment", "run_id", f.RunID, "error", err)
 	}
 }
 

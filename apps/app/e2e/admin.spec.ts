@@ -710,7 +710,7 @@ test.describe('accessibility of the admin views', () => {
     await page.goto('/en-US/projects')
     await page.getByRole('button', { name: 'New project' }).first().click()
     await expect(page.getByRole('dialog', { name: 'New project' })).toBeVisible()
-    // The dialog fades in. The colours are final after that.
+    // The dialog fades in. The colors are final after that.
     await page.waitForTimeout(500)
     const result = await new AxeBuilder({ page }).analyze()
     expect(

@@ -142,7 +142,7 @@ func TestHistoryIsBounded(t *testing.T) {
 		t.Errorf("full results = %d, want %d", strings.Count(got, "second line"), brief.FullResults)
 	}
 	if !strings.Contains(got, "- Result, step S0, outcome ok") {
-		t.Error("an old result is not summarised in one line")
+		t.Error("an old result is not summarized in one line")
 	}
 	if len(got) > brief.MaxHumanChars+brief.MaxDescriptionChars/10+8000 {
 		t.Errorf("the brief has %d bytes", len(got))

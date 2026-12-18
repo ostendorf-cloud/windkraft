@@ -2,14 +2,14 @@
 <script setup lang="ts">
 import { ArrowRight, Boxes, FileText, Server, Ship, ShieldAlert } from '@lucide/vue'
 
-// How to run it, the licence, and the security model in two sentences. The command is the one of
+// How to run it, the license, and the security model in two sentences. The command is the one of
 // the guide to the Helm chart in the documentation.
 const { t } = useI18n()
 const links = useSiteLinks()
 const items = [
   { icon: Ship, title: 'self.helm.title', text: 'self.helm.text' },
   { icon: Boxes, title: 'self.compose.title', text: 'self.compose.text' },
-  { icon: FileText, title: 'self.licence.title', text: 'self.licence.text' },
+  { icon: FileText, title: 'self.license.title', text: 'self.license.text' },
 ]
 const command =
   'helm install windkraft oci://ghcr.io/ostendorf-cloud/charts/windkraft \\\n' +

@@ -21,7 +21,7 @@ describe('TerminalScreen', () => {
     screen.dispose()
   })
 
-  it('colours a span with the tokens for the first sixteen colours', async () => {
+  it('colors a span with the tokens for the first sixteen colors', async () => {
     const screen = new TerminalScreen(20, 5)
     await screen.write(bytes('plain \x1b[31mred\x1b[0m \x1b[1;92mbright\x1b[0m'))
     const spans = screen.line(0)
@@ -32,7 +32,7 @@ describe('TerminalScreen', () => {
     screen.dispose()
   })
 
-  it('reads 256 colours and true colours', async () => {
+  it('reads 256 colors and true colors', async () => {
     const screen = new TerminalScreen(20, 5)
     await screen.write(bytes('\x1b[38;5;196ma\x1b[38;2;10;20;30mb\x1b[48;5;232mc'))
     const spans = screen.line(0)
@@ -42,7 +42,7 @@ describe('TerminalScreen', () => {
     screen.dispose()
   })
 
-  it('swaps the colours of an inverse span and keeps the attributes', async () => {
+  it('swaps the colors of an inverse span and keeps the attributes', async () => {
     const screen = new TerminalScreen(20, 5)
     await screen.write(bytes('\x1b[7mx\x1b[0m\x1b[3;4;9my'))
     const [inverse, styled] = screen.line(0)
@@ -82,7 +82,7 @@ describe('TerminalScreen', () => {
     screen.dispose()
   })
 
-  it('has the colours of the palette', () => {
+  it('has the colors of the palette', () => {
     expect(paletteColor(3)).toBe('var(--terminal-3)')
     expect(paletteColor(16)).toBe('rgb(0, 0, 0)')
     expect(paletteColor(231)).toBe('rgb(255, 255, 255)')
@@ -91,7 +91,7 @@ describe('TerminalScreen', () => {
   })
 })
 
-describe('TerminalScreen, colours of a coloured cell', () => {
+describe('TerminalScreen, colors of a colored cell', () => {
   const spanOf = async (input: string) => {
     const screen = new TerminalScreen(20, 5)
     await screen.write(bytes(input))
@@ -108,7 +108,7 @@ describe('TerminalScreen, colours of a coloured cell', () => {
   })
 
   it('draws a pair that is too close in white or black instead', async () => {
-    // Black (grey in this palette) on white: both are light, so the text turns dark.
+    // Black (gray in this palette) on white: both are light, so the text turns dark.
     expect(await spanOf('\x1b[30;47mx')).toMatchObject({
       fg: 'var(--terminal-ink-dark)',
       bg: 'var(--terminal-7)',
@@ -119,13 +119,13 @@ describe('TerminalScreen, colours of a coloured cell', () => {
     expect(await spanOf('\x1b[33;47mx')).toMatchObject({ fg: 'var(--terminal-ink-dark)' })
   })
 
-  it('does the same for 256 colours and true colours', async () => {
+  it('does the same for 256 colors and true colors', async () => {
     expect((await spanOf('\x1b[48;5;231mx'))?.fg).toBe('var(--terminal-ink-dark)')
     expect((await spanOf('\x1b[48;2;255;255;0mx'))?.fg).toBe('var(--terminal-ink-dark)')
     expect((await spanOf('\x1b[48;2;0;0;128mx'))?.fg).toBeNull()
   })
 
-  it('looks at dim text with the colour it really has', async () => {
+  it('looks at dim text with the color it really has', async () => {
     expect((await spanOf('\x1b[2;38;2;120;120;120;48;2;60;60;60mx'))?.fg).not.toBeNull()
   })
 })

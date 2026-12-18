@@ -32,7 +32,7 @@ info:
     - A runner authenticates with a bearer token in the `Authorization`
       header. The token is valid on `/runner/connect` only.
     - Text of tasks, comments and agent results is untrusted. A client renders
-      it as text or as sanitised Markdown.
+      it as text or as sanitized Markdown.
 
     ## Life of a task
 

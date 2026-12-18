@@ -158,7 +158,7 @@ class Spdx(unittest.TestCase):
             make_repository(root, {"LICENSE": "Something else\n", "a.py": HEADED})
             code, _, err = run(check_license_spdx.main, root=root)
             self.assertEqual(code, 2)
-            self.assertIn("not recognised", err)
+            self.assertIn("not recognized", err)
 
 
 if __name__ == "__main__":

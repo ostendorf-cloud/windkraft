@@ -3,7 +3,7 @@
 import { BookOpenText, Code } from '@lucide/vue'
 
 // The name on the left. On the right, in this order: the documentation as a text link, the
-// language control, the colour mode control and the repository as an icon link. On a phone the
+// language control, the color mode control and the repository as an icon link. On a phone the
 // right side wraps below the name, so nothing scrolls sideways.
 const { t } = useI18n()
 const localePath = useLocalePath()

@@ -52,7 +52,7 @@ export const ids = {
   vapidKey: 'BNbxGYNMhEIi9zrneh7mqV4oUanjLUK3m-mYZBc_i7bQ_a2UM2oHLzHKvEAHmGgnYNBsxO3b2KRD5V_nwbFhqEE',
 }
 
-/** The recording of a finished run: colours, a long list and a wide line. */
+/** The recording of a finished run: colors, a long list and a wide line. */
 function finishedOutput(): Buffer {
   const lines = [
     '\x1b[1mwindkraft agent\x1b[0m starting',
@@ -66,7 +66,7 @@ function finishedOutput(): Buffer {
 
 /**
  * A full-screen redraw on the alternate screen: the screen is cleared, text goes to cursor positions, a
- * region is cleared again, and the last row is a status bar in inverse colours.
+ * region is cleared again, and the last row is a status bar in inverse colors.
  */
 export const screenOutput = Buffer.from(
   [

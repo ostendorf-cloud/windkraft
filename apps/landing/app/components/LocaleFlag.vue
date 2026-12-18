@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The flag of a locale as a small inline SVG, for decoration only. It never carries the name of the
-// language: the text next to it or the label of the control does. The colours are tokens of the
+// language: the text next to it or the label of the control does. The colors are tokens of the
 // flags in assets/css/landing.css.
 defineProps<{ code: string }>()
 </script>

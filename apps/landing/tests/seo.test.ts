@@ -82,7 +82,7 @@ describe('structured data', () => {
     }
   })
 
-  it('names no organisation and no rating', () => {
+  it('names no organization and no rating', () => {
     expect(structuredData(input)).not.toMatch(/Organization|aggregateRating|review/)
   })
 

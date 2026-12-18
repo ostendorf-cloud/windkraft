@@ -80,7 +80,7 @@ test.describe('sessions', () => {
 })
 
 test.describe('the terminal', () => {
-  test('a finished run is read from its recording, in several steps, with colours', async ({ page }) => {
+  test('a finished run is read from its recording, in several steps, with colors', async ({ page }) => {
     await page.goto(`/en-US/sessions/${doneSession}`)
     const region = terminal(page, 1)
     await expect(region).toBeVisible()
@@ -89,7 +89,7 @@ test.describe('the terminal', () => {
     await expect(region).toContainText('step 400:')
     await expect(region).toContainText('finished')
 
-    // Colours come from the tokens of the app and change with the theme.
+    // Colors come from the tokens of the app and change with the theme.
     await region.evaluate((el) => (el.scrollTop = 0))
     await expect(region).toContainText('green line and red line')
     const green = region.getByText('green line')

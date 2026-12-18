@@ -19,12 +19,12 @@ test.describe('the signed-in app', () => {
   })
 
   for (const width of [1440, 360]) {
-    test(`has no language or colour mode control in the top bar at ${width}px`, async ({ page }) => {
+    test(`has no language or color mode control in the top bar at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 })
       await page.goto('/en-US/tasks')
       await expect(page.getByRole('heading', { name: 'Tasks', level: 1 })).toBeVisible()
       await expect(page.getByRole('button', { name: /^Language:/ })).toHaveCount(0)
-      await expect(page.getByRole('button', { name: /^Colour mode:/ })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: /^Color mode:/ })).toHaveCount(0)
       await expect(page.getByRole('combobox', { name: 'Language' })).toHaveCount(0)
     })
   }
@@ -42,7 +42,7 @@ test.describe('the signed-in app', () => {
     void card
   })
 
-  test('settings: the colour mode switches, is marked and survives a reload', async ({ page }) => {
+  test('settings: the color mode switches, is marked and survives a reload', async ({ page }) => {
     await page.goto('/en-US/settings')
     await expect(page.getByRole('radio', { name: 'System' })).toBeChecked()
     await page.getByRole('radio', { name: 'Dark' }).click()
@@ -55,7 +55,7 @@ test.describe('the signed-in app', () => {
     expect(await rootClass(page)).not.toContain('dark')
   })
 
-  test('account menu: language and colour mode with the current choice marked', async ({ page }) => {
+  test('account menu: language and color mode with the current choice marked', async ({ page }) => {
     await page.goto('/en-US/tasks')
     await page.getByRole('button', { name: 'Account menu' }).click()
     await page.getByRole('menuitem', { name: 'Language' }).click()
@@ -83,7 +83,7 @@ test.describe('the sign-in page', () => {
     await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible()
     await expect(page.getByRole('banner')).toHaveCount(0)
     const language = page.getByRole('button', { name: 'Language: English' })
-    const mode = page.getByRole('button', { name: /^Colour mode:/ })
+    const mode = page.getByRole('button', { name: /^Color mode:/ })
     const box = await language.boundingBox()
     expect(box!.y).toBeLessThan(40)
     expect(box!.x + box!.width).toBeGreaterThan(1280 - 120)
@@ -108,33 +108,33 @@ test.describe('the sign-in page', () => {
     await expect(page.getByRole('button', { name: 'Sprache: Deutsch' })).toBeVisible()
   })
 
-  test('the colour mode control shows the setting with its own icon and cycles', async ({ page }) => {
+  test('the color mode control shows the setting with its own icon and cycles', async ({ page }) => {
     await page.goto('/en-US/login')
-    const button = () => page.getByRole('button', { name: /^Colour mode:/ })
+    const button = () => page.getByRole('button', { name: /^Color mode:/ })
     const icons: string[] = []
     // System is its own state with its own icon, not the light or dark it resolves to.
-    await expect(button()).toHaveAccessibleName('Colour mode: System. Switch to Light.')
+    await expect(button()).toHaveAccessibleName('Color mode: System. Switch to Light.')
     icons.push(await icon(button()))
     await button().click()
-    await expect(button()).toHaveAccessibleName('Colour mode: Light. Switch to Dark.')
+    await expect(button()).toHaveAccessibleName('Color mode: Light. Switch to Dark.')
     expect(await rootClass(page)).not.toContain('dark')
     icons.push(await icon(button()))
     await button().click()
-    await expect(button()).toHaveAccessibleName('Colour mode: Dark. Switch to System.')
+    await expect(button()).toHaveAccessibleName('Color mode: Dark. Switch to System.')
     expect(await rootClass(page)).toContain('dark')
     icons.push(await icon(button()))
     expect(new Set(icons).size).toBe(3)
 
     // After a reload the control still shows the stored mode, and the first paint is dark already.
     await page.reload()
-    await expect(button()).toHaveAccessibleName('Colour mode: Dark. Switch to System.')
+    await expect(button()).toHaveAccessibleName('Color mode: Dark. Switch to System.')
     expect(await icon(button())).toBe(icons[2])
     await button().click()
-    await expect(button()).toHaveAccessibleName('Colour mode: System. Switch to Light.')
+    await expect(button()).toHaveAccessibleName('Color mode: System. Switch to Light.')
     expect(await icon(button())).toBe(icons[0])
   })
 
-  test('the colour mode shows in German too', async ({ page }) => {
+  test('the color mode shows in German too', async ({ page }) => {
     await page.goto('/de-DE/login')
     await expect(page.getByRole('button', { name: 'Farbmodus: System. Wechseln zu Hell.' })).toBeVisible()
   })

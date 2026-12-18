@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-// A labelled text input with a hint and the error of its field. The error is a message key.
+// A labeled text input with a hint and the error of its field. The error is a message key.
 const props = withDefaults(
   defineProps<{
     label: string

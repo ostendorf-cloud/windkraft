@@ -67,7 +67,7 @@ func DefaultSteps() ([]gen.Step, error) {
 		Key: "triage_approval", Name: "Triage approval", Type: gen.StepTypeHuman, SkipForUserTasks: &yes,
 		Human: &gen.HumanStep{
 			Kind:        gen.Approval,
-			Instruction: ptr("Read the judgement of the agent. Approve the task to let it run, or reject it with a reason to cancel it."),
+			Instruction: ptr("Read the judgment of the agent. Approve the task to let it run, or reject it with a reason to cancel it."),
 		},
 		Outcomes: []gen.Outcome{to("approve", "next"), to("reject", "canceled")},
 	}

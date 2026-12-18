@@ -199,7 +199,7 @@ describe('the service worker', () => {
 })
 
 describe('resync', () => {
-  it('is recognised among the events of a batch', () => {
+  it('is recognized among the events of a batch', () => {
     expect(needsResync(['task', 'resync'])).toBe(true)
     expect(needsResync(['task'])).toBe(false)
   })

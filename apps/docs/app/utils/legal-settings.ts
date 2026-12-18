@@ -16,7 +16,7 @@ function link(value: unknown): string | undefined {
   try {
     const url = new URL(value)
     // The address stays as the operator wrote it: the file server swaps the placeholder in the HTML
-    // for exactly this text, so a normalised form would differ from the page.
+    // for exactly this text, so a normalized form would differ from the page.
     return url.protocol === 'http:' || url.protocol === 'https:' ? value.trim() : undefined
   } catch {
     return undefined

@@ -3,7 +3,7 @@
 
 check_license_headers.py accepts a header that names another license. This script closes
 that gap. It exits 0 when every file matches, 1 when a file does not or the set is
-empty, and 2 when LICENSE is missing or not recognised.
+empty, and 2 when LICENSE is missing or not recognized.
 
 The files come from scripts/license_files.py, the same list the presence check uses.
 The identifier is derived from the opening lines of LICENSE through a pinned table.
@@ -49,7 +49,7 @@ def main(argv: Sequence[str], root: Path | None = None) -> int:
         return 2
     expected, first, second = license_files.identify(license_path.read_text(encoding="utf-8"))
     if expected is None:
-        print(f"LICENSE is not recognised: opens with '{first}' / '{second}'.", file=sys.stderr)
+        print(f"LICENSE is not recognized: opens with '{first}' / '{second}'.", file=sys.stderr)
         print("Add its SPDX identifier to the table in scripts/license_files.py.", file=sys.stderr)
         return 2
 

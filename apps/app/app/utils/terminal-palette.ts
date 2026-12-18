@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// The colours of the terminal. A terminal is a dark surface in the light theme too, so there is one
+// The colors of the terminal. A terminal is a dark surface in the light theme too, so there is one
 // palette. `app/assets/css/app.css` has the same values as tokens, and the test compares them.
 
 export const terminalBackground = '#0d1117'
 export const terminalForeground = '#e6edf3'
 
-/** The sixteen colours of the standard palette. */
+/** The sixteen colors of the standard palette. */
 export const terminalPalette = [
   '#8b949e',
   '#ff7b72',
@@ -26,10 +26,10 @@ export const terminalPalette = [
   '#ffffff',
 ] as const
 
-/** The two colours for text on a coloured cell, when the colour of the text does not stand out. */
+/** The two colors for text on a colored cell, when the color of the text does not stand out. */
 export const terminalInk = { light: '#ffffff', dark: '#000000' } as const
 
-/** The share of the colour that stays when text is dim. */
+/** The share of the color that stays when text is dim. */
 export const dimAlpha = 0.7
 
 /** The least contrast of text on its background. */
@@ -56,12 +56,12 @@ export function contrast(a: Rgb, b: Rgb): number {
   return (high + 0.05) / (low + 0.05)
 }
 
-/** The colour of dim text: the text blended with what is behind it. */
+/** The color of dim text: the text blended with what is behind it. */
 export function dimmed(color: Rgb, behind: Rgb): Rgb {
   return color.map((value, i) => Math.round(dimAlpha * value + (1 - dimAlpha) * behind[i]!)) as Rgb
 }
 
-/** White or black, whichever stands out more on the background. Either has at least 4.5:1 on any colour. */
+/** White or black, whichever stands out more on the background. Either has at least 4.5:1 on any color. */
 export function inkFor(background: Rgb): string {
   const light = contrast(hexToRgb(terminalInk.light), background)
   const dark = contrast(hexToRgb(terminalInk.dark), background)

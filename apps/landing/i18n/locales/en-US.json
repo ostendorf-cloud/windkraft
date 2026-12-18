@@ -97,7 +97,7 @@
       "title": "Containers",
       "text": "Or run the container images yourself, for example with Compose. The runner is a single binary."
     },
-    "licence": {
+    "license": {
       "title": "Source available",
       "text": "The code is public under the Elastic License 2.0. It is source available, not open source."
     },
@@ -113,11 +113,11 @@
   },
   "footer": {
     "label": "Footer",
-    "licence": "Source available under the Elastic License 2.0.",
+    "license": "Source available under the Elastic License 2.0.",
     "docs": "Documentation",
     "security": "Security model",
     "github": "GitHub",
-    "licenceLink": "License",
+    "licenseLink": "License",
     "legalLabel": "Legal",
     "imprint": "Imprint",
     "privacy": "Privacy",
