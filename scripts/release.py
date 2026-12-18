@@ -285,10 +285,10 @@ def checksum_lines(files: dict[str, bytes]) -> str:
     )
 
 
-def archive_bytes(binary: bytes, licence: bytes) -> bytes:
+def archive_bytes(binary: bytes, license: bytes) -> bytes:
     """A tar.gz that is the same for the same input: sorted entries, no time, no owner."""
     raw = io.BytesIO()
-    entries = sorted([("LICENSE", licence, 0o644), ("windkraft-runner", binary, 0o755)])
+    entries = sorted([("LICENSE", license, 0o644), ("windkraft-runner", binary, 0o755)])
     with (
         gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as zipped,
         tarfile.open(fileobj=zipped, mode="w", format=tarfile.USTAR_FORMAT) as archive,
@@ -335,7 +335,7 @@ def release_runner(
     """Builds the archives and the checksum file, and with publish signs them."""
     version = version_from_tag(tag)
     dist.mkdir(parents=True, exist_ok=True)
-    licence = (ROOT / "LICENSE").read_bytes()
+    license = (ROOT / "LICENSE").read_bytes()
     archives: dict[str, bytes] = {}
     for goos, goarch in RUNNER_PLATFORMS:
         with tempfile.TemporaryDirectory() as tmp:
@@ -345,7 +345,7 @@ def release_runner(
                 {"CGO_ENABLED": "0", "GOOS": goos, "GOARCH": goarch},
                 None,
             )
-            data = archive_bytes(binary.read_bytes(), licence)
+            data = archive_bytes(binary.read_bytes(), license)
             name = runner_archive_name(version, goos, goarch)
             (dist / name).write_bytes(data)
             archives[name] = data

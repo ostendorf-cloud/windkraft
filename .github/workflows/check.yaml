@@ -291,7 +291,7 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: task check:gitignore
 
-  licence-headers:
+  license-headers:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -299,9 +299,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-      - run: task check:licence-headers
+      - run: task check:license-headers
 
-  licence-spdx:
+  license-spdx:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -309,7 +309,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-      - run: task check:licence-spdx
+      - run: task check:license-spdx
 
   image-build:
     runs-on: ubuntu-latest

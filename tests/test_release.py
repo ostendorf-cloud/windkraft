@@ -309,12 +309,12 @@ class ReleaseImageTest(unittest.TestCase):
 
 class ArchiveTest(unittest.TestCase):
     def test_the_same_input_gives_the_same_bytes(self) -> None:
-        first = release.archive_bytes(b"binary", b"licence")
-        self.assertEqual(first, release.archive_bytes(b"binary", b"licence"))
-        self.assertNotEqual(first, release.archive_bytes(b"other", b"licence"))
+        first = release.archive_bytes(b"binary", b"license")
+        self.assertEqual(first, release.archive_bytes(b"binary", b"license"))
+        self.assertNotEqual(first, release.archive_bytes(b"other", b"license"))
 
     def test_no_time_and_no_owner_and_sorted_entries(self) -> None:
-        data = release.archive_bytes(b"binary", b"licence")
+        data = release.archive_bytes(b"binary", b"license")
         self.assertEqual(data[4:8], b"\0\0\0\0")  # the time field of the gzip header
         with tarfile.open(fileobj=io.BytesIO(data)) as archive:
             members = archive.getmembers()

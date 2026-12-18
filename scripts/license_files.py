@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Elastic-2.0
 """The one place that names which files carry an SPDX line, and how the line looks.
 
-The tasks check:licence-headers and check:licence-spdx and the fixing task
-fix:licence-headers all read the file set from here, so the presence check and the
+The tasks check:license-headers and check:license-spdx and the fixing task
+fix:license-headers all read the file set from here, so the presence check and the
 identifier check cannot cover different files. The file is the same in every
 repository of the owner. Only EXEMPT_PATHS differs.
 
@@ -10,7 +10,7 @@ Covered: the files of a type that takes a comment on its first lines, listed by 
 (tracked files and new files that are not ignored). Not covered, on purpose:
 
 - types without a comment or where a comment changes behaviour: JSON, lockfiles,
-  Markdown, plain text, SVG, images, golden files, licence texts, `.yml` files of
+  Markdown, plain text, SVG, images, golden files, license texts, `.yml` files of
   the documentation content
 - generated files that name themselves in their first lines
 - empty files
@@ -173,13 +173,13 @@ def is_mit(text: str, first: str) -> bool:
     return PERMISSION in top and CONDITION in everything and "good, not evil" not in everything
 
 
-def identify(licence_text: str) -> tuple[str | None, str, str]:
-    """Returns the SPDX identifier of a licence text, or None, and its two opening lines.
+def identify(license_text: str) -> tuple[str | None, str, str]:
+    """Returns the SPDX identifier of a license text, or None, and its two opening lines.
 
     The table is pinned. A text that is not in it is an error, never a guess, so a new
-    licence in a repository means a new row here.
+    license in a repository means a new row here.
     """
-    text = licence_text.replace("\r", "")
+    text = license_text.replace("\r", "")
     opening = [line.strip() for line in text.split("\n") if line.strip()][:2]
     first = opening[0] if opening else ""
     second = opening[1] if len(opening) > 1 else ""
