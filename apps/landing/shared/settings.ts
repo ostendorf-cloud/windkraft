@@ -19,8 +19,6 @@ export interface Settings {
   /** The imprint and the privacy policy, hosted by the operator. Empty means no link. */
   imprintUrl: string
   privacyUrl: string
-  /** The path of the web app when it shares the host of this site, for robots.txt. Empty means none. */
-  webappPath: string
   /** The sitemap of the documentation when it shares the host of this site, for robots.txt. Empty means none. */
   docsSitemap: string
   /** The base path in the files the build writes by hand: the root page. Empty at the root of a host. */
@@ -33,7 +31,6 @@ const defaults: Settings = {
   repositoryUrl: 'https://github.com/ostendorf-cloud/windkraft',
   imprintUrl: '',
   privacyUrl: '',
-  webappPath: '',
   docsSitemap: '',
   basePath: '',
 }
@@ -45,14 +42,13 @@ export const variables: Record<keyof Settings, string> = {
   repositoryUrl: 'WINDKRAFT_REPOSITORY_URL',
   imprintUrl: 'WINDKRAFT_IMPRINT_URL',
   privacyUrl: 'WINDKRAFT_PRIVACY_URL',
-  webappPath: 'WINDKRAFT_WEBAPP_PATH',
   docsSitemap: 'WINDKRAFT_DOCS_SITEMAP',
   basePath: 'WINDKRAFT_LANDING_BASE',
 }
 
 // A setting that may be empty, and a setting that is a plain value and no address.
-const optional: (keyof Settings)[] = ['imprintUrl', 'privacyUrl', 'webappPath', 'docsSitemap', 'basePath']
-const plain: (keyof Settings)[] = ['webappPath', 'docsSitemap', 'basePath']
+const optional: (keyof Settings)[] = ['imprintUrl', 'privacyUrl', 'docsSitemap', 'basePath']
+const plain: (keyof Settings)[] = ['docsSitemap', 'basePath']
 
 /** Checks that a value is an http or https address and returns it without a trailing slash. */
 export function normaliseUrl(name: string, value: string): string {

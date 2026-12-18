@@ -76,25 +76,11 @@ func tokenValues(cfg Config) map[string]string {
 		"repository_url": cfg.RepositoryURL,
 		"imprint_url":    cfg.ImprintURL,
 		"privacy_url":    cfg.PrivacyURL,
-		"webapp_url":     cfg.WebAppURL,
-		// The path of the web app, when it lives on the host of this site: the
-		// landing page keeps crawlers out of it with robots.txt.
-		"webapp_path": sameHostPath(cfg.PublicOrigin, cfg.WebAppURL),
 		// The sitemap of the documentation, when it is on the host of this site: a
 		// robots.txt names only sitemaps of its own host.
 		"docs_sitemap": sitemapOf(cfg.PublicOrigin, cfg.DocsURL),
 	}
 	return values
-}
-
-// sameHostPath returns the path of target with a trailing slash when target is
-// on the origin and has a path. Otherwise it returns "".
-func sameHostPath(origin, target string) string {
-	targetOrigin, basePath := splitPublicURL(target)
-	if target == "" || targetOrigin != origin || basePath == "" {
-		return ""
-	}
-	return basePath + "/"
 }
 
 func sitemapOf(origin, docs string) string {

@@ -3,7 +3,10 @@
 
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -18,7 +21,7 @@ PAGE = """<!doctype html><html><head><title>{title}</title>
 <meta name="description" content="About {title}">
 <link rel="canonical" href="https://__wk_origin__.invalid/__wk_base__/{route}">
 <link rel="alternate" hreflang="en-US" href="https://__wk_origin__.invalid/__wk_base__/{route}">
-<link rel="alternate" hreflang="de-DE" href="https://__wk_origin__.invalid/__wk_base__/de-DE/{route}">
+<link rel="alternate" hreflang="de-DE" href="https://__wk_origin__.invalid/__wk_base__/{route}">
 <link rel="alternate" hreflang="x-default" href="https://__wk_origin__.invalid/__wk_base__/{route}">
 <meta property="og:title" content="{title}"><meta property="og:description" content="d">
 <meta property="og:image" content="https://__wk_origin__.invalid/__wk_base__/og.png">
@@ -126,7 +129,10 @@ class PageProblemsTest(SiteCase):
         write(
             self.root,
             "docs/en-US/index.html",
-            PAGE.format(title="D", route="en-US").replace("__wk_base__/de-DE", "de-DE"),
+            PAGE.format(title="D", route="en-US").replace(
+                'hreflang="de-DE" href="https://__wk_origin__.invalid/__wk_base__/en-US"',
+                'hreflang="de-DE" href="https://__wk_origin__.invalid/en-US"',
+            ),
         )
         problems = " ".join(seo_pages.page_problems("docs", "paths"))
         self.assertIn("is not below https://windkraft.example/docs/", problems)
@@ -148,36 +154,38 @@ class PageProblemsTest(SiteCase):
         self.assertIn("login", problems[0])
 
 
+def url_entry(route: str) -> str:
+    """A sitemap entry with the alternate links that PAGE has in its head."""
+    base = "https://__wk_origin__.invalid/__wk_base__"
+    link = '<xhtml:link rel="alternate" href="{}" hreflang="{}" />'
+    links = (
+        link.format(f"{base}/{route}", "en-US")
+        + link.format(f"{base}/{route}", "de-DE")
+        + link.format(f"{base}/{route}", "x-default")
+    )
+    return f"<url><loc>{base}/{route}</loc>{links}</url>"
+
+
 class SitemapProblemsTest(SiteCase):
     def test_lists_exactly_the_indexable_pages(self) -> None:
         for route in ("en-US", "de-DE"):
             write(self.root, f"landing/{route}/index.html", PAGE.format(title=route, route=route))
-        urls = "".join(
-            f"<url><loc>https://__wk_origin__.invalid/__wk_base__/{r}</loc></url>"
-            for r in ("en-US", "de-DE")
-        )
+        urls = "".join(url_entry(route) for route in ("en-US", "de-DE"))
         write(self.root, "landing/sitemap.xml", f"<urlset>{urls}</urlset>")
         self.assertEqual(seo_pages.sitemap_problems("landing", "hosts"), [])
-        write(
-            self.root,
-            "landing/sitemap.xml",
-            "<urlset><url><loc>https://__wk_origin__.invalid/__wk_base__/x</loc></url></urlset>",
-        )
+        write(self.root, "landing/sitemap.xml", f"<urlset>{url_entry('x')}</urlset>")
         problems = seo_pages.sitemap_problems("landing", "hosts")
         self.assertEqual(len(problems), 3)
 
     def test_follows_a_sitemap_index(self) -> None:
         write(self.root, "docs/en-US/index.html", PAGE.format(title="d", route="en-US"))
+        loc = "https://__wk_origin__.invalid/__wk_base__/one.xml"
         write(
             self.root,
             "docs/sitemap.xml",
-            "<sitemapindex><sitemap><loc>https://__wk_origin__.invalid/__wk_base__/one.xml</loc></sitemap></sitemapindex>",
+            f"<sitemapindex><sitemap><loc>{loc}</loc></sitemap></sitemapindex>",
         )
-        write(
-            self.root,
-            "docs/one.xml",
-            "<urlset><url><loc>https://__wk_origin__.invalid/__wk_base__/en-US</loc></url></urlset>",
-        )
+        write(self.root, "docs/one.xml", f"<urlset>{url_entry('en-US')}</urlset>")
         self.assertEqual(seo_pages.sitemap_problems("docs", "paths"), [])
 
     def test_a_missing_sitemap_is_reported(self) -> None:
@@ -193,24 +201,28 @@ class RobotsProblemsTest(SiteCase):
             "docs/robots.txt",
             "Sitemap: https://__wk_origin__.invalid/__wk_base__/sitemap_index.xml\n",
         )
-        write(self.root, "app/robots.txt", "User-agent: *\nDisallow: /\n")
+        write(self.root, "app/robots.txt", "User-agent: *\nAllow: /\n")
 
-    def test_the_landing_page_covers_the_app_and_the_docs_only_with_one_host(self) -> None:
+    def test_the_landing_page_names_its_sitemap_and_may_name_the_one_of_the_docs(self) -> None:
         self.write_all(
-            "User-agent: *\nAllow: /\nDisallow: https://__wk_webapp_path__.invalid\n\n"
+            "User-agent: *\nAllow: /\n\n"
             "Sitemap: https://__wk_origin__.invalid/__wk_base__/sitemap.xml\n"
             "Sitemap: https://__wk_docs_sitemap__.invalid\n"
         )
         self.assertEqual(seo_pages.robots_problems("hosts"), [])
         self.assertEqual(seo_pages.robots_problems("paths"), [])
 
-    def test_a_landing_robots_without_the_lines_fails_with_one_host(self) -> None:
+    def test_nothing_disallows_the_app_because_a_crawler_would_never_read_noindex(self) -> None:
+        self.write_all(
+            "User-agent: *\nDisallow: /app/\n"
+            "Sitemap: https://__wk_origin__.invalid/__wk_base__/sitemap.xml\n"
+        )
+        self.assertIn("hides noindex", " ".join(seo_pages.robots_problems("paths")))
         self.write_all(
             "User-agent: *\nSitemap: https://__wk_origin__.invalid/__wk_base__/sitemap.xml\n"
         )
-        problems = " ".join(seo_pages.robots_problems("paths"))
-        self.assertIn("disallow /app/", problems)
-        self.assertIn("docs sitemap", problems)
+        write(self.root, "app/robots.txt", "User-agent: *\nDisallow: /\n")
+        self.assertIn("must allow crawling", " ".join(seo_pages.robots_problems("paths")))
 
 
 class SitemapLocsTest(unittest.TestCase):
@@ -226,6 +238,79 @@ class SitemapLocsTest(unittest.TestCase):
             seo_browser.sitemap_locs("<urlset>")
 
 
+class SitemapAlternatesTest(SiteCase):
+    def test_a_sitemap_without_an_address_and_a_missing_alternate_are_reported(self) -> None:
+        page = PAGE.format(title="d", route="en-US")
+        write(self.root, "docs/en-US/index.html", page)
+        index = "<sitemapindex><sitemap><loc>https://__wk_origin__.invalid/__wk_base__/e.xml</loc></sitemap>"
+        index += "<sitemap><loc>https://__wk_origin__.invalid/__wk_base__/empty.xml</loc></sitemap></sitemapindex>"
+        write(self.root, "docs/sitemap.xml", index)
+        write(self.root, "docs/empty.xml", "<urlset></urlset>")
+        link = '<xhtml:link rel="alternate" href="{}" hreflang="{}" />'
+        origin = "https://__wk_origin__.invalid/__wk_base__"
+        links = link.format(f"{origin}/en-US", "en-US") + link.format(
+            f"{origin}/en-US", "x-default"
+        )
+        write(
+            self.root,
+            "docs/e.xml",
+            f"<urlset><url><loc>{origin}/en-US</loc>{links}</url></urlset>",
+        )
+        problems = " ".join(seo_pages.sitemap_problems("docs", "hosts"))
+        self.assertIn("empty.xml lists no address", problems)
+        self.assertIn("the sitemap has the alternates ['en-US', 'x-default']", problems)
+
+    def test_a_bare_language_that_repeats_a_full_tag_is_no_difference(self) -> None:
+        alternates = {"de": "https://x/de", "de-DE": "https://x/de", "en": "https://x/en-other"}
+        self.assertEqual(
+            seo_pages.full_alternates(alternates),
+            {"de-DE": "https://x/de", "en": "https://x/en-other"},
+        )
+
+
+class GatewayTest(unittest.TestCase):
+    def test_routes_by_the_longest_path_and_keeps_the_path(self) -> None:
+        seen: list[str] = []
+
+        class Backend(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                seen.append(f"{self.server.server_port}{self.path}")
+                self.send_response(200)
+                self.send_header("Content-Length", "2")
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+                """Stays quiet."""
+
+        servers = [ThreadingHTTPServer(("127.0.0.1", 0), Backend) for _ in range(3)]
+        for server in servers:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.shutdown)
+        routes = {
+            "": servers[0].server_port,
+            "/docs": servers[1].server_port,
+            "/app": servers[2].server_port,
+        }
+        front = ThreadingHTTPServer(("127.0.0.1", 0), seo_browser.gateway(routes))
+        threading.Thread(target=front.serve_forever, daemon=True).start()
+        self.addCleanup(front.shutdown)
+        for path in ("/", "/docs/a", "/app/b", "/application", "/docs"):
+            with urllib.request.urlopen(f"http://127.0.0.1:{front.server_port}{path}") as answer:  # noqa: S310
+                self.assertEqual(answer.read(), b"ok")
+        ports = [server.server_port for server in servers]
+        self.assertEqual(
+            seen,
+            [
+                f"{ports[0]}/",
+                f"{ports[1]}/docs/a",
+                f"{ports[2]}/app/b",
+                f"{ports[0]}/application",
+                f"{ports[1]}/docs",
+            ],
+        )
+
+
 class BrowserSettingsTest(unittest.TestCase):
     def test_every_site_gets_its_own_public_url_and_the_landing_page_knows_the_others(self) -> None:
         sites = {
@@ -235,7 +320,6 @@ class BrowserSettingsTest(unittest.TestCase):
         }
         landing = seo_browser.server_environment(sites["landing"], sites, "http://localhost:9")
         self.assertEqual(landing["WINDKRAFT_APP_PUBLIC_URL"], "http://localhost:1")
-        self.assertEqual(landing["WINDKRAFT_APP_WEBAPP_URL"], "http://localhost:5/app")
         self.assertEqual(landing["WINDKRAFT_APP_DOCS_URL"], "http://localhost:3/docs")
         self.assertEqual(landing["WINDKRAFT_APP_MODE"], "site")
         app = seo_browser.server_environment(sites["app"], sites, "http://localhost:9")

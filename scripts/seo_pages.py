@@ -46,8 +46,9 @@ LAYOUTS = {
 LOCALES = ("en-US", "de-DE")
 # Files that are no page of the site: the page of an unknown address and the fallback of the app.
 NOT_PAGES = {"200.html", "404.html"}
-# The previews of the documentation layer. They are fixtures, and robots.txt disallows them.
-NOT_PAGE_PREFIXES = ("devtools/",)
+# No folder of files is left out: the previews of the documentation layer are removed from the
+# build, and a page that comes back is a page the checks read.
+NOT_PAGE_PREFIXES: tuple[str, ...] = ()
 
 
 @dataclass
@@ -150,6 +151,7 @@ def page_problems(site: str, layout: str) -> list[str]:
     pages = indexable(pages_of(site, layout))
     if not pages:
         return [f"{site}/{layout}: no indexable page"]
+    known = {url_of(page.path, origin, base) for page in pages}
     titles: Counter[str] = Counter()
     for page in pages:
         where = f"{site}/{layout}: {page.path}"
@@ -163,10 +165,18 @@ def page_problems(site: str, layout: str) -> list[str]:
             problems.append(f"{where}: no description")
         if page.canonicals != [own]:
             problems.append(f"{where}: canonical is {page.canonicals}, want [{own!r}]")
-        for locale in (*LOCALES, "x-default"):
+        # The German pages of the API reference say noindex, so a page of the reference has no
+        # German alternate: a link to a page that must not be indexed is a mistake.
+        wanted = ("en-US", "x-default") if page.path.startswith("api") else (*LOCALES, "x-default")
+        for locale in wanted:
             href = page.alternates.get(locale)
             if not href or not href.startswith("https://"):
                 problems.append(f"{where}: no absolute alternate link for {locale}")
+        for locale, href in page.alternates.items():
+            if href.startswith(f"{origin}{base}/") and href not in known:
+                problems.append(
+                    f"{where}: the alternate link for {locale} names {href}, no indexable page"
+                )
         if own not in page.alternates.values():
             problems.append(f"{where}: no alternate link names the page itself")
         for key in ("og:title", "og:description", "og:image", "twitter:card"):
@@ -203,14 +213,18 @@ def app_problems(layout: str) -> list[str]:
     return problems
 
 
-def sitemap_urls(site: str, layout: str) -> set[str] | None:
-    """The addresses a site lists in its sitemaps, or None without a sitemap."""
+def sitemap_entries(site: str, layout: str) -> tuple[dict[str, dict[str, str]], list[str]] | None:
+    """The addresses of the sitemaps with their alternate links, and the sitemaps with no address.
+
+    None means that the site has no sitemap.xml.
+    """
     origin, base = LAYOUTS[layout][site]
     root = SITES_DIR / site
     index = root / "sitemap.xml"
     if not index.exists():
         return None
-    urls: set[str] = set()
+    entries: dict[str, dict[str, str]] = {}
+    empty: list[str] = []
     seen: set[Path] = set()
     queue = [index]
     if (root / "sitemap_index.xml").exists():
@@ -221,51 +235,65 @@ def sitemap_urls(site: str, layout: str) -> set[str] | None:
             continue
         seen.add(file)
         text = fill(file.read_text(encoding="utf-8"), origin, base)
-        is_index = "<sitemapindex" in text
-        for loc in re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", text):
-            if is_index:
-                relative = loc.removeprefix(f"{origin}{base}/")
-                queue.append(root / relative)
-            else:
-                urls.add(loc)
-    return urls
+        if "<sitemapindex" in text:
+            for loc in re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", text):
+                queue.append(root / loc.removeprefix(f"{origin}{base}/"))
+            continue
+        blocks = re.findall(r"<url>(.*?)</url>", text, flags=re.DOTALL)
+        if not blocks:
+            empty.append(file.relative_to(root).as_posix())
+        for block in blocks:
+            loc = re.search(r"<loc>\s*([^<\s]+)\s*</loc>", block)
+            if not loc:
+                continue
+            alternates = {}
+            for tag in re.findall(r"<xhtml:link\b[^>]*>", block):
+                href = re.search(r'href="([^"]*)"', tag)
+                lang = re.search(r'hreflang="([^"]*)"', tag)
+                if href and lang:
+                    alternates[lang.group(1)] = href.group(1)
+            entries[loc.group(1)] = alternates
+    return entries, empty
 
 
 def sitemap_problems(site: str, layout: str) -> list[str]:
-    """The sitemaps list exactly the indexable pages."""
+    """The sitemaps list exactly the indexable pages, with the alternate links of their heads."""
     origin, base = LAYOUTS[layout][site]
-    wanted = {url_of(page.path, origin, base) for page in indexable(pages_of(site, layout))}
-    listed = sitemap_urls(site, layout)
-    if listed is None:
+    pages = {url_of(page.path, origin, base): page for page in indexable(pages_of(site, layout))}
+    found = sitemap_entries(site, layout)
+    if found is None:
         return [f"{site}/{layout}: no sitemap.xml"]
-    problems = [f"{site}/{layout}: in no sitemap: {url}" for url in sorted(wanted - listed)]
+    entries, empty = found
+    where = f"{site}/{layout}"
+    problems = [f"{where}: the sitemap {name} lists no address" for name in empty]
+    problems += [f"{where}: in no sitemap: {url}" for url in sorted(set(pages) - set(entries))]
     problems += [
-        f"{site}/{layout}: in the sitemap, not an indexable page: {url}"
-        for url in sorted(listed - wanted)
+        f"{where}: in the sitemap, not an indexable page: {url}"
+        for url in sorted(set(entries) - set(pages))
     ]
+    for url, page in pages.items():
+        head = full_alternates(page.alternates)
+        if url in entries and entries[url] != head:
+            problems.append(
+                f"{where}: {url}: the sitemap has the alternates {sorted(entries[url])}, "
+                f"the page head has {sorted(head)}"
+            )
     return problems
 
 
-def landing_robots(text: str, layout: str) -> str:
-    """The two lines of the landing robots.txt that depend on the layout."""
-    lines = []
-    for line in text.splitlines():
-        if "__wk_webapp_path__" in line:
-            line = (
-                line.replace("https://__wk_webapp_path__.invalid", "/app/")
-                if layout == "paths"
-                else ""
-            )
-        elif "__wk_docs_sitemap__" in line:
-            sitemap = f"{LAYOUTS[layout]['docs'][0]}/docs/sitemap_index.xml"
-            line = (
-                line.replace("https://__wk_docs_sitemap__.invalid", sitemap)
-                if layout == "paths"
-                else ""
-            )
-        if line or not text:
-            lines.append(line)
-    return "\n".join(lines)
+def full_alternates(alternates: dict[str, str]) -> dict[str, str]:
+    """The alternate links of a head without a bare language that repeats a full tag.
+
+    The documentation layer writes `de` next to `de-DE` with the same address. The sitemap has the
+    full tag only, and a search engine reads the two as one.
+    """
+    out = dict(alternates)
+    for language, href in alternates.items():
+        if "-" not in language and language != "x-default":
+            full = [tag for tag in alternates if tag.startswith(f"{language}-")]
+            if any(alternates[tag] == href for tag in full):
+                del out[language]
+    return out
 
 
 def robots_problems(layout: str) -> list[str]:
@@ -278,25 +306,19 @@ def robots_problems(layout: str) -> list[str]:
             problems.append(f"{site}/{layout}: no robots.txt")
             continue
         text = fill(file.read_text(encoding="utf-8"), origin, base)
-        if site == "landing":
-            text = landing_robots(text, layout)
-            shared = layout == "paths"
-            if ("Disallow: /app/" in text) != shared:
-                problems.append(
-                    f"{site}/{layout}: robots.txt must disallow /app/ exactly with one host"
-                )
-            docs_map = f"Sitemap: {LAYOUTS[layout]['docs'][0]}/docs/sitemap_index.xml"
-            if (docs_map in text) != shared:
-                problems.append(
-                    f"{site}/{layout}: robots.txt names the docs sitemap only with one host"
-                )
+        # The landing page names the sitemap of the documentation when both share a host. The file
+        # server adds or removes that line, and seo_browser.py checks it on the running server.
+        text = "\n".join(line for line in text.splitlines() if "__wk_docs_sitemap__" not in line)
         if f"Sitemap: {origin}{base}/sitemap" not in text:
             problems.append(f"{site}/{layout}: robots.txt names no sitemap of the site")
         if "__wk_" in text:
             problems.append(f"{site}/{layout}: robots.txt has a placeholder")
+        if "Disallow: /app" in text:
+            problems.append(f"{site}/{layout}: robots.txt disallows the app, which hides noindex")
+    # A crawler that obeys Disallow never reads noindex, so the app lets crawlers in.
     app = SITES_DIR / "app" / "robots.txt"
-    if not app.exists() or "Disallow: /" not in app.read_text(encoding="utf-8"):
-        problems.append(f"app/{layout}: robots.txt does not disallow everything")
+    if not app.exists() or "Disallow: /" in app.read_text(encoding="utf-8"):
+        problems.append(f"app/{layout}: robots.txt must allow crawling, so noindex is seen")
     return problems
 
 

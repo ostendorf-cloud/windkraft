@@ -71,14 +71,15 @@ export function structuredData(input: HeadInput): string {
   const graph = [
     {
       '@type': 'WebSite',
-      '@id': `${settings.siteUrl}/#website`,
+      // One entity for each language: the address and the language differ, so the identifier does too.
+      '@id': `${page}#website`,
       name: 'windkraft',
       url: page,
       inLanguage: locale,
     },
     {
       '@type': 'SoftwareApplication',
-      '@id': `${settings.siteUrl}/#software`,
+      '@id': `${page}#software`,
       name: 'windkraft',
       headline: title,
       description,
@@ -91,12 +92,12 @@ export function structuredData(input: HeadInput): string {
   return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replaceAll('<', lessThan)
 }
 
-// robots.txt exists at the root of a host only. When the web app shares the host, its path is
-// disallowed, and the sitemap of the documentation on the host is named too. A line of an empty
+// robots.txt exists at the root of a host only. It allows everything and names the sitemap of the
+// page. When the documentation shares the host, its sitemap is named too. The web app is not
+// disallowed: a crawler that obeys Disallow never reads the noindex of the app. A line of an empty
 // setting is left out by the file server, and by this function in a build for development.
 export function robotsTxt(settings: Settings): string {
   const lines = ['User-agent: *', 'Allow: /']
-  if (settings.webappPath) lines.push(`Disallow: ${settings.webappPath}`)
   lines.push('', `Sitemap: ${settings.siteUrl}/sitemap.xml`)
   if (settings.docsSitemap) lines.push(`Sitemap: ${settings.docsSitemap}`)
   return `${lines.join('\n')}\n`

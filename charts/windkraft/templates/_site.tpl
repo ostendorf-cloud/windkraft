@@ -68,10 +68,6 @@ spec:
             {{- . | nindent 12 }}
             {{- end }}
             {{- if eq .component "landing" }}
-            {{- with include "windkraft.appUrl" .root }}
-            - name: WINDKRAFT_APP_WEBAPP_URL
-              value: {{ . | quote }}
-            {{- end }}
             {{- with default (include "windkraft.docsUrl" .root) $values.docsUrl }}
             - name: WINDKRAFT_APP_DOCS_URL
               value: {{ . | quote }}

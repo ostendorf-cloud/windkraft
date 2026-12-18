@@ -233,13 +233,15 @@ try {
 
   const response = await page.goto(at('/en-US/login'), { waitUntil: 'networkidle' })
   if (response?.status() !== 200) problems.push(`/en-US/login answered ${response?.status()}`)
-  // No search engine may index the app: a header, a meta tag and a robots.txt that disallows it.
+  // No search engine may index the app: a header and a meta tag say noindex. robots.txt lets crawlers
+  // in, because a crawler that obeys Disallow never reads noindex.
   if (response?.headers()['x-robots-tag'] !== 'noindex, nofollow')
     problems.push('X-Robots-Tag is not noindex')
   const robotsMeta = await page.locator('meta[name="robots"]').getAttribute('content')
   if (!robotsMeta?.includes('noindex')) problems.push('the page has no robots meta tag with noindex')
   const robots = await page.request.get(at('/robots.txt'))
-  if (!(await robots.text()).includes('Disallow: /')) problems.push('robots.txt does not disallow the app')
+  if ((await robots.text()).includes('Disallow: /'))
+    problems.push('robots.txt disallows the app, which hides noindex')
   const header = response?.headers()['content-security-policy'] ?? ''
   if (!header.includes("script-src 'self' 'sha256-")) problems.push('the policy has no script hashes')
 

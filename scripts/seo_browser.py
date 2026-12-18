@@ -30,8 +30,10 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
+from seo_pages import read_page
 from seo_sites import ROOT, SITES_DIR
 
 
@@ -95,14 +97,69 @@ def free_port() -> int:
 
 @dataclass(frozen=True)
 class Site:
+    """One file server. `port` is where it listens, `origin` is how the browser reaches it."""
+
     name: str
     port: int
     metrics_port: int
     base: str
+    origin: str = ""
 
     @property
     def url(self) -> str:
-        return f"http://localhost:{self.port}{self.base}"
+        return f"{self.origin or f'http://localhost:{self.port}'}{self.base}"
+
+
+HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "te", "upgrade", "proxy-connection"}
+
+
+def gateway(routes: dict[str, int]) -> type[BaseHTTPRequestHandler]:
+    """A reverse proxy for one origin, as an Ingress or a Gateway does for one host with paths.
+
+    A request goes to the file server of the longest path prefix it starts with, and keeps its path.
+    The prefix "" takes everything else. Nothing is rewritten: the sites serve themselves below
+    their paths.
+    """
+
+    class Gateway(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def _forward(self) -> None:
+            prefix = max(
+                (p for p in routes if p == "" or self.path == p or self.path.startswith(f"{p}/")),
+                key=len,
+            )
+            request = urllib.request.Request(  # noqa: S310
+                f"http://127.0.0.1:{routes[prefix]}{self.path}", method=self.command
+            )
+            for name in ("Accept", "Accept-Encoding", "Accept-Language", "If-None-Match"):
+                if self.headers.get(name):
+                    request.add_header(name, self.headers[name])
+            try:
+                response = urllib.request.urlopen(request, timeout=30)  # noqa: S310
+            except urllib.error.HTTPError as error:
+                response = error  # type: ignore[assignment]
+            except OSError:
+                # The file server is not up yet or is gone: a gateway answers 502.
+                self.send_error(502)
+                return
+            body = response.read() if self.command != "HEAD" else b""
+            self.send_response(response.status if hasattr(response, "status") else response.code)
+            for name, value in response.headers.items():
+                if name.lower() not in HOP_BY_HOP | {"content-length"}:
+                    self.send_header(name, value)
+            self.send_header(
+                "Content-Length", str(len(body) or response.headers.get("Content-Length", 0))
+            )
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_GET = do_HEAD = _forward  # noqa: N815
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            """Stays quiet."""
+
+    return Gateway
 
 
 def server_environment(site: Site, sites: dict[str, Site], api_url: str) -> dict[str, str]:
@@ -122,7 +179,6 @@ def server_environment(site: Site, sites: dict[str, Site], api_url: str) -> dict
         env["WINDKRAFT_APP_MODE"] = "site"
     if site.name == "landing":
         env["WINDKRAFT_APP_REPOSITORY_URL"] = REPOSITORY
-        env["WINDKRAFT_APP_WEBAPP_URL"] = sites["app"].url
     return env
 
 
@@ -142,10 +198,17 @@ def wait_for(url: str) -> bool:
 @contextmanager
 def running(layout: str, api_url: str) -> Iterator[dict[str, Site]]:
     """Starts the three file servers of a layout and stops them at the end."""
+    # With one host, the three servers sit behind one origin, the way an Ingress or a Gateway puts
+    # them. With hosts of their own, each is its own origin.
+    front = free_port() if layout == "paths" else 0
     sites = {
-        name: Site(name, free_port(), free_port(), base) for name, base in LAYOUTS[layout].items()
+        name: Site(
+            name, free_port(), free_port(), base, f"http://localhost:{front}" if front else ""
+        )
+        for name, base in LAYOUTS[layout].items()
     }
     processes: list[subprocess.Popen[bytes]] = []
+    front_server: ThreadingHTTPServer | None = None
     try:
         for site in sites.values():
             env = {**os.environ, **server_environment(site, sites, api_url)}
@@ -154,11 +217,18 @@ def running(layout: str, api_url: str) -> Iterator[dict[str, Site]]:
                     [str(BINARY), "serve"], env=env, stdout=subprocess.DEVNULL
                 )
             )
+        if front:
+            routes = {site.base: site.port for site in sites.values()}
+            front_server = ThreadingHTTPServer(("127.0.0.1", front), gateway(routes))
+            front_server.daemon_threads = True
+            threading.Thread(target=front_server.serve_forever, daemon=True).start()
         for site in sites.values():
-            if not wait_for(f"http://127.0.0.1:{site.port}{site.base}/healthz"):
+            if not wait_for(f"{site.url}/healthz"):
                 raise RuntimeError(f"{site.name} did not start in the layout {layout}")
         yield sites
     finally:
+        if front_server is not None:
+            front_server.shutdown()
         for process in processes:
             process.terminate()
         for process in processes:
@@ -192,7 +262,7 @@ def get(url: str) -> tuple[int, str]:
         return 0, ""
 
 
-def served_problems(layout: str, site: Site) -> list[str]:
+def served_problems(layout: str, site: Site, docs_url: str) -> list[str]:
     """What is wrong with robots.txt and the sitemaps as the running server answers them.
 
     robots.txt answers, has lines that parse and names a sitemap of the site. Every sitemap parses
@@ -211,7 +281,10 @@ def served_problems(layout: str, site: Site) -> list[str]:
             sitemaps.append(line.split(":", 1)[1].strip())
     if not sitemaps:
         return [*problems, f"{where}: robots.txt names no sitemap"]
-    pending, seen, pages = list(sitemaps), set(), set()
+    problems += robots_problems(layout, site, robots, sitemaps, docs_url)
+    # Only the sitemaps of this site are read here. The landing page also names the one of the docs.
+    own = [address for address in sitemaps if owned(site, address)]
+    pending, seen, pages = list(own), set(), set()
     while pending:
         address = pending.pop()
         if address in seen:
@@ -233,10 +306,55 @@ def served_problems(layout: str, site: Site) -> list[str]:
                 pending.append(loc)
             else:
                 pages.add(loc)
+    linked: set[str] = set()
     for page in sorted(pages):
-        status, _ = get(page)
+        status, text = get(page)
         if status != 200:
             problems.append(f"{where}: the sitemap lists {page}, which answered {status}")
+            continue
+        head = read_page(page, text)
+        linked.update(head.alternates.values())
+        linked.update(head.meta.get("og:image", []))
+    # Every picture of a link preview and every language link of a head has to answer.
+    for address in sorted(linked):
+        status, _ = get(address)
+        if status != 200:
+            problems.append(f"{where}: {address} is named in a page head and answered {status}")
+    return problems
+
+
+def owned(site: Site, address: str) -> bool:
+    """Whether a sitemap address belongs to this site and not to a neighbour on the same host."""
+    path = urlsplit(address).path
+    if not address.startswith(site.origin or f"http://localhost:{site.port}"):
+        return False
+    if site.base:
+        return path.startswith(f"{site.base}/")
+    return not path.startswith(("/docs/", "/app/"))
+
+
+def robots_problems(
+    layout: str, site: Site, robots: str, sitemaps: list[str], docs_url: str
+) -> list[str]:
+    """What the file server writes into robots.txt for the layout.
+
+    The landing page names the sitemap of the documentation when both share one origin. No site
+    disallows anything: a crawler that obeys Disallow never reads the noindex of the app.
+    """
+    where = f"{layout}: {site.name}"
+    problems = [
+        f"{where}: robots.txt has {line!r}" for line in robots.splitlines() if "Disallow" in line
+    ]
+    problems += [f"{where}: robots.txt has a placeholder" for _ in [0] if "__wk_" in robots]
+    if site.name == "landing":
+        docs = f"{docs_url}/sitemap_index.xml"
+        named = [address for address in sitemaps if address.endswith("/sitemap_index.xml")]
+        if layout == "paths" and docs not in named:
+            problems.append(
+                f"{where}: robots.txt does not name the docs sitemap {docs}: {sitemaps}"
+            )
+        if layout == "hosts" and named:
+            problems.append(f"{where}: robots.txt names a sitemap of another host: {named}")
     return problems
 
 
@@ -248,7 +366,7 @@ def run_layout(layout: str) -> list[str]:
     try:
         with running(layout, f"http://localhost:{api.server_port}") as sites:
             for name in ("landing", "docs"):
-                for problem in served_problems(layout, sites[name]):
+                for problem in served_problems(layout, sites[name], sites["docs"].url):
                     print(f"seo_browser: {problem}", file=sys.stderr)
                     failed.append(problem)
             env = {**os.environ, **LEGAL, "REPOSITORY_URL": REPOSITORY}

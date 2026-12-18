@@ -52,9 +52,6 @@ type Config struct {
 	// empty for a site at the root of its host.
 	PublicOrigin string
 	BasePath     string
-	// WebAppURL is the public address of the web app. The landing page uses it
-	// to keep crawlers out of the app when both share one host. Empty means none.
-	WebAppURL string
 	// DocsURL is the address of the documentation site, without a trailing slash.
 	// The app links to it. Empty means that no site is set.
 	DocsURL string
@@ -124,14 +121,6 @@ func Load(lookup Lookup) (Config, error) {
 		}
 	}
 	cfg.PublicOrigin, cfg.BasePath = splitPublicURL(cfg.PublicURL)
-
-	if raw := r.value("WEBAPP_URL", ""); raw != "" {
-		if web, err := ParsePublicURL(raw); err != nil {
-			r.fail("WEBAPP_URL", err)
-		} else {
-			cfg.WebAppURL = web
-		}
-	}
 
 	if raw := r.value("DOCS_URL", ""); raw != "" {
 		if docs, err := ParsePublicURL(raw); err != nil {

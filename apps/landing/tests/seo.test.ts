@@ -68,6 +68,18 @@ describe('structured data', () => {
     })
   })
 
+  it('has one identifier for each language, so two languages are no one entity with two addresses', () => {
+    const ids = (locale: string) =>
+      (JSON.parse(structuredData({ ...input, locale }))['@graph'] as { '@id': string; url: string }[]).map(
+        (item) => [item['@id'], item.url],
+      )
+    const [english, german] = [ids('en-US'), ids('de-DE')]
+    for (const [index, [id, url]] of english.entries()) {
+      expect(id).toContain(url)
+      expect(german[index]![0]).not.toBe(id)
+    }
+  })
+
   it('names no organisation and no rating', () => {
     expect(structuredData(input)).not.toMatch(/Organization|aggregateRating|review/)
   })
@@ -89,14 +101,12 @@ describe('robotsTxt and sitemapXml', () => {
     expect(robotsTxt(settings)).toContain('Sitemap: https://windkraft.dev/sitemap.xml')
   })
 
-  it('disallows the web app and names the documentation sitemap only when they are set', () => {
+  it('disallows nothing, so the noindex of the app is seen, and names the documentation sitemap when set', () => {
     expect(robotsTxt(settings)).not.toContain('Disallow')
-    const shared = readSettings({
-      WINDKRAFT_WEBAPP_PATH: '/app/',
-      WINDKRAFT_DOCS_SITEMAP: 'https://windkraft.dev/docs/sitemap_index.xml',
-    })
+    expect(robotsTxt(settings)).not.toContain('docs')
+    const shared = readSettings({ WINDKRAFT_DOCS_SITEMAP: 'https://windkraft.dev/docs/sitemap_index.xml' })
     const text = robotsTxt(shared)
-    expect(text).toContain('Disallow: /app/\n')
+    expect(text).not.toContain('Disallow')
     expect(text).toContain('Sitemap: https://windkraft.dev/docs/sitemap_index.xml\n')
   })
 
