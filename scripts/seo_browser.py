@@ -30,6 +30,7 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from xml.etree import ElementTree
 
 from seo_sites import ROOT, SITES_DIR
 
@@ -172,13 +173,84 @@ def browser_command(name: str, url: str) -> list[str]:
     return ["pnpm", "--filter", package, "exec", "node", script, url]
 
 
+def sitemap_locs(text: str) -> tuple[bool, list[str]]:
+    """Reads a sitemap. Returns whether it is an index and the addresses it lists."""
+    root = ElementTree.fromstring(text)  # noqa: S314
+    is_index = root.tag.endswith("sitemapindex")
+    return is_index, [
+        (element.text or "").strip() for element in root.iter() if element.tag.endswith("}loc")
+    ]
+
+
+def get(url: str) -> tuple[int, str]:
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:  # noqa: S310
+            return response.status, response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as error:
+        return error.code, ""
+    except OSError:
+        return 0, ""
+
+
+def served_problems(layout: str, site: Site) -> list[str]:
+    """What is wrong with robots.txt and the sitemaps as the running server answers them.
+
+    robots.txt answers, has lines that parse and names a sitemap of the site. Every sitemap parses
+    and every address in it answers 200 and is absolute below the public address of the site.
+    """
+    where = f"{layout}: {site.name}"
+    status, robots = get(f"{site.url}/robots.txt")
+    if status != 200:
+        return [f"{where}: robots.txt answered {status}"]
+    problems: list[str] = []
+    sitemaps: list[str] = []
+    for line in robots.splitlines():
+        if line.strip() and not line.startswith("#") and ":" not in line:
+            problems.append(f"{where}: robots.txt has a line that is no field: {line!r}")
+        if line.lower().startswith("sitemap:"):
+            sitemaps.append(line.split(":", 1)[1].strip())
+    if not sitemaps:
+        return [*problems, f"{where}: robots.txt names no sitemap"]
+    pending, seen, pages = list(sitemaps), set(), set()
+    while pending:
+        address = pending.pop()
+        if address in seen:
+            continue
+        seen.add(address)
+        status, text = get(address)
+        if status != 200:
+            problems.append(f"{where}: the sitemap {address} answered {status}")
+            continue
+        try:
+            is_index, locs = sitemap_locs(text)
+        except ElementTree.ParseError:
+            problems.append(f"{where}: the sitemap {address} is no XML")
+            continue
+        for loc in locs:
+            if not loc.startswith(f"{site.url}/") and loc != site.url:
+                problems.append(f"{where}: {loc} is not below {site.url}")
+            elif is_index:
+                pending.append(loc)
+            else:
+                pages.add(loc)
+    for page in sorted(pages):
+        status, _ = get(page)
+        if status != 200:
+            problems.append(f"{where}: the sitemap lists {page}, which answered {status}")
+    return problems
+
+
 def run_layout(layout: str) -> list[str]:
-    """Runs the three browser scripts of a layout. Returns what failed."""
+    """Runs the checks of a layout against the running servers. Returns what failed."""
     failed: list[str] = []
     api = ThreadingHTTPServer(("127.0.0.1", 0), SignedOutApi)
     threading.Thread(target=api.serve_forever, daemon=True).start()
     try:
         with running(layout, f"http://localhost:{api.server_port}") as sites:
+            for name in ("landing", "docs"):
+                for problem in served_problems(layout, sites[name]):
+                    print(f"seo_browser: {problem}", file=sys.stderr)
+                    failed.append(problem)
             env = {**os.environ, **LEGAL, "REPOSITORY_URL": REPOSITORY}
             for name, site in sites.items():
                 print(f"seo_browser: {layout}: {name} at {site.url}")

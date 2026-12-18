@@ -99,6 +99,38 @@ class PageProblemsTest(SiteCase):
         self.site(**{"en-US": "Home"})
         self.assertEqual(seo_pages.page_problems("landing", "paths"), [])
 
+    def test_a_block_of_structured_data_has_to_parse(self) -> None:
+        good = PAGE.format(title="Home", route="en-US").replace(
+            "</head>", '<script type="application/ld+json">{"@type":"WebSite"}</script></head>'
+        )
+        write(self.root, "landing/en-US/index.html", good)
+        self.assertEqual(seo_pages.page_problems("landing", "hosts"), [])
+        write(self.root, "landing/en-US/index.html", good.replace('"WebSite"}', '"WebSite"'))
+        self.assertTrue(any("no JSON" in p for p in seo_pages.page_problems("landing", "hosts")))
+
+    def test_two_canonical_links_and_an_alternate_without_the_base_path_are_reported(self) -> None:
+        page = PAGE.format(title="Home", route="en-US")
+        write(
+            self.root,
+            "landing/en-US/index.html",
+            page.replace(
+                "</head>",
+                page[page.index('<link rel="canonical"') : page.index('<link rel="alternate"')]
+                + "</head>",
+            ),
+        )
+        self.assertTrue(
+            any("canonical is" in p for p in seo_pages.page_problems("landing", "hosts"))
+        )
+        # The alternate of de-DE misses the base path of the documentation in the layout with paths.
+        write(
+            self.root,
+            "docs/en-US/index.html",
+            PAGE.format(title="D", route="en-US").replace("__wk_base__/de-DE", "de-DE"),
+        )
+        problems = " ".join(seo_pages.page_problems("docs", "paths"))
+        self.assertIn("is not below https://windkraft.example/docs/", problems)
+
     def test_an_og_image_from_another_origin_is_reported(self) -> None:
         page = PAGE.format(title="Home", route="en-US").replace(
             "https://__wk_origin__.invalid/__wk_base__/og.png", "https://cdn.example.net/og.png"
@@ -179,6 +211,19 @@ class RobotsProblemsTest(SiteCase):
         problems = " ".join(seo_pages.robots_problems("paths"))
         self.assertIn("disallow /app/", problems)
         self.assertIn("docs sitemap", problems)
+
+
+class SitemapLocsTest(unittest.TestCase):
+    def test_reads_an_index_and_a_list_of_pages(self) -> None:
+        ns = 'xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"'
+        index = f"<sitemapindex {ns}><sitemap><loc>https://x.example/a.xml</loc></sitemap></sitemapindex>"
+        self.assertEqual(seo_browser.sitemap_locs(index), (True, ["https://x.example/a.xml"]))
+        pages = f"<urlset {ns}><url><loc> https://x.example/p </loc></url></urlset>"
+        self.assertEqual(seo_browser.sitemap_locs(pages), (False, ["https://x.example/p"]))
+
+    def test_a_sitemap_that_is_no_xml_raises(self) -> None:
+        with self.assertRaises(seo_browser.ElementTree.ParseError):
+            seo_browser.sitemap_locs("<urlset>")
 
 
 class BrowserSettingsTest(unittest.TestCase):

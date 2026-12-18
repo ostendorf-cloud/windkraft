@@ -19,6 +19,7 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from collections import Counter
@@ -60,6 +61,8 @@ class Page:
     canonicals: list[str] = field(default_factory=list)
     alternates: dict[str, str] = field(default_factory=dict)
     refresh: bool = False
+    # The text of every block of structured data.
+    ld: list[str] = field(default_factory=list)
 
     @property
     def noindex(self) -> bool:
@@ -71,11 +74,15 @@ class _Reader(HTMLParser):
         super().__init__()
         self.page = page
         self.in_title = False
+        self.in_ld = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = {key: value or "" for key, value in attrs}
         if tag == "title":
             self.in_title = True
+        elif tag == "script" and a.get("type") == "application/ld+json":
+            self.in_ld = True
+            self.page.ld.append("")
         elif tag == "h1":
             self.page.h1 += 1
         elif tag == "meta":
@@ -94,10 +101,14 @@ class _Reader(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
             self.in_title = False
+        elif tag == "script":
+            self.in_ld = False
 
     def handle_data(self, data: str) -> None:
         if self.in_title:
             self.page.title += data
+        elif self.in_ld:
+            self.page.ld[-1] += data
 
 
 def read_page(path: str, text: str) -> Page:
@@ -164,6 +175,19 @@ def page_problems(site: str, layout: str) -> list[str]:
         image = (page.meta.get("og:image") or [""])[0]
         if image and urlsplit(image).netloc != urlsplit(origin).netloc:
             problems.append(f"{where}: og:image is from another origin: {image}")
+        # Every address of the head is absolute and carries the base path of the site.
+        for kind, address in [*page.alternates.items(), ("og:image", image)]:
+            if address and not address.startswith(f"{origin}{base}/"):
+                problems.append(f"{where}: {kind} {address} is not below {origin}{base}/")
+        for key in ("og:url",):
+            for address in page.meta.get(key, []):
+                if not address.startswith(f"{origin}{base}"):
+                    problems.append(f"{where}: {key} {address} is not below {origin}{base}")
+        for block in page.ld:
+            try:
+                json.loads(block)
+            except ValueError:
+                problems.append(f"{where}: a block of structured data is no JSON")
     for title, count in titles.items():
         if count > 1:
             problems.append(f"{site}/{layout}: the title {title!r} is used on {count} pages")
