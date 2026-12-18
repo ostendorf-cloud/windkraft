@@ -14,7 +14,10 @@ minimumReleaseAgeExclude:
 # dependency chain ships the fixed version.
 # tar comes from nitropack through @vercel/nft and @mapbox/node-pre-gyp (25 advisories, fixed in 8.0.2).
 # minimatch comes from archiver through readdir-glob (GHSA-c859-jr93-m5j4, GHSA-g3hv-75wg-m249).
+# zod comes from @nuxt/content 3.17.0, the latest release, which asks for ^3.25.76 (GHSA-mrhx-c7xc-m3w5,
+# fixed in 4.6.6).
 overrides:
+  zod@<4: ^4.6.6
   tar@<8: ^8.0.2
   minimatch@>=10 <11: ^11.0.8
 allowBuilds:
