@@ -157,7 +157,7 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, ok := a.resolve(r.URL.Path)
-	if !ok {
+	if !ok || a.isStaleCompanion(name) {
 		a.notFound(w, r)
 		return
 	}
@@ -176,6 +176,19 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		loggerFrom(r.Context()).ErrorContext(r.Context(), "serve file", "file", name, "error", err)
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 	}
+}
+
+// isStaleCompanion reports whether name is the precompressed copy (.br or .gz) of a file that the
+// settings changed. The copy still holds the placeholders of the build, so it must not be served,
+// also not when somebody asks for it by name.
+func (a *App) isStaleCompanion(name string) bool {
+	for _, suffix := range []string{".br", ".gz"} {
+		if original, found := strings.CutSuffix(name, suffix); found {
+			_, changed := a.overlay.files[original]
+			return changed
+		}
+	}
+	return false
 }
 
 // notFound answers 404. The mode site sends its own 404.html as the body.

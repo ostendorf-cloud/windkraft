@@ -50,55 +50,90 @@ tests:
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_WEBAPP_URL, value: "https://example.com/app" } }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_DOCS_URL, value: "https://example.com/docs" } }
 
+  # The tests compare the whole list of rules, so a second rule, a second path or a wrong backend fails them.
   - it: routes every component by its path with Ingress rules
     asserts:
-      - equal: { path: 'spec.rules[0].http.paths[0].path', value: "/api(/|$)(.*)" }
-        template: templates/ingress-api.yaml
-      - equal: { path: 'spec.rules[0].http.paths[0].pathType', value: ImplementationSpecific }
+      - equal:
+          path: spec.rules
+          value:
+            - host: example.com
+              http:
+                paths:
+                  - path: "/api(/|$)(.*)"
+                    pathType: ImplementationSpecific
+                    backend: { service: { name: wk-windkraft-api, port: { name: http } } }
         template: templates/ingress-api.yaml
       - equal: { path: 'metadata.annotations["nginx.ingress.kubernetes.io/rewrite-target"]', value: "/$2" }
         template: templates/ingress-api.yaml
-      - equal: { path: 'spec.rules[0].http.paths[0].path', value: /app }
-        template: templates/ingress-app.yaml
-      - equal: { path: 'spec.rules[0].http.paths[0].pathType', value: Prefix }
+      - equal:
+          path: spec.rules
+          value:
+            - host: example.com
+              http:
+                paths:
+                  - path: /app
+                    pathType: Prefix
+                    backend: { service: { name: wk-windkraft-app, port: { name: http } } }
         template: templates/ingress-app.yaml
       - isNull: { path: metadata.annotations }
         template: templates/ingress-app.yaml
 
   - it: removes the prefix of the API in the HTTPRoute and keeps the paths of the sites
     asserts:
-      - equal: { path: 'spec.rules[0].matches[0].path.value', value: /api }
+      - equal:
+          path: spec.rules
+          value:
+            - matches: [{ path: { type: PathPrefix, value: /api } }]
+              filters:
+                - type: URLRewrite
+                  urlRewrite: { path: { type: ReplacePrefixMatch, replacePrefixMatch: / } }
+              backendRefs: [{ name: wk-windkraft-api, port: 8080 }]
         template: templates/httproute-api.yaml
-      - equal: { path: 'spec.rules[0].filters[0].urlRewrite.path', value: { type: ReplacePrefixMatch, replacePrefixMatch: / } }
-        template: templates/httproute-api.yaml
-      - equal: { path: 'spec.rules[0].matches[0].path.value', value: /app }
-        template: templates/httproute-app.yaml
-      - isNull: { path: 'spec.rules[0].filters' }
+      - equal:
+          path: spec.rules
+          value:
+            - matches: [{ path: { type: PathPrefix, value: /app } }]
+              backendRefs: [{ name: wk-windkraft-app, port: 3000 }]
         template: templates/httproute-app.yaml
 
-  - it: routes the documentation and the landing page without a rewrite
+  - it: routes the documentation without a rewrite
     template: templates/sites.yaml
     set:
       landing.enabled: false
     documentSelector: { path: kind, value: Ingress }
     asserts:
-      - equal: { path: 'spec.rules[0].http.paths[0].path', value: /docs }
+      - equal:
+          path: spec.rules
+          value:
+            - host: example.com
+              http:
+                paths:
+                  - path: /docs
+                    pathType: Prefix
+                    backend: { service: { name: wk-windkraft-docs, port: { name: http } } }
 
-  - it: routes the landing page at the root
+  - it: routes the landing page at the root without a rewrite
     template: templates/sites.yaml
     set:
       docs.enabled: false
     documentSelector: { path: kind, value: HTTPRoute }
     asserts:
-      - equal: { path: 'spec.rules[0].matches[0].path.value', value: / }
-      - isNull: { path: 'spec.rules[0].filters' }
+      - equal:
+          path: spec.rules
+          value:
+            - matches: [{ path: { type: PathPrefix, value: / } }]
+              backendRefs: [{ name: wk-windkraft-landing, port: 3000 }]
 
   - it: leaves a path out when the component has none
     template: templates/httproute-app.yaml
     set:
       app.ingressPath: ""
     asserts:
-      - equal: { path: 'spec.rules[0].matches[0].path.value', value: / }
+      - equal:
+          path: spec.rules
+          value:
+            - matches: [{ path: { type: PathPrefix, value: / } }]
+              backendRefs: [{ name: wk-windkraft-app, port: 3000 }]
 
   - it: refuses a path that is no path
     template: templates/httproute-app.yaml
