@@ -206,8 +206,8 @@ def good_landing_fetch(path: str) -> tuple[int, dict[str, str], str]:
     bodies = {
         "/healthz": '{"status":"ok"}',
         "/": '<script src="/choose-language.js"></script>',
-        "/en-US": "Coding agents that work through your task list",
-        "/de-DE": "Coding-Agenten, die deine Aufgabenliste abarbeiten",
+        "/en-US": "Coding agents work through your tasks. You approve where you choose.",
+        "/de-DE": "Coding-Agenten arbeiten deine Aufgaben ab. Du gibst frei, wo du willst.",
         "/robots.txt": "Sitemap: https://windkraft.dev/sitemap.xml",
         "/sitemap.xml": "<urlset></urlset>",
         "/no-such-page": "not found",

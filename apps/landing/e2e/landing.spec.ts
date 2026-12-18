@@ -33,8 +33,8 @@ const test = base.extend({
 })
 
 const pages = [
-  { locale: 'en-US', heading: 'Coding agents that work through your task list' },
-  { locale: 'de-DE', heading: 'Coding-Agenten, die deine Aufgabenliste abarbeiten' },
+  { locale: 'en-US', heading: 'Coding agents work through your tasks. You approve where you choose.' },
+  { locale: 'de-DE', heading: 'Coding-Agenten arbeiten deine Aufgaben ab. Du gibst frei, wo du willst.' },
 ]
 
 for (const { locale, heading } of pages) {
@@ -47,8 +47,8 @@ for (const { locale, heading } of pages) {
       await expect(page.getByRole('banner')).toBeVisible()
       await expect(page.getByRole('main')).toBeVisible()
       await expect(page.getByRole('contentinfo')).toBeVisible()
-      // Features, how it works, self hosting and the closing call to action.
-      await expect(page.getByRole('heading', { level: 2 })).toHaveCount(4)
+      // The workflow, the features, the setup, the comparison and the closing call to action.
+      await expect(page.getByRole('heading', { level: 2 })).toHaveCount(5)
       await expect(
         page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 3 }) }),
       ).not.toHaveCount(0)
@@ -188,12 +188,12 @@ const shownThemeIcons = (page: Page) =>
     .locator('[data-theme-icon]:visible')
     .evaluateAll((icons) => icons.map((i) => i.getAttribute('data-theme-icon')))
 
-test('the language control shows the flag of the current locale and switching keeps the page', async ({
+test('the language control is a globe named for the current locale and switching keeps the page', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 780 })
   const run = await holdScripts(page, '/de-DE')
-  // Before the application runs: the server rendered the flag and the name of the locale.
+  // Before the application runs: the server rendered the globe and the name of the locale.
   const german = page.getByRole('banner').getByRole('button', { name: 'Sprache: Deutsch' })
   await expect(german).toBeVisible()
   await expect(german.locator('svg[aria-hidden="true"]')).toHaveCount(1)
@@ -367,4 +367,43 @@ test('works with the keyboard: the first stop skips to the content', async ({ pa
   await expect(skip).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#main$/)
+})
+
+test('the install switch changes the command and the setup section, and the choice survives a reload', async ({
+  page,
+}) => {
+  await page.goto('/en-US')
+  const hero = page.locator('section.hero')
+  await expect(hero.getByRole('combobox', { name: 'Way to run windkraft' })).toHaveValue('helm')
+  await expect(hero.locator('pre')).toContainText(
+    'helm install windkraft oci://ghcr.io/ostendorf-cloud/charts/windkraft',
+  )
+  await hero.getByRole('combobox', { name: 'Way to run windkraft' }).selectOption('runner')
+  await expect(hero.locator('pre')).toContainText('runner check')
+  await expect(page.getByRole('tab', { name: 'Runner binary' })).toHaveAttribute('data-state', 'active')
+  await page.reload()
+  await expect(hero.getByRole('combobox', { name: 'Way to run windkraft' })).toHaveValue('runner')
+  await expect(hero.locator('pre')).toContainText('runner run --server')
+})
+
+test('the values file has a variant with a host for each component and one with paths', async ({ page }) => {
+  await page.goto('/en-US')
+  const setup = page.locator('section[aria-labelledby="setup"]')
+  await expect(setup.locator('pre').filter({ hasText: 'ingressHost: api.example.com' })).toBeVisible()
+  await setup.getByRole('tab', { name: 'One host with paths' }).click()
+  await expect(setup.locator('pre').filter({ hasText: 'ingressPath: /api' })).toBeVisible()
+})
+
+test('the comparison section has no table and links to the page of the documentation', async ({ page }) => {
+  await page.goto('/en-US')
+  const compare = page.locator('section[aria-labelledby="compare"]')
+  await expect(compare.getByRole('table')).toHaveCount(0)
+  await expect(compare.getByRole('link', { name: 'Read the comparison' })).toHaveAttribute(
+    'href',
+    `${docs}/getting-started/comparison`,
+  )
+  await page.goto('/de-DE')
+  await expect(
+    page.locator('section[aria-labelledby="compare"]').getByRole('link', { name: 'Den Vergleich lesen' }),
+  ).toHaveAttribute('href', `${docs}/de-DE/getting-started/comparison`)
 })

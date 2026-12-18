@@ -20,6 +20,7 @@ export function useSiteLinks() {
     return {
       docs: docsLink(settings, locale.value),
       start: docsLink(settings, locale.value, '/getting-started'),
+      comparison: docsLink(settings, locale.value, '/getting-started/comparison'),
       security: docsLink(settings, locale.value, '/concepts/security-model'),
       repository,
       license: repository ? `${repository}/blob/main/LICENSE` : null,

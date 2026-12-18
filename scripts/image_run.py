@@ -123,8 +123,8 @@ DOCS_HEADERS = (
 LANDING_PAGES = (
     ("/healthz", 200, '"ok"'),
     ("/", 200, "choose-language.js"),
-    ("/en-US", 200, "Coding agents that work through your task list"),
-    ("/de-DE", 200, "Coding-Agenten, die deine Aufgabenliste abarbeiten"),
+    ("/en-US", 200, "Coding agents work through your tasks. You approve where you choose."),
+    ("/de-DE", 200, "Coding-Agenten arbeiten deine Aufgaben ab. Du gibst frei, wo du willst."),
     ("/robots.txt", 200, "Sitemap:"),
     ("/sitemap.xml", 200, "<urlset"),
     ("/no-such-page", 404, ""),

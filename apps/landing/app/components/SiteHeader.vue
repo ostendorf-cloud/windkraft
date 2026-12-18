@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { BookOpenText, Code } from '@lucide/vue'
+import { BookOpenText } from '@lucide/vue'
 
 // The name on the left. On the right, in this order: the documentation as a text link, the
 // language control, the color mode control and the repository as an icon link. On a phone the
@@ -31,7 +31,7 @@ const links = useSiteLinks()
         <ThemeMenu />
         <UiButton v-if="links.repository" as-child variant="ghost" size="icon">
           <a :href="links.repository" :aria-label="t('nav.repository')" :title="t('nav.repository')">
-            <Code aria-hidden="true" />
+            <GithubMark />
           </a>
         </UiButton>
       </nav>
