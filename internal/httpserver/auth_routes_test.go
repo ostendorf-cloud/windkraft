@@ -5,7 +5,6 @@ package httpserver_test
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -66,7 +65,7 @@ func TestEveryRouteRequiresASession(t *testing.T) {
 		t.Fatalf("auth.New: %v", err)
 	}
 	h, err := httpserver.New(httpserver.Options{
-		Logger:         slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		Logger:         slog.New(slog.DiscardHandler),
 		Metrics:        httpserver.NewMetrics(),
 		AllowedOrigins: []string{testOrigin},
 		AllowedHosts:   []string{testHost},
@@ -175,7 +174,7 @@ func TestRunnerConnectHook(t *testing.T) {
 				t.Fatalf("auth.New: %v", err)
 			}
 			h, err := httpserver.New(httpserver.Options{
-				Logger:         slog.New(slog.NewJSONHandler(io.Discard, nil)),
+				Logger:         slog.New(slog.DiscardHandler),
 				Metrics:        httpserver.NewMetrics(),
 				AllowedOrigins: []string{testOrigin},
 				AllowedHosts:   []string{testHost},

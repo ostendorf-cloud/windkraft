@@ -100,22 +100,21 @@ func writeRunners(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, id
 	return nil
 }
 
-// workflowSteps returns the step keys of a workflow, or a validation error
-// when it does not exist.
-func workflowSteps(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) ([]string, error) {
+// checkWorkflow returns a validation error when the workflow does not exist
+// and an error when its document does not load.
+func checkWorkflow(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) error {
 	// FOR SHARE: the workflow cannot go away while the project switches to it.
 	w, err := q.GetWorkflowForShare(ctx, id)
 	if db.IsNoRows(err) {
-		return nil, problem.Invalid(problem.Field("workflow_id", gen.UnknownWorkflow))
+		return problem.Invalid(problem.Field("workflow_id", gen.UnknownWorkflow))
 	}
 	if err != nil {
-		return nil, fmt.Errorf("get workflow: %w", err)
+		return fmt.Errorf("get workflow: %w", err)
 	}
-	steps, err := workflow.Load(w.Document)
-	if err != nil {
-		return nil, fmt.Errorf("load workflow %s: %w", id, err)
+	if _, err := workflow.Load(w.Document); err != nil {
+		return fmt.Errorf("load workflow %s: %w", id, err)
 	}
-	return workflow.StepKeys(steps), nil
+	return nil
 }
 
 // ListProjects returns a page of projects ordered by name.
@@ -163,7 +162,7 @@ func (h *Handlers) CreateProject(ctx context.Context, req gen.CreateProjectReque
 	}
 	var out gen.Project
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		if _, err := workflowSteps(ctx, q, body.WorkflowId); err != nil {
+		if err := checkWorkflow(ctx, q, body.WorkflowId); err != nil {
 			return err
 		}
 		if err := checkRunners(ctx, q, ids); err != nil {
@@ -258,7 +257,7 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 		}
 
 		if body.WorkflowId != nil && *body.WorkflowId != current.WorkflowID {
-			if _, err := workflowSteps(ctx, q, *body.WorkflowId); err != nil {
+			if err := checkWorkflow(ctx, q, *body.WorkflowId); err != nil {
 				return err
 			}
 			params.WorkflowID = *body.WorkflowId

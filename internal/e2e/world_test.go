@@ -424,13 +424,13 @@ func statusOf(t gen.Task) string {
 	return string(*t.StepStatus)
 }
 
-// waitAt waits until the task stands on a step in a state and status.
-func (w *world) waitAt(id uuid.UUID, state, step, status string) gen.Task {
+// waitAt waits until the active task stands on a step with a status.
+func (w *world) waitAt(id uuid.UUID, step, status string) gen.Task {
 	w.t.Helper()
 	var got gen.Task
-	w.eventually(fmt.Sprintf("task at %s/%s/%s", state, step, status), func() bool {
+	w.eventually(fmt.Sprintf("task at active/%s/%s", step, status), func() bool {
 		got = w.task(id)
-		return string(got.State) == state && stepOf(got) == step && statusOf(got) == status
+		return string(got.State) == "active" && stepOf(got) == step && statusOf(got) == status
 	})
 	return got
 }

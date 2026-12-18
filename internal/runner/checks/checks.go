@@ -194,8 +194,6 @@ type verdict struct {
 	total   int
 }
 
-func (v verdict) ok() bool { return !v.pending && len(v.red) == 0 }
-
 func (c *Checker) verdict(ctx context.Context, pr PullRequest) (verdict, error) {
 	list, err := c.listChecks(ctx, pr, true)
 	if err != nil {

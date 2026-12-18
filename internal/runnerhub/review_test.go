@@ -83,7 +83,7 @@ func TestDisabledRunnerWithLiveRunsStays(t *testing.T) {
 	_ = live
 	e.exec(`UPDATE runs SET state = 'lost', ended_at = now() WHERE ended_at IS NULL`)
 	e.clock.Advance(2 * time.Minute)
-	c3, _, err := e.dial(e.token, nil)
+	c3, _, err := e.dial(e.token)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestDropEndsTheConnectionAtOnce(t *testing.T) {
 // A runner that dials first may need half a minute to build its hello.
 func TestHelloMayTakeHalfAMinute(t *testing.T) {
 	e := newEnv(t)
-	c, _, err := e.dial(e.token, nil)
+	c, _, err := e.dial(e.token)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -119,7 +119,7 @@ func TestHelloMayTakeHalfAMinute(t *testing.T) {
 	expect[*wire.Welcome](c)
 
 	// A runner that never says hello is dropped after a minute.
-	silent, _, err := e.dial(e.token, nil)
+	silent, _, err := e.dial(e.token)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestDisconnectNeverFollowsAFasterReconnect(t *testing.T) {
 	type result struct{ err error }
 	done := make(chan result, 1)
 	go func() {
-		c, _, err := e.dial(e.token, nil)
+		c, _, err := e.dial(e.token)
 		if err == nil {
 			c.sendJSON(wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol, Version: "second"})
 		}
@@ -210,7 +210,7 @@ func TestTailOfARunTheEngineEndedIsKept(t *testing.T) {
 	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: 6})
 	recv(t, e.reports.finished, "RunFinished")
 	expect[*wire.FinishedAck](c)
-	if got := string(e.recording(s.RunID, 0)); got != "abcdef" {
+	if got := string(e.recording(s.RunID)); got != "abcdef" {
 		t.Errorf("recording = %q, want the tail too", got)
 	}
 
@@ -220,7 +220,7 @@ func TestTailOfARunTheEngineEndedIsKept(t *testing.T) {
 	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: 6})
 	expect[*wire.FinishedAck](c)
 	noRecv(t, e.reports.finished, "a second RunFinished")
-	if got := string(e.recording(s.RunID, 0)); got != "abcdef" {
+	if got := string(e.recording(s.RunID)); got != "abcdef" {
 		t.Errorf("recording after the acknowledgement = %q", got)
 	}
 }
@@ -433,7 +433,7 @@ func TestRepeatedFinishedAboveTheCapIsAcknowledged(t *testing.T) {
 	c2.sendOutput(s.RunID, 12, []byte("late"))
 	c2.sendJSON(finished)
 	expect[*wire.FinishedAck](c2)
-	if got := string(e.recording(s.RunID, 0)); got != "0123456789" {
+	if got := string(e.recording(s.RunID)); got != "0123456789" {
 		t.Errorf("recording = %q", got)
 	}
 }

@@ -14,7 +14,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -168,7 +167,7 @@ func (i *instance) createTemplate(ctx context.Context) error {
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+template); err != nil {
 		return fmt.Errorf("create template database: %w", err)
 	}
-	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 	if err := db.Migrate(ctx, i.url(template), logger); err != nil {
 		return fmt.Errorf("migrate template database: %w", err)
 	}

@@ -54,7 +54,7 @@ func BuildTool(t *testing.T, name string) string {
 		toolDir = dir
 	}
 	out := filepath.Join(toolDir, name)
-	cmd := exec.Command("go", "build", "-o", out, "./internal/runner/testdata/"+name) //nolint:gosec // a fixed program, the name is a constant of the tests
+	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", out, "./internal/runner/testdata/"+name) //nolint:gosec // a fixed program, the name is a constant of the tests
 	cmd.Dir = moduleRoot(t)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build %s: %v\n%s", name, err, b)

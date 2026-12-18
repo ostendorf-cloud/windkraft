@@ -119,7 +119,8 @@ func isInvalidState(err error) bool {
 	return errors.As(err, &pe) && pe.Code == gen.InvalidState
 }
 
-func at(t *testing.T, ch engine.Change, state, step, status string) {
+// at checks that the changed task is active and stands on a step with a status.
+func at(t *testing.T, ch engine.Change, step, status string) {
 	t.Helper()
 	got := ch.Task
 	gs, gst := "", ""
@@ -129,8 +130,8 @@ func at(t *testing.T, ch engine.Change, state, step, status string) {
 	if got.StepStatus != nil {
 		gst = *got.StepStatus
 	}
-	if got.State != state || gs != step || gst != status {
-		t.Errorf("task is %s/%s/%s, want %s/%s/%s", got.State, gs, gst, state, step, status)
+	if got.State != "active" || gs != step || gst != status {
+		t.Errorf("task is %s/%s/%s, want active/%s/%s", got.State, gs, gst, step, status)
 	}
 }
 
@@ -219,7 +220,7 @@ func TestStartSkipsStepsOfPeopleAndEntersThemOtherwise(t *testing.T) {
 	t.Parallel()
 
 	person := decide(t, task("new", "", ""), flow(), cmd(engine.CmdStart))
-	at(t, person, "active", "research", "waiting")
+	at(t, person, "research", "waiting")
 	if len(person.Task.Visits) != 1 || person.Task.Visits["research"] != 1 {
 		t.Errorf("a skipped step counted a visit: %v", person.Task.Visits)
 	}
@@ -230,7 +231,7 @@ func TestStartSkipsStepsOfPeopleAndEntersThemOtherwise(t *testing.T) {
 	agentTask := task("new", "", "")
 	agentTask.CreatedBy = engine.CreatorAgent
 	ch := decide(t, agentTask, flow(), cmd(engine.CmdStart))
-	at(t, ch, "active", "triage", "waiting")
+	at(t, ch, "triage", "waiting")
 	if ch.Task.Visits["triage"] != 1 {
 		t.Errorf("visits = %v", ch.Task.Visits)
 	}
@@ -242,7 +243,7 @@ func TestStartAtTheEntryStepAndPastTheLastStep(t *testing.T) {
 	tk := task("new", "", "")
 	tk.EntryStepKey = sp("ready")
 	ch := decide(t, tk, flow(), cmd(engine.CmdStart))
-	at(t, ch, "active", "ready", "waiting")
+	at(t, ch, "ready", "waiting")
 
 	// Every step is skipped for a person: the task is done.
 	only := []gen.Step{skip(agent("a", o("ok", "next")))}
@@ -257,7 +258,7 @@ func TestQueueLeavesAtOnceWhenTheNextStepIsNoAgentStep(t *testing.T) {
 
 	steps := []gen.Step{queue("q", "gate"), human("gate", gen.Approval, o("approve", "next"), o("reject", "done"))}
 	ch := decide(t, task("new", "", ""), steps, cmd(engine.CmdStart))
-	at(t, ch, "active", "gate", "waiting_for_person")
+	at(t, ch, "gate", "waiting_for_person")
 	if ch.Effects.OpenRequest == nil {
 		t.Fatal("no request opened")
 	}
@@ -265,7 +266,7 @@ func TestQueueLeavesAtOnceWhenTheNextStepIsNoAgentStep(t *testing.T) {
 	// A queue before an agent step waits.
 	steps = []gen.Step{queue("q", "next"), agent("a", o("ok", "next"))}
 	ch = decide(t, task("new", "", ""), steps, cmd(engine.CmdStart))
-	at(t, ch, "active", "q", "waiting")
+	at(t, ch, "q", "waiting")
 }
 
 func TestHumanStepsCreateRequests(t *testing.T) {
@@ -276,7 +277,7 @@ func TestHumanStepsCreateRequests(t *testing.T) {
 	c := cmd(engine.CmdOutcome)
 	c.Outcome = "planned"
 	ch := decide(t, tk, flow(), c)
-	at(t, ch, "active", "plan_ok", "waiting_for_person")
+	at(t, ch, "plan_ok", "waiting_for_person")
 	r := ch.Effects.OpenRequest
 	if r == nil || r.Kind != "approval" || !slices.Equal(r.Outcomes, []string{"approve", "reject"}) || r.ID == uuid.Nil || r.WithQuestions {
 		t.Fatalf("request = %+v", r)
@@ -299,7 +300,7 @@ func TestAnswersStepAndItsQuestions(t *testing.T) {
 		c := cmd(engine.CmdOutcome)
 		c.Outcome, c.Questions = "questions", questions
 		ch := decide(t, task("active", "research", "running"), flow(), c)
-		at(t, ch, "active", "answers", "waiting_for_person")
+		at(t, ch, "answers", "waiting_for_person")
 		if ch.Effects.SetQuestions == nil || len(*ch.Effects.SetQuestions) != 1 || !ch.Effects.OpenRequest.WithQuestions {
 			t.Errorf("effects = %+v", ch.Effects)
 		}
@@ -311,13 +312,13 @@ func TestAnswersStepAndItsQuestions(t *testing.T) {
 		c := cmd(engine.CmdOutcome)
 		c.Outcome = "no_questions"
 		ch := decide(t, task("active", "research", "running"), flow(), c)
-		at(t, ch, "active", "plan", "waiting")
+		at(t, ch, "plan", "waiting")
 	})
 	t.Run("the outcome questions with none asked still skips the step", func(t *testing.T) {
 		c := cmd(engine.CmdOutcome)
 		c.Outcome = "questions"
 		ch := decide(t, task("active", "research", "running"), flow(), c)
-		at(t, ch, "active", "plan", "waiting")
+		at(t, ch, "plan", "waiting")
 	})
 	t.Run("questions are dropped when the next step is another kind", func(t *testing.T) {
 		c := cmd(engine.CmdOutcome)
@@ -341,7 +342,7 @@ func TestRespondRules(t *testing.T) {
 		c.UserID = &user
 		c.Response = &engine.Response{RequestID: req, Outcome: "approve", Comment: "fine"}
 		ch := decide(t, tk, flow(), c)
-		at(t, ch, "active", "ready", "waiting")
+		at(t, ch, "ready", "waiting")
 		if ch.Effects.CloseRequest == nil || ch.Effects.CloseRequest.Resolution != "answered" || *ch.Effects.CloseRequest.UserID != user {
 			t.Errorf("close = %+v", ch.Effects.CloseRequest)
 		}
@@ -353,7 +354,7 @@ func TestRespondRules(t *testing.T) {
 		c := cmd(engine.CmdRespond)
 		c.Response = &engine.Response{RequestID: req, Outcome: "reject", Comment: "no"}
 		ch := decide(t, tk, flow(), c)
-		at(t, ch, "active", "plan", "waiting")
+		at(t, ch, "plan", "waiting")
 	})
 	t.Run("another request is a conflict", func(t *testing.T) {
 		c := cmd(engine.CmdRespond)
@@ -386,7 +387,7 @@ func TestChecks(t *testing.T) {
 		c := cmd(engine.CmdOutcome)
 		c.Outcome = "approved"
 		ch := decide(t, tk, steps, c)
-		at(t, ch, "active", "ci", "checking")
+		at(t, ch, "ci", "checking")
 		if ch.Effects.OpenCheck == nil || ch.Effects.OpenCheck.Action != "wait_for_ci" || ch.Effects.OpenCheck.RunnerID != runner || ch.Effects.OpenCheck.TimeoutSeconds != 7200 {
 			t.Errorf("check = %+v", ch.Effects.OpenCheck)
 		}
@@ -408,7 +409,7 @@ func TestChecks(t *testing.T) {
 		c := cmd(engine.CmdOutcome)
 		c.Outcome, c.Comment = "failed", "red: lint"
 		ch := decide(t, tk, steps, c)
-		at(t, ch, "active", "implement", "waiting")
+		at(t, ch, "implement", "waiting")
 		if ch.Effects.CancelCheck != nil {
 			t.Error("the check that ended was cancelled")
 		}
@@ -445,7 +446,7 @@ func TestMaxVisits(t *testing.T) {
 
 	tk.Visits["review"] = 1
 	ch = decide(t, tk, flow(), c)
-	at(t, ch, "active", "review", "waiting")
+	at(t, ch, "review", "waiting")
 }
 
 func TestBlockedAndCanceledOutcomes(t *testing.T) {
@@ -600,7 +601,7 @@ func TestRetryMoveRebind(t *testing.T) {
 
 	t.Run("retry resets the counters of the step and enters it", func(t *testing.T) {
 		ch := decide(t, needs(), flow(), cmd(engine.CmdRetry))
-		at(t, ch, "active", "review", "waiting")
+		at(t, ch, "review", "waiting")
 		if ch.Task.Visits["review"] != 1 || ch.Task.Failures["review"] != 0 || ch.Task.AttentionReason != nil || ch.Task.AttentionAt != nil {
 			t.Errorf("task = %+v", ch.Task)
 		}
@@ -618,7 +619,7 @@ func TestRetryMoveRebind(t *testing.T) {
 		tk := needs()
 		tk.Visits["implement"], tk.Failures["implement"] = 3, 1
 		ch := decide(t, tk, flow(), c)
-		at(t, ch, "active", "implement", "waiting")
+		at(t, ch, "implement", "waiting")
 		if ch.Task.Visits["implement"] != 1 || ch.Task.Failures["implement"] != 0 || ch.Task.Visits["review"] != 2 {
 			t.Errorf("counters = %v %v", ch.Task.Visits, ch.Task.Failures)
 		}
@@ -636,7 +637,7 @@ func TestRetryMoveRebind(t *testing.T) {
 		c := cmd(engine.CmdRebind)
 		c.RunnerID = &fresh
 		ch := decide(t, needs(), flow(), c)
-		at(t, ch, "active", "review", "waiting")
+		at(t, ch, "review", "waiting")
 		if *ch.Task.RunnerID != fresh || !ch.Effects.EndSessions || *ch.Effects.Cleanup != old || ch.Task.Visits["review"] != 2 || ch.Task.Failures["review"] != 0 {
 			t.Errorf("task = %+v, effects = %+v", ch.Task, ch.Effects)
 		}
@@ -662,7 +663,7 @@ func TestRunFailures(t *testing.T) {
 		c := cmd(engine.CmdRunFailed)
 		c.Detail = "exit code 1"
 		first := decide(t, running(), flow(), c)
-		at(t, first, "active", "implement", "waiting")
+		at(t, first, "implement", "waiting")
 		if first.Task.Failures["implement"] != 1 || first.Task.CurrentRunID != nil {
 			t.Errorf("task = %+v", first.Task)
 		}
@@ -679,7 +680,7 @@ func TestRunFailures(t *testing.T) {
 		tk := running()
 		tk.Failures["implement"] = 1
 		ch := decide(t, tk, flow(), c)
-		at(t, ch, "active", "implement", "waiting")
+		at(t, ch, "implement", "waiting")
 		if ch.Task.Failures["implement"] != 1 {
 			t.Errorf("failures = %v", ch.Task.Failures)
 		}
@@ -724,7 +725,7 @@ func TestRunStarting(t *testing.T) {
 	c := cmd(engine.CmdRunStarting)
 	c.RunID, c.RunnerID = &run, &runner
 	ch := decide(t, task("active", "plan", "waiting"), flow(), c)
-	at(t, ch, "active", "plan", "running")
+	at(t, ch, "plan", "running")
 	if *ch.Task.CurrentRunID != run || ch.Task.RunnerID == nil || *ch.Task.RunnerID != runner {
 		t.Error("the run was not recorded or the task not bound")
 	}

@@ -67,7 +67,7 @@ func TestTokenCheck(t *testing.T) {
 	}
 
 	t.Run("a disabled runner is closed with 4001", func(t *testing.T) {
-		c, _, err := e.dial(disabledToken, nil)
+		c, _, err := e.dial(disabledToken)
 		if err != nil {
 			t.Fatalf("dial: %v", err)
 		}
@@ -110,7 +110,7 @@ func TestFailedTokensAreRateLimited(t *testing.T) {
 		t.Fatalf("after many failures: status = %d, want 429", last)
 	}
 	// A valid token from the blocked address waits too.
-	if c, status, err := e.dial(e.token, nil); err == nil {
+	if c, status, err := e.dial(e.token); err == nil {
 		_ = c
 		t.Error("a blocked address connected")
 	} else if status != http.StatusTooManyRequests {
@@ -186,7 +186,7 @@ func TestOldProtocolAndBadHello(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			e.clock.Advance(2 * time.Minute)
-			c, _, err := e.dial(e.token, nil)
+			c, _, err := e.dial(e.token)
 			if err != nil {
 				t.Fatalf("dial: %v", err)
 			}
@@ -311,7 +311,7 @@ func TestRunWithOutput(t *testing.T) {
 		t.Errorf("ack = %+v", ack)
 	}
 
-	data := e.recording(s.RunID, 0)
+	data := e.recording(s.RunID)
 	if string(data) != "aaaabbbbccccddddeeee" {
 		t.Errorf("recording = %q", data)
 	}
@@ -368,7 +368,7 @@ func TestOutputOfAnotherRunnerIsDropped(t *testing.T) {
 	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: foreign.RunID, ExitCode: &exit})
 	c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat})
 	noRecv(t, e.reports.finished, "RunFinished for a run of another runner")
-	if got := e.recording(foreign.RunID, 0); len(got) != 0 {
+	if got := e.recording(foreign.RunID); len(got) != 0 {
 		t.Errorf("recording of a foreign run = %q", got)
 	}
 }
@@ -397,7 +397,7 @@ func TestReconnectInTheMiddleOfOutput(t *testing.T) {
 	c2.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: 16})
 	recv(t, e.reports.finished, "RunFinished")
 	expect[*wire.FinishedAck](c2)
-	if got := string(e.recording(s.RunID, 0)); got != "0123456789ABCDEF" {
+	if got := string(e.recording(s.RunID)); got != "0123456789ABCDEF" {
 		t.Errorf("recording = %q", got)
 	}
 }

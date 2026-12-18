@@ -171,7 +171,7 @@ func TestAChangedStepType(t *testing.T) {
 		// The step plan_ok was an agent step that ran, and is a human step now.
 		tk := task("active", "plan_ok", "running")
 		ch := decide(t, tk, flow(), cmd(engine.CmdWorkflowChanged))
-		at(t, ch, "active", "plan_ok", "waiting_for_person")
+		at(t, ch, "plan_ok", "waiting_for_person")
 		if ch.Effects.OpenRequest == nil || ch.Effects.StopRun == nil || len(ch.Effects.Comments) != 1 || ch.Effects.Comments[0].Code != engine.CodeStepChanged {
 			t.Errorf("effects = %+v", ch.Effects)
 		}
@@ -190,7 +190,7 @@ func TestAChangedStepType(t *testing.T) {
 		pr, runner := "https://github.com/o/r/pull/1", uuid.New()
 		tk.PullRequestURL, tk.RunnerID = &pr, &runner
 		ch = decide(t, tk, flow(), cmd(engine.CmdActivate))
-		at(t, ch, "active", "ci", "checking")
+		at(t, ch, "ci", "checking")
 		if ch.Effects.OpenCheck == nil {
 			t.Error("no check opened")
 		}
@@ -224,7 +224,7 @@ func TestFailureCountClearsOnEntryAndSuccess(t *testing.T) {
 		c := cmd(engine.CmdOutcome)
 		c.Outcome = "changes_requested"
 		ch := decide(t, tk, flow(), c)
-		at(t, ch, "active", "implement", "waiting")
+		at(t, ch, "implement", "waiting")
 		if ch.Task.Failures["implement"] != 0 {
 			t.Errorf("failures = %v", ch.Task.Failures)
 		}
@@ -239,7 +239,7 @@ func TestRebindOnACheckStepWithoutARunner(t *testing.T) {
 	tk.AttentionReason, tk.RunnerID, tk.PullRequestURL = sp("check_timeout"), &old, &pr
 
 	ch := decide(t, tk, flow(), cmd(engine.CmdRebind))
-	at(t, ch, "active", "ci", "checking")
+	at(t, ch, "ci", "checking")
 	if ch.Effects.OpenCheck != nil || ch.Task.RunnerID != nil || ch.Task.PendingCheckID != nil {
 		t.Fatalf("the check opened before a runner was bound: %+v", ch)
 	}
@@ -320,20 +320,20 @@ func TestLookAheadSkipsStepsOfPeople(t *testing.T) {
 		tk := task("new", "", "")
 		tk.EntryStepKey = sp("ready")
 		ch := decide(t, tk, skippedFlow(), cmd(engine.CmdStart))
-		at(t, ch, "active", "ready", "waiting")
+		at(t, ch, "ready", "waiting")
 	})
 	t.Run("the same task of an agent enters the skipped step", func(t *testing.T) {
 		tk := task("new", "", "")
 		tk.CreatedBy, tk.EntryStepKey = engine.CreatorAgent, sp("ready")
 		ch := decide(t, tk, skippedFlow(), cmd(engine.CmdStart))
-		at(t, ch, "active", "ready", "waiting")
+		at(t, ch, "ready", "waiting")
 	})
 	t.Run("kept questions look through the skipped step", func(t *testing.T) {
 		steps := []gen.Step{agent("research", o("questions", "next")), skip(agent("triage", o("judged", "next"))), human("answers", gen.Answers, o("answered", "next"))}
 		c := cmd(engine.CmdOutcome)
 		c.Outcome, c.Questions = "questions", []gen.Question{{Id: "q1", Title: "t", Body: "b"}}
 		ch := decide(t, task("active", "research", "running"), steps, c)
-		at(t, ch, "active", "answers", "waiting_for_person")
+		at(t, ch, "answers", "waiting_for_person")
 		if ch.Effects.SetQuestions == nil || len(*ch.Effects.SetQuestions) != 1 || !ch.Effects.OpenRequest.WithQuestions {
 			t.Errorf("effects = %+v", ch.Effects)
 		}
@@ -349,7 +349,7 @@ func TestMoveRetryAndActivateOntoASkippedStep(t *testing.T) {
 		c := cmd(engine.CmdMove)
 		c.StepKey = "triage"
 		ch := decide(t, tk, steps, c)
-		at(t, ch, "active", "research", "waiting")
+		at(t, ch, "research", "waiting")
 		if ch.Task.Visits["triage"] != 0 {
 			t.Error("a skipped step counted a visit")
 		}
@@ -357,13 +357,13 @@ func TestMoveRetryAndActivateOntoASkippedStep(t *testing.T) {
 	t.Run("retry", func(t *testing.T) {
 		tk := task("needs_attention", "triage", "")
 		ch := decide(t, tk, steps, cmd(engine.CmdRetry))
-		at(t, ch, "active", "research", "waiting")
+		at(t, ch, "research", "waiting")
 	})
 	t.Run("activate after a type change", func(t *testing.T) {
 		tk := task("backlog", "triage_ok", "")
 		tk.DeferredState, tk.DeferredStepStatus = sp("active"), sp("waiting")
 		ch := decide(t, tk, steps, cmd(engine.CmdActivate))
-		at(t, ch, "active", "research", "waiting")
+		at(t, ch, "research", "waiting")
 	})
 	t.Run("the same moves for a task of an agent enter the step", func(t *testing.T) {
 		tk := task("needs_attention", "plan", "")
@@ -371,7 +371,7 @@ func TestMoveRetryAndActivateOntoASkippedStep(t *testing.T) {
 		c := cmd(engine.CmdMove)
 		c.StepKey = "triage"
 		ch := decide(t, tk, steps, c)
-		at(t, ch, "active", "triage", "waiting")
+		at(t, ch, "triage", "waiting")
 	})
 }
 

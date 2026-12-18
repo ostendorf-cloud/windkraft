@@ -106,7 +106,7 @@ func TestRetentionDeletesOldRecordings(t *testing.T) {
 	if err := e.hub.ExpireRecordings(t.Context()); err != nil {
 		t.Fatalf("ExpireRecordings: %v", err)
 	}
-	if got := e.recording(s.RunID, 0); string(got) != "old output" {
+	if got := e.recording(s.RunID); string(got) != "old output" {
 		t.Fatalf("a recording of today was deleted: %q", got)
 	}
 
@@ -115,7 +115,7 @@ func TestRetentionDeletesOldRecordings(t *testing.T) {
 	if err := e.hub.ExpireRecordings(t.Context()); err != nil {
 		t.Fatalf("ExpireRecordings: %v", err)
 	}
-	if got := e.recording(s.RunID, 0); string(got) != "old output" {
+	if got := e.recording(s.RunID); string(got) != "old output" {
 		t.Fatalf("the recording of a live run was deleted: %q", got)
 	}
 
@@ -123,7 +123,7 @@ func TestRetentionDeletesOldRecordings(t *testing.T) {
 	if err := e.hub.ExpireRecordings(t.Context()); err != nil {
 		t.Fatalf("ExpireRecordings: %v", err)
 	}
-	if got := e.recording(s.RunID, 0); len(got) != 0 {
+	if got := e.recording(s.RunID); len(got) != 0 {
 		t.Errorf("the old recording is still there: %q", got)
 	}
 	var rows int

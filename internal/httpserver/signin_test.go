@@ -143,7 +143,7 @@ func (b *browser) put(name, value string) {
 	b.cookies[name] = &http.Cookie{Name: name, Value: value} //nolint:gosec // A test cookie that is only read back.
 }
 
-func (b *browser) cookie(name string) *http.Cookie { return b.cookies[name] }
+func (b *browser) sessionCookie() *http.Cookie { return b.cookies["__Host-session"] }
 
 // loginCookie returns the cookie of the sign-in in progress, or nil.
 func (b *browser) loginCookie() *http.Cookie {
@@ -334,7 +334,7 @@ func problemOf(t *testing.T, resp *reply) gen.Problem {
 // PostgreSQL and the stand-in for GitHub over real HTTP.
 func TestSignIn(t *testing.T) {
 	dsn := dbtest.New(t)
-	if err := db.Migrate(t.Context(), dsn, slog.New(slog.NewJSONHandler(io.Discard, nil))); err != nil {
+	if err := db.Migrate(t.Context(), dsn, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	pool, err := db.Connect(t.Context(), dsn)
@@ -408,13 +408,13 @@ func TestSignIn(t *testing.T) {
 		e := newSignInEnv(t, pool, envOptions{})
 		b := e.newBrowser()
 		location(t, e.signIn(b, ""))
-		first := b.cookie("__Host-session").Value
+		first := b.sessionCookie().Value
 
 		e.stub.SetUser(githubstub.User{ID: 583231, Login: "OctoCat", Name: "Mona L."})
 		if got, want := location(t, e.signIn(b, "")), webOrigin+"/"; got != want {
 			t.Errorf("Location = %q, want %q", got, want)
 		}
-		second := b.cookie("__Host-session").Value
+		second := b.sessionCookie().Value
 		if first == second {
 			t.Fatal("the session token was not rotated")
 		}
@@ -483,7 +483,7 @@ func TestSignIn(t *testing.T) {
 				if got, want := location(t, resp), webOrigin+"/?error=unauthenticated"; got != want {
 					t.Errorf("Location = %q, want %q", got, want)
 				}
-				if b.cookie("__Host-session") != nil || e.count(`SELECT count(*) FROM web_sessions`) != 0 {
+				if b.sessionCookie() != nil || e.count(`SELECT count(*) FROM web_sessions`) != 0 {
 					t.Error("a session was created")
 				}
 			})
@@ -506,7 +506,7 @@ func TestSignIn(t *testing.T) {
 		if got, want := location(t, replay.do(http.MethodGet, callback, nil)), webOrigin+"/?error=unauthenticated"; got != want {
 			t.Errorf("replay: Location = %q, want %q", got, want)
 		}
-		if replay.cookie("__Host-session") != nil {
+		if replay.sessionCookie() != nil {
 			t.Error("the replay got a session")
 		}
 		if n := e.count(`SELECT count(*) FROM web_sessions`); n != 1 {
@@ -564,7 +564,7 @@ func TestSignIn(t *testing.T) {
 				if got, want := location(t, resp), webOrigin+"/?error="+tt.want; got != want {
 					t.Errorf("Location = %q, want %q", got, want)
 				}
-				if b.cookie("__Host-session") != nil {
+				if b.sessionCookie() != nil {
 					t.Error("a session was created")
 				}
 			})
@@ -597,7 +597,7 @@ func TestSignIn(t *testing.T) {
 		if got, want := location(t, e.signIn(b, "")), webOrigin+"/?error=login_not_allowed"; got != want {
 			t.Errorf("Location = %q, want %q", got, want)
 		}
-		if b.cookie("__Host-session") != nil || e.count(`SELECT count(*) FROM users`) != 1 {
+		if b.sessionCookie() != nil || e.count(`SELECT count(*) FROM users`) != 1 {
 			t.Error("the second account got in")
 		}
 		// The first account still signs in.
@@ -821,7 +821,7 @@ func TestSignIn(t *testing.T) {
 
 		strict := newSignInEnvOn(t, e, envOptions{logins: []string{"someone-else"}})
 		b2 := strict.newBrowser()
-		b2.cookies["__Host-session"] = b.cookie("__Host-session")
+		b2.cookies["__Host-session"] = b.sessionCookie()
 		if got := strict.me(b2).StatusCode; got != http.StatusUnauthorized {
 			t.Errorf("me = %d, want 401", got)
 		}
@@ -1007,7 +1007,7 @@ func TestSignIn(t *testing.T) {
 		e := newSignInEnv(t, pool, envOptions{})
 		b := e.newBrowser()
 		location(t, e.signIn(b, ""))
-		token := b.cookie("__Host-session").Value
+		token := b.sessionCookie().Value
 
 		// A foreign origin is refused, also with a session.
 		resp := b.do(http.MethodPost, "/v1/auth/logout", map[string]string{"Origin": "https://evil.example"})
@@ -1059,7 +1059,7 @@ func TestSignIn(t *testing.T) {
 		// A session cookie under the name of local development is not read.
 		b := e.newBrowser()
 		location(t, e.signIn(b, ""))
-		b.put("windkraft_session", b.cookie("__Host-session").Value)
+		b.put("windkraft_session", b.sessionCookie().Value)
 		delete(b.cookies, "__Host-session")
 		if got := e.me(b).StatusCode; got != http.StatusUnauthorized {
 			t.Errorf("me = %d, want 401", got)
@@ -1227,7 +1227,7 @@ func newSignInEnvOn(t *testing.T, e *signInEnv, o envOptions) *signInEnv {
 		t.Fatalf("auth.New: %v", err)
 	}
 	h, err := httpserver.New(httpserver.Options{
-		Logger:         slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		Logger:         slog.New(slog.DiscardHandler),
 		Metrics:        httpserver.NewMetrics(),
 		AllowedOrigins: []string{webOrigin},
 		AllowedHosts:   []string{"127.0.0.1"},

@@ -31,16 +31,16 @@ func human(key string, kind gen.HumanKind, outcomes ...string) gen.Step {
 	return s
 }
 
-func check(key string, outcomes ...string) gen.Step {
-	s := gen.Step{Key: key, Name: key, Type: gen.StepTypeCheck, Check: &gen.CheckStep{Action: gen.WaitForCi}}
+func check(outcomes ...string) gen.Step {
+	s := gen.Step{Key: "c", Name: "c", Type: gen.StepTypeCheck, Check: &gen.CheckStep{Action: gen.WaitForCi}}
 	for _, o := range outcomes {
 		s.Outcomes = append(s.Outcomes, gen.Outcome{Key: o, To: "next"})
 	}
 	return s
 }
 
-func queue(key string, outcomes ...string) gen.Step {
-	s := gen.Step{Key: key, Name: key, Type: gen.StepTypeQueue}
+func queue(outcomes ...string) gen.Step {
+	s := gen.Step{Key: "q", Name: "q", Type: gen.StepTypeQueue}
 	for _, o := range outcomes {
 		s.Outcomes = append(s.Outcomes, gen.Outcome{Key: o, To: "next"})
 	}
@@ -60,7 +60,7 @@ func TestValidate(t *testing.T) {
 		want  []gen.FieldError
 	}{
 		{"a valid workflow of every type", []gen.Step{
-			agent("a", "next"), human("h", gen.Approval, "approve", "reject"), queue("q", "go"), check("c", "ok", "failed"),
+			agent("a", "next"), human("h", gen.Approval, "approve", "reject"), queue("go"), check("ok", "failed"),
 			human("answers", gen.Answers, "answered"), human("act", gen.Action, "done"),
 		}, nil},
 		{"targets are steps, next, done and canceled", []gen.Step{agent("a", "b"), agent("b", "done"), agent("c", "canceled"), agent("d", "a")}, nil},
@@ -102,7 +102,7 @@ func TestValidate(t *testing.T) {
 			[]gen.FieldError{fe("steps[0].check", gen.Required)},
 		},
 		{"queue step with an agent", []gen.Step{func() gen.Step {
-			s := queue("q", "go")
+			s := queue("go")
 			s.Agent = &gen.AgentStep{AgentProfile: "claude-sonnet", Prompt: "p"}
 			return s
 		}()}, []gen.FieldError{fe("steps[0].agent", gen.InvalidFormat)}},
@@ -110,10 +110,10 @@ func TestValidate(t *testing.T) {
 		{"approval with a foreign outcome", []gen.Step{human("h", gen.Approval, "approve", "reject", "maybe")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
 		{"answers needs answered", []gen.Step{human("h", gen.Answers, "approve")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
 		{"action needs done", []gen.Step{human("h", gen.Action, "finished")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
-		{"check needs ok and failed", []gen.Step{check("c", "ok")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
-		{"check with a third outcome", []gen.Step{check("c", "ok", "failed", "other")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
-		{"queue has one outcome", []gen.Step{queue("q", "a", "b")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
-		{"queue without outcome", []gen.Step{queue("q")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
+		{"check needs ok and failed", []gen.Step{check("ok")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
+		{"check with a third outcome", []gen.Step{check("ok", "failed", "other")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
+		{"queue has one outcome", []gen.Step{queue("a", "b")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
+		{"queue without outcome", []gen.Step{queue()}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
 		{"skip without questions only for answers", []gen.Step{func() gen.Step {
 			s := human("h", gen.Approval, "approve", "reject")
 			yes := true
@@ -140,7 +140,7 @@ func TestValidate(t *testing.T) {
 func TestNormalizeWritesTheDefaults(t *testing.T) {
 	t.Parallel()
 
-	in := []gen.Step{agent("a", "next"), check("c", "ok", "failed"), human("h", gen.Answers, "answered")}
+	in := []gen.Step{agent("a", "next"), check("ok", "failed"), human("h", gen.Answers, "answered")}
 	out := workflow.Normalize(in)
 	if *out[0].Agent.TimeoutSeconds != 3600 || *out[1].Check.TimeoutSeconds != 7200 || *out[2].Human.SkipWithoutQuestions || *out[0].SkipForUserTasks {
 		t.Errorf("defaults missing: %+v %+v %+v", out[0], out[1], out[2])

@@ -81,12 +81,6 @@ func (w *world) watchEvents() *events {
 	return ev
 }
 
-type sessionRow struct {
-	id   uuid.UUID
-	step string
-	runs []gen.Run
-}
-
 func (w *world) sessions(task uuid.UUID) []gen.Session {
 	w.t.Helper()
 	return get[gen.SessionList](w, "/sessions?limit=100&task_id="+task.String()).Items
@@ -105,13 +99,13 @@ func kinds(list []gen.Comment) map[string]bool {
 	return out
 }
 
-func (w *world) respond(task gen.Task, body map[string]any) gen.Task {
+func (w *world) respond(task gen.Task, body map[string]any) {
 	w.t.Helper()
 	if task.PendingRequest == nil {
 		w.t.Fatalf("the task waits on no request: %+v", task)
 	}
 	body["request_id"] = task.PendingRequest.Id
-	return post[gen.Task](w, "/tasks/"+task.Id.String()+"/respond", body, http.StatusOK)
+	post[gen.Task](w, "/tasks/"+task.Id.String()+"/respond", body, http.StatusOK)
 }
 
 var sessionArg = regexp.MustCompile(`--session (\S+)`)
@@ -172,7 +166,7 @@ func TestDefaultWorkflowOfAPerson(t *testing.T) {
 	}
 
 	// The research step asks a question: the task waits for a person.
-	got := w.waitAt(task.Id, "active", "answers", "waiting_for_person")
+	got := w.waitAt(task.Id, "answers", "waiting_for_person")
 	if got.PendingRequest == nil || got.PendingRequest.Kind != gen.Answers || got.PendingRequest.Questions == nil || len(*got.PendingRequest.Questions) != 1 {
 		t.Fatalf("pending = %+v", got.PendingRequest)
 	}
@@ -201,7 +195,7 @@ func TestDefaultWorkflowOfAPerson(t *testing.T) {
 	w.respond(got, map[string]any{"outcome": "answered", "comment": "Thanks.", "answers": []map[string]any{{"question_id": "q1", "answer": "cursor"}}})
 
 	// The plan waits for the approval, and its text became the description.
-	got = w.waitAt(task.Id, "active", "plan_approval", "waiting_for_person")
+	got = w.waitAt(task.Id, "plan_approval", "waiting_for_person")
 	if got.Description != "## Plan\n\n1. Add the cursor." {
 		t.Errorf("description = %q", got.Description)
 	}
@@ -281,7 +275,7 @@ func TestATaskOfAnAgentGoesThroughTriage(t *testing.T) {
 		ok(questionsResult),
 	)
 	parent := w.newTask("Parent")
-	w.waitAt(parent.Id, "active", "answers", "waiting_for_person")
+	w.waitAt(parent.Id, "answers", "waiting_for_person")
 
 	// The new task was made by an agent and enters the triage step.
 	var child gen.TaskSummary
@@ -296,7 +290,7 @@ func TestATaskOfAnAgentGoesThroughTriage(t *testing.T) {
 	if child.CreatedBy != gen.TaskCreator("agent") || child.Priority != gen.High {
 		t.Errorf("child = %+v", child)
 	}
-	got := w.waitAt(child.Id, "active", "triage_approval", "waiting_for_person")
+	got := w.waitAt(child.Id, "triage_approval", "waiting_for_person")
 	if got.ParentTaskId == nil || *got.ParentTaskId != parent.Id || got.Description != "More work." {
 		t.Errorf("child = %+v", got)
 	}
@@ -314,7 +308,7 @@ func TestATaskOfAnAgentGoesThroughTriage(t *testing.T) {
 
 	// The approval lets the task go on to research.
 	w.respond(got, map[string]any{"outcome": "approve"})
-	w.waitAt(child.Id, "active", "answers", "waiting_for_person")
+	w.waitAt(child.Id, "answers", "waiting_for_person")
 	post[gen.Task](w, "/tasks/"+child.Id.String()+"/cancel", nil, http.StatusOK)
 	w.waitState(child.Id, "canceled")
 }
@@ -332,7 +326,7 @@ func TestBlockedNeedsAttentionAndRetryResumes(t *testing.T) {
 		t.Errorf("inbox = %+v", inbox)
 	}
 	post[gen.Task](w, "/tasks/"+task.Id.String()+"/retry", nil, http.StatusOK)
-	w.waitAt(task.Id, "active", "answers", "waiting_for_person")
+	w.waitAt(task.Id, "answers", "waiting_for_person")
 	if !strings.Contains(w.args(2), "--resume=true") {
 		t.Errorf("the retry did not resume the session: %s", w.args(2))
 	}
@@ -413,7 +407,7 @@ func TestARunnerRestartInTheMiddleOfARunKeepsTheResult(t *testing.T) {
 	w.settle = 300 * time.Millisecond
 	w.startRunner(w.token)
 	w.waitConnected(true)
-	got := w.waitAt(task.Id, "active", "answers", "waiting_for_person")
+	got := w.waitAt(task.Id, "answers", "waiting_for_person")
 	if !w.branchOnRemote(got.Number) {
 		t.Errorf("the branch windkraft/%d is not on the remote", got.Number)
 	}
@@ -436,7 +430,7 @@ func TestAServerRestartInTheMiddleOfARunIsRecoveredFromTheDatabase(t *testing.T)
 		return run != uuid.Nil
 	})
 	waiting := w.newTask("Waiting")
-	w.waitAt(waiting.Id, "active", "research", "waiting")
+	w.waitAt(waiting.Id, "research", "waiting")
 
 	// The server stops and starts again on the same address.
 	w.stopServer()
@@ -453,8 +447,8 @@ func TestAServerRestartInTheMiddleOfARunIsRecoveredFromTheDatabase(t *testing.T)
 	if err := os.WriteFile(filepath.Join(w.agentDir, "gate"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	w.waitAt(running.Id, "active", "answers", "waiting_for_person")
-	w.waitAt(waiting.Id, "active", "answers", "waiting_for_person")
+	w.waitAt(running.Id, "answers", "waiting_for_person")
+	w.waitAt(waiting.Id, "answers", "waiting_for_person")
 	var state string
 	if err := w.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", run).Scan(&state); err != nil || state != "succeeded" {
 		t.Errorf("run state = %q, %v", state, err)
@@ -492,7 +486,7 @@ func TestAUsageLimitPausesTheAccountUntilTheClockPassesIt(t *testing.T) {
 		t.Fatalf("a run started during the pause: %d starts", n)
 	}
 	w.clock.Advance(26 * time.Hour)
-	w.waitAt(task.Id, "active", "answers", "waiting_for_person")
+	w.waitAt(task.Id, "answers", "waiting_for_person")
 	if n := w.starts(); n != 2 {
 		t.Errorf("starts = %d", n)
 	}

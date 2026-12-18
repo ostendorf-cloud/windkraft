@@ -223,10 +223,10 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	select {
 	case err := <-done:
-		_ = r.shutdown(stopLoop)
+		r.shutdown(stopLoop)
 		return err
 	case <-ctx.Done():
-		_ = r.shutdown(stopLoop)
+		r.shutdown(stopLoop)
 		if err := <-done; err != nil {
 			r.log.Debug("connection loop ended", "error", err)
 		}
@@ -235,7 +235,7 @@ func (r *Runner) Run(ctx context.Context) error {
 }
 
 // shutdown stops taking work, ends the runs and gives their final frames time to leave.
-func (r *Runner) shutdown(stopLoop context.CancelFunc) error {
+func (r *Runner) shutdown(stopLoop context.CancelFunc) {
 	r.mu.Lock()
 	r.accepting = false
 	for _, run := range r.runs {
@@ -256,7 +256,6 @@ func (r *Runner) shutdown(stopLoop context.CancelFunc) error {
 	r.cancelWork()
 	r.flushFinished(5 * time.Second)
 	stopLoop()
-	return nil
 }
 
 // flushFinished waits until the final frame of every run has been sent, at most d.
@@ -356,10 +355,7 @@ func (r *Runner) serve(ctx context.Context) (welcomed bool, err error) {
 		}
 	}()
 
-	hello, err := r.buildHello(sctx)
-	if err != nil {
-		return false, err
-	}
+	hello := r.buildHello(sctx)
 	data, err := wire.Marshal(hello)
 	if err != nil {
 		return false, err
@@ -412,6 +408,7 @@ func errorWithoutURL(err error) error {
 }
 
 func closeError(err error) error {
+	//nolint:exhaustive // StatusCode is a code space, not an enum: only the codes of the wire protocol matter here.
 	switch websocket.CloseStatus(err) {
 	case wire.CloseDisabled:
 		return ErrDisabled
@@ -456,7 +453,7 @@ func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop co
 	}
 }
 
-func (r *Runner) buildHello(ctx context.Context) (wire.Hello, error) {
+func (r *Runner) buildHello(ctx context.Context) wire.Hello {
 	types, problems := Probe(ctx, r.o.Adapters, r.o.HostProblems)
 	h := wire.Hello{
 		Type: wire.TypeHello, Protocol: wire.Protocol, Version: clip(r.o.Version, 40),
@@ -479,7 +476,7 @@ func (r *Runner) buildHello(ctx context.Context) (wire.Hello, error) {
 	}
 	r.mu.Unlock()
 	h.Workspaces = append(h.Workspaces, r.o.Workspace.Tasks()...)
-	return h, nil
+	return h
 }
 
 // attach makes s the current session, starts the output of every run from the

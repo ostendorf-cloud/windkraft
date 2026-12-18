@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -127,7 +126,7 @@ func TestSchemaFollowsTheSkill(t *testing.T) {
 func TestConnectAndReadyz(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 
 	pool, err := db.Connect(ctx, dbtest.NewMigrated(t))
 	if err != nil {
@@ -174,7 +173,7 @@ func TestConnectHidesPassword(t *testing.T) {
 		t.Errorf("the password is in the error: %v", err)
 	}
 
-	err = db.Migrate(context.Background(), "postgres://user:s3cr3t-pass@127.0.0.1:1/x?sslmode=disable&connect_timeout=1", slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	err = db.Migrate(context.Background(), "postgres://user:s3cr3t-pass@127.0.0.1:1/x?sslmode=disable&connect_timeout=1", slog.New(slog.DiscardHandler))
 	if err == nil || strings.Contains(err.Error(), "s3cr3t-pass") {
 		t.Errorf("Migrate error = %v", err)
 	}

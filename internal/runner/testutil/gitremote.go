@@ -12,7 +12,7 @@ import (
 // Git runs git in a directory and fails the test on an error. It returns the output.
 func Git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", args...) //nolint:gosec // a test helper with fixed programs
+	cmd := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // a test helper with fixed programs
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	out, err := cmd.CombinedOutput()
