@@ -12,7 +12,7 @@ import (
 func template() string {
 	var b strings.Builder
 	for _, name := range []string{
-		"origin", "docs_url", "repository_url", "imprint_url", "privacy_url", "webapp_url", "webapp_path", "docs_sitemap",
+		"origin", "docs_url", "repository_url", "imprint_url", "privacy_url", "docs_sitemap",
 	} {
 		token := ValueToken(name)
 		b.WriteString("<a href=\"" + token + "/page\">x</a>\n")
@@ -35,14 +35,14 @@ func FuzzSubstitute(f *testing.F) {
 	f.Add("https://example.com/app", "https://example.com/docs", "", "", "https://example.com/app")
 	f.Add("http://localhost:3000", "", "", "", "")
 	f.Add("https://example.com/a/b/c", "https://example.com/a", "https://x.example/?q=1", "https://y.example/p?a=b", "https://example.com/a/b")
-	f.Fuzz(func(t *testing.T, public, docs, repository, imprint, webapp string) {
+	f.Fuzz(func(t *testing.T, public, docs, repository, imprint, privacy string) {
 		env := map[string]string{
 			"WINDKRAFT_APP_MODE":           "site",
 			"WINDKRAFT_APP_PUBLIC_URL":     public,
 			"WINDKRAFT_APP_DOCS_URL":       docs,
 			"WINDKRAFT_APP_REPOSITORY_URL": repository,
 			"WINDKRAFT_APP_IMPRINT_URL":    imprint,
-			"WINDKRAFT_APP_WEBAPP_URL":     webapp,
+			"WINDKRAFT_APP_PRIVACY_URL":    privacy,
 		}
 		cfg, err := Load(func(name string) (string, bool) { v, ok := env[name]; return v, ok })
 		if err != nil {

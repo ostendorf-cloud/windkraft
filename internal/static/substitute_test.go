@@ -246,27 +246,25 @@ func TestAnElementStaysWhileOneOfItsSettingsIsSet(t *testing.T) {
 
 func TestALineWithAnEmptySettingIsRemoved(t *testing.T) {
 	t.Parallel()
-	robots := "User-agent: *\nAllow: /\nDisallow: " + static.ValueToken("webapp_path") + "\nSitemap: " + static.ValueToken("docs_sitemap") + "\nSitemap: " +
+	robots := "User-agent: *\nAllow: /\nSitemap: " + static.ValueToken("docs_sitemap") + "\nSitemap: " +
 		originToken + baseToken + "/sitemap.xml\n"
 	files := map[string]string{"index.html": "<!DOCTYPE html><html></html>", "robots.txt": robots}
 
 	one := newHandler(t, files, func(c *static.Config) {
 		c.Site, c.APIURL = true, ""
 		c.PublicURL, c.PublicOrigin = "https://example.com", "https://example.com"
-		c.WebAppURL = "https://example.com/app"
 		c.DocsURL = "https://example.com/docs"
 	})
 	got, _ := body(t, one, "/robots.txt")
-	want := "User-agent: *\nAllow: /\nDisallow: /app/\nSitemap: https://example.com/docs/sitemap_index.xml\nSitemap: https://example.com/sitemap.xml\n"
+	want := "User-agent: *\nAllow: /\nSitemap: https://example.com/docs/sitemap_index.xml\nSitemap: https://example.com/sitemap.xml\n"
 	if got != want {
 		t.Errorf("one host: robots.txt = %q, want %q", got, want)
 	}
 
-	// Other hosts: no line about a path of this host, no sitemap of another host.
+	// Other hosts: no sitemap of another host.
 	two := newHandler(t, files, func(c *static.Config) {
 		c.Site, c.APIURL = true, ""
 		c.PublicURL, c.PublicOrigin = "https://example.com", "https://example.com"
-		c.WebAppURL = "https://app.example.com"
 		c.DocsURL = "https://docs.example.com"
 	})
 	got, _ = body(t, two, "/robots.txt")

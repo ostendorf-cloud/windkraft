@@ -47,7 +47,6 @@ tests:
     asserts:
       - equal: { path: metadata.name, value: wk-windkraft-landing }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_PUBLIC_URL, value: "https://example.com" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_WEBAPP_URL, value: "https://example.com/app" } }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_DOCS_URL, value: "https://example.com/docs" } }
 
   # The tests compare the whole list of rules, so a second rule, a second path or a wrong backend fails them.

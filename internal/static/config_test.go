@@ -83,11 +83,10 @@ func TestLoad(t *testing.T) {
 			name: "a public URL with a path",
 			env: map[string]string{
 				"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_PUBLIC_URL": "HTTPS://Example.com/app/",
-				"WINDKRAFT_APP_WEBAPP_URL": "https://example.com/app",
 			},
 			want: static.Config{
 				ListenAddr: ":3000", MetricsAddr: ":9091", Dir: "/public", APIURL: "https://a.example.com", LogLevel: slog.LevelInfo,
-				PublicURL: "https://example.com/app", PublicOrigin: "https://example.com", BasePath: "/app", WebAppURL: "https://example.com/app",
+				PublicURL: "https://example.com/app", PublicOrigin: "https://example.com", BasePath: "/app",
 			},
 		},
 		{name: "a public URL with a dot segment", env: map[string]string{"WINDKRAFT_APP_API_URL": "https://a.example.com", "WINDKRAFT_APP_PUBLIC_URL": "https://example.com/a/../b"}, wantErr: "WINDKRAFT_APP_PUBLIC_URL"},

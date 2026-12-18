@@ -22,7 +22,6 @@ ENV WINDKRAFT_LANDING_URL=https://__wk_origin__.invalid/__wk_base__ \
     WINDKRAFT_REPOSITORY_URL=https://__wk_repository_url__.invalid \
     WINDKRAFT_IMPRINT_URL=https://__wk_imprint_url__.invalid \
     WINDKRAFT_PRIVACY_URL=https://__wk_privacy_url__.invalid \
-    WINDKRAFT_WEBAPP_PATH=https://__wk_webapp_path__.invalid \
     WINDKRAFT_DOCS_SITEMAP=https://__wk_docs_sitemap__.invalid \
     WINDKRAFT_LANDING_BASE=/__wk_base__ \
     NUXT_APP_BASE_URL=/__wk_base__/

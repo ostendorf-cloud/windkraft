@@ -8,6 +8,10 @@
 // folds a doubled base path into one.
 export const siteUrl = process.env.WINDKRAFT_DOCS_URL || 'https://docs.windkraft.dev'
 
+// The languages of the site. The first is the default language, which has no prefix in its address.
+// app.config.ts names the same two in duxt.locales.
+export const siteLocales = ['en-US', 'de-DE'] as const
+
 // The links to the imprint and the privacy policy. The image build sets placeholders. A build for
 // development has none, and the footer shows no link.
 export const legalUrls = {

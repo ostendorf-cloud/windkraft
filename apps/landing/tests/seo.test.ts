@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { rootPage } from '../shared/root-page'
-import { buildHead, robotsTxt, sitemapXml } from '../shared/seo'
+import { buildHead, robotsTxt, sitemapXml, structuredData } from '../shared/seo'
 import { readSettings } from '../shared/settings'
 
 const settings = readSettings({})
@@ -44,19 +44,69 @@ describe('buildHead', () => {
   })
 })
 
+describe('structured data', () => {
+  const image = { url: 'https://windkraft.dev/og/og-de-DE.png', width: 1200, height: 630, alt: 'Alt' }
+
+  it('is one data block with the site and the software, with absolute addresses', () => {
+    const { script } = buildHead({ ...input, image })
+    expect(script).toHaveLength(1)
+    expect(script[0]!.type).toBe('application/ld+json')
+    const data = JSON.parse(script[0]!.innerHTML)
+    expect(data['@context']).toBe('https://schema.org')
+    const [site, software] = data['@graph']
+    expect(site).toMatchObject({
+      '@type': 'WebSite',
+      url: 'https://windkraft.dev/de-DE',
+      inLanguage: 'de-DE',
+    })
+    expect(software).toMatchObject({
+      '@type': 'SoftwareApplication',
+      name: 'windkraft',
+      description: 'Beschreibung',
+      url: 'https://windkraft.dev/de-DE',
+      image: image.url,
+    })
+  })
+
+  it('has one identifier for each language, so two languages are no one entity with two addresses', () => {
+    const ids = (locale: string) =>
+      (JSON.parse(structuredData({ ...input, locale }))['@graph'] as { '@id': string; url: string }[]).map(
+        (item) => [item['@id'], item.url],
+      )
+    const [english, german] = [ids('en-US'), ids('de-DE')]
+    for (const [index, [id, url]] of english.entries()) {
+      expect(id).toContain(url)
+      expect(german[index]![0]).not.toBe(id)
+    }
+  })
+
+  it('names no organisation and no rating', () => {
+    expect(structuredData(input)).not.toMatch(/Organization|aggregateRating|review/)
+  })
+
+  it('follows the base path of the site', () => {
+    const below = readSettings({ WINDKRAFT_LANDING_URL: 'https://example.com/site' })
+    expect(structuredData({ ...input, settings: below })).toContain('"url":"https://example.com/site/de-DE"')
+  })
+
+  it('cannot end the script element', () => {
+    const text = structuredData({ ...input, description: 'a </script><b>' })
+    expect(text).not.toContain('<')
+    expect(JSON.parse(text)['@graph'][1].description).toBe('a </script><b>')
+  })
+})
+
 describe('robotsTxt and sitemapXml', () => {
   it('points robots.txt to the sitemap of the site', () => {
     expect(robotsTxt(settings)).toContain('Sitemap: https://windkraft.dev/sitemap.xml')
   })
 
-  it('disallows the web app and names the documentation sitemap only when they are set', () => {
+  it('disallows nothing, so the noindex of the app is seen, and names the documentation sitemap when set', () => {
     expect(robotsTxt(settings)).not.toContain('Disallow')
-    const shared = readSettings({
-      WINDKRAFT_WEBAPP_PATH: '/app/',
-      WINDKRAFT_DOCS_SITEMAP: 'https://windkraft.dev/docs/sitemap_index.xml',
-    })
+    expect(robotsTxt(settings)).not.toContain('docs')
+    const shared = readSettings({ WINDKRAFT_DOCS_SITEMAP: 'https://windkraft.dev/docs/sitemap_index.xml' })
     const text = robotsTxt(shared)
-    expect(text).toContain('Disallow: /app/\n')
+    expect(text).not.toContain('Disallow')
     expect(text).toContain('Sitemap: https://windkraft.dev/docs/sitemap_index.xml\n')
   })
 

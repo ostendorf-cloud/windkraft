@@ -1,8 +1,17 @@
 import { legalUrls, siteUrl } from './site'
 
+// The base path of the site, without a trailing slash. The theme writes the address of the logo as
+// it finds it, so the address carries the base path. The image build sets a placeholder for it,
+// which the file server replaces when it starts.
+const basePath = (process.env.NUXT_APP_BASE_URL ?? '').replace(/\/+$/, '')
+
 // The documentation site of windkraft. It extends the duxt layer and reads its pages from the
 // docs folder at the root of the repository.
 export default defineNuxtConfig({
+  appConfig: {
+    duxt: { logo: { src: `${basePath}/wordmark.svg`, srcDark: `${basePath}/wordmark-dark.svg` } },
+  },
+
   compatibilityDate: '2026-12-01',
   extends: ['@kirchdev/duxt', '@kirchdev/duxt-api-reference'],
   modules: ['@nuxt/eslint'],
@@ -16,6 +25,10 @@ export default defineNuxtConfig({
     host: '127.0.0.1',
     port: 3100,
   },
+
+  // The robots module answers /robots.txt at run time only. The image has no server, so the build
+  // writes the file. It names the sitemap of the site.
+  nitro: { prerender: { routes: ['/robots.txt'] } },
 
   // The public settings of the page. The legal links are placeholders in the image build, and the
   // file server writes the addresses into the HTML (see app/plugins/legal-links.ts).

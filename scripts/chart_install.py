@@ -68,7 +68,7 @@ class Step:
 # page carries the address of the layout.
 ADDRESSES = (
     ("landing", "/", "https://example.test/en-US"),
-    ("landing", "/robots.txt", "Disallow: /app/"),
+    ("landing", "/robots.txt", "Sitemap: https://example.test/docs/sitemap_index.xml"),
     ("app", "/app/", 'baseURL:"/app/"'),
     ("app", "/app/config.json", "https://example.test/api"),
     ("docs", "/docs/guides/run-a-runner", "https://example.test/docs/guides/run-a-runner"),

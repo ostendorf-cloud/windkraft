@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { buildHead } from '../../shared/seo'
-import { shotHeight, shotWidth, shotsFor } from '../../shared/shots'
+import { ogHeight, ogPath, ogWidth } from '../../shared/og'
 
 // The page is thin: it sets the head and lists the sections.
 const { t, locale } = useI18n()
@@ -14,9 +14,9 @@ useHead(() =>
     description: t('meta.description'),
     image: {
       // The site address holds the base path already.
-      url: `${settings.siteUrl}${shotsFor(locale.value).light.src}`,
-      width: shotWidth,
-      height: shotHeight,
+      url: `${settings.siteUrl}${ogPath(locale.value)}`,
+      width: ogWidth,
+      height: ogHeight,
       alt: t('hero.pictureAlt'),
     },
   }),

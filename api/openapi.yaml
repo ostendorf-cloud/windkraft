@@ -151,7 +151,14 @@ info:
     `watchRunTerminal`, `connectRunner` and `watchEvents` are a websocket, a
     websocket and an event stream. Server and client implement them by hand.
 servers:
+  - url: "{origin}/v1"
+    description: The API of an installation. Set the origin of the installation, with its path prefix when it has one.
+    variables:
+      origin:
+        default: https://api.windkraft.dev
+        description: The public address of the API without the trailing /v1, for example https://example.com/api.
   - url: /v1
+    description: The host that serves this document.
 tags:
   - name: auth
     description: Sign-in with GitHub and the session.

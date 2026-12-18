@@ -18,6 +18,10 @@ if (!appUrl) {
 
 const problems: string[] = []
 
+// The app may live below a path. The paths below are paths of the app.
+const base = new URL(appUrl).pathname.replace(/\/+$/, '')
+const at = (path: string) => new URL(base + path, appUrl).href
+
 const id = (n: number) => `0192f0a0-0000-7000-8000-${String(n).padStart(12, '0')}`
 const json = (body: unknown, status = 200) => ({
   status,
@@ -143,7 +147,7 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
     socket.send(JSON.stringify({ type: 'end' }))
   })
 
-  await page.goto(new URL('/en-US/tasks', appUrl).href, { waitUntil: 'networkidle' })
+  await page.goto(at('/en-US/tasks'), { waitUntil: 'networkidle' })
   const check = async (label: string, probe: () => Promise<unknown>) => {
     try {
       await probe()
@@ -180,7 +184,7 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
   await check('the terminal of a finished run', async () => {
     run.state = 'succeeded'
     session.ended = true
-    await page.goto(new URL(`/en-US/sessions/${session.id}`, appUrl).href, { waitUntil: 'networkidle' })
+    await page.goto(at(`/en-US/sessions/${session.id}`), { waitUntil: 'networkidle' })
     await page
       .getByRole('region', { name: /Terminal output/ })
       .getByText('green')
@@ -189,7 +193,7 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
   await check('the terminal of a live run', async () => {
     run.state = 'running'
     session.ended = false
-    await page.goto(new URL(`/en-US/sessions/${session.id}`, appUrl).href, { waitUntil: 'networkidle' })
+    await page.goto(at(`/en-US/sessions/${session.id}`), { waitUntil: 'networkidle' })
     await page
       .getByRole('region', { name: /Terminal output/ })
       .getByText('green')
@@ -198,11 +202,11 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
   })
   // The service worker of web push is allowed by the policy.
   await check('the service worker', async () => {
-    const scope = await page.evaluate(async () => {
-      const registration = await navigator.serviceWorker.register('/sw.js')
+    const scope = await page.evaluate(async (worker) => {
+      const registration = await navigator.serviceWorker.register(worker)
       await navigator.serviceWorker.ready
       return registration.scope
-    })
+    }, `${base}/sw.js`)
     if (!scope) throw new Error('no scope')
   })
 }
@@ -210,7 +214,7 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
 const browser = await chromium.launch()
 try {
   const page = await browser.newPage()
-  const config = await (await page.request.get(new URL('/config.json', appUrl).href)).json()
+  const config = await (await page.request.get(at('/config.json'))).json()
   const apiOrigin = new URL(config.api_url).origin
 
   await page.addInitScript(() => {
@@ -227,8 +231,17 @@ try {
   })
   page.on('pageerror', (error) => problems.push(`page error: ${error.message}`))
 
-  const response = await page.goto(new URL('/en-US/login', appUrl).href, { waitUntil: 'networkidle' })
+  const response = await page.goto(at('/en-US/login'), { waitUntil: 'networkidle' })
   if (response?.status() !== 200) problems.push(`/en-US/login answered ${response?.status()}`)
+  // No search engine may index the app: a header and a meta tag say noindex. robots.txt lets crawlers
+  // in, because a crawler that obeys Disallow never reads noindex.
+  if (response?.headers()['x-robots-tag'] !== 'noindex, nofollow')
+    problems.push('X-Robots-Tag is not noindex')
+  const robotsMeta = await page.locator('meta[name="robots"]').getAttribute('content')
+  if (!robotsMeta?.includes('noindex')) problems.push('the page has no robots meta tag with noindex')
+  const robots = await page.request.get(at('/robots.txt'))
+  if ((await robots.text()).includes('Disallow: /'))
+    problems.push('robots.txt disallows the app, which hides noindex')
   const header = response?.headers()['content-security-policy'] ?? ''
   if (!header.includes("script-src 'self' 'sha256-")) problems.push('the policy has no script hashes')
 

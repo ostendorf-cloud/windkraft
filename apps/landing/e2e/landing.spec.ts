@@ -63,8 +63,24 @@ for (const { locale, heading } of pages) {
       await expect(page.locator('link[rel="alternate"][hreflang]')).toHaveCount(3)
       await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
         'content',
-        /^https:\/\/windkraft\.dev\/screenshots\/.*\.webp$/,
+        `https://windkraft.dev/og/og-${locale}.png`,
       )
+      await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute('content', '1200')
+      await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute('content', '630')
+      await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute(
+        'content',
+        'summary_large_image',
+      )
+      // The structured data names the site and the software.
+      const data = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent()) ?? '')
+      expect(data['@graph'].map((item: { '@type': string }) => item['@type'])).toEqual([
+        'WebSite',
+        'SoftwareApplication',
+      ])
+      // The picture is a file of the site.
+      const picture = await page.request.get(`/og/og-${locale}.png`)
+      expect(picture.status()).toBe(200)
+      expect(picture.headers()['content-type']).toBe('image/png')
       // The text is in the HTML of the build, not made by a script.
       const html = await (await page.request.get(`/${locale}`)).text()
       expect(html).toContain(heading)

@@ -75,7 +75,8 @@ func Handler(app *App, cfg Config, logger *slog.Logger, metrics *Metrics) http.H
 		app.ServeHTTP(w, r)
 	})
 	h = methodMiddleware(h)
-	h = securityHeaders(h, app.BaseCSP(), cfg.BehindTLSProxy)
+	// The web app is behind a sign-in: no search engine indexes any answer of it. A site is public.
+	h = securityHeaders(h, app.BaseCSP(), cfg.BehindTLSProxy, !cfg.Site)
 	return observe(h, logger, metrics)
 }
 
@@ -93,9 +94,12 @@ func methodMiddleware(next http.Handler) http.Handler {
 
 // securityHeaders sets the headers of every answer. A document overrides the
 // policy with its own, which holds the hashes of its inline code.
-func securityHeaders(next http.Handler, csp string, behindTLSProxy bool) http.Handler {
+func securityHeaders(next http.Handler, csp string, behindTLSProxy, noindex bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
+		if noindex {
+			h.Set("X-Robots-Tag", "noindex, nofollow")
+		}
 		h.Set("Content-Security-Policy", csp)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")

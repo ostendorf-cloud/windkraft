@@ -9,7 +9,6 @@ describe('readSettings', () => {
       repositoryUrl: 'https://github.com/ostendorf-cloud/windkraft',
       imprintUrl: '',
       privacyUrl: '',
-      webappPath: '',
       docsSitemap: '',
       basePath: '',
     })

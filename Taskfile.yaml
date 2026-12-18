@@ -47,6 +47,7 @@ tasks:
       - check:landing-lint
       - check:landing-test
       - check:landing-typecheck
+      - check:seo
       - check:web-build
       - check:web-e2e
       - check:web-format
@@ -181,6 +182,21 @@ tasks:
     desc: Unit tests of the Python scripts
     cmds:
       - python -m unittest discover -s tests -p "test_*.py"
+
+  check:seo:
+    desc: Search engine data of the three sites, built as the images build them, in both layouts (every site at its own host, and one host with paths). Every indexable page has one h1, a unique title, a description, one absolute canonical link, alternate links for every language and x-default, Open Graph data and valid structured data, all below the base path. The sitemaps list exactly the indexable pages, every listed address answers 200, robots.txt names the sitemap. Every page of the web app says noindex. The three sites then load in Chromium under their content security policy. Uses free ports
+    deps: [build:seo-sites, install:web-browsers]
+    cmds:
+      - python scripts/seo_pages.py pages
+      - python scripts/seo_pages.py sitemap
+      - python scripts/seo_browser.py
+
+  build:seo-sites:
+    desc: Builds the three sites with the placeholders of the images into .task/seo-sites, for the search engine checks
+    run: once
+    deps: [install:web]
+    cmds:
+      - python scripts/seo_sites.py build
 
   fmt:
     desc: Format the Go code, the Python scripts and the web workspace
@@ -466,6 +482,12 @@ tasks:
     deps: [build:web, install:web-browsers]
     cmds:
       - pnpm --filter @windkraft/landing exec node scripts/screenshots.ts
+
+  landing:og-images:
+    desc: Cut the pictures for link previews (1200 by 630 pixels, one for each language) from the hero screenshots into apps/landing/public/og
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @windkraft/landing exec node scripts/og-image.ts
 
   build:web:
     desc: Build the web app as static files in apps/app/.output/public
