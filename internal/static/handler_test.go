@@ -290,6 +290,22 @@ func TestConfigJSONIsGenerated(t *testing.T) {
 	}
 }
 
+func TestTheAppIsNotIndexedAndASiteIs(t *testing.T) {
+	t.Parallel()
+	app := newHandler(t, sampleFiles(), nil)
+	for _, target := range []string{"/en-US/login", "/_nuxt/entry.js", "/config.json", "/nope.js", "/healthz"} {
+		if got := do(t, app, http.MethodGet, target, nil).Header().Get("X-Robots-Tag"); got != "noindex, nofollow" {
+			t.Errorf("app %s: X-Robots-Tag = %q", target, got)
+		}
+	}
+	site := newSite(t)
+	for _, target := range []string{"/", "/nope"} {
+		if got := do(t, site, http.MethodGet, target, nil).Header().Get("X-Robots-Tag"); got != "" {
+			t.Errorf("site %s: X-Robots-Tag = %q, want none", target, got)
+		}
+	}
+}
+
 func TestSecurityHeaders(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

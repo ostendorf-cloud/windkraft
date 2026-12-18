@@ -27,7 +27,12 @@ export default defineNuxtConfig({
   app: {
     head: {
       htmlAttrs: { lang: 'en-US' },
-      meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1' }],
+      meta: [
+        { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+        // The app is behind a sign-in. Every page tells search engines to leave it out. The file
+        // server sends the same as a header, and robots.txt disallows everything.
+        { name: 'robots', content: 'noindex, nofollow' },
+      ],
     },
   },
 
