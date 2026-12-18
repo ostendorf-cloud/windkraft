@@ -13,6 +13,8 @@ const legal = computed(() =>
     { href: links.value.privacy, label: t('footer.privacy') },
   ].filter((item): item is { href: string; label: string } => item.href !== null),
 )
+// The nav stays while one of its links is set. The file server reads this attribute.
+const legalSettings = computed(() => legal.value.map((item) => item.href).join(' '))
 </script>
 
 <template>
@@ -28,23 +30,23 @@ const legal = computed(() =>
       <div class="flex flex-col gap-3 sm:items-end">
         <nav :aria-label="t('footer.label')">
           <ul class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-            <li>
+            <li v-if="links.docs" :data-wk-any="links.docs">
               <a :class="linkClass" :href="links.docs">{{ t('footer.docs') }}</a>
             </li>
-            <li>
+            <li v-if="links.security" :data-wk-any="links.security">
               <a :class="linkClass" :href="links.security">{{ t('footer.security') }}</a>
             </li>
-            <li>
+            <li v-if="links.repository" :data-wk-any="links.repository">
               <a :class="linkClass" :href="links.repository">{{ t('footer.github') }}</a>
             </li>
-            <li>
+            <li v-if="links.licence" :data-wk-any="links.licence">
               <a :class="linkClass" :href="links.licence">{{ t('footer.licenceLink') }}</a>
             </li>
           </ul>
         </nav>
-        <nav v-if="legal.length > 0" :aria-label="t('footer.legalLabel')">
+        <nav v-if="legal.length > 0" :data-wk-any="legalSettings" :aria-label="t('footer.legalLabel')">
           <ul class="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
-            <li v-for="item in legal" :key="item.href">
+            <li v-for="item in legal" :key="item.href" :data-wk-any="item.href">
               <a :class="linkClass" :href="item.href" target="_blank" rel="noopener noreferrer"
                 >{{ item.label }}<span class="sr-only"> {{ t('footer.newTab') }}</span></a
               >

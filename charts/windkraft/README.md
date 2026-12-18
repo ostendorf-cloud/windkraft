@@ -6,6 +6,24 @@ The windkraft API server and web app. PostgreSQL is not part of the chart.
 
 How to install it: [Install with Helm](https://github.com/ostendorf-cloud/windkraft/blob/main/docs/02.guides/2.install-with-helm.md).
 
+## Hosts and paths
+
+Every component has `ingressHost` and `ingressPath`. The chart derives the public address of each component from them (`https://` plus host plus path) and gives it to the image as `WINDKRAFT_APP_PUBLIC_URL`. Both layouts work with the same images:
+
+| Layout | Values |
+|---|---|
+| One host per component | `ingressHost` of each component, no `ingressPath`. |
+| One host with paths | The same `ingressHost` everywhere. `app.ingressPath: /app`, `docs.ingressPath: /docs`, `api.ingressPath: /api`. The landing page has no path: its `robots.txt` counts only at the root of a host. |
+
+The chart creates an Ingress with `ingressEnabled` and a Gateway API HTTPRoute with `httpRouteEnabled`. Both are off by default.
+
+The app, the documentation and the landing page serve themselves below their path, so their routes keep the path. The server answers only `/v1`, so the route of the API removes its prefix:
+
+- The HTTPRoute of the chart has a `URLRewrite` filter with `ReplacePrefixMatch: /`.
+- An Ingress needs the rewrite of its controller, set in `api.ingressAnnotations`. The chart does not hide the differences. For ingress-nginx set `api.ingressRulePath: /api(/|$)(.*)` and the annotations `nginx.ingress.kubernetes.io/use-regex: "true"` and `nginx.ingress.kubernetes.io/rewrite-target: /$2`. For Traefik create a `StripPrefix` middleware and name it in `traefik.ingress.kubernetes.io/router.middlewares`.
+
+The sign-in cookie belongs to the API and has the path `/`, so the app and the API work on one host. The app tells the API its path as `WINDKRAFT_WEB_PATH`, so the redirects after the sign-in land in the app.
+
 ## Source Code
 
 * <https://github.com/ostendorf-cloud/windkraft>
@@ -36,7 +54,10 @@ Kubernetes: `>=1.30.0-0`
 | api.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the API image. |
 | api.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-api"` | Repository of the API image. |
 | api.imageTag | string | `""` | Tag of the API image. Empty means the `appVersion` of the chart. |
+| api.ingressAnnotations | object | `{}` | More annotations of the API Ingress, added to the ones of `ingressAnnotations` (for example the path rewrite of the controller). |
 | api.ingressHost | string | `""` | Host of the API Ingress and HTTPRoute. Empty creates none. |
+| api.ingressPath | string | `""` | Path prefix of the API on its host, for example `/api`. Empty means the root. The server always speaks `/v1`: the HTTPRoute removes the prefix with a `URLRewrite` filter, and an Ingress needs the rewrite annotation of its controller in `ingressAnnotations` (see the README). |
+| api.ingressRulePath | string | `""` | The path of the API Ingress rule when it differs from the prefix. ingress-nginx removes a prefix with a regular expression, for example `/api(/|$)(.*)`. The rule then has the path type `ImplementationSpecific`. Empty uses `ingressPath` with the path type `Prefix`. |
 | api.ingressTlsSecret | string | `""` | Name of the TLS Secret of the API host. Empty adds no TLS block. |
 | api.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_LOG_LEVEL`). |
 | api.migrationDeadlineSeconds | int | `240` |  |
@@ -70,7 +91,9 @@ Kubernetes: `>=1.30.0-0`
 | app.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the app image. |
 | app.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-app"` | Repository of the app image. |
 | app.imageTag | string | `""` | Tag of the app image. Empty means the `appVersion` of the chart. |
+| app.ingressAnnotations | object | `{}` | More annotations of the app Ingress, added to the ones of `ingressAnnotations`. |
 | app.ingressHost | string | `""` | Host of the app Ingress and HTTPRoute. Empty creates none. It must share the registrable domain of the API host. |
+| app.ingressPath | string | `""` | Path prefix of the app on its host, for example `/app`. Empty means the root. The app serves itself below this path, so no rewrite is needed. |
 | app.ingressTlsSecret | string | `""` | Name of the TLS Secret of the app host. Empty adds no TLS block. |
 | app.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`). |
 | app.nodeSelector | object | `{}` | Node selector of the app pods. |
@@ -95,7 +118,9 @@ Kubernetes: `>=1.30.0-0`
 | docs.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the docs image. |
 | docs.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-docs"` | Repository of the docs image. |
 | docs.imageTag | string | `""` | Tag of the docs image. Empty means the `appVersion` of the chart. |
+| docs.ingressAnnotations | object | `{}` | More annotations of the docs Ingress, added to the ones of `ingressAnnotations`. |
 | docs.ingressHost | string | `""` | Host of the docs Ingress and HTTPRoute, for example `docs.example.com`. Empty creates none. |
+| docs.ingressPath | string | `""` | Path prefix of the documentation on its host, for example `/docs`. Empty means the root. The site serves itself below this path, so no rewrite is needed. |
 | docs.ingressTlsSecret | string | `""` | Name of the TLS Secret of the docs host. Empty adds no TLS block. |
 | docs.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`). |
 | docs.nodeSelector | object | `{}` | Node selector of the docs pods. |
@@ -128,7 +153,9 @@ Kubernetes: `>=1.30.0-0`
 | landing.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the landing image. |
 | landing.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-landing"` | Repository of the landing image. |
 | landing.imageTag | string | `""` | Tag of the landing image. Empty means the `appVersion` of the chart. |
+| landing.ingressAnnotations | object | `{}` | More annotations of the landing Ingress, added to the ones of `ingressAnnotations`. |
 | landing.ingressHost | string | `""` | Host of the landing Ingress and HTTPRoute, for example `windkraft.example.com`. Empty creates none. |
+| landing.ingressPath | string | `""` | Path prefix of the landing page on its host. Empty means the root, which is what a landing page needs: its `robots.txt` only counts at the root of a host. |
 | landing.ingressTlsSecret | string | `""` | Name of the TLS Secret of the landing host. Empty adds no TLS block. |
 | landing.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`). |
 | landing.nodeSelector | object | `{}` | Node selector of the landing pods. |

@@ -14,7 +14,7 @@ export default defineNuxtPlugin({
   async setup(nuxtApp) {
     let settings: RuntimeSettings
     try {
-      settings = await loadSettings()
+      settings = await loadSettings(fetch, useRuntimeConfig().app.baseURL)
     } catch (error) {
       throw createError({
         fatal: true,

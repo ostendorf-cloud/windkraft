@@ -60,13 +60,52 @@ app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 {{- end -}}
 {{- end }}
 
-{{/* The public URL of the API. */}}
+{{/* The path prefix of a component without a trailing slash: empty for the root. Argument: the value of ingressPath. */}}
+{{- define "windkraft.path" -}}
+{{- trimSuffix "/" (default "" .) -}}
+{{- end }}
+
+{{/* The path of an Ingress or HTTPRoute rule: `/` for the root. Argument: the value of ingressPath. */}}
+{{- define "windkraft.rulePath" -}}
+{{- default "/" (include "windkraft.path" .) -}}
+{{- end }}
+
+{{/* The public address of a component: https, its host and its path. Empty without a host. Argument: the block of values of the component. */}}
+{{- define "windkraft.componentUrl" -}}
+{{- if .ingressHost -}}
+{{- printf "https://%s%s" .ingressHost (include "windkraft.path" .ingressPath) -}}
+{{- end -}}
+{{- end }}
+
+{{/* The annotations of the Ingress of a component: the shared ones and then the ones of the component. Argument: dict "root" . "values" the block of the component. */}}
+{{- define "windkraft.ingressAnnotations" -}}
+{{- $all := merge (deepCopy (default (dict) .values.ingressAnnotations)) (deepCopy (default (dict) .root.Values.ingressAnnotations)) -}}
+{{- with $all }}
+annotations:
+  {{- toYaml . | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{/* The public URL of the API, with its path prefix when it has one. */}}
 {{- define "windkraft.publicApiUrl" -}}
 {{- if .Values.api.publicUrl -}}
 {{- .Values.api.publicUrl -}}
 {{- else -}}
-{{- printf "https://%s" (required "set api.publicUrl or api.ingressHost" .Values.api.ingressHost) -}}
+{{- required "set api.publicUrl or api.ingressHost" (include "windkraft.componentUrl" .Values.api) -}}
 {{- end -}}
+{{- end }}
+
+{{/* The public URL of the app, for the settings of the sites. Empty without a host. */}}
+{{- define "windkraft.appUrl" -}}
+{{- include "windkraft.componentUrl" .Values.app -}}
+{{- end }}
+
+{{/* The environment variable with the public address of a component, which the file server needs. Argument: the block of values. Nothing without a host. */}}
+{{- define "windkraft.publicUrlEnv" -}}
+{{- with include "windkraft.componentUrl" . }}
+- name: WINDKRAFT_APP_PUBLIC_URL
+  value: {{ . | quote }}
+{{- end }}
 {{- end }}
 
 {{/* The allowed origins, comma separated. */}}

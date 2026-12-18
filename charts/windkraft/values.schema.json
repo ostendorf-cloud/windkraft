@@ -167,6 +167,16 @@
         "ingressHost": {
           "type": "string"
         },
+        "ingressRulePath": {
+          "type": "string"
+        },
+        "ingressPath": {
+          "type": "string",
+          "pattern": "^(/[A-Za-z0-9][A-Za-z0-9._~-]*)*/?$"
+        },
+        "ingressAnnotations": {
+          "type": "object"
+        },
         "ingressTlsSecret": {
           "type": "string"
         },
@@ -284,6 +294,13 @@
         },
         "ingressHost": {
           "type": "string"
+        },
+        "ingressPath": {
+          "type": "string",
+          "pattern": "^(/[A-Za-z0-9][A-Za-z0-9._~-]*)*/?$"
+        },
+        "ingressAnnotations": {
+          "type": "object"
         },
         "ingressTlsSecret": {
           "type": "string"
@@ -453,6 +470,13 @@
         "ingressHost": {
           "type": "string"
         },
+        "ingressPath": {
+          "type": "string",
+          "pattern": "^(/[A-Za-z0-9][A-Za-z0-9._~-]*)*/?$"
+        },
+        "ingressAnnotations": {
+          "type": "object"
+        },
         "ingressTlsSecret": {
           "type": "string"
         },
@@ -575,6 +599,13 @@
         },
         "ingressHost": {
           "type": "string"
+        },
+        "ingressPath": {
+          "type": "string",
+          "pattern": "^(/[A-Za-z0-9][A-Za-z0-9._~-]*)*/?$"
+        },
+        "ingressAnnotations": {
+          "type": "object"
         },
         "ingressTlsSecret": {
           "type": "string"

@@ -13,10 +13,10 @@ const links = useSiteLinks()
         {{ t('hero.lead') }}
       </p>
       <div class="mt-10 flex flex-wrap items-center justify-center gap-3">
-        <UiButton as-child size="lg">
+        <UiButton v-if="links.start" as-child size="lg">
           <a :href="links.start">{{ t('hero.start') }}<ArrowRight aria-hidden="true" /></a>
         </UiButton>
-        <UiButton as-child size="lg" variant="outline">
+        <UiButton v-if="links.repository" as-child size="lg" variant="outline">
           <a :href="links.repository"><Code aria-hidden="true" />{{ t('hero.source') }}</a>
         </UiButton>
       </div>

@@ -41,6 +41,10 @@ type Auth struct {
 	AllowedGitHubIDs []int64
 	// PublicURL is the public base URL of the API without a trailing slash.
 	PublicURL string
+	// WebPath is the path prefix of the web app when it lives below a path of
+	// its host, such as /app. Empty means the root. The redirects after the
+	// sign-in go to the first allowed origin plus this path.
+	WebPath string
 	// SessionLifetime is the absolute lifetime of a session.
 	SessionLifetime time.Duration
 	// SessionIdleTimeout ends a session that was not used for this long.
@@ -135,6 +139,14 @@ func loadAuth(r *reader) Auth {
 			r.fail("PUBLIC_API_URL", err)
 		}
 		a.PublicURL = pub
+	}
+
+	if raw := r.value("WEB_PATH", ""); raw != "" {
+		if !webPathPattern.MatchString(raw) {
+			r.fail("WEB_PATH", errors.New("must be empty or a path like /app, without a trailing slash"))
+		} else {
+			a.WebPath = raw
+		}
 	}
 
 	a.SessionLifetime = r.duration("SESSION_LIFETIME", DefaultSessionLifetime)
@@ -244,6 +256,9 @@ func localHost(host string) bool {
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
 }
+
+// webPathPattern matches a path prefix of plain segments: /app, /apps/windkraft.
+var webPathPattern = regexp.MustCompile(`^(/[A-Za-z0-9][A-Za-z0-9._~-]*)+$`)
 
 // singleLabel matches a host name without dots that starts with a letter, so
 // an all-digit host, which a resolver may read as an address, does not pass.

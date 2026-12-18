@@ -28,6 +28,9 @@ class Recorder:
 
     def capture(self, command: Sequence[str]) -> tuple[int, str]:
         self.commands.append(list(command))
+        if "--raw" in command:
+            # An answer that holds the text every address is checked for.
+            return 0, " ".join(text for _, _, text in chart_install.ADDRESSES)
         return 0, self.phase
 
     def verbs(self) -> list[str]:
@@ -92,6 +95,33 @@ class RunInstallTest(unittest.TestCase):
         flat = [" ".join(c) for c in run.commands]
         self.assertFalse(any(c.startswith("helm test") for c in flat))
         self.assertTrue(any("describe pods" in c for c in flat))
+        self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
+
+
+class AddressesTest(unittest.TestCase):
+    def test_installs_one_host_with_paths(self) -> None:
+        joined = " ".join(chart_install.install_arguments())
+        for part in ("api.ingressPath=/api", "app.ingressPath=/app", "docs.ingressPath=/docs"):
+            self.assertIn(part, joined)
+        self.assertNotIn("api.publicUrl", joined)
+
+    def test_loads_every_address_through_its_service(self) -> None:
+        run = Recorder()
+        chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture)
+        flat = [" ".join(c) for c in run.commands]
+        loads = [c for c in flat if "get --raw" in c]
+        self.assertEqual(len(loads), len(chart_install.ADDRESSES))
+        for component in ("landing", "app", "docs", "api"):
+            self.assertTrue(any(f"services/windkraft-{component}:http/proxy" in c for c in loads))
+
+    def test_a_page_without_the_address_fails_the_check(self) -> None:
+        class Silent(Recorder):
+            def capture(self, command: Sequence[str]) -> tuple[int, str]:
+                self.commands.append(list(command))
+                return 0, "" if "--raw" in command else self.phase
+
+        run = Silent()
+        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture), 1)
         self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
 
 

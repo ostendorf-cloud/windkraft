@@ -17,7 +17,16 @@ spec:
     - matches:
         - path:
             type: PathPrefix
-            value: /
+            value: {{ include "windkraft.rulePath" .Values.api.ingressPath }}
+      {{- if include "windkraft.path" .Values.api.ingressPath }}
+      {{- /* The server speaks /v1 only. The route removes the prefix of the host path. */}}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplacePrefixMatch
+              replacePrefixMatch: /
+      {{- end }}
       backendRefs:
         - name: {{ include "windkraft.componentName" $ctx }}
           port: 8080

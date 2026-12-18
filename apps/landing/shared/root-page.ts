@@ -21,7 +21,7 @@ export function rootPage(settings: Settings): string {
   const links = languages
     .map(
       (language) =>
-        `        <li><a href="/${language.code}" lang="${language.code}">${language.name}</a></li>`,
+        `        <li><a href="${settings.basePath}/${language.code}" lang="${language.code}">${language.name}</a></li>`,
     )
     .join('\n')
   return `<!doctype html>
@@ -31,10 +31,10 @@ export function rootPage(settings: Settings): string {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>windkraft</title>
     <meta name="robots" content="noindex, follow">
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <link rel="stylesheet" href="/root.css">
+    <link rel="icon" type="image/svg+xml" href="${settings.basePath}/favicon.svg">
+    <link rel="stylesheet" href="${settings.basePath}/root.css">
 ${alternates}
-    <script src="/choose-language.js"></script>
+    <script src="${settings.basePath}/choose-language.js"></script>
   </head>
   <body>
     <main>

@@ -8,7 +8,7 @@ import { isForeign, readStored, writeStored } from './push'
 /** The subscription of the browser, or `null`. */
 export async function browserSubscription(): Promise<PushSubscription | null> {
   try {
-    const registration = await navigator.serviceWorker.getRegistration('/sw.js')
+    const registration = await navigator.serviceWorker.getRegistration(useRuntimeConfig().app.baseURL)
     return (await registration?.pushManager.getSubscription()) ?? null
   } catch {
     return null

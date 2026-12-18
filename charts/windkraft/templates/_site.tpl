@@ -61,10 +61,17 @@ spec:
               value: ":3000"
             - name: WINDKRAFT_APP_METRICS_LISTEN_ADDR
               value: ":9091"
+            {{- with include "windkraft.publicUrlEnv" $values }}
+            {{- . | nindent 12 }}
+            {{- end }}
             {{- with include "windkraft.legalEnv" .root }}
             {{- . | nindent 12 }}
             {{- end }}
             {{- if eq .component "landing" }}
+            {{- with include "windkraft.appUrl" .root }}
+            - name: WINDKRAFT_APP_WEBAPP_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- with default (include "windkraft.docsUrl" .root) $values.docsUrl }}
             - name: WINDKRAFT_APP_DOCS_URL
               value: {{ . | quote }}
@@ -191,9 +198,8 @@ metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
-  {{- with .root.Values.ingressAnnotations }}
-  annotations:
-    {{- toYaml . | nindent 4 }}
+  {{- with include "windkraft.ingressAnnotations" (dict "root" .root "values" .values) }}
+  {{- . | nindent 2 }}
   {{- end }}
 spec:
   {{- with .root.Values.ingressClassName }}
@@ -209,7 +215,7 @@ spec:
     - host: {{ .values.ingressHost | quote }}
       http:
         paths:
-          - path: /
+          - path: {{ include "windkraft.rulePath" .values.ingressPath }}
             pathType: Prefix
             backend:
               service:
@@ -240,7 +246,7 @@ spec:
     - matches:
         - path:
             type: PathPrefix
-            value: /
+            value: {{ include "windkraft.rulePath" .values.ingressPath }}
       backendRefs:
         - name: {{ include "windkraft.componentName" $ctx }}
           port: 3000
@@ -347,7 +353,7 @@ spec:
 {{- define "windkraft.docsUrl" -}}
 {{- if .Values.app.docsUrl -}}
 {{- .Values.app.docsUrl -}}
-{{- else if and .Values.docs.enabled .Values.docs.ingressHost -}}
-{{- printf "https://%s" .Values.docs.ingressHost -}}
+{{- else if .Values.docs.enabled -}}
+{{- include "windkraft.componentUrl" .Values.docs -}}
 {{- end -}}
 {{- end }}

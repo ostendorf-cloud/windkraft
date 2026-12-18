@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { buildHead } from '../../shared/seo'
-import { shotHeight, shotWidth } from '../../shared/shots'
+import { shotHeight, shotWidth, shotsFor } from '../../shared/shots'
 
 // The page is thin: it sets the head and lists the sections.
 const { t, locale } = useI18n()
 const settings = useSiteSettings()
-const shots = useShots()
 
 useHead(() =>
   buildHead({
@@ -14,7 +13,8 @@ useHead(() =>
     title: t('meta.title'),
     description: t('meta.description'),
     image: {
-      url: `${settings.siteUrl}${shots.value.light.src}`,
+      // The site address holds the base path already.
+      url: `${settings.siteUrl}${shotsFor(locale.value).light.src}`,
       width: shotWidth,
       height: shotHeight,
       alt: t('hero.pictureAlt'),

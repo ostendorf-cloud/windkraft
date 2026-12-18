@@ -20,19 +20,19 @@ function fill(text, values) {
  * The notification for a payload of the API (`PushPayload`): the title says what is wanted, the body is
  * the title of the task. `texts` maps a locale to `{ reasons: { <reason>: <text> } }`.
  */
-function buildNotification(payload, texts) {
-  if (!payload || !payload.task_id) return fallbackNotification(payload)
+function buildNotification(payload, texts, base = '/') {
+  if (!payload || !payload.task_id) return fallbackNotification(payload, base)
   const locale = pickLocale(payload.locale, texts || {})
   const reasons = (texts && texts[locale] && texts[locale].reasons) || {}
   const text = reasons[payload.reason] || reasons.fallback || ''
-  if (!text) return fallbackNotification(payload)
+  if (!text) return fallbackNotification(payload, base)
   return {
     title: fill(text, { number: payload.task_number }),
     options: {
       body: String(payload.title || ''),
       // One notification per task: a newer one replaces an older one.
       tag: 'task-' + payload.task_id,
-      data: { url: '/' + locale + '/tasks/' + payload.task_id },
+      data: { url: base + locale + '/tasks/' + payload.task_id },
       lang: locale,
     },
   }
@@ -42,7 +42,7 @@ function buildNotification(payload, texts) {
  * A notification without the texts: a push must always show something. The title of the payload is the
  * best text there is, and the page of the app is where a click goes.
  */
-function fallbackNotification(payload) {
+function fallbackNotification(payload, base = '/') {
   const title = payload && payload.title ? String(payload.title) : 'windkraft'
   const known = payload && payload.task_id
   const locale = payload && payload.locale ? String(payload.locale) : 'en-US'
@@ -50,7 +50,7 @@ function fallbackNotification(payload) {
     title,
     options: {
       tag: known ? 'task-' + payload.task_id : 'windkraft',
-      data: { url: known ? '/' + locale + '/tasks/' + payload.task_id : '/' },
+      data: { url: known ? base + locale + '/tasks/' + payload.task_id : base },
       lang: locale,
     },
   }
@@ -75,10 +75,13 @@ if (
   typeof window === 'undefined'
 ) {
   let texts = null
+  // The worker sits at the root of the app, so its scope is the base path of the app, with a
+  // trailing slash. The files and the pages of the app are below it.
+  const base = new URL(self.registration.scope).pathname
   // A load that failed is not kept, so the next push tries again.
   const loadTexts = () => {
     if (!texts) {
-      texts = fetch('/push-texts.json', { cache: 'no-cache' })
+      texts = fetch(base + 'push-texts.json', { cache: 'no-cache' })
         .then((response) => {
           if (!response.ok) throw new Error('push-texts.json answered ' + response.status)
           return response.json()
@@ -104,13 +107,13 @@ if (
     const show = (note) => self.registration.showNotification(note.title, note.options)
     // Without a task there is nothing to translate, and a failed load of the texts must not hide the push.
     if (!payload || !payload.task_id) {
-      event.waitUntil(show(fallbackNotification(payload)))
+      event.waitUntil(show(fallbackNotification(payload, base)))
       return
     }
     event.waitUntil(
       loadTexts()
-        .then((all) => buildNotification(payload, all))
-        .catch(() => fallbackNotification(payload))
+        .then((all) => buildNotification(payload, all, base))
+        .catch(() => fallbackNotification(payload, base))
         .then(show),
     )
   })

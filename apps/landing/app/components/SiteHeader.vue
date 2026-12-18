@@ -23,12 +23,12 @@ const links = useSiteLinks()
         {{ t('app.name') }}
       </NuxtLink>
       <nav :aria-label="t('nav.label')" class="ml-auto flex items-center gap-1">
-        <UiButton as-child variant="ghost" size="sm">
+        <UiButton v-if="links.docs" as-child variant="ghost" size="sm">
           <a :href="links.docs"><BookOpenText aria-hidden="true" />{{ t('nav.docs') }}</a>
         </UiButton>
         <LanguageMenu />
         <ThemeMenu />
-        <UiButton as-child variant="ghost" size="icon">
+        <UiButton v-if="links.repository" as-child variant="ghost" size="icon">
           <a :href="links.repository" :aria-label="t('nav.repository')" :title="t('nav.repository')">
             <Code aria-hidden="true" />
           </a>

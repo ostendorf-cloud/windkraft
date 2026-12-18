@@ -14,15 +14,18 @@ COPY packages/api-client/package.json packages/api-client/package.json
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter @windkraft/landing...
 
 COPY apps/landing ./apps/landing
-# The addresses on the page are build-time settings: the public address of the site, and where the
-# links to the documentation and the source point. The defaults are the public ones.
-# Canonical links, hreflang, the sitemap and robots.txt carry the address of the site.
-ARG LANDING_URL=https://windkraft.dev
-ARG DOCS_URL=https://docs.windkraft.dev
-ARG REPOSITORY_URL=https://github.com/ostendorf-cloud/windkraft
-ENV WINDKRAFT_LANDING_URL=${LANDING_URL} \
-    WINDKRAFT_DOCS_URL=${DOCS_URL} \
-    WINDKRAFT_REPOSITORY_URL=${REPOSITORY_URL}
+# The site is built once. Every address and the base path are placeholders of the file server,
+# which writes the real values into the files when the container starts (WINDKRAFT_APP_PUBLIC_URL
+# and the others). The placeholders are the ones of internal/static/substitute.go.
+ENV WINDKRAFT_LANDING_URL=https://__wk_origin__.invalid/__wk_base__ \
+    WINDKRAFT_DOCS_URL=https://__wk_docs_url__.invalid \
+    WINDKRAFT_REPOSITORY_URL=https://__wk_repository_url__.invalid \
+    WINDKRAFT_IMPRINT_URL=https://__wk_imprint_url__.invalid \
+    WINDKRAFT_PRIVACY_URL=https://__wk_privacy_url__.invalid \
+    WINDKRAFT_WEBAPP_PATH=https://__wk_webapp_path__.invalid \
+    WINDKRAFT_DOCS_SITEMAP=https://__wk_docs_sitemap__.invalid \
+    WINDKRAFT_LANDING_BASE=/__wk_base__ \
+    NUXT_APP_BASE_URL=/__wk_base__/
 # The result is in apps/landing/.output/public.
 RUN pnpm --filter @windkraft/landing exec nuxt generate
 
@@ -57,9 +60,13 @@ LABEL org.opencontainers.image.title="windkraft landing page" \
 COPY --from=server /out/static /static
 COPY --from=site /src/apps/landing/.output/public /public
 
+# The defaults make a plain run show the public addresses. Set the variables to change them.
 ENV WINDKRAFT_APP_MODE=site \
     WINDKRAFT_APP_DIR=/public \
-    WINDKRAFT_APP_LISTEN_ADDR=:3000
+    WINDKRAFT_APP_LISTEN_ADDR=:3000 \
+    WINDKRAFT_APP_PUBLIC_URL=https://windkraft.dev \
+    WINDKRAFT_APP_DOCS_URL=https://docs.windkraft.dev \
+    WINDKRAFT_APP_REPOSITORY_URL=https://github.com/ostendorf-cloud/windkraft
 
 USER 65532:65532
 EXPOSE 3000 9091

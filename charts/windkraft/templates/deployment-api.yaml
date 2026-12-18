@@ -58,6 +58,10 @@ spec:
               value: {{ include "windkraft.publicApiUrl" . | quote }}
             - name: WINDKRAFT_ALLOWED_ORIGINS
               value: {{ include "windkraft.allowedOrigins" . | quote }}
+            {{- with include "windkraft.path" .Values.app.ingressPath }}
+            - name: WINDKRAFT_WEB_PATH
+              value: {{ . | quote }}
+            {{- end }}
             - name: WINDKRAFT_ALLOWED_HOSTS
               value: {{ include "windkraft.allowedHosts" . | quote }}
             - name: WINDKRAFT_GITHUB_CLIENT_ID

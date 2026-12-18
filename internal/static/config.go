@@ -39,9 +39,21 @@ type Config struct {
 	// and the generated settings file is /site-config.json, not /config.json. The API
 	// URL is optional in this mode.
 	Site bool
-	// APIURL is the public origin of the API, without a trailing slash. It is
-	// required in the mode app.
+	// APIURL is the public URL of the API, without a trailing slash. It may carry
+	// a path prefix such as /api. It is required in the mode app.
 	APIURL string
+	// PublicURL is the public address of this site with its path, without a
+	// trailing slash: https://example.com/app. The server serves the site below
+	// this path and writes the origin and the path into the files it serves. It
+	// defaults to http://localhost and the port of the listen address.
+	PublicURL string
+	// PublicOrigin and BasePath are the two parts of PublicURL. The base path is
+	// empty for a site at the root of its host.
+	PublicOrigin string
+	BasePath     string
+	// WebAppURL is the public address of the web app. The landing page uses it
+	// to keep crawlers out of the app when both share one host. Empty means none.
+	WebAppURL string
 	// DocsURL is the address of the documentation site, without a trailing slash.
 	// The app links to it. Empty means that no site is set.
 	DocsURL string
@@ -90,14 +102,38 @@ func Load(lookup Lookup) (Config, error) {
 		if !cfg.Site {
 			r.fail("API_URL", errors.New("is required"))
 		}
-	} else if origin, err := ParseOrigin(raw); err != nil {
+	} else if api, err := ParsePublicURL(raw); err != nil {
 		r.fail("API_URL", err)
 	} else {
-		cfg.APIURL = origin
+		cfg.APIURL = api
+	}
+
+	if raw := r.value("PUBLIC_URL", ""); raw != "" {
+		if public, err := ParsePublicURL(raw); err != nil {
+			r.fail("PUBLIC_URL", err)
+		} else {
+			cfg.PublicURL = public
+		}
+	}
+	if cfg.PublicURL == "" {
+		_, port, _ := net.SplitHostPort(cfg.ListenAddr)
+		cfg.PublicURL = "http://localhost"
+		if port != "" {
+			cfg.PublicURL += ":" + port
+		}
+	}
+	cfg.PublicOrigin, cfg.BasePath = splitPublicURL(cfg.PublicURL)
+
+	if raw := r.value("WEBAPP_URL", ""); raw != "" {
+		if web, err := ParsePublicURL(raw); err != nil {
+			r.fail("WEBAPP_URL", err)
+		} else {
+			cfg.WebAppURL = web
+		}
 	}
 
 	if raw := r.value("DOCS_URL", ""); raw != "" {
-		if docs, err := ParseDocsURL(raw); err != nil {
+		if docs, err := ParsePublicURL(raw); err != nil {
 			r.fail("DOCS_URL", err)
 		} else {
 			cfg.DocsURL = docs
@@ -154,6 +190,41 @@ func ParseOrigin(s string) (string, error) {
 	return strings.ToLower(u.Scheme + "://" + u.Host), nil
 }
 
+// ParsePublicURL checks that s is an http or https address with an optional
+// path of plain segments, no query and no fragment. It returns it in its normal
+// form, without a trailing slash.
+func ParsePublicURL(s string) (string, error) {
+	for _, c := range s {
+		if c == '%' || c > unicode.MaxASCII {
+			return "", fmt.Errorf("%q has a percent escape or a non-ASCII character: write the host in its ASCII (punycode) form", s)
+		}
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"\\<>&") {
+		return "", fmt.Errorf("%q is not an address like https://example.com or https://example.com/app", s)
+	}
+	if trimmed := strings.Trim(u.Path, "/"); trimmed != "" {
+		for segment := range strings.SplitSeq(trimmed, "/") {
+			if segment == "" || segment == "." || segment == ".." {
+				return "", fmt.Errorf("%q has an empty or dot segment in its path", s)
+			}
+		}
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+// splitPublicURL cuts a normalised public URL into its origin and its path.
+func splitPublicURL(public string) (origin, basePath string) {
+	u, err := url.Parse(public)
+	if err != nil {
+		return public, ""
+	}
+	return u.Scheme + "://" + u.Host, u.Path
+}
+
 // ParseDocsURL checks that s is an http or https URL without user, query or
 // fragment, and returns it without a trailing slash. A path is allowed.
 func ParseDocsURL(s string) (string, error) {
@@ -173,7 +244,7 @@ func ParseDocsURL(s string) (string, error) {
 func ParseLinkURL(s string) (string, error) {
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
-		u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"<>") {
+		u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"<>&\\") {
 		return "", fmt.Errorf("%q is not an address like https://example.com/imprint", s)
 	}
 	u.Scheme = strings.ToLower(u.Scheme)

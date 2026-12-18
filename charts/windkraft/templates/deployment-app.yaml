@@ -49,6 +49,9 @@ spec:
               value: ":3000"
             - name: WINDKRAFT_APP_METRICS_LISTEN_ADDR
               value: ":9091"
+            {{- with include "windkraft.publicUrlEnv" .Values.app }}
+            {{- . | nindent 12 }}
+            {{- end }}
             - name: WINDKRAFT_APP_API_URL
               value: {{ default (include "windkraft.publicApiUrl" .) .Values.app.apiUrl | quote }}
             {{- with include "windkraft.docsUrl" . }}

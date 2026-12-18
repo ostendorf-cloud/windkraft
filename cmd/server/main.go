@@ -104,7 +104,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	}
 	defer pool.Close()
 
-	authService, err := auth.New(auth.Options{Config: cfg.Auth, Origin: cfg.AllowedOrigins[0], DB: pool, Logger: logger})
+	authService, err := auth.New(auth.Options{Config: cfg.Auth, Origin: cfg.AllowedOrigins[0] + cfg.Auth.WebPath, DB: pool, Logger: logger})
 	if err != nil {
 		return fmt.Errorf("build the sign-in: %w", err)
 	}

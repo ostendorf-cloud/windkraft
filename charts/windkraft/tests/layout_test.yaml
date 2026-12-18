@@ -1,0 +1,108 @@
+suite: one host with paths
+templates:
+  - templates/deployment-api.yaml
+  - templates/deployment-app.yaml
+  - templates/sites.yaml
+  - templates/ingress-api.yaml
+  - templates/ingress-app.yaml
+  - templates/httproute-api.yaml
+  - templates/httproute-app.yaml
+values:
+  - ../ci/one-host-values.yaml
+release:
+  name: wk
+chart:
+  version: 9.9.9
+  appVersion: 9.9.9
+tests:
+  - it: gives the API a public URL with its path and the app a path for the redirects
+    template: templates/deployment-api.yaml
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_PUBLIC_API_URL, value: "https://example.com/api" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_ALLOWED_ORIGINS, value: "https://example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_ALLOWED_HOSTS, value: "example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_WEB_PATH, value: "/app" } }
+
+  - it: derives the settings of the app from host and path
+    template: templates/deployment-app.yaml
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_PUBLIC_URL, value: "https://example.com/app" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_API_URL, value: "https://example.com/api" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_DOCS_URL, value: "https://example.com/docs" } }
+
+  - it: derives the settings of the documentation from host and path
+    template: templates/sites.yaml
+    set:
+      landing.enabled: false
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_PUBLIC_URL, value: "https://example.com/docs" } }
+
+  - it: tells the landing page where the other components are
+    template: templates/sites.yaml
+    set:
+      docs.enabled: false
+      landing.docsUrl: "https://example.com/docs"
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - equal: { path: metadata.name, value: wk-windkraft-landing }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_PUBLIC_URL, value: "https://example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_WEBAPP_URL, value: "https://example.com/app" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_DOCS_URL, value: "https://example.com/docs" } }
+
+  - it: routes every component by its path with Ingress rules
+    asserts:
+      - equal: { path: 'spec.rules[0].http.paths[0].path', value: "/api(/|$)(.*)" }
+        template: templates/ingress-api.yaml
+      - equal: { path: 'spec.rules[0].http.paths[0].pathType', value: ImplementationSpecific }
+        template: templates/ingress-api.yaml
+      - equal: { path: 'metadata.annotations["nginx.ingress.kubernetes.io/rewrite-target"]', value: "/$2" }
+        template: templates/ingress-api.yaml
+      - equal: { path: 'spec.rules[0].http.paths[0].path', value: /app }
+        template: templates/ingress-app.yaml
+      - equal: { path: 'spec.rules[0].http.paths[0].pathType', value: Prefix }
+        template: templates/ingress-app.yaml
+      - isNull: { path: metadata.annotations }
+        template: templates/ingress-app.yaml
+
+  - it: removes the prefix of the API in the HTTPRoute and keeps the paths of the sites
+    asserts:
+      - equal: { path: 'spec.rules[0].matches[0].path.value', value: /api }
+        template: templates/httproute-api.yaml
+      - equal: { path: 'spec.rules[0].filters[0].urlRewrite.path', value: { type: ReplacePrefixMatch, replacePrefixMatch: / } }
+        template: templates/httproute-api.yaml
+      - equal: { path: 'spec.rules[0].matches[0].path.value', value: /app }
+        template: templates/httproute-app.yaml
+      - isNull: { path: 'spec.rules[0].filters' }
+        template: templates/httproute-app.yaml
+
+  - it: routes the documentation and the landing page without a rewrite
+    template: templates/sites.yaml
+    set:
+      landing.enabled: false
+    documentSelector: { path: kind, value: Ingress }
+    asserts:
+      - equal: { path: 'spec.rules[0].http.paths[0].path', value: /docs }
+
+  - it: routes the landing page at the root
+    template: templates/sites.yaml
+    set:
+      docs.enabled: false
+    documentSelector: { path: kind, value: HTTPRoute }
+    asserts:
+      - equal: { path: 'spec.rules[0].matches[0].path.value', value: / }
+      - isNull: { path: 'spec.rules[0].filters' }
+
+  - it: leaves a path out when the component has none
+    template: templates/httproute-app.yaml
+    set:
+      app.ingressPath: ""
+    asserts:
+      - equal: { path: 'spec.rules[0].matches[0].path.value', value: / }
+
+  - it: refuses a path that is no path
+    template: templates/httproute-app.yaml
+    set:
+      app.ingressPath: "app"
+    asserts:
+      - failedTemplate: {}

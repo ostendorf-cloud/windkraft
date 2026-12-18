@@ -144,6 +144,24 @@ LANDING_SETTINGS = {
 }
 
 
+def page_problems(fetch: Fetch, path: str, parts: list[str], absent: list[str]) -> list[str]:
+    """Reads a page of a site and looks for the settings the file server wrote into it.
+
+    The page has to hold every text in parts and none in absent. No placeholder of the file
+    server may be left, and the page must not ask for a settings file.
+    """
+    try:
+        status, _headers, body = fetch(path)
+    except OSError as error:
+        return [f"{path}: {error}"]
+    problems = [] if status == 200 else [f"{path}: status {status}"]
+    problems += [f"{path}: the body lacks {part}" for part in parts if part not in body]
+    problems += [f"{path}: the body has {part}" for part in absent if part in body]
+    if "__wk_" in body:
+        problems.append(f"{path}: a placeholder is left in the body")
+    return problems
+
+
 def settings_problems(fetch: Fetch, path: str, want: dict[str, str]) -> list[str]:
     """Reads the generated settings file of an image and compares it with what the check set."""
     try:
@@ -326,9 +344,12 @@ def real_steps(compose: str) -> Steps:
             return error.code, dict(error.headers), error.read().decode()
 
     def landing_ready() -> bool:
+        # The file server writes the settings into the page: the links are in the HTML.
         problems = [
             *landing_problems(fetch_landing),
-            *settings_problems(fetch_landing, "/site-config.json", LANDING_SETTINGS),
+            *page_problems(
+                fetch_landing, "/en-US", list(LANDING_SETTINGS.values()), ["site-config.json"]
+            ),
         ]
         for problem in problems:
             print(f"image_run: {problem}", file=sys.stderr)
@@ -346,7 +367,12 @@ def real_steps(compose: str) -> Steps:
     def docs_ready() -> bool:
         problems = [
             *docs_problems(fetch_docs),
-            *settings_problems(fetch_docs, "/site-config.json", LEGAL_SETTINGS),
+            *page_problems(
+                fetch_docs,
+                "/guides/run-a-runner",
+                list(LEGAL_SETTINGS.values()),
+                ["site-config.json"],
+            ),
         ]
         for problem in problems:
             print(f"image_run: {problem}", file=sys.stderr)

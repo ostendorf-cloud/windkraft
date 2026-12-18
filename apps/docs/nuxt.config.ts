@@ -1,4 +1,4 @@
-import { siteUrl } from './site'
+import { legalUrls, siteUrl } from './site'
 
 // The documentation site of windkraft. It extends the duxt layer and reads its pages from the
 // docs folder at the root of the repository.
@@ -16,6 +16,10 @@ export default defineNuxtConfig({
     host: '127.0.0.1',
     port: 3100,
   },
+
+  // The public settings of the page. The legal links are placeholders in the image build, and the
+  // file server writes the addresses into the HTML (see app/plugins/legal-links.ts).
+  runtimeConfig: { public: { legal: legalUrls } },
 
   // The origin of the site: canonical links, hreflang, the sitemap and llms.txt need it.
   i18n: {

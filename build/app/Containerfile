@@ -13,6 +13,10 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --froze
 
 COPY apps ./apps
 COPY packages ./packages
+# The app is built once. The base path is a placeholder of the file server, which writes the real
+# path into the pages when the container starts (WINDKRAFT_APP_PUBLIC_URL). The placeholder is the
+# one of internal/static/substitute.go.
+ENV NUXT_APP_BASE_URL=/__wk_base__/
 # The result is in apps/app/.output/public.
 RUN pnpm --filter @windkraft/app exec nuxt generate \
     # The file server generates config.json from its settings. The one of the build is for development.

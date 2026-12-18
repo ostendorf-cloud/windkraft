@@ -272,6 +272,34 @@ class SettingsProblemsTest(unittest.TestCase):
         self.assertEqual(len(image_run.settings_problems(fetch, "/x", {})), 1)
 
 
+class PageProblemsTest(unittest.TestCase):
+    def fetch_with(self, body: str, status: int = 200) -> image_run.Fetch:
+        return lambda path: (status, {}, body)
+
+    def test_a_page_with_the_links_has_no_problems(self) -> None:
+        body = '<a href="https://legal.example.test/imprint">Imprint</a>'
+        problems = image_run.page_problems(
+            self.fetch_with(body),
+            "/en-US",
+            ["https://legal.example.test/imprint"],
+            ["site-config.json"],
+        )
+        self.assertEqual(problems, [])
+
+    def test_a_missing_link_a_placeholder_and_a_settings_file_are_reported(self) -> None:
+        body = '<a href="https://__wk_imprint_url__.invalid">x</a> site-config.json'
+        problems = image_run.page_problems(
+            self.fetch_with(body),
+            "/en-US",
+            ["https://legal.example.test/imprint"],
+            ["site-config.json"],
+        )
+        self.assertEqual(len(problems), 3)
+
+    def test_a_wrong_status_is_reported(self) -> None:
+        self.assertTrue(image_run.page_problems(self.fetch_with("", status=404), "/x", [], []))
+
+
 class AppProblemsTest(unittest.TestCase):
     def test_a_good_app_has_no_problems(self) -> None:
         self.assertEqual(image_run.app_problems(good_fetch, API), [])

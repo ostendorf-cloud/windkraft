@@ -50,7 +50,7 @@ const command =
       <div class="flex flex-col gap-3">
         <h3 class="text-lg leading-snug font-semibold">{{ t('self.security.title') }}</h3>
         <p class="max-w-3xl text-muted-foreground">{{ t('self.security.text') }}</p>
-        <div>
+        <div v-if="links.security" :data-wk-any="links.security">
           <UiButton as-child variant="outline" size="sm">
             <a :href="links.security">{{ t('self.security.link') }}<ArrowRight aria-hidden="true" /></a>
           </UiButton>

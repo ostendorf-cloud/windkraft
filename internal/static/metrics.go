@@ -69,9 +69,9 @@ func (m *Metrics) observe(urlPath string, status int, d time.Duration) {
 func pathKind(urlPath string, status int) string {
 	clean := cleanPath(urlPath)
 	switch {
-	case clean == healthPath:
+	case strings.HasSuffix(clean, healthPath):
 		return kindHealth
-	case clean == configPath || clean == siteConfigPath:
+	case strings.HasSuffix(clean, configPath):
 		return kindConfig
 	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed:
 		return kindNotFound

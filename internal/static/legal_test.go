@@ -120,48 +120,11 @@ func TestAppConfigWithoutLinksHasNoKeys(t *testing.T) {
 	}
 }
 
-func TestSiteConfigIsGenerated(t *testing.T) {
-	t.Parallel()
-	h := newHandler(t, siteFiles(), func(c *static.Config) {
-		c.Site = true
-		c.APIURL = ""
-		c.DocsURL = "https://docs.example.com"
-		c.RepositoryURL = "https://github.com/example/repo"
-		c.ImprintURL = "https://example.com/imprint"
-		c.PrivacyURL = "https://example.com/privacy"
-	})
-	got := settingsOf(t, h, "/site-config.json")
-	want := map[string]string{
-		"docs_url":       "https://docs.example.com",
-		"repository_url": "https://github.com/example/repo",
-		"imprint_url":    "https://example.com/imprint",
-		"privacy_url":    "https://example.com/privacy",
-	}
-	if len(got) != len(want) {
-		t.Fatalf("settings = %v, want %v", got, want)
-	}
-	for k, v := range want {
-		if got[k] != v {
-			t.Errorf("%s = %q, want %q", k, got[k], v)
-		}
-	}
-}
-
-func TestSiteConfigWithoutSettingsIsAnEmptyObject(t *testing.T) {
+func TestSiteModeServesNoSettingsFile(t *testing.T) {
 	t.Parallel()
 	h := newSite(t)
-	if got := settingsOf(t, h, "/site-config.json"); len(got) != 0 {
-		t.Errorf("settings = %v", got)
-	}
-}
-
-func TestSiteConfigAnswersConditionalRequests(t *testing.T) {
-	t.Parallel()
-	h := newSite(t)
-	first := do(t, h, http.MethodGet, "/site-config.json", nil)
-	again := do(t, h, http.MethodGet, "/site-config.json", map[string]string{"If-None-Match": first.Header().Get("ETag")})
-	if again.Code != http.StatusNotModified {
-		t.Errorf("status = %d, want 304", again.Code)
+	if rec := do(t, h, http.MethodGet, "/site-config.json", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", rec.Code)
 	}
 }
 

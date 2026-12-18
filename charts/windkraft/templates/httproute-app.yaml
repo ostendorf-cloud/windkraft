@@ -17,7 +17,7 @@ spec:
     - matches:
         - path:
             type: PathPrefix
-            value: /
+            value: {{ include "windkraft.rulePath" .Values.app.ingressPath }}
       backendRefs:
         - name: {{ include "windkraft.componentName" $ctx }}
           port: 3000

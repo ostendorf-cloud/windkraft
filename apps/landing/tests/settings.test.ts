@@ -7,6 +7,11 @@ describe('readSettings', () => {
       siteUrl: 'https://windkraft.dev',
       docsUrl: 'https://docs.windkraft.dev',
       repositoryUrl: 'https://github.com/ostendorf-cloud/windkraft',
+      imprintUrl: '',
+      privacyUrl: '',
+      webappPath: '',
+      docsSitemap: '',
+      basePath: '',
     })
   })
 
@@ -16,7 +21,7 @@ describe('readSettings', () => {
       [variables.docsUrl]: 'https://docs.example.com',
       [variables.repositoryUrl]: 'https://git.example.com/org/windkraft///',
     })
-    expect(settings).toEqual({
+    expect(settings).toMatchObject({
       siteUrl: 'https://example.com',
       docsUrl: 'https://docs.example.com',
       repositoryUrl: 'https://git.example.com/org/windkraft',
@@ -41,6 +46,10 @@ describe('normaliseUrl', () => {
 })
 
 describe('docsLink', () => {
+  it('has no link without a documentation address', () => {
+    expect(docsLink({ ...readSettings({}), docsUrl: '' }, 'en-US')).toBeNull()
+  })
+
   const settings = readSettings({})
 
   it('points English to the root of the documentation', () => {

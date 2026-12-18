@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -41,12 +42,35 @@ func loggerFrom(ctx context.Context) *slog.Logger {
 // Handler is the whole server: request ID and log line, security headers,
 // method check, health endpoint and the app.
 func Handler(app *App, cfg Config, logger *slog.Logger, metrics *Metrics) http.Handler {
+	base := cfg.BasePath
 	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == healthPath {
+		if r.URL.Path == healthPath || (base != "" && r.URL.Path == base+healthPath) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Cache-Control", "no-store")
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
 			return
+		}
+		if base != "" {
+			switch {
+			case r.URL.Path == base:
+				target := base + "/"
+				if r.URL.RawQuery != "" {
+					target += "?" + r.URL.RawQuery
+				}
+				// The target starts with the configured path, so it stays on this host.
+				http.Redirect(w, r, target, http.StatusMovedPermanently) //nolint:gosec // Not an open redirect.
+				return
+			case strings.HasPrefix(r.URL.Path, base+"/"):
+				inner := r.Clone(r.Context())
+				inner.URL.Path = strings.TrimPrefix(r.URL.Path, base)
+				inner.URL.RawPath = ""
+				r = inner
+			default:
+				// The site lives below its base path only.
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, "not found", http.StatusNotFound)
+				return
+			}
 		}
 		app.ServeHTTP(w, r)
 	})

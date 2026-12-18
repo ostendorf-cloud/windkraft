@@ -9,8 +9,8 @@ import {
 
 describe('parseSettings', () => {
   it('reads the origin of the API', () => {
-    expect(parseSettings({ api_url: 'https://api.example.com/some/path' })).toEqual({
-      api_url: 'https://api.example.com',
+    expect(parseSettings({ api_url: 'https://api.example.com/some/path/' })).toEqual({
+      api_url: 'https://api.example.com/some/path',
       docs_url: null,
       imprint_url: null,
       privacy_url: null,

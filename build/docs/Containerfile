@@ -16,9 +16,14 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --froze
 COPY docs ./docs
 COPY api/openapi.yaml ./api/openapi.yaml
 COPY apps/docs ./apps/docs
-# The public address of the site: canonical links, hreflang, the sitemap and llms.txt carry it.
-ARG DOCS_URL=https://docs.windkraft.dev
-ENV WINDKRAFT_DOCS_URL=${DOCS_URL}
+# The site is built once. The origin, the base path and the legal links are placeholders of the
+# file server, which writes the real values into the files when the container starts
+# (WINDKRAFT_APP_PUBLIC_URL and the others). The placeholders are the ones of
+# internal/static/substitute.go.
+ENV WINDKRAFT_DOCS_URL=https://__wk_origin__.invalid/__wk_base__ \
+    WINDKRAFT_IMPRINT_URL=https://__wk_imprint_url__.invalid \
+    WINDKRAFT_PRIVACY_URL=https://__wk_privacy_url__.invalid \
+    NUXT_APP_BASE_URL=/__wk_base__/
 # The layer finds the root of the repository by a .git entry, and reads the pages and the contract
 # from there. The build reads no history, so an empty folder is enough.
 # The result is in apps/docs/.output/public.
@@ -55,9 +60,11 @@ LABEL org.opencontainers.image.title="windkraft docs" \
 COPY --from=server /out/static /static
 COPY --from=site /src/apps/docs/.output/public /public
 
+# The default makes a plain run show the public address. Set the variable to change it.
 ENV WINDKRAFT_APP_MODE=site \
     WINDKRAFT_APP_DIR=/public \
-    WINDKRAFT_APP_LISTEN_ADDR=:3000
+    WINDKRAFT_APP_LISTEN_ADDR=:3000 \
+    WINDKRAFT_APP_PUBLIC_URL=https://docs.windkraft.dev
 
 USER 65532:65532
 EXPOSE 3000 9091
