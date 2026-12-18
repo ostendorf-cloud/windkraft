@@ -73,15 +73,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           token: ${{ steps.app-token.outputs.token }}
-          # release-me creates branches, commits, tags and releases through the API with its own
-          # token, so the checkout keeps no credential in the git configuration.
+          # release-me reads and publishes the release branch with its own token, so the checkout
+          # keeps no credential in the git configuration.
           persist-credentials: false
           # A label event checks out the base branch, never the merge ref.
           ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref || github.sha }}
           fetch-depth: 0
       - name: Open the release pull request, tag and release
         id: release-me
-        uses: ostendorf-cloud/release-me/action@deda6fa9a590e500fa1502d5ff81817c5bca714a # v0.6.0
+        uses: ostendorf-cloud/release-me/action@57ee03933d0564f6c094448ccff32ef97ff69f5d # v0.7.0
         with:
           token: ${{ steps.app-token.outputs.token }}
 
