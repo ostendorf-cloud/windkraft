@@ -228,7 +228,12 @@ func substituteFile(name string, data []byte, cfg Config, values map[string]stri
 		data = removeLines(data, empty)
 	}
 	// A build may write the base path twice: the sitemap module adds it to an address that has it.
-	text := strings.ReplaceAll(string(data), BaseToken+BaseToken, BaseToken)
+	// The slash may be escaped in a payload or in JSON, so the three forms are folded.
+	text := string(data)
+	for _, slash := range []string{"/", unicodeSlash, `\/`} {
+		token := strings.ReplaceAll(BaseToken, "/", slash)
+		text = strings.ReplaceAll(text, token+token, token)
+	}
 	// The pairs that come first win when two match at the same place. An address that is the origin
 	// and the bare base path is the origin and the path, at the root of a host just the origin.
 	origin := values["origin"]

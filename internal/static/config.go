@@ -202,7 +202,8 @@ func ParsePublicURL(s string) (string, error) {
 	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
-		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"\\<>&") {
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"\\<>&`${}") ||
+		looksLikeAPlaceholder(s) {
 		return "", fmt.Errorf("%q is not an address like https://example.com or https://example.com/app", s)
 	}
 	// The same path rule as WINDKRAFT_WEB_PATH of the API (webPathPattern in internal/config): plain
@@ -213,6 +214,13 @@ func ParsePublicURL(s string) (string, error) {
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
 	return strings.TrimRight(u.String(), "/"), nil
+}
+
+// looksLikeAPlaceholder reports whether an address holds the marker of the placeholders of a build.
+// The server refuses to start when a placeholder is left in a file, so a value with the marker
+// would stop it.
+func looksLikeAPlaceholder(s string) bool {
+	return strings.Contains(strings.ToLower(s), tokenMarker)
 }
 
 // pathPattern is the path of a public address: plain segments. It is the pattern of
@@ -247,7 +255,8 @@ func ParseDocsURL(s string) (string, error) {
 func ParseLinkURL(s string) (string, error) {
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
-		u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"<>&\\`${}") {
+		u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"<>&\\`${}") ||
+		looksLikeAPlaceholder(s) {
 		return "", fmt.Errorf("%q is not an address like https://example.com/imprint", s)
 	}
 	u.Scheme = strings.ToLower(u.Scheme)

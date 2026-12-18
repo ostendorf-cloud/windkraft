@@ -32,6 +32,7 @@ tasks:
       - check:docs-links
       - check:docs-test
       - check:docs-typecheck
+      - check:fuzz
       - check:go-e2e
       - check:go-lint
       - check:go-test
@@ -127,6 +128,19 @@ tasks:
       COMPOSE: "{{.COMPOSE}}"
     cmds:
       - go test -race -count=1 -tags e2e ./internal/e2e/...
+
+  check:fuzz:
+    desc: Runs every fuzz test for a short fixed time. The tests also run as ordinary tests with their seeds in `go test`. A finding is a bug to fix, and its input becomes a seed
+    vars:
+      FUZZTIME: '{{.FUZZTIME | default "10s"}}'
+    cmds:
+      - for:
+          - {pkg: ./internal/static, target: FuzzParsePublicURL}
+          - {pkg: ./internal/static, target: FuzzParseLinkURL}
+          - {pkg: ./internal/static, target: FuzzSubstitute}
+          - {pkg: ./internal/config, target: FuzzWebPath}
+          - {pkg: ./internal/auth, target: FuzzCleanReturnTo}
+        cmd: go test {{.ITEM.pkg}} -run '^$' -fuzz '^{{.ITEM.target}}$' -fuzztime={{.FUZZTIME}}
 
   check:go-lint:
     desc: Lint and format check of the Go code
