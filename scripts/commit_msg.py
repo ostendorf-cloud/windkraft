@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Elastic-2.0
 """Checks a commit message against the commit rules.
 
-check() returns one line per problem. scripts/check_commits.py runs it over a
-range of commits.
+check() returns one line per problem. check_subject() and check_signoff() are its two
+halves. scripts/check_commits.py runs them over a range of commits.
 """
 
 from __future__ import annotations
@@ -13,7 +13,20 @@ from pathlib import Path
 
 SUBJECT_LIMIT = 72
 
-TYPES = ("feat", "fix", "docs", "test", "refactor", "perf", "build", "ci", "chore", "revert")
+EMPTY = "the message is empty"
+
+TYPES = (
+    "feat",
+    "fix",
+    "docs",
+    "test",
+    "refactor",
+    "perf",
+    "build",
+    "ci",
+    "chore",
+    "revert",
+)
 
 SUBJECT = re.compile(r"^(?:" + "|".join(TYPES) + r")(?:\([a-z0-9._/-]+\))?!?: \S.*$")
 
@@ -48,12 +61,27 @@ def strip_comments(raw: str) -> str:
     return "\n".join(lines)
 
 
+def check_signoff(raw: str) -> list[str]:
+    """Returns the problem of a message without a Signed-off-by line, if any."""
+    if SIGN_OFF.search(strip_comments(raw)):
+        return []
+    return ["the Signed-off-by line is missing, commit with -s"]
+
+
 def check(raw: str) -> list[str]:
-    """Returns the problems of a commit message. An empty list means it is fine."""
+    """Returns every problem of a commit message, the sign-off included."""
+    problems = check_subject(raw)
+    if problems == [EMPTY]:
+        return problems
+    return problems + check_signoff(raw)
+
+
+def check_subject(raw: str) -> list[str]:
+    """Returns the problems of a commit message except the sign-off."""
     message = strip_comments(raw)
     subject = next((line for line in message.splitlines() if line.strip()), "")
     if not subject:
-        return ["the message is empty"]
+        return [EMPTY]
 
     problems = []
     lines = message.strip("\n").splitlines()
@@ -71,8 +99,6 @@ def check(raw: str) -> list[str]:
         if subject.endswith("."):
             problems.append("the subject ends with a full stop")
 
-    if not SIGN_OFF.search(message):
-        problems.append("the Signed-off-by line is missing, commit with -s")
     if ATTRIBUTION.search(message):
         problems.append("the message carries an attribution trailer for an AI tool")
     if GENERATED_BY.search(message):

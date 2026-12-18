@@ -431,7 +431,26 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: task check:web-e2e
 
-  commits:
+  # GitHub reports every commit of the pull request as verified. The job asks the API, so it
+  # needs no history. On a push to the default branch the script passes without a request.
+  commit-signatures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: task check:commit-signatures
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  # Every commit of the pull request has a Signed-off-by line. The job reads the range from the
+  # checkout, so it needs the whole history and no token.
+  commit-signoff:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -441,10 +460,40 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-      - run: task check:commits
+      - run: task check:commit-signoff
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
+
+  # Every commit of the pull request has a Conventional Commit subject. Same checkout as above.
+  commit-subjects:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: task check:commit-subjects
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+
+  # The ruleset of this repository still requires the name commits. This job only reports the
+  # combined result of commit-subjects and commit-signoff. Remove it with the ruleset change.
+  commits:
+    needs: [commit-subjects, commit-signoff]
+    if: ${{ github.event_name == 'pull_request' && !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: test "$SUBJECTS" = success && test "$SIGNOFF" = success
+        env:
+          SUBJECTS: ${{ needs.commit-subjects.result }}
+          SIGNOFF: ${{ needs.commit-signoff.result }}
 
   # The one job without a task: see the skill code-scanning.
   dependency-review:
