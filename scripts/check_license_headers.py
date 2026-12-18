@@ -2,16 +2,16 @@
 """Checks that every source file starts with an SPDX line, or writes the missing lines.
 
 Usage:
-    python scripts/check_licence_headers.py
-    python scripts/check_licence_headers.py --fix
+    python scripts/check_license_headers.py
+    python scripts/check_license_headers.py --fix
 
 Without an argument the script only reads. It prints one line for each file that lacks
 the SPDX line in its first five lines and exits 1. With --fix it adds the line, in the
 comment style of the file type, with the identifier of LICENSE, and exits 0. Exits 2
 when the usage is wrong or LICENSE is missing or not recognised.
 
-The file set is scripts/licence_files.py. An empty set fails instead of passing. This
-check looks for the line only. check_licence_spdx.py checks that it names the licence.
+The file set is scripts/license_files.py. An empty set fails instead of passing. This
+check looks for the line only. check_license_spdx.py checks that it names the license.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-import licence_files
+import license_files
 
 
 def missing_header(root: Path, files: Sequence[str]) -> list[str]:
@@ -29,7 +29,7 @@ def missing_header(root: Path, files: Sequence[str]) -> list[str]:
     for file in files:
         with (root / file).open(encoding="utf-8", errors="replace", newline="") as handle:
             text = handle.read()
-        if licence_files.find_identifier(text) is None:
+        if license_files.find_identifier(text) is None:
             missing.append(file)
     return missing
 
@@ -39,30 +39,30 @@ def add_headers(root: Path, files: Sequence[str], identifier: str) -> None:
         path = root / file
         with path.open(encoding="utf-8", newline="") as handle:
             text = handle.read()
-        style = licence_files.style_of(file)
+        style = license_files.style_of(file)
         if style is None:
             continue
         with path.open("w", encoding="utf-8", newline="") as handle:
-            handle.write(licence_files.with_header(text, style, identifier))
+            handle.write(license_files.with_header(text, style, identifier))
 
 
 def main(argv: Sequence[str], root: Path | None = None) -> int:
     if list(argv) not in ([], ["--fix"]):
-        print("usage: check_licence_headers.py [--fix]", file=sys.stderr)
+        print("usage: check_license_headers.py [--fix]", file=sys.stderr)
         return 2
     base = Path(__file__).resolve().parent.parent if root is None else root
-    licence_path = base / "LICENSE"
-    if not licence_path.is_file():
-        print(f"LICENSE not found at {licence_path}", file=sys.stderr)
+    license_path = base / "LICENSE"
+    if not license_path.is_file():
+        print(f"LICENSE not found at {license_path}", file=sys.stderr)
         return 2
-    identifier, first, second = licence_files.identify(licence_path.read_text(encoding="utf-8"))
+    identifier, first, second = license_files.identify(license_path.read_text(encoding="utf-8"))
     if identifier is None:
         print(f"LICENSE is not recognised: opens with '{first}' / '{second}'.", file=sys.stderr)
         return 2
 
-    files = licence_files.covered_files(base)
+    files = license_files.covered_files(base)
     if not files:
-        print("no file matched scripts/licence_files.py, nothing was checked", file=sys.stderr)
+        print("no file matched scripts/license_files.py, nothing was checked", file=sys.stderr)
         return 1
     missing = missing_header(base, files)
     if argv:

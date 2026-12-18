@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: Elastic-2.0
-"""Checks that the SPDX identifier of every covered file names the licence in LICENSE.
+"""Checks that the SPDX identifier of every covered file names the license in LICENSE.
 
-check_licence_headers.py accepts a header that names another licence. This script closes
+check_license_headers.py accepts a header that names another license. This script closes
 that gap. It exits 0 when every file matches, 1 when a file does not or the set is
 empty, and 2 when LICENSE is missing or not recognised.
 
-The files come from scripts/licence_files.py, the same list the presence check uses.
+The files come from scripts/license_files.py, the same list the presence check uses.
 The identifier is derived from the opening lines of LICENSE through a pinned table.
 
-What it cannot catch: a LICENSE that is wrong itself, a licence text edited below its
+What it cannot catch: a LICENSE that is wrong itself, a license text edited below its
 opening lines, and files outside the covered set.
 """
 
@@ -18,16 +18,16 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-import licence_files
+import license_files
 
 
 def check_files(root: Path, files: Sequence[str], expected: str) -> list[str]:
-    """Returns one message per file whose header does not name the expected licence."""
+    """Returns one message per file whose header does not name the expected license."""
     problems = []
     for file in files:
         try:
             with (root / file).open(encoding="utf-8", errors="replace") as handle:
-                found = licence_files.find_identifier(handle.read())
+                found = license_files.find_identifier(handle.read())
         except OSError as error:
             problems.append(f"{file}: {error}")
             continue
@@ -40,22 +40,22 @@ def check_files(root: Path, files: Sequence[str], expected: str) -> list[str]:
 
 def main(argv: Sequence[str], root: Path | None = None) -> int:
     if argv:
-        print("usage: check_licence_spdx.py", file=sys.stderr)
+        print("usage: check_license_spdx.py", file=sys.stderr)
         return 2
     base = Path(__file__).resolve().parent.parent if root is None else root
-    licence_path = base / "LICENSE"
-    if not licence_path.is_file():
-        print(f"LICENSE not found at {licence_path}", file=sys.stderr)
+    license_path = base / "LICENSE"
+    if not license_path.is_file():
+        print(f"LICENSE not found at {license_path}", file=sys.stderr)
         return 2
-    expected, first, second = licence_files.identify(licence_path.read_text(encoding="utf-8"))
+    expected, first, second = license_files.identify(license_path.read_text(encoding="utf-8"))
     if expected is None:
         print(f"LICENSE is not recognised: opens with '{first}' / '{second}'.", file=sys.stderr)
-        print("Add its SPDX identifier to the table in scripts/licence_files.py.", file=sys.stderr)
+        print("Add its SPDX identifier to the table in scripts/license_files.py.", file=sys.stderr)
         return 2
 
-    files = licence_files.covered_files(base)
+    files = license_files.covered_files(base)
     if not files:
-        print("no file matched scripts/licence_files.py, nothing was checked", file=sys.stderr)
+        print("no file matched scripts/license_files.py, nothing was checked", file=sys.stderr)
         return 1
     problems = check_files(base, files, expected)
     if problems:

@@ -9,7 +9,7 @@
 
 **Takes tasks and works on them with coding agents, unattended, through a workflow of steps**
 
-[![Licence](https://img.shields.io/badge/licence-Elastic--2.0-00656e?style=flat-square&labelColor=24292f)](LICENSE)
+[![License](https://img.shields.io/badge/license-Elastic--2.0-00656e?style=flat-square&labelColor=24292f)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/ostendorf-cloud/windkraft/check.yaml?label=CI&style=flat-square&labelColor=24292f)](https://github.com/ostendorf-cloud/windkraft/actions/workflows/check.yaml)
 [![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/ostendorf-cloud/windkraft?label=OpenSSF%20Scorecard&style=flat-square&labelColor=24292f)](https://scorecard.dev/viewer/?uri=github.com/ostendorf-cloud/windkraft)
 
@@ -64,6 +64,6 @@ task dev:runner          # optional: RUNNER_ALLOWED_REPOSITORIES=owner/repositor
 
 Accepting the trust dialog of the agent loads the settings and hooks of a repository, so only use repositories whose content you control. The default workflow merges the pull request by itself when review and CI passed. The full steps are in [the first run guide](docs/01.getting-started/2.first-run.md).
 
-## 📄 Licence
+## 📄 License
 
 [Elastic License 2.0](LICENSE).

@@ -107,7 +107,7 @@ for (const { locale, heading } of pages) {
         page.getByRole('main').getByRole('link', { name: /security model|Sicherheitsmodell/i }),
       ).toHaveAttribute('href', `${docs}${prefix}/concepts/security-model`)
       await expect(
-        page.getByRole('contentinfo').getByRole('link', { name: /Licence|Lizenz/ }),
+        page.getByRole('contentinfo').getByRole('link', { name: /License|Lizenz/ }),
       ).toHaveAttribute('href', `${repository}/blob/main/LICENSE`)
     })
 
