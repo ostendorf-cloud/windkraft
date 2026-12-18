@@ -46,6 +46,9 @@ tasks:
       - check:landing-lint
       - check:landing-test
       - check:landing-typecheck
+      - check:seo-browser
+      - check:seo-pages
+      - check:seo-sitemap
       - check:web-build
       - check:web-e2e
       - check:web-format
@@ -167,6 +170,31 @@ tasks:
     desc: Unit tests of the Python scripts
     cmds:
       - python -m unittest discover -s tests -p "test_*.py"
+
+  check:seo-pages:
+    desc: Every indexable page of the landing page and the documentation has one h1, a unique title, a description, an absolute canonical link, alternate links for every language and x-default and the preview data, in both layouts. Every page of the web app says noindex
+    deps: [build:seo-sites]
+    cmds:
+      - python scripts/seo_pages.py pages
+
+  check:seo-sitemap:
+    desc: The sitemaps list exactly the indexable pages in every language, and every robots.txt names its sitemap, in both layouts. The landing page covers the web app and the documentation when they share its host
+    deps: [build:seo-sites]
+    cmds:
+      - python scripts/seo_pages.py sitemap
+
+  check:seo-browser:
+    desc: Runs the three sites with the file server of the images, in both layouts (every site at its own root, and every site below a path), and loads them in Chromium under their content security policy. Uses free ports
+    deps: [build:seo-sites, install:web-browsers]
+    cmds:
+      - python scripts/seo_browser.py
+
+  build:seo-sites:
+    desc: Builds the three sites with the placeholders of the images into .task/seo-sites, for the search engine checks
+    run: once
+    deps: [install:web]
+    cmds:
+      - python scripts/seo_sites.py build
 
   fmt:
     desc: Format the Go code, the Python scripts and the web workspace
@@ -452,6 +480,12 @@ tasks:
     deps: [build:web, install:web-browsers]
     cmds:
       - pnpm --filter @windkraft/landing exec node scripts/screenshots.ts
+
+  landing:og-images:
+    desc: Cut the pictures for link previews (1200 by 630 pixels, one for each language) from the hero screenshots into apps/landing/public/og
+    deps: [install:web]
+    cmds:
+      - pnpm --filter @windkraft/landing exec node scripts/og-image.ts
 
   build:web:
     desc: Build the web app as static files in apps/app/.output/public

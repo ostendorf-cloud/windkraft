@@ -1,0 +1,202 @@
+# SPDX-License-Identifier: Elastic-2.0
+"""Tests of the search engine checks, on small sites in a temporary directory."""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import seo_browser  # noqa: E402
+import seo_pages  # noqa: E402
+import seo_sites  # noqa: E402
+
+PAGE = """<!doctype html><html><head><title>{title}</title>
+<meta name="description" content="About {title}">
+<link rel="canonical" href="https://__wk_origin__.invalid/__wk_base__/{route}">
+<link rel="alternate" hreflang="en-US" href="https://__wk_origin__.invalid/__wk_base__/{route}">
+<link rel="alternate" hreflang="de-DE" href="https://__wk_origin__.invalid/__wk_base__/de-DE/{route}">
+<link rel="alternate" hreflang="x-default" href="https://__wk_origin__.invalid/__wk_base__/{route}">
+<meta property="og:title" content="{title}"><meta property="og:description" content="d">
+<meta property="og:image" content="https://__wk_origin__.invalid/__wk_base__/og.png">
+<meta name="twitter:card" content="summary_large_image">
+</head><body><h1>{title}</h1></body></html>"""
+
+
+def write(root: Path, name: str, text: str) -> None:
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+class SiteCase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        patch = mock.patch.object(seo_pages, "SITES_DIR", self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+
+class BuildEnvironmentTest(unittest.TestCase):
+    def test_reads_the_placeholders_of_every_image_and_not_the_server_settings(self) -> None:
+        for name in ("app", "docs", "landing"):
+            env = seo_sites.build_environment(ROOT / "build" / name / "Containerfile")
+            self.assertEqual(env["NUXT_APP_BASE_URL"], "/__wk_base__/", name)
+            self.assertFalse([key for key in env if key.startswith("WINDKRAFT_APP_")], name)
+
+    def test_the_site_images_name_their_address_with_placeholders(self) -> None:
+        landing = seo_sites.build_environment(ROOT / "build" / "landing" / "Containerfile")
+        self.assertEqual(
+            landing["WINDKRAFT_LANDING_URL"], "https://__wk_origin__.invalid/__wk_base__"
+        )
+        docs = seo_sites.build_environment(ROOT / "build" / "docs" / "Containerfile")
+        self.assertEqual(docs["WINDKRAFT_DOCS_URL"], "https://__wk_origin__.invalid/__wk_base__")
+
+
+class FillTest(unittest.TestCase):
+    def test_writes_origin_and_base_and_folds_a_doubled_base(self) -> None:
+        text = "https://__wk_origin__.invalid/__wk_base__/__wk_base__/a /__wk_base__/b"
+        self.assertEqual(
+            seo_sites.fill(text, "https://x.example", "/docs"), "https://x.example/docs/a /docs/b"
+        )
+        self.assertEqual(seo_sites.fill("/__wk_base__/b", "https://x.example", ""), "/b")
+
+
+class PageProblemsTest(SiteCase):
+    def site(self, **pages: str) -> None:
+        for route, title in pages.items():
+            write(self.root, f"landing/{route}/index.html", PAGE.format(title=title, route=route))
+
+    def test_a_complete_page_has_no_problem(self) -> None:
+        self.site(**{"en-US": "Home"})
+        for layout in seo_pages.LAYOUTS:
+            self.assertEqual(seo_pages.page_problems("landing", layout), [])
+
+    def test_names_what_is_missing(self) -> None:
+        write(
+            self.root,
+            "landing/en-US/index.html",
+            "<html><head><title>T</title></head><body></body></html>",
+        )
+        problems = " ".join(seo_pages.page_problems("landing", "hosts"))
+        for part in ("0 h1", "no description", "canonical", "x-default", "og:image"):
+            self.assertIn(part, problems)
+
+    def test_a_title_used_twice_is_reported(self) -> None:
+        self.site(**{"en-US": "Same", "de-DE": "Same"})
+        self.assertTrue(
+            any("used on 2 pages" in p for p in seo_pages.page_problems("landing", "hosts"))
+        )
+
+    def test_a_noindex_page_and_a_redirect_are_no_indexable_page(self) -> None:
+        write(self.root, "landing/index.html", '<meta name="robots" content="noindex, follow">')
+        write(self.root, "landing/old/index.html", '<meta http-equiv="refresh" content="0;url=/x">')
+        self.site(**{"en-US": "Home"})
+        self.assertEqual(seo_pages.page_problems("landing", "paths"), [])
+
+    def test_an_og_image_from_another_origin_is_reported(self) -> None:
+        page = PAGE.format(title="Home", route="en-US").replace(
+            "https://__wk_origin__.invalid/__wk_base__/og.png", "https://cdn.example.net/og.png"
+        )
+        write(self.root, "landing/en-US/index.html", page)
+        self.assertTrue(
+            any("another origin" in p for p in seo_pages.page_problems("landing", "hosts"))
+        )
+
+    def test_every_page_of_the_app_needs_noindex(self) -> None:
+        write(self.root, "app/index.html", '<meta name="robots" content="noindex, nofollow">')
+        write(self.root, "app/en-US/login/index.html", "<title>x</title>")
+        problems = seo_pages.app_problems("hosts")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("login", problems[0])
+
+
+class SitemapProblemsTest(SiteCase):
+    def test_lists_exactly_the_indexable_pages(self) -> None:
+        for route in ("en-US", "de-DE"):
+            write(self.root, f"landing/{route}/index.html", PAGE.format(title=route, route=route))
+        urls = "".join(
+            f"<url><loc>https://__wk_origin__.invalid/__wk_base__/{r}</loc></url>"
+            for r in ("en-US", "de-DE")
+        )
+        write(self.root, "landing/sitemap.xml", f"<urlset>{urls}</urlset>")
+        self.assertEqual(seo_pages.sitemap_problems("landing", "hosts"), [])
+        write(
+            self.root,
+            "landing/sitemap.xml",
+            "<urlset><url><loc>https://__wk_origin__.invalid/__wk_base__/x</loc></url></urlset>",
+        )
+        problems = seo_pages.sitemap_problems("landing", "hosts")
+        self.assertEqual(len(problems), 3)
+
+    def test_follows_a_sitemap_index(self) -> None:
+        write(self.root, "docs/en-US/index.html", PAGE.format(title="d", route="en-US"))
+        write(
+            self.root,
+            "docs/sitemap.xml",
+            "<sitemapindex><sitemap><loc>https://__wk_origin__.invalid/__wk_base__/one.xml</loc></sitemap></sitemapindex>",
+        )
+        write(
+            self.root,
+            "docs/one.xml",
+            "<urlset><url><loc>https://__wk_origin__.invalid/__wk_base__/en-US</loc></url></urlset>",
+        )
+        self.assertEqual(seo_pages.sitemap_problems("docs", "paths"), [])
+
+    def test_a_missing_sitemap_is_reported(self) -> None:
+        (self.root / "landing").mkdir()
+        self.assertEqual(len(seo_pages.sitemap_problems("landing", "hosts")), 1)
+
+
+class RobotsProblemsTest(SiteCase):
+    def write_all(self, landing: str) -> None:
+        write(self.root, "landing/robots.txt", landing)
+        write(
+            self.root,
+            "docs/robots.txt",
+            "Sitemap: https://__wk_origin__.invalid/__wk_base__/sitemap_index.xml\n",
+        )
+        write(self.root, "app/robots.txt", "User-agent: *\nDisallow: /\n")
+
+    def test_the_landing_page_covers_the_app_and_the_docs_only_with_one_host(self) -> None:
+        self.write_all(
+            "User-agent: *\nAllow: /\nDisallow: https://__wk_webapp_path__.invalid\n\n"
+            "Sitemap: https://__wk_origin__.invalid/__wk_base__/sitemap.xml\n"
+            "Sitemap: https://__wk_docs_sitemap__.invalid\n"
+        )
+        self.assertEqual(seo_pages.robots_problems("hosts"), [])
+        self.assertEqual(seo_pages.robots_problems("paths"), [])
+
+    def test_a_landing_robots_without_the_lines_fails_with_one_host(self) -> None:
+        self.write_all(
+            "User-agent: *\nSitemap: https://__wk_origin__.invalid/__wk_base__/sitemap.xml\n"
+        )
+        problems = " ".join(seo_pages.robots_problems("paths"))
+        self.assertIn("disallow /app/", problems)
+        self.assertIn("docs sitemap", problems)
+
+
+class BrowserSettingsTest(unittest.TestCase):
+    def test_every_site_gets_its_own_public_url_and_the_landing_page_knows_the_others(self) -> None:
+        sites = {
+            "landing": seo_browser.Site("landing", 1, 2, ""),
+            "docs": seo_browser.Site("docs", 3, 4, "/docs"),
+            "app": seo_browser.Site("app", 5, 6, "/app"),
+        }
+        landing = seo_browser.server_environment(sites["landing"], sites, "http://localhost:9")
+        self.assertEqual(landing["WINDKRAFT_APP_PUBLIC_URL"], "http://localhost:1")
+        self.assertEqual(landing["WINDKRAFT_APP_WEBAPP_URL"], "http://localhost:5/app")
+        self.assertEqual(landing["WINDKRAFT_APP_DOCS_URL"], "http://localhost:3/docs")
+        self.assertEqual(landing["WINDKRAFT_APP_MODE"], "site")
+        app = seo_browser.server_environment(sites["app"], sites, "http://localhost:9")
+        self.assertEqual(app["WINDKRAFT_APP_API_URL"], "http://localhost:9")
+        self.assertNotIn("WINDKRAFT_APP_MODE", app)
+
+
+if __name__ == "__main__":
+    unittest.main()

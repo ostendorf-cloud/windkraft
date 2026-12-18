@@ -14,6 +14,9 @@ if (!siteUrl) {
   process.exit(2)
 }
 const origin = new URL(siteUrl).origin
+// The page may live below a path. The paths below are paths of the site.
+const base = new URL(siteUrl).pathname.replace(/\/+$/, '')
+const at = (path: string) => new URL(base + path, siteUrl).href
 
 const problems: string[] = []
 const browser = await chromium.launch()
@@ -41,17 +44,29 @@ try {
   })
 
   for (const path of ['/', '/en-US', '/de-DE']) {
-    const response = await page.goto(new URL(path, siteUrl).href, { waitUntil: 'networkidle' })
+    const response = await page.goto(at(path), { waitUntil: 'networkidle' })
     if (response?.status() !== 200) problems.push(`${path} answered ${response?.status()}`)
     if (path === '/') continue
     const header = response?.headers()['content-security-policy'] ?? ''
     if (!header.includes("script-src 'self'") || !header.includes("'sha256-"))
       problems.push(`${path}: the policy has no script hashes`)
+    // The structured data is a data block. It must be there, parse, hold no placeholder and name
+    // addresses of this site, and the policy must not report it.
+    const data = await page.locator('script[type="application/ld+json"]').first().textContent()
+    try {
+      const graph = JSON.parse(data ?? '')['@graph'] as { url: string }[]
+      if (!graph.every((item) => item.url === at(path)))
+        problems.push(`${path}: the structured data does not name ${at(path)}`)
+    } catch {
+      problems.push(`${path}: the structured data is missing or no JSON`)
+    }
+    const canonical = await page.locator('link[rel="canonical"]').getAttribute('href')
+    if (canonical !== at(path)) problems.push(`${path}: the canonical link is ${canonical}, want ${at(path)}`)
   }
 
   // The settings of the running image: the page reads /site-config.json after it has loaded and
   // shows the legal links and the addresses of the documentation and the repository.
-  await page.goto(new URL('/en-US', siteUrl).href, { waitUntil: 'networkidle' })
+  await page.goto(at('/en-US'), { waitUntil: 'networkidle' })
   for (const [name, href] of [
     ['Imprint', process.env.IMPRINT_URL],
     ['Privacy', process.env.PRIVACY_URL],
@@ -74,7 +89,7 @@ try {
   // The menus must open without a policy violation: no inline style may be injected.
   await page.getByRole('button', { name: 'Language: English' }).click()
   await page.getByRole('menuitemradio', { name: 'Deutsch' }).click()
-  await page.waitForURL(/\/de-DE$/)
+  await page.waitForURL(`**${base}/de-DE`)
   await page.getByRole('heading', { level: 1, name: /Coding-Agenten/ }).waitFor({ timeout: 10_000 })
   await page.getByRole('button', { name: /^Darstellung/ }).click()
   await page.getByRole('menuitemradio', { name: 'Dunkel' }).click()
@@ -92,7 +107,7 @@ try {
   if (loaded.length === 0 || !loaded.every(Boolean)) problems.push('a picture did not load')
 
   expectNotFound = true
-  const missing = await page.goto(new URL('/no-such-page', siteUrl).href, { waitUntil: 'networkidle' })
+  const missing = await page.goto(at('/no-such-page'), { waitUntil: 'networkidle' })
   if (missing?.status() !== 404) problems.push(`/no-such-page answered ${missing?.status()}, want 404`)
   await page.getByRole('heading', { level: 1 }).waitFor({ timeout: 10_000 })
   // The menus of the 404 page open without a violation too.

@@ -54,7 +54,11 @@ describe('structured data', () => {
     const data = JSON.parse(script[0]!.innerHTML)
     expect(data['@context']).toBe('https://schema.org')
     const [site, software] = data['@graph']
-    expect(site).toMatchObject({ '@type': 'WebSite', url: 'https://windkraft.dev/de-DE', inLanguage: 'de-DE' })
+    expect(site).toMatchObject({
+      '@type': 'WebSite',
+      url: 'https://windkraft.dev/de-DE',
+      inLanguage: 'de-DE',
+    })
     expect(software).toMatchObject({
       '@type': 'SoftwareApplication',
       name: 'windkraft',

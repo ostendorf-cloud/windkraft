@@ -14,7 +14,12 @@ export default defineNuxtPlugin({
         const href = tag.props.href
         const twin = tag.props.rel === 'alternate' && tag.props.type === 'text/markdown'
         const pointer = tag.props.rel === 'describedby'
-        if ((twin || pointer) && typeof href === 'string' && href.startsWith('/') && !href.startsWith(`${base}/`)) {
+        if (
+          (twin || pointer) &&
+          typeof href === 'string' &&
+          href.startsWith('/') &&
+          !href.startsWith(`${base}/`)
+        ) {
           tag.props.href = `${base}${href}`
         }
       }

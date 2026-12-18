@@ -52,7 +52,7 @@ export function buildHead(input: HeadInput) {
     })),
     { rel: 'alternate', hreflang: 'x-default', href: pageUrl(settings, defaultLocale) },
   ]
-  const script = [{ type: 'application/ld+json', innerHTML: structuredData(input) }]
+  const script = [{ type: 'application/ld+json' as const, innerHTML: structuredData(input) }]
   return { htmlAttrs: { lang: locale }, title, meta, link, script }
 }
 
@@ -69,7 +69,13 @@ export function structuredData(input: HeadInput): string {
   const { settings, locale, title, description, image } = input
   const page = pageUrl(settings, locale)
   const graph = [
-    { '@type': 'WebSite', '@id': `${settings.siteUrl}/#website`, name: 'windkraft', url: page, inLanguage: locale },
+    {
+      '@type': 'WebSite',
+      '@id': `${settings.siteUrl}/#website`,
+      name: 'windkraft',
+      url: page,
+      inLanguage: locale,
+    },
     {
       '@type': 'SoftwareApplication',
       '@id': `${settings.siteUrl}/#software`,
