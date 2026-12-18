@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { apiOrigin, expect, signIn, test } from './fixtures'
 
 // A fresh installation has no project, no runner and no agent profile. Every list says what to do and

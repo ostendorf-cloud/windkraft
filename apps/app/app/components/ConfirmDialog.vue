@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // A dialog that asks before something that cannot be taken back, and names what is lost.
 // It closes itself when the person chooses. The parent sends the request.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // The colours of the terminal. A terminal is a dark surface in the light theme too, so there is one
 // palette. `app/assets/css/app.css` has the same values as tokens, and the test compares them.
 

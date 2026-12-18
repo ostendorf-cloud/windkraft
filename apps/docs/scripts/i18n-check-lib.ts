@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // The checks of docs-i18n as pure functions: both languages have the same pages, every page has
 // its front matter, and a translation keeps the structure of its source.
 import { readdirSync, readFileSync } from 'node:fs'

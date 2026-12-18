@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import type { Schemas } from '@windkraft/api-client'
 
 // The rules of the task forms. Components show the result and send the request.

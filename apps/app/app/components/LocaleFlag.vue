@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // A small flag for a locale, as inline SVG: an emoji flag shows as two letters on some platforms. The flag
 // is decoration. The name of the language sits next to it, so it is hidden from assistive technology.

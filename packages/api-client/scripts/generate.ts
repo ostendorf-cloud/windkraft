@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // Generates `src/schema.d.ts` from `api/openapi.yaml`.
 // `--check` writes nothing and exits non-zero when the file is stale.
 import { readFile, writeFile } from 'node:fs/promises'

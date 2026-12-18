@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { ArrowLeft } from '@lucide/vue'
 import { ApiError } from '@windkraft/api-client'

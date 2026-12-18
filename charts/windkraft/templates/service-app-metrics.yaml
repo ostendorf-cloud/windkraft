@@ -1,3 +1,4 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
 {{- /* The metrics port has its own Service, so an operator who publishes the HTTP Service never publishes it. */}}
 {{- $ctx := dict "root" . "component" "app" }}
 apiVersion: v1

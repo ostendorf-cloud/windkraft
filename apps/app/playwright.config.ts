@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { defineConfig, devices } from '@playwright/test'
 
 // The suite runs the static build against a small mock API. `task check:web-e2e` builds first.

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { buildHead } from '../../shared/seo'
 import { ogHeight, ogPath, ogWidth } from '../../shared/og'

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The mark of the product: a small rotor with three blades. It turns slowly next to a task
 // or a session that runs, and stands still for a person who asks for less motion.

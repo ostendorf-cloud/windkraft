@@ -39,6 +39,8 @@ tasks:
       - check:go-vuln
       - check:generate
       - check:gitignore
+      - check:licence-headers
+      - check:licence-spdx
       - check:image-build
       - check:image-run
       - check:landing-build
@@ -124,6 +126,16 @@ tasks:
     cmds:
       - gitignore-sync check
 
+  check:licence-headers:
+    desc: Every source file starts with an SPDX line. The file set is scripts/licence_files.py
+    cmds:
+      - python scripts/check_licence_headers.py
+
+  check:licence-spdx:
+    desc: The SPDX identifier of every source file is the licence in LICENSE
+    cmds:
+      - python scripts/check_licence_spdx.py
+
   check:go-e2e:
     desc: One run of the real server, runner and fake agent from a new task to done, and the cases around it. Needs PostgreSQL through Compose and git.
     env:
@@ -206,6 +218,11 @@ tasks:
       - ruff format .
       - ruff check --fix .
       - task: fmt:web
+
+  fix:licence-headers:
+    desc: Add the missing SPDX line to every source file, in the comment style of its type
+    cmds:
+      - python scripts/check_licence_headers.py --fix
 
   gitignore:sync:
     desc: Render the managed region of the .gitignore again

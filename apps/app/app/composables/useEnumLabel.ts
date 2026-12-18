@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 /**
  * The families of values the contract lists. Each has one message per value,
  * under `<family>.<value>`. `check:web-i18n` compares every family with the

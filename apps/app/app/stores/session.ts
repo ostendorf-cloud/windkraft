@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { ApiError } from '@windkraft/api-client'

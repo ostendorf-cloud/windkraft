@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // `task check:web-i18n`: the message files agree with each other, with the code and with the contract.
 import { readdir, readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'

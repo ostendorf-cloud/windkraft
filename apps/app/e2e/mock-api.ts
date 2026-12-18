@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // A tiny stand-in for the windkraft API, for the browser tests. It answers the calls of the
 // web app with fixed data and keeps the tasks in memory. It is not a server. `POST /__mock/reset`
 // puts the data back. `POST /__mock/new-request/<task id>` gives the task a new pending request,

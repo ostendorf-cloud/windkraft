@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 /**
  * What the app shows for a system comment. The server gives each one a stable `code`. The app has a text
  * for the codes it knows, in the language of the person. Where the body of the server carries a detail

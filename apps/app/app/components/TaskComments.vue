@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The comments of a task with their kind, step and outcome, and a form for a new one.
 // The text of a comment is untrusted Markdown: MarkdownText shows it safely.

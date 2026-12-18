@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The language control: one icon button with the flag of the current locale. It opens a list of
 // the languages, each under its own name. The locale is in the path, so the server renders the

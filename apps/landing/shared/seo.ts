@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { defaultLocale, locales, pageUrl, type Settings } from './settings'
 
 // The head of a page and the two files for search engines. Pure functions, so tests can read them.

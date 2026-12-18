@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { priorities, taskStates } from '@windkraft/api-client'
 
 function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {

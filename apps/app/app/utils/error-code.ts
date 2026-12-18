@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { errorCodes } from '@windkraft/api-client'
 
 const known: readonly string[] = errorCodes

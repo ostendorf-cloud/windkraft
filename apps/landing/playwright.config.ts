@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { defineConfig, devices } from '@playwright/test'
 
 // The suite runs the static build. `task check:landing-e2e` builds first, with the default addresses

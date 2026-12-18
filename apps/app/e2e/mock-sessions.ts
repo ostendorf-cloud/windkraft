@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // The part of the mock API for sessions, runs, recordings, the live terminal and web push. The terminal
 // is a websocket: this file speaks just enough of the protocol for one client of the browser.
 import { createHash } from 'node:crypto'

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { docsLink, type Settings } from '../../shared/settings'
 import { shotsFor } from '../../shared/shots'
 

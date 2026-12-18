@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The first stop of the keyboard: jumps over the navigation to the content.
 const { t } = useI18n()

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // `task check:landing-i18n`: both message files have the same keys and placeholders, every key is
 // used, every key the code names exists and no template holds fixed text. The rules are those of
 // the web app: this file reads the files of the landing page and runs them.

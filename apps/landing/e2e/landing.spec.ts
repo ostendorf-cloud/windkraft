@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test as base, type Page, type Route } from '@playwright/test'
 

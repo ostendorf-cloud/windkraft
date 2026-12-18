@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { parseLegalLinks } from '../utils/legal-settings'
 
 // Sets the links of the footer from the public settings of the site.

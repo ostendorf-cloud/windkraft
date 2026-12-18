@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { createApiClient } from '@windkraft/api-client'
 
 function pathOf(url: string): string {

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { priorities, taskStates } from '@windkraft/api-client'
 

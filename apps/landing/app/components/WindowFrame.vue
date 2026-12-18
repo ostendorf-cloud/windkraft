@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // A window with a title bar for a picture or a piece of code. It holds no text of its own: the
 // title comes from the caller. The three dots only decorate.

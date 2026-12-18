@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // docs-links: no broken internal link or anchor. It runs the report of duxt, which checks every
 // link the way the theme resolves it, and fails on every error and on every warning. A warning
 // of duxt is a broken link, a page without a title or description, or a generated section that

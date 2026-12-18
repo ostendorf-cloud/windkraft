@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { onlyLocales, pageOf, withAlternates } from '../build/sitemap-alternates.ts'

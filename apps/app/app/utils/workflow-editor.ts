@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import type { Schemas } from '@windkraft/api-client'
 
 // The state logic of the workflow editor. Components show it. Nothing here touches the page.

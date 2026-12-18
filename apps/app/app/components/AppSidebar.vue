@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { Columns3, Folder, Inbox, ListChecks, Server, Terminal, Workflow } from '@lucide/vue'
 

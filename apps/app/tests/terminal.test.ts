@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { describe, expect, it, vi } from 'vitest'
 import { TerminalScreen, paletteColor, rgbColor } from '../app/utils/terminal-screen'
 import {

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The mark of the product: a small rotor with three blades. The same drawing as in the web app.
 </script>

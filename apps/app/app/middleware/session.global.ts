@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // Without a session every page goes to the login page of the active locale.
 // When the API cannot be reached, a retry view replaces the page.
 export default defineNuxtRouteMiddleware(async (to) => {

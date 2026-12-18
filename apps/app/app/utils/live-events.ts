@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { eventNames } from '@windkraft/api-client'
 
 export { eventNames }

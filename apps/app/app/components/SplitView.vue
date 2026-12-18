@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // A list with an optional detail next to it. From the extra large width the
 // detail sits beside the list. Below that it replaces the list.

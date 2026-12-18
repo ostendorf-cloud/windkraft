@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // A page without a sidebar: no bar at the top. Language and colour mode float small at the top right.
 const { t } = useI18n()

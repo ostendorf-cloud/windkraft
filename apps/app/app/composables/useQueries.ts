@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { useInfiniteQuery, useQuery } from '@pinia/colada'
 import type { EntryKey } from '@pinia/colada'
 import type { MaybeRefOrGetter } from 'vue'

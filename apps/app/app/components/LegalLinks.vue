@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The links to the imprint and to the privacy policy, which the operator hosts elsewhere. They
 // show when the settings name an address, open in a new tab and are absent otherwise.

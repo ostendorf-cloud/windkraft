@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // `task landing:screenshots`: takes the pictures of the hero from the real web app.
 //
 // It starts the mock API of the browser tests of the app and the static build of the app, opens

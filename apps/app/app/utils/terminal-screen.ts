@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { Terminal } from '@xterm/headless'
 import {
   contrast,

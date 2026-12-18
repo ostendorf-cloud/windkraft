@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { useMutation, useQueryCache } from '@pinia/colada'
 import type { Schemas } from '@windkraft/api-client'
 

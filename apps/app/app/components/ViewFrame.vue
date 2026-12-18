@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { ApiError } from '@windkraft/api-client'
 import { CircleAlert, RefreshCw } from '@lucide/vue'

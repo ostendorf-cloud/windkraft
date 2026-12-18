@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Elastic-2.0
 suite: helm test pod
 templates:
   - templates/tests/test-health.yaml

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { PiniaColada } from '@pinia/colada'
 
 // Server data goes through Pinia Colada. Pinia holds client state only.

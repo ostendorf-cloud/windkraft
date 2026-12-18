@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { backoffDelay } from './live-events'
 
 // Brings the bytes of a run to the terminal. A finished run is read from its recording. A live run is

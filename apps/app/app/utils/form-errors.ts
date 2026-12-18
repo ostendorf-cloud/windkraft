@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { ApiError, fieldErrorCodes } from '@windkraft/api-client'
 import { errorMessageKey } from './error-code'
 

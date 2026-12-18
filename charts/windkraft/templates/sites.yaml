@@ -1,3 +1,4 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
 {{- /*
 The static site components: the file server of the app image in the mode `site`, one image, one host and one
 Deployment each. They share the named templates of `_site.tpl`. To add a site component, add its block of values

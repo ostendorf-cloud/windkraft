@@ -1,3 +1,4 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
 {{- if and .Values.ingressEnabled .Values.api.ingressHost }}
 {{- $ctx := dict "root" . "component" "api" }}
 apiVersion: networking.k8s.io/v1

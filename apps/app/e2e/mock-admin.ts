@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // The part of the mock API for projects, workflows, agent profiles, runners, settings and the
 // scheduler. It keeps its data in memory and checks what the contract says a server checks.
 import type { components } from '@windkraft/api-client'

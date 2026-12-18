@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it } from 'vitest'
 import { renderMarkdown } from '../app/utils/markdown'

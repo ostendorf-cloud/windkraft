@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { Gauge, Inbox, Layers, ListOrdered, Lightbulb, Server, SquareTerminal } from '@lucide/vue'
 
