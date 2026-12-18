@@ -52,7 +52,37 @@ export function buildHead(input: HeadInput) {
     })),
     { rel: 'alternate', hreflang: 'x-default', href: pageUrl(settings, defaultLocale) },
   ]
-  return { htmlAttrs: { lang: locale }, title, meta, link }
+  const script = [{ type: 'application/ld+json', innerHTML: structuredData(input) }]
+  return { htmlAttrs: { lang: locale }, title, meta, link, script }
+}
+
+// A `<` in a string of the data would end the script element, so it is written as an escape.
+const lessThan = '\\' + 'u003c'
+
+/**
+ * The structured data of the page for search engines: the site and the software it presents. It
+ * holds only what the page says and what is true: the name, the description, the address, the
+ * language and the picture. There is no organisation and no rating, because there is none to name.
+ * The data block is no script: the content security policy does not apply to it.
+ */
+export function structuredData(input: HeadInput): string {
+  const { settings, locale, title, description, image } = input
+  const page = pageUrl(settings, locale)
+  const graph = [
+    { '@type': 'WebSite', '@id': `${settings.siteUrl}/#website`, name: 'windkraft', url: page, inLanguage: locale },
+    {
+      '@type': 'SoftwareApplication',
+      '@id': `${settings.siteUrl}/#software`,
+      name: 'windkraft',
+      headline: title,
+      description,
+      url: page,
+      inLanguage: locale,
+      applicationCategory: 'DeveloperApplication',
+      ...(image ? { image: image.url } : {}),
+    },
+  ]
+  return JSON.stringify({ '@context': 'https://schema.org', '@graph': graph }).replaceAll('<', lessThan)
 }
 
 // robots.txt exists at the root of a host only. When the web app shares the host, its path is

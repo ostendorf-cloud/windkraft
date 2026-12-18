@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { rootPage } from '../shared/root-page'
-import { buildHead, robotsTxt, sitemapXml } from '../shared/seo'
+import { buildHead, robotsTxt, sitemapXml, structuredData } from '../shared/seo'
 import { readSettings } from '../shared/settings'
 
 const settings = readSettings({})
@@ -41,6 +41,42 @@ describe('buildHead', () => {
     })
     expect(withImage.meta).toContainEqual({ property: 'og:image', content: 'https://windkraft.dev/a.webp' })
     expect(withImage.meta).toContainEqual({ name: 'twitter:card', content: 'summary_large_image' })
+  })
+})
+
+describe('structured data', () => {
+  const image = { url: 'https://windkraft.dev/og/og-de-DE.png', width: 1200, height: 630, alt: 'Alt' }
+
+  it('is one data block with the site and the software, with absolute addresses', () => {
+    const { script } = buildHead({ ...input, image })
+    expect(script).toHaveLength(1)
+    expect(script[0]!.type).toBe('application/ld+json')
+    const data = JSON.parse(script[0]!.innerHTML)
+    expect(data['@context']).toBe('https://schema.org')
+    const [site, software] = data['@graph']
+    expect(site).toMatchObject({ '@type': 'WebSite', url: 'https://windkraft.dev/de-DE', inLanguage: 'de-DE' })
+    expect(software).toMatchObject({
+      '@type': 'SoftwareApplication',
+      name: 'windkraft',
+      description: 'Beschreibung',
+      url: 'https://windkraft.dev/de-DE',
+      image: image.url,
+    })
+  })
+
+  it('names no organisation and no rating', () => {
+    expect(structuredData(input)).not.toMatch(/Organization|aggregateRating|review/)
+  })
+
+  it('follows the base path of the site', () => {
+    const below = readSettings({ WINDKRAFT_LANDING_URL: 'https://example.com/site' })
+    expect(structuredData({ ...input, settings: below })).toContain('"url":"https://example.com/site/de-DE"')
+  })
+
+  it('cannot end the script element', () => {
+    const text = structuredData({ ...input, description: 'a </script><b>' })
+    expect(text).not.toContain('<')
+    expect(JSON.parse(text)['@graph'][1].description).toBe('a </script><b>')
   })
 })
 
