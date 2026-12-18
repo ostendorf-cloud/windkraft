@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { rootPage } from '../../shared/root-page'
 import type { Settings } from '../../shared/settings'
 

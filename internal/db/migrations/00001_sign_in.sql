@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: Elastic-2.0
+
 -- +goose Up
 -- The users who signed in with GitHub, their web sessions and the sign-ins in progress.
 

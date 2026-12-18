@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // Writes `public/push-texts.json`, the texts of the push notification in every language, from the
 // message files of the app (`push.reason.*`). The service worker cannot use the bundle of the app, so it
 // reads this file. `--check` writes nothing and fails when the file is stale.

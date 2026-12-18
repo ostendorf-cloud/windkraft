@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 /** A key of the API such as `changes_requested` as a short phrase: `Changes requested`. */
 export function humanizeKey(key: string): string {
   const text = key.replace(/[_-]+/g, ' ').trim()

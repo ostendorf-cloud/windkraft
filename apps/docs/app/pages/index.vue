@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The product has its own landing page, so the root of the documentation leads straight to the
 // first page of Getting started, in the language of the route. This page replaces the landing

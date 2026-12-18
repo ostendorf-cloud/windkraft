@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { useQueryCache } from '@pinia/colada'
 
 // There is one stream per page, however often the shell mounts.

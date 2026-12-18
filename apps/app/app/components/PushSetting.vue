@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // "Notify me on this device", in the menu of the person. It explains why it cannot work when it cannot.
 const { t } = useI18n()

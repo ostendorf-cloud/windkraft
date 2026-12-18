@@ -1,3 +1,4 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
 {{- /* The migration runs once per install and upgrade, before the new server pods start. */}}
 {{- $ctx := dict "root" . "component" "migrate" }}
 apiVersion: batch/v1

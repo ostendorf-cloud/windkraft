@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {

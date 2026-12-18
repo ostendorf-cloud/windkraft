@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The language control for a page without the shell: a small button with the flag and the name of the
 // language, which opens the list. The name of the language is the accessible name. It uses the plain

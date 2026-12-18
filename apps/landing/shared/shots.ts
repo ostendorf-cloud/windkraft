@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // The screenshots of the web app in the hero. `task landing:screenshots` writes them into
 // public/screenshots, named task-<locale>-<theme>-<width>.webp. Every picture shows the same view
 // at 1280 by 800 pixels, once in the size of the page and once at twice that, for screens with

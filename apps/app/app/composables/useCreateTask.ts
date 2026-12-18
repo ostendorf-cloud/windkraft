@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 /** The dialog "New task" is one for the whole app. A button and a shortcut open it. */
 export function useCreateTask() {
   const open = useState('create-task-open', () => false)

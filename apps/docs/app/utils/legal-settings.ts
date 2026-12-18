@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // The links to the imprint and the privacy policy that the operator sets when the image runs. The
 // build writes a placeholder into the public settings of the site, and the file server writes the
 // address into the HTML when it starts, so the page a browser or a crawler gets is complete and

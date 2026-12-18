@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { ApiError } from '@windkraft/api-client'
 import { isForeign, readStored, writeStored } from './push'
 

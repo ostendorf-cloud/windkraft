@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { CircleAlert } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'

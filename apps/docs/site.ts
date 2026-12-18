@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // The public address of the documentation site, with its path. Canonical links, hreflang and the
 // pages of the sitemap carry it. The image is built once with a placeholder of the file server,
 // which writes the real origin and path when the container starts. A build without the variable

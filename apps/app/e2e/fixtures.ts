@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { expect, test as base, type BrowserContext } from '@playwright/test'
 
 export const apiOrigin = 'http://127.0.0.1:8787'

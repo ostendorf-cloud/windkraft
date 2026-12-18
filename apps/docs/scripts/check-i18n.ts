@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // docs-i18n: both languages have the same pages, the front matter is complete and a translation
 // keeps the structure of its source. Run it from apps/docs: node scripts/check-i18n.ts
 import { fileURLToPath } from 'node:url'

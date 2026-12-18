@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import createClient, { type Middleware } from 'openapi-fetch'
 import { errorCodes } from './enums.ts'
 import type { components, paths } from './schema'

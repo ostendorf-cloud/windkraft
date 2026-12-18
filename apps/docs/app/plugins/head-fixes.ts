@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // Two corrections of the head that the duxt layer writes. They run on the server and in the browser,
 // so the head the crawler reads and the head the browser keeps agree. Both leave every other tag as
 // it is.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import type { Schemas } from '@windkraft/api-client'
 
 // The pure parts of web push in the app: the key, the subscription body and the stored id.

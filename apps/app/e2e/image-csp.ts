@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // Loads the login page from a running app image in Chromium and fails on a
 // Content-Security-Policy violation or a console error. The call to the API
 // may fail, because the check runs against whatever the server answers.

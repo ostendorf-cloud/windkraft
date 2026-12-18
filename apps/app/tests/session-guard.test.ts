@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { describe, expect, it } from 'vitest'
 import { guardSession, safeReturnPath, type User } from '../app/utils/session-guard'
 

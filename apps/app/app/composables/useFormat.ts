@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 /** Dates, times and numbers through `Intl` with the active locale. */
 export function useFormat() {
   const { locale } = useI18n()

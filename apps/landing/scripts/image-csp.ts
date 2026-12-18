@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // Loads the landing page from a running landing image in Chromium and fails on a
 // Content-Security-Policy violation, a page error, a console error, a failed request or a request
 // to another origin. The page must work with no call outside its own origin.

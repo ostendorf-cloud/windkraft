@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import type { components } from './schema'
 
 // The value lists of the contract, one source for the whole app. Each list is

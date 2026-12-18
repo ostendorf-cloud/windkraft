@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { agentTypes, type Schemas } from '@windkraft/api-client'
 import type { FormErrors } from './task-forms'
 

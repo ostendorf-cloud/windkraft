@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // Corrects the sitemaps that the sitemap module writes for the documentation. It runs once, after
 // the prerender, on the files in the public folder:
 //

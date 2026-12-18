@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { Lexer, type Token, type Tokens } from 'marked'
 import { h, type VNode, type VNodeChild } from 'vue'
 

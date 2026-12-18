@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { robotsTxt } from '../../shared/seo'
 import type { Settings } from '../../shared/settings'
 

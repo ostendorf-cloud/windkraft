@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // `task landing:og-images`: makes the picture for link previews, one for each language.
 //
 // A link preview wants a picture of 1200 by 630 pixels from the own origin. The picture is the

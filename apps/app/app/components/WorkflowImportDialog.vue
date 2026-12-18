@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // Import a workflow from YAML: a file or pasted text. The errors of the server show with their paths.
 const open = defineModel<boolean>('open', { required: true })

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The button under a cursor list.
 defineProps<{ visible: boolean; loading: boolean }>()

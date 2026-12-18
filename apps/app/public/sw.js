@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // The service worker of windkraft. It does one thing: it shows a notification for a web push and opens the
 // task when the person clicks it. It tracks nothing and sends nothing. The only request it makes is the one
 // for push-texts.json, the texts of the notification in each language. That file is generated from the

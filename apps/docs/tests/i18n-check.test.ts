@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

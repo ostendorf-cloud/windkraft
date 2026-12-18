@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // @ts-check
 import withNuxt from './.nuxt/eslint.config.mjs'
 

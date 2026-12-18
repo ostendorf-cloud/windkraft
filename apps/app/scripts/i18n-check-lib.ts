@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { parse } from 'vue/compiler-sfc'
 
 // The rules of `task check:web-i18n`. The runner in check-i18n.ts reads the files.

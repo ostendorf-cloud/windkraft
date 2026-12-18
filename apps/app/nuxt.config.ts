@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-01',
   ssr: false,

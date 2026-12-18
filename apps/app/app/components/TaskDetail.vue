@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { CircleAlert, ExternalLink, Maximize2, Pencil, RefreshCw, X } from '@lucide/vue'
 import { priorities, type Schemas } from '@windkraft/api-client'

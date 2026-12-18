@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 /** Settings that differ per deployment. They load at start from `/config.json`. */
 export interface RuntimeSettings {
   /** Address of the API, for example `https://api.example.com` or `https://example.com/api`. No trailing slash. */

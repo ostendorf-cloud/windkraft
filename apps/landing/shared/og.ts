@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // The picture for link previews (Open Graph and Twitter card). One file for each language, in
 // public/og, made by `task landing:og-images`. The size is the one the platforms ask for.
 

@@ -1,3 +1,4 @@
+{{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
 {{- /* The health check subcommand of each image calls /healthz at the address it listens on. Pointed at the Service it checks the Service. */}}
 {{- $ctx := dict "root" . "component" "test" }}
 apiVersion: v1

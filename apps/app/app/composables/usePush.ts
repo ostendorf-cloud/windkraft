@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 /**
  * "Notify me on this device". The browser asks for the permission only after the person turns the setting
  * on. The subscription uses the public key of the API and is sent with the current locale. Turning the

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 /**
  * Keeps track of changes that show before the server answers. Several changes of one object can be
  * on their way. The value before the first one is what a failure goes back to, and only the latest

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 import { expect, signIn, test } from './fixtures'
 import type { Page } from '@playwright/test'
 

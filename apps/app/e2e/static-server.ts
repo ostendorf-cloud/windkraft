@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Elastic-2.0
+
 // Serves the static build for the browser tests, like a static host with a
 // fallback to the app shell. /config.json names the mock API.
 import { createServer } from 'node:http'
