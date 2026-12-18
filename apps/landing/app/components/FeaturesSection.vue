@@ -15,7 +15,7 @@ const features = [
 </script>
 
 <template>
-  <section aria-labelledby="features" class="border-t px-4 py-20 sm:px-6 sm:py-28">
+  <section aria-labelledby="features" class="section-edge px-4 py-20 sm:px-6 sm:py-28">
     <SectionHeading
       id="features"
       :eyebrow="t('features.eyebrow')"

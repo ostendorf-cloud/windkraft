@@ -4,7 +4,7 @@
   },
   "meta": {
     "title": "windkraft: coding agents that work through your tasks",
-    "description": "windkraft takes tasks through a workflow of agent, person and check steps, from research to a merged pull request. Source available, self-hosted, on your own machines."
+    "description": "windkraft moves each task through a workflow of agent, person and check steps, from research to a merged pull request. Agents run on your own machines. Source available, self-hosted."
   },
   "a11y": {
     "skip": "Skip to the content"
@@ -25,91 +25,115 @@
     "docs": "Documentation",
     "repository": "Source repository on GitHub"
   },
+  "copy": {
+    "label": "Copy to the clipboard",
+    "done": "Copied"
+  },
+  "install": {
+    "label": "Way to run windkraft",
+    "helm": "Helm chart",
+    "runner": "Runner binary",
+    "local": "One machine"
+  },
   "hero": {
-    "title": "Coding agents that work through your task list",
-    "lead": "windkraft takes each task through a workflow of agent, person and check steps, from research to a merged pull request, on machines you run yourself.",
+    "badge": "Early development, source available",
+    "title": "Coding agents work through your tasks. You approve where you choose.",
+    "lead": "windkraft moves each task through a workflow of agent, person and check steps, from research to a merged pull request. The agents run on your own machines, with your own logins.",
     "start": "Get started",
+    "compare": "Compare tools",
     "source": "View on GitHub",
+    "factSteps": "step types",
+    "factRepository": "repository per project",
+    "factLogins": "of your logins stored",
     "note": "A hosted service is planned. Coming later.",
     "windowTitle": "The web app",
     "pictureAlt": "The task list of the windkraft web app. One task is open and shows its state, the steps of its workflow, its description and its comments."
   },
+  "workflow": {
+    "eyebrow": "The default workflow",
+    "title": "From a task to a merged pull request",
+    "intro": "The server creates this workflow at first start. Edit, add and remove steps in the app.",
+    "research": "Research",
+    "answers": "Answers",
+    "plan": "Plan",
+    "planApproval": "Plan approval",
+    "ready": "Ready",
+    "implement": "Implement",
+    "review": "Review",
+    "security": "Security",
+    "openPr": "Open PR",
+    "ci": "CI",
+    "merge": "Merge",
+    "typeAgent": "Agent step",
+    "typePerson": "Person step",
+    "typeQueue": "Queue step",
+    "typeCheck": "Check step",
+    "stopsTitle": "Where it stops for you",
+    "stopsText": "At Answers, when the agent has questions, and at Plan approval. After that, review, security review, CI and merge run without you.",
+    "mergeTitle": "It merges by itself",
+    "mergeText": "The last step merges the pull request after CI passed. Replace it with a step that waits for your merge, or remove it.",
+    "triageTitle": "Two more steps for agent tasks",
+    "triageText": "A task that an agent created first goes through Triage and Triage approval. A task you create yourself skips both."
+  },
   "features": {
     "eyebrow": "Features",
-    "title": "What you get",
-    "intro": "A small core that you shape with one list of steps.",
+    "title": "What it does",
+    "intro": "A small core. Everything else is steps in your workflow.",
     "workflows": {
-      "title": "Workflows as ordered steps",
-      "text": "A workflow is one ordered list of steps: agent, person, check and queue. Edit it in the app, export it as YAML and import it again."
+      "title": "Edit the steps",
+      "text": "A workflow is an ordered list of agent, person, check and queue steps. Edit it in the app, export it as YAML and import it again."
     },
     "runners": {
-      "title": "Runners on your own host",
-      "text": "A runner is a program on your machine. It connects out to the server and uses the git, GitHub and agent logins of its host. The server stores no secrets of your repositories."
+      "title": "Agents run on your hosts",
+      "text": "A runner connects out to the server and uses the git, gh and agent logins of its host. The server stores none of them."
     },
     "inbox": {
-      "title": "Inbox and approvals",
-      "text": "Plans, questions and tasks that need attention wait for you in one inbox. Approve, answer or send back, and the task goes on. Web push is optional."
+      "title": "One inbox for what needs you",
+      "text": "Questions, plan approvals and tasks that need attention wait there. You approve, answer or send a task back. Web push is optional."
     },
     "terminal": {
-      "title": "A read-only live terminal",
-      "text": "Watch an agent session in the browser while it runs. You cannot type into it, so a look never disturbs the agent."
+      "title": "Watch a session live",
+      "text": "The browser shows the terminal of a running agent session. It is read-only, so you cannot disturb the agent."
     },
     "triage": {
-      "title": "Triage and suggestions",
-      "text": "In the default workflow, a task an agent created is judged by an agent and approved by you before it runs. Agents can suggest improvements, and each suggestion becomes a task in a project you choose."
+      "title": "Triage for tasks that agents create",
+      "text": "In the default workflow an agent judges such a task and you approve it before it runs. Agents can also suggest changes to windkraft itself. Each suggestion becomes a task."
     },
     "scheduler": {
-      "title": "A scheduler with priorities",
-      "text": "Four priorities set the order, and the parallelism is fixed for each agent type. When an agent reports a usage limit, windkraft pauses that account and carries on after the reset."
+      "title": "Priorities and limits",
+      "text": "Four priorities set the order. Parallelism is fixed for each agent type. After a usage limit, windkraft pauses that account until the reset."
     }
   },
-  "how": {
-    "eyebrow": "How it works",
-    "title": "From a task to a merged pull request",
-    "intro": "This is the default workflow. You can change every step.",
-    "step1": {
-      "title": "Create a task",
-      "text": "Describe the work in a project. A project has one repository and one workflow."
-    },
-    "step2": {
-      "title": "Research and plan",
-      "text": "An agent reads the code and asks what it needs to know. You answer, an agent writes the plan, and you approve it."
-    },
-    "step3": {
-      "title": "Implement and review",
-      "text": "On a runner, an agent implements the plan, then reviews the change, reviews it for security and opens the pull request."
-    },
-    "step4": {
-      "title": "Check and merge",
-      "text": "A check step waits for CI. The default workflow then merges the pull request by itself. You can change that in the workflow."
-    }
+  "setup": {
+    "eyebrow": "Set it up",
+    "title": "Pick a way and follow it down the page",
+    "intro": "The choice in the first screen holds here. The server needs PostgreSQL 18 or newer and a GitHub login for sign-in.",
+    "variantLabel": "Layout of the hosts",
+    "variantHosts": "One host per component",
+    "variantPaths": "One host with paths",
+    "helmNeeds": "You need Kubernetes 1.30 or newer, Helm 3.14 or newer, an Ingress controller with TLS and a GitHub OAuth App. The chart installs the server and the web app. It installs no database and no runner.",
+    "helmSecrets": "Create the Secrets. The chart never holds a secret value.",
+    "helmValues": "Write the values file.",
+    "helmInstall": "Install a released version from the OCI registry.",
+    "runnerNeeds": "A runner is a program on the host where agents work. The host needs git with an identity, a logged-in gh and a logged-in Claude Code. Register the runner in the web app and copy its token. The app shows it once.",
+    "runnerToken": "Save the token in a file that only the runner user can read. Run the second command, paste the token, then press Ctrl-D.",
+    "runnerStart": "Check the host, then start the runner.",
+    "localNeeds": "You need mise and a container engine. The second command builds the images and starts the server with PostgreSQL.",
+    "localStart": "Start it.",
+    "localSignIn": "Then sign in at",
+    "securityTitle": "The security model",
+    "securityText": "An unattended agent can do everything its runner user can do, so run the runner as a dedicated user on a machine of its own. The default workflow merges a pull request after review and CI, so use repositories with required status checks.",
+    "securityLink": "Read the security model"
   },
-  "self": {
-    "eyebrow": "Self-hosting",
-    "terminalTitle": "Install",
-    "title": "Run it yourself",
-    "intro": "windkraft is self-hosted. You run the server, the web app and one or more runners.",
-    "helm": {
-      "title": "Helm chart",
-      "text": "Install the server and the web app on Kubernetes with the chart."
-    },
-    "compose": {
-      "title": "Containers",
-      "text": "Or run the container images yourself, for example with Compose. The runner is a single binary."
-    },
-    "license": {
-      "title": "Source available",
-      "text": "The code is public under the Elastic License 2.0. It is source available, not open source."
-    },
-    "security": {
-      "title": "The security model",
-      "text": "An unattended agent can do everything its runner user can do, so run the runner as a dedicated user on a machine of its own. The default workflow merges a pull request after review and CI, so use repositories with required status checks.",
-      "link": "Read the security model"
-    }
+  "compare": {
+    "eyebrow": "Comparison",
+    "title": "windkraft next to other tools",
+    "intro": "Kandev, OpenHands, the Copilot cloud agent and Claude Code in the cloud solve parts of the same problem. The documentation compares them with windkraft in one table, with a source and the check date for every cell. It also says when another tool is the better choice.",
+    "link": "Read the comparison"
   },
   "cta": {
     "title": "Send it a first task",
-    "text": "Run windkraft on your machine and watch a task go from an idea to a pull request."
+    "text": "Run windkraft on one machine and follow a task from a description to a pull request."
   },
   "footer": {
     "label": "Footer",
