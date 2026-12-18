@@ -44,20 +44,43 @@ class Range(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = self.repository(directory)
             commit(root, "feat: add a thing\n\nSigned-off-by: Jane Doe <jane@example.com>")
-            self.assertEqual(check_commits.check_range(root, "base", "HEAD"), [])
+            for rule in check_commits.RULES.values():
+                self.assertEqual(check_commits.check_range(root, "base", "HEAD", rule), [])
 
-    def test_a_bad_commit_is_named_with_its_hash(self):
+    def test_a_bad_subject_is_named_with_its_hash(self):
         with tempfile.TemporaryDirectory() as directory:
             root = self.repository(directory)
-            commit(root, "add a thing")
-            problems = check_commits.check_range(root, "base", "HEAD")
-        self.assertEqual(len(problems), 2)
-        self.assertIn("Conventional Commit", problems[0])
+            commit(root, "add a thing\n\nSigned-off-by: Jane Doe <jane@example.com>")
+            subjects = check_commits.check_range(
+                root, "base", "HEAD", check_commits.RULES["subjects"]
+            )
+            signoff = check_commits.check_range(
+                root, "base", "HEAD", check_commits.RULES["signoff"]
+            )
+        self.assertEqual(len(subjects), 1)
+        self.assertIn("Conventional Commit", subjects[0])
+        self.assertEqual(signoff, [])
+
+    def test_a_commit_without_a_sign_off_fails_only_the_sign_off_rule(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.repository(directory)
+            commit(root, "feat: add a thing")
+            signoff = check_commits.check_range(
+                root, "base", "HEAD", check_commits.RULES["signoff"]
+            )
+            subjects = check_commits.check_range(
+                root, "base", "HEAD", check_commits.RULES["subjects"]
+            )
+        self.assertEqual(len(signoff), 1)
+        self.assertIn("Signed-off-by", signoff[0])
+        self.assertEqual(subjects, [])
 
     def test_an_unknown_base_is_a_finding(self):
         with tempfile.TemporaryDirectory() as directory:
             root = self.repository(directory)
-            problems = check_commits.check_range(root, "no-such-ref", "HEAD")
+            problems = check_commits.check_range(
+                root, "no-such-ref", "HEAD", check_commits.RULES["subjects"]
+            )
         self.assertEqual(len(problems), 1)
         self.assertIn("cannot read the range", problems[0])
 

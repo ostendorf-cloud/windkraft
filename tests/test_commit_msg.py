@@ -39,7 +39,10 @@ class Accepted(unittest.TestCase):
 
     def test_breaking_change(self):
         self.assert_fine(
-            message("feat(api)!: drop the v1 routes", "BREAKING CHANGE: the v1 routes are gone.")
+            message(
+                "feat(api)!: drop the v1 routes",
+                "BREAKING CHANGE: the v1 routes are gone.",
+            )
         )
 
     def test_comment_lines_are_ignored(self):
@@ -139,7 +142,7 @@ class Refused(unittest.TestCase):
 
 
 class Hook(unittest.TestCase):
-    """Runs the hook file the way git does."""
+    """Runs the script the way git runs a commit-msg hook."""
 
     def run_hook(self, text: str) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as directory:
