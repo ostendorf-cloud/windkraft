@@ -228,18 +228,38 @@ func substituteFile(name string, data []byte, cfg Config, values map[string]stri
 		data = removeLines(data, empty)
 	}
 	// A build may write the base path twice: the sitemap module adds it to an address that has it.
-	text := strings.ReplaceAll(string(data), BaseToken+BaseToken, BaseToken)
-	pairs := make([]string, 0, 2*len(values)+2)
+	// The slash may be escaped in a payload or in JSON, so the three forms are folded.
+	text := string(data)
+	for _, slash := range []string{"/", unicodeSlash, `\/`} {
+		token := strings.ReplaceAll(BaseToken, "/", slash)
+		text = strings.ReplaceAll(text, token+token, token)
+	}
+	// The pairs that come first win when two match at the same place. An address that is the origin
+	// and the bare base path is the origin and the path, at the root of a host just the origin.
+	origin := values["origin"]
+	if originWithBase[path.Base(name)] && path.Dir(name) == "." {
+		origin += cfg.BasePath
+	}
+	originAndBase := ValueToken("origin") + BaseToken
+	pairs := []string{originAndBase, origin + cfg.BasePath}
+	pairs = appendEscaped(pairs, originAndBase, origin+cfg.BasePath)
 	for key, value := range values {
-		if key == "origin" && originWithBase[path.Base(name)] && path.Dir(name) == "." {
-			value += cfg.BasePath
+		if key == "origin" {
+			value = origin
 		}
 		pairs = append(pairs, ValueToken(key), value)
 		pairs = appendEscaped(pairs, ValueToken(key), value)
 	}
-	// The longest token first is not needed: a token ends in __.invalid, so none is a prefix of another.
-	pairs = append(pairs, BaseToken, cfg.BasePath)
-	pairs = appendEscaped(pairs, BaseToken, cfg.BasePath)
+	// A base path followed by a slash is the path and the slash. A bare one is the path, or a slash at
+	// the root of a host: an attribute that holds only the base path must not become empty.
+	bare := cfg.BasePath
+	if bare == "" {
+		bare = "/"
+	}
+	pairs = append(pairs, BaseToken+"/", cfg.BasePath+"/")
+	pairs = appendEscaped(pairs, BaseToken+"/", cfg.BasePath+"/")
+	pairs = append(pairs, BaseToken, bare)
+	pairs = appendEscaped(pairs, BaseToken, bare)
 	return []byte(strings.NewReplacer(pairs...).Replace(text)), nil
 }
 

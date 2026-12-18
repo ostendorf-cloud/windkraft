@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -201,20 +202,30 @@ func ParsePublicURL(s string) (string, error) {
 	}
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
-		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"\\<>&") {
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"\\<>&`${}") ||
+		looksLikeAPlaceholder(s) {
 		return "", fmt.Errorf("%q is not an address like https://example.com or https://example.com/app", s)
 	}
-	if trimmed := strings.Trim(u.Path, "/"); trimmed != "" {
-		for segment := range strings.SplitSeq(trimmed, "/") {
-			if segment == "" || segment == "." || segment == ".." {
-				return "", fmt.Errorf("%q has an empty or dot segment in its path", s)
-			}
-		}
+	// The same path rule as WINDKRAFT_WEB_PATH of the API (webPathPattern in internal/config): plain
+	// segments that do not start with a dot, so the two servers agree on what a path is.
+	if trimmed := strings.TrimRight(u.Path, "/"); trimmed != "" && !pathPattern.MatchString(trimmed) {
+		return "", fmt.Errorf("%q has a path that is not made of plain segments: use letters, digits, dot, dash, underscore and tilde, and start every segment with a letter or a digit", s)
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
 	u.Host = strings.ToLower(u.Host)
 	return strings.TrimRight(u.String(), "/"), nil
 }
+
+// looksLikeAPlaceholder reports whether an address holds the marker of the placeholders of a build.
+// The server refuses to start when a placeholder is left in a file, so a value with the marker
+// would stop it.
+func looksLikeAPlaceholder(s string) bool {
+	return strings.Contains(strings.ToLower(s), tokenMarker)
+}
+
+// pathPattern is the path of a public address: plain segments. It is the pattern of
+// WINDKRAFT_WEB_PATH of the API.
+var pathPattern = regexp.MustCompile(`^(/[A-Za-z0-9][A-Za-z0-9._~-]*)+$`)
 
 // splitPublicURL cuts a normalised public URL into its origin and its path.
 func splitPublicURL(public string) (origin, basePath string) {
@@ -244,7 +255,8 @@ func ParseDocsURL(s string) (string, error) {
 func ParseLinkURL(s string) (string, error) {
 	u, err := url.Parse(s)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
-		u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"<>&\\") {
+		u.Fragment != "" || u.User != nil || strings.ContainsAny(s, " \t\r\n;,'\"<>&\\`${}") ||
+		looksLikeAPlaceholder(s) {
 		return "", fmt.Errorf("%q is not an address like https://example.com/imprint", s)
 	}
 	u.Scheme = strings.ToLower(u.Scheme)
