@@ -198,6 +198,9 @@
         "podLabels": {
           "type": "object"
         },
+        "hardeningEnabled": {
+          "type": "boolean"
+        },
         "podSecurityContext": {
           "type": "object"
         },
@@ -322,6 +325,9 @@
         },
         "podLabels": {
           "type": "object"
+        },
+        "hardeningEnabled": {
+          "type": "boolean"
         },
         "podSecurityContext": {
           "type": "object"
@@ -498,6 +504,9 @@
         "podLabels": {
           "type": "object"
         },
+        "hardeningEnabled": {
+          "type": "boolean"
+        },
         "podSecurityContext": {
           "type": "object"
         },
@@ -627,6 +636,9 @@
         },
         "podLabels": {
           "type": "object"
+        },
+        "hardeningEnabled": {
+          "type": "boolean"
         },
         "podSecurityContext": {
           "type": "object"

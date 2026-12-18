@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Elastic-2.0
+# The container hardening switched off in every component, with contexts of the operator.
+# Layered on the install values of the install check, so it holds only what differs.
+api:
+  hardeningEnabled: false
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    fsGroup: 65532
+  securityContext:
+    readOnlyRootFilesystem: true
+app:
+  hardeningEnabled: false
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+  securityContext:
+    readOnlyRootFilesystem: true
+docs:
+  hardeningEnabled: false
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+  securityContext:
+    readOnlyRootFilesystem: true
+landing:
+  hardeningEnabled: false
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+  securityContext:
+    readOnlyRootFilesystem: true

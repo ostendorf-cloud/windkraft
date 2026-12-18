@@ -101,20 +101,12 @@ api:
   podAnnotations: {}
   # -- Labels of the API pods.
   podLabels: {}
-  # -- Security context of the API pod.
-  podSecurityContext:
-    runAsNonRoot: true
-    runAsUser: 65532
-    runAsGroup: 65532
-    fsGroup: 65532
-    seccompProfile:
-      type: RuntimeDefault
-  # -- Security context of the API container.
-  securityContext:
-    allowPrivilegeEscalation: false
-    readOnlyRootFilesystem: true
-    capabilities:
-      drop: ["ALL"]
+  # -- Harden the API pod and container: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`. The migration Job and the test pod follow it.
+  hardeningEnabled: true
+  # -- Security context of the API pod. Used only with `hardeningEnabled: false`.
+  podSecurityContext: {}
+  # -- Security context of the API container. Used only with `hardeningEnabled: false`.
+  securityContext: {}
   # -- Node selector of the API pods.
   nodeSelector: {}
   # -- Tolerations of the API pods.
@@ -172,20 +164,12 @@ app:
   podAnnotations: {}
   # -- Labels of the app pods.
   podLabels: {}
-  # -- Security context of the app pod.
-  podSecurityContext:
-    runAsNonRoot: true
-    runAsUser: 65532
-    runAsGroup: 65532
-    fsGroup: 65532
-    seccompProfile:
-      type: RuntimeDefault
-  # -- Security context of the app container.
-  securityContext:
-    allowPrivilegeEscalation: false
-    readOnlyRootFilesystem: true
-    capabilities:
-      drop: ["ALL"]
+  # -- Harden the app pod and container: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`. The test pod follows it.
+  hardeningEnabled: true
+  # -- Security context of the app pod. Used only with `hardeningEnabled: false`.
+  podSecurityContext: {}
+  # -- Security context of the app container. Used only with `hardeningEnabled: false`.
+  securityContext: {}
   # -- Node selector of the app pods.
   nodeSelector: {}
   # -- Tolerations of the app pods.
@@ -241,20 +225,12 @@ docs:
   podAnnotations: {}
   # -- Labels of the docs pods.
   podLabels: {}
-  # -- Security context of the docs pod.
-  podSecurityContext:
-    runAsNonRoot: true
-    runAsUser: 65532
-    runAsGroup: 65532
-    fsGroup: 65532
-    seccompProfile:
-      type: RuntimeDefault
-  # -- Security context of the docs container.
-  securityContext:
-    allowPrivilegeEscalation: false
-    readOnlyRootFilesystem: true
-    capabilities:
-      drop: ["ALL"]
+  # -- Harden the docs pod and container: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`. The test pod follows it.
+  hardeningEnabled: true
+  # -- Security context of the docs pod. Used only with `hardeningEnabled: false`.
+  podSecurityContext: {}
+  # -- Security context of the docs container. Used only with `hardeningEnabled: false`.
+  securityContext: {}
   # -- Node selector of the docs pods.
   nodeSelector: {}
   # -- Tolerations of the docs pods.
@@ -314,20 +290,12 @@ landing:
   podAnnotations: {}
   # -- Labels of the landing pods.
   podLabels: {}
-  # -- Security context of the landing pod.
-  podSecurityContext:
-    runAsNonRoot: true
-    runAsUser: 65532
-    runAsGroup: 65532
-    fsGroup: 65532
-    seccompProfile:
-      type: RuntimeDefault
-  # -- Security context of the landing container.
-  securityContext:
-    allowPrivilegeEscalation: false
-    readOnlyRootFilesystem: true
-    capabilities:
-      drop: ["ALL"]
+  # -- Harden the landing pod and container: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`. The test pod follows it.
+  hardeningEnabled: true
+  # -- Security context of the landing pod. Used only with `hardeningEnabled: false`.
+  podSecurityContext: {}
+  # -- Security context of the landing container. Used only with `hardeningEnabled: false`.
+  securityContext: {}
   # -- Node selector of the landing pods.
   nodeSelector: {}
   # -- Tolerations of the landing pods.

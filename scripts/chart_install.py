@@ -3,9 +3,10 @@
 
 Creates a kind cluster, loads the three images that `task image` built, starts a
 PostgreSQL pod from a fixture, creates the two Secrets the chart reads, installs
-the chart, waits until it is ready and runs `helm test`. It then upgrades twice,
-once with a changed log level and once with an emptyDir in place of the claim,
-which runs the migration hook again, and runs `helm test` after each. A test
+the chart, waits until it is ready and runs `helm test`. It then upgrades three times,
+with a changed log level, with an emptyDir in place of the claim and with the
+container hardening switched off (`ci/hardening-off.yaml`). Each upgrade
+runs the migration hook again, and `helm test` runs after each. A test
 that did not run, or did not pass, fails the check. The cluster is deleted at the
 end, also after a failure.
 
@@ -226,6 +227,12 @@ def helm_steps(context: str) -> list[Step]:
         Step("upgrade to an emptyDir", [*upgrade, "--set", "api.persistenceEnabled=false"]),
         Step("run the chart tests with an emptyDir", chart_test),
         Step("see the chart test pod pass with an emptyDir", test_pod, "Succeeded"),
+        Step(
+            "upgrade with the hardening switched off",
+            [*upgrade, "--values", str(CHART / "ci" / "hardening-off.yaml")],
+        ),
+        Step("run the chart tests with the hardening off", chart_test),
+        Step("see the chart test pod pass with the hardening off", test_pod, "Succeeded"),
     ]
 
 
@@ -268,7 +275,7 @@ def run_install(engine: str, name: str, archive_dir: str, run: Runner, capture: 
                 for diagnose in diagnose_commands(name):
                     run(diagnose)
                 return 1
-        print("chart_install: the chart installed, upgraded twice and its tests passed")
+        print("chart_install: the chart installed, upgraded three times and its tests passed")
         return 0
     finally:
         run(["kind", "delete", "cluster", "--name", name])

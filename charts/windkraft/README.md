@@ -50,6 +50,7 @@ Kubernetes: `>=1.30.0-0`
 | api.githubClientId | string | `""` | Client ID of the GitHub OAuth App (`WINDKRAFT_GITHUB_CLIENT_ID`). |
 | api.githubClientSecretKey | string | `"client-secret"` | Key in that Secret. |
 | api.githubClientSecretName | string | `""` | Name of the existing Secret that holds the client secret of the GitHub OAuth App. |
+| api.hardeningEnabled | bool | `true` | Harden the API pod and container: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`. The migration Job and the test pod follow it. |
 | api.imageDigest | string | `""` | Digest of the API image, for example `sha256:...`. It replaces the tag. |
 | api.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the API image. |
 | api.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-api"` | Repository of the API image. |
@@ -69,10 +70,10 @@ Kubernetes: `>=1.30.0-0`
 | api.persistenceStorageClass | string | `""` | Storage class of the claim the chart creates. Empty uses the default class, `"-"` sets an empty class. |
 | api.podAnnotations | object | `{}` | Annotations of the API pods. |
 | api.podLabels | object | `{}` | Labels of the API pods. |
-| api.podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context of the API pod. |
+| api.podSecurityContext | object | `{}` | Security context of the API pod. Used only with `hardeningEnabled: false`. |
 | api.publicUrl | string | `""` | Public base URL of the API (`WINDKRAFT_PUBLIC_API_URL`). It must use https. Empty means `https://` plus `ingressHost`. |
 | api.resources | object | `{}` | Resources of the API container. Empty by default. Example: `{requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 256Mi}}`. |
-| api.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Security context of the API container. |
+| api.securityContext | object | `{}` | Security context of the API container. Used only with `hardeningEnabled: false`. |
 | api.serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
 | api.serviceAccountCreate | bool | `true` | Create a ServiceAccount for the API. |
 | api.serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the component. |
@@ -87,6 +88,7 @@ Kubernetes: `>=1.30.0-0`
 | app.extraEnv | list | `[]` | More environment variables of the app server, in the form of a container `env` list. An entry may use `valueFrom`. |
 | app.extraVolumeMounts | list | `[]` | More volume mounts of the app container. |
 | app.extraVolumes | list | `[]` | More volumes of the app pod. |
+| app.hardeningEnabled | bool | `true` | Harden the app pod and container: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`. The test pod follows it. |
 | app.imageDigest | string | `""` | Digest of the app image, for example `sha256:...`. It replaces the tag. |
 | app.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the app image. |
 | app.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-app"` | Repository of the app image. |
@@ -99,11 +101,11 @@ Kubernetes: `>=1.30.0-0`
 | app.nodeSelector | object | `{}` | Node selector of the app pods. |
 | app.podAnnotations | object | `{}` | Annotations of the app pods. |
 | app.podLabels | object | `{}` | Labels of the app pods. |
-| app.podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context of the app pod. |
+| app.podSecurityContext | object | `{}` | Security context of the app pod. Used only with `hardeningEnabled: false`. |
 | app.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
 | app.replicaCount | int | `1` | Number of app pods. The app is stateless. |
 | app.resources | object | `{}` | Resources of the app container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`. |
-| app.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Security context of the app container. |
+| app.securityContext | object | `{}` | Security context of the app container. Used only with `hardeningEnabled: false`. |
 | app.serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
 | app.serviceAccountCreate | bool | `true` | Create a ServiceAccount for the app. |
 | app.serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the component. |
@@ -114,6 +116,7 @@ Kubernetes: `>=1.30.0-0`
 | docs.extraEnv | list | `[]` | More environment variables of the docs server, in the form of a container `env` list. An entry may use `valueFrom`. |
 | docs.extraVolumeMounts | list | `[]` | More volume mounts of the docs container. |
 | docs.extraVolumes | list | `[]` | More volumes of the docs pod. |
+| docs.hardeningEnabled | bool | `true` | Harden the docs pod and container: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`. The test pod follows it. |
 | docs.imageDigest | string | `""` | Digest of the docs image, for example `sha256:...`. It replaces the tag. |
 | docs.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the docs image. |
 | docs.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-docs"` | Repository of the docs image. |
@@ -126,11 +129,11 @@ Kubernetes: `>=1.30.0-0`
 | docs.nodeSelector | object | `{}` | Node selector of the docs pods. |
 | docs.podAnnotations | object | `{}` | Annotations of the docs pods. |
 | docs.podLabels | object | `{}` | Labels of the docs pods. |
-| docs.podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context of the docs pod. |
+| docs.podSecurityContext | object | `{}` | Security context of the docs pod. Used only with `hardeningEnabled: false`. |
 | docs.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
 | docs.replicaCount | int | `1` | Number of docs pods. The site is stateless. |
 | docs.resources | object | `{}` | Resources of the docs container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`. |
-| docs.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Security context of the docs container. |
+| docs.securityContext | object | `{}` | Security context of the docs container. Used only with `hardeningEnabled: false`. |
 | docs.serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
 | docs.serviceAccountCreate | bool | `true` | Create a ServiceAccount for the docs. |
 | docs.serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the component. |
@@ -149,6 +152,7 @@ Kubernetes: `>=1.30.0-0`
 | landing.extraEnv | list | `[]` | More environment variables of the landing server, in the form of a container `env` list. An entry may use `valueFrom`. |
 | landing.extraVolumeMounts | list | `[]` | More volume mounts of the landing container. |
 | landing.extraVolumes | list | `[]` | More volumes of the landing pod. |
+| landing.hardeningEnabled | bool | `true` | Harden the landing pod and container: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`. The test pod follows it. |
 | landing.imageDigest | string | `""` | Digest of the landing image, for example `sha256:...`. It replaces the tag. |
 | landing.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the landing image. |
 | landing.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-landing"` | Repository of the landing image. |
@@ -161,12 +165,12 @@ Kubernetes: `>=1.30.0-0`
 | landing.nodeSelector | object | `{}` | Node selector of the landing pods. |
 | landing.podAnnotations | object | `{}` | Annotations of the landing pods. |
 | landing.podLabels | object | `{}` | Labels of the landing pods. |
-| landing.podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context of the landing pod. |
+| landing.podSecurityContext | object | `{}` | Security context of the landing pod. Used only with `hardeningEnabled: false`. |
 | landing.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
 | landing.replicaCount | int | `1` | Number of landing pods. The site is stateless. |
 | landing.repositoryUrl | string | `""` | Address of the source repository the page links (`WINDKRAFT_APP_REPOSITORY_URL`). Empty means the address the image was built with. |
 | landing.resources | object | `{}` | Resources of the landing container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`. |
-| landing.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}` | Security context of the landing container. |
+| landing.securityContext | object | `{}` | Security context of the landing container. Used only with `hardeningEnabled: false`. |
 | landing.serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
 | landing.serviceAccountCreate | bool | `true` | Create a ServiceAccount for the landing page. |
 | landing.serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the component. |
