@@ -128,22 +128,30 @@ type PushSubscription struct {
 }
 
 type Run struct {
-	ID                 uuid.UUID
-	SessionID          uuid.UUID
-	Attempt            int32
-	State              string
-	Outcome            *string
-	Failure            *string
-	FailureDetail      *string
-	ExitCode           *int32
-	Cols               int32
-	Rows               int32
-	RecordingSize      int64
-	StartedAt          *time.Time
-	EndedAt            *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	FinishedReceivedAt *time.Time
+	ID                       uuid.UUID
+	SessionID                uuid.UUID
+	Attempt                  int32
+	State                    string
+	Outcome                  *string
+	Failure                  *string
+	FailureDetail            *string
+	ExitCode                 *int32
+	Cols                     int32
+	Rows                     int32
+	RecordingSize            int64
+	StartedAt                *time.Time
+	EndedAt                  *time.Time
+	CreatedAt                time.Time
+	UpdatedAt                time.Time
+	FinishedReceivedAt       *time.Time
+	UsageRequests            *int64
+	UsageCostedRequests      *int64
+	UsageInputTokens         *int64
+	UsageOutputTokens        *int64
+	UsageCacheReadTokens     *int64
+	UsageCacheCreationTokens *int64
+	UsageCostMicros          *int64
+	UsageModels              []string
 }
 
 type RunRecording struct {
@@ -254,6 +262,24 @@ type TaskStepCounter struct {
 	Failures  int32
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type UsageEvent struct {
+	ID                  uuid.UUID
+	RunID               uuid.UUID
+	RequestID           string
+	Model               string
+	InputTokens         int64
+	OutputTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+	CostMicros          *int64
+	DurationMs          *int64
+	QuerySource         string
+	Speed               string
+	OccurredAt          time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 type User struct {
