@@ -48,8 +48,8 @@ The API address is not part of the build. At start the app loads `/config.json`:
 
 ## UI library
 
-The app extends the Nuxt layer of the shared UI library `@ostendorf-cloud/ui`. It is a git dependency
-pinned to a commit, until the first release. The components are `Ui…` (from shadcn-vue) and `Custom…`.
+The app extends the Nuxt layer of the shared UI library `@ostendorf-cloud/ui`. It comes from npmjs.com
+at an exact version. The components are `Ui…` (from shadcn-vue) and `Custom…`.
 
 - The brand is the token file `app/assets/css/app.css`. It overrides the tokens of the library. No component changes.
 - Tailwind classes in the app are for layout and spacing.
