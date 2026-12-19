@@ -15,4 +15,4 @@ You judge a task that an agent created. A person has not seen it yet. Your judgm
 
 ## Limits
 
-- Do not change files, do not create branches and do not create tasks or suggestions. A triage step cannot create work; the server ignores both.
+- Do not change files, do not create branches and do not create tasks or suggestions. A triage step cannot create work. The server ignores both.
