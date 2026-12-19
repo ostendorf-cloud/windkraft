@@ -9,6 +9,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -326,6 +327,19 @@ class ArchiveTest(unittest.TestCase):
     def test_it_is_a_readable_gzip(self) -> None:
         self.assertTrue(gzip.decompress(release.archive_bytes(b"b", b"l")))
 
+    def test_the_zip_is_the_same_for_the_same_input(self) -> None:
+        first = release.zip_bytes(b"binary", b"license")
+        self.assertEqual(first, release.zip_bytes(b"binary", b"license"))
+        self.assertNotEqual(first, release.zip_bytes(b"other", b"license"))
+
+    def test_the_zip_holds_the_exe_and_the_license_without_a_time(self) -> None:
+        with zipfile.ZipFile(io.BytesIO(release.zip_bytes(b"binary", b"license"))) as archive:
+            infos = archive.infolist()
+            self.assertEqual([i.filename for i in infos], ["LICENSE", "windkraft-runner.exe"])
+            self.assertTrue(all(i.date_time == (1980, 1, 1, 0, 0, 0) for i in infos))
+            self.assertEqual(archive.read("windkraft-runner.exe"), b"binary")
+            self.assertIsNone(archive.testzip())
+
 
 class ReleaseRunnerTest(unittest.TestCase):
     def build(self, publish: bool) -> tuple[Recorder, list[Path], Path]:
@@ -336,18 +350,32 @@ class ReleaseRunnerTest(unittest.TestCase):
         files = release.release_runner(run, "v1.0.0", REVISION, publish, dist)
         return run, files, dist
 
-    def test_builds_the_three_platforms_with_version_and_revision(self) -> None:
+    def test_builds_the_six_platforms_with_version_and_revision(self) -> None:
         run, files, _ = self.build(False)
         builds = [(e["GOOS"], e["GOARCH"]) for e in run.envs if e]
-        self.assertEqual(builds, [("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64")])
+        self.assertEqual(
+            builds,
+            [
+                ("linux", "amd64"),
+                ("linux", "arm64"),
+                ("darwin", "amd64"),
+                ("darwin", "arm64"),
+                ("windows", "amd64"),
+                ("windows", "arm64"),
+            ],
+        )
         self.assertTrue(all(e and e["CGO_ENABLED"] == "0" for e in run.envs))
         self.assertIn(
             f"-X main.version=1.0.0 -X main.revision={REVISION}", " ".join(run.commands[0])
         )
         names = [f.name for f in files]
         self.assertIn("windkraft-runner_1.0.0_linux_amd64.tar.gz", names)
+        self.assertIn("windkraft-runner_1.0.0_darwin_amd64.tar.gz", names)
         self.assertIn("windkraft-runner_1.0.0_darwin_arm64.tar.gz", names)
+        self.assertIn("windkraft-runner_1.0.0_windows_amd64.zip", names)
+        self.assertIn("windkraft-runner_1.0.0_windows_arm64.zip", names)
         self.assertIn("windkraft-runner_1.0.0_checksums.txt", names)
+        self.assertTrue(run.commands[4][run.commands[4].index("-o") + 1].endswith(".exe"))
 
     def test_two_builds_of_the_same_commit_have_the_same_checksums(self) -> None:
         _, first, _ = self.build(False)
@@ -357,7 +385,7 @@ class ReleaseRunnerTest(unittest.TestCase):
     def test_the_checksum_file_lists_every_archive(self) -> None:
         _, files, _ = self.build(False)
         lines = files[-1].read_text().splitlines()
-        self.assertEqual(len(lines), 3)
+        self.assertEqual(len(lines), 6)
         self.assertTrue(all(len(line.split("  ")[0]) == 64 for line in lines))
 
     def test_without_publish_nothing_is_signed(self) -> None:
@@ -366,7 +394,7 @@ class ReleaseRunnerTest(unittest.TestCase):
 
     def test_publish_signs_every_file_and_uploads_nothing(self) -> None:
         run, _, _ = self.build(True)
-        self.assertEqual(len([c for c in run.commands if c[:2] == ["cosign", "sign-blob"]]), 4)
+        self.assertEqual(len([c for c in run.commands if c[:2] == ["cosign", "sign-blob"]]), 7)
         self.assertFalse(any(c[0] == "gh" for c in run.commands))
 
 
@@ -386,14 +414,14 @@ class UploadRunnerTest(unittest.TestCase):
     def test_uploads_everything_to_a_release_without_assets(self) -> None:
         run = Recorder()
         uploaded = release.upload_runner(run, "v1.0.0", self.dist)
-        self.assertEqual(len(uploaded), 8)
+        self.assertEqual(len(uploaded), 14)
         self.assertEqual(run.commands[-1][:4], ["gh", "release", "upload", "v1.0.0"])
 
     def test_uploads_only_what_is_missing(self) -> None:
         present = "\n".join(self.names) + f"\n{self.names[0]}.sigstore.json\n"
         run = Recorder({"gh release view": present})
         uploaded = release.upload_runner(run, "v1.0.0", self.dist)
-        self.assertEqual(len(uploaded), 3)
+        self.assertEqual(len(uploaded), 6)
         self.assertNotIn(self.names[0], uploaded)
         self.assertTrue(all(name.endswith(".sigstore.json") for name in uploaded))
 

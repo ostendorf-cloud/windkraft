@@ -21,6 +21,8 @@ tasks:
       - check:commit-signoff
       - check:commit-subjects
       - check:scripts-lint
+      - check:runner-cross
+      - check:runner-smoke
       - check:scripts-test
       - check:spelling
       - check:api-lint
@@ -39,6 +41,7 @@ tasks:
       - check:go-e2e
       - check:go-lint
       - check:go-test
+      - check:go-test-runner
       - check:go-vuln
       - check:generate
       - check:gitignore
@@ -184,6 +187,27 @@ tasks:
       COMPOSE: "{{.COMPOSE}}"
     cmds:
       - go test -race -count=1 ./...
+
+  check:go-test-runner:
+    desc: Tests of the runner on this system, with the race detector. CI runs it on macOS and Windows next to go-test on Linux. Tests that need a pseudo terminal are skipped on Windows.
+    cmds:
+      - go test -race -count=1 ./cmd/runner/... ./internal/runner/...
+
+  check:runner-cross:
+    desc: Builds the runner for every system a release ships, so a call that exists on one system only fails here
+    cmds:
+      - for:
+          matrix:
+            OS: [linux, darwin, windows]
+            ARCH: [amd64, arm64]
+        cmd: CGO_ENABLED=0 GOOS={{.ITEM.OS}} GOARCH={{.ITEM.ARCH}} go build -trimpath -o .tmp/runner-cross/runner-{{.ITEM.OS}}-{{.ITEM.ARCH}}{{if eq .ITEM.OS "windows"}}.exe{{end}} ./cmd/runner
+
+  check:runner-smoke:
+    desc: Builds the runner for this system and starts it. CI runs it on Linux, macOS and Windows
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    cmds:
+      - python scripts/check_runner_smoke.py
 
   check:go-vuln:
     desc: Known vulnerabilities in the Go dependencies

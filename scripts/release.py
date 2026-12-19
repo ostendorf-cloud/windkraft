@@ -38,6 +38,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -48,7 +49,14 @@ DIST = ROOT / "dist"
 CHART_FILE = ROOT / "charts" / "windkraft" / "Chart.yaml"
 REGISTRY = "ghcr.io"
 IMAGE_PLATFORMS = ("linux/amd64", "linux/arm64")
-RUNNER_PLATFORMS = (("linux", "amd64"), ("linux", "arm64"), ("darwin", "arm64"))
+RUNNER_PLATFORMS = (
+    ("linux", "amd64"),
+    ("linux", "arm64"),
+    ("darwin", "amd64"),
+    ("darwin", "arm64"),
+    ("windows", "amd64"),
+    ("windows", "arm64"),
+)
 IMAGES = ("api", "app", "docs", "landing")
 WORKFLOW = "release"
 # The scanner of the build writes one SBOM attestation per platform into the image index. The
@@ -271,7 +279,13 @@ def release_image(
 
 
 def runner_archive_name(version: str, goos: str, goarch: str) -> str:
-    return f"windkraft-runner_{version}_{goos}_{goarch}.tar.gz"
+    extension = "zip" if goos == "windows" else "tar.gz"
+    return f"windkraft-runner_{version}_{goos}_{goarch}.{extension}"
+
+
+def binary_name(goos: str) -> str:
+    """The name of the program inside the archive."""
+    return "windkraft-runner.exe" if goos == "windows" else "windkraft-runner"
 
 
 def checksums_name(version: str) -> str:
@@ -285,10 +299,26 @@ def checksum_lines(files: dict[str, bytes]) -> str:
     )
 
 
+def zip_bytes(binary: bytes, license: bytes) -> bytes:
+    """A zip that is the same for the same input: sorted entries, the earliest time a zip holds."""
+    raw = io.BytesIO()
+    entries = sorted([("LICENSE", license, 0o644), (binary_name("windows"), binary, 0o755)])
+    with zipfile.ZipFile(
+        raw, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
+    ) as zipped:
+        for name, data, mode in entries:
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = (0o100000 | mode) << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zipped.writestr(info, data, compresslevel=9)
+    return raw.getvalue()
+
+
 def archive_bytes(binary: bytes, license: bytes) -> bytes:
     """A tar.gz that is the same for the same input: sorted entries, no time, no owner."""
     raw = io.BytesIO()
-    entries = sorted([("LICENSE", license, 0o644), ("windkraft-runner", binary, 0o755)])
+    entries = sorted([("LICENSE", license, 0o644), (binary_name("linux"), binary, 0o755)])
     with (
         gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as zipped,
         tarfile.open(fileobj=zipped, mode="w", format=tarfile.USTAR_FORMAT) as archive,
@@ -339,13 +369,14 @@ def release_runner(
     archives: dict[str, bytes] = {}
     for goos, goarch in RUNNER_PLATFORMS:
         with tempfile.TemporaryDirectory() as tmp:
-            binary = Path(tmp) / "windkraft-runner"
+            binary = Path(tmp) / binary_name(goos)
             run(
                 runner_build_command(version, revision, str(binary)),
                 {"CGO_ENABLED": "0", "GOOS": goos, "GOARCH": goarch},
                 None,
             )
-            data = archive_bytes(binary.read_bytes(), license)
+            pack = zip_bytes if goos == "windows" else archive_bytes
+            data = pack(binary.read_bytes(), license)
             name = runner_archive_name(version, goos, goarch)
             (dist / name).write_bytes(data)
             archives[name] = data

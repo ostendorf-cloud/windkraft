@@ -23,9 +23,7 @@ func FakeGH(t *testing.T, script any, identity bool) string {
 	if err := os.MkdirAll(bin, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(BuildTool(t, "fakegh"), filepath.Join(bin, "gh")); err != nil {
-		t.Fatal(err)
-	}
+	InstallTool(t, BuildTool(t, "fakegh"), bin, "gh")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("FAKE_GH_DIR", dir)
 	config := filepath.Join(dir, "gitconfig")
