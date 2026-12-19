@@ -16,21 +16,31 @@ tests:
       - equal: { path: 'metadata.annotations["helm.sh/hook"]', value: test }
       - equal: { path: 'metadata.labels["app.kubernetes.io/component"]', value: test }
 
-  - it: checks both Services with the health check of the images
+  - it: checks the API with its health check and the app with curl
     asserts:
       - equal: { path: 'spec.containers[0].args', value: ["healthcheck"] }
       - equal: { path: 'spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-api:9.9.9" }
       - contains: { path: 'spec.containers[0].env', content: { name: WINDKRAFT_LISTEN_ADDR, value: "wk-windkraft-api:8080" } }
-      - equal: { path: 'spec.containers[1].args', value: ["healthcheck"] }
-      - contains: { path: 'spec.containers[1].env', content: { name: WINDKRAFT_APP_LISTEN_ADDR, value: "wk-windkraft-app:3000" } }
+      - equal: { path: 'spec.containers[1].name', value: app }
+      - equal: { path: 'spec.containers[1].image', value: "curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c" }
+      - matchRegex: { path: 'spec.containers[1].args[0]', pattern: 'http://wk-windkraft-app:3000/healthz' }
 
-  - it: checks the landing page too when it is on
+  - it: checks the documentation and the landing page too when they are on
     set:
+      docs.enabled: true
       landing.enabled: true
     asserts:
-      - equal: { path: 'spec.containers[2].name', value: landing }
-      - equal: { path: 'spec.containers[2].args', value: ["healthcheck"] }
-      - contains: { path: 'spec.containers[2].env', content: { name: WINDKRAFT_APP_LISTEN_ADDR, value: "wk-windkraft-landing:3000" } }
+      - equal: { path: 'spec.containers[2].name', value: docs }
+      - matchRegex: { path: 'spec.containers[2].args[0]', pattern: 'http://wk-windkraft-docs:3000/healthz' }
+      - equal: { path: 'spec.containers[3].name', value: landing }
+      - matchRegex: { path: 'spec.containers[3].args[0]', pattern: 'http://wk-windkraft-landing:3000/healthz' }
+
+  - it: takes the test image from the values
+    set:
+      testImage.digest: ""
+      testImage.tag: "9.0.0"
+    asserts:
+      - equal: { path: 'spec.containers[1].image', value: "curlimages/curl:9.0.0" }
 
   - it: tries again while a Service starts to route
     asserts:

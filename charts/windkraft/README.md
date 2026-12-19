@@ -8,7 +8,7 @@ How to install it: [Install with Helm](https://github.com/ostendorf-cloud/windkr
 
 ## Hosts and paths
 
-Every component has `ingressHost` and `ingressPath`. The chart derives the public address of each component from them (`https://` plus host plus path) and gives it to the image as `WINDKRAFT_APP_PUBLIC_URL`. Both layouts work with the same images:
+Every component has `ingressHost` and `ingressPath`. The chart derives the public address of each component from them (`https://` plus host plus path) and gives it to the image as `STATIC_SERVER_PUBLIC_URL`. Both layouts work with the same images:
 
 | Layout | Values |
 |---|---|
@@ -82,9 +82,9 @@ Kubernetes: `>=1.30.0-0`
 | api.shutdownDrainSeconds | int | `5` | Seconds the server waits between failing `/readyz` and closing the listener (`WINDKRAFT_SHUTDOWN_DRAIN_DELAY`), 0 to 60. The pod gets this plus 30 seconds to stop. |
 | api.tolerations | list | `[]` | Tolerations of the API pods. |
 | app.affinity | object | `{}` | Affinity of the app pods. |
-| app.apiUrl | string | `""` | Public origin of the API as the browser reaches it (`WINDKRAFT_APP_API_URL`). Empty means the public URL of the API. |
-| app.behindTlsProxy | bool | `true` | Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`). |
-| app.docsUrl | string | `""` | Address of the documentation site the app links to (`WINDKRAFT_APP_DOCS_URL`). Empty means the host of `docs` when `docs.enabled`, and else the documentation source on GitHub. |
+| app.apiUrl | string | `""` | Public origin of the API as the browser reaches it (`STATIC_SERVER_VAR_API_URL`). Empty means the public URL of the API. |
+| app.behindTlsProxy | bool | `true` | Tell the server that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`STATIC_SERVER_BEHIND_TLS_PROXY`). |
+| app.docsUrl | string | `""` | Address of the documentation site the app links to (`STATIC_SERVER_VAR_DOCS_URL`). Empty means the host of `docs` when `docs.enabled`, and else the documentation source on GitHub. |
 | app.extraEnv | list | `[]` | More environment variables of the app server, in the form of a container `env` list. An entry may use `valueFrom`. |
 | app.extraVolumeMounts | list | `[]` | More volume mounts of the app container. |
 | app.extraVolumes | list | `[]` | More volumes of the app pod. |
@@ -97,12 +97,12 @@ Kubernetes: `>=1.30.0-0`
 | app.ingressHost | string | `""` | Host of the app Ingress and HTTPRoute. Empty creates none. It must share the registrable domain of the API host. |
 | app.ingressPath | string | `""` | Path prefix of the app on its host, for example `/app`. Empty means the root. The app serves itself below this path, so no rewrite is needed. |
 | app.ingressTlsSecret | string | `""` | Name of the TLS Secret of the app host. Empty adds no TLS block. |
-| app.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`). |
+| app.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`STATIC_SERVER_LOG_LEVEL`). |
 | app.nodeSelector | object | `{}` | Node selector of the app pods. |
 | app.podAnnotations | object | `{}` | Annotations of the app pods. |
 | app.podLabels | object | `{}` | Labels of the app pods. |
 | app.podSecurityContext | object | `{}` | Security context of the app pod. Used only with `hardeningEnabled: false`. |
-| app.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
+| app.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
 | app.replicaCount | int | `1` | Number of app pods. The app is stateless. |
 | app.resources | object | `{}` | Resources of the app container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`. |
 | app.securityContext | object | `{}` | Security context of the app container. Used only with `hardeningEnabled: false`. |
@@ -111,8 +111,9 @@ Kubernetes: `>=1.30.0-0`
 | app.serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the component. |
 | app.tolerations | list | `[]` | Tolerations of the app pods. |
 | docs.affinity | object | `{}` | Affinity of the docs pods. |
-| docs.behindTlsProxy | bool | `true` | Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`). |
-| docs.enabled | bool | `false` | Deploy the documentation site. It is the docs image, the file server of the app image in the mode `site`. With a host, the app links to it unless `app.docsUrl` is set. |
+| docs.apiUrl | string | `""` | Public origin of the API as the browser reaches it (`STATIC_SERVER_VAR_API_URL`). The "try it" page of the API reference calls it, so the content security policy of the site allows it. Empty means the public URL of the API, and none when the API has no public URL. |
+| docs.behindTlsProxy | bool | `true` | Tell the server that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`STATIC_SERVER_BEHIND_TLS_PROXY`). |
+| docs.enabled | bool | `false` | Deploy the documentation site. It is the docs image, built on static-server. With a host, the app links to it unless `app.docsUrl` is set. |
 | docs.extraEnv | list | `[]` | More environment variables of the docs server, in the form of a container `env` list. An entry may use `valueFrom`. |
 | docs.extraVolumeMounts | list | `[]` | More volume mounts of the docs container. |
 | docs.extraVolumes | list | `[]` | More volumes of the docs pod. |
@@ -125,12 +126,12 @@ Kubernetes: `>=1.30.0-0`
 | docs.ingressHost | string | `""` | Host of the docs Ingress and HTTPRoute, for example `docs.example.com`. Empty creates none. |
 | docs.ingressPath | string | `""` | Path prefix of the documentation on its host, for example `/docs`. Empty means the root. The site serves itself below this path, so no rewrite is needed. |
 | docs.ingressTlsSecret | string | `""` | Name of the TLS Secret of the docs host. Empty adds no TLS block. |
-| docs.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`). |
+| docs.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`STATIC_SERVER_LOG_LEVEL`). |
 | docs.nodeSelector | object | `{}` | Node selector of the docs pods. |
 | docs.podAnnotations | object | `{}` | Annotations of the docs pods. |
 | docs.podLabels | object | `{}` | Labels of the docs pods. |
 | docs.podSecurityContext | object | `{}` | Security context of the docs pod. Used only with `hardeningEnabled: false`. |
-| docs.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
+| docs.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
 | docs.replicaCount | int | `1` | Number of docs pods. The site is stateless. |
 | docs.resources | object | `{}` | Resources of the docs container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`. |
 | docs.securityContext | object | `{}` | Security context of the docs container. Used only with `hardeningEnabled: false`. |
@@ -146,9 +147,9 @@ Kubernetes: `>=1.30.0-0`
 | ingressClassName | string | `""` | Ingress class, for example `nginx` or `traefik`. Empty uses the default class. |
 | ingressEnabled | bool | `false` | Create an Ingress for each host. |
 | landing.affinity | object | `{}` | Affinity of the landing pods. |
-| landing.behindTlsProxy | bool | `true` | Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`). |
-| landing.docsUrl | string | `""` | Address of the documentation the page links (`WINDKRAFT_APP_DOCS_URL`). Empty means the same address as for the app: `app.docsUrl`, else the host of `docs`, else the address the image was built with. |
-| landing.enabled | bool | `false` | Deploy the landing page. It is the landing image, the file server of the app image in the mode `site`. The links on the page are settings of the running image: `landing.docsUrl`, `landing.repositoryUrl` and `legal`. The address of the site itself, which the canonical links, the sitemap and `robots.txt` carry, is written at build time. |
+| landing.behindTlsProxy | bool | `true` | Tell the server that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`STATIC_SERVER_BEHIND_TLS_PROXY`). |
+| landing.docsUrl | string | `""` | Address of the documentation the page links (`STATIC_SERVER_VAR_DOCS_URL`). Empty means the same address as for the app: `app.docsUrl`, else the host of `docs`, else the address the image was built with. |
+| landing.enabled | bool | `false` | Deploy the landing page. It is the landing image, built on static-server. The links on the page are settings of the running image: `landing.docsUrl`, `landing.repositoryUrl` and `legal`. The address of the site itself, which the canonical links, the sitemap and `robots.txt` carry, is written at build time. |
 | landing.extraEnv | list | `[]` | More environment variables of the landing server, in the form of a container `env` list. An entry may use `valueFrom`. |
 | landing.extraVolumeMounts | list | `[]` | More volume mounts of the landing container. |
 | landing.extraVolumes | list | `[]` | More volumes of the landing pod. |
@@ -161,22 +162,22 @@ Kubernetes: `>=1.30.0-0`
 | landing.ingressHost | string | `""` | Host of the landing Ingress and HTTPRoute, for example `windkraft.example.com`. Empty creates none. |
 | landing.ingressPath | string | `""` | Path prefix of the landing page on its host. Empty means the root, which is what a landing page needs: its `robots.txt` only counts at the root of a host. |
 | landing.ingressTlsSecret | string | `""` | Name of the TLS Secret of the landing host. Empty adds no TLS block. |
-| landing.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`). |
+| landing.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`STATIC_SERVER_LOG_LEVEL`). |
 | landing.nodeSelector | object | `{}` | Node selector of the landing pods. |
 | landing.podAnnotations | object | `{}` | Annotations of the landing pods. |
 | landing.podLabels | object | `{}` | Labels of the landing pods. |
 | landing.podSecurityContext | object | `{}` | Security context of the landing pod. Used only with `hardeningEnabled: false`. |
-| landing.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
+| landing.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
 | landing.replicaCount | int | `1` | Number of landing pods. The site is stateless. |
-| landing.repositoryUrl | string | `""` | Address of the source repository the page links (`WINDKRAFT_APP_REPOSITORY_URL`). Empty means the address the image was built with. |
+| landing.repositoryUrl | string | `""` | Address of the source repository the page links (`STATIC_SERVER_VAR_REPOSITORY_URL`). Empty means the address the image was built with. |
 | landing.resources | object | `{}` | Resources of the landing container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`. |
 | landing.securityContext | object | `{}` | Security context of the landing container. Used only with `hardeningEnabled: false`. |
 | landing.serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
 | landing.serviceAccountCreate | bool | `true` | Create a ServiceAccount for the landing page. |
 | landing.serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the component. |
 | landing.tolerations | list | `[]` | Tolerations of the landing pods. |
-| legal.imprintUrl | string | `""` | Address of the imprint, an absolute `https` or `http` address (`WINDKRAFT_APP_IMPRINT_URL`). Empty means no link. |
-| legal.privacyUrl | string | `""` | Address of the privacy policy, an absolute `https` or `http` address (`WINDKRAFT_APP_PRIVACY_URL`). Empty means no link. |
+| legal.imprintUrl | string | `""` | Address of the imprint, an absolute `https` or `http` address (`STATIC_SERVER_VAR_IMPRINT_URL`). Empty means no link. |
+| legal.privacyUrl | string | `""` | Address of the privacy policy, an absolute `https` or `http` address (`STATIC_SERVER_VAR_PRIVACY_URL`). Empty means no link. |
 | nameOverride | string | `""` | Replaces the chart name in resource names. |
 | networkPolicyEnabled | bool | `false` | Create a NetworkPolicy for each component. It limits ingress only. |
 | networkPolicyIngressFrom | list | `[]` | Peers that may reach the HTTP ports, in the form of `NetworkPolicy` `from` entries. Empty allows every source. |
@@ -187,3 +188,6 @@ Kubernetes: `>=1.30.0-0`
 | serviceMonitorInterval | string | `"30s"` | Scrape interval. |
 | serviceMonitorLabels | object | `{}` | Extra labels of the ServiceMonitors, for example the release label the operator selects on. |
 | serviceType | string | `"ClusterIP"` | Service type of the two Services that carry the HTTP port. The metrics ports have Services of their own, always of type ClusterIP. |
+| testImage.digest | string | `"sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"` | Digest of the test image. The default pins the tag. Renovate keeps all three values current. |
+| testImage.repository | string | `"curlimages/curl"` | Repository of the image of `helm test` for the sites, a small image with `curl`. The check of static-server calls only its own loopback address, so each test container requests the Service of its site with `curl`. |
+| testImage.tag | string | `"8.24.0"` | Tag of the test image. |

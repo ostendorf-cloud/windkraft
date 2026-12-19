@@ -28,7 +28,8 @@ tests:
       - equal: { path: metadata.name, value: wk-windkraft-landing }
       - equal: { path: 'metadata.labels["app.kubernetes.io/component"]', value: landing }
       - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-landing:9.9.9" }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_MODE, value: site } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_METRICS_LISTEN_ADDR, value: "0.0.0.0:9091" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_LISTEN_ADDR, value: ":3000" } }
       - equal: { path: spec.selector.matchLabels, value: { app.kubernetes.io/name: windkraft, app.kubernetes.io/instance: wk, app.kubernetes.io/component: landing } }
 
   - it: hardens the pod and probes the health endpoint

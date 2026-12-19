@@ -10,6 +10,24 @@
     "fullnameOverride": {
       "type": "string"
     },
+    "testImage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(sha256:[a-f0-9]{64})?$"
+        }
+      }
+    },
     "legal": {
       "type": "object",
       "additionalProperties": false,
@@ -430,6 +448,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "apiUrl": {
+          "type": "string"
+        },
         "imageRepository": {
           "type": "string",
           "minLength": 1,

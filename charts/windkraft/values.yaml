@@ -7,12 +7,20 @@ fullnameOverride: ""
 # -- Names of existing image pull Secrets, for example `[{name: registry-pull}]`.
 imagePullSecrets: []
 
+testImage:
+  # -- Repository of the image of `helm test` for the sites, a small image with `curl`. The check of static-server calls only its own loopback address, so each test container requests the Service of its site with `curl`.
+  repository: curlimages/curl
+  # -- Tag of the test image.
+  tag: "8.24.0"
+  # -- Digest of the test image. The default pins the tag. Renovate keeps all three values current.
+  digest: "sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
+
 # The imprint and the privacy policy are hosted by the operator, elsewhere. The web app, the documentation
 # site and the landing page link them when an address is set, and show no link when it is empty.
 legal:
-  # -- Address of the imprint, an absolute `https` or `http` address (`WINDKRAFT_APP_IMPRINT_URL`). Empty means no link.
+  # -- Address of the imprint, an absolute `https` or `http` address (`STATIC_SERVER_VAR_IMPRINT_URL`). Empty means no link.
   imprintUrl: ""
-  # -- Address of the privacy policy, an absolute `https` or `http` address (`WINDKRAFT_APP_PRIVACY_URL`). Empty means no link.
+  # -- Address of the privacy policy, an absolute `https` or `http` address (`STATIC_SERVER_VAR_PRIVACY_URL`). Empty means no link.
   privacyUrl: ""
 
 # The API runs as exactly one replica, so the chart has no replica count for it. The server holds the
@@ -126,13 +134,13 @@ app:
   # -- Number of app pods. The app is stateless.
   replicaCount: 1
 
-  # -- Public origin of the API as the browser reaches it (`WINDKRAFT_APP_API_URL`). Empty means the public URL of the API.
+  # -- Public origin of the API as the browser reaches it (`STATIC_SERVER_VAR_API_URL`). Empty means the public URL of the API.
   apiUrl: ""
-  # -- Address of the documentation site the app links to (`WINDKRAFT_APP_DOCS_URL`). Empty means the host of `docs` when `docs.enabled`, and else the documentation source on GitHub.
+  # -- Address of the documentation site the app links to (`STATIC_SERVER_VAR_DOCS_URL`). Empty means the host of `docs` when `docs.enabled`, and else the documentation source on GitHub.
   docsUrl: ""
-  # -- Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`).
+  # -- Tell the server that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`STATIC_SERVER_BEHIND_TLS_PROXY`).
   behindTlsProxy: true
-  # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`).
+  # -- Log level: `debug`, `info`, `warn` or `error` (`STATIC_SERVER_LOG_LEVEL`).
   logLevel: "info"
   # -- More environment variables of the app server, in the form of a container `env` list. An entry may use `valueFrom`.
   extraEnv: []
@@ -140,7 +148,7 @@ app:
   extraVolumes: []
   # -- More volume mounts of the app container.
   extraVolumeMounts: []
-  # -- Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30.
+  # -- Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30.
   preStopSleepSeconds: 5
 
   # -- Host of the app Ingress and HTTPRoute. Empty creates none. It must share the registrable domain of the API host.
@@ -178,8 +186,10 @@ app:
   affinity: {}
 
 docs:
-  # -- Deploy the documentation site. It is the docs image, the file server of the app image in the mode `site`. With a host, the app links to it unless `app.docsUrl` is set.
+  # -- Deploy the documentation site. It is the docs image, built on static-server. With a host, the app links to it unless `app.docsUrl` is set.
   enabled: false
+  # -- Public origin of the API as the browser reaches it (`STATIC_SERVER_VAR_API_URL`). The "try it" page of the API reference calls it, so the content security policy of the site allows it. Empty means the public URL of the API, and none when the API has no public URL.
+  apiUrl: ""
   # -- Repository of the docs image.
   imageRepository: "ghcr.io/ostendorf-cloud/windkraft-docs"
   # -- Tag of the docs image. Empty means the `appVersion` of the chart.
@@ -191,9 +201,9 @@ docs:
   # -- Number of docs pods. The site is stateless.
   replicaCount: 1
 
-  # -- Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`).
+  # -- Tell the server that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`STATIC_SERVER_BEHIND_TLS_PROXY`).
   behindTlsProxy: true
-  # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`).
+  # -- Log level: `debug`, `info`, `warn` or `error` (`STATIC_SERVER_LOG_LEVEL`).
   logLevel: "info"
   # -- More environment variables of the docs server, in the form of a container `env` list. An entry may use `valueFrom`.
   extraEnv: []
@@ -201,7 +211,7 @@ docs:
   extraVolumes: []
   # -- More volume mounts of the docs container.
   extraVolumeMounts: []
-  # -- Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30.
+  # -- Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30.
   preStopSleepSeconds: 5
 
   # -- Host of the docs Ingress and HTTPRoute, for example `docs.example.com`. Empty creates none.
@@ -239,11 +249,11 @@ docs:
   affinity: {}
 
 landing:
-  # -- Deploy the landing page. It is the landing image, the file server of the app image in the mode `site`. The links on the page are settings of the running image: `landing.docsUrl`, `landing.repositoryUrl` and `legal`. The address of the site itself, which the canonical links, the sitemap and `robots.txt` carry, is written at build time.
+  # -- Deploy the landing page. It is the landing image, built on static-server. The links on the page are settings of the running image: `landing.docsUrl`, `landing.repositoryUrl` and `legal`. The address of the site itself, which the canonical links, the sitemap and `robots.txt` carry, is written at build time.
   enabled: false
-  # -- Address of the documentation the page links (`WINDKRAFT_APP_DOCS_URL`). Empty means the same address as for the app: `app.docsUrl`, else the host of `docs`, else the address the image was built with.
+  # -- Address of the documentation the page links (`STATIC_SERVER_VAR_DOCS_URL`). Empty means the same address as for the app: `app.docsUrl`, else the host of `docs`, else the address the image was built with.
   docsUrl: ""
-  # -- Address of the source repository the page links (`WINDKRAFT_APP_REPOSITORY_URL`). Empty means the address the image was built with.
+  # -- Address of the source repository the page links (`STATIC_SERVER_VAR_REPOSITORY_URL`). Empty means the address the image was built with.
   repositoryUrl: ""
   # -- Repository of the landing image.
   imageRepository: "ghcr.io/ostendorf-cloud/windkraft-landing"
@@ -256,9 +266,9 @@ landing:
   # -- Number of landing pods. The site is stateless.
   replicaCount: 1
 
-  # -- Tell the app that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`WINDKRAFT_APP_BEHIND_TLS_PROXY`).
+  # -- Tell the server that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`STATIC_SERVER_BEHIND_TLS_PROXY`).
   behindTlsProxy: true
-  # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_APP_LOG_LEVEL`).
+  # -- Log level: `debug`, `info`, `warn` or `error` (`STATIC_SERVER_LOG_LEVEL`).
   logLevel: "info"
   # -- More environment variables of the landing server, in the form of a container `env` list. An entry may use `valueFrom`.
   extraEnv: []
@@ -266,7 +276,7 @@ landing:
   extraVolumes: []
   # -- More volume mounts of the landing container.
   extraVolumeMounts: []
-  # -- Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The file server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30.
+  # -- Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30.
   preStopSleepSeconds: 5
 
   # -- Host of the landing Ingress and HTTPRoute, for example `windkraft.example.com`. Empty creates none.

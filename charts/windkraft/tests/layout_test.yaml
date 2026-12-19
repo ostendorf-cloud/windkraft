@@ -27,9 +27,9 @@ tests:
   - it: derives the settings of the app from host and path
     template: templates/deployment-app.yaml
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_PUBLIC_URL, value: "https://example.com/app" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_API_URL, value: "https://example.com/api" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_DOCS_URL, value: "https://example.com/docs" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_PUBLIC_URL, value: "https://example.com/app" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_API_URL, value: "https://example.com/api" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_DOCS_URL, value: "https://example.com/docs" } }
 
   - it: derives the settings of the documentation from host and path
     template: templates/sites.yaml
@@ -37,7 +37,7 @@ tests:
       landing.enabled: false
     documentSelector: { path: kind, value: Deployment }
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_PUBLIC_URL, value: "https://example.com/docs" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_PUBLIC_URL, value: "https://example.com/docs" } }
 
   - it: tells the landing page where the other components are
     template: templates/sites.yaml
@@ -47,8 +47,8 @@ tests:
     documentSelector: { path: kind, value: Deployment }
     asserts:
       - equal: { path: metadata.name, value: wk-windkraft-landing }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_PUBLIC_URL, value: "https://example.com" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_DOCS_URL, value: "https://example.com/docs" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_PUBLIC_URL, value: "https://example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_DOCS_URL, value: "https://example.com/docs" } }
 
   # The tests compare the whole list of rules, so a second rule, a second path or a wrong backend fails them.
   - it: routes every component by its path with Ingress rules

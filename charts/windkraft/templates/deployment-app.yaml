@@ -50,27 +50,25 @@ spec:
               containerPort: 9091
               protocol: TCP
           env:
-            - name: WINDKRAFT_APP_LISTEN_ADDR
-              value: ":3000"
-            - name: WINDKRAFT_APP_METRICS_LISTEN_ADDR
-              value: ":9091"
+            {{- include "windkraft.staticListenEnv" . | nindent 12 }}
             {{- with include "windkraft.publicUrlEnv" .Values.app }}
             {{- . | nindent 12 }}
             {{- end }}
-            - name: WINDKRAFT_APP_API_URL
+            - name: STATIC_SERVER_VAR_API_URL
               value: {{ default (include "windkraft.publicApiUrl" .) .Values.app.apiUrl | quote }}
             {{- with include "windkraft.docsUrl" . }}
-            - name: WINDKRAFT_APP_DOCS_URL
+            - name: STATIC_SERVER_VAR_DOCS_URL
               value: {{ . | quote }}
             {{- end }}
             {{- with include "windkraft.legalEnv" . }}
             {{- . | nindent 12 }}
             {{- end }}
-            - name: WINDKRAFT_APP_BEHIND_TLS_PROXY
+            - name: STATIC_SERVER_BEHIND_TLS_PROXY
               value: {{ .Values.app.behindTlsProxy | quote }}
-            - name: WINDKRAFT_APP_LOG_LEVEL
+            - name: STATIC_SERVER_LOG_LEVEL
               value: {{ .Values.app.logLevel | quote }}
             {{- with .Values.app.extraEnv }}
+            {{- include "windkraft.checkSiteExtraEnv" . }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
           lifecycle:

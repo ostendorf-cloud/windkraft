@@ -10,7 +10,7 @@ How to install it: [Install with Helm](https://github.com/ostendorf-cloud/windkr
 
 ## Hosts and paths
 
-Every component has `ingressHost` and `ingressPath`. The chart derives the public address of each component from them (`https://` plus host plus path) and gives it to the image as `WINDKRAFT_APP_PUBLIC_URL`. Both layouts work with the same images:
+Every component has `ingressHost` and `ingressPath`. The chart derives the public address of each component from them (`https://` plus host plus path) and gives it to the image as `STATIC_SERVER_PUBLIC_URL`. Both layouts work with the same images:
 
 | Layout | Values |
 |---|---|

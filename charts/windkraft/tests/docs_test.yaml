@@ -28,8 +28,32 @@ tests:
       - equal: { path: metadata.name, value: wk-windkraft-docs }
       - equal: { path: 'metadata.labels["app.kubernetes.io/component"]', value: docs }
       - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-docs:9.9.9" }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_MODE, value: site } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_METRICS_LISTEN_ADDR, value: "0.0.0.0:9091" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_LISTEN_ADDR, value: ":3000" } }
       - equal: { path: spec.selector.matchLabels, value: { app.kubernetes.io/name: windkraft, app.kubernetes.io/instance: wk, app.kubernetes.io/component: docs } }
+
+  - it: lets the try it page call the API through the policy
+    set:
+      docs.enabled: true
+      api.publicUrl: "https://api.example.com"
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_API_URL, value: "https://api.example.com" } }
+
+  - it: takes an own API address for the try it page
+    set:
+      docs.enabled: true
+      docs.apiUrl: "https://other.example.com"
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_API_URL, value: "https://other.example.com" } }
+
+  - it: refuses an extra variable with a name of the old file server
+    set:
+      docs.enabled: true
+      docs.extraEnv: [{ name: WINDKRAFT_APP_API_URL, value: "https://api.example.com" }]
+    asserts:
+      - failedTemplate: { errorPattern: "WINDKRAFT_APP_API_URL is a name of the old file server" }
 
   - it: hardens the pod and probes the health endpoint
     set:
