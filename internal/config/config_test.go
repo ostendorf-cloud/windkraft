@@ -46,6 +46,7 @@ func TestLoadDefaults(t *testing.T) {
 		DatabaseWait: time.Minute,
 		LogLevel:     slog.LevelInfo,
 		Recordings:   config.Recordings{Retention: config.DefaultRecordingRetention},
+		Usage:        config.Usage{Retention: config.DefaultUsageRetention},
 		Auth: config.Auth{ //nolint:gosec // The URLs are public endpoints, not credentials.
 			SessionLifetime:    config.DefaultSessionLifetime,
 			SessionIdleTimeout: config.DefaultSessionIdleTimeout,

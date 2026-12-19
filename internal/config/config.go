@@ -69,6 +69,8 @@ type Config struct {
 	Auth Auth
 	// Recordings holds the settings of the terminal recordings.
 	Recordings Recordings
+	// Usage holds the settings of the usage of agent runs.
+	Usage Usage
 	// VAPID holds the key pair for web push. Push is off without it.
 	VAPID VAPID
 }
@@ -115,6 +117,7 @@ func Load(lookup Lookup) (Config, error) {
 	cfg.Auth = loadAuth(&r)
 	cfg.Auth.check(&r, cfg.AllowedOrigins)
 	cfg.Recordings = loadRecordings(&r)
+	cfg.Usage = loadUsage(&r)
 
 	drain, err := time.ParseDuration(r.value("SHUTDOWN_DRAIN_DELAY", "0s"))
 	if err != nil || drain < 0 || drain > MaxDrainDelay {

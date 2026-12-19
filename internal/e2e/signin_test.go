@@ -47,6 +47,7 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 	cfg := config.Config{
 		AllowedOrigins: []string{webOrigin}, AllowedHosts: []string{"127.0.0.1"},
 		Recordings: config.Recordings{DataDir: t.TempDir(), Retention: config.DefaultRecordingRetention},
+		Usage:      config.Usage{Retention: config.DefaultUsageRetention},
 		Auth: config.Auth{
 			GitHubClientID: "e2e", GitHubClientSecret: "e2e-secret", AllowedLogins: []string{"octocat"},
 			PublicURL: "http://localhost:8080", SessionLifetime: config.DefaultSessionLifetime, SessionIdleTimeout: config.DefaultSessionIdleTimeout,

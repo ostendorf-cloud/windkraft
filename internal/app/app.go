@@ -98,7 +98,7 @@ func New(o Options) (*App, error) {
 	hub, err := runnerhub.New(runnerhub.Options{
 		Pool: o.Pool, Reports: engineService.Reports(), Store: store, Bus: bus, Logger: o.Logger, Clock: o.HubClock,
 		HeartbeatInterval: o.HeartbeatInterval, HeartbeatTimeout: o.HeartbeatTimeout,
-		Retention: cfg.Recordings.Retention, ClientIPHeader: cfg.Auth.ClientIPHeader, Shutdown: lifecycle.Done(),
+		Retention: cfg.Recordings.Retention, UsageRetention: cfg.Usage.Retention, ClientIPHeader: cfg.Auth.ClientIPHeader, Shutdown: lifecycle.Done(),
 	})
 	if err != nil {
 		_ = store.Close()

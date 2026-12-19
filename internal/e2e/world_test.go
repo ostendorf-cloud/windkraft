@@ -218,6 +218,7 @@ func (w *world) startServer(addr string) {
 	cfg := config.Config{
 		AllowedOrigins: []string{origin}, AllowedHosts: []string{"127.0.0.1"},
 		Recordings: config.Recordings{DataDir: w.dataDir, Retention: config.DefaultRecordingRetention},
+		Usage:      config.Usage{Retention: config.DefaultUsageRetention},
 	}
 	lifecycle := httpserver.NewLifecycle()
 	a, err := app.New(app.Options{
@@ -553,4 +554,6 @@ func (w *world) branchOnRemote(number int) bool {
 	return strings.Contains(out, cmd)
 }
 
-func (fakeAdapter) TelemetryEnv(endpoint string) []string { return agent.Claude{}.TelemetryEnv(endpoint) }
+func (fakeAdapter) TelemetryEnv(endpoint string) []string {
+	return agent.Claude{}.TelemetryEnv(endpoint)
+}
