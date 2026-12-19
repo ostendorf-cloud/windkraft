@@ -14,7 +14,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/ostendorf-cloud/windkraft/check.yaml?label=CI&style=flat-square&labelColor=24292f)](https://github.com/ostendorf-cloud/windkraft/actions/workflows/check.yaml)
 [![Scorecard](https://img.shields.io/ossf-scorecard/github.com/ostendorf-cloud/windkraft?label=scorecard&style=flat-square&labelColor=24292f&color=00656e)](https://scorecard.dev/viewer/?uri=github.com/ostendorf-cloud/windkraft)
 
-**[📚 Documentation](https://windkraft.dev/docs)** · **[🤝 Contributing](CONTRIBUTING.md)** · **[🔒 Security](SECURITY.md)**
+**[📚 Documentation](https://docs.windkraft.dev)** · **[🤝 Contributing](CONTRIBUTING.md)** · **[🔒 Security](SECURITY.md)**
 
 </div>
 
@@ -37,20 +37,20 @@ The default workflow researches the task, asks you questions, writes a plan and 
 - The GitHub Copilot cloud agent works in the background and opens pull requests in a GitHub-hosted environment ([documentation](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent)). It fits when you already use Copilot and want to run nothing yourself.
 - OpenHands is a self-hosted control center for coding agents under the MIT license. It runs its own agent and others such as Claude Code ([repository](https://github.com/All-Hands-AI/OpenHands)). It fits when you want an open source license.
 
-windkraft adds a workflow with human steps, one queue across your runners and checks that merge for you. Version 0.1.0 runs Claude Code only. The [comparison](https://windkraft.dev/docs/getting-started/comparison) covers Kandev too, with a source for every cell.
+windkraft adds a workflow with human steps, one queue across your runners and checks that merge for you. Version 0.1.0 runs Claude Code only. The [comparison](https://docs.windkraft.dev/getting-started/comparison) covers Kandev too, with a source for every cell.
 
 ## 📋 What you need
 
 - A Kubernetes cluster, version 1.30 or newer, and Helm 3.14 or newer, for the server and the web app.
 - PostgreSQL 18 or newer, reachable from the cluster.
 - A GitHub OAuth App for the sign-in. windkraft has no passwords.
-- A host for each runner, running Linux or macOS, with `git`, the GitHub CLI `gh` and the Claude Code CLI, each logged in as the user who runs the runner. On Windows the runner starts only inside WSL 2, see [Run a runner on Windows](https://windkraft.dev/docs/guides/run-a-runner-on-windows).
+- A host for each runner, running Linux or macOS, with `git`, the GitHub CLI `gh` and the Claude Code CLI, each logged in as the user who runs the runner. On Windows the runner starts only inside WSL 2, see [Run a runner on Windows](https://docs.windkraft.dev/guides/run-a-runner-on-windows).
 
-The agent runs without permission prompts and with the rights of the runner user. Read the [security model](https://windkraft.dev/docs/concepts/security-model) before you give a runner access to real repositories.
+The agent runs without permission prompts and with the rights of the runner user. Read the [security model](https://docs.windkraft.dev/concepts/security-model) before you give a runner access to real repositories.
 
 ## 🚀 Quick start
 
-Install the server and the web app. The [Helm guide](https://windkraft.dev/docs/guides/install-with-helm) lists the values that `values.yaml` needs.
+Install the server and the web app. The [Helm guide](https://docs.windkraft.dev/guides/install-with-helm) lists the values that `values.yaml` needs.
 
 ```sh
 helm install windkraft oci://ghcr.io/ostendorf-cloud/charts/windkraft \
@@ -70,11 +70,11 @@ windkraft-runner check
 windkraft-runner run --server https://api.example.com --token-file ./token
 ```
 
-Create a project with your repository and a task. The [quick start](https://windkraft.dev/docs/getting-started/quick-start) walks through each step.
+Create a project with your repository and a task. The [quick start](https://docs.windkraft.dev/getting-started/quick-start) walks through each step.
 
 ## 📚 Documentation
 
-The documentation at [windkraft.dev/docs](https://windkraft.dev/docs) has guides, concepts and the reference of the server, the runner and the API, in English and German.
+The documentation at [docs.windkraft.dev](https://docs.windkraft.dev) has guides, concepts and the reference of the server, the runner and the API, in English and German.
 
 ## 🛠️ Development
 

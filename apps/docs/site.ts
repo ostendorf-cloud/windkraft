@@ -8,7 +8,7 @@
 // The sitemap module adds the base path of the site (NUXT_APP_BASE_URL) to this address, and the
 // canonical links do not, so the build writes the path twice into the sitemap. static-server
 // folds a doubled base path into one.
-export const siteUrl = process.env.WINDKRAFT_DOCS_URL || 'https://windkraft.dev/docs'
+export const siteUrl = process.env.WINDKRAFT_DOCS_URL || 'https://docs.windkraft.dev'
 
 // The languages of the site. The first is the default language, which has no prefix in its address.
 // app.config.ts names the same two in duxt.locales.

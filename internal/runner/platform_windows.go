@@ -19,7 +19,7 @@ const resultOpenFlags = os.O_RDONLY
 func PlatformProblem() error {
 	return errors.New("the runner cannot run agent sessions on Windows: they need a pseudo terminal " +
 		"and a process group, so run the Linux build in WSL 2 instead, see " +
-		"https://windkraft.dev/docs/guides/run-a-runner-on-windows")
+		"https://docs.windkraft.dev/guides/run-a-runner-on-windows")
 }
 
 // terminateGroup is never reached, because no agent starts on Windows.
