@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // The ways to run windkraft that exist today, and the snippets the page shows for them. Every
-// snippet is a code block of the documentation or of the README, letter for letter. The test
+// snippet is a code block of the documentation or of CONTRIBUTING, letter for letter. The test
 // tests/install.test.ts reads those files and fails when a snippet drifts.
 
 export const installWays = ['helm', 'runner', 'brew', 'local'] as const
@@ -102,7 +102,7 @@ export const snippetSources: { snippet: string; files: string[] }[] = [
     files: ['docs/02.guides/3.run-a-runner.md'],
   },
   { snippet: installCommands.brew, files: ['docs/02.guides/3.run-a-runner.md'] },
-  { snippet: installCommands.local, files: ['README.md'] },
+  { snippet: installCommands.local, files: ['CONTRIBUTING.md'] },
   { snippet: helmSecrets.code, files: ['docs/02.guides/2.install-with-helm.md'] },
   { snippet: valuesFiles.hosts.code, files: ['docs/02.guides/2.install-with-helm.md'] },
   { snippet: valuesFiles.paths.code, files: ['docs/02.guides/2.install-with-helm.md'] },

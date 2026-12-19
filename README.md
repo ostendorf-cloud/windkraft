@@ -7,62 +7,78 @@
   </picture>
 </h1>
 
-**Takes tasks and works on them with coding agents, unattended, through a workflow of steps**
+**Runs coding agents on your own hosts and takes a task from a description to a merged pull request**
 
+[![Release](https://img.shields.io/github/v/release/ostendorf-cloud/windkraft?style=flat-square&labelColor=24292f&color=00656e)](https://github.com/ostendorf-cloud/windkraft/releases/latest)
 [![License](https://img.shields.io/badge/license-Elastic--2.0-00656e?style=flat-square&labelColor=24292f)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/ostendorf-cloud/windkraft/check.yaml?label=CI&style=flat-square&labelColor=24292f)](https://github.com/ostendorf-cloud/windkraft/actions/workflows/check.yaml)
-[![OpenSSF Scorecard](https://img.shields.io/ossf-scorecard/github.com/ostendorf-cloud/windkraft?label=OpenSSF%20Scorecard&style=flat-square&labelColor=24292f)](https://scorecard.dev/viewer/?uri=github.com/ostendorf-cloud/windkraft)
+[![Scorecard](https://img.shields.io/ossf-scorecard/github.com/ostendorf-cloud/windkraft?label=scorecard&style=flat-square&labelColor=24292f&color=00656e)](https://scorecard.dev/viewer/?uri=github.com/ostendorf-cloud/windkraft)
 
-**[📚 Documentation](docs/01.getting-started/1.what-is-windkraft.md)** · **[🤝 Contributing](CONTRIBUTING.md)** · **[🔒 Security](SECURITY.md)**
+**[📚 Documentation](https://windkraft.dev/docs)** · **[🤝 Contributing](CONTRIBUTING.md)** · **[🔒 Security](SECURITY.md)**
 
 </div>
 
 ---
 
-## ✨ What it is
+## ✨ Why windkraft
 
-windkraft takes tasks and works on them with coding agents, unattended. A task runs through a workflow of steps: an agent step runs a session on a runner, a human step waits for you in the inbox, a check step waits for CI or merges.
+You create a task with a description. windkraft moves it through a workflow of steps. An agent step starts a Claude Code session on a runner and a human step waits for you in the inbox. A check step waits for CI or merges the pull request.
 
-windkraft is source available and self-hosted.
+The default workflow researches the task, asks you questions, writes a plan and waits for your approval. Then it implements, reviews, checks security, opens the pull request, waits for CI and merges. You answer questions and approve the plan. The rest runs without you.
 
-## 🚧 Status
+- A runner is one binary on a machine of yours. It uses the `git`, `gh` and agent logins of that machine, and windkraft stores no credentials of your repositories.
+- The steps, their prompts and the agent profiles live in the database. You edit them in the web app and export them as YAML.
+- Each runner has slots per agent type. The scheduler orders tasks by four priorities and pauses the runners of one agent account when it hits a usage limit.
+- You host the API server, PostgreSQL 18 or newer and the web app yourself, with a Helm chart. The code is source available under the Elastic License 2.0, not open source.
 
-Early development. The server, the runner and the web app work together on one machine.
+### Next to other tools
+
+- Claude Code GitHub Actions runs the agent in a workflow on GitHub-hosted runners, started by an `@claude` mention or a repository event ([documentation](https://code.claude.com/docs/en/github-actions)). It fits when one repository and GitHub's runners are enough and you want no server of your own.
+- The GitHub Copilot cloud agent works in the background and opens pull requests in a GitHub-hosted environment ([documentation](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent)). It fits when you already use Copilot and want to run nothing yourself.
+- OpenHands is a self-hosted control center for coding agents under the MIT license. It runs its own agent and others such as Claude Code ([repository](https://github.com/All-Hands-AI/OpenHands)). It fits when you want an open source license.
+
+windkraft adds a workflow with human steps, one queue across your runners and checks that merge for you. Version 0.1.0 runs Claude Code only. The [comparison](https://windkraft.dev/docs/getting-started/comparison) covers Kandev too, with a source for every cell.
+
+## 📋 What you need
+
+- A Kubernetes cluster, version 1.30 or newer, and Helm 3.14 or newer, for the server and the web app.
+- PostgreSQL 18 or newer, reachable from the cluster.
+- A GitHub OAuth App for the sign-in. windkraft has no passwords.
+- A host for each runner, running Linux or macOS, with `git`, the GitHub CLI `gh` and the Claude Code CLI, each logged in as the user who runs the runner. On Windows the runner starts only inside WSL 2.
+
+The agent runs without permission prompts and with the rights of the runner user. Read the [security model](https://windkraft.dev/docs/concepts/security-model) before you give a runner access to real repositories.
 
 ## 🚀 Quick start
 
-You need [mise](https://mise.jdx.dev), a container engine, and for a real run `git`, the GitHub CLI `gh` (logged in) and the Claude Code CLI (logged in). The server needs PostgreSQL 18 or newer.
+Install the server and the web app. The [Helm guide](https://windkraft.dev/docs/guides/install-with-helm) lists the values that `values.yaml` needs.
 
 ```sh
-mise install
-task up      # build the images and run the server with PostgreSQL
-task down    # stop
+helm install windkraft oci://ghcr.io/ostendorf-cloud/charts/windkraft \
+  --version <version> --namespace windkraft --values values.yaml
 ```
 
-The web app, the documentation and the landing page have a development server each, with reload, and `task up` serves all three from the built images on the same ports:
+Install the runner on Linux or macOS with Homebrew from 0.1.0 on:
 
 ```sh
-task dev:web       # the web app on http://localhost:3000
-task dev:docs      # the documentation on http://localhost:3100
-task dev:landing   # the landing page on http://localhost:3200
+brew install ostendorf-cloud/tap/windkraft-runner
 ```
 
-The API listens on `http://localhost:8080`. Sign in locally at `http://localhost:8080/v1/auth/github/login`: a stand-in for GitHub approves you as `octocat`. For real GitHub see [Sign in with GitHub](docs/02.guides/1.sign-in-with-github.md). Set `COMPOSE="docker compose"` when you use Docker. All settings are in [the configuration reference](docs/04.reference/1.server-configuration.md).
-
-### A first real run on one machine
-
-A runner is a program on your machine that uses your git, `gh` and agent logins. Compose does not start one. Use one terminal for each long running command.
+Or download the runner archive for your host from the [releases page](https://github.com/ostendorf-cloud/windkraft/releases/latest), for example `windkraft-runner_<version>_linux_amd64.tar.gz`, and unpack it. Register a runner in the web app, save its token in a file, then start the runner:
 
 ```sh
-task dev                 # PostgreSQL, the sign-in stand-in and the server with reload
-task dev:web             # the web app at http://localhost:3000
-# sign in, register a runner in the app, then keep its token out of the shell history:
-mkdir -p .tmp/runner; (umask 077; cat > .tmp/runner/token)   # paste the token, press Ctrl-D
-task build:runner && bin/runner check
-task dev:runner          # optional: RUNNER_ALLOWED_REPOSITORIES=owner/repository narrows the repositories
+windkraft-runner check
+windkraft-runner run --server https://api.example.com --token-file ./token
 ```
 
-Accepting the trust dialog of the agent loads the settings and hooks of a repository, so only use repositories whose content you control. The default workflow merges the pull request by itself when review and CI passed. The full steps are in [the first run guide](docs/01.getting-started/2.first-run.md).
+Create a project with your repository and a task. The [quick start](https://windkraft.dev/docs/getting-started/quick-start) walks through each step.
+
+## 📚 Documentation
+
+The documentation at [windkraft.dev/docs](https://windkraft.dev/docs) has guides, concepts and the reference of the server, the runner and the API, in English and German.
+
+## 🛠️ Development
+
+Building from source, the checks and the release process are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 📄 License
 
