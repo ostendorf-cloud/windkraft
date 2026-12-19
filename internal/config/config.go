@@ -66,6 +66,9 @@ type Config struct {
 	Recordings Recordings
 	// VAPID holds the key pair for web push. Push is off without it.
 	VAPID VAPID
+	// UsageIngest switches on the intake of the token usage of runs. It is
+	// off by default.
+	UsageIngest bool
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -110,6 +113,13 @@ func Load(lookup Lookup) (Config, error) {
 	cfg.Auth = loadAuth(&r)
 	cfg.Auth.check(&r, cfg.AllowedOrigins)
 	cfg.Recordings = loadRecordings(&r)
+	switch v := strings.ToLower(r.value("USAGE_INGEST", "false")); v {
+	case "true":
+		cfg.UsageIngest = true
+	case "false":
+	default:
+		r.fail("USAGE_INGEST", errors.New("must be true or false"))
+	}
 
 	drain, err := time.ParseDuration(r.value("SHUTDOWN_DRAIN_DELAY", "0s"))
 	if err != nil || drain < 0 || drain > MaxDrainDelay {
