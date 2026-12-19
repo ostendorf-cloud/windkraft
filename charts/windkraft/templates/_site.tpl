@@ -290,13 +290,13 @@ spec:
       from:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+    {{- with .root.Values.networkPolicyMetricsFrom }}
     - ports:
         - port: metrics
           protocol: TCP
-      {{- with .root.Values.networkPolicyMetricsFrom }}
       from:
         {{- toYaml . | nindent 8 }}
-      {{- end }}
+    {{- end }}
 {{- end }}
 {{- end }}
 

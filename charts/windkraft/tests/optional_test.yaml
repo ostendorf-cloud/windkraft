@@ -89,6 +89,24 @@ tests:
       - notExists: { path: 'spec.ingress[1].from' }
         template: templates/networkpolicy-app.yaml
 
+  - it: opens the metrics port to no source without peers
+    set:
+      networkPolicyMetricsFrom: []
+    asserts:
+      - lengthEqual: { path: spec.ingress, count: 2 }
+        template: templates/networkpolicy-app.yaml
+      - lengthEqual: { path: spec.ingress, count: 2 }
+        template: templates/networkpolicy-api.yaml
+
+  - it: opens the metrics port only to the named sources
+    asserts:
+      - lengthEqual: { path: spec.ingress, count: 3 }
+        template: templates/networkpolicy-app.yaml
+      - equal: { path: 'spec.ingress[2].ports[0].port', value: metrics }
+        template: templates/networkpolicy-app.yaml
+      - equal: { path: 'spec.ingress[2].from[0].namespaceSelector.matchLabels["kubernetes.io/metadata.name"]', value: monitoring }
+        template: templates/networkpolicy-app.yaml
+
   - it: creates a ServiceMonitor per component
     asserts:
       - equal: { path: 'spec.endpoints[0].port', value: metrics }

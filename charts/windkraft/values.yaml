@@ -337,7 +337,7 @@ podDisruptionBudgetMaxUnavailable: 1
 networkPolicyEnabled: false
 # -- Peers that may reach the HTTP ports, in the form of `NetworkPolicy` `from` entries. Empty allows every source.
 networkPolicyIngressFrom: []
-# -- Peers that may reach the metrics ports, in the form of `NetworkPolicy` `from` entries. Empty allows every source.
+# -- Peers that may reach the metrics ports, in the form of `NetworkPolicy` `from` entries. Empty creates no rule for the ports, so no source may reach them.
 networkPolicyMetricsFrom: []
 
 # -- Create a ServiceMonitor for each component. It needs the CRD of the Prometheus Operator.

@@ -116,3 +116,22 @@ tests:
       serviceMonitorEnabled: true
     asserts:
       - hasDocuments: { count: 9 }
+
+  - it: opens the metrics port of a site to no source without peers
+    set:
+      docs.enabled: true
+      networkPolicyEnabled: true
+    documentSelector: { path: kind, value: NetworkPolicy }
+    asserts:
+      - lengthEqual: { path: spec.ingress, count: 2 }
+
+  - it: opens the metrics port of a site only to the named sources
+    set:
+      docs.enabled: true
+      networkPolicyEnabled: true
+      networkPolicyMetricsFrom:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+    documentSelector: { path: kind, value: NetworkPolicy }
+    asserts:
+      - lengthEqual: { path: spec.ingress, count: 3 }
+      - equal: { path: 'spec.ingress[2].ports[0].port', value: metrics }

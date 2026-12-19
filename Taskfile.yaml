@@ -315,17 +315,17 @@ tasks:
       - "{{.COMPOSE}} --profile app build server"
 
   image:app:
-    desc: Build the image of the web app and its file server
+    desc: Build the image of the web app on static-server
     cmds:
       - "{{.COMPOSE}} --profile app build app"
 
   image:docs:
-    desc: Build the image of the documentation site and its file server
+    desc: Build the image of the documentation site on static-server
     cmds:
       - "{{.COMPOSE}} --profile app build docs"
 
   image:landing:
-    desc: Build the image of the landing page and its file server
+    desc: Build the image of the landing page on static-server
     cmds:
       - "{{.COMPOSE}} --profile app build landing"
 
