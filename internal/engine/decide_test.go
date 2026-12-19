@@ -330,6 +330,44 @@ func TestAnswersStepAndItsQuestions(t *testing.T) {
 	})
 }
 
+func TestResponseCommentOfChoiceQuestions(t *testing.T) {
+	t.Parallel()
+	single, multiple := gen.Single, gen.Multiple
+	questions := []gen.Question{
+		{Id: "q1", Title: "Paging", Body: "Which?", Kind: &single},
+		{Id: "q2", Title: "Formats", Body: "Which?", Kind: &multiple},
+		{Id: "q3", Title: "Limit", Body: "How many?"},
+	}
+	list := func(l ...string) *[]string { return &l }
+	tests := []struct {
+		name    string
+		answers []gen.Answer
+		want    string
+	}{
+		{"single", []gen.Answer{{QuestionId: "q1", Selected: list("Cursor")}}, "**Paging**\nWhich?\n\nAnswer: Cursor"},
+		{"single with a note", []gen.Answer{{QuestionId: "q1", Selected: list("Cursor"), Answer: sp(" Fast. ")}}, "**Paging**\nWhich?\n\nAnswer: Cursor\nNote: Fast."},
+		{"multiple as a list", []gen.Answer{{QuestionId: "q2", Selected: list("A", "B")}}, "**Formats**\nWhich?\n\nAnswer:\n- A\n- B"},
+		{"multiple with a note", []gen.Answer{{QuestionId: "q2", Selected: list("A"), Answer: sp("or C")}}, "**Formats**\nWhich?\n\nAnswer:\n- A\nNote: or C"},
+		{"text stays as it was", []gen.Answer{{QuestionId: "q3", Answer: sp("50")}}, "**Limit**\nHow many?\n\nAnswer: 50"},
+		{"a question that is not kept", []gen.Answer{{QuestionId: "zz", Selected: list("A", "B"), Answer: sp("n")}}, "**zz**: n (A, B)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			tk := task("active", "answers", "waiting_for_person")
+			req := uuid.New()
+			tk.OpenRequestID = &req
+			tk.Questions, tk.QuestionCount = questions, len(questions)
+			c := cmd(engine.CmdRespond)
+			c.Response = &engine.Response{RequestID: req, Outcome: "answered", Answers: tt.answers}
+			ch := decide(t, tk, flow(), c)
+			if len(ch.Effects.Comments) != 1 || ch.Effects.Comments[0].Body != tt.want {
+				t.Errorf("comments = %+v, want body %q", ch.Effects.Comments, tt.want)
+			}
+		})
+	}
+}
+
 func TestRespondRules(t *testing.T) {
 	t.Parallel()
 	tk := task("active", "plan_ok", "waiting_for_person")

@@ -1672,6 +1672,18 @@ components:
         `user`: a person. `agent`: an agent step of another task, through
         `new_tasks` or `suggestions`. Connectors to other systems follow.
       enum: [user, agent]
+    QuestionKind:
+      type: string
+      description: |
+        How the person answers. `text`: free text. `single`: pick one option.
+        `multiple`: pick one or more options. A question without a kind is `text`.
+      enum: [text, single, multiple]
+    QuestionOption:
+      type: object
+      required: [label]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 200, example: Cursor }
+        description: { type: string, maxLength: 1000 }
     Question:
       type: object
       required: [id, title, body]
@@ -1679,10 +1691,28 @@ components:
         id: { type: string, maxLength: 40, pattern: "^[A-Za-z0-9_-]+$", example: q1 }
         title: { type: string, maxLength: 200, example: Pagination }
         body: { type: string, maxLength: 4000 }
+        kind: { $ref: "#/components/schemas/QuestionKind" }
+        options:
+          type: array
+          maxItems: 10
+          description: |
+            The options of a `single` or `multiple` question: 2 to 10, with
+            labels that differ after trimming. Absent or empty for `text`.
+          items: { $ref: "#/components/schemas/QuestionOption" }
+        recommended_options:
+          type: array
+          maxItems: 10
+          description: |
+            The labels of the options the agent recommends, each one an option of
+            the question, none twice. `single` allows at most one. Absent or empty
+            for `text`.
+          items: { type: string, maxLength: 200 }
         recommended:
           type: string
           maxLength: 4000
-          description: The answer the agent recommends.
+          description: |
+            For a `text` question, the answer the agent recommends. For a `single`
+            or `multiple` question, the reason for the recommended options.
     HumanRequest:
       type: object
       description: What a human step asks of a person.
@@ -1704,10 +1734,23 @@ components:
           example: [approve, reject]
     Answer:
       type: object
-      required: [question_id, answer]
+      required: [question_id]
       properties:
         question_id: { type: string, maxLength: 40 }
-        answer: { type: string, maxLength: 4000 }
+        answer:
+          type: string
+          maxLength: 4000
+          description: |
+            Required for a `text` question. An optional note on a `single` or
+            `multiple` question.
+        selected:
+          type: array
+          maxItems: 10
+          description: |
+            The labels of the chosen options. Absent or empty for a `text`
+            question. Exactly one for `single`, at least one for `multiple`, each
+            an option of the question, none twice.
+          items: { type: string, maxLength: 200 }
     HumanResponse:
       type: object
       required: [request_id, outcome]
