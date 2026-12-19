@@ -5,7 +5,7 @@
 // so the page needs no inline script for it.
 //
 // The files of the site are named with the base path of the running site. The base path is a
-// setting of the page and not of the bundle: the file server writes it into the HTML only.
+// setting of the page and not of the bundle: static-server writes it into the HTML only.
 const base = useRuntimeConfig().app.baseURL
 // The stored choice of the install switch replaces the default after the page is mounted.
 const { restore } = useInstallWay()

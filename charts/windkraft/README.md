@@ -181,7 +181,7 @@ Kubernetes: `>=1.30.0-0`
 | nameOverride | string | `""` | Replaces the chart name in resource names. |
 | networkPolicyEnabled | bool | `false` | Create a NetworkPolicy for each component. It limits ingress only. |
 | networkPolicyIngressFrom | list | `[]` | Peers that may reach the HTTP ports, in the form of `NetworkPolicy` `from` entries. Empty allows every source. |
-| networkPolicyMetricsFrom | list | `[]` | Peers that may reach the metrics ports, in the form of `NetworkPolicy` `from` entries. Empty allows every source. |
+| networkPolicyMetricsFrom | list | `[]` | Peers that may reach the metrics ports, in the form of `NetworkPolicy` `from` entries. Empty creates no rule for the ports, so no source may reach them. |
 | podDisruptionBudgetEnabled | bool | `false` | Create a PodDisruptionBudget for each component. |
 | podDisruptionBudgetMaxUnavailable | int | `1` | Pods that may be unavailable during a voluntary disruption. |
 | serviceMonitorEnabled | bool | `false` | Create a ServiceMonitor for each component. It needs the CRD of the Prometheus Operator. |
