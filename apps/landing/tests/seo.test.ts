@@ -106,10 +106,10 @@ describe('robotsTxt and sitemapXml', () => {
   it('disallows nothing, so the noindex of the app is seen, and names the documentation sitemap when set', () => {
     expect(robotsTxt(settings)).not.toContain('Disallow')
     expect(robotsTxt(settings)).not.toContain('docs')
-    const shared = readSettings({ WINDKRAFT_DOCS_SITEMAP: 'https://windkraft.dev/docs/sitemap_index.xml' })
+    const shared = readSettings({ WINDKRAFT_DOCS_SITEMAP: 'https://docs.windkraft.dev/sitemap_index.xml' })
     const text = robotsTxt(shared)
     expect(text).not.toContain('Disallow')
-    expect(text).toContain('Sitemap: https://windkraft.dev/docs/sitemap_index.xml\n')
+    expect(text).toContain('Sitemap: https://docs.windkraft.dev/sitemap_index.xml\n')
   })
 
   it('writes the base path into the links of the root page', () => {
