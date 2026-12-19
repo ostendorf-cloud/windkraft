@@ -44,7 +44,7 @@ windkraft adds a workflow with human steps, one queue across your runners and ch
 - A Kubernetes cluster, version 1.30 or newer, and Helm 3.14 or newer, for the server and the web app.
 - PostgreSQL 18 or newer, reachable from the cluster.
 - A GitHub OAuth App for the sign-in. windkraft has no passwords.
-- A host for each runner, running Linux or macOS, with `git`, the GitHub CLI `gh` and the Claude Code CLI, each logged in as the user who runs the runner. On Windows the runner starts only inside WSL 2.
+- A host for each runner, running Linux or macOS, with `git`, the GitHub CLI `gh` and the Claude Code CLI, each logged in as the user who runs the runner. On Windows the runner starts only inside WSL 2, see [Run a runner on Windows](https://windkraft.dev/docs/guides/run-a-runner-on-windows).
 
 The agent runs without permission prompts and with the rights of the runner user. Read the [security model](https://windkraft.dev/docs/concepts/security-model) before you give a runner access to real repositories.
 
