@@ -37,7 +37,7 @@ The default workflow researches the task, asks you questions, writes a plan and 
 - The GitHub Copilot cloud agent works in the background and opens pull requests in a GitHub-hosted environment ([documentation](https://docs.github.com/en/copilot/concepts/agents/coding-agent/about-coding-agent)). It fits when you already use Copilot and want to run nothing yourself.
 - OpenHands is a self-hosted control center for coding agents under the MIT license. It runs its own agent and others such as Claude Code ([repository](https://github.com/All-Hands-AI/OpenHands)). It fits when you want an open source license.
 
-windkraft adds a workflow with human steps, one queue across your runners and checks that merge for you. Version 0.1.0 runs Claude Code only.
+windkraft adds a workflow with human steps, one queue across your runners and checks that merge for you. Version 0.1.0 runs Claude Code only. The [comparison](https://docs.windkraft.dev/getting-started/comparison) covers Kandev too, with a source for every cell.
 
 ## 📋 What you need
 
@@ -64,7 +64,7 @@ windkraft-runner check
 windkraft-runner run --server https://api.example.com --token-file ./token
 ```
 
-Create a project with your repository and a task. The [first run guide](https://docs.windkraft.dev/getting-started/first-run) walks through each step.
+Create a project with your repository and a task. The [quick start](https://docs.windkraft.dev/getting-started/quick-start) walks through each step.
 
 ## 📚 Documentation
 
