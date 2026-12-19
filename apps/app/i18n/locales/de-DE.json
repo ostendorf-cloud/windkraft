@@ -54,6 +54,8 @@
     "network": "Der Server ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut.",
     "code": {
       "unauthenticated": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
+      "session_required": "Das geht nur in der Web-App, nicht mit einem Token.",
+      "token_limit_reached": "Du hast 50 API-Tokens. Widerrufe eines, um ein neues zu erstellen.",
       "login_not_allowed": "Dieses GitHub-Konto darf sich nicht anmelden.",
       "origin_not_allowed": "Der Server erlaubt diese Adresse der App nicht.",
       "not_found": "Der Eintrag existiert nicht mehr.",
@@ -417,6 +419,41 @@
     "appearance": {
       "title": "Darstellung",
       "text": "Wähle die Sprache und den Farbmodus der App. Beides merkt sich dieser Browser, und das Kontomenü in der Seitenleiste bietet dieselben zwei Auswahlen."
+    },
+    "tokens": {
+      "title": "API-Tokens",
+      "text": "Mit einem Token nutzt ein Skript oder eine Claude-Sitzung windkraft mit deinen Rechten, zum Beispiel um Aufgaben mit dem Kommandozeilenprogramm anzulegen. Es kann alles, was du kannst, außer Tokens erstellen oder widerrufen.",
+      "empty": "Du hast keine API-Tokens.",
+      "new": "Neues Token",
+      "name": "Name",
+      "created": "Erstellt",
+      "expires": "Läuft ab",
+      "lastUsed": "Zuletzt benutzt",
+      "never": "Nie",
+      "neverUsed": "Nie benutzt",
+      "expired": "Abgelaufen",
+      "revoke": "Widerrufen",
+      "revokeLabel": "Das Token {name} widerrufen",
+      "revokeTitle": "Das Token {name} widerrufen?",
+      "revokeLost": "Jedes Skript, das dieses Token nutzt, funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen.",
+      "revoked": "Token widerrufen",
+      "list": "Deine API-Tokens",
+      "create": {
+        "title": "Neues API-Token",
+        "description": "Das Token hat deine Rechte. Du siehst es einmal, direkt nach dem Erstellen.",
+        "submit": "Token erstellen",
+        "tokenTitle": "Dein neues API-Token",
+        "tokenHint": "Das ist dein API-Token. Bewahre es in einer Datei auf, die nur du lesen kannst.",
+        "nameHint": "Wofür das Token ist, zum Beispiel claude.",
+        "expires": "Läuft ab",
+        "expiresHint": "Nach diesem Zeitpunkt funktioniert das Token nicht mehr."
+      },
+      "expiry": {
+        "unlimited": "Nie",
+        "30": "In 30 Tagen",
+        "90": "In 90 Tagen",
+        "365": "In 365 Tagen"
+      }
     }
   },
   "a11y": {

@@ -255,6 +255,15 @@ export function useSchedulerQuery() {
   })
 }
 
+/** The API tokens of the signed-in person. The list never holds a token itself. */
+export function useApiTokensQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['api-tokens'],
+    query: async ({ signal }) => body(await $api.GET('/me/tokens', { signal })).items,
+  })
+}
+
 /** The number of items that wait for a person, for the badge of the navigation. */
 export function useInboxCountQuery() {
   const { $api } = useNuxtApp()

@@ -521,6 +521,56 @@ test.describe('the editor', () => {
   })
 })
 
+test.describe('API tokens', () => {
+  test('a token is created, shows once, is listed and is revoked', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    await expect(page.getByText('You have no API tokens.')).toBeVisible()
+    await page.getByRole('button', { name: 'New token' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New API token' })
+    await dialog.getByRole('button', { name: 'Create token' }).click()
+    await expect(dialog.getByText('This field is required.')).toBeVisible()
+    await dialog.getByLabel('Name').fill('claude')
+    await expect(dialog.getByLabel('Expires')).toHaveValue('90')
+    await dialog.getByLabel('Expires').selectOption('30')
+    await dialog.getByRole('button', { name: 'Create token' }).click()
+
+    const token = page.getByRole('dialog', { name: 'Your new API token' })
+    await expect(token).toContainText('You will not see this token again')
+    await expect(token.getByLabel('Token')).toHaveValue(/^wkp_mock_token_/)
+    await token.getByRole('button', { name: 'I have copied it' }).click()
+    await expect(token).toBeHidden()
+    // The token is gone from the page and from the state of the app.
+    expect(await page.content()).not.toContain('wkp_mock_token_')
+    expect(await appState(page)).not.toContain('wkp_mock_token_')
+
+    const list = page.getByRole('list', { name: 'Your API tokens' })
+    await expect(list.getByText('claude')).toBeVisible()
+    await expect(list).toContainText('Never used')
+    await expect(list).not.toContainText('Never ')
+
+    await page.getByRole('button', { name: 'Revoke the token claude' }).click()
+    const confirm = page.getByRole('alertdialog', { name: 'Revoke the token claude?' })
+    await expect(confirm).toContainText('stops working at once')
+    await confirm.getByRole('button', { name: 'Revoke' }).click()
+    await expect(page.getByText('Token revoked')).toBeVisible()
+    await expect(page.getByText('You have no API tokens.')).toBeVisible()
+  })
+
+  test('a token without expiry says never', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    await page.getByRole('button', { name: 'New token' }).click()
+    const dialog = page.getByRole('dialog', { name: 'New API token' })
+    await dialog.getByLabel('Name').fill('forever')
+    await dialog.getByLabel('Expires').selectOption('unlimited')
+    await dialog.getByRole('button', { name: 'Create token' }).click()
+    await page
+      .getByRole('dialog', { name: 'Your new API token' })
+      .getByRole('button', { name: 'I have copied it' })
+      .click()
+    await expect(page.getByRole('list', { name: 'Your API tokens' })).toContainText('Never')
+  })
+})
+
 test.describe('runners', () => {
   test('a runner is created and its token shows once', async ({ page }) => {
     await page.goto('/en-US/runners')
