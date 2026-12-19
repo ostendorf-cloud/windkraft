@@ -21,6 +21,16 @@ type AgentProfile struct {
 	UpdatedAt time.Time
 }
 
+type ApiToken struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	Name       string
+	TokenHash  []byte
+	ExpiresAt  *time.Time
+	LastUsedAt *time.Time
+	CreatedAt  time.Time
+}
+
 type Check struct {
 	ID             uuid.UUID
 	TaskID         uuid.UUID
