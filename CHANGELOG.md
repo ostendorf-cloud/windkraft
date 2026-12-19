@@ -1,0 +1,48 @@
+# Changelog
+
+## v0.1.0 (2026-12-19)
+
+### Features
+
+- **cli:** accept --version and version in every binary ([#68](https://github.com/ostendorf-cloud/windkraft/pull/68))
+- **landing:** new look, install switch and comparison ([#52](https://github.com/ostendorf-cloud/windkraft/pull/52))
+- **chart:** switch for the container hardening ([#42](https://github.com/ostendorf-cloud/windkraft/pull/42))
+- search engine data for the sites and a check for it ([#37](https://github.com/ostendorf-cloud/windkraft/pull/37))
+- choose the addresses of the sites when the container starts ([#35](https://github.com/ostendorf-cloud/windkraft/pull/35))
+- set legal links and site links at run time ([#31](https://github.com/ostendorf-cloud/windkraft/pull/31))
+- **web:** move language and colour mode into the settings and the account menu ([#28](https://github.com/ostendorf-cloud/windkraft/pull/28))
+- **landing:** show language, colour mode and repository as icons in the header ([#30](https://github.com/ostendorf-cloud/windkraft/pull/30))
+- **docs:** lead the root of the documentation to its first page ([#32](https://github.com/ostendorf-cloud/windkraft/pull/32))
+- add the landing page with its image and chart component ([#25](https://github.com/ostendorf-cloud/windkraft/pull/25))
+- **web:** add sessions, the read-only terminal and web push ([#21](https://github.com/ostendorf-cloud/windkraft/pull/21))
+- wire the engine and the runner hub into the server ([#22](https://github.com/ostendorf-cloud/windkraft/pull/22))
+- **web:** add projects, the workflow editor, runners and settings ([#18](https://github.com/ostendorf-cloud/windkraft/pull/18))
+- add the scheduler, the run results, the brief and web push ([#19](https://github.com/ostendorf-cloud/windkraft/pull/19))
+- add the Helm chart of the application ([#14](https://github.com/ostendorf-cloud/windkraft/pull/14))
+- **runnerhub:** add the runner connection, recordings and run handlers ([#15](https://github.com/ostendorf-cloud/windkraft/pull/15))
+- add the transition function, the task handlers and the event stream ([#16](https://github.com/ostendorf-cloud/windkraft/pull/16))
+- **web:** add the task flows on the shared UI library ([#12](https://github.com/ostendorf-cloud/windkraft/pull/12))
+- add the schema and the resource handlers ([#9](https://github.com/ostendorf-cloud/windkraft/pull/9))
+- **runner:** add the runner ([#7](https://github.com/ostendorf-cloud/windkraft/pull/7))
+- add the app image with a static file server ([#10](https://github.com/ostendorf-cloud/windkraft/pull/10))
+- **auth:** add the sign-in with GitHub and the session check ([#8](https://github.com/ostendorf-cloud/windkraft/pull/8))
+- add the web app skeleton ([#5](https://github.com/ostendorf-cloud/windkraft/pull/5))
+- **api:** add triage steps, suggestions and settings ([#6](https://github.com/ostendorf-cloud/windkraft/pull/6))
+- add the Go server skeleton ([#4](https://github.com/ostendorf-cloud/windkraft/pull/4))
+- **api:** add the API contract of version 1 ([#2](https://github.com/ostendorf-cloud/windkraft/pull/2))
+
+### Bug Fixes
+
+- serve the documentation on docs.windkraft.dev ([#69](https://github.com/ostendorf-cloud/windkraft/pull/69))
+- **release:** try the first push of the chart again ([#64](https://github.com/ostendorf-cloud/windkraft/pull/64))
+- point the default docs address at windkraft.dev/docs ([#63](https://github.com/ostendorf-cloud/windkraft/pull/63))
+- resolve the code scanning alerts ([#61](https://github.com/ostendorf-cloud/windkraft/pull/61))
+- **chart:** open the metrics port only to named sources ([#57](https://github.com/ostendorf-cloud/windkraft/pull/57))
+- **deps:** move zod to version 4 ([#47](https://github.com/ostendorf-cloud/windkraft/pull/47))
+- tighten the settings of the static server and fuzz them ([#38](https://github.com/ostendorf-cloud/windkraft/pull/38))
+- **deps:** update dependencies with known advisories ([#40](https://github.com/ostendorf-cloud/windkraft/pull/40))
+- **web:** make create dialogs reachable from empty lists and rewrite the help texts ([#33](https://github.com/ostendorf-cloud/windkraft/pull/33))
+- **web:** reach the local API under the host of its cookie ([#27](https://github.com/ostendorf-cloud/windkraft/pull/27))
+- **runnerhub:** follow up on the second review of the hub ([#20](https://github.com/ostendorf-cloud/windkraft/pull/20))
+- **runner:** follow up on the runner review ([#13](https://github.com/ostendorf-cloud/windkraft/pull/13))
+- **auth:** follow up on the sign-in review ([#11](https://github.com/ostendorf-cloud/windkraft/pull/11))
