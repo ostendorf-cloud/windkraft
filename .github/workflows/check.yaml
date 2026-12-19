@@ -481,20 +481,6 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
 
-  # The ruleset of this repository still requires the name commits. This job only reports the
-  # combined result of commit-subjects and commit-signoff. Remove it with the ruleset change.
-  commits:
-    needs: [commit-subjects, commit-signoff]
-    if: ${{ github.event_name == 'pull_request' && !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - run: test "$SUBJECTS" = success && test "$SIGNOFF" = success
-        env:
-          SUBJECTS: ${{ needs.commit-subjects.result }}
-          SIGNOFF: ${{ needs.commit-signoff.result }}
-
   # The one job without a task: see the skill code-scanning.
   dependency-review:
     if: github.event_name == 'pull_request'
