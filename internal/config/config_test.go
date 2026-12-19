@@ -152,6 +152,36 @@ func TestLoadVAPID(t *testing.T) {
 	}
 }
 
+func TestLoadUsageIngest(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		value   string
+		want    bool
+		wantErr bool
+	}{
+		{"", false, false},
+		{"false", false, false},
+		{"true", true, false},
+		{" TRUE ", true, false},
+		{"yes", false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			t.Parallel()
+			env := validEnv()
+			env["WINDKRAFT_USAGE_INGEST"] = tt.value
+			got, err := config.Load(lookup(env))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Load error = %v, want error: %v", err, tt.wantErr)
+			}
+			if got.UsageIngest != tt.want {
+				t.Errorf("UsageIngest = %v, want %v", got.UsageIngest, tt.want)
+			}
+		})
+	}
+}
+
 func TestLoadReportsEveryProblem(t *testing.T) {
 	t.Parallel()
 

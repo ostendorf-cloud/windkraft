@@ -1,0 +1,39 @@
+-- SPDX-License-Identifier: Elastic-2.0
+
+-- Stores a batch of requests of one run, given as a JSON array. A request that
+-- is stored already is skipped. A missing cost or duration stays NULL.
+-- name: InsertUsageEvents :execrows
+INSERT INTO usage_events (
+    run_id, request_id, model, input_tokens, output_tokens, cache_read_tokens,
+    cache_creation_tokens, cost_micros, duration_ms, query_source, speed, occurred_at
+)
+SELECT
+    @run_id::uuid, e.request_id, e.model, e.input_tokens, e.output_tokens, e.cache_read_tokens,
+    e.cache_creation_tokens, e.cost_micros, e.duration_ms, e.query_source, e.speed, e.occurred_at
+FROM jsonb_to_recordset(@events::jsonb) AS e(
+    request_id text, model text, input_tokens bigint, output_tokens bigint, cache_read_tokens bigint,
+    cache_creation_tokens bigint, cost_micros bigint, duration_ms bigint, query_source text,
+    speed text, occurred_at timestamptz
+)
+ON CONFLICT (run_id, request_id) DO NOTHING;
+
+-- The sums of a run. costed_requests tells how many requests carry a cost, so
+-- a reader can tell a complete sum from a partial one.
+-- name: SumUsageByRun :one
+SELECT
+    count(*)::bigint AS requests,
+    count(cost_micros)::bigint AS costed_requests,
+    COALESCE(sum(input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(sum(output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(sum(cache_read_tokens), 0)::bigint AS cache_read_tokens,
+    COALESCE(sum(cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
+    COALESCE(sum(cost_micros), 0)::bigint AS cost_micros
+FROM usage_events
+WHERE run_id = @run_id;
+
+-- name: ListUsageModelsByRun :many
+SELECT DISTINCT model
+FROM usage_events
+WHERE run_id = @run_id
+ORDER BY model
+LIMIT 50;
