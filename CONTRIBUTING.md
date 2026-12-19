@@ -14,6 +14,7 @@ The commit hook needs `python3` on the path.
 You need a container engine, `git`, the GitHub CLI `gh` (logged in) and the Claude Code CLI (logged in) for a real run. The server needs PostgreSQL 18 or newer. Compose runs it.
 
 ```sh
+mise install
 task up      # build the images and run the server with PostgreSQL
 task down    # stop
 ```
