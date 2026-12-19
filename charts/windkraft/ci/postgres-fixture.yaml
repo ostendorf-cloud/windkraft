@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: Elastic-2.0
-# A throwaway PostgreSQL for the install check only. The chart never ships it.
+# A throwaway PostgreSQL for the install check only. The chart never ships it. It lives in its own
+# namespace behind a NetworkPolicy, as a database does in production: only pods of the namespace
+# `windkraft` reach port 5432. The check applies this file with `--namespace windkraft-database`.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -37,3 +39,22 @@ spec:
   ports:
     - port: 5432
       targetPort: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: windkraft
+      ports:
+        - port: 5432
+          protocol: TCP
