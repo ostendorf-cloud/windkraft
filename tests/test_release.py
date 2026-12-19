@@ -488,12 +488,41 @@ class VerifyTagTest(unittest.TestCase):
             release.verify_tag(run, "v1.0.0")
 
 
+class FailingPushes(Recorder):
+    """A registry that refuses the first `count` pushes of a chart, as ghcr does for the first
+    push of a new package. After a refused push the chart is still not there."""
+
+    def __init__(self, count: int, answers: dict[str, str], fail: dict[str, str]) -> None:
+        super().__init__(answers, fail)
+        self.refusals = count
+
+    def __call__(
+        self, command: Sequence[str], env: Mapping[str, str] | None, stdin: str | None
+    ) -> str:
+        if list(command)[:2] == ["helm", "push"] and self.refusals > 0:
+            self.refusals -= 1
+            self.commands.append(list(command))
+            self.envs.append(env)
+            raise subprocess.CalledProcessError(1, list(command), output="Error: not found")
+        return super().__call__(command, env, stdin)
+
+
 class ReleaseChartTest(unittest.TestCase):
     def run_chart(self, run: Recorder, publish: bool, chart_version: str = "1.0.0") -> None:
+        self.sleeps: list[float] = []
         with tempfile.TemporaryDirectory() as tmp:
             chart = Path(tmp) / "Chart.yaml"
             chart.write_text(f"version: {chart_version}\nappVersion: {chart_version}\n")
-            release.release_chart(run, "v1.0.0", "Owner", REPO, publish, Path(tmp) / "dist", chart)
+            release.release_chart(
+                run,
+                "v1.0.0",
+                "Owner",
+                REPO,
+                publish,
+                Path(tmp) / "dist",
+                chart,
+                self.sleeps.append,
+            )
 
     def test_packages_without_overriding_the_versions(self) -> None:
         run = Recorder()
@@ -550,6 +579,23 @@ class ReleaseChartTest(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_chart(run, True)
         self.assertFalse(any(c[:2] == ["helm", "push"] for c in run.commands))
+
+    def test_a_refused_first_push_is_tried_again_after_a_wait(self) -> None:
+        run = FailingPushes(1, {"helm push": f"Digest: {DIGEST}\n"}, ABSENT)
+        self.run_chart(run, True)
+        self.assertEqual(len([c for c in run.commands if c[:2] == ["helm", "push"]]), 2)
+        self.assertEqual(self.sleeps, [release.CHART_PUSH_WAIT_SECONDS])
+        self.assertEqual(
+            run.lines()[-1], f"cosign sign --yes ghcr.io/owner/charts/windkraft@{DIGEST}"
+        )
+
+    def test_a_push_that_is_refused_every_time_fails_the_run(self) -> None:
+        run = FailingPushes(99, {}, ABSENT)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_chart(run, True)
+        pushes = [c for c in run.commands if c[:2] == ["helm", "push"]]
+        self.assertEqual(len(pushes), release.CHART_PUSH_ATTEMPTS)
+        self.assertFalse(any(c[:2] == ["cosign", "sign"] for c in run.commands))
 
 
 class RevisionTest(unittest.TestCase):
