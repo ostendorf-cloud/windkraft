@@ -5,23 +5,30 @@
 package e2e
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/app"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/githubstub"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // TestTheRealSignInProtectsTheAPI runs the real sign-in of the server against
@@ -126,6 +133,82 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 	}
 	if status, _, body := get(srv.URL + "/v1/me"); status != http.StatusOK || !strings.Contains(body, `"octocat"`) {
 		t.Fatalf("me = %d: %s", status, body)
+	}
+
+	// A person creates an API token with the session. The client of the command
+	// windkraft files and reads a task with it, until the token is revoked.
+	if err := workflow.EnsureDefaults(t.Context(), pool, logger); err != nil {
+		t.Fatalf("EnsureDefaults: %v", err)
+	}
+	send := func(method, path string, body any) (int, []byte) {
+		t.Helper()
+		var reader io.Reader
+		if body != nil {
+			raw, err := json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reader = bytes.NewReader(raw)
+		}
+		req, err := http.NewRequestWithContext(t.Context(), method, srv.URL+"/v1"+path, reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", webOrigin)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, path, err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		data, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, data
+	}
+	var workflows gen.WorkflowList
+	status, data := send(http.MethodGet, "/workflows", nil)
+	if err := json.Unmarshal(data, &workflows); status != http.StatusOK || err != nil || len(workflows.Items) == 0 {
+		t.Fatalf("workflows = %d %s %v", status, data, err)
+	}
+	if status, data := send(http.MethodPost, "/projects", map[string]any{
+		"name": "shop", "repository_url": "https://github.com/example/shop", "workflow_id": workflows.Items[0].Id,
+	}); status != http.StatusCreated {
+		t.Fatalf("create the project = %d: %s", status, data)
+	}
+	var created gen.ApiTokenCreated
+	status, data = send(http.MethodPost, "/me/tokens", map[string]any{"name": "claude", "expires_in_days": 30})
+	if err := json.Unmarshal(data, &created); status != http.StatusCreated || err != nil || created.Token == "" {
+		t.Fatalf("create the token = %d: %s", status, data)
+	}
+
+	cli := windkraftcli.NewClient(windkraftcli.Config{Server: srv.URL, Token: windkraftcli.Secret(created.Token)}, "e2e")
+	project, err := cli.FindProject(t.Context(), "shop")
+	if err != nil {
+		t.Fatalf("FindProject: %v", err)
+	}
+	task, err := cli.CreateTask(t.Context(), gen.TaskCreate{ProjectId: project.Id, Title: "Filed by a token"})
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if got, err := cli.FindTask(t.Context(), strconv.Itoa(task.Number)); err != nil || got.Id != task.Id || got.Title != "Filed by a token" {
+		t.Fatalf("FindTask = %+v, %v", got, err)
+	}
+	if got, err := cli.ListTasks(t.Context(), windkraftcli.TaskFilter{}, 10); err != nil || len(got) != 1 {
+		t.Fatalf("ListTasks = %+v, %v", got, err)
+	}
+	// The task belongs to the person who owns the token.
+	if status, data := send(http.MethodGet, "/tasks/"+task.Id.String(), nil); status != http.StatusOK || !strings.Contains(string(data), `"Filed by a token"`) {
+		t.Fatalf("the person reads the task = %d: %s", status, data)
+	}
+
+	// A revoked token answers 401.
+	if status, data := send(http.MethodDelete, "/me/tokens/"+created.ApiToken.Id.String(), nil); status != http.StatusNoContent {
+		t.Fatalf("revoke = %d: %s", status, data)
+	}
+	var problem *windkraftcli.ProblemError
+	if _, err := cli.ListProjects(t.Context(), false); !errors.As(err, &problem) || problem.Status != http.StatusUnauthorized {
+		t.Fatalf("a revoked token: %v", err)
 	}
 
 	// A login that is not on the allow list does not get a session.
