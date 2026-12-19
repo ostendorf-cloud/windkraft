@@ -4,7 +4,7 @@
 // snippet is a code block of the documentation or of the README, letter for letter. The test
 // tests/install.test.ts reads those files and fails when a snippet drifts.
 
-export const installWays = ['helm', 'runner', 'local'] as const
+export const installWays = ['helm', 'runner', 'brew', 'local'] as const
 export type InstallWay = (typeof installWays)[number]
 export const defaultWay: InstallWay = 'helm'
 
@@ -15,6 +15,7 @@ export const installCommands: Record<InstallWay, string> = {
     '  --version <version> --namespace windkraft --values values.yaml',
   runner:
     'runner check\n' + 'runner run --server https://api.example.com --token-file /etc/windkraft-runner/token',
+  brew: 'brew install ostendorf-cloud/tap/windkraft-runner',
   local: 'mise install\n' + 'task up',
 }
 
@@ -100,6 +101,7 @@ export const snippetSources: { snippet: string; files: string[] }[] = [
     snippet: installCommands.runner.split('\n')[1] ?? '',
     files: ['docs/02.guides/3.run-a-runner.md'],
   },
+  { snippet: installCommands.brew, files: ['docs/02.guides/3.run-a-runner.md'] },
   { snippet: installCommands.local, files: ['README.md'] },
   { snippet: helmSecrets.code, files: ['docs/02.guides/2.install-with-helm.md'] },
   { snippet: valuesFiles.hosts.code, files: ['docs/02.guides/2.install-with-helm.md'] },

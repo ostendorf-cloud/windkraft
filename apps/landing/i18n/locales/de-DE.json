@@ -33,6 +33,7 @@
     "label": "Weg, windkraft zu betreiben",
     "helm": "Helm-Chart",
     "runner": "Runner-Binary",
+    "brew": "Runner mit Homebrew, ab 0.1.0",
     "local": "Ein Rechner"
   },
   "hero": {
@@ -118,6 +119,8 @@
     "runnerNeeds": "Ein Runner ist ein Programm auf dem Host, auf dem die Agenten arbeiten. Der Host braucht git mit einer Identität, ein angemeldetes gh und ein angemeldetes Claude Code. Registriere den Runner in der Web-App und kopiere seinen Token. Die App zeigt ihn nur einmal.",
     "runnerToken": "Speichere den Token in einer Datei, die nur der Runner-Benutzer lesen kann. Führe den zweiten Befehl aus, füge den Token ein und drücke Ctrl-D.",
     "runnerStart": "Prüfe den Host und starte dann den Runner.",
+    "brewNeeds": "Homebrew installiert den Runner ab Version 0.1.0 unter Linux und macOS. Der Host braucht dasselbe wie für die Runner-Binary: git mit einer Identität, ein angemeldetes gh und ein angemeldetes Claude Code. Das Programm heißt windkraft-runner.",
+    "brewInstall": "Installiere den Runner.",
     "localNeeds": "Du brauchst mise und eine Container-Engine. Der zweite Befehl baut die Images und startet den Server mit PostgreSQL.",
     "localStart": "Starte es.",
     "localSignIn": "Melde dich danach an unter",

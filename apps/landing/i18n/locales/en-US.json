@@ -33,6 +33,7 @@
     "label": "Way to run windkraft",
     "helm": "Helm chart",
     "runner": "Runner binary",
+    "brew": "Runner with Homebrew, from 0.1.0",
     "local": "One machine"
   },
   "hero": {
@@ -118,6 +119,8 @@
     "runnerNeeds": "A runner is a program on the host where agents work. The host needs git with an identity, a logged-in gh and a logged-in Claude Code. Register the runner in the web app and copy its token. The app shows it once.",
     "runnerToken": "Save the token in a file that only the runner user can read. Run the second command, paste the token, then press Ctrl-D.",
     "runnerStart": "Check the host, then start the runner.",
+    "brewNeeds": "Homebrew installs the runner on Linux and macOS from version 0.1.0 on. The host needs the same things as for the runner binary: git with an identity, a logged-in gh and a logged-in Claude Code. The program is called windkraft-runner.",
+    "brewInstall": "Install the runner.",
     "localNeeds": "You need mise and a container engine. The second command builds the images and starts the server with PostgreSQL.",
     "localStart": "Start it.",
     "localSignIn": "Then sign in at",
