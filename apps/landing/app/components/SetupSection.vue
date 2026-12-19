@@ -16,7 +16,12 @@ import {
 const { t } = useI18n()
 const links = useSiteLinks()
 const { way, variant, chooseWay, chooseVariant } = useInstallWay()
-const names = { helm: 'install.helm', runner: 'install.runner', local: 'install.local' } as const
+const names = {
+  helm: 'install.helm',
+  runner: 'install.runner',
+  brew: 'install.brew',
+  local: 'install.local',
+} as const
 const variantNames = { hosts: 'setup.variantHosts', paths: 'setup.variantPaths' } as const
 const selectedWay = computed({ get: () => way.value, set: (value: string) => chooseWay(value) })
 const selectedVariant = computed({
@@ -76,6 +81,18 @@ const selectedVariant = computed({
           <div class="flex flex-col gap-2">
             <h3 class="font-semibold">{{ t('setup.runnerStart') }}</h3>
             <CodeBlock :code="installCommands.runner" prompt />
+          </div>
+        </UiTabsContent>
+
+        <UiTabsContent value="brew" class="mt-4 flex flex-col gap-6">
+          <p class="text-muted-foreground">{{ t('setup.brewNeeds') }}</p>
+          <div class="flex flex-col gap-2">
+            <h3 class="font-semibold">{{ t('setup.brewInstall') }}</h3>
+            <CodeBlock :code="installCommands.brew" prompt />
+          </div>
+          <div class="flex flex-col gap-2">
+            <h3 class="font-semibold">{{ t('setup.runnerToken') }}</h3>
+            <CodeBlock :code="runnerToken.code" :title="runnerToken.file" />
           </div>
         </UiTabsContent>
 
