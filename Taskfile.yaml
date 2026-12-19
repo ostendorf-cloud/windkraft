@@ -82,7 +82,7 @@ tasks:
       - git diff --no-index --exit-code -- charts/windkraft/README.md "{{.TMP}}/README.md"
 
   check:chart-install:
-    desc: Installs the chart into a throwaway kind cluster with the images built from this tree and runs helm test. Starts its own PostgreSQL.
+    desc: Installs the chart into a throwaway k3s cluster that enforces NetworkPolicy, with the images built from this tree and a PostgreSQL behind a policy, then upgrades it and runs helm test. Needs a container engine that may run a privileged container.
     cmds:
       - task: image
       - python scripts/chart_install.py "{{.COMPOSE}}"

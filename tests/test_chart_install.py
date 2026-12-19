@@ -11,12 +11,16 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import chart_install  # noqa: E402
 
+FIXTURE = (ROOT / "charts" / "windkraft" / "ci" / "postgres-fixture.yaml").read_text()
+
 
 class Recorder:
-    """Records commands. A capture answers with the phase of the test pod."""
+    """Records commands. A capture answers with what the step looks for."""
 
     def __init__(self, failing: str | None = None, phase: str = "Succeeded") -> None:
         self.commands: list[list[str]] = []
+        self.written: dict[str, str] = {}
+        self.pauses: list[float] = []
         self.failing = failing
         self.phase = phase
 
@@ -31,10 +35,22 @@ class Recorder:
         if "--raw" in command:
             # An answer that holds the text every address is checked for.
             return 0, " ".join(text for _, _, text in chart_install.ADDRESSES)
+        if "cat" in command:
+            return 0, "server: https://127.0.0.1:6443"
+        if "policy-probe" in command:
+            return 0, "no response\nblocked\n"
         return 0, self.phase
 
-    def verbs(self) -> list[str]:
-        return [" ".join(c[:3]) for c in self.commands]
+    def write(self, path: str, text: str) -> None:
+        self.written[path] = text
+
+    def go(self, engine: str = "docker") -> int:
+        return chart_install.run_install(
+            engine, "c1", "/tmp/x", 40000, self, self.capture, self.write, self.pauses.append
+        )
+
+    def flat(self) -> list[str]:
+        return [" ".join(c) for c in self.commands]
 
 
 class EngineTest(unittest.TestCase):
@@ -58,6 +74,26 @@ class SaveCommandTest(unittest.TestCase):
         )
 
 
+class ClusterTest(unittest.TestCase):
+    def test_k3s_is_pinned_by_tag_and_digest(self) -> None:
+        self.assertRegex(
+            chart_install.K3S_IMAGE, r"^rancher/k3s:v[\d.]+-k3s\d@sha256:[0-9a-f]{64}$"
+        )
+
+    def test_the_cluster_keeps_the_network_policy_controller(self) -> None:
+        command = " ".join(chart_install.cluster_command("docker", "c1", 40000))
+        self.assertIn("--privileged", command)
+        self.assertIn("127.0.0.1:40000:6443", command)
+        self.assertNotIn("disable-network-policy", command)
+        self.assertNotIn("flannel-backend=none", command)
+
+    def test_the_database_sits_in_its_own_namespace_behind_a_policy(self) -> None:
+        self.assertIn("kind: NetworkPolicy", FIXTURE)
+        self.assertIn("kubernetes.io/metadata.name: windkraft", FIXTURE)
+        self.assertIn("port: 5432", FIXTURE)
+        self.assertNotIn("namespace:", FIXTURE)
+
+
 class InstallArgumentsTest(unittest.TestCase):
     def test_points_the_chart_at_the_local_images_and_never_pulls(self) -> None:
         joined = " ".join(chart_install.install_arguments())
@@ -69,33 +105,88 @@ class InstallArgumentsTest(unittest.TestCase):
         self.assertIn("landing.imageRepository=localhost/windkraft-landing", joined)
         self.assertEqual(joined.count("imagePullPolicy=Never"), 4)
 
+    def test_switches_on_what_production_has(self) -> None:
+        joined = " ".join(chart_install.install_arguments())
+        for part in ("networkPolicyEnabled=true", "ingressEnabled=true", "persistenceEnabled=true"):
+            self.assertIn(part, joined)
+
 
 class RunInstallTest(unittest.TestCase):
-    def test_runs_every_step_and_deletes_the_cluster(self) -> None:
+    def test_runs_every_step_and_removes_the_cluster(self) -> None:
         run = Recorder()
-        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture), 0)
-        verbs = run.verbs()
-        self.assertEqual(verbs[0], "kind create cluster")
-        self.assertIn("helm install windkraft", " ".join(run.verbs()))
-        self.assertEqual(sum(v.startswith("helm test") for v in verbs), 4)
-        self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
+        self.assertEqual(run.go(), 0)
+        self.assertEqual(sum(c.startswith("helm test") for c in run.flat()), 4)
+        self.assertEqual(run.commands[-1], ["docker", "rm", "--force", "--volumes", "c1"])
 
-    def test_loads_the_images_before_the_install(self) -> None:
+    def test_the_kubeconfig_points_at_the_published_port(self) -> None:
         run = Recorder()
-        chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture)
-        flat = [" ".join(c) for c in run.commands]
-        loads = [i for i, c in enumerate(flat) if "kind load image-archive" in c]
+        run.go()
+        self.assertEqual(run.written["/tmp/x/kubeconfig"], "server: https://127.0.0.1:40000")
+
+    def test_imports_the_images_before_the_install(self) -> None:
+        run = Recorder()
+        run.go()
+        flat = run.flat()
+        imports = [i for i, c in enumerate(flat) if " images import " in c]
         install = next(i for i, c in enumerate(flat) if c.startswith("helm install"))
-        self.assertEqual(len(loads), 5)
-        self.assertTrue(all(i < install for i in loads))
+        self.assertEqual(len(imports), 5)
+        self.assertTrue(all(i < install for i in imports))
 
-    def test_a_failed_step_prints_diagnostics_and_still_deletes_the_cluster(self) -> None:
+    def test_installs_with_the_flags_that_make_the_hook_count(self) -> None:
+        run = Recorder()
+        run.go()
+        install = next(c for c in run.flat() if c.startswith("helm install"))
+        for flag in ("--wait", "--wait-for-jobs", "--rollback-on-failure"):
+            self.assertIn(flag, install)
+
+    def test_the_policy_is_proven_before_the_install(self) -> None:
+        run = Recorder()
+        run.go()
+        flat = run.flat()
+        probe = next(i for i, c in enumerate(flat) if "policy-probe" in c)
+        install = next(i for i, c in enumerate(flat) if c.startswith("helm install"))
+        self.assertLess(probe, install)
+
+    def test_a_policy_that_blocks_nothing_fails_the_check(self) -> None:
+        class Open(Recorder):
+            def capture(self, command: Sequence[str]) -> tuple[int, str]:
+                if "policy-probe" in command:
+                    self.commands.append(list(command))
+                    return 0, "accepting connections\n"
+                return super().capture(command)
+
+        run = Open()
+        self.assertEqual(run.go(), 1)
+        self.assertFalse(any(c.startswith("helm install") for c in run.flat()))
+        self.assertEqual(run.commands[-1], ["docker", "rm", "--force", "--volumes", "c1"])
+
+    def test_waits_for_the_cluster_with_pauses(self) -> None:
+        class Late(Recorder):
+            def capture(self, command: Sequence[str]) -> tuple[int, str]:
+                if "cat" in command and not self.pauses:
+                    self.commands.append(list(command))
+                    return 1, ""
+                return super().capture(command)
+
+        run = Late()
+        self.assertEqual(run.go(), 0)
+        self.assertEqual(run.pauses[:1], [2])
+
+    def test_a_failed_install_prints_the_diagnosis_and_removes_the_cluster(self) -> None:
         run = Recorder(failing="install")
-        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture), 1)
-        flat = [" ".join(c) for c in run.commands]
+        self.assertEqual(run.go(), 1)
+        flat = run.flat()
         self.assertFalse(any(c.startswith("helm test") for c in flat))
-        self.assertTrue(any("describe pods" in c for c in flat))
-        self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
+        for needle in (
+            "describe pods",
+            "get events",
+            "component=migrate",
+            "component=api",
+            "logs pod/postgres",
+            "get pods,jobs,networkpolicies --all-namespaces",
+        ):
+            self.assertTrue(any(needle in c for c in flat), needle)
+        self.assertEqual(run.commands[-1], ["docker", "rm", "--force", "--volumes", "c1"])
 
 
 class AddressesTest(unittest.TestCase):
@@ -107,9 +198,8 @@ class AddressesTest(unittest.TestCase):
 
     def test_loads_every_address_through_its_service(self) -> None:
         run = Recorder()
-        chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture)
-        flat = [" ".join(c) for c in run.commands]
-        loads = [c for c in flat if "get --raw" in c]
+        run.go()
+        loads = [c for c in run.flat() if "get --raw" in c]
         self.assertEqual(len(loads), len(chart_install.ADDRESSES))
         for component in ("landing", "app", "docs", "api"):
             self.assertTrue(any(f"services/windkraft-{component}:http/proxy" in c for c in loads))
@@ -117,36 +207,36 @@ class AddressesTest(unittest.TestCase):
     def test_a_page_without_the_address_fails_the_check(self) -> None:
         class Silent(Recorder):
             def capture(self, command: Sequence[str]) -> tuple[int, str]:
-                self.commands.append(list(command))
-                return 0, "" if "--raw" in command else self.phase
+                if "--raw" in command:
+                    self.commands.append(list(command))
+                    return 0, ""
+                return super().capture(command)
 
         run = Silent()
-        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture), 1)
-        self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
+        self.assertEqual(run.go(), 1)
+        self.assertEqual(run.commands[-1], ["docker", "rm", "--force", "--volumes", "c1"])
 
 
 class UpgradeAndTestPodTest(unittest.TestCase):
     def test_upgrades_three_times_with_the_hook_and_tests_after_each(self) -> None:
         run = Recorder()
-        chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture)
-        flat = [" ".join(c) for c in run.commands]
-        upgrades = [c for c in flat if c.startswith("helm upgrade")]
+        run.go()
+        upgrades = [c for c in run.flat() if c.startswith("helm upgrade")]
         self.assertEqual(len(upgrades), 3)
         self.assertIn("api.logLevel=debug", upgrades[0])
         self.assertIn("api.persistenceEnabled=false", upgrades[1])
         self.assertIn("ci/hardening-off.yaml", upgrades[2])
-        self.assertIn("--wait", upgrades[0])
+        for upgrade in upgrades:
+            self.assertIn("--wait-for-jobs", upgrade)
 
     def test_a_test_that_never_ran_fails_the_check(self) -> None:
         run = Recorder(phase="")
-        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture), 1)
-        self.assertEqual(run.commands[-1], ["kind", "delete", "cluster", "--name", "c1"])
-        flat = [" ".join(c) for c in run.commands]
-        self.assertFalse(any(c.startswith("helm upgrade") for c in flat))
+        self.assertEqual(run.go(), 1)
+        self.assertEqual(run.commands[-1], ["docker", "rm", "--force", "--volumes", "c1"])
+        self.assertFalse(any(c.startswith("helm upgrade") for c in run.flat()))
 
     def test_a_test_pod_that_failed_fails_the_check(self) -> None:
-        run = Recorder(phase="Failed")
-        self.assertEqual(chart_install.run_install("docker", "c1", "/tmp/x", run, run.capture), 1)
+        self.assertEqual(Recorder(phase="Failed").go(), 1)
 
 
 class MainTest(unittest.TestCase):
