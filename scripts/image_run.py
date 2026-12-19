@@ -191,10 +191,15 @@ def docs_problems(fetch: Fetch) -> list[str]:
 
 def landing_problems(fetch: Fetch) -> list[str]:
     """Calls the landing page and returns what is wrong with its answers."""
-    return site_problems(fetch, LANDING_PAGES)
+    # The landing page runs no WebAssembly, so its manifest does not allow it.
+    return site_problems(fetch, LANDING_PAGES, ("Content-Security-Policy", "script-src 'self'"))
 
 
-def site_problems(fetch: Fetch, pages: tuple[tuple[str, int, str], ...]) -> list[str]:
+def site_problems(
+    fetch: Fetch,
+    pages: tuple[tuple[str, int, str], ...],
+    script_header: tuple[str, str] = DOCS_HEADERS[0],
+) -> list[str]:
     """Calls a static site in the mode site and returns what is wrong with its answers.
 
     The fetch function returns the status of an error answer too. The site has to answer
@@ -213,7 +218,7 @@ def site_problems(fetch: Fetch, pages: tuple[tuple[str, int, str], ...]) -> list
             problems.append(f"{path}: status {status}, want {want_status}")
         if body_part not in body:
             problems.append(f"{path}: the body lacks {body_part}")
-        for name, part in DOCS_HEADERS:
+        for name, part in (script_header, *DOCS_HEADERS[1:]):
             if part not in lowered.get(name.lower(), ""):
                 problems.append(f"{path}: the header {name} lacks {part}")
         csp = lowered.get("content-security-policy", "").replace("'wasm-unsafe-eval'", "")
