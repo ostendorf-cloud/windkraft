@@ -188,15 +188,16 @@ const shownThemeIcons = (page: Page) =>
     .locator('[data-theme-icon]:visible')
     .evaluateAll((icons) => icons.map((i) => i.getAttribute('data-theme-icon')))
 
-test('the language control is a globe named for the current locale and switching keeps the page', async ({
+test('the language control is the flag named for the current locale and switching keeps the page', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 780 })
   const run = await holdScripts(page, '/de-DE')
-  // Before the application runs: the server rendered the globe and the name of the locale.
+  // Before the application runs: the server rendered the flag and the name of the locale.
   const german = page.getByRole('banner').getByRole('button', { name: 'Sprache: Deutsch' })
   await expect(german).toBeVisible()
   await expect(german.locator('svg[aria-hidden="true"]')).toHaveCount(1)
+  await expect(german.locator('svg rect[fill="#dd0000"]')).toHaveCount(1)
   await run()
 
   await german.click()
