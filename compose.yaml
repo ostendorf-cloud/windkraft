@@ -126,20 +126,20 @@ services:
         VERSION: ${VERSION:-dev}
         REVISION: ${REVISION:-unknown}
     environment:
-      WINDKRAFT_APP_LISTEN_ADDR: ":3000"
+      STATIC_SERVER_LISTEN_ADDR: ":3000"
       # The address the browser calls, so it names the published port of the server.
-      WINDKRAFT_APP_API_URL: http://localhost:${API_PORT:-8080}
+      STATIC_SERVER_VAR_API_URL: http://localhost:${API_PORT:-8080}
       # The documentation site of the same Compose project.
-      WINDKRAFT_APP_DOCS_URL: http://localhost:${DOCS_PORT:-3100}
+      STATIC_SERVER_VAR_DOCS_URL: http://localhost:${DOCS_PORT:-3100}
       # The links to the imprint and the privacy policy, hosted elsewhere. Empty means no link.
-      WINDKRAFT_APP_IMPRINT_URL: ${IMPRINT_URL:-}
-      WINDKRAFT_APP_PRIVACY_URL: ${PRIVACY_URL:-}
-      WINDKRAFT_APP_LOG_LEVEL: info
+      STATIC_SERVER_VAR_IMPRINT_URL: ${IMPRINT_URL:-}
+      STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL:-}
+      STATIC_SERVER_LOG_LEVEL: info
     read_only: true
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
     healthcheck:
-      test: ["CMD", "/static", "healthcheck"]
+      test: ["CMD", "/static-server", "healthcheck"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -157,16 +157,18 @@ services:
         VERSION: ${VERSION:-dev}
         REVISION: ${REVISION:-unknown}
     environment:
-      WINDKRAFT_APP_LISTEN_ADDR: ":3000"
-      WINDKRAFT_APP_PUBLIC_URL: http://localhost:${DOCS_PORT:-3100}
-      WINDKRAFT_APP_IMPRINT_URL: ${IMPRINT_URL:-}
-      WINDKRAFT_APP_PRIVACY_URL: ${PRIVACY_URL:-}
-      WINDKRAFT_APP_LOG_LEVEL: info
+      STATIC_SERVER_LISTEN_ADDR: ":3000"
+      STATIC_SERVER_PUBLIC_URL: http://localhost:${DOCS_PORT:-3100}
+      STATIC_SERVER_VAR_IMPRINT_URL: ${IMPRINT_URL:-}
+      STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL:-}
+      # The "try it" page of the API reference calls the API from the browser.
+      STATIC_SERVER_VAR_API_URL: http://localhost:${API_PORT:-8080}
+      STATIC_SERVER_LOG_LEVEL: info
     read_only: true
     ports:
       - "127.0.0.1:${DOCS_PORT:-3100}:3000"
     healthcheck:
-      test: ["CMD", "/static", "healthcheck"]
+      test: ["CMD", "/static-server", "healthcheck"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -181,20 +183,20 @@ services:
         VERSION: ${VERSION:-dev}
         REVISION: ${REVISION:-unknown}
     environment:
-      WINDKRAFT_APP_LISTEN_ADDR: ":3000"
+      STATIC_SERVER_LISTEN_ADDR: ":3000"
       # The addresses of the page are settings of the running image. Locally they name the
       # published ports. Empty means no link.
-      WINDKRAFT_APP_PUBLIC_URL: http://localhost:${LANDING_PORT:-3200}
-      WINDKRAFT_APP_DOCS_URL: ${LANDING_DOCS_URL:-http://localhost:${DOCS_PORT:-3100}}
-      WINDKRAFT_APP_REPOSITORY_URL: ${REPOSITORY_URL:-https://github.com/ostendorf-cloud/windkraft}
-      WINDKRAFT_APP_IMPRINT_URL: ${IMPRINT_URL:-}
-      WINDKRAFT_APP_PRIVACY_URL: ${PRIVACY_URL:-}
-      WINDKRAFT_APP_LOG_LEVEL: info
+      STATIC_SERVER_PUBLIC_URL: http://localhost:${LANDING_PORT:-3200}
+      STATIC_SERVER_VAR_DOCS_URL: ${LANDING_DOCS_URL:-http://localhost:${DOCS_PORT:-3100}}
+      STATIC_SERVER_VAR_REPOSITORY_URL: ${REPOSITORY_URL:-https://github.com/ostendorf-cloud/windkraft}
+      STATIC_SERVER_VAR_IMPRINT_URL: ${IMPRINT_URL:-}
+      STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL:-}
+      STATIC_SERVER_LOG_LEVEL: info
     read_only: true
     ports:
       - "127.0.0.1:${LANDING_PORT:-3200}:3000"
     healthcheck:
-      test: ["CMD", "/static", "healthcheck"]
+      test: ["CMD", "/static-server", "healthcheck"]
       interval: 5s
       timeout: 5s
       retries: 10

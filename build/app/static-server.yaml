@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: Elastic-2.0
+mode: spa
+
+variables:
+  # The origin of the API, which the browser calls. The app loads it from /config.json.
+  api_url: {type: url, required: true}
+  # The documentation site. The runner box links to it. Empty means a link to the source on GitHub.
+  docs_url: {type: url}
+  # The imprint and the privacy policy, hosted by the operator. Empty means no link.
+  imprint_url: {type: url}
+  privacy_url: {type: url}
+
+runtime_config:
+  path: /config.json
+  variables: [api_url, docs_url, imprint_url, privacy_url]
+
+csp:
+  # The calls of the app and its websocket form.
+  connect: ["${api_url}"]
+  # The avatars of the users.
+  img: ["https://avatars.githubusercontent.com"]
+
+# No search engine may index the app.
+robots:
+  noindex: true
+
+cache:
+  immutable: [_nuxt/]
+  revalidate: [_nuxt/builds/]

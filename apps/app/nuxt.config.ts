@@ -25,14 +25,18 @@ export default defineNuxtConfig({
     port: 3000,
   },
 
+  // static-server compresses nothing when a request arrives. The build writes .gz and .br files
+  // next to its text files, and the server serves them to a client that accepts them.
+  nitro: { compressPublicAssets: true },
+
   // The API address is not part of the build. The app loads /config.json at start.
   app: {
     head: {
       htmlAttrs: { lang: 'en-US' },
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-        // The app is behind a sign-in. Every page tells search engines to leave it out. The file
-        // server sends the same as a header, and robots.txt disallows everything.
+        // The app is behind a sign-in. Every page tells search engines to leave it out. The
+        // server (static-server) sends the same as a header.
         { name: 'robots', content: 'noindex, nofollow' },
       ],
     },

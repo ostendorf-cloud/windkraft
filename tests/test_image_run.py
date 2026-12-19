@@ -287,7 +287,7 @@ class PageProblemsTest(unittest.TestCase):
         self.assertEqual(problems, [])
 
     def test_a_missing_link_a_placeholder_and_a_settings_file_are_reported(self) -> None:
-        body = '<a href="https://__wk_imprint_url__.invalid">x</a> site-config.json'
+        body = '<a href="https://__ss_imprint_url__.invalid">x</a> site-config.json'
         problems = image_run.page_problems(
             self.fetch_with(body),
             "/en-US",

@@ -25,6 +25,8 @@ export default defineNuxtConfig({
   runtimeConfig: { public: { ...settings } },
 
   nitro: {
+    // static-server compresses nothing when a request arrives, so the build writes .gz and .br files.
+    compressPublicAssets: true,
     prerender: {
       // The root page that leads to a language, the two files for search engines and the page for
       // an unknown address. The pages of the languages are found through their links.

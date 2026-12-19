@@ -145,10 +145,10 @@ LANDING_SETTINGS = {
 
 
 def page_problems(fetch: Fetch, path: str, parts: list[str], absent: list[str]) -> list[str]:
-    """Reads a page of a site and looks for the settings the file server wrote into it.
+    """Reads a page of a site and looks for the settings static-server wrote into it.
 
-    The page has to hold every text in parts and none in absent. No placeholder of the file
-    server may be left, and the page must not ask for a settings file.
+    The page has to hold every text in parts and none in absent. No placeholder of
+    static-server may be left, and the page must not ask for a settings file.
     """
     try:
         status, _headers, body = fetch(path)
@@ -157,7 +157,7 @@ def page_problems(fetch: Fetch, path: str, parts: list[str], absent: list[str]) 
     problems = [] if status == 200 else [f"{path}: status {status}"]
     problems += [f"{path}: the body lacks {part}" for part in parts if part not in body]
     problems += [f"{path}: the body has {part}" for part in absent if part in body]
-    if "__wk_" in body:
+    if "__ss_" in body:
         problems.append(f"{path}: a placeholder is left in the body")
     return problems
 
@@ -416,9 +416,9 @@ def real_steps(compose: str) -> Steps:
         # The health check of the image, run inside the container.
         healthy=lambda: (
             run(["exec", "-T", "server", "/server", "healthcheck"]).returncode == 0
-            and run(["exec", "-T", "app", "/static", "healthcheck"]).returncode == 0
-            and run(["exec", "-T", "docs", "/static", "healthcheck"]).returncode == 0
-            and run(["exec", "-T", "landing", "/static", "healthcheck"]).returncode == 0
+            and run(["exec", "-T", "app", "/static-server", "healthcheck"]).returncode == 0
+            and run(["exec", "-T", "docs", "/static-server", "healthcheck"]).returncode == 0
+            and run(["exec", "-T", "landing", "/static-server", "healthcheck"]).returncode == 0
         ),
         ready=host_ready,
         browser=browser,

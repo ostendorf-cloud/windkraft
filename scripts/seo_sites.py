@@ -23,15 +23,15 @@ ROOT = Path(__file__).resolve().parent.parent
 SITES_DIR = ROOT / ".task" / "seo-sites"
 APPS = {"app": "app", "docs": "docs", "landing": "landing"}
 
-BASE_TOKEN = "/__wk_base__"
-ORIGIN_TOKEN = "https://__wk_origin__.invalid"
-MARKER = "__wk_"
+BASE_TOKEN = "/__ss_base__"
+ORIGIN_TOKEN = "https://__ss_origin__.invalid"
+MARKER = "__ss_"
 
 
 def build_environment(containerfile: Path) -> dict[str, str]:
     """The ENV values the build stage of an image sets for the site build.
 
-    The runtime stage sets the variables of the file server (WINDKRAFT_APP_*), which are not
+    The runtime stage sets the variables of static-server (STATIC_SERVER_*), which are not
     build settings and are left out.
     """
     text = containerfile.read_text(encoding="utf-8")
@@ -43,7 +43,7 @@ def build_environment(containerfile: Path) -> dict[str, str]:
             continue
         for pair in match.group(1).split():
             key, _, value = pair.partition("=")
-            if key and not key.startswith("WINDKRAFT_APP_"):
+            if key and not key.startswith("STATIC_SERVER_"):
                 values[key] = value
     return values
 
@@ -71,7 +71,7 @@ def build(names: list[str] | None = None) -> int:
         shutil.rmtree(target, ignore_errors=True)
         shutil.copytree(output, target)
         if name == "app":
-            # The file server generates config.json, as the Containerfile of the app says.
+            # static-server generates config.json and never serves the one of the build.
             (target / "config.json").unlink(missing_ok=True)
     return 0
 

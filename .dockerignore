@@ -10,6 +10,7 @@
 !apps
 !docs
 !api/openapi.yaml
+!build/*/static-server.yaml
 !packages
 **/.env*
 **/dist
