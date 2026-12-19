@@ -546,7 +546,11 @@ test.describe('API tokens', () => {
     const list = page.getByRole('list', { name: 'Your API tokens' })
     await expect(list.getByText('claude')).toBeVisible()
     await expect(list).toContainText('Never used')
-    await expect(list).not.toContainText('Never ')
+    // The expiry of a token of 30 days is a date, not "Never".
+    const expiry = list.locator('dt', { hasText: /^Expires$/ }).locator('+ dd')
+    await expect(expiry).toHaveCount(1)
+    await expect(expiry).not.toHaveText('Never')
+    await expect(expiry).toHaveText(/\d/)
 
     await page.getByRole('button', { name: 'Revoke the token claude' }).click()
     const confirm = page.getByRole('alertdialog', { name: 'Revoke the token claude?' })
@@ -567,7 +571,11 @@ test.describe('API tokens', () => {
       .getByRole('dialog', { name: 'Your new API token' })
       .getByRole('button', { name: 'I have copied it' })
       .click()
-    await expect(page.getByRole('list', { name: 'Your API tokens' })).toContainText('Never')
+    const expiry = page
+      .getByRole('list', { name: 'Your API tokens' })
+      .locator('dt', { hasText: /^Expires$/ })
+      .locator('+ dd')
+    await expect(expiry).toHaveText('Never')
   })
 })
 
