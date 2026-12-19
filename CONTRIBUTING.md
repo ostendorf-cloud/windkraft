@@ -40,7 +40,7 @@ task build:runner && bin/runner check
 task dev:runner          # RUNNER_ALLOWED_REPOSITORIES=owner/repository narrows the repositories
 ```
 
-Accepting the trust dialog of the agent loads the settings and hooks of a repository, so use only repositories whose content you control. The default workflow merges the pull request by itself when review and CI passed. The full steps are in [the first run guide](docs/01.getting-started/2.first-run.md).
+Accepting the trust dialog of the agent loads the settings and hooks of a repository, so use only repositories whose content you control. The default workflow merges the pull request by itself when review and CI passed. The full steps are in [the first run guide](docs/01.getting-started/3.first-run.md).
 
 ## Checks
 
