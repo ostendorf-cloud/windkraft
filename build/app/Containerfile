@@ -22,7 +22,7 @@ ENV NUXT_APP_BASE_URL=/__ss_base__/
 RUN pnpm --filter @windkraft/app exec nuxt generate
 
 # The base image of the sibling project static-server, pinned by its digest.
-FROM ghcr.io/ostendorf-cloud/static-server:0.1.0@sha256:606313dfea246a880ee8e49506c37588be99e5d532eefcf8e0e25fa91e1d081a
+FROM ghcr.io/ostendorf-cloud/static-server:0.1.1@sha256:464755c9c811b66ee716abceeb35f3025580157a89ca29b04c4c11b862077639
 
 ARG VERSION=dev
 ARG REVISION=unknown
