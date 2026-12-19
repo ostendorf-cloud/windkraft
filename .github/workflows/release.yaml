@@ -264,3 +264,60 @@ jobs:
       - run: task release:publish
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # The formula of the runner in the Homebrew tap. It runs only after the release is public,
+  # because the script of the tap reads the checksum file from the public download URL of the
+  # release. The tap renders the formula, so this repository carries no template.
+  # A failure here leaves the release published and the formula missing or old: continue-on-error
+  # keeps the run green, and nothing depends on this job. A manual run with the tag repeats it,
+  # and the script leaves an identical formula alone. A pre-release has a "-" in its tag and gets
+  # no formula.
+  # Needs the release App to be installed on ostendorf-cloud/homebrew-tap.
+  homebrew:
+    needs: [release, publish]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' &&
+      needs.publish.result == 'success' &&
+      !contains(inputs.tag || needs.release.outputs.tag, '-')
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
+    steps:
+      - name: Mint a token for the tap
+        id: tap-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.GH_APP_RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.GH_APP_RELEASE_PRIVATE_KEY }}
+          owner: ostendorf-cloud
+          repositories: homebrew-tap
+          permission-contents: write
+      # The script of the tap, at a pinned commit. Move the pin to the newest commit of the tap
+      # that changed scripts/render_formula.py.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ostendorf-cloud/homebrew-tap
+          ref: 812220b6bea3ac9174261f253b2ff35e6e0b936c
+          path: tap-script
+          persist-credentials: false
+      # The script reads the token from GH_TOKEN and writes the formula to the main branch of
+      # the tap through the GitHub Contents API. GitHub signs that commit.
+      - name: Publish the formula
+        env:
+          GH_TOKEN: ${{ steps.tap-token.outputs.token }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          python3 tap-script/scripts/render_formula.py publish \
+            --signoff "release bot <release@ostendorf.cloud>" \
+            --repository "${GITHUB_REPOSITORY}" --tag "${RELEASE_TAG}" --version "${version}" \
+            --checksums-name "windkraft-runner_${version}_checksums.txt" \
+            --name windkraft-runner --binary windkraft-runner --test-command "windkraft-runner --version" \
+            --description "Runner of windkraft that runs coding agent sessions and checks on a host" \
+            --homepage "https://github.com/${GITHUB_REPOSITORY}" --license Elastic-2.0 \
+            --depends-on git \
+            --darwin-arm64 "*_darwin_arm64.tar.gz" --darwin-amd64 "*_darwin_amd64.tar.gz" \
+            --linux-arm64 "*_linux_arm64.tar.gz" --linux-amd64 "*_linux_amd64.tar.gz"
