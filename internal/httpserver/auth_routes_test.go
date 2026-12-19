@@ -33,6 +33,11 @@ func (d *noDB) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) 
 	return pgconn.CommandTag{}, errNoDB
 }
 
+func (d *noDB) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	d.calls++
+	return nil, errNoDB
+}
+
 func (d *noDB) QueryRow(context.Context, string, ...any) pgx.Row {
 	d.calls++
 	return errRow{}

@@ -58,6 +58,9 @@ type Options struct {
 	// Sessions authenticates the session cookie of every route under
 	// /v1 except the login routes and the runner connection. Required.
 	Sessions SessionAuthenticator
+	// Tokens authenticates the personal API token of a request with an
+	// Authorization header. Without it every such request is answered 401.
+	Tokens TokenAuthenticator
 	// RunnerAuth checks the bearer token of the runner connection. Without it a
 	// mounted runner connection answers 401 to every request.
 	RunnerAuth RunnerAuthenticator
@@ -190,7 +193,7 @@ func New(opts Options) (http.Handler, error) {
 		corsMiddleware(opts.AllowedOrigins),
 		originMiddleware(opts.AllowedOrigins, route),
 		rateLimitMiddleware(opts.LoginLimiter, opts.ClientIPHeader, route),
-		sessionMiddleware(opts.Sessions, opts.RunnerAuth, route),
+		sessionMiddleware(opts.Sessions, opts.Tokens, opts.RunnerAuth, route),
 		bodyLimitMiddleware(opts.BodyReadTimeout),
 	), nil
 }

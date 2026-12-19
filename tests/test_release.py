@@ -2,6 +2,7 @@
 """Tests of the release steps, with every command replaced."""
 
 import gzip
+import hashlib
 import io
 import json
 import subprocess
@@ -341,6 +342,145 @@ class ArchiveTest(unittest.TestCase):
             self.assertIsNone(archive.testzip())
 
 
+class ArchiveOfTheCliTest(unittest.TestCase):
+    def test_the_tar_holds_the_program_windkraft(self) -> None:
+        data = release.archive_bytes(b"binary", b"license", release.CLI)
+        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+            self.assertEqual([m.name for m in archive.getmembers()], ["LICENSE", "windkraft"])
+
+    def test_the_zip_holds_windkraft_exe(self) -> None:
+        data = release.zip_bytes(b"binary", b"license", release.CLI)
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            self.assertEqual([i.filename for i in archive.infolist()], ["LICENSE", "windkraft.exe"])
+
+    def test_the_names_of_the_two_programs_never_match_each_others_pattern(self) -> None:
+        import fnmatch
+
+        runner = [
+            release.archive_name(release.RUNNER, "1.0.0", goos, goarch)
+            for goos, goarch in release.RUNNER_PLATFORMS
+        ] + [release.checksums_name("1.0.0", release.RUNNER)]
+        cli = [
+            release.archive_name(release.CLI, "1.0.0", goos, goarch)
+            for goos, goarch in release.RUNNER_PLATFORMS
+        ] + [release.checksums_name("1.0.0", release.CLI)]
+        self.assertEqual(
+            release.archive_name(release.CLI, "1.2.3", "darwin", "arm64"),
+            "windkraft_1.2.3_darwin_arm64.tar.gz",
+        )
+        self.assertEqual(
+            release.checksums_name("1.2.3", release.CLI), "windkraft_1.2.3_checksums.txt"
+        )
+        self.assertFalse(any(fnmatch.fnmatch(name, "windkraft_*") for name in runner))
+        self.assertFalse(any(fnmatch.fnmatch(name, "windkraft-runner_*") for name in cli))
+        self.assertTrue(all(fnmatch.fnmatch(name, "windkraft_*") for name in cli))
+        self.assertTrue(all(fnmatch.fnmatch(name, "windkraft-runner_*") for name in runner))
+
+
+class ReleaseCliTest(unittest.TestCase):
+    def build(self, publish: bool) -> tuple[Recorder, list[Path], Path]:
+        run = Recorder()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        dist = Path(tmp.name)
+        files = release.release_cli(run, "v1.0.0", REVISION, publish, dist)
+        return run, files, dist
+
+    def test_builds_the_command_package_for_six_platforms(self) -> None:
+        run, files, _ = self.build(False)
+        self.assertEqual(len(run.commands), 6)
+        self.assertTrue(all(c[-1] == "./cmd/windkraft" for c in run.commands))
+        self.assertIn(
+            f"-X main.version=1.0.0 -X main.revision={REVISION}", " ".join(run.commands[0])
+        )
+        self.assertTrue(run.commands[0][run.commands[0].index("-o") + 1].endswith("windkraft"))
+        self.assertTrue(run.commands[4][run.commands[4].index("-o") + 1].endswith("windkraft.exe"))
+        names = [f.name for f in files]
+        self.assertEqual(
+            names,
+            [
+                "windkraft_1.0.0_darwin_amd64.tar.gz",
+                "windkraft_1.0.0_darwin_arm64.tar.gz",
+                "windkraft_1.0.0_linux_amd64.tar.gz",
+                "windkraft_1.0.0_linux_arm64.tar.gz",
+                "windkraft_1.0.0_windows_amd64.zip",
+                "windkraft_1.0.0_windows_arm64.zip",
+                "windkraft_1.0.0_checksums.txt",
+            ],
+        )
+
+    def test_the_checksums_name_only_the_archives_of_the_cli(self) -> None:
+        _, files, _ = self.build(False)
+        lines = files[-1].read_text().splitlines()
+        self.assertEqual(len(lines), 6)
+        self.assertTrue(all(line.split("  ")[1].startswith("windkraft_1.0.0_") for line in lines))
+        for line, file in zip(lines, files, strict=False):
+            digest = hashlib.sha256(file.read_bytes()).hexdigest()
+            self.assertEqual(line, f"{digest}  {file.name}")
+
+    def test_the_archives_hold_the_cli_and_are_reproducible(self) -> None:
+        _, first, _ = self.build(False)
+        _, second, _ = self.build(False)
+        self.assertEqual(first[-1].read_text(), second[-1].read_text())
+        with tarfile.open(first[2]) as archive:
+            self.assertEqual([m.name for m in archive.getmembers()], ["LICENSE", "windkraft"])
+
+    def test_publish_signs_every_file_and_uploads_nothing(self) -> None:
+        run, _, _ = self.build(True)
+        signed = [c[-1] for c in run.commands if c[:2] == ["cosign", "sign-blob"]]
+        self.assertEqual(len(signed), 7)
+        self.assertTrue(all("windkraft_1.0.0_" in name for name in signed))
+        self.assertFalse(any(c[0] == "gh" for c in run.commands))
+
+    def test_the_runner_and_the_cli_do_not_share_a_file(self) -> None:
+        run = Recorder()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        dist = Path(tmp.name)
+        release.release_runner(run, "v1.0.0", REVISION, False, dist)
+        release.release_cli(run, "v1.0.0", REVISION, False, dist)
+        names = sorted(p.name for p in dist.iterdir())
+        self.assertEqual(len(names), 14)
+        self.assertEqual(len([n for n in names if n.startswith("windkraft-runner_")]), 7)
+        self.assertEqual(len([n for n in names if n.startswith("windkraft_")]), 7)
+
+
+class UploadCliTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dist = Path(tmp.name)
+        self.names = [
+            *(
+                release.archive_name(release.CLI, "1.0.0", o, a)
+                for o, a in release.RUNNER_PLATFORMS
+            ),
+            release.checksums_name("1.0.0", release.CLI),
+        ]
+        for name in self.names:
+            (self.dist / name).write_text("x")
+            (self.dist / (name + ".sigstore.json")).write_text("x")
+
+    def test_uploads_the_files_of_the_cli_only(self) -> None:
+        run = Recorder()
+        uploaded = release.upload_cli(run, "v1.0.0", self.dist)
+        self.assertEqual(len(uploaded), 14)
+        self.assertTrue(all(name.startswith("windkraft_1.0.0_") for name in uploaded))
+
+    def test_a_present_runner_asset_does_not_count_as_a_cli_asset(self) -> None:
+        run = Recorder({"gh release view": "windkraft-runner_1.0.0_checksums.txt\n"})
+        self.assertEqual(len(release.upload_cli(run, "v1.0.0", self.dist)), 14)
+
+    def test_the_cli_does_not_need_the_runner_archives(self) -> None:
+        # Only the files of the cli are in the directory.
+        self.assertEqual(len(release.upload_cli(Recorder(), "v1.0.0", self.dist)), 14)
+
+    def test_a_missing_build_result_is_an_error(self) -> None:
+        (self.dist / self.names[0]).unlink()
+        with self.assertRaises(ValueError):
+            release.upload_cli(Recorder(), "v1.0.0", self.dist)
+
+
 class ReleaseRunnerTest(unittest.TestCase):
     def build(self, publish: bool) -> tuple[Recorder, list[Path], Path]:
         run = Recorder()
@@ -615,6 +755,8 @@ class MainTest(unittest.TestCase):
         try:
             self.assertEqual(release.main(["release.py", "--publish", "chart"]), 1)
             self.assertEqual(release.main(["release.py", "runner-upload"]), 1)
+            self.assertEqual(release.main(["release.py", "cli-upload"]), 1)
+            self.assertEqual(release.main(["release.py", "--publish", "cli"]), 1)
             self.assertEqual(release.main(["release.py", "verify-release"]), 1)
         finally:
             for key, value in keep.items():

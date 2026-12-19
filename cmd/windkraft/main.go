@@ -1,0 +1,426 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Command windkraft is the command line tool of windkraft. It lists projects
+// and creates, lists and shows tasks with a personal API token, so a person
+// or a Claude session can file tasks from a terminal.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
+)
+
+// Set at build time: -ldflags "-X main.version=1.2.3 -X main.revision=<commit>".
+var (
+	version  = "dev"
+	revision = "unknown"
+)
+
+// Exit codes: 1 for a failed call, 2 for a wrong use.
+const (
+	exitFailed = 1
+	exitUsage  = 2
+)
+
+// maxDescription is the most characters the API takes as a description.
+const maxDescription = 100000
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := execute(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.LookupEnv)
+	stop()
+	os.Exit(code)
+}
+
+// usageError marks a mistake of the person who runs the command.
+type usageError struct{ error }
+
+func usagef(format string, args ...any) error { return usageError{fmt.Errorf(format, args...)} }
+
+func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, lookup cli.Lookup) int {
+	a := &app{stdin: stdin, stdout: stdout, stderr: stderr, lookup: lookup}
+	root := a.command() //nolint:contextcheck // The commands take the context of cobra, which ExecuteContext sets.
+	root.SetArgs(args)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+	root.SilenceUsage = true
+	root.SilenceErrors = true
+	// A wrong flag is a mistake of use too.
+	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return usageError{err} })
+	if err := root.ExecuteContext(ctx); err != nil {
+		_, _ = fmt.Fprintln(stderr, "error:", err)
+		var u usageError
+		if errors.As(err, &u) || strings.HasPrefix(err.Error(), "unknown command") {
+			return exitUsage
+		}
+		return exitFailed
+	}
+	return 0
+}
+
+type app struct {
+	stdin          io.Reader
+	stdout, stderr io.Writer
+	lookup         cli.Lookup
+
+	flags  cli.Sources
+	output string
+}
+
+func (a *app) command() *cobra.Command {
+	root := &cobra.Command{
+		Use:     "windkraft",
+		Short:   "The command line tool of windkraft",
+		Long:    "windkraft lists projects and creates, lists and shows tasks of a windkraft server with a personal API token.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
+		Version: version + " (" + revision + ")",
+		Args:    cobra.NoArgs,
+		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
+	root.SetVersionTemplate("windkraft {{.Version}}\n")
+	f := root.PersistentFlags()
+	f.StringVar(&a.flags.Server, "server", "", "base URL of the server (env "+cli.EnvServer+")")
+	f.StringVar(&a.flags.TokenFile, "token-file", "", "file that holds the API token, readable by you only (env "+cli.EnvTokenFile+")")
+	f.StringVarP(&a.output, "output", "o", "text", "output format: text or json")
+
+	projects := &cobra.Command{Use: "projects", Short: "Work with projects", Args: cobra.NoArgs, RunE: helpRun}
+	var archived bool
+	projectsList := &cobra.Command{
+		Use:   "list",
+		Short: "List the projects: ID and name",
+		Args:  cobra.NoArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return a.projectsList(cmd.Context(), archived) },
+	}
+	projectsList.Flags().BoolVar(&archived, "archived", false, "list the archived projects")
+	projects.AddCommand(projectsList)
+
+	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
+	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow())
+
+	root.AddCommand(projects, tasks, &cobra.Command{
+		Use:   "version",
+		Short: "Print the version and the revision",
+		Args:  cobra.NoArgs,
+		Run: func(_ *cobra.Command, _ []string) {
+			_, _ = fmt.Fprintf(a.stdout, "windkraft %s (%s)\n", version, revision)
+		},
+	})
+	return root
+}
+
+func helpRun(cmd *cobra.Command, _ []string) error { return cmd.Help() }
+
+// client resolves the settings and builds the client. It checks the output
+// format first, so a typo fails before a call.
+func (a *app) client() (*cli.Client, error) {
+	if a.output != "text" && a.output != "json" {
+		return nil, usagef("--output is %q: use text or json", a.output)
+	}
+	cfg, err := cli.Resolve(a.flags, a.lookup)
+	if err != nil {
+		return nil, usageError{err}
+	}
+	return cli.NewClient(cfg, "windkraft/"+version), nil
+}
+
+func (a *app) json(v any) error {
+	enc := json.NewEncoder(a.stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+
+func (a *app) table() *tabwriter.Writer { return tabwriter.NewWriter(a.stdout, 0, 8, 2, ' ', 0) }
+
+func (a *app) projectsList(ctx context.Context, archived bool) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	projects, err := c.ListProjects(ctx, archived)
+	if err != nil {
+		return err
+	}
+	if a.output == "json" {
+		if projects == nil {
+			projects = []gen.Project{}
+		}
+		return a.json(projects)
+	}
+	w := a.table()
+	_, _ = fmt.Fprintln(w, "ID\tNAME")
+	for _, p := range projects {
+		_, _ = fmt.Fprintf(w, "%s\t%s\n", p.Id, oneLine(p.Name))
+	}
+	return w.Flush()
+}
+
+func (a *app) tasksCreate() *cobra.Command {
+	var (
+		project, title, description, descriptionFile, priority string
+		backlog                                                bool
+	)
+	cmd := &cobra.Command{
+		Use:   "create",
+		Short: "Create a task",
+		Long: "Creates a task in a project and prints its number and ID.\n" +
+			"The description is Markdown. --description-file reads it from a file, or from the standard input with -.",
+		Example: "  windkraft tasks create --project shop-api --title \"Add cursor pagination\" --description-file plan.md\n" +
+			"  echo \"Fix the typo in the readme\" | windkraft tasks create --project shop-api --title \"Typo\" --description-file - --output json",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if strings.TrimSpace(project) == "" {
+				return usagef("--project is required")
+			}
+			if strings.TrimSpace(title) == "" {
+				return usagef("--title is required")
+			}
+			if cmd.Flags().Changed("description") && descriptionFile != "" {
+				return usagef("use --description or --description-file, not both")
+			}
+			var prio *gen.Priority
+			if priority != "" {
+				p, err := parsePriority(priority)
+				if err != nil {
+					return err
+				}
+				prio = &p
+			}
+			text := description
+			if descriptionFile != "" {
+				var err error
+				if text, err = a.readDescription(descriptionFile); err != nil {
+					return err
+				}
+			}
+			if len([]rune(text)) > maxDescription {
+				return usagef("the description has more than %d characters", maxDescription)
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			p, err := c.FindProject(cmd.Context(), project)
+			if err != nil {
+				return err
+			}
+			in := gen.TaskCreate{ProjectId: p.Id, Title: strings.TrimSpace(title), Priority: prio}
+			if text != "" {
+				in.Description = &text
+			}
+			if backlog {
+				state := gen.TaskCreateState("backlog")
+				in.State = &state
+			}
+			task, err := c.CreateTask(cmd.Context(), in)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(task)
+			}
+			_, _ = fmt.Fprintf(a.stdout, "Created task #%d in %s\n", task.Number, oneLine(p.Name))
+			_, _ = fmt.Fprintf(a.stdout, "id:    %s\nstate: %s\n", task.Id, task.State)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&project, "project", "", "name or ID of the project (required)")
+	f.StringVar(&title, "title", "", "title of the task (required)")
+	f.StringVar(&description, "description", "", "description in Markdown")
+	f.StringVar(&descriptionFile, "description-file", "", "file with the description, or - for the standard input")
+	f.StringVar(&priority, "priority", "", "urgent, high, normal or low (the server's default is normal)")
+	f.BoolVar(&backlog, "backlog", false, "park the task in the backlog instead of starting it")
+	return cmd
+}
+
+func parsePriority(v string) (gen.Priority, error) {
+	switch p := gen.Priority(strings.ToLower(strings.TrimSpace(v))); p {
+	case gen.Urgent, gen.High, gen.Normal, gen.Low:
+		return p, nil
+	default:
+		return "", usagef("--priority is %q: use urgent, high, normal or low", v)
+	}
+}
+
+func (a *app) readDescription(path string) (string, error) {
+	var r io.Reader
+	if path == "-" {
+		r = a.stdin
+	} else {
+		f, err := os.Open(path) //nolint:gosec // The path is the file the person named.
+		if err != nil {
+			return "", fmt.Errorf("read the description file: %w", err)
+		}
+		defer func() { _ = f.Close() }()
+		r = f
+	}
+	// Four bytes for a character is the most: read one more than the limit allows.
+	data, err := io.ReadAll(io.LimitReader(r, int64(maxDescription)*4+1))
+	if err != nil {
+		return "", fmt.Errorf("read the description: %w", err)
+	}
+	return strings.TrimRight(string(data), "\r\n"), nil
+}
+
+func (a *app) tasksList() *cobra.Command {
+	var (
+		project string
+		states  []string
+		limit   int
+	)
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List tasks, newest first",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if limit < 1 {
+				return usagef("--limit is %d: use 1 or more", limit)
+			}
+			var filter cli.TaskFilter
+			for _, s := range states {
+				state, err := parseState(s)
+				if err != nil {
+					return err
+				}
+				filter.States = append(filter.States, state)
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			if project != "" {
+				p, err := c.FindProject(cmd.Context(), project)
+				if err != nil {
+					return err
+				}
+				filter.ProjectID = &p.Id
+			}
+			tasks, err := c.ListTasks(cmd.Context(), filter, limit)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				if tasks == nil {
+					tasks = []gen.TaskSummary{}
+				}
+				return a.json(tasks)
+			}
+			w := a.table()
+			_, _ = fmt.Fprintln(w, "NUMBER\tID\tSTATE\tPRIORITY\tTITLE")
+			for _, t := range tasks {
+				_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\n", t.Number, t.Id, t.State, t.Priority, oneLine(t.Title))
+			}
+			return w.Flush()
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&project, "project", "", "only tasks of this project, by name or ID")
+	f.StringSliceVar(&states, "state", nil, "only tasks in these states, comma separated: backlog, new, active, needs_attention, done, canceled")
+	f.IntVar(&limit, "limit", 50, "most tasks to list")
+	return cmd
+}
+
+func parseState(v string) (gen.TaskState, error) {
+	switch s := gen.TaskState(strings.ToLower(strings.TrimSpace(v))); s {
+	case gen.TaskStateBacklog, gen.TaskStateNew, gen.TaskStateActive, gen.TaskStateNeedsAttention, gen.TaskStateDone, gen.TaskStateCanceled:
+		return s, nil
+	default:
+		return "", usagef("--state is %q: use backlog, new, active, needs_attention, done or canceled", v)
+	}
+}
+
+func (a *app) tasksShow() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show <id|number>",
+		Short: "Show a task by its ID or its number",
+		Long:  "Shows a task. A number such as 42 or #42 is looked up in the list of tasks, newest first, so an old task is slower to find than its ID.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			task, err := c.FindTask(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(task)
+			}
+			a.printTask(task)
+			return nil
+		},
+	}
+}
+
+func (a *app) printTask(t gen.Task) {
+	w := a.stdout
+	_, _ = fmt.Fprintf(w, "#%d  %s\n", t.Number, oneLine(t.Title))
+	w2 := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
+	row := func(k, v string) { _, _ = fmt.Fprintf(w2, "%s\t%s\n", k, v) }
+	row("id:", t.Id.String())
+	row("project:", t.ProjectId.String())
+	row("state:", string(t.State))
+	if t.StepKey != nil {
+		step := *t.StepKey
+		if t.StepStatus != nil {
+			step += " (" + string(*t.StepStatus) + ")"
+		}
+		row("step:", step)
+	}
+	row("priority:", string(t.Priority))
+	row("created by:", string(t.CreatedBy))
+	row("created:", t.CreatedAt.UTC().Format(time.RFC3339))
+	row("updated:", t.UpdatedAt.UTC().Format(time.RFC3339))
+	if t.PullRequestUrl != nil {
+		row("pull request:", *t.PullRequestUrl)
+	}
+	if t.AttentionDetail != nil && *t.AttentionDetail != "" {
+		row("attention:", oneLine(*t.AttentionDetail))
+	}
+	_ = w2.Flush()
+	if t.Description != "" {
+		_, _ = fmt.Fprintf(w, "\n%s\n", safeBlock(t.Description))
+	}
+}
+
+// oneLine keeps a title or a name from breaking a table or the terminal: it
+// replaces every control character, a newline and an escape sequence included.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+// safeBlock keeps a text of several lines but drops the control characters
+// that could drive the terminal, an escape sequence above all. A tab and a
+// line break stay.
+func safeBlock(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r == '\r':
+			return -1
+		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
+			return -1
+		}
+		return r
+	}, s)
+}

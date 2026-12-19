@@ -2,7 +2,8 @@
 #
 # release-me opens and updates the release pull request. The merge of that pull request is the
 # approval: this workflow then tags the commit and creates the release as a draft. It builds,
-# signs and publishes the two images, the runner binaries and the chart. Only when all of them
+# signs and publishes the images, the runner binaries, the binaries of the command line tool
+# windkraft and the chart. Only when all of them
 # are there does it make the release public. Nobody runs a release by hand.
 #
 # A manual run with a tag repeats the publish for that existing tag, for example after a failure.
@@ -207,6 +208,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # The command line tool windkraft: its own archives, checksums and signatures, next to the
+  # ones of the runner. The names do not overlap: windkraft-runner_* and windkraft_*.
+  cli:
+    needs: [release, preflight, release-exists]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' &&
+      needs.preflight.result == 'success' &&
+      (needs.release-exists.result == 'success' || needs.release-exists.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      # The upload step writes to the release, the signing step needs the identity token.
+      contents: write
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python task go cosign gh
+      - name: Build and sign the archives
+        run: task release:cli PUBLISH=true
+      - name: Attach what is missing to the release
+        run: task release:cli-upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   chart:
     # The chart comes after the images it points at.
     needs: [release, images]
@@ -239,13 +271,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  # The release becomes public only when the images, the runner binaries and the chart are there.
+  # The release becomes public only when the images, the binaries and the chart are there.
   publish:
-    needs: [release, images, runner, chart]
+    needs: [release, images, runner, cli, chart]
     if: >-
       !cancelled() && github.event_name != 'pull_request' &&
       needs.images.result == 'success' &&
       needs.runner.result == 'success' &&
+      needs.cli.result == 'success' &&
       needs.chart.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -265,7 +298,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-  # The formula of the runner in the Homebrew tap. It runs only after the release is public,
+  # The formulas of the runner and of the command line tool windkraft in the Homebrew tap. It runs
+  # only after the release is public,
   # because the script of the tap reads the checksum file from the public download URL of the
   # release. The tap renders the formula, so this repository carries no template.
   # A failure here leaves the release published and the formula missing or old: continue-on-error
@@ -306,7 +340,7 @@ jobs:
           persist-credentials: false
       # The script reads the token from GH_TOKEN and writes the formula to the main branch of
       # the tap through the GitHub Contents API. GitHub signs that commit.
-      - name: Publish the formula
+      - name: Publish the formula of the runner
         env:
           GH_TOKEN: ${{ steps.tap-token.outputs.token }}
         run: |
@@ -319,5 +353,21 @@ jobs:
             --description "Runner of windkraft that runs coding agent sessions and checks on a host" \
             --homepage "https://github.com/${GITHUB_REPOSITORY}" --license Elastic-2.0 \
             --depends-on git \
-            --darwin-arm64 "*_darwin_arm64.tar.gz" --darwin-amd64 "*_darwin_amd64.tar.gz" \
-            --linux-arm64 "*_linux_arm64.tar.gz" --linux-amd64 "*_linux_amd64.tar.gz"
+            --darwin-arm64 "windkraft-runner_*_darwin_arm64.tar.gz" --darwin-amd64 "windkraft-runner_*_darwin_amd64.tar.gz" \
+            --linux-arm64 "windkraft-runner_*_linux_arm64.tar.gz" --linux-amd64 "windkraft-runner_*_linux_amd64.tar.gz"
+      # The same script, a second time, for the command line tool. The globs start with the name
+      # of the program, so the two sets of archives do not match each other's patterns.
+      - name: Publish the formula of the command line tool
+        env:
+          GH_TOKEN: ${{ steps.tap-token.outputs.token }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          python3 tap-script/scripts/render_formula.py publish \
+            --signoff "release bot <release@ostendorf.cloud>" \
+            --repository "${GITHUB_REPOSITORY}" --tag "${RELEASE_TAG}" --version "${version}" \
+            --checksums-name "windkraft_${version}_checksums.txt" \
+            --name windkraft --binary windkraft --test-command "windkraft --version" \
+            --description "Command line tool of windkraft to list projects and file tasks with an API token" \
+            --homepage "https://github.com/${GITHUB_REPOSITORY}" --license Elastic-2.0 \
+            --darwin-arm64 "windkraft_*_darwin_arm64.tar.gz" --darwin-amd64 "windkraft_*_darwin_amd64.tar.gz" \
+            --linux-arm64 "windkraft_*_linux_arm64.tar.gz" --linux-amd64 "windkraft_*_linux_amd64.tar.gz"
