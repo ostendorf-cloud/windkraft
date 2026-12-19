@@ -46,7 +46,7 @@ COPY --from=site /src/apps/docs/.output/public /public
 COPY build/docs/static-server.yaml /static-server.yaml
 
 # The default makes a plain run show the public address. Set the variable to change it.
-ENV STATIC_SERVER_PUBLIC_URL=https://docs.windkraft.dev
+ENV STATIC_SERVER_PUBLIC_URL=https://windkraft.dev/docs
 
 # Fail the build when the manifest or a file is wrong, or when the site ships a source map.
 RUN ["/static-server", "check", "--deny-source-maps"]

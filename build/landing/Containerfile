@@ -48,7 +48,7 @@ COPY build/landing/static-server.yaml /static-server.yaml
 # The defaults make a plain run show the public addresses. Set the variables to change them. Set a
 # variable to an empty value to remove its link.
 ENV STATIC_SERVER_PUBLIC_URL=https://windkraft.dev \
-    STATIC_SERVER_VAR_DOCS_URL=https://docs.windkraft.dev \
+    STATIC_SERVER_VAR_DOCS_URL=https://windkraft.dev/docs \
     STATIC_SERVER_VAR_REPOSITORY_URL=https://github.com/ostendorf-cloud/windkraft
 
 # Fail the build when the manifest or a file is wrong, or when the site ships a source map.

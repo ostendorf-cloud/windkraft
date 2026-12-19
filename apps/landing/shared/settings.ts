@@ -29,7 +29,7 @@ export interface Settings {
 
 const defaults: Settings = {
   siteUrl: 'https://windkraft.dev',
-  docsUrl: 'https://docs.windkraft.dev',
+  docsUrl: 'https://windkraft.dev/docs',
   repositoryUrl: 'https://github.com/ostendorf-cloud/windkraft',
   imprintUrl: '',
   privacyUrl: '',

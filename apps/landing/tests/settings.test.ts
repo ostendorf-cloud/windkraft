@@ -7,7 +7,7 @@ describe('readSettings', () => {
   it('has the public addresses as defaults', () => {
     expect(readSettings({})).toEqual({
       siteUrl: 'https://windkraft.dev',
-      docsUrl: 'https://docs.windkraft.dev',
+      docsUrl: 'https://windkraft.dev/docs',
       repositoryUrl: 'https://github.com/ostendorf-cloud/windkraft',
       imprintUrl: '',
       privacyUrl: '',
@@ -30,7 +30,7 @@ describe('readSettings', () => {
   })
 
   it('treats an empty variable as unset', () => {
-    expect(readSettings({ [variables.docsUrl]: '  ' }).docsUrl).toBe('https://docs.windkraft.dev')
+    expect(readSettings({ [variables.docsUrl]: '  ' }).docsUrl).toBe('https://windkraft.dev/docs')
   })
 
   it('refuses a value that is no http address and names the variable', () => {
@@ -54,13 +54,13 @@ describe('docsLink', () => {
   const settings = readSettings({})
 
   it('points English to the root of the documentation', () => {
-    expect(docsLink(settings, 'en-US', '/getting-started')).toBe('https://docs.windkraft.dev/getting-started')
-    expect(docsLink(settings, 'en-US')).toBe('https://docs.windkraft.dev')
+    expect(docsLink(settings, 'en-US', '/getting-started')).toBe('https://windkraft.dev/docs/getting-started')
+    expect(docsLink(settings, 'en-US')).toBe('https://windkraft.dev/docs')
   })
 
   it('points German below /de-DE', () => {
     expect(docsLink(settings, 'de-DE', '/getting-started')).toBe(
-      'https://docs.windkraft.dev/de-DE/getting-started',
+      'https://windkraft.dev/docs/de-DE/getting-started',
     )
   })
 })

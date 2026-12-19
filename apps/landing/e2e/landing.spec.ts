@@ -4,7 +4,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { expect, test as base, type Page, type Route } from '@playwright/test'
 
 // The build of the suite uses the default addresses of shared/settings.ts.
-const docs = 'https://docs.windkraft.dev'
+const docs = 'https://windkraft.dev/docs'
 const repository = 'https://github.com/ostendorf-cloud/windkraft'
 
 // Every test fails on a console error, a page error or a request to another origin.
