@@ -19,8 +19,13 @@ func TestUnknownCommandPrintsUsageWithoutConfiguration(t *testing.T) {
 }
 
 func TestVersionNeedsNoConfiguration(t *testing.T) {
-	if got := run([]string{"version"}); got != 0 {
-		t.Errorf("run(version) = %d, want 0", got)
+	for _, arg := range []string{"version", "--version"} {
+		if got := run([]string{arg}); got != 0 {
+			t.Errorf("run(%s) = %d, want 0", arg, got)
+		}
+	}
+	if got := versionLine(); got != "windkraft dev (unknown)" {
+		t.Errorf("versionLine() = %q", got)
 	}
 }
 

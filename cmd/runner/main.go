@@ -77,6 +77,8 @@ func (a *app) command() *cobra.Command {
 		Args:    cobra.NoArgs,
 		RunE:    a.run,
 	}
+	// The flag --version and the command version print the same line.
+	root.SetVersionTemplate("windkraft-runner {{.Version}}\n")
 	f := root.PersistentFlags()
 	f.StringVar(&a.configFile, "config", "", "path of the config file (env "+config.Prefix+"CONFIG)")
 	f.StringVar(&a.flags.ServerURL, "server", "", "base URL of the server (env "+config.Prefix+"SERVER)")
@@ -102,6 +104,13 @@ func (a *app) command() *cobra.Command {
 		Short: "Verify the host: git, gh login and the agent program",
 		Args:  cobra.NoArgs,
 		RunE:  a.check,
+	}, &cobra.Command{
+		Use:   "version",
+		Short: "Print the version and the revision",
+		Args:  cobra.NoArgs,
+		Run: func(_ *cobra.Command, _ []string) {
+			_, _ = fmt.Fprintf(a.stdout, "windkraft-runner %s (%s)\n", version, revision)
+		},
 	})
 	return root
 }

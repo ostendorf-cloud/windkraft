@@ -31,7 +31,10 @@ var (
 // cleanupInterval is how often expired sessions and sign-ins are deleted.
 const cleanupInterval = 10 * time.Minute
 
-const usage = "usage: server <serve|migrate|healthcheck|version>"
+const usage = "usage: server <serve|migrate|healthcheck|version|--version>"
+
+// versionLine is what `version` and `--version` print.
+func versionLine() string { return fmt.Sprintf("windkraft %s (%s)", version, revision) }
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -43,6 +46,9 @@ func run(args []string) int {
 		return 2
 	}
 	command := args[0]
+	if command == "--version" {
+		command = "version"
+	}
 	switch command {
 	case "serve", "migrate", "healthcheck", "version":
 	default:
@@ -51,7 +57,7 @@ func run(args []string) int {
 	}
 
 	if command == "version" {
-		fmt.Printf("windkraft %s (%s)\n", version, revision)
+		fmt.Println(versionLine())
 		return 0
 	}
 
