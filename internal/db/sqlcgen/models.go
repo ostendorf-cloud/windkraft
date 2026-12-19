@@ -256,6 +256,24 @@ type TaskStepCounter struct {
 	UpdatedAt time.Time
 }
 
+type UsageEvent struct {
+	ID                  uuid.UUID
+	RunID               uuid.UUID
+	RequestID           string
+	Model               string
+	InputTokens         int64
+	OutputTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+	CostMicros          *int64
+	DurationMs          *int64
+	QuerySource         string
+	Speed               string
+	OccurredAt          time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
 type User struct {
 	ID          uuid.UUID
 	GithubID    int64
