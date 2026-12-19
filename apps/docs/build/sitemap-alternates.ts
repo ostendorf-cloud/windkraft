@@ -16,7 +16,7 @@ const locOf = /<loc>\s*([^<\s]+)\s*<\/loc>/
 
 /** The address without the placeholders of the base path, which a build writes once or twice. */
 function plain(loc: string): string {
-  return loc.replace(/(\/__wk_base__)+/g, '')
+  return loc.replace(/(\/__ss_base__)+/g, '')
 }
 
 /** Splits an address into the page and its language. The default language has no prefix. */

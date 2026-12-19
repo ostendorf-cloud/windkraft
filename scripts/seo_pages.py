@@ -306,12 +306,13 @@ def robots_problems(layout: str) -> list[str]:
             problems.append(f"{site}/{layout}: no robots.txt")
             continue
         text = fill(file.read_text(encoding="utf-8"), origin, base)
-        # The landing page names the sitemap of the documentation when both share a host. The file
-        # server adds or removes that line, and seo_browser.py checks it on the running server.
-        text = "\n".join(line for line in text.splitlines() if "__wk_docs_sitemap__" not in line)
+        # The landing page names the sitemap of the documentation when both share a host.
+        # static-server adds or removes that line, and seo_browser.py checks it on the running
+        # server.
+        text = "\n".join(line for line in text.splitlines() if "__ss_docs_sitemap__" not in line)
         if f"Sitemap: {origin}{base}/sitemap" not in text:
             problems.append(f"{site}/{layout}: robots.txt names no sitemap of the site")
-        if "__wk_" in text:
+        if "__ss_" in text:
             problems.append(f"{site}/{layout}: robots.txt has a placeholder")
         if "Disallow: /app" in text:
             problems.append(f"{site}/{layout}: robots.txt disallows the app, which hides noindex")

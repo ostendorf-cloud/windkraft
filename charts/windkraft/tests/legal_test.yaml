@@ -14,8 +14,8 @@ tests:
   - it: sets no legal variable by default
     template: templates/deployment-app.yaml
     asserts:
-      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="WINDKRAFT_APP_IMPRINT_URL")]' }
-      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="WINDKRAFT_APP_PRIVACY_URL")]' }
+      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="STATIC_SERVER_VAR_IMPRINT_URL")]' }
+      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="STATIC_SERVER_VAR_PRIVACY_URL")]' }
 
   - it: gives the app the two addresses
     template: templates/deployment-app.yaml
@@ -23,16 +23,16 @@ tests:
       legal.imprintUrl: "https://legal.example.com/imprint"
       legal.privacyUrl: "https://legal.example.com/privacy"
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_IMPRINT_URL, value: "https://legal.example.com/imprint" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_PRIVACY_URL, value: "https://legal.example.com/privacy" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_IMPRINT_URL, value: "https://legal.example.com/imprint" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_PRIVACY_URL, value: "https://legal.example.com/privacy" } }
 
   - it: gives only the address that is set
     template: templates/deployment-app.yaml
     set:
       legal.imprintUrl: "https://legal.example.com/imprint"
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_IMPRINT_URL, value: "https://legal.example.com/imprint" } }
-      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="WINDKRAFT_APP_PRIVACY_URL")]' }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_IMPRINT_URL, value: "https://legal.example.com/imprint" } }
+      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="STATIC_SERVER_VAR_PRIVACY_URL")]' }
 
   - it: gives the documentation and the landing page the same two addresses
     template: templates/sites.yaml
@@ -44,8 +44,8 @@ tests:
     # The documents of the documentation come first: ServiceAccount, Deployment, two Services.
     documentIndex: 1
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_IMPRINT_URL, value: "https://legal.example.com/imprint" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_PRIVACY_URL, value: "https://legal.example.com/privacy" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_IMPRINT_URL, value: "https://legal.example.com/imprint" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_PRIVACY_URL, value: "https://legal.example.com/privacy" } }
 
   - it: gives the landing page the same two addresses
     template: templates/sites.yaml
@@ -55,8 +55,8 @@ tests:
       legal.privacyUrl: "https://legal.example.com/privacy"
     documentSelector: { path: kind, value: Deployment }
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_IMPRINT_URL, value: "https://legal.example.com/imprint" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_PRIVACY_URL, value: "https://legal.example.com/privacy" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_IMPRINT_URL, value: "https://legal.example.com/imprint" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_PRIVACY_URL, value: "https://legal.example.com/privacy" } }
 
   - it: gives the documentation no landing variable
     template: templates/sites.yaml
@@ -65,7 +65,7 @@ tests:
       landing.repositoryUrl: "https://git.example.com/org/repo"
     documentSelector: { path: kind, value: Deployment }
     asserts:
-      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="WINDKRAFT_APP_REPOSITORY_URL")]' }
+      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="STATIC_SERVER_VAR_REPOSITORY_URL")]' }
 
   - it: sets no landing link by default
     template: templates/sites.yaml
@@ -73,8 +73,8 @@ tests:
       landing.enabled: true
     documentSelector: { path: kind, value: Deployment }
     asserts:
-      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="WINDKRAFT_APP_DOCS_URL")]' }
-      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="WINDKRAFT_APP_REPOSITORY_URL")]' }
+      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="STATIC_SERVER_VAR_DOCS_URL")]' }
+      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="STATIC_SERVER_VAR_REPOSITORY_URL")]' }
 
   - it: gives the landing page the documentation and the repository
     template: templates/sites.yaml
@@ -84,8 +84,8 @@ tests:
       landing.repositoryUrl: "https://git.example.com/org/repo"
     documentSelector: { path: kind, value: Deployment }
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_DOCS_URL, value: "https://docs.example.com" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_REPOSITORY_URL, value: "https://git.example.com/org/repo" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_DOCS_URL, value: "https://docs.example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_REPOSITORY_URL, value: "https://git.example.com/org/repo" } }
 
   - it: links the landing page to the documentation host when the documentation is on
     template: templates/sites.yaml
@@ -96,7 +96,7 @@ tests:
     # The landing page follows the four documents of the documentation: ServiceAccount, then Deployment.
     documentIndex: 5
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_DOCS_URL, value: "https://docs.example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_DOCS_URL, value: "https://docs.example.com" } }
 
   - it: refuses an address that is not http or https
     template: templates/deployment-app.yaml

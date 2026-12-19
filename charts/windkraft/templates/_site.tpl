@@ -1,7 +1,7 @@
 {{/* SPDX-License-Identifier: Elastic-2.0 */}}
 
 {{/*
-A static site component: the file server of the app image in the mode `site`, with its own image and host.
+A static site component: an image on the base image static-server, with its own manifest and host.
 The documentation and the landing page are two. Another site component is a block of values with the same keys as `docs`, and one more
 name in the list of `sites.yaml`.
 Argument: dict "root" . "component" "docs" "values" .Values.docs
@@ -59,33 +59,36 @@ spec:
               containerPort: 9091
               protocol: TCP
           env:
-            - name: WINDKRAFT_APP_MODE
-              value: "site"
-            - name: WINDKRAFT_APP_LISTEN_ADDR
-              value: ":3000"
-            - name: WINDKRAFT_APP_METRICS_LISTEN_ADDR
-              value: ":9091"
+            {{- include "windkraft.staticListenEnv" .root | nindent 12 }}
             {{- with include "windkraft.publicUrlEnv" $values }}
             {{- . | nindent 12 }}
             {{- end }}
             {{- with include "windkraft.legalEnv" .root }}
             {{- . | nindent 12 }}
             {{- end }}
+            {{- if eq .component "docs" }}
+            {{- /* The "try it" page of the API reference calls the API from the browser, so its origin is part of the policy. */}}
+            {{- with include "windkraft.siteApiUrl" (dict "root" .root "value" $values.apiUrl) }}
+            - name: STATIC_SERVER_VAR_API_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
             {{- if eq .component "landing" }}
             {{- with default (include "windkraft.docsUrl" .root) $values.docsUrl }}
-            - name: WINDKRAFT_APP_DOCS_URL
+            - name: STATIC_SERVER_VAR_DOCS_URL
               value: {{ . | quote }}
             {{- end }}
             {{- with $values.repositoryUrl }}
-            - name: WINDKRAFT_APP_REPOSITORY_URL
+            - name: STATIC_SERVER_VAR_REPOSITORY_URL
               value: {{ . | quote }}
             {{- end }}
             {{- end }}
-            - name: WINDKRAFT_APP_BEHIND_TLS_PROXY
+            - name: STATIC_SERVER_BEHIND_TLS_PROXY
               value: {{ $values.behindTlsProxy | quote }}
-            - name: WINDKRAFT_APP_LOG_LEVEL
+            - name: STATIC_SERVER_LOG_LEVEL
               value: {{ $values.logLevel | quote }}
             {{- with $values.extraEnv }}
+            {{- include "windkraft.checkSiteExtraEnv" . }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
           lifecycle:

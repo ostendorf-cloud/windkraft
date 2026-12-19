@@ -19,12 +19,12 @@ import seo_sites  # noqa: E402
 
 PAGE = """<!doctype html><html><head><title>{title}</title>
 <meta name="description" content="About {title}">
-<link rel="canonical" href="https://__wk_origin__.invalid/__wk_base__/{route}">
-<link rel="alternate" hreflang="en-US" href="https://__wk_origin__.invalid/__wk_base__/{route}">
-<link rel="alternate" hreflang="de-DE" href="https://__wk_origin__.invalid/__wk_base__/{route}">
-<link rel="alternate" hreflang="x-default" href="https://__wk_origin__.invalid/__wk_base__/{route}">
+<link rel="canonical" href="https://__ss_origin__.invalid/__ss_base__/{route}">
+<link rel="alternate" hreflang="en-US" href="https://__ss_origin__.invalid/__ss_base__/{route}">
+<link rel="alternate" hreflang="de-DE" href="https://__ss_origin__.invalid/__ss_base__/{route}">
+<link rel="alternate" hreflang="x-default" href="https://__ss_origin__.invalid/__ss_base__/{route}">
 <meta property="og:title" content="{title}"><meta property="og:description" content="d">
-<meta property="og:image" content="https://__wk_origin__.invalid/__wk_base__/og.png">
+<meta property="og:image" content="https://__ss_origin__.invalid/__ss_base__/og.png">
 <meta name="twitter:card" content="summary_large_image">
 </head><body><h1>{title}</h1></body></html>"""
 
@@ -49,25 +49,25 @@ class BuildEnvironmentTest(unittest.TestCase):
     def test_reads_the_placeholders_of_every_image_and_not_the_server_settings(self) -> None:
         for name in ("app", "docs", "landing"):
             env = seo_sites.build_environment(ROOT / "build" / name / "Containerfile")
-            self.assertEqual(env["NUXT_APP_BASE_URL"], "/__wk_base__/", name)
-            self.assertFalse([key for key in env if key.startswith("WINDKRAFT_APP_")], name)
+            self.assertEqual(env["NUXT_APP_BASE_URL"], "/__ss_base__/", name)
+            self.assertFalse([key for key in env if key.startswith("STATIC_SERVER_")], name)
 
     def test_the_site_images_name_their_address_with_placeholders(self) -> None:
         landing = seo_sites.build_environment(ROOT / "build" / "landing" / "Containerfile")
         self.assertEqual(
-            landing["WINDKRAFT_LANDING_URL"], "https://__wk_origin__.invalid/__wk_base__"
+            landing["WINDKRAFT_LANDING_URL"], "https://__ss_origin__.invalid/__ss_base__"
         )
         docs = seo_sites.build_environment(ROOT / "build" / "docs" / "Containerfile")
-        self.assertEqual(docs["WINDKRAFT_DOCS_URL"], "https://__wk_origin__.invalid/__wk_base__")
+        self.assertEqual(docs["WINDKRAFT_DOCS_URL"], "https://__ss_origin__.invalid/__ss_base__")
 
 
 class FillTest(unittest.TestCase):
     def test_writes_origin_and_base_and_folds_a_doubled_base(self) -> None:
-        text = "https://__wk_origin__.invalid/__wk_base__/__wk_base__/a /__wk_base__/b"
+        text = "https://__ss_origin__.invalid/__ss_base__/__ss_base__/a /__ss_base__/b"
         self.assertEqual(
             seo_sites.fill(text, "https://x.example", "/docs"), "https://x.example/docs/a /docs/b"
         )
-        self.assertEqual(seo_sites.fill("/__wk_base__/b", "https://x.example", ""), "/b")
+        self.assertEqual(seo_sites.fill("/__ss_base__/b", "https://x.example", ""), "/b")
 
 
 class PageProblemsTest(SiteCase):
@@ -130,8 +130,8 @@ class PageProblemsTest(SiteCase):
             self.root,
             "docs/en-US/index.html",
             PAGE.format(title="D", route="en-US").replace(
-                'hreflang="de-DE" href="https://__wk_origin__.invalid/__wk_base__/en-US"',
-                'hreflang="de-DE" href="https://__wk_origin__.invalid/en-US"',
+                'hreflang="de-DE" href="https://__ss_origin__.invalid/__ss_base__/en-US"',
+                'hreflang="de-DE" href="https://__ss_origin__.invalid/en-US"',
             ),
         )
         problems = " ".join(seo_pages.page_problems("docs", "paths"))
@@ -139,7 +139,7 @@ class PageProblemsTest(SiteCase):
 
     def test_an_og_image_from_another_origin_is_reported(self) -> None:
         page = PAGE.format(title="Home", route="en-US").replace(
-            "https://__wk_origin__.invalid/__wk_base__/og.png", "https://cdn.example.net/og.png"
+            "https://__ss_origin__.invalid/__ss_base__/og.png", "https://cdn.example.net/og.png"
         )
         write(self.root, "landing/en-US/index.html", page)
         self.assertTrue(
@@ -156,7 +156,7 @@ class PageProblemsTest(SiteCase):
 
 def url_entry(route: str) -> str:
     """A sitemap entry with the alternate links that PAGE has in its head."""
-    base = "https://__wk_origin__.invalid/__wk_base__"
+    base = "https://__ss_origin__.invalid/__ss_base__"
     link = '<xhtml:link rel="alternate" href="{}" hreflang="{}" />'
     links = (
         link.format(f"{base}/{route}", "en-US")
@@ -179,7 +179,7 @@ class SitemapProblemsTest(SiteCase):
 
     def test_follows_a_sitemap_index(self) -> None:
         write(self.root, "docs/en-US/index.html", PAGE.format(title="d", route="en-US"))
-        loc = "https://__wk_origin__.invalid/__wk_base__/one.xml"
+        loc = "https://__ss_origin__.invalid/__ss_base__/one.xml"
         write(
             self.root,
             "docs/sitemap.xml",
@@ -199,15 +199,15 @@ class RobotsProblemsTest(SiteCase):
         write(
             self.root,
             "docs/robots.txt",
-            "Sitemap: https://__wk_origin__.invalid/__wk_base__/sitemap_index.xml\n",
+            "Sitemap: https://__ss_origin__.invalid/__ss_base__/sitemap_index.xml\n",
         )
         write(self.root, "app/robots.txt", "User-agent: *\nAllow: /\n")
 
     def test_the_landing_page_names_its_sitemap_and_may_name_the_one_of_the_docs(self) -> None:
         self.write_all(
             "User-agent: *\nAllow: /\n\n"
-            "Sitemap: https://__wk_origin__.invalid/__wk_base__/sitemap.xml\n"
-            "Sitemap: https://__wk_docs_sitemap__.invalid\n"
+            "Sitemap: https://__ss_origin__.invalid/__ss_base__/sitemap.xml\n"
+            "Sitemap: https://__ss_docs_sitemap__.invalid\n"
         )
         self.assertEqual(seo_pages.robots_problems("hosts"), [])
         self.assertEqual(seo_pages.robots_problems("paths"), [])
@@ -215,11 +215,11 @@ class RobotsProblemsTest(SiteCase):
     def test_nothing_disallows_the_app_because_a_crawler_would_never_read_noindex(self) -> None:
         self.write_all(
             "User-agent: *\nDisallow: /app/\n"
-            "Sitemap: https://__wk_origin__.invalid/__wk_base__/sitemap.xml\n"
+            "Sitemap: https://__ss_origin__.invalid/__ss_base__/sitemap.xml\n"
         )
         self.assertIn("hides noindex", " ".join(seo_pages.robots_problems("paths")))
         self.write_all(
-            "User-agent: *\nSitemap: https://__wk_origin__.invalid/__wk_base__/sitemap.xml\n"
+            "User-agent: *\nSitemap: https://__ss_origin__.invalid/__ss_base__/sitemap.xml\n"
         )
         write(self.root, "app/robots.txt", "User-agent: *\nDisallow: /\n")
         self.assertIn("must allow crawling", " ".join(seo_pages.robots_problems("paths")))
@@ -242,12 +242,12 @@ class SitemapAlternatesTest(SiteCase):
     def test_a_sitemap_without_an_address_and_a_missing_alternate_are_reported(self) -> None:
         page = PAGE.format(title="d", route="en-US")
         write(self.root, "docs/en-US/index.html", page)
-        index = "<sitemapindex><sitemap><loc>https://__wk_origin__.invalid/__wk_base__/e.xml</loc></sitemap>"
-        index += "<sitemap><loc>https://__wk_origin__.invalid/__wk_base__/empty.xml</loc></sitemap></sitemapindex>"
+        index = "<sitemapindex><sitemap><loc>https://__ss_origin__.invalid/__ss_base__/e.xml</loc></sitemap>"
+        index += "<sitemap><loc>https://__ss_origin__.invalid/__ss_base__/empty.xml</loc></sitemap></sitemapindex>"
         write(self.root, "docs/sitemap.xml", index)
         write(self.root, "docs/empty.xml", "<urlset></urlset>")
         link = '<xhtml:link rel="alternate" href="{}" hreflang="{}" />'
-        origin = "https://__wk_origin__.invalid/__wk_base__"
+        origin = "https://__ss_origin__.invalid/__ss_base__"
         links = link.format(f"{origin}/en-US", "en-US") + link.format(
             f"{origin}/en-US", "x-default"
         )
@@ -314,17 +314,35 @@ class GatewayTest(unittest.TestCase):
 class BrowserSettingsTest(unittest.TestCase):
     def test_every_site_gets_its_own_public_url_and_the_landing_page_knows_the_others(self) -> None:
         sites = {
-            "landing": seo_browser.Site("landing", 1, 2, ""),
-            "docs": seo_browser.Site("docs", 3, 4, "/docs"),
-            "app": seo_browser.Site("app", 5, 6, "/app"),
+            "landing": seo_browser.Site("landing", 1, ""),
+            "docs": seo_browser.Site("docs", 3, "/docs"),
+            "app": seo_browser.Site("app", 5, "/app"),
         }
         landing = seo_browser.server_environment(sites["landing"], sites, "http://localhost:9")
-        self.assertEqual(landing["WINDKRAFT_APP_PUBLIC_URL"], "http://localhost:1")
-        self.assertEqual(landing["WINDKRAFT_APP_DOCS_URL"], "http://localhost:3/docs")
-        self.assertEqual(landing["WINDKRAFT_APP_MODE"], "site")
+        self.assertEqual(landing["STATIC_SERVER_PUBLIC_URL"], "http://localhost:1")
+        self.assertEqual(landing["STATIC_SERVER_VAR_DOCS_URL"], "http://localhost:3/docs")
+        self.assertNotIn("STATIC_SERVER_VAR_API_URL", landing)
         app = seo_browser.server_environment(sites["app"], sites, "http://localhost:9")
-        self.assertEqual(app["WINDKRAFT_APP_API_URL"], "http://localhost:9")
-        self.assertNotIn("WINDKRAFT_APP_MODE", app)
+        self.assertEqual(app["STATIC_SERVER_VAR_API_URL"], "http://localhost:9")
+
+    def test_the_manifest_of_each_site_declares_the_variables_it_gets(self) -> None:
+        sites = {
+            "landing": seo_browser.Site("landing", 1, ""),
+            "docs": seo_browser.Site("docs", 3, ""),
+            "app": seo_browser.Site("app", 5, ""),
+        }
+        for name, site in sites.items():
+            manifest = (ROOT / "build" / name / "static-server.yaml").read_text(encoding="utf-8")
+            for key in seo_browser.server_environment(site, sites, "http://localhost:9"):
+                variable = key.removeprefix("STATIC_SERVER_VAR_").lower()
+                if key.startswith("STATIC_SERVER_VAR_"):
+                    self.assertIn(f"  {variable}: {{type: url", manifest, f"{name}: {key}")
+
+    def test_the_base_image_is_pinned_by_digest(self) -> None:
+        self.assertRegex(
+            seo_browser.base_image(),
+            r"^ghcr\.io/ostendorf-cloud/static-server:\S+@sha256:[0-9a-f]{64}$",
+        )
 
 
 if __name__ == "__main__":

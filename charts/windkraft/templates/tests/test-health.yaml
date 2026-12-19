@@ -1,5 +1,9 @@
 {{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
-{{- /* The health check subcommand of each image calls /healthz at the address it listens on. Pointed at the Service it checks the Service. */}}
+{{- /*
+The health check subcommand of the API image calls /healthz at the address it listens on. Pointed at the Service it checks the Service.
+The check of static-server only ever calls its own loopback address, so each site container requests the Service of its
+component with curl instead. The image of the check is a value of the chart.
+*/}}
 {{- $ctx := dict "root" . "component" "test" }}
 apiVersion: v1
 kind: Pod
@@ -34,40 +38,21 @@ spec:
       env:
         - name: WINDKRAFT_LISTEN_ADDR
           value: {{ printf "%s:8080" (include "windkraft.componentName" (dict "root" . "component" "api")) | quote }}
-    - name: app
-      image: {{ include "windkraft.image" (dict "root" . "repository" .Values.app.imageRepository "tag" .Values.app.imageTag "digest" .Values.app.imageDigest) | quote }}
-      imagePullPolicy: {{ .Values.app.imagePullPolicy }}
-      args: ["healthcheck"]
-      {{- with include "windkraft.securityContext" .Values.app }}
+    {{- range $component := list "app" "docs" "landing" }}
+    {{- $values := index $.Values $component }}
+    {{- if or (eq $component "app") $values.enabled }}
+    - name: {{ $component }}
+      image: {{ include "windkraft.testImage" $.Values.testImage | quote }}
+      imagePullPolicy: IfNotPresent
+      {{- with include "windkraft.securityContext" $values }}
       securityContext:
         {{- . | nindent 8 }}
       {{- end }}
-      env:
-        - name: WINDKRAFT_APP_LISTEN_ADDR
-          value: {{ printf "%s:3000" (include "windkraft.componentName" (dict "root" . "component" "app")) | quote }}
-{{- if .Values.docs.enabled }}
-    - name: docs
-      image: {{ include "windkraft.image" (dict "root" . "repository" .Values.docs.imageRepository "tag" .Values.docs.imageTag "digest" .Values.docs.imageDigest) | quote }}
-      imagePullPolicy: {{ .Values.docs.imagePullPolicy }}
-      args: ["healthcheck"]
-      {{- with include "windkraft.securityContext" .Values.docs }}
-      securityContext:
-        {{- . | nindent 8 }}
-      {{- end }}
-      env:
-        - name: WINDKRAFT_APP_LISTEN_ADDR
-          value: {{ printf "%s:3000" (include "windkraft.componentName" (dict "root" . "component" "docs")) | quote }}
-{{- end }}
-{{- if .Values.landing.enabled }}
-    - name: landing
-      image: {{ include "windkraft.image" (dict "root" . "repository" .Values.landing.imageRepository "tag" .Values.landing.imageTag "digest" .Values.landing.imageDigest) | quote }}
-      imagePullPolicy: {{ .Values.landing.imagePullPolicy }}
-      args: ["healthcheck"]
-      {{- with include "windkraft.securityContext" .Values.landing }}
-      securityContext:
-        {{- . | nindent 8 }}
-      {{- end }}
-      env:
-        - name: WINDKRAFT_APP_LISTEN_ADDR
-          value: {{ printf "%s:3000" (include "windkraft.componentName" (dict "root" . "component" "landing")) | quote }}
-{{- end }}
+      command: ["/bin/sh", "-ec"]
+      args:
+        - |
+          curl --silent --show-error --fail --max-time 10 --output /dev/null \
+            --retry 30 --retry-delay 2 --retry-connrefused --retry-all-errors \
+            {{ printf "http://%s:3000/healthz" (include "windkraft.componentName" (dict "root" $ "component" $component)) | quote }}
+    {{- end }}
+    {{- end }}

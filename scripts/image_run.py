@@ -145,10 +145,10 @@ LANDING_SETTINGS = {
 
 
 def page_problems(fetch: Fetch, path: str, parts: list[str], absent: list[str]) -> list[str]:
-    """Reads a page of a site and looks for the settings the file server wrote into it.
+    """Reads a page of a site and looks for the settings static-server wrote into it.
 
-    The page has to hold every text in parts and none in absent. No placeholder of the file
-    server may be left, and the page must not ask for a settings file.
+    The page has to hold every text in parts and none in absent. No placeholder of
+    static-server may be left, and the page must not ask for a settings file.
     """
     try:
         status, _headers, body = fetch(path)
@@ -157,7 +157,7 @@ def page_problems(fetch: Fetch, path: str, parts: list[str], absent: list[str]) 
     problems = [] if status == 200 else [f"{path}: status {status}"]
     problems += [f"{path}: the body lacks {part}" for part in parts if part not in body]
     problems += [f"{path}: the body has {part}" for part in absent if part in body]
-    if "__wk_" in body:
+    if "__ss_" in body:
         problems.append(f"{path}: a placeholder is left in the body")
     return problems
 
@@ -191,10 +191,15 @@ def docs_problems(fetch: Fetch) -> list[str]:
 
 def landing_problems(fetch: Fetch) -> list[str]:
     """Calls the landing page and returns what is wrong with its answers."""
-    return site_problems(fetch, LANDING_PAGES)
+    # The landing page runs no WebAssembly, so its manifest does not allow it.
+    return site_problems(fetch, LANDING_PAGES, ("Content-Security-Policy", "script-src 'self'"))
 
 
-def site_problems(fetch: Fetch, pages: tuple[tuple[str, int, str], ...]) -> list[str]:
+def site_problems(
+    fetch: Fetch,
+    pages: tuple[tuple[str, int, str], ...],
+    script_header: tuple[str, str] = DOCS_HEADERS[0],
+) -> list[str]:
     """Calls a static site in the mode site and returns what is wrong with its answers.
 
     The fetch function returns the status of an error answer too. The site has to answer
@@ -213,7 +218,7 @@ def site_problems(fetch: Fetch, pages: tuple[tuple[str, int, str], ...]) -> list
             problems.append(f"{path}: status {status}, want {want_status}")
         if body_part not in body:
             problems.append(f"{path}: the body lacks {body_part}")
-        for name, part in DOCS_HEADERS:
+        for name, part in (script_header, *DOCS_HEADERS[1:]):
             if part not in lowered.get(name.lower(), ""):
                 problems.append(f"{path}: the header {name} lacks {part}")
         csp = lowered.get("content-security-policy", "").replace("'wasm-unsafe-eval'", "")
@@ -416,9 +421,9 @@ def real_steps(compose: str) -> Steps:
         # The health check of the image, run inside the container.
         healthy=lambda: (
             run(["exec", "-T", "server", "/server", "healthcheck"]).returncode == 0
-            and run(["exec", "-T", "app", "/static", "healthcheck"]).returncode == 0
-            and run(["exec", "-T", "docs", "/static", "healthcheck"]).returncode == 0
-            and run(["exec", "-T", "landing", "/static", "healthcheck"]).returncode == 0
+            and run(["exec", "-T", "app", "/static-server", "healthcheck"]).returncode == 0
+            and run(["exec", "-T", "docs", "/static-server", "healthcheck"]).returncode == 0
+            and run(["exec", "-T", "landing", "/static-server", "healthcheck"]).returncode == 0
         ),
         ready=host_ready,
         browser=browser,

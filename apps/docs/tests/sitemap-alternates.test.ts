@@ -5,12 +5,12 @@ import { test } from 'node:test'
 import { onlyLocales, pageOf, withAlternates } from '../build/sitemap-alternates.ts'
 
 const locales = ['en-US', 'de-DE']
-const o = 'https://__wk_origin__.invalid'
+const o = 'https://__ss_origin__.invalid'
 
 const entry = (loc: string, links = '') => `<url>\n        <loc>${loc}</loc>${links}\n    </url>`
 
 test('pageOf names the page and its language, also with doubled base paths', () => {
-  assert.deepEqual(pageOf(`${o}/__wk_base__/__wk_base__/de-DE/guides/x`, locales, 'en-US'), {
+  assert.deepEqual(pageOf(`${o}/__ss_base__/__ss_base__/de-DE/guides/x`, locales, 'en-US'), {
     key: `${o}/guides/x`,
     locale: 'de-DE',
   })

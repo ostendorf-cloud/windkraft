@@ -39,25 +39,25 @@ tests:
 
   - it: points the app at the public API URL and tells it about the TLS proxy
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_API_URL, value: "https://api.example.com" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_BEHIND_TLS_PROXY, value: "true" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_API_URL, value: "https://api.example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_BEHIND_TLS_PROXY, value: "true" } }
 
   - it: sets no docs address by default
     asserts:
-      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="WINDKRAFT_APP_DOCS_URL")]' }
+      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="STATIC_SERVER_VAR_DOCS_URL")]' }
 
   - it: tells the app where the documentation site is
     set:
       app.docsUrl: "https://docs.example.com"
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_DOCS_URL, value: "https://docs.example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_DOCS_URL, value: "https://docs.example.com" } }
 
   - it: links to the docs host when the docs are on
     set:
       docs.enabled: true
       docs.ingressHost: docs.example.com
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_DOCS_URL, value: "https://docs.example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_DOCS_URL, value: "https://docs.example.com" } }
 
   - it: lets app.docsUrl win over the docs host
     set:
@@ -65,18 +65,18 @@ tests:
       docs.ingressHost: docs.example.com
       app.docsUrl: "https://elsewhere.example.com/docs"
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_DOCS_URL, value: "https://elsewhere.example.com/docs" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_DOCS_URL, value: "https://elsewhere.example.com/docs" } }
 
   - it: links to no docs host when the docs are off
     set:
       docs.ingressHost: docs.example.com
     asserts:
-      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="WINDKRAFT_APP_DOCS_URL")]' }
+      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="STATIC_SERVER_VAR_DOCS_URL")]' }
 
   - it: takes an own API URL
     set:
       app.apiUrl: "https://other.example.com"
       app.behindTlsProxy: false
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_API_URL, value: "https://other.example.com" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_APP_BEHIND_TLS_PROXY, value: "false" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_API_URL, value: "https://other.example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_BEHIND_TLS_PROXY, value: "false" } }

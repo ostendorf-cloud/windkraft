@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Elastic-2.0
 """Loads the three sites in Chromium under their content security policy, in both layouts.
 
-The sites are the builds of `seo_sites.py build`. The file server of the images starts them
-(the same program, built from `cmd/static`), once with every site at the root of its own address
+The sites are the builds of `seo_sites.py build`. The base image of the images, static-server,
+serves them from containers with the manifest of each image mounted (the command is `CONTAINER`,
+`podman` by default), once with every site at the root of its own address
 and once with every site below a base path (`/`, `/docs` and `/app`). In each layout the browser
 scripts of the images (`image-csp.ts` of the app, the documentation and the landing page) open the
 pages, switch the language and the theme, and fail on a policy violation, a console error, a
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -71,7 +73,8 @@ class SignedOutApi(BaseHTTPRequestHandler):
         """Stays quiet."""
 
 
-BINARY = SITES_DIR / "static"
+CONTAINER = os.environ.get("CONTAINER", "podman")
+BASE_IMAGE_PATTERN = re.compile(r"^FROM\s+(ghcr\.io/ostendorf-cloud/static-server:\S+)\s*$", re.M)
 LAYOUTS = {
     "hosts": {"landing": "", "docs": "", "app": ""},
     "paths": {"landing": "", "docs": "/docs", "app": "/app"},
@@ -97,11 +100,10 @@ def free_port() -> int:
 
 @dataclass(frozen=True)
 class Site:
-    """One file server. `port` is where it listens, `origin` is how the browser reaches it."""
+    """One static-server. `port` is where it listens, `origin` is how the browser reaches it."""
 
     name: str
     port: int
-    metrics_port: int
     base: str
     origin: str = ""
 
@@ -163,23 +165,49 @@ def gateway(routes: dict[str, int]) -> type[BaseHTTPRequestHandler]:
 
 
 def server_environment(site: Site, sites: dict[str, Site], api_url: str) -> dict[str, str]:
-    """The settings of the file server of one site, as the Helm chart would give them."""
+    """The settings of static-server for one site, as the Helm chart would give them.
+
+    A variable that the manifest of the image does not declare stops the server, so each site
+    gets only its own.
+    """
     env = {
-        "WINDKRAFT_APP_DIR": str(SITES_DIR / site.name),
-        "WINDKRAFT_APP_LISTEN_ADDR": f"127.0.0.1:{site.port}",
-        "WINDKRAFT_APP_METRICS_LISTEN_ADDR": f"127.0.0.1:{site.metrics_port}",
-        "WINDKRAFT_APP_PUBLIC_URL": site.url,
-        "WINDKRAFT_APP_IMPRINT_URL": LEGAL["IMPRINT_URL"],
-        "WINDKRAFT_APP_PRIVACY_URL": LEGAL["PRIVACY_URL"],
-        "WINDKRAFT_APP_DOCS_URL": sites["docs"].url,
+        "STATIC_SERVER_PUBLIC_URL": site.url,
+        "STATIC_SERVER_VAR_IMPRINT_URL": LEGAL["IMPRINT_URL"],
+        "STATIC_SERVER_VAR_PRIVACY_URL": LEGAL["PRIVACY_URL"],
     }
-    if site.name == "app":
-        env["WINDKRAFT_APP_API_URL"] = api_url
-    else:
-        env["WINDKRAFT_APP_MODE"] = "site"
+    if site.name in ("app", "docs"):
+        env["STATIC_SERVER_VAR_API_URL"] = api_url
+    if site.name in ("app", "landing"):
+        env["STATIC_SERVER_VAR_DOCS_URL"] = sites["docs"].url
     if site.name == "landing":
-        env["WINDKRAFT_APP_REPOSITORY_URL"] = REPOSITORY
+        env["STATIC_SERVER_VAR_REPOSITORY_URL"] = REPOSITORY
     return env
+
+
+def base_image() -> str:
+    """The static-server image of the Containerfiles, with its digest."""
+    text = (ROOT / "build" / "app" / "Containerfile").read_text(encoding="utf-8")
+    match = BASE_IMAGE_PATTERN.search(text)
+    if match is None:
+        raise RuntimeError("build/app/Containerfile has no static-server base image")
+    return match.group(1)
+
+
+def container_command(site: Site, env: dict[str, str], name: str, image: str) -> list[str]:
+    """The command that starts one site in a container, as the image does with its own files.
+
+    The site and the manifest are mounted into the base image, so the check serves the build of
+    `seo_sites.py` and not the image. The files stay as built, as in the read-only image.
+    """
+    command = [
+        CONTAINER, "run", "--rm", "--detach", "--name", name, "--read-only", "--cap-drop=ALL",
+        "--publish", f"127.0.0.1:{site.port}:3000",
+        "--volume", f"{SITES_DIR / site.name}:/public:ro",
+        "--volume", f"{ROOT / 'build' / site.name / 'static-server.yaml'}:/static-server.yaml:ro",
+    ]  # fmt: skip
+    for key, value in env.items():
+        command += ["--env", f"{key}={value}"]
+    return [*command, image]
 
 
 def wait_for(url: str) -> bool:
@@ -197,26 +225,23 @@ def wait_for(url: str) -> bool:
 
 @contextmanager
 def running(layout: str, api_url: str) -> Iterator[dict[str, Site]]:
-    """Starts the three file servers of a layout and stops them at the end."""
+    """Starts the three servers of a layout and stops them at the end."""
     # With one host, the three servers sit behind one origin, the way an Ingress or a Gateway puts
     # them. With hosts of their own, each is its own origin.
     front = free_port() if layout == "paths" else 0
     sites = {
-        name: Site(
-            name, free_port(), free_port(), base, f"http://localhost:{front}" if front else ""
-        )
+        name: Site(name, free_port(), base, f"http://localhost:{front}" if front else "")
         for name, base in LAYOUTS[layout].items()
     }
-    processes: list[subprocess.Popen[bytes]] = []
+    image = base_image()
+    names: list[str] = []
     front_server: ThreadingHTTPServer | None = None
     try:
         for site in sites.values():
-            env = {**os.environ, **server_environment(site, sites, api_url)}
-            processes.append(
-                subprocess.Popen(  # noqa: S603
-                    [str(BINARY), "serve"], env=env, stdout=subprocess.DEVNULL
-                )
-            )
+            name = f"windkraft-seo-{os.getpid()}-{layout}-{site.name}"
+            names.append(name)
+            command = container_command(site, server_environment(site, sites, api_url), name, image)
+            subprocess.run(command, check=True, stdout=subprocess.DEVNULL)  # noqa: S603
         if front:
             routes = {site.base: site.port for site in sites.values()}
             front_server = ThreadingHTTPServer(("127.0.0.1", front), gateway(routes))
@@ -229,13 +254,13 @@ def running(layout: str, api_url: str) -> Iterator[dict[str, Site]]:
     finally:
         if front_server is not None:
             front_server.shutdown()
-        for process in processes:
-            process.terminate()
-        for process in processes:
-            with suppress(subprocess.TimeoutExpired):
-                process.wait(timeout=15)
-            if process.poll() is None:
-                process.kill()
+        if names:
+            subprocess.run(  # noqa: S603
+                [CONTAINER, "rm", "--force", "--time", "2", *names],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
 
 
 def browser_command(name: str, url: str) -> list[str]:
@@ -345,7 +370,7 @@ def robots_problems(
     problems = [
         f"{where}: robots.txt has {line!r}" for line in robots.splitlines() if "Disallow" in line
     ]
-    problems += [f"{where}: robots.txt has a placeholder" for _ in [0] if "__wk_" in robots]
+    problems += [f"{where}: robots.txt has a placeholder" for _ in [0] if "__ss_" in robots]
     if site.name == "landing":
         docs = f"{docs_url}/sitemap_index.xml"
         named = [address for address in sitemaps if address.endswith("/sitemap_index.xml")]
@@ -382,18 +407,10 @@ def run_layout(layout: str) -> list[str]:
     return failed
 
 
-def build_server() -> int:
-    BINARY.parent.mkdir(parents=True, exist_ok=True)
-    command = ["go", "build", "-o", str(BINARY), "./cmd/static"]
-    return subprocess.run(command, check=False, cwd=ROOT).returncode  # noqa: S603
-
-
 def main(argv: list[str]) -> int:
     if not Path(SITES_DIR / "landing").exists():
         print("seo_browser: run `python scripts/seo_sites.py build` first", file=sys.stderr)
         return 2
-    if build_server() != 0:
-        return 1
     failed: list[str] = []
     for layout in LAYOUTS:
         failed += run_layout(layout)

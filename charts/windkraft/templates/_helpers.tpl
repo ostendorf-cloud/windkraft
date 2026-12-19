@@ -100,11 +100,45 @@ annotations:
 {{- include "windkraft.componentUrl" .Values.app -}}
 {{- end }}
 
-{{/* The environment variable with the public address of a component, which the file server needs. Argument: the block of values. Nothing without a host. */}}
+{{/* The public URL of the API for a site that calls it from the browser: the value, else the public URL of the API, else empty. Never fails. Argument: the value of the component. */}}
+{{- define "windkraft.siteApiUrl" -}}
+{{- if .value -}}
+{{- .value -}}
+{{- else if .root.Values.api.publicUrl -}}
+{{- .root.Values.api.publicUrl -}}
+{{- else -}}
+{{- include "windkraft.componentUrl" .root.Values.api -}}
+{{- end -}}
+{{- end }}
+
+{{/* The environment variable with the public address of a component, which static-server needs. Argument: the block of values. Nothing without a host. */}}
 {{- define "windkraft.publicUrlEnv" -}}
 {{- with include "windkraft.componentUrl" . }}
-- name: WINDKRAFT_APP_PUBLIC_URL
+- name: STATIC_SERVER_PUBLIC_URL
   value: {{ . | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+The listen addresses of static-server. The metrics endpoint binds all addresses of the pod, because its Service
+reaches it through the pod address. It has its own Service and the chart never puts it on the HTTP Service.
+*/}}
+{{- define "windkraft.staticListenEnv" -}}
+- name: STATIC_SERVER_LISTEN_ADDR
+  value: ":3000"
+- name: STATIC_SERVER_METRICS_LISTEN_ADDR
+  value: "0.0.0.0:9091"
+{{- end }}
+
+{{/*
+Fails when extraEnv of a site still uses a name of the old file server (`WINDKRAFT_APP_*`). static-server ignores
+the name, so the setting would be lost without a message. Argument: the list.
+*/}}
+{{- define "windkraft.checkSiteExtraEnv" -}}
+{{- range . }}
+{{- if hasPrefix "WINDKRAFT_APP_" .name }}
+{{- fail (printf "extraEnv: %s is a name of the old file server. static-server reads STATIC_SERVER_* (see the page \"Install with Helm\")" .name) }}
+{{- end }}
 {{- end }}
 {{- end }}
 
@@ -126,6 +160,15 @@ annotations:
 {{- end -}}
 {{- end }}
 
+{{/* The image of the test pod for the sites: repository, tag and digest. Argument: the value `testImage`. */}}
+{{- define "windkraft.testImage" -}}
+{{- if .digest -}}
+{{- printf "%s:%s@%s" .repository .tag .digest -}}
+{{- else -}}
+{{- printf "%s:%s" .repository .tag -}}
+{{- end -}}
+{{- end }}
+
 {{/* Seconds a pod gets to stop: the drain delay, the 25 seconds of the server and a margin. */}}
 {{- define "windkraft.terminationGracePeriod" -}}
 {{- add (int .Values.api.shutdownDrainSeconds) 30 -}}
@@ -139,16 +182,16 @@ annotations:
 {{- end }}
 
 {{/*
-The links to the imprint and the privacy policy for the file server of the app, the documentation and the
+The links to the imprint and the privacy policy for static-server of the app, the documentation and the
 landing page. A value that is empty gives no variable, so the page shows no link.
 */}}
 {{- define "windkraft.legalEnv" -}}
 {{- with .Values.legal.imprintUrl }}
-- name: WINDKRAFT_APP_IMPRINT_URL
+- name: STATIC_SERVER_VAR_IMPRINT_URL
   value: {{ . | quote }}
 {{- end }}
 {{- with .Values.legal.privacyUrl }}
-- name: WINDKRAFT_APP_PRIVACY_URL
+- name: STATIC_SERVER_VAR_PRIVACY_URL
   value: {{ . | quote }}
 {{- end }}
 {{- end }}
