@@ -42,5 +42,16 @@ export function useFormat() {
     )
   }
 
-  return { dateTime, relative, number, bytes }
+  /** An amount in US dollars. A small amount gets more digits, so it does not show as zero. */
+  function cost(usd: number): string {
+    const digits = usd > 0 && usd < 0.01 ? 4 : 2
+    return new Intl.NumberFormat(locale.value, {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(usd)
+  }
+
+  return { dateTime, relative, number, bytes, cost }
 }
