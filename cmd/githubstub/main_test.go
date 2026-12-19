@@ -4,6 +4,19 @@ package main
 
 import "testing"
 
+func TestVersionNeedsNoConfiguration(t *testing.T) {
+	t.Parallel()
+
+	for _, arg := range []string{"version", "--version"} {
+		if got := run([]string{arg}); got != 0 {
+			t.Errorf("run(%s) = %d, want 0", arg, got)
+		}
+	}
+	if got := versionLine(); got != "githubstub dev (unknown)" {
+		t.Errorf("versionLine() = %q", got)
+	}
+}
+
 func TestCheckRedirectURI(t *testing.T) {
 	t.Parallel()
 

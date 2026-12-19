@@ -56,8 +56,12 @@ def smoke(run: Run, binary: str, base: Mapping[str, str], windows: bool) -> list
     env = clean_environment(base)
     problems: list[str] = []
 
+    want = f"windkraft-runner {VERSION} (unknown)\n"
     code, output = run([binary, "--version"], env)
-    expect(problems, "--version", code == 0 and VERSION in output, output)
+    expect(problems, "--version", code == 0 and output == want, output)
+
+    code, output = run([binary, "version"], env)
+    expect(problems, "version", code == 0 and output == want, output)
 
     code, output = run([binary, "--help"], env)
     expect(

@@ -23,7 +23,16 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/githubstub"
 )
 
-const usage = "usage: githubstub <serve|healthcheck>"
+const usage = "usage: githubstub <serve|healthcheck|version|--version>"
+
+// Set by the linker: -X main.version=... -X main.revision=...
+var (
+	version  = "dev"
+	revision = "unknown"
+)
+
+// versionLine is what `version` and `--version` print.
+func versionLine() string { return fmt.Sprintf("githubstub %s (%s)", version, revision) }
 
 func main() {
 	os.Exit(run(os.Args[1:]))
@@ -37,9 +46,13 @@ func env(name, fallback string) string {
 }
 
 func run(args []string) int {
-	if len(args) != 1 || (args[0] != "serve" && args[0] != "healthcheck") {
+	if len(args) != 1 || (args[0] != "serve" && args[0] != "healthcheck" && args[0] != "version" && args[0] != "--version") {
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
+	}
+	if args[0] == "version" || args[0] == "--version" {
+		fmt.Println(versionLine())
+		return 0
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()

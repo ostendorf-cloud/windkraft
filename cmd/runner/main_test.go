@@ -26,6 +26,16 @@ func run(t *testing.T, env map[string]string, args ...string) (code int, stdout,
 	return code, out.String(), errOut.String()
 }
 
+func TestVersionFlagAndCommandPrintTheSameLine(t *testing.T) {
+	const want = "windkraft-runner dev (unknown)\n"
+	for _, arg := range []string{"--version", "version"} {
+		code, stdout, stderr := run(t, nil, arg)
+		if code != 0 || stdout != want || stderr != "" {
+			t.Errorf("%s: code %d, stdout %q, stderr %q, want %q", arg, code, stdout, stderr, want)
+		}
+	}
+}
+
 func TestTokenIsNotAFlag(t *testing.T) {
 	code, _, stderr := run(t, nil, "run", "--token", "secret-value")
 	if code != 2 || !strings.Contains(stderr, "unknown flag") {

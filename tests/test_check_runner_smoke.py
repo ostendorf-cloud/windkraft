@@ -23,12 +23,10 @@ class FakeBinary:
     def __call__(self, command: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
         self.environments.append(env)
         args = list(command[1:])
-        if args == ["--version"]:
-            return (
-                (0, "runner version " + smoke.VERSION + " (unknown)")
-                if self.broken != "version"
-                else (0, "")
-            )
+        if args in (["--version"], ["version"]):
+            if self.broken == "version" and args == ["version"]:
+                return 0, "windkraft-runner " + smoke.VERSION + "\n"
+            return 0, "windkraft-runner " + smoke.VERSION + " (unknown)\n"
         if args == ["--help"]:
             return 0, "Commands: run check\n --server"
         if env.get("WINDKRAFT_RUNNER_SERVER") and self.windows:
@@ -49,7 +47,7 @@ class SmokeTest(unittest.TestCase):
     def test_a_wrong_version_is_reported(self) -> None:
         problems = smoke.smoke(FakeBinary(broken="version"), "runner", {}, False)
         self.assertEqual(len(problems), 1)
-        self.assertIn("--version", problems[0])
+        self.assertTrue(problems[0].startswith("version:"))
 
     def test_the_settings_of_the_host_do_not_reach_the_runner(self) -> None:
         fake = FakeBinary()
