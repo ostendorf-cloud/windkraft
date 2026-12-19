@@ -68,9 +68,7 @@ func TestCheck(t *testing.T) {
 			name: "everything present",
 			setup: func(t *testing.T) string {
 				dir := testutil.FakeGH(t, map[string]any{}, true)
-				if err := os.Symlink(bin, filepath.Join(dir, "bin", "claude")); err != nil {
-					t.Fatal(err)
-				}
+				testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 				return os.Getenv("PATH")
 			},
 			wantCode: 0,
@@ -90,9 +88,7 @@ func TestCheck(t *testing.T) {
 			name: "gh not logged in and no identity",
 			setup: func(t *testing.T) string {
 				dir := testutil.FakeGH(t, map[string]any{"auth": []map[string]any{{"exit": 1, "stderr": "not logged in"}}}, false)
-				if err := os.Symlink(bin, filepath.Join(dir, "bin", "claude")); err != nil {
-					t.Fatal(err)
-				}
+				testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 				return os.Getenv("PATH")
 			},
 			wantCode: 1,

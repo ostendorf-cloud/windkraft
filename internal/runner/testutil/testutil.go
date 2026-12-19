@@ -53,7 +53,7 @@ func BuildTool(t *testing.T, name string) string {
 		}
 		toolDir = dir
 	}
-	out := filepath.Join(toolDir, name)
+	out := filepath.Join(toolDir, name+exeSuffix())
 	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", out, "./internal/runner/testdata/"+name) //nolint:gosec // a fixed program, the name is a constant of the tests
 	cmd.Dir = moduleRoot(t)
 	if b, err := cmd.CombinedOutput(); err != nil {
@@ -61,6 +61,29 @@ func BuildTool(t *testing.T, name string) string {
 	}
 	built[name] = out
 	return out
+}
+
+func exeSuffix() string {
+	if runtime.GOOS == "windows" {
+		return ".exe"
+	}
+	return ""
+}
+
+// InstallTool copies a built program into dir under name and returns the path. A link would
+// need rights that Windows gives only to administrators, and Windows finds a program by its
+// .exe suffix, so the copy has it there.
+func InstallTool(t *testing.T, tool, dir, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(tool) //nolint:gosec // the path comes from BuildTool
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst := filepath.Join(dir, name+exeSuffix())
+	if err := os.WriteFile(dst, data, 0o700); err != nil { //nolint:gosec // an executable test program in a test directory
+		t.Fatal(err)
+	}
+	return dst
 }
 
 func moduleRoot(t *testing.T) string {

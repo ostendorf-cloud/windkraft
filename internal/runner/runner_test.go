@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+//go:build !windows
+
+// These tests start the fake agent in a pseudo terminal, which Windows does not offer.
+
 package runner_test
 
 import (

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"syscall"
 	"unicode/utf8"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -32,7 +31,7 @@ func readResult(path string) (raw *string, valid bool, err error) {
 	if st.Size() > wire.MaxResultSize {
 		return nil, false, errors.New("the result file is larger than 1 MiB")
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0) //nolint:gosec // the path is built by workspace.SafeJoin and checked above
+	f, err := os.OpenFile(path, resultOpenFlags, 0) //nolint:gosec // the path is built by workspace.SafeJoin and checked above
 	if err != nil {
 		return nil, false, fmt.Errorf("open the result file: %w", err)
 	}

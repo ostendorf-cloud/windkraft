@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -629,7 +628,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 	out := r.monitor(run, f, adapter, cmd, exitCh, prep, send)
 	close(stopKeys) // before the terminal is closed: no key is written to a closed terminal
 
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // stragglers of the process group
+	killGroup(cmd.Process.Pid) // stragglers of the process group
 	select {
 	case <-readerDone:
 	case <-time.After(2 * time.Second):
@@ -776,13 +775,13 @@ func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *ex
 // terminate ends the agent gracefully: SIGTERM to its process group, SIGKILL after the grace period.
 func (r *Runner) terminate(cmd *exec.Cmd, exitCh <-chan struct{}) {
 	pid := cmd.Process.Pid
-	_ = syscall.Kill(-pid, syscall.SIGTERM)
+	terminateGroup(pid)
 	select {
 	case <-exitCh:
 		return
 	case <-time.After(r.o.TermGrace):
 	}
-	_ = syscall.Kill(-pid, syscall.SIGKILL)
+	killGroup(pid)
 	<-exitCh
 }
 
@@ -790,10 +789,7 @@ func (r *Runner) terminate(cmd *exec.Cmd, exitCh <-chan struct{}) {
 func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.ProcessState, out outcome, prep workspace.Prepared) {
 	fin := wire.Finished{TimedOut: out.timedOut, Stopped: out.stopped}
 	if ps != nil {
-		code := ps.ExitCode()
-		if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			code = 128 + int(ws.Signal())
-		}
+		code := exitCode(ps)
 		fin.ExitCode = &code
 	}
 

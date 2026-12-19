@@ -102,7 +102,7 @@ func main() {
 			os.Exit(5)
 		}
 	case "fifo_result":
-		if err := syscall.Mkfifo(resultPath, 0o600); err != nil {
+		if err := makeFifo(resultPath); err != nil {
 			fmt.Println("cannot make a fifo:", err)
 			os.Exit(5)
 		}

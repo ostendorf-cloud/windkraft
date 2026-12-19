@@ -132,6 +132,9 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return a.fail(err)
 	}
+	if err := runner.PlatformProblem(); err != nil {
+		return a.fail(err)
+	}
 	ws, err := workspace.New(cfg.WorkDir)
 	if err != nil {
 		return a.fail(err)

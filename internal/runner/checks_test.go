@@ -5,6 +5,7 @@ package runner_test
 import (
 	"encoding/json"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -225,6 +226,9 @@ func TestCheckRefusedByPolicyOrTaskRepository(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 
+	if runtime.GOOS == "windows" {
+		t.Skip("the rest starts an agent, which needs a pseudo terminal")
+	}
 	// The task ran on example/shop: a check for example/other is refused.
 	start := newStart("mode=noresult\n")
 	g.srv.send(start)
