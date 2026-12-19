@@ -7,8 +7,8 @@ import { test } from 'node:test'
 // The comparison page exists in every language. The marks, the sources and the date of the check
 // must be the same in all of them, so a translation cannot drift from the English page.
 const pages = {
-  en: '../../../docs/01.getting-started/4.comparison.md',
-  de: '../../../docs/de/01.getting-started/4.comparison.md',
+  en: '../../../docs/01.getting-started/5.comparison.md',
+  de: '../../../docs/de/01.getting-started/5.comparison.md',
 }
 
 function read(file: string): string {
