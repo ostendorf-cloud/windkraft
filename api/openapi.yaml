@@ -258,7 +258,7 @@ paths:
   /me/tokens:
     get:
       tags: [auth]
-      operationId: listApiTokens
+      operationId: listAPITokens
       summary: List the API tokens of the signed-in user
       description: |
         Returns the personal API tokens of the user, newest first. A token is
@@ -276,7 +276,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [auth]
-      operationId: createApiToken
+      operationId: createAPIToken
       summary: Create an API token
       description: |
         Creates a personal API token. The token has the rights of the user. It
@@ -304,7 +304,7 @@ paths:
       - { $ref: "#/components/parameters/ApiTokenId" }
     delete:
       tags: [auth]
-      operationId: deleteApiToken
+      operationId: deleteAPIToken
       summary: Revoke an API token
       description: |
         Deletes the token. It stops working at once. Only a session may call

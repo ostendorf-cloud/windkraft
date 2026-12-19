@@ -83,7 +83,7 @@ func (s *Service) CreateAPIToken(ctx context.Context, user User, name string, ex
 		return "", APIToken{}, fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	// The lock on the user serialises the count and the insert, so two
+	// The lock on the user serializes the count and the insert, so two
 	// requests at once cannot pass the limit.
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, user.ID); err != nil {
 		return "", APIToken{}, fmt.Errorf("lock the user: %w", err)

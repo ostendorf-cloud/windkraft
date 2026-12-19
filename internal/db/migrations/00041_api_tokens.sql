@@ -12,7 +12,8 @@ CREATE TABLE api_tokens (
     token_hash bytea NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
     expires_at timestamptz,
     last_used_at timestamptz,
-    created_at timestamptz NOT NULL
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL
 );
 
 CREATE INDEX api_tokens_user_id_idx ON api_tokens (user_id);

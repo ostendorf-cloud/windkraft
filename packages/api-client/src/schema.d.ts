@@ -100,7 +100,7 @@ export interface paths {
          *     session may call it: a call with a token is answered with
          *     `session_required`.
          */
-        get: operations["listApiTokens"];
+        get: operations["listAPITokens"];
         put?: never;
         /**
          * Create an API token
@@ -111,7 +111,7 @@ export interface paths {
          *     `token_limit_reached`. Only a session may call it: a call with a token
          *     is answered with `session_required`.
          */
-        post: operations["createApiToken"];
+        post: operations["createAPIToken"];
         delete?: never;
         options?: never;
         head?: never;
@@ -135,7 +135,7 @@ export interface paths {
          * @description Deletes the token. It stops working at once. Only a session may call
          *     it: a call with a token is answered with `session_required`.
          */
-        delete: operations["deleteApiToken"];
+        delete: operations["deleteAPIToken"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2073,7 +2073,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listApiTokens: {
+    listAPITokens: {
         parameters: {
             query?: never;
             header?: never;
@@ -2094,7 +2094,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    createApiToken: {
+    createAPIToken: {
         parameters: {
             query?: never;
             header?: never;
@@ -2119,7 +2119,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    deleteApiToken: {
+    deleteAPIToken: {
         parameters: {
             query?: never;
             header?: never;

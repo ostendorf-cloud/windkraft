@@ -29,8 +29,8 @@ func apiTokenToAPI(t auth.APIToken) gen.ApiToken {
 	return gen.ApiToken{Id: t.ID, Name: t.Name, ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, CreatedAt: t.CreatedAt}
 }
 
-// ListApiTokens lists the API tokens of the signed-in user.
-func (s Server) ListApiTokens(ctx context.Context, _ gen.ListApiTokensRequestObject) (gen.ListApiTokensResponseObject, error) {
+// ListAPITokens lists the API tokens of the signed-in user.
+func (s Server) ListAPITokens(ctx context.Context, _ gen.ListAPITokensRequestObject) (gen.ListAPITokensResponseObject, error) {
 	if s.Auth == nil {
 		return nil, ErrNotImplemented
 	}
@@ -46,11 +46,11 @@ func (s Server) ListApiTokens(ctx context.Context, _ gen.ListApiTokensRequestObj
 	for _, t := range tokens {
 		items = append(items, apiTokenToAPI(t))
 	}
-	return gen.ListApiTokens200JSONResponse{Items: items}, nil
+	return gen.ListAPITokens200JSONResponse{Items: items}, nil
 }
 
-// CreateApiToken makes an API token for the signed-in user.
-func (s Server) CreateApiToken(ctx context.Context, req gen.CreateApiTokenRequestObject) (gen.CreateApiTokenResponseObject, error) {
+// CreateAPIToken makes an API token for the signed-in user.
+func (s Server) CreateAPIToken(ctx context.Context, req gen.CreateAPITokenRequestObject) (gen.CreateAPITokenResponseObject, error) {
 	if s.Auth == nil {
 		return nil, ErrNotImplemented
 	}
@@ -74,11 +74,11 @@ func (s Server) CreateApiToken(ctx context.Context, req gen.CreateApiTokenReques
 	case err != nil:
 		return nil, ErrInternal.WithCause(err)
 	}
-	return gen.CreateApiToken201JSONResponse{ApiToken: apiTokenToAPI(row), Token: tok}, nil
+	return gen.CreateAPIToken201JSONResponse{ApiToken: apiTokenToAPI(row), Token: tok}, nil
 }
 
-// DeleteApiToken revokes an API token of the signed-in user.
-func (s Server) DeleteApiToken(ctx context.Context, req gen.DeleteApiTokenRequestObject) (gen.DeleteApiTokenResponseObject, error) {
+// DeleteAPIToken revokes an API token of the signed-in user.
+func (s Server) DeleteAPIToken(ctx context.Context, req gen.DeleteAPITokenRequestObject) (gen.DeleteAPITokenResponseObject, error) {
 	if s.Auth == nil {
 		return nil, ErrNotImplemented
 	}
@@ -92,5 +92,5 @@ func (s Server) DeleteApiToken(ctx context.Context, req gen.DeleteApiTokenReques
 	case err != nil:
 		return nil, ErrInternal.WithCause(err)
 	}
-	return gen.DeleteApiToken204Response{}, nil
+	return gen.DeleteAPIToken204Response{}, nil
 }

@@ -83,8 +83,8 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (GetA
 
 const insertAPIToken = `-- name: InsertAPIToken :one
 
-INSERT INTO api_tokens (id, user_id, name, token_hash, expires_at, created_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO api_tokens (id, user_id, name, token_hash, expires_at, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $6)
 RETURNING id, user_id, name, expires_at, last_used_at, created_at
 `
 
@@ -172,7 +172,7 @@ func (q *Queries) ListAPITokens(ctx context.Context, userID uuid.UUID) ([]ListAP
 }
 
 const touchAPIToken = `-- name: TouchAPIToken :exec
-UPDATE api_tokens SET last_used_at = $1
+UPDATE api_tokens SET last_used_at = $1, updated_at = $1
 WHERE id = $2 AND (last_used_at IS NULL OR last_used_at < $1)
 `
 

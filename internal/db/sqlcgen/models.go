@@ -29,6 +29,7 @@ type ApiToken struct {
 	ExpiresAt  *time.Time
 	LastUsedAt *time.Time
 	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type Check struct {

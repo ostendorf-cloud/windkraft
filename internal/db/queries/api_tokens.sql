@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: InsertAPIToken :one
-INSERT INTO api_tokens (id, user_id, name, token_hash, expires_at, created_at)
-VALUES (@id, @user_id, @name, @token_hash, @expires_at, @created_at)
+INSERT INTO api_tokens (id, user_id, name, token_hash, expires_at, created_at, updated_at)
+VALUES (@id, @user_id, @name, @token_hash, @expires_at, @created_at, @created_at)
 RETURNING id, user_id, name, expires_at, last_used_at, created_at;
 
 -- name: ListAPITokens :many
@@ -24,7 +24,7 @@ JOIN users u ON u.id = t.user_id
 WHERE t.token_hash = @token_hash;
 
 -- name: TouchAPIToken :exec
-UPDATE api_tokens SET last_used_at = @now
+UPDATE api_tokens SET last_used_at = @now, updated_at = @now
 WHERE id = @id AND (last_used_at IS NULL OR last_used_at < @now);
 
 -- name: DeleteAPIToken :execrows

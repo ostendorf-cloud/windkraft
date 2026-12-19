@@ -53,7 +53,7 @@ func usagef(format string, args ...any) error { return usageError{fmt.Errorf(for
 
 func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer, lookup cli.Lookup) int {
 	a := &app{stdin: stdin, stdout: stdout, stderr: stderr, lookup: lookup}
-	root := a.command()
+	root := a.command() //nolint:contextcheck // The commands take the context of cobra, which ExecuteContext sets.
 	root.SetArgs(args)
 	root.SetOut(stdout)
 	root.SetErr(stderr)

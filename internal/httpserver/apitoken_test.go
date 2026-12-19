@@ -77,9 +77,9 @@ func decodeReply[T any](t *testing.T, r *reply, status int) T {
 }
 
 // newTokenEnv signs octocat in and returns the environment with the session cookie.
-func newTokenEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) (*signInEnv, *http.Cookie) {
+func newTokenEnv(t *testing.T, pool *pgxpool.Pool) (*signInEnv, *http.Cookie) {
 	t.Helper()
-	e := newSignInEnv(t, pool, o)
+	e := newSignInEnv(t, pool, envOptions{})
 	b := e.newBrowser()
 	e.signIn(b, "")
 	cookie := b.sessionCookie()
@@ -113,7 +113,7 @@ func TestAPITokens(t *testing.T) {
 
 	// The subtests share one database and run one after the other.
 	t.Run("create, use, list and revoke", func(t *testing.T) {
-		e, cookie := newTokenEnv(t, pool, envOptions{})
+		e, cookie := newTokenEnv(t, pool)
 
 		created := decodeReply[gen.ApiTokenCreated](t, e.createToken(cookie, " claude ", 30), http.StatusCreated)
 		if !token.Shape(created.Token, token.PersonalPrefix) {
@@ -160,7 +160,7 @@ func TestAPITokens(t *testing.T) {
 	})
 
 	t.Run("a token does not manage tokens", func(t *testing.T) {
-		e, cookie := newTokenEnv(t, pool, envOptions{})
+		e, cookie := newTokenEnv(t, pool)
 		created := decodeReply[gen.ApiTokenCreated](t, e.createToken(cookie, "claude", nil), http.StatusCreated)
 		if created.ApiToken.ExpiresAt != nil {
 			t.Errorf("a token without a lifetime expires at %v", created.ApiToken.ExpiresAt)
@@ -186,7 +186,7 @@ func TestAPITokens(t *testing.T) {
 	})
 
 	t.Run("bad credentials", func(t *testing.T) {
-		e, cookie := newTokenEnv(t, pool, envOptions{})
+		e, cookie := newTokenEnv(t, pool)
 		created := decodeReply[gen.ApiTokenCreated](t, e.createToken(cookie, "claude", 90), http.StatusCreated)
 		runnerToken, _, err := token.Generate()
 		if err != nil {
@@ -236,13 +236,14 @@ func TestAPITokens(t *testing.T) {
 			t.Errorf("the session = %d", r.StatusCode)
 		}
 		// The token is not a cookie.
+		//nolint:gosec // A test cookie that is only sent.
 		if r := e.call(&http.Cookie{Name: "__Host-session", Value: created.Token}, "", http.MethodGet, "/v1/me", nil); r.StatusCode != http.StatusUnauthorized {
 			t.Errorf("a token in the cookie = %d", r.StatusCode)
 		}
 	})
 
 	t.Run("the request is validated", func(t *testing.T) {
-		e, cookie := newTokenEnv(t, pool, envOptions{})
+		e, cookie := newTokenEnv(t, pool)
 		for name, tt := range map[string]struct {
 			name string
 			days any
@@ -275,7 +276,7 @@ func TestAPITokens(t *testing.T) {
 	})
 
 	t.Run("the limit", func(t *testing.T) {
-		e, cookie := newTokenEnv(t, pool, envOptions{})
+		e, cookie := newTokenEnv(t, pool)
 		for i := range auth.MaxAPITokens {
 			if r := e.createToken(cookie, "token "+strconv.Itoa(i), nil); r.StatusCode != http.StatusCreated {
 				t.Fatalf("token %d = %d: %s", i, r.StatusCode, r.Body)
@@ -300,7 +301,7 @@ func TestAPITokens(t *testing.T) {
 	})
 
 	t.Run("the limit holds for requests at once", func(t *testing.T) {
-		e, _ := newTokenEnv(t, pool, envOptions{})
+		e, _ := newTokenEnv(t, pool)
 		user, err := e.svcUser()
 		if err != nil {
 			t.Fatal(err)
@@ -329,7 +330,7 @@ func TestAPITokens(t *testing.T) {
 	})
 
 	t.Run("a person manages their own tokens only", func(t *testing.T) {
-		e, cookie := newTokenEnv(t, pool, envOptions{})
+		e, cookie := newTokenEnv(t, pool)
 		created := decodeReply[gen.ApiTokenCreated](t, e.createToken(cookie, "mine", nil), http.StatusCreated)
 		other := uuid.New()
 		if _, err := pool.Exec(t.Context(), `INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at)
@@ -359,7 +360,7 @@ func TestAuthenticateToken(t *testing.T) {
 	pool := openPool(t)
 
 	t.Run("expiry, owner and last use", func(t *testing.T) {
-		e, _ := newTokenEnv(t, pool, envOptions{})
+		e, _ := newTokenEnv(t, pool)
 		ctx := t.Context()
 		user, err := e.svcUser()
 		if err != nil {
@@ -453,7 +454,7 @@ func TestAuthenticateToken(t *testing.T) {
 	})
 
 	t.Run("a failed update of the last use does not refuse the token", func(t *testing.T) {
-		e, _ := newTokenEnv(t, pool, envOptions{})
+		e, _ := newTokenEnv(t, pool)
 		user, err := e.svcUser()
 		if err != nil {
 			t.Fatal(err)

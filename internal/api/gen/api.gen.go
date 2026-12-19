@@ -2106,8 +2106,8 @@ type CreateAgentProfileJSONRequestBody = AgentProfileWrite
 // ReplaceAgentProfileJSONRequestBody defines body for ReplaceAgentProfile for application/json ContentType.
 type ReplaceAgentProfileJSONRequestBody = AgentProfileWrite
 
-// CreateApiTokenJSONRequestBody defines body for CreateApiToken for application/json ContentType.
-type CreateApiTokenJSONRequestBody = ApiTokenCreate
+// CreateAPITokenJSONRequestBody defines body for CreateAPIToken for application/json ContentType.
+type CreateAPITokenJSONRequestBody = ApiTokenCreate
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectCreate
@@ -2183,15 +2183,15 @@ type ServerInterface interface {
 	// GetMe The signed-in user
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
-	// ListApiTokens List the API tokens of the signed-in user
+	// ListAPITokens List the API tokens of the signed-in user
 	// (GET /me/tokens)
-	ListApiTokens(w http.ResponseWriter, r *http.Request)
-	// CreateApiToken Create an API token
+	ListAPITokens(w http.ResponseWriter, r *http.Request)
+	// CreateAPIToken Create an API token
 	// (POST /me/tokens)
-	CreateApiToken(w http.ResponseWriter, r *http.Request)
-	// DeleteApiToken Revoke an API token
+	CreateAPIToken(w http.ResponseWriter, r *http.Request)
+	// DeleteAPIToken Revoke an API token
 	// (DELETE /me/tokens/{token_id})
-	DeleteApiToken(w http.ResponseWriter, r *http.Request, tokenId ApiTokenId)
+	DeleteAPIToken(w http.ResponseWriter, r *http.Request, tokenId ApiTokenId)
 	// ListProjects List projects
 	// (GET /projects)
 	ListProjects(w http.ResponseWriter, r *http.Request, params ListProjectsParams)
@@ -2601,11 +2601,11 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 	handler.ServeHTTP(w, r)
 }
 
-// ListApiTokens operation middleware
-func (siw *ServerInterfaceWrapper) ListApiTokens(w http.ResponseWriter, r *http.Request) {
+// ListAPITokens operation middleware
+func (siw *ServerInterfaceWrapper) ListAPITokens(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListApiTokens(w, r)
+		siw.Handler.ListAPITokens(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2615,11 +2615,11 @@ func (siw *ServerInterfaceWrapper) ListApiTokens(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
-// CreateApiToken operation middleware
-func (siw *ServerInterfaceWrapper) CreateApiToken(w http.ResponseWriter, r *http.Request) {
+// CreateAPIToken operation middleware
+func (siw *ServerInterfaceWrapper) CreateAPIToken(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateApiToken(w, r)
+		siw.Handler.CreateAPIToken(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2629,8 +2629,8 @@ func (siw *ServerInterfaceWrapper) CreateApiToken(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
-// DeleteApiToken operation middleware
-func (siw *ServerInterfaceWrapper) DeleteApiToken(w http.ResponseWriter, r *http.Request) {
+// DeleteAPIToken operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAPIToken(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -2645,7 +2645,7 @@ func (siw *ServerInterfaceWrapper) DeleteApiToken(w http.ResponseWriter, r *http
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteApiToken(w, r, tokenId)
+		siw.Handler.DeleteAPIToken(w, r, tokenId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3936,9 +3936,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auth/github/callback", wrapper.FinishGithubLogin)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/logout", wrapper.Logout)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/tokens", wrapper.ListApiTokens)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/tokens", wrapper.CreateApiToken)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/tokens/{token_id}", wrapper.DeleteApiToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/tokens", wrapper.ListAPITokens)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/tokens", wrapper.CreateAPIToken)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/tokens/{token_id}", wrapper.DeleteAPIToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects", wrapper.ListProjects)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/projects", wrapper.CreateProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/projects/{project_id}", wrapper.GetProject)
@@ -4350,16 +4350,16 @@ func (response GetMedefaultApplicationProblemPlusJSONResponse) VisitGetMeRespons
 	return err
 }
 
-type ListApiTokensRequestObject struct {
+type ListAPITokensRequestObject struct {
 }
 
-type ListApiTokensResponseObject interface {
-	VisitListApiTokensResponse(w http.ResponseWriter) error
+type ListAPITokensResponseObject interface {
+	VisitListAPITokensResponse(w http.ResponseWriter) error
 }
 
-type ListApiTokens200JSONResponse ApiTokenList
+type ListAPITokens200JSONResponse ApiTokenList
 
-func (response ListApiTokens200JSONResponse) VisitListApiTokensResponse(w http.ResponseWriter) error {
+func (response ListAPITokens200JSONResponse) VisitListAPITokensResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -4371,12 +4371,12 @@ func (response ListApiTokens200JSONResponse) VisitListApiTokensResponse(w http.R
 	return err
 }
 
-type ListApiTokensdefaultApplicationProblemPlusJSONResponse struct {
+type ListAPITokensdefaultApplicationProblemPlusJSONResponse struct {
 	Body       Problem
 	StatusCode int
 }
 
-func (response ListApiTokensdefaultApplicationProblemPlusJSONResponse) VisitListApiTokensResponse(w http.ResponseWriter) error {
+func (response ListAPITokensdefaultApplicationProblemPlusJSONResponse) VisitListAPITokensResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -4388,17 +4388,17 @@ func (response ListApiTokensdefaultApplicationProblemPlusJSONResponse) VisitList
 	return err
 }
 
-type CreateApiTokenRequestObject struct {
-	Body *CreateApiTokenJSONRequestBody
+type CreateAPITokenRequestObject struct {
+	Body *CreateAPITokenJSONRequestBody
 }
 
-type CreateApiTokenResponseObject interface {
-	VisitCreateApiTokenResponse(w http.ResponseWriter) error
+type CreateAPITokenResponseObject interface {
+	VisitCreateAPITokenResponse(w http.ResponseWriter) error
 }
 
-type CreateApiToken201JSONResponse ApiTokenCreated
+type CreateAPIToken201JSONResponse ApiTokenCreated
 
-func (response CreateApiToken201JSONResponse) VisitCreateApiTokenResponse(w http.ResponseWriter) error {
+func (response CreateAPIToken201JSONResponse) VisitCreateAPITokenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -4410,12 +4410,12 @@ func (response CreateApiToken201JSONResponse) VisitCreateApiTokenResponse(w http
 	return err
 }
 
-type CreateApiTokendefaultApplicationProblemPlusJSONResponse struct {
+type CreateAPITokendefaultApplicationProblemPlusJSONResponse struct {
 	Body       Problem
 	StatusCode int
 }
 
-func (response CreateApiTokendefaultApplicationProblemPlusJSONResponse) VisitCreateApiTokenResponse(w http.ResponseWriter) error {
+func (response CreateAPITokendefaultApplicationProblemPlusJSONResponse) VisitCreateAPITokenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -4427,28 +4427,28 @@ func (response CreateApiTokendefaultApplicationProblemPlusJSONResponse) VisitCre
 	return err
 }
 
-type DeleteApiTokenRequestObject struct {
+type DeleteAPITokenRequestObject struct {
 	TokenId ApiTokenId `json:"token_id"`
 }
 
-type DeleteApiTokenResponseObject interface {
-	VisitDeleteApiTokenResponse(w http.ResponseWriter) error
+type DeleteAPITokenResponseObject interface {
+	VisitDeleteAPITokenResponse(w http.ResponseWriter) error
 }
 
-type DeleteApiToken204Response struct {
+type DeleteAPIToken204Response struct {
 }
 
-func (response DeleteApiToken204Response) VisitDeleteApiTokenResponse(w http.ResponseWriter) error {
+func (response DeleteAPIToken204Response) VisitDeleteAPITokenResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
 	return nil
 }
 
-type DeleteApiTokendefaultApplicationProblemPlusJSONResponse struct {
+type DeleteAPITokendefaultApplicationProblemPlusJSONResponse struct {
 	Body       Problem
 	StatusCode int
 }
 
-func (response DeleteApiTokendefaultApplicationProblemPlusJSONResponse) VisitDeleteApiTokenResponse(w http.ResponseWriter) error {
+func (response DeleteAPITokendefaultApplicationProblemPlusJSONResponse) VisitDeleteAPITokenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -6076,15 +6076,15 @@ type StrictServerInterface interface {
 	// GetMe The signed-in user
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
-	// ListApiTokens List the API tokens of the signed-in user
+	// ListAPITokens List the API tokens of the signed-in user
 	// (GET /me/tokens)
-	ListApiTokens(ctx context.Context, request ListApiTokensRequestObject) (ListApiTokensResponseObject, error)
-	// CreateApiToken Create an API token
+	ListAPITokens(ctx context.Context, request ListAPITokensRequestObject) (ListAPITokensResponseObject, error)
+	// CreateAPIToken Create an API token
 	// (POST /me/tokens)
-	CreateApiToken(ctx context.Context, request CreateApiTokenRequestObject) (CreateApiTokenResponseObject, error)
-	// DeleteApiToken Revoke an API token
+	CreateAPIToken(ctx context.Context, request CreateAPITokenRequestObject) (CreateAPITokenResponseObject, error)
+	// DeleteAPIToken Revoke an API token
 	// (DELETE /me/tokens/{token_id})
-	DeleteApiToken(ctx context.Context, request DeleteApiTokenRequestObject) (DeleteApiTokenResponseObject, error)
+	DeleteAPIToken(ctx context.Context, request DeleteAPITokenRequestObject) (DeleteAPITokenResponseObject, error)
 	// ListProjects List projects
 	// (GET /projects)
 	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
@@ -6491,23 +6491,23 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ListApiTokens operation middleware
-func (sh *strictHandler) ListApiTokens(w http.ResponseWriter, r *http.Request) {
-	var request ListApiTokensRequestObject
+// ListAPITokens operation middleware
+func (sh *strictHandler) ListAPITokens(w http.ResponseWriter, r *http.Request) {
+	var request ListAPITokensRequestObject
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListApiTokens(ctx, request.(ListApiTokensRequestObject))
+		return sh.ssi.ListAPITokens(ctx, request.(ListAPITokensRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListApiTokens")
+		handler = middleware(handler, "ListAPITokens")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListApiTokensResponseObject); ok {
-		if err := validResponse.VisitListApiTokensResponse(w); err != nil {
+	} else if validResponse, ok := response.(ListAPITokensResponseObject); ok {
+		if err := validResponse.VisitListAPITokensResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6515,11 +6515,11 @@ func (sh *strictHandler) ListApiTokens(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// CreateApiToken operation middleware
-func (sh *strictHandler) CreateApiToken(w http.ResponseWriter, r *http.Request) {
-	var request CreateApiTokenRequestObject
+// CreateAPIToken operation middleware
+func (sh *strictHandler) CreateAPIToken(w http.ResponseWriter, r *http.Request) {
+	var request CreateAPITokenRequestObject
 
-	var body CreateApiTokenJSONRequestBody
+	var body CreateAPITokenJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
 		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
 		return
@@ -6527,18 +6527,18 @@ func (sh *strictHandler) CreateApiToken(w http.ResponseWriter, r *http.Request) 
 	request.Body = &body
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CreateApiToken(ctx, request.(CreateApiTokenRequestObject))
+		return sh.ssi.CreateAPIToken(ctx, request.(CreateAPITokenRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateApiToken")
+		handler = middleware(handler, "CreateAPIToken")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateApiTokenResponseObject); ok {
-		if err := validResponse.VisitCreateApiTokenResponse(w); err != nil {
+	} else if validResponse, ok := response.(CreateAPITokenResponseObject); ok {
+		if err := validResponse.VisitCreateAPITokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6546,25 +6546,25 @@ func (sh *strictHandler) CreateApiToken(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// DeleteApiToken operation middleware
-func (sh *strictHandler) DeleteApiToken(w http.ResponseWriter, r *http.Request, tokenId ApiTokenId) {
-	var request DeleteApiTokenRequestObject
+// DeleteAPIToken operation middleware
+func (sh *strictHandler) DeleteAPIToken(w http.ResponseWriter, r *http.Request, tokenId ApiTokenId) {
+	var request DeleteAPITokenRequestObject
 
 	request.TokenId = tokenId
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.DeleteApiToken(ctx, request.(DeleteApiTokenRequestObject))
+		return sh.ssi.DeleteAPIToken(ctx, request.(DeleteAPITokenRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeleteApiToken")
+		handler = middleware(handler, "DeleteAPIToken")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeleteApiTokenResponseObject); ok {
-		if err := validResponse.VisitDeleteApiTokenResponse(w); err != nil {
+	} else if validResponse, ok := response.(DeleteAPITokenResponseObject); ok {
+		if err := validResponse.VisitDeleteAPITokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -7894,69 +7894,69 @@ var swaggerSpec = []string{
 	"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",
-	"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",
-	"/2cA",
+	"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",
+	"D3z0/wwA",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

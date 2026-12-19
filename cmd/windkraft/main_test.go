@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -70,10 +71,7 @@ func newFake(t *testing.T) (*fakeServer, *httptest.Server) {
 	return f, srv
 }
 
-func pad(n int) string {
-	s := "000000" + string(rune('0'+n/10)) + string(rune('0'+n%10))
-	return s[len(s)-6:]
-}
+func pad(n int) string { return fmt.Sprintf("%06d", n) }
 
 func (f *fakeServer) last() *http.Request {
 	f.mu.Lock()
@@ -243,7 +241,7 @@ func TestSettings(t *testing.T) {
 		{"no server", map[string]string{"WINDKRAFT_TOKEN": secret}, nil, exitUsage, "the server is required"},
 		{"no token", map[string]string{"WINDKRAFT_SERVER": srv.URL}, nil, exitUsage, "the token is required"},
 		{"server over http", map[string]string{"WINDKRAFT_SERVER": "http://api.example.com", "WINDKRAFT_TOKEN": secret}, nil, exitUsage, "must use https"},
-		{"server with user info", map[string]string{"WINDKRAFT_SERVER": "https://u:p@api.example.com", "WINDKRAFT_TOKEN": secret}, nil, exitUsage, "no user info"},
+		{"server with user info", map[string]string{"WINDKRAFT_SERVER": "https://u:p@api.example.com", "WINDKRAFT_TOKEN": secret}, nil, exitUsage, "no user info"}, //nolint:gosec // A test value.
 		{"server is no url", map[string]string{"WINDKRAFT_SERVER": "api.example.com", "WINDKRAFT_TOKEN": secret}, nil, exitUsage, "not a valid URL"},
 		{"token with a space", map[string]string{"WINDKRAFT_SERVER": srv.URL, "WINDKRAFT_TOKEN": "wkp_a b"}, nil, exitUsage, "white space"},
 		{"missing file", map[string]string{"WINDKRAFT_SERVER": srv.URL}, []string{"--token-file", filepath.Join(t.TempDir(), "nope")}, exitUsage, "read the token file"},

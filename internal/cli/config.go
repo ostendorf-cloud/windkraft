@@ -63,8 +63,8 @@ func Resolve(flags Sources, lookup Lookup) (Config, error) {
 	cfg := Config{Server: strings.TrimRight(pick(flags.Server, env(EnvServer)), "/")}
 
 	var errs []error
-	switch {
-	case cfg.Server == "":
+	switch cfg.Server {
+	case "":
 		errs = append(errs, errors.New("the server is required: --server or "+EnvServer))
 	default:
 		if err := validateServerURL(cfg.Server); err != nil {
