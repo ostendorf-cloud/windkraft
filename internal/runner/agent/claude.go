@@ -58,3 +58,18 @@ func (c Claude) Command(spec Spec) (Command, error) {
 func (Claude) DetectUsageLimit(tail []byte, now time.Time) UsageLimit {
 	return DetectUsageLimit(tail, now)
 }
+
+// TelemetryEnv makes Claude Code send one log record per request to the model
+// API to the endpoint. Metrics and traces stay off, and so do the prompts and
+// the details of tools, which Claude Code leaves out unless asked.
+func (Claude) TelemetryEnv(endpoint string) []string {
+	return []string{
+		"CLAUDE_CODE_ENABLE_TELEMETRY=1",
+		"OTEL_LOGS_EXPORTER=otlp",
+		"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf",
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=" + endpoint,
+		"OTEL_LOGS_EXPORT_INTERVAL=1000",
+		"OTEL_METRICS_EXPORTER=none",
+		"OTEL_TRACES_EXPORTER=none",
+	}
+}

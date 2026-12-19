@@ -552,3 +552,5 @@ func (w *world) branchOnRemote(number int) bool {
 	out := testutil.Git(w.t, w.bare, "branch", "--list", cmd)
 	return strings.Contains(out, cmd)
 }
+
+func (fakeAdapter) TelemetryEnv(endpoint string) []string { return agent.Claude{}.TelemetryEnv(endpoint) }

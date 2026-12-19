@@ -59,6 +59,11 @@ type Options struct {
 	// Logger receives the log lines. It must never get the token.
 	Logger *slog.Logger
 
+	// Usage turns the collection of the usage of agent runs on.
+	Usage bool
+	// UsageGrace is how long the receiver of the usage export waits for a request in flight after the agent ended. Default 2 s.
+	UsageGrace time.Duration
+
 	// Settle is how long the result file must stay unchanged before the agent is ended. Default 5 s.
 	Settle time.Duration
 	// TermGrace is the time between SIGTERM and SIGKILL. Default 10 s.
@@ -90,6 +95,9 @@ type Options struct {
 }
 
 func (o *Options) defaults() {
+	if o.UsageGrace <= 0 {
+		o.UsageGrace = 2 * time.Second
+	}
 	if o.Settle <= 0 {
 		o.Settle = 5 * time.Second
 	}

@@ -208,6 +208,12 @@ func (u *run) snapshot() (size int64, fin *wire.Finished, acked bool, changed <-
 	return u.size, u.finished, u.acked, u.changed
 }
 
+func (u *run) runDir() string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.dir
+}
+
 func (u *run) spoolPath() string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -257,6 +263,13 @@ func (u *run) finish(f wire.Finished) {
 	f.Type = wire.TypeFinished
 	f.RunID = u.id
 	f.OutputSize = u.size
+	if f.Usage == nil && u.dir != "" {
+		f.Usage = readUsage(u.dir)
+	}
+	if _, err := wire.Marshal(f); err != nil && f.Usage != nil && len(f.Usage.Events) > 0 {
+		// The single requests go first: the sums are what the run needs.
+		f.Usage = withoutEvents(f.Usage)
+	}
 	if _, err := wire.Marshal(f); err != nil {
 		// A result that cannot be sent must not leave the run unreported.
 		msg := "the result cannot be sent: " + err.Error()
@@ -575,6 +588,18 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
 	cmd.Dir = prep.Worktree
 	cmd.Env = agentEnv(os.Environ(), prep)
+	if r.o.Usage {
+		sink, err := startUsageSink(ctx, run.runDir(), run.log)
+		if err != nil {
+			// The run goes on without the numbers.
+			run.log.Warn("the agent runs without usage collection", "error", err.Error())
+		} else {
+			defer sink.Close(ctx, r.o.UsageGrace)
+			if env := adapter.TelemetryEnv(sink.Endpoint()); len(env) > 0 {
+				cmd.Env = agentEnv(os.Environ(), prep, env...)
+			}
+		}
+	}
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: uint16(f.Rows), Cols: uint16(f.Cols)}) //nolint:gosec // validated to 1..1000
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
@@ -831,17 +856,35 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 
 // agentEnv is the environment of the agent: the one of the runner without its
 // own settings, plus the two files of the run and a terminal type.
-func agentEnv(base []string, prep workspace.Prepared) []string {
+//
+// With telemetry, the variables of the adapter come last and the telemetry
+// variables the runner inherited are removed first, so the agent exports to
+// the runner and nowhere else.
+func agentEnv(base []string, prep workspace.Prepared, telemetry ...string) []string {
 	kept := make([]string, 0, len(base))
 	for _, kv := range base {
 		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, "TERM=") {
 			continue
 		}
+		if len(telemetry) > 0 && isTelemetryVar(kv) {
+			continue
+		}
 		kept = append(kept, kv)
 	}
-	return config.ChildEnv(kept,
+	extra := []string{
 		"TERM=xterm-256color",
-		agent.EnvBriefFile+"="+prep.BriefFile,
-		agent.EnvResultFile+"="+prep.ResultFile,
-	)
+		agent.EnvBriefFile + "=" + prep.BriefFile,
+		agent.EnvResultFile + "=" + prep.ResultFile,
+	}
+	return config.ChildEnv(kept, append(extra, telemetry...)...)
+}
+
+// isTelemetryVar tells whether an environment entry configures the telemetry of the agent.
+func isTelemetryVar(kv string) bool {
+	for _, p := range agent.EnvTelemetryPrefixes {
+		if strings.HasPrefix(kv, p) {
+			return true
+		}
+	}
+	return false
 }

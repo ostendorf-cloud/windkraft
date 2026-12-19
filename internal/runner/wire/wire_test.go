@@ -4,13 +4,17 @@ package wire_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
 func TestOutputRoundTrip(t *testing.T) {
@@ -250,5 +254,37 @@ func TestMarshalDoesNotEscapeHTML(t *testing.T) {
 	}
 	if !strings.Contains(string(b), `"a <b> & c"`) || strings.HasSuffix(string(b), "\n") {
 		t.Fatalf("got %s", b)
+	}
+}
+
+func TestFinishedUsageRoundTripAndOldFrames(t *testing.T) {
+	t.Parallel()
+	cost := int64(42)
+	in := wire.Finished{Type: wire.TypeFinished, RunID: uuid.New(), Usage: &wire.Usage{
+		Requests: 1, CostedRequests: 1, InputTokens: 5, CostMicros: 42, Models: []string{"m"},
+		Events: []usage.Event{{RequestID: "r", Model: "m", InputTokens: 5, CostMicros: &cost, OccurredAt: time.Unix(1797693821, 0).UTC()}},
+	}}
+	data, err := wire.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out wire.Finished
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(in, out); diff != "" {
+		t.Errorf("round trip (-in +out):\n%s", diff)
+	}
+
+	// A frame of an older runner has no usage and decodes as before.
+	old := `{"type":"finished","run_id":"` + uuid.NewString() + `","exit_code":0,"output_size":3,"timed_out":false,"stopped":false,"usage_limit":false,"result":null,"error":null}`
+	var oldOut wire.Finished
+	if err := json.Unmarshal([]byte(old), &oldOut); err != nil || oldOut.Usage != nil {
+		t.Fatalf("old frame: %+v %v", oldOut, err)
+	}
+	// A frame without usage does not name the field.
+	data, err = wire.Marshal(oldOut)
+	if err != nil || strings.Contains(string(data), `"usage":`) {
+		t.Fatalf("the frame names usage: %s (%v)", data, err)
 	}
 }
