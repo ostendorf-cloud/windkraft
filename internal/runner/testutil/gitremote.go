@@ -31,7 +31,8 @@ func GitRemote(t *testing.T, owner, name string) string {
 	t.Helper()
 	base := t.TempDir()
 	config := filepath.Join(base, "gitconfig")
-	hosted := filepath.Join(base, "hosted") + string(os.PathSeparator)
+	// A git configuration reads a backslash as an escape, so the path has forward slashes.
+	hosted := filepath.ToSlash(filepath.Join(base, "hosted")) + "/"
 	content := "[user]\n\tname = Test Runner\n\temail = runner@example.com\n" +
 		"[commit]\n\tgpgsign = false\n[init]\n\tdefaultBranch = main\n" +
 		"[protocol \"file\"]\n\tallow = always\n" +

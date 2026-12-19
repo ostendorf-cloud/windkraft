@@ -20,6 +20,16 @@ func lookup(env map[string]string) config.Lookup {
 	}
 }
 
+// absPath is the absolute form of a path as the config makes it. On Windows that adds the drive.
+func absPath(t *testing.T, p string) string {
+	t.Helper()
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return abs
+}
+
 func writeFile(t *testing.T, name, content string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), name)
@@ -44,7 +54,7 @@ func TestResolve(t *testing.T) {
 			name: "env only",
 			env:  map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://api.example.com", "WINDKRAFT_RUNNER_TOKEN": "t0k", "WINDKRAFT_RUNNER_WORK_DIR": "/var/lib/wk"},
 			check: func(t *testing.T, c config.Config) {
-				if c.ServerURL != "https://api.example.com" || c.Token.Reveal() != "t0k" || c.WorkDir != "/var/lib/wk" || c.ClaudeBinary != "claude" || c.LogLevel != slog.LevelInfo {
+				if c.ServerURL != "https://api.example.com" || c.Token.Reveal() != "t0k" || c.WorkDir != absPath(t, "/var/lib/wk") || c.ClaudeBinary != "claude" || c.LogLevel != slog.LevelInfo {
 					t.Fatalf("unexpected %+v", c)
 				}
 			},
@@ -55,7 +65,7 @@ func TestResolve(t *testing.T) {
 			file:  config.File{Server: "https://file.example.com", WorkDir: "/file", LogLevel: "error"},
 			env:   map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://env.example.com", "WINDKRAFT_RUNNER_WORK_DIR": "/env", "WINDKRAFT_RUNNER_TOKEN": "x"},
 			check: func(t *testing.T, c config.Config) {
-				if c.ServerURL != "https://flag.example.com" || c.WorkDir != "/env" || c.LogLevel != slog.LevelDebug {
+				if c.ServerURL != "https://flag.example.com" || c.WorkDir != absPath(t, "/env") || c.LogLevel != slog.LevelDebug {
 					t.Fatalf("unexpected %+v", c)
 				}
 			},
