@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.1.1](https://github.com/ostendorf-cloud/windkraft/compare/v0.1.0...v0.1.1) (2026-12-19)
+
+### Bug Fixes
+
+- wait for the database at start ([#70](https://github.com/ostendorf-cloud/windkraft/pull/70))
+
 ## v0.1.0 (2026-12-19)
 
 ### Features
