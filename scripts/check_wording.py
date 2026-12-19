@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: Elastic-2.0
 """Checks that prose has none of the patterns a script can find in machine-sounding text.
 
 The skill `writing` holds the rules. This check fails on the part of them that a pattern
