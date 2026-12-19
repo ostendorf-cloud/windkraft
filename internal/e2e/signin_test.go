@@ -38,7 +38,8 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 	const webOrigin = "http://localhost:3000"
 	stub := githubstub.New(githubstub.Config{
 		ClientID: "e2e", ClientSecret: "e2e-secret",
-		User: githubstub.User{ID: 583231, Login: "octocat", Name: "Mona Lisa"},
+		RedirectURI: "http://localhost:8080/v1/auth/github/callback",
+		User:        githubstub.User{ID: 583231, Login: "octocat", Name: "Mona Lisa"},
 	})
 	stubSrv := httptest.NewServer(stub.Handler())
 	t.Cleanup(stubSrv.Close)
