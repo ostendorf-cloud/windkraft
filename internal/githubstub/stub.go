@@ -34,7 +34,8 @@ type User struct {
 type Config struct {
 	ClientID     string
 	ClientSecret string
-	// RedirectURI, when set, is the only redirect URI the stub accepts.
+	// RedirectURI is the only redirect URI the stub accepts. Without it the
+	// stub refuses every authorize request.
 	RedirectURI string
 	User        User
 }
@@ -112,7 +113,10 @@ func (s *Stub) authorize(w http.ResponseWriter, r *http.Request) {
 	case q.Get("client_id") != s.cfg.ClientID:
 		http.Error(w, "unknown client_id", http.StatusBadRequest)
 		return
-	case s.cfg.RedirectURI != "" && redirect != s.cfg.RedirectURI:
+	case s.cfg.RedirectURI == "":
+		http.Error(w, "no redirect_uri is configured", http.StatusInternalServerError)
+		return
+	case redirect != s.cfg.RedirectURI:
 		http.Error(w, "redirect_uri does not match", http.StatusBadRequest)
 		return
 	case q.Get("state") == "":
@@ -122,7 +126,8 @@ func (s *Stub) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "only S256 is supported", http.StatusBadRequest)
 		return
 	}
-	target, err := url.Parse(redirect)
+	// The target is the configured URI, never the value of the request.
+	target, err := url.Parse(s.cfg.RedirectURI)
 	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" {
 		http.Error(w, "redirect_uri is not valid", http.StatusBadRequest)
 		return
@@ -141,7 +146,7 @@ func (s *Stub) authorize(w http.ResponseWriter, r *http.Request) {
 	tq.Set("code", code)
 	tq.Set("state", q.Get("state"))
 	target.RawQuery = tq.Encode()
-	http.Redirect(w, r, target.String(), http.StatusFound) //nolint:gosec // A stand-in for local use: the redirect URI is checked against the configured one above.
+	http.Redirect(w, r, target.String(), http.StatusFound)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
