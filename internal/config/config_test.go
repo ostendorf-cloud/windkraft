@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -39,11 +40,12 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	want := config.Config{
-		ListenAddr:  ":8080",
-		MetricsAddr: ":9090",
-		DatabaseURL: "postgres://db:5432/w",
-		LogLevel:    slog.LevelInfo,
-		Recordings:  config.Recordings{Retention: config.DefaultRecordingRetention},
+		ListenAddr:   ":8080",
+		MetricsAddr:  ":9090",
+		DatabaseURL:  "postgres://db:5432/w",
+		DatabaseWait: time.Minute,
+		LogLevel:     slog.LevelInfo,
+		Recordings:   config.Recordings{Retention: config.DefaultRecordingRetention},
 		Auth: config.Auth{ //nolint:gosec // The URLs are public endpoints, not credentials.
 			SessionLifetime:    config.DefaultSessionLifetime,
 			SessionIdleTimeout: config.DefaultSessionIdleTimeout,
@@ -290,6 +292,26 @@ func TestConfigAsJSONHidesSecret(t *testing.T) {
 	}
 	if strings.Contains(string(out), "hunter2") || !strings.Contains(string(out), "[redacted]") {
 		t.Errorf("config JSON = %s", out)
+	}
+}
+
+func TestDatabaseWait(t *testing.T) {
+	t.Parallel()
+
+	got, err := config.Load(lookup(validEnv()))
+	if err != nil || got.DatabaseWait.Seconds() != 60 {
+		t.Fatalf("default = %v, %v", got.DatabaseWait, err)
+	}
+	env := validEnv()
+	env["WINDKRAFT_DATABASE_WAIT"] = "0s"
+	if got, err := config.Load(lookup(env)); err != nil || got.DatabaseWait != 0 {
+		t.Errorf("0s = %v, %v", got.DatabaseWait, err)
+	}
+	for _, bad := range []string{"-1s", "soon", "11m"} {
+		env["WINDKRAFT_DATABASE_WAIT"] = bad
+		if _, err := config.Load(lookup(env)); err == nil || !strings.Contains(err.Error(), "DATABASE_WAIT") {
+			t.Errorf("%q: error = %v", bad, err)
+		}
 	}
 }
 

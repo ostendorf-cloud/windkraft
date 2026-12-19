@@ -21,6 +21,9 @@ import (
 // MaxDrainDelay is the longest drain delay the server accepts.
 const MaxDrainDelay = 60 * time.Second
 
+// MaxDatabaseWait is the longest time to wait for the database the server accepts.
+const MaxDatabaseWait = 10 * time.Minute
+
 // Prefix is the prefix of every environment variable of the server.
 const Prefix = "WINDKRAFT_"
 
@@ -51,6 +54,8 @@ type Config struct {
 	MetricsAddr string
 	// DatabaseURL is the connection string of PostgreSQL.
 	DatabaseURL Secret
+	// DatabaseWait is how long a command waits for the database at start.
+	DatabaseWait time.Duration
 	// AllowedOrigins are the origins of the web app, for example https://app.example.com.
 	AllowedOrigins []string
 	// AllowedHosts are the host names the API answers to, with an optional port.
@@ -116,6 +121,12 @@ func Load(lookup Lookup) (Config, error) {
 		r.fail("SHUTDOWN_DRAIN_DELAY", fmt.Errorf("must be a duration like 5s between 0s and %s", MaxDrainDelay))
 	}
 	cfg.ShutdownDrainDelay = drain
+
+	wait, err := time.ParseDuration(r.value("DATABASE_WAIT", "60s"))
+	if err != nil || wait < 0 || wait > MaxDatabaseWait {
+		r.fail("DATABASE_WAIT", fmt.Errorf("must be a duration like 60s between 0s and %s", MaxDatabaseWait))
+	}
+	cfg.DatabaseWait = wait
 
 	if err := cfg.LogLevel.UnmarshalText([]byte(r.value("LOG_LEVEL", "info"))); err != nil {
 		r.fail("LOG_LEVEL", errors.New("must be debug, info, warn or error"))

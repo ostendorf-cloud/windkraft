@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/lock"
+
+	"github.com/ostendorf-cloud/windkraft/internal/dbwait"
 )
 
 // The directory holds the numbered SQL files. "all:" keeps it embeddable while it only holds .gitkeep.
@@ -23,9 +25,19 @@ import (
 //go:embed all:migrations
 var migrationFiles embed.FS
 
+// Option changes how Connect and Migrate reach the database.
+type Option func(*dbwait.Wait)
+
+// WithWait makes Connect and Migrate retry the first ping.
+func WithWait(w dbwait.Wait) Option { return func(o *dbwait.Wait) { *o = w } }
+
 // Connect opens a pool and checks that the database answers. The URL is a
 // secret. pgx hides the password in its errors.
-func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
+func Connect(ctx context.Context, url string, opts ...Option) (*pgxpool.Pool, error) {
+	var wait dbwait.Wait
+	for _, o := range opts {
+		o(&wait)
+	}
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("parse database URL: %w", err)
@@ -34,7 +46,7 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database pool: %w", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
+	if err := dbwait.For(ctx, pool.Ping, wait); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
@@ -43,7 +55,11 @@ func Connect(ctx context.Context, url string) (*pgxpool.Pool, error) {
 
 // Migrate applies every migration that is not applied yet. Two processes
 // that migrate at once take turns through an advisory lock.
-func Migrate(ctx context.Context, url string, logger *slog.Logger) error {
+func Migrate(ctx context.Context, url string, logger *slog.Logger, opts ...Option) error {
+	var wait dbwait.Wait
+	for _, o := range opts {
+		o(&wait)
+	}
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return fmt.Errorf("parse database URL: %w", err)
@@ -51,7 +67,7 @@ func Migrate(ctx context.Context, url string, logger *slog.Logger) error {
 	conn := sql.OpenDB(stdlib.GetConnector(*cfg.ConnConfig))
 	defer func() { _ = conn.Close() }()
 
-	if err := conn.PingContext(ctx); err != nil {
+	if err := dbwait.For(ctx, conn.PingContext, wait); err != nil {
 		return fmt.Errorf("ping database: %w", err)
 	}
 

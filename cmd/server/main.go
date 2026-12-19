@@ -18,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/dbwait"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -95,7 +96,7 @@ func execute(ctx context.Context, command string) error {
 	logger.InfoContext(ctx, "starting", "command", command, "version", version, "revision", revision)
 
 	if command == "migrate" {
-		return db.Migrate(ctx, cfg.DatabaseURL.Reveal(), logger)
+		return db.Migrate(ctx, cfg.DatabaseURL.Reveal(), logger, db.WithWait(dbwait.Default(cfg.DatabaseWait, logger)))
 	}
 	return serve(ctx, logger, cfg)
 }
@@ -104,7 +105,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	if err := cfg.ValidateServe(); err != nil {
 		return err
 	}
-	pool, err := db.Connect(ctx, cfg.DatabaseURL.Reveal())
+	pool, err := db.Connect(ctx, cfg.DatabaseURL.Reveal(), db.WithWait(dbwait.Default(cfg.DatabaseWait, logger)))
 	if err != nil {
 		return fmt.Errorf("connect to database: %w", err)
 	}
