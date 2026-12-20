@@ -2482,6 +2482,21 @@ components:
       required: [type]
       properties:
         type: { type: string, enum: [heartbeat] }
+        metrics:
+          $ref: "#/components/schemas/RunnerMetricsSample"
+    RunnerMetricsSample:
+      type: object
+      description: >-
+        One sample of the host of a runner. A value the runner could not read is
+        absent, never 0. An older runner does not send `metrics`, an older server
+        ignores it. The server drops a value outside its limits.
+      properties:
+        cpu_percent: { type: number, minimum: 0, maximum: 100, description: CPU usage of the host since the last sample. }
+        memory_used_bytes: { type: integer, format: int64, minimum: 0 }
+        memory_total_bytes: { type: integer, format: int64, minimum: 0 }
+        disk_used_bytes: { type: integer, format: int64, minimum: 0, description: Used bytes of the volume of the workspace directory. }
+        disk_total_bytes: { type: integer, format: int64, minimum: 0, description: Size of the volume of the workspace directory. }
+        uptime_seconds: { type: integer, format: int64, minimum: 0, description: Seconds since the runner process started, not the host uptime. }
     RunnerStart:
       type: object
       required: [type, run_id, session_id, task_id, task_number, step_key, resume, repository_url, default_branch, agent_type, model, arguments, brief, timeout_seconds, cols, rows]

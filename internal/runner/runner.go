@@ -22,6 +22,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/metrics"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -177,6 +178,7 @@ type Runner struct {
 	accepting bool
 	cleaning  map[uuid.UUID]bool // tasks under cleanup: no run starts for them
 	jobs      sync.WaitGroup
+	sampler   *metrics.Sampler
 }
 
 // New creates a runner.
@@ -187,8 +189,13 @@ func New(o Options) *Runner {
 		adapters[a.Type()] = a
 	}
 	workCtx, cancel := context.WithCancel(context.Background())
+	root := ""
+	if o.Workspace != nil {
+		root = o.Workspace.Root()
+	}
 	return &Runner{
-		o: o, adapters: adapters, log: o.Logger,
+		sampler: metrics.New(root, time.Now(), o.Logger),
+		o:       o, adapters: adapters, log: o.Logger,
 		workCtx: workCtx, cancelWork: cancel,
 		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]context.CancelFunc{},
 		accepting: true, cleaning: map[uuid.UUID]bool{},
@@ -441,15 +448,19 @@ func heartbeatInterval(seconds int) time.Duration {
 func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop context.CancelFunc) {
 	t := time.NewTicker(heartbeatInterval(seconds))
 	defer t.Stop()
-	hb, _ := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
+		// A failed sample never stops the heartbeat: without one it is a plain heartbeat.
+		hb, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: r.sampler.Sample()})
+		if err != nil {
+			hb, _ = wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
+		}
 		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := s.conn.Write(wctx, websocket.MessageText, hb)
+		err = s.conn.Write(wctx, websocket.MessageText, hb)
 		if err == nil {
 			err = s.conn.Ping(wctx)
 		}
