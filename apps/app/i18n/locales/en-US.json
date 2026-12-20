@@ -54,6 +54,8 @@
     "network": "The server cannot be reached. Check the connection and try again.",
     "code": {
       "unauthenticated": "Your session has ended. Sign in again.",
+      "session_required": "Only the web app can do this. A token cannot.",
+      "token_limit_reached": "You have 50 API tokens. Revoke one to create another.",
       "login_not_allowed": "This GitHub account is not allowed to sign in.",
       "origin_not_allowed": "This address of the app is not allowed by the server.",
       "not_found": "The item does not exist any more.",
@@ -101,6 +103,7 @@
   },
   "filters": {
     "all": "All",
+    "open": "All except canceled/done",
     "state": "State",
     "priority": "Priority",
     "project": "Project"
@@ -417,6 +420,41 @@
     "appearance": {
       "title": "Appearance",
       "text": "Choose the language and the color mode of the app. Both are remembered in this browser, and the account menu in the sidebar offers the same two choices."
+    },
+    "tokens": {
+      "title": "API tokens",
+      "text": "A token lets a script or a Claude session use windkraft with your rights, for example to file tasks with the command line tool. It can do what you can, except create or revoke tokens.",
+      "empty": "You have no API tokens.",
+      "new": "New token",
+      "name": "Name",
+      "created": "Created",
+      "expires": "Expires",
+      "lastUsed": "Last used",
+      "never": "Never",
+      "neverUsed": "Never used",
+      "expired": "Expired",
+      "revoke": "Revoke",
+      "revokeLabel": "Revoke the token {name}",
+      "revokeTitle": "Revoke the token {name}?",
+      "revokeLost": "Every script that uses this token stops working at once. This cannot be undone.",
+      "revoked": "Token revoked",
+      "list": "Your API tokens",
+      "create": {
+        "title": "New API token",
+        "description": "The token has your rights. You see it once, right after you create it.",
+        "submit": "Create token",
+        "tokenTitle": "Your new API token",
+        "tokenHint": "This is your API token. Keep it in a file that only you can read.",
+        "nameHint": "What the token is for, for example claude.",
+        "expires": "Expires",
+        "expiresHint": "After this time the token stops working."
+      },
+      "expiry": {
+        "unlimited": "Never",
+        "30": "In 30 days",
+        "90": "In 90 days",
+        "365": "In 365 days"
+      }
     }
   },
   "a11y": {
@@ -439,6 +477,9 @@
     "useAll": "Use all recommendations",
     "recommended": "Recommended answer",
     "useThis": "Use this answer",
+    "recommendedBadge": "Recommended",
+    "choose": "Choose an option.",
+    "note": "Note (optional)",
     "comment": "Comment (optional)",
     "commentApproval": "Comment (required to reject)",
     "approve": "Approve",

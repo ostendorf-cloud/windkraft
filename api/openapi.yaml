@@ -186,6 +186,7 @@ tags:
     description: The connection a runner keeps to the server.
 security:
   - session: []
+  - token: []
 
 paths:
   /auth/github/login:
@@ -234,7 +235,9 @@ paths:
       tags: [auth]
       operationId: logout
       summary: End the session
-      description: Deletes the session on the server and clears the cookie.
+      description: Deletes the session on the server and clears the cookie. Only a session may call it. A call with an API token has no session to end and is answered with `session_required`.
+      security:
+        - session: []
       responses:
         "204": { description: Signed out. }
         default: { $ref: "#/components/responses/Problem" }
@@ -250,6 +253,66 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /me/tokens:
+    get:
+      tags: [auth]
+      operationId: listAPITokens
+      summary: List the API tokens of the signed-in user
+      description: |
+        Returns the personal API tokens of the user, newest first. A token is
+        never part of the answer, only its name, its times and its ID. Only a
+        session may call it: a call with a token is answered with
+        `session_required`.
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The tokens of the user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiTokenList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [auth]
+      operationId: createAPIToken
+      summary: Create an API token
+      description: |
+        Creates a personal API token. The token has the rights of the user. It
+        is shown this one time, the server stores only a hash. `expires_in_days`
+        is `30`, `90` or `365`, or `null` for a token that does not expire.
+        A user holds at most 50 tokens: the 51st is answered with
+        `token_limit_reached`. Only a session may call it: a call with a token
+        is answered with `session_required`.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApiTokenCreate" }
+      responses:
+        "201":
+          description: The token row and the token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiTokenCreated" }
+        default: { $ref: "#/components/responses/Problem" }
+  /me/tokens/{token_id}:
+    parameters:
+      - { $ref: "#/components/parameters/ApiTokenId" }
+    delete:
+      tags: [auth]
+      operationId: deleteAPIToken
+      summary: Revoke an API token
+      description: |
+        Deletes the token. It stops working at once. Only a session may call
+        it: a call with a token is answered with `session_required`.
+      security:
+        - session: []
+      responses:
+        "204": { description: The token is revoked. }
         default: { $ref: "#/components/responses/Problem" }
 
   /projects:
@@ -1175,6 +1238,10 @@ components:
       in: cookie
       name: __Host-session
       description: The session cookie set after the sign-in with GitHub.
+    token:
+      type: http
+      scheme: bearer
+      description: A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens`.
     runner:
       type: http
       scheme: bearer
@@ -1191,6 +1258,11 @@ components:
       in: query
       description: The `next_cursor` of the page before.
       schema: { type: string, maxLength: 512 }
+    ApiTokenId:
+      name: token_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     ProjectId:
       name: project_id
       in: path
@@ -1253,6 +1325,8 @@ components:
       description: Stable and machine readable. The web app maps it to a message.
       enum:
         - unauthenticated
+        - session_required
+        - token_limit_reached
         - login_not_allowed
         - origin_not_allowed
         - not_found
@@ -1300,6 +1374,43 @@ components:
         github_login: { type: string, example: octocat }
         name: { type: string, nullable: true, example: Mona Lisa }
         avatar_url: { type: string, format: uri }
+
+    ApiToken:
+      type: object
+      description: A personal API token without the token itself.
+      required: [id, name, expires_at, last_used_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 100, example: claude }
+        expires_at: { type: string, format: date-time, nullable: true, description: "`null` for a token that does not expire." }
+        last_used_at: { type: string, format: date-time, nullable: true, description: "`null` while the token was never used. The time is exact to the minute." }
+        created_at: { type: string, format: date-time }
+    ApiTokenCreate:
+      type: object
+      required: [name, expires_in_days]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, example: claude }
+        expires_in_days:
+          type: integer
+          nullable: true
+          enum: [30, 90, 365, null]
+          description: Days until the token expires. `null` for a token that does not expire.
+    ApiTokenCreated:
+      type: object
+      required: [api_token, token]
+      properties:
+        api_token: { $ref: "#/components/schemas/ApiToken" }
+        token:
+          type: string
+          description: Shown once.
+          example: wkp_example_token
+    ApiTokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ApiToken" }
 
     Priority:
       type: string
@@ -1672,6 +1783,18 @@ components:
         `user`: a person. `agent`: an agent step of another task, through
         `new_tasks` or `suggestions`. Connectors to other systems follow.
       enum: [user, agent]
+    QuestionKind:
+      type: string
+      description: |
+        How the person answers. `text`: free text. `single`: pick one option.
+        `multiple`: pick one or more options. A question without a kind is `text`.
+      enum: [text, single, multiple]
+    QuestionOption:
+      type: object
+      required: [label]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 200, example: Cursor }
+        description: { type: string, maxLength: 1000 }
     Question:
       type: object
       required: [id, title, body]
@@ -1679,10 +1802,28 @@ components:
         id: { type: string, maxLength: 40, pattern: "^[A-Za-z0-9_-]+$", example: q1 }
         title: { type: string, maxLength: 200, example: Pagination }
         body: { type: string, maxLength: 4000 }
+        kind: { $ref: "#/components/schemas/QuestionKind" }
+        options:
+          type: array
+          maxItems: 10
+          description: |
+            The options of a `single` or `multiple` question: 2 to 10, with
+            labels that differ after trimming. Absent or empty for `text`.
+          items: { $ref: "#/components/schemas/QuestionOption" }
+        recommended_options:
+          type: array
+          maxItems: 10
+          description: |
+            The labels of the options the agent recommends, each one an option of
+            the question, none twice. `single` allows at most one. Absent or empty
+            for `text`.
+          items: { type: string, maxLength: 200 }
         recommended:
           type: string
           maxLength: 4000
-          description: The answer the agent recommends.
+          description: |
+            For a `text` question, the answer the agent recommends. For a `single`
+            or `multiple` question, the reason for the recommended options.
     HumanRequest:
       type: object
       description: What a human step asks of a person.
@@ -1704,10 +1845,23 @@ components:
           example: [approve, reject]
     Answer:
       type: object
-      required: [question_id, answer]
+      required: [question_id]
       properties:
         question_id: { type: string, maxLength: 40 }
-        answer: { type: string, maxLength: 4000 }
+        answer:
+          type: string
+          maxLength: 4000
+          description: |
+            Required for a `text` question. An optional note on a `single` or
+            `multiple` question.
+        selected:
+          type: array
+          maxItems: 10
+          description: |
+            The labels of the chosen options. Absent or empty for a `text`
+            question. Exactly one for `single`, at least one for `multiple`, each
+            an option of the question, none twice.
+          items: { type: string, maxLength: 200 }
     HumanResponse:
       type: object
       required: [request_id, outcome]

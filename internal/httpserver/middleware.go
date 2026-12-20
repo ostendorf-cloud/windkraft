@@ -346,7 +346,8 @@ func isWebsocketUpgrade(r *http.Request) bool {
 }
 
 // originMiddleware rejects a writing request and a websocket upgrade without
-// an allowed Origin. The runner connection is exempt: it has no cookie.
+// an allowed Origin. A writing request with an Authorization header, which
+// is how an API token comes, needs none. The runner connection is exempt: it has no cookie.
 func originMiddleware(origins []string, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -362,7 +363,12 @@ func originMiddleware(origins []string, route func(*http.Request) string) Middle
 func needsOrigin(r *http.Request, pattern string) bool {
 	switch r.Method {
 	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		return true
+		// A request with an Authorization header is not one a browser sends by
+		// itself: a page cannot attach the header to a form or a plain
+		// request, and a script of another origin needs the preflight the CORS
+		// rules answer for the allowed origins only. The session middleware
+		// checks such a request as a token alone and never reads the cookie.
+		return r.Header.Get("Authorization") == ""
 	}
 	// The runner connection is exempt, by its matched pattern. Where it is not
 	// mounted, the path stands in, like in the session check.

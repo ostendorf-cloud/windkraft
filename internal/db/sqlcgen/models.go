@@ -21,6 +21,17 @@ type AgentProfile struct {
 	UpdatedAt time.Time
 }
 
+type ApiToken struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	Name       string
+	TokenHash  []byte
+	ExpiresAt  *time.Time
+	LastUsedAt *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
 type Check struct {
 	ID             uuid.UUID
 	TaskID         uuid.UUID
@@ -68,15 +79,18 @@ type HumanRequest struct {
 }
 
 type HumanRequestQuestion struct {
-	ID          uuid.UUID
-	RequestID   uuid.UUID
-	QuestionID  string
-	Position    int32
-	Title       string
-	Body        string
-	Recommended *string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID                 uuid.UUID
+	RequestID          uuid.UUID
+	QuestionID         string
+	Position           int32
+	Title              string
+	Body               string
+	Recommended        *string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	Kind               string
+	Options            []byte
+	RecommendedOptions []string
 }
 
 type LimitPause struct {

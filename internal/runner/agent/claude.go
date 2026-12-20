@@ -18,6 +18,15 @@ const Prompt = "Read the brief in the file named by the environment variable " +
 	" and do what it says. When you are done, write your result as JSON to the file named by the environment variable " +
 	EnvResultFile + ". The brief describes the result."
 
+// ResumePrompt is the first message of a run that continues an earlier session.
+// The session already holds the first prompt, an old brief and an old result,
+// so the same words again read as a repetition: the agent then writes its old
+// result once more without doing the work. This prompt says what is new.
+const ResumePrompt = "This is a new run of your step. The task came back to you, and there is a new brief with new results and comments. " +
+	"The paths in the environment variables " + EnvBriefFile + " and " + EnvResultFile + " changed, so read both variables again. " +
+	"Read the new brief in full, do what it asks now, and do not repeat your earlier result: an earlier result does not count for this run. " +
+	"When you are done, write your result as JSON to the file named by " + EnvResultFile + "."
+
 // Claude starts the Claude Code CLI in an interactive session.
 type Claude struct {
 	// Binary is the program name or path.
@@ -50,7 +59,11 @@ func (c Claude) Command(spec Spec) (Command, error) {
 		args = append(args, "--session-id", spec.SessionID)
 	}
 	args = append(args, spec.Arguments...)
-	args = append(args, "--", Prompt)
+	prompt := Prompt
+	if spec.Resume {
+		prompt = ResumePrompt
+	}
+	args = append(args, "--", prompt)
 	return Command{Path: c.Binary, Args: args}, nil
 }
 

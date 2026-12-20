@@ -30,7 +30,7 @@ func TestClaudeCommand(t *testing.T) {
 		{
 			name: "resume",
 			spec: agent.Spec{Model: "opus", SessionID: id, Resume: true},
-			want: []string{"--model", "opus", "--permission-mode", "bypassPermissions", "--resume", id, "--", agent.Prompt},
+			want: []string{"--model", "opus", "--permission-mode", "bypassPermissions", "--resume", id, "--", agent.ResumePrompt},
 		},
 	}
 	for _, tt := range tests {

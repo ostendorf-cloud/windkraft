@@ -155,6 +155,18 @@ function fresh(): State {
         questions: [
           { id: 'q1', title: 'Pagination', body: 'Cursor or offset?', recommended: 'Cursor pagination.' },
           { id: 'q2', title: 'Page size', body: 'How many items per page?' },
+          {
+            id: 'q3',
+            title: 'Export format',
+            body: 'Which format does the export use?',
+            kind: 'single',
+            options: [
+              { label: 'CSV', description: 'Opens in every spreadsheet.' },
+              { label: 'JSON', description: 'Keeps the types.' },
+            ],
+            recommended_options: ['JSON'],
+            recommended: 'The clients read JSON.',
+          },
         ],
       },
     }),
@@ -166,6 +178,7 @@ function fresh(): State {
         'The **tests** need a database that this machine does not have: postgres://user:password@database.internal.example.com:5432/windkraft_test?sslmode=disable&application_name=windkraft-agent',
       actions: ['retry', 'move', 'rebind', 'defer', 'cancel'],
     }),
+    task(6, 'Ship the release', { state: 'done', actions: [] }),
   ]
   // A system comment may carry a stable code. The app has a text for a known code and shows the body of
   // the server for an unknown one and for none.
@@ -197,7 +210,7 @@ function fresh(): State {
       system(10, 'The agent profile "claude-opus" does not exist.', 'needs_attention.step_missing'),
     ],
   }
-  return { tasks, comments, nextNumber: 6, nextId: 5000 }
+  return { tasks, comments, nextNumber: 7, nextId: 5000 }
 }
 
 let state = fresh()
@@ -266,7 +279,9 @@ function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
   if (input.outcome === 'reject' && !input.comment) missing.push({ field: 'comment', code: 'required' })
   if (request.kind === 'answers') {
     for (const question of request.questions ?? []) {
-      if (!input.answers?.some((a) => a.question_id === question.id && a.answer)) {
+      const given = input.answers?.find((a) => a.question_id === question.id)
+      const choice = question.kind === 'single' || question.kind === 'multiple'
+      if (!(choice ? given?.selected?.length : given?.answer)) {
         missing.push({ field: `answers.${question.id}`, code: 'required' })
       }
     }
@@ -385,8 +400,8 @@ function route(
   }
 
   if (path === '/v1/tasks' && method === 'GET') {
-    const wanted = url.searchParams.get('state')
-    const items = state.tasks.filter((t) => !wanted || t.state === wanted).map(summary)
+    const wanted = url.searchParams.get('state')?.split(',')
+    const items = state.tasks.filter((t) => !wanted || wanted.includes(t.state)).map(summary)
     return { status: 200, body: page(items) }
   }
   if (path === '/v1/tasks' && method === 'POST') {

@@ -88,7 +88,7 @@ func DefaultSteps() ([]gen.Step, error) {
 			Key: "answers", Name: "Answers", Type: gen.StepTypeHuman,
 			Human: &gen.HumanStep{
 				Kind:                 gen.Answers,
-				Instruction:          ptr("Answer the questions of the agent. A recommended answer is filled in: change it where you disagree."),
+				Instruction:          ptr("Answer the questions of the agent. The recommended answer is filled in or selected: change it where you disagree."),
 				SkipWithoutQuestions: &yes,
 			},
 			Outcomes: []gen.Outcome{to("answered", "next")},

@@ -14,16 +14,18 @@ import (
 // contract. docs/04.reference/6.errors.md lists the same table, and a test keeps
 // both in step with the contract.
 var StatusByCode = map[gen.ErrorCode]int{
-	gen.Unauthenticated:  http.StatusUnauthorized,
-	gen.LoginNotAllowed:  http.StatusForbidden,
-	gen.OriginNotAllowed: http.StatusForbidden,
-	gen.NotFound:         http.StatusNotFound,
-	gen.ValidationFailed: http.StatusBadRequest,
-	gen.Conflict:         http.StatusConflict,
-	gen.InvalidState:     http.StatusConflict,
-	gen.PayloadTooLarge:  http.StatusRequestEntityTooLarge,
-	gen.RateLimited:      http.StatusTooManyRequests,
-	gen.Internal:         http.StatusInternalServerError,
+	gen.Unauthenticated:   http.StatusUnauthorized,
+	gen.SessionRequired:   http.StatusForbidden,
+	gen.TokenLimitReached: http.StatusConflict,
+	gen.LoginNotAllowed:   http.StatusForbidden,
+	gen.OriginNotAllowed:  http.StatusForbidden,
+	gen.NotFound:          http.StatusNotFound,
+	gen.ValidationFailed:  http.StatusBadRequest,
+	gen.Conflict:          http.StatusConflict,
+	gen.InvalidState:      http.StatusConflict,
+	gen.PayloadTooLarge:   http.StatusRequestEntityTooLarge,
+	gen.RateLimited:       http.StatusTooManyRequests,
+	gen.Internal:          http.StatusInternalServerError,
 }
 
 // Error is an error with a stable code. A handler returns it, and the edge
@@ -76,6 +78,8 @@ var (
 	ErrValidation       = &Error{Code: gen.ValidationFailed, Title: "The request is not valid"}
 	ErrConflict         = &Error{Code: gen.Conflict, Title: "The resource changed in the meantime"}
 	ErrInvalidState     = &Error{Code: gen.InvalidState, Title: "The action is not valid in the current state"}
+	ErrSessionRequired  = &Error{Code: gen.SessionRequired, Title: "Sign in with the web app to manage API tokens"}
+	ErrTokenLimit       = &Error{Code: gen.TokenLimitReached, Title: "The limit of API tokens is reached"}
 )
 
 // Invalid builds a validation error that names fields.
