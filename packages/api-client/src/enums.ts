@@ -70,6 +70,11 @@ export const priorities = listOf<Schemas['Priority']>({
   low: true,
 })
 
+export const askLevels = listOf<Schemas['AskLevel']>({
+  everything: true,
+  owner_decisions: true,
+})
+
 export const stepStatuses = listOf<Schemas['StepStatus']>({
   waiting: true,
   running: true,

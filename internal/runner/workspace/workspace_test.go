@@ -431,3 +431,102 @@ func TestPrepareWithoutReadonlyRepositoriesHasNoReadonlyDir(t *testing.T) {
 		t.Fatalf("readonly dir %q", p.ReadonlyDir)
 	}
 }
+
+// A person rewrites or extends the branch of a task on the remote. The next run
+// must start from that state, or the push after the run would undo it.
+func TestPrepareTakesTheRemoteBranchWhenSomebodyElseChangedIt(t *testing.T) {
+	remote := testutil.GitRemote(t, "example", "shop")
+	ctx := context.Background()
+	subject := func(t *testing.T, dir string) string {
+		t.Helper()
+		return strings.TrimSpace(testutil.Git(t, dir, "log", "--format=%s", "-1"))
+	}
+	// start gives a runner whose task branch is pushed, and a second workspace that
+	// plays the person with the same branch checked out.
+	start := func(t *testing.T, number int64) (ws *workspace.Workspace, taskID uuid.UUID, p workspace.Prepared, person *workspace.Workspace, personID uuid.UUID, pp workspace.Prepared) {
+		t.Helper()
+		ws, err := workspace.New(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		taskID = uuid.New()
+		if p, err = ws.Prepare(ctx, input(taskID, number)); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(p.Worktree, "work.txt"), "work")
+		testutil.Git(t, p.Worktree, "add", "work.txt")
+		testutil.Git(t, p.Worktree, "commit", "--quiet", "-m", "style: work")
+		if err := ws.Push(ctx, taskID, number); err != nil {
+			t.Fatal(err)
+		}
+		if person, err = workspace.New(t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		personID = uuid.New()
+		if pp, err = person.Prepare(ctx, input(personID, number)); err != nil {
+			t.Fatal(err)
+		}
+		return ws, taskID, p, person, personID, pp
+	}
+
+	t.Run("a rewrite with the same files replaces the local commits", func(t *testing.T) {
+		ws, taskID, p, person, personID, pp := start(t, 11)
+		testutil.Git(t, pp.Worktree, "commit", "--quiet", "--amend", "-m", "fix: work")
+		if err := person.Push(ctx, personID, 11); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ws.Prepare(ctx, input(taskID, 11)); err != nil {
+			t.Fatal(err)
+		}
+		if got := subject(t, p.Worktree); got != "fix: work" {
+			t.Fatalf("the worktree has %q", got)
+		}
+		// The push after the run keeps the rewrite.
+		if err := ws.Push(ctx, taskID, 11); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/11")); got != "fix: work" {
+			t.Fatalf("the remote has %q", got)
+		}
+	})
+
+	t.Run("a new commit on the remote moves the worktree forward", func(t *testing.T) {
+		ws, taskID, p, person, personID, pp := start(t, 12)
+		testutil.Git(t, pp.Worktree, "commit", "--quiet", "--allow-empty", "-m", "fix: of a person")
+		if err := person.Push(ctx, personID, 12); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ws.Prepare(ctx, input(taskID, 12)); err != nil {
+			t.Fatal(err)
+		}
+		if got := subject(t, p.Worktree); got != "fix: of a person" {
+			t.Fatalf("the worktree has %q", got)
+		}
+	})
+
+	t.Run("other files on both sides fail the run and keep both", func(t *testing.T) {
+		ws, taskID, p, person, personID, pp := start(t, 13)
+		write(t, filepath.Join(pp.Worktree, "work.txt"), "work of a person")
+		testutil.Git(t, pp.Worktree, "commit", "--quiet", "--all", "--amend", "-m", "fix: work of a person")
+		if err := person.Push(ctx, personID, 13); err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(p.Worktree, "local.txt"), "local")
+		testutil.Git(t, p.Worktree, "add", "local.txt")
+		testutil.Git(t, p.Worktree, "commit", "--quiet", "-m", "feat: local only")
+		_, err := ws.Prepare(ctx, input(taskID, 13))
+		if err == nil || !strings.Contains(err.Error(), "changed on the remote") {
+			t.Fatalf("got %v", err)
+		}
+		if got := subject(t, p.Worktree); got != "feat: local only" {
+			t.Fatalf("the worktree has %q", got)
+		}
+	})
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}

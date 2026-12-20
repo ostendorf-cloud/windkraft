@@ -4,6 +4,7 @@ package resourcetest
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -80,7 +81,9 @@ func TestDefaultsAreCreatedOnceAndPass(t *testing.T) {
 		}
 	}
 	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
-	if len(list.Items) != 1 || list.Items[0].Name != workflow.DefaultWorkflowName || len(list.Items[0].Steps) != 13 {
+	if len(list.Items) != 2 ||
+		list.Items[0].Name != workflow.DefaultWorkflowName || len(list.Items[0].Steps) != 13 ||
+		list.Items[1].Name != workflow.WaitForMergeWorkflowName || len(list.Items[1].Steps) != 13 {
 		t.Fatalf("workflows = %+v", list.Items)
 	}
 	profiles := decode[gen.AgentProfileList](t, e.do(http.MethodGet, "/agent-profiles", nil), http.StatusOK)
@@ -96,7 +99,13 @@ func TestDefaultsAreCreatedOnceAndPass(t *testing.T) {
 		t.Fatalf("EnsureDefaults: %v", err)
 	}
 	list = decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
-	if len(list.Items) != 1 || list.Items[0].Name != "mine" {
+	// The order of the names depends on the collation of the database.
+	var names []string
+	for _, item := range list.Items {
+		names = append(names, item.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"Wait for merge", "mine"}) {
 		t.Errorf("the defaults came back: %+v", list.Items)
 	}
 }

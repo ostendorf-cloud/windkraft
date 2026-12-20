@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Command windkraft is the command line tool of windkraft. It lists projects
-// and creates, lists and shows tasks with a personal API token, so a person
-// or a Claude session can file tasks from a terminal.
+// and creates, lists, shows and steers tasks with a personal API token, so a
+// person or a Claude session can file and steer tasks from a terminal.
 package main
 
 import (
@@ -36,8 +36,12 @@ const (
 	exitUsage  = 2
 )
 
-// maxDescription is the most characters the API takes as a description.
-const maxDescription = 100000
+const (
+	// maxDescription is the most characters the API takes as a description.
+	maxDescription = 100000
+	// maxComment is the most characters the API takes as a comment.
+	maxComment = 20000
+)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -85,7 +89,7 @@ func (a *app) command() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "windkraft",
 		Short:   "The command line tool of windkraft",
-		Long:    "windkraft lists projects and creates, lists and shows tasks of a windkraft server with a personal API token.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
+		Long:    "windkraft lists projects, creates, lists, shows and steers tasks of a windkraft server with a personal API token.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, retry, cancel, update, park and start.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
 		Version: version + " (" + revision + ")",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -108,7 +112,7 @@ func (a *app) command() *cobra.Command {
 	projects.AddCommand(projectsList)
 
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
-	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow())
+	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRetry(), a.tasksCancel(), a.tasksUpdate(), a.tasksPark(), a.tasksStart())
 
 	root.AddCommand(projects, tasks, &cobra.Command{
 		Use:   "version",
@@ -169,8 +173,8 @@ func (a *app) projectsList(ctx context.Context, archived bool) error {
 
 func (a *app) tasksCreate() *cobra.Command {
 	var (
-		project, title, description, descriptionFile, priority string
-		backlog                                                bool
+		project, title, description, descriptionFile, priority, askLevel string
+		backlog                                                          bool
 	)
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -198,15 +202,17 @@ func (a *app) tasksCreate() *cobra.Command {
 				}
 				prio = &p
 			}
-			text := description
-			if descriptionFile != "" {
-				var err error
-				if text, err = a.readDescription(descriptionFile); err != nil {
+			var level *gen.AskLevel
+			if askLevel != "" {
+				l, err := parseAskLevel(askLevel)
+				if err != nil {
 					return err
 				}
+				level = &l
 			}
-			if len([]rune(text)) > maxDescription {
-				return usagef("the description has more than %d characters", maxDescription)
+			text, err := a.descriptionText(description, descriptionFile)
+			if err != nil {
+				return err
 			}
 			c, err := a.client()
 			if err != nil {
@@ -216,7 +222,7 @@ func (a *app) tasksCreate() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in := gen.TaskCreate{ProjectId: p.Id, Title: strings.TrimSpace(title), Priority: prio}
+			in := gen.TaskCreate{ProjectId: p.Id, Title: strings.TrimSpace(title), Priority: prio, AskLevel: level}
 			if text != "" {
 				in.Description = &text
 			}
@@ -242,8 +248,25 @@ func (a *app) tasksCreate() *cobra.Command {
 	f.StringVar(&description, "description", "", "description in Markdown")
 	f.StringVar(&descriptionFile, "description-file", "", "file with the description, or - for the standard input")
 	f.StringVar(&priority, "priority", "", "urgent, high, normal or low (the server's default is normal)")
+	f.StringVar(&askLevel, "ask-level", "", "everything or owner_decisions: how much the agent asks (the server uses the default of the project)")
 	f.BoolVar(&backlog, "backlog", false, "park the task in the backlog instead of starting it")
 	return cmd
+}
+
+// descriptionText returns the description from the flag or, when a file is
+// named, from the file (- is the standard input). It enforces the limit.
+func (a *app) descriptionText(description, file string) (string, error) {
+	text := description
+	if file != "" {
+		var err error
+		if text, err = a.readText(file, "description", maxDescription); err != nil {
+			return "", err
+		}
+	}
+	if len([]rune(text)) > maxDescription {
+		return "", usagef("the description has more than %d characters", maxDescription)
+	}
+	return text, nil
 }
 
 func parsePriority(v string) (gen.Priority, error) {
@@ -255,39 +278,62 @@ func parsePriority(v string) (gen.Priority, error) {
 	}
 }
 
-func (a *app) readDescription(path string) (string, error) {
+func parseAskLevel(v string) (gen.AskLevel, error) {
+	switch l := gen.AskLevel(strings.ToLower(strings.TrimSpace(v))); l {
+	case gen.Everything, gen.OwnerDecisions:
+		return l, nil
+	default:
+		return "", usagef("--ask-level is %q: use everything or owner_decisions", v)
+	}
+}
+
+// readText reads a text of at most limit characters from a file, or from the
+// standard input for -. what names the text in an error. Trailing line breaks
+// are dropped.
+func (a *app) readText(path, what string, limit int) (string, error) {
 	var r io.Reader
 	if path == "-" {
 		r = a.stdin
 	} else {
 		f, err := os.Open(path) //nolint:gosec // The path is the file the person named.
 		if err != nil {
-			return "", fmt.Errorf("read the description file: %w", err)
+			return "", fmt.Errorf("read the %s file: %w", what, err)
 		}
 		defer func() { _ = f.Close() }()
 		r = f
 	}
 	// Four bytes for a character is the most: read one more than the limit allows.
-	data, err := io.ReadAll(io.LimitReader(r, int64(maxDescription)*4+1))
+	data, err := io.ReadAll(io.LimitReader(r, int64(limit)*4+1))
 	if err != nil {
-		return "", fmt.Errorf("read the description: %w", err)
+		return "", fmt.Errorf("read the %s: %w", what, err)
 	}
 	return strings.TrimRight(string(data), "\r\n"), nil
 }
 
 func (a *app) tasksList() *cobra.Command {
 	var (
-		project string
-		states  []string
-		limit   int
+		project   string
+		states    []string
+		limit     int
+		attention bool
 	)
 	cmd := &cobra.Command{
 		Use:   "list",
-		Short: "List tasks, newest first",
-		Args:  cobra.NoArgs,
+		Short: "List tasks, newest first, or the tasks that wait for a person",
+		Long: "Lists tasks, newest first.\n" +
+			"With --attention it lists the tasks that wait for a person across all projects instead: the highest priority first, the longest waiting first.",
+		Example: "  windkraft tasks list --project shop-api --state active\n" +
+			"  windkraft tasks list --attention",
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if limit < 1 {
 				return usagef("--limit is %d: use 1 or more", limit)
+			}
+			if attention {
+				if len(states) > 0 {
+					return usagef("--attention cannot be combined with --state")
+				}
+				return a.tasksAttention(cmd.Context(), project, limit)
 			}
 			var filter cli.TaskFilter
 			for _, s := range states {
@@ -330,6 +376,7 @@ func (a *app) tasksList() *cobra.Command {
 	f.StringVar(&project, "project", "", "only tasks of this project, by name or ID")
 	f.StringSliceVar(&states, "state", nil, "only tasks in these states, comma separated: backlog, new, active, needs_attention, done, canceled")
 	f.IntVar(&limit, "limit", 50, "most tasks to list")
+	f.BoolVar(&attention, "attention", false, "list the tasks that wait for a person, across all projects")
 	return cmd
 }
 
@@ -343,11 +390,15 @@ func parseState(v string) (gen.TaskState, error) {
 }
 
 func (a *app) tasksShow() *cobra.Command {
-	return &cobra.Command{
+	var comments bool
+	cmd := &cobra.Command{
 		Use:   "show <id|number>",
 		Short: "Show a task by its ID or its number",
-		Long:  "Shows a task. A number such as 42 or #42 is looked up in the list of tasks, newest first, so an old task is slower to find than its ID.",
-		Args:  cobra.ExactArgs(1),
+		Long: "Shows a task, with the reason it needs attention, the actions valid now and the request of the human step it waits on.\n" +
+			"A number such as 42 or #42 is looked up in the list of tasks, newest first, so an old task is slower to find than its ID.\n" +
+			"With --comments the comments follow the description, oldest first. In JSON the output is then {\"task\": …, \"comments\": […]}.",
+		Example: "  windkraft tasks show 42\n  windkraft tasks show 42 --comments --output json",
+		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.client()
 			if err != nil {
@@ -357,13 +408,33 @@ func (a *app) tasksShow() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			var list []gen.Comment
+			if comments {
+				if list, err = c.ListComments(cmd.Context(), task.Id); err != nil {
+					return err
+				}
+			}
 			if a.output == "json" {
-				return a.json(task)
+				if !comments {
+					return a.json(task)
+				}
+				if list == nil {
+					list = []gen.Comment{}
+				}
+				return a.json(struct {
+					Task     gen.Task      `json:"task"`
+					Comments []gen.Comment `json:"comments"`
+				}{task, list})
 			}
 			a.printTask(task)
+			if comments {
+				a.printComments(list)
+			}
 			return nil
 		},
 	}
+	cmd.Flags().BoolVar(&comments, "comments", false, "also load and show the comments")
+	return cmd
 }
 
 func (a *app) printTask(t gen.Task) {
@@ -382,18 +453,101 @@ func (a *app) printTask(t gen.Task) {
 		row("step:", step)
 	}
 	row("priority:", string(t.Priority))
+	row("ask level:", string(t.AskLevel))
 	row("created by:", string(t.CreatedBy))
 	row("created:", t.CreatedAt.UTC().Format(time.RFC3339))
 	row("updated:", t.UpdatedAt.UTC().Format(time.RFC3339))
 	if t.PullRequestUrl != nil {
 		row("pull request:", *t.PullRequestUrl)
 	}
+	if t.AttentionReason != nil {
+		row("attention reason:", oneLine(string(*t.AttentionReason)))
+	}
 	if t.AttentionDetail != nil && *t.AttentionDetail != "" {
 		row("attention:", oneLine(*t.AttentionDetail))
+	}
+	if len(t.Actions) > 0 {
+		actions := make([]string, len(t.Actions))
+		for i, act := range t.Actions {
+			actions[i] = oneLine(string(act))
+		}
+		row("actions:", strings.Join(actions, ", "))
 	}
 	_ = w2.Flush()
 	if t.Description != "" {
 		_, _ = fmt.Fprintf(w, "\n%s\n", safeBlock(t.Description))
+	}
+	if t.PendingRequest != nil {
+		a.printRequest(*t.PendingRequest)
+	}
+}
+
+// printRequest prints what the human step of a task asks.
+func (a *app) printRequest(r gen.HumanRequest) {
+	w := a.stdout
+	outcomes := make([]string, len(r.Outcomes))
+	for i, o := range r.Outcomes {
+		outcomes[i] = oneLine(o)
+	}
+	_, _ = fmt.Fprintf(w, "\nWaiting for: %s\nrequest: %s\noutcomes: %s\n", oneLine(string(r.Kind)), r.Id, strings.Join(outcomes, ", "))
+	if r.Instruction != nil && *r.Instruction != "" {
+		_, _ = fmt.Fprintf(w, "\n%s\n", safeBlock(*r.Instruction))
+	}
+	if r.Questions == nil {
+		return
+	}
+	for _, q := range *r.Questions {
+		kind := gen.Text
+		if q.Kind != nil {
+			kind = *q.Kind
+		}
+		_, _ = fmt.Fprintf(w, "\n[%s] %s (%s)\n", oneLine(q.Id), oneLine(q.Title), oneLine(string(kind)))
+		if q.Body != "" {
+			_, _ = fmt.Fprintf(w, "%s\n", safeBlock(q.Body))
+		}
+		recommended := map[string]bool{}
+		if q.RecommendedOptions != nil {
+			for _, label := range *q.RecommendedOptions {
+				recommended[label] = true
+			}
+		}
+		if q.Options != nil {
+			for _, o := range *q.Options {
+				mark := " "
+				if recommended[o.Label] {
+					mark = "*"
+				}
+				line := fmt.Sprintf("  %s %s", mark, oneLine(o.Label))
+				if o.Description != nil && *o.Description != "" {
+					line += ": " + oneLine(*o.Description)
+				}
+				_, _ = fmt.Fprintln(w, line)
+			}
+		}
+		if q.Recommended != nil && *q.Recommended != "" {
+			_, _ = fmt.Fprintf(w, "recommended: %s\n", oneLine(*q.Recommended))
+		}
+	}
+}
+
+// printComments prints the comments of a task in the order given.
+func (a *app) printComments(list []gen.Comment) {
+	if len(list) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(a.stdout, "\nComments (%d)\n", len(list))
+	for _, c := range list {
+		who := string(c.Kind)
+		if c.User != nil {
+			who = c.User.GithubLogin
+		}
+		if c.StepName != nil && *c.StepName != "" {
+			who += ", " + *c.StepName
+		}
+		if c.Outcome != nil && *c.Outcome != "" {
+			who += ", " + *c.Outcome
+		}
+		_, _ = fmt.Fprintf(a.stdout, "\n%s  %s\n%s\n", c.CreatedAt.UTC().Format(time.RFC3339), oneLine(who), safeBlock(c.Body))
 	}
 }
 

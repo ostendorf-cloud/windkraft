@@ -215,3 +215,36 @@ func TestPaginationWithEqualNamesAndAnInsertBetweenPages(t *testing.T) {
 		t.Errorf("names across the pages = %v", names)
 	}
 }
+
+func TestProjectDefaultAskLevel(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.base()
+
+	plain := e.project("plain", w.Id)
+	if plain.DefaultAskLevel != gen.Everything {
+		t.Errorf("default_ask_level without a value = %q", plain.DefaultAskLevel)
+	}
+	owner := decode[gen.Project](t, e.do(http.MethodPost, "/projects", map[string]any{
+		"name": "owner", "repository_url": "git@github.com:example/owner.git", "workflow_id": w.Id, "default_ask_level": "owner_decisions",
+	}), http.StatusCreated)
+	if owner.DefaultAskLevel != gen.OwnerDecisions {
+		t.Errorf("created = %+v", owner)
+	}
+	expectProblem(t, e.do(http.MethodPost, "/projects", map[string]any{
+		"name": "bad", "repository_url": "git@github.com:example/bad.git", "workflow_id": w.Id, "default_ask_level": "sometimes",
+	}), http.StatusBadRequest, gen.ValidationFailed)
+
+	updated := decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+plain.Id.String(), map[string]any{"default_ask_level": "owner_decisions"}), http.StatusOK)
+	if updated.DefaultAskLevel != gen.OwnerDecisions {
+		t.Errorf("updated = %+v", updated)
+	}
+	kept := decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+plain.Id.String(), map[string]any{"name": "renamed"}), http.StatusOK)
+	if kept.DefaultAskLevel != gen.OwnerDecisions {
+		t.Errorf("a patch without the level changed it: %+v", kept)
+	}
+	got := decode[gen.Project](t, e.do(http.MethodGet, "/projects/"+plain.Id.String(), nil), http.StatusOK)
+	if got.DefaultAskLevel != gen.OwnerDecisions {
+		t.Errorf("get = %+v", got)
+	}
+}

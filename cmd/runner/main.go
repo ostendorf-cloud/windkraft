@@ -12,16 +12,19 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
@@ -68,7 +71,11 @@ type app struct {
 	mergeWithoutChecks bool
 	// usage is the value of the flag, used only when the flag was given.
 	usage bool
-	flags config.Sources
+	// requirePlugins is the value of the flag, used only when the flag was given.
+	requirePlugins bool
+	// repositoryDir is the flag of check.
+	repositoryDir string
+	flags         config.Sources
 }
 
 func (a *app) command() *cobra.Command {
@@ -96,21 +103,24 @@ func (a *app) command() *cobra.Command {
 	f.StringSliceVar(&a.flags.AllowedFlags, "allowed-agent-flag", nil, "agent option without a value a start frame may pass, repeatable (env "+config.Prefix+"ALLOWED_AGENT_FLAGS)")
 	f.BoolVar(&a.mergeWithoutChecks, "allow-merge-without-checks", false, "let the merge check merge a pull request that has no check (env "+config.Prefix+"ALLOW_MERGE_WITHOUT_CHECKS)")
 	f.BoolVar(&a.usage, "usage", true, "collect the tokens and the estimated cost of agent runs; sets the OTEL_* variables of the agent (env "+config.Prefix+"USAGE)")
+	f.BoolVar(&a.requirePlugins, "require-enabled-plugins", false, "fail a run whose repository enables a plugin that is not loaded, instead of a warning (env "+config.Prefix+"REQUIRE_ENABLED_PLUGINS)")
 	f.StringSliceVar(&a.flags.AllowedRepositories, "allowed-repository", nil, "owner or owner/repository this runner serves, repeatable, empty means all (env "+config.Prefix+"ALLOWED_REPOSITORIES)")
 
 	f.IntVar(&a.flags.MaxOutputMiB, "max-output-mib", 0, "most terminal output a run keeps, default 256 (env "+config.Prefix+"MAX_OUTPUT_MIB)")
 
+	checkCmd := &cobra.Command{
+		Use:   "check",
+		Short: "Verify the host: git, gh login, the agent program and the plugins",
+		Args:  cobra.NoArgs,
+		RunE:  a.check,
+	}
+	checkCmd.Flags().StringVar(&a.repositoryDir, "repository-dir", "", "a clone of a repository: also verify that the plugins it enables are loaded")
 	root.AddCommand(&cobra.Command{
 		Use:   "run",
 		Short: "Connect to the server and run work (the default)",
 		Args:  cobra.NoArgs,
 		RunE:  a.run,
-	}, &cobra.Command{
-		Use:   "check",
-		Short: "Verify the host: git, gh login and the agent program",
-		Args:  cobra.NoArgs,
-		RunE:  a.check,
-	}, &cobra.Command{
+	}, checkCmd, &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the revision",
 		Args:  cobra.NoArgs,
@@ -136,6 +146,9 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("usage") {
 		a.flags.Usage = &a.usage
 	}
+	if cmd.Flags().Changed("require-enabled-plugins") {
+		a.flags.RequireEnabledPlugins = &a.requirePlugins
+	}
 	file, err := a.file()
 	if err != nil {
 		return a.fail(err)
@@ -160,7 +173,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	adapters := adaptersFor(config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary})
 	exec := checks.OSExec(cfg.WorkDir)
 	r := runner.New(runner.Options{
-		ConnectURL: url, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters, Usage: cfg.Usage,
+		ConnectURL: url, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters, Usage: cfg.Usage, RequireEnabledPlugins: cfg.RequireEnabledPlugins,
 		Checker:      &checks.Checker{Exec: exec, Opts: checksOptions(cfg)},
 		HostProblems: func(ctx context.Context) []string { return host.Problems(ctx, exec) },
 		Logger:       logger,
@@ -183,13 +196,15 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return a.fail(err)
 	}
-	adapters := adaptersFor(config.ResolveBinaries(a.flags, file, a.lookup))
+	binaries := config.ResolveBinaries(a.flags, file, a.lookup)
+	adapters := adaptersFor(binaries)
 	types, problems := runner.Probe(cmd.Context(), adapters, func(ctx context.Context) []string {
 		return host.Problems(ctx, checks.OSExec(os.TempDir()))
 	})
 	for _, t := range types {
 		_, _ = fmt.Fprintf(a.stdout, "found agent type %s\n", t)
 	}
+	problems = append(problems, a.checkPlugins(cmd.Context(), binaries.Claude, slices.Contains(types, gen.Claude))...)
 	if len(problems) == 0 {
 		_, _ = fmt.Fprintln(a.stdout, "the host is ready")
 		return nil
@@ -211,6 +226,41 @@ func adaptersFor(b config.Binaries) []agent.Adapter {
 		adapters = append(adapters, agent.OpenCode{Binary: b.OpenCode})
 	}
 	return adapters
+}
+
+// checkPlugins prints the loaded plugins and returns a problem for each plugin
+// the repository in --repository-dir enables and the host lacks. It runs only
+// when claude was found: a missing claude is a problem already.
+func (a *app) checkPlugins(ctx context.Context, binary string, found bool) []string {
+	if !found {
+		return nil
+	}
+	dir := a.repositoryDir
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	loaded, err := plugins.Loaded(ctx, checks.OSExec(dir), binary)
+	if err != nil {
+		if a.repositoryDir != "" {
+			return []string{"the plugins cannot be listed: " + err.Error()}
+		}
+		return nil
+	}
+	for _, p := range loaded {
+		_, _ = fmt.Fprintf(a.stdout, "found plugin %s %s\n", p.ID, p.Version)
+	}
+	if a.repositoryDir == "" {
+		return nil
+	}
+	enabled, err := plugins.Enabled(a.repositoryDir)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	var problems []string
+	for _, id := range plugins.Missing(enabled, loaded) {
+		problems = append(problems, "enabled plugin "+id+" is not loaded: install it with claude plugin install "+id)
+	}
+	return problems
 }
 
 // fail prints a configuration problem and ends with exit code 1.

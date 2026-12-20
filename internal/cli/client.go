@@ -297,3 +297,107 @@ func (c *Client) FindTask(ctx context.Context, ref string) (gen.Task, error) {
 	}
 	return gen.Task{}, fmt.Errorf("no task with the number %d", number)
 }
+
+// RespondToTask answers the human step the task waits on and returns the
+// task after the move.
+func (c *Client) RespondToTask(ctx context.Context, id uuid.UUID, in gen.HumanResponse) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/respond", nil, in, &out)
+	return out, err
+}
+
+// ListComments returns all comments of a task, oldest first.
+func (c *Client) ListComments(ctx context.Context, id uuid.UUID) ([]gen.Comment, error) {
+	var out []gen.Comment
+	cursor := ""
+	for {
+		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var page gen.CommentList
+		if err := c.do(ctx, http.MethodGet, "/tasks/"+id.String()+"/comments", q, nil, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Items...)
+		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
+			return out, nil
+		}
+		cursor = *page.NextCursor
+	}
+}
+
+// CreateComment writes a comment on a task.
+func (c *Client) CreateComment(ctx context.Context, id uuid.UUID, body string) (gen.Comment, error) {
+	var out gen.Comment
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/comments", nil, gen.CommentCreate{Body: body}, &out)
+	return out, err
+}
+
+// MoveTask moves a task in needs_attention to a step.
+func (c *Client) MoveTask(ctx context.Context, id uuid.UUID, stepKey string) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/move", nil, gen.TaskMove{StepKey: stepKey}, &out)
+	return out, err
+}
+
+// RetryTask runs the step of a task in needs_attention again.
+func (c *Client) RetryTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/retry", nil, nil, &out)
+	return out, err
+}
+
+// CancelTask cancels a task.
+func (c *Client) CancelTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/cancel", nil, nil, &out)
+	return out, err
+}
+
+// UpdateTask changes the title, the description or the priority of a task.
+func (c *Client) UpdateTask(ctx context.Context, id uuid.UUID, in gen.TaskUpdate) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPatch, "/tasks/"+id.String(), nil, in, &out)
+	return out, err
+}
+
+// DeferTask parks a task in the backlog.
+func (c *Client) DeferTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/defer", nil, nil, &out)
+	return out, err
+}
+
+// ActivateTask starts a task from the backlog.
+func (c *Client) ActivateTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/activate", nil, nil, &out)
+	return out, err
+}
+
+// ListInbox returns at most limit tasks that wait for a person, across all
+// projects, highest priority first and longest waiting first.
+func (c *Client) ListInbox(ctx context.Context, limit int) ([]gen.InboxItem, error) {
+	var out []gen.InboxItem
+	cursor := ""
+	for len(out) < limit {
+		q := url.Values{"limit": {strconv.Itoa(min(limit-len(out), pageSize))}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var page gen.InboxList
+		if err := c.do(ctx, http.MethodGet, "/inbox", q, nil, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Items...)
+		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
+			break
+		}
+		cursor = *page.NextCursor
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}

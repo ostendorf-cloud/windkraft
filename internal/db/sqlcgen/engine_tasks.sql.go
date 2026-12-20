@@ -185,10 +185,11 @@ func (q *Queries) CancelCheck(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const closeRequest = `-- name: CloseRequest :exec
+const closeRequest = `-- name: CloseRequest :one
 UPDATE human_requests
 SET closed_at = now(), resolution = $1, outcome = $2, answered_by_user_id = $3, updated_at = now()
 WHERE id = $4 AND closed_at IS NULL
+RETURNING resolution, created_at, closed_at
 `
 
 type CloseRequestParams struct {
@@ -198,14 +199,22 @@ type CloseRequestParams struct {
 	ID         uuid.UUID
 }
 
-func (q *Queries) CloseRequest(ctx context.Context, arg CloseRequestParams) error {
-	_, err := q.db.Exec(ctx, closeRequest,
+type CloseRequestRow struct {
+	Resolution *string
+	CreatedAt  time.Time
+	ClosedAt   *time.Time
+}
+
+func (q *Queries) CloseRequest(ctx context.Context, arg CloseRequestParams) (CloseRequestRow, error) {
+	row := q.db.QueryRow(ctx, closeRequest,
 		arg.Resolution,
 		arg.Outcome,
 		arg.UserID,
 		arg.ID,
 	)
-	return err
+	var i CloseRequestRow
+	err := row.Scan(&i.Resolution, &i.CreatedAt, &i.ClosedAt)
+	return i, err
 }
 
 const countInbox = `-- name: CountInbox :one
@@ -462,7 +471,7 @@ const getTask = `-- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at
+       current_run_id, kept_questions, done_acknowledged_at, ask_level
 FROM tasks
 WHERE id = $1
 `
@@ -500,6 +509,7 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 		&i.CurrentRunID,
 		&i.KeptQuestions,
 		&i.DoneAcknowledgedAt,
+		&i.AskLevel,
 	)
 	return i, err
 }
@@ -508,7 +518,7 @@ const getTaskForUpdate = `-- name: GetTaskForUpdate :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at
+       current_run_id, kept_questions, done_acknowledged_at, ask_level
 FROM tasks
 WHERE id = $1
 FOR UPDATE
@@ -547,6 +557,7 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 		&i.CurrentRunID,
 		&i.KeptQuestions,
 		&i.DoneAcknowledgedAt,
+		&i.AskLevel,
 	)
 	return i, err
 }
@@ -708,13 +719,14 @@ func (q *Queries) InsertRequestQuestions(ctx context.Context, arg InsertRequestQ
 const insertTask = `-- name: InsertTask :one
 
 INSERT INTO tasks (project_id, title, description, priority, state, entry_step_key, created_by,
-                   created_by_user_id, parent_task_id, suggestion_target)
+                   created_by_user_id, parent_task_id, suggestion_target, ask_level)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10)
+        $8, $9, $10,
+        COALESCE($11::text, (SELECT default_ask_level FROM projects WHERE id = $1)))
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at
+          current_run_id, kept_questions, done_acknowledged_at, ask_level
 `
 
 type InsertTaskParams struct {
@@ -728,6 +740,7 @@ type InsertTaskParams struct {
 	CreatedByUserID  *uuid.UUID
 	ParentTaskID     *uuid.UUID
 	SuggestionTarget *string
+	AskLevel         *string
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -743,6 +756,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		arg.CreatedByUserID,
 		arg.ParentTaskID,
 		arg.SuggestionTarget,
+		arg.AskLevel,
 	)
 	var i Task
 	err := row.Scan(
@@ -775,6 +789,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.CurrentRunID,
 		&i.KeptQuestions,
 		&i.DoneAcknowledgedAt,
+		&i.AskLevel,
 	)
 	return i, err
 }
@@ -1203,7 +1218,7 @@ const listTasks = `-- name: ListTasks :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at
+       current_run_id, kept_questions, done_acknowledged_at, ask_level
 FROM tasks
 WHERE ($1::uuid IS NULL OR project_id = $1)
   AND (cardinality($2::text[]) = 0 OR state = ANY($2::text[]))
@@ -1271,6 +1286,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.CurrentRunID,
 			&i.KeptQuestions,
 			&i.DoneAcknowledgedAt,
+			&i.AskLevel,
 		); err != nil {
 			return nil, err
 		}
@@ -1377,14 +1393,15 @@ func (q *Queries) SetSchedulerPaused(ctx context.Context, paused bool) error {
 
 const updateTaskFields = `-- name: UpdateTaskFields :exec
 UPDATE tasks
-SET title = $1, description = $2, priority = $3, updated_at = now()
-WHERE id = $4
+SET title = $1, description = $2, priority = $3, ask_level = $4, updated_at = now()
+WHERE id = $5
 `
 
 type UpdateTaskFieldsParams struct {
 	Title       string
 	Description string
 	Priority    string
+	AskLevel    string
 	ID          uuid.UUID
 }
 
@@ -1393,6 +1410,7 @@ func (q *Queries) UpdateTaskFields(ctx context.Context, arg UpdateTaskFieldsPara
 		arg.Title,
 		arg.Description,
 		arg.Priority,
+		arg.AskLevel,
 		arg.ID,
 	)
 	return err

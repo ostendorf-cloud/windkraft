@@ -885,6 +885,10 @@ func responseBody(questions []gen.Question, r *Response) string {
 			b.WriteString(answerText(q, a))
 			continue
 		}
+		if a.DecideYourself != nil && *a.DecideYourself {
+			b.WriteString("**" + a.QuestionId + "**" + leftToAgent)
+			continue
+		}
 		b.WriteString("**" + a.QuestionId + "**: " + deref(a.Answer) + selectedList(a))
 	}
 	return b.String()
@@ -894,6 +898,9 @@ func responseBody(questions []gen.Question, r *Response) string {
 // question shows the chosen labels and, on its own line, the note when there is
 // one.
 func answerText(q gen.Question, a gen.Answer) string {
+	if a.DecideYourself != nil && *a.DecideYourself {
+		return leftToAgent + recommendationText(q)
+	}
 	if q.Kind == nil || *q.Kind == gen.Text {
 		return "\n\nAnswer: " + deref(a.Answer)
 	}
@@ -914,6 +921,31 @@ func answerText(q gen.Question, a gen.Answer) string {
 		b.WriteString("\nNote: " + note)
 	}
 	return b.String()
+}
+
+// leftToAgent is the answer of a person who leaves a question to the agent.
+// The briefs of the next steps show it as the answer.
+const leftToAgent = "\n\nAnswer: The person left this decision to you."
+
+// recommendationText repeats what the agent recommended with the question, so
+// that the next agent and the person who reads the comment see which choice is
+// meant. It is empty when the question has no recommendation.
+func recommendationText(q gen.Question) string {
+	var parts []string
+	if q.RecommendedOptions != nil && len(*q.RecommendedOptions) > 0 {
+		parts = append(parts, strings.Join(*q.RecommendedOptions, ", "))
+	}
+	if r := strings.TrimSpace(deref(q.Recommended)); r != "" {
+		if len(parts) > 0 {
+			parts[0] += " (" + r + ")"
+		} else {
+			parts = append(parts, r)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "\nRecommendation: " + parts[0]
 }
 
 // selectedList writes the chosen labels of an answer to a question that is not

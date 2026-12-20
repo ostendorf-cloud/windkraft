@@ -19,6 +19,7 @@ export interface ProjectValues {
   workflow_id: string
   /** Empty means every runner. */
   runner_ids: string[]
+  default_ask_level: Schemas['AskLevel']
 }
 
 export function validateProject(values: ProjectValues): FormErrors {
@@ -45,6 +46,7 @@ export function projectBody(values: ProjectValues): Schemas['ProjectCreate'] {
     default_branch: values.default_branch.trim(),
     workflow_id: values.workflow_id,
     runner_ids: [...values.runner_ids],
+    default_ask_level: values.default_ask_level,
   }
 }
 

@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package engine
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+)
+
+// Alarm constants.
+const (
+	// DefaultAlertWaitThreshold is how long a task may wait for a runner
+	// before it raises an alarm.
+	DefaultAlertWaitThreshold = 15 * time.Minute
+	// noRunnerGrace is how long no runner may be connected before the alarm
+	// fires, so a restart or a reconnect does not flap.
+	noRunnerGrace = 2 * time.Minute
+)
+
+// waitKey names one stay of a task in the waiting status.
+type waitKey struct {
+	task    uuid.UUID
+	entered int64 // UnixMicro of step_entered_at
+}
+
+// alarmState is what the scheduler remembers about its alarms. It lives in
+// memory: after a restart an alarm can fire once more.
+type alarmState struct {
+	mu sync.Mutex
+	// noRunnerSince is when the tick first saw no connected runner. Zero when
+	// the condition does not hold.
+	noRunnerSince time.Time
+	noRunnerFired bool
+	// waiting holds the stays already alerted. It is pruned to the tasks that
+	// still wait, so it stays bounded.
+	waiting map[waitKey]bool
+}
+
+// alarms checks the thresholds: no runner connected and a task that waits too
+// long for a runner. It runs only while the scheduler is not paused.
+func (t *tick) alarms(ctx context.Context, q *sqlcgen.Queries) error {
+	s := t.s
+	if s.alerter == nil {
+		return nil
+	}
+	s.alarms.mu.Lock()
+	defer s.alarms.mu.Unlock()
+	t.noRunnerAlarm(ctx)
+
+	cutoff := t.now.Add(-s.waitThreshold)
+	rows, err := q.ListLongWaitingTasks(ctx, sqlcgen.ListLongWaitingTasksParams{EnteredBefore: cutoff, PageSize: batch})
+	if err != nil {
+		return fmt.Errorf("list long waiting tasks: %w", err)
+	}
+	seen := make(map[waitKey]bool, len(rows))
+	for _, r := range rows {
+		if r.StepEnteredAt == nil {
+			continue
+		}
+		key := waitKey{task: r.ID, entered: r.StepEnteredAt.UnixMicro()}
+		seen[key] = s.alarms.waiting[key]
+		if s.alarms.waiting[key] {
+			continue
+		}
+		seen[key] = true
+		id, project := r.ID, r.ProjectID
+		waited := t.now.Sub(*r.StepEnteredAt).Round(time.Minute)
+		s.alerter.Alert(ctx, Alert{
+			Event: AlertTaskWaitingTooLong, Status: AlertFiring, Severity: SeverityWarning,
+			Message: fmt.Sprintf("Task #%d has waited %s for a runner.", r.Number, waited),
+			TaskID:  &id, TaskNumber: r.Number, ProjectID: &project, OccurredAt: t.now,
+		})
+	}
+	s.alarms.waiting = seen
+	return nil
+}
+
+// noRunnerAlarm fires when at least one runner is enabled and none of the
+// enabled runners is connected for the grace time, and resolves when that
+// stops.
+func (t *tick) noRunnerAlarm(ctx context.Context) {
+	s := t.s
+	enabled, connected := 0, 0
+	for _, r := range t.runners {
+		if !r.enabled {
+			continue
+		}
+		enabled++
+		if r.connected {
+			connected++
+		}
+	}
+	a := &s.alarms
+	if enabled > 0 && connected == 0 {
+		if a.noRunnerSince.IsZero() {
+			a.noRunnerSince = t.now
+		}
+		if !a.noRunnerFired && t.now.Sub(a.noRunnerSince) >= noRunnerGrace {
+			a.noRunnerFired = true
+			s.alerter.Alert(ctx, Alert{
+				Event: AlertNoRunnerConnected, Status: AlertFiring, Severity: SeverityCritical,
+				Message:    "No runner is connected.",
+				OccurredAt: t.now,
+			})
+		}
+		return
+	}
+	if a.noRunnerFired {
+		msg := "A runner is connected again."
+		if enabled == 0 {
+			msg = "No runner is enabled any more."
+		}
+		s.alerter.Alert(ctx, Alert{
+			Event: AlertNoRunnerConnected, Status: AlertResolved, Severity: SeverityInfo, Message: msg, OccurredAt: t.now,
+		})
+	}
+	a.noRunnerSince, a.noRunnerFired = time.Time{}, false
+}
+
+// WaitAlertKeys returns how many stays in waiting the scheduler has alerted
+// and still remembers. Tests use it to check that the set stays bounded.
+func (s *Service) WaitAlertKeys() []uuid.UUID {
+	s.alarms.mu.Lock()
+	defer s.alarms.mu.Unlock()
+	out := make([]uuid.UUID, 0, len(s.alarms.waiting))
+	for k := range s.alarms.waiting {
+		out = append(out, k.task)
+	}
+	return out
+}

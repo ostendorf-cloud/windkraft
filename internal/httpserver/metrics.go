@@ -20,7 +20,8 @@ type Metrics struct {
 }
 
 // NewMetrics creates the registry with the HTTP metrics and the Go and
-// process collectors. A later step adds the counters of the domain.
+// process collectors. The metrics of the domain are in internal/metrics and
+// register on the same registry.
 func NewMetrics() *Metrics {
 	m := &Metrics{
 		registry: prometheus.NewRegistry(),

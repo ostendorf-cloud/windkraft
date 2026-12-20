@@ -43,6 +43,11 @@ type fakeServer struct {
 	projects []gen.Project
 	// tasks is every task, newest first. The server pages by 3 to prove the client follows the cursor.
 	tasks []gen.TaskSummary
+	// edit changes every full task the server returns, for the tests that need a request or an attention reason.
+	edit func(*gen.Task)
+	// comments and inbox are paged by 2.
+	comments []gen.Comment
+	inbox    []gen.InboxItem
 }
 
 func project(id uuid.UUID, name string) gen.Project {
@@ -129,6 +134,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 			page.NextCursor = &next
 		}
 		reply(http.StatusOK, page)
+	case f.steer(w, r, buf.Bytes(), reply):
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/tasks/"):
 		id, err := uuid.Parse(strings.TrimPrefix(r.URL.Path, "/v1/tasks/"))
 		if err != nil {
@@ -166,9 +172,17 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeServer) full(s gen.TaskSummary) gen.Task {
+	t := f.fullTask(s)
+	if f.edit != nil {
+		f.edit(&t)
+	}
+	return t
+}
+
+func (f *fakeServer) fullTask(s gen.TaskSummary) gen.Task {
 	return gen.Task{
 		Id: s.Id, Number: s.Number, ProjectId: s.ProjectId, Title: s.Title, Priority: s.Priority, State: s.State,
-		CreatedBy: s.CreatedBy, UpdatedAt: s.UpdatedAt, CreatedAt: created, Actions: []gen.TaskAction{},
+		CreatedBy: s.CreatedBy, UpdatedAt: s.UpdatedAt, CreatedAt: created, Actions: []gen.TaskAction{}, AskLevel: gen.OwnerDecisions,
 		Description: "Body of " + s.Title + "\x1b[31m red",
 	}
 }
@@ -373,6 +387,16 @@ func TestTasksCreate(t *testing.T) {
 				t.Errorf("body = %+v", in)
 			}
 		}},
+		{"ask level", "", []string{"--project", "shop-api", "--title", "x", "--ask-level", "Owner_Decisions"}, func(t *testing.T, in gen.TaskCreate) {
+			if in.AskLevel == nil || *in.AskLevel != gen.OwnerDecisions {
+				t.Errorf("body = %+v", in)
+			}
+		}},
+		{"no ask level leaves it to the project", "", []string{"--project", "shop-api", "--title", "x"}, func(t *testing.T, in gen.TaskCreate) {
+			if in.AskLevel != nil {
+				t.Errorf("ask level = %v", *in.AskLevel)
+			}
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -426,6 +450,7 @@ func TestTasksCreateRefusals(t *testing.T) {
 		{"no title", "", []string{"--project", "Blog"}, exitUsage, "--title is required", false},
 		{"blank title", "", []string{"--project", "Blog", "--title", "  "}, exitUsage, "--title is required", false},
 		{"bad priority", "", []string{"--project", "Blog", "--title", "x", "--priority", "asap"}, exitUsage, "use urgent, high, normal or low", false},
+		{"bad ask level", "", []string{"--project", "Blog", "--title", "x", "--ask-level", "sometimes"}, exitUsage, "use everything or owner_decisions", false},
 		{"both descriptions", "", []string{"--project", "Blog", "--title", "x", "--description", "a", "--description-file", "-"}, exitUsage, "not both", false},
 		{"description too long", "", []string{"--project", "Blog", "--title", "x", "--description", long}, exitUsage, "more than 100000", false},
 		{"stdin too long", long, []string{"--project", "Blog", "--title", "x", "--description-file", "-"}, exitUsage, "more than 100000", false},
@@ -522,7 +547,7 @@ func TestTasksShow(t *testing.T) {
 		if r.code != 0 {
 			t.Fatalf("show %s = %d: %s", ref, r.code, r.errOut)
 		}
-		for _, want := range []string{"#42  Task 000042", task42.String(), "state:", "new", "Body of Task 000042"} {
+		for _, want := range []string{"#42  Task 000042", task42.String(), "state:", "new", "ask level:", "owner_decisions", "Body of Task 000042"} {
 			if !strings.Contains(r.out, want) {
 				t.Errorf("show %s lacks %q:\n%s", ref, want, r.out)
 			}

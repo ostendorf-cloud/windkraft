@@ -124,6 +124,10 @@
       "normal": "Normal",
       "low": "Niedrig"
     },
+    "askLevel": {
+      "everything": "Alles Unklare fragen",
+      "owner_decisions": "Nur Entscheidungen des Eigentümers fragen"
+    },
     "attention": {
       "run_failed": "Ein Lauf ist zweimal fehlgeschlagen.",
       "visit_limit": "Die Aufgabe hat einen Schritt zu oft durchlaufen.",
@@ -175,6 +179,7 @@
       "state": "Status",
       "step": "Schritt",
       "priority": "Priorität",
+      "askLevel": "Fragt",
       "updated": "Geändert",
       "pullRequest": "Pull Request",
       "description": "Beschreibung"
@@ -194,6 +199,8 @@
       "previewEmpty": "Noch kein Text für die Vorschau.",
       "markdownHint": "Markdown wird unterstützt.",
       "priority": "Priorität",
+      "askLevel": "Wie viel der Agent fragt",
+      "askLevelHint": "Mit der zweiten Stufe fragt der Agent nur, was du entscheiden musst. Den Rest entscheidet er selbst und nennt jede Entscheidung als Annahme in seinem Kommentar und im Plan.",
       "backlog": "Im Backlog beginnen",
       "backlogHint": "Die Aufgabe wird gespeichert, aber nichts startet, bis du sie aktivierst."
     },
@@ -367,6 +374,10 @@
     "empty": {
       "title": "Keine Runner gefunden",
       "text": "Ein Runner ist ein Rechner, auf dem die Agenten für deine Aufgaben laufen. Registriere hier einen und starte ihn auf dem Rechner mit dem Token, das du bekommst."
+    },
+    "metrics": {
+      "line": "CPU {cpu} · RAM {ramUsed} / {ramTotal} · Datenträger {diskUsed} / {diskTotal} · Laufzeit {uptime}",
+      "unknown": "–"
     }
   },
   "board": {
@@ -482,6 +493,9 @@
     "title": "Wartet auf deine Antwort",
     "conflict": "Die Aufgabe hat sich in der Zwischenzeit geändert. Sie wird neu geladen und zeigt die aktuelle Anfrage.",
     "useAll": "Alle Empfehlungen übernehmen",
+    "decideYourself": "Entscheide selbst",
+    "decideYourselfHint": "Der Agent entscheidet diese Frage und nennt sie als Annahme.",
+    "decideAll": "Alle offenen Fragen selbst entscheiden",
     "recommended": "Empfohlene Antwort",
     "useThis": "Diese Antwort übernehmen",
     "recommendedBadge": "Empfohlen",
@@ -521,7 +535,9 @@
       "workflow": "Workflow",
       "runners": "Runner, die an diesem Projekt arbeiten dürfen",
       "runnersHint": "Nur die Runner, die du wählst, arbeiten an Aufgaben dieses Projekts. Wählst du keinen, darf jeder Runner.",
-      "everyRunner": "Jeder Runner"
+      "everyRunner": "Jeder Runner",
+      "askLevel": "Wie viel der Agent in neuen Aufgaben fragt",
+      "askLevelHint": "Die Stufe, mit der eine neue Aufgabe dieses Projekts beginnt. Bestehende Aufgaben behalten ihre Stufe."
     },
     "runnerCount": "{count} Runner | {count} Runner",
     "archive": {
@@ -733,6 +749,25 @@
       "title": "Runner starten",
       "text": "Führe diesen Befehl auf dem Rechner des Runners aus. Speichere vorher das Token in der Datei, die der Befehl nennt.",
       "docs": "Dokumentation des Runners lesen"
+    },
+    "metrics": {
+      "button": "Metriken",
+      "title": "Metriken von {name}",
+      "description": "CPU, Arbeitsspeicher und der Datenträger des Arbeitsverzeichnisses dieses Runners, wie der Runner sie gemeldet hat. Der Verlauf wird so lange aufbewahrt wie die Nutzung der Läufe.",
+      "rangeLabel": "Zeitraum",
+      "range": {
+        "1h": "Letzte Stunde",
+        "24h": "Letzte 24 Stunden",
+        "7d": "Letzte 7 Tage",
+        "30d": "Letzte 30 Tage",
+        "365d": "Letzte 365 Tage"
+      },
+      "cpu": "CPU",
+      "memory": "Arbeitsspeicher belegt",
+      "disk": "Datenträger belegt",
+      "chartLabel": "{title}, letzter Wert {latest}",
+      "empty": "Dieser Runner hat in diesem Zeitraum keine Metriken gemeldet.",
+      "failed": "Die Metriken konnten nicht geladen werden."
     }
   },
   "token": {

@@ -26,16 +26,17 @@ func (q *Queries) CountOpenTasksOfProject(ctx context.Context, projectID uuid.UU
 
 const createProject = `-- name: CreateProject :one
 
-INSERT INTO projects (name, repository_url, default_branch, workflow_id)
-VALUES ($1, $2, $3, $4)
-RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at
+INSERT INTO projects (name, repository_url, default_branch, workflow_id, default_ask_level)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level
 `
 
 type CreateProjectParams struct {
-	Name          string
-	RepositoryUrl string
-	DefaultBranch string
-	WorkflowID    uuid.UUID
+	Name            string
+	RepositoryUrl   string
+	DefaultBranch   string
+	WorkflowID      uuid.UUID
+	DefaultAskLevel string
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -45,6 +46,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		arg.RepositoryUrl,
 		arg.DefaultBranch,
 		arg.WorkflowID,
+		arg.DefaultAskLevel,
 	)
 	var i Project
 	err := row.Scan(
@@ -56,6 +58,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.Archived,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DefaultAskLevel,
 	)
 	return i, err
 }
@@ -70,7 +73,7 @@ func (q *Queries) DeleteProjectRunners(ctx context.Context, projectID uuid.UUID)
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level
 FROM projects
 WHERE id = $1
 `
@@ -87,12 +90,13 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.Archived,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DefaultAskLevel,
 	)
 	return i, err
 }
 
 const getProjectForUpdate = `-- name: GetProjectForUpdate :one
-SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level
 FROM projects
 WHERE id = $1
 FOR UPDATE
@@ -110,6 +114,7 @@ func (q *Queries) GetProjectForUpdate(ctx context.Context, id uuid.UUID) (Projec
 		&i.Archived,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DefaultAskLevel,
 	)
 	return i, err
 }
@@ -194,7 +199,7 @@ func (q *Queries) ListProjectStates(ctx context.Context, ids []uuid.UUID) ([]Lis
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level
 FROM projects
 WHERE (name, id) > ($1::text, $2::uuid)
   AND ($3::boolean OR NOT archived)
@@ -232,6 +237,7 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]P
 			&i.Archived,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DefaultAskLevel,
 		); err != nil {
 			return nil, err
 		}
@@ -279,18 +285,19 @@ func (q *Queries) ListReadonlyRepositories(ctx context.Context, own string) ([]L
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects
 SET name = $1, repository_url = $2, default_branch = $3,
-    workflow_id = $4, archived = $5, updated_at = now()
-WHERE id = $6
-RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at
+    workflow_id = $4, archived = $5, default_ask_level = $6, updated_at = now()
+WHERE id = $7
+RETURNING id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level
 `
 
 type UpdateProjectParams struct {
-	Name          string
-	RepositoryUrl string
-	DefaultBranch string
-	WorkflowID    uuid.UUID
-	Archived      bool
-	ID            uuid.UUID
+	Name            string
+	RepositoryUrl   string
+	DefaultBranch   string
+	WorkflowID      uuid.UUID
+	Archived        bool
+	DefaultAskLevel string
+	ID              uuid.UUID
 }
 
 func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error) {
@@ -300,6 +307,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		arg.DefaultBranch,
 		arg.WorkflowID,
 		arg.Archived,
+		arg.DefaultAskLevel,
 		arg.ID,
 	)
 	var i Project
@@ -312,6 +320,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.Archived,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DefaultAskLevel,
 	)
 	return i, err
 }

@@ -14,13 +14,14 @@ import (
 
 const getRunnerAuth = `-- name: GetRunnerAuth :one
 
-SELECT id, enabled, token_hash
+SELECT id, name, enabled, token_hash
 FROM runners
 WHERE token_hash = $1
 `
 
 type GetRunnerAuthRow struct {
 	ID        uuid.UUID
+	Name      string
 	Enabled   bool
 	TokenHash []byte
 }
@@ -32,7 +33,12 @@ type GetRunnerAuthRow struct {
 func (q *Queries) GetRunnerAuth(ctx context.Context, tokenHash []byte) (GetRunnerAuthRow, error) {
 	row := q.db.QueryRow(ctx, getRunnerAuth, tokenHash)
 	var i GetRunnerAuthRow
-	err := row.Scan(&i.ID, &i.Enabled, &i.TokenHash)
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Enabled,
+		&i.TokenHash,
+	)
 	return i, err
 }
 

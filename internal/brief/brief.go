@@ -62,6 +62,9 @@ type Input struct {
 	TaskNumber  int64
 	Title       string
 	Description string
+	// AskLevel is how much the agent asks: "everything" or "owner_decisions".
+	// Only "owner_decisions" adds a block to the brief.
+	AskLevel string
 	// CreatedByAgent and ParentNumber and SuggestionTarget say where the
 	// task came from.
 	CreatedByAgent   bool

@@ -20,6 +20,7 @@ const project: ProjectValues = {
   name: ' shop-api ',
   repository_url: 'git@github.com:example/shop-api.git',
   default_branch: 'main',
+  default_ask_level: 'everything',
   workflow_id: 'w1',
   runner_ids: [],
 }

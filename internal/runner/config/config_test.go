@@ -301,3 +301,31 @@ func TestLoadFileAgentBinaries(t *testing.T) {
 		t.Fatalf("unexpected %+v", f)
 	}
 }
+
+func TestRequireEnabledPluginsIsOffByDefaultAndSwitchable(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}
+	cfg, err := config.Resolve(config.Sources{}, config.File{}, lookup(base))
+	if err != nil || cfg.RequireEnabledPlugins {
+		t.Fatalf("default: %+v %v", cfg, err)
+	}
+	yes, no := true, false
+	if cfg, err = config.Resolve(config.Sources{}, config.File{RequireEnabledPlugins: true}, lookup(base)); err != nil || !cfg.RequireEnabledPlugins {
+		t.Fatalf("file true: %+v %v", cfg, err)
+	}
+	base["WINDKRAFT_RUNNER_REQUIRE_ENABLED_PLUGINS"] = "false"
+	if cfg, err = config.Resolve(config.Sources{}, config.File{RequireEnabledPlugins: true}, lookup(base)); err != nil || cfg.RequireEnabledPlugins {
+		t.Fatalf("environment false over file true: %+v %v", cfg, err)
+	}
+	if cfg, err = config.Resolve(config.Sources{RequireEnabledPlugins: &yes}, config.File{}, lookup(base)); err != nil || !cfg.RequireEnabledPlugins {
+		t.Fatalf("flag true over environment false: %+v %v", cfg, err)
+	}
+	base["WINDKRAFT_RUNNER_REQUIRE_ENABLED_PLUGINS"] = "true"
+	if cfg, err = config.Resolve(config.Sources{RequireEnabledPlugins: &no}, config.File{}, lookup(base)); err != nil || cfg.RequireEnabledPlugins {
+		t.Fatalf("flag false over environment true: %+v %v", cfg, err)
+	}
+	base["WINDKRAFT_RUNNER_REQUIRE_ENABLED_PLUGINS"] = "maybe"
+	if _, err = config.Resolve(config.Sources{}, config.File{}, lookup(base)); err == nil {
+		t.Fatal("a bad boolean was accepted")
+	}
+}

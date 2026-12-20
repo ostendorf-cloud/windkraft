@@ -3,9 +3,11 @@
 package resourcetest
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -109,6 +111,53 @@ func TestCreateTask(t *testing.T) {
 	if entry.EntryStepKey == nil || *entry.EntryStepKey != "ready" {
 		t.Errorf("entry = %+v", entry)
 	}
+}
+
+func TestTaskAskLevel(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w, project := e.taskFlow()
+	owner := decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+project.Id.String(), map[string]any{"default_ask_level": "owner_decisions"}), http.StatusOK)
+
+	t.Run("a task takes the default of its project", func(t *testing.T) {
+		if got := e.newTask(project.Id, "Takes the default"); got.AskLevel != gen.OwnerDecisions {
+			t.Errorf("ask_level = %q", got.AskLevel)
+		}
+	})
+	t.Run("a given level wins", func(t *testing.T) {
+		got := decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": owner.Id, "title": "Own level", "ask_level": "everything"}), http.StatusCreated)
+		if got.AskLevel != gen.Everything {
+			t.Errorf("ask_level = %q", got.AskLevel)
+		}
+	})
+	t.Run("a task of a project at everything", func(t *testing.T) {
+		p := e.project("plain", w.Id)
+		if got := e.newTask(p.Id, "Plain"); got.AskLevel != gen.Everything {
+			t.Errorf("ask_level = %q", got.AskLevel)
+		}
+	})
+	t.Run("an unknown level is refused", func(t *testing.T) {
+		expectProblem(t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": owner.Id, "title": "x", "ask_level": "sometimes"}), http.StatusBadRequest, gen.ValidationFailed)
+	})
+	t.Run("a change of the project default leaves the task as it was", func(t *testing.T) {
+		task := e.newTask(project.Id, "Stays")
+		e.do(http.MethodPatch, "/projects/"+project.Id.String(), map[string]any{"default_ask_level": "everything"})
+		if got := e.getTask(task.Id); got.AskLevel != gen.OwnerDecisions {
+			t.Errorf("ask_level = %q", got.AskLevel)
+		}
+	})
+	t.Run("an update changes the level", func(t *testing.T) {
+		task := e.newTask(project.Id, "Changes")
+		updated := decode[gen.Task](t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"ask_level": "owner_decisions"}), http.StatusOK)
+		if updated.AskLevel != gen.OwnerDecisions || updated.Title != "Changes" {
+			t.Errorf("updated = %+v", updated)
+		}
+		back := decode[gen.Task](t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"title": "Renamed"}), http.StatusOK)
+		if back.AskLevel != gen.OwnerDecisions {
+			t.Errorf("a patch without the level changed it: %+v", back)
+		}
+		expectProblem(t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"ask_level": "never"}), http.StatusBadRequest, gen.ValidationFailed)
+	})
 }
 
 func TestCreateTaskErrors(t *testing.T) {
@@ -461,6 +510,104 @@ func TestRespondToChoiceQuestions(t *testing.T) {
 		}
 		t.Errorf("no response comment %q in %+v", want, list.Items)
 	})
+}
+
+// askThree makes the task wait on one question of each kind.
+func (e *env) askThree(project uuid.UUID) (gen.Task, *gen.HumanRequest) {
+	e.t.Helper()
+	task := e.started(project)
+	single, multiple := gen.Single, gen.Multiple
+	options := []gen.QuestionOption{{Label: "Cursor"}, {Label: "Offset"}, {Label: "Page"}}
+	e.outcome(task.Id, engine.Command{
+		Kind: engine.CmdOutcome, Outcome: "questions", Comment: "I have questions",
+		Questions: []gen.Question{
+			{Id: "q1", Title: "Paging", Body: "Which?", Kind: &single, Options: &options, RecommendedOptions: &[]string{"Cursor"}, Recommended: sp("Stable under inserts.")},
+			{Id: "q2", Title: "Formats", Body: "Which?", Kind: &multiple, Options: &options},
+			{Id: "q3", Title: "Limit", Body: "How many?", Recommended: sp("50")},
+		},
+	})
+	return task, e.getTask(task.Id).PendingRequest
+}
+
+func TestRespondWithDecideYourself(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	task, pending := e.askThree(project.Id)
+	path := "/tasks/" + task.Id.String() + "/respond"
+	respond := func(extra map[string]any, answers ...map[string]any) *httptest.ResponseRecorder {
+		body := map[string]any{"request_id": pending.Id, "outcome": "answered", "answers": answers}
+		maps.Copy(body, extra)
+		return e.do(http.MethodPost, path, body)
+	}
+	yes := func(id string) map[string]any { return map[string]any{"question_id": id, "decide_yourself": true} }
+	text := map[string]any{"question_id": "q3", "answer": "50"}
+
+	for _, tt := range []struct {
+		name   string
+		answer map[string]any
+		field  string
+	}{
+		{"text with an answer", map[string]any{"question_id": "q3", "decide_yourself": true, "answer": "50"}, "answers[2].answer"},
+		{"single with a choice", map[string]any{"question_id": "q1", "decide_yourself": true, "selected": []string{"Cursor"}}, "answers[0].selected"},
+		{"multiple with a choice", map[string]any{"question_id": "q2", "decide_yourself": true, "selected": []string{"Page"}}, "answers[1].selected"},
+		{"single with a note", map[string]any{"question_id": "q1", "decide_yourself": true, "answer": "note"}, "answers[0].answer"},
+	} {
+		t.Run("a mix is refused: "+tt.name, func(t *testing.T) {
+			answers := map[string]map[string]any{"q1": yes("q1"), "q2": yes("q2"), "q3": yes("q3")}
+			answers[tt.answer["question_id"].(string)] = tt.answer
+			p := expectProblem(t, respond(nil, answers["q1"], answers["q2"], answers["q3"]), http.StatusBadRequest, gen.ValidationFailed)
+			expectField(t, p, tt.field, gen.InvalidFormat)
+		})
+	}
+	t.Run("a missing answer is still required", func(t *testing.T) {
+		p := expectProblem(t, respond(nil, yes("q1"), text), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "answers", gen.Required)
+		p = expectProblem(t, respond(map[string]any{"decide_all_open": false}, yes("q1"), text), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "answers", gen.Required)
+	})
+	t.Run("decide_all_open does not excuse a wrong answer", func(t *testing.T) {
+		p := expectProblem(t, respond(map[string]any{"decide_all_open": true}, map[string]any{"question_id": "q1", "selected": []string{"Keyset"}}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "answers[0].selected", gen.InvalidFormat)
+	})
+	t.Run("one by flag, one by choice and the rest by decide_all_open", func(t *testing.T) {
+		moved := decode[gen.Task](t, respond(map[string]any{"decide_all_open": true}, yes("q1"), map[string]any{"question_id": "q2", "selected": []string{"Offset"}}), http.StatusOK)
+		if stepOf(moved) != "approve" {
+			t.Fatalf("moved = %+v", moved)
+		}
+		list := decode[gen.CommentList](t, e.do(http.MethodGet, "/tasks/"+task.Id.String()+"/comments", nil), http.StatusOK)
+		want := "**Paging**\nWhich?\n\nAnswer: The person left this decision to you.\nRecommendation: Cursor (Stable under inserts.)" +
+			"\n\n**Formats**\nWhich?\n\nAnswer:\n- Offset" +
+			"\n\n**Limit**\nHow many?\n\nAnswer: The person left this decision to you.\nRecommendation: 50"
+		for _, c := range list.Items {
+			if c.Kind == gen.CommentKind("response") && c.Body == want {
+				return
+			}
+		}
+		t.Errorf("no response comment %q in %+v", want, list.Items)
+	})
+}
+
+func TestRespondWithDecideAllOpenAlone(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	task, pending := e.askThree(project.Id)
+	moved := decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/respond",
+		map[string]any{"request_id": pending.Id, "outcome": "answered", "decide_all_open": true}), http.StatusOK)
+	if stepOf(moved) != "approve" {
+		t.Fatalf("moved = %+v", moved)
+	}
+	list := decode[gen.CommentList](t, e.do(http.MethodGet, "/tasks/"+task.Id.String()+"/comments", nil), http.StatusOK)
+	n := 0
+	for _, c := range list.Items {
+		if c.Kind == gen.CommentKind("response") {
+			n = strings.Count(c.Body, "The person left this decision to you.")
+		}
+	}
+	if n != 3 {
+		t.Errorf("%d questions were left to the agent, want 3: %+v", n, list.Items)
+	}
 }
 
 func TestAnswersStepIsSkippedWithoutQuestions(t *testing.T) {
