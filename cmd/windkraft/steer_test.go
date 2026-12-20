@@ -46,8 +46,8 @@ func (f *fakeServer) steer(w http.ResponseWriter, r *http.Request, body []byte, 
 	if !ok {
 		return false
 	}
-	idText, action, ok := strings.Cut(rest, "/")
-	if !ok {
+	idText, action, hasAction := strings.Cut(rest, "/")
+	if !hasAction && r.Method != http.MethodPatch {
 		return false
 	}
 	id, err := uuid.Parse(idText)
@@ -65,6 +65,27 @@ func (f *fakeServer) steer(w http.ResponseWriter, r *http.Request, body []byte, 
 		return true
 	}
 	switch {
+	case r.Method == http.MethodPatch && !hasAction:
+		var in gen.TaskUpdate
+		_ = json.Unmarshal(body, &in)
+		t := f.full(*found)
+		if in.Title != nil {
+			t.Title = *in.Title
+		}
+		if in.Description != nil {
+			t.Description = *in.Description
+		}
+		if in.Priority != nil {
+			t.Priority = *in.Priority
+		}
+		reply(http.StatusOK, t)
+	case r.Method == http.MethodPost && (action == "defer" || action == "activate"):
+		t := f.full(*found)
+		t.State = gen.TaskStateBacklog
+		if action == "activate" {
+			t.State = gen.TaskStateActive
+		}
+		reply(http.StatusOK, t)
 	case r.Method == http.MethodGet && action == "comments":
 		start, end, next := page(2, len(f.comments))
 		reply(http.StatusOK, gen.CommentList{Items: f.comments[start:end], NextCursor: next})
@@ -556,5 +577,169 @@ func TestTasksListAttention(t *testing.T) {
 	r = run(t, envFor(srv), "", "tasks", "list", "--attention", "-o", "json")
 	if strings.TrimSpace(r.out) != "[]" {
 		t.Errorf("empty json = %q", r.out)
+	}
+}
+
+// changesSince returns the requests since n that change something.
+func changesSince(f *fakeServer, n int) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for i := n; i < len(f.requests); i++ {
+		if r := f.requests[i]; r.Method != http.MethodGet {
+			out = append(out, r.Method+" "+r.URL.Path+" "+f.bodies[i])
+		}
+	}
+	return out
+}
+
+func (f *fakeServer) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.requests)
+}
+
+func TestTasksUpdate(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	path := "/v1/tasks/" + task42.String()
+
+	t.Run("priority only", func(t *testing.T) {
+		r := run(t, envFor(srv), "", "tasks", "update", "42", "--priority", "low")
+		if r.code != 0 || !strings.Contains(r.out, "Updated task #42") || !strings.Contains(r.out, "state: new") {
+			t.Fatalf("code = %d, out = %q, err = %q", r.code, r.out, r.errOut)
+		}
+		if m, p := lastRequestOf(t, f); m != http.MethodPatch || p != path || f.lastBody() != `{"priority":"low"}` {
+			t.Errorf("request = %s %s %q", m, p, f.lastBody())
+		}
+	})
+	t.Run("title and description from stdin", func(t *testing.T) {
+		r := run(t, envFor(srv), "New plan\n", "tasks", "update", "42", "--title", " X ", "--description-file", "-")
+		if r.code != 0 {
+			t.Fatalf("code = %d, err = %q", r.code, r.errOut)
+		}
+		var in gen.TaskUpdate
+		if err := json.Unmarshal([]byte(f.lastBody()), &in); err != nil || in.Title == nil || *in.Title != "X" || in.Description == nil || *in.Description != "New plan" || in.Priority != nil {
+			t.Errorf("body = %q", f.lastBody())
+		}
+	})
+	t.Run("empty description clears it", func(t *testing.T) {
+		r := run(t, envFor(srv), "", "tasks", "update", "42", "--description", "")
+		if r.code != 0 || f.lastBody() != `{"description":""}` {
+			t.Errorf("code = %d, body = %q, err = %q", r.code, f.lastBody(), r.errOut)
+		}
+	})
+	t.Run("several tasks print an array", func(t *testing.T) {
+		before := f.count()
+		r := run(t, envFor(srv), "", "tasks", "update", "11", "12", "15", "--priority", "low", "-o", "json")
+		var got []gen.Task
+		if err := json.Unmarshal([]byte(r.out), &got); r.code != 0 || err != nil || len(got) != 3 {
+			t.Fatalf("code = %d, out = %q, err = %v", r.code, r.out, err)
+		}
+		if n := len(changesSince(f, before)); n != 3 {
+			t.Errorf("PATCH calls = %d, want 3", n)
+		}
+	})
+	t.Run("one task prints the object", func(t *testing.T) {
+		r := run(t, envFor(srv), "", "tasks", "update", "42", "--priority", "high", "-o", "json")
+		var got gen.Task
+		if err := json.Unmarshal([]byte(r.out), &got); r.code != 0 || err != nil || got.Number != 42 {
+			t.Errorf("code = %d, out = %q, err = %v", r.code, r.out, err)
+		}
+	})
+	t.Run("one failure does not stop the others", func(t *testing.T) {
+		before := f.count()
+		r := run(t, envFor(srv), "", "tasks", "update", "11", "999", "15", "--priority", "low")
+		if r.code != exitFailed || !strings.Contains(r.errOut, "error: task 999:") || !strings.Contains(r.errOut, "1 of 3 tasks failed") {
+			t.Errorf("code = %d, err = %q", r.code, r.errOut)
+		}
+		if !strings.Contains(r.out, "Updated task #11") || !strings.Contains(r.out, "Updated task #15") {
+			t.Errorf("out = %q", r.out)
+		}
+		if n := len(changesSince(f, before)); n != 2 {
+			t.Errorf("PATCH calls = %d, want 2", n)
+		}
+	})
+	t.Run("the server refuses one", func(t *testing.T) {
+		f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.Method == http.MethodPatch && strings.HasSuffix(r.URL.Path, "000012") {
+				writeProblem(w, http.StatusConflict, gen.InvalidState, "The task is finished")
+				return true
+			}
+			return false
+		}
+		defer func() { f.answer = nil }()
+		r := run(t, envFor(srv), "", "tasks", "update", "11", "12", "15", "--priority", "low", "-o", "json")
+		var got []gen.Task
+		if err := json.Unmarshal([]byte(r.out), &got); r.code != exitFailed || err != nil || len(got) != 2 || !strings.Contains(r.errOut, "error: task 12:") {
+			t.Errorf("code = %d, out = %q, err = %q", r.code, r.out, r.errOut)
+		}
+	})
+	t.Run("all fail prints an empty array", func(t *testing.T) {
+		r := run(t, envFor(srv), "", "tasks", "update", "998", "999", "--priority", "low", "-o", "json")
+		if r.code != exitFailed || strings.TrimSpace(r.out) != "[]" {
+			t.Errorf("code = %d, out = %q", r.code, r.out)
+		}
+	})
+}
+
+func TestTasksUpdateRefusals(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	tests := []struct {
+		name    string
+		args    []string
+		wantErr string
+	}{
+		{"no flag", []string{"42"}, "give --priority, --title, --description or --description-file"},
+		{"title with two refs", []string{"11", "12", "--title", "x"}, "one task at a time"},
+		{"description with two refs", []string{"11", "12", "--description", "x"}, "one task at a time"},
+		{"description file with two refs", []string{"11", "12", "--description-file", "-"}, "one task at a time"},
+		{"both descriptions", []string{"42", "--description", "a", "--description-file", "-"}, "not both"},
+		{"empty title", []string{"42", "--title", "  "}, "--title is empty"},
+		{"bad priority", []string{"42", "--priority", "bogus"}, "use urgent, high, normal or low"},
+		{"description too long", []string{"42", "--description", strings.Repeat("a", maxDescription+1)}, "more than 100000"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := f.count()
+			r := run(t, envFor(srv), "", append([]string{"tasks", "update"}, tt.args...)...)
+			if r.code != exitUsage || !strings.Contains(r.errOut, tt.wantErr) {
+				t.Errorf("code = %d, stderr = %q; want %d with %q", r.code, r.errOut, exitUsage, tt.wantErr)
+			}
+			if n := f.count() - before; n != 0 {
+				t.Errorf("calls to the server = %d, want none", n)
+			}
+		})
+	}
+}
+
+func TestTasksParkAndStart(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	for _, tt := range []struct{ cmd, verb, state, action string }{
+		{"park", "Parked", "backlog", "defer"},
+		{"start", "Started", "active", "activate"},
+	} {
+		t.Run(tt.cmd, func(t *testing.T) {
+			r := run(t, envFor(srv), "", "tasks", tt.cmd, "42")
+			if r.code != 0 || !strings.Contains(r.out, tt.verb+" task #42") || !strings.Contains(r.out, "state: "+tt.state) {
+				t.Fatalf("code = %d, out = %q, err = %q", r.code, r.out, r.errOut)
+			}
+			if m, p := lastRequestOf(t, f); m != http.MethodPost || p != "/v1/tasks/"+task42.String()+"/"+tt.action || f.lastBody() != "" {
+				t.Errorf("request = %s %s %q", m, p, f.lastBody())
+			}
+			validJSON(t, run(t, envFor(srv), "", "tasks", tt.cmd, "42", "-o", "json"))
+			expectInvalidState(t, f, srv, tt.cmd)
+
+			before := f.count()
+			r = run(t, envFor(srv), "", "tasks", tt.cmd, "11", "12")
+			if n := len(changesSince(f, before)); r.code != 0 || n != 2 {
+				t.Errorf("code = %d, calls = %d, err = %q", r.code, n, r.errOut)
+			}
+			if r := run(t, envFor(srv), "", "tasks", tt.cmd); r.code == 0 || !strings.Contains(r.errOut, "requires at least 1 arg") {
+				t.Errorf("without a ref: code = %d", r.code)
+			}
+		})
 	}
 }

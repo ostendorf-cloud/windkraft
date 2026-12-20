@@ -355,6 +355,27 @@ func (c *Client) CancelTask(ctx context.Context, id uuid.UUID) (gen.Task, error)
 	return out, err
 }
 
+// UpdateTask changes the title, the description or the priority of a task.
+func (c *Client) UpdateTask(ctx context.Context, id uuid.UUID, in gen.TaskUpdate) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPatch, "/tasks/"+id.String(), nil, in, &out)
+	return out, err
+}
+
+// DeferTask parks a task in the backlog.
+func (c *Client) DeferTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/defer", nil, nil, &out)
+	return out, err
+}
+
+// ActivateTask starts a task from the backlog.
+func (c *Client) ActivateTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/activate", nil, nil, &out)
+	return out, err
+}
+
 // ListInbox returns at most limit tasks that wait for a person, across all
 // projects, highest priority first and longest waiting first.
 func (c *Client) ListInbox(ctx context.Context, limit int) ([]gen.InboxItem, error) {

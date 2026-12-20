@@ -89,7 +89,7 @@ func (a *app) command() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "windkraft",
 		Short:   "The command line tool of windkraft",
-		Long:    "windkraft lists projects, creates, lists, shows and steers tasks of a windkraft server with a personal API token.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, retry and cancel.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
+		Long:    "windkraft lists projects, creates, lists, shows and steers tasks of a windkraft server with a personal API token.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, retry, cancel, update, park and start.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
 		Version: version + " (" + revision + ")",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -112,7 +112,7 @@ func (a *app) command() *cobra.Command {
 	projects.AddCommand(projectsList)
 
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
-	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRetry(), a.tasksCancel())
+	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRetry(), a.tasksCancel(), a.tasksUpdate(), a.tasksPark(), a.tasksStart())
 
 	root.AddCommand(projects, tasks, &cobra.Command{
 		Use:   "version",
@@ -202,15 +202,9 @@ func (a *app) tasksCreate() *cobra.Command {
 				}
 				prio = &p
 			}
-			text := description
-			if descriptionFile != "" {
-				var err error
-				if text, err = a.readText(descriptionFile, "description", maxDescription); err != nil {
-					return err
-				}
-			}
-			if len([]rune(text)) > maxDescription {
-				return usagef("the description has more than %d characters", maxDescription)
+			text, err := a.descriptionText(description, descriptionFile)
+			if err != nil {
+				return err
 			}
 			c, err := a.client()
 			if err != nil {
@@ -248,6 +242,22 @@ func (a *app) tasksCreate() *cobra.Command {
 	f.StringVar(&priority, "priority", "", "urgent, high, normal or low (the server's default is normal)")
 	f.BoolVar(&backlog, "backlog", false, "park the task in the backlog instead of starting it")
 	return cmd
+}
+
+// descriptionText returns the description from the flag or, when a file is
+// named, from the file (- is the standard input). It enforces the limit.
+func (a *app) descriptionText(description, file string) (string, error) {
+	text := description
+	if file != "" {
+		var err error
+		if text, err = a.readText(file, "description", maxDescription); err != nil {
+			return "", err
+		}
+	}
+	if len([]rune(text)) > maxDescription {
+		return "", usagef("the description has more than %d characters", maxDescription)
+	}
+	return text, nil
 }
 
 func parsePriority(v string) (gen.Priority, error) {
