@@ -156,6 +156,18 @@ function fresh(): State {
         questions: [
           { id: 'q1', title: 'Pagination', body: 'Cursor or offset?', recommended: 'Cursor pagination.' },
           { id: 'q2', title: 'Page size', body: 'How many items per page?' },
+          {
+            id: 'q3',
+            title: 'Export format',
+            body: 'Which format does the export use?',
+            kind: 'single',
+            options: [
+              { label: 'CSV', description: 'Opens in every spreadsheet.' },
+              { label: 'JSON', description: 'Keeps the types.' },
+            ],
+            recommended_options: ['JSON'],
+            recommended: 'The clients read JSON.',
+          },
         ],
       },
     }),
@@ -268,7 +280,9 @@ function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
   if (input.outcome === 'reject' && !input.comment) missing.push({ field: 'comment', code: 'required' })
   if (request.kind === 'answers') {
     for (const question of request.questions ?? []) {
-      if (!input.answers?.some((a) => a.question_id === question.id && a.answer)) {
+      const given = input.answers?.find((a) => a.question_id === question.id)
+      const choice = question.kind === 'single' || question.kind === 'multiple'
+      if (!(choice ? given?.selected?.length : given?.answer)) {
         missing.push({ field: `answers.${question.id}`, code: 'required' })
       }
     }

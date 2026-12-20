@@ -79,15 +79,18 @@ type HumanRequest struct {
 }
 
 type HumanRequestQuestion struct {
-	ID          uuid.UUID
-	RequestID   uuid.UUID
-	QuestionID  string
-	Position    int32
-	Title       string
-	Body        string
-	Recommended *string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID                 uuid.UUID
+	RequestID          uuid.UUID
+	QuestionID         string
+	Position           int32
+	Title              string
+	Body               string
+	Recommended        *string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	Kind               string
+	Options            []byte
+	RecommendedOptions []string
 }
 
 type LimitPause struct {

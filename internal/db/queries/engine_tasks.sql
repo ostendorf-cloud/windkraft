@@ -98,12 +98,18 @@ INSERT INTO human_requests (id, task_id, step_key, kind, instruction, outcomes)
 VALUES (@id, @task_id, @step_key, @kind, @instruction, @outcomes);
 
 -- name: InsertRequestQuestions :exec
-INSERT INTO human_request_questions (request_id, question_id, position, title, body, recommended)
-SELECT @request_id::uuid, unnest(@question_ids::text[]), unnest(@positions::int[]), unnest(@titles::text[]),
-       unnest(@bodies::text[]), NULLIF(unnest(@recommended::text[]), '');
+INSERT INTO human_request_questions (request_id, question_id, position, title, body, recommended, kind, options, recommended_options)
+SELECT @request_id::uuid, t.question_id, t.position, t.title, t.body, NULLIF(t.recommended, ''), t.kind, t.options,
+       ARRAY(SELECT jsonb_array_elements_text(t.recommended_options))
+FROM (
+    SELECT unnest(@question_ids::text[]) AS question_id, unnest(@positions::int[]) AS position,
+           unnest(@titles::text[]) AS title, unnest(@bodies::text[]) AS body,
+           unnest(@recommended::text[]) AS recommended, unnest(@kinds::text[]) AS kind,
+           unnest(@options::jsonb[]) AS options, unnest(@recommended_options::jsonb[]) AS recommended_options
+) AS t;
 
 -- name: ListRequestQuestions :many
-SELECT question_id, title, body, recommended
+SELECT question_id, title, body, recommended, kind, options, recommended_options
 FROM human_request_questions
 WHERE request_id = @request_id
 ORDER BY position;
