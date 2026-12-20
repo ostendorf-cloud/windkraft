@@ -327,7 +327,7 @@ func runBucket(r workflowRun) string {
 		return "pass"
 	case "skipped", "neutral":
 		return "skipping"
-	case "cancelled":
+	case "cancelled": // spelling-ok: the value GitHub sends
 		return "cancel"
 	default:
 		return "fail"
