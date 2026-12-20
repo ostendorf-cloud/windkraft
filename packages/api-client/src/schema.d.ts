@@ -422,6 +422,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runners/{runner_id}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get the host metrics of a runner over time
+         * @description Returns the samples of the host of a runner, grouped in buckets of a fixed length that depends on
+         *     the range, so an answer has at most about 200 points. The runner reports a sample with every
+         *     heartbeat and the server stores one a minute. Samples are kept as long as the usage of runs, see
+         *     `WINDKRAFT_USAGE_RETENTION`. A runner that never reported has no points.
+         */
+        get: operations["getRunnerMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runners/{runner_id}/rotate-token": {
         parameters: {
             query?: never;
@@ -657,6 +682,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a finished task as seen
+         * @description Takes a task in `done` out of the list `GET /inbox/done`. Marking it again
+         *     changes nothing. A task in another state answers with `invalid_state`.
+         */
+        post: operations["acknowledgeTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/comments": {
         parameters: {
             query?: never;
@@ -695,11 +743,54 @@ export interface paths {
          * @description Returns the tasks that wait on a human step, the tasks in
          *     `needs_attention`.
          *     Highest priority first, then longest waiting. `total` is the number of
-         *     all items, for the badge.
+         *     all items, for the badge. Finished tasks are not in this list: they stand
+         *     under `/inbox/done`.
          */
         get: operations["listInbox"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inbox/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the finished tasks nobody marked as seen
+         * @description Returns the tasks in `done` that nobody marked as seen, the task finished
+         *     last first. `total` is the number of all of them, for the title of the
+         *     section. They do not count in `GET /inbox`.
+         */
+        get: operations["listInboxDone"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inbox/done/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark all finished tasks as seen
+         * @description Takes every finished task out of the list `GET /inbox/done`.
+         */
+        post: operations["acknowledgeAllInboxDone"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1045,7 +1136,7 @@ export interface components {
          * @example invalid_state
          * @enum {string}
          */
-        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "payload_too_large" | "rate_limited" | "internal";
+        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "forbidden" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "payload_too_large" | "rate_limited" | "internal";
         FieldError: {
             /** @example steps[2].outcomes[0].to */
             field: string;
@@ -1228,6 +1319,11 @@ export interface components {
             prompt: string;
             /** @default 3600 */
             timeout_seconds: number;
+            /**
+             * @description The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them.
+             * @default false
+             */
+            read_other_repositories: boolean;
         };
         HumanStep: {
             kind: components["schemas"]["HumanKind"];
@@ -1352,6 +1448,8 @@ export interface components {
              */
             account: string;
             enabled: boolean;
+            /** @description Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN. */
+            read_access: boolean;
             connected: boolean;
             /** Format: date-time */
             last_seen_at?: string | null;
@@ -1362,15 +1460,88 @@ export interface components {
             capacity: components["schemas"]["RunnerCapacity"][];
             /** @description What the runner found missing on its host at start, for example the GitHub login. */
             problems: string[];
+            /** @description The latest sample of the host. `null` while the runner is not connected or has not sent one. */
+            metrics?: components["schemas"]["RunnerMetrics"] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
         };
+        /** @description The latest sample of the host of a runner. A value the runner could not read is `null`. */
+        RunnerMetrics: {
+            /**
+             * Format: date-time
+             * @description When the server received the sample.
+             */
+            sampled_at: string;
+            /**
+             * Format: double
+             * @example 12.5
+             */
+            cpu_percent: number | null;
+            /**
+             * Format: int64
+             * @example 3328599654
+             */
+            memory_used_bytes: number | null;
+            /**
+             * Format: int64
+             * @example 17179869184
+             */
+            memory_total_bytes: number | null;
+            /**
+             * Format: int64
+             * @description Used bytes of the volume of the workspace directory of the runner.
+             */
+            disk_used_bytes: number | null;
+            /**
+             * Format: int64
+             * @description Size of the volume of the workspace directory of the runner.
+             */
+            disk_total_bytes: number | null;
+            /**
+             * Format: int64
+             * @description Seconds since the runner process started, not the uptime of the host.
+             */
+            uptime_seconds: number | null;
+        };
+        /** @enum {string} */
+        RunnerMetricsRange: "1h" | "24h" | "7d" | "30d" | "365d";
+        /**
+         * @description The samples of one bucket. CPU, memory used and disk used are averages, the totals and the uptime are
+         *     maxima. A value no sample of the bucket had is `null`.
+         */
+        RunnerMetricsPoint: {
+            /**
+             * Format: date-time
+             * @description The start of the bucket.
+             */
+            at: string;
+            /** Format: double */
+            cpu_percent: number | null;
+            /** Format: double */
+            memory_used_bytes: number | null;
+            /** Format: int64 */
+            memory_total_bytes: number | null;
+            /** Format: double */
+            disk_used_bytes: number | null;
+            /** Format: int64 */
+            disk_total_bytes: number | null;
+            /** Format: int64 */
+            uptime_seconds: number | null;
+        };
+        RunnerMetricsSeries: {
+            range: components["schemas"]["RunnerMetricsRange"];
+            /** @example 600 */
+            bucket_seconds: number;
+            points: components["schemas"]["RunnerMetricsPoint"][];
+        };
         RunnerWrite: {
             name: string;
             account: string;
             enabled: boolean;
+            /** @description Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN. */
+            read_access: boolean;
             capacity: components["schemas"]["RunnerCapacity"][];
         };
         RunnerWithToken: {
@@ -1411,13 +1582,39 @@ export interface components {
          * @enum {string}
          */
         TaskCreator: "user" | "agent";
+        /**
+         * @description How the person answers. `text`: free text. `single`: pick one option.
+         *     `multiple`: pick one or more options. A question without a kind is `text`.
+         * @enum {string}
+         */
+        QuestionKind: "text" | "single" | "multiple";
+        QuestionOption: {
+            /** @example Cursor */
+            label: string;
+            description?: string;
+        };
         Question: {
             /** @example q1 */
             id: string;
             /** @example Pagination */
             title: string;
             body: string;
-            /** @description The answer the agent recommends. */
+            kind?: components["schemas"]["QuestionKind"];
+            /**
+             * @description The options of a `single` or `multiple` question: 2 to 10, with
+             *     labels that differ after trimming. Absent or empty for `text`.
+             */
+            options?: components["schemas"]["QuestionOption"][];
+            /**
+             * @description The labels of the options the agent recommends, each one an option of
+             *     the question, none twice. `single` allows at most one. Absent or empty
+             *     for `text`.
+             */
+            recommended_options?: string[];
+            /**
+             * @description For a `text` question, the answer the agent recommends. For a `single`
+             *     or `multiple` question, the reason for the recommended options.
+             */
             recommended?: string;
         };
         /** @description What a human step asks of a person. */
@@ -1441,7 +1638,17 @@ export interface components {
         };
         Answer: {
             question_id: string;
-            answer: string;
+            /**
+             * @description Required for a `text` question. An optional note on a `single` or
+             *     `multiple` question.
+             */
+            answer?: string;
+            /**
+             * @description The labels of the chosen options. Absent or empty for a `text`
+             *     question. Exactly one for `single`, at least one for `multiple`, each
+             *     an option of the question, none twice.
+             */
+            selected?: string[];
         };
         HumanResponse: {
             /** Format: uuid */
@@ -1603,6 +1810,18 @@ export interface components {
             /** @example 4 */
             total: number;
         };
+        InboxDoneItem: {
+            task: components["schemas"]["TaskSummary"];
+            project_name: string;
+            /** Format: date-time */
+            done_at: string;
+        };
+        InboxDoneList: {
+            items: components["schemas"]["InboxDoneItem"][];
+            next_cursor: string | null;
+            /** @example 3 */
+            total: number;
+        };
         /**
          * @description `lost`: the runner stayed away and did not report the run again.
          * @example running
@@ -1643,6 +1862,67 @@ export interface components {
             ended_at?: string | null;
             /** Format: date-time */
             created_at: string;
+            /** @description What the agent used in this run. `null` when the runner reported nothing, for example an agent type that exports no usage or a runner that does not collect it. */
+            usage?: components["schemas"]["RunUsage"] | null;
+        };
+        /**
+         * @description The tokens and the estimated cost of the requests the agent made in one run. The numbers are
+         *     collected on the host of the runner, from the telemetry of the agent, and cover a failed, stopped
+         *     or timed out run as well.
+         */
+        RunUsage: {
+            /**
+             * Format: int64
+             * @description The number of requests to the model API that the runner counted.
+             * @example 12
+             */
+            requests: number;
+            /**
+             * Format: int64
+             * @description The number of those requests that carry a cost. The cost is incomplete when this is less than `requests`.
+             * @example 12
+             */
+            costed_requests: number;
+            /**
+             * Format: int64
+             * @description The input tokens, without the tokens read from and written to the cache.
+             * @example 12345
+             */
+            input_tokens: number;
+            /**
+             * Format: int64
+             * @example 3210
+             */
+            output_tokens: number;
+            /**
+             * Format: int64
+             * @example 98765
+             */
+            cache_read_tokens: number;
+            /**
+             * Format: int64
+             * @example 4321
+             */
+            cache_creation_tokens: number;
+            /**
+             * Format: double
+             * @description The estimated cost in US dollars: the sum of the costs of the requests that report one.
+             * @example 0.42
+             */
+            cost_usd: number;
+            /**
+             * @description The models that answered, sorted.
+             * @example [
+             *       "claude-sonnet-5-5"
+             *     ]
+             */
+            models: string[];
+            /**
+             * @description Always `true`. The cost is an estimate of the agent at list price, not an invoice. An account
+             *     with a subscription pays no such amount. An agent that was ended may not have reported its last
+             *     requests.
+             */
+            approximate: boolean;
         };
         /** @description One agent session per task and step. Sessions end when the task is done, canceled or rebound. */
         Session: {
@@ -1837,6 +2117,31 @@ export interface components {
         RunnerHeartbeat: {
             /** @enum {string} */
             type: "heartbeat";
+            metrics?: components["schemas"]["RunnerMetricsSample"];
+        };
+        /** @description One sample of the host of a runner. A value the runner could not read is absent, never 0. An older runner does not send `metrics`, an older server ignores it. The server drops a value outside its limits. */
+        RunnerMetricsSample: {
+            /** @description CPU usage of the host since the last sample. */
+            cpu_percent?: number;
+            /** Format: int64 */
+            memory_used_bytes?: number;
+            /** Format: int64 */
+            memory_total_bytes?: number;
+            /**
+             * Format: int64
+             * @description Used bytes of the volume of the workspace directory.
+             */
+            disk_used_bytes?: number;
+            /**
+             * Format: int64
+             * @description Size of the volume of the workspace directory.
+             */
+            disk_total_bytes?: number;
+            /**
+             * Format: int64
+             * @description Seconds since the runner process started, not the host uptime.
+             */
+            uptime_seconds?: number;
         };
         RunnerStart: {
             /** @enum {string} */
@@ -1863,6 +2168,11 @@ export interface components {
             cols: number;
             /** @example 50 */
             rows: number;
+            /** @description Repositories of other projects the agent may read. The runner skips those its allow list does not permit. */
+            readonly_repositories?: {
+                repository_url: components["schemas"]["RepositoryUrl"];
+                default_branch: string;
+            }[];
         };
         RunnerStarted: {
             /** @enum {string} */
@@ -2616,6 +2926,35 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getRunnerMetrics: {
+        parameters: {
+            query?: {
+                /**
+                 * @description How far back the series goes, and so the bucket: `1h` in 1 minute, `24h` in 10 minutes, `7d` in
+                 *     1 hour, `30d` in 4 hours and `365d` in 2 days.
+                 */
+                range?: "1h" | "24h" | "7d" | "30d" | "365d";
+            };
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The series. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerMetricsSeries"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     rotateRunnerToken: {
         parameters: {
             query?: never;
@@ -2918,6 +3257,27 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    acknowledgeTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task is marked as seen. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listComments: {
         parameters: {
             query?: {
@@ -2995,6 +3355,51 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InboxList"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listInboxDone: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of finished tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxDoneList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    acknowledgeAllInboxDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All finished tasks are marked as seen. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

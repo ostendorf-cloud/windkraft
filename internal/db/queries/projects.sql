@@ -54,3 +54,10 @@ SELECT id, archived
 FROM projects
 WHERE id = ANY(@ids::uuid[])
 FOR SHARE;
+
+-- name: ListReadonlyRepositories :many
+SELECT DISTINCT ON (repository_url) repository_url, default_branch
+FROM projects
+WHERE NOT archived AND repository_url <> @own::text
+ORDER BY repository_url, name
+LIMIT 100;

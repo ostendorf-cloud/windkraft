@@ -389,6 +389,29 @@ func (t *Tx) openRequest(ctx context.Context, task Task, r *RequestOpen, kept js
 			rec = *q.Recommended
 		}
 		p.Recommended = append(p.Recommended, rec)
+		kind := gen.Text
+		if q.Kind != nil {
+			kind = *q.Kind
+		}
+		options := []gen.QuestionOption{}
+		if q.Options != nil {
+			options = *q.Options
+		}
+		raw, err := json.Marshal(options)
+		if err != nil {
+			return fmt.Errorf("write options: %w", err)
+		}
+		recommended := []string{}
+		if q.RecommendedOptions != nil {
+			recommended = *q.RecommendedOptions
+		}
+		rawRecommended, err := json.Marshal(recommended)
+		if err != nil {
+			return fmt.Errorf("write recommended options: %w", err)
+		}
+		p.Kinds = append(p.Kinds, string(kind))
+		p.Options = append(p.Options, raw)
+		p.RecommendedOptions = append(p.RecommendedOptions, rawRecommended)
 	}
 	if err := t.q.InsertRequestQuestions(ctx, p); err != nil {
 		return fmt.Errorf("insert request questions: %w", err)
@@ -442,7 +465,8 @@ func inInbox(t Task) bool {
 func (t *Tx) publishChange(before Task, c Change) {
 	pid, tid := c.Task.ProjectID, c.Task.ID
 	t.Publish(events.Event{Kind: events.KindTask, ID: tid, TaskID: &tid, ProjectID: &pid})
-	if inInbox(before) || inInbox(c.Task) {
+	// A finished task joins the section "Done" of the inbox. That is no push.
+	if inInbox(before) || inInbox(c.Task) || (before.State != StateDone && c.Task.State == StateDone) {
 		t.Publish(events.Event{Kind: events.KindInbox, ID: tid, TaskID: &tid, ProjectID: &pid})
 	}
 	if c.Effects.Inbox && t.s.notify != nil {

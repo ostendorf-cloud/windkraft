@@ -122,6 +122,17 @@ test.describe('with a session', () => {
     await expect(page.getByLabel('State')).toHaveValue('needs_attention')
   })
 
+  test('the filter "All except canceled/done" hides finished tasks', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Ship the release/ })).toBeVisible()
+    await page.getByLabel('State').selectOption({ label: 'All except canceled/done' })
+    await expect(page).toHaveURL(/state=open/)
+    await expect(page.getByRole('link', { name: /Ship the release/ })).toBeHidden()
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('State')).toHaveValue('open')
+  })
+
   test('a task is created with the keyboard shortcut', async ({ page }) => {
     await page.goto('/en-US/tasks')
     await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
@@ -141,7 +152,7 @@ test.describe('with a session', () => {
     await dialog.getByLabel('Priority').selectOption('high')
     await dialog.getByRole('button', { name: 'Create task' }).click()
 
-    await expect(page.getByText('Task 6 created')).toBeVisible()
+    await expect(page.getByText('Task 7 created')).toBeVisible()
     await expect(page.getByRole('link', { name: /Export the orders/ })).toBeVisible()
   })
 
@@ -300,7 +311,7 @@ test.describe('with a session', () => {
 
   test('questions are answered, one with the recommendation', async ({ page }) => {
     await page.goto(`/en-US/inbox?task=${taskId(4)}`)
-    await page.getByRole('button', { name: 'Use this answer' }).click()
+    await page.getByRole('button', { name: 'Use this answer' }).first().click()
     await expect(page.getByLabel('Pagination')).toHaveValue('Cursor pagination.')
 
     // The second question has no answer yet.
@@ -309,7 +320,39 @@ test.describe('with a session', () => {
     await expect(page.getByText('Response sent')).toBeHidden()
 
     await page.getByLabel('Page size').fill('50')
+    // The choice question needs an option.
     await page.getByRole('button', { name: 'Send answers' }).click()
+    await expect(page.getByText('Choose an option.')).toBeVisible()
+    await expect(page.getByText('Response sent')).toBeHidden()
+
+    await page.getByRole('radio', { name: 'CSV' }).click()
+    await page.getByRole('button', { name: 'Send answers' }).click()
+    await expect(page.getByText('Response sent')).toBeVisible()
+  })
+
+  test('a choice question shows its options and takes the recommended one', async ({ page }) => {
+    await page.goto(`/en-US/inbox?task=${taskId(4)}`)
+    const group = page.getByRole('group', { name: 'Export format' })
+    await expect(group.getByRole('radio')).toHaveCount(2)
+    await expect(group.getByText('Opens in every spreadsheet.')).toBeVisible()
+    // The badge marks the recommended option only.
+    await expect(group.getByText('Recommended', { exact: true })).toHaveCount(1)
+    await expect(group.getByRole('radio', { name: 'JSON Recommended' })).not.toBeChecked()
+
+    await page.getByRole('button', { name: 'Use all recommendations' }).click()
+    await expect(group.getByRole('radio', { name: 'JSON Recommended' })).toBeChecked()
+    await expect(group.getByRole('radio', { name: 'CSV' })).not.toBeChecked()
+
+    await group.getByLabel('Note (optional)').fill('For the new clients.')
+    await page.getByLabel('Page size').fill('50')
+    const request = page.waitForRequest((r) => r.url().endsWith('/respond') && r.method() === 'POST')
+    await page.getByRole('button', { name: 'Send answers' }).click()
+    const body = (await request).postDataJSON() as { answers: Record<string, unknown>[] }
+    expect(body.answers).toContainEqual({
+      question_id: 'q3',
+      selected: ['JSON'],
+      answer: 'For the new clients.',
+    })
     await expect(page.getByText('Response sent')).toBeVisible()
   })
 
@@ -380,6 +423,33 @@ test.describe('with a session', () => {
   test('the inbox count shows in the navigation', async ({ page }) => {
     await page.goto('/en-US/tasks')
     await expect(page.getByLabel('4 items wait for you')).toBeVisible()
+  })
+
+  test('the inbox lists the finished tasks apart from the waiting ones', async ({ page }) => {
+    await page.goto('/en-US/inbox')
+    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Done (2)', level: 2 })).toBeVisible()
+    const done = page.getByRole('region', { name: 'Done (2)' })
+    await expect(done.getByRole('link')).toHaveText([/Update the changelog/, /Ship the release/])
+    await expect(page.getByLabel('4 items wait for you')).toBeVisible()
+  })
+
+  test('a finished task is marked as seen and leaves the section', async ({ page }) => {
+    await page.goto('/en-US/inbox')
+    const done = page.getByRole('region', { name: 'Done (2)' })
+    await done.getByRole('button', { name: 'Mark as seen' }).first().click()
+    await expect(page.getByRole('heading', { name: 'Done (1)', level: 2 })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Update the changelog/ })).toBeHidden()
+    await expect(page.getByRole('link', { name: /Ship the release/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
+  })
+
+  test('all finished tasks are marked as seen at once', async ({ page }) => {
+    await page.goto('/en-US/inbox')
+    await page.getByRole('button', { name: 'Mark all as seen' }).click()
+    await expect(page.getByRole('heading', { name: /^Done/, level: 2 })).toBeHidden()
+    await expect(page.getByRole('link', { name: /Ship the release/ })).toBeHidden()
+    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
   })
 
   test('the board shows the columns of the project', async ({ page }) => {

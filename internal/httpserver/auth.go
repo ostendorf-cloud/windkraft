@@ -16,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
 const (
@@ -70,6 +71,45 @@ type RunnerAuthenticator interface {
 	AuthenticateRunner(r *http.Request) (*http.Request, error)
 }
 
+// RunReadAuthenticator checks the read token of an agent run.
+type RunReadAuthenticator interface {
+	// AuthenticateRunRead returns the ID of the live run the bearer token of
+	// the request belongs to. It returns auth.ErrUnauthenticated for a token
+	// that is not valid, expired or switched off, a problem to be answered as
+	// it is, like the rate limit, or any other error for a fault of the server.
+	AuthenticateRunRead(r *http.Request) (uuid.UUID, error)
+}
+
+// runReadRoutes lists the routes a read token of a run may use, by the pattern
+// the router matched. A route that is not here is closed to the token, also a
+// route added later.
+var runReadRoutes = map[string]bool{
+	"GET " + apiBasePath + "/projects":                          true,
+	"GET " + apiBasePath + "/projects/{project_id}":             true,
+	"GET " + apiBasePath + "/projects/{project_id}/board":       true,
+	"GET " + apiBasePath + "/workflows":                         true,
+	"GET " + apiBasePath + "/workflows/{workflow_id}":           true,
+	"GET " + apiBasePath + "/workflows/{workflow_id}/export":    true,
+	"GET " + apiBasePath + "/agent-profiles":                    true,
+	"GET " + apiBasePath + "/agent-profiles/{agent_profile_id}": true,
+	"GET " + apiBasePath + "/runners":                           true,
+	"GET " + apiBasePath + "/runners/{runner_id}":               true,
+	"GET " + apiBasePath + "/tasks":                             true,
+	"GET " + apiBasePath + "/tasks/{task_id}":                   true,
+	"GET " + apiBasePath + "/tasks/{task_id}/comments":          true,
+	"GET " + apiBasePath + "/inbox":                             true,
+	"GET " + apiBasePath + "/sessions":                          true,
+	"GET " + apiBasePath + "/sessions/{session_id}":             true,
+	"GET " + apiBasePath + "/scheduler":                         true,
+}
+
+// hasRunReadToken reports whether an Authorization header holds a bearer token
+// with the prefix of the read token of a run.
+func hasRunReadToken(header string) bool {
+	scheme, tok, ok := strings.Cut(header, " ")
+	return ok && strings.EqualFold(scheme, "Bearer") && strings.HasPrefix(tok, token.ReadPrefix)
+}
+
 // exemptFromSession lists the routes that need no session. Everything else
 // under /v1 does, also a path no route matches.
 var exemptFromSession = map[string]bool{
@@ -91,12 +131,13 @@ func protected(pattern, path string) bool {
 	return strings.HasPrefix(p, apiBasePath+"/")
 }
 
-// sessionMiddleware requires a session or a personal API token for every route
-// under /v1 except the list above and the runner connection, and puts the user
-// into the context. A request with an Authorization header is checked as a
-// token alone and never falls back to the cookie. The runner connection is
-// checked by runner instead.
-func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator, runner RunnerAuthenticator, route func(*http.Request) string) Middleware {
+// sessionMiddleware requires a session or a bearer token for every route under
+// /v1 except the list above and the runner connection, and puts the user into
+// the context. A request with an Authorization header is checked as a token
+// alone and never falls back to the cookie: a personal API token has the rights
+// of its owner, and the read token of an agent run has no user and reads the
+// listed routes only. The runner connection is checked by runner instead.
+func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator, runner RunnerAuthenticator, runRead RunReadAuthenticator, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			pattern := route(r)
@@ -139,6 +180,10 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 			}
 
 			if header := r.Header.Get("Authorization"); header != "" {
+				if hasRunReadToken(header) {
+					serveRunRead(w, r, next, runRead, pattern)
+					return
+				}
 				user, tokenID, err := authenticateBearer(r.Context(), tokens, header)
 				switch {
 				case errors.Is(err, auth.ErrUnauthenticated):
@@ -153,11 +198,11 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 				return
 			}
 
-			var token string
+			var sessionToken string
 			if c, err := r.Cookie(sessions.SessionCookieName()); err == nil {
-				token = c.Value
+				sessionToken = c.Value
 			}
-			user, sessionID, err := sessions.Authenticate(r.Context(), token)
+			user, sessionID, err := sessions.Authenticate(r.Context(), sessionToken)
 			switch {
 			case errors.Is(err, auth.ErrUnauthenticated):
 				WriteProblem(w, r, ErrUnauthenticated)
@@ -170,6 +215,35 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// serveRunRead answers a request with the read token of an agent run: no user,
+// GET and HEAD of the listed routes only. The token is checked first, so a
+// client without a valid one learns nothing about the list.
+func serveRunRead(w http.ResponseWriter, r *http.Request, next http.Handler, runRead RunReadAuthenticator, pattern string) {
+	if runRead == nil {
+		WriteProblem(w, r, ErrUnauthenticated)
+		return
+	}
+	runID, err := runRead.AuthenticateRunRead(r)
+	var pe *Error
+	switch {
+	case err == nil:
+	case errors.As(err, &pe):
+		WriteProblem(w, r, err)
+		return
+	case errors.Is(err, auth.ErrUnauthenticated):
+		WriteProblem(w, r, ErrUnauthenticated.WithCause(err))
+		return
+	default:
+		WriteProblem(w, r, ErrInternal.WithCause(err))
+		return
+	}
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || !runReadRoutes[pattern] {
+		WriteProblem(w, r, ErrForbidden)
+		return
+	}
+	next.ServeHTTP(w, r.WithContext(auth.WithRunID(r.Context(), runID)))
 }
 
 // authenticateBearer checks the Authorization header of a request as a

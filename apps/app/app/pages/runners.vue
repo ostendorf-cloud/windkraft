@@ -23,7 +23,30 @@ function variant(runner: Runner) {
   return runner.connected ? 'secondary' : 'destructive'
 }
 
+// The latest host metrics as one line. A value the runner could not read shows a dash.
+function metricsLine(runner: Runner): string {
+  const view = metricsLineView(runner.metrics)
+  if (!view) return ''
+  const unknown = t('runners.metrics.unknown')
+  const orDash = <T,>(value: T | null, show: (v: T) => string) => (value === null ? unknown : show(value))
+  return t('runners.metrics.line', {
+    cpu: orDash(view.cpuPercent, format.percent),
+    ramUsed: orDash(view.memoryUsedGb, format.gigabytes),
+    ramTotal: orDash(view.memoryTotalGb, format.gigabytes),
+    diskUsed: orDash(view.diskUsedGb, format.gigabytes),
+    diskTotal: orDash(view.diskTotalGb, format.gigabytes),
+    uptime: orDash(view.uptimeSeconds, format.duration),
+  })
+}
+
 const creating = ref(false)
+const showingMetrics = ref<Runner | null>(null)
+const metricsOpen = computed({
+  get: () => showingMetrics.value !== null,
+  set: (value: boolean) => {
+    if (!value) showingMetrics.value = null
+  },
+})
 const editing = ref<Runner | null>(null)
 const editOpen = computed({
   get: () => editing.value !== null,
@@ -134,6 +157,9 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
                   : t('runner.noCapacity')
               }}
             </p>
+            <p v-if="runner.metrics" class="text-sm text-muted-foreground" data-testid="runner-metrics">
+              {{ metricsLine(runner) }}
+            </p>
             <ul
               v-if="runner.problems.length"
               class="text-sm text-destructive"
@@ -153,6 +179,9 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
                 t('runner.field.enabled')
               }}</UiFieldLabel>
             </UiField>
+            <UiButton v-if="runner.metrics" variant="outline" size="sm" @click="showingMetrics = runner">{{
+              t('runner.metrics.button')
+            }}</UiButton>
             <UiButton variant="outline" size="sm" @click="editing = runner">{{
               t('runner.edit.button')
             }}</UiButton>
@@ -193,6 +222,12 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
 
     <template #dialogs>
       <RunnerDialog v-model:open="creating" @created="showToken($event, t('runner.create.tokenTitle'))" />
+      <RunnerMetricsDialog
+        v-if="showingMetrics"
+        :key="showingMetrics.id"
+        v-model:open="metricsOpen"
+        :runner="showingMetrics"
+      />
       <RunnerDialog v-if="editing" :key="editing.id" v-model:open="editOpen" :runner="editing" />
       <ConfirmDialog
         v-model:open="rotateOpen"

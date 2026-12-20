@@ -98,7 +98,7 @@ func New(o Options) (*App, error) {
 	hub, err := runnerhub.New(runnerhub.Options{
 		Pool: o.Pool, Reports: engineService.Reports(), Store: store, Bus: bus, Logger: o.Logger, Clock: o.HubClock,
 		HeartbeatInterval: o.HeartbeatInterval, HeartbeatTimeout: o.HeartbeatTimeout,
-		Retention: cfg.Recordings.Retention, ClientIPHeader: cfg.Auth.ClientIPHeader, Shutdown: lifecycle.Done(),
+		Retention: cfg.Recordings.Retention, UsageRetention: cfg.Usage.Retention, ClientIPHeader: cfg.Auth.ClientIPHeader, Shutdown: lifecycle.Done(),
 	})
 	if err != nil {
 		_ = store.Close()
@@ -133,6 +133,10 @@ func New(o Options) (*App, error) {
 	if metrics == nil {
 		metrics = httpserver.NewMetrics()
 	}
+	if err := metrics.Registry().Register(runnerhub.NewMetricsCollector(hub)); err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("register the metrics of the runners: %w", err)
+	}
 	handler, err := httpserver.New(httpserver.Options{
 		Logger:         o.Logger,
 		Metrics:        metrics,
@@ -145,6 +149,7 @@ func New(o Options) (*App, error) {
 		Sessions:       sessions,
 		Tokens:         tokens,
 		RunnerAuth:     hub,
+		RunReadAuth:    hub,
 		ClientIPHeader: cfg.Auth.ClientIPHeader,
 		Routes: []httpserver.Route{
 			{Pattern: "GET /v1/runner/connect", Handler: hub.ServeConnect()},

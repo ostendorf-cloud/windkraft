@@ -44,6 +44,9 @@ func (c Claude) Probe() error {
 	return nil
 }
 
+// PluginBinary is the program that lists the plugins of the host.
+func (c Claude) PluginBinary() string { return c.Binary }
+
 // Command builds an interactive session without permission prompts, so that an
 // unattended run never waits for a person. The session ID is fixed on the first
 // run and resumed afterwards. The arguments of the profile come before the
@@ -52,7 +55,12 @@ func (c Claude) Command(spec Spec) (Command, error) {
 	if _, err := uuid.Parse(spec.SessionID); err != nil {
 		return Command{}, errors.New("agent session ID is not a UUID")
 	}
-	args := []string{"--model", spec.Model, "--permission-mode", "bypassPermissions"}
+	args := []string{"--model", spec.Model}
+	// --add-dir takes values up to the next option, so an option follows it.
+	for _, dir := range spec.AddDirs {
+		args = append(args, "--add-dir", dir)
+	}
+	args = append(args, "--permission-mode", "bypassPermissions")
 	if spec.Resume {
 		args = append(args, "--resume", spec.SessionID)
 	} else {
@@ -70,4 +78,19 @@ func (c Claude) Command(spec Spec) (Command, error) {
 // DetectUsageLimit reads the tail of the output.
 func (Claude) DetectUsageLimit(tail []byte, now time.Time) UsageLimit {
 	return DetectUsageLimit(tail, now)
+}
+
+// TelemetryEnv makes Claude Code send one log record per request to the model
+// API to the endpoint. Metrics and traces stay off, and so do the prompts and
+// the details of tools, which Claude Code leaves out unless asked.
+func (Claude) TelemetryEnv(endpoint string) []string {
+	return []string{
+		"CLAUDE_CODE_ENABLE_TELEMETRY=1",
+		"OTEL_LOGS_EXPORTER=otlp",
+		"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf",
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=" + endpoint,
+		"OTEL_LOGS_EXPORT_INTERVAL=1000",
+		"OTEL_METRICS_EXPORTER=none",
+		"OTEL_TRACES_EXPORTER=none",
+	}
 }

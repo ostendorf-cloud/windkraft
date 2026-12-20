@@ -14,16 +14,17 @@ import (
 
 const createRunner = `-- name: CreateRunner :one
 
-INSERT INTO runners (name, account, enabled, token_hash)
-VALUES ($1, $2, $3, $4)
+INSERT INTO runners (name, account, enabled, read_access, token_hash)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING id
 `
 
 type CreateRunnerParams struct {
-	Name      string
-	Account   string
-	Enabled   bool
-	TokenHash []byte
+	Name       string
+	Account    string
+	Enabled    bool
+	ReadAccess bool
+	TokenHash  []byte
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -32,6 +33,7 @@ func (q *Queries) CreateRunner(ctx context.Context, arg CreateRunnerParams) (uui
 		arg.Name,
 		arg.Account,
 		arg.Enabled,
+		arg.ReadAccess,
 		arg.TokenHash,
 	)
 	var id uuid.UUID
@@ -75,7 +77,7 @@ func (q *Queries) ExistingRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uui
 }
 
 const getRunner = `-- name: GetRunner :one
-SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at
+SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access
 FROM runners_public
 WHERE id = $1
 `
@@ -94,12 +96,13 @@ func (q *Queries) GetRunner(ctx context.Context, id uuid.UUID) (RunnersPublic, e
 		&i.Problems,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReadAccess,
 	)
 	return i, err
 }
 
 const getRunnerByTokenHash = `-- name: GetRunnerByTokenHash :one
-SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at
+SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access
 FROM runners
 WHERE token_hash = $1
 `
@@ -115,6 +118,7 @@ type GetRunnerByTokenHashRow struct {
 	Problems   []string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	ReadAccess bool
 }
 
 // The one query that reads the hash: the lookup by the token a runner presents.
@@ -132,6 +136,7 @@ func (q *Queries) GetRunnerByTokenHash(ctx context.Context, tokenHash []byte) (G
 		&i.Problems,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReadAccess,
 	)
 	return i, err
 }
@@ -186,7 +191,7 @@ func (q *Queries) ListRunnerCapacities(ctx context.Context, runnerIds []uuid.UUI
 }
 
 const listRunners = `-- name: ListRunners :many
-SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at
+SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access
 FROM runners_public
 WHERE (name, id) > ($1::text, $2::uuid)
 ORDER BY name, id
@@ -219,6 +224,7 @@ func (q *Queries) ListRunners(ctx context.Context, arg ListRunnersParams) ([]Run
 			&i.Problems,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ReadAccess,
 		); err != nil {
 			return nil, err
 		}
@@ -251,16 +257,17 @@ func (q *Queries) SetRunnerTokenHash(ctx context.Context, arg SetRunnerTokenHash
 
 const updateRunner = `-- name: UpdateRunner :one
 UPDATE runners
-SET name = $1, account = $2, enabled = $3, updated_at = now()
-WHERE id = $4
+SET name = $1, account = $2, enabled = $3, read_access = $4, updated_at = now()
+WHERE id = $5
 RETURNING id
 `
 
 type UpdateRunnerParams struct {
-	Name    string
-	Account string
-	Enabled bool
-	ID      uuid.UUID
+	Name       string
+	Account    string
+	Enabled    bool
+	ReadAccess bool
+	ID         uuid.UUID
 }
 
 func (q *Queries) UpdateRunner(ctx context.Context, arg UpdateRunnerParams) (uuid.UUID, error) {
@@ -268,6 +275,7 @@ func (q *Queries) UpdateRunner(ctx context.Context, arg UpdateRunnerParams) (uui
 		arg.Name,
 		arg.Account,
 		arg.Enabled,
+		arg.ReadAccess,
 		arg.ID,
 	)
 	var id uuid.UUID

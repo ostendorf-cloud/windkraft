@@ -110,6 +110,49 @@ func TestRunSuccess(t *testing.T) {
 	}
 }
 
+func TestStartWithReadonlyRepositoriesSkipsThoseThePolicyDoesNotAllow(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) {
+		o.Policy = wire.Policy{Repositories: []string{"example/shop", "example/billing"}}
+	})
+	testutil.AddGitRemote(t, "example", "billing")
+	testutil.AddGitRemote(t, "example", "secret")
+	start, fin := runOne(t, g, "mode=ok\n", func(s *wire.Start) {
+		s.ReadonlyRepositories = []wire.ReadonlyRepository{
+			{RepositoryURL: "https://github.com/example/billing", DefaultBranch: "main"},
+			{RepositoryURL: "https://github.com/example/secret", DefaultBranch: "main"},
+		}
+	})
+	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
+		t.Fatalf("the run did not end normally: %+v", fin)
+	}
+	out := g.srv.output(start.RunID)
+	dir := filepath.Join(g.ws.Root(), "tasks", start.TaskID.String(), "readonly")
+	for _, want := range []string{"readonly-entries=example__billing\r\n", "--add-dir " + dir} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "example__secret") {
+		t.Errorf("a repository outside the policy was checked out:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "example__secret")); !os.IsNotExist(err) {
+		t.Error("the checkout of the repository outside the policy exists")
+	}
+}
+
+func TestStartWithoutReadonlyRepositoriesHasNoReadonlyDir(t *testing.T) {
+	t.Setenv("WINDKRAFT_READONLY_DIR", "/inherited")
+	g := newRig(t)
+	start, fin := runOne(t, g, "mode=ok\n")
+	if fin.Error != nil {
+		t.Fatal(*fin.Error)
+	}
+	out := g.srv.output(start.RunID)
+	if !strings.Contains(out, "readonly-dir=none") || strings.Contains(out, "--add-dir") {
+		t.Errorf("the agent sees a read-only directory:\n%s", out)
+	}
+}
+
 func mustRunDir(t *testing.T, g *rig, s wire.Start) string {
 	t.Helper()
 	dir, err := g.ws.RunDir(s.TaskID, s.RunID)
@@ -702,6 +745,41 @@ func TestStartupDialogsAreAnswered(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q", want)
 		}
+	}
+}
+
+func TestThemePickerIsAnswered(t *testing.T) {
+	g := newRig(t)
+	start, fin := runOne(t, g, "mode=ok\ndialogs=theme\n")
+	if fin.Error != nil || fin.Result == nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
+		t.Fatalf("got %+v", fin)
+	}
+	if out := g.srv.output(start.RunID); !strings.Contains(out, "Choose") || !strings.Contains(out, "agent start mode=ok") {
+		t.Errorf("output %q", out)
+	}
+}
+
+func TestMissingLoginEndsTheRun(t *testing.T) {
+	g := newRig(t)
+	_, fin := runOne(t, g, "mode=ok\ndialogs=login\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "not logged in") || fin.TimedOut || fin.Result != nil {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestMissingLoginAfterTheModeLineEndsTheRun(t *testing.T) {
+	g := newRig(t)
+	_, fin := runOne(t, g, "mode=ok\ndialogs=login_footer\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "not logged in") || fin.TimedOut || fin.Result != nil {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestScreenWithoutSessionEndsWhenTheWindowEnds(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 3 * time.Second })
+	_, fin := runOne(t, g, "mode=ok\ndialogs=silent\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "no session started") || fin.TimedOut || fin.Result != nil {
+		t.Fatalf("got %+v", fin)
 	}
 }
 

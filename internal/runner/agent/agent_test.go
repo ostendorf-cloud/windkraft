@@ -28,6 +28,11 @@ func TestClaudeCommand(t *testing.T) {
 			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--effort", "high", "--", agent.Prompt},
 		},
 		{
+			name: "read-only directory",
+			spec: agent.Spec{Model: "sonnet", SessionID: id, Arguments: []string{"--effort", "high"}, AddDirs: []string{"/work/tasks/t/readonly"}},
+			want: []string{"--model", "sonnet", "--add-dir", "/work/tasks/t/readonly", "--permission-mode", "bypassPermissions", "--session-id", id, "--effort", "high", "--", agent.Prompt},
+		},
+		{
 			name: "resume",
 			spec: agent.Spec{Model: "opus", SessionID: id, Resume: true},
 			want: []string{"--model", "opus", "--permission-mode", "bypassPermissions", "--resume", id, "--", agent.ResumePrompt},
@@ -118,8 +123,19 @@ const (
 		"\x1b[2G\x1b[36m❯\x1b[39m No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10GI\x1b[12Gtrust\x1b[18Gthis\x1b[23Gfolder\r\r\n\r\r\n\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
 	bypassScreen = "\x1b[2GWARNING:\x1b[10GClaude\x1b[17GCode\x1b[22Grunning\x1b[30Gin\x1b[33GBypass\x1b[40GPermissions\x1b[52Gmode\r\r\n" +
 		"\x1b[2G❯ No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10GI\x1b[12Gaccept\r\r\n\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
-	workingScreen = "\x1b[2GClaude\x1b[9GCode\r\n\x1b[2Gv2.1.345\r\n\x1b[2G⏵⏵ bypass\x1b[12Gpermissions\x1b[24Gon\r\n"
+	// The welcome line and the theme picker of a fresh config.
+	welcomeBanner = "\x1b[2GWelcome\x1b[10Gto\x1b[13GClaude\x1b[20GCode\x1b[25Gv2.1.345\r\r\n"
+	themeScreen   = "\x1b[2GLet's\x1b[8Gget\x1b[12Gstarted.\r\r\n\r\r\n\x1b[2G\x1b[1mChoose\x1b[9Gthe\x1b[13Gtext\x1b[18Gstyle\x1b[24Gthat\x1b[29Glooks\x1b[35Gbest\x1b[40Gwith\x1b[45Gyour\x1b[50Gterminal\x1b[22m\r\r\n" +
+		"\x1b[2G\x1b[38;5;246mTo\x1b[5Gchange\x1b[12Gthis\x1b[17Glater,\x1b[24Grun\x1b[28G/theme\x1b[39m\r\r\n\r\r\n\x1b[2G\x1b[38;5;153m❯\x1b[4G\x1b[38;5;114m✔\x1b[6G\x1b[38;5;153mAuto\x1b[11G(match\x1b[18Gterminal)\x1b[39m\r\r\n" +
+		"\x1b[6GDark\x1b[11Gmode\r\r\n\x1b[6GLight\x1b[12Gmode\r\r\n\r\r\n\x1b[2G\x1b[38;5;246m Syntax\x1b[10Gtheme:\x1b[17GMonokai\x1b[25GExtended\x1b[34G(ctrl+t\x1b[42Gto\x1b[45Gdisable)\x1b[39m\r\r\n"
+	loginScreen = "\x1b[1CClaude Code can be used with your Claude subscription or billed based on API usage through your Console account.\r\x1b[1C\x1b[2B\x1b[22mSelect login method:\x1b[K\r\x1b[1C\x1b[1B\x1b[K\r" +
+		"\x1b[1C\x1b[1B\x1b[38;5;153m❯\x1b[4G\x1b[38;5;246m1. \x1b[38;5;153mClaude account with subscription · \x1b[38;5;246mIndividual, Team, or Enterprise\r" +
+		"\x1b[1C\x1b[1B\x1b[39m \x1b[4G\x1b[38;5;246m2. \x1b[39mAnthropic Console account\x1b[33G·\x1b[35G\x1b[38;5;246mAPI usage billing\r\x1b[3C\x1b[1B3. \x1b[39m3\x1b[9Gd-party\x1b[17Gplatform\r"
+	notLoggedInScreen = workingScreen + "\x1b[2GNot\x1b[6Glogged\x1b[13Gin\x1b[16G·\x1b[18Grun\x1b[22G/login\r\n"
+	workingScreen     = "\x1b[2GClaude\x1b[9GCode\r\n\x1b[2Gv2.1.345\r\n\x1b[2G⏵⏵ bypass\x1b[12Gpermissions\x1b[24Gon\r\n"
 )
+
+const notLoggedIn = "Claude Code is not logged in: log in once as the user of the runner"
 
 func TestClaudeStartup(t *testing.T) {
 	t.Parallel()
@@ -130,6 +146,13 @@ func TestClaudeStartup(t *testing.T) {
 		working bool
 		blocked string
 	}{
+		{"theme picker", themeScreen, "theme", false, ""},
+		{"theme picker under the welcome banner", welcomeBanner + themeScreen, "theme", false, ""},
+		{"theme picker with its preview below", themeScreen + strings.Repeat("\x1b[6GDark\x1b[11Gmode\r\r\n", 8) + "\x1b[2G 2 -  console.log(\"Hello\");\r\n\x1b[2G Syntax theme: Monokai\r\n", "theme", false, ""},
+		{"welcome banner alone", welcomeBanner, "", false, ""},
+		{"login screen", welcomeBanner + themeScreen + "\x1b[2J" + loginScreen, "", false, notLoggedIn},
+		{"not logged in footer", notLoggedInScreen, "", false, notLoggedIn},
+		{"login prompt after answered dialogs", trustScreen + bypassScreen + notLoggedInScreen, "", false, notLoggedIn},
 		{"nothing yet", "\x1b[?25l\x1b[?2004h", "", false, ""},
 		{"trust dialog", trustScreen, "workspace trust", false, ""},
 		{"bypass dialog", bypassScreen, "bypass permissions", false, ""},
@@ -154,11 +177,40 @@ func TestClaudeStartup(t *testing.T) {
 				t.Fatalf("got %+v", got)
 			}
 			if tt.dialog != "" {
+				if tt.dialog == "theme" {
+					// "Auto" is preselected: Enter alone.
+					if len(got.Keys) != 1 || string(got.Keys[0].Keys) != "\r" {
+						t.Fatalf("keys %q", got.Keys)
+					}
+					return
+				}
 				// One step down selects "yes", then Enter confirms.
 				if len(got.Keys) != 2 || string(got.Keys[0].Keys) != "\x1b[B" || string(got.Keys[1].Keys) != "\r" {
 					t.Fatalf("keys %q", got.Keys)
 				}
 			}
 		})
+	}
+}
+
+func TestClaudeTelemetryEnv(t *testing.T) {
+	t.Parallel()
+	got := agent.Claude{}.TelemetryEnv("http://127.0.0.1:4318/tok/v1/logs")
+	want := []string{
+		"CLAUDE_CODE_ENABLE_TELEMETRY=1",
+		"OTEL_LOGS_EXPORTER=otlp",
+		"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf",
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://127.0.0.1:4318/tok/v1/logs",
+		"OTEL_LOGS_EXPORT_INTERVAL=1000",
+		"OTEL_METRICS_EXPORTER=none",
+		"OTEL_TRACES_EXPORTER=none",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("TelemetryEnv = %v, want %v", got, want)
+	}
+	for _, kv := range got {
+		if strings.HasPrefix(kv, "OTEL_LOG_USER_PROMPTS") || strings.HasPrefix(kv, "OTEL_LOG_TOOL_DETAILS") {
+			t.Errorf("%q would export prompts or tools", kv)
+		}
 	}
 }

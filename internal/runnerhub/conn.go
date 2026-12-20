@@ -23,6 +23,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
 // runStateRefresh is how long the state of a run stays in the memory of a
@@ -47,6 +48,7 @@ type owned struct {
 type conn struct {
 	h         *Hub
 	runnerID  uuid.UUID
+	name      string
 	tokenHash []byte
 	ws        *websocket.Conn
 	ctx       context.Context
@@ -66,6 +68,8 @@ type conn struct {
 	flushedAt map[uuid.UUID]time.Time
 	dirty     map[uuid.UUID]bool
 	wdStop    func() bool
+	// sampledAt is when the handler last stored a sample of the host.
+	sampledAt time.Time
 }
 
 // ServeConnect answers the websocket of a runner. The router mounts it for
@@ -107,7 +111,7 @@ func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	c := &conn{
-		h: h, runnerID: id.ID, tokenHash: id.TokenHash, ws: ws, ctx: ctx, hctx: ctx, cancel: cancel, out: make(chan outFrame, sendQueue),
+		h: h, runnerID: id.ID, name: id.Name, tokenHash: id.TokenHash, ws: ws, ctx: ctx, hctx: ctx, cancel: cancel, out: make(chan outFrame, sendQueue),
 		runs: map[uuid.UUID]owned{}, flushedAt: map[uuid.UUID]time.Time{}, dirty: map[uuid.UUID]bool{},
 	}
 	c.serve(ctx)
@@ -438,6 +442,7 @@ func (c *conn) unregister(ctx context.Context) {
 	current := h.conns[c.runnerID] == c
 	if current {
 		delete(h.conns, c.runnerID)
+		delete(h.metrics, c.runnerID)
 	}
 	h.mu.Unlock()
 	if !current {
@@ -500,7 +505,7 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		c.closeNow(websocket.StatusProtocolError, "a second hello")
 		return false
 	case *wire.Heartbeat:
-		return c.onHeartbeat()
+		return c.onHeartbeat(f)
 	case *wire.Started:
 		return c.onStarted(f)
 	case *wire.Finished:
@@ -524,7 +529,7 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 // onHeartbeat records the sign of life and checks that the runner may still
 // stay: it must not be deleted or have a new token. A disabled runner stays: it
 // finishes the runs it has.
-func (c *conn) onHeartbeat() bool {
+func (c *conn) onHeartbeat(f *wire.Heartbeat) bool {
 	h := c.h
 	row, err := h.q.TouchRunner(c.hctx, sqlcgen.TouchRunnerParams{ID: c.runnerID, SeenAt: h.clock.Now()})
 	switch {
@@ -537,7 +542,36 @@ func (c *conn) onHeartbeat() bool {
 		c.closeNow(websocket.StatusPolicyViolation, "the token of the runner changed")
 		return false
 	}
+	c.takeMetrics(f.Metrics)
 	return true
+}
+
+// takeMetrics keeps the latest sample of the host in memory and stores one
+// sample a minute. The metrics are not critical for the connection: a failure
+// is logged and the heartbeat counts all the same.
+func (c *conn) takeMetrics(m *wire.Metrics) {
+	sample, ok := normalizeMetrics(m)
+	if !ok {
+		return
+	}
+	h := c.h
+	now := h.clock.Now()
+	h.mu.Lock()
+	// The connection may be replaced or gone: only the current one reports.
+	if h.conns[c.runnerID] != c {
+		h.mu.Unlock()
+		return
+	}
+	h.metrics[c.runnerID] = RunnerMetrics{RunnerID: c.runnerID, Name: c.name, At: now, Sample: sample}
+	h.mu.Unlock()
+	if !c.sampledAt.IsZero() && now.Sub(c.sampledAt) < runnerSampleInterval {
+		return
+	}
+	c.sampledAt = now
+	if err := h.usage.RecordRunnerSample(c.hctx, c.runnerID, now, sample); err != nil {
+		h.log.WarnContext(c.hctx, "could not store a sample of a runner", "runner_id", c.runnerID, "error", err)
+	}
+	h.publish(events.KindRunner, c.runnerID, nil)
 }
 
 func (c *conn) onStarted(f *wire.Started) bool {
@@ -643,6 +677,23 @@ func (c *conn) ack(runID uuid.UUID) {
 	_ = c.sendJSON(wire.FinishedAck{Type: wire.TypeFinishedAck, RunID: runID})
 }
 
+// recordUsage stores the usage a runner reports for a run. The usage is not
+// critical for the run: a failure is logged and the frame is acknowledged all
+// the same.
+func (c *conn) recordUsage(ctx context.Context, f *wire.Finished) {
+	if f.Usage == nil {
+		return
+	}
+	h := c.h
+	err := h.usage.RecordRun(ctx, f.RunID, *f.Usage)
+	switch {
+	case errors.Is(err, usagestore.ErrInvalid):
+		h.log.WarnContext(ctx, "dropped the usage of a run: the report is not valid", "run_id", f.RunID, "runner_id", c.runnerID)
+	case err != nil:
+		h.log.ErrorContext(ctx, "could not store the usage of a run", "run_id", f.RunID, "error", err)
+	}
+}
+
 func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 	h := c.h
 	if !normalizeFinished(f) {
@@ -683,6 +734,8 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 		return false
 	}
 	c.flush(ctx, f.RunID, received, h.clock.Now())
+
+	c.recordUsage(ctx, f)
 
 	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{
 		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped,

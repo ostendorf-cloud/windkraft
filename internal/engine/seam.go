@@ -53,6 +53,18 @@ type RunStart struct {
 	Brief                    string
 	TimeoutSeconds           int
 	Cols, Rows               int
+	// ReadonlyRepositories are the repositories of the other projects the
+	// agent may read.
+	ReadonlyRepositories []ReadonlyRepository
+	// ReadToken is the read token of the run for the API, in plain text. It is
+	// empty when the runner does not allow read access. It is sent in the start
+	// frame only and never stored or logged: the server keeps its hash.
+	ReadToken string
+}
+
+// ReadonlyRepository is a repository of another project.
+type ReadonlyRepository struct {
+	URL, DefaultBranch string
 }
 
 // CheckStart mirrors the frame RunnerCheck.

@@ -4,6 +4,7 @@ package resourcetest
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 
@@ -382,6 +383,85 @@ func TestRespondToTask(t *testing.T) {
 }
 
 func sp(s string) *string { return &s }
+
+func TestRespondToChoiceQuestions(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	task := e.started(project.Id)
+	single, multiple := gen.Single, gen.Multiple
+	options := []gen.QuestionOption{{Label: "Cursor", Description: sp("Opaque tokens")}, {Label: "Offset"}, {Label: "Page"}}
+	e.outcome(task.Id, engine.Command{
+		Kind: engine.CmdOutcome, Outcome: "questions", Comment: "I have questions",
+		Questions: []gen.Question{
+			{Id: "q1", Title: "Paging", Body: "Which?", Kind: &single, Options: &options, RecommendedOptions: &[]string{"Cursor"}, Recommended: sp("Stable under inserts.")},
+			{Id: "q2", Title: "Formats", Body: "Which?", Kind: &multiple, Options: &options},
+			{Id: "q3", Title: "Limit", Body: "How many?"},
+		},
+	})
+	pending := e.getTask(task.Id).PendingRequest
+	if pending == nil || pending.Questions == nil || len(*pending.Questions) != 3 {
+		t.Fatalf("pending = %+v", pending)
+	}
+	got := *pending.Questions
+	if got[0].Kind == nil || *got[0].Kind != gen.Single || got[0].Options == nil || len(*got[0].Options) != 3 || (*got[0].Options)[0].Description == nil ||
+		got[0].RecommendedOptions == nil || !slices.Equal(*got[0].RecommendedOptions, []string{"Cursor"}) || got[0].Recommended == nil {
+		t.Errorf("single question = %+v", got[0])
+	}
+	if got[1].Kind == nil || *got[1].Kind != gen.Multiple || got[1].RecommendedOptions != nil {
+		t.Errorf("multiple question = %+v", got[1])
+	}
+	if got[2].Kind != nil || got[2].Options != nil || got[2].RecommendedOptions != nil {
+		t.Errorf("text question = %+v", got[2])
+	}
+	path := "/tasks/" + task.Id.String() + "/respond"
+	respond := func(answers ...map[string]any) *httptest.ResponseRecorder {
+		return e.do(http.MethodPost, path, map[string]any{"request_id": pending.Id, "outcome": "answered", "answers": answers})
+	}
+	text := map[string]any{"question_id": "q3", "answer": "50"}
+	one := map[string]any{"question_id": "q1", "selected": []string{"Cursor"}}
+	many := map[string]any{"question_id": "q2", "selected": []string{"Offset", "Page"}}
+
+	for _, tt := range []struct {
+		name  string
+		first map[string]any
+		field string
+		code  gen.FieldErrorCode
+	}{
+		{"single without a choice", map[string]any{"question_id": "q1", "answer": "only a note"}, "answers[0].selected", gen.Required},
+		{"single with two choices", map[string]any{"question_id": "q1", "selected": []string{"Cursor", "Page"}}, "answers[0].selected", gen.InvalidFormat},
+		{"single with an unknown label", map[string]any{"question_id": "q1", "selected": []string{"Keyset"}}, "answers[0].selected", gen.InvalidFormat},
+		{"multiple without a choice", map[string]any{"question_id": "q2", "selected": []string{}}, "answers[0].selected", gen.Required},
+		{"multiple with a label twice", map[string]any{"question_id": "q2", "selected": []string{"Page", "Page"}}, "answers[0].selected", gen.NotUnique},
+		{"multiple with an unknown label", map[string]any{"question_id": "q2", "selected": []string{"Page", "Keyset"}}, "answers[0].selected", gen.InvalidFormat},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p := expectProblem(t, respond(tt.first, many, text), http.StatusBadRequest, gen.ValidationFailed)
+			expectField(t, p, tt.field, tt.code)
+		})
+	}
+	t.Run("a text question needs an answer and takes no choice", func(t *testing.T) {
+		p := expectProblem(t, respond(one, many, map[string]any{"question_id": "q3", "selected": []string{"Cursor"}}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "answers[2].answer", gen.TooShort)
+		p = expectProblem(t, respond(one, many, map[string]any{"question_id": "q3", "answer": "50", "selected": []string{"Cursor"}}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "answers[2].selected", gen.InvalidFormat)
+	})
+	t.Run("the chosen labels become the comment", func(t *testing.T) {
+		one["answer"] = "Because of the feed."
+		moved := decode[gen.Task](t, respond(one, many, text), http.StatusOK)
+		if stepOf(moved) != "approve" {
+			t.Fatalf("moved = %+v", moved)
+		}
+		list := decode[gen.CommentList](t, e.do(http.MethodGet, "/tasks/"+task.Id.String()+"/comments", nil), http.StatusOK)
+		want := "**Paging**\nWhich?\n\nAnswer: Cursor\nNote: Because of the feed.\n\n**Formats**\nWhich?\n\nAnswer:\n- Offset\n- Page\n\n**Limit**\nHow many?\n\nAnswer: 50"
+		for _, c := range list.Items {
+			if c.Kind == gen.CommentKind("response") && c.Body == want {
+				return
+			}
+		}
+		t.Errorf("no response comment %q in %+v", want, list.Items)
+	})
+}
 
 func TestAnswersStepIsSkippedWithoutQuestions(t *testing.T) {
 	t.Parallel()

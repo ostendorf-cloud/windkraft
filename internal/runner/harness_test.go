@@ -34,10 +34,15 @@ const testToken = "test-token-value"
 // fakeAdapter starts the fake agent program. The brief picks its mode.
 type fakeAdapter struct{ bin string }
 
-func (fakeAdapter) Type() gen.AgentType { return gen.Claude }
-func (fakeAdapter) Probe() error        { return nil }
+func (fakeAdapter) Type() gen.AgentType  { return gen.Claude }
+func (fakeAdapter) Probe() error         { return nil }
+func (fakeAdapter) PluginBinary() string { return "claude" }
 func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
-	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}}, nil
+	args := []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}
+	for _, dir := range spec.AddDirs {
+		args = append(args, "--add-dir", dir)
+	}
+	return agent.Command{Path: a.bin, Args: args}, nil
 }
 
 func (fakeAdapter) Startup(screen []byte) agent.Startup { return agent.Claude{}.Startup(screen) }
@@ -386,4 +391,8 @@ func newStart(brief string, opts ...startOption) wire.Start {
 		o(&s)
 	}
 	return s
+}
+
+func (fakeAdapter) TelemetryEnv(endpoint string) []string {
+	return agent.Claude{}.TelemetryEnv(endpoint)
 }

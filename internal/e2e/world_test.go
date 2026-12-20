@@ -188,7 +188,7 @@ func newWorld(t *testing.T, slots int) *world {
 	wf := wfs.Items[0]
 	w.project = post[gen.Project](w, "/projects", map[string]any{"name": "shop", "repository_url": repoURL, "workflow_id": wf.Id}, http.StatusCreated)
 	created := post[gen.RunnerWithToken](w, "/runners", map[string]any{
-		"name": "local", "account": "personal", "enabled": true,
+		"name": "local", "account": "personal", "enabled": true, "read_access": true,
 		"capacity": []map[string]any{{"agent_type": "claude", "slots": slots}},
 	}, http.StatusCreated)
 	w.runner, w.token = created.Runner, created.Token
@@ -218,6 +218,7 @@ func (w *world) startServer(addr string) {
 	cfg := config.Config{
 		AllowedOrigins: []string{origin}, AllowedHosts: []string{"127.0.0.1"},
 		Recordings: config.Recordings{DataDir: w.dataDir, Retention: config.DefaultRecordingRetention},
+		Usage:      config.Usage{Retention: config.DefaultUsageRetention},
 	}
 	lifecycle := httpserver.NewLifecycle()
 	a, err := app.New(app.Options{
@@ -551,4 +552,8 @@ func (w *world) branchOnRemote(number int) bool {
 	cmd := fmt.Sprintf("windkraft/%d", number)
 	out := testutil.Git(w.t, w.bare, "branch", "--list", cmd)
 	return strings.Contains(out, cmd)
+}
+
+func (fakeAdapter) TelemetryEnv(endpoint string) []string {
+	return agent.Claude{}.TelemetryEnv(endpoint)
 }

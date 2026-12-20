@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/spf13/cobra"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
+)
+
+// printResult prints the task after a command that changed it: its JSON, or a
+// line that names the task, then its state and step.
+func (a *app) printResult(verb string, t gen.Task) error {
+	if a.output == "json" {
+		return a.json(t)
+	}
+	_, _ = fmt.Fprintf(a.stdout, "%s task #%d\n", verb, t.Number)
+	a.printPosition(t)
+	return nil
+}
+
+func (a *app) printPosition(t gen.Task) {
+	_, _ = fmt.Fprintf(a.stdout, "state: %s\n", t.State)
+	if t.StepKey != nil {
+		step := *t.StepKey
+		if t.StepStatus != nil {
+			step += " (" + string(*t.StepStatus) + ")"
+		}
+		_, _ = fmt.Fprintf(a.stdout, "step:  %s\n", oneLine(step))
+	}
+}
+
+// --- tasks list --attention ---
+
+// tasksAttention lists the tasks that wait for a person, across all projects.
+func (a *app) tasksAttention(ctx context.Context, project string, limit int) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	fetch := limit
+	var projectID string
+	if project != "" {
+		p, err := c.FindProject(ctx, project)
+		if err != nil {
+			return err
+		}
+		projectID = p.Id.String()
+		// The limit applies after the filter, so read the whole inbox.
+		fetch = math.MaxInt
+	}
+	items, err := c.ListInbox(ctx, fetch)
+	if err != nil {
+		return err
+	}
+	if projectID != "" {
+		items = slices.DeleteFunc(items, func(i gen.InboxItem) bool { return i.Task.ProjectId.String() != projectID })
+	}
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	if a.output == "json" {
+		if items == nil {
+			items = []gen.InboxItem{}
+		}
+		return a.json(items)
+	}
+	w := a.table()
+	_, _ = fmt.Fprintln(w, "NUMBER\tID\tPROJECT\tPRIORITY\tREASON\tWAITING\tTITLE")
+	for _, i := range items {
+		_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\t%s\t%s\n", i.Task.Number, i.Task.Id, oneLine(i.ProjectName), i.Task.Priority,
+			inboxReason(i), i.WaitingSince.UTC().Format(time.RFC3339), oneLine(i.Task.Title))
+	}
+	return w.Flush()
+}
+
+func inboxReason(i gen.InboxItem) string {
+	switch {
+	case i.Reason == gen.InboxReasonHumanStep && i.HumanKind != nil:
+		return "human_step/" + oneLine(string(*i.HumanKind))
+	case i.Reason == gen.InboxReasonNeedsAttention && i.Task.AttentionReason != nil:
+		return "needs_attention/" + oneLine(string(*i.Task.AttentionReason))
+	}
+	return oneLine(string(i.Reason))
+}
+
+// --- tasks respond ---
+
+// respondFlags are the flags of tasks respond, with the files already read.
+type respondFlags struct {
+	Outcome    string
+	Approve    bool
+	Reject     bool
+	Comment    string
+	CommentSet bool // --comment or --comment-file was given
+	Answers    []string
+	Selects    []string
+	// FileAnswers holds the answers of --answers-file, when it was given.
+	FileAnswers []gen.Answer
+	HaveFile    bool
+}
+
+// check finds the mistakes that need no request.
+func (f respondFlags) check() error {
+	n := 0
+	for _, set := range []bool{f.Outcome != "", f.Approve, f.Reject} {
+		if set {
+			n++
+		}
+	}
+	if n > 1 {
+		return usagef("use only one of --outcome, --approve and --reject")
+	}
+	if len([]rune(f.Comment)) > maxComment {
+		return usagef("the comment has more than %d characters", maxComment)
+	}
+	if f.HaveFile && (len(f.Answers) > 0 || len(f.Selects) > 0) {
+		return usagef("use --answers-file or --answer and --select, not both")
+	}
+	return nil
+}
+
+// buildResponse turns the flags and the request that waits into the answer to
+// send. It checks the use of the flags and the outcome, never the content of
+// the answers: the server does that.
+func buildResponse(f respondFlags, req gen.HumanRequest) (gen.HumanResponse, error) {
+	if err := f.check(); err != nil {
+		return gen.HumanResponse{}, err
+	}
+	outcome := f.Outcome
+	switch {
+	case f.Approve:
+		outcome = "approve"
+	case f.Reject:
+		outcome = "reject"
+	}
+	if outcome == "" {
+		if req.Kind != gen.Answers || len(req.Outcomes) != 1 {
+			return gen.HumanResponse{}, usagef("say the outcome with --outcome, --approve or --reject: the valid outcomes are %s", strings.Join(req.Outcomes, ", "))
+		}
+		outcome = req.Outcomes[0]
+	}
+	if !slices.Contains(req.Outcomes, outcome) {
+		return gen.HumanResponse{}, usagef("the outcome %q is not valid for this request: the valid outcomes are %s", oneLine(outcome), strings.Join(req.Outcomes, ", "))
+	}
+	out := gen.HumanResponse{RequestId: req.Id, Outcome: outcome}
+	if f.CommentSet && f.Comment != "" {
+		comment := f.Comment
+		out.Comment = &comment
+	}
+	answers := f.FileAnswers
+	if !f.HaveFile {
+		var err error
+		if answers, err = mergeAnswers(f.Answers, f.Selects); err != nil {
+			return gen.HumanResponse{}, err
+		}
+	}
+	if len(answers) > 0 {
+		out.Answers = &answers
+	}
+	return out, nil
+}
+
+// mergeAnswers builds one Answer per question ID, in the order the IDs first
+// appear: --answer sets the text, --select adds a label.
+func mergeAnswers(texts, selects []string) ([]gen.Answer, error) {
+	var out []gen.Answer
+	index := map[string]int{}
+	slot := func(id string) *gen.Answer {
+		i, ok := index[id]
+		if !ok {
+			i = len(out)
+			index[id] = i
+			out = append(out, gen.Answer{QuestionId: id})
+		}
+		return &out[i]
+	}
+	// Both flags are in the order given, each in its own list. The order of
+	// the questions follows the first use, --answer before --select.
+	for _, v := range texts {
+		id, value, err := splitPair("--answer", v)
+		if err != nil {
+			return nil, err
+		}
+		slot(id).Answer = &value
+	}
+	for _, v := range selects {
+		id, label, err := splitPair("--select", v)
+		if err != nil {
+			return nil, err
+		}
+		a := slot(id)
+		sel := append(derefStrings(a.Selected), label)
+		a.Selected = &sel
+	}
+	return out, nil
+}
+
+func derefStrings(p *[]string) []string {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+func splitPair(flag, v string) (id, value string, err error) {
+	id, value, ok := strings.Cut(v, "=")
+	id = strings.TrimSpace(id)
+	if !ok || id == "" {
+		return "", "", usagef("%s is %q: use <question id>=<value>", flag, oneLine(v))
+	}
+	return id, value, nil
+}
+
+func (a *app) tasksRespond() *cobra.Command {
+	var (
+		f                        respondFlags
+		commentFile, answersFile string
+		comment                  string
+	)
+	cmd := &cobra.Command{
+		Use:   "respond <id|number>",
+		Short: "Answer the human step a task waits on",
+		Long: "Answers the human step that waits now: approves or rejects a plan, or answers the questions of an agent.\n" +
+			"The command reads the task first and sends the ID of its request, so an answer to a step that has changed is refused with a conflict.\n" +
+			"Say the outcome with --outcome, --approve or --reject. A request of the kind answers with one outcome needs none.\n" +
+			"--answer and --select build the answers; --answers-file takes a JSON array of the answers as the API has them. - reads the standard input, once only.\n" +
+			"The server checks the content of the answers, for example that a required question is answered.",
+		Example: "  windkraft tasks respond 42 --approve\n" +
+			"  windkraft tasks respond 42 --reject --comment \"The plan misses the migration\"\n" +
+			"  windkraft tasks respond 42 --answer q1=\"Use a cursor\" --select q2=Cursor --comment-file note.md\n" +
+			"  windkraft tasks respond 42 --answers-file answers.json",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			hasComment := cmd.Flags().Changed("comment")
+			if hasComment && commentFile != "" {
+				return usagef("use --comment or --comment-file, not both")
+			}
+			if commentFile == "-" && answersFile == "-" {
+				return usagef("--comment-file and --answers-file cannot both read the standard input")
+			}
+			f.Comment, f.CommentSet = comment, hasComment
+			if commentFile != "" {
+				text, err := a.readText(commentFile, "comment", maxComment)
+				if err != nil {
+					return err
+				}
+				f.Comment, f.CommentSet = text, true
+			}
+			f.HaveFile = answersFile != ""
+			if err := f.check(); err != nil {
+				return err
+			}
+			if f.HaveFile {
+				raw, err := a.readText(answersFile, "answers", maxDescription)
+				if err != nil {
+					return err
+				}
+				if err := json.Unmarshal([]byte(raw), &f.FileAnswers); err != nil {
+					return usagef("--answers-file is not a JSON array of answers: %v", err)
+				}
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			task, err := c.FindTask(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			if task.PendingRequest == nil {
+				return fmt.Errorf("task #%d waits for no answer", task.Number)
+			}
+			in, err := buildResponse(f, *task.PendingRequest)
+			if err != nil {
+				return err
+			}
+			out, err := c.RespondToTask(cmd.Context(), task.Id, in)
+			if err != nil {
+				var p *cli.ProblemError
+				if errors.As(err, &p) && p.Code == gen.Conflict {
+					return fmt.Errorf("%w; hint: the step changed; run `windkraft tasks show` again", err)
+				}
+				return err
+			}
+			if a.output == "json" {
+				return a.json(out)
+			}
+			_, _ = fmt.Fprintf(a.stdout, "Answered task #%d: %s\n", out.Number, oneLine(in.Outcome))
+			a.printPosition(out)
+			return nil
+		},
+	}
+	fl := cmd.Flags()
+	fl.StringVar(&f.Outcome, "outcome", "", "the outcome, one of the outcomes of the request")
+	fl.BoolVar(&f.Approve, "approve", false, "short for --outcome approve")
+	fl.BoolVar(&f.Reject, "reject", false, "short for --outcome reject (the server requires a comment)")
+	fl.StringVar(&comment, "comment", "", "the comment, up to 20000 characters")
+	fl.StringVar(&commentFile, "comment-file", "", "file with the comment, or - for the standard input")
+	fl.StringArrayVar(&f.Answers, "answer", nil, "a text answer or a note: <question id>=<text>, repeatable")
+	fl.StringArrayVar(&f.Selects, "select", nil, "selects an option: <question id>=<label>, repeat it for a multiple question")
+	fl.StringVar(&answersFile, "answers-file", "", "file with a JSON array of answers (question_id, answer, selected), or - for the standard input")
+	return cmd
+}
+
+// --- tasks comment ---
+
+func (a *app) tasksComment() *cobra.Command {
+	var body, bodyFile string
+	cmd := &cobra.Command{
+		Use:     "comment <id|number>",
+		Short:   "Write a comment on a task",
+		Long:    "Writes a comment on a task. The text is Markdown, 1 to 20000 characters. --body-file reads it from a file, or from the standard input with -.",
+		Example: "  windkraft tasks comment 42 --body \"Please also cover the error case\"\n  echo \"Looks good\" | windkraft tasks comment 42 --body-file -",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			hasBody := cmd.Flags().Changed("body")
+			if hasBody == (bodyFile != "") {
+				return usagef("use exactly one of --body and --body-file")
+			}
+			text := body
+			if bodyFile != "" {
+				var err error
+				if text, err = a.readText(bodyFile, "comment", maxComment); err != nil {
+					return err
+				}
+			}
+			text = strings.TrimSpace(text)
+			if text == "" {
+				return usagef("the comment is empty")
+			}
+			if len([]rune(text)) > maxComment {
+				return usagef("the comment has more than %d characters", maxComment)
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			task, err := c.FindTask(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			comment, err := c.CreateComment(cmd.Context(), task.Id, text)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(comment)
+			}
+			_, _ = fmt.Fprintf(a.stdout, "Commented on task #%d\ncomment: %s\n", task.Number, comment.Id)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&body, "body", "", "the comment in Markdown")
+	f.StringVar(&bodyFile, "body-file", "", "file with the comment, or - for the standard input")
+	return cmd
+}
+
+// --- tasks move, retry, cancel ---
+
+func (a *app) tasksMove() *cobra.Command {
+	var step string
+	cmd := &cobra.Command{
+		Use:     "move <id|number> --step <key>",
+		Short:   "Move a task that needs attention to a step",
+		Long:    "Moves a task in the state needs_attention to a step of its workflow. The server refuses a move in any other state.",
+		Example: "  windkraft tasks move 42 --step implement",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			step = strings.TrimSpace(step)
+			if step == "" {
+				return usagef("--step is required")
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			task, err := c.FindTask(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			out, err := c.MoveTask(cmd.Context(), task.Id, step)
+			if err != nil {
+				return err
+			}
+			return a.printResult("Moved", out)
+		},
+	}
+	cmd.Flags().StringVar(&step, "step", "", "the key of the step (required)")
+	return cmd
+}
+
+func (a *app) tasksRetry() *cobra.Command {
+	return &cobra.Command{
+		Use:     "retry <id|number>",
+		Short:   "Run the step of a task that needs attention again",
+		Example: "  windkraft tasks retry 42",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return a.change(cmd.Context(), args[0], "Retried", (*cli.Client).RetryTask)
+		},
+	}
+}
+
+func (a *app) tasksCancel() *cobra.Command {
+	return &cobra.Command{
+		Use:     "cancel <id|number>",
+		Short:   "Cancel a task",
+		Long:    "Cancels a task. The command asks no question, because it runs unattended: name the right task.",
+		Example: "  windkraft tasks cancel 42",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return a.change(cmd.Context(), args[0], "Canceled", (*cli.Client).CancelTask)
+		},
+	}
+}
+
+// change finds a task and applies a call that needs nothing more.
+func (a *app) change(ctx context.Context, ref, verb string, call func(*cli.Client, context.Context, uuid.UUID) (gen.Task, error)) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	task, err := c.FindTask(ctx, ref)
+	if err != nil {
+		return err
+	}
+	out, err := call(c, ctx, task.Id)
+	if err != nil {
+		return err
+	}
+	return a.printResult(verb, out)
+}

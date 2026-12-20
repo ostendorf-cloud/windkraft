@@ -4,13 +4,17 @@ package wire_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
 func TestOutputRoundTrip(t *testing.T) {
@@ -166,6 +170,14 @@ func validStart() wire.Start {
 	}
 }
 
+func manyReadonly(n int) []wire.ReadonlyRepository {
+	out := make([]wire.ReadonlyRepository, n)
+	for i := range out {
+		out[i] = wire.ReadonlyRepository{RepositoryURL: "https://github.com/example/repo" + strings.Repeat("x", i%5), DefaultBranch: "main"}
+	}
+	return out
+}
+
 func TestStartValidate(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -192,6 +204,24 @@ func TestStartValidate(t *testing.T) {
 		{"huge terminal", func(s *wire.Start) { s.Cols = 100000 }, false},
 		{"unknown agent", func(s *wire.Start) { s.AgentType = "other" }, false},
 		{"nil ids", func(s *wire.Start) { s.RunID = uuid.Nil }, false},
+		{"readonly repositories", func(s *wire.Start) {
+			s.ReadonlyRepositories = []wire.ReadonlyRepository{{RepositoryURL: "git@github.com:example/billing.git", DefaultBranch: "main"}}
+		}, true},
+		{"readonly repository the policy does not allow", func(s *wire.Start) {
+			s.ReadonlyRepositories = []wire.ReadonlyRepository{{RepositoryURL: "https://github.com/other/secret", DefaultBranch: "main"}}
+		}, true},
+		{"readonly repository with a bad url", func(s *wire.Start) {
+			s.ReadonlyRepositories = []wire.ReadonlyRepository{{RepositoryURL: "file:///etc", DefaultBranch: "main"}}
+		}, false},
+		{"readonly repository with a bad branch", func(s *wire.Start) {
+			s.ReadonlyRepositories = []wire.ReadonlyRepository{{RepositoryURL: "https://github.com/example/billing", DefaultBranch: "--x"}}
+		}, false},
+		{"100 readonly repositories", func(s *wire.Start) {
+			s.ReadonlyRepositories = manyReadonly(100)
+		}, true},
+		{"101 readonly repositories", func(s *wire.Start) {
+			s.ReadonlyRepositories = manyReadonly(101)
+		}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -251,4 +281,116 @@ func TestMarshalDoesNotEscapeHTML(t *testing.T) {
 	if !strings.Contains(string(b), `"a <b> & c"`) || strings.HasSuffix(string(b), "\n") {
 		t.Fatalf("got %s", b)
 	}
+}
+
+func TestStartValidateAcceptsAReadonlyRepositoryOutsideThePolicy(t *testing.T) {
+	t.Parallel()
+	s := validStart()
+	s.ReadonlyRepositories = []wire.ReadonlyRepository{{RepositoryURL: "https://github.com/other/secret", DefaultBranch: "main"}}
+	policy := wire.Policy{Repositories: []string{"example"}}
+	if err := s.Validate(policy); err != nil {
+		t.Fatalf("Validate() = %v", err)
+	}
+	if repo, _ := wire.ParseRepository(s.ReadonlyRepositories[0].RepositoryURL); policy.RepositoryAllowed(repo) {
+		t.Fatal("the test needs a repository the policy does not allow")
+	}
+	s.RepositoryURL = "https://github.com/other/secret"
+	if err := s.Validate(policy); err == nil {
+		t.Fatal("the own repository must still be checked against the policy")
+	}
+}
+
+func TestFinishedUsageRoundTripAndOldFrames(t *testing.T) {
+	t.Parallel()
+	cost := int64(42)
+	in := wire.Finished{Type: wire.TypeFinished, RunID: uuid.New(), Usage: &wire.Usage{
+		Requests: 1, CostedRequests: 1, InputTokens: 5, CostMicros: 42, Models: []string{"m"},
+		Events: []usage.Event{{RequestID: "r", Model: "m", InputTokens: 5, CostMicros: &cost, OccurredAt: time.Unix(1797693821, 0).UTC()}},
+	}}
+	data, err := wire.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out wire.Finished
+	if err := json.Unmarshal(data, &out); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(in, out); diff != "" {
+		t.Errorf("round trip (-in +out):\n%s", diff)
+	}
+
+	// A frame of an older runner has no usage and decodes as before.
+	old := `{"type":"finished","run_id":"` + uuid.NewString() + `","exit_code":0,"output_size":3,"timed_out":false,"stopped":false,"usage_limit":false,"result":null,"error":null}`
+	var oldOut wire.Finished
+	if err := json.Unmarshal([]byte(old), &oldOut); err != nil || oldOut.Usage != nil {
+		t.Fatalf("old frame: %+v %v", oldOut, err)
+	}
+	// A frame without usage does not name the field.
+	data, err = wire.Marshal(oldOut)
+	if err != nil || strings.Contains(string(data), `"usage":`) {
+		t.Fatalf("the frame names usage: %s (%v)", data, err)
+	}
+}
+
+func TestStartCarriesTheReadToken(t *testing.T) {
+	t.Parallel()
+	start := wire.Start{Type: wire.TypeStart, RunID: uuid.New(), TaskID: uuid.New(), ReadToken: "wkt_example"}
+	b, err := wire.Marshal(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := wire.Parse(b)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	parsed, ok := got.(*wire.Start)
+	if !ok || parsed.ReadToken != "wkt_example" || parsed.RunID != start.RunID {
+		t.Fatalf("parsed = %#v", got)
+	}
+
+	// Without a token the key is not on the wire.
+	start.ReadToken = ""
+	b, err = wire.Marshal(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "read_token") {
+		t.Errorf("a start without a token holds the key: %s", b)
+	}
+}
+
+func TestHeartbeatMetrics(t *testing.T) {
+	t.Parallel()
+	t.Run("without metrics", func(t *testing.T) {
+		t.Parallel()
+		var hb wire.Heartbeat
+		if err := json.Unmarshal([]byte(`{"type":"heartbeat"}`), &hb); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if hb.Type != wire.TypeHeartbeat || hb.Metrics != nil {
+			t.Errorf("frame = %#v, want a heartbeat without metrics", hb)
+		}
+		data, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
+		if err != nil || strings.Contains(string(data), "metrics") {
+			t.Errorf("marshal = %s, %v; want no metrics field", data, err)
+		}
+	})
+	t.Run("with metrics", func(t *testing.T) {
+		t.Parallel()
+		cpu, mem, up := 12.5, int64(3<<30), int64(90)
+		data, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: &wire.Metrics{CPUPercent: &cpu, MemoryUsedBytes: &mem, UptimeSeconds: &up}})
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if strings.Contains(string(data), "disk_") {
+			t.Errorf("a value that is not set must be absent: %s", data)
+		}
+		var hb wire.Heartbeat
+		if err := json.Unmarshal(data, &hb); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if diff := cmp.Diff(&wire.Metrics{CPUPercent: &cpu, MemoryUsedBytes: &mem, UptimeSeconds: &up}, hb.Metrics); diff != "" {
+			t.Errorf("metrics differ (-want +got):\n%s", diff)
+		}
+	})
 }

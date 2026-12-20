@@ -58,6 +58,7 @@
       "token_limit_reached": "You have 50 API tokens. Revoke one to create another.",
       "login_not_allowed": "This GitHub account is not allowed to sign in.",
       "origin_not_allowed": "This address of the app is not allowed by the server.",
+      "forbidden": "This request is not allowed.",
       "not_found": "The item does not exist any more.",
       "validation_failed": "The input is not valid.",
       "conflict": "The item changed in the meantime. Reload and try again.",
@@ -103,6 +104,7 @@
   },
   "filters": {
     "all": "All",
+    "open": "All except canceled/done",
     "state": "State",
     "priority": "Priority",
     "project": "Project"
@@ -257,6 +259,12 @@
   },
   "inbox": {
     "titleWithCount": "Inbox ({count})",
+    "done": {
+      "title": "Done ({count})",
+      "acknowledge": "Mark as seen",
+      "acknowledgeAll": "Mark all as seen",
+      "doneAt": "Done {time}"
+    },
     "reason": {
       "human_step": "Waits for your answer",
       "needs_attention": "Needs attention"
@@ -359,6 +367,10 @@
     "empty": {
       "title": "No runners found",
       "text": "A runner is a computer that runs the agents for your tasks. Register one here, then start it on that computer with the token you get."
+    },
+    "metrics": {
+      "line": "CPU {cpu} · RAM {ramUsed} / {ramTotal} · Disk {diskUsed} / {diskTotal} · Uptime {uptime}",
+      "unknown": "–"
     }
   },
   "board": {
@@ -476,6 +488,9 @@
     "useAll": "Use all recommendations",
     "recommended": "Recommended answer",
     "useThis": "Use this answer",
+    "recommendedBadge": "Recommended",
+    "choose": "Choose an option.",
+    "note": "Note (optional)",
     "comment": "Comment (optional)",
     "commentApproval": "Comment (required to reject)",
     "approve": "Approve",
@@ -581,7 +596,9 @@
       "profile": "Agent profile",
       "prompt": "Prompt",
       "promptHint": "Tell the agent what to do in this step. It also gets the task, its comments and the way to report its result.",
-      "timeout": "Timeout in seconds"
+      "timeout": "Timeout in seconds",
+      "readOtherRepositories": "Read other repositories",
+      "readOtherRepositoriesHint": "The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them. Use it for steps that must know about the other repositories."
     },
     "human": {
       "kind": "Kind",
@@ -693,7 +710,9 @@
       "slots": "Slots",
       "slotsHint": "How many runs of this agent the runner works on at the same time.",
       "slotsFor": "Slots for {type}",
-      "enabled": "Enabled"
+      "enabled": "Enabled",
+      "readAccess": "Read access for agents",
+      "readAccessHint": "Runs on this runner can read tasks, comments, projects and workflows of windkraft."
     },
     "enable": {
       "done": "Runner enabled"
@@ -718,6 +737,25 @@
       "title": "Start the runner",
       "text": "Run this command on the computer of the runner. Save the token in the file the command names first.",
       "docs": "Read the runner documentation"
+    },
+    "metrics": {
+      "button": "Metrics",
+      "title": "Metrics of {name}",
+      "description": "CPU, memory and the disk of the workspace directory of this runner, as the runner reported them. The history is kept as long as the usage of runs.",
+      "rangeLabel": "Range",
+      "range": {
+        "1h": "Last hour",
+        "24h": "Last 24 hours",
+        "7d": "Last 7 days",
+        "30d": "Last 30 days",
+        "365d": "Last 365 days"
+      },
+      "cpu": "CPU",
+      "memory": "Memory used",
+      "disk": "Disk used",
+      "chartLabel": "{title}, latest value {latest}",
+      "empty": "This runner has not reported metrics in this range.",
+      "failed": "The metrics could not be loaded."
     }
   },
   "token": {
@@ -738,7 +776,15 @@
     "exitCode": "Exit code {code}",
     "started": "Started {time}",
     "ended": "Ended {time}",
-    "showTerminal": "Show the terminal"
+    "showTerminal": "Show the terminal",
+    "usage": {
+      "summary": "approx. {cost} · {input} tokens in · {output} out · {cache} cache",
+      "incomplete": "cost incomplete",
+      "details": "Input tokens: {input}. Output tokens: {output}. Read from the cache: {cacheRead}. Written to the cache: {cacheCreation}. Requests: {requests}. Models: {models}.",
+      "noModels": "none",
+      "estimate": "The cost is an estimate of the agent at list price, not an invoice. An account with a subscription pays no such amount. An agent that was ended may not have reported its last requests.",
+      "incompleteDetail": "Only {costed} of {requests} requests report a cost, so the sum is too low."
+    }
   },
   "terminal": {
     "title": "Terminal of attempt {attempt}",

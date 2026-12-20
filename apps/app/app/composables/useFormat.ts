@@ -42,5 +42,50 @@ export function useFormat() {
     )
   }
 
-  return { dateTime, relative, number, bytes }
+  /** An amount in US dollars. A small amount gets more digits, so it does not show as zero. */
+  function cost(usd: number): string {
+    const digits = usd > 0 && usd < 0.01 ? 4 : 2
+    return new Intl.NumberFormat(locale.value, {
+      style: 'currency',
+      currency: 'USD',
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(usd)
+  }
+
+  /** A length of time in its largest whole unit: days, hours, minutes or seconds. */
+  function duration(seconds: number): string {
+    const units = [
+      ['day', 86400],
+      ['hour', 3600],
+      ['minute', 60],
+    ] as const
+    const [unit, size] = units.find(([, limit]) => seconds >= limit) ?? (['second', 1] as const)
+    return new Intl.NumberFormat(locale.value, {
+      style: 'unit',
+      unit,
+      unitDisplay: 'narrow',
+      maximumFractionDigits: 0,
+    }).format(Math.floor(seconds / size))
+  }
+
+  /** A size in gigabytes with one digit after the point when it is small. */
+  function gigabytes(value: number): string {
+    return new Intl.NumberFormat(locale.value, {
+      style: 'unit',
+      unit: 'gigabyte',
+      maximumFractionDigits: value < 10 ? 1 : 0,
+    }).format(value)
+  }
+
+  /** A percentage given as a number from 0 to 100. */
+  function percent(value: number): string {
+    return new Intl.NumberFormat(locale.value, {
+      style: 'unit',
+      unit: 'percent',
+      maximumFractionDigits: 0,
+    }).format(value)
+  }
+
+  return { dateTime, relative, number, bytes, cost, duration, gigabytes, percent }
 }

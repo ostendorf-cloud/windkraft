@@ -77,6 +77,30 @@ func runToAPI(r sqlcgen.Run) gen.Run {
 		Outcome: r.Outcome, Failure: failure, FailureDetail: r.FailureDetail, ExitCode: exit,
 		Cols: int(r.Cols), Rows: int(r.Rows), RecordingSize: r.RecordingSize,
 		StartedAt: r.StartedAt, EndedAt: r.EndedAt, CreatedAt: r.CreatedAt,
+		Usage: runUsage(r),
+	}
+}
+
+// runUsage maps the sums of a run. It returns nil for a run without usage.
+func runUsage(r sqlcgen.Run) *gen.RunUsage {
+	if r.UsageRequests == nil {
+		return nil
+	}
+	n := func(p *int64) int64 {
+		if p == nil {
+			return 0
+		}
+		return *p
+	}
+	models := r.UsageModels
+	if models == nil {
+		models = []string{}
+	}
+	return &gen.RunUsage{
+		Requests: *r.UsageRequests, CostedRequests: n(r.UsageCostedRequests),
+		InputTokens: n(r.UsageInputTokens), OutputTokens: n(r.UsageOutputTokens),
+		CacheReadTokens: n(r.UsageCacheReadTokens), CacheCreationTokens: n(r.UsageCacheCreationTokens),
+		CostUsd: float64(n(r.UsageCostMicros)) / 1e6, Models: models, Approximate: true,
 	}
 }
 
@@ -120,6 +144,9 @@ func (h *Handlers) runsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][
 			ID: r.ID, SessionID: r.SessionID, Attempt: r.Attempt, State: r.State, Outcome: r.Outcome,
 			Failure: r.Failure, FailureDetail: r.FailureDetail, ExitCode: r.ExitCode, Cols: r.Cols, Rows: r.Rows,
 			RecordingSize: r.RecordingSize, StartedAt: r.StartedAt, EndedAt: r.EndedAt, CreatedAt: r.CreatedAt,
+			UsageRequests: r.UsageRequests, UsageCostedRequests: r.UsageCostedRequests, UsageInputTokens: r.UsageInputTokens,
+			UsageOutputTokens: r.UsageOutputTokens, UsageCacheReadTokens: r.UsageCacheReadTokens,
+			UsageCacheCreationTokens: r.UsageCacheCreationTokens, UsageCostMicros: r.UsageCostMicros, UsageModels: r.UsageModels,
 		}))
 	}
 	return out, nil
@@ -203,6 +230,9 @@ func (h *Handlers) getRun(ctx context.Context, id uuid.UUID) (gen.Run, error) {
 		ID: row.ID, SessionID: row.SessionID, Attempt: row.Attempt, State: row.State, Outcome: row.Outcome,
 		Failure: row.Failure, FailureDetail: row.FailureDetail, ExitCode: row.ExitCode, Cols: row.Cols, Rows: row.Rows,
 		RecordingSize: row.RecordingSize, StartedAt: row.StartedAt, EndedAt: row.EndedAt, CreatedAt: row.CreatedAt,
+		UsageRequests: row.UsageRequests, UsageCostedRequests: row.UsageCostedRequests, UsageInputTokens: row.UsageInputTokens,
+		UsageOutputTokens: row.UsageOutputTokens, UsageCacheReadTokens: row.UsageCacheReadTokens,
+		UsageCacheCreationTokens: row.UsageCacheCreationTokens, UsageCostMicros: row.UsageCostMicros, UsageModels: row.UsageModels,
 	}), nil
 }
 

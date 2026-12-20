@@ -13,7 +13,27 @@ import (
 const (
 	EnvBriefFile  = "WINDKRAFT_BRIEF_FILE"
 	EnvResultFile = "WINDKRAFT_RESULT_FILE"
+	// EnvReadonlyDir names the directory of the read-only copies of other repositories.
+	EnvReadonlyDir = "WINDKRAFT_READONLY_DIR"
+	// EnvServerURL is the base URL of the server, set when the run has a read
+	// token. The API is at this URL plus /v1.
+	EnvServerURL = "WINDKRAFT_SERVER_URL"
+	// EnvServer holds the same value under the name the windkraft command reads,
+	// so the command works in a run without a flag.
+	EnvServer = "WINDKRAFT_SERVER"
+	// EnvToken is the read-only token of the run for the API of the server. It
+	// is set only when the runner allows read access for the run.
+	EnvToken = "WINDKRAFT_TOKEN"
+	// EnvTokenFile names a token file the windkraft command reads before it reads
+	// EnvToken. The runner never passes it on, so the command cannot pick up a
+	// personal token in place of the token of the run.
+	EnvTokenFile = "WINDKRAFT_TOKEN_FILE"
 )
+
+// EnvTelemetryPrefixes name the variables of the agent that carry telemetry
+// settings. The runner removes them from the environment it hands on when it
+// collects usage, so the settings of the host never mix with its own.
+var EnvTelemetryPrefixes = []string{"OTEL_", "CLAUDE_CODE_ENABLE_TELEMETRY"}
 
 // Spec describes one start of an agent.
 type Spec struct {
@@ -25,6 +45,8 @@ type Spec struct {
 	SessionID string
 	// Resume continues the session instead of creating it.
 	Resume bool
+	// AddDirs are directories the agent may read besides its working directory.
+	AddDirs []string
 }
 
 // Command is a program and its arguments. Never a shell line.
@@ -51,6 +73,10 @@ type Adapter interface {
 	Command(spec Spec) (Command, error)
 	// DetectUsageLimit reads the tail of the terminal output.
 	DetectUsageLimit(tail []byte, now time.Time) UsageLimit
+	// TelemetryEnv returns the environment that makes the agent export the
+	// usage of its requests as OTLP logs to the endpoint. It returns nil for an
+	// agent that has no such export.
+	TelemetryEnv(endpoint string) []string
 	// Startup reads the output since the last answer and tells whether the session works, shows a known dialog or waits at an unknown prompt.
 	Startup(screen []byte) Startup
 }

@@ -58,6 +58,7 @@
       "token_limit_reached": "Du hast 50 API-Tokens. Widerrufe eines, um ein neues zu erstellen.",
       "login_not_allowed": "Dieses GitHub-Konto darf sich nicht anmelden.",
       "origin_not_allowed": "Der Server erlaubt diese Adresse der App nicht.",
+      "forbidden": "Diese Anfrage ist nicht erlaubt.",
       "not_found": "Der Eintrag existiert nicht mehr.",
       "validation_failed": "Die Eingabe ist nicht gültig.",
       "conflict": "Der Eintrag wurde in der Zwischenzeit geändert. Lade die Seite neu und versuche es erneut.",
@@ -103,6 +104,7 @@
   },
   "filters": {
     "all": "Alle",
+    "open": "Alle außer abgebrochen/erledigt",
     "state": "Status",
     "priority": "Priorität",
     "project": "Projekt"
@@ -257,6 +259,12 @@
   },
   "inbox": {
     "titleWithCount": "Posteingang ({count})",
+    "done": {
+      "title": "Erledigt ({count})",
+      "acknowledge": "Abhaken",
+      "acknowledgeAll": "Alle abhaken",
+      "doneAt": "Erledigt {time}"
+    },
     "reason": {
       "human_step": "Wartet auf deine Antwort",
       "needs_attention": "Braucht Aufmerksamkeit"
@@ -359,6 +367,10 @@
     "empty": {
       "title": "Keine Runner gefunden",
       "text": "Ein Runner ist ein Rechner, auf dem die Agenten für deine Aufgaben laufen. Registriere hier einen und starte ihn auf dem Rechner mit dem Token, das du bekommst."
+    },
+    "metrics": {
+      "line": "CPU {cpu} · RAM {ramUsed} / {ramTotal} · Datenträger {diskUsed} / {diskTotal} · Laufzeit {uptime}",
+      "unknown": "–"
     }
   },
   "board": {
@@ -476,6 +488,9 @@
     "useAll": "Alle Empfehlungen übernehmen",
     "recommended": "Empfohlene Antwort",
     "useThis": "Diese Antwort übernehmen",
+    "recommendedBadge": "Empfohlen",
+    "choose": "Wähle eine Option.",
+    "note": "Anmerkung (optional)",
     "comment": "Kommentar (optional)",
     "commentApproval": "Kommentar (zum Ablehnen erforderlich)",
     "approve": "Freigeben",
@@ -581,7 +596,9 @@
       "profile": "Agentenprofil",
       "prompt": "Prompt",
       "promptHint": "Sage dem Agenten, was er in diesem Schritt tun soll. Er bekommt außerdem die Aufgabe, ihre Kommentare und den Weg, sein Ergebnis zu melden.",
-      "timeout": "Zeitlimit in Sekunden"
+      "timeout": "Zeitlimit in Sekunden",
+      "readOtherRepositories": "Andere Repos lesen",
+      "readOtherRepositoriesHint": "Der Agent bekommt schreibgeschützte Kopien der Repos aller anderen Projekte, die nicht archiviert sind, soweit der Runner sie erlaubt. Nutze es für Schritte, die die anderen Repos kennen müssen."
     },
     "human": {
       "kind": "Art",
@@ -693,7 +710,9 @@
       "slots": "Plätze",
       "slotsHint": "Wie viele Läufe dieses Agenten der Runner gleichzeitig bearbeitet.",
       "slotsFor": "Plätze für {type}",
-      "enabled": "Aktiv"
+      "enabled": "Aktiv",
+      "readAccess": "Lesezugriff für Agenten",
+      "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen."
     },
     "enable": {
       "done": "Runner aktiviert"
@@ -718,6 +737,25 @@
       "title": "Runner starten",
       "text": "Führe diesen Befehl auf dem Rechner des Runners aus. Speichere vorher das Token in der Datei, die der Befehl nennt.",
       "docs": "Dokumentation des Runners lesen"
+    },
+    "metrics": {
+      "button": "Metriken",
+      "title": "Metriken von {name}",
+      "description": "CPU, Arbeitsspeicher und der Datenträger des Arbeitsverzeichnisses dieses Runners, wie der Runner sie gemeldet hat. Der Verlauf wird so lange aufbewahrt wie die Nutzung der Läufe.",
+      "rangeLabel": "Zeitraum",
+      "range": {
+        "1h": "Letzte Stunde",
+        "24h": "Letzte 24 Stunden",
+        "7d": "Letzte 7 Tage",
+        "30d": "Letzte 30 Tage",
+        "365d": "Letzte 365 Tage"
+      },
+      "cpu": "CPU",
+      "memory": "Arbeitsspeicher belegt",
+      "disk": "Datenträger belegt",
+      "chartLabel": "{title}, letzter Wert {latest}",
+      "empty": "Dieser Runner hat in diesem Zeitraum keine Metriken gemeldet.",
+      "failed": "Die Metriken konnten nicht geladen werden."
     }
   },
   "token": {
@@ -738,7 +776,15 @@
     "exitCode": "Exit-Code {code}",
     "started": "Gestartet {time}",
     "ended": "Beendet {time}",
-    "showTerminal": "Terminal zeigen"
+    "showTerminal": "Terminal zeigen",
+    "usage": {
+      "summary": "ca. {cost} · {input} Tokens ein · {output} aus · {cache} Cache",
+      "incomplete": "Kosten unvollständig",
+      "details": "Eingabe-Tokens: {input}. Ausgabe-Tokens: {output}. Aus dem Cache gelesen: {cacheRead}. In den Cache geschrieben: {cacheCreation}. Requests: {requests}. Modelle: {models}.",
+      "noModels": "keine",
+      "estimate": "Die Kosten sind eine Schätzung des Agents zum Listenpreis, keine Abrechnung. Bei einem Konto mit Abo fällt kein solcher Betrag an. Ein beendeter Agent hat seine letzten Requests unter Umständen nicht mehr gemeldet.",
+      "incompleteDetail": "Nur {costed} von {requests} Requests melden Kosten, die Summe ist daher zu niedrig."
+    }
   },
   "terminal": {
     "title": "Terminal von Versuch {attempt}",

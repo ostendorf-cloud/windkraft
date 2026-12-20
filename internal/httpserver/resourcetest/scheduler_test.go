@@ -254,7 +254,7 @@ func TestSchedulerDisabledRunner(t *testing.T) {
 	waiting := e.started(project.Id)
 	e.exec("UPDATE tasks SET runner_id = $1 WHERE id = $2", runner, waiting.Id)
 
-	body := map[string]any{"name": "r1", "account": "a", "enabled": false, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}}}
+	body := map[string]any{"name": "r1", "account": "a", "enabled": false, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}}}
 	decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+runner.String(), body), http.StatusOK)
 	e.tick()
 	// A disabled runner finishes its running runs, and its waiting tasks need attention.
@@ -363,5 +363,65 @@ func TestSchedulerSendsPendingChecksOnce(t *testing.T) {
 	c := e.hub.checks[0]
 	if c.Action != "wait_for_ci" || c.PullRequestURL != "https://github.com/example/shop/pull/7" || c.TaskID != task.Id || c.TimeoutSeconds != 7200 || c.RepositoryURL != project.RepositoryUrl {
 		t.Errorf("check = %+v", c)
+	}
+}
+
+func TestStartFrameCarriesTheRepositoriesOfTheOtherProjectsForAMarkedStep(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	marked := agentStep("marked", "claude-sonnet")
+	marked["agent"].(map[string]any)["read_other_repositories"] = true
+	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{
+		"name": "flow", "steps": []map[string]any{marked, agentStep("plain", "claude-sonnet")},
+	}), http.StatusCreated)
+	project := e.project("shop", w.Id)
+	e.project("billing", w.Id)
+	e.project("web", w.Id)
+	archived := e.project("old", w.Id)
+	e.exec("UPDATE projects SET archived = true WHERE id = $1", archived.Id)
+	// A second project on the repository of billing adds no second entry.
+	twin := e.project("billing-twin", w.Id)
+	e.exec("UPDATE projects SET repository_url = 'https://github.com/example/billing' WHERE id = $1", twin.Id)
+	e.runnerOf("r1", "personal", 3, true)
+
+	task := e.taskOfPriority(project.Id, "build it", "normal")
+	e.apply(task.Id, engine.Command{Kind: engine.CmdStart})
+	e.tick()
+	if len(e.hub.starts) != 1 {
+		t.Fatalf("starts = %d", len(e.hub.starts))
+	}
+	first := e.hub.starts[0]
+	var urls []string
+	for _, r := range first.ReadonlyRepositories {
+		urls = append(urls, r.URL)
+		if r.DefaultBranch != "main" {
+			t.Errorf("default branch of %s is %q", r.URL, r.DefaultBranch)
+		}
+	}
+	want := []string{"https://github.com/example/billing", "https://github.com/example/web"}
+	if !slices.Equal(urls, want) {
+		t.Errorf("repositories to read = %v, want %v", urls, want)
+	}
+	for _, u := range append(want, "# Other repositories (read only)") {
+		if !strings.Contains(first.Brief, u) {
+			t.Errorf("the brief lacks %q:\n%s", u, first.Brief)
+		}
+	}
+	if strings.Contains(first.Brief, "- "+project.RepositoryUrl) {
+		t.Error("the brief lists the own repository as one to read")
+	}
+	if strings.Contains(first.Brief, "example/old") {
+		t.Error("the brief lists an archived project")
+	}
+
+	e.finishRun(first.RunID, okResult("ok"))
+	e.tick()
+	if len(e.hub.starts) != 2 {
+		t.Fatalf("starts = %d", len(e.hub.starts))
+	}
+	second := e.hub.starts[1]
+	if second.StepKey != "plain" || len(second.ReadonlyRepositories) != 0 || strings.Contains(second.Brief, "Other repositories") {
+		t.Errorf("the step that is not marked got repositories: %+v", second.ReadonlyRepositories)
 	}
 }

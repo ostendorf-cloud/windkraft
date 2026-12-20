@@ -354,14 +354,14 @@ func newEnvWith(t *testing.T, limit int64, mutate func(*runnerhub.Options)) *env
 		Pool: pool, Store: store, Stopper: e.stopper, AllowedOrigins: []string{webOrigin}, Shutdown: e.shutdown,
 	})
 	svc := engine.NewService(engine.Options{Pool: pool, Bus: e.bus, Logger: logger})
-	api, err := httpserver.NewAPI(pool, nil, logger, svc, httpserver.WithRunHandlers(handlers))
+	api, err := httpserver.NewAPI(pool, nil, logger, svc, httpserver.WithRunHandlers(handlers), httpserver.WithRunnerHub(e.hub))
 	if err != nil {
 		t.Fatalf("NewAPI: %v", err)
 	}
 	h, err := httpserver.New(httpserver.Options{
 		Logger: logger, Metrics: httpserver.NewMetrics(), Database: pool,
 		AllowedOrigins: []string{webOrigin}, AllowedHosts: []string{"127.0.0.1", apiHost},
-		API: api, Sessions: sessionAuth{}, RunnerAuth: e.hub,
+		API: api, Sessions: sessionAuth{}, RunnerAuth: e.hub, RunReadAuth: e.hub,
 		Routes: []httpserver.Route{
 			{Pattern: "GET /v1/runner/connect", Handler: e.hub.ServeConnect()},
 			{Pattern: "GET /v1/runs/{run_id}/terminal", Handler: handlers.ServeTerminal()},

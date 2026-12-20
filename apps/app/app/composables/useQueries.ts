@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery } from '@pinia/colada'
 import type { EntryKey } from '@pinia/colada'
 import type { MaybeRefOrGetter } from 'vue'
 import type { Schemas } from '@windkraft/api-client'
+import type { MetricsRange } from '../utils/runner-metrics'
 
 // Every server read of the app. The first part of each key is a root that the
 // live events invalidate: see utils/live-events.ts.
@@ -47,7 +48,7 @@ function useCursorList<T, P extends Page<T>>(
 
 export interface TaskFilters {
   project_id?: string
-  state?: Schemas['TaskState']
+  states?: Schemas['TaskState'][]
   priority?: Schemas['Priority']
 }
 
@@ -58,6 +59,23 @@ export function useInboxQuery() {
     async (cursor, signal) =>
       body(
         await $api.GET('/inbox', {
+          params: { query: { limit: 50, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+  )
+  const total = computed(() => list.pages.value.at(-1)?.total ?? 0)
+  return { ...list, total }
+}
+
+/** The finished tasks nobody marked as seen. Under `inbox`, so the events of the inbox read it again. */
+export function useInboxDoneQuery() {
+  const { $api } = useNuxtApp()
+  const list = useCursorList<Schemas['InboxDoneItem'], Schemas['InboxDoneList']>(
+    () => ['inbox', 'done'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/inbox/done', {
           params: { query: { limit: 50, ...(cursor ? { cursor } : {}) } },
           signal,
         }),
@@ -80,7 +98,7 @@ export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
               limit: 50,
               ...(cursor ? { cursor } : {}),
               ...(f.project_id ? { project_id: f.project_id } : {}),
-              ...(f.state ? { state: [f.state] } : {}),
+              ...(f.states?.length ? { state: f.states } : {}),
               ...(f.priority ? { priority: f.priority } : {}),
             },
           },
@@ -230,6 +248,25 @@ export function useRunnerListQuery() {
         }),
       ),
   )
+}
+
+/** The samples of the host of a runner in buckets. Runner events refresh it: the key starts with `runners`. */
+export function useRunnerMetricsQuery(
+  id: MaybeRefOrGetter<string | null>,
+  range: MaybeRefOrGetter<MetricsRange>,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['runners', toValue(id), 'metrics', toValue(range)],
+    enabled: () => toValue(id) !== null,
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/runners/{runner_id}/metrics', {
+          params: { path: { runner_id: toValue(id) ?? '' }, query: { range: toValue(range) } },
+          signal,
+        }),
+      ),
+  })
 }
 
 export function useBoardQuery(projectId: MaybeRefOrGetter<string | null>) {

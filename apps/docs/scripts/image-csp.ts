@@ -66,7 +66,8 @@ try {
       : "script-src 'self' 'wasm-unsafe-eval' 'sha256-"
     if (!header.includes(wanted)) problems.push(`${path}: the policy lacks ${wanted}`)
     if (target) {
-      await page.waitForURL(`**${base}${target}`, { timeout: 10_000 })
+      // static-server 0.2.0 sends a page without a trailing slash to the folder address.
+      await page.waitForURL(`**${base}${target}{,/}`, { timeout: 10_000 })
       await page.waitForLoadState('networkidle')
     }
   }

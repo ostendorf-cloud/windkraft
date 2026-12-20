@@ -327,6 +327,10 @@ paths:
         - name: archived
           in: query
           schema: { type: boolean, default: false }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of projects.
@@ -359,6 +363,10 @@ paths:
       operationId: getProject
       summary: Get a project
       description: Returns one project.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The project.
@@ -400,6 +408,10 @@ paths:
         Returns one column per fixed state and per step of the workflow, in
         display order, each with its count and its first 50 tasks. The board is
         display only.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The board.
@@ -417,6 +429,10 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of workflows.
@@ -474,6 +490,10 @@ paths:
       operationId: getWorkflow
       summary: Get a workflow
       description: Returns one workflow with its steps in order.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The workflow.
@@ -511,6 +531,10 @@ paths:
       operationId: exportWorkflow
       summary: Export a workflow as YAML
       description: Returns the workflow as YAML in the shape of `WorkflowWrite`, ready for import into another instance.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The workflow as YAML.
@@ -528,6 +552,10 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of agent profiles.
@@ -560,6 +588,10 @@ paths:
       operationId: getAgentProfile
       summary: Get an agent profile
       description: Returns one agent profile.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The agent profile.
@@ -596,6 +628,10 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of runners.
@@ -628,6 +664,10 @@ paths:
       operationId: getRunner
       summary: Get a runner
       description: Returns one runner.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The runner.
@@ -651,6 +691,35 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Runner" }
+        default: { $ref: "#/components/responses/Problem" }
+  /runners/{runner_id}/metrics:
+    parameters:
+      - { $ref: "#/components/parameters/RunnerId" }
+    get:
+      tags: [runners]
+      operationId: getRunnerMetrics
+      summary: Get the host metrics of a runner over time
+      description: |
+        Returns the samples of the host of a runner, grouped in buckets of a fixed length that depends on
+        the range, so an answer has at most about 200 points. The runner reports a sample with every
+        heartbeat and the server stores one a minute. Samples are kept as long as the usage of runs, see
+        `WINDKRAFT_USAGE_RETENTION`. A runner that never reported has no points.
+      security:
+        - session: []
+        - token: []
+      parameters:
+        - name: range
+          in: query
+          description: |
+            How far back the series goes, and so the bucket: `1h` in 1 minute, `24h` in 10 minutes, `7d` in
+            1 hour, `30d` in 4 hours and `365d` in 2 days.
+          schema: { type: string, enum: ["1h", "24h", "7d", "30d", "365d"], default: "24h" }
+      responses:
+        "200":
+          description: The series.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerMetricsSeries" }
         default: { $ref: "#/components/responses/Problem" }
   /runners/{runner_id}/rotate-token:
     parameters:
@@ -695,6 +764,10 @@ paths:
         - name: priority
           in: query
           schema: { $ref: "#/components/schemas/Priority" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of tasks.
@@ -731,6 +804,10 @@ paths:
       operationId: getTask
       summary: Get a task
       description: Returns one task with its pending request for a person, when there is one.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The task.
@@ -883,6 +960,19 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
         default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/acknowledge:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: acknowledgeTask
+      summary: Mark a finished task as seen
+      description: |
+        Takes a task in `done` out of the list `GET /inbox/done`. Marking it again
+        changes nothing. A task in another state answers with `invalid_state`.
+      responses:
+        "204": { description: The task is marked as seen. }
+        default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/comments:
     parameters:
       - { $ref: "#/components/parameters/TaskId" }
@@ -894,6 +984,10 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of comments.
@@ -928,16 +1022,50 @@ paths:
         Returns the tasks that wait on a human step, the tasks in
         `needs_attention`.
         Highest priority first, then longest waiting. `total` is the number of
-        all items, for the badge.
+        all items, for the badge. Finished tasks are not in this list: they stand
+        under `/inbox/done`.
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of inbox items.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/InboxList" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /inbox/done:
+    get:
+      tags: [inbox]
+      operationId: listInboxDone
+      summary: List the finished tasks nobody marked as seen
+      description: |
+        Returns the tasks in `done` that nobody marked as seen, the task finished
+        last first. `total` is the number of all of them, for the title of the
+        section. They do not count in `GET /inbox`.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of finished tasks.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InboxDoneList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /inbox/done/acknowledge:
+    post:
+      tags: [inbox]
+      operationId: acknowledgeAllInboxDone
+      summary: Mark all finished tasks as seen
+      description: Takes every finished task out of the list `GET /inbox/done`.
+      responses:
+        "204": { description: All finished tasks are marked as seen. }
         default: { $ref: "#/components/responses/Problem" }
 
   /sessions:
@@ -959,6 +1087,10 @@ paths:
           in: query
           description: Only sessions with a run in state `starting` or `running`.
           schema: { type: boolean }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of sessions.
@@ -974,6 +1106,10 @@ paths:
       operationId: getSession
       summary: Get a session
       description: Returns one session with its runs, oldest first.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The session.
@@ -1079,6 +1215,10 @@ paths:
       operationId: getScheduler
       summary: State of the scheduler
       description: Returns whether the scheduler is paused, the slots per agent type and the pauses after a usage limit.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The state.
@@ -1246,6 +1386,10 @@ components:
       type: http
       scheme: bearer
       description: The token of a runner. Valid on `/runner/connect` only.
+    run:
+      type: http
+      scheme: bearer
+      description: A read-only token of one agent run. Valid while the run lasts, on GET of the listed routes only.
 
   parameters:
     Limit:
@@ -1329,6 +1473,7 @@ components:
         - token_limit_reached
         - login_not_allowed
         - origin_not_allowed
+        - forbidden
         - not_found
         - validation_failed
         - conflict
@@ -1557,6 +1702,10 @@ components:
           maxLength: 20000
           description: What the agent does in this step. The server adds the task, the comments and the result contract.
         timeout_seconds: { type: integer, minimum: 60, maximum: 86400, default: 3600 }
+        read_other_repositories:
+          type: boolean
+          default: false
+          description: The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them.
     HumanStep:
       type: object
       required: [kind]
@@ -1704,7 +1853,7 @@ components:
         slots: { type: integer, minimum: 0, maximum: 50, example: 2 }
     Runner:
       type: object
-      required: [id, name, account, enabled, connected, capacity, problems, created_at, updated_at]
+      required: [id, name, account, enabled, read_access, connected, capacity, problems, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: workstation }
@@ -1713,6 +1862,9 @@ components:
           description: A label for the agent login of the host. Runners with the same account share a usage limit.
           example: personal
         enabled: { type: boolean }
+        read_access:
+          type: boolean
+          description: Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN.
         connected: { type: boolean }
         last_seen_at: { type: string, format: date-time, nullable: true }
         version: { type: string, nullable: true, example: 0.1.0 }
@@ -1727,15 +1879,61 @@ components:
           type: array
           description: What the runner found missing on its host at start, for example the GitHub login.
           items: { type: string }
+        metrics:
+          allOf:
+            - { $ref: "#/components/schemas/RunnerMetrics" }
+          nullable: true
+          description: The latest sample of the host. `null` while the runner is not connected or has not sent one.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    RunnerMetrics:
+      type: object
+      description: The latest sample of the host of a runner. A value the runner could not read is `null`.
+      required: [sampled_at, cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, uptime_seconds]
+      properties:
+        sampled_at: { type: string, format: date-time, description: When the server received the sample. }
+        cpu_percent: { type: number, format: double, nullable: true, minimum: 0, maximum: 100, example: 12.5 }
+        memory_used_bytes: { type: integer, format: int64, nullable: true, example: 3328599654 }
+        memory_total_bytes: { type: integer, format: int64, nullable: true, example: 17179869184 }
+        disk_used_bytes: { type: integer, format: int64, nullable: true, description: Used bytes of the volume of the workspace directory of the runner. }
+        disk_total_bytes: { type: integer, format: int64, nullable: true, description: Size of the volume of the workspace directory of the runner. }
+        uptime_seconds: { type: integer, format: int64, nullable: true, description: "Seconds since the runner process started, not the uptime of the host." }
+    RunnerMetricsRange:
+      type: string
+      enum: ["1h", "24h", "7d", "30d", "365d"]
+    RunnerMetricsPoint:
+      type: object
+      description: |
+        The samples of one bucket. CPU, memory used and disk used are averages, the totals and the uptime are
+        maxima. A value no sample of the bucket had is `null`.
+      required: [at, cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, uptime_seconds]
+      properties:
+        at: { type: string, format: date-time, description: The start of the bucket. }
+        cpu_percent: { type: number, format: double, nullable: true }
+        memory_used_bytes: { type: number, format: double, nullable: true }
+        memory_total_bytes: { type: integer, format: int64, nullable: true }
+        disk_used_bytes: { type: number, format: double, nullable: true }
+        disk_total_bytes: { type: integer, format: int64, nullable: true }
+        uptime_seconds: { type: integer, format: int64, nullable: true }
+    RunnerMetricsSeries:
+      type: object
+      required: [range, bucket_seconds, points]
+      properties:
+        range: { $ref: "#/components/schemas/RunnerMetricsRange" }
+        bucket_seconds: { type: integer, example: 600 }
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/RunnerMetricsPoint" }
     RunnerWrite:
       type: object
-      required: [name, account, enabled, capacity]
+      required: [name, account, enabled, read_access, capacity]
       properties:
         name: { type: string, minLength: 1, maxLength: 60 }
         account: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$" }
         enabled: { type: boolean }
+        read_access:
+          type: boolean
+          description: Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN.
         capacity:
           type: array
           maxItems: 10
@@ -1783,6 +1981,18 @@ components:
         `user`: a person. `agent`: an agent step of another task, through
         `new_tasks` or `suggestions`. Connectors to other systems follow.
       enum: [user, agent]
+    QuestionKind:
+      type: string
+      description: |
+        How the person answers. `text`: free text. `single`: pick one option.
+        `multiple`: pick one or more options. A question without a kind is `text`.
+      enum: [text, single, multiple]
+    QuestionOption:
+      type: object
+      required: [label]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 200, example: Cursor }
+        description: { type: string, maxLength: 1000 }
     Question:
       type: object
       required: [id, title, body]
@@ -1790,10 +2000,28 @@ components:
         id: { type: string, maxLength: 40, pattern: "^[A-Za-z0-9_-]+$", example: q1 }
         title: { type: string, maxLength: 200, example: Pagination }
         body: { type: string, maxLength: 4000 }
+        kind: { $ref: "#/components/schemas/QuestionKind" }
+        options:
+          type: array
+          maxItems: 10
+          description: |
+            The options of a `single` or `multiple` question: 2 to 10, with
+            labels that differ after trimming. Absent or empty for `text`.
+          items: { $ref: "#/components/schemas/QuestionOption" }
+        recommended_options:
+          type: array
+          maxItems: 10
+          description: |
+            The labels of the options the agent recommends, each one an option of
+            the question, none twice. `single` allows at most one. Absent or empty
+            for `text`.
+          items: { type: string, maxLength: 200 }
         recommended:
           type: string
           maxLength: 4000
-          description: The answer the agent recommends.
+          description: |
+            For a `text` question, the answer the agent recommends. For a `single`
+            or `multiple` question, the reason for the recommended options.
     HumanRequest:
       type: object
       description: What a human step asks of a person.
@@ -1815,10 +2043,23 @@ components:
           example: [approve, reject]
     Answer:
       type: object
-      required: [question_id, answer]
+      required: [question_id]
       properties:
         question_id: { type: string, maxLength: 40 }
-        answer: { type: string, maxLength: 4000 }
+        answer:
+          type: string
+          maxLength: 4000
+          description: |
+            Required for a `text` question. An optional note on a `single` or
+            `multiple` question.
+        selected:
+          type: array
+          maxItems: 10
+          description: |
+            The labels of the chosen options. Absent or empty for a `text`
+            question. Exactly one for `single`, at least one for `multiple`, each
+            an option of the question, none twice.
+          items: { type: string, maxLength: 200 }
     HumanResponse:
       type: object
       required: [request_id, outcome]
@@ -2040,6 +2281,22 @@ components:
           items: { $ref: "#/components/schemas/InboxItem" }
         next_cursor: { type: string, nullable: true }
         total: { type: integer, example: 4 }
+    InboxDoneItem:
+      type: object
+      required: [task, project_name, done_at]
+      properties:
+        task: { $ref: "#/components/schemas/TaskSummary" }
+        project_name: { type: string }
+        done_at: { type: string, format: date-time }
+    InboxDoneList:
+      type: object
+      required: [items, next_cursor, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/InboxDoneItem" }
+        next_cursor: { type: string, nullable: true }
+        total: { type: integer, example: 3 }
 
     RunState:
       type: string
@@ -2075,6 +2332,37 @@ components:
         started_at: { type: string, format: date-time, nullable: true }
         ended_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
+        usage:
+          allOf:
+            - { $ref: "#/components/schemas/RunUsage" }
+          nullable: true
+          description: What the agent used in this run. `null` when the runner reported nothing, for example an agent type that exports no usage or a runner that does not collect it.
+    RunUsage:
+      type: object
+      description: |
+        The tokens and the estimated cost of the requests the agent made in one run. The numbers are
+        collected on the host of the runner, from the telemetry of the agent, and cover a failed, stopped
+        or timed out run as well.
+      required: [requests, costed_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, models, approximate]
+      properties:
+        requests: { type: integer, format: int64, example: 12, description: "The number of requests to the model API that the runner counted." }
+        costed_requests: { type: integer, format: int64, example: 12, description: "The number of those requests that carry a cost. The cost is incomplete when this is less than `requests`." }
+        input_tokens: { type: integer, format: int64, example: 12345, description: "The input tokens, without the tokens read from and written to the cache." }
+        output_tokens: { type: integer, format: int64, example: 3210 }
+        cache_read_tokens: { type: integer, format: int64, example: 98765 }
+        cache_creation_tokens: { type: integer, format: int64, example: 4321 }
+        cost_usd: { type: number, format: double, example: 0.42, description: "The estimated cost in US dollars: the sum of the costs of the requests that report one." }
+        models:
+          type: array
+          items: { type: string }
+          example: [claude-sonnet-5-5]
+          description: The models that answered, sorted.
+        approximate:
+          type: boolean
+          description: |
+            Always `true`. The cost is an estimate of the agent at list price, not an invoice. An account
+            with a subscription pays no such amount. An agent that was ended may not have reported its last
+            requests.
     Session:
       type: object
       description: One agent session per task and step. Sessions end when the task is done, canceled or rebound.
@@ -2325,6 +2613,21 @@ components:
       required: [type]
       properties:
         type: { type: string, enum: [heartbeat] }
+        metrics:
+          $ref: "#/components/schemas/RunnerMetricsSample"
+    RunnerMetricsSample:
+      type: object
+      description: >-
+        One sample of the host of a runner. A value the runner could not read is
+        absent, never 0. An older runner does not send `metrics`, an older server
+        ignores it. The server drops a value outside its limits.
+      properties:
+        cpu_percent: { type: number, minimum: 0, maximum: 100, description: CPU usage of the host since the last sample. }
+        memory_used_bytes: { type: integer, format: int64, minimum: 0 }
+        memory_total_bytes: { type: integer, format: int64, minimum: 0 }
+        disk_used_bytes: { type: integer, format: int64, minimum: 0, description: Used bytes of the volume of the workspace directory. }
+        disk_total_bytes: { type: integer, format: int64, minimum: 0, description: Size of the volume of the workspace directory. }
+        uptime_seconds: { type: integer, format: int64, minimum: 0, description: "Seconds since the runner process started, not the host uptime." }
     RunnerStart:
       type: object
       required: [type, run_id, session_id, task_id, task_number, step_key, resume, repository_url, default_branch, agent_type, model, arguments, brief, timeout_seconds, cols, rows]
@@ -2351,6 +2654,16 @@ components:
         timeout_seconds: { type: integer }
         cols: { type: integer, example: 200 }
         rows: { type: integer, example: 50 }
+        readonly_repositories:
+          type: array
+          maxItems: 100
+          description: Repositories of other projects the agent may read. The runner skips those its allow list does not permit.
+          items:
+            type: object
+            required: [repository_url, default_branch]
+            properties:
+              repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
+              default_branch: { type: string }
     RunnerStarted:
       type: object
       required: [type, run_id]

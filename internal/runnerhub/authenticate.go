@@ -28,6 +28,7 @@ const maxTokenLength = 200
 // runnerIdentity is the runner a valid token belongs to.
 type runnerIdentity struct {
 	ID        uuid.UUID
+	Name      string
 	Enabled   bool
 	TokenHash []byte
 }
@@ -95,7 +96,7 @@ func (h *Hub) authenticate(ctx context.Context, r *http.Request) (runnerIdentity
 	if subtle.ConstantTimeCompare(row.TokenHash, hash) != 1 {
 		return fail()
 	}
-	return runnerIdentity{ID: row.ID, Enabled: row.Enabled, TokenHash: row.TokenHash}, nil
+	return runnerIdentity{ID: row.ID, Name: row.Name, Enabled: row.Enabled, TokenHash: row.TokenHash}, nil
 }
 
 // AuthenticateRunner is the hook the router calls before the connection. It
@@ -148,4 +149,35 @@ func writeError(w http.ResponseWriter, err error) {
 		status = problem.StatusByCode[pe.Code]
 	}
 	writeProblemJSON(w, status, pe.Code, pe.Title, pe.Header)
+}
+
+// AuthenticateRunRead checks the read token of an agent run, the bearer token
+// of a request without a session. It returns the ID of the run. Only a live run
+// of an enabled runner that allows read access has a valid token: an unknown
+// token, a token of an ended run and a token of a switched-off runner give
+// auth.ErrUnauthenticated. A failure counts against the client address, like
+// the check of a runner token.
+func (h *Hub) AuthenticateRunRead(r *http.Request) (uuid.UUID, error) {
+	key := auth.ClientKey(r, h.ipHeader)
+	if over, wait := h.failedAuth.Over(key); over {
+		return uuid.Nil, errRateLimited(wait)
+	}
+	fail := func() (uuid.UUID, error) {
+		if ok, wait := h.failedAuth.Allow(key); !ok {
+			return uuid.Nil, errRateLimited(wait)
+		}
+		return uuid.Nil, auth.ErrUnauthenticated
+	}
+	tok, ok := bearer(r)
+	if !ok || !token.Shape(tok, token.ReadPrefix) {
+		return fail()
+	}
+	row, err := h.q.GetRunByReadToken(r.Context(), token.Hash(tok))
+	if db.IsNoRows(err) {
+		return fail()
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("look up the run of a read token: %w", err)
+	}
+	return row.ID, nil
 }

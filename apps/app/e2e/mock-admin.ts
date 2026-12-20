@@ -134,7 +134,12 @@ export function createAdmin(seed: Seed) {
       const human = step.human as Record<string, unknown> | undefined
       const check = step.check as Record<string, unknown> | undefined
       if (agent) {
-        unknown(`${at}.agent`, agent, ['agent_profile', 'prompt', 'timeout_seconds'])
+        unknown(`${at}.agent`, agent, [
+          'agent_profile',
+          'prompt',
+          'timeout_seconds',
+          'read_other_repositories',
+        ])
         if (!profiles.some((p) => p.name === agent.agent_profile))
           bad(`${at}.agent.agent_profile`, 'unknown_agent_profile')
       }
@@ -180,7 +185,13 @@ export function createAdmin(seed: Seed) {
       skip_for_user_tasks: step.skip_for_user_tasks ?? false,
       max_visits: step.max_visits ?? null,
       ...(step.agent
-        ? { agent: { ...step.agent, timeout_seconds: step.agent.timeout_seconds ?? 3600 } }
+        ? {
+            agent: {
+              ...step.agent,
+              timeout_seconds: step.agent.timeout_seconds ?? 3600,
+              read_other_repositories: step.agent.read_other_repositories ?? false,
+            },
+          }
         : {}),
       ...(step.human
         ? { human: { ...step.human, skip_without_questions: step.human.skip_without_questions ?? false } }
@@ -351,6 +362,25 @@ export function createAdmin(seed: Seed) {
       return {
         status: 201,
         body: { runner: created, token: `wkr_mock_token_${counter}` } satisfies Schemas['RunnerWithToken'],
+      }
+    }
+    const metrics = /^\/v1\/runners\/([^/]+)\/metrics$/.exec(path)
+    if (metrics && method === 'GET') {
+      if (!runners.some((r) => r.id === metrics[1])) return problem(404, 'not_found')
+      // Twelve ten-minute buckets that end at the time of the mock.
+      const end = Date.parse(now())
+      const points = Array.from({ length: 12 }, (_, i) => ({
+        at: new Date(end - (12 - i) * 600_000).toISOString(),
+        cpu_percent: 10 + i,
+        memory_used_bytes: (3 + i / 10) * 1024 ** 3,
+        memory_total_bytes: 16 * 1024 ** 3,
+        disk_used_bytes: 40 * 1024 ** 3,
+        disk_total_bytes: 200 * 1024 ** 3,
+        uptime_seconds: 86_400 + i * 600,
+      }))
+      return {
+        status: 200,
+        body: { range: '24h', bucket_seconds: 600, points } satisfies Schemas['RunnerMetricsSeries'],
       }
     }
     const runner = /^\/v1\/runners\/([^/]+)(\/rotate-token)?$/.exec(path)

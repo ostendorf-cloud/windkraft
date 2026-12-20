@@ -4,6 +4,7 @@ package task
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
@@ -265,6 +267,33 @@ func (h *Handlers) CancelTask(ctx context.Context, req gen.CancelTaskRequestObje
 	return gen.CancelTask200JSONResponse(t), nil
 }
 
+// AcknowledgeTask marks a finished task as seen in the inbox.
+func (h *Handlers) AcknowledgeTask(ctx context.Context, req gen.AcknowledgeTaskRequestObject) (gen.AcknowledgeTaskResponseObject, error) {
+	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
+		q := tx.Queries()
+		row, err := q.GetTask(ctx, req.TaskId)
+		if db.IsNoRows(err) {
+			return problem.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("get task: %w", err)
+		}
+		if row.State != engine.StateDone {
+			return problem.InvalidState("The task is not done")
+		}
+		if _, err := q.AcknowledgeDoneTask(ctx, row.ID); err != nil {
+			return fmt.Errorf("acknowledge task: %w", err)
+		}
+		pid, tid := row.ProjectID, row.ID
+		tx.Publish(events.Event{Kind: events.KindInbox, ID: tid, TaskID: &tid, ProjectID: &pid})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gen.AcknowledgeTask204Response{}, nil
+}
+
 // MoveTask puts a task on another step.
 func (h *Handlers) MoveTask(ctx context.Context, req gen.MoveTaskRequestObject) (gen.MoveTaskResponseObject, error) {
 	t, err := h.act(ctx, req.TaskId, func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
@@ -359,19 +388,24 @@ func validateResponse(ctx context.Context, q *sqlcgen.Queries, requestID uuid.UU
 		if err != nil {
 			return fmt.Errorf("load questions: %w", err)
 		}
-		known := map[string]bool{}
+		known := map[string]sqlcgen.ListRequestQuestionsRow{}
 		for _, qu := range questions {
-			known[qu.QuestionID] = true
+			known[qu.QuestionID] = qu
 		}
 		answered := map[string]bool{}
 		for i, a := range r.Answers {
+			qu, ok := known[a.QuestionId]
 			switch {
-			case !known[a.QuestionId]:
+			case !ok:
 				fields = append(fields, problem.Field(fmt.Sprintf("answers[%d].question_id", i), gen.InvalidFormat))
 			case answered[a.QuestionId]:
 				fields = append(fields, problem.Field(fmt.Sprintf("answers[%d].question_id", i), gen.NotUnique))
-			case a.Answer == "":
-				fields = append(fields, problem.Field(fmt.Sprintf("answers[%d].answer", i), gen.TooShort))
+			default:
+				fs, err := validateAnswer(i, qu, a)
+				if err != nil {
+					return err
+				}
+				fields = append(fields, fs...)
 			}
 			answered[a.QuestionId] = true
 		}
@@ -386,4 +420,45 @@ func validateResponse(ctx context.Context, q *sqlcgen.Queries, requestID uuid.UU
 		return problem.Invalid(fields...)
 	}
 	return nil
+}
+
+// validateAnswer checks one answer against the kind and the options of its
+// question. It reports the fields at the index of the answer.
+func validateAnswer(i int, qu sqlcgen.ListRequestQuestionsRow, a gen.Answer) ([]gen.FieldError, error) {
+	answer, selected := "", []string{}
+	if a.Answer != nil {
+		answer = *a.Answer
+	}
+	if a.Selected != nil {
+		selected = *a.Selected
+	}
+	answerField := fmt.Sprintf("answers[%d].answer", i)
+	selectedField := fmt.Sprintf("answers[%d].selected", i)
+	if qu.Kind == string(gen.Text) {
+		switch {
+		case answer == "":
+			return []gen.FieldError{problem.Field(answerField, gen.TooShort)}, nil
+		case len(selected) > 0:
+			return []gen.FieldError{problem.Field(selectedField, gen.InvalidFormat)}, nil
+		}
+		return nil, nil
+	}
+	var options []gen.QuestionOption
+	if err := json.Unmarshal(qu.Options, &options); err != nil {
+		return nil, fmt.Errorf("read options: %w", err)
+	}
+	labels := make(map[string]bool, len(options))
+	for _, o := range options {
+		labels[o.Label] = true
+	}
+	switch {
+	case len(selected) == 0:
+		return []gen.FieldError{problem.Field(selectedField, gen.Required)}, nil
+	case qu.Kind == string(gen.Single) && len(selected) != 1,
+		slices.ContainsFunc(selected, func(l string) bool { return !labels[l] }):
+		return []gen.FieldError{problem.Field(selectedField, gen.InvalidFormat)}, nil
+	case len(slices.Compact(slices.Sorted(slices.Values(selected)))) != len(selected):
+		return []gen.FieldError{problem.Field(selectedField, gen.NotUnique)}, nil
+	}
+	return nil, nil
 }

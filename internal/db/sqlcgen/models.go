@@ -79,15 +79,18 @@ type HumanRequest struct {
 }
 
 type HumanRequestQuestion struct {
-	ID          uuid.UUID
-	RequestID   uuid.UUID
-	QuestionID  string
-	Position    int32
-	Title       string
-	Body        string
-	Recommended *string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID                 uuid.UUID
+	RequestID          uuid.UUID
+	QuestionID         string
+	Position           int32
+	Title              string
+	Body               string
+	Recommended        *string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	Kind               string
+	Options            []byte
+	RecommendedOptions []string
 }
 
 type LimitPause struct {
@@ -139,22 +142,31 @@ type PushSubscription struct {
 }
 
 type Run struct {
-	ID                 uuid.UUID
-	SessionID          uuid.UUID
-	Attempt            int32
-	State              string
-	Outcome            *string
-	Failure            *string
-	FailureDetail      *string
-	ExitCode           *int32
-	Cols               int32
-	Rows               int32
-	RecordingSize      int64
-	StartedAt          *time.Time
-	EndedAt            *time.Time
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	FinishedReceivedAt *time.Time
+	ID                       uuid.UUID
+	SessionID                uuid.UUID
+	Attempt                  int32
+	State                    string
+	Outcome                  *string
+	Failure                  *string
+	FailureDetail            *string
+	ExitCode                 *int32
+	Cols                     int32
+	Rows                     int32
+	RecordingSize            int64
+	StartedAt                *time.Time
+	EndedAt                  *time.Time
+	CreatedAt                time.Time
+	UpdatedAt                time.Time
+	FinishedReceivedAt       *time.Time
+	ReadTokenHash            []byte
+	UsageRequests            *int64
+	UsageCostedRequests      *int64
+	UsageInputTokens         *int64
+	UsageOutputTokens        *int64
+	UsageCacheReadTokens     *int64
+	UsageCacheCreationTokens *int64
+	UsageCostMicros          *int64
+	UsageModels              []string
 }
 
 type RunRecording struct {
@@ -179,6 +191,7 @@ type Runner struct {
 	Problems   []string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	ReadAccess bool
 }
 
 type RunnerCapacity struct {
@@ -187,6 +200,20 @@ type RunnerCapacity struct {
 	Slots     int32
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type RunnerSample struct {
+	ID               uuid.UUID
+	RunnerID         uuid.UUID
+	SampledAt        time.Time
+	CpuPercent       *float32
+	MemoryUsedBytes  *int64
+	MemoryTotalBytes *int64
+	DiskUsedBytes    *int64
+	DiskTotalBytes   *int64
+	UptimeSeconds    *int64
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 type RunnersPublic struct {
@@ -200,6 +227,7 @@ type RunnersPublic struct {
 	Problems   []string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	ReadAccess bool
 }
 
 type Session struct {
@@ -256,6 +284,7 @@ type Task struct {
 	UpdatedAt          time.Time
 	CurrentRunID       *uuid.UUID
 	KeptQuestions      []byte
+	DoneAcknowledgedAt *time.Time
 }
 
 type TaskStepCounter struct {
@@ -265,6 +294,24 @@ type TaskStepCounter struct {
 	Failures  int32
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type UsageEvent struct {
+	ID                  uuid.UUID
+	RunID               uuid.UUID
+	RequestID           string
+	Model               string
+	InputTokens         int64
+	OutputTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+	CostMicros          *int64
+	DurationMs          *int64
+	QuerySource         string
+	Speed               string
+	OccurredAt          time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 type User struct {

@@ -12,6 +12,56 @@ import (
 	"github.com/google/uuid"
 )
 
+const acknowledgeAllDoneTasks = `-- name: AcknowledgeAllDoneTasks :many
+UPDATE tasks SET done_acknowledged_at = now()
+WHERE state = 'done' AND done_acknowledged_at IS NULL
+RETURNING id, project_id
+`
+
+type AcknowledgeAllDoneTasksRow struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) AcknowledgeAllDoneTasks(ctx context.Context) ([]AcknowledgeAllDoneTasksRow, error) {
+	rows, err := q.db.Query(ctx, acknowledgeAllDoneTasks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AcknowledgeAllDoneTasksRow{}
+	for rows.Next() {
+		var i AcknowledgeAllDoneTasksRow
+		if err := rows.Scan(&i.ID, &i.ProjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const acknowledgeDoneTask = `-- name: AcknowledgeDoneTask :one
+UPDATE tasks SET done_acknowledged_at = COALESCE(done_acknowledged_at, now())
+WHERE id = $1 AND state = 'done'
+RETURNING id, project_id, done_acknowledged_at
+`
+
+type AcknowledgeDoneTaskRow struct {
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	DoneAcknowledgedAt *time.Time
+}
+
+func (q *Queries) AcknowledgeDoneTask(ctx context.Context, id uuid.UUID) (AcknowledgeDoneTaskRow, error) {
+	row := q.db.QueryRow(ctx, acknowledgeDoneTask, id)
+	var i AcknowledgeDoneTaskRow
+	err := row.Scan(&i.ID, &i.ProjectID, &i.DoneAcknowledgedAt)
+	return i, err
+}
+
 const boardCounts = `-- name: BoardCounts :many
 SELECT state, step_key, count(*) AS tasks
 FROM tasks
@@ -166,6 +216,19 @@ WHERE state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_
 
 func (q *Queries) CountInbox(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, countInbox)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countInboxDone = `-- name: CountInboxDone :one
+SELECT count(*)
+FROM tasks
+WHERE state = 'done' AND done_acknowledged_at IS NULL
+`
+
+func (q *Queries) CountInboxDone(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countInboxDone)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -399,7 +462,7 @@ const getTask = `-- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions
+       current_run_id, kept_questions, done_acknowledged_at
 FROM tasks
 WHERE id = $1
 `
@@ -436,6 +499,7 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 		&i.UpdatedAt,
 		&i.CurrentRunID,
 		&i.KeptQuestions,
+		&i.DoneAcknowledgedAt,
 	)
 	return i, err
 }
@@ -444,7 +508,7 @@ const getTaskForUpdate = `-- name: GetTaskForUpdate :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions
+       current_run_id, kept_questions, done_acknowledged_at
 FROM tasks
 WHERE id = $1
 FOR UPDATE
@@ -482,6 +546,7 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 		&i.UpdatedAt,
 		&i.CurrentRunID,
 		&i.KeptQuestions,
+		&i.DoneAcknowledgedAt,
 	)
 	return i, err
 }
@@ -602,18 +667,27 @@ func (q *Queries) InsertRequest(ctx context.Context, arg InsertRequestParams) er
 }
 
 const insertRequestQuestions = `-- name: InsertRequestQuestions :exec
-INSERT INTO human_request_questions (request_id, question_id, position, title, body, recommended)
-SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), unnest($4::text[]),
-       unnest($5::text[]), NULLIF(unnest($6::text[]), '')
+INSERT INTO human_request_questions (request_id, question_id, position, title, body, recommended, kind, options, recommended_options)
+SELECT $1::uuid, t.question_id, t.position, t.title, t.body, NULLIF(t.recommended, ''), t.kind, t.options,
+       ARRAY(SELECT jsonb_array_elements_text(t.recommended_options))
+FROM (
+    SELECT unnest($2::text[]) AS question_id, unnest($3::int[]) AS position,
+           unnest($4::text[]) AS title, unnest($5::text[]) AS body,
+           unnest($6::text[]) AS recommended, unnest($7::text[]) AS kind,
+           unnest($8::jsonb[]) AS options, unnest($9::jsonb[]) AS recommended_options
+) AS t
 `
 
 type InsertRequestQuestionsParams struct {
-	RequestID   uuid.UUID
-	QuestionIds []string
-	Positions   []int32
-	Titles      []string
-	Bodies      []string
-	Recommended []string
+	RequestID          uuid.UUID
+	QuestionIds        []string
+	Positions          []int32
+	Titles             []string
+	Bodies             []string
+	Recommended        []string
+	Kinds              []string
+	Options            [][]byte
+	RecommendedOptions [][]byte
 }
 
 func (q *Queries) InsertRequestQuestions(ctx context.Context, arg InsertRequestQuestionsParams) error {
@@ -624,6 +698,9 @@ func (q *Queries) InsertRequestQuestions(ctx context.Context, arg InsertRequestQ
 		arg.Titles,
 		arg.Bodies,
 		arg.Recommended,
+		arg.Kinds,
+		arg.Options,
+		arg.RecommendedOptions,
 	)
 	return err
 }
@@ -637,7 +714,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7,
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions
+          current_run_id, kept_questions, done_acknowledged_at
 `
 
 type InsertTaskParams struct {
@@ -697,6 +774,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.UpdatedAt,
 		&i.CurrentRunID,
 		&i.KeptQuestions,
+		&i.DoneAcknowledgedAt,
 	)
 	return i, err
 }
@@ -952,18 +1030,104 @@ func (q *Queries) ListInbox(ctx context.Context, arg ListInboxParams) ([]ListInb
 	return items, nil
 }
 
+const listInboxDone = `-- name: ListInboxDone :many
+SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
+       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at, t.priority_rank,
+       p.name AS project_name,
+       t.state_changed_at AS done_at
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+WHERE t.state = 'done' AND t.done_acknowledged_at IS NULL
+  AND (NOT $1::boolean OR (t.state_changed_at, t.id) < ($2::timestamptz, $3::uuid))
+ORDER BY t.state_changed_at DESC, t.id DESC
+LIMIT $4::int
+`
+
+type ListInboxDoneParams struct {
+	HasCursor bool
+	BeforeAt  time.Time
+	BeforeID  uuid.UUID
+	PageSize  int32
+}
+
+type ListInboxDoneRow struct {
+	ID               uuid.UUID
+	Number           int64
+	ProjectID        uuid.UUID
+	Title            string
+	Priority         string
+	State            string
+	StepKey          *string
+	StepStatus       *string
+	CurrentRunID     *uuid.UUID
+	SuggestionTarget *string
+	AttentionReason  *string
+	RunnerID         *uuid.UUID
+	CreatedBy        string
+	UpdatedAt        time.Time
+	PriorityRank     *int16
+	ProjectName      string
+	DoneAt           time.Time
+}
+
+func (q *Queries) ListInboxDone(ctx context.Context, arg ListInboxDoneParams) ([]ListInboxDoneRow, error) {
+	rows, err := q.db.Query(ctx, listInboxDone,
+		arg.HasCursor,
+		arg.BeforeAt,
+		arg.BeforeID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInboxDoneRow{}
+	for rows.Next() {
+		var i ListInboxDoneRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.ProjectID,
+			&i.Title,
+			&i.Priority,
+			&i.State,
+			&i.StepKey,
+			&i.StepStatus,
+			&i.CurrentRunID,
+			&i.SuggestionTarget,
+			&i.AttentionReason,
+			&i.RunnerID,
+			&i.CreatedBy,
+			&i.UpdatedAt,
+			&i.PriorityRank,
+			&i.ProjectName,
+			&i.DoneAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRequestQuestions = `-- name: ListRequestQuestions :many
-SELECT question_id, title, body, recommended
+SELECT question_id, title, body, recommended, kind, options, recommended_options
 FROM human_request_questions
 WHERE request_id = $1
 ORDER BY position
 `
 
 type ListRequestQuestionsRow struct {
-	QuestionID  string
-	Title       string
-	Body        string
-	Recommended *string
+	QuestionID         string
+	Title              string
+	Body               string
+	Recommended        *string
+	Kind               string
+	Options            []byte
+	RecommendedOptions []string
 }
 
 func (q *Queries) ListRequestQuestions(ctx context.Context, requestID uuid.UUID) ([]ListRequestQuestionsRow, error) {
@@ -980,6 +1144,9 @@ func (q *Queries) ListRequestQuestions(ctx context.Context, requestID uuid.UUID)
 			&i.Title,
 			&i.Body,
 			&i.Recommended,
+			&i.Kind,
+			&i.Options,
+			&i.RecommendedOptions,
 		); err != nil {
 			return nil, err
 		}
@@ -1036,7 +1203,7 @@ const listTasks = `-- name: ListTasks :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions
+       current_run_id, kept_questions, done_acknowledged_at
 FROM tasks
 WHERE ($1::uuid IS NULL OR project_id = $1)
   AND (cardinality($2::text[]) = 0 OR state = ANY($2::text[]))
@@ -1103,6 +1270,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.UpdatedAt,
 			&i.CurrentRunID,
 			&i.KeptQuestions,
+			&i.DoneAcknowledgedAt,
 		); err != nil {
 			return nil, err
 		}

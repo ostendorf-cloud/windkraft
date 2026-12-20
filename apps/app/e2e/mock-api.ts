@@ -47,7 +47,12 @@ const workflow = {
       name: 'Plan',
       type: 'agent',
       skip_for_user_tasks: false,
-      agent: { agent_profile: 'claude-sonnet', prompt: 'Plan it.', timeout_seconds: 3600 },
+      agent: {
+        agent_profile: 'claude-sonnet',
+        prompt: 'Plan it.',
+        timeout_seconds: 3600,
+        read_other_repositories: false,
+      },
       outcomes: [{ key: 'done', to: 'next' }],
     },
     {
@@ -66,7 +71,12 @@ const workflow = {
       name: 'Implement',
       type: 'agent',
       skip_for_user_tasks: false,
-      agent: { agent_profile: 'claude-sonnet', prompt: 'Build it.', timeout_seconds: 3600 },
+      agent: {
+        agent_profile: 'claude-sonnet',
+        prompt: 'Build it.',
+        timeout_seconds: 3600,
+        read_other_repositories: false,
+      },
       outcomes: [{ key: 'done', to: 'next' }],
     },
   ],
@@ -79,10 +89,20 @@ const runner = {
   name: 'workstation',
   account: 'personal',
   enabled: true,
+  read_access: true,
   connected: true,
   last_seen_at: '2026-12-17T09:00:00Z',
   capacity: [],
   problems: [],
+  metrics: {
+    sampled_at: '2026-12-17T09:00:00Z',
+    cpu_percent: 12.4,
+    memory_used_bytes: 3.1 * 1024 ** 3,
+    memory_total_bytes: 16 * 1024 ** 3,
+    disk_used_bytes: 40 * 1024 ** 3,
+    disk_total_bytes: 200 * 1024 ** 3,
+    uptime_seconds: 3 * 86400 + 600,
+  },
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
 } satisfies Schemas['Runner']
@@ -90,6 +110,8 @@ const runner = {
 interface State {
   tasks: Schemas['Task'][]
   comments: Record<string, Schemas['Comment'][]>
+  /** The ids of the finished tasks that a person marked as seen. */
+  seen: Set<string>
   nextNumber: number
   nextId: number
 }
@@ -155,6 +177,18 @@ function fresh(): State {
         questions: [
           { id: 'q1', title: 'Pagination', body: 'Cursor or offset?', recommended: 'Cursor pagination.' },
           { id: 'q2', title: 'Page size', body: 'How many items per page?' },
+          {
+            id: 'q3',
+            title: 'Export format',
+            body: 'Which format does the export use?',
+            kind: 'single',
+            options: [
+              { label: 'CSV', description: 'Opens in every spreadsheet.' },
+              { label: 'JSON', description: 'Keeps the types.' },
+            ],
+            recommended_options: ['JSON'],
+            recommended: 'The clients read JSON.',
+          },
         ],
       },
     }),
@@ -166,6 +200,8 @@ function fresh(): State {
         'The **tests** need a database that this machine does not have: postgres://user:password@database.internal.example.com:5432/windkraft_test?sslmode=disable&application_name=windkraft-agent',
       actions: ['retry', 'move', 'rebind', 'defer', 'cancel'],
     }),
+    task(6, 'Ship the release', { state: 'done', actions: [] }),
+    task(8, 'Update the changelog', { state: 'done', actions: [] }),
   ]
   // A system comment may carry a stable code. The app has a text for a known code and shows the body of
   // the server for an unknown one and for none.
@@ -197,7 +233,7 @@ function fresh(): State {
       system(10, 'The agent profile "claude-opus" does not exist.', 'needs_attention.step_missing'),
     ],
   }
-  return { tasks, comments, nextNumber: 6, nextId: 5000 }
+  return { tasks, comments, seen: new Set<string>(), nextNumber: 7, nextId: 5000 }
 }
 
 let state = fresh()
@@ -235,6 +271,16 @@ function inbox(): Schemas['InboxList'] {
   return { items, next_cursor: null, total: items.length }
 }
 
+// The finished tasks, the last one first. Task 8 finished after task 6.
+function inboxDone(): Schemas['InboxDoneList'] {
+  const doneAt = (t: Schemas['Task']) => (t.number === 8 ? '2026-12-19T09:00:00Z' : '2026-12-18T09:00:00Z')
+  const items = state.tasks
+    .filter((t) => t.state === 'done' && !state.seen.has(t.id))
+    .sort((a, b) => doneAt(b).localeCompare(doneAt(a)))
+    .map((t) => ({ task: summary(t), project_name: project.name, done_at: doneAt(t) }))
+  return { items, next_cursor: null, total: items.length }
+}
+
 interface Answer {
   status: number
   body?: unknown
@@ -266,7 +312,9 @@ function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
   if (input.outcome === 'reject' && !input.comment) missing.push({ field: 'comment', code: 'required' })
   if (request.kind === 'answers') {
     for (const question of request.questions ?? []) {
-      if (!input.answers?.some((a) => a.question_id === question.id && a.answer)) {
+      const given = input.answers?.find((a) => a.question_id === question.id)
+      const choice = question.kind === 'single' || question.kind === 'multiple'
+      if (!(choice ? given?.selected?.length : given?.answer)) {
         missing.push({ field: `answers.${question.id}`, code: 'required' })
       }
     }
@@ -348,6 +396,11 @@ function route(
       body: otherUser ? { ...user, id: id(2), github_login: 'hubot', name: 'Hubot' } : user,
     }
   if (path === '/v1/inbox') return { status: 200, body: inbox() }
+  if (path === '/v1/inbox/done' && method === 'GET') return { status: 200, body: inboxDone() }
+  if (path === '/v1/inbox/done/acknowledge' && method === 'POST') {
+    for (const t of state.tasks) if (t.state === 'done') state.seen.add(t.id)
+    return { status: 204 }
+  }
   const adminAnswer = admin.route(method, path, url, input, raw)
   if (adminAnswer) return adminAnswer
   const sessionAnswer = sessions.route(method, path, url, input)
@@ -385,8 +438,8 @@ function route(
   }
 
   if (path === '/v1/tasks' && method === 'GET') {
-    const wanted = url.searchParams.get('state')
-    const items = state.tasks.filter((t) => !wanted || t.state === wanted).map(summary)
+    const wanted = url.searchParams.get('state')?.split(',')
+    const items = state.tasks.filter((t) => !wanted || wanted.includes(t.state)).map(summary)
     return { status: 200, body: page(items) }
   }
   if (path === '/v1/tasks' && method === 'POST') {
@@ -432,6 +485,11 @@ function route(
       } satisfies Schemas['Comment']
       list.push(comment)
       return { status: 201, body: comment }
+    }
+    if (action === 'acknowledge' && method === 'POST') {
+      if (found.state !== 'done') return problem(409, 'invalid_state')
+      state.seen.add(found.id)
+      return { status: 204 }
     }
     if (action) return act(found, action, input)
   }

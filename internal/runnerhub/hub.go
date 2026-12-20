@@ -21,6 +21,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
 // Defaults of the connection.
@@ -36,6 +37,8 @@ const (
 	maxAcked = 50000
 	// DefaultRetention is how long a recording is kept.
 	DefaultRetention = 30 * 24 * time.Hour
+	// DefaultUsageRetention is how long the single requests of a run are kept.
+	DefaultUsageRetention = 365 * 24 * time.Hour
 
 	// helloTimeout is how long a runner may take to send its hello. It dials
 	// first and may need half a minute to build the hello.
@@ -79,6 +82,9 @@ type Options struct {
 	HeartbeatTimeout  time.Duration
 	// Retention is how long a recording is kept. The default is 30 days.
 	Retention time.Duration
+	// UsageRetention is how long the single requests of runs are kept. The
+	// sums at the runs stay. The default is 365 days.
+	UsageRetention time.Duration
 	// FailedAuth limits failed token checks per client address. The default
 	// allows 10 a minute.
 	FailedAuth *auth.Limiter
@@ -107,6 +113,8 @@ type Hub struct {
 	interval     time.Duration
 	timeout      time.Duration
 	retention    time.Duration
+	usageKeep    time.Duration
+	usage        *usagestore.Store
 	failedAuth   *auth.Limiter
 	ipHeader     string
 	shutdown     <-chan struct{}
@@ -125,6 +133,8 @@ type Hub struct {
 	locks map[uuid.UUID]*sync.Mutex
 	// cleanups are the clean-ups a runner has not confirmed, per runner.
 	cleanups map[uuid.UUID]map[uuid.UUID]int64
+	// metrics is the latest sample of each connected runner.
+	metrics map[uuid.UUID]RunnerMetrics
 }
 
 var _ engine.Hub = (*Hub)(nil)
@@ -137,8 +147,8 @@ func New(o Options) (*Hub, error) {
 	h := &Hub{
 		pool: o.Pool, q: sqlcgen.New(o.Pool), reports: o.Reports, store: o.Store, bus: o.Bus,
 		log: o.Logger, clock: o.Clock, interval: o.HeartbeatInterval, timeout: o.HeartbeatTimeout,
-		retention: o.Retention, failedAuth: o.FailedAuth, ipHeader: o.ClientIPHeader, shutdown: o.Shutdown,
-		handled: o.FrameHandled, frameTimeout: o.FrameTimeout, acked: map[uuid.UUID]struct{}{}, locks: map[uuid.UUID]*sync.Mutex{}, conns: map[uuid.UUID]*conn{}, cleanups: map[uuid.UUID]map[uuid.UUID]int64{},
+		retention: o.Retention, usageKeep: o.UsageRetention, usage: usagestore.New(o.Pool), failedAuth: o.FailedAuth, ipHeader: o.ClientIPHeader, shutdown: o.Shutdown,
+		handled: o.FrameHandled, frameTimeout: o.FrameTimeout, acked: map[uuid.UUID]struct{}{}, locks: map[uuid.UUID]*sync.Mutex{}, conns: map[uuid.UUID]*conn{}, cleanups: map[uuid.UUID]map[uuid.UUID]int64{}, metrics: map[uuid.UUID]RunnerMetrics{},
 	}
 	if h.bus == nil {
 		h.bus = events.Discard{}
@@ -160,6 +170,9 @@ func New(o Options) (*Hub, error) {
 	}
 	if h.retention <= 0 {
 		h.retention = DefaultRetention
+	}
+	if h.usageKeep <= 0 {
+		h.usageKeep = DefaultUsageRetention
 	}
 	if h.failedAuth == nil {
 		h.failedAuth = auth.NewLimiter(failedAuthLimit, time.Minute, h.clock.Now)
@@ -248,11 +261,16 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 	if args == nil {
 		args = []string{}
 	}
+	var readonly []wire.ReadonlyRepository
+	for _, r := range s.ReadonlyRepositories {
+		readonly = append(readonly, wire.ReadonlyRepository{RepositoryURL: r.URL, DefaultBranch: r.DefaultBranch})
+	}
 	return h.sendJSON(runnerID, wire.Start{
 		Type: wire.TypeStart, RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber,
 		StepKey: s.StepKey, Resume: s.Resume, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Arguments: args, Brief: s.Brief,
 		TimeoutSecs: int64(s.TimeoutSeconds), Cols: s.Cols, Rows: s.Rows,
+		ReadonlyRepositories: readonly, ReadToken: s.ReadToken,
 	})
 }
 
@@ -309,7 +327,7 @@ func (h *Hub) cleanupDone(runnerID, taskID uuid.UUID) {
 	}
 }
 
-// RunRetention deletes the recordings whose time has come, now and then every
+// RunRetention deletes the recordings and the usage requests whose time has come, now and then every
 // interval, until ctx ends.
 func (h *Hub) RunRetention(ctx context.Context, interval time.Duration) {
 	ticker := time.NewTicker(interval)
@@ -317,6 +335,9 @@ func (h *Hub) RunRetention(ctx context.Context, interval time.Duration) {
 	for {
 		if err := h.ExpireRecordings(ctx); err != nil && ctx.Err() == nil {
 			h.log.ErrorContext(ctx, "deleting expired recordings failed", "error", err)
+		}
+		if err := h.ExpireUsage(ctx); err != nil && ctx.Err() == nil {
+			h.log.ErrorContext(ctx, "deleting expired usage requests failed", "error", err)
 		}
 		if err := h.PruneCleanups(ctx); err != nil && ctx.Err() == nil {
 			h.log.ErrorContext(ctx, "pruning the pending clean-ups failed", "error", err)
@@ -327,6 +348,15 @@ func (h *Hub) RunRetention(ctx context.Context, interval time.Duration) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// ExpireUsage deletes the single requests of runs that are older than the
+// retention. The sums at the runs stay.
+func (h *Hub) ExpireUsage(ctx context.Context) error {
+	if _, err := h.usage.Expire(ctx, h.clock.Now().Add(-h.usageKeep)); err != nil {
+		return fmt.Errorf("expire usage: %w", err)
+	}
+	return nil
 }
 
 // ExpireRecordings deletes every recording past its expiry.

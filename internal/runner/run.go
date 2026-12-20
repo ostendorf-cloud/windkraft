@@ -22,7 +22,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -208,6 +210,12 @@ func (u *run) snapshot() (size int64, fin *wire.Finished, acked bool, changed <-
 	return u.size, u.finished, u.acked, u.changed
 }
 
+func (u *run) runDir() string {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.dir
+}
+
 func (u *run) spoolPath() string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -257,6 +265,13 @@ func (u *run) finish(f wire.Finished) {
 	f.Type = wire.TypeFinished
 	f.RunID = u.id
 	f.OutputSize = u.size
+	if f.Usage == nil && u.dir != "" {
+		f.Usage = readUsage(u.dir)
+	}
+	if _, err := wire.Marshal(f); err != nil && f.Usage != nil && len(f.Usage.Events) > 0 {
+		// The single requests go first: the sums are what the run needs.
+		f.Usage = withoutEvents(f.Usage)
+	}
 	if _, err := wire.Marshal(f); err != nil {
 		// A result that cannot be sent must not leave the run unreported.
 		msg := "the result cannot be sent: " + err.Error()
@@ -509,6 +524,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	prep, err := r.o.Workspace.Prepare(prepCtx, workspace.PrepareInput{
 		TaskID: f.TaskID, RunID: f.RunID, TaskNumber: f.TaskNumber,
 		RepositoryURL: f.RepositoryURL, DefaultBranch: f.DefaultBranch, Brief: f.Brief,
+		Readonly: r.allowedReadonly(run, f),
 	})
 	cancelPrep()
 	if run.stopRequested() {
@@ -525,7 +541,18 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		return
 	}
 
-	spec := agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString()}
+	for _, skipped := range prep.ReadonlySkipped {
+		run.log.Warn("read-only repository skipped", "repository", skipped)
+	}
+	if err := r.checkPlugins(ctx, run, adapter, prep); err != nil {
+		fail("%v", err)
+		return
+	}
+	var addDirs []string
+	if prep.ReadonlyDir != "" {
+		addDirs = []string{prep.ReadonlyDir}
+	}
+	spec := agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString(), AddDirs: addDirs}
 	if stored, ok := r.o.Workspace.StoredAgentSession(f.TaskID, f.SessionID); ok && f.Resume {
 		spec.SessionID, spec.Resume = stored, true
 	}
@@ -533,7 +560,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	out, ps, err := r.runAgent(ctx, run, f, adapter, prep, spec)
 	if err == nil && spec.Resume && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
 		run.log.Warn("the resumed agent session ended at once without a result, starting a fresh session")
-		spec = agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString()}
+		spec = agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString(), AddDirs: addDirs}
 		out, ps, err = r.runAgent(ctx, run, f, adapter, prep, spec)
 	}
 	if err != nil {
@@ -547,6 +574,83 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		}
 	}
 	r.report(ctx, run, f, ps, out, prep)
+}
+
+// pluginLister is implemented by an adapter whose agent loads plugins.
+type pluginLister interface{ PluginBinary() string }
+
+// checkPlugins compares the plugins the repository enables with the plugins
+// the host has, logs both, and adds one line to the brief when a plugin of the
+// repository is loaded. A missing plugin is a warning, or an error when the
+// runner requires enabled plugins.
+func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapter, prep workspace.Prepared) error {
+	lister, ok := adapter.(pluginLister)
+	if !ok {
+		return nil
+	}
+	enabled, err := plugins.Enabled(prep.Worktree)
+	if err != nil {
+		run.log.Warn("the plugins of the repository cannot be read", "error", err)
+		return nil
+	}
+	if len(enabled) == 0 {
+		return nil
+	}
+	newExec := r.o.PluginExec
+	if newExec == nil {
+		newExec = checks.OSExec
+	}
+	loaded, err := plugins.Loaded(ctx, newExec(prep.Worktree), lister.PluginBinary())
+	if err != nil {
+		run.log.Warn("the loaded plugins cannot be listed", "error", err, "enabled", enabled)
+		if r.o.RequireEnabledPlugins {
+			return fmt.Errorf("enabled plugin %s is not loaded on this runner: %w", enabled[0], err)
+		}
+		return nil
+	}
+	own := plugins.Enabling(enabled, loaded)
+	versions, skills := make([]string, len(own)), []string{}
+	for i, p := range own {
+		versions[i] = p.ID + "@" + p.Version
+		skills = append(skills, p.Skills...)
+	}
+	run.log.Info("plugins of the session", "enabled", enabled, "loaded", versions, "skills", skills)
+	missing := plugins.Missing(enabled, loaded)
+	for _, id := range missing {
+		run.log.Warn("enabled plugin is not loaded", "plugin", id)
+	}
+	if len(missing) > 0 && r.o.RequireEnabledPlugins {
+		return fmt.Errorf("enabled plugin %s is not loaded on this runner", missing[0])
+	}
+	if line := plugins.Line(own); line != "" {
+		f, err := os.OpenFile(prep.BriefFile, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // the brief file of the run
+		if err == nil {
+			_, err = f.WriteString("\n# Skills\n\n" + line + "\n")
+			err = errors.Join(err, f.Close())
+		}
+		if err != nil {
+			run.log.Warn("the plugin line cannot be added to the brief", "error", err)
+		}
+	}
+	return nil
+}
+
+// allowedReadonly keeps the read-only repositories of a start frame that the
+// policy of the runner allows and logs the others.
+func (r *Runner) allowedReadonly(run *run, f *wire.Start) []wire.ReadonlyRepository {
+	var out []wire.ReadonlyRepository
+	for _, ro := range f.ReadonlyRepositories {
+		repo, err := wire.ParseRepository(ro.RepositoryURL)
+		if err != nil {
+			continue // Validate refused it before.
+		}
+		if !r.o.Policy.RepositoryAllowed(repo) {
+			run.log.Info("read-only repository skipped: not on the list of repositories of this runner", "repository", repo.Slug())
+			continue
+		}
+		out = append(out, ro)
+	}
+	return out
 }
 
 // resumeFailed tells that a resumed start ended within the probe time with
@@ -574,7 +678,19 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
 	cmd.Dir = prep.Worktree
-	cmd.Env = agentEnv(os.Environ(), prep)
+	cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken)
+	if r.o.Usage {
+		sink, err := startUsageSink(ctx, run.runDir(), run.log)
+		if err != nil {
+			// The run goes on without the numbers.
+			run.log.Warn("the agent runs without usage collection", "error", err.Error())
+		} else {
+			defer sink.Close(ctx, r.o.UsageGrace)
+			if env := adapter.TelemetryEnv(sink.Endpoint()); len(env) > 0 {
+				cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken, env...)
+			}
+		}
+	}
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: uint16(f.Rows), Cols: uint16(f.Cols)}) //nolint:gosec // validated to 1..1000
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
@@ -645,21 +761,35 @@ type startupWatch struct {
 	answered   map[string]bool
 	answeredAt time.Time
 	pending    string // why the last reading shows a screen that waits, "" when it does not
+	// workingSince is when the readings began to show a working session without a break, zero
+	// when the last reading that said anything was not working. The mode line of a session
+	// without a login shows before its "Not logged in" footer, so one reading does not count.
+	workingSince time.Time
+}
+
+// failStart ends the run because the start did not reach a session. It is the one place
+// where a failed start ends a run.
+func failStart(run *run, why string) {
+	run.fail("the agent waits for input at start: " + why)
 }
 
 // watchStartup answers the known start-up dialogs once each and ends the run
 // when a dialog stays after its answer or an unknown prompt waits for input.
+// When the window ends and no reading ever showed a working session, the run
+// fails: with the last screen that waits, or with "no session started". A session counts
+// as started when the readings show it working for the settle time without a break.
 // It reads the last rows of the screen and never sleeps: the keys of an answer
 // go out from their own goroutine. It returns true when the run must end.
 func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch, send func([]agent.KeyStep), now time.Time) bool {
 	if now.Sub(sw.began) > r.o.StartupWindow {
+		// Working sets active to false, so the session never started when it is still set.
 		sw.active = false
 		if sw.pending != "" {
-			// The window is over and the last reading was a screen that waits for input.
-			run.fail("the agent waits for input at start: " + sw.pending)
-			return true
+			failStart(run, sw.pending)
+		} else {
+			failStart(run, fmt.Sprintf("no session started within %s", r.o.StartupWindow))
 		}
-		return false
+		return true
 	}
 	screen, last := run.tailBytes()
 	if len(screen) == 0 {
@@ -667,16 +797,24 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 	}
 	st := adapter.Startup(screen)
 	sw.pending = ""
+	if st.Dialog != "" || st.Blocked != "" {
+		sw.workingSince = time.Time{}
+	}
 	switch {
 	case st.Working:
-		sw.active = false
+		if sw.workingSince.IsZero() {
+			sw.workingSince = now
+		}
+		if now.Sub(sw.workingSince) >= r.o.StartupSettle {
+			sw.active = false // the session works and held for the settle time
+		}
 	case st.Dialog != "":
 		sw.pending = "the " + st.Dialog + " dialog is still shown"
 		if sw.answered[st.Dialog] {
 			// Still the newest thing on screen. A late redraw of the answered dialog
 			// restarts the wait, so only a screen that stays counts as stuck.
 			if now.Sub(sw.answeredAt) >= r.o.StartupStuck && now.Sub(last) >= r.o.StartupRearm {
-				run.fail("the agent waits for input at start: the " + st.Dialog + " dialog is still shown after the answer")
+				failStart(run, "the "+st.Dialog+" dialog is still shown after the answer")
 				return true
 			}
 			return false
@@ -691,7 +829,7 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 	case st.Blocked != "":
 		sw.pending = st.Blocked
 		if now.Sub(last) >= r.o.StartupSettle {
-			run.fail("the agent waits for input at start: " + st.Blocked)
+			failStart(run, st.Blocked)
 			return true
 		}
 	}
@@ -830,18 +968,45 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 }
 
 // agentEnv is the environment of the agent: the one of the runner without its
-// own settings, plus the two files of the run and a terminal type.
-func agentEnv(base []string, prep workspace.Prepared) []string {
+// own settings, plus the two files of the run and a terminal type. A run with a
+// read token also gets the server URL and the token. Values of the same names
+// in the environment of the runner never reach the agent.
+//
+// With telemetry, the variables of the adapter come last and the telemetry
+// variables the runner inherited are removed first, so the agent exports to
+// the runner and nowhere else.
+func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken string, telemetry ...string) []string {
 	kept := make([]string, 0, len(base))
 	for _, kv := range base {
-		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, "TERM=") {
+		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, agent.EnvReadonlyDir+"=") || strings.HasPrefix(kv, "TERM=") ||
+			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") || strings.HasPrefix(kv, agent.EnvTokenFile+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") {
+			continue
+		}
+		if len(telemetry) > 0 && isTelemetryVar(kv) {
 			continue
 		}
 		kept = append(kept, kv)
 	}
-	return config.ChildEnv(kept,
+	extra := []string{
 		"TERM=xterm-256color",
-		agent.EnvBriefFile+"="+prep.BriefFile,
-		agent.EnvResultFile+"="+prep.ResultFile,
-	)
+		agent.EnvBriefFile + "=" + prep.BriefFile,
+		agent.EnvResultFile + "=" + prep.ResultFile,
+	}
+	if readToken != "" {
+		extra = append(extra, agent.EnvServerURL+"="+serverURL, agent.EnvServer+"="+serverURL, agent.EnvToken+"="+readToken)
+	}
+	if prep.ReadonlyDir != "" {
+		extra = append(extra, agent.EnvReadonlyDir+"="+prep.ReadonlyDir)
+	}
+	return config.ChildEnv(kept, append(extra, telemetry...)...)
+}
+
+// isTelemetryVar tells whether an environment entry configures the telemetry of the agent.
+func isTelemetryVar(kv string) bool {
+	for _, p := range agent.EnvTelemetryPrefixes {
+		if strings.HasPrefix(kv, p) {
+			return true
+		}
+	}
+	return false
 }

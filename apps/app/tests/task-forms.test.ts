@@ -10,6 +10,7 @@ import {
   buildTaskCreate,
   hasRespondErrors,
   pickOutcome,
+  questionKind,
   recommendedAnswers,
   respondErrorsFromServer,
   validateRespond,
@@ -77,6 +78,33 @@ const answers: Schemas['HumanRequest'] = {
     { id: 'q2', title: 'Size', body: 'How many?' },
   ],
 }
+const choices: Schemas['HumanRequest'] = {
+  id: 'r3',
+  kind: 'answers',
+  outcomes: ['answered'],
+  questions: [
+    {
+      id: 'c1',
+      title: 'Paging',
+      body: 'Which?',
+      kind: 'single',
+      options: [{ label: 'Cursor' }, { label: 'Offset', description: 'Simple.' }],
+      recommended_options: ['Cursor'],
+      recommended: 'Stable.',
+    },
+    {
+      id: 'c2',
+      title: 'Formats',
+      body: 'Which?',
+      kind: 'multiple',
+      options: [{ label: 'CSV' }, { label: 'JSON' }, { label: 'XML' }],
+      recommended_options: ['CSV', 'JSON'],
+    },
+    { id: 'c3', title: 'Size', body: 'How many?', kind: 'text', recommended: '50' },
+  ],
+}
+const text = (value: string) => ({ text: value, selected: [] })
+const chosen = (...labels: string[]) => ({ text: '', selected: labels })
 
 describe('validateRespond', () => {
   it('lets an approval pass without a comment', () => {
@@ -105,9 +133,36 @@ describe('validateRespond', () => {
       request: answers,
       outcome: 'answered',
       comment: '',
-      answers: { q1: 'Cursor.' },
+      answers: { q1: text('Cursor.') },
     })
     expect(errors.answers).toEqual({ q2: 'errors.field.required' })
+  })
+
+  it('needs a text, not blanks, for a text question', () => {
+    const errors = validateRespond({
+      request: answers,
+      outcome: 'answered',
+      comment: '',
+      answers: { q1: text('  '), q2: text('50') },
+    })
+    expect(errors.answers).toEqual({ q1: 'errors.field.required' })
+  })
+
+  it('needs a choice for a single and a multiple question, and no text', () => {
+    const none = validateRespond({
+      request: choices,
+      outcome: 'answered',
+      comment: '',
+      answers: { c1: text('only a note'), c3: text('50') },
+    })
+    expect(none.answers).toEqual({ c1: 'respond.choose', c2: 'respond.choose' })
+    const done = validateRespond({
+      request: choices,
+      outcome: 'answered',
+      comment: '',
+      answers: { c1: chosen('Offset'), c2: chosen('XML'), c3: text('50') },
+    })
+    expect(hasRespondErrors(done)).toBe(false)
   })
 })
 
@@ -129,18 +184,63 @@ describe('buildRespond', () => {
       request: answers,
       outcome: 'answered',
       comment: '',
-      answers: { q2: ' 50 ', q1: 'Cursor.' },
+      answers: { q2: text(' 50 '), q1: text('Cursor.') },
     })
     expect(body.answers).toEqual([
       { question_id: 'q1', answer: 'Cursor.' },
       { question_id: 'q2', answer: '50' },
     ])
   })
+
+  it('sends the chosen labels in the order of the options, and a note only when there is one', () => {
+    const body = buildRespond({
+      request: choices,
+      outcome: 'answered',
+      comment: '',
+      answers: {
+        c1: { text: ' Cheaper. ', selected: ['Offset'] },
+        c2: chosen('XML', 'CSV'),
+        c3: text('50'),
+      },
+    })
+    expect(body.answers).toEqual([
+      { question_id: 'c1', answer: 'Cheaper.', selected: ['Offset'] },
+      { question_id: 'c2', selected: ['CSV', 'XML'] },
+      { question_id: 'c3', answer: '50' },
+    ])
+  })
 })
 
 describe('recommendations and outcomes', () => {
   it('takes the recommended answers', () => {
-    expect(recommendedAnswers(answers.questions ?? [])).toEqual({ q1: 'Cursor.' })
+    expect(recommendedAnswers(answers.questions ?? [])).toEqual({ q1: text('Cursor.') })
+  })
+
+  it('selects the recommended options of a choice question and fills a text question', () => {
+    expect(recommendedAnswers(choices.questions ?? [])).toEqual({
+      c1: chosen('Cursor'),
+      c2: chosen('CSV', 'JSON'),
+      c3: text('50'),
+    })
+  })
+
+  it('takes the reason of a choice question for no answer', () => {
+    expect(
+      recommendedAnswers([
+        {
+          id: 'c',
+          title: 't',
+          body: 'b',
+          kind: 'single',
+          options: [{ label: 'A' }],
+          recommended: 'Because.',
+        },
+      ]),
+    ).toEqual({})
+  })
+
+  it('treats a question without a kind as a text question', () => {
+    expect(questionKind({ id: 'q', title: 't', body: 'b' })).toBe('text')
   })
 
   it('offers only an outcome the request lists', () => {
@@ -222,6 +322,14 @@ describe('respondErrorsFromServer', () => {
       questions,
     )
     expect(errors.answers).toEqual({ q1: 'errors.field.required', q2: 'errors.field.too_long' })
+  })
+
+  it('maps the selection of a choice question', () => {
+    const errors = respondErrorsFromServer(
+      { 'answers[0].selected': 'errors.field.required', 'answers[1].selected': 'errors.field.not_unique' },
+      choices.questions ?? [],
+    )
+    expect(errors.answers).toEqual({ c1: 'errors.field.required', c2: 'errors.field.not_unique' })
   })
 
   it('ignores a field it does not know', () => {
