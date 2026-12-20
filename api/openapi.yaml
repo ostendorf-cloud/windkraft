@@ -1532,6 +1532,18 @@ components:
       type: string
       enum: [urgent, high, normal, low]
       example: normal
+    AskLevel:
+      type: string
+      enum: [everything, owner_decisions]
+      description: |
+        How much the agent of a task asks the person.
+
+        - `everything`: the agent asks every point that is unclear.
+        - `owner_decisions`: the agent asks only what is a decision of the
+          owner: scope, cost, a public interface or something that cannot be
+          undone. It looks for every other answer in the repository and the
+          earlier comments, and decides the rest itself.
+      example: everything
     StepKey:
       type: string
       pattern: "^[a-z][a-z0-9_]{0,39}$"
@@ -1546,7 +1558,7 @@ components:
 
     Project:
       type: object
-      required: [id, name, repository_url, default_branch, workflow_id, runner_ids, archived, created_at, updated_at]
+      required: [id, name, repository_url, default_branch, workflow_id, runner_ids, archived, default_ask_level, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: shop-api }
@@ -1558,6 +1570,10 @@ components:
           description: The runners that may work on this project. Empty means every runner.
           items: { type: string, format: uuid }
         archived: { type: boolean }
+        default_ask_level:
+          allOf:
+            - { $ref: "#/components/schemas/AskLevel" }
+          description: The level a new task of the project starts with. Changing it does not change existing tasks.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     ProjectCreate:
@@ -1572,6 +1588,10 @@ components:
           type: array
           maxItems: 50
           items: { type: string, format: uuid }
+        default_ask_level:
+          allOf:
+            - { $ref: "#/components/schemas/AskLevel" }
+          description: Defaults to `everything`.
     ProjectUpdate:
       type: object
       properties:
@@ -1584,6 +1604,7 @@ components:
           maxItems: 50
           items: { type: string, format: uuid }
         archived: { type: boolean }
+        default_ask_level: { $ref: "#/components/schemas/AskLevel" }
     ProjectList:
       type: object
       required: [items, next_cursor]
@@ -1988,6 +2009,12 @@ components:
             question. Exactly one for `single`, at least one for `multiple`, each
             an option of the question, none twice.
           items: { type: string, maxLength: 200 }
+        decide_yourself:
+          type: boolean
+          description: |
+            The person leaves this decision to the agent. Valid for every kind
+            of question. When it is `true`, `answer` and `selected` must be
+            absent or empty.
     HumanResponse:
       type: object
       required: [request_id, outcome]
@@ -2002,6 +2029,11 @@ components:
           type: array
           maxItems: 20
           items: { $ref: "#/components/schemas/Answer" }
+        decide_all_open:
+          type: boolean
+          description: |
+            Answers each question of the request that has no entry in `answers`
+            with "decide yourself".
     TaskSummary:
       type: object
       description: The short form of a task, for lists, the inbox and the board.
@@ -2054,11 +2086,12 @@ components:
       allOf:
         - { $ref: "#/components/schemas/TaskSummary" }
         - type: object
-          required: [description, actions, created_at]
+          required: [description, ask_level, actions, created_at]
           properties:
             description:
               type: string
               description: Markdown. A plan step replaces it with the plan.
+            ask_level: { $ref: "#/components/schemas/AskLevel" }
             entry_step_key:
               allOf:
                 - { $ref: "#/components/schemas/StepKey" }
@@ -2091,6 +2124,10 @@ components:
         title: { type: string, minLength: 1, maxLength: 200 }
         description: { type: string, maxLength: 100000, default: "" }
         priority: { $ref: "#/components/schemas/Priority" }
+        ask_level:
+          allOf:
+            - { $ref: "#/components/schemas/AskLevel" }
+          description: Absent takes the `default_ask_level` of the project.
         entry_step_key:
           allOf:
             - { $ref: "#/components/schemas/StepKey" }
@@ -2107,6 +2144,7 @@ components:
         title: { type: string, minLength: 1, maxLength: 200 }
         description: { type: string, maxLength: 100000 }
         priority: { $ref: "#/components/schemas/Priority" }
+        ask_level: { $ref: "#/components/schemas/AskLevel" }
     TaskMove:
       type: object
       required: [step_key]

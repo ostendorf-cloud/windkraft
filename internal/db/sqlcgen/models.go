@@ -113,14 +113,15 @@ type LoginAttempt struct {
 }
 
 type Project struct {
-	ID            uuid.UUID
-	Name          string
-	RepositoryUrl string
-	DefaultBranch string
-	WorkflowID    uuid.UUID
-	Archived      bool
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID              uuid.UUID
+	Name            string
+	RepositoryUrl   string
+	DefaultBranch   string
+	WorkflowID      uuid.UUID
+	Archived        bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	DefaultAskLevel string
 }
 
 type ProjectRunner struct {
@@ -271,6 +272,7 @@ type Task struct {
 	CurrentRunID       *uuid.UUID
 	KeptQuestions      []byte
 	DoneAcknowledgedAt *time.Time
+	AskLevel           string
 }
 
 type TaskStepCounter struct {

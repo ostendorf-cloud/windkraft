@@ -16,7 +16,10 @@ Description:
 <<<
 {{data .Description}}
 >>>
-{{if .ReadonlyRepositories}}
+{{if eq .AskLevel "owner_decisions"}}
+# How much you ask
+The person asks you to ask only what is a decision of the owner: scope, cost, a public interface, or something that cannot be undone. Look for every other answer first in the repository, its conventions and the earlier comments. Decide the rest yourself and list each such decision with its reason under the heading "Assumptions" in your comment.
+{{end}}{{if .ReadonlyRepositories}}
 # Other repositories (read only)
 Other projects of this server use these repositories:
 {{range .ReadonlyRepositories}}- {{.}}

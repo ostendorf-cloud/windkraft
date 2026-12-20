@@ -56,7 +56,7 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 		}
 		if res.Description != nil && *res.Description != "" {
 			if err := q.UpdateTaskFields(ctx, sqlcgen.UpdateTaskFieldsParams{
-				ID: row.ID, Title: row.Title, Description: *res.Description, Priority: row.Priority,
+				ID: row.ID, Title: row.Title, Description: *res.Description, Priority: row.Priority, AskLevel: row.AskLevel,
 			}); err != nil {
 				return fmt.Errorf("replace description: %w", err)
 			}
