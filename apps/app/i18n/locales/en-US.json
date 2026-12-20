@@ -103,6 +103,7 @@
   },
   "filters": {
     "all": "All",
+    "open": "All except canceled/done",
     "state": "State",
     "priority": "Priority",
     "project": "Project"
