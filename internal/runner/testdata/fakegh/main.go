@@ -26,6 +26,11 @@ type state struct {
 	Checks   []step `json:"checks"`
 	Merge    []step `json:"merge"`
 	Auth     []step `json:"auth"`
+	// Runs, Statuses and Repo answer gh api calls: Runs for a path with
+	// /actions/runs, Statuses for a path that ends in /status, Repo otherwise.
+	Runs     []step `json:"runs"`
+	Statuses []step `json:"statuses"`
+	Repo     []step `json:"repo"`
 	NoBucket bool   `json:"no_bucket"`
 }
 
@@ -56,7 +61,7 @@ func main() {
 	}
 
 	args := os.Args[1:]
-	if len(args) < 2 || (args[0] != "pr" && args[0] != "auth") {
+	if len(args) < 2 || (args[0] != "pr" && args[0] != "auth" && args[0] != "api") {
 		fmt.Fprintln(os.Stderr, "unexpected call")
 		os.Exit(98)
 	}
@@ -73,9 +78,26 @@ func main() {
 	if args[0] == "auth" {
 		args = []string{"auth", "auth"}
 	}
+	if args[0] == "api" {
+		path, _, _ := strings.Cut(args[1], "?")
+		switch {
+		case strings.Contains(path, "/actions/runs"):
+			args = []string{"api", "runs"}
+		case strings.HasSuffix(path, "/status"):
+			args = []string{"api", "statuses"}
+		default:
+			args = []string{"api", "repo"}
+		}
+	}
 	switch args[1] {
 	case "auth":
 		list = &st.Auth
+	case "runs":
+		list = &st.Runs
+	case "statuses":
+		list = &st.Statuses
+	case "repo":
+		list = &st.Repo
 	case "view":
 		list = &st.View
 	case "merge":

@@ -65,3 +65,31 @@ func TestProblems(t *testing.T) {
 		})
 	}
 }
+
+func TestRepositoryWarnings(t *testing.T) {
+	t.Parallel()
+	const jq = "[.private, .default_branch] | @tsv"
+	p := program{
+		"gh api repos/o/priv --jq " + jq:              {Stdout: "true\tmain\n"},
+		"gh api repos/o/priv/actions/runs?per_page=1": {ExitCode: 1, Stderr: "HTTP 403"},
+		"gh api repos/o/priv/commits/main/status":     {Stdout: "{}"},
+		"gh api repos/o/ok --jq " + jq:                {Stdout: "true\ttrunk\n"},
+		"gh api repos/o/ok/actions/runs?per_page=1":   {Stdout: "{}"},
+		"gh api repos/o/ok/commits/trunk/status":      {Stdout: "{}"},
+		"gh api repos/o/pub --jq " + jq:               {Stdout: "false\tmain\n"},
+		"gh api repos/o/gone --jq " + jq:              {ExitCode: 1, Stderr: "HTTP 404"},
+	}
+	got := host.RepositoryWarnings(context.Background(), p.exec, []string{"o", "o/pub", "o/ok", "o/priv", "o/gone", ""})
+	if len(got) != 2 {
+		t.Fatalf("got %q", got)
+	}
+	if !strings.Contains(got[0], "o/priv") || !strings.Contains(got[0], "Actions: read") || !strings.Contains(got[0], "Commit statuses: read") {
+		t.Errorf("got %q", got[0])
+	}
+	if !strings.Contains(got[1], "cannot read the repository o/gone") {
+		t.Errorf("got %q", got[1])
+	}
+	if none := host.RepositoryWarnings(context.Background(), p.exec, nil); len(none) != 0 {
+		t.Errorf("got %q", none)
+	}
+}

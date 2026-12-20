@@ -146,7 +146,7 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	cfg.Policy = wire.Policy{
 		ExtraArguments: list(flags.AllowedArguments, env("ALLOWED_AGENT_ARGUMENTS"), file.AllowedAgentArguments),
 		ExtraFlags:     list(flags.AllowedFlags, env("ALLOWED_AGENT_FLAGS"), file.AllowedAgentFlags),
-		Repositories:   list(flags.AllowedRepositories, env("ALLOWED_REPOSITORIES"), file.AllowedRepositories),
+		Repositories:   AllowedRepositories(flags, file, lookup),
 	}
 	if err := wire.ValidatePolicy(cfg.Policy); err != nil {
 		errs = append(errs, err)
@@ -234,6 +234,13 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		return Config{}, errors.Join(errs...)
 	}
 	return cfg, nil
+}
+
+// AllowedRepositories returns the repositories the runner serves, from the
+// flag, the environment or the file, in this order. Resolve reads the same list.
+func AllowedRepositories(flags Sources, file File, lookup Lookup) []string {
+	env, _ := lookup(Prefix + "ALLOWED_REPOSITORIES")
+	return list(flags.AllowedRepositories, env, file.AllowedRepositories)
 }
 
 // list returns the first non-empty source: a list, a comma separated text, a list.
