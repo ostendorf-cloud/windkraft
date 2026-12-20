@@ -119,3 +119,63 @@ func TestNewReadHasItsOwnPrefixAndHash(t *testing.T) {
 		t.Errorf("GenerateRead: %q, %v", generated, err)
 	}
 }
+
+func TestNewWithPrefix(t *testing.T) {
+	t.Parallel()
+
+	random := bytes.Repeat([]byte{9}, 32)
+	for name, prefix := range map[string]string{"runner": token.Prefix, "personal": token.PersonalPrefix} {
+		tok, hash, err := token.NewWithPrefix(bytes.NewReader(random), prefix)
+		if err != nil {
+			t.Fatalf("%s: NewWithPrefix: %v", name, err)
+		}
+		if !strings.HasPrefix(tok, prefix) || !token.Shape(tok, prefix) {
+			t.Errorf("%s: token %q has the wrong form", name, tok)
+		}
+		if !token.Equal(tok, hash) {
+			t.Errorf("%s: the hash does not match the token", name)
+		}
+	}
+	runner, _, _ := token.New(bytes.NewReader(random))
+	personal, _, _ := token.NewWithPrefix(bytes.NewReader(random), token.PersonalPrefix)
+	if token.Shape(runner, token.PersonalPrefix) || token.Shape(personal, token.Prefix) {
+		t.Error("a token passed the shape of the other kind")
+	}
+}
+
+func TestGeneratePersonal(t *testing.T) {
+	t.Parallel()
+
+	tok, hash, err := token.GeneratePersonal()
+	if err != nil {
+		t.Fatalf("GeneratePersonal: %v", err)
+	}
+	if !token.Shape(tok, token.PersonalPrefix) || len(hash) != 32 {
+		t.Errorf("token %q, hash length %d", tok, len(hash))
+	}
+}
+
+func TestShape(t *testing.T) {
+	t.Parallel()
+
+	good := token.PersonalPrefix + strings.Repeat("a", 43)
+	for name, tt := range map[string]struct {
+		value string
+		want  bool
+	}{
+		"valid":           {good, true},
+		"url characters":  {token.PersonalPrefix + strings.Repeat("-_Az09", 7) + "a", true},
+		"empty":           {"", false},
+		"only the prefix": {token.PersonalPrefix, false},
+		"too short":       {good[:len(good)-1], false},
+		"too long":        {good + "a", false},
+		"padding":         {token.PersonalPrefix + strings.Repeat("a", 42) + "=", false},
+		"a space":         {token.PersonalPrefix + strings.Repeat("a", 42) + " ", false},
+		"other prefix":    {token.Prefix + strings.Repeat("a", 43), false},
+		"no prefix":       {strings.Repeat("a", 47), false},
+	} {
+		if got := token.Shape(tt.value, token.PersonalPrefix); got != tt.want {
+			t.Errorf("%s: Shape = %v, want %v", name, got, tt.want)
+		}
+	}
+}

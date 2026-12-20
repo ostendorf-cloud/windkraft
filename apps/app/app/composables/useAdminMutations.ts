@@ -116,6 +116,21 @@ export function useAdminMutations() {
     return result
   }
 
+  // Like the token of a runner, a new API token does not go through the mutation helper of the
+  // query library, which would keep the result. The list is read again by hand.
+  async function createApiToken(input: Schemas['ApiTokenCreate']): Promise<Schemas['ApiTokenCreated']> {
+    const result = body(await $api.POST('/me/tokens', { body: input }))
+    await cache.invalidateQueries({ key: ['api-tokens'] })
+    return result
+  }
+
+  const deleteApiToken = useMutation({
+    mutation: async (id: string) => {
+      await $api.DELETE('/me/tokens/{token_id}', { params: { path: { token_id: id } } })
+    },
+    onSettled: () => refresh('api-tokens'),
+  })
+
   const stopRun = useMutation({
     mutation: async (runId: string) =>
       body(await $api.POST('/runs/{run_id}/stop', { params: { path: { run_id: runId } } })),
@@ -144,6 +159,8 @@ export function useAdminMutations() {
     createRunner,
     replaceRunner,
     rotateToken,
+    createApiToken,
+    deleteApiToken,
     replaceSettings,
     stopRun,
     updateScheduler,

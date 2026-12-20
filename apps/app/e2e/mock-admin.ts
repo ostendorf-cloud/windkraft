@@ -53,6 +53,7 @@ export function createAdmin(seed: Seed) {
   let settings: Schemas['Settings'] = { suggestion_projects: { tool: null, prompt: null, skill: null } }
   // The last body of a workflow that the server accepted, so that a test can read what was sent.
   let lastWorkflow: unknown = null
+  let apiTokens: Schemas['ApiToken'][] = []
   let scheduler: Schemas['Scheduler'] = { paused: false, agent_types: [], limit_pauses: [], waiting: 0 }
 
   function reset() {
@@ -71,6 +72,7 @@ export function createAdmin(seed: Seed) {
       },
     ]
     runners = [structuredClone(seed.runner)]
+    apiTokens = []
     settings = { suggestion_projects: { tool: null, prompt: null, skill: null } }
     scheduler = {
       paused: false,
@@ -369,6 +371,34 @@ export function createAdmin(seed: Seed) {
         Object.assign(found, input, { updated_at: now() })
         return { status: 200, body: found }
       }
+    }
+
+    // API tokens of the signed-in person
+    if (path === '/v1/me/tokens' && method === 'GET') return { status: 200, body: { items: apiTokens } }
+    if (path === '/v1/me/tokens' && method === 'POST') {
+      const body = input as unknown as Schemas['ApiTokenCreate']
+      if (apiTokens.length >= 50) return problem(409, 'token_limit_reached')
+      const created = {
+        id: next(),
+        name: body.name,
+        expires_at:
+          body.expires_in_days === null
+            ? null
+            : new Date(Date.parse(now()) + body.expires_in_days * 86_400_000).toISOString(),
+        last_used_at: null,
+        created_at: now(),
+      } satisfies Schemas['ApiToken']
+      apiTokens.unshift(created)
+      return {
+        status: 201,
+        body: { api_token: created, token: `wkp_mock_token_${counter}` } satisfies Schemas['ApiTokenCreated'],
+      }
+    }
+    const apiToken = /^\/v1\/me\/tokens\/([^/]+)$/.exec(path)
+    if (apiToken && method === 'DELETE') {
+      if (!apiTokens.some((item) => item.id === apiToken[1])) return problem(404, 'not_found')
+      apiTokens = apiTokens.filter((item) => item.id !== apiToken[1])
+      return { status: 204 }
     }
 
     // Settings and scheduler

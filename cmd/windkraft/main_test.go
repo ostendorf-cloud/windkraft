@@ -1,0 +1,693 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+)
+
+const secret = "wkp_" + "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO12"
+
+var (
+	shopID  = uuid.MustParse("0192f0a0-0000-7000-8000-000000000010")
+	blogID  = uuid.MustParse("0192f0a0-0000-7000-8000-000000000011")
+	task42  = uuid.MustParse("0192f0a0-0000-7000-8000-000000000042")
+	created = time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+)
+
+// fakeServer answers the calls the commands make and records them.
+type fakeServer struct {
+	t        *testing.T
+	mu       sync.Mutex
+	requests []*http.Request
+	bodies   []string
+	// answer replaces the answer of a path, for the tests of failures.
+	answer func(w http.ResponseWriter, r *http.Request) bool
+	// projects is the list the server returns.
+	projects []gen.Project
+	// tasks is every task, newest first. The server pages by 3 to prove the client follows the cursor.
+	tasks []gen.TaskSummary
+}
+
+func project(id uuid.UUID, name string) gen.Project {
+	return gen.Project{Id: id, Name: name, RepositoryUrl: "git@github.com:example/" + name + ".git", DefaultBranch: "main", RunnerIds: []uuid.UUID{}}
+}
+
+func summary(n int, id uuid.UUID, title string) gen.TaskSummary {
+	return gen.TaskSummary{
+		Id: id, Number: n, ProjectId: shopID, Title: title, Priority: gen.Normal,
+		State: gen.TaskStateNew, CreatedBy: "user", UpdatedAt: created,
+	}
+}
+
+func newFake(t *testing.T) (*fakeServer, *httptest.Server) {
+	t.Helper()
+	f := &fakeServer{t: t, projects: []gen.Project{project(shopID, "shop-api"), project(blogID, "Blog")}}
+	for n := 50; n >= 1; n-- {
+		id := uuid.MustParse("0192f0a0-0000-7000-8000-" + strings.Repeat("0", 6) + pad(n))
+		if n == 42 {
+			id = task42
+		}
+		f.tasks = append(f.tasks, summary(n, id, "Task "+pad(n)))
+	}
+	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(srv.Close)
+	return f, srv
+}
+
+func pad(n int) string { return fmt.Sprintf("%06d", n) }
+
+func (f *fakeServer) last() *http.Request {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.requests) == 0 {
+		f.t.Fatal("the server saw no request")
+	}
+	return f.requests[len(f.requests)-1]
+}
+
+func (f *fakeServer) lastBody() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.bodies[len(f.bodies)-1]
+}
+
+func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(r.Body)
+	f.mu.Lock()
+	f.requests = append(f.requests, r)
+	f.bodies = append(f.bodies, buf.String())
+	f.mu.Unlock()
+	r.Body = nil
+
+	if r.Header.Get("Authorization") != "Bearer "+secret {
+		writeProblem(w, http.StatusUnauthorized, gen.Unauthenticated, "Sign in to use the API")
+		return
+	}
+	if f.answer != nil && f.answer(w, r) {
+		return
+	}
+	reply := func(status int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/projects":
+		reply(http.StatusOK, gen.ProjectList{Items: f.projects})
+	case r.Method == http.MethodGet && r.URL.Path == "/v1/tasks":
+		q := r.URL.Query()
+		start := 0
+		if c := q.Get("cursor"); c != "" {
+			for i, t := range f.tasks {
+				if t.Id.String() == c {
+					start = i + 1
+				}
+			}
+		}
+		limit := min(3, len(f.tasks)-start)
+		page := gen.TaskList{Items: f.tasks[start : start+limit]}
+		if start+limit < len(f.tasks) {
+			next := f.tasks[start+limit-1].Id.String()
+			page.NextCursor = &next
+		}
+		reply(http.StatusOK, page)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/tasks/"):
+		id, err := uuid.Parse(strings.TrimPrefix(r.URL.Path, "/v1/tasks/"))
+		if err != nil {
+			writeProblem(w, http.StatusBadRequest, gen.ValidationFailed, "bad id")
+			return
+		}
+		for _, t := range f.tasks {
+			if t.Id == id {
+				reply(http.StatusOK, f.full(t))
+				return
+			}
+		}
+		writeProblem(w, http.StatusNotFound, gen.NotFound, "The resource does not exist")
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/tasks":
+		var in gen.TaskCreate
+		if err := json.Unmarshal(buf.Bytes(), &in); err != nil {
+			writeProblem(w, http.StatusBadRequest, gen.ValidationFailed, "bad body")
+			return
+		}
+		t := f.full(summary(51, uuid.MustParse("0192f0a0-0000-7000-8000-000000000051"), in.Title))
+		t.ProjectId = in.ProjectId
+		if in.Description != nil {
+			t.Description = *in.Description
+		}
+		if in.Priority != nil {
+			t.Priority = *in.Priority
+		}
+		if in.State != nil && *in.State == "backlog" {
+			t.State = gen.TaskStateBacklog
+		}
+		reply(http.StatusCreated, t)
+	default:
+		writeProblem(w, http.StatusNotFound, gen.NotFound, "The resource does not exist")
+	}
+}
+
+func (f *fakeServer) full(s gen.TaskSummary) gen.Task {
+	return gen.Task{
+		Id: s.Id, Number: s.Number, ProjectId: s.ProjectId, Title: s.Title, Priority: s.Priority, State: s.State,
+		CreatedBy: s.CreatedBy, UpdatedAt: s.UpdatedAt, CreatedAt: created, Actions: []gen.TaskAction{},
+		Description: "Body of " + s.Title + "\x1b[31m red",
+	}
+}
+
+func writeProblem(w http.ResponseWriter, status int, code gen.ErrorCode, title string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(gen.Problem{Type: "about:blank", Title: title, Status: status, Code: code})
+}
+
+type result struct {
+	code        int
+	out, errOut string
+}
+
+// run executes the command with the environment given and returns what it printed.
+func run(t *testing.T, env map[string]string, stdin string, args ...string) result {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+	code := execute(t.Context(), args, strings.NewReader(stdin), &out, &errOut, lookup)
+	return result{code, out.String(), errOut.String()}
+}
+
+func tokenFile(t *testing.T, content string, mode os.FileMode) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		t.Fatalf("write the token file: %v", err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	return path
+}
+
+func envFor(srv *httptest.Server) map[string]string {
+	return map[string]string{"WINDKRAFT_SERVER": srv.URL, "WINDKRAFT_TOKEN": secret}
+}
+
+func TestVersion(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"--version"}, {"version"}} {
+		r := run(t, nil, "", args...)
+		if r.code != 0 || r.out != "windkraft dev (unknown)\n" {
+			t.Errorf("%v = %d %q %q", args, r.code, r.out, r.errOut)
+		}
+	}
+}
+
+func TestSettings(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	good := tokenFile(t, secret+"\n", 0o600)
+	otherToken := tokenFile(t, "wkp_not_the_right_one\n", 0o600)
+
+	tests := []struct {
+		name     string
+		env      map[string]string
+		args     []string
+		wantCode int
+		wantErr  string
+	}{
+		{"token in the environment", envFor(srv), nil, 0, ""},
+		{"token file by flag", map[string]string{"WINDKRAFT_SERVER": srv.URL}, []string{"--token-file", good}, 0, ""},
+		{"token file by environment", map[string]string{"WINDKRAFT_SERVER": srv.URL, "WINDKRAFT_TOKEN_FILE": good}, nil, 0, ""},
+		{"flag file wins over environment file", map[string]string{"WINDKRAFT_SERVER": srv.URL, "WINDKRAFT_TOKEN_FILE": otherToken}, []string{"--token-file", good}, 0, ""},
+		{"file wins over the variable", map[string]string{"WINDKRAFT_SERVER": srv.URL, "WINDKRAFT_TOKEN": "wkp_wrong", "WINDKRAFT_TOKEN_FILE": good}, nil, 0, ""},
+		{"server flag wins over environment", map[string]string{"WINDKRAFT_SERVER": "http://127.0.0.1:1", "WINDKRAFT_TOKEN": secret}, []string{"--server", srv.URL}, 0, ""},
+		{"no server", map[string]string{"WINDKRAFT_TOKEN": secret}, nil, exitUsage, "the server is required"},
+		{"no token", map[string]string{"WINDKRAFT_SERVER": srv.URL}, nil, exitUsage, "the token is required"},
+		{"server over http", map[string]string{"WINDKRAFT_SERVER": "http://api.example.com", "WINDKRAFT_TOKEN": secret}, nil, exitUsage, "must use https"},
+		{"server with user info", map[string]string{"WINDKRAFT_SERVER": "https://u:p@api.example.com", "WINDKRAFT_TOKEN": secret}, nil, exitUsage, "no user info"}, //nolint:gosec // A test value.
+		{"server is no url", map[string]string{"WINDKRAFT_SERVER": "api.example.com", "WINDKRAFT_TOKEN": secret}, nil, exitUsage, "not a valid URL"},
+		{"token with a space", map[string]string{"WINDKRAFT_SERVER": srv.URL, "WINDKRAFT_TOKEN": "wkp_a b"}, nil, exitUsage, "white space"},
+		{"missing file", map[string]string{"WINDKRAFT_SERVER": srv.URL}, []string{"--token-file", filepath.Join(t.TempDir(), "nope")}, exitUsage, "read the token file"},
+		{"empty file", map[string]string{"WINDKRAFT_SERVER": srv.URL}, []string{"--token-file", tokenFile(t, "\n", 0o600)}, exitUsage, "the token is required"},
+		{"bad output", envFor(srv), []string{"--output", "yaml"}, exitUsage, "use text or json"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"projects", "list"}, tt.args...)
+			r := run(t, tt.env, "", args...)
+			if r.code != tt.wantCode || !strings.Contains(r.errOut, tt.wantErr) {
+				t.Errorf("code = %d, stderr = %q; want %d with %q", r.code, r.errOut, tt.wantCode, tt.wantErr)
+			}
+			if strings.Contains(r.out+r.errOut, secret) {
+				t.Error("the token reached the output")
+			}
+			if tt.wantCode == 0 && !strings.Contains(r.out, "shop-api") {
+				t.Errorf("stdout = %q", r.out)
+			}
+		})
+	}
+	if got := f.last().Header.Get("User-Agent"); !strings.HasPrefix(got, "windkraft/") {
+		t.Errorf("User-Agent = %q", got)
+	}
+}
+
+func TestTokenFileOthersCanRead(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no Unix permissions")
+	}
+	_, srv := newFake(t)
+	for _, mode := range []os.FileMode{0o640, 0o604, 0o644, 0o660, 0o666} {
+		path := tokenFile(t, secret, mode)
+		r := run(t, map[string]string{"WINDKRAFT_SERVER": srv.URL}, "", "projects", "list", "--token-file", path)
+		if r.code != exitUsage || !strings.Contains(r.errOut, "chmod 600") {
+			t.Errorf("mode %04o = %d %q", mode, r.code, r.errOut)
+		}
+		if strings.Contains(r.out+r.errOut, secret) {
+			t.Errorf("mode %04o: the token reached the output", mode)
+		}
+	}
+	for _, mode := range []os.FileMode{0o600, 0o400} {
+		path := tokenFile(t, secret, mode)
+		if r := run(t, map[string]string{"WINDKRAFT_SERVER": srv.URL}, "", "projects", "list", "--token-file", path); r.code != 0 {
+			t.Errorf("mode %04o = %d %q", mode, r.code, r.errOut)
+		}
+	}
+}
+
+func TestProjectsList(t *testing.T) {
+	t.Parallel()
+	_, srv := newFake(t)
+
+	r := run(t, envFor(srv), "", "projects", "list")
+	if r.code != 0 {
+		t.Fatalf("code = %d: %s", r.code, r.errOut)
+	}
+	for _, want := range []string{"ID", "NAME", shopID.String(), "shop-api", blogID.String(), "Blog"} {
+		if !strings.Contains(r.out, want) {
+			t.Errorf("output lacks %q:\n%s", want, r.out)
+		}
+	}
+
+	r = run(t, envFor(srv), "", "projects", "list", "--output", "json")
+	var got []gen.Project
+	if err := json.Unmarshal([]byte(r.out), &got); err != nil || len(got) != 2 || got[0].Name != "shop-api" {
+		t.Errorf("json = %q, %v", r.out, err)
+	}
+}
+
+func TestProjectsListEmptyJSONIsAnArray(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	f.projects = nil
+	r := run(t, envFor(srv), "", "projects", "list", "-o", "json")
+	if strings.TrimSpace(r.out) != "[]" {
+		t.Errorf("json = %q", r.out)
+	}
+}
+
+func TestTasksCreate(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "plan.md")
+	if err := os.WriteFile(file, []byte("## Plan\n\nDo it.\n\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name  string
+		stdin string
+		args  []string
+		check func(t *testing.T, in gen.TaskCreate)
+	}{
+		{"project by name", "", []string{"--project", "shop-api", "--title", "Add paging"}, func(t *testing.T, in gen.TaskCreate) {
+			if in.ProjectId != shopID || in.Title != "Add paging" || in.Description != nil || in.Priority != nil || in.State != nil {
+				t.Errorf("body = %+v", in)
+			}
+		}},
+		{"project by name without case", "", []string{"--project", "BLOG", "--title", "x"}, func(t *testing.T, in gen.TaskCreate) {
+			if in.ProjectId != blogID {
+				t.Errorf("project = %s", in.ProjectId)
+			}
+		}},
+		{"project by id", "", []string{"--project", shopID.String(), "--title", "x"}, func(t *testing.T, in gen.TaskCreate) {
+			if in.ProjectId != shopID {
+				t.Errorf("project = %s", in.ProjectId)
+			}
+		}},
+		{"description", "", []string{"--project", "shop-api", "--title", "x", "--description", "Some *text*"}, func(t *testing.T, in gen.TaskCreate) {
+			if in.Description == nil || *in.Description != "Some *text*" {
+				t.Errorf("description = %v", in.Description)
+			}
+		}},
+		{"description file", "", []string{"--project", "shop-api", "--title", "x", "--description-file", file}, func(t *testing.T, in gen.TaskCreate) {
+			if in.Description == nil || *in.Description != "## Plan\n\nDo it." {
+				t.Errorf("description = %v", in.Description)
+			}
+		}},
+		{"description from stdin", "From the pipe\n", []string{"--project", "shop-api", "--title", "x", "--description-file", "-"}, func(t *testing.T, in gen.TaskCreate) {
+			if in.Description == nil || *in.Description != "From the pipe" {
+				t.Errorf("description = %v", in.Description)
+			}
+		}},
+		{"priority and backlog", "", []string{"--project", "shop-api", "--title", "  x  ", "--priority", "High", "--backlog"}, func(t *testing.T, in gen.TaskCreate) {
+			if in.Priority == nil || *in.Priority != gen.High || in.State == nil || *in.State != "backlog" || in.Title != "x" {
+				t.Errorf("body = %+v", in)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := run(t, envFor(srv), tt.stdin, append([]string{"tasks", "create"}, tt.args...)...)
+			if r.code != 0 {
+				t.Fatalf("code = %d: %s", r.code, r.errOut)
+			}
+			if !strings.Contains(r.out, "Created task #51") || !strings.Contains(r.out, "0192f0a0-0000-7000-8000-000000000051") {
+				t.Errorf("output = %q", r.out)
+			}
+			var in gen.TaskCreate
+			if err := json.Unmarshal([]byte(f.lastBody()), &in); err != nil {
+				t.Fatalf("body %q: %v", f.lastBody(), err)
+			}
+			tt.check(t, in)
+			if r := f.last(); r.Method != http.MethodPost || r.URL.Path != "/v1/tasks" || r.Header.Get("Content-Type") != "application/json" {
+				t.Errorf("request = %s %s %s", r.Method, r.URL.Path, r.Header.Get("Content-Type"))
+			}
+		})
+	}
+}
+
+func TestTasksCreateJSON(t *testing.T) {
+	t.Parallel()
+	_, srv := newFake(t)
+	r := run(t, envFor(srv), "", "tasks", "create", "--project", "shop-api", "--title", "x", "--output", "json")
+	var task gen.Task
+	if err := json.Unmarshal([]byte(r.out), &task); err != nil || task.Number != 51 || task.State != gen.TaskStateNew {
+		t.Errorf("json = %q, %v", r.out, err)
+	}
+	if strings.Count(r.out, "\n") < 2 || strings.Contains(r.out, "Created task") {
+		t.Errorf("json output holds text: %q", r.out)
+	}
+}
+
+func TestTasksCreateRefusals(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	f.projects = append(f.projects, project(uuid.MustParse("0192f0a0-0000-7000-8000-000000000012"), "shop-api"))
+	long := strings.Repeat("a", maxDescription+1)
+
+	tests := []struct {
+		name    string
+		stdin   string
+		args    []string
+		code    int
+		wantErr string
+		calls   bool
+	}{
+		{"no project", "", []string{"--title", "x"}, exitUsage, "--project is required", false},
+		{"no title", "", []string{"--project", "Blog"}, exitUsage, "--title is required", false},
+		{"blank title", "", []string{"--project", "Blog", "--title", "  "}, exitUsage, "--title is required", false},
+		{"bad priority", "", []string{"--project", "Blog", "--title", "x", "--priority", "asap"}, exitUsage, "use urgent, high, normal or low", false},
+		{"both descriptions", "", []string{"--project", "Blog", "--title", "x", "--description", "a", "--description-file", "-"}, exitUsage, "not both", false},
+		{"description too long", "", []string{"--project", "Blog", "--title", "x", "--description", long}, exitUsage, "more than 100000", false},
+		{"stdin too long", long, []string{"--project", "Blog", "--title", "x", "--description-file", "-"}, exitUsage, "more than 100000", false},
+		{"missing description file", "", []string{"--project", "Blog", "--title", "x", "--description-file", "/nonexistent/plan.md"}, exitFailed, "read the description file", false},
+		{"unknown project", "", []string{"--project", "nope", "--title", "x"}, exitFailed, `no project named "nope"`, true},
+		{"unknown project id", "", []string{"--project", uuid.NewString(), "--title", "x"}, exitFailed, "no project with the ID", true},
+		{"ambiguous project", "", []string{"--project", "shop-api", "--title", "x"}, exitFailed, "use the ID", true},
+		{"unknown flag", "", []string{"--project", "Blog", "--title", "x", "--token", secret}, exitUsage, "unknown flag", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before := len(f.requests)
+			r := run(t, envFor(srv), tt.stdin, append([]string{"tasks", "create"}, tt.args...)...)
+			if r.code != tt.code || !strings.Contains(r.errOut, tt.wantErr) {
+				t.Errorf("code = %d, stderr = %q; want %d with %q", r.code, r.errOut, tt.code, tt.wantErr)
+			}
+			for _, b := range f.bodies[before:] {
+				if b != "" {
+					t.Errorf("the server received a body: %q", b)
+				}
+			}
+			if tt.calls == (len(f.requests) == before) {
+				t.Errorf("calls to the server = %d, want some: %v", len(f.requests)-before, tt.calls)
+			}
+			if strings.Contains(r.out+r.errOut, secret) {
+				t.Error("the token reached the output")
+			}
+		})
+	}
+}
+
+func TestTasksList(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+
+	t.Run("follows the cursor up to the limit", func(t *testing.T) {
+		r := run(t, envFor(srv), "", "tasks", "list", "--limit", "7", "-o", "json")
+		var got []gen.TaskSummary
+		if err := json.Unmarshal([]byte(r.out), &got); err != nil || len(got) != 7 {
+			t.Fatalf("json = %q, %v", r.out, err)
+		}
+		if got[0].Number != 50 || got[6].Number != 44 {
+			t.Errorf("numbers %d..%d, want 50..44", got[0].Number, got[6].Number)
+		}
+	})
+	t.Run("text", func(t *testing.T) {
+		r := run(t, envFor(srv), "", "tasks", "list", "--limit", "2")
+		if r.code != 0 || !strings.Contains(r.out, "NUMBER") || !strings.Contains(r.out, "#50") || !strings.Contains(r.out, "Task 000049") || strings.Contains(r.out, "#48") {
+			t.Errorf("output = %q", r.out)
+		}
+	})
+	t.Run("filters", func(t *testing.T) {
+		r := run(t, envFor(srv), "", "tasks", "list", "--project", "shop-api", "--state", "new,active", "--limit", "1")
+		if r.code != 0 {
+			t.Fatalf("code = %d: %s", r.code, r.errOut)
+		}
+		q := f.last().URL.Query()
+		if q.Get("project_id") != shopID.String() || q.Get("state") != "new,active" || q.Get("limit") != "1" {
+			t.Errorf("query = %v", q)
+		}
+	})
+	t.Run("a repeated state flag", func(t *testing.T) {
+		run(t, envFor(srv), "", "tasks", "list", "--state", "done", "--state", "canceled", "--limit", "1")
+		if got := f.last().URL.Query().Get("state"); got != "done,canceled" {
+			t.Errorf("state = %q", got)
+		}
+	})
+	t.Run("empty", func(t *testing.T) {
+		f2, srv2 := newFake(t)
+		f2.tasks = nil
+		r := run(t, envFor(srv2), "", "tasks", "list", "-o", "json")
+		if strings.TrimSpace(r.out) != "[]" {
+			t.Errorf("json = %q", r.out)
+		}
+	})
+	for name, args := range map[string][]string{
+		"bad state":  {"--state", "waiting"},
+		"zero limit": {"--limit", "0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if r := run(t, envFor(srv), "", append([]string{"tasks", "list"}, args...)...); r.code != exitUsage {
+				t.Errorf("code = %d: %s", r.code, r.errOut)
+			}
+		})
+	}
+}
+
+func TestTasksShow(t *testing.T) {
+	t.Parallel()
+	_, srv := newFake(t)
+
+	for _, ref := range []string{task42.String(), "42", "#42"} {
+		r := run(t, envFor(srv), "", "tasks", "show", ref)
+		if r.code != 0 {
+			t.Fatalf("show %s = %d: %s", ref, r.code, r.errOut)
+		}
+		for _, want := range []string{"#42  Task 000042", task42.String(), "state:", "new", "Body of Task 000042"} {
+			if !strings.Contains(r.out, want) {
+				t.Errorf("show %s lacks %q:\n%s", ref, want, r.out)
+			}
+		}
+		if strings.Contains(r.out, "\x1b") {
+			t.Errorf("show %s printed an escape character", ref)
+		}
+	}
+
+	r := run(t, envFor(srv), "", "tasks", "show", "42", "--output", "json")
+	var task gen.Task
+	if err := json.Unmarshal([]byte(r.out), &task); err != nil || task.Id != task42 {
+		t.Errorf("json = %q, %v", r.out, err)
+	}
+
+	for name, tt := range map[string]struct {
+		ref, want string
+	}{
+		"unknown number": {"999", "no task with the number 999"},
+		"not a number":   {"abc", "neither a task ID nor a task number"},
+		"zero":           {"0", "neither a task ID nor a task number"},
+		"unknown id":     {uuid.NewString(), "404 not_found"},
+	} {
+		r := run(t, envFor(srv), "", "tasks", "show", tt.ref)
+		if r.code != exitFailed || !strings.Contains(r.errOut, tt.want) {
+			t.Errorf("%s = %d %q", name, r.code, r.errOut)
+		}
+	}
+	if r := run(t, envFor(srv), "", "tasks", "show"); r.code != exitUsage && r.code != exitFailed {
+		t.Errorf("no argument = %d", r.code)
+	}
+}
+
+func TestServerErrors(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+
+	t.Run("unauthenticated", func(t *testing.T) {
+		env := envFor(srv)
+		env["WINDKRAFT_TOKEN"] = "wkp_revoked"
+		r := run(t, env, "", "tasks", "list")
+		if r.code != exitFailed || !strings.Contains(r.errOut, "401 unauthenticated") || !strings.Contains(r.errOut, "expired or revoked") {
+			t.Errorf("code = %d, stderr = %q", r.code, r.errOut)
+		}
+		if strings.Contains(r.out+r.errOut, "wkp_revoked") {
+			t.Error("the token reached the output")
+		}
+	})
+	t.Run("problem with fields", func(t *testing.T) {
+		f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.Method != http.MethodPost {
+				return false
+			}
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusBadRequest)
+			detail := "Check the title."
+			_ = json.NewEncoder(w).Encode(gen.Problem{
+				Type: "about:blank", Title: "The request is not valid", Status: 400, Code: gen.ValidationFailed, Detail: &detail,
+				Errors: &[]gen.FieldError{{Field: "title", Code: gen.TooLong}},
+			})
+			return true
+		}
+		defer func() { f.answer = nil }()
+		r := run(t, envFor(srv), "", "tasks", "create", "--project", "Blog", "--title", "x")
+		for _, want := range []string{"400 validation_failed", "The request is not valid", "Check the title.", "title: too_long"} {
+			if !strings.Contains(r.errOut, want) {
+				t.Errorf("stderr lacks %q: %q", want, r.errOut)
+			}
+		}
+	})
+	t.Run("an answer that is no problem", func(t *testing.T) {
+		f.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+			http.Error(w, "<html>bad gateway "+secret+"</html>", http.StatusBadGateway)
+			return true
+		}
+		defer func() { f.answer = nil }()
+		r := run(t, envFor(srv), "", "projects", "list")
+		if r.code != exitFailed || !strings.Contains(r.errOut, "502") || strings.Contains(r.errOut, "html") {
+			t.Errorf("code = %d, stderr = %q", r.code, r.errOut)
+		}
+	})
+	t.Run("an answer that is no JSON", func(t *testing.T) {
+		f.answer = func(w http.ResponseWriter, _ *http.Request) bool {
+			_, _ = w.Write([]byte("not json"))
+			return true
+		}
+		defer func() { f.answer = nil }()
+		if r := run(t, envFor(srv), "", "projects", "list"); r.code != exitFailed || !strings.Contains(r.errOut, "not valid") {
+			t.Errorf("code = %d, stderr = %q", r.code, r.errOut)
+		}
+	})
+	t.Run("server down", func(t *testing.T) {
+		closed := httptest.NewServer(http.NotFoundHandler())
+		env := envFor(closed)
+		closed.Close()
+		r := run(t, env, "", "projects", "list")
+		if r.code != exitFailed || !strings.Contains(r.errOut, "call the server") || strings.Contains(r.errOut, secret) {
+			t.Errorf("code = %d, stderr = %q", r.code, r.errOut)
+		}
+	})
+}
+
+// A redirect would carry the token to another host: the client reports it instead.
+func TestRedirectIsNotFollowed(t *testing.T) {
+	t.Parallel()
+	var seen bool
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { seen = true }))
+	t.Cleanup(other.Close)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/v1/projects", http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	r := run(t, envFor(srv), "", "projects", "list")
+	if r.code != exitFailed || seen {
+		t.Errorf("code = %d, the other host saw a request: %v", r.code, seen)
+	}
+}
+
+func TestTerminalTextIsCleaned(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	f.projects = []gen.Project{project(shopID, "shop\x1b[2Japi\nnext")}
+	f.tasks = []gen.TaskSummary{summary(1, task42, "evil\x1b]0;title\x07 task\r\nrow")}
+
+	for _, args := range [][]string{{"projects", "list"}, {"tasks", "list"}, {"tasks", "show", "1"}} {
+		r := run(t, envFor(srv), "", args...)
+		if r.code != 0 {
+			t.Fatalf("%v = %d: %s", args, r.code, r.errOut)
+		}
+		if strings.ContainsAny(r.out, "\x1b\x07\r") {
+			t.Errorf("%v printed a control character: %q", args, r.out)
+		}
+	}
+	// JSON stays exact: it escapes the control characters itself.
+	r := run(t, envFor(srv), "", "tasks", "list", "-o", "json")
+	if strings.ContainsAny(r.out, "\x1b\x07") {
+		t.Errorf("json holds a raw control character: %q", r.out)
+	}
+}
+
+func TestHelpAndUnknownCommand(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{}, {"tasks"}, {"projects"}, {"--help"}} {
+		if r := run(t, nil, "", args...); r.code != 0 || !strings.Contains(r.out, "windkraft") && !strings.Contains(r.out, "Usage") {
+			t.Errorf("%v = %d %q", args, r.code, r.out)
+		}
+	}
+	if r := run(t, nil, "", "frobnicate"); r.code != exitUsage {
+		t.Errorf("unknown command = %d: %s", r.code, r.errOut)
+	}
+}
+
+func TestContextEndsTheCall(t *testing.T) {
+	t.Parallel()
+	block := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-block }))
+	t.Cleanup(func() { close(block); srv.Close() })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	var out, errOut bytes.Buffer
+	env := envFor(srv)
+	code := execute(ctx, []string{"projects", "list"}, strings.NewReader(""), &out, &errOut, func(k string) (string, bool) { v, ok := env[k]; return v, ok })
+	if code != exitFailed {
+		t.Errorf("code = %d, stderr = %q", code, errOut.String())
+	}
+}

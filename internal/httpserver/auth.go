@@ -15,6 +15,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
@@ -37,6 +38,10 @@ const keyRequest ctxKey = 100
 // ErrUnauthenticated is the answer to a request without a valid session.
 var ErrUnauthenticated = &Error{Code: gen.Unauthenticated, Title: "Sign in to use the API"}
 
+// ErrSessionRequired is the answer to a call with an API token to an operation
+// only a session may call.
+var ErrSessionRequired = problem.ErrSessionRequired
+
 // ErrRateLimited is the answer to a client that sends too many requests.
 var ErrRateLimited = &Error{Code: gen.RateLimited, Title: "Too many requests"}
 
@@ -45,6 +50,13 @@ type SessionAuthenticator interface {
 	// Authenticate returns auth.ErrUnauthenticated for a token that is not valid.
 	Authenticate(ctx context.Context, token string) (auth.User, uuid.UUID, error)
 	SessionCookieName() string
+}
+
+// TokenAuthenticator finds the user of a personal API token.
+type TokenAuthenticator interface {
+	// AuthenticateToken returns auth.ErrUnauthenticated for a token that is not
+	// valid. It returns the ID of the token as well.
+	AuthenticateToken(ctx context.Context, token string) (auth.User, uuid.UUID, error)
 }
 
 // RunnerAuthenticator checks the bearer token of a runner. The route
@@ -91,14 +103,10 @@ var runReadRoutes = map[string]bool{
 	"GET " + apiBasePath + "/scheduler":                         true,
 }
 
-// hasRunReadToken reports whether the request presents a bearer token with the
-// prefix of the read token of a run.
-func hasRunReadToken(r *http.Request) bool {
-	values := r.Header.Values("Authorization")
-	if len(values) == 0 {
-		return false
-	}
-	scheme, tok, ok := strings.Cut(values[0], " ")
+// hasRunReadToken reports whether an Authorization header holds a bearer token
+// with the prefix of the read token of a run.
+func hasRunReadToken(header string) bool {
+	scheme, tok, ok := strings.Cut(header, " ")
 	return ok && strings.EqualFold(scheme, "Bearer") && strings.HasPrefix(tok, token.ReadPrefix)
 }
 
@@ -123,10 +131,13 @@ func protected(pattern, path string) bool {
 	return strings.HasPrefix(p, apiBasePath+"/")
 }
 
-// sessionMiddleware requires a session for every route under /v1 except
-// the list above and the runner connection, and puts the user into the
-// context. The runner connection is checked by runner instead.
-func sessionMiddleware(sessions SessionAuthenticator, runner RunnerAuthenticator, runRead RunReadAuthenticator, route func(*http.Request) string) Middleware {
+// sessionMiddleware requires a session or a bearer token for every route under
+// /v1 except the list above and the runner connection, and puts the user into
+// the context. A request with an Authorization header is checked as a token
+// alone and never falls back to the cookie: a personal API token has the rights
+// of its owner, and the read token of an agent run has no user and reads the
+// listed routes only. The runner connection is checked by runner instead.
+func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator, runner RunnerAuthenticator, runRead RunReadAuthenticator, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			pattern := route(r)
@@ -168,35 +179,28 @@ func sessionMiddleware(sessions SessionAuthenticator, runner RunnerAuthenticator
 				return
 			}
 
-			var sessionToken string
-			c, cookieErr := r.Cookie(sessions.SessionCookieName())
-			if cookieErr == nil {
-				sessionToken = c.Value
-			}
-			if cookieErr != nil && runRead != nil && hasRunReadToken(r) {
-				// The read token of an agent run: no user, GET and HEAD of the
-				// listed routes only. The token is checked first, so a client
-				// without a valid one learns nothing about the list.
-				runID, err := runRead.AuthenticateRunRead(r)
-				var pe *Error
+			if header := r.Header.Get("Authorization"); header != "" {
+				if hasRunReadToken(header) {
+					serveRunRead(w, r, next, runRead, pattern)
+					return
+				}
+				user, tokenID, err := authenticateBearer(r.Context(), tokens, header)
 				switch {
-				case err == nil:
-				case errors.As(err, &pe):
-					WriteProblem(w, r, err)
-					return
 				case errors.Is(err, auth.ErrUnauthenticated):
-					WriteProblem(w, r, ErrUnauthenticated.WithCause(err))
+					WriteProblem(w, r, ErrUnauthenticated)
 					return
-				default:
+				case err != nil:
 					WriteProblem(w, r, ErrInternal.WithCause(err))
 					return
 				}
-				if (r.Method != http.MethodGet && r.Method != http.MethodHead) || !runReadRoutes[pattern] {
-					WriteProblem(w, r, ErrForbidden)
-					return
-				}
-				next.ServeHTTP(w, r.WithContext(auth.WithRunID(r.Context(), runID)))
+				ctx := auth.WithAPIToken(auth.WithUser(r.Context(), user), tokenID)
+				next.ServeHTTP(w, r.WithContext(ctx))
 				return
+			}
+
+			var sessionToken string
+			if c, err := r.Cookie(sessions.SessionCookieName()); err == nil {
+				sessionToken = c.Value
 			}
 			user, sessionID, err := sessions.Authenticate(r.Context(), sessionToken)
 			switch {
@@ -211,6 +215,46 @@ func sessionMiddleware(sessions SessionAuthenticator, runner RunnerAuthenticator
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// serveRunRead answers a request with the read token of an agent run: no user,
+// GET and HEAD of the listed routes only. The token is checked first, so a
+// client without a valid one learns nothing about the list.
+func serveRunRead(w http.ResponseWriter, r *http.Request, next http.Handler, runRead RunReadAuthenticator, pattern string) {
+	if runRead == nil {
+		WriteProblem(w, r, ErrUnauthenticated)
+		return
+	}
+	runID, err := runRead.AuthenticateRunRead(r)
+	var pe *Error
+	switch {
+	case err == nil:
+	case errors.As(err, &pe):
+		WriteProblem(w, r, err)
+		return
+	case errors.Is(err, auth.ErrUnauthenticated):
+		WriteProblem(w, r, ErrUnauthenticated.WithCause(err))
+		return
+	default:
+		WriteProblem(w, r, ErrInternal.WithCause(err))
+		return
+	}
+	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || !runReadRoutes[pattern] {
+		WriteProblem(w, r, ErrForbidden)
+		return
+	}
+	next.ServeHTTP(w, r.WithContext(auth.WithRunID(r.Context(), runID)))
+}
+
+// authenticateBearer checks the Authorization header of a request as a
+// personal API token. Every other form of the header, a token of a runner
+// included, is refused.
+func authenticateBearer(ctx context.Context, tokens TokenAuthenticator, header string) (auth.User, uuid.UUID, error) {
+	scheme, value, ok := strings.Cut(header, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || !auth.IsAPIToken(value) || tokens == nil {
+		return auth.User{}, uuid.Nil, auth.ErrUnauthenticated
+	}
+	return tokens.AuthenticateToken(ctx, value)
 }
 
 // rateLimitMiddleware limits the two login routes per client address.
@@ -349,7 +393,8 @@ func (s Server) Logout(ctx context.Context, _ gen.LogoutRequestObject) (gen.Logo
 	}
 	id, ok := auth.SessionIDFrom(ctx)
 	if !ok {
-		return nil, ErrUnauthenticated
+		// A token has no session to end.
+		return nil, ErrSessionRequired
 	}
 	if err := s.Auth.Logout(ctx, id); err != nil {
 		return nil, ErrInternal.WithCause(err)

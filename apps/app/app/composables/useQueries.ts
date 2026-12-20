@@ -47,7 +47,7 @@ function useCursorList<T, P extends Page<T>>(
 
 export interface TaskFilters {
   project_id?: string
-  state?: Schemas['TaskState']
+  states?: Schemas['TaskState'][]
   priority?: Schemas['Priority']
 }
 
@@ -80,7 +80,7 @@ export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
               limit: 50,
               ...(cursor ? { cursor } : {}),
               ...(f.project_id ? { project_id: f.project_id } : {}),
-              ...(f.state ? { state: [f.state] } : {}),
+              ...(f.states?.length ? { state: f.states } : {}),
               ...(f.priority ? { priority: f.priority } : {}),
             },
           },
@@ -252,6 +252,15 @@ export function useSchedulerQuery() {
   return useQuery({
     key: () => ['scheduler'],
     query: async ({ signal }) => body(await $api.GET('/scheduler', { signal })),
+  })
+}
+
+/** The API tokens of the signed-in person. The list never holds a token itself. */
+export function useApiTokensQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['api-tokens'],
+    query: async ({ signal }) => body(await $api.GET('/me/tokens', { signal })).items,
   })
 }
 

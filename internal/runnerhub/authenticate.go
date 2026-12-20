@@ -168,7 +168,7 @@ func (h *Hub) AuthenticateRunRead(r *http.Request) (uuid.UUID, error) {
 		return uuid.Nil, auth.ErrUnauthenticated
 	}
 	tok, ok := bearer(r)
-	if !ok || !strings.HasPrefix(tok, token.ReadPrefix) {
+	if !ok || !token.Shape(tok, token.ReadPrefix) {
 		return fail()
 	}
 	row, err := h.q.GetRunByReadToken(r.Context(), token.Hash(tok))

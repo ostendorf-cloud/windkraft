@@ -102,6 +102,11 @@ type Options struct {
 // noChecksDetail is the detail of the answer for a pull request without any
 // check. It is an error, not a failure: a failure sends the task back to the
 // agent, and the agent cannot add a CI to the repository.
+// conflictDetail is the detail of the answer for a pull request that conflicts
+// with its base. GitHub starts no workflow for such a pull request, so it would
+// look like a repository without CI. It is a failure: the agent can rebase.
+const conflictDetail = "The pull request conflicts with its base branch, so GitHub runs no checks for it. Rebase the task branch onto the default branch, resolve the conflicts and push."
+
 const noChecksDetail = "no checks reported after the grace period. The repository has no CI for this pull request. Set allow_merge_without_checks on the runner (--allow-merge-without-checks) to accept a pull request without checks."
 
 // DefaultOptions are the values of production.
@@ -166,10 +171,12 @@ type prState struct {
 	State   string `json:"state"`
 	HeadSHA string `json:"headRefOid"`
 	Body    string `json:"body"`
+	// Mergeable is MERGEABLE, CONFLICTING or UNKNOWN.
+	Mergeable string `json:"mergeable"`
 }
 
 func (c *Checker) view(ctx context.Context, pr PullRequest) (prState, error) {
-	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body")
+	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable")
 	if err != nil {
 		return prState{}, err
 	}
@@ -273,6 +280,9 @@ func (c *Checker) ciStep(ctx context.Context, pr PullRequest, waited time.Durati
 		return Result{Outcome: wire.OutcomeOK, Detail: "pull request is already merged"}, true, nil
 	case "CLOSED":
 		return Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}, true, nil
+	}
+	if st.Mergeable == "CONFLICTING" {
+		return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}, true, nil
 	}
 	v, err := c.verdict(ctx, pr)
 	if err != nil {

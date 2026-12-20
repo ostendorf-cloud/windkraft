@@ -837,7 +837,7 @@ func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken strin
 	kept := make([]string, 0, len(base))
 	for _, kv := range base {
 		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, "TERM=") ||
-			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") {
+			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") {
 			continue
 		}
 		kept = append(kept, kv)
@@ -848,7 +848,7 @@ func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken strin
 		agent.EnvResultFile + "=" + prep.ResultFile,
 	}
 	if readToken != "" {
-		extra = append(extra, agent.EnvServerURL+"="+serverURL, agent.EnvToken+"="+readToken)
+		extra = append(extra, agent.EnvServerURL+"="+serverURL, agent.EnvServer+"="+serverURL, agent.EnvToken+"="+readToken)
 	}
 	return config.ChildEnv(kept, extra...)
 }

@@ -61,6 +61,7 @@ type User struct {
 type DB interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
@@ -159,6 +160,7 @@ const (
 	keyUser ctxKey = iota
 	keySession
 	keyRun
+	keyAPIToken
 )
 
 // WithUser returns a context that carries the signed-in user.
@@ -192,5 +194,18 @@ func WithRunID(ctx context.Context, id uuid.UUID) context.Context {
 // RunIDFrom returns the ID of the run whose read token made the request.
 func RunIDFrom(ctx context.Context) (uuid.UUID, bool) {
 	id, ok := ctx.Value(keyRun).(uuid.UUID)
+	return id, ok
+}
+
+// WithAPIToken returns a context that carries the ID of the API token the
+// request came with. A request with a session has none.
+func WithAPIToken(ctx context.Context, id uuid.UUID) context.Context {
+	return context.WithValue(ctx, keyAPIToken, id)
+}
+
+// APITokenFrom returns the ID of the API token the request came with, and
+// whether it came with one.
+func APITokenFrom(ctx context.Context) (uuid.UUID, bool) {
+	id, ok := ctx.Value(keyAPIToken).(uuid.UUID)
 	return id, ok
 }

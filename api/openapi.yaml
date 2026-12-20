@@ -186,6 +186,7 @@ tags:
     description: The connection a runner keeps to the server.
 security:
   - session: []
+  - token: []
 
 paths:
   /auth/github/login:
@@ -234,7 +235,9 @@ paths:
       tags: [auth]
       operationId: logout
       summary: End the session
-      description: Deletes the session on the server and clears the cookie.
+      description: Deletes the session on the server and clears the cookie. Only a session may call it. A call with an API token has no session to end and is answered with `session_required`.
+      security:
+        - session: []
       responses:
         "204": { description: Signed out. }
         default: { $ref: "#/components/responses/Problem" }
@@ -252,6 +255,66 @@ paths:
               schema: { $ref: "#/components/schemas/User" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /me/tokens:
+    get:
+      tags: [auth]
+      operationId: listAPITokens
+      summary: List the API tokens of the signed-in user
+      description: |
+        Returns the personal API tokens of the user, newest first. A token is
+        never part of the answer, only its name, its times and its ID. Only a
+        session may call it: a call with a token is answered with
+        `session_required`.
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The tokens of the user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiTokenList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [auth]
+      operationId: createAPIToken
+      summary: Create an API token
+      description: |
+        Creates a personal API token. The token has the rights of the user. It
+        is shown this one time, the server stores only a hash. `expires_in_days`
+        is `30`, `90` or `365`, or `null` for a token that does not expire.
+        A user holds at most 50 tokens: the 51st is answered with
+        `token_limit_reached`. Only a session may call it: a call with a token
+        is answered with `session_required`.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApiTokenCreate" }
+      responses:
+        "201":
+          description: The token row and the token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ApiTokenCreated" }
+        default: { $ref: "#/components/responses/Problem" }
+  /me/tokens/{token_id}:
+    parameters:
+      - { $ref: "#/components/parameters/ApiTokenId" }
+    delete:
+      tags: [auth]
+      operationId: deleteAPIToken
+      summary: Revoke an API token
+      description: |
+        Deletes the token. It stops working at once. Only a session may call
+        it: a call with a token is answered with `session_required`.
+      security:
+        - session: []
+      responses:
+        "204": { description: The token is revoked. }
+        default: { $ref: "#/components/responses/Problem" }
+
   /projects:
     get:
       tags: [projects]
@@ -266,6 +329,7 @@ paths:
           schema: { type: boolean, default: false }
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -301,6 +365,7 @@ paths:
       description: Returns one project.
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -345,6 +410,7 @@ paths:
         display only.
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -365,6 +431,7 @@ paths:
         - { $ref: "#/components/parameters/Cursor" }
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -425,6 +492,7 @@ paths:
       description: Returns one workflow with its steps in order.
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -465,6 +533,7 @@ paths:
       description: Returns the workflow as YAML in the shape of `WorkflowWrite`, ready for import into another instance.
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -485,6 +554,7 @@ paths:
         - { $ref: "#/components/parameters/Cursor" }
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -520,6 +590,7 @@ paths:
       description: Returns one agent profile.
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -559,6 +630,7 @@ paths:
         - { $ref: "#/components/parameters/Cursor" }
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -594,6 +666,7 @@ paths:
       description: Returns one runner.
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -664,6 +737,7 @@ paths:
           schema: { $ref: "#/components/schemas/Priority" }
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -703,6 +777,7 @@ paths:
       description: Returns one task with its pending request for a person, when there is one.
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -869,6 +944,7 @@ paths:
         - { $ref: "#/components/parameters/Cursor" }
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -910,6 +986,7 @@ paths:
         - { $ref: "#/components/parameters/Cursor" }
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -940,6 +1017,7 @@ paths:
           schema: { type: boolean }
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -958,6 +1036,7 @@ paths:
       description: Returns one session with its runs, oldest first.
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -1066,6 +1145,7 @@ paths:
       description: Returns whether the scheduler is paused, the slots per agent type and the pauses after a usage limit.
       security:
         - session: []
+        - token: []
         - run: []
       responses:
         "200":
@@ -1226,6 +1306,10 @@ components:
       in: cookie
       name: __Host-session
       description: The session cookie set after the sign-in with GitHub.
+    token:
+      type: http
+      scheme: bearer
+      description: A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens`.
     runner:
       type: http
       scheme: bearer
@@ -1246,6 +1330,11 @@ components:
       in: query
       description: The `next_cursor` of the page before.
       schema: { type: string, maxLength: 512 }
+    ApiTokenId:
+      name: token_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     ProjectId:
       name: project_id
       in: path
@@ -1308,6 +1397,8 @@ components:
       description: Stable and machine readable. The web app maps it to a message.
       enum:
         - unauthenticated
+        - session_required
+        - token_limit_reached
         - login_not_allowed
         - origin_not_allowed
         - forbidden
@@ -1356,6 +1447,43 @@ components:
         github_login: { type: string, example: octocat }
         name: { type: string, nullable: true, example: Mona Lisa }
         avatar_url: { type: string, format: uri }
+
+    ApiToken:
+      type: object
+      description: A personal API token without the token itself.
+      required: [id, name, expires_at, last_used_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 100, example: claude }
+        expires_at: { type: string, format: date-time, nullable: true, description: "`null` for a token that does not expire." }
+        last_used_at: { type: string, format: date-time, nullable: true, description: "`null` while the token was never used. The time is exact to the minute." }
+        created_at: { type: string, format: date-time }
+    ApiTokenCreate:
+      type: object
+      required: [name, expires_in_days]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, example: claude }
+        expires_in_days:
+          type: integer
+          nullable: true
+          enum: [30, 90, 365, null]
+          description: Days until the token expires. `null` for a token that does not expire.
+    ApiTokenCreated:
+      type: object
+      required: [api_token, token]
+      properties:
+        api_token: { $ref: "#/components/schemas/ApiToken" }
+        token:
+          type: string
+          description: Shown once.
+          example: wkp_example_token
+    ApiTokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ApiToken" }
 
     Priority:
       type: string

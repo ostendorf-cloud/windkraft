@@ -175,16 +175,19 @@ func TestReadTokenWithoutACheckIsUnauthenticated(t *testing.T) {
 	}
 }
 
-func TestSessionCookieWinsOverAReadToken(t *testing.T) {
+func TestReadTokenIsCheckedAloneAndNeverFallsBackToTheCookie(t *testing.T) {
 	t.Parallel()
 
 	a := &readAuth{good: goodReadToken, run: uuid.New()}
-	h := readHandler(t, a)
-	header := withReadToken(goodReadToken)
-	header["Cookie"] = "__Host-session=expired"
+	h, _, _ := newTestHandler(t, func(o *httpserver.Options) {
+		o.Sessions = allowAll{} // every cookie is a valid session
+		o.RunReadAuth = a
+	})
+	header := withReadToken("wkt_other")
+	header["Cookie"] = "__Host-session=valid"
 	rec := do(h, http.MethodGet, "/v1/tasks", nil, header)
-	if rec.Code != http.StatusUnauthorized || a.calls != 0 {
-		t.Errorf("cookie and read token: status %d, read checks %d, want 401 and none", rec.Code, a.calls)
+	if rec.Code != http.StatusUnauthorized || a.calls != 1 {
+		t.Errorf("bad read token with a valid cookie: status %d, read checks %d, want 401 and one", rec.Code, a.calls)
 	}
 	if strings.Contains(rec.Body.String(), "wkt_") {
 		t.Error("the answer holds the token")
