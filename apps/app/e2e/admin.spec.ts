@@ -644,11 +644,17 @@ test.describe('runners', () => {
     await expect(page.getByTestId('runner-metrics')).toHaveText(
       'CPU 12% · RAM 3.1 GB / 16 GB · Disk 40 GB / 200 GB · Uptime 3d',
     )
+    // The policy of the app forbids a <style> element, so the charts must not write one.
+    const styles = await page.locator('style').count()
     await page.getByRole('button', { name: 'Metrics' }).click()
     const dialog = page.getByRole('dialog', { name: 'Metrics of workstation' })
     await expect(dialog.getByTestId('runner-metrics-charts')).toBeVisible()
     await expect(dialog.getByRole('img')).toHaveCount(3)
-    await expect(dialog.locator('svg path').first()).toBeVisible()
+    await expect(dialog.getByTestId('runner-metrics-cpu').locator('svg path')).toHaveAttribute(
+      'd',
+      /^M[\d. ]+L/,
+    )
+    expect(await page.locator('style').count()).toBe(styles)
     await dialog.getByLabel('Range').selectOption('7d')
     await expect(dialog.getByTestId('runner-metrics-cpu')).toBeVisible()
     // The dialog fades in. The colors are final after that.

@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { VisAxis, VisLine, VisXYContainer } from '@unovis/vue'
 import type { Schemas } from '@windkraft/api-client'
 
 // The history of the host of a runner: CPU, memory and disk over time, in a range of the person's choice.
@@ -62,12 +61,14 @@ const charts = computed<ChartSpec[]>(() => [
 ])
 
 const wide = computed(() => range.value === '1h' || range.value === '24h')
-const tickX = (value: number | Date) => {
-  const at = new Date(value).toISOString()
-  return wide.value
-    ? new Intl.DateTimeFormat(undefined, { timeStyle: 'short' }).format(new Date(at))
-    : new Intl.DateTimeFormat(undefined, { dateStyle: 'short' }).format(new Date(at))
+const locale = useI18n().locale
+function tickX(at: number): string {
+  return new Intl.DateTimeFormat(
+    locale.value,
+    wide.value ? { timeStyle: 'short' } : { dateStyle: 'short' },
+  ).format(new Date(at))
 }
+const bucketSeconds = computed(() => query.data.value?.bucket_seconds ?? 600)
 
 function summary(chart: ChartSpec): string {
   const last = chart.points.at(-1)
@@ -100,21 +101,14 @@ function summary(chart: ChartSpec): string {
         <section v-for="chart in charts" :key="chart.key" :data-testid="`runner-metrics-${chart.key}`">
           <h3 class="mb-1 text-sm font-medium">{{ chart.title }}</h3>
           <div role="img" :aria-label="summary(chart)">
-            <UiChartContainer
-              :config="{ value: { label: chart.title, color: chart.color } }"
-              class="aspect-auto h-40"
-            >
-              <VisXYContainer
-                :data="chart.points"
-                :height="160"
-                :y-domain="[0, chart.top ?? undefined]"
-                :margin="{ top: 8, right: 8, bottom: 0, left: 0 }"
-              >
-                <VisLine :x="(d: ChartPoint) => d.x" :y="(d: ChartPoint) => d.y" :color="chart.color" />
-                <VisAxis type="x" :tick-format="tickX" :num-ticks="5" :grid-line="false" />
-                <VisAxis type="y" :tick-format="chart.tick" :num-ticks="4" />
-              </VisXYContainer>
-            </UiChartContainer>
+            <RunnerMetricsChart
+              :points="chart.points"
+              :top="chart.top ?? null"
+              :bucket-seconds="bucketSeconds"
+              :color="chart.color"
+              :y-label="chart.tick"
+              :x-label="tickX"
+            />
           </div>
         </section>
       </div>

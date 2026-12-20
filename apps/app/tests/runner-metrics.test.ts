@@ -3,7 +3,13 @@
 import { ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
-import { isMetricsRange, metricsChartView, metricsLineView } from '../app/utils/runner-metrics'
+import {
+  chartBox,
+  chartGeometry,
+  isMetricsRange,
+  metricsChartView,
+  metricsLineView,
+} from '../app/utils/runner-metrics'
 import { useFormat } from '../app/composables/useFormat'
 
 const GIB = 1024 ** 3
@@ -118,5 +124,55 @@ describe('useFormat for the metrics', () => {
     expect(gigabytes(3.14)).toBe('3.1 GB')
     expect(gigabytes(40)).toBe('40 GB')
     expect(percent(12.5)).toBe('13%')
+  })
+})
+
+describe('chartGeometry', () => {
+  const minute = 60_000
+  it('draws a line from the left to the right edge of the plot', () => {
+    const g = chartGeometry(
+      [
+        { x: 0, y: 0 },
+        { x: minute, y: 50 },
+        { x: 2 * minute, y: 100 },
+      ],
+      100,
+      60,
+    )
+    const bottom = chartBox.height - chartBox.bottom
+    expect(g.yMax).toBe(100)
+    expect(g.path).toBe(
+      `M${chartBox.left} ${bottom} L${(chartBox.left + chartBox.width - chartBox.right) / 2} ${(bottom + chartBox.top) / 2} L${chartBox.width - chartBox.right} ${chartBox.top}`,
+    )
+    expect(g.yTicks.map((t) => t.value)).toEqual([0, 50, 100])
+    expect(g.xTicks.map((t) => t.at)).toEqual([0, minute, 2 * minute])
+  })
+
+  it('leaves a gap where buckets are missing and draws a lone point as a dot', () => {
+    const g = chartGeometry(
+      [
+        { x: 0, y: 1 },
+        { x: minute, y: 1 },
+        { x: 10 * minute, y: 1 },
+      ],
+      null,
+      60,
+    )
+    expect(g.path.match(/M/g)).toHaveLength(2)
+    const dot = g.path.split(' M')[1]!
+    const [at] = dot.split(' L')
+    expect(dot).toBe(`${at} L${at}`.replace(/^/, ''))
+  })
+
+  it('fits the axis to the data when it has no fixed top, and copes with no data', () => {
+    expect(chartGeometry([{ x: 0, y: 10 }], null, 60).yMax).toBeCloseTo(11)
+    const none = chartGeometry([], null, 60)
+    expect(none.path).toBe('')
+    expect(none.xTicks).toEqual([])
+    expect(none.yMax).toBe(1)
+  })
+
+  it('lets data above a fixed top push the top up, so the line stays inside', () => {
+    expect(chartGeometry([{ x: 0, y: 30 }], 20, 60).yMax).toBe(30)
   })
 })

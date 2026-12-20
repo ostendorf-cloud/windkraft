@@ -59,6 +59,41 @@ const session = {
   created_at: '2026-12-17T08:00:00Z',
   updated_at: '2026-12-17T09:00:00Z',
 }
+const runner = {
+  id: id(30),
+  name: 'workstation',
+  account: 'personal',
+  enabled: true,
+  read_access: true,
+  connected: true,
+  last_seen_at: '2026-12-17T09:00:00Z',
+  capacity: [],
+  problems: [],
+  metrics: {
+    sampled_at: '2026-12-17T09:00:00Z',
+    cpu_percent: 12.4,
+    memory_used_bytes: 3 * 1024 ** 3,
+    memory_total_bytes: 16 * 1024 ** 3,
+    disk_used_bytes: 40 * 1024 ** 3,
+    disk_total_bytes: 200 * 1024 ** 3,
+    uptime_seconds: 3600,
+  },
+  created_at: '2026-12-01T10:00:00Z',
+  updated_at: '2026-12-01T10:00:00Z',
+}
+const metricsSeries = {
+  range: '24h',
+  bucket_seconds: 600,
+  points: Array.from({ length: 6 }, (_, i) => ({
+    at: new Date(Date.parse('2026-12-17T08:00:00Z') + i * 600_000).toISOString(),
+    cpu_percent: 10 + i,
+    memory_used_bytes: 3 * 1024 ** 3,
+    memory_total_bytes: 16 * 1024 ** 3,
+    disk_used_bytes: 40 * 1024 ** 3,
+    disk_total_bytes: 200 * 1024 ** 3,
+    uptime_seconds: 600 * i,
+  })),
+}
 const project = {
   id: id(10),
   name: 'shop-api',
@@ -103,6 +138,8 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
     if (path === '/v1/projects') return answer({ items: [project], next_cursor: null })
     if (path === '/v1/sessions') return answer({ items: [session], next_cursor: null })
     if (path === `/v1/sessions/${session.id}`) return answer(session)
+    if (path === '/v1/runners') return answer({ items: [runner], next_cursor: null })
+    if (path === `/v1/runners/${runner.id}/metrics`) return answer(metricsSeries)
     if (path === `/v1/runs/${run.id}/recording`) {
       await route.fulfill({
         status: 200,
@@ -201,6 +238,12 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
       .getByText('green')
       .waitFor({ timeout: 5000 })
     await page.getByText('Finished').first().waitFor({ timeout: 5000 })
+  })
+  // The charts of the metrics of a runner are drawn as SVG: a chart library would write a <style> element.
+  await check('the metrics charts', async () => {
+    await page.goto(at('/en-US/runners'), { waitUntil: 'networkidle' })
+    await page.getByRole('button', { name: 'Metrics' }).click()
+    await page.getByTestId('runner-metrics-charts').waitFor({ timeout: 5000 })
   })
   // The service worker of web push is allowed by the policy.
   await check('the service worker', async () => {
