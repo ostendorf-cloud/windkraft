@@ -134,7 +134,12 @@ export function createAdmin(seed: Seed) {
       const human = step.human as Record<string, unknown> | undefined
       const check = step.check as Record<string, unknown> | undefined
       if (agent) {
-        unknown(`${at}.agent`, agent, ['agent_profile', 'prompt', 'timeout_seconds'])
+        unknown(`${at}.agent`, agent, [
+          'agent_profile',
+          'prompt',
+          'timeout_seconds',
+          'read_other_repositories',
+        ])
         if (!profiles.some((p) => p.name === agent.agent_profile))
           bad(`${at}.agent.agent_profile`, 'unknown_agent_profile')
       }
@@ -180,7 +185,13 @@ export function createAdmin(seed: Seed) {
       skip_for_user_tasks: step.skip_for_user_tasks ?? false,
       max_visits: step.max_visits ?? null,
       ...(step.agent
-        ? { agent: { ...step.agent, timeout_seconds: step.agent.timeout_seconds ?? 3600 } }
+        ? {
+            agent: {
+              ...step.agent,
+              timeout_seconds: step.agent.timeout_seconds ?? 3600,
+              read_other_repositories: step.agent.read_other_repositories ?? false,
+            },
+          }
         : {}),
       ...(step.human
         ? { human: { ...step.human, skip_without_questions: step.human.skip_without_questions ?? false } }

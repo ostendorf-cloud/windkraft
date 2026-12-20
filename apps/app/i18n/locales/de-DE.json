@@ -586,7 +586,9 @@
       "profile": "Agentenprofil",
       "prompt": "Prompt",
       "promptHint": "Sage dem Agenten, was er in diesem Schritt tun soll. Er bekommt außerdem die Aufgabe, ihre Kommentare und den Weg, sein Ergebnis zu melden.",
-      "timeout": "Zeitlimit in Sekunden"
+      "timeout": "Zeitlimit in Sekunden",
+      "readOtherRepositories": "Andere Repos lesen",
+      "readOtherRepositoriesHint": "Der Agent bekommt schreibgeschützte Kopien der Repos aller anderen Projekte, die nicht archiviert sind, soweit der Runner sie erlaubt. Nutze es für Schritte, die die anderen Repos kennen müssen."
     },
     "human": {
       "kind": "Art",

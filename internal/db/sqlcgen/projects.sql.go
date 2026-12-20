@@ -243,6 +243,39 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]P
 	return items, nil
 }
 
+const listReadonlyRepositories = `-- name: ListReadonlyRepositories :many
+SELECT DISTINCT ON (repository_url) repository_url, default_branch
+FROM projects
+WHERE NOT archived AND repository_url <> $1::text
+ORDER BY repository_url, name
+LIMIT 100
+`
+
+type ListReadonlyRepositoriesRow struct {
+	RepositoryUrl string
+	DefaultBranch string
+}
+
+func (q *Queries) ListReadonlyRepositories(ctx context.Context, own string) ([]ListReadonlyRepositoriesRow, error) {
+	rows, err := q.db.Query(ctx, listReadonlyRepositories, own)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReadonlyRepositoriesRow{}
+	for rows.Next() {
+		var i ListReadonlyRepositoriesRow
+		if err := rows.Scan(&i.RepositoryUrl, &i.DefaultBranch); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects
 SET name = $1, repository_url = $2, default_branch = $3,

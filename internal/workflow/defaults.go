@@ -55,8 +55,12 @@ func DefaultSteps() ([]gen.Step, error) {
 		}
 		return t
 	}
+	// Reading the repositories of the other projects is harmless, so every
+	// agent step but the one that opens the pull request gets it.
 	agent := func(key, name, profile, prompt string, outcomes ...gen.Outcome) gen.Step {
-		return gen.Step{Key: key, Name: name, Type: gen.StepTypeAgent, Outcomes: outcomes, Agent: &gen.AgentStep{AgentProfile: profile, Prompt: prompt}}
+		return gen.Step{Key: key, Name: name, Type: gen.StepTypeAgent, Outcomes: outcomes, Agent: &gen.AgentStep{
+			AgentProfile: profile, Prompt: prompt, ReadOtherRepositories: &yes,
+		}}
 	}
 	to := func(key, target string) gen.Outcome { return gen.Outcome{Key: key, To: target} }
 
@@ -79,6 +83,10 @@ func DefaultSteps() ([]gen.Step, error) {
 	review.MaxVisits = visits(5)
 	security := agent("security", "Security", "claude-opus", work("security", "conventions"), to("approved", "next"), to("changes_requested", "implement"))
 	security.MaxVisits = visits(3)
+
+	// The step opens the pull request of its own branch and reads no other repository.
+	openPR := agent("open_pr", "Open PR", "claude-sonnet", work("open_pr"), to("opened", "next"), to("needs_work", "implement"))
+	openPR.Agent.ReadOtherRepositories = nil
 
 	steps := []gen.Step{
 		triage,
@@ -106,7 +114,7 @@ func DefaultSteps() ([]gen.Step, error) {
 		agent("implement", "Implement", "claude-sonnet", work("implement", "conventions"), to("implemented", "next")),
 		review,
 		security,
-		agent("open_pr", "Open PR", "claude-sonnet", work("open_pr"), to("opened", "next"), to("needs_work", "implement")),
+		openPR,
 		{
 			Key: "ci", Name: "CI", Type: gen.StepTypeCheck, Check: &gen.CheckStep{Action: gen.WaitForCi},
 			Outcomes: []gen.Outcome{to("ok", "next"), to("failed", "implement")},

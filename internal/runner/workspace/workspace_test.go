@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
@@ -303,5 +304,130 @@ func TestAgentSessionMapping(t *testing.T) {
 	}
 	if _, ok := ws.StoredAgentSession(task, uuid.New()); ok {
 		t.Fatal("another session shares the mapping")
+	}
+}
+
+func readonlyRepos(names ...string) []wire.ReadonlyRepository {
+	var out []wire.ReadonlyRepository
+	for _, n := range names {
+		out = append(out, wire.ReadonlyRepository{RepositoryURL: "https://github.com/example/" + n, DefaultBranch: "main"})
+	}
+	return out
+}
+
+func TestPrepareChecksOutReadonlyRepositories(t *testing.T) {
+	testutil.GitRemote(t, "example", "shop")
+	billing := testutil.AddGitRemote(t, "example", "billing")
+	testutil.AddGitRemote(t, "example", "web")
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	taskID := uuid.New()
+	in := input(taskID, 7)
+	in.Readonly = readonlyRepos("billing", "web", "shop", "web")
+	p, err := ws.Prepare(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.ReadonlySkipped) != 0 {
+		t.Fatalf("skipped %v", p.ReadonlySkipped)
+	}
+	if p.ReadonlyDir != filepath.Join(ws.Root(), "tasks", taskID.String(), "readonly") {
+		t.Fatalf("readonly dir %q", p.ReadonlyDir)
+	}
+	entries, err := os.ReadDir(p.ReadonlyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	// The own repository and the duplicate are not checked out again.
+	if !slices.Equal(names, []string{"example__billing", "example__web"}) {
+		t.Fatalf("checkouts %v", names)
+	}
+	dir := filepath.Join(p.ReadonlyDir, "example__billing")
+	data, err := os.ReadFile(filepath.Join(dir, "README.md")) //nolint:gosec // The path lies in the temporary work directory of the test.
+	if err != nil || !strings.Contains(string(data), "example/billing") {
+		t.Fatalf("README %q %v", data, err)
+	}
+	if got := strings.TrimSpace(testutil.Git(t, dir, "rev-parse", "--abbrev-ref", "HEAD")); got != "HEAD" {
+		t.Fatalf("checkout is not detached: %q", got)
+	}
+
+	// A new commit in the remote shows up in the next run.
+	seed := t.TempDir()
+	testutil.Git(t, seed, "clone", "--quiet", billing, ".")
+	if err := os.WriteFile(filepath.Join(seed, "NEW.md"), []byte("new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, seed, "add", "NEW.md")
+	testutil.Git(t, seed, "commit", "--quiet", "-m", "feat: new")
+	testutil.Git(t, seed, "push", "--quiet", "origin", "main")
+	in2 := input(taskID, 7)
+	in2.Readonly = readonlyRepos("billing")
+	if _, err := ws.Prepare(ctx, in2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "NEW.md")); err != nil {
+		t.Fatal("the second run shows the old state")
+	}
+	if _, err := os.Stat(filepath.Join(p.ReadonlyDir, "example__web")); !workspace.IsNotExist(err) {
+		t.Fatal("a repository the second run does not list is still there")
+	}
+
+	if err := ws.Cleanup(ctx, taskID, 7); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p.ReadonlyDir); !workspace.IsNotExist(err) {
+		t.Fatal("the read-only directory is still there")
+	}
+	for _, key := range []string{"example__billing", "example__web", "example__shop"} {
+		list := testutil.Git(t, filepath.Join(ws.Root(), "repos", key), "worktree", "list")
+		if strings.Count(strings.TrimSpace(list), "\n") != 0 {
+			t.Fatalf("worktrees of %s remain:\n%s", key, list)
+		}
+	}
+}
+
+func TestPrepareSkipsAReadonlyRepositoryThatFails(t *testing.T) {
+	testutil.GitRemote(t, "example", "shop")
+	testutil.AddGitRemote(t, "example", "billing")
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := input(uuid.New(), 8)
+	in.Readonly = append(readonlyRepos("missing"), wire.ReadonlyRepository{RepositoryURL: "https://github.com/example/billing", DefaultBranch: "develop"})
+	p, err := ws.Prepare(context.Background(), in)
+	if err != nil {
+		t.Fatalf("the run must not fail: %v", err)
+	}
+	if len(p.ReadonlySkipped) != 2 || !strings.Contains(p.ReadonlySkipped[0], "example/missing") || !strings.Contains(p.ReadonlySkipped[1], "develop") {
+		t.Fatalf("skipped %v", p.ReadonlySkipped)
+	}
+	if p.ReadonlyDir != "" {
+		t.Fatalf("dir %q although every checkout failed", p.ReadonlyDir)
+	}
+	if _, err := os.Stat(filepath.Join(p.Worktree, "README.md")); err != nil {
+		t.Fatal("the own worktree is missing")
+	}
+}
+
+func TestPrepareWithoutReadonlyRepositoriesHasNoReadonlyDir(t *testing.T) {
+	testutil.GitRemote(t, "example", "shop")
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ws.Prepare(context.Background(), input(uuid.New(), 9))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ReadonlyDir != "" {
+		t.Fatalf("readonly dir %q", p.ReadonlyDir)
 	}
 }

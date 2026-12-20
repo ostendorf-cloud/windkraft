@@ -259,11 +259,16 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 	if args == nil {
 		args = []string{}
 	}
+	var readonly []wire.ReadonlyRepository
+	for _, r := range s.ReadonlyRepositories {
+		readonly = append(readonly, wire.ReadonlyRepository{RepositoryURL: r.URL, DefaultBranch: r.DefaultBranch})
+	}
 	return h.sendJSON(runnerID, wire.Start{
 		Type: wire.TypeStart, RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber,
 		StepKey: s.StepKey, Resume: s.Resume, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Arguments: args, Brief: s.Brief,
-		TimeoutSecs: int64(s.TimeoutSeconds), Cols: s.Cols, Rows: s.Rows, ReadToken: s.ReadToken,
+		TimeoutSecs: int64(s.TimeoutSeconds), Cols: s.Cols, Rows: s.Rows,
+		ReadonlyRepositories: readonly, ReadToken: s.ReadToken,
 	})
 }
 

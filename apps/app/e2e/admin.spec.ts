@@ -494,7 +494,11 @@ test.describe('the editor', () => {
     await page.getByRole('button', { name: 'Save workflow' }).click()
     await expect(page.getByText('Workflow saved')).toBeVisible()
     const body = await lastBody(request)
-    expect(body.steps[0]?.agent).toEqual({ agent_profile: 'claude-sonnet', prompt: 'Plan it.' })
+    expect(body.steps[0]?.agent).toEqual({
+      agent_profile: 'claude-sonnet',
+      prompt: 'Plan it.',
+      read_other_repositories: false,
+    })
     expect(body.steps[0]?.max_visits).toBeNull()
   })
 

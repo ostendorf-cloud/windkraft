@@ -28,6 +28,11 @@ func TestClaudeCommand(t *testing.T) {
 			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--effort", "high", "--", agent.Prompt},
 		},
 		{
+			name: "read-only directory",
+			spec: agent.Spec{Model: "sonnet", SessionID: id, Arguments: []string{"--effort", "high"}, AddDirs: []string{"/work/tasks/t/readonly"}},
+			want: []string{"--model", "sonnet", "--add-dir", "/work/tasks/t/readonly", "--permission-mode", "bypassPermissions", "--session-id", id, "--effort", "high", "--", agent.Prompt},
+		},
+		{
 			name: "resume",
 			spec: agent.Spec{Model: "opus", SessionID: id, Resume: true},
 			want: []string{"--model", "opus", "--permission-mode", "bypassPermissions", "--resume", id, "--", agent.ResumePrompt},

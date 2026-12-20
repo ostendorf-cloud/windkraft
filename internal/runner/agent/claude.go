@@ -52,7 +52,12 @@ func (c Claude) Command(spec Spec) (Command, error) {
 	if _, err := uuid.Parse(spec.SessionID); err != nil {
 		return Command{}, errors.New("agent session ID is not a UUID")
 	}
-	args := []string{"--model", spec.Model, "--permission-mode", "bypassPermissions"}
+	args := []string{"--model", spec.Model}
+	// --add-dir takes values up to the next option, so an option follows it.
+	for _, dir := range spec.AddDirs {
+		args = append(args, "--add-dir", dir)
+	}
+	args = append(args, "--permission-mode", "bypassPermissions")
 	if spec.Resume {
 		args = append(args, "--resume", spec.SessionID)
 	} else {

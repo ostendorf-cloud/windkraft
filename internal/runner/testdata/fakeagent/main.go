@@ -77,6 +77,16 @@ func main() {
 	fmt.Printf("args=%s\n", strings.Join(os.Args[1:], " "))
 	fmt.Printf("cwd=%s\n", cwd)
 	fmt.Printf("runner-env-leak=%v\n", leak)
+	if dir := os.Getenv("WINDKRAFT_READONLY_DIR"); dir != "" {
+		var names []string
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		fmt.Printf("readonly-dir=%s\nreadonly-entries=%s\n", dir, strings.Join(names, ","))
+	} else {
+		fmt.Println("readonly-dir=none")
+	}
 	fmt.Printf("otel-endpoint-set=%v\n", os.Getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") != "")
 	fmt.Printf("otel-inherited=%q\n", os.Getenv("OTEL_SERVICE_NAME"))
 	if export > 0 {

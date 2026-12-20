@@ -111,7 +111,17 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		if err != nil {
 			return fmt.Errorf("load project: %w", err)
 		}
-		text, err := s.buildBrief(ctx, q, row, project.DefaultBranch, step, steps, next.Runs > 0)
+		var readonly []ReadonlyRepository
+		if step.Agent.ReadOtherRepositories != nil && *step.Agent.ReadOtherRepositories {
+			others, err := q.ListReadonlyRepositories(ctx, project.RepositoryUrl)
+			if err != nil {
+				return fmt.Errorf("list repositories to read: %w", err)
+			}
+			for _, o := range others {
+				readonly = append(readonly, ReadonlyRepository{URL: o.RepositoryUrl, DefaultBranch: o.DefaultBranch})
+			}
+		}
+		text, err := s.buildBrief(ctx, q, row, project.DefaultBranch, readonly, step, steps, next.Runs > 0)
 		if err != nil {
 			return err
 		}
@@ -123,7 +133,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			RunID: runID, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, StepKey: step.Key,
 			Resume: next.Runs > 0, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 			AgentType: agentType, Model: model, Arguments: args, Brief: text, TimeoutSeconds: timeout,
-			Cols: terminalCols, Rows: terminalRows, ReadToken: readToken,
+			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken,
 		}
 		return nil
 	})
@@ -188,7 +198,7 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbin
 }
 
 // buildBrief writes the brief of a run from the task, its comments and the step.
-func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, defaultBranch string, step gen.Step, steps []gen.Step, resume bool) (string, error) {
+func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, defaultBranch string, readonly []ReadonlyRepository, step gen.Step, steps []gen.Step, resume bool) (string, error) {
 	rows, err := q.ListRecentComments(ctx, task.ID)
 	if err != nil {
 		return "", fmt.Errorf("list comments: %w", err)
@@ -214,6 +224,9 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments,
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
 		CanCreateWork: step.SkipForUserTasks == nil || !*step.SkipForUserTasks, Resume: resume,
+	}
+	for _, r := range readonly {
+		in.ReadonlyRepositories = append(in.ReadonlyRepositories, r.URL)
 	}
 	if task.SuggestionTarget != nil {
 		in.SuggestionTarget = *task.SuggestionTarget
