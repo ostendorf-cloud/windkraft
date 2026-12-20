@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-	logspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	logsdata "go.opentelemetry.io/proto/otlp/logs/v1"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -81,7 +80,7 @@ func TestDecodeNeverReturnsPersonalFields(t *testing.T) {
 func TestDecodeProtobufEqualsJSON(t *testing.T) {
 	t.Parallel()
 
-	var req logspb.ExportLogsServiceRequest
+	var req logsdata.LogsData
 	if err := protojson.Unmarshal(readFixture(t), &req); err != nil {
 		t.Fatalf("parse the fixture: %v", err)
 	}
@@ -162,7 +161,7 @@ func record(name string, nanos uint64, attrs ...*commonpb.KeyValue) *logsdata.Lo
 
 func export(t *testing.T, recs ...*logsdata.LogRecord) []byte {
 	t.Helper()
-	body, err := proto.Marshal(&logspb.ExportLogsServiceRequest{ResourceLogs: []*logsdata.ResourceLogs{{
+	body, err := proto.Marshal(&logsdata.LogsData{ResourceLogs: []*logsdata.ResourceLogs{{
 		ScopeLogs: []*logsdata.ScopeLogs{{LogRecords: recs}},
 	}}})
 	if err != nil {

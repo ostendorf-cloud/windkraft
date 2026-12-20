@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	logspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
+	logsdata "go.opentelemetry.io/proto/otlp/logs/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -42,7 +42,7 @@ func exportJSON(ids ...string) []byte {
 
 func exportProto(t *testing.T, ids ...string) []byte {
 	t.Helper()
-	var req logspb.ExportLogsServiceRequest
+	var req logsdata.LogsData
 	if err := protojson.Unmarshal(exportJSON(ids...), &req); err != nil {
 		t.Fatal(err)
 	}

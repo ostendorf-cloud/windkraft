@@ -18,8 +18,8 @@ import (
 	"strconv"
 	"time"
 
-	logspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	logsv1 "go.opentelemetry.io/proto/otlp/logs/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
@@ -76,7 +76,9 @@ func Decode(contentType string, body []byte) (Result, error) {
 	if err != nil {
 		return Result{}, fmt.Errorf("%w: %q", ErrContentType, contentType)
 	}
-	var req logspb.ExportLogsServiceRequest
+	// LogsData has the wire format of the export request: field 1 holds the resource logs.
+	// The collector package is not used, because it links gRPC into the runner.
+	var req logsv1.LogsData
 	switch media {
 	case "application/x-protobuf":
 		err = proto.Unmarshal(body, &req)
