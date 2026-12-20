@@ -67,6 +67,7 @@ const project = {
   workflow_id: id(20),
   runner_ids: [],
   archived: false,
+  default_ask_level: 'everything',
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
 }
@@ -121,6 +122,7 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
           title: 'Check the policy',
           description: '',
           priority: 'normal',
+          ask_level: 'everything',
           state: 'active',
           step_key: null,
           step_status: null,

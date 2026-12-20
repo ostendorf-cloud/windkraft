@@ -234,6 +234,7 @@ export function createAdmin(seed: Seed) {
         workflow_id: body.workflow_id,
         runner_ids: body.runner_ids ?? [],
         archived: false,
+        default_ask_level: body.default_ask_level ?? 'everything',
         created_at: now(),
         updated_at: now(),
       } satisfies Schemas['Project']

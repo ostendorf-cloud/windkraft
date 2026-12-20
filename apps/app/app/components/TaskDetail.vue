@@ -191,6 +191,8 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
             </UiNativeSelectOption>
           </UiNativeSelect>
         </dd>
+        <dt class="text-muted-foreground">{{ t('task.field.askLevel') }}</dt>
+        <dd>{{ label('task.askLevel', task.ask_level) }}</dd>
         <dt class="text-muted-foreground">{{ t('task.field.updated') }}</dt>
         <dd>{{ format.dateTime(task.updated_at) }}</dd>
         <template v-if="pullRequest">

@@ -156,6 +156,20 @@ test.describe('with a session', () => {
     await expect(page.getByRole('link', { name: /Export the orders/ })).toBeVisible()
   })
 
+  test('the level of a new task starts at the default of its project and can change', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await page.getByRole('button', { name: /New task/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'New task' })
+    const level = dialog.getByLabel('How much the agent asks')
+    await expect(level).toHaveValue('owner_decisions')
+    await dialog.getByLabel('Title').fill('Ask less')
+    await level.selectOption('everything')
+    const request = page.waitForRequest((r) => r.url().endsWith('/v1/tasks') && r.method() === 'POST')
+    await dialog.getByRole('button', { name: 'Create task' }).click()
+    expect(((await request).postDataJSON() as { ask_level: string }).ask_level).toBe('everything')
+    await expect(page.getByText('Task 7 created')).toBeVisible()
+  })
+
   test('a task can start in the backlog', async ({ page }) => {
     await page.goto('/en-US/tasks')
     await page.getByRole('button', { name: /New task/ }).click()
@@ -327,6 +341,45 @@ test.describe('with a session', () => {
 
     await page.getByRole('radio', { name: 'CSV' }).click()
     await page.getByRole('button', { name: 'Send answers' }).click()
+    await expect(page.getByText('Response sent')).toBeVisible()
+  })
+
+  test('every question is left to the agent with "Decide all open questions"', async ({ page }) => {
+    await page.goto(`/en-US/inbox?task=${taskId(4)}`)
+    // One answer is given, the others stay open: nothing blocks the button.
+    await page.getByLabel('Page size').fill('50')
+    const request = page.waitForRequest((r) => r.url().endsWith('/respond') && r.method() === 'POST')
+    await page.getByRole('button', { name: 'Decide all open questions' }).click()
+    const body = (await request).postDataJSON() as {
+      decide_all_open?: boolean
+      answers: Record<string, unknown>[]
+    }
+    expect(body.decide_all_open).toBe(true)
+    expect(body.answers).toEqual([{ question_id: 'q2', answer: '50' }])
+    await expect(page.getByText('Response sent')).toBeVisible()
+  })
+
+  test('a single question is left to the agent and its inputs are disabled', async ({ page }) => {
+    await page.goto(`/en-US/inbox?task=${taskId(4)}`)
+    const group = page.getByRole('group', { name: 'Export format' })
+    await page.getByLabel('Page size').fill('50')
+    await group.getByRole('radio', { name: 'CSV' }).click()
+    await group.getByLabel('Note (optional)').fill('A note.')
+    await group.getByLabel('Decide yourself').check()
+    // The choice and the note are cleared, and the inputs of the question are off.
+    await expect(group.getByRole('radio', { name: 'CSV' })).toBeDisabled()
+    await expect(group.getByRole('radio', { name: 'CSV' })).not.toBeChecked()
+    await expect(group.getByLabel('Note (optional)')).toBeDisabled()
+    await expect(group.getByLabel('Note (optional)')).toHaveValue('')
+
+    const request = page.waitForRequest((r) => r.url().endsWith('/respond') && r.method() === 'POST')
+    await page.getByRole('button', { name: 'Send answers' }).click()
+    const body = (await request).postDataJSON() as {
+      decide_all_open?: boolean
+      answers: Record<string, unknown>[]
+    }
+    expect(body.decide_all_open).toBeUndefined()
+    expect(body.answers).toContainEqual({ question_id: 'q3', decide_yourself: true })
     await expect(page.getByText('Response sent')).toBeVisible()
   })
 
