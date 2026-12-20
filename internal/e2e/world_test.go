@@ -182,10 +182,15 @@ func newWorld(t *testing.T, slots int) *world {
 		Items []gen.Workflow `json:"items"`
 	}
 	mustJSON(t, w.list("/workflows"), &wfs)
-	if len(wfs.Items) == 0 {
+	var wf gen.Workflow
+	for _, item := range wfs.Items {
+		if item.Name == workflow.DefaultWorkflowName {
+			wf = item
+		}
+	}
+	if wf.Name == "" {
 		t.Fatal("no default workflow")
 	}
-	wf := wfs.Items[0]
 	w.project = post[gen.Project](w, "/projects", map[string]any{"name": "shop", "repository_url": repoURL, "workflow_id": wf.Id}, http.StatusCreated)
 	created := post[gen.RunnerWithToken](w, "/runners", map[string]any{
 		"name": "local", "account": "personal", "enabled": true, "read_access": true,

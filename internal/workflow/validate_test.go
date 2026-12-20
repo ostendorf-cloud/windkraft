@@ -217,6 +217,42 @@ func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 	}
 }
 
+func TestWaitForMergeWorkflowIsValid(t *testing.T) {
+	t.Parallel()
+
+	steps, err := workflow.WaitForMergeSteps()
+	if err != nil {
+		t.Fatalf("WaitForMergeSteps: %v", err)
+	}
+	defaults, err := workflow.DefaultSteps()
+	if err != nil {
+		t.Fatalf("DefaultSteps: %v", err)
+	}
+	names := map[string]bool{}
+	for _, p := range workflow.DefaultProfiles {
+		names[p.Name] = true
+	}
+	if errs := workflow.Validate(workflow.Normalize(steps), names); len(errs) != 0 {
+		t.Fatalf("the workflow is invalid: %+v", errs)
+	}
+	wantKeys := workflow.StepKeys(defaults)
+	wantKeys[len(wantKeys)-1] = "wait_for_merge"
+	if diff := cmp.Diff(wantKeys, workflow.StepKeys(steps)); diff != "" {
+		t.Errorf("step keys (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(defaults[:len(defaults)-1], steps[:len(steps)-1]); diff != "" {
+		t.Errorf("the steps before the last differ from Default (-default +got):\n%s", diff)
+	}
+	last := steps[len(steps)-1]
+	if last.Type != gen.StepTypeCheck || last.Check == nil || last.Check.Action != gen.WaitForMerge ||
+		last.Check.TimeoutSeconds == nil || *last.Check.TimeoutSeconds != 604800 {
+		t.Errorf("last step = %+v", last)
+	}
+	if diff := cmp.Diff([]gen.Outcome{{Key: "ok", To: "next"}, {Key: "failed", To: "canceled"}}, last.Outcomes); diff != "" {
+		t.Errorf("outcomes (-want +got):\n%s", diff)
+	}
+}
+
 func TestDefaultPromptsSaySeriousThings(t *testing.T) {
 	t.Parallel()
 
