@@ -8,13 +8,13 @@ VALUES (@project_id, @title, @description, @priority, @state, @entry_step_key, @
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions;
+          current_run_id, kept_questions, done_acknowledged_at;
 
 -- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions
+       current_run_id, kept_questions, done_acknowledged_at
 FROM tasks
 WHERE id = @id;
 
@@ -25,7 +25,7 @@ SELECT id, archived FROM projects WHERE id = @id FOR SHARE;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions
+       current_run_id, kept_questions, done_acknowledged_at
 FROM tasks
 WHERE id = @id
 FOR UPDATE;
@@ -58,7 +58,7 @@ WHERE id = @id;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions
+       current_run_id, kept_questions, done_acknowledged_at
 FROM tasks
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
   AND (cardinality(@states::text[]) = 0 OR state = ANY(@states::text[]))
@@ -184,6 +184,33 @@ LIMIT @page_size::int;
 SELECT count(*)
 FROM tasks
 WHERE state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_for_person');
+
+-- name: ListInboxDone :many
+SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
+       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at, t.priority_rank,
+       p.name AS project_name,
+       t.state_changed_at AS done_at
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+WHERE t.state = 'done' AND t.done_acknowledged_at IS NULL
+  AND (NOT @has_cursor::boolean OR (t.state_changed_at, t.id) < (@before_at::timestamptz, @before_id::uuid))
+ORDER BY t.state_changed_at DESC, t.id DESC
+LIMIT @page_size::int;
+
+-- name: CountInboxDone :one
+SELECT count(*)
+FROM tasks
+WHERE state = 'done' AND done_acknowledged_at IS NULL;
+
+-- name: AcknowledgeDoneTask :one
+UPDATE tasks SET done_acknowledged_at = COALESCE(done_acknowledged_at, now())
+WHERE id = @id AND state = 'done'
+RETURNING id, project_id, done_acknowledged_at;
+
+-- name: AcknowledgeAllDoneTasks :many
+UPDATE tasks SET done_acknowledged_at = now()
+WHERE state = 'done' AND done_acknowledged_at IS NULL
+RETURNING id, project_id;
 
 -- name: BoardCounts :many
 SELECT state, step_key, count(*) AS tasks

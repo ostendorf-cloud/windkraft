@@ -179,6 +179,76 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 	return gen.ListInbox200JSONResponse{Items: items, NextCursor: next, Total: int(total)}, nil
 }
 
+// doneCursor reads the position after the last item of a page of finished tasks.
+func doneCursor(c page.Cursor) (bool, time.Time, uuid.UUID, error) {
+	if c.ID == uuid.Nil {
+		return false, time.Unix(0, 0).UTC(), uuid.Nil, nil
+	}
+	at, err := time.Parse(time.RFC3339Nano, c.Name)
+	if err != nil {
+		return false, time.Time{}, uuid.Nil, problem.Invalid(problem.Field("cursor", gen.InvalidFormat))
+	}
+	return true, at, c.ID, nil
+}
+
+// ListInboxDone returns the finished tasks nobody marked as seen, the task
+// finished last first.
+func (h *Handlers) ListInboxDone(ctx context.Context, req gen.ListInboxDoneRequestObject) (gen.ListInboxDoneResponseObject, error) {
+	cursor, err := page.Decode(req.Params.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	has, at, id, err := doneCursor(cursor)
+	if err != nil {
+		return nil, err
+	}
+	size := page.Size(req.Params.Limit)
+	q := sqlcgen.New(h.svc.Pool())
+	rows, err := q.ListInboxDone(ctx, sqlcgen.ListInboxDoneParams{HasCursor: has, BeforeAt: at, BeforeID: id, PageSize: page.Fetch(size)})
+	if err != nil {
+		return nil, fmt.Errorf("list finished tasks: %w", err)
+	}
+	total, err := q.CountInboxDone(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("count finished tasks: %w", err)
+	}
+	rows, next := page.Cut(rows, size, func(r sqlcgen.ListInboxDoneRow) page.Cursor {
+		return page.Cursor{ID: r.ID, Name: r.DoneAt.UTC().Format(time.RFC3339Nano)}
+	})
+	items := make([]gen.InboxDoneItem, 0, len(rows))
+	for _, r := range rows {
+		items = append(items, gen.InboxDoneItem{
+			ProjectName: r.ProjectName, DoneAt: r.DoneAt,
+			Task: gen.TaskSummary{
+				Id: r.ID, Number: int(r.Number), ProjectId: r.ProjectID, Title: r.Title, Priority: gen.Priority(r.Priority),
+				State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
+				CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
+				CreatedBy: gen.TaskCreator(r.CreatedBy), UpdatedAt: r.UpdatedAt,
+			},
+		})
+	}
+	return gen.ListInboxDone200JSONResponse{Items: items, NextCursor: next, Total: int(total)}, nil
+}
+
+// AcknowledgeAllInboxDone marks every finished task as seen.
+func (h *Handlers) AcknowledgeAllInboxDone(ctx context.Context, _ gen.AcknowledgeAllInboxDoneRequestObject) (gen.AcknowledgeAllInboxDoneResponseObject, error) {
+	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
+		rows, err := tx.Queries().AcknowledgeAllDoneTasks(ctx)
+		if err != nil {
+			return fmt.Errorf("acknowledge finished tasks: %w", err)
+		}
+		for _, r := range rows {
+			pid, tid := r.ProjectID, r.ID
+			tx.Publish(events.Event{Kind: events.KindInbox, ID: tid, TaskID: &tid, ProjectID: &pid})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gen.AcknowledgeAllInboxDone204Response{}, nil
+}
+
 // GetProjectBoard returns one column per fixed state and per step.
 func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardRequestObject) (gen.GetProjectBoardResponseObject, error) {
 	q := sqlcgen.New(h.svc.Pool())

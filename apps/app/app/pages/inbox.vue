@@ -25,35 +25,38 @@ function selectNext() {
 
 <template>
   <SplitView :detail="selected !== null">
-    <ViewFrame
-      :title="total > 0 ? t('inbox.titleWithCount', { count: total }) : t('nav.inbox')"
-      :status="status"
-      :error="query.error.value"
-      :empty-title="t('inbox.empty.title')"
-      :empty-text="t('inbox.empty.text')"
-      @retry="query.refetch()"
-    >
-      <template #empty-action>
-        <UiButton as-child variant="outline">
-          <NuxtLink :to="localePath('/tasks')">{{ t('inbox.empty.action') }}</NuxtLink>
-        </UiButton>
-      </template>
-      <ul class="flex flex-col gap-2">
-        <li v-for="item in items" :key="item.task.id">
-          <TaskRow
-            :task="item.task"
-            :selected="selected === item.task.id"
-            :project-name="item.project_name"
-            :note="reason(item)"
-          />
-        </li>
-      </ul>
-      <LoadMore
-        :visible="query.hasNextPage.value"
-        :loading="query.isLoading.value"
-        @more="query.loadNextPage()"
-      />
-    </ViewFrame>
+    <div class="flex flex-col gap-8">
+      <ViewFrame
+        :title="total > 0 ? t('inbox.titleWithCount', { count: total }) : t('nav.inbox')"
+        :status="status"
+        :error="query.error.value"
+        :empty-title="t('inbox.empty.title')"
+        :empty-text="t('inbox.empty.text')"
+        @retry="query.refetch()"
+      >
+        <template #empty-action>
+          <UiButton as-child variant="outline">
+            <NuxtLink :to="localePath('/tasks')">{{ t('inbox.empty.action') }}</NuxtLink>
+          </UiButton>
+        </template>
+        <ul class="flex flex-col gap-2">
+          <li v-for="item in items" :key="item.task.id">
+            <TaskRow
+              :task="item.task"
+              :selected="selected === item.task.id"
+              :project-name="item.project_name"
+              :note="reason(item)"
+            />
+          </li>
+        </ul>
+        <LoadMore
+          :visible="query.hasNextPage.value"
+          :loading="query.isLoading.value"
+          @more="query.loadNextPage()"
+        />
+      </ViewFrame>
+      <InboxDone :selected="selected" />
+    </div>
     <template #detail>
       <TaskDetail v-if="selected" :task-id="selected" variant="panel" @responded="selectNext" />
     </template>

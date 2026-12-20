@@ -68,6 +68,23 @@ export function useInboxQuery() {
   return { ...list, total }
 }
 
+/** The finished tasks nobody marked as seen. Under `inbox`, so the events of the inbox read it again. */
+export function useInboxDoneQuery() {
+  const { $api } = useNuxtApp()
+  const list = useCursorList<Schemas['InboxDoneItem'], Schemas['InboxDoneList']>(
+    () => ['inbox', 'done'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/inbox/done', {
+          params: { query: { limit: 50, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+  )
+  const total = computed(() => list.pages.value.at(-1)?.total ?? 0)
+  return { ...list, total }
+}
+
 export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['TaskSummary'], Schemas['TaskList']>(

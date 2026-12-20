@@ -42,6 +42,18 @@ func (unimplemented) ReplaceAgentProfile(context.Context, gen.ReplaceAgentProfil
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) ListInboxDone(context.Context, gen.ListInboxDoneRequestObject) (gen.ListInboxDoneResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) AcknowledgeAllInboxDone(context.Context, gen.AcknowledgeAllInboxDoneRequestObject) (gen.AcknowledgeAllInboxDoneResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) AcknowledgeTask(context.Context, gen.AcknowledgeTaskRequestObject) (gen.AcknowledgeTaskResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ListInbox(context.Context, gen.ListInboxRequestObject) (gen.ListInboxResponseObject, error) {
 	return nil, ErrNotImplemented
 }
