@@ -361,6 +361,10 @@
     "empty": {
       "title": "No runners found",
       "text": "A runner is a computer that runs the agents for your tasks. Register one here, then start it on that computer with the token you get."
+    },
+    "metrics": {
+      "line": "CPU {cpu} · RAM {ramUsed} / {ramTotal} · Disk {diskUsed} / {diskTotal} · Uptime {uptime}",
+      "unknown": "–"
     }
   },
   "board": {
@@ -727,6 +731,25 @@
       "title": "Start the runner",
       "text": "Run this command on the computer of the runner. Save the token in the file the command names first.",
       "docs": "Read the runner documentation"
+    },
+    "metrics": {
+      "button": "Metrics",
+      "title": "Metrics of {name}",
+      "description": "CPU, memory and the disk of the workspace directory of this runner, as the runner reported them. The history is kept as long as the usage of runs.",
+      "rangeLabel": "Range",
+      "range": {
+        "1h": "Last hour",
+        "24h": "Last 24 hours",
+        "7d": "Last 7 days",
+        "30d": "Last 30 days",
+        "365d": "Last 365 days"
+      },
+      "cpu": "CPU",
+      "memory": "Memory used",
+      "disk": "Disk used",
+      "chartLabel": "{title}, latest value {latest}",
+      "empty": "This runner has not reported metrics in this range.",
+      "failed": "The metrics could not be loaded."
     }
   },
   "token": {

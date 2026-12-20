@@ -639,6 +639,26 @@ test.describe('runners', () => {
     await expect(page.getByText('Runner enabled')).toBeVisible()
   })
 
+  test('the latest metrics show and the dialog draws the charts', async ({ page }) => {
+    await page.goto('/en-US/runners')
+    await expect(page.getByTestId('runner-metrics')).toHaveText(
+      'CPU 12% · RAM 3.1 GB / 16 GB · Disk 40 GB / 200 GB · Uptime 3d',
+    )
+    await page.getByRole('button', { name: 'Metrics' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Metrics of workstation' })
+    await expect(dialog.getByTestId('runner-metrics-charts')).toBeVisible()
+    await expect(dialog.getByRole('img')).toHaveCount(3)
+    await expect(dialog.locator('svg path').first()).toBeVisible()
+    await dialog.getByLabel('Range').selectOption('7d')
+    await expect(dialog.getByTestId('runner-metrics-cpu')).toBeVisible()
+    // The dialog fades in. The colors are final after that.
+    await page.waitForTimeout(500)
+    const result = await new AxeBuilder({ page }).analyze()
+    expect(
+      result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+    ).toEqual([])
+  })
+
   test('the box tells how to start the runner', async ({ page }) => {
     await page.goto('/en-US/runners')
     await expect(page.getByText('runner run --server http://127.0.0.1:8787')).toBeVisible()

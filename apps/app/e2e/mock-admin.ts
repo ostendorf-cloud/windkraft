@@ -364,6 +364,25 @@ export function createAdmin(seed: Seed) {
         body: { runner: created, token: `wkr_mock_token_${counter}` } satisfies Schemas['RunnerWithToken'],
       }
     }
+    const metrics = /^\/v1\/runners\/([^/]+)\/metrics$/.exec(path)
+    if (metrics && method === 'GET') {
+      if (!runners.some((r) => r.id === metrics[1])) return problem(404, 'not_found')
+      // Twelve ten-minute buckets that end at the time of the mock.
+      const end = Date.parse(now())
+      const points = Array.from({ length: 12 }, (_, i) => ({
+        at: new Date(end - (12 - i) * 600_000).toISOString(),
+        cpu_percent: 10 + i,
+        memory_used_bytes: (3 + i / 10) * 1024 ** 3,
+        memory_total_bytes: 16 * 1024 ** 3,
+        disk_used_bytes: 40 * 1024 ** 3,
+        disk_total_bytes: 200 * 1024 ** 3,
+        uptime_seconds: 86_400 + i * 600,
+      }))
+      return {
+        status: 200,
+        body: { range: '24h', bucket_seconds: 600, points } satisfies Schemas['RunnerMetricsSeries'],
+      }
+    }
     const runner = /^\/v1\/runners\/([^/]+)(\/rotate-token)?$/.exec(path)
     if (runner) {
       const found = runners.find((r) => r.id === runner[1])

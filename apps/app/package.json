@@ -10,6 +10,8 @@
     "@ostendorf-cloud/ui": "0.2.0",
     "@pinia/colada": "2.0.3",
     "@pinia/nuxt": "1.0.4",
+    "@unovis/ts": "1.8.1",
+    "@unovis/vue": "1.8.1",
     "@windkraft/api-client": "workspace:*",
     "@xterm/headless": "6.0.0",
     "marked": "18.4.2",
