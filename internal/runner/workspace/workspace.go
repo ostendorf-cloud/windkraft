@@ -271,6 +271,8 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 		if err := w.addWorktree(ctx, repoDir, worktree, in); err != nil {
 			return Prepared{}, err
 		}
+	} else if err := syncWithRemote(ctx, worktree, Branch(in.TaskNumber)); err != nil {
+		return Prepared{}, err
 	}
 	if err := os.MkdirAll(runDir, 0o700); err != nil {
 		return Prepared{}, fmt.Errorf("create run directory: %w", err)
@@ -362,6 +364,42 @@ func (w *Workspace) addWorktree(ctx context.Context, repoDir, worktree string, i
 func refExists(ctx context.Context, dir, ref string) bool {
 	err := git(ctx, gitQuickTimeout, dir, "show-ref", "--verify", "--quiet", "--", ref)
 	return err == nil
+}
+
+// syncWithRemote brings the worktree of a task in line with its branch on the
+// remote before a run, after the fetch. Somebody else may have pushed to the
+// branch or rewritten it, for example a person who squashed its commits. The
+// push after the run replaces the remote branch, and its lease is no guard
+// here, because the fetch already told the runner about the new remote commit.
+// So the worktree must hold what the remote holds before the agent starts:
+//
+//   - The remote branch is part of the local one: nothing to do, the local
+//     commits are work that is not pushed yet.
+//   - The local branch is part of the remote one: the worktree moves forward.
+//   - Both have commits the other lacks, with the same files: the remote one is
+//     a rewrite of the same work, and the worktree takes it.
+//   - Both have commits the other lacks, with different files: nobody can tell
+//     which side to keep, so the run fails and names both.
+func syncWithRemote(ctx context.Context, worktree, branch string) error {
+	local, remote := "refs/heads/"+branch, "refs/remotes/origin/"+branch
+	if !refExists(ctx, worktree, remote) || !refExists(ctx, worktree, local) {
+		return nil
+	}
+	contains := func(whole, part string) bool {
+		return git(ctx, gitQuickTimeout, worktree, "merge-base", "--is-ancestor", part, whole) == nil
+	}
+	if contains(local, remote) {
+		return nil
+	}
+	sameFiles := git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", local, remote) == nil
+	if !contains(remote, local) && !sameFiles {
+		return fmt.Errorf("the branch %s changed on the remote, and the worktree of the task holds other commits that are not pushed: "+
+			"a person must decide which side to keep, push that side to the branch and remove the other", branch)
+	}
+	if err := git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", "HEAD"); err != nil {
+		return fmt.Errorf("the branch %s changed on the remote, and the worktree of the task holds changes that are not committed", branch)
+	}
+	return git(ctx, gitQuickTimeout, worktree, "reset", "--hard", "--quiet", remote)
 }
 
 // Push pushes the branch of a task to the remote. The branch belongs to the
@@ -616,6 +654,7 @@ func git(ctx context.Context, timeout time.Duration, dir string, args ...string)
 // gitFlags are the options this package passes to git.
 var gitFlags = map[string]bool{
 	"--bare": true, "--quiet": true, "--prune": true, "--verify": true,
+	"--hard": true, "--is-ancestor": true,
 	"--detach": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 }
 

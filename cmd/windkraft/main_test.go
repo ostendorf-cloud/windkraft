@@ -43,6 +43,11 @@ type fakeServer struct {
 	projects []gen.Project
 	// tasks is every task, newest first. The server pages by 3 to prove the client follows the cursor.
 	tasks []gen.TaskSummary
+	// edit changes every full task the server returns, for the tests that need a request or an attention reason.
+	edit func(*gen.Task)
+	// comments and inbox are paged by 2.
+	comments []gen.Comment
+	inbox    []gen.InboxItem
 }
 
 func project(id uuid.UUID, name string) gen.Project {
@@ -129,6 +134,7 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 			page.NextCursor = &next
 		}
 		reply(http.StatusOK, page)
+	case f.steer(w, r, buf.Bytes(), reply):
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/tasks/"):
 		id, err := uuid.Parse(strings.TrimPrefix(r.URL.Path, "/v1/tasks/"))
 		if err != nil {
@@ -166,6 +172,14 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeServer) full(s gen.TaskSummary) gen.Task {
+	t := f.fullTask(s)
+	if f.edit != nil {
+		f.edit(&t)
+	}
+	return t
+}
+
+func (f *fakeServer) fullTask(s gen.TaskSummary) gen.Task {
 	return gen.Task{
 		Id: s.Id, Number: s.Number, ProjectId: s.ProjectId, Title: s.Title, Priority: s.Priority, State: s.State,
 		CreatedBy: s.CreatedBy, UpdatedAt: s.UpdatedAt, CreatedAt: created, Actions: []gen.TaskAction{}, AskLevel: gen.OwnerDecisions,

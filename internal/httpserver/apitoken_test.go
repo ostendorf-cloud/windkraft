@@ -185,6 +185,36 @@ func TestAPITokens(t *testing.T) {
 		}
 	})
 
+	t.Run("a token steers tasks", func(t *testing.T) {
+		e, cookie := newTokenEnv(t, pool)
+		created := decodeReply[gen.ApiTokenCreated](t, e.createToken(cookie, "claude", nil), http.StatusCreated)
+		id := uuid.NewString()
+		// The test server has no domain handlers: an operation that a token
+		// may call answers 501, which shows that the request passed the
+		// authorization. A refusal would be 401 or 403.
+		for name, tt := range map[string]struct {
+			method, path string
+			body         any
+		}{
+			"respond":        {http.MethodPost, "/v1/tasks/" + id + "/respond", map[string]any{"request_id": id, "outcome": "approve"}},
+			"create comment": {http.MethodPost, "/v1/tasks/" + id + "/comments", map[string]any{"body": "hi"}},
+			"list comments":  {http.MethodGet, "/v1/tasks/" + id + "/comments", nil},
+			"move":           {http.MethodPost, "/v1/tasks/" + id + "/move", map[string]any{"step_key": "implement"}},
+			"retry":          {http.MethodPost, "/v1/tasks/" + id + "/retry", nil},
+			"cancel":         {http.MethodPost, "/v1/tasks/" + id + "/cancel", nil},
+			"get":            {http.MethodGet, "/v1/tasks/" + id, nil},
+			"inbox":          {http.MethodGet, "/v1/inbox", nil},
+		} {
+			r := e.call(nil, created.Token, tt.method, tt.path, tt.body)
+			if r.StatusCode == http.StatusUnauthorized || r.StatusCode == http.StatusForbidden {
+				t.Errorf("%s with a token = %d: %s", name, r.StatusCode, r.Body)
+			}
+			if r.StatusCode != http.StatusNotImplemented {
+				t.Errorf("%s with a token = %d, want 501 (past the authorization): %s", name, r.StatusCode, r.Body)
+			}
+		}
+	})
+
 	t.Run("bad credentials", func(t *testing.T) {
 		e, cookie := newTokenEnv(t, pool)
 		created := decodeReply[gen.ApiTokenCreated](t, e.createToken(cookie, "claude", 90), http.StatusCreated)
