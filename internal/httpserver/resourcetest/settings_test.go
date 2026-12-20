@@ -4,6 +4,7 @@ package resourcetest
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -98,7 +99,13 @@ func TestDefaultsAreCreatedOnceAndPass(t *testing.T) {
 		t.Fatalf("EnsureDefaults: %v", err)
 	}
 	list = decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
-	if len(list.Items) != 2 || list.Items[0].Name != "mine" || list.Items[1].Name != workflow.WaitForMergeWorkflowName {
+	// The order of the names depends on the collation of the database.
+	var names []string
+	for _, item := range list.Items {
+		names = append(names, item.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"Wait for merge", "mine"}) {
 		t.Errorf("the defaults came back: %+v", list.Items)
 	}
 }

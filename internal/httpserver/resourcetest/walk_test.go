@@ -34,6 +34,9 @@ func newWalker(t *testing.T, createdByAgent bool) *walker {
 			defaultID = w.Id
 		}
 	}
+	if defaultID == uuid.Nil {
+		t.Fatal("no default workflow")
+	}
 	project := e.project("shop", defaultID)
 	e.runnerOf("r1", "personal", 2, true)
 	task := e.newTask(project.Id, "Add cursor pagination")
