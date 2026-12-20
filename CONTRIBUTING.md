@@ -54,6 +54,8 @@ Each check is its own task named `check:<name>`. CI runs one job per check, name
 
 `check:go-e2e` runs the real server, the real runner and a fake agent from a new task to done in one test binary (`internal/e2e`, build tag `e2e`). It needs PostgreSQL through Compose and `git`; the agent and `gh` are fakes. Run it alone with `task check:go-e2e`.
 
+`check:web-e2e-real` runs the static build of the web app in Chromium against the real server (`bin/server`), with PostgreSQL through Compose and the real GitHub sign-in through the GitHub stand-in (`bin/githubstub`). It covers the smoke path and the admin views, so it tests the contract between app and API. It needs Compose and starts its own project with a fresh database, which it removes at the end. It uses the ports 4174 (app), 18080 (API), 18081 (stand-in) and 19090 (metrics) on 127.0.0.1 and a free port for PostgreSQL, so it runs next to `task dev`. The specs are in `apps/app/e2e-real`. The mock suite `check:web-e2e` stays for edge cases the real server cannot produce on demand, such as conflicts and errors of the server, and for the landing page screenshots. Run the real suite alone with `task check:web-e2e-real`.
+
 ## Commits and pull requests
 
 - Conventional Commit: `type(scope): subject`, at most 72 characters.
