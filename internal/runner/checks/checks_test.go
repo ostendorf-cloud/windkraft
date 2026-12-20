@@ -206,6 +206,12 @@ func TestWaitForCI(t *testing.T) {
 			wantDetail:  "allow_merge_without_checks",
 		},
 		{
+			name:        "a conflict with the base goes back to the agent",
+			script:      script{View: []step{{Stdout: `{"state":"OPEN","headRefOid":"abc","body":"","mergeable":"CONFLICTING"}`}}, Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}},
+			wantOutcome: wire.OutcomeFailed,
+			wantDetail:  "Rebase the task branch",
+		},
+		{
 			name:        "closed pull request",
 			script:      script{View: []step{view("CLOSED", "abc", "")}},
 			wantOutcome: wire.OutcomeFailed,
