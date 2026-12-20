@@ -21,6 +21,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
@@ -331,6 +332,30 @@ func TestStartWithKnownRunIDIsIgnored(t *testing.T) {
 	defer g.srv.mu.Unlock()
 	if g.srv.started[start.RunID] != 1 || len(g.srv.finished[start.RunID]) != 1 {
 		t.Fatalf("the run ran again: started %d, finished %d", g.srv.started[start.RunID], len(g.srv.finished[start.RunID]))
+	}
+}
+
+func TestAgentThatCannotResumeStartsFresh(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) {
+		o.Adapters = []agent.Adapter{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent"), fresh: true}}
+	})
+	first, fin := runOne(t, g, "mode=noresult\n")
+	if fin.Error != nil {
+		t.Fatal(*fin.Error)
+	}
+	if _, ok := g.ws.StoredAgentSession(first.TaskID, first.SessionID); ok {
+		t.Fatal("the runner stored a session of an agent that cannot resume")
+	}
+	second := newStart("mode=noresult\n", func(s *wire.Start) {
+		s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true
+	})
+	g.srv.send(second)
+	g.srv.waitFinished(second.RunID, 1)
+	if out := g.srv.output(second.RunID); !strings.Contains(out, "--resume=false") {
+		t.Fatalf("the second run did not start fresh:\n%s", out)
+	}
+	if _, ok := g.ws.StoredAgentSession(first.TaskID, first.SessionID); ok {
+		t.Fatal("the runner stored a session after the second run")
 	}
 }
 

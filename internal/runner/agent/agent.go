@@ -71,6 +71,9 @@ type Adapter interface {
 	Probe() error
 	// Command builds the command of a start. The prompt tells the agent to read the brief and write the result.
 	Command(spec Spec) (Command, error)
+	// Resumable tells that the agent continues a session with the session ID the
+	// runner chose. An agent that is not resumable starts a fresh session in every run.
+	Resumable() bool
 	// DetectUsageLimit reads the tail of the terminal output.
 	DetectUsageLimit(tail []byte, now time.Time) UsageLimit
 	// TelemetryEnv returns the environment that makes the agent export the

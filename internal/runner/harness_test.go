@@ -32,10 +32,15 @@ func TestMain(m *testing.M) { testutil.Main(m) }
 const testToken = "test-token-value"
 
 // fakeAdapter starts the fake agent program. The brief picks its mode.
-type fakeAdapter struct{ bin string }
+type fakeAdapter struct {
+	bin string
+	// fresh makes it an agent that cannot resume a session.
+	fresh bool
+}
 
 func (fakeAdapter) Type() gen.AgentType { return gen.Claude }
 func (fakeAdapter) Probe() error        { return nil }
+func (a fakeAdapter) Resumable() bool   { return !a.fresh }
 func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	args := []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}
 	for _, dir := range spec.AddDirs {

@@ -73,6 +73,7 @@ func TestCheck(t *testing.T) {
 		args     []string
 		wantCode int
 		wantOut  []string
+		wantNot  []string
 	}{
 		{
 			name: "everything present",
@@ -83,6 +84,27 @@ func TestCheck(t *testing.T) {
 			},
 			wantCode: 0,
 			wantOut:  []string{"found agent type claude", "the host is ready"},
+			wantNot:  []string{"codex", "opencode"},
+		},
+		{
+			name: "codex and opencode set by flag",
+			setup: func(t *testing.T) string {
+				testutil.FakeGH(t, map[string]any{}, true)
+				return os.Getenv("PATH")
+			},
+			args:     []string{"--claude-binary", bin, "--codex-binary", bin, "--opencode-binary", bin},
+			wantCode: 0,
+			wantOut:  []string{"found agent type claude", "found agent type codex", "found agent type opencode", "the host is ready"},
+		},
+		{
+			name: "codex program missing",
+			setup: func(t *testing.T) string {
+				testutil.FakeGH(t, map[string]any{}, true)
+				return os.Getenv("PATH")
+			},
+			args:     []string{"--claude-binary", bin, "--codex-binary", "windkraft-no-such-codex"},
+			wantCode: 1,
+			wantOut:  []string{"found agent type claude", "problem: agent program", "windkraft-no-such-codex"},
 		},
 		{
 			name: "agent missing",
@@ -126,6 +148,11 @@ func TestCheck(t *testing.T) {
 			for _, want := range tt.wantOut {
 				if !strings.Contains(stdout, want) {
 					t.Errorf("output lacks %q:\n%s", want, stdout)
+				}
+			}
+			for _, not := range tt.wantNot {
+				if strings.Contains(stdout, not) {
+					t.Errorf("output has %q:\n%s", not, stdout)
 				}
 			}
 		})
