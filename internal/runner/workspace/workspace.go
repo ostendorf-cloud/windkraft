@@ -249,7 +249,10 @@ func refExists(ctx context.Context, dir, ref string) bool {
 	return err == nil
 }
 
-// Push pushes the branch of a task to the remote. It never forces.
+// Push pushes the branch of a task to the remote. The branch belongs to the
+// task, and an agent may rebase it or reword its commits, so the push replaces
+// the remote branch, but only when the remote still is what the runner last
+// saw: the lease refuses to overwrite a commit somebody else pushed.
 func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, taskNumber int64) error {
 	worktree, err := w.WorktreeDir(taskID)
 	if err != nil {
@@ -257,7 +260,7 @@ func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, taskNumber int64
 	}
 	branch := Branch(taskNumber)
 	ref := "refs/heads/" + branch
-	err = git(ctx, gitPushTimeout, worktree, "push", "--quiet", "--", "origin", ref+":"+ref)
+	err = git(ctx, gitPushTimeout, worktree, "push", "--quiet", "--force-with-lease", "--", "origin", ref+":"+ref)
 	return err
 }
 
@@ -464,7 +467,7 @@ func git(ctx context.Context, timeout time.Duration, dir string, args ...string)
 // gitFlags are the options this package passes to git.
 var gitFlags = map[string]bool{
 	"--bare": true, "--quiet": true, "--prune": true, "--verify": true,
-	"--no-track": true, "--force": true, "-b": true, "-D": true, "--": true,
+	"--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 }
 
 // safeGitArg refuses a value that git would read as an option, unless it is one
