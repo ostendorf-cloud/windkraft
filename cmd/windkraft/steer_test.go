@@ -696,6 +696,7 @@ func TestTasksUpdateRefusals(t *testing.T) {
 		{"description with two refs", []string{"11", "12", "--description", "x"}, "one task at a time"},
 		{"description file with two refs", []string{"11", "12", "--description-file", "-"}, "one task at a time"},
 		{"both descriptions", []string{"42", "--description", "a", "--description-file", "-"}, "not both"},
+		{"empty description file", []string{"42", "--description-file", ""}, "--description-file is empty"},
 		{"empty title", []string{"42", "--title", "  "}, "--title is empty"},
 		{"bad priority", []string{"42", "--priority", "bogus"}, "use urgent, high, normal or low"},
 		{"description too long", []string{"42", "--description", strings.Repeat("a", maxDescription+1)}, "more than 100000"},

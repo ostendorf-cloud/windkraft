@@ -507,6 +507,9 @@ func (a *app) tasksUpdate() *cobra.Command {
 			if (setTitle || setDescription) && len(args) > 1 {
 				return usagef("--title and the description change one task at a time")
 			}
+			if fl.Changed("description-file") && descriptionFile == "" {
+				return usagef("--description-file is empty: name a file, or - for the standard input (--description \"\" clears the description)")
+			}
 			if fl.Changed("description") && fl.Changed("description-file") {
 				return usagef("use --description or --description-file, not both")
 			}
@@ -550,7 +553,7 @@ func (a *app) tasksPark() *cobra.Command {
 		Use:   "park <id|number>...",
 		Short: "Move tasks into the backlog",
 		Long: "Moves one or more tasks into the backlog. Parking an active task stops its run; the server remembers its state and step.\n" +
-			"The server refuses a task that is already in the backlog.",
+			"The server refuses a task in the backlog and a finished one (done, canceled).",
 		Example: "  windkraft tasks park 11 12",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -565,7 +568,7 @@ func (a *app) tasksStart() *cobra.Command {
 	return &cobra.Command{
 		Use:     "start <id|number>...",
 		Short:   "Start tasks from the backlog",
-		Long:    "Starts one or more tasks from the backlog. The server refuses a task in any other state.",
+		Long:    "Takes one or more tasks out of the backlog and puts each back in the state it was parked from (new, needs_attention, or active at its step). A task created in the backlog becomes new. The server refuses a task in any other state.",
 		Example: "  windkraft tasks start 11 12",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
