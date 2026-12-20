@@ -59,6 +59,7 @@ tasks:
       - check:seo
       - check:web-build
       - check:web-e2e
+      - check:web-e2e-real
       - check:web-format
       - check:web-generate
       - check:web-i18n
@@ -319,6 +320,11 @@ tasks:
     desc: Build the server binary into bin/
     cmds:
       - go build -trimpath -ldflags "-X main.version={{.VERSION}} -X main.revision={{.REVISION}}" -o bin/server ./cmd/server
+
+  build:githubstub:
+    desc: Build the GitHub stand-in into bin/. It never ships
+    cmds:
+      - go build -trimpath -o bin/githubstub ./cmd/githubstub
 
   image:
     desc: Build every container image through Compose
@@ -597,6 +603,14 @@ tasks:
     deps: [build:web, install:web-browsers]
     cmds:
       - pnpm --filter @windkraft/app exec playwright test
+
+  check:web-e2e-real:
+    desc: Browser tests of the static build against the real server, PostgreSQL through Compose and the GitHub stand-in
+    deps: [build:web, build:server, build:githubstub, install:web-browsers]
+    env:
+      COMPOSE: "{{.COMPOSE}}"
+    cmds:
+      - pnpm --filter @windkraft/app exec playwright test --config playwright.real.config.ts
 
   check:web-format:
     desc: Prettier check of the web workspace

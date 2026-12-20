@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+import { expect, test as base, type Page } from '@playwright/test'
+
+let counter = 0
+
+/** A name that no other test of the run uses, because the database is not reset between tests. */
+export function unique(prefix: string): string {
+  counter += 1
+  return `${prefix}-${Date.now().toString(36)}${counter}`
+}
+
+/** The real sign-in: to the GitHub stand-in and back through the callback of the server. */
+export async function signIn(page: Page): Promise<void> {
+  await page.goto('/en-US/login')
+  await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
+  await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible()
+}
+
+/** The login of the signed-in person, as the settings page shows it. */
+export async function expectUser(page: Page, login: string): Promise<void> {
+  await page.goto('/en-US/settings')
+  await expect(page.getByText(login, { exact: true }).first()).toBeVisible()
+}
+
+/** Creates a project through the dialog. The repository name only: no call to GitHub is made. */
+export async function createProject(page: Page, name: string): Promise<void> {
+  await page.goto('/en-US/projects')
+  await page.getByRole('button', { name: 'New project' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'New project' })
+  await dialog.getByLabel('Name').fill(name)
+  await dialog.getByLabel('Repository').fill(`git@github.com:example/${name}.git`)
+  await dialog.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByText('Project created')).toBeVisible()
+  await expect(dialog).toBeHidden()
+}
+
+/** Creates a task in the project through the dialog of the task list. */
+export async function createTask(page: Page, project: string, title: string): Promise<void> {
+  await page.goto('/en-US/tasks')
+  await page
+    .getByRole('button', { name: /New task/ })
+    .first()
+    .click()
+  const dialog = page.getByRole('dialog', { name: 'New task' })
+  await dialog.getByLabel('Project').selectOption({ label: project })
+  await dialog.getByLabel('Title').fill(title)
+  await dialog.getByRole('button', { name: 'Create task' }).click()
+  await expect(page.getByText(/Task \d+ created/)).toBeVisible()
+  await expect(dialog).toBeHidden()
+}
+
+interface Options {
+  /** HTTP statuses that a test provokes on purpose. The browser logs them as console errors. */
+  allowStatuses: number[]
+}
+
+// A test fails on a console error or an error of the page. The server is the real one, so
+// nothing resets it and no cookie is faked.
+export const test = base.extend<Options>({
+  allowStatuses: [[], { option: true }],
+  page: async ({ page, allowStatuses }, use) => {
+    const problems: string[] = []
+    page.on('console', (message) => {
+      if (message.type() !== 'error') return
+      if (allowStatuses.some((status) => message.text().includes(`status of ${status}`))) return
+      problems.push(message.text())
+    })
+    page.on('pageerror', (error) => problems.push(error.message))
+    await use(page)
+    expect(problems).toEqual([])
+  },
+})
+
+export { expect }
