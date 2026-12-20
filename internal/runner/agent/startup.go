@@ -14,7 +14,14 @@ var (
 	trustDialog = regexp.MustCompile(`quick safety check.*yes, i trust this folder(?: enter to confirm . esc to cancel)?`)
 	// "WARNING: Claude Code running in Bypass Permissions mode" with "No, exit" (selected) and "Yes, I accept".
 	bypassDialog = regexp.MustCompile(`bypass permissions mode.*yes, i accept(?: enter to confirm . esc to cancel)?`)
-	// A running session shows its banner, the mode line or the interrupt hint.
+	// The first-start theme picker: "Let's get started. Choose the text style that looks best
+	// with your terminal". "Auto (match terminal)" is preselected. It has no confirm hint.
+	themeDialog = regexp.MustCompile(`let's get started.*choose the text style`)
+	// The login screens: "Select login method" of a fresh config, and the footer of a session
+	// without a login ("Not logged in . Please run /login", the dot stands for a middle dot).
+	loginPrompt = regexp.MustCompile(`select login method|not logged in . (?:please )?run /login`)
+	// A running session shows its banner, the mode line or the interrupt hint. The onboarding
+	// line "Welcome to Claude Code v..." is not a banner: see endWorking.
 	working = regexp.MustCompile(`claude code v\d|bypass permissions on|esc to interrupt`)
 	// Any selection or confirmation prompt that waits for a key.
 	waiting = regexp.MustCompile(`enter to confirm|esc to cancel|\(y/n\)|\[y/n\]`)
@@ -23,13 +30,16 @@ var (
 	keyEnter = []byte("\r")
 )
 
-// Startup reads the screen of a starting Claude Code session. In both known
-// dialogs the selected option is "No, exit", so the answer moves down once and
-// confirms with Enter. The dialogs were observed with Claude Code 2.1.345.
+// Startup reads the screen of a starting Claude Code session. It knows four screens. In the
+// trust and the bypass dialog the selected option is "No, exit", so the answer moves down once
+// and confirms with Enter. The theme picker of the first start is answered with Enter: "Auto"
+// is preselected. The login screens are blocked: a login is never automated. The screens were
+// observed with Claude Code 2.1.345.
 func (Claude) Startup(screen []byte) Startup {
 	// Only the last rows count: a dialog that is gone can still stand above them.
-	rows := lastRows(plainCase(afterLastErase(screen)), screenRows)
-	flat := strings.ToLower(strings.Join(strings.Fields(rows), " "))
+	text := plainCase(afterLastErase(screen))
+	rows := lastRows(text, screenRows)
+	flat := flatten(rows)
 	// Rows of an older screen can stand above the newest one: what ends last wins.
 	end := func(re *regexp.Regexp) int {
 		if m := re.FindAllStringIndex(flat, -1); len(m) > 0 {
@@ -37,12 +47,25 @@ func (Claude) Startup(screen []byte) Startup {
 		}
 		return -1
 	}
-	trust, bypass, work, wait := end(trustDialog), end(bypassDialog), end(working), end(waiting)
-	newest := max(trust, bypass, work, wait)
+	trust, bypass, login, wait := end(trustDialog), end(bypassDialog), end(loginPrompt), end(waiting)
+	// The theme picker is taller than the other screens: its question stands above the list of
+	// themes and the preview of the syntax colors.
+	theme := -1
+	tall := flatten(lastRows(text, themeRows))
+	if m := themeDialog.FindAllStringIndex(tall, -1); len(m) > 0 {
+		// The last rows are the end of the taller text: shift the position to the one in flat.
+		theme = max(m[len(m)-1][1]-(len(tall)-len(flat)), 0)
+	}
+	work := endWorking(flat)
+	newest := max(trust, bypass, theme, login, work, wait)
 	switch {
 	case newest < 0:
 	case newest == work:
 		return Startup{Working: true}
+	case newest == login:
+		return Startup{Blocked: "Claude Code is not logged in: log in once as the user of the runner"}
+	case newest == theme:
+		return Startup{Dialog: "theme", Keys: enterKeys()}
 	case newest == trust:
 		return Startup{Dialog: "workspace trust", Keys: dialogKeys()}
 	case newest == bypass:
@@ -51,6 +74,27 @@ func (Claude) Startup(screen []byte) Startup {
 		return Startup{Blocked: firstPromptLine(rows)}
 	}
 	return Startup{}
+}
+
+// endWorking returns where the last sign of a running session ends, -1 when there is none.
+// A banner that "welcome to " directly precedes is the onboarding line, not a session.
+func endWorking(flat string) int {
+	end := -1
+	for _, m := range working.FindAllStringIndex(flat, -1) {
+		if strings.HasSuffix(flat[:m[0]], "welcome to ") {
+			continue
+		}
+		end = m[1]
+	}
+	return end
+}
+
+func flatten(rows string) string {
+	return strings.ToLower(strings.Join(strings.Fields(rows), " "))
+}
+
+func enterKeys() []KeyStep {
+	return []KeyStep{{Keys: keyEnter}}
 }
 
 func dialogKeys() []KeyStep {
@@ -73,6 +117,9 @@ func afterLastErase(raw []byte) []byte {
 
 // screenRows is how many of the last lines of the output the detection reads.
 const screenRows = 15
+
+// themeRows is how many of the last lines the detection reads for the theme picker.
+const themeRows = 40
 
 // lastRows returns the last n lines that hold text.
 func lastRows(text string, n int) string {

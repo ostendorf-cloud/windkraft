@@ -69,10 +69,9 @@ func main() {
 			leak = true
 		}
 	}
-	if dialogs != "" {
-		fmt.Println("\x1b[2GClaude Code v2.1.345\r")
-		fmt.Println("\x1b[2Gbypass permissions on\r")
-	}
+	// The working banner of a started session, always: the runner fails a start without one.
+	fmt.Println("\x1b[2GClaude Code v2.1.345\r")
+	fmt.Println("\x1b[2Gbypass permissions on\r")
 	fmt.Printf("agent start mode=%s\n", mode)
 	fmt.Printf("args=%s\n", strings.Join(os.Args[1:], " "))
 	fmt.Printf("cwd=%s\n", cwd)
@@ -189,6 +188,16 @@ const bypassScreen = "\x1b[2G\x1b[1mWARNING:\x1b[10GClaude\x1b[17GCode\x1b[22Gru
 	"\x1b[2GIn\x1b[5GBypass\x1b[12GPermissions\x1b[24Gmode,\x1b[30GClaude\x1b[37GCode\x1b[42Gwill\x1b[47Gnot\x1b[51Gask\x1b[55Gfor\x1b[59Gyour\x1b[64Gapproval.\r\n\r\n" +
 	"\x1b[2G\x1b[36m❯\x1b[39m No,\x1b[8Gexit\r\n\x1b[5GYes,\x1b[10GI\x1b[12Gaccept\r\n\r\n\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel\r\n"
 
+// The welcome line, the theme picker and the login screen of a fresh config, as 2.1.345 draws them.
+const themeScreen = "\x1b[2GWelcome\x1b[10Gto\x1b[13GClaude\x1b[20GCode\x1b[25Gv2.1.345\r\n\r\n" +
+	"\x1b[2GLet's\x1b[8Gget\x1b[12Gstarted.\r\n\r\n\x1b[2G\x1b[1mChoose\x1b[9Gthe\x1b[13Gtext\x1b[18Gstyle\x1b[24Gthat\x1b[29Glooks\x1b[35Gbest\x1b[40Gwith\x1b[45Gyour\x1b[50Gterminal\x1b[22m\r\n" +
+	"\x1b[2G❯ ✔ Auto\x1b[11G(match\x1b[18Gterminal)\r\n\x1b[6GDark\x1b[11Gmode\r\n\x1b[6GLight\x1b[12Gmode\r\n\r\n" +
+	"\x1b[2G Syntax\x1b[10Gtheme:\x1b[17GMonokai\x1b[25GExtended\x1b[34G(ctrl+t\x1b[42Gto\x1b[45Gdisable)\r\n"
+
+const loginScreen = "\x1b[1CClaude Code can be used with your Claude subscription or billed based on API usage through your Console account.\r\n" +
+	"\x1b[2GSelect\x1b[9Glogin\x1b[15Gmethod:\r\n\r\n\x1b[2G❯ 1. Claude\x1b[15Gaccount\x1b[23Gwith\x1b[28Gsubscription\r\n" +
+	"\x1b[5G2. Anthropic\x1b[18GConsole\x1b[26Gaccount\r\n\x1b[5G3. 3rd-party\x1b[17Gplatform\r\n"
+
 // showDialog draws a start-up dialog and goes on only after the key that selects "yes": one
 // step down, then Enter. The default, Enter alone, is "No, exit". "stuck" never goes on.
 func showDialog(name, cwd string) {
@@ -199,6 +208,20 @@ func showDialog(name, cwd string) {
 		fmt.Printf(trustScreen, cwd)
 	case "bypass":
 		fmt.Print(bypassScreen)
+	case "theme":
+		// "Auto" is preselected: any input line, Enter alone, answers it.
+		fmt.Print(themeScreen)
+		if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+			os.Exit(6)
+		}
+		fmt.Print("\x1b[2J\x1b[H")
+		return
+	case "login":
+		fmt.Print(loginScreen)
+		time.Sleep(time.Hour)
+	case "silent":
+		fmt.Print("\x1b[2GPress any key\r\n")
+		time.Sleep(time.Hour)
 	case "unknown_redraw":
 		for { // a prompt that keeps redrawing: never quiet
 			fmt.Print("\x1b[2GDo you want to proceed?\r\n\x1b[2Genter to confirm · esc to cancel\r\n")

@@ -748,6 +748,33 @@ func TestStartupDialogsAreAnswered(t *testing.T) {
 	}
 }
 
+func TestThemePickerIsAnswered(t *testing.T) {
+	g := newRig(t)
+	start, fin := runOne(t, g, "mode=ok\ndialogs=theme\n")
+	if fin.Error != nil || fin.Result == nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
+		t.Fatalf("got %+v", fin)
+	}
+	if out := g.srv.output(start.RunID); !strings.Contains(out, "Choose") || !strings.Contains(out, "agent start mode=ok") {
+		t.Errorf("output %q", out)
+	}
+}
+
+func TestMissingLoginEndsTheRun(t *testing.T) {
+	g := newRig(t)
+	_, fin := runOne(t, g, "mode=ok\ndialogs=login\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "not logged in") || fin.TimedOut || fin.Result != nil {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestScreenWithoutSessionEndsWhenTheWindowEnds(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 3 * time.Second })
+	_, fin := runOne(t, g, "mode=ok\ndialogs=silent\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "no session started") || fin.TimedOut || fin.Result != nil {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
 func TestSlowHealthyStartIsNotEnded(t *testing.T) {
 	g := newRig(t) // the default windows: 5 s of silence after the answer is far below the settle time
 	_, fin := runOne(t, g, "mode=ok\ndialogs=trust_slow\n")

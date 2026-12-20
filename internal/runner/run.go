@@ -698,19 +698,28 @@ type startupWatch struct {
 	pending    string // why the last reading shows a screen that waits, "" when it does not
 }
 
+// failStart ends the run because the start did not reach a session. It is the one place
+// where a failed start ends a run.
+func failStart(run *run, why string) {
+	run.fail("the agent waits for input at start: " + why)
+}
+
 // watchStartup answers the known start-up dialogs once each and ends the run
 // when a dialog stays after its answer or an unknown prompt waits for input.
+// When the window ends and no reading ever showed a working session, the run
+// fails: with the last screen that waits, or with "no session started".
 // It reads the last rows of the screen and never sleeps: the keys of an answer
 // go out from their own goroutine. It returns true when the run must end.
 func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch, send func([]agent.KeyStep), now time.Time) bool {
 	if now.Sub(sw.began) > r.o.StartupWindow {
+		// Working sets active to false, so the session never started when it is still set.
 		sw.active = false
 		if sw.pending != "" {
-			// The window is over and the last reading was a screen that waits for input.
-			run.fail("the agent waits for input at start: " + sw.pending)
-			return true
+			failStart(run, sw.pending)
+		} else {
+			failStart(run, fmt.Sprintf("no session started within %s", r.o.StartupWindow))
 		}
-		return false
+		return true
 	}
 	screen, last := run.tailBytes()
 	if len(screen) == 0 {
@@ -727,7 +736,7 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 			// Still the newest thing on screen. A late redraw of the answered dialog
 			// restarts the wait, so only a screen that stays counts as stuck.
 			if now.Sub(sw.answeredAt) >= r.o.StartupStuck && now.Sub(last) >= r.o.StartupRearm {
-				run.fail("the agent waits for input at start: the " + st.Dialog + " dialog is still shown after the answer")
+				failStart(run, "the "+st.Dialog+" dialog is still shown after the answer")
 				return true
 			}
 			return false
@@ -742,7 +751,7 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 	case st.Blocked != "":
 		sw.pending = st.Blocked
 		if now.Sub(last) >= r.o.StartupSettle {
-			run.fail("the agent waits for input at start: " + st.Blocked)
+			failStart(run, st.Blocked)
 			return true
 		}
 	}
