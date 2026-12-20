@@ -134,6 +134,9 @@ type world struct {
 	runner  gen.Runner
 	token   string
 
+	// startupWindow is the start window of the runner, 0 for its default.
+	startupWindow time.Duration
+
 	// settle is how long the result file stays unchanged before the runner ends the agent.
 	settle time.Duration
 
@@ -347,7 +350,8 @@ func (w *world) startRunner(token string) {
 			Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3},
 		},
 		Logger: w.logger, Now: w.clock.Now,
-		Settle: w.settle, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
+		StartupWindow: w.startupWindow,
+		Settle:        w.settle, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
 		QuietLimit: 300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 	})
 	ctx, cancel := context.WithCancel(context.WithoutCancel(w.t.Context()))
@@ -475,9 +479,10 @@ func (w *world) script(entries ...agentEntry) {
 }
 
 type agentEntry struct {
-	Mode   string `json:"mode,omitempty"`
-	Result string `json:"result,omitempty"`
-	Output string `json:"output,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+	Result  string `json:"result,omitempty"`
+	Output  string `json:"output,omitempty"`
+	Dialogs string `json:"dialogs,omitempty"`
 }
 
 func ok(result string) agentEntry { return agentEntry{Result: result} }

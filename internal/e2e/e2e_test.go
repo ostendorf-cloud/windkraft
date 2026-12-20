@@ -332,6 +332,72 @@ func TestBlockedNeedsAttentionAndRetryResumes(t *testing.T) {
 	}
 }
 
+func TestARunThatWaitsForInputTakesAnAnswerThroughTheTerminal(t *testing.T) {
+	w := newWorld(t, 1)
+	// A fresh account shows a picker without a footer. The runner calls it waiting at the end of the start window.
+	w.stopRunner()
+	w.startupWindow = 2 * time.Second
+	w.startRunner(w.token)
+	w.waitConnected(true)
+	w.script(agentEntry{Dialogs: "picker", Result: questionsResult})
+
+	task := w.newTask("Wait for the picker")
+	got := w.waitAt(task.Id, "research", "waiting_for_input")
+	if got.CurrentRunId == nil {
+		t.Fatalf("task = %+v", got)
+	}
+	run := *got.CurrentRunId
+	inbox := get[gen.InboxList](w, "/inbox")
+	if inbox.Total != 1 || inbox.Items[0].Reason != gen.InboxReasonRunWaiting || inbox.Items[0].Task.Id != task.Id {
+		t.Fatalf("inbox = %+v", inbox)
+	}
+	var lastScreen *string
+	w.eventually("the last screen on the run", func() bool {
+		for _, s := range w.sessions(task.Id) {
+			for _, r := range s.Runs {
+				if r.Id == run && r.WaitingSince != nil && r.LastScreen != nil {
+					lastScreen = r.LastScreen
+				}
+			}
+		}
+		return lastScreen != nil
+	})
+	if !strings.Contains(*lastScreen, "Choose the text style") {
+		t.Errorf("last screen = %q", *lastScreen)
+	}
+
+	// The terminal takes the answer: the picker goes on, the agent works and ends with its result.
+	ws, resp, err := websocket.Dial(t.Context(), "ws://"+w.addr+"/v1/runs/"+run.String()+"/terminal", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Cookie": {"__Host-session=test"}, "Origin": {origin}},
+	})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatalf("open the terminal: %v", err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	if err := ws.Write(t.Context(), websocket.MessageText, []byte(`{"type":"input","data":"1\r"}`)); err != nil {
+		t.Fatalf("write input: %v", err)
+	}
+	got = w.waitAt(task.Id, "answers", "waiting_for_person")
+	if got.PendingRequest == nil {
+		t.Fatalf("task = %+v", got)
+	}
+	// The screen stays on the run after it went on, and the inbox shows the question instead.
+	var screen *string
+	var since *time.Time
+	if err := w.pool.QueryRow(t.Context(), "SELECT last_screen, waiting_since FROM runs WHERE id = $1", run).Scan(&screen, &since); err != nil {
+		t.Fatal(err)
+	}
+	if screen == nil || since != nil {
+		t.Errorf("screen %v, waiting since %v", screen, since)
+	}
+	if inbox := get[gen.InboxList](w, "/inbox"); inbox.Total != 1 || inbox.Items[0].Reason != gen.InboxReasonHumanStep {
+		t.Errorf("inbox = %+v", inbox)
+	}
+}
+
 func TestStopThroughTheAPI(t *testing.T) {
 	w := newWorld(t, 1)
 	w.script(agentEntry{Mode: "hang"})

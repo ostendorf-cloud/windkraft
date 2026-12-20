@@ -164,15 +164,6 @@ func (u *run) appendOutput(p []byte, now time.Time) error {
 	return nil
 }
 
-// fail records the first failure of the run and stops it.
-func (u *run) fail(reason string) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
-	if u.failure == "" {
-		_ = u.failLocked(reason)
-	}
-}
-
 // failLocked records the first output failure and stops the run.
 func (u *run) failLocked(reason string) error {
 	u.failure = reason

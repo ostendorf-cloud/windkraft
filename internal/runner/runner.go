@@ -77,11 +77,11 @@ type Options struct {
 	SpoolLimit int64
 	// ResumeProbe is the time within which a resumed run that ends without a result counts as a failed resume. Default 5 s.
 	ResumeProbe time.Duration
-	// StartupWindow is how long after the start the runner watches for dialogs. Default 60 s.
+	// StartupWindow is how long after the start, or after an input, the runner expects a running session. A start window that ends without one counts as waiting for input. Default 60 s.
 	StartupWindow time.Duration
-	// StartupSettle is how long an unknown prompt may wait before the run ends. Default 3 s.
+	// StartupSettle is how long an unknown prompt may stay before the run counts as waiting for input. Default 3 s.
 	StartupSettle time.Duration
-	// StartupStuck is how long an answered dialog may stay the newest thing on screen. Default 15 s.
+	// StartupStuck is how long an answered dialog may stay the newest thing on screen before the run counts as waiting for input. Default 15 s.
 	StartupStuck time.Duration
 	// StartupRearm is the silence a dialog must keep after its answer, before it counts as stuck. A late redraw restarts it. Default 1 s.
 	StartupRearm time.Duration

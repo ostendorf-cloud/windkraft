@@ -56,6 +56,9 @@ func main() {
 		if e.Mode == "" {
 			mode = "ok"
 		}
+		if e.Dialogs != "" {
+			dialogs = e.Dialogs
+		}
 		if e.Output != "" {
 			fmt.Println(e.Output)
 		}
@@ -199,6 +202,12 @@ func showDialog(name, cwd string) {
 		fmt.Printf(trustScreen, cwd)
 	case "bypass":
 		fmt.Print(bypassScreen)
+	case "ticker":
+		// A screen without a footer that changes all the time.
+		for i := 0; ; i++ {
+			fmt.Printf("\x1b[2Gpreparing step %d\r\n", i)
+			time.Sleep(100 * time.Millisecond)
+		}
 	case "unknown_redraw":
 		for { // a prompt that keeps redrawing: never quiet
 			fmt.Print("\x1b[2GDo you want to proceed?\r\n\x1b[2Genter to confirm · esc to cancel\r\n")
@@ -253,6 +262,8 @@ type entry struct {
 	Mode   string `json:"mode"`
 	Result string `json:"result"`
 	Output string `json:"output"`
+	// Dialogs are the start-up screens to show, like the line "dialogs=" of the brief.
+	Dialogs string `json:"dialogs"`
 }
 
 // nextEntry removes and returns the first entry of queue.json and keeps the

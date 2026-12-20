@@ -161,15 +161,16 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 				CreatedBy: gen.TaskCreator(r.CreatedBy), UpdatedAt: r.UpdatedAt,
 			},
 		}
-		if r.State == engine.StateNeedsAttention {
+		switch {
+		case r.State == engine.StateNeedsAttention:
 			item.Reason = gen.InboxReasonNeedsAttention
 			if r.AttentionReason != nil {
 				a := gen.AttentionReason(*r.AttentionReason)
 				item.Task.AttentionReason = &a
 			}
-		} else if r.StepStatus != nil && *r.StepStatus == engine.StatusWaitingForInput {
+		case r.StepStatus != nil && *r.StepStatus == engine.StatusWaitingForInput:
 			item.Reason = gen.InboxReasonRunWaiting
-		} else {
+		default:
 			item.Reason = gen.InboxReasonHumanStep
 			if r.HumanKind != nil {
 				k := gen.HumanKind(*r.HumanKind)

@@ -853,6 +853,25 @@ func TestFooterPromptAnswerResumesTheRun(t *testing.T) {
 	g.srv.waitFor("resumed", func() bool { return g.srv.resumed[start.RunID] == 1 })
 }
 
+func TestWaitingFrameIsSentAgainWhenTheScreenChanges(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupWindow = time.Second })
+	start, first := startWaiting(t, g, "mode=ok\ndialogs=ticker\n")
+	second := g.srv.waitWaiting(start.RunID, 2)
+	if second.Screen == first.Screen || !strings.Contains(second.Screen, "preparing step") {
+		t.Fatalf("first %q, second %q", first.Screen, second.Screen)
+	}
+	g.srv.mu.Lock()
+	n := len(g.srv.waiting[start.RunID])
+	g.srv.mu.Unlock()
+	// At most one frame every 2 seconds: the screen changed ten times a second.
+	if n > 3 {
+		t.Errorf("%d waiting frames", n)
+	}
+	if fin := stopAndWait(t, g, start); !fin.Stopped {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
 func TestStartWithoutOutputWaitsAtTheEndOfTheWindow(t *testing.T) {
 	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 2 * time.Second })
 	start, w := startWaiting(t, g, "mode=ok\ndialogs=silent\n")
