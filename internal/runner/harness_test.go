@@ -68,6 +68,8 @@ type server struct {
 	received        map[uuid.UUID][]byte // contiguous output per run
 	finished        map[uuid.UUID][]wire.Finished
 	started         map[uuid.UUID]int
+	waiting         map[uuid.UUID][]wire.Waiting
+	resumed         map[uuid.UUID]int
 	frames          []string // started and finished frames in the order they arrived
 	checkFinished   []wire.CheckFinished
 	cleanupFinished []uuid.UUID
@@ -84,6 +86,7 @@ func newServer(t *testing.T) *server {
 	s := &server{
 		t: t, cond: make(chan struct{}),
 		received: map[uuid.UUID][]byte{}, finished: map[uuid.UUID][]wire.Finished{}, started: map[uuid.UUID]int{},
+		waiting: map[uuid.UUID][]wire.Waiting{}, resumed: map[uuid.UUID]int{},
 	}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.handle))
 	t.Cleanup(s.srv.Close)
@@ -201,6 +204,14 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		_ = json.Unmarshal(raw, &f)
 		s.started[f.RunID]++
 		s.frames = append(s.frames, "started "+f.RunID.String())
+	case wire.TypeWaiting:
+		var f wire.Waiting
+		_ = json.Unmarshal(raw, &f)
+		s.waiting[f.RunID] = append(s.waiting[f.RunID], f)
+	case wire.TypeResumed:
+		var f wire.Resumed
+		_ = json.Unmarshal(raw, &f)
+		s.resumed[f.RunID]++
 	case wire.TypeFinished:
 		var f wire.Finished
 		if err := json.Unmarshal(raw, &f); err != nil {
@@ -294,6 +305,15 @@ func (s *server) waitFinished(run uuid.UUID, count int) wire.Finished {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.finished[run][count-1]
+}
+
+// waitWaiting waits for the n-th waiting frame of a run.
+func (s *server) waitWaiting(run uuid.UUID, n int) wire.Waiting {
+	s.t.Helper()
+	s.waitFor("a waiting frame", func() bool { return len(s.waiting[run]) >= n })
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waiting[run][n-1]
 }
 
 func (s *server) output(run uuid.UUID) string {

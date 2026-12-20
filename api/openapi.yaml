@@ -1315,6 +1315,13 @@ paths:
         it is repeated once, a second loss or failure moves the task to
         `needs_attention`.
 
+        A run that waits for input at start: the runner sends `RunnerWaiting`
+        with the reason and the last screen, and again when the screen changed.
+        It does not end the run. When the session works, it sends
+        `RunnerResumed`. While the run waits, the server may send
+        `RunnerInput`; the runner drops input for a run that does not wait. The
+        run timeout keeps counting.
+
         The runner sends `finished` after the last output frame. When the
         server received fewer bytes than `output_size`, it closes the
         connection with code 4004. The runner reconnects, sends the rest and
@@ -2583,6 +2590,44 @@ components:
       properties:
         type: { type: string, enum: [started] }
         run_id: { type: string, format: uuid }
+    RunnerWaiting:
+      type: object
+      required: [type, run_id, reason, screen]
+      description: >-
+        The agent waits for input at start: an unknown prompt, a known dialog
+        that stays after its answer, or no running session at the end of the
+        start window. The run is not ended. The runner sends the frame again
+        when the screen changed, at most once every 2 seconds.
+      properties:
+        type: { type: string, enum: [waiting] }
+        run_id: { type: string, format: uuid }
+        reason: { type: string, maxLength: 200, description: Why the agent counts as waiting. }
+        screen:
+          type: string
+          maxLength: 4096
+          description: The plain text of the last rows of the terminal.
+    RunnerResumed:
+      type: object
+      required: [type, run_id]
+      description: The session of a run that waited for input works now.
+      properties:
+        type: { type: string, enum: [resumed] }
+        run_id: { type: string, format: uuid }
+    RunnerInput:
+      type: object
+      required: [type, run_id, data]
+      description: >-
+        Keys for the terminal of a run. The server sends it only for a run the
+        runner reported as waiting. The runner writes it to the terminal and drops it
+        when the run does not wait.
+      properties:
+        type: { type: string, enum: [input] }
+        run_id: { type: string, format: uuid }
+        data:
+          type: string
+          format: byte
+          maxLength: 344
+          description: The bytes to write, base64 encoded, at most 256 bytes.
     RunnerFinished:
       type: object
       required: [type, run_id, output_size]

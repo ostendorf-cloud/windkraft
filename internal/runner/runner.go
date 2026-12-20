@@ -570,6 +570,8 @@ func (r *Runner) dispatch(ctx context.Context, raw []byte) {
 		r.handleStart(ctx, f)
 	case *wire.Stop:
 		r.handleStop(f)
+	case *wire.Input:
+		r.handleInput(f)
 	case *wire.FinishedAck:
 		r.handleAck(f)
 	case *wire.Check:

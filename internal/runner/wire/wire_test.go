@@ -99,6 +99,8 @@ func TestParse(t *testing.T) {
 		{"welcome", `{"type":"welcome","heartbeat_seconds":15,"runs":[{"run_id":"` + id.String() + `","received_offset":10}]}`, "*wire.Welcome", nil},
 		{"stop", `{"type":"stop","run_id":"` + id.String() + `"}`, "*wire.Stop", nil},
 		{"ack", `{"type":"finished_ack","run_id":"` + id.String() + `"}`, "*wire.FinishedAck", nil},
+		{"input", `{"type":"input","run_id":"` + id.String() + `","data":"YQ=="}`, "*wire.Input", nil},
+		{"input with bad base64", `{"type":"input","run_id":"` + id.String() + `","data":"***"}`, "", errAny},
 		{"cancel", `{"type":"check_cancel","check_id":"` + id.String() + `"}`, "*wire.CheckCancel", nil},
 		{"unknown fields tolerated", `{"type":"stop","run_id":"` + id.String() + `","extra":1}`, "*wire.Stop", nil},
 		{"unknown type", `{"type":"nope"}`, "", wire.ErrUnknownType},
@@ -133,6 +135,8 @@ func typeName(v any) string {
 		return "*wire.Welcome"
 	case *wire.Stop:
 		return "*wire.Stop"
+	case *wire.Input:
+		return "*wire.Input"
 	case *wire.FinishedAck:
 		return "*wire.FinishedAck"
 	case *wire.CheckCancel:
@@ -356,5 +360,63 @@ func TestStartCarriesTheReadToken(t *testing.T) {
 	}
 	if strings.Contains(string(b), "read_token") {
 		t.Errorf("a start without a token holds the key: %s", b)
+	}
+}
+
+func TestInputRoundTripAndLimits(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	raw, err := wire.Marshal(wire.Input{Type: wire.TypeInput, RunID: id, Data: []byte("\x1b[B\r")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"data":"G1tCDQ=="`) {
+		t.Fatalf("data must be base64: %s", raw)
+	}
+	got, err := wire.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, ok := got.(*wire.Input)
+	if !ok || in.RunID != id || string(in.Data) != "\x1b[B\r" {
+		t.Fatalf("got %+v", got)
+	}
+	if err := in.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string][]byte{"empty": nil, "too large": make([]byte, wire.MaxInput+1)} {
+		if err := (&wire.Input{RunID: id, Data: data}).Validate(); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+	if err := (&wire.Input{Data: []byte("a")}).Validate(); err == nil {
+		t.Error("a frame without run_id must be refused")
+	}
+	if err := (&wire.Input{RunID: id, Data: make([]byte, wire.MaxInput)}).Validate(); err != nil {
+		t.Errorf("256 bytes are allowed: %v", err)
+	}
+}
+
+func TestWaitingAndResumedEncode(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	raw, err := wire.Marshal(wire.Waiting{Type: wire.TypeWaiting, RunID: id, Reason: "r", Screen: "a <b>"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back map[string]any
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back["type"] != "waiting" || back["run_id"] != id.String() || back["reason"] != "r" || back["screen"] != "a <b>" {
+		t.Fatalf("got %s", raw)
+	}
+	raw, err = wire.Marshal(wire.Resumed{Type: wire.TypeResumed, RunID: id})
+	if err != nil || !strings.Contains(string(raw), `"type":"resumed"`) {
+		t.Fatalf("got %s, %v", raw, err)
+	}
+	// The runner never receives these frames.
+	if _, err := wire.Parse(raw); !errors.Is(err, wire.ErrUnknownType) {
+		t.Fatalf("got %v", err)
 	}
 }

@@ -36,6 +36,9 @@ const (
 	stopOutput
 )
 
+// maxQueuedInput is how many input frames wait for the monitor of a run.
+const maxQueuedInput = 16
+
 const (
 	spoolName    = "output.spool"
 	finishedName = "finished.json"
@@ -67,6 +70,11 @@ type run struct {
 	limit      int64  // the most output the spool keeps
 	failure    string // why the output could not be stored
 	startedOut bool   // the started frame was emitted
+
+	// waiting is true while the agent waits for input at start. Only the monitor sets it.
+	waiting atomic.Bool
+	// inputCh carries the input frames of the server to the monitor of the run.
+	inputCh chan []byte
 }
 
 func newRun(id, taskID, sessionID uuid.UUID, number int64, limit int64, log *slog.Logger) *run {
@@ -75,6 +83,7 @@ func newRun(id, taskID, sessionID uuid.UUID, number int64, limit int64, log *slo
 		id:    id, taskID: taskID, sessionID: sessionID, taskNumber: number,
 		log:    log.With("run_id", id, "task_id", taskID),
 		stopCh: make(chan struct{}), doneCh: make(chan struct{}), changed: make(chan struct{}),
+		inputCh: make(chan []byte, maxQueuedInput),
 	}
 }
 
@@ -689,51 +698,54 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 	return out, cmd.ProcessState, nil
 }
 
+// screenInterval is the least time between two waiting frames of a run.
+const screenInterval = 2 * time.Second
+
 // startupWatch is the state of the watch for start-up dialogs.
 type startupWatch struct {
 	active     bool
-	began      time.Time
+	began      time.Time // the start of the window: an input starts it again
 	answered   map[string]bool
 	answeredAt time.Time
 	pending    string // why the last reading shows a screen that waits, "" when it does not
+
+	waiting    bool // the run waits for input and the server knows it
+	reason     string
+	sentScreen string
+	sentAt     time.Time
 }
 
-// watchStartup answers the known start-up dialogs once each and ends the run
-// when a dialog stays after its answer or an unknown prompt waits for input.
-// It reads the last rows of the screen and never sleeps: the keys of an answer
-// go out from their own goroutine. It returns true when the run must end.
-func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch, send func([]agent.KeyStep), now time.Time) bool {
-	if now.Sub(sw.began) > r.o.StartupWindow {
-		sw.active = false
-		if sw.pending != "" {
-			// The window is over and the last reading was a screen that waits for input.
-			run.fail("the agent waits for input at start: " + sw.pending)
-			return true
-		}
-		return false
-	}
+// watchStartup answers the known start-up dialogs once each and tells the
+// server when the agent waits for input: an unknown prompt, a dialog that stays
+// after its answer, or no running session at the end of the start window. It
+// never ends the run. It reads the last rows of the screen and never sleeps:
+// the keys of an answer go out from their own goroutine.
+func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch, send func([]agent.KeyStep), now time.Time) {
 	screen, last := run.tailBytes()
-	if len(screen) == 0 {
-		return false
+	var st agent.Startup
+	if len(screen) > 0 {
+		st = adapter.Startup(screen)
 	}
-	st := adapter.Startup(screen)
-	sw.pending = ""
-	switch {
-	case st.Working:
+	if st.Working {
 		sw.active = false
+		r.startupResumes(run, sw)
+		return
+	}
+	sw.pending = ""
+	reason := ""
+	switch {
 	case st.Dialog != "":
 		sw.pending = "the " + st.Dialog + " dialog is still shown"
 		if sw.answered[st.Dialog] {
 			// Still the newest thing on screen. A late redraw of the answered dialog
 			// restarts the wait, so only a screen that stays counts as stuck.
 			if now.Sub(sw.answeredAt) >= r.o.StartupStuck && now.Sub(last) >= r.o.StartupRearm {
-				run.fail("the agent waits for input at start: the " + st.Dialog + " dialog is still shown after the answer")
-				return true
+				reason = "the " + st.Dialog + " dialog is still shown after the answer"
 			}
-			return false
+			break
 		}
 		if now.Sub(last) < r.o.StartupQuiet {
-			return false // the dialog is still drawn
+			break // the dialog is still drawn
 		}
 		run.log.Info("answering a start-up dialog", "dialog", st.Dialog)
 		send(st.Keys)
@@ -742,11 +754,83 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 	case st.Blocked != "":
 		sw.pending = st.Blocked
 		if now.Sub(last) >= r.o.StartupSettle {
-			run.fail("the agent waits for input at start: " + st.Blocked)
-			return true
+			reason = st.Blocked
 		}
 	}
-	return false
+	if reason == "" && now.Sub(sw.began) > r.o.StartupWindow {
+		// The window is over without a running session, whatever the screen shows.
+		switch {
+		case sw.pending != "":
+			reason = sw.pending
+		case len(screen) == 0:
+			reason = "the agent showed nothing at start"
+		default:
+			reason = "the agent shows no running session after the start window"
+		}
+	}
+	if reason != "" {
+		r.startupWaits(run, sw, reason, now)
+	} else if sw.waiting {
+		r.startupWaits(run, sw, sw.reason, now)
+	}
+}
+
+// startupWaits is the one place that decides "the agent waits for input at
+// start". It marks the run as waiting and tells the server the reason and the
+// screen: at once, and again when the screen or the reason changed, at most
+// once every screenInterval. It never ends the run.
+func (r *Runner) startupWaits(run *run, sw *startupWatch, reason string, now time.Time) {
+	reason = strings.ToValidUTF8(clip(reason, wire.MaxWaitingReason), "")
+	screen, _ := run.tailBytes()
+	text := agent.Screen(screen)
+	if sw.waiting && reason == sw.reason && text == sw.sentScreen {
+		return
+	}
+	if sw.waiting && now.Sub(sw.sentAt) < screenInterval {
+		return
+	}
+	if !sw.waiting {
+		run.log.Warn("the agent waits for input at start", "reason", reason)
+	}
+	sw.waiting, sw.reason, sw.sentScreen, sw.sentAt = true, reason, text, now
+	run.waiting.Store(true)
+	r.emit(wire.Waiting{Type: wire.TypeWaiting, RunID: run.id, Reason: reason, Screen: text}, uuid.Nil)
+}
+
+// startupResumes ends the waiting of a run whose session works.
+func (r *Runner) startupResumes(run *run, sw *startupWatch) {
+	if !sw.waiting {
+		return
+	}
+	sw.waiting = false
+	run.waiting.Store(false)
+	run.log.Info("the agent works after it waited for input")
+	r.emit(wire.Resumed{Type: wire.TypeResumed, RunID: run.id}, uuid.Nil)
+}
+
+// handleInput passes the keys of a person to the monitor of a run that waits
+// for input. Any other input is dropped.
+func (r *Runner) handleInput(f *wire.Input) {
+	r.mu.Lock()
+	run := r.runs[f.RunID]
+	r.mu.Unlock()
+	if run == nil {
+		r.log.Warn("input for an unknown run", "run_id", f.RunID)
+		return
+	}
+	if err := f.Validate(); err != nil {
+		run.log.Warn("dropped input", "error", err)
+		return
+	}
+	if !run.waiting.Load() {
+		run.log.Warn("dropped input: the run does not wait for input")
+		return
+	}
+	select {
+	case run.inputCh <- f.Data:
+	default:
+		run.log.Warn("dropped input: too much input waits")
+	}
 }
 
 type outcome struct {
@@ -755,11 +839,15 @@ type outcome struct {
 	stopped    bool
 	shutdown   bool
 	usageLimit agent.UsageLimit
+	// waitReason is why the agent waited for input when the run timed out, "" otherwise.
+	waitReason string
 }
 
 // monitor waits for the end of the agent and ends it when it must.
 func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *exec.Cmd, exitCh <-chan struct{}, prep workspace.Prepared, send func([]agent.KeyStep)) outcome {
 	var out outcome
+	run.waiting.Store(false)
+	defer run.waiting.Store(false)
 	sw := startupWatch{active: true, began: r.o.Now(), answered: map[string]bool{}}
 	timeout := time.NewTimer(time.Duration(f.TimeoutSecs) * time.Second)
 	defer timeout.Stop()
@@ -779,17 +867,25 @@ func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *ex
 			return out
 		case <-timeout.C:
 			out.timedOut = true
+			if sw.waiting {
+				out.waitReason = sw.reason
+			}
 			run.log.Warn("run timed out, ending the agent")
+		case data := <-run.inputCh:
+			if run.waiting.Load() {
+				send([]agent.KeyStep{{Keys: data}})
+				// The answer may lead to the next screen: a new window to watch it.
+				sw.active, sw.began = true, r.o.Now()
+			}
+			continue
 		case <-run.stopCh:
 			out.stopped = run.stopReason() == stopServer
 			out.shutdown = run.stopReason() == stopShutdown
 			out.failed = run.stopReason() == stopOutput
 			run.log.Info("stop requested, ending the agent")
 		case now := <-tick.C:
-			if sw.active && r.watchStartup(run, adapter, &sw, send, now) {
-				out.failed = true
-				r.terminate(cmd, exitCh)
-				return out
+			if sw.active {
+				r.watchStartup(run, adapter, &sw, send, now)
 			}
 			st, err := os.Lstat(prep.ResultFile)
 			if err == nil {
@@ -854,6 +950,9 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	}
 	if why := run.outputFailure(); why != "" {
 		problems = append(problems, why)
+	}
+	if out.waitReason != "" {
+		problems = append(problems, "the agent waited for input at start: "+out.waitReason)
 	}
 	if valid {
 		pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)

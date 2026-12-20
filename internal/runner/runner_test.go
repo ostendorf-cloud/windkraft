@@ -756,26 +756,141 @@ func TestSlowHealthyStartIsNotEnded(t *testing.T) {
 	}
 }
 
-func TestPromptThatKeepsRedrawingEndsWhenTheWindowEnds(t *testing.T) {
-	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 3 * time.Second })
-	_, fin := runOne(t, g, "mode=ok\ndialogs=unknown_redraw\n")
-	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "enter to confirm") || fin.TimedOut {
-		t.Fatalf("got %+v error=%v", fin, *fin.Error)
+// startWaiting starts a run with a start-up screen and waits for its first waiting frame.
+func startWaiting(t *testing.T, g *rig, brief string, opts ...startOption) (wire.Start, wire.Waiting) {
+	t.Helper()
+	start := newStart(brief, opts...)
+	g.start()
+	g.srv.send(start)
+	return start, g.srv.waitWaiting(start.RunID, 1)
+}
+
+// assertRunGoes checks that the run did not end and its agent did not go on.
+func assertRunGoes(t *testing.T, g *rig, start wire.Start) {
+	t.Helper()
+	time.Sleep(700 * time.Millisecond)
+	g.srv.mu.Lock()
+	defer g.srv.mu.Unlock()
+	if len(g.srv.finished[start.RunID]) > 0 {
+		t.Fatalf("the run ended: %+v", g.srv.finished[start.RunID])
 	}
 }
 
-func TestStartupDialogThatStaysEndsTheRun(t *testing.T) {
-	g := newRig(t, func(o *runner.Options) { o.StartupStuck = 3 * time.Second })
-	_, fin := runOne(t, g, "mode=ok\ndialogs=trust_stuck\n")
-	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start") || !strings.Contains(*fin.Error, "still shown") || fin.TimedOut || fin.Result != nil {
+func stopAndWait(t *testing.T, g *rig, start wire.Start) wire.Finished {
+	t.Helper()
+	g.srv.send(wire.Stop{Type: wire.TypeStop, RunID: start.RunID})
+	return g.srv.waitFinished(start.RunID, 1)
+}
+
+func TestUnknownPromptAtStartWaitsForInput(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupSettle = 300 * time.Millisecond })
+	start, w := startWaiting(t, g, "mode=ok\ndialogs=unknown\n")
+	if !strings.Contains(w.Reason, "Do you want to proceed?") || !strings.Contains(w.Screen, "enter to confirm") || strings.Contains(w.Screen, "\x1b") {
+		t.Fatalf("got %+v", w)
+	}
+	assertRunGoes(t, g, start)
+	fin := stopAndWait(t, g, start)
+	if !fin.Stopped || fin.Result != nil {
 		t.Fatalf("got %+v", fin)
 	}
 }
 
-func TestUnknownPromptAtStartEndsTheRun(t *testing.T) {
-	g := newRig(t)
-	_, fin := runOne(t, g, "mode=ok\ndialogs=unknown\n")
-	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "Do you want to proceed?") || fin.TimedOut {
+func TestStartupDialogThatStaysWaitsForInput(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupStuck = 2 * time.Second })
+	start, w := startWaiting(t, g, "mode=ok\ndialogs=trust_stuck\n")
+	if !strings.Contains(w.Reason, "still shown after the answer") || !strings.Contains(w.Screen, "I trust this folder") {
+		t.Fatalf("got %+v", w)
+	}
+	assertRunGoes(t, g, start)
+	if fin := stopAndWait(t, g, start); !fin.Stopped {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestPromptThatKeepsRedrawingWaitsWhenTheWindowEnds(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 2 * time.Second })
+	start, w := startWaiting(t, g, "mode=ok\ndialogs=unknown_redraw\n")
+	if !strings.Contains(w.Reason, "enter to confirm") {
+		t.Fatalf("got %+v", w)
+	}
+	assertRunGoes(t, g, start)
+	if fin := stopAndWait(t, g, start); !fin.Stopped {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestScreenWithoutFooterWaitsAtTheEndOfTheWindowAndTakesInput(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 2 * time.Second })
+	start, w := startWaiting(t, g, "mode=result_hang\ndialogs=picker\n")
+	if !strings.Contains(w.Screen, "Choose the text style") || !strings.Contains(w.Reason, "no running session") {
+		t.Fatalf("got %+v", w)
+	}
+	// Input that is too large is dropped: the picker stays.
+	g.srv.send(wire.Input{Type: wire.TypeInput, RunID: start.RunID, Data: []byte(strings.Repeat("x", wire.MaxInput) + "\r")})
+	assertRunGoes(t, g, start)
+	if strings.Contains(g.srv.output(start.RunID), "agent start") {
+		t.Fatal("input over the limit reached the agent")
+	}
+	g.srv.send(wire.Input{Type: wire.TypeInput, RunID: start.RunID, Data: []byte("1\r")})
+	fin := g.srv.waitFinished(start.RunID, 1)
+	if fin.Error != nil || fin.Result == nil || fin.Stopped {
+		t.Fatalf("got %+v", fin)
+	}
+	g.srv.waitFor("resumed", func() bool { return g.srv.resumed[start.RunID] == 1 })
+}
+
+func TestFooterPromptAnswerResumesTheRun(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupSettle = 300 * time.Millisecond })
+	start, w := startWaiting(t, g, "mode=result_hang\ndialogs=footer\n")
+	if !strings.Contains(w.Reason, "Do you want to proceed?") {
+		t.Fatalf("got %+v", w)
+	}
+	g.srv.send(wire.Input{Type: wire.TypeInput, RunID: start.RunID, Data: []byte("\r")})
+	fin := g.srv.waitFinished(start.RunID, 1)
+	if fin.Result == nil || fin.Error != nil {
+		t.Fatalf("got %+v", fin)
+	}
+	g.srv.waitFor("resumed", func() bool { return g.srv.resumed[start.RunID] == 1 })
+}
+
+func TestStartWithoutOutputWaitsAtTheEndOfTheWindow(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 2 * time.Second })
+	start, w := startWaiting(t, g, "mode=ok\ndialogs=silent\n")
+	if w.Reason != "the agent showed nothing at start" || w.Screen != "" {
+		t.Fatalf("got %+v", w)
+	}
+	if fin := stopAndWait(t, g, start); !fin.Stopped {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestInputWhileTheRunDoesNotWaitIsDropped(t *testing.T) {
+	g := newRig(t) // the window of 60 s: the picker is no waiting state yet
+	g.start()
+	start := newStart("mode=result_hang\ndialogs=picker\n")
+	g.srv.send(start)
+	g.srv.waitFor("the picker", func() bool { return strings.Contains(string(g.srv.received[start.RunID]), "Choose") })
+	g.srv.send(wire.Input{Type: wire.TypeInput, RunID: start.RunID, Data: []byte("1\r")})
+	assertRunGoes(t, g, start)
+	if strings.Contains(g.srv.output(start.RunID), "agent start") {
+		t.Fatal("input of a run that does not wait reached the agent")
+	}
+	g.srv.mu.Lock()
+	n := len(g.srv.waiting[start.RunID])
+	g.srv.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d waiting frames, none expected inside the window", n)
+	}
+	if fin := stopAndWait(t, g, start); !fin.Stopped {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestWaitingRunTimesOutWithTheReason(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupSettle = 300 * time.Millisecond })
+	start, _ := startWaiting(t, g, "mode=ok\ndialogs=unknown\n", func(s *wire.Start) { s.TimeoutSecs = 3 })
+	fin := g.srv.waitFinished(start.RunID, 1)
+	if !fin.TimedOut || fin.Error == nil || !strings.Contains(*fin.Error, "the agent waited for input at start: ") || !strings.Contains(*fin.Error, "Do you want to proceed?") {
 		t.Fatalf("got %+v", fin)
 	}
 }

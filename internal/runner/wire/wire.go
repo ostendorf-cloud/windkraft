@@ -53,6 +53,9 @@ const (
 	TypeHeartbeat       = "heartbeat"
 	TypeStart           = "start"
 	TypeStarted         = "started"
+	TypeWaiting         = "waiting"
+	TypeResumed         = "resumed"
+	TypeInput           = "input"
 	TypeFinished        = "finished"
 	TypeFinishedAck     = "finished_ack"
 	TypeStop            = "stop"
@@ -154,6 +157,48 @@ type Started struct {
 	RunID uuid.UUID `json:"run_id"`
 }
 
+// Limits of the frames of a waiting run.
+const (
+	// MaxWaitingReason is the length of the reason of a waiting frame in bytes at most.
+	MaxWaitingReason = 200
+	// MaxWaitingScreen is the size of the screen of a waiting frame in bytes at most.
+	MaxWaitingScreen = 4 << 10
+	// MaxInput is the number of bytes of one input frame at most.
+	MaxInput = 256
+)
+
+// Waiting tells that the agent waits for input at start. The run goes on.
+type Waiting struct {
+	Type   string    `json:"type"`
+	RunID  uuid.UUID `json:"run_id"`
+	Reason string    `json:"reason"`
+	Screen string    `json:"screen"`
+}
+
+// Resumed tells that a run that waited for input works again.
+type Resumed struct {
+	Type  string    `json:"type"`
+	RunID uuid.UUID `json:"run_id"`
+}
+
+// Input carries keys for the terminal of a run. Data is base64 in JSON.
+type Input struct {
+	Type  string    `json:"type"`
+	RunID uuid.UUID `json:"run_id"`
+	Data  []byte    `json:"data"`
+}
+
+// Validate checks an input frame.
+func (i *Input) Validate() error {
+	if i.RunID == uuid.Nil {
+		return errors.New("run_id is required")
+	}
+	if len(i.Data) == 0 || len(i.Data) > MaxInput {
+		return fmt.Errorf("data must hold 1 to %d bytes", MaxInput)
+	}
+	return nil
+}
+
 // Finished tells that a run ended.
 type Finished struct {
 	Type           string     `json:"type"`
@@ -244,7 +289,7 @@ func Marshal(v any) ([]byte, error) {
 var ErrUnknownType = errors.New("unknown frame type")
 
 // Parse decodes a JSON frame sent by the server into a pointer to its struct.
-// The pointer type is Welcome, Start, Stop, FinishedAck, Check, CheckCancel or
+// The pointer type is Welcome, Start, Stop, Input, FinishedAck, Check, CheckCancel or
 // Cleanup. A frame of another known type is ErrUnknownType too, because the
 // server never sends it.
 func Parse(data []byte) (any, error) {
@@ -265,6 +310,8 @@ func Parse(data []byte) (any, error) {
 		target = &Start{}
 	case TypeStop:
 		target = &Stop{}
+	case TypeInput:
+		target = &Input{}
 	case TypeFinishedAck:
 		target = &FinishedAck{}
 	case TypeCheck:

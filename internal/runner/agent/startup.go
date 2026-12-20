@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var (
@@ -51,6 +52,24 @@ func (Claude) Startup(screen []byte) Startup {
 		return Startup{Blocked: firstPromptLine(rows)}
 	}
 	return Startup{}
+}
+
+// MaxScreenSize is the most bytes of a stored screen.
+const MaxScreenSize = 4 << 10
+
+// Screen returns the plain text of the last rows of the output: what a person sees at the end,
+// without control sequences, cut to MaxScreenSize bytes on a character boundary.
+func Screen(raw []byte) string {
+	text := lastRows(plainCase(afterLastErase(raw)), screenRows)
+	if len(text) <= MaxScreenSize {
+		return text
+	}
+	// The end of the screen is what counts: keep the last bytes, from a character start.
+	text = text[len(text)-MaxScreenSize:]
+	for len(text) > 0 && !utf8.RuneStart(text[0]) {
+		text = text[1:]
+	}
+	return text
 }
 
 func dialogKeys() []KeyStep {

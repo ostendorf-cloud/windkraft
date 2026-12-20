@@ -204,6 +204,20 @@ func showDialog(name, cwd string) {
 			fmt.Print("\x1b[2GDo you want to proceed?\r\n\x1b[2Genter to confirm · esc to cancel\r\n")
 			time.Sleep(200 * time.Millisecond)
 		}
+	case "picker", "footer", "silent":
+		// Screens that wait for a line and then go on: a picker without a footer (like the
+		// theme picker of a new account), a prompt with one, and a start without any output.
+		switch name {
+		case "picker":
+			fmt.Print("\x1b[2GLet's\x1b[8Gget\x1b[12Gstarted.\r\n\x1b[2GChoose\x1b[9Gthe\x1b[13Gtext\x1b[18Gstyle\r\n\r\n\x1b[2G❯ 1. Dark mode\r\n\x1b[5G2. Light mode\r\n")
+		case "footer":
+			fmt.Print("\x1b[2GDo you want to proceed?\r\n\x1b[2G❯ 1. Yes\r\n\x1b[5G2. No\r\n\r\n\x1b[2Genter to confirm · esc to cancel\r\n")
+		}
+		if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
+			os.Exit(6)
+		}
+		fmt.Print("\x1b[2J\x1b[H")
+		return
 	case "unknown":
 		fmt.Print("\x1b[2GDo you want to proceed?\r\n\x1b[2G❯ 1. Yes\r\n\x1b[5G2. No\r\n\r\n\x1b[2Genter to confirm · esc to cancel\r\n")
 		time.Sleep(time.Hour)

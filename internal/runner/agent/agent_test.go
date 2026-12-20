@@ -3,10 +3,12 @@
 package agent_test
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -149,6 +151,7 @@ func TestClaudeStartup(t *testing.T) {
 		{"dialog erased line by line", trustScreen + strings.Repeat("\x1b[2K\x1b[1A", 6), "", false, ""},
 		{"dialog drawn after an erase", "\x1b[2J" + trustScreen, "workspace trust", false, ""},
 		{"erase to the end of a line inside a dialog", strings.ReplaceAll(trustScreen, "\r\r\n", "\x1b[K\r\r\n"), "workspace trust", false, ""},
+		{"theme picker without a footer", "\x1b[2GLet's\x1b[8Gget\x1b[12Gstarted.\r\n\x1b[2GChoose\x1b[9Gthe\x1b[13Gtext\x1b[18Gstyle\r\n\x1b[2G❯ 1. Dark mode\r\n\x1b[5G2. Light mode\r\n", "", false, ""},
 		{"ordinary output", "building the project\r\nall tests passed\r\n", "", false, ""},
 	}
 	for _, tt := range tests {
@@ -165,6 +168,32 @@ func TestClaudeStartup(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestScreen(t *testing.T) {
+	t.Parallel()
+	var many strings.Builder
+	for i := range 30 {
+		fmt.Fprintf(&many, "row %02d\r\n\r\n", i)
+	}
+	got := agent.Screen([]byte(many.String()))
+	rows := strings.Split(got, "\n")
+	if len(rows) != 15 || rows[0] != "row 15" || rows[14] != "row 29" {
+		t.Fatalf("the last 15 rows expected, got %q", got)
+	}
+	if got := agent.Screen([]byte("\x1b[2GChoose\x1b[9Gthe\x1b[13Gstyle\r\n")); !strings.Contains(got, "Choose the style") || strings.Contains(got, "\x1b") {
+		t.Fatalf("control sequences must go, got %q", got)
+	}
+	if got := agent.Screen([]byte(trustScreen + "\x1b[2J" + "after")); got != "after" {
+		t.Fatalf("only the output after the last erase counts, got %q", got)
+	}
+	long := agent.Screen([]byte(strings.Repeat("ü", 3000)))
+	if len(long) > agent.MaxScreenSize || !utf8.ValidString(long) || !strings.HasSuffix(long, "ü") {
+		t.Fatalf("a screen is cut to %d valid bytes, got %d", agent.MaxScreenSize, len(long))
+	}
+	if got := agent.Screen(nil); got != "" {
+		t.Fatalf("got %q", got)
 	}
 }
 
