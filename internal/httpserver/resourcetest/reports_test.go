@@ -325,6 +325,75 @@ func TestResultCreatesTasksAndSuggestions(t *testing.T) {
 	}
 }
 
+func TestResultCreatesTasksInAnotherProject(t *testing.T) {
+	t.Parallel()
+	e, a, _ := reportsEnv(t)
+	b := e.project("other-repo", e.workflow("plain", "only").Id)
+	gone := e.project("gone-repo", e.workflow("plain2", "only").Id)
+	e.exec("UPDATE projects SET archived = true WHERE id = $1", gone.Id)
+	// A second project of the own repository, first by name: the own one wins.
+	twin := e.project("aaa-twin", e.workflow("plain3", "only").Id)
+	e.exec("UPDATE projects SET repository_url = $1 WHERE id = $2", a.RepositoryUrl, twin.Id)
+
+	task, start := e.running(a.Id)
+	e.finishRun(start.RunID, `{"outcome":"no_questions","comment":"Split.","new_tasks":[
+		{"title":"In B","description":"Plan B.","project":"`+b.RepositoryUrl+`"},
+		{"title":"Here","project":"`+a.RepositoryUrl+`","blocked_by_new":[0,3]},
+		{"title":"In B upper","project":" `+strings.ToUpper(b.RepositoryUrl)+` "},
+		{"title":"Nowhere","description":"Lost?","project":"https://github.com/example/unknown"},
+		{"title":"Archived","description":"Old.","project":"`+gone.RepositoryUrl+`"}]}`)
+
+	list := decode[gen.TaskList](t, e.do(http.MethodGet, "/tasks", nil), http.StatusOK)
+	byTitle := map[string]gen.TaskSummary{}
+	for _, it := range list.Items {
+		byTitle[it.Title] = it
+	}
+	if len(list.Items) != 4 {
+		t.Fatalf("tasks = %d: %v", len(list.Items), byTitle)
+	}
+	for title, want := range map[string]uuid.UUID{"In B": b.Id, "In B upper": b.Id, "Here": a.Id} {
+		got := byTitle[title]
+		if got.ProjectId != want || got.CreatedBy != gen.TaskCreator("agent") {
+			t.Errorf("%s = %+v", title, got)
+		}
+		full := e.getTask(got.Id)
+		if full.ParentTaskId == nil || *full.ParentTaskId != task.Id {
+			t.Errorf("%s has parent %v", title, full.ParentTaskId)
+		}
+	}
+	comments := decode[gen.CommentList](t, e.do(http.MethodGet, "/tasks/"+task.Id.String()+"/comments", nil), http.StatusOK)
+	var inB, here, lost int
+	for _, c := range comments.Items {
+		if c.Code == nil {
+			continue
+		}
+		switch {
+		case *c.Code == engine.CodeTaskCreated && strings.Contains(c.Body, " in other-repo: In B"):
+			inB++
+		case *c.Code == engine.CodeTaskCreated && strings.HasSuffix(c.Body, ": Here") && !strings.Contains(c.Body, " in "):
+			here++
+		case *c.Code == engine.CodeTaskNotCreated && strings.Contains(c.Body, "Lost?") && strings.Contains(c.Body, "Nowhere"):
+			lost++
+		case *c.Code == engine.CodeTaskNotCreated && strings.Contains(c.Body, "Old.") && strings.Contains(c.Body, "Archived"):
+			lost++
+		}
+	}
+	if inB != 2 || here != 1 || lost != 2 {
+		t.Errorf("notes: in B %d, here %d, not created %d", inB, here, lost)
+	}
+	// The positions of blocked_by_new still count the tasks that were not created.
+	full := e.getTask(byTitle["Here"].Id)
+	if len(full.BlockedBy) != 1 || full.BlockedBy[0].Id != byTitle["In B"].Id {
+		t.Errorf("blocked_by = %+v", full.BlockedBy)
+	}
+	comments = decode[gen.CommentList](t, e.do(http.MethodGet, "/tasks/"+full.Id.String()+"/comments", nil), http.StatusOK)
+	if !slices.ContainsFunc(comments.Items, func(c gen.Comment) bool {
+		return c.Code != nil && *c.Code == engine.CodeDependencyIgnored && strings.Contains(c.Body, "new_tasks[3]")
+	}) {
+		t.Errorf("no note on the ignored dependency: %+v", comments.Items)
+	}
+}
+
 func TestTriageStepsCreateNoWork(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
@@ -348,7 +417,7 @@ func TestTriageStepsCreateNoWork(t *testing.T) {
 	if start.StepKey != "triage" {
 		t.Fatalf("step = %s", start.StepKey)
 	}
-	e.finishRun(start.RunID, `{"outcome":"ok","comment":"Judged.","new_tasks":[{"title":"nope"}],"suggestions":[{"target":"tool","title":"nope","description":"nope"}]}`)
+	e.finishRun(start.RunID, `{"outcome":"ok","comment":"Judged.","new_tasks":[{"title":"nope"},{"title":"nope too","project":"https://github.com/example/shop"}],"suggestions":[{"target":"tool","title":"nope","description":"nope"}]}`)
 	list := decode[gen.TaskList](t, e.do(http.MethodGet, "/tasks", nil), http.StatusOK)
 	if len(list.Items) != 1 {
 		t.Errorf("a triage step created work: %d tasks", len(list.Items))

@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -245,5 +246,41 @@ func TestBlockedAgentNeedsAttentionAndCanRetry(t *testing.T) {
 	w.settle()
 	if start := w.e.hub.lastStart(t); !start.Resume {
 		t.Error("a retry resumes the session of the step")
+	}
+}
+
+func TestPlanSplitEndsTheParentAsDone(t *testing.T) {
+	t.Parallel()
+	w := newWalker(t, false)
+	other := w.e.project("api", w.project.WorkflowId)
+	w.agentStep("research", `{"outcome":"no_questions","comment":"Nothing to ask."}`)
+	w.agentStep("plan", `{"outcome":"split","comment":"Two repositories.","description":"Overview","new_tasks":[
+		{"title":"Add cursor pagination","description":"Plan 1."},
+		{"title":"Api part","description":"Plan 2.","project":"`+other.RepositoryUrl+`"}]}`)
+	got := w.e.getTask(w.task)
+	if got.State != gen.TaskState("done") {
+		t.Fatalf("the parent is %s on %q", got.State, stepOf(got))
+	}
+	list := decode[gen.TaskList](t, w.e.do(http.MethodGet, "/tasks", nil), http.StatusOK)
+	children := map[string]uuid.UUID{}
+	for _, it := range list.Items {
+		if it.Id != w.task {
+			children[it.Title] = it.ProjectId
+		}
+	}
+	if len(children) != 2 || children["Add cursor pagination"] != w.project.Id || children["Api part"] != other.Id {
+		t.Errorf("children = %v", children)
+	}
+	// The parent ends, so the part with its title is no likely duplicate of it.
+	for _, it := range list.Items {
+		if it.Id == w.task {
+			continue
+		}
+		comments := decode[gen.CommentList](t, w.e.do(http.MethodGet, "/tasks/"+it.Id.String()+"/comments", nil), http.StatusOK)
+		for _, c := range comments.Items {
+			if c.Code != nil && *c.Code == engine.CodeLikelyDuplicate {
+				t.Errorf("%s is noted as a duplicate: %s", it.Title, c.Body)
+			}
+		}
 	}
 }

@@ -238,6 +238,10 @@ func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.
 	// The tasks of this result are not compared with each other: the parts of a
 	// split have similar titles.
 	var made []uuid.UUID
+	if outcomeTo(step, res.Outcome) == "done" {
+		// The parent ends with this result, so it is no open duplicate of its parts.
+		made = append(made, parent.ID)
+	}
 	create := func(project uuid.UUID, title, description, priority string, target *string) (sqlcgen.Task, error) {
 		like, err := LikelyDuplicate(ctx, q, title, project, made...)
 		if err != nil {
@@ -268,11 +272,31 @@ func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.
 			if n.Description != nil {
 				desc = *n.Description
 			}
-			created, err := create(parent.ProjectID, n.Title, desc, priority, nil)
+			projectID, label := parent.ProjectID, ""
+			if n.Project != nil && strings.TrimSpace(*n.Project) != "" {
+				url := strings.TrimSpace(*n.Project)
+				project, err := q.GetProjectByRepositoryURL(ctx, sqlcgen.GetProjectByRepositoryURLParams{Url: url, Own: parent.ProjectID})
+				if err != nil {
+					if !db.IsNoRows(err) {
+						return fmt.Errorf("find project of new task: %w", err)
+					}
+					body := fmt.Sprintf("%s: %s\n\n%s", url, n.Title, desc)
+					if err := r.note(ctx, tx, parent, step, CodeTaskNotCreated, body); err != nil {
+						return err
+					}
+					// The empty entry keeps the positions of blocked_by_new.
+					all = append(all, sqlcgen.Task{})
+					continue
+				}
+				if project.ID != parent.ProjectID {
+					projectID, label = project.ID, " in "+project.Name
+				}
+			}
+			created, err := create(projectID, n.Title, desc, priority, nil)
 			if err != nil {
 				return err
 			}
-			if err := r.note(ctx, tx, parent, step, CodeTaskCreated, fmt.Sprintf("#%d: %s", created.Number, n.Title)); err != nil {
+			if err := r.note(ctx, tx, parent, step, CodeTaskCreated, fmt.Sprintf("#%d%s: %s", created.Number, label, n.Title)); err != nil {
 				return err
 			}
 			all = append(all, created)

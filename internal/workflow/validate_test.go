@@ -285,6 +285,7 @@ func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 	}
 	for key, want := range map[string]map[string]string{
 		"research":        {"questions": "answers", "no_questions": "plan"},
+		"plan":            {"planned": "next", "split": "done"},
 		"review":          {"approved": "next", "changes_requested": "implement"},
 		"security":        {"approved": "next", "changes_requested": "implement"},
 		"ci":              {"ok": "next", "failed": "implement"},
@@ -486,6 +487,24 @@ func TestTheBuiltinStepsPutPicturesOnThePullRequest(t *testing.T) {
 		}
 		if bad := "The only change you make is the rebase"; strings.Contains(steps["open_pr"], bad) {
 			t.Errorf("the open_pr instruction of %s contains %q", key, bad)
+		}
+	}
+}
+
+func TestTheBuiltinStepsSplitOverRepositories(t *testing.T) {
+	t.Parallel()
+
+	wants := map[string][]string{
+		"plan":   {"`split`", "`project`"},
+		"triage": {"split over several repositories", "no original of its parts"},
+	}
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		for _, s := range builtin(t, key).Steps {
+			for _, want := range wants[s.Key] {
+				if !strings.Contains(s.Agent.Instruction, want) {
+					t.Errorf("the %s instruction of %s lacks %q", s.Key, key, want)
+				}
+			}
 		}
 	}
 }

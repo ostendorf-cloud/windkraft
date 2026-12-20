@@ -99,6 +99,39 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 	return i, err
 }
 
+const getProjectByRepositoryURL = `-- name: GetProjectByRepositoryURL :one
+SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private FROM projects
+WHERE NOT archived AND lower(repository_url) = lower($1::text)
+ORDER BY (id = $2::uuid) DESC, name, id
+LIMIT 1
+FOR SHARE
+`
+
+type GetProjectByRepositoryURLParams struct {
+	Url string
+	Own uuid.UUID
+}
+
+// The own project wins, then the first by name. The share lock keeps the
+// project from being archived before the task is made.
+func (q *Queries) GetProjectByRepositoryURL(ctx context.Context, arg GetProjectByRepositoryURLParams) (Project, error) {
+	row := q.db.QueryRow(ctx, getProjectByRepositoryURL, arg.Url, arg.Own)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.RepositoryUrl,
+		&i.DefaultBranch,
+		&i.WorkflowID,
+		&i.Archived,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DefaultAskLevel,
+		&i.Private,
+	)
+	return i, err
+}
+
 const getProjectForUpdate = `-- name: GetProjectForUpdate :one
 SELECT id, name, repository_url, default_branch, workflow_id, archived, created_at, updated_at, default_ask_level, private
 FROM projects

@@ -2492,7 +2492,7 @@ type AgentResult struct {
 	// named task takes no repeats. Every other outcome ignores it.
 	DuplicateOf *TaskReport `json:"duplicate_of,omitempty"`
 
-	// NewTasks Tasks to create in the same project, with `created_by` `agent`.
+	// NewTasks Tasks to create in the project of the task, or in the project that `project` names, with `created_by` `agent`.
 	NewTasks *[]NewTask `json:"new_tasks,omitempty"`
 
 	// Outcome One of the outcome keys of the step, or `blocked`.
@@ -3537,7 +3537,12 @@ type NewTask struct {
 
 	// Priority Example: normal
 	Priority *Priority `json:"priority,omitempty"`
-	Title    string    `json:"title"`
+
+	// Project The repository URL of the project to create the task in, as the brief
+	// lists it under "Other repositories", or the repository of the own
+	// project. Missing means the project of the task.
+	Project *string `json:"project,omitempty"`
+	Title   string  `json:"title"`
 }
 
 // NotificationPreferences defines model for NotificationPreferences.

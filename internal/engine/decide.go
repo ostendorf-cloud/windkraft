@@ -358,6 +358,9 @@ const (
 	CodeClosedAsDuplicate  = "closed_as_duplicate"
 	CodeDuplicateNotClosed = "duplicate_not_closed"
 	CodeReopened           = "reopened"
+	// CodeTaskNotCreated keeps a new task that named a project the server
+	// does not have.
+	CodeTaskNotCreated = "task_not_created"
 )
 
 // Decide is the one transition function of a task. It applies the rules of
