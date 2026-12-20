@@ -367,7 +367,7 @@ jobs:
             --repository "${GITHUB_REPOSITORY}" --tag "${RELEASE_TAG}" --version "${version}" \
             --checksums-name "windkraft_${version}_checksums.txt" \
             --name windkraft --binary windkraft --test-command "windkraft --version" \
-            --description "Command line tool of windkraft to list projects and file tasks with an API token" \
+            --description "Command-line tool of windkraft to list projects and file tasks with an API token" \
             --homepage "https://github.com/${GITHUB_REPOSITORY}" --license Elastic-2.0 \
             --darwin-arm64 "windkraft_*_darwin_arm64.tar.gz" --darwin-amd64 "windkraft_*_darwin_amd64.tar.gz" \
             --linux-arm64 "windkraft_*_linux_arm64.tar.gz" --linux-amd64 "windkraft_*_linux_amd64.tar.gz"
