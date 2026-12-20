@@ -30,7 +30,7 @@ ENV WINDKRAFT_LANDING_URL=https://__ss_origin__.invalid/__ss_base__ \
 RUN pnpm --filter @windkraft/landing exec nuxt generate
 
 # The base image of the sibling project static-server, pinned by its digest.
-FROM ghcr.io/ostendorf-cloud/static-server:0.1.1@sha256:464755c9c811b66ee716abceeb35f3025580157a89ca29b04c4c11b862077639
+FROM ghcr.io/ostendorf-cloud/static-server:0.2.0@sha256:69f3a0e6c6db4a06445c52e0c62b2e328491bbfd7e4af2a6fedc4cf519808a26
 
 ARG VERSION=dev
 ARG REVISION=unknown
