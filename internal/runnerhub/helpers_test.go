@@ -108,6 +108,11 @@ type checkCall struct {
 
 type cleanupCall struct{ RunnerID, TaskID uuid.UUID }
 
+type waitingCall struct {
+	RunID          uuid.UUID
+	Reason, Screen string
+}
+
 // fakeReports is the engine side in a test.
 type fakeReports struct {
 	mu        sync.Mutex
@@ -127,6 +132,8 @@ type fakeReports struct {
 	hellos          chan engine.Hello
 	disconnected    chan uuid.UUID
 	started         chan uuid.UUID
+	waiting         chan waitingCall
+	resumed         chan uuid.UUID
 	finished        chan finishedCall
 	checksFinished  chan checkCall
 	cleanupFinished chan cleanupCall
@@ -135,6 +142,7 @@ type fakeReports struct {
 func newFakeReports() *fakeReports {
 	return &fakeReports{
 		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64),
+		waiting: make(chan waitingCall, 64), resumed: make(chan uuid.UUID, 64),
 		finished: make(chan finishedCall, 64), checksFinished: make(chan checkCall, 64), cleanupFinished: make(chan cleanupCall, 64),
 	}
 }
@@ -184,6 +192,16 @@ func (f *fakeReports) orderNow() []string {
 
 func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID) error {
 	f.started <- id
+	return nil
+}
+
+func (f *fakeReports) RunWaiting(_ context.Context, id uuid.UUID, reason, screen string) error {
+	f.waiting <- waitingCall{id, reason, screen}
+	return nil
+}
+
+func (f *fakeReports) RunResumed(_ context.Context, id uuid.UUID) error {
+	f.resumed <- id
 	return nil
 }
 
@@ -351,7 +369,7 @@ func newEnvWith(t *testing.T, limit int64, mutate func(*runnerhub.Options)) *env
 		t.Fatalf("runnerhub.New: %v", err)
 	}
 	handlers := runnerhub.NewHandlers(runnerhub.HandlerOptions{
-		Pool: pool, Store: store, Stopper: e.stopper, AllowedOrigins: []string{webOrigin}, Shutdown: e.shutdown,
+		Pool: pool, Store: store, Stopper: e.stopper, Input: e.hub, AllowedOrigins: []string{webOrigin}, Shutdown: e.shutdown,
 	})
 	svc := engine.NewService(engine.Options{Pool: pool, Bus: e.bus, Logger: logger})
 	api, err := httpserver.NewAPI(pool, nil, logger, svc, httpserver.WithRunHandlers(handlers))

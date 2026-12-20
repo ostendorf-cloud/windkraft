@@ -74,3 +74,25 @@ JOIN runners n ON n.id = s.runner_id
 WHERE r.read_token_hash = @hash
   AND r.state IN ('starting', 'running')
   AND n.enabled AND n.read_access;
+
+-- A run waits for input at start. Only a live run can wait. The screen is
+-- overwritten on each call, and waiting_since keeps the time of the first call.
+-- name: MarkRunWaiting :one
+UPDATE runs
+SET waiting_since = COALESCE(waiting_since, @now::timestamptz), waiting_reason = @reason,
+    last_screen = @screen, updated_at = @now::timestamptz
+WHERE id = @id AND state IN ('starting', 'running')
+RETURNING waiting_since;
+
+-- The run works again. The last screen stays.
+-- name: MarkRunResumed :exec
+UPDATE runs
+SET waiting_since = NULL, waiting_reason = NULL, updated_at = @now::timestamptz
+WHERE id = @id AND waiting_since IS NOT NULL;
+
+-- Whether a run waits for input now, and where.
+-- name: GetRunWaiting :one
+SELECT r.waiting_since IS NOT NULL AND r.state IN ('starting', 'running') AS waiting, s.runner_id
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE r.id = @id;

@@ -211,7 +211,7 @@ func (q *Queries) CloseRequest(ctx context.Context, arg CloseRequestParams) erro
 const countInbox = `-- name: CountInbox :one
 SELECT count(*)
 FROM tasks
-WHERE state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_for_person')
+WHERE state = 'needs_attention' OR (state = 'active' AND step_status IN ('waiting_for_person', 'waiting_for_input'))
 `
 
 func (q *Queries) CountInbox(ctx context.Context) (int64, error) {
@@ -946,15 +946,16 @@ const listInbox = `-- name: ListInbox :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
        t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at, t.priority_rank,
        p.name AS project_name,
-       COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
+       COALESCE(wr.waiting_since, t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
        hr.kind AS human_kind
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
 LEFT JOIN human_requests hr ON hr.task_id = t.id AND hr.closed_at IS NULL
-WHERE (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
-  AND (t.priority_rank, COALESCE(t.attention_at, t.step_entered_at, t.updated_at), t.id)
+LEFT JOIN runs wr ON wr.id = t.current_run_id AND t.step_status = 'waiting_for_input'
+WHERE (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status IN ('waiting_for_person', 'waiting_for_input')))
+  AND (t.priority_rank, COALESCE(wr.waiting_since, t.attention_at, t.step_entered_at, t.updated_at), t.id)
       > ($1::smallint, $2::timestamptz, $3::uuid)
-ORDER BY t.priority_rank, COALESCE(t.attention_at, t.step_entered_at, t.updated_at), t.id
+ORDER BY t.priority_rank, COALESCE(wr.waiting_since, t.attention_at, t.step_entered_at, t.updated_at), t.id
 LIMIT $4::int
 `
 
@@ -986,6 +987,7 @@ type ListInboxRow struct {
 	HumanKind        *string
 }
 
+// A task whose run waits for input is in the inbox since the run began to wait.
 func (q *Queries) ListInbox(ctx context.Context, arg ListInboxParams) ([]ListInboxRow, error) {
 	rows, err := q.db.Query(ctx, listInbox,
 		arg.AfterRank,

@@ -504,6 +504,10 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return c.onHeartbeat()
 	case *wire.Started:
 		return c.onStarted(f)
+	case *wire.Waiting:
+		return c.onWaiting(f)
+	case *wire.Resumed:
+		return c.onResumed(f)
 	case *wire.Finished:
 		return c.onFinished(ctx, f)
 	case *wire.CheckFinished:
@@ -553,6 +557,48 @@ func (c *conn) onStarted(f *wire.Started) bool {
 	}
 	if err := c.h.reports.RunStarted(c.hctx, f.RunID); err != nil {
 		c.h.log.ErrorContext(c.hctx, "the engine could not take a started run", "run_id", f.RunID, "error", err)
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	return true
+}
+
+// onWaiting stores the reason and the screen of a run that waits for input at
+// start. The values are cleaned and cut: the frame comes from a host.
+func (c *conn) onWaiting(f *wire.Waiting) bool {
+	o, err := c.ownedRun(f.RunID)
+	if err != nil {
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	if o == nil {
+		c.h.log.WarnContext(c.hctx, "waiting frame for a run of no one", "runner_id", c.runnerID)
+		return true
+	}
+	reason := clean(f.Reason, wire.MaxWaitingReason)
+	// The limit of the screen counts bytes in the database check as characters: cut by characters.
+	screen := clean(f.Screen, wire.MaxWaitingScreen)
+	if err := c.h.reports.RunWaiting(c.hctx, f.RunID, reason, screen); err != nil {
+		c.h.log.ErrorContext(c.hctx, "the engine could not take a waiting run", "run_id", f.RunID, "error", err)
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	return true
+}
+
+// onResumed tells the engine that the agent of a waiting run works again.
+func (c *conn) onResumed(f *wire.Resumed) bool {
+	o, err := c.ownedRun(f.RunID)
+	if err != nil {
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	if o == nil {
+		c.h.log.WarnContext(c.hctx, "resumed frame for a run of no one", "runner_id", c.runnerID)
+		return true
+	}
+	if err := c.h.reports.RunResumed(c.hctx, f.RunID); err != nil {
+		c.h.log.ErrorContext(c.hctx, "the engine could not take a resumed run", "run_id", f.RunID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}

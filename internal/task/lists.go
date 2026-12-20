@@ -167,6 +167,8 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 				a := gen.AttentionReason(*r.AttentionReason)
 				item.Task.AttentionReason = &a
 			}
+		} else if r.StepStatus != nil && *r.StepStatus == engine.StatusWaitingForInput {
+			item.Reason = gen.InboxReasonRunWaiting
 		} else {
 			item.Reason = gen.InboxReasonHumanStep
 			if r.HumanKind != nil {

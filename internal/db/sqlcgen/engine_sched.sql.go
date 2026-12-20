@@ -84,7 +84,8 @@ func (q *Queries) DeletePushSubscriptionByID(ctx context.Context, id uuid.UUID) 
 const endRun = `-- name: EndRun :exec
 UPDATE runs
 SET state = $1, outcome = $2, failure = $3, failure_detail = $4,
-    exit_code = $5, read_token_hash = NULL, ended_at = now(), updated_at = now()
+    exit_code = $5, read_token_hash = NULL, waiting_since = NULL, waiting_reason = NULL,
+    ended_at = now(), updated_at = now()
 WHERE id = $6 AND state IN ('starting', 'running')
 `
 

@@ -107,7 +107,7 @@ func New(o Options) (*App, error) {
 	engineService.SetHub(hub)
 
 	runHandlers := runnerhub.NewHandlers(runnerhub.HandlerOptions{
-		Pool: o.Pool, Store: store, Stopper: engineService, AllowedOrigins: cfg.AllowedOrigins, Shutdown: lifecycle.Done(),
+		Pool: o.Pool, Store: store, Stopper: engineService, Input: hub, AllowedOrigins: cfg.AllowedOrigins, Shutdown: lifecycle.Done(),
 	})
 	resources, err := httpserver.NewAPI(o.Pool, o.Auth, o.Logger, engineService,
 		httpserver.WithPush(pushService), httpserver.WithRunHandlers(runHandlers), httpserver.WithRunnerHub(hub))

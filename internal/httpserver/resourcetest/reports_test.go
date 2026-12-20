@@ -633,3 +633,140 @@ func TestEveryRunHasItsOwnReadToken(t *testing.T) {
 		t.Errorf("two runs share a read token: %q", second.ReadToken)
 	}
 }
+
+// runWaitingRow reads the waiting columns of a run.
+type runWaitingRow struct {
+	since          *time.Time
+	reason, screen *string
+}
+
+func (e *schedEnv) waitingRow(run uuid.UUID) runWaitingRow {
+	e.t.Helper()
+	var r runWaitingRow
+	if err := e.pool.QueryRow(e.t.Context(), "SELECT waiting_since, waiting_reason, last_screen FROM runs WHERE id = $1", run).Scan(&r.since, &r.reason, &r.screen); err != nil {
+		e.t.Fatalf("read the run: %v", err)
+	}
+	return r
+}
+
+func TestRunWaitingForInput(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	reports := e.svc.Reports()
+
+	if err := reports.RunWaiting(t.Context(), start.RunID, "an unknown prompt", "Let's get started.\nChoose the text style"); err != nil {
+		t.Fatalf("RunWaiting: %v", err)
+	}
+	got := e.getTask(task.Id)
+	if got.StepStatus == nil || *got.StepStatus != gen.StepStatus("waiting_for_input") || got.CurrentRunId == nil || *got.CurrentRunId != start.RunID {
+		t.Fatalf("task = %+v", got)
+	}
+	row := e.waitingRow(start.RunID)
+	if row.since == nil || row.reason == nil || *row.reason != "an unknown prompt" || row.screen == nil || !strings.Contains(*row.screen, "Choose the text style") {
+		t.Fatalf("run = %+v", row)
+	}
+	inbox := decode[gen.InboxList](t, e.do(http.MethodGet, "/inbox", nil), http.StatusOK)
+	if inbox.Total != 1 || len(inbox.Items) != 1 || inbox.Items[0].Reason != gen.InboxReason("run_waiting") || !inbox.Items[0].WaitingSince.Equal(*row.since) {
+		t.Fatalf("inbox = %+v", inbox)
+	}
+	comments := decode[gen.CommentList](t, e.do(http.MethodGet, "/tasks/"+task.Id.String()+"/comments", nil), http.StatusOK)
+	if len(comments.Items) != 1 || comments.Items[0].Code == nil || *comments.Items[0].Code != engine.CodeRunWaiting {
+		t.Fatalf("comments = %+v", comments.Items)
+	}
+
+	// A new screen of the same wait only changes the screen: the time and the comments stay.
+	if err := reports.RunWaiting(t.Context(), start.RunID, "an unknown prompt", "the next screen"); err != nil {
+		t.Fatalf("RunWaiting again: %v", err)
+	}
+	again := e.waitingRow(start.RunID)
+	if !again.since.Equal(*row.since) || *again.screen != "the next screen" {
+		t.Errorf("run = %+v", again)
+	}
+	if after := decode[gen.CommentList](t, e.do(http.MethodGet, "/tasks/"+task.Id.String()+"/comments", nil), http.StatusOK); len(after.Items) != 1 {
+		t.Errorf("a repeated frame wrote %d comments", len(after.Items))
+	}
+
+	// The agent works again: the task runs, the inbox is empty, the screen stays on the run.
+	if err := reports.RunResumed(t.Context(), start.RunID); err != nil {
+		t.Fatalf("RunResumed: %v", err)
+	}
+	got = e.getTask(task.Id)
+	if got.StepStatus == nil || *got.StepStatus != gen.StepStatus("running") {
+		t.Errorf("task = %+v", got)
+	}
+	resumed := e.waitingRow(start.RunID)
+	if resumed.since != nil || resumed.reason != nil || resumed.screen == nil || *resumed.screen != "the next screen" {
+		t.Errorf("run = %+v", resumed)
+	}
+	if inbox := decode[gen.InboxList](t, e.do(http.MethodGet, "/inbox", nil), http.StatusOK); inbox.Total != 0 {
+		t.Errorf("inbox = %+v", inbox)
+	}
+	// A repeated resumed frame changes nothing.
+	if err := reports.RunResumed(t.Context(), start.RunID); err != nil {
+		t.Errorf("RunResumed again: %v", err)
+	}
+}
+
+func TestWaitingRunEnds(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a stop moves the task to needs attention and keeps the screen", func(t *testing.T) {
+		e, project, _ := reportsEnv(t)
+		task, start := e.running(project.Id)
+		if err := e.svc.Reports().RunWaiting(t.Context(), start.RunID, "r", "the last screen"); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.svc.StopRunByUser(t.Context(), start.RunID); err != nil {
+			t.Fatalf("StopRunByUser: %v", err)
+		}
+		if err := e.run(engine.RunFinished{Stopped: true}, start.RunID); err != nil {
+			t.Fatal(err)
+		}
+		got := e.getTask(task.Id)
+		if got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("stopped") {
+			t.Errorf("task = %+v", got)
+		}
+		row := e.waitingRow(start.RunID)
+		if row.since != nil || row.reason != nil || row.screen == nil || *row.screen != "the last screen" {
+			t.Errorf("run = %+v", row)
+		}
+	})
+	t.Run("a timeout says why the agent waited", func(t *testing.T) {
+		e, project, _ := reportsEnv(t)
+		task, start := e.running(project.Id)
+		if err := e.svc.Reports().RunWaiting(t.Context(), start.RunID, "r", "s"); err != nil {
+			t.Fatal(err)
+		}
+		fin := engine.RunFinished{TimedOut: true, Error: ptr("the agent waited for input at start: an unknown prompt")}
+		if err := e.run(fin, start.RunID); err != nil {
+			t.Fatal(err)
+		}
+		var detail string
+		if err := e.pool.QueryRow(t.Context(), "SELECT failure_detail FROM runs WHERE id = $1", start.RunID).Scan(&detail); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(detail, "timeout") || !strings.Contains(detail, "the agent waited for input at start: an unknown prompt") {
+			t.Errorf("detail = %q", detail)
+		}
+		// The first failure repeats the run.
+		if got := e.getTask(task.Id); got.StepStatus == nil || *got.StepStatus != gen.StepStatus("waiting") {
+			t.Errorf("task = %+v", got)
+		}
+	})
+	t.Run("a late report of an ended run changes nothing", func(t *testing.T) {
+		e, project, _ := reportsEnv(t)
+		task, start := e.running(project.Id)
+		e.finishRun(start.RunID, okResult("no_questions"))
+		before := e.getTask(task.Id)
+		if err := e.svc.Reports().RunWaiting(t.Context(), start.RunID, "r", "s"); err != nil {
+			t.Fatal(err)
+		}
+		if after := e.getTask(task.Id); stepOf(after) != stepOf(before) || *after.StepStatus != *before.StepStatus {
+			t.Errorf("task = %+v", after)
+		}
+		if row := e.waitingRow(start.RunID); row.since != nil {
+			t.Errorf("run = %+v", row)
+		}
+	})
+}

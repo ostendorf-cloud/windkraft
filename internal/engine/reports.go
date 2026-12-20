@@ -132,6 +132,62 @@ func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID) error 
 	})
 }
 
+// RunWaiting stores why the agent of a live run waits for input and its last
+// screen, and moves the task to waiting_for_input with an inbox item. A repeated
+// call with a new screen only changes the screen. A run that ended is ignored.
+func (r *ReportsHandler) RunWaiting(ctx context.Context, runID uuid.UUID, reason, screen string) error {
+	return r.s.Do(ctx, func(tx *Tx) error {
+		q := tx.Queries()
+		run, err := q.GetRunForUpdate(ctx, runID)
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock run: %w", err)
+		}
+		if run.State != "starting" && run.State != "running" {
+			return nil
+		}
+		row, snap, steps, err := tx.Snapshot(ctx, run.TaskID, true)
+		if err != nil {
+			return err
+		}
+		reason, screen = bound(reason), bound(screen)
+		if _, err := q.MarkRunWaiting(ctx, sqlcgen.MarkRunWaitingParams{ID: runID, Now: r.s.now(), Reason: &reason, Screen: &screen}); err != nil {
+			return fmt.Errorf("mark run waiting: %w", err)
+		}
+		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &run.TaskID, ProjectID: &row.ProjectID})
+		return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunWaiting, RunID: &runID, Reason: reason})
+	})
+}
+
+// RunResumed clears the waiting of a run whose agent works again and puts the
+// task back to running. The last screen stays on the run.
+func (r *ReportsHandler) RunResumed(ctx context.Context, runID uuid.UUID) error {
+	return r.s.Do(ctx, func(tx *Tx) error {
+		q := tx.Queries()
+		run, err := q.GetRunForUpdate(ctx, runID)
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock run: %w", err)
+		}
+		if run.State != "starting" && run.State != "running" {
+			return nil
+		}
+		row, snap, steps, err := tx.Snapshot(ctx, run.TaskID, true)
+		if err != nil {
+			return err
+		}
+		if err := q.MarkRunResumed(ctx, sqlcgen.MarkRunResumedParams{ID: runID, Now: r.s.now()}); err != nil {
+			return fmt.Errorf("mark run resumed: %w", err)
+		}
+		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &run.TaskID, ProjectID: &row.ProjectID})
+		return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunResumed, RunID: &runID})
+	})
+}
+
 // CleanupFinished is called when a runner removed a workspace. The server keeps
 // no state for it: the hello of a runner lists the workspaces it still has.
 func (r *ReportsHandler) CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID) error {
@@ -294,7 +350,12 @@ func classify(fin RunFinished) *failure {
 	case fin.UsageLimit:
 		return &failure{kind: "usage_limit", detail: "The agent stopped at a usage limit.", usageLimit: true}
 	case fin.TimedOut:
-		return &failure{kind: "timeout", detail: "The run ran into its timeout."}
+		detail := "The run ran into its timeout."
+		if fin.Error != nil && *fin.Error != "" {
+			// A run that waited for input says why in its error.
+			detail += " " + bound(*fin.Error)
+		}
+		return &failure{kind: "timeout", detail: detail}
 	case fin.Result != nil && strings.TrimSpace(*fin.Result) != "":
 		// A result the runner read counts, whatever the exit code and a note of
 		// the runner say: the agent may have been ended after it wrote it.

@@ -115,7 +115,8 @@ WHERE id = @id AND state = 'starting';
 -- name: EndRun :exec
 UPDATE runs
 SET state = @state, outcome = @outcome, failure = @failure, failure_detail = @failure_detail,
-    exit_code = @exit_code, read_token_hash = NULL, ended_at = now(), updated_at = now()
+    exit_code = @exit_code, read_token_hash = NULL, waiting_since = NULL, waiting_reason = NULL,
+    ended_at = now(), updated_at = now()
 WHERE id = @id AND state IN ('starting', 'running');
 
 -- name: GetRunnerReadAccess :one

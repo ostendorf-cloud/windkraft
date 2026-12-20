@@ -167,6 +167,9 @@ type Run struct {
 	UsageCacheCreationTokens *int64
 	UsageCostMicros          *int64
 	UsageModels              []string
+	WaitingSince             *time.Time
+	WaitingReason            *string
+	LastScreen               *string
 }
 
 type RunRecording struct {

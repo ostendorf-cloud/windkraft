@@ -26,6 +26,11 @@ type RunStopper interface {
 	StopRunByUser(ctx context.Context, runID uuid.UUID) error
 }
 
+// InputSender sends the keys of a person to the terminal of a run. The hub implements it.
+type InputSender interface {
+	SendInput(ctx context.Context, runnerID, runID uuid.UUID, data []byte) error
+}
+
 // HandlerOptions are the inputs of the handlers.
 type HandlerOptions struct {
 	Pool *pgxpool.Pool
@@ -33,6 +38,9 @@ type HandlerOptions struct {
 	Store *Store
 	// Stopper stops runs. Without it stopRun answers 501.
 	Stopper RunStopper
+	// Input sends the keys of a person to a run that waits for input. Without it
+	// the terminal refuses every input.
+	Input InputSender
 	// AllowedOrigins are the origins of the web app, for the terminal websocket.
 	AllowedOrigins []string
 	// Shutdown is closed when the server begins to shut down.
@@ -46,6 +54,7 @@ type Handlers struct {
 	q        *sqlcgen.Queries
 	store    *Store
 	stopper  RunStopper
+	input    InputSender
 	origins  []string
 	shutdown <-chan struct{}
 
@@ -56,7 +65,7 @@ type Handlers struct {
 // NewHandlers builds the handlers.
 func NewHandlers(o HandlerOptions) *Handlers {
 	return &Handlers{
-		pool: o.Pool, q: sqlcgen.New(o.Pool), store: o.Store, stopper: o.Stopper,
+		pool: o.Pool, q: sqlcgen.New(o.Pool), store: o.Store, stopper: o.Stopper, input: o.Input,
 		origins: OriginPatterns(o.AllowedOrigins), shutdown: o.Shutdown, watching: map[uuid.UUID]*runWatch{},
 	}
 }
@@ -77,6 +86,7 @@ func runToAPI(r sqlcgen.Run) gen.Run {
 		Outcome: r.Outcome, Failure: failure, FailureDetail: r.FailureDetail, ExitCode: exit,
 		Cols: int(r.Cols), Rows: int(r.Rows), RecordingSize: r.RecordingSize,
 		StartedAt: r.StartedAt, EndedAt: r.EndedAt, CreatedAt: r.CreatedAt,
+		WaitingSince: r.WaitingSince, WaitingReason: r.WaitingReason, LastScreen: r.LastScreen,
 		Usage: runUsage(r),
 	}
 }
@@ -147,6 +157,7 @@ func (h *Handlers) runsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][
 			UsageRequests: r.UsageRequests, UsageCostedRequests: r.UsageCostedRequests, UsageInputTokens: r.UsageInputTokens,
 			UsageOutputTokens: r.UsageOutputTokens, UsageCacheReadTokens: r.UsageCacheReadTokens,
 			UsageCacheCreationTokens: r.UsageCacheCreationTokens, UsageCostMicros: r.UsageCostMicros, UsageModels: r.UsageModels,
+			WaitingSince: r.WaitingSince, WaitingReason: r.WaitingReason, LastScreen: r.LastScreen,
 		}))
 	}
 	return out, nil
@@ -233,6 +244,7 @@ func (h *Handlers) getRun(ctx context.Context, id uuid.UUID) (gen.Run, error) {
 		UsageRequests: row.UsageRequests, UsageCostedRequests: row.UsageCostedRequests, UsageInputTokens: row.UsageInputTokens,
 		UsageOutputTokens: row.UsageOutputTokens, UsageCacheReadTokens: row.UsageCacheReadTokens,
 		UsageCacheCreationTokens: row.UsageCacheCreationTokens, UsageCostMicros: row.UsageCostMicros, UsageModels: row.UsageModels,
+		WaitingSince: row.WaitingSince, WaitingReason: row.WaitingReason, LastScreen: row.LastScreen,
 	}), nil
 }
 

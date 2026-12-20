@@ -50,6 +50,10 @@ info:
     `Task.actions` lists the actions valid now. An action in another state is
     answered with `invalid_state`.
 
+    Stopping the run (`stopRun`) is valid while `step_status` is `running` and
+    while it is `waiting_for_input`: the run of an agent that waits for input
+    at start is alive, and a person can answer in its terminal or stop it.
+
     Every task starts by itself. A task a person created never enters a step
     with `skip_for_user_tasks`, whatever leads there: it goes on to the step
     after it, and past the last step it is `done`. Such a step counts no visit
@@ -1140,8 +1144,15 @@ paths:
         A websocket. The upgrade needs the session cookie and an allowed
         `Origin`. The server sends the recording from `offset` and then every
         new chunk as a binary frame. It sends the text frame `{"type":"end"}`
-        when the run ended, then closes. The terminal is read only: the server
-        ignores frames of the client.
+        when the run ended, then closes. The terminal is read only, except
+        while the run waits for input at start (`Run.waiting_since` is set):
+        then the client may send the text frame `{"type":"input","data":"<text>"}`
+        with at most 256 bytes of text, which goes to the agent as keys. At most 10
+        frames per second go through for a run, with a burst of 20, shared by all
+        viewers. The server answers a frame it refused with the text frame
+        `{"type":"input_refused","reason":"not_waiting"}`, `"too_large"` or
+        `"rate_limited"` and changes nothing. Every other frame of the client is
+        ignored. A read token of a run cannot open the terminal.
       parameters:
         - name: offset
           in: query
@@ -1901,8 +1912,10 @@ components:
       description: |
         What an `active` task does on its step. `waiting`: for a slot or for its
         runner. `running`: a run is alive, see `current_run_id`.
-        `waiting_for_person`: see `pending_request`. `checking`: a check runs.
-      enum: [waiting, running, waiting_for_person, checking]
+        `waiting_for_person`: see `pending_request`. `waiting_for_input`: the run
+        is alive and waits for an answer at start, see `waiting_since` of the run:
+        a person answers in its terminal or stops it. `checking`: a check runs.
+      enum: [waiting, running, waiting_for_person, waiting_for_input, checking]
     TaskAction:
       type: string
       enum: [respond, defer, activate, retry, move, rebind, cancel]
@@ -2193,7 +2206,8 @@ components:
       description: |
         `human_step`: read the task for its `pending_request`.
         `needs_attention`: see `task.attention_reason`.
-      enum: [human_step, needs_attention]
+        `run_waiting`: the run of the step waits for input at start, open its terminal.
+      enum: [human_step, needs_attention, run_waiting]
     InboxItem:
       type: object
       required: [task, project_name, reason, waiting_since]
@@ -2267,6 +2281,19 @@ components:
         started_at: { type: string, format: date-time, nullable: true }
         ended_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
+        waiting_since:
+          type: string
+          format: date-time
+          nullable: true
+          description: Set while the run waits for input at start. The terminal then takes input.
+        waiting_reason:
+          type: string
+          nullable: true
+          description: Why the agent counts as waiting. Set together with `waiting_since`.
+        last_screen:
+          type: string
+          nullable: true
+          description: The plain text of the last rows of the terminal when the run last waited for input. Kept after the run goes on or ends.
         usage:
           allOf:
             - { $ref: "#/components/schemas/RunUsage" }

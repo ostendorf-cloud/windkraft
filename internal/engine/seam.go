@@ -90,6 +90,12 @@ type Reports interface {
 	RunnerDisconnected(ctx context.Context, runnerID uuid.UUID)
 	// RunStarted is called for a started frame.
 	RunStarted(ctx context.Context, runID uuid.UUID) error
+	// RunWaiting is called for a waiting frame: the agent of a live run waits
+	// for input at start. It stores the reason and the screen and moves the
+	// task to waiting_for_input. A repeated call only updates the screen.
+	RunWaiting(ctx context.Context, runID uuid.UUID, reason, screen string) error
+	// RunResumed is called for a resumed frame: the agent works again.
+	RunResumed(ctx context.Context, runID uuid.UUID) error
 	// RunFinished is called for a finished frame, after the hub stored all
 	// output up to OutputSize. The engine validates the result and moves the task.
 	RunFinished(ctx context.Context, runID uuid.UUID, finished RunFinished) error

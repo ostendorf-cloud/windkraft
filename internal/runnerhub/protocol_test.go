@@ -732,3 +732,33 @@ func TestShutdownClosesTheConnection(t *testing.T) {
 	}
 	recv(t, e.reports.disconnected, "RunnerDisconnected")
 }
+
+func TestWaitingAndResumedFramesReachTheEngine(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	other, _ := e.addRunner("other", true)
+	foreign := e.seedRun(other, "running")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+
+	// A frame for a run of another runner is dropped, the frame after it is not.
+	c.sendJSON(wire.Waiting{Type: wire.TypeWaiting, RunID: foreign.RunID, Reason: "no", Screen: "no"})
+	c.sendJSON(wire.Waiting{
+		Type: wire.TypeWaiting, RunID: s.RunID,
+		Reason: "a\x00 reason " + strings.Repeat("r", 300), Screen: "Choose the text style\n" + strings.Repeat("ü", wire.MaxWaitingScreen),
+	})
+	got := recv(t, e.reports.waiting, "RunWaiting")
+	if got.RunID != s.RunID || strings.ContainsRune(got.Reason, 0) || len([]rune(got.Reason)) != wire.MaxWaitingReason ||
+		!strings.HasPrefix(got.Screen, "Choose the text style") || len([]rune(got.Screen)) != wire.MaxWaitingScreen {
+		t.Errorf("RunWaiting = %q (%d) %q (%d)", got.Reason[:20], len(got.Reason), got.Screen[:20], len(got.Screen))
+	}
+	c.sendJSON(wire.Resumed{Type: wire.TypeResumed, RunID: s.RunID})
+	if id := recv(t, e.reports.resumed, "RunResumed"); id != s.RunID {
+		t.Errorf("resumed = %v", id)
+	}
+	select {
+	case extra := <-e.reports.waiting:
+		t.Errorf("a frame of a foreign run reached the engine: %+v", extra)
+	default:
+	}
+}

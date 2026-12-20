@@ -93,7 +93,7 @@ func task(state string, step, status string) engine.Task {
 		t.StepStatus = sp(status)
 	}
 	switch status {
-	case "running":
+	case "running", "waiting_for_input":
 		t.CurrentRunID = &theRun
 	case "checking":
 		t.PendingCheckID = &theCheck
@@ -171,6 +171,7 @@ func TestEveryCommandInEveryState(t *testing.T) {
 		"new":             task("new", "", ""),
 		"backlog":         task("backlog", "", ""),
 		"active running":  task("active", "plan", "running"),
+		"active input":    task("active", "plan", "waiting_for_input"),
 		"active waiting":  task("active", "plan", "waiting"),
 		"active person":   task("active", "plan_ok", "waiting_for_person"),
 		"needs_attention": task("needs_attention", "plan", ""),
@@ -183,9 +184,9 @@ func TestEveryCommandInEveryState(t *testing.T) {
 
 	valid := map[engine.CommandKind][]string{
 		engine.CmdStart:    {"new"},
-		engine.CmdDefer:    {"new", "active running", "active waiting", "active person", "needs_attention"},
+		engine.CmdDefer:    {"new", "active running", "active input", "active waiting", "active person", "needs_attention"},
 		engine.CmdActivate: {"backlog"},
-		engine.CmdCancel:   {"new", "backlog", "active running", "active waiting", "active person", "needs_attention"},
+		engine.CmdCancel:   {"new", "backlog", "active running", "active input", "active waiting", "active person", "needs_attention"},
 		engine.CmdRetry:    {"needs_attention"},
 		engine.CmdMove:     {"needs_attention"},
 		engine.CmdRebind:   {"needs_attention"},
@@ -828,4 +829,119 @@ func TestDecideDoesNotChangeItsInput(t *testing.T) {
 	if tk.Visits["review"] != 0 || tk.Visits["implement"] != 1 || *tk.StepKey != "implement" {
 		t.Errorf("input changed: %+v", tk)
 	}
+}
+
+func TestRunWaitingForInput(t *testing.T) {
+	t.Parallel()
+	waiting := func() engine.Task { return task("active", "plan", "waiting_for_input") }
+
+	t.Run("a running task waits and goes to the inbox", func(t *testing.T) {
+		c := cmd(engine.CmdRunWaiting)
+		c.Reason = "the trust dialog is still shown"
+		ch := decide(t, task("active", "plan", "running"), flow(), c)
+		at(t, ch, "plan", "waiting_for_input")
+		if !ch.Effects.Inbox || ch.Task.CurrentRunID == nil || *ch.Task.CurrentRunID != theRun {
+			t.Errorf("effects = %+v, task = %+v", ch.Effects, ch.Task)
+		}
+		if len(ch.Effects.Comments) != 1 || ch.Effects.Comments[0].Code != engine.CodeRunWaiting || ch.Effects.Comments[0].Body != c.Reason {
+			t.Errorf("comments = %+v", ch.Effects.Comments)
+		}
+	})
+	t.Run("a second report changes nothing and sends no second push", func(t *testing.T) {
+		c := cmd(engine.CmdRunWaiting)
+		c.Reason = "again"
+		ch := decide(t, waiting(), flow(), c)
+		if ch.Changed || ch.Effects.Inbox {
+			t.Errorf("changed = %v, effects = %+v", ch.Changed, ch.Effects)
+		}
+	})
+	t.Run("the run works again", func(t *testing.T) {
+		ch := decide(t, waiting(), flow(), cmd(engine.CmdRunResumed))
+		at(t, ch, "plan", "running")
+		if ch.Effects.Inbox || len(ch.Effects.Comments) != 0 {
+			t.Errorf("effects = %+v", ch.Effects)
+		}
+	})
+	t.Run("stale reports change nothing", func(t *testing.T) {
+		other := uuid.New()
+		for name, tk := range map[string]engine.Task{
+			"resumed while running":     task("active", "plan", "running"),
+			"waiting while for a human": task("active", "plan_ok", "waiting_for_person"),
+			"waiting while done":        task("done", "", ""),
+		} {
+			for _, kind := range []engine.CommandKind{engine.CmdRunResumed, engine.CmdRunWaiting} {
+				if name == "resumed while running" && kind == engine.CmdRunWaiting {
+					continue
+				}
+				if ch := decide(t, tk, flow(), cmd(kind)); ch.Changed {
+					t.Errorf("%s: %s changed the task", name, kind)
+				}
+			}
+		}
+		for _, tk := range []engine.Task{task("active", "plan", "running"), waiting()} {
+			for _, kind := range []engine.CommandKind{engine.CmdRunWaiting, engine.CmdRunResumed} {
+				c := cmd(kind)
+				c.RunID = &other
+				if ch := decide(t, tk, flow(), c); ch.Changed {
+					t.Errorf("%s of another run changed a %s task", kind, *tk.StepStatus)
+				}
+			}
+		}
+	})
+	t.Run("a result ends the step as for a running run", func(t *testing.T) {
+		c := cmd(engine.CmdOutcome)
+		c.Outcome = "planned"
+		ch := decide(t, waiting(), flow(), c)
+		if ch.Task.CurrentRunID != nil || (ch.Task.StepStatus != nil && *ch.Task.StepStatus == "waiting_for_input") {
+			t.Errorf("task = %+v", ch.Task)
+		}
+		other := uuid.New()
+		c.RunID = &other
+		if ch := decide(t, waiting(), flow(), c); ch.Changed {
+			t.Error("the result of another run changed the task")
+		}
+	})
+	t.Run("a failure repeats the run, the second one needs attention", func(t *testing.T) {
+		c := cmd(engine.CmdRunFailed)
+		c.Detail = "The run ran into its timeout."
+		first := decide(t, waiting(), flow(), c)
+		at(t, first, "plan", "waiting")
+		second := waiting()
+		second.Failures["plan"] = 1
+		ch := decide(t, second, flow(), c)
+		if ch.Task.State != "needs_attention" || *ch.Task.AttentionReason != "run_failed" {
+			t.Errorf("task = %+v", ch.Task)
+		}
+	})
+	t.Run("a stop needs attention, a lost run too", func(t *testing.T) {
+		ch := decide(t, waiting(), flow(), cmd(engine.CmdRunStopped))
+		if ch.Task.State != "needs_attention" || *ch.Task.AttentionReason != "stopped" || ch.Task.CurrentRunID != nil {
+			t.Errorf("task = %+v", ch.Task)
+		}
+		c := cmd(engine.CmdRunFailed)
+		c.Lost = true
+		ch = decide(t, waiting(), flow(), c)
+		if ch.Task.State != "needs_attention" || *ch.Task.AttentionReason != "runner_lost" {
+			t.Errorf("task = %+v", ch.Task)
+		}
+	})
+	t.Run("defer and cancel stop the run", func(t *testing.T) {
+		for _, kind := range []engine.CommandKind{engine.CmdDefer, engine.CmdCancel} {
+			ch := decide(t, waiting(), flow(), cmd(kind))
+			if ch.Effects.StopRun == nil || *ch.Effects.StopRun != theRun {
+				t.Errorf("%s: effects = %+v", kind, ch.Effects)
+			}
+		}
+	})
+	t.Run("a deferred waiting task starts again", func(t *testing.T) {
+		deferred := decide(t, waiting(), flow(), cmd(engine.CmdDefer)).Task
+		back := decide(t, deferred, flow(), cmd(engine.CmdActivate))
+		at(t, back, "plan", "waiting")
+	})
+	t.Run("actions are those of a running task", func(t *testing.T) {
+		got := engine.Actions(waiting())
+		if len(got) != 2 || got[0] != gen.Defer || got[1] != gen.Cancel {
+			t.Errorf("actions = %v", got)
+		}
+	})
 }

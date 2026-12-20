@@ -280,6 +280,11 @@ func (h *Hub) StopRun(_ context.Context, runnerID, runID uuid.UUID) error {
 	return h.sendJSON(runnerID, wire.Stop{Type: wire.TypeStop, RunID: runID})
 }
 
+// SendInput sends keys of a person to the terminal of a run that waits for input.
+func (h *Hub) SendInput(_ context.Context, runnerID, runID uuid.UUID, data []byte) error {
+	return h.sendJSON(runnerID, wire.Input{Type: wire.TypeInput, RunID: runID, Data: data})
+}
+
 // StartCheck sends a check frame.
 func (h *Hub) StartCheck(_ context.Context, runnerID uuid.UUID, c engine.CheckStart) error {
 	return h.sendJSON(runnerID, checkFrame(c))

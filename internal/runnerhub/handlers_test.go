@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -378,4 +379,159 @@ func dialOK(t *testing.T, url string, header http.Header) *websocket.Conn {
 	}
 	t.Cleanup(func() { _ = ws.CloseNow() })
 	return ws
+}
+
+// inputRig is a run that waits for input, a runner that is connected and a viewer of the terminal.
+type inputRig struct {
+	e      *env
+	run    seeded
+	runner *client
+	url    string
+	header http.Header
+}
+
+func newInputRig(t *testing.T) *inputRig {
+	t.Helper()
+	e := newEnv(t)
+	r := &inputRig{e: e, run: e.seedRun(e.runnerID, "running")}
+	r.runner, _ = e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	r.url = e.wsURL("/v1/runs/" + r.run.RunID.String() + "/terminal")
+	r.header = http.Header{"Cookie": {"__Host-session=" + sessionCookie}, "Origin": {webOrigin}}
+	return r
+}
+
+func (r *inputRig) waiting(on bool) {
+	if on {
+		r.e.exec(`UPDATE runs SET waiting_since = now(), waiting_reason = 'x' WHERE id = $1`, r.run.RunID)
+		return
+	}
+	r.e.exec(`UPDATE runs SET waiting_since = NULL, waiting_reason = NULL WHERE id = $1`, r.run.RunID)
+}
+
+// viewer is a viewer of the terminal that collects the text frames of the server.
+type viewer struct {
+	ws    *websocket.Conn
+	texts chan string
+}
+
+func newViewer(t *testing.T, r *inputRig) *viewer {
+	t.Helper()
+	v := &viewer{ws: dialOK(t, r.url, r.header), texts: make(chan string, 100)}
+	go func() {
+		for {
+			typ, data, err := v.ws.Read(context.Background())
+			if err != nil {
+				return
+			}
+			if typ == websocket.MessageText {
+				v.texts <- string(data)
+			}
+		}
+	}()
+	return v
+}
+
+// write sends an input frame without waiting for an answer.
+func (v *viewer) write(t *testing.T, data string) {
+	t.Helper()
+	frame, _ := json.Marshal(map[string]string{"type": "input", "data": data})
+	if err := v.ws.Write(t.Context(), websocket.MessageText, frame); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+}
+
+// answer returns the text frame the server sent within a moment, or "".
+func (v *viewer) answer() string {
+	select {
+	case s := <-v.texts:
+		return s
+	case <-time.After(300 * time.Millisecond):
+		return ""
+	}
+}
+
+// send writes an input frame and returns the answer of the server.
+func (v *viewer) send(t *testing.T, data string) string {
+	t.Helper()
+	v.write(t, data)
+	return v.answer()
+}
+
+func TestTerminalInputGoesToARunThatWaits(t *testing.T) {
+	r := newInputRig(t)
+	r.waiting(true)
+	v := newViewer(t, r)
+	if got := v.send(t, "\x1b[B"); got != "" {
+		t.Fatalf("answer = %s", got)
+	}
+	in := expect[*wire.Input](r.runner)
+	if in.RunID != r.run.RunID || string(in.Data) != "\x1b[B" {
+		t.Errorf("input = %+v", in)
+	}
+	if strings.Contains(r.e.logs.String(), "[B") {
+		t.Error("the typed text is in the log")
+	}
+}
+
+func TestTerminalInputIsRefused(t *testing.T) {
+	r := newInputRig(t)
+	v := newViewer(t, r)
+
+	// The run works: nothing goes to the runner.
+	if got := v.send(t, "x"); got != `{"type":"input_refused","reason":"not_waiting"}` {
+		t.Errorf("not waiting: %s", got)
+	}
+	r.waiting(true)
+	if got := v.send(t, strings.Repeat("x", wire.MaxInput+1)); got != `{"type":"input_refused","reason":"too_large"}` {
+		t.Errorf("too large: %s", got)
+	}
+	// Frames that are no input are ignored.
+	_ = v.ws.Write(t.Context(), websocket.MessageText, []byte("ls\n"))
+	_ = v.ws.Write(t.Context(), websocket.MessageText, []byte(`{"type":"resize","data":"x"}`))
+	if got := v.send(t, "ok"); got != "" {
+		t.Errorf("accepted: %s", got)
+	}
+	// Only the last frame reached the runner.
+	if in := expect[*wire.Input](r.runner); string(in.Data) != "ok" {
+		t.Errorf("input = %q", in.Data)
+	}
+	r.waiting(false)
+	if got := v.send(t, "late"); got != `{"type":"input_refused","reason":"not_waiting"}` {
+		t.Errorf("after the run went on: %s", got)
+	}
+}
+
+func TestTerminalInputIsRateLimitedForAllViewers(t *testing.T) {
+	r := newInputRig(t)
+	r.waiting(true)
+	a, b := newViewer(t, r), newViewer(t, r)
+	for i := range 40 {
+		v := a
+		if i%2 == 1 {
+			v = b
+		}
+		v.write(t, "k")
+	}
+	var limited int
+	for _, v := range []*viewer{a, b} {
+		for {
+			got := v.answer()
+			if got == "" {
+				break
+			}
+			if got != `{"type":"input_refused","reason":"rate_limited"}` {
+				t.Fatalf("answer = %s", got)
+			}
+			limited++
+		}
+	}
+	accepted := 40 - limited
+	// The burst of 20 plus what the bucket refilled while the test ran.
+	if accepted < 20 || accepted > 24 {
+		t.Fatalf("accepted %d, limited %d", accepted, limited)
+	}
+	for range accepted {
+		expect[*wire.Input](r.runner)
+	}
 }

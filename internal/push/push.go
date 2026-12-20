@@ -244,8 +244,11 @@ func (s *Service) sendItem(ctx context.Context, taskID uuid.UUID) {
 		return
 	}
 	reason := gen.InboxReasonHumanStep
-	if task.State == engine.StateNeedsAttention {
+	switch {
+	case task.State == engine.StateNeedsAttention:
 		reason = gen.InboxReasonNeedsAttention
+	case task.StepStatus != nil && *task.StepStatus == engine.StatusWaitingForInput:
+		reason = gen.InboxReasonRunWaiting
 	}
 	subs, err := q.ListPushSubscriptions(ctx)
 	if err != nil {

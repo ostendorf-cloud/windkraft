@@ -163,6 +163,26 @@ func (q *Queries) GetRunState(ctx context.Context, id uuid.UUID) (GetRunStateRow
 	return i, err
 }
 
+const getRunWaiting = `-- name: GetRunWaiting :one
+SELECT r.waiting_since IS NOT NULL AND r.state IN ('starting', 'running') AS waiting, s.runner_id
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE r.id = $1
+`
+
+type GetRunWaitingRow struct {
+	Waiting  *bool
+	RunnerID uuid.UUID
+}
+
+// Whether a run waits for input now, and where.
+func (q *Queries) GetRunWaiting(ctx context.Context, id uuid.UUID) (GetRunWaitingRow, error) {
+	row := q.db.QueryRow(ctx, getRunWaiting, id)
+	var i GetRunWaitingRow
+	err := row.Scan(&i.Waiting, &i.RunnerID)
+	return i, err
+}
+
 const listExpiredRecordings = `-- name: ListExpiredRecordings :many
 SELECT rr.run_id, rr.file_name
 FROM run_recordings rr
@@ -218,6 +238,52 @@ type MarkRunFinishedReceivedParams struct {
 func (q *Queries) MarkRunFinishedReceived(ctx context.Context, arg MarkRunFinishedReceivedParams) error {
 	_, err := q.db.Exec(ctx, markRunFinishedReceived, arg.Now, arg.ID)
 	return err
+}
+
+const markRunResumed = `-- name: MarkRunResumed :exec
+UPDATE runs
+SET waiting_since = NULL, waiting_reason = NULL, updated_at = $1::timestamptz
+WHERE id = $2 AND waiting_since IS NOT NULL
+`
+
+type MarkRunResumedParams struct {
+	Now time.Time
+	ID  uuid.UUID
+}
+
+// The run works again. The last screen stays.
+func (q *Queries) MarkRunResumed(ctx context.Context, arg MarkRunResumedParams) error {
+	_, err := q.db.Exec(ctx, markRunResumed, arg.Now, arg.ID)
+	return err
+}
+
+const markRunWaiting = `-- name: MarkRunWaiting :one
+UPDATE runs
+SET waiting_since = COALESCE(waiting_since, $1::timestamptz), waiting_reason = $2,
+    last_screen = $3, updated_at = $1::timestamptz
+WHERE id = $4 AND state IN ('starting', 'running')
+RETURNING waiting_since
+`
+
+type MarkRunWaitingParams struct {
+	Now    time.Time
+	Reason *string
+	Screen *string
+	ID     uuid.UUID
+}
+
+// A run waits for input at start. Only a live run can wait. The screen is
+// overwritten on each call, and waiting_since keeps the time of the first call.
+func (q *Queries) MarkRunWaiting(ctx context.Context, arg MarkRunWaitingParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, markRunWaiting,
+		arg.Now,
+		arg.Reason,
+		arg.Screen,
+		arg.ID,
+	)
+	var waiting_since *time.Time
+	err := row.Scan(&waiting_since)
+	return waiting_since, err
 }
 
 const setRunReadToken = `-- name: SetRunReadToken :exec

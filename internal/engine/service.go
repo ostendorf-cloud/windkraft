@@ -459,7 +459,7 @@ func (t *Tx) hubEffects(ctx context.Context, task Task, fx Effects) error {
 // inInbox reports whether a task shows in the inbox.
 func inInbox(t Task) bool {
 	return t.State == StateNeedsAttention ||
-		(t.State == StateActive && t.StepStatus != nil && *t.StepStatus == StatusWaitingForPerson)
+		(t.State == StateActive && t.StepStatus != nil && (*t.StepStatus == StatusWaitingForPerson || *t.StepStatus == StatusWaitingForInput))
 }
 
 func (t *Tx) publishChange(before Task, c Change) {

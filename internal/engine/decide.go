@@ -28,6 +28,7 @@ const (
 	StatusWaiting          = "waiting"
 	StatusRunning          = "running"
 	StatusWaitingForPerson = "waiting_for_person"
+	StatusWaitingForInput  = "waiting_for_input"
 	StatusChecking         = "checking"
 )
 
@@ -127,6 +128,8 @@ const (
 	CmdRunNotStarted   CommandKind = "run_not_started"  // the runner could not be reached: wait again
 	CmdRunFailed       CommandKind = "run_failed"       // a run failed
 	CmdRunStopped      CommandKind = "run_stopped"      // a person stopped a run
+	CmdRunWaiting      CommandKind = "run_waiting"      // the agent of a run waits for input at start
+	CmdRunResumed      CommandKind = "run_resumed"      // the agent of a waiting run works again
 	CmdOpenCheck       CommandKind = "open_check"       // the scheduler opens the check of a step
 	CmdAttention       CommandKind = "attention"        // needs attention for a given reason
 	CmdWorkflowChanged CommandKind = "workflow_changed" // the steps of the workflow changed
@@ -160,7 +163,8 @@ type Command struct {
 	Questions      []gen.Question
 	PullRequestURL *string
 
-	// Reason and Detail: why a task needs attention, or why a run failed.
+	// Reason and Detail: why a task needs attention, or why a run failed. For
+	// run_waiting, Reason is why the agent waits for input.
 	Reason string
 	Detail string
 	// UsageLimit marks a failed run that stopped at a usage limit. It does not
@@ -264,6 +268,7 @@ const (
 	CodeAttentionPrefix = "needs_attention."
 	CodeRunRepeated     = "run_repeated"
 	CodeUsageLimit      = "usage_limit"
+	CodeRunWaiting      = "run_waiting"
 	CodeStepChanged     = "step_changed"
 	CodeWorkIgnored     = "work_ignored"
 	CodeTaskCreated     = "task_created"
@@ -324,6 +329,10 @@ func (d *decision) run() error {
 		return d.runFailed()
 	case CmdRunStopped:
 		return d.runStopped()
+	case CmdRunWaiting:
+		return d.runWaiting()
+	case CmdRunResumed:
+		return d.runResumed()
 	case CmdOpenCheck:
 		return d.openCheckCommand()
 	case CmdAttention:
@@ -726,7 +735,7 @@ func compatible(status string, t gen.StepType) bool {
 	switch status {
 	case StatusWaiting:
 		return t == gen.StepTypeAgent || t == gen.StepTypeQueue
-	case StatusRunning:
+	case StatusRunning, StatusWaitingForInput:
 		return t == gen.StepTypeAgent
 	case StatusWaitingForPerson:
 		return t == gen.StepTypeHuman
@@ -947,7 +956,7 @@ func (d *decision) outcome() error {
 	}
 	switch s.Type {
 	case gen.StepTypeAgent:
-		if status != StatusRunning || !sameID(d.t.CurrentRunID, d.c.RunID) {
+		if (status != StatusRunning && status != StatusWaitingForInput) || !sameID(d.t.CurrentRunID, d.c.RunID) {
 			return nil
 		}
 		// The run that produced the outcome has ended.
@@ -1036,9 +1045,32 @@ func (d *decision) runStarting() error {
 }
 
 // currentRun reports whether the command names the run the task waits for.
-// Anything else is a stale report.
+// Anything else is a stale report. A run that waits for input at start is
+// alive: it counts as the current run too.
 func (d *decision) currentRun() bool {
-	return d.t.State == StateActive && d.t.StepStatus != nil && *d.t.StepStatus == StatusRunning && sameID(d.t.CurrentRunID, d.c.RunID)
+	return d.t.State == StateActive && d.t.StepStatus != nil &&
+		(*d.t.StepStatus == StatusRunning || *d.t.StepStatus == StatusWaitingForInput) && sameID(d.t.CurrentRunID, d.c.RunID)
+}
+
+// runWaiting moves a task whose run waits for input at start to the inbox. A
+// second report for the same run changes nothing, so no second push goes out.
+func (d *decision) runWaiting() error {
+	if !d.currentRun() || *d.t.StepStatus != StatusRunning {
+		return nil
+	}
+	d.t.StepStatus = str(StatusWaitingForInput)
+	d.fx.Inbox = true
+	d.system(CodeRunWaiting, d.c.Reason)
+	return nil
+}
+
+// runResumed puts a task back to running when the agent of its waiting run works again.
+func (d *decision) runResumed() error {
+	if !d.currentRun() || *d.t.StepStatus != StatusWaitingForInput {
+		return nil
+	}
+	d.t.StepStatus = str(StatusRunning)
+	return nil
 }
 
 // runNotStarted puts a task back to waiting when its run could not be sent. It
