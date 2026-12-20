@@ -189,3 +189,38 @@ func TestBriefListsTheRepositoriesToRead(t *testing.T) {
 		}
 	}
 }
+
+func TestBriefOfATaskThatAsksOnlyTheOwnersDecisions(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.AskLevel = "owner_decisions"
+	in.Comments = append(in.Comments, brief.Comment{
+		Kind: "response", User: "octocat", StepName: "Answers", Outcome: "answered", At: at.Add(4 * time.Hour),
+		Body: "**Pagination**\nWhich pagination?\n\nAnswer: The person left this decision to you.\nRecommendation: Cursor",
+	})
+	got, err := brief.Build(in)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	golden(t, "owner_decisions.golden", got)
+	for _, want := range []string{"# How much you ask", "ask only what is a decision of the owner", `under the heading "Assumptions"`, "The person left this decision to you."} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the brief lacks %q", want)
+		}
+	}
+}
+
+func TestBriefWithoutALevelOrAtEverythingHasNoAskBlock(t *testing.T) {
+	t.Parallel()
+	for _, level := range []string{"", "everything"} {
+		in := input()
+		in.AskLevel = level
+		got, err := brief.Build(in)
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		if strings.Contains(got, "How much you ask") {
+			t.Errorf("level %q shows the block", level)
+		}
+	}
+}

@@ -1204,6 +1204,18 @@ export interface components {
          */
         Priority: "urgent" | "high" | "normal" | "low";
         /**
+         * @description How much the agent of a task asks the person.
+         *
+         *     - `everything`: the agent asks every point that is unclear.
+         *     - `owner_decisions`: the agent asks only what is a decision of the
+         *       owner: scope, cost, a public interface or something that cannot be
+         *       undone. It looks for every other answer in the repository and the
+         *       earlier comments, and decides the rest itself.
+         * @example everything
+         * @enum {string}
+         */
+        AskLevel: "everything" | "owner_decisions";
+        /**
          * @description Stable identity of a step inside its workflow. `next`, `done`, `canceled` and `backlog` are reserved.
          * @example review
          */
@@ -1226,6 +1238,8 @@ export interface components {
             /** @description The runners that may work on this project. Empty means every runner. */
             runner_ids: string[];
             archived: boolean;
+            /** @description The level a new task of the project starts with. Changing it does not change existing tasks. */
+            default_ask_level: components["schemas"]["AskLevel"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -1239,6 +1253,8 @@ export interface components {
             /** Format: uuid */
             workflow_id: string;
             runner_ids?: string[];
+            /** @description Defaults to `everything`. */
+            default_ask_level?: components["schemas"]["AskLevel"];
         };
         ProjectUpdate: {
             name?: string;
@@ -1248,6 +1264,7 @@ export interface components {
             workflow_id?: string;
             runner_ids?: string[];
             archived?: boolean;
+            default_ask_level?: components["schemas"]["AskLevel"];
         };
         ProjectList: {
             items: components["schemas"]["Project"][];
@@ -1649,6 +1666,12 @@ export interface components {
              *     an option of the question, none twice.
              */
             selected?: string[];
+            /**
+             * @description The person leaves this decision to the agent. Valid for every kind
+             *     of question. When it is `true`, `answer` and `selected` must be
+             *     absent or empty.
+             */
+            decide_yourself?: boolean;
         };
         HumanResponse: {
             /** Format: uuid */
@@ -1658,6 +1681,11 @@ export interface components {
             /** @description Required for `reject`. */
             comment?: string;
             answers?: components["schemas"]["Answer"][];
+            /**
+             * @description Answers each question of the request that has no entry in `answers`
+             *     with "decide yourself".
+             */
+            decide_all_open?: boolean;
         };
         /** @description The short form of a task, for lists, the inbox and the board. */
         TaskSummary: {
@@ -1697,6 +1725,7 @@ export interface components {
         Task: components["schemas"]["TaskSummary"] & {
             /** @description Markdown. A plan step replaces it with the plan. */
             description: string;
+            ask_level: components["schemas"]["AskLevel"];
             /** @description Where the task enters the workflow. `null` is the first step. */
             entry_step_key?: (string & components["schemas"]["StepKey"]) | null;
             /** Format: date-time */
@@ -1722,6 +1751,8 @@ export interface components {
             /** @default  */
             description: string;
             priority?: components["schemas"]["Priority"];
+            /** @description Absent takes the `default_ask_level` of the project. */
+            ask_level?: components["schemas"]["AskLevel"];
             /** @description Must name a queue step. `null` is the first step. Only for a task of a person, every other task enters at the first step. */
             entry_step_key?: (string & components["schemas"]["StepKey"]) | null;
             /**
@@ -1734,6 +1765,7 @@ export interface components {
             title?: string;
             description?: string;
             priority?: components["schemas"]["Priority"];
+            ask_level?: components["schemas"]["AskLevel"];
         };
         TaskMove: {
             step_key: components["schemas"]["StepKey"];

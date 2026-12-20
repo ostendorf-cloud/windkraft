@@ -124,6 +124,10 @@
       "normal": "Normal",
       "low": "Niedrig"
     },
+    "askLevel": {
+      "everything": "Alles Unklare fragen",
+      "owner_decisions": "Nur Entscheidungen des Eigentümers fragen"
+    },
     "attention": {
       "run_failed": "Ein Lauf ist zweimal fehlgeschlagen.",
       "visit_limit": "Die Aufgabe hat einen Schritt zu oft durchlaufen.",
@@ -175,6 +179,7 @@
       "state": "Status",
       "step": "Schritt",
       "priority": "Priorität",
+      "askLevel": "Fragt",
       "updated": "Geändert",
       "pullRequest": "Pull Request",
       "description": "Beschreibung"
@@ -194,6 +199,8 @@
       "previewEmpty": "Noch kein Text für die Vorschau.",
       "markdownHint": "Markdown wird unterstützt.",
       "priority": "Priorität",
+      "askLevel": "Wie viel der Agent fragt",
+      "askLevelHint": "Mit der zweiten Stufe fragt der Agent nur, was du entscheiden musst. Den Rest entscheidet er selbst und nennt jede Entscheidung als Annahme in seinem Kommentar und im Plan.",
       "backlog": "Im Backlog beginnen",
       "backlogHint": "Die Aufgabe wird gespeichert, aber nichts startet, bis du sie aktivierst."
     },
@@ -486,6 +493,9 @@
     "title": "Wartet auf deine Antwort",
     "conflict": "Die Aufgabe hat sich in der Zwischenzeit geändert. Sie wird neu geladen und zeigt die aktuelle Anfrage.",
     "useAll": "Alle Empfehlungen übernehmen",
+    "decideYourself": "Entscheide selbst",
+    "decideYourselfHint": "Der Agent entscheidet diese Frage und nennt sie als Annahme.",
+    "decideAll": "Alle offenen Fragen selbst entscheiden",
     "recommended": "Empfohlene Antwort",
     "useThis": "Diese Antwort übernehmen",
     "recommendedBadge": "Empfohlen",
@@ -525,7 +535,9 @@
       "workflow": "Workflow",
       "runners": "Runner, die an diesem Projekt arbeiten dürfen",
       "runnersHint": "Nur die Runner, die du wählst, arbeiten an Aufgaben dieses Projekts. Wählst du keinen, darf jeder Runner.",
-      "everyRunner": "Jeder Runner"
+      "everyRunner": "Jeder Runner",
+      "askLevel": "Wie viel der Agent in neuen Aufgaben fragt",
+      "askLevelHint": "Die Stufe, mit der eine neue Aufgabe dieses Projekts beginnt. Bestehende Aufgaben behalten ihre Stufe."
     },
     "runnerCount": "{count} Runner | {count} Runner",
     "archive": {

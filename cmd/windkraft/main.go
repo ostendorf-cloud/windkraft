@@ -173,8 +173,8 @@ func (a *app) projectsList(ctx context.Context, archived bool) error {
 
 func (a *app) tasksCreate() *cobra.Command {
 	var (
-		project, title, description, descriptionFile, priority string
-		backlog                                                bool
+		project, title, description, descriptionFile, priority, askLevel string
+		backlog                                                          bool
 	)
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -202,6 +202,14 @@ func (a *app) tasksCreate() *cobra.Command {
 				}
 				prio = &p
 			}
+			var level *gen.AskLevel
+			if askLevel != "" {
+				l, err := parseAskLevel(askLevel)
+				if err != nil {
+					return err
+				}
+				level = &l
+			}
 			text, err := a.descriptionText(description, descriptionFile)
 			if err != nil {
 				return err
@@ -214,7 +222,7 @@ func (a *app) tasksCreate() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in := gen.TaskCreate{ProjectId: p.Id, Title: strings.TrimSpace(title), Priority: prio}
+			in := gen.TaskCreate{ProjectId: p.Id, Title: strings.TrimSpace(title), Priority: prio, AskLevel: level}
 			if text != "" {
 				in.Description = &text
 			}
@@ -240,6 +248,7 @@ func (a *app) tasksCreate() *cobra.Command {
 	f.StringVar(&description, "description", "", "description in Markdown")
 	f.StringVar(&descriptionFile, "description-file", "", "file with the description, or - for the standard input")
 	f.StringVar(&priority, "priority", "", "urgent, high, normal or low (the server's default is normal)")
+	f.StringVar(&askLevel, "ask-level", "", "everything or owner_decisions: how much the agent asks (the server uses the default of the project)")
 	f.BoolVar(&backlog, "backlog", false, "park the task in the backlog instead of starting it")
 	return cmd
 }
@@ -266,6 +275,15 @@ func parsePriority(v string) (gen.Priority, error) {
 		return p, nil
 	default:
 		return "", usagef("--priority is %q: use urgent, high, normal or low", v)
+	}
+}
+
+func parseAskLevel(v string) (gen.AskLevel, error) {
+	switch l := gen.AskLevel(strings.ToLower(strings.TrimSpace(v))); l {
+	case gen.Everything, gen.OwnerDecisions:
+		return l, nil
+	default:
+		return "", usagef("--ask-level is %q: use everything or owner_decisions", v)
 	}
 }
 
@@ -435,6 +453,7 @@ func (a *app) printTask(t gen.Task) {
 		row("step:", step)
 	}
 	row("priority:", string(t.Priority))
+	row("ask level:", string(t.AskLevel))
 	row("created by:", string(t.CreatedBy))
 	row("created:", t.CreatedAt.UTC().Format(time.RFC3339))
 	row("updated:", t.UpdatedAt.UTC().Format(time.RFC3339))

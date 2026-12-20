@@ -112,10 +112,16 @@ func (h *Handlers) CreateTask(ctx context.Context, req gen.CreateTaskRequestObje
 		if body.Description != nil {
 			description = *body.Description
 		}
+		// Without a level the query takes the default of the project.
+		var askLevel *string
+		if body.AskLevel != nil {
+			l := string(*body.AskLevel)
+			askLevel = &l
+		}
 		row, err := q.InsertTask(ctx, sqlcgen.InsertTaskParams{
 			ProjectID: body.ProjectId, Title: body.Title, Description: description, Priority: priority,
 			State: engine.InitialState(engine.CreatorUser, requested, nil), EntryStepKey: body.EntryStepKey,
-			CreatedBy: engine.CreatorUser, CreatedByUserID: userID(ctx),
+			CreatedBy: engine.CreatorUser, CreatedByUserID: userID(ctx), AskLevel: askLevel,
 		})
 		if err != nil {
 			return fmt.Errorf("insert task: %w", err)
@@ -177,7 +183,7 @@ func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObje
 		if row.State == engine.StateDone || row.State == engine.StateCanceled {
 			return problem.InvalidState("A finished task cannot change")
 		}
-		p := sqlcgen.UpdateTaskFieldsParams{ID: row.ID, Title: row.Title, Description: row.Description, Priority: row.Priority}
+		p := sqlcgen.UpdateTaskFieldsParams{ID: row.ID, Title: row.Title, Description: row.Description, Priority: row.Priority, AskLevel: row.AskLevel}
 		if b := req.Body; b != nil {
 			if b.Title != nil {
 				p.Title = *b.Title
@@ -187,6 +193,9 @@ func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObje
 			}
 			if b.Priority != nil {
 				p.Priority = string(*b.Priority)
+			}
+			if b.AskLevel != nil {
+				p.AskLevel = string(*b.AskLevel)
 			}
 		}
 		if err := q.UpdateTaskFields(ctx, p); err != nil {
@@ -358,7 +367,7 @@ func (h *Handlers) RespondToTask(ctx context.Context, req gen.RespondToTaskReque
 		// A wrong state or request ID is answered by the transition. The checks
 		// below need the matching request.
 		if row.State == engine.StateActive && snap.OpenRequestID != nil && *snap.OpenRequestID == resp.RequestId {
-			if err := validateResponse(ctx, tx.Queries(), resp.RequestId, r); err != nil {
+			if err := validateResponse(ctx, tx.Queries(), resp.RequestId, r, resp.DecideAllOpen != nil && *resp.DecideAllOpen); err != nil {
 				return engine.Command{}, err
 			}
 		}
@@ -371,7 +380,7 @@ func (h *Handlers) RespondToTask(ctx context.Context, req gen.RespondToTaskReque
 }
 
 // validateResponse checks the outcome, the comment of a reject and the answers.
-func validateResponse(ctx context.Context, q *sqlcgen.Queries, requestID uuid.UUID, r *engine.Response) error {
+func validateResponse(ctx context.Context, q *sqlcgen.Queries, requestID uuid.UUID, r *engine.Response, decideAll bool) error {
 	open, err := q.GetOpenRequestByID(ctx, requestID)
 	if err != nil {
 		return fmt.Errorf("load request: %w", err)
@@ -391,6 +400,20 @@ func validateResponse(ctx context.Context, q *sqlcgen.Queries, requestID uuid.UU
 		known := map[string]sqlcgen.ListRequestQuestionsRow{}
 		for _, qu := range questions {
 			known[qu.QuestionID] = qu
+		}
+		if decideAll {
+			// Each question without an answer is left to the agent. This comes
+			// before the check that every question has an answer.
+			given := map[string]bool{}
+			for _, a := range r.Answers {
+				given[a.QuestionId] = true
+			}
+			yes := true
+			for _, qu := range questions {
+				if !given[qu.QuestionID] {
+					r.Answers = append(r.Answers, gen.Answer{QuestionId: qu.QuestionID, DecideYourself: &yes})
+				}
+			}
 		}
 		answered := map[string]bool{}
 		for i, a := range r.Answers {
@@ -434,6 +457,18 @@ func validateAnswer(i int, qu sqlcgen.ListRequestQuestionsRow, a gen.Answer) ([]
 	}
 	answerField := fmt.Sprintf("answers[%d].answer", i)
 	selectedField := fmt.Sprintf("answers[%d].selected", i)
+	if a.DecideYourself != nil && *a.DecideYourself {
+		// The person leaves the decision to the agent: nothing else may come
+		// with it, whatever the kind of the question is.
+		var fields []gen.FieldError
+		if answer != "" {
+			fields = append(fields, problem.Field(answerField, gen.InvalidFormat))
+		}
+		if len(selected) > 0 {
+			fields = append(fields, problem.Field(selectedField, gen.InvalidFormat))
+		}
+		return fields, nil
+	}
 	if qu.Kind == string(gen.Text) {
 		switch {
 		case answer == "":
