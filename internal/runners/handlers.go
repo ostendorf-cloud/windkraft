@@ -19,7 +19,9 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
 // Handlers implements the runner operations of the contract.
@@ -27,6 +29,8 @@ type Handlers struct {
 	pool *pgxpool.Pool
 	bus  events.Bus
 	hub  Hub
+	// usage keeps the samples of the hosts of the runners.
+	usage *usagestore.Store
 	// newToken makes a token and its hash.
 	newToken func() (string, []byte, error)
 }
@@ -36,6 +40,8 @@ type Handlers struct {
 type Hub interface {
 	Connected() []engine.ConnectedRunner
 	Drop(runnerID uuid.UUID)
+	// RunnerMetrics is the latest sample of a connected runner.
+	RunnerMetrics(runnerID uuid.UUID) (runnerhub.RunnerMetrics, bool)
 }
 
 // SetHub sets the runner hub. Call it before the handlers serve.
@@ -52,15 +58,32 @@ func (h *Handlers) connected() map[uuid.UUID]bool {
 	return out
 }
 
+// metrics is the latest sample of a runner, or nil. Only a connected runner has one.
+func (h *Handlers) metrics(id uuid.UUID) *gen.RunnerMetrics {
+	if h.hub == nil {
+		return nil
+	}
+	m, ok := h.hub.RunnerMetrics(id)
+	if !ok {
+		return nil
+	}
+	s := m.Sample
+	return &gen.RunnerMetrics{
+		SampledAt: m.At, CpuPercent: s.CPUPercent,
+		MemoryUsedBytes: s.MemoryUsedBytes, MemoryTotalBytes: s.MemoryTotalBytes,
+		DiskUsedBytes: s.DiskUsedBytes, DiskTotalBytes: s.DiskTotalBytes, UptimeSeconds: s.UptimeSeconds,
+	}
+}
+
 // NewHandlers returns the handlers on a pool.
 func NewHandlers(pool *pgxpool.Pool, bus events.Bus) *Handlers {
 	if bus == nil {
 		bus = events.Discard{}
 	}
-	return &Handlers{pool: pool, bus: bus, newToken: token.Generate}
+	return &Handlers{pool: pool, bus: bus, usage: usagestore.New(pool), newToken: token.Generate}
 }
 
-func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connected bool) gen.Runner {
+func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connected bool, metrics *gen.RunnerMetrics) gen.Runner {
 	types := make([]gen.AgentType, 0, len(r.AgentTypes))
 	for _, t := range r.AgentTypes {
 		types = append(types, gen.AgentType(t))
@@ -76,7 +99,7 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 	return gen.Runner{
 		Id: r.ID, Name: r.Name, Account: r.Account, Enabled: r.Enabled, ReadAccess: r.ReadAccess,
 		Connected: connected, LastSeenAt: r.LastSeenAt, Version: r.Version,
-		AgentTypes: &types, Capacity: capacity, Problems: problems,
+		AgentTypes: &types, Capacity: capacity, Problems: problems, Metrics: metrics,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 }
@@ -162,7 +185,7 @@ func (h *Handlers) read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (
 	if err != nil {
 		return gen.Runner{}, err
 	}
-	return toAPI(row, caps[id], h.connected()[id]), nil
+	return toAPI(row, caps[id], h.connected()[id], h.metrics(id)), nil
 }
 
 // ListRunners returns a page of runners ordered by name.
@@ -190,7 +213,11 @@ func (h *Handlers) ListRunners(ctx context.Context, req gen.ListRunnersRequestOb
 	items := make([]gen.Runner, 0, len(rows))
 	live := h.connected()
 	for _, r := range rows {
-		items = append(items, toAPI(r, caps[r.ID], live[r.ID]))
+		var m *gen.RunnerMetrics
+		if live[r.ID] {
+			m = h.metrics(r.ID)
+		}
+		items = append(items, toAPI(r, caps[r.ID], live[r.ID], m))
 	}
 	return gen.ListRunners200JSONResponse{Items: items, NextCursor: next}, nil
 }

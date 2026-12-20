@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Package usagestore keeps the usage of runs in the database: the requests and
-// the sums at the run.
+// the sums at the run. It also keeps the samples of the host of a runner.
 package usagestore
 
 import (
@@ -22,10 +22,10 @@ import (
 // ErrInvalid says a report is outside its limits.
 var ErrInvalid = errors.New("the usage report is not valid")
 
-// expirePage is how many requests one delete removes.
+// expirePage is how many requests or samples one delete removes.
 const expirePage = 1000
 
-// Store keeps the requests of runs.
+// Store keeps the requests of runs and the samples of runners.
 type Store struct {
 	pool *pgxpool.Pool
 	q    *sqlcgen.Queries
@@ -99,8 +99,9 @@ func (s *Store) RecordRun(ctx context.Context, runID uuid.UUID, r usage.Report) 
 	})
 }
 
-// Expire deletes the requests that happened before a time, and returns how
-// many it deleted. The sums at the runs stay.
+// Expire deletes the requests and the samples of runners that happened before
+// a time, and returns how many rows it deleted in all. The sums at the runs
+// stay.
 func (s *Store) Expire(ctx context.Context, before time.Time) (int64, error) {
 	var total int64
 	for {
@@ -110,9 +111,11 @@ func (s *Store) Expire(ctx context.Context, before time.Time) (int64, error) {
 		}
 		total += n
 		if n < expirePage {
-			return total, nil
+			break
 		}
 	}
+	n, err := s.expireSamples(ctx, before)
+	return total + n, err
 }
 
 // Totals returns the sums of the stored requests of a run. A run without

@@ -94,6 +94,15 @@ const runner = {
   last_seen_at: '2026-12-17T09:00:00Z',
   capacity: [],
   problems: [],
+  metrics: {
+    sampled_at: '2026-12-17T09:00:00Z',
+    cpu_percent: 12.4,
+    memory_used_bytes: 3.1 * 1024 ** 3,
+    memory_total_bytes: 16 * 1024 ** 3,
+    disk_used_bytes: 40 * 1024 ** 3,
+    disk_total_bytes: 200 * 1024 ** 3,
+    uptime_seconds: 3 * 86400 + 600,
+  },
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
 } satisfies Schemas['Runner']
