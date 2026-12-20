@@ -167,7 +167,7 @@ test.describe('settings', () => {
     await createProject(page, name)
     await page.goto('/en-US/settings')
     await page.getByLabel('Ideas about windkraft itself').selectOption({ label: name })
-    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
     await page.reload()
     await expect(page.getByLabel('Ideas about windkraft itself').locator('option:checked')).toHaveText(name)

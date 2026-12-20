@@ -14,7 +14,8 @@
     "runners": "Runner",
     "settings": "Einstellungen",
     "inboxCount": "{count} Eintrag wartet auf dich | {count} Einträge warten auf dich",
-    "sidebar": "Seitenleiste"
+    "sidebar": "Seitenleiste",
+    "usage": "Verbrauch"
   },
   "preferences": {
     "language": "Sprache",
@@ -406,7 +407,10 @@
       "slotsOf": "{running} von {slots} laufen",
       "limitsTitle": "Pausen nach einem Nutzungslimit",
       "noLimits": "Im Moment ist kein Konto pausiert.",
-      "limitUntil": "{type} auf {account} ist bis {time} pausiert"
+      "limitUntil": "{type} auf {account} ist bis {time} pausiert",
+      "budgetsTitle": "Durch ein Budget gestoppt",
+      "noBudgetStops": "Kein Konto hat sein Budget aufgebraucht.",
+      "budgetUntil": "{account} hat {spent} von {budget} ausgegeben und startet bis {time} keinen neuen Lauf"
     },
     "tab": {
       "general": "Allgemein",
@@ -472,6 +476,23 @@
         "30": "In 30 Tagen",
         "90": "In 90 Tagen",
         "365": "In 365 Tagen"
+      }
+    },
+    "budgets": {
+      "title": "Budgets",
+      "text": "Lege für ein Konto, das pro Token zahlt, ein Monatsbudget fest. Erreichen die geschätzten Kosten seiner Läufe im laufenden UTC-Monat das Budget, startet auf seinen Runnern bis zum nächsten Monat kein neuer Lauf. Laufende Läufe werden beendet. Ein Konto mit Abo braucht kein Budget.",
+      "none": "Kein Konto hat ein Budget.",
+      "account": "Konto",
+      "monthly": "Monatsbudget (USD)",
+      "add": "Budget hinzufügen",
+      "save": "Budgets speichern",
+      "done": "Budgets gespeichert",
+      "remove": "Budget von {account} entfernen",
+      "spent": "Diesen Monat ausgegeben: {spent} von {budget}",
+      "problem": {
+        "account": "Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche, höchstens 60.",
+        "duplicate": "Dieses Konto steht zweimal in der Liste.",
+        "monthly": "Gib einen Betrag über null ein."
       }
     }
   },
@@ -839,6 +860,39 @@
       "human_step": "Aufgabe {number} wartet auf deine Antwort",
       "needs_attention": "Aufgabe {number} braucht Aufmerksamkeit",
       "fallback": "Aufgabe {number} braucht dich"
+    }
+  },
+  "usage": {
+    "text": "Die Tokens und die geschätzten Kosten der Läufe, die an jedem Tag (UTC) endeten. Teile jeden Tag nach Projekt, Konto oder Modell.",
+    "from": "Von",
+    "to": "Bis (eingeschlossen)",
+    "groupBy": "Aufteilen nach",
+    "group": {
+      "none": "Nichts",
+      "project": "Projekt",
+      "account": "Konto",
+      "model": "Modell"
+    },
+    "caption": "Verbrauch der Läufe nach Tag",
+    "column": {
+      "day": "Tag (UTC)",
+      "runs": "Läufe",
+      "requests": "Anfragen",
+      "input": "Eingabe",
+      "output": "Ausgabe",
+      "cacheRead": "Cache gelesen",
+      "cacheWrite": "Cache geschrieben",
+      "cost": "Kosten"
+    },
+    "totals": "Summe",
+    "approx": "ca. {cost}",
+    "approxPartial": "ca. {cost} (unvollständig)",
+    "estimate": "Die Kosten sind eine Schätzung zum Listenpreis, keine Rechnung. Manche Anfragen melden keine Kosten, deshalb kann eine Summe zu niedrig sein. Das Modell ist das, mit dem die Sitzung gestartet wurde. Ein Konto mit Abo zahlt keinen solchen Betrag.",
+    "invalidRange": "Der Zeitraum muss mindestens einen und höchstens 366 Tage haben.",
+    "empty": {
+      "title": "Noch kein Verbrauch",
+      "text": "Der Verbrauch eines Laufs erscheint hier, nachdem er endete.",
+      "range": "In diesem Zeitraum endete kein Lauf mit Verbrauch."
     }
   }
 }

@@ -961,6 +961,57 @@ export interface paths {
         patch: operations["updateScheduler"];
         trace?: never;
     };
+    "/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report the usage of runs by day
+         * @description Sums the tokens and the estimated cost of the runs that ended in the range, by UTC day of the end of
+         *     the run, alone or with one more dimension. The report reads the sums stored at the runs, so it still
+         *     works after the single requests expired. A run that reported no usage and a run that did not end add
+         *     nothing. The model is the model the session was started with: the sums of a run cannot be split by the
+         *     models that answered. The cost is an estimate at list price and may be partial, see `costed_requests`.
+         *     A range that is empty, longer than 366 days or malformed is answered with a problem.
+         */
+        get: operations["getUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the monthly budgets of the accounts
+         * @description Returns the budget of every account that has one, with what it spent in the current UTC month.
+         */
+        get: operations["listBudgets"];
+        /**
+         * Replace the monthly budgets of the accounts
+         * @description Replaces the list. An account that is not in it has no budget afterwards. The scheduler starts no new
+         *     run on a runner of an account that spent its budget in the current UTC month. A run that is running
+         *     finishes. An account twice in the list or an amount that is not above zero is answered with a problem.
+         */
+        put: operations["replaceBudgets"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/push/config": {
         parameters: {
             query?: never;
@@ -1997,10 +2048,110 @@ export interface components {
             /** Format: date-time */
             paused_until: string;
         };
+        BudgetUpdate: {
+            /** @example team-api */
+            account: string;
+            /**
+             * Format: double
+             * @example 200
+             */
+            monthly_usd: number;
+        };
+        /** @description The monthly budget of an account in estimated US dollars at list price, and what it spent this month. */
+        Budget: {
+            /** @example team-api */
+            account: string;
+            /**
+             * Format: double
+             * @example 200
+             */
+            monthly_usd: number;
+            /**
+             * Format: double
+             * @description The estimated cost of the runs that ended in the current UTC month.
+             * @example 42.5
+             */
+            spent_usd: number;
+            /**
+             * Format: date-time
+             * @description The start of the current UTC month.
+             */
+            period_start: string;
+            /** @description The account spent its budget, so no new run starts on its runners until the next month. */
+            exceeded: boolean;
+        };
+        /** @description No run starts on a runner with this account before `until`. It spent its budget. */
+        BudgetStop: {
+            /** @example team-api */
+            account: string;
+            /** Format: double */
+            spent_usd: number;
+            /** Format: double */
+            monthly_usd: number;
+            /**
+             * Format: date-time
+             * @description The start of the next UTC month.
+             */
+            until: string;
+        };
+        UsageSums: {
+            /**
+             * Format: int64
+             * @description The runs that ended and reported usage.
+             */
+            runs: number;
+            /** Format: int64 */
+            requests: number;
+            /**
+             * Format: int64
+             * @description The requests that carry a cost. The cost is incomplete when this is less than `requests`.
+             */
+            costed_requests: number;
+            /** Format: int64 */
+            input_tokens: number;
+            /** Format: int64 */
+            output_tokens: number;
+            /** Format: int64 */
+            cache_read_tokens: number;
+            /** Format: int64 */
+            cache_creation_tokens: number;
+            /**
+             * Format: double
+             * @description The estimated cost in US dollars at list price.
+             */
+            cost_usd: number;
+        };
+        UsageReportRow: components["schemas"]["UsageSums"] & {
+            /**
+             * Format: date
+             * @description The UTC day the runs ended.
+             */
+            day: string;
+            /** @description The project id, the account or the model. `null` without a group. */
+            key: string | null;
+            /** @description The name of the project, otherwise the same as `key`. */
+            label: string | null;
+        };
+        UsageReport: {
+            /** Format: date */
+            from: string;
+            /**
+             * Format: date
+             * @description The last day, inclusive.
+             */
+            to: string;
+            /** @enum {string|null} */
+            group_by?: "project" | "account" | "model" | null;
+            /** @description The cost is an estimate at list price. Always true. */
+            approximate: boolean;
+            rows: components["schemas"]["UsageReportRow"][];
+            totals: components["schemas"]["UsageSums"];
+        };
         Scheduler: {
             paused: boolean;
             agent_types: components["schemas"]["AgentTypeState"][];
             limit_pauses: components["schemas"]["LimitPause"][];
+            budget_stops: components["schemas"]["BudgetStop"][];
             /** @description Tasks that wait for a free slot. */
             waiting: number;
         };
@@ -3648,6 +3799,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Scheduler"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getUsage: {
+        parameters: {
+            query?: {
+                /** @description The first day, UTC. Default is 29 days before `to`. */
+                from?: string;
+                /** @description The last day, UTC, inclusive. Default is today. */
+                to?: string;
+                /** @description Split each day by this dimension. */
+                group_by?: "project" | "account" | "model";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageReport"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listBudgets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The budgets, sorted by account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Budget"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceBudgets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetUpdate"][];
+            };
+        };
+        responses: {
+            /** @description The budgets, sorted by account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Budget"][];
                 };
             };
             default: components["responses"]["Problem"];

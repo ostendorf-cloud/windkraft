@@ -412,7 +412,13 @@ function route(
   if (path === '/v1/scheduler') {
     return {
       status: 200,
-      body: { paused: false, agent_types: [], limit_pauses: [], waiting: 0 } satisfies Schemas['Scheduler'],
+      body: {
+        paused: false,
+        agent_types: [],
+        limit_pauses: [],
+        budget_stops: [],
+        waiting: 0,
+      } satisfies Schemas['Scheduler'],
     }
   }
   if (path === `/v1/projects/${project.id}/board`) {

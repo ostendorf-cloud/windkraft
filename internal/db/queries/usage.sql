@@ -102,3 +102,105 @@ WHERE id IN (
     ORDER BY s.sampled_at
     LIMIT @page_size::int
 );
+
+-- The usage of the runs that ended in a half open range, by UTC day and one key.
+-- group_by is '', 'project', 'account' or 'model'. A run without usage adds
+-- nothing, a live run has no day. The key of a project is its id, with the
+-- current name as label.
+-- name: UsageReport :many
+SELECT
+    date_trunc('day', r.ended_at AT TIME ZONE 'UTC')::date AS day,
+    CASE @group_by::text
+        WHEN 'project' THEN t.project_id::text
+        WHEN 'account' THEN rn.account
+        WHEN 'model' THEN s.model
+        ELSE ''
+    END::text AS key,
+    CASE @group_by::text
+        WHEN 'project' THEN p.name
+        WHEN 'account' THEN rn.account
+        WHEN 'model' THEN s.model
+        ELSE ''
+    END::text AS label,
+    count(*)::bigint AS runs,
+    COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
+    COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
+    COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
+    COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
+    COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+JOIN runners rn ON rn.id = s.runner_id
+WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
+  AND r.usage_requests IS NOT NULL
+GROUP BY 1, 2, 3
+ORDER BY 1, 3, 2;
+
+-- The sums of all ended runs with usage, for the metrics. The labels are
+-- bounded: the current project name, the account, the agent type and the model
+-- of the session.
+-- name: UsageMetrics :many
+SELECT
+    p.name AS project,
+    rn.account AS account,
+    s.agent_type AS agent_type,
+    s.model AS model,
+    COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
+    COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
+    COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+JOIN runners rn ON rn.id = s.runner_id
+WHERE r.ended_at IS NOT NULL AND r.usage_requests IS NOT NULL
+GROUP BY p.name, rn.account, s.agent_type, s.model
+ORDER BY p.name, rn.account, s.agent_type, s.model;
+
+-- The runs by state, for the metrics.
+-- name: RunCountsForMetrics :many
+SELECT
+    p.name AS project,
+    rn.account AS account,
+    s.agent_type AS agent_type,
+    s.model AS model,
+    r.state AS state,
+    count(*)::bigint AS runs
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+JOIN runners rn ON rn.id = s.runner_id
+GROUP BY p.name, rn.account, s.agent_type, s.model, r.state
+ORDER BY p.name, rn.account, s.agent_type, s.model, r.state;
+
+-- name: ListAccountBudgets :many
+SELECT account, monthly_cost_micros, created_at, updated_at
+FROM account_budgets
+ORDER BY account;
+
+-- Replaces the budgets by a JSON array of {account, monthly_cost_micros}. Run
+-- both statements in one transaction.
+-- name: DeleteAccountBudgets :exec
+DELETE FROM account_budgets;
+
+-- name: InsertAccountBudgets :execrows
+INSERT INTO account_budgets (account, monthly_cost_micros)
+SELECT b.account, b.monthly_cost_micros
+FROM jsonb_to_recordset(@budgets::jsonb) AS b(account text, monthly_cost_micros bigint);
+
+-- The estimated cost per account of the runs that ended since a time.
+-- name: AccountCostSince :many
+SELECT rn.account AS account, COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN runners rn ON rn.id = s.runner_id
+WHERE r.ended_at >= @since::timestamptz AND r.usage_cost_micros IS NOT NULL
+GROUP BY rn.account
+ORDER BY rn.account;

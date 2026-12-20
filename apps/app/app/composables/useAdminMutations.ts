@@ -147,6 +147,13 @@ export function useAdminMutations() {
     onSettled: () => refresh('scheduler'),
   })
 
+  const replaceBudgets = useMutation({
+    mutation: async (budgets: Schemas['BudgetUpdate'][]) =>
+      body(await $api.PUT('/budgets', { body: budgets })),
+    // A budget changes what the scheduler shows.
+    onSettled: () => refresh('budgets', 'scheduler'),
+  })
+
   return {
     createProject,
     updateProject,
@@ -164,5 +171,6 @@ export function useAdminMutations() {
     replaceSettings,
     stopRun,
     updateScheduler,
+    replaceBudgets,
   }
 }

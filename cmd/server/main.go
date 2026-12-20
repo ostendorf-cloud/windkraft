@@ -20,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/dbwait"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -120,6 +121,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	}
 	lifecycle := httpserver.NewLifecycle()
 	metrics := httpserver.NewMetrics()
+	metrics.Registry().MustRegister(usagestore.NewCollector(pool, logger))
 	server, err := app.New(app.Options{
 		Config: cfg, Pool: pool, Logger: logger, Auth: authService, Lifecycle: lifecycle, Metrics: metrics,
 	})

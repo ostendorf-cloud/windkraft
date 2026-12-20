@@ -694,7 +694,7 @@ test.describe('settings', () => {
   test('the project for suggestions is chosen', async ({ page }) => {
     await page.goto('/en-US/settings')
     await page.getByLabel('Ideas about windkraft itself').selectOption({ label: 'shop-api' })
-    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
     await page.reload()
     await expect(page.getByLabel('Ideas about windkraft itself')).toHaveValue(/0192f0a0/)
@@ -712,7 +712,7 @@ test.describe('settings', () => {
 
     await page.goto('/en-US/settings')
     await page.getByLabel('Ideas about prompts').selectOption({ label: 'docs' })
-    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
 
     await page.goto('/en-US/projects')

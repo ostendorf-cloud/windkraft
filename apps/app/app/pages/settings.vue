@@ -32,6 +32,7 @@ const tabModel = computed({
         </UiCard>
         <SettingsSuggestions />
         <SettingsScheduler />
+        <SettingsBudgets />
         <SettingsTokens />
         <SettingsAppearance />
       </UiTabsContent>

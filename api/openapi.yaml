@@ -178,6 +178,8 @@ tags:
     description: Agent sessions, their runs and their terminal.
   - name: scheduler
     description: State and pause of the scheduler.
+  - name: usage
+    description: The tokens and the estimated cost of runs over time.
   - name: push
     description: Web push subscriptions of the browser.
   - name: events
@@ -1242,6 +1244,79 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Scheduler" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /usage:
+    get:
+      tags: [usage]
+      operationId: getUsage
+      summary: Report the usage of runs by day
+      description: |
+        Sums the tokens and the estimated cost of the runs that ended in the range, by UTC day of the end of
+        the run, alone or with one more dimension. The report reads the sums stored at the runs, so it still
+        works after the single requests expired. A run that reported no usage and a run that did not end add
+        nothing. The model is the model the session was started with: the sums of a run cannot be split by the
+        models that answered. The cost is an estimate at list price and may be partial, see `costed_requests`.
+        A range that is empty, longer than 366 days or malformed is answered with a problem.
+      parameters:
+        - name: from
+          in: query
+          description: The first day, UTC. Default is 29 days before `to`.
+          schema: { type: string, format: date, example: "2026-12-01" }
+        - name: to
+          in: query
+          description: The last day, UTC, inclusive. Default is today.
+          schema: { type: string, format: date, example: "2026-12-20" }
+        - name: group_by
+          in: query
+          description: Split each day by this dimension.
+          schema: { type: string, enum: [project, account, model] }
+      responses:
+        "200":
+          description: The report.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UsageReport" }
+        default: { $ref: "#/components/responses/Problem" }
+  /budgets:
+    get:
+      tags: [scheduler]
+      operationId: listBudgets
+      summary: List the monthly budgets of the accounts
+      description: Returns the budget of every account that has one, with what it spent in the current UTC month.
+      responses:
+        "200":
+          description: The budgets, sorted by account.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Budget" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [scheduler]
+      operationId: replaceBudgets
+      summary: Replace the monthly budgets of the accounts
+      description: |
+        Replaces the list. An account that is not in it has no budget afterwards. The scheduler starts no new
+        run on a runner of an account that spent its budget in the current UTC month. A run that is running
+        finishes. An account twice in the list or an amount that is not above zero is answered with a problem.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              maxItems: 200
+              items: { $ref: "#/components/schemas/BudgetUpdate" }
+      responses:
+        "200":
+          description: The budgets, sorted by account.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Budget" }
         default: { $ref: "#/components/responses/Problem" }
 
   /push/config:
@@ -2448,9 +2523,67 @@ components:
         account: { type: string, example: personal }
         agent_type: { $ref: "#/components/schemas/AgentType" }
         paused_until: { type: string, format: date-time }
+    BudgetUpdate:
+      type: object
+      required: [account, monthly_usd]
+      properties:
+        account: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: team-api }
+        monthly_usd: { type: number, format: double, exclusiveMinimum: true, minimum: 0, maximum: 1000000000, example: 200 }
+    Budget:
+      type: object
+      description: The monthly budget of an account in estimated US dollars at list price, and what it spent this month.
+      required: [account, monthly_usd, spent_usd, period_start, exceeded]
+      properties:
+        account: { type: string, example: team-api }
+        monthly_usd: { type: number, format: double, example: 200 }
+        spent_usd: { type: number, format: double, example: 42.5, description: The estimated cost of the runs that ended in the current UTC month. }
+        period_start: { type: string, format: date-time, description: The start of the current UTC month. }
+        exceeded: { type: boolean, description: "The account spent its budget, so no new run starts on its runners until the next month." }
+    BudgetStop:
+      type: object
+      description: No run starts on a runner with this account before `until`. It spent its budget.
+      required: [account, spent_usd, monthly_usd, until]
+      properties:
+        account: { type: string, example: team-api }
+        spent_usd: { type: number, format: double }
+        monthly_usd: { type: number, format: double }
+        until: { type: string, format: date-time, description: The start of the next UTC month. }
+    UsageSums:
+      type: object
+      required: [runs, requests, costed_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd]
+      properties:
+        runs: { type: integer, format: int64, description: The runs that ended and reported usage. }
+        requests: { type: integer, format: int64 }
+        costed_requests: { type: integer, format: int64, description: "The requests that carry a cost. The cost is incomplete when this is less than `requests`." }
+        input_tokens: { type: integer, format: int64 }
+        output_tokens: { type: integer, format: int64 }
+        cache_read_tokens: { type: integer, format: int64 }
+        cache_creation_tokens: { type: integer, format: int64 }
+        cost_usd: { type: number, format: double, description: The estimated cost in US dollars at list price. }
+    UsageReportRow:
+      allOf:
+        - { $ref: "#/components/schemas/UsageSums" }
+        - type: object
+          required: [day, key, label]
+          properties:
+            day: { type: string, format: date, description: The UTC day the runs ended. }
+            key: { type: string, nullable: true, description: "The project id, the account or the model. `null` without a group." }
+            label: { type: string, nullable: true, description: "The name of the project, otherwise the same as `key`." }
+    UsageReport:
+      type: object
+      required: [from, to, approximate, rows, totals]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date, description: "The last day, inclusive." }
+        group_by: { type: string, enum: [project, account, model], nullable: true }
+        approximate: { type: boolean, description: The cost is an estimate at list price. Always true. }
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/UsageReportRow" }
+        totals: { $ref: "#/components/schemas/UsageSums" }
     Scheduler:
       type: object
-      required: [paused, agent_types, limit_pauses, waiting]
+      required: [paused, agent_types, limit_pauses, budget_stops, waiting]
       properties:
         paused: { type: boolean }
         agent_types:
@@ -2459,6 +2592,9 @@ components:
         limit_pauses:
           type: array
           items: { $ref: "#/components/schemas/LimitPause" }
+        budget_stops:
+          type: array
+          items: { $ref: "#/components/schemas/BudgetStop" }
         waiting:
           type: integer
           description: Tasks that wait for a free slot.

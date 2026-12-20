@@ -16,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -86,9 +87,11 @@ type tick struct {
 	now     time.Time
 	runners map[uuid.UUID]*runnerState
 	pauses  map[string]time.Time // account + "/" + agent type
-	steps   map[uuid.UUID][]gen.Step
-	allowed map[uuid.UUID][]uuid.UUID
-	types   map[string]string // agent profile name to agent type
+	// overBudget holds the accounts that spent their budget in this UTC month.
+	overBudget map[string]bool
+	steps      map[uuid.UUID][]gen.Step
+	allowed    map[uuid.UUID][]uuid.UUID
+	types      map[string]string // agent profile name to agent type
 }
 
 // Tick makes one pass: it repairs tasks on removed steps, deals with runners
@@ -208,6 +211,10 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	for _, p := range pauses {
 		t.pauses[p.Account+"/"+p.AgentType] = p.PausedUntil
 	}
+	t.overBudget, err = usagestore.New(t.s.pool).OverBudget(ctx, t.now)
+	if err != nil {
+		return fmt.Errorf("check the budgets: %w", err)
+	}
 	return nil
 }
 
@@ -217,6 +224,10 @@ func (t *tick) free(r *runnerState, agentType string) bool {
 		return false
 	}
 	if until, paused := t.pauses[r.account+"/"+agentType]; paused && until.After(t.now) {
+		return false
+	}
+	// An account over its budget starts nothing until the next month.
+	if t.overBudget[r.account] {
 		return false
 	}
 	return r.slots[agentType]-r.busy[agentType] > 0
