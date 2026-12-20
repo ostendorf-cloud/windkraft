@@ -57,7 +57,7 @@ export interface paths {
         put?: never;
         /**
          * End the session
-         * @description Deletes the session on the server and clears the cookie.
+         * @description Deletes the session on the server and clears the cookie. Only a session may call it. A call with an API token has no session to end and is answered with `session_required`.
          */
         post: operations["logout"];
         delete?: never;
@@ -81,6 +81,61 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the API tokens of the signed-in user
+         * @description Returns the personal API tokens of the user, newest first. A token is
+         *     never part of the answer, only its name, its times and its ID. Only a
+         *     session may call it: a call with a token is answered with
+         *     `session_required`.
+         */
+        get: operations["listAPITokens"];
+        put?: never;
+        /**
+         * Create an API token
+         * @description Creates a personal API token. The token has the rights of the user. It
+         *     is shown this one time, the server stores only a hash. `expires_in_days`
+         *     is `30`, `90` or `365`, or `null` for a token that does not expire.
+         *     A user holds at most 50 tokens: the 51st is answered with
+         *     `token_limit_reached`. Only a session may call it: a call with a token
+         *     is answered with `session_required`.
+         */
+        post: operations["createAPIToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: components["parameters"]["ApiTokenId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke an API token
+         * @description Deletes the token. It stops working at once. Only a session may call
+         *     it: a call with a token is answered with `session_required`.
+         */
+        delete: operations["deleteAPIToken"];
         options?: never;
         head?: never;
         patch?: never;
@@ -990,7 +1045,7 @@ export interface components {
          * @example invalid_state
          * @enum {string}
          */
-        ErrorCode: "unauthenticated" | "login_not_allowed" | "origin_not_allowed" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "payload_too_large" | "rate_limited" | "internal";
+        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "payload_too_large" | "rate_limited" | "internal";
         FieldError: {
             /** @example steps[2].outcomes[0].to */
             field: string;
@@ -1012,6 +1067,45 @@ export interface components {
             name?: string | null;
             /** Format: uri */
             avatar_url: string;
+        };
+        /** @description A personal API token without the token itself. */
+        ApiToken: {
+            /** Format: uuid */
+            id: string;
+            /** @example claude */
+            name: string;
+            /**
+             * Format: date-time
+             * @description `null` for a token that does not expire.
+             */
+            expires_at: string | null;
+            /**
+             * Format: date-time
+             * @description `null` while the token was never used. The time is exact to the minute.
+             */
+            last_used_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ApiTokenCreate: {
+            /** @example claude */
+            name: string;
+            /**
+             * @description Days until the token expires. `null` for a token that does not expire.
+             * @enum {integer|null}
+             */
+            expires_in_days: 30 | 90 | 365 | null;
+        };
+        ApiTokenCreated: {
+            api_token: components["schemas"]["ApiToken"];
+            /**
+             * @description Shown once.
+             * @example wkp_example_token
+             */
+            token: string;
+        };
+        ApiTokenList: {
+            items: components["schemas"]["ApiToken"][];
         };
         /**
          * @example normal
@@ -1914,6 +2008,7 @@ export interface components {
         Limit: number;
         /** @description The `next_cursor` of the page before. */
         Cursor: string;
+        ApiTokenId: string;
         ProjectId: string;
         WorkflowId: string;
         AgentProfileId: string;
@@ -2010,6 +2105,73 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["User"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAPITokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tokens of the user. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiTokenList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createAPIToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApiTokenCreate"];
+            };
+        };
+        responses: {
+            /** @description The token row and the token. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiTokenCreated"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteAPIToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: components["parameters"]["ApiTokenId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The token is revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

@@ -58,5 +58,54 @@ class SmokeTest(unittest.TestCase):
             self.assertEqual(env["PATH"], "/bin")
 
 
+class FakeCli:
+    """Answers like the command windkraft."""
+
+    def __init__(self, broken: str = "") -> None:
+        self.broken = broken
+        self.environments: list[Mapping[str, str]] = []
+
+    def __call__(self, command: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
+        self.environments.append(env)
+        args = list(command[1:])
+        if args in (["--version"], ["version"]):
+            if self.broken == "version":
+                return 0, "windkraft-runner " + smoke.VERSION + " (unknown)\n"
+            return 0, "windkraft " + smoke.VERSION + " (unknown)\n"
+        if args == ["--help"]:
+            return 0, "Commands: projects tasks\n --token-file"
+        if self.broken == "exit":
+            return 1, "error: the server is required"
+        return 2, "error: the server is required: --server or WINDKRAFT_SERVER"
+
+
+class SmokeCliTest(unittest.TestCase):
+    def test_a_command_that_behaves_has_no_problem(self) -> None:
+        self.assertEqual(smoke.smoke_cli(FakeCli(), "windkraft", {}), [])
+
+    def test_a_wrong_version_is_reported_twice(self) -> None:
+        problems = smoke.smoke_cli(FakeCli(broken="version"), "windkraft", {})
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(all("version" in p for p in problems))
+
+    def test_a_wrong_exit_code_for_a_missing_configuration_is_reported(self) -> None:
+        problems = smoke.smoke_cli(FakeCli(broken="exit"), "windkraft", {})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("without a configuration", problems[0])
+
+    def test_the_settings_of_the_host_do_not_reach_the_command(self) -> None:
+        fake = FakeCli()
+        base = {"WINDKRAFT_SERVER": "https://host.example", "WINDKRAFT_TOKEN": "x", "PATH": "/bin"}
+        smoke.smoke_cli(fake, "windkraft", base)
+        for env in fake.environments:
+            self.assertNotIn("WINDKRAFT_SERVER", env)
+            self.assertNotIn("WINDKRAFT_TOKEN", env)
+            self.assertEqual(env["PATH"], "/bin")
+
+    def test_the_build_command_names_the_package(self) -> None:
+        self.assertEqual(smoke.build_command("out")[-1], "./cmd/runner")
+        self.assertEqual(smoke.build_command("out", "./cmd/windkraft")[-1], "./cmd/windkraft")
+
+
 if __name__ == "__main__":
     unittest.main()

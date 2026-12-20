@@ -72,6 +72,8 @@ windkraft-runner run --server https://api.example.com --token-file ./token
 
 Create a project with your repository and a task. The [quick start](https://docs.windkraft.dev/getting-started/quick-start) walks through each step.
 
+To file tasks from a terminal or from a Claude session, install the command line tool with `brew install ostendorf-cloud/tap/windkraft`, create an API token in the settings of the web app and read [Use API tokens](https://docs.windkraft.dev/guides/use-api-tokens).
+
 ## 📚 Documentation
 
 The documentation at [docs.windkraft.dev](https://docs.windkraft.dev) has guides, concepts and the reference of the server, the runner and the API, in English and German.

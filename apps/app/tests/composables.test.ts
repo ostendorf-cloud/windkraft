@@ -4,6 +4,7 @@ import { computed, reactive, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { pickViewStatus, useQueryParam } from '../app/composables/useViewState'
 import { useFormat } from '../app/composables/useFormat'
+import { statesForFilter } from '../app/composables/useTaskFilters'
 
 // The composables use the auto-imports of Nuxt. The test provides what they name.
 beforeEach(() => {
@@ -11,6 +12,24 @@ beforeEach(() => {
 })
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('statesForFilter', () => {
+  it('maps open to every state but done and canceled', () => {
+    const states = statesForFilter('open')
+    expect(states).toEqual(['backlog', 'new', 'active', 'needs_attention'])
+    expect(states).not.toContain('done')
+    expect(states).not.toContain('canceled')
+  })
+
+  it('maps a single state to itself', () => {
+    expect(statesForFilter('active')).toEqual(['active'])
+  })
+
+  it('ignores an unknown value and none', () => {
+    expect(statesForFilter('nope')).toBeUndefined()
+    expect(statesForFilter(null)).toBeUndefined()
+  })
 })
 
 describe('pickViewStatus', () => {

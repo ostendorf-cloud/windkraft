@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: Elastic-2.0
-"""The publish steps of a release: images, runner binaries and the chart.
+"""The publish steps of a release: images, the binaries and the chart.
+
+The binaries are the runner and the command line tool `windkraft`. Each has its own
+archives, its own checksum file and its own signatures.
 
 The release workflow calls these steps through the tasks `release:verify`,
-`release:image`, `release:runner`, `release:runner-upload`, `release:chart` and
-`release:publish`. Without `--publish` a step builds what it can without
-pushing, signing or uploading anything. With `--publish` it refuses to run
+`release:image`, `release:runner`, `release:runner-upload`, `release:cli`,
+`release:cli-upload`, `release:chart` and `release:publish`. Without `--publish` a step builds
+what it can without pushing, signing or uploading anything. With `--publish` it refuses to run
 outside the workflow `release` of GitHub Actions.
 
 The tag comes from RELEASE_TAG, for example `v1.2.3`. The registry owner comes
@@ -21,6 +24,8 @@ Usage:
     python scripts/release.py [--publish] image api|app|docs
     python scripts/release.py [--publish] runner
     python scripts/release.py runner-upload
+    python scripts/release.py [--publish] cli
+    python scripts/release.py cli-upload
     python scripts/release.py [--publish] chart
     python scripts/release.py publish
 """
@@ -41,6 +46,7 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -59,6 +65,21 @@ RUNNER_PLATFORMS = (
     ("windows", "arm64"),
 )
 IMAGES = ("api", "app", "docs", "landing")
+
+
+@dataclass(frozen=True)
+class Binary:
+    """A program the release ships as archives."""
+
+    # The name of the program and the start of the names of its archives.
+    name: str
+    # The Go package that builds it.
+    package: str
+
+
+RUNNER = Binary("windkraft-runner", "./cmd/runner")
+CLI = Binary("windkraft", "./cmd/windkraft")
+
 WORKFLOW = "release"
 # The scanner of the build writes one SBOM attestation per platform into the image index. The
 # signature of the index covers them. The scanner is pinned like every other image.
@@ -284,18 +305,22 @@ def release_image(
     sign_if_missing(run, reference, digest, repository)
 
 
-def runner_archive_name(version: str, goos: str, goarch: str) -> str:
+def archive_name(binary: Binary, version: str, goos: str, goarch: str) -> str:
     extension = "zip" if goos == "windows" else "tar.gz"
-    return f"windkraft-runner_{version}_{goos}_{goarch}.{extension}"
+    return f"{binary.name}_{version}_{goos}_{goarch}.{extension}"
 
 
-def binary_name(goos: str) -> str:
+def runner_archive_name(version: str, goos: str, goarch: str) -> str:
+    return archive_name(RUNNER, version, goos, goarch)
+
+
+def binary_name(goos: str, binary: Binary = RUNNER) -> str:
     """The name of the program inside the archive."""
-    return "windkraft-runner.exe" if goos == "windows" else "windkraft-runner"
+    return f"{binary.name}.exe" if goos == "windows" else binary.name
 
 
-def checksums_name(version: str) -> str:
-    return f"windkraft-runner_{version}_checksums.txt"
+def checksums_name(version: str, binary: Binary = RUNNER) -> str:
+    return f"{binary.name}_{version}_checksums.txt"
 
 
 def checksum_lines(files: dict[str, bytes]) -> str:
@@ -305,10 +330,12 @@ def checksum_lines(files: dict[str, bytes]) -> str:
     )
 
 
-def zip_bytes(binary: bytes, license: bytes) -> bytes:
+def zip_bytes(binary: bytes, license: bytes, program: Binary = RUNNER) -> bytes:
     """A zip that is the same for the same input: sorted entries, the earliest time a zip holds."""
     raw = io.BytesIO()
-    entries = sorted([("LICENSE", license, 0o644), (binary_name("windows"), binary, 0o755)])
+    entries = sorted(
+        [("LICENSE", license, 0o644), (binary_name("windows", program), binary, 0o755)]
+    )
     with zipfile.ZipFile(
         raw, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
     ) as zipped:
@@ -321,10 +348,10 @@ def zip_bytes(binary: bytes, license: bytes) -> bytes:
     return raw.getvalue()
 
 
-def archive_bytes(binary: bytes, license: bytes) -> bytes:
+def archive_bytes(binary: bytes, license: bytes, program: Binary = RUNNER) -> bytes:
     """A tar.gz that is the same for the same input: sorted entries, no time, no owner."""
     raw = io.BytesIO()
-    entries = sorted([("LICENSE", license, 0o644), (binary_name("linux"), binary, 0o755)])
+    entries = sorted([("LICENSE", license, 0o644), (binary_name("linux", program), binary, 0o755)])
     with (
         gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=0) as zipped,
         tarfile.open(fileobj=zipped, mode="w", format=tarfile.USTAR_FORMAT) as archive,
@@ -340,9 +367,13 @@ def archive_bytes(binary: bytes, license: bytes) -> bytes:
     return raw.getvalue()
 
 
-def runner_build_command(version: str, revision: str, output: str) -> list[str]:
+def build_binary_command(binary: Binary, version: str, revision: str, output: str) -> list[str]:
     ldflags = f"-s -w -X main.version={version} -X main.revision={revision}"
-    return ["go", "build", "-trimpath", "-ldflags", ldflags, "-o", output, "./cmd/runner"]
+    return ["go", "build", "-trimpath", "-ldflags", ldflags, "-o", output, binary.package]
+
+
+def runner_build_command(version: str, revision: str, output: str) -> list[str]:
+    return build_binary_command(RUNNER, version, revision, output)
 
 
 def subprocess_runner(
@@ -365,28 +396,28 @@ def subprocess_runner(
     return result.stdout
 
 
-def release_runner(
-    run: Runner, tag: str, revision: str, publish: bool, dist: Path = DIST
+def release_binary(
+    run: Runner, binary: Binary, tag: str, revision: str, publish: bool, dist: Path = DIST
 ) -> list[Path]:
-    """Builds the archives and the checksum file, and with publish signs them."""
+    """Builds the archives and the checksum file of a program, and with publish signs them."""
     version = version_from_tag(tag)
     dist.mkdir(parents=True, exist_ok=True)
     license = (ROOT / "LICENSE").read_bytes()
     archives: dict[str, bytes] = {}
     for goos, goarch in RUNNER_PLATFORMS:
         with tempfile.TemporaryDirectory() as tmp:
-            binary = Path(tmp) / binary_name(goos)
+            program = Path(tmp) / binary_name(goos, binary)
             run(
-                runner_build_command(version, revision, str(binary)),
+                build_binary_command(binary, version, revision, str(program)),
                 {"CGO_ENABLED": "0", "GOOS": goos, "GOARCH": goarch},
                 None,
             )
             pack = zip_bytes if goos == "windows" else archive_bytes
-            data = pack(binary.read_bytes(), license)
-            name = runner_archive_name(version, goos, goarch)
+            data = pack(program.read_bytes(), license, binary)
+            name = archive_name(binary, version, goos, goarch)
             (dist / name).write_bytes(data)
             archives[name] = data
-    checksums = dist / checksums_name(version)
+    checksums = dist / checksums_name(version, binary)
     checksums.write_text(checksum_lines(archives))
     files = [dist / name for name in sorted(archives)] + [checksums]
     if publish:
@@ -396,12 +427,26 @@ def release_runner(
     return files
 
 
-def upload_runner(run: Runner, tag: str, dist: Path = DIST) -> list[str]:
+def release_runner(
+    run: Runner, tag: str, revision: str, publish: bool, dist: Path = DIST
+) -> list[Path]:
+    """Builds the archives of the runner."""
+    return release_binary(run, RUNNER, tag, revision, publish, dist)
+
+
+def release_cli(
+    run: Runner, tag: str, revision: str, publish: bool, dist: Path = DIST
+) -> list[Path]:
+    """Builds the archives of the command line tool."""
+    return release_binary(run, CLI, tag, revision, publish, dist)
+
+
+def upload_binary(run: Runner, binary: Binary, tag: str, dist: Path = DIST) -> list[str]:
     """Uploads what is not on the release yet: archives, checksum file and signature bundles."""
     version = version_from_tag(tag)
     wanted = sorted(
-        [dist / runner_archive_name(version, goos, goarch) for goos, goarch in RUNNER_PLATFORMS]
-        + [dist / checksums_name(version)]
+        [dist / archive_name(binary, version, goos, goarch) for goos, goarch in RUNNER_PLATFORMS]
+        + [dist / checksums_name(version, binary)]
     )
     wanted += [file.with_name(file.name + ".sigstore.json") for file in wanted]
     for file in wanted:
@@ -415,6 +460,16 @@ def upload_runner(run: Runner, tag: str, dist: Path = DIST) -> list[str]:
     if missing:
         run(["gh", "release", "upload", tag, *map(str, missing)], None, None)
     return [file.name for file in missing]
+
+
+def upload_runner(run: Runner, tag: str, dist: Path = DIST) -> list[str]:
+    """Uploads the archives of the runner."""
+    return upload_binary(run, RUNNER, tag, dist)
+
+
+def upload_cli(run: Runner, tag: str, dist: Path = DIST) -> list[str]:
+    """Uploads the archives of the command line tool."""
+    return upload_binary(run, CLI, tag, dist)
 
 
 def publish_release(run: Runner, tag: str) -> None:
@@ -545,7 +600,8 @@ def main(argv: list[str]) -> int:
     sub = parser.add_subparsers(dest="step", required=True)
     image = sub.add_parser("image")
     image.add_argument("name", choices=IMAGES)
-    for step in ("runner", "runner-upload", "chart", "verify", "verify-release", "publish"):
+    steps = ("runner", "runner-upload", "cli", "cli-upload", "chart", "verify", "verify-release")
+    for step in (*steps, "publish"):
         sub.add_parser(step)
     args = parser.parse_args(argv[1:])
 
@@ -555,7 +611,13 @@ def main(argv: list[str]) -> int:
     repository = env.get("GITHUB_REPOSITORY", "")
     run = subprocess_runner
     try:
-        if args.publish or args.step in ("runner-upload", "publish", "verify", "verify-release"):
+        if args.publish or args.step in (
+            "runner-upload",
+            "cli-upload",
+            "publish",
+            "verify",
+            "verify-release",
+        ):
             require_workflow(env)
         if args.step == "image":
             revision = git_revision(run)
@@ -566,6 +628,10 @@ def main(argv: list[str]) -> int:
             release_runner(run, tag, git_revision(run), args.publish)
         elif args.step == "runner-upload":
             upload_runner(run, tag)
+        elif args.step == "cli":
+            release_cli(run, tag, git_revision(run), args.publish)
+        elif args.step == "cli-upload":
+            upload_cli(run, tag)
         elif args.step == "chart":
             release_chart(run, tag, owner, repository, args.publish)
         elif args.step in ("verify", "verify-release"):

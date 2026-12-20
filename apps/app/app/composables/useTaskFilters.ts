@@ -1,9 +1,21 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { priorities, taskStates } from '@windkraft/api-client'
+import { priorities, taskStates, type Schemas } from '@windkraft/api-client'
+
+type TaskState = Schemas['TaskState']
+
+/** The value of the State filter for every task that is not done and not canceled. */
+export const openTaskFilter = 'open'
 
 function oneOf<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
   return allowed.find((candidate) => candidate === value)
+}
+
+/** The states a value of the State filter stands for. An unknown value stands for none. */
+export function statesForFilter(value: string | null): TaskState[] | undefined {
+  if (value === openTaskFilter) return taskStates.filter((s) => s !== 'done' && s !== 'canceled')
+  const single = oneOf(value, taskStates)
+  return single ? [single] : undefined
 }
 
 /** The filters of the task list. They live in the URL, so a reload shows the same list. */
@@ -14,9 +26,9 @@ export function useTaskFilters() {
 
   const filters = computed<TaskFilters>(() => {
     const result: TaskFilters = {}
-    const s = oneOf(state.value, taskStates)
+    const s = statesForFilter(state.value)
     const p = oneOf(priority.value, priorities)
-    if (s) result.state = s
+    if (s) result.states = s
     if (p) result.priority = p
     if (project.value) result.project_id = project.value
     return result

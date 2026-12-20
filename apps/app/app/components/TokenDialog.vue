@@ -2,9 +2,9 @@
 <script setup lang="ts">
 import { Copy } from '@lucide/vue'
 
-// Shows the token of a runner exactly once. The token lives in the prop of this dialog only. The
+// Shows a token, of a runner or of a person, exactly once. The token lives in the prop of this dialog only. The
 // parent clears it when the dialog closes, and nothing else keeps it.
-defineProps<{ token: string; title: string }>()
+defineProps<{ token: string; title: string; hint?: string }>()
 const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const notify = useNotify()
@@ -31,15 +31,15 @@ async function copy(token: string) {
     >
       <UiDialogHeader>
         <UiDialogTitle>{{ title }}</UiDialogTitle>
-        <UiDialogDescription>{{ t('token.once') }}</UiDialogDescription>
+        <UiDialogDescription>{{ hint ?? t('token.once') }}</UiDialogDescription>
       </UiDialogHeader>
       <UiAlert variant="destructive" role="note">
         <UiAlertDescription>{{ t('token.warning') }}</UiAlertDescription>
       </UiAlert>
       <UiField>
-        <UiFieldLabel for="runner-token">{{ t('token.label') }}</UiFieldLabel>
+        <UiFieldLabel for="token-value">{{ t('token.label') }}</UiFieldLabel>
         <UiInput
-          id="runner-token"
+          id="token-value"
           :model-value="token"
           readonly
           class="font-mono"

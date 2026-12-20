@@ -34,6 +34,7 @@ var (
 	ErrServiceNotReady  = problem.ErrServiceNotReady
 	ErrInternal         = problem.ErrInternal
 	ErrValidation       = problem.ErrValidation
+	ErrTokenLimit       = problem.ErrTokenLimit
 )
 
 // ProblemFrom builds the answer for an error. An error that is not an *Error
