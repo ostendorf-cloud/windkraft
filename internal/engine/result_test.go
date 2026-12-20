@@ -29,6 +29,53 @@ func TestParseResultRefusesWhatTheDatabaseCannotHold(t *testing.T) {
 	}
 }
 
+// question wraps one question into a result.
+func question(fields string) string {
+	return `{"outcome":"questions","comment":"c","questions":[{"id":"q","title":"t","body":"b",` + fields + `}]}`
+}
+
+func TestParseResultChecksTheOptionsOfAQuestion(t *testing.T) {
+	t.Parallel()
+	const two = `"options":[{"label":"A"},{"label":"B","description":"d"}]`
+	valid := []struct{ name, raw string }{
+		{"an old question without a kind", `{"outcome":"questions","comment":"c","questions":[{"id":"q","title":"t","body":"b","recommended":"x"}]}`},
+		{"a text question", question(`"kind":"text","recommended":"x"`)},
+		{"a single question", question(`"kind":"single",` + two + `,"recommended_options":["A"],"recommended":"why"`)},
+		{"a multiple question", question(`"kind":"multiple",` + two + `,"recommended_options":["A","B"]`)},
+		{"a choice without a recommendation", question(`"kind":"single",` + two)},
+	}
+	for _, tt := range valid {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := engine.ParseResult(tt.raw); err != nil {
+				t.Errorf("ParseResult: %v", err)
+			}
+		})
+	}
+	invalid := []struct{ name, raw, want string }{
+		{"options on a text question", question(two), "text question"},
+		{"options on a question of kind text", question(`"kind":"text",` + two), "text question"},
+		{"a recommended option on a text question", question(`"recommended_options":["A"]`), "text question"},
+		{"no options on a choice", question(`"kind":"single"`), "2 to 10 options"},
+		{"one option", question(`"kind":"single","options":[{"label":"A"}]`), "2 to 10 options"},
+		{"duplicate labels", question(`"kind":"single","options":[{"label":"A"},{"label":" A "}]`), "same label"},
+		{"a blank label", question(`"kind":"multiple","options":[{"label":"A"},{"label":"  "}]`), "empty label"},
+		{"an unknown recommended label", question(`"kind":"single",` + two + `,"recommended_options":["C"]`), "does not have"},
+		{"a recommended label twice", question(`"kind":"multiple",` + two + `,"recommended_options":["A","A"]`), "twice"},
+		{"two recommended options on single", question(`"kind":"single",` + two + `,"recommended_options":["A","B"]`), "more than one"},
+		{"an unknown kind", question(`"kind":"radio",` + two), "kind"},
+	}
+	for _, tt := range invalid {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := engine.ParseResult(tt.raw)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("ParseResult error = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseResultOfBlockedReadsOnlyTheComment(t *testing.T) {
 	t.Parallel()
 	got, err := engine.ParseResult(`{"outcome":"blocked","comment":"No access.","questions":"nonsense","new_tasks":3}`)

@@ -44,12 +44,18 @@ export function buildTaskCreate(values: TaskFormValues): Schemas['TaskCreate'] {
   }
 }
 
+/** What a person entered for one question: the text, and the labels of the chosen options. */
+export interface AnswerValue {
+  text: string
+  selected: string[]
+}
+
 export interface RespondInput {
   request: Schemas['HumanRequest']
   outcome: string
   comment: string
-  /** The answer per question id. */
-  answers: Record<string, string>
+  /** The answer per question id. A missing one is empty. */
+  answers: Record<string, AnswerValue | undefined>
 }
 
 export interface RespondErrors {
@@ -58,17 +64,27 @@ export interface RespondErrors {
   answers: Record<string, string>
 }
 
+/** A question without a kind is a text question, as every question was before the kinds. */
+export function questionKind(question: Schemas['Question']): Schemas['QuestionKind'] {
+  return question.kind ?? 'text'
+}
+
 /**
- * A rejection needs a comment. Every question of the kind `answers` needs an
- * answer. Nothing else is checked: the server decides the rest.
+ * A rejection needs a comment. Every text question needs a text, a single choice exactly one
+ * option and a multiple choice at least one. Nothing else is checked: the server decides the rest.
  */
 export function validateRespond(input: RespondInput): RespondErrors {
   const errors: RespondErrors = { answers: {} }
   if (input.outcome === 'reject' && input.comment.trim() === '') errors.comment = 'errors.field.required'
   if (input.request.kind === 'answers') {
     for (const question of input.request.questions ?? []) {
-      if ((input.answers[question.id] ?? '').trim() === '')
-        errors.answers[question.id] = 'errors.field.required'
+      const value = input.answers[question.id]
+      const kind = questionKind(question)
+      if (kind === 'text') {
+        if ((value?.text ?? '').trim() === '') errors.answers[question.id] = 'errors.field.required'
+      } else if ((value?.selected.length ?? 0) === 0) {
+        errors.answers[question.id] = 'respond.choose'
+      }
     }
   }
   return errors
@@ -84,19 +100,38 @@ export function buildRespond(input: RespondInput): Schemas['HumanResponse'] {
   const comment = input.comment.trim()
   if (comment !== '') body.comment = comment
   if (input.request.kind === 'answers') {
-    body.answers = (input.request.questions ?? []).map((question) => ({
-      question_id: question.id,
-      answer: (input.answers[question.id] ?? '').trim(),
-    }))
+    body.answers = (input.request.questions ?? []).map((question) => {
+      const value = input.answers[question.id]
+      const text = (value?.text ?? '').trim()
+      const answer: Schemas['Answer'] = { question_id: question.id }
+      if (questionKind(question) === 'text') {
+        answer.answer = text
+      } else {
+        // Keep the order of the options, not the order of the clicks.
+        const chosen = value?.selected ?? []
+        answer.selected = (question.options ?? [])
+          .map((option) => option.label)
+          .filter((label) => chosen.includes(label))
+        if (text !== '') answer.answer = text
+      }
+      return answer
+    })
   }
   return body
 }
 
-/** The answers a person has not written yet, filled from the recommendations. */
-export function recommendedAnswers(questions: readonly Schemas['Question'][]): Record<string, string> {
-  const answers: Record<string, string> = {}
+/**
+ * The answers a person has not written yet, filled from the recommendations: the recommended
+ * text of a text question and the recommended options of a choice question.
+ */
+export function recommendedAnswers(questions: readonly Schemas['Question'][]): Record<string, AnswerValue> {
+  const answers: Record<string, AnswerValue> = {}
   for (const question of questions) {
-    if (question.recommended) answers[question.id] = question.recommended
+    if (questionKind(question) === 'text') {
+      if (question.recommended) answers[question.id] = { text: question.recommended, selected: [] }
+    } else if (question.recommended_options && question.recommended_options.length > 0) {
+      answers[question.id] = { text: '', selected: [...question.recommended_options] }
+    }
   }
   return answers
 }
@@ -108,7 +143,8 @@ export function pickOutcome(request: Schemas['HumanRequest'], wanted: string): s
 
 /**
  * Turns the field errors of the server into errors of the form. A field `comment` is the comment.
- * A field `answers.<question id>`, `answers[<question id>]` or `answers[<index>].answer` is an answer.
+ * A field `answers.<question id>`, `answers[<question id>]`, `answers[<index>].answer` or
+ * `answers[<index>].selected` is an answer.
  */
 export function respondErrorsFromServer(
   fields: Record<string, string>,

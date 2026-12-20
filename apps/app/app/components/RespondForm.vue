@@ -17,7 +17,7 @@ const notify = useNotify()
 const mutations = useTaskMutations()
 
 const comment = ref('')
-const answers = ref<Record<string, string>>({})
+const answers = ref<Record<string, AnswerValue>>({})
 const errors = ref<RespondErrors>({ answers: {} })
 const failure = ref<string | null>(null)
 const conflict = ref(false)
@@ -41,9 +41,27 @@ watch(
   },
 )
 
+function valueOf(id: string): AnswerValue {
+  return answers.value[id] ?? { text: '', selected: [] }
+}
+
+function setText(id: string, text: string) {
+  answers.value[id] = { ...valueOf(id), text }
+}
+
+function setSingle(id: string, label: string) {
+  answers.value[id] = { ...valueOf(id), selected: [label] }
+}
+
+function toggle(id: string, label: string, on: boolean | 'indeterminate') {
+  const rest = valueOf(id).selected.filter((item) => item !== label)
+  answers.value[id] = { ...valueOf(id), selected: on === true ? [...rest, label] : rest }
+}
+
+// A recommendation sets what the question needs, and keeps the note of a choice question.
 function useRecommendation(id: string) {
-  const text = recommended.value[id]
-  if (text !== undefined) answers.value[id] = text
+  const value = recommended.value[id]
+  if (value !== undefined) answers.value[id] = { ...value, text: value.text || valueOf(id).text }
 }
 
 function useAllRecommendations() {
@@ -108,41 +126,117 @@ async function send(outcome: string) {
             </UiButton>
           </div>
           <UiFieldGroup>
-            <UiField
-              v-for="question in questions"
-              :key="question.id"
-              :data-invalid="!!errors.answers[question.id]"
-            >
-              <UiFieldLabel :for="`answer-${question.id}`">{{ question.title }}</UiFieldLabel>
-              <MarkdownText :source="question.body" />
-              <UiItem v-if="question.recommended" variant="muted" size="sm">
-                <UiItemContent>
-                  <UiItemTitle>{{ t('respond.recommended') }}</UiItemTitle>
-                  <UiItemDescription class="line-clamp-none whitespace-pre-wrap">
-                    {{ question.recommended }}
-                  </UiItemDescription>
-                </UiItemContent>
-                <UiItemActions>
-                  <UiButton type="button" variant="outline" size="sm" @click="useRecommendation(question.id)">
-                    <Check />
-                    {{ t('respond.useThis') }}
-                  </UiButton>
-                </UiItemActions>
-              </UiItem>
-              <UiTextarea
-                :id="`answer-${question.id}`"
-                v-model="answers[question.id]"
-                rows="3"
-                :maxlength="answerMaxLength"
-                aria-required="true"
-                :aria-invalid="!!errors.answers[question.id]"
-                :aria-describedby="errors.answers[question.id] ? `answer-${question.id}-error` : undefined"
-              />
-              <UiFieldError
-                :id="`answer-${question.id}-error`"
-                :errors="errors.answers[question.id] ? [t(errors.answers[question.id] ?? '')] : []"
-              />
-            </UiField>
+            <template v-for="question in questions" :key="question.id">
+              <UiField v-if="questionKind(question) === 'text'" :data-invalid="!!errors.answers[question.id]">
+                <UiFieldLabel :for="`answer-${question.id}`">{{ question.title }}</UiFieldLabel>
+                <MarkdownText :source="question.body" />
+                <QuestionRecommendation
+                  v-if="question.recommended"
+                  :text="question.recommended"
+                  @use="useRecommendation(question.id)"
+                />
+                <UiTextarea
+                  :id="`answer-${question.id}`"
+                  :model-value="valueOf(question.id).text"
+                  rows="3"
+                  :maxlength="answerMaxLength"
+                  aria-required="true"
+                  :aria-invalid="!!errors.answers[question.id]"
+                  :aria-describedby="errors.answers[question.id] ? `answer-${question.id}-error` : undefined"
+                  @update:model-value="setText(question.id, String($event ?? ''))"
+                />
+                <UiFieldError
+                  :id="`answer-${question.id}-error`"
+                  :errors="errors.answers[question.id] ? [t(errors.answers[question.id] ?? '')] : []"
+                />
+              </UiField>
+              <UiFieldSet v-else :data-invalid="!!errors.answers[question.id]">
+                <UiFieldLegend variant="label">{{ question.title }}</UiFieldLegend>
+                <MarkdownText :source="question.body" />
+                <QuestionRecommendation
+                  v-if="question.recommended || question.recommended_options?.length"
+                  :text="question.recommended ?? (question.recommended_options ?? []).join(', ')"
+                  @use="useRecommendation(question.id)"
+                />
+                <UiRadioGroup
+                  v-if="questionKind(question) === 'single'"
+                  :model-value="valueOf(question.id).selected[0] ?? ''"
+                  :aria-describedby="errors.answers[question.id] ? `answer-${question.id}-error` : undefined"
+                  @update:model-value="setSingle(question.id, String($event))"
+                >
+                  <UiField
+                    v-for="(option, index) in question.options ?? []"
+                    :key="option.label"
+                    orientation="horizontal"
+                  >
+                    <UiRadioGroupItem
+                      :id="`answer-${question.id}-${index}`"
+                      :value="option.label"
+                      :aria-invalid="!!errors.answers[question.id]"
+                    />
+                    <UiFieldContent>
+                      <UiFieldLabel :for="`answer-${question.id}-${index}`">
+                        {{ option.label }}
+                        <UiBadge
+                          v-if="question.recommended_options?.includes(option.label)"
+                          variant="secondary"
+                        >
+                          {{ t('respond.recommendedBadge') }}
+                        </UiBadge>
+                      </UiFieldLabel>
+                      <UiFieldDescription v-if="option.description">{{
+                        option.description
+                      }}</UiFieldDescription>
+                    </UiFieldContent>
+                  </UiField>
+                </UiRadioGroup>
+                <div v-else class="grid gap-3">
+                  <UiField
+                    v-for="(option, index) in question.options ?? []"
+                    :key="option.label"
+                    orientation="horizontal"
+                  >
+                    <UiCheckbox
+                      :id="`answer-${question.id}-${index}`"
+                      :model-value="valueOf(question.id).selected.includes(option.label)"
+                      :aria-invalid="!!errors.answers[question.id]"
+                      :aria-describedby="
+                        errors.answers[question.id] ? `answer-${question.id}-error` : undefined
+                      "
+                      @update:model-value="toggle(question.id, option.label, $event)"
+                    />
+                    <UiFieldContent>
+                      <UiFieldLabel :for="`answer-${question.id}-${index}`">
+                        {{ option.label }}
+                        <UiBadge
+                          v-if="question.recommended_options?.includes(option.label)"
+                          variant="secondary"
+                        >
+                          {{ t('respond.recommendedBadge') }}
+                        </UiBadge>
+                      </UiFieldLabel>
+                      <UiFieldDescription v-if="option.description">{{
+                        option.description
+                      }}</UiFieldDescription>
+                    </UiFieldContent>
+                  </UiField>
+                </div>
+                <UiFieldError
+                  :id="`answer-${question.id}-error`"
+                  :errors="errors.answers[question.id] ? [t(errors.answers[question.id] ?? '')] : []"
+                />
+                <UiField>
+                  <UiFieldLabel :for="`answer-${question.id}-note`">{{ t('respond.note') }}</UiFieldLabel>
+                  <UiTextarea
+                    :id="`answer-${question.id}-note`"
+                    :model-value="valueOf(question.id).text"
+                    rows="2"
+                    :maxlength="answerMaxLength"
+                    @update:model-value="setText(question.id, String($event ?? ''))"
+                  />
+                </UiField>
+              </UiFieldSet>
+            </template>
           </UiFieldGroup>
         </template>
 
