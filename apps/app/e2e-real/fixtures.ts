@@ -14,7 +14,13 @@ export function unique(prefix: string): string {
 export async function signIn(page: Page): Promise<void> {
   await page.goto('/en-US/login')
   await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
-  await expect(page.getByRole('button', { name: /octocat/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible()
+}
+
+/** The login of the signed-in person, as the settings page shows it. */
+export async function expectUser(page: Page, login: string): Promise<void> {
+  await page.goto('/en-US/settings')
+  await expect(page.getByText(login, { exact: true }).first()).toBeVisible()
 }
 
 /** Creates a project through the dialog. The repository name only: no call to GitHub is made. */
@@ -32,7 +38,10 @@ export async function createProject(page: Page, name: string): Promise<void> {
 /** Creates a task in the project through the dialog of the task list. */
 export async function createTask(page: Page, project: string, title: string): Promise<void> {
   await page.goto('/en-US/tasks')
-  await page.getByRole('button', { name: /New task/ }).click()
+  await page
+    .getByRole('button', { name: /New task/ })
+    .first()
+    .click()
   const dialog = page.getByRole('dialog', { name: 'New task' })
   await dialog.getByLabel('Project').selectOption({ label: project })
   await dialog.getByLabel('Title').fill(title)

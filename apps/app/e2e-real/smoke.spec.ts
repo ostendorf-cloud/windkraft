@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { createProject, createTask, expect, signIn, test, unique } from './fixtures'
+import { createProject, createTask, expect, expectUser, signIn, test, unique } from './fixtures'
 
 test.describe('without a session', () => {
   test.use({ allowStatuses: [401] })
@@ -23,7 +23,8 @@ test.describe('with the real sign-in', () => {
     const cookies = await context.cookies()
     expect(cookies.map((cookie) => cookie.name)).not.toContain('mock_session')
     await page.reload()
-    await expect(page.getByRole('button', { name: /octocat/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible()
+    await expectUser(page, 'octocat')
   })
 
   test('a task is created, changed and kept by the server', async ({ page }) => {
@@ -35,25 +36,27 @@ test.describe('with the real sign-in', () => {
 
     await expect(page.getByRole('link', { name: new RegExp(title) })).toBeVisible()
     await page.getByRole('link', { name: new RegExp(title) }).click()
-    await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+    // The task opens as a side panel of the list.
+    const detail = page.getByRole('region', { name: 'Task details' })
+    await expect(detail.getByRole('heading', { name: title })).toBeVisible()
 
-    await page.getByLabel('Priority').selectOption('urgent')
+    await detail.locator('#task-priority').selectOption('urgent')
     await expect(page.getByText('Priority changed')).toBeVisible()
     const comment = unique('Looks good')
-    await page.getByLabel('New comment').fill(comment)
-    await page.getByRole('button', { name: 'Add comment' }).click()
-    await expect(page.getByText(comment)).toBeVisible()
+    await detail.getByLabel('New comment').fill(comment)
+    await detail.getByRole('button', { name: 'Add comment' }).click()
+    await expect(detail.getByText(comment)).toBeVisible()
 
     // The answers come from the server, not from the cache of the app.
     await page.reload()
-    await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
-    await expect(page.getByLabel('Priority')).toHaveValue('urgent')
-    await expect(page.getByText(comment)).toBeVisible()
+    await expect(detail.getByRole('heading', { name: title })).toBeVisible()
+    await expect(detail.locator('#task-priority')).toHaveValue('urgent')
+    await expect(detail.getByText(comment)).toBeVisible()
   })
 
   test('signing out ends the session, also after a reload', async ({ page }) => {
     await signIn(page)
-    await page.getByRole('button', { name: /octocat/ }).click()
+    await page.getByRole('button', { name: /Account menu/ }).click()
     await page.getByRole('menuitem', { name: 'Sign out' }).click()
     await expect(page).toHaveURL(/\/en-US\/login/)
     await page.reload()

@@ -3,8 +3,8 @@
 import { readFile } from 'node:fs/promises'
 import { createProject, createTask, expect, signIn, test, unique } from './fixtures'
 
-// The server answers 401, 409 and 422 on purpose. The browser logs them.
-test.use({ allowStatuses: [401, 409, 422] })
+// The server answers 400 (a field error), 401 and 409 on purpose. The browser logs them.
+test.use({ allowStatuses: [400, 401, 409] })
 
 test.beforeEach(async ({ page }) => {
   await signIn(page)
