@@ -106,6 +106,56 @@ func TestPushAndFetchExistingBranch(t *testing.T) {
 	}
 }
 
+func TestPushReplacesARewrittenBranchButNotTheWorkOfSomebodyElse(t *testing.T) {
+	remote := testutil.GitRemote(t, "example", "shop")
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	taskID := uuid.New()
+	p, err := ws.Prepare(ctx, input(taskID, 5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "style: work")
+	if err := ws.Push(ctx, taskID, 5); err != nil {
+		t.Fatal(err)
+	}
+
+	// The agent rewords its commit: the branch no longer contains the remote one.
+	testutil.Git(t, p.Worktree, "commit", "--quiet", "--amend", "--allow-empty", "-m", "fix: work")
+	if err := ws.Push(ctx, taskID, 5); err != nil {
+		t.Fatalf("push of the rewritten branch: %v", err)
+	}
+	if got := testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/5"); strings.TrimSpace(got) != "fix: work" {
+		t.Fatalf("remote branch has %q", got)
+	}
+
+	// Somebody else pushes to the branch. The runner has not seen that commit, so its
+	// next rewritten push must not remove it.
+	other, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherID := uuid.New()
+	p2, err := other.Prepare(ctx, input(otherID, 5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, p2.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: of somebody else")
+	if err := other.Push(ctx, otherID, 5); err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, p.Worktree, "commit", "--quiet", "--amend", "--allow-empty", "-m", "fix: work again")
+	if err := ws.Push(ctx, taskID, 5); err == nil {
+		t.Fatal("the push removed a commit the runner had not seen")
+	}
+	if got := testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/5"); strings.TrimSpace(got) != "feat: of somebody else" {
+		t.Fatalf("remote branch has %q", got)
+	}
+}
+
 func TestFetchKeepsUnpushedWork(t *testing.T) {
 	testutil.GitRemote(t, "example", "shop")
 	ws, err := workspace.New(t.TempDir())
