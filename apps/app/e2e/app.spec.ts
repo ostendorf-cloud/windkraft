@@ -362,6 +362,7 @@ test.describe('with a session', () => {
   test('a single question is left to the agent and its inputs are disabled', async ({ page }) => {
     await page.goto(`/en-US/inbox?task=${taskId(4)}`)
     const group = page.getByRole('group', { name: 'Export format' })
+    await page.getByLabel('Pagination').fill('Cursor pagination.')
     await page.getByLabel('Page size').fill('50')
     await group.getByRole('radio', { name: 'CSV' }).click()
     await group.getByLabel('Note (optional)').fill('A note.')
