@@ -45,6 +45,9 @@ windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project=
 windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="cache_read"} 20
 windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="input"} 110
 windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="output"} 55
+# HELP windkraft_usage_metrics_scrape_error 1 when the usage metrics could not be read from the database for this scrape, otherwise 0.
+# TYPE windkraft_usage_metrics_scrape_error gauge
+windkraft_usage_metrics_scrape_error 0
 # HELP windkraft_runs_live Runs that are starting or running now.
 # TYPE windkraft_runs_live gauge
 windkraft_runs_live{account="api",agent_type="claude",model="m1",project="alpha"} 1
@@ -60,14 +63,18 @@ windkraft_runs_total{account="sub",agent_type="claude",model="m2",project="beta"
 	}
 }
 
-func TestCollectorEmitsNothingOnError(t *testing.T) {
+func TestCollectorSaysItFailedAndEmitsNoUsageSeries(t *testing.T) {
 	t.Parallel()
 	pool := newPool(t)
 	pool.Close()
 	reg := prometheus.NewPedanticRegistry()
 	reg.MustRegister(usagestore.NewCollector(pool, slog.New(slog.DiscardHandler)))
-	n, err := testutil.GatherAndCount(reg)
-	if err != nil || n != 0 {
-		t.Errorf("GatherAndCount = %d, %v, want 0 series", n, err)
+	want := `
+# HELP windkraft_usage_metrics_scrape_error 1 when the usage metrics could not be read from the database for this scrape, otherwise 0.
+# TYPE windkraft_usage_metrics_scrape_error gauge
+windkraft_usage_metrics_scrape_error 1
+`
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want)); err != nil {
+		t.Error(err)
 	}
 }

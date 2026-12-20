@@ -22,6 +22,7 @@ var (
 	costDesc                         = prometheus.NewDesc("windkraft_run_cost_usd_total", "Estimated cost in US dollars at list price of the ended runs. A run may report only part of its cost. The values come from the database.", labels, nil)
 	runsDesc                         = prometheus.NewDesc("windkraft_runs_total", "Runs that ended by final state: succeeded, failed, stopped or lost.", append(append([]string{}, labels...), "state"), nil)
 	liveDesc                         = prometheus.NewDesc("windkraft_runs_live", "Runs that are starting or running now.", labels, nil)
+	errorDesc                        = prometheus.NewDesc("windkraft_usage_metrics_scrape_error", "1 when the usage metrics could not be read from the database for this scrape, otherwise 0.", nil, nil)
 	budgetDesc                       = prometheus.NewDesc("windkraft_account_budget_usd", "Monthly budget of an account in estimated US dollars.", []string{"account"}, nil)
 	budgetSpent                      = prometheus.NewDesc("windkraft_account_budget_spent_usd", "Estimated cost in US dollars an account with a budget spent in the current UTC month.", []string{"account"}, nil)
 	tokenTypes                       = []string{"input", "output", "cache_read", "cache_creation"}
@@ -49,21 +50,24 @@ func NewCollector(pool *pgxpool.Pool, logger *slog.Logger) *Collector {
 
 // Describe sends the descriptions of the metrics.
 func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{tokensDesc, costDesc, runsDesc, liveDesc, budgetDesc, budgetSpent} {
+	for _, d := range []*prometheus.Desc{tokensDesc, costDesc, runsDesc, liveDesc, budgetDesc, budgetSpent, errorDesc} {
 		ch <- d
 	}
 }
 
 // Collect runs the queries and sends the metrics. On an error it logs and
-// sends nothing, so a failed scrape is not read as a drop to zero.
+// sends no usage series, so a failed scrape is not read as a drop to zero. The
+// gauge windkraft_usage_metrics_scrape_error says whether the scrape failed.
 func (c *Collector) Collect(ch chan<- prometheus.Metric) {
 	ctx, cancel := context.WithTimeout(context.Background(), scrapeTimeout)
 	defer cancel()
 	metrics, err := c.collect(ctx)
 	if err != nil {
 		c.logger.ErrorContext(ctx, "collect the usage metrics", "error", err)
+		ch <- prometheus.MustNewConstMetric(errorDesc, prometheus.GaugeValue, 1)
 		return
 	}
+	ch <- prometheus.MustNewConstMetric(errorDesc, prometheus.GaugeValue, 0)
 	for _, m := range metrics {
 		ch <- m
 	}
