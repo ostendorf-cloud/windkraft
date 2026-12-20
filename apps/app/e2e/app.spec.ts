@@ -311,7 +311,7 @@ test.describe('with a session', () => {
 
   test('questions are answered, one with the recommendation', async ({ page }) => {
     await page.goto(`/en-US/inbox?task=${taskId(4)}`)
-    await page.getByRole('button', { name: 'Use this answer' }).click()
+    await page.getByRole('button', { name: 'Use this answer' }).first().click()
     await expect(page.getByLabel('Pagination')).toHaveValue('Cursor pagination.')
 
     // The second question has no answer yet.
@@ -320,7 +320,39 @@ test.describe('with a session', () => {
     await expect(page.getByText('Response sent')).toBeHidden()
 
     await page.getByLabel('Page size').fill('50')
+    // The choice question needs an option.
     await page.getByRole('button', { name: 'Send answers' }).click()
+    await expect(page.getByText('Choose an option.')).toBeVisible()
+    await expect(page.getByText('Response sent')).toBeHidden()
+
+    await page.getByRole('radio', { name: 'CSV' }).click()
+    await page.getByRole('button', { name: 'Send answers' }).click()
+    await expect(page.getByText('Response sent')).toBeVisible()
+  })
+
+  test('a choice question shows its options and takes the recommended one', async ({ page }) => {
+    await page.goto(`/en-US/inbox?task=${taskId(4)}`)
+    const group = page.getByRole('group', { name: 'Export format' })
+    await expect(group.getByRole('radio')).toHaveCount(2)
+    await expect(group.getByText('Opens in every spreadsheet.')).toBeVisible()
+    // The badge marks the recommended option only.
+    await expect(group.getByText('Recommended', { exact: true })).toHaveCount(1)
+    await expect(group.getByRole('radio', { name: 'JSON Recommended' })).not.toBeChecked()
+
+    await page.getByRole('button', { name: 'Use all recommendations' }).click()
+    await expect(group.getByRole('radio', { name: 'JSON Recommended' })).toBeChecked()
+    await expect(group.getByRole('radio', { name: 'CSV' })).not.toBeChecked()
+
+    await group.getByLabel('Note (optional)').fill('For the new clients.')
+    await page.getByLabel('Page size').fill('50')
+    const request = page.waitForRequest((r) => r.url().endsWith('/respond') && r.method() === 'POST')
+    await page.getByRole('button', { name: 'Send answers' }).click()
+    const body = (await request).postDataJSON() as { answers: Record<string, unknown>[] }
+    expect(body.answers).toContainEqual({
+      question_id: 'q3',
+      selected: ['JSON'],
+      answer: 'For the new clients.',
+    })
     await expect(page.getByText('Response sent')).toBeVisible()
   })
 

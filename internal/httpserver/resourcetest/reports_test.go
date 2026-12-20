@@ -12,6 +12,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -567,4 +568,68 @@ func TestCleanupFinishedAndRunStarted(t *testing.T) {
 		t.Errorf("CleanupFinished of an unknown task: %v", err)
 	}
 	e.svc.Reports().RunnerDisconnected(t.Context(), runner)
+}
+
+// readTokenHash returns the stored hash of the read token of a run, nil when it has none.
+func (e *schedEnv) readTokenHash(run uuid.UUID) []byte {
+	e.t.Helper()
+	var hash []byte
+	if err := e.pool.QueryRow(e.t.Context(), "SELECT read_token_hash FROM runs WHERE id = $1", run).Scan(&hash); err != nil {
+		e.t.Fatalf("read token hash: %v", err)
+	}
+	return hash
+}
+
+func TestStartOfARunStoresOnlyTheHashOfItsReadToken(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	_, start := e.running(project.Id)
+
+	if !strings.HasPrefix(start.ReadToken, token.ReadPrefix) {
+		t.Fatalf("read token of the start = %q, want the prefix %q", start.ReadToken, token.ReadPrefix)
+	}
+	hash := e.readTokenHash(start.RunID)
+	if !token.Equal(start.ReadToken, hash) {
+		t.Error("the stored hash is not the hash of the token of the start")
+	}
+	if strings.Contains(e.logs.String(), start.ReadToken) {
+		t.Error("the read token is in the log")
+	}
+	if strings.Contains(start.Brief, start.ReadToken) {
+		t.Error("the read token is in the brief")
+	}
+
+	// The token belongs to the run until it ends, then the server forgets it.
+	e.finishRun(start.RunID, okResult("questions"))
+	if got := e.readTokenHash(start.RunID); got != nil {
+		t.Errorf("the hash of an ended run is still stored: %x", got)
+	}
+}
+
+func TestRunnerWithoutReadAccessGetsNoReadToken(t *testing.T) {
+	t.Parallel()
+	e, project, runner := reportsEnv(t)
+	e.exec("UPDATE runners SET read_access = false WHERE id = $1", runner)
+	_, start := e.running(project.Id)
+
+	if start.ReadToken != "" {
+		t.Errorf("read token = %q, want none", start.ReadToken)
+	}
+	if got := e.readTokenHash(start.RunID); got != nil {
+		t.Errorf("a hash is stored: %x", got)
+	}
+}
+
+func TestEveryRunHasItsOwnReadToken(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	_, first := e.running(project.Id)
+	e.finishRun(first.RunID, `{"outcome":"failed-on-purpose"}`)
+	if got := e.readTokenHash(first.RunID); got != nil {
+		t.Errorf("the hash of an ended run is still stored: %x", got)
+	}
+	_, second := e.running(project.Id)
+	if second.RunID == first.RunID || second.ReadToken == first.ReadToken {
+		t.Errorf("two runs share a read token: %q", second.ReadToken)
+	}
 }

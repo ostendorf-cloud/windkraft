@@ -13,6 +13,19 @@ import (
 const (
 	EnvBriefFile  = "WINDKRAFT_BRIEF_FILE"
 	EnvResultFile = "WINDKRAFT_RESULT_FILE"
+	// EnvServerURL is the base URL of the server, set when the run has a read
+	// token. The API is at this URL plus /v1.
+	EnvServerURL = "WINDKRAFT_SERVER_URL"
+	// EnvServer holds the same value under the name the windkraft command reads,
+	// so the command works in a run without a flag.
+	EnvServer = "WINDKRAFT_SERVER"
+	// EnvToken is the read-only token of the run for the API of the server. It
+	// is set only when the runner allows read access for the run.
+	EnvToken = "WINDKRAFT_TOKEN"
+	// EnvTokenFile names a token file the windkraft command reads before it reads
+	// EnvToken. The runner never passes it on, so the command cannot pick up a
+	// personal token in place of the token of the run.
+	EnvTokenFile = "WINDKRAFT_TOKEN_FILE"
 )
 
 // Spec describes one start of an agent.

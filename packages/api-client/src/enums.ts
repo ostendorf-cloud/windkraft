@@ -18,6 +18,7 @@ export const errorCodes = listOf<Schemas['ErrorCode']>({
   token_limit_reached: true,
   login_not_allowed: true,
   origin_not_allowed: true,
+  forbidden: true,
   not_found: true,
   validation_failed: true,
   conflict: true,

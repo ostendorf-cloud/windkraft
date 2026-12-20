@@ -1111,7 +1111,7 @@ export interface components {
          * @example invalid_state
          * @enum {string}
          */
-        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "payload_too_large" | "rate_limited" | "internal";
+        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "forbidden" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "payload_too_large" | "rate_limited" | "internal";
         FieldError: {
             /** @example steps[2].outcomes[0].to */
             field: string;
@@ -1418,6 +1418,8 @@ export interface components {
              */
             account: string;
             enabled: boolean;
+            /** @description Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN. */
+            read_access: boolean;
             connected: boolean;
             /** Format: date-time */
             last_seen_at?: string | null;
@@ -1437,6 +1439,8 @@ export interface components {
             name: string;
             account: string;
             enabled: boolean;
+            /** @description Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN. */
+            read_access: boolean;
             capacity: components["schemas"]["RunnerCapacity"][];
         };
         RunnerWithToken: {
@@ -1477,13 +1481,39 @@ export interface components {
          * @enum {string}
          */
         TaskCreator: "user" | "agent";
+        /**
+         * @description How the person answers. `text`: free text. `single`: pick one option.
+         *     `multiple`: pick one or more options. A question without a kind is `text`.
+         * @enum {string}
+         */
+        QuestionKind: "text" | "single" | "multiple";
+        QuestionOption: {
+            /** @example Cursor */
+            label: string;
+            description?: string;
+        };
         Question: {
             /** @example q1 */
             id: string;
             /** @example Pagination */
             title: string;
             body: string;
-            /** @description The answer the agent recommends. */
+            kind?: components["schemas"]["QuestionKind"];
+            /**
+             * @description The options of a `single` or `multiple` question: 2 to 10, with
+             *     labels that differ after trimming. Absent or empty for `text`.
+             */
+            options?: components["schemas"]["QuestionOption"][];
+            /**
+             * @description The labels of the options the agent recommends, each one an option of
+             *     the question, none twice. `single` allows at most one. Absent or empty
+             *     for `text`.
+             */
+            recommended_options?: string[];
+            /**
+             * @description For a `text` question, the answer the agent recommends. For a `single`
+             *     or `multiple` question, the reason for the recommended options.
+             */
             recommended?: string;
         };
         /** @description What a human step asks of a person. */
@@ -1507,7 +1537,17 @@ export interface components {
         };
         Answer: {
             question_id: string;
-            answer: string;
+            /**
+             * @description Required for a `text` question. An optional note on a `single` or
+             *     `multiple` question.
+             */
+            answer?: string;
+            /**
+             * @description The labels of the chosen options. Absent or empty for a `text`
+             *     question. Exactly one for `single`, at least one for `multiple`, each
+             *     an option of the question, none twice.
+             */
+            selected?: string[];
         };
         HumanResponse: {
             /** Format: uuid */

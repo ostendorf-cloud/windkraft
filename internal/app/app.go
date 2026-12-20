@@ -145,6 +145,7 @@ func New(o Options) (*App, error) {
 		Sessions:       sessions,
 		Tokens:         tokens,
 		RunnerAuth:     hub,
+		RunReadAuth:    hub,
 		ClientIPHeader: cfg.Auth.ClientIPHeader,
 		Routes: []httpserver.Route{
 			{Pattern: "GET /v1/runner/connect", Handler: hub.ServeConnect()},

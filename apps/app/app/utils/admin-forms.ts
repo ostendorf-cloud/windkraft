@@ -85,6 +85,8 @@ export interface RunnerValues {
   name: string
   account: string
   enabled: boolean
+  /** Whether the runs of the runner get a read-only token for the API. */
+  readAccess: boolean
   /** Slots per agent type, as typed. */
   slots: Record<string, string>
 }
@@ -116,6 +118,7 @@ export function runnerBody(values: RunnerValues): Schemas['RunnerWrite'] {
     name: values.name.trim(),
     account: values.account.trim(),
     enabled: values.enabled,
+    read_access: values.readAccess,
     capacity: agentTypes.map((type) => ({ agent_type: type, slots: Number(values.slots[type] ?? 0) })),
   }
 }
@@ -123,7 +126,13 @@ export function runnerBody(values: RunnerValues): Schemas['RunnerWrite'] {
 export function runnerValues(runner: Schemas['Runner']): RunnerValues {
   const slots = emptySlots()
   for (const item of runner.capacity) slots[item.agent_type] = String(item.slots)
-  return { name: runner.name, account: runner.account, enabled: runner.enabled, slots }
+  return {
+    name: runner.name,
+    account: runner.account,
+    enabled: runner.enabled,
+    readAccess: runner.read_access,
+    slots,
+  }
 }
 
 /** Toggles a runner in the list of allowed runners. `null` as the ID chooses every runner. */

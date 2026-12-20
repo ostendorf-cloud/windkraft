@@ -79,15 +79,18 @@ type HumanRequest struct {
 }
 
 type HumanRequestQuestion struct {
-	ID          uuid.UUID
-	RequestID   uuid.UUID
-	QuestionID  string
-	Position    int32
-	Title       string
-	Body        string
-	Recommended *string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID                 uuid.UUID
+	RequestID          uuid.UUID
+	QuestionID         string
+	Position           int32
+	Title              string
+	Body               string
+	Recommended        *string
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	Kind               string
+	Options            []byte
+	RecommendedOptions []string
 }
 
 type LimitPause struct {
@@ -155,6 +158,7 @@ type Run struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	FinishedReceivedAt *time.Time
+	ReadTokenHash      []byte
 }
 
 type RunRecording struct {
@@ -179,6 +183,7 @@ type Runner struct {
 	Problems   []string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	ReadAccess bool
 }
 
 type RunnerCapacity struct {
@@ -200,6 +205,7 @@ type RunnersPublic struct {
 	Problems   []string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	ReadAccess bool
 }
 
 type Session struct {

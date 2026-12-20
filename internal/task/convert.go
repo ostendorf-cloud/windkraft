@@ -6,6 +6,7 @@ package task
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -90,9 +91,33 @@ func pendingRequest(ctx context.Context, q *sqlcgen.Queries, t sqlcgen.Task) (*g
 	if len(rows) > 0 {
 		questions := make([]gen.Question, 0, len(rows))
 		for _, r := range rows {
-			questions = append(questions, gen.Question{Id: r.QuestionID, Title: r.Title, Body: r.Body, Recommended: r.Recommended})
+			question, err := questionOf(r)
+			if err != nil {
+				return nil, err
+			}
+			questions = append(questions, question)
 		}
 		out.Questions = &questions
+	}
+	return out, nil
+}
+
+// questionOf builds the question of the API from a stored row. A text question
+// carries no kind, options or recommended options, as an old one never did.
+func questionOf(r sqlcgen.ListRequestQuestionsRow) (gen.Question, error) {
+	out := gen.Question{Id: r.QuestionID, Title: r.Title, Body: r.Body, Recommended: r.Recommended}
+	if r.Kind == string(gen.Text) {
+		return out, nil
+	}
+	kind := gen.QuestionKind(r.Kind)
+	out.Kind = &kind
+	var options []gen.QuestionOption
+	if err := json.Unmarshal(r.Options, &options); err != nil {
+		return gen.Question{}, fmt.Errorf("read options: %w", err)
+	}
+	out.Options = &options
+	if len(r.RecommendedOptions) > 0 {
+		out.RecommendedOptions = &r.RecommendedOptions
 	}
 	return out, nil
 }

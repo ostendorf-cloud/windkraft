@@ -64,6 +64,9 @@ type Options struct {
 	// RunnerAuth checks the bearer token of the runner connection. Without it a
 	// mounted runner connection answers 401 to every request.
 	RunnerAuth RunnerAuthenticator
+	// RunReadAuth checks the read token of an agent run. Without it a read
+	// token is treated like any other request without a session: 401.
+	RunReadAuth RunReadAuthenticator
 	// LoginLimiter limits the login routes per client address. The default
 	// allows 30 requests per minute.
 	LoginLimiter *auth.Limiter
@@ -193,7 +196,7 @@ func New(opts Options) (http.Handler, error) {
 		corsMiddleware(opts.AllowedOrigins),
 		originMiddleware(opts.AllowedOrigins, route),
 		rateLimitMiddleware(opts.LoginLimiter, opts.ClientIPHeader, route),
-		sessionMiddleware(opts.Sessions, opts.Tokens, opts.RunnerAuth, route),
+		sessionMiddleware(opts.Sessions, opts.Tokens, opts.RunnerAuth, opts.RunReadAuth, route),
 		bodyLimitMiddleware(opts.BodyReadTimeout),
 	), nil
 }

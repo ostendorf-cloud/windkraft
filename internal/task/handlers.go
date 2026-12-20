@@ -4,6 +4,7 @@ package task
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -387,19 +388,24 @@ func validateResponse(ctx context.Context, q *sqlcgen.Queries, requestID uuid.UU
 		if err != nil {
 			return fmt.Errorf("load questions: %w", err)
 		}
-		known := map[string]bool{}
+		known := map[string]sqlcgen.ListRequestQuestionsRow{}
 		for _, qu := range questions {
-			known[qu.QuestionID] = true
+			known[qu.QuestionID] = qu
 		}
 		answered := map[string]bool{}
 		for i, a := range r.Answers {
+			qu, ok := known[a.QuestionId]
 			switch {
-			case !known[a.QuestionId]:
+			case !ok:
 				fields = append(fields, problem.Field(fmt.Sprintf("answers[%d].question_id", i), gen.InvalidFormat))
 			case answered[a.QuestionId]:
 				fields = append(fields, problem.Field(fmt.Sprintf("answers[%d].question_id", i), gen.NotUnique))
-			case a.Answer == "":
-				fields = append(fields, problem.Field(fmt.Sprintf("answers[%d].answer", i), gen.TooShort))
+			default:
+				fs, err := validateAnswer(i, qu, a)
+				if err != nil {
+					return err
+				}
+				fields = append(fields, fs...)
 			}
 			answered[a.QuestionId] = true
 		}
@@ -414,4 +420,45 @@ func validateResponse(ctx context.Context, q *sqlcgen.Queries, requestID uuid.UU
 		return problem.Invalid(fields...)
 	}
 	return nil
+}
+
+// validateAnswer checks one answer against the kind and the options of its
+// question. It reports the fields at the index of the answer.
+func validateAnswer(i int, qu sqlcgen.ListRequestQuestionsRow, a gen.Answer) ([]gen.FieldError, error) {
+	answer, selected := "", []string{}
+	if a.Answer != nil {
+		answer = *a.Answer
+	}
+	if a.Selected != nil {
+		selected = *a.Selected
+	}
+	answerField := fmt.Sprintf("answers[%d].answer", i)
+	selectedField := fmt.Sprintf("answers[%d].selected", i)
+	if qu.Kind == string(gen.Text) {
+		switch {
+		case answer == "":
+			return []gen.FieldError{problem.Field(answerField, gen.TooShort)}, nil
+		case len(selected) > 0:
+			return []gen.FieldError{problem.Field(selectedField, gen.InvalidFormat)}, nil
+		}
+		return nil, nil
+	}
+	var options []gen.QuestionOption
+	if err := json.Unmarshal(qu.Options, &options); err != nil {
+		return nil, fmt.Errorf("read options: %w", err)
+	}
+	labels := make(map[string]bool, len(options))
+	for _, o := range options {
+		labels[o.Label] = true
+	}
+	switch {
+	case len(selected) == 0:
+		return []gen.FieldError{problem.Field(selectedField, gen.Required)}, nil
+	case qu.Kind == string(gen.Single) && len(selected) != 1,
+		slices.ContainsFunc(selected, func(l string) bool { return !labels[l] }):
+		return []gen.FieldError{problem.Field(selectedField, gen.InvalidFormat)}, nil
+	case len(slices.Compact(slices.Sorted(slices.Values(selected)))) != len(selected):
+		return []gen.FieldError{problem.Field(selectedField, gen.NotUnique)}, nil
+	}
+	return nil, nil
 }

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -151,7 +152,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	adapters := []agent.Adapter{agent.Claude{Binary: cfg.ClaudeBinary}}
 	exec := checks.OSExec(cfg.WorkDir)
 	r := runner.New(runner.Options{
-		ConnectURL: url, Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters,
+		ConnectURL: url, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters,
 		Checker:      &checks.Checker{Exec: exec, Opts: checksOptions(cfg)},
 		HostProblems: func(ctx context.Context) []string { return host.Problems(ctx, exec) },
 		Logger:       logger,

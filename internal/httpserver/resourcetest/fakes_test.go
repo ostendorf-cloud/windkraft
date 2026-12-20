@@ -159,7 +159,7 @@ func newSchedEnv(t *testing.T) *schedEnv {
 func (e *schedEnv) runnerOf(name, account string, slots int, connected bool) uuid.UUID {
 	e.t.Helper()
 	body := map[string]any{
-		"name": name, "account": account, "enabled": true,
+		"name": name, "account": account, "enabled": true, "read_access": true,
 		"capacity": []map[string]any{{"agent_type": "claude", "slots": slots}},
 	}
 	id := decode[gen.RunnerWithToken](e.t, e.do(http.MethodPost, "/runners", body), http.StatusCreated).Runner.Id

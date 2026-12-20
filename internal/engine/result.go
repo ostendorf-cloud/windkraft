@@ -107,9 +107,67 @@ func ParseResult(raw string) (gen.AgentResult, error) {
 				return gen.AgentResult{}, &errInvalidResult{"Two questions of the result have the same id."}
 			}
 			seen[q.Id] = true
+			if msg := checkQuestionOptions(q); msg != "" {
+				return gen.AgentResult{}, &errInvalidResult{msg}
+			}
 		}
 	}
 	return out, nil
+}
+
+// checkQuestionOptions applies the rules of the kinds of a question and returns
+// the message of the first rule it breaks, or an empty text. The message names
+// the question by its id, which the schema limits to safe characters.
+func checkQuestionOptions(q gen.Question) string {
+	kind := gen.Text
+	if q.Kind != nil {
+		kind = *q.Kind
+	}
+	var options []gen.QuestionOption
+	if q.Options != nil {
+		options = *q.Options
+	}
+	var recommended []string
+	if q.RecommendedOptions != nil {
+		recommended = *q.RecommendedOptions
+	}
+	prefix := "Question " + q.Id + " "
+	if kind == gen.Text {
+		if len(options) > 0 || len(recommended) > 0 {
+			return prefix + "is a text question and has options or recommended options."
+		}
+		return ""
+	}
+	if len(options) < 2 || len(options) > 10 {
+		return prefix + "needs 2 to 10 options."
+	}
+	trimmed := make(map[string]bool, len(options))
+	labels := make(map[string]bool, len(options))
+	for _, o := range options {
+		label := strings.TrimSpace(o.Label)
+		if label == "" {
+			return prefix + "has an option with an empty label."
+		}
+		if trimmed[label] {
+			return prefix + "has two options with the same label."
+		}
+		trimmed[label] = true
+		labels[o.Label] = true
+	}
+	seen := make(map[string]bool, len(recommended))
+	for _, r := range recommended {
+		if !labels[r] {
+			return prefix + "recommends an option that it does not have."
+		}
+		if seen[r] {
+			return prefix + "recommends an option twice."
+		}
+		seen[r] = true
+	}
+	if kind == gen.Single && len(recommended) > 1 {
+		return prefix + "is a single choice and recommends more than one option."
+	}
+	return ""
 }
 
 // hasNUL reports whether a decoded JSON value holds a NUL character in a text

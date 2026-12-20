@@ -882,12 +882,50 @@ func responseBody(questions []gen.Question, r *Response) string {
 			if body := strings.TrimSpace(q.Body); body != "" && len(body) <= maxQuotedQuestion {
 				b.WriteString("\n" + body)
 			}
-			b.WriteString("\n\nAnswer: " + a.Answer)
+			b.WriteString(answerText(q, a))
 			continue
 		}
-		b.WriteString("**" + a.QuestionId + "**: " + a.Answer)
+		b.WriteString("**" + a.QuestionId + "**: " + deref(a.Answer) + selectedList(a))
 	}
 	return b.String()
+}
+
+// answerText writes the answer to a question, after the question. A choice
+// question shows the chosen labels and, on its own line, the note when there is
+// one.
+func answerText(q gen.Question, a gen.Answer) string {
+	if q.Kind == nil || *q.Kind == gen.Text {
+		return "\n\nAnswer: " + deref(a.Answer)
+	}
+	selected := []string{}
+	if a.Selected != nil {
+		selected = *a.Selected
+	}
+	var b strings.Builder
+	if *q.Kind == gen.Multiple {
+		b.WriteString("\n\nAnswer:")
+		for _, label := range selected {
+			b.WriteString("\n- " + label)
+		}
+	} else {
+		b.WriteString("\n\nAnswer: " + strings.Join(selected, ", "))
+	}
+	if note := strings.TrimSpace(deref(a.Answer)); note != "" {
+		b.WriteString("\nNote: " + note)
+	}
+	return b.String()
+}
+
+// selectedList writes the chosen labels of an answer to a question that is not
+// kept any more, after its text.
+func selectedList(a gen.Answer) string {
+	if a.Selected == nil || len(*a.Selected) == 0 {
+		return ""
+	}
+	if a.Answer != nil && *a.Answer != "" {
+		return " (" + strings.Join(*a.Selected, ", ") + ")"
+	}
+	return strings.Join(*a.Selected, ", ")
 }
 
 // outcome ends the step the task stands on with an outcome of the step, or

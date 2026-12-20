@@ -667,18 +667,27 @@ func (q *Queries) InsertRequest(ctx context.Context, arg InsertRequestParams) er
 }
 
 const insertRequestQuestions = `-- name: InsertRequestQuestions :exec
-INSERT INTO human_request_questions (request_id, question_id, position, title, body, recommended)
-SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), unnest($4::text[]),
-       unnest($5::text[]), NULLIF(unnest($6::text[]), '')
+INSERT INTO human_request_questions (request_id, question_id, position, title, body, recommended, kind, options, recommended_options)
+SELECT $1::uuid, t.question_id, t.position, t.title, t.body, NULLIF(t.recommended, ''), t.kind, t.options,
+       ARRAY(SELECT jsonb_array_elements_text(t.recommended_options))
+FROM (
+    SELECT unnest($2::text[]) AS question_id, unnest($3::int[]) AS position,
+           unnest($4::text[]) AS title, unnest($5::text[]) AS body,
+           unnest($6::text[]) AS recommended, unnest($7::text[]) AS kind,
+           unnest($8::jsonb[]) AS options, unnest($9::jsonb[]) AS recommended_options
+) AS t
 `
 
 type InsertRequestQuestionsParams struct {
-	RequestID   uuid.UUID
-	QuestionIds []string
-	Positions   []int32
-	Titles      []string
-	Bodies      []string
-	Recommended []string
+	RequestID          uuid.UUID
+	QuestionIds        []string
+	Positions          []int32
+	Titles             []string
+	Bodies             []string
+	Recommended        []string
+	Kinds              []string
+	Options            [][]byte
+	RecommendedOptions [][]byte
 }
 
 func (q *Queries) InsertRequestQuestions(ctx context.Context, arg InsertRequestQuestionsParams) error {
@@ -689,6 +698,9 @@ func (q *Queries) InsertRequestQuestions(ctx context.Context, arg InsertRequestQ
 		arg.Titles,
 		arg.Bodies,
 		arg.Recommended,
+		arg.Kinds,
+		arg.Options,
+		arg.RecommendedOptions,
 	)
 	return err
 }
@@ -1102,17 +1114,20 @@ func (q *Queries) ListInboxDone(ctx context.Context, arg ListInboxDoneParams) ([
 }
 
 const listRequestQuestions = `-- name: ListRequestQuestions :many
-SELECT question_id, title, body, recommended
+SELECT question_id, title, body, recommended, kind, options, recommended_options
 FROM human_request_questions
 WHERE request_id = $1
 ORDER BY position
 `
 
 type ListRequestQuestionsRow struct {
-	QuestionID  string
-	Title       string
-	Body        string
-	Recommended *string
+	QuestionID         string
+	Title              string
+	Body               string
+	Recommended        *string
+	Kind               string
+	Options            []byte
+	RecommendedOptions []string
 }
 
 func (q *Queries) ListRequestQuestions(ctx context.Context, requestID uuid.UUID) ([]ListRequestQuestionsRow, error) {
@@ -1129,6 +1144,9 @@ func (q *Queries) ListRequestQuestions(ctx context.Context, requestID uuid.UUID)
 			&i.Title,
 			&i.Body,
 			&i.Recommended,
+			&i.Kind,
+			&i.Options,
+			&i.RecommendedOptions,
 		); err != nil {
 			return nil, err
 		}
