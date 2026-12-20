@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { Columns3, Folder, Inbox, ListChecks, Server, Terminal, Workflow } from '@lucide/vue'
+import { ChartColumn, Columns3, Folder, Inbox, ListChecks, Server, Terminal, Workflow } from '@lucide/vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -15,6 +15,7 @@ const items = [
   { to: '/projects', icon: Folder, labelKey: 'nav.projects' },
   { to: '/workflows', icon: Workflow, labelKey: 'nav.workflows' },
   { to: '/runners', icon: Server, labelKey: 'nav.runners' },
+  { to: '/usage', icon: ChartColumn, labelKey: 'nav.usage' },
 ]
 
 function active(path: string): boolean {

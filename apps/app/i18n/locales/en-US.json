@@ -14,7 +14,8 @@
     "runners": "Runners",
     "settings": "Settings",
     "inboxCount": "{count} item waits for you | {count} items wait for you",
-    "sidebar": "Sidebar"
+    "sidebar": "Sidebar",
+    "usage": "Usage"
   },
   "preferences": {
     "language": "Language",
@@ -406,7 +407,10 @@
       "slotsOf": "{running} of {slots} running",
       "limitsTitle": "Pauses after a usage limit",
       "noLimits": "No account is paused at the moment.",
-      "limitUntil": "{account} paused {type} until {time}"
+      "limitUntil": "{account} paused {type} until {time}",
+      "budgetsTitle": "Stopped by a budget",
+      "noBudgetStops": "No account spent its budget.",
+      "budgetUntil": "{account} spent {spent} of {budget} and starts no new run until {time}"
     },
     "tab": {
       "general": "General",
@@ -472,6 +476,23 @@
         "30": "In 30 days",
         "90": "In 90 days",
         "365": "In 365 days"
+      }
+    },
+    "budgets": {
+      "title": "Budgets",
+      "text": "Set a monthly budget for an account that pays per token. When the estimated cost of its runs in the current UTC month reaches the budget, no new run starts on its runners until the next month. Runs that are running finish. An account with a subscription needs no budget.",
+      "none": "No account has a budget.",
+      "account": "Account",
+      "monthly": "Monthly budget (USD)",
+      "add": "Add a budget",
+      "save": "Save budgets",
+      "done": "Budgets saved",
+      "remove": "Remove the budget of {account}",
+      "spent": "Spent this month: {spent} of {budget}",
+      "problem": {
+        "account": "Use lower case letters, digits, dots, dashes and underscores, at most 60.",
+        "duplicate": "This account is in the list twice.",
+        "monthly": "Enter an amount above zero."
       }
     }
   },
@@ -839,6 +860,39 @@
       "human_step": "Task {number} waits for your answer",
       "needs_attention": "Task {number} needs attention",
       "fallback": "Task {number} needs you"
+    }
+  },
+  "usage": {
+    "text": "The tokens and the estimated cost of the runs that ended on each day (UTC). Split each day by project, account or model.",
+    "from": "From",
+    "to": "To (included)",
+    "groupBy": "Split by",
+    "group": {
+      "none": "Nothing",
+      "project": "Project",
+      "account": "Account",
+      "model": "Model"
+    },
+    "caption": "Usage of the runs by day",
+    "column": {
+      "day": "Day (UTC)",
+      "runs": "Runs",
+      "requests": "Requests",
+      "input": "Input",
+      "output": "Output",
+      "cacheRead": "Cache read",
+      "cacheWrite": "Cache write",
+      "cost": "Cost"
+    },
+    "totals": "Total",
+    "approx": "approx. {cost}",
+    "approxPartial": "approx. {cost} (incomplete)",
+    "estimate": "The cost is an estimate at list price, not an invoice. Some requests report no cost, so a sum can be too low. The model is the one the session started with. A subscription account pays no such amount.",
+    "invalidRange": "The range must have at least one day and at most 366 days.",
+    "empty": {
+      "title": "No usage yet",
+      "text": "The usage of a run appears here after it ended.",
+      "range": "No run with usage ended in this range."
     }
   }
 }

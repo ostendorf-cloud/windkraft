@@ -54,7 +54,14 @@ export function createAdmin(seed: Seed) {
   // The last body of a workflow that the server accepted, so that a test can read what was sent.
   let lastWorkflow: unknown = null
   let apiTokens: Schemas['ApiToken'][] = []
-  let scheduler: Schemas['Scheduler'] = { paused: false, agent_types: [], limit_pauses: [], waiting: 0 }
+  let scheduler: Schemas['Scheduler'] = {
+    paused: false,
+    agent_types: [],
+    limit_pauses: [],
+    budget_stops: [],
+    waiting: 0,
+  }
+  let budgets: Schemas['Budget'][] = []
 
   function reset() {
     counter = 7000
@@ -78,8 +85,10 @@ export function createAdmin(seed: Seed) {
       paused: false,
       agent_types: [{ agent_type: 'claude', slots: 2, running: 1 }],
       limit_pauses: [{ account: 'personal', agent_type: 'claude', paused_until: '2026-12-17T18:00:00Z' }],
+      budget_stops: [],
       waiting: 0,
     }
+    budgets = []
   }
   reset()
 
@@ -447,6 +456,17 @@ export function createAdmin(seed: Seed) {
       if (errors.length > 0) return invalid(errors)
       settings = body
       return { status: 200, body: settings }
+    }
+    if (path === '/v1/budgets' && method === 'GET') return { status: 200, body: budgets }
+    if (path === '/v1/budgets' && method === 'PUT') {
+      budgets = (input as unknown as Schemas['BudgetUpdate'][]).map((budget) => ({
+        account: budget.account,
+        monthly_usd: budget.monthly_usd,
+        spent_usd: 0,
+        period_start: '2026-12-01T00:00:00Z',
+        exceeded: false,
+      }))
+      return { status: 200, body: budgets }
     }
     if (path === '/v1/scheduler' && method === 'GET') return { status: 200, body: scheduler }
     if (path === '/v1/scheduler' && method === 'PATCH') {

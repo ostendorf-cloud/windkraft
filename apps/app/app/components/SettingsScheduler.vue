@@ -2,8 +2,8 @@
 <script setup lang="ts">
 import { Pause, Play } from '@lucide/vue'
 
-// The scheduler: paused or running, the slots and the running runs per agent type, and the
-// pauses after a usage limit. Pausing asks first. Running runs finish.
+// The scheduler: paused or running, the slots and the running runs per agent type, the
+// pauses after a usage limit and the accounts that spent their budget. Pausing asks first. Running runs finish.
 const { t } = useI18n()
 const format = useFormat()
 const notify = useNotify()
@@ -111,6 +111,25 @@ async function set(paused: boolean) {
                   account: pause.account,
                   type: pause.agent_type,
                   time: format.dateTime(pause.paused_until),
+                })
+              }}
+            </li>
+          </ul>
+        </section>
+
+        <section :aria-label="t('settings.scheduler.budgetsTitle')">
+          <h3 class="mb-2 text-sm font-semibold">{{ t('settings.scheduler.budgetsTitle') }}</h3>
+          <p v-if="scheduler.data.value.budget_stops.length === 0" class="text-sm text-muted-foreground">
+            {{ t('settings.scheduler.noBudgetStops') }}
+          </p>
+          <ul v-else class="flex flex-col gap-1 text-sm">
+            <li v-for="stop in scheduler.data.value.budget_stops" :key="stop.account">
+              {{
+                t('settings.scheduler.budgetUntil', {
+                  account: stop.account,
+                  spent: format.cost(stop.spent_usd),
+                  budget: format.cost(stop.monthly_usd),
+                  time: format.dateTime(stop.until),
                 })
               }}
             </li>

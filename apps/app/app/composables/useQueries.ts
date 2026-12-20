@@ -292,6 +292,32 @@ export function useSchedulerQuery() {
   })
 }
 
+/** The usage of the runs by day. The range is in UTC days, the group is empty or a dimension. */
+export function useUsageQuery(range: MaybeRefOrGetter<{ from: string; to: string; group: string }>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['usage', toValue(range).from, toValue(range).to, toValue(range).group],
+    query: async ({ signal }) => {
+      const { from, to, group } = toValue(range)
+      return body(
+        await $api.GET('/usage', {
+          params: { query: { from, to, group_by: group === '' ? undefined : (group as 'project') } },
+          signal,
+        }),
+      )
+    },
+  })
+}
+
+/** The monthly budgets of the accounts with what they spent this month. */
+export function useBudgetsQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['budgets'],
+    query: async ({ signal }) => body(await $api.GET('/budgets', { signal })),
+  })
+}
+
 /** The API tokens of the signed-in person. The list never holds a token itself. */
 export function useApiTokensQuery() {
   const { $api } = useNuxtApp()
