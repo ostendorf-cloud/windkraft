@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package metrics holds the domain metrics of the server: tasks, runs, runners
+// and wait times. The gauges are read from the database when Prometheus
+// scrapes, so they are right with several server processes. The histograms
+// are counted in the process that saw the event: sum them over the processes.
+//
+// No label carries a project, task, run or runner ID or name. The labels are
+// state, step status, failure, attention reason, agent type and resolution,
+// which are bounded.
+package metrics
+
+import (
+	"context"
+	"log/slog"
+	"sync/atomic"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+)
+
+// scrapeTimeout bounds the queries of one scrape.
+const scrapeTimeout = 5 * time.Second
+
+// Domain holds the histograms the engine feeds and the scrape-time collector.
+// It implements engine.Observer.
+type Domain struct {
+	runDuration *prometheus.HistogramVec
+	queueWait   *prometheus.HistogramVec
+	personWait  *prometheus.HistogramVec
+	logger      *slog.Logger
+}
+
+var _ engine.Observer = (*Domain)(nil)
+
+// NewDomain returns the histograms. Call Register to expose them.
+func NewDomain(logger *slog.Logger) *Domain {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Domain{
+		logger: logger,
+		runDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "windkraft_run_duration_seconds",
+			Help:    "Duration of runs that ended, by agent type and final state. Per process.",
+			Buckets: []float64{30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400},
+		}, []string{"agent_type", "state"}),
+		queueWait: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "windkraft_queue_wait_seconds",
+			Help:    "Time a task waited for a runner before its run started, by agent type. Per process.",
+			Buckets: []float64{1, 5, 15, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200, 14400, 28800, 86400},
+		}, []string{"agent_type"}),
+		personWait: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "windkraft_person_wait_seconds",
+			Help:    "Time a request for a person stayed open, by resolution. Per process.",
+			Buckets: []float64{60, 300, 900, 1800, 3600, 7200, 14400, 28800, 86400, 172800, 345600, 604800},
+		}, []string{"resolution"}),
+	}
+}
+
+// RunEnded implements engine.Observer.
+func (d *Domain) RunEnded(agentType, state string, dur time.Duration) {
+	d.runDuration.WithLabelValues(agentType, state).Observe(dur.Seconds())
+}
+
+// RunStarted implements engine.Observer.
+func (d *Domain) RunStarted(agentType string, queueWait time.Duration) {
+	d.queueWait.WithLabelValues(agentType).Observe(queueWait.Seconds())
+}
+
+// PersonWaitEnded implements engine.Observer.
+func (d *Domain) PersonWaitEnded(resolution string, dur time.Duration) {
+	d.personWait.WithLabelValues(resolution).Observe(dur.Seconds())
+}
+
+// DescribeHistograms and CollectHistograms expose the histograms alone, for a
+// test without a database.
+func (d *Domain) DescribeHistograms(ch chan<- *prometheus.Desc) {
+	d.runDuration.Describe(ch)
+	d.queueWait.Describe(ch)
+	d.personWait.Describe(ch)
+}
+
+// CollectHistograms is the other half of DescribeHistograms.
+func (d *Domain) CollectHistograms(ch chan<- prometheus.Metric) {
+	d.runDuration.Collect(ch)
+	d.queueWait.Collect(ch)
+	d.personWait.Collect(ch)
+}
+
+// Register adds the histograms and the scrape-time collector to the registry.
+// connected lists the runners with a live connection in this process.
+func (d *Domain) Register(reg prometheus.Registerer, pool *pgxpool.Pool, connected func() []engine.ConnectedRunner) {
+	reg.MustRegister(d.runDuration, d.queueWait, d.personWait, newCollector(pool, connected, d.logger))
+}
+
+var (
+	descTasks = prometheus.NewDesc("windkraft_tasks",
+		"Tasks by state and step status. The step status is empty outside active.", []string{"state", "step_status"}, nil)
+	descAttention = prometheus.NewDesc("windkraft_tasks_needing_attention",
+		"Tasks that need attention, by reason.", []string{"reason"}, nil)
+	descRuns = prometheus.NewDesc("windkraft_runs",
+		"All stored runs by state and failure. The failure is empty except for failed runs. Use increase() for rates.",
+		[]string{"state", "failure"}, nil)
+	descRunners = prometheus.NewDesc("windkraft_runners",
+		"Registered runners by enabled.", []string{"enabled"}, nil)
+	descConnected = prometheus.NewDesc("windkraft_runners_connected",
+		"Runners connected to this process. Sum it over the server processes.", nil, nil)
+	descOldest = prometheus.NewDesc("windkraft_oldest_waiting_task_age_seconds",
+		"Age of the oldest active task in the step status, 0 when there is none.", []string{"step_status"}, nil)
+	descScrapeError = prometheus.NewDesc("windkraft_metrics_scrape_error",
+		"1 when the database could not be read for the last scrape.", nil, nil)
+)
+
+// collector reads the gauges from the database at scrape time.
+type collector struct {
+	pool      *pgxpool.Pool
+	connected func() []engine.ConnectedRunner
+	logger    *slog.Logger
+	// failing is true while scrapes fail, so the log gets one line for a streak.
+	failing atomic.Bool
+}
+
+func newCollector(pool *pgxpool.Pool, connected func() []engine.ConnectedRunner, logger *slog.Logger) *collector {
+	return &collector{pool: pool, connected: connected, logger: logger}
+}
+
+// Describe implements prometheus.Collector.
+func (c *collector) Describe(ch chan<- *prometheus.Desc) {
+	for _, d := range []*prometheus.Desc{descTasks, descAttention, descRuns, descRunners, descConnected, descOldest, descScrapeError} {
+		ch <- d
+	}
+}
+
+// Collect implements prometheus.Collector.
+func (c *collector) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), scrapeTimeout)
+	defer cancel()
+	failed := 0.0
+	if err := c.collect(ctx, ch); err != nil {
+		failed = 1
+		if !c.failing.Swap(true) {
+			c.logger.Warn("metrics: read the database", "error", err)
+		}
+	} else {
+		c.failing.Store(false)
+	}
+	ch <- prometheus.MustNewConstMetric(descScrapeError, prometheus.GaugeValue, failed)
+	n := 0
+	if c.connected != nil {
+		n = len(c.connected())
+	}
+	ch <- prometheus.MustNewConstMetric(descConnected, prometheus.GaugeValue, float64(n))
+}
+
+// collect reads every query before it sends a metric, so a failed scrape
+// sends no half-filled gauges.
+func (c *collector) collect(ctx context.Context, ch chan<- prometheus.Metric) error {
+	q := sqlcgen.New(c.pool)
+	tasks, err := q.CountTasksByState(ctx)
+	if err != nil {
+		return err
+	}
+	attention, err := q.CountTasksNeedingAttention(ctx)
+	if err != nil {
+		return err
+	}
+	runs, err := q.CountRunsByState(ctx)
+	if err != nil {
+		return err
+	}
+	runners, err := q.CountRunnersByEnabled(ctx)
+	if err != nil {
+		return err
+	}
+	oldest, err := q.OldestWaitingTasks(ctx)
+	if err != nil {
+		return err
+	}
+
+	gauge := func(d *prometheus.Desc, v float64, labels ...string) {
+		ch <- prometheus.MustNewConstMetric(d, prometheus.GaugeValue, v, labels...)
+	}
+	for _, r := range tasks {
+		gauge(descTasks, float64(r.Total), r.State, r.StepStatus)
+	}
+	for _, r := range attention {
+		gauge(descAttention, float64(r.Total), r.Reason)
+	}
+	for _, r := range runs {
+		gauge(descRuns, float64(r.Total), r.State, r.Failure)
+	}
+	counts := map[bool]float64{false: 0, true: 0}
+	for _, r := range runners {
+		counts[r.Enabled] = float64(r.Total)
+	}
+	gauge(descRunners, counts[true], "true")
+	gauge(descRunners, counts[false], "false")
+	ages := map[string]float64{"waiting": 0, "waiting_for_person": 0}
+	for _, r := range oldest {
+		ages[r.StepStatus] = max(r.AgeSeconds, 0)
+	}
+	for _, status := range []string{"waiting", "waiting_for_person"} {
+		gauge(descOldest, ages[status], status)
+	}
+	return nil
+}

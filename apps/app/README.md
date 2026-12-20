@@ -59,6 +59,7 @@ at an exact version. The components are `Ui…` (from shadcn-vue) and `Custom…
 ## Terminal and web push
 
 - The terminal of a run is read only. `@xterm/headless` parses the bytes, the app draws the lines itself. The DOM renderer of xterm.js writes an inline `<style>` element, which `style-src 'self'` forbids, so the app does not use it. Colors come from the `--terminal-*` tokens.
+- The charts of the metrics of a runner are plain SVG (`RunnerMetricsChart.vue`). A chart library such as Unovis writes an inline `<style>` element at run time, which `style-src 'self'` forbids. `e2e/image-csp.ts` opens the charts under the policy of the image.
 - A finished run is read from its recording until the offset reaches the header `X-Recording-Size`. A live run connects with a websocket from that offset and opens again after a drop.
 - Web push is a setting in the account menu. The browser asks for the permission only after the click. `public/sw.js` is the service worker. Its texts per reason are in `public/push-texts.json`, which `task generate` writes from the locale files.
 - A server without push keys shows "not configured" in the setting.

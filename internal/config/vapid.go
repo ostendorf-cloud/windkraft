@@ -23,7 +23,7 @@ func (v VAPID) Enabled() bool { return v.PublicKey != "" && v.PrivateKey.Reveal(
 func loadVAPID(r *reader) VAPID {
 	v := VAPID{
 		PublicKey:  r.value("VAPID_PUBLIC_KEY", ""),
-		PrivateKey: Secret(r.secret("VAPID_PRIVATE_KEY", "")),
+		PrivateKey: Secret(r.secret("VAPID_PRIVATE_KEY")),
 		Subject:    r.value("VAPID_SUBJECT", ""),
 	}
 	hasPublic, hasPrivate := v.PublicKey != "", v.PrivateKey.Reveal() != ""

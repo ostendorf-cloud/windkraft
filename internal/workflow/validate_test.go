@@ -247,6 +247,14 @@ func TestDefaultPromptsSaySeriousThings(t *testing.T) {
 		if conventions != wantConventions {
 			t.Errorf("prompt of %s: conventions = %v", s.Key, conventions)
 		}
+		for _, bad := range []string{"Do not rebase", "merge the default branch into the branch"} {
+			if strings.Contains(p, bad) {
+				t.Errorf("prompt of %s contains %q", s.Key, bad)
+			}
+		}
+		if hasCheck := strings.Contains(p, "against the repository's commit rule"); hasCheck != wantConventions {
+			t.Errorf("prompt of %s: subject check = %v", s.Key, hasCheck)
+		}
 		if strings.Contains(p, "write no result") {
 			t.Errorf("prompt of %s still says to write no result", s.Key)
 		}

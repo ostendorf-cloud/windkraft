@@ -358,3 +358,39 @@ func TestStartCarriesTheReadToken(t *testing.T) {
 		t.Errorf("a start without a token holds the key: %s", b)
 	}
 }
+
+func TestHeartbeatMetrics(t *testing.T) {
+	t.Parallel()
+	t.Run("without metrics", func(t *testing.T) {
+		t.Parallel()
+		var hb wire.Heartbeat
+		if err := json.Unmarshal([]byte(`{"type":"heartbeat"}`), &hb); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if hb.Type != wire.TypeHeartbeat || hb.Metrics != nil {
+			t.Errorf("frame = %#v, want a heartbeat without metrics", hb)
+		}
+		data, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
+		if err != nil || strings.Contains(string(data), "metrics") {
+			t.Errorf("marshal = %s, %v; want no metrics field", data, err)
+		}
+	})
+	t.Run("with metrics", func(t *testing.T) {
+		t.Parallel()
+		cpu, mem, up := 12.5, int64(3<<30), int64(90)
+		data, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: &wire.Metrics{CPUPercent: &cpu, MemoryUsedBytes: &mem, UptimeSeconds: &up}})
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		if strings.Contains(string(data), "disk_") {
+			t.Errorf("a value that is not set must be absent: %s", data)
+		}
+		var hb wire.Heartbeat
+		if err := json.Unmarshal(data, &hb); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if diff := cmp.Diff(&wire.Metrics{CPUPercent: &cpu, MemoryUsedBytes: &mem, UptimeSeconds: &up}, hb.Metrics); diff != "" {
+			t.Errorf("metrics differ (-want +got):\n%s", diff)
+		}
+	})
+}

@@ -422,6 +422,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runners/{runner_id}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get the host metrics of a runner over time
+         * @description Returns the samples of the host of a runner, grouped in buckets of a fixed length that depends on
+         *     the range, so an answer has at most about 200 points. The runner reports a sample with every
+         *     heartbeat and the server stores one a minute. Samples are kept as long as the usage of runs, see
+         *     `WINDKRAFT_USAGE_RETENTION`. A runner that never reported has no points.
+         */
+        get: operations["getRunnerMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runners/{runner_id}/rotate-token": {
         parameters: {
             query?: never;
@@ -1452,10 +1477,81 @@ export interface components {
             capacity: components["schemas"]["RunnerCapacity"][];
             /** @description What the runner found missing on its host at start, for example the GitHub login. */
             problems: string[];
+            /** @description The latest sample of the host. `null` while the runner is not connected or has not sent one. */
+            metrics?: components["schemas"]["RunnerMetrics"] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description The latest sample of the host of a runner. A value the runner could not read is `null`. */
+        RunnerMetrics: {
+            /**
+             * Format: date-time
+             * @description When the server received the sample.
+             */
+            sampled_at: string;
+            /**
+             * Format: double
+             * @example 12.5
+             */
+            cpu_percent: number | null;
+            /**
+             * Format: int64
+             * @example 3328599654
+             */
+            memory_used_bytes: number | null;
+            /**
+             * Format: int64
+             * @example 17179869184
+             */
+            memory_total_bytes: number | null;
+            /**
+             * Format: int64
+             * @description Used bytes of the volume of the workspace directory of the runner.
+             */
+            disk_used_bytes: number | null;
+            /**
+             * Format: int64
+             * @description Size of the volume of the workspace directory of the runner.
+             */
+            disk_total_bytes: number | null;
+            /**
+             * Format: int64
+             * @description Seconds since the runner process started, not the uptime of the host.
+             */
+            uptime_seconds: number | null;
+        };
+        /** @enum {string} */
+        RunnerMetricsRange: "1h" | "24h" | "7d" | "30d" | "365d";
+        /**
+         * @description The samples of one bucket. CPU, memory used and disk used are averages, the totals and the uptime are
+         *     maxima. A value no sample of the bucket had is `null`.
+         */
+        RunnerMetricsPoint: {
+            /**
+             * Format: date-time
+             * @description The start of the bucket.
+             */
+            at: string;
+            /** Format: double */
+            cpu_percent: number | null;
+            /** Format: double */
+            memory_used_bytes: number | null;
+            /** Format: int64 */
+            memory_total_bytes: number | null;
+            /** Format: double */
+            disk_used_bytes: number | null;
+            /** Format: int64 */
+            disk_total_bytes: number | null;
+            /** Format: int64 */
+            uptime_seconds: number | null;
+        };
+        RunnerMetricsSeries: {
+            range: components["schemas"]["RunnerMetricsRange"];
+            /** @example 600 */
+            bucket_seconds: number;
+            points: components["schemas"]["RunnerMetricsPoint"][];
         };
         RunnerWrite: {
             name: string;
@@ -2053,6 +2149,31 @@ export interface components {
         RunnerHeartbeat: {
             /** @enum {string} */
             type: "heartbeat";
+            metrics?: components["schemas"]["RunnerMetricsSample"];
+        };
+        /** @description One sample of the host of a runner. A value the runner could not read is absent, never 0. An older runner does not send `metrics`, an older server ignores it. The server drops a value outside its limits. */
+        RunnerMetricsSample: {
+            /** @description CPU usage of the host since the last sample. */
+            cpu_percent?: number;
+            /** Format: int64 */
+            memory_used_bytes?: number;
+            /** Format: int64 */
+            memory_total_bytes?: number;
+            /**
+             * Format: int64
+             * @description Used bytes of the volume of the workspace directory.
+             */
+            disk_used_bytes?: number;
+            /**
+             * Format: int64
+             * @description Size of the volume of the workspace directory.
+             */
+            disk_total_bytes?: number;
+            /**
+             * Format: int64
+             * @description Seconds since the runner process started, not the host uptime.
+             */
+            uptime_seconds?: number;
         };
         RunnerStart: {
             /** @enum {string} */
@@ -2832,6 +2953,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Runner"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRunnerMetrics: {
+        parameters: {
+            query?: {
+                /**
+                 * @description How far back the series goes, and so the bucket: `1h` in 1 minute, `24h` in 10 minutes, `7d` in
+                 *     1 hour, `30d` in 4 hours and `365d` in 2 days.
+                 */
+                range?: "1h" | "24h" | "7d" | "30d" | "365d";
+            };
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The series. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerMetricsSeries"];
                 };
             };
             default: components["responses"]["Problem"];

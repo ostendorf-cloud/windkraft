@@ -692,6 +692,35 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Runner" }
         default: { $ref: "#/components/responses/Problem" }
+  /runners/{runner_id}/metrics:
+    parameters:
+      - { $ref: "#/components/parameters/RunnerId" }
+    get:
+      tags: [runners]
+      operationId: getRunnerMetrics
+      summary: Get the host metrics of a runner over time
+      description: |
+        Returns the samples of the host of a runner, grouped in buckets of a fixed length that depends on
+        the range, so an answer has at most about 200 points. The runner reports a sample with every
+        heartbeat and the server stores one a minute. Samples are kept as long as the usage of runs, see
+        `WINDKRAFT_USAGE_RETENTION`. A runner that never reported has no points.
+      security:
+        - session: []
+        - token: []
+      parameters:
+        - name: range
+          in: query
+          description: |
+            How far back the series goes, and so the bucket: `1h` in 1 minute, `24h` in 10 minutes, `7d` in
+            1 hour, `30d` in 4 hours and `365d` in 2 days.
+          schema: { type: string, enum: ["1h", "24h", "7d", "30d", "365d"], default: "24h" }
+      responses:
+        "200":
+          description: The series.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerMetricsSeries" }
+        default: { $ref: "#/components/responses/Problem" }
   /runners/{runner_id}/rotate-token:
     parameters:
       - { $ref: "#/components/parameters/RunnerId" }
@@ -1871,8 +1900,51 @@ components:
           type: array
           description: What the runner found missing on its host at start, for example the GitHub login.
           items: { type: string }
+        metrics:
+          allOf:
+            - { $ref: "#/components/schemas/RunnerMetrics" }
+          nullable: true
+          description: The latest sample of the host. `null` while the runner is not connected or has not sent one.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    RunnerMetrics:
+      type: object
+      description: The latest sample of the host of a runner. A value the runner could not read is `null`.
+      required: [sampled_at, cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, uptime_seconds]
+      properties:
+        sampled_at: { type: string, format: date-time, description: When the server received the sample. }
+        cpu_percent: { type: number, format: double, nullable: true, minimum: 0, maximum: 100, example: 12.5 }
+        memory_used_bytes: { type: integer, format: int64, nullable: true, example: 3328599654 }
+        memory_total_bytes: { type: integer, format: int64, nullable: true, example: 17179869184 }
+        disk_used_bytes: { type: integer, format: int64, nullable: true, description: Used bytes of the volume of the workspace directory of the runner. }
+        disk_total_bytes: { type: integer, format: int64, nullable: true, description: Size of the volume of the workspace directory of the runner. }
+        uptime_seconds: { type: integer, format: int64, nullable: true, description: "Seconds since the runner process started, not the uptime of the host." }
+    RunnerMetricsRange:
+      type: string
+      enum: ["1h", "24h", "7d", "30d", "365d"]
+    RunnerMetricsPoint:
+      type: object
+      description: |
+        The samples of one bucket. CPU, memory used and disk used are averages, the totals and the uptime are
+        maxima. A value no sample of the bucket had is `null`.
+      required: [at, cpu_percent, memory_used_bytes, memory_total_bytes, disk_used_bytes, disk_total_bytes, uptime_seconds]
+      properties:
+        at: { type: string, format: date-time, description: The start of the bucket. }
+        cpu_percent: { type: number, format: double, nullable: true }
+        memory_used_bytes: { type: number, format: double, nullable: true }
+        memory_total_bytes: { type: integer, format: int64, nullable: true }
+        disk_used_bytes: { type: number, format: double, nullable: true }
+        disk_total_bytes: { type: integer, format: int64, nullable: true }
+        uptime_seconds: { type: integer, format: int64, nullable: true }
+    RunnerMetricsSeries:
+      type: object
+      required: [range, bucket_seconds, points]
+      properties:
+        range: { $ref: "#/components/schemas/RunnerMetricsRange" }
+        bucket_seconds: { type: integer, example: 600 }
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/RunnerMetricsPoint" }
     RunnerWrite:
       type: object
       required: [name, account, enabled, read_access, capacity]
@@ -2579,6 +2651,21 @@ components:
       required: [type]
       properties:
         type: { type: string, enum: [heartbeat] }
+        metrics:
+          $ref: "#/components/schemas/RunnerMetricsSample"
+    RunnerMetricsSample:
+      type: object
+      description: >-
+        One sample of the host of a runner. A value the runner could not read is
+        absent, never 0. An older runner does not send `metrics`, an older server
+        ignores it. The server drops a value outside its limits.
+      properties:
+        cpu_percent: { type: number, minimum: 0, maximum: 100, description: CPU usage of the host since the last sample. }
+        memory_used_bytes: { type: integer, format: int64, minimum: 0 }
+        memory_total_bytes: { type: integer, format: int64, minimum: 0 }
+        disk_used_bytes: { type: integer, format: int64, minimum: 0, description: Used bytes of the volume of the workspace directory. }
+        disk_total_bytes: { type: integer, format: int64, minimum: 0, description: Size of the volume of the workspace directory. }
+        uptime_seconds: { type: integer, format: int64, minimum: 0, description: "Seconds since the runner process started, not the host uptime." }
     RunnerStart:
       type: object
       required: [type, run_id, session_id, task_id, task_number, step_key, resume, repository_url, default_branch, agent_type, model, arguments, brief, timeout_seconds, cols, rows]
