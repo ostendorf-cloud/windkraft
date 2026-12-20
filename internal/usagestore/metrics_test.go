@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package usagestore_test
+
+import (
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
+)
+
+func TestCollector(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	now := time.Now().UTC()
+	w.run(runSpec{project: "alpha", account: "api", model: "m1", endedAt: now, usage: u(2, 100, 50, 1_500_000)})
+	w.run(runSpec{project: "alpha", account: "api", model: "m1", state: "failed", endedAt: now, usage: u(1, 10, 5, 500_000)})
+	w.run(runSpec{project: "alpha", account: "api", model: "m1", state: "running"})
+	w.run(runSpec{project: "beta", account: "sub", model: "m2", endedAt: now})
+	if err := usagestore.New(w.pool).ReplaceBudgets(t.Context(), []usagestore.Budget{{Account: "api", MonthlyMicros: 10_000_000}}); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := prometheus.NewPedanticRegistry()
+	reg.MustRegister(usagestore.NewCollector(w.pool, slog.New(slog.DiscardHandler)))
+
+	want := `
+# HELP windkraft_account_budget_spent_usd Estimated cost in US dollars an account with a budget spent in the current UTC month.
+# TYPE windkraft_account_budget_spent_usd gauge
+windkraft_account_budget_spent_usd{account="api"} 2
+# HELP windkraft_account_budget_usd Monthly budget of an account in estimated US dollars.
+# TYPE windkraft_account_budget_usd gauge
+windkraft_account_budget_usd{account="api"} 10
+# HELP windkraft_run_cost_usd_total Estimated cost in US dollars at list price of the ended runs. A run may report only part of its cost. The values come from the database.
+# TYPE windkraft_run_cost_usd_total counter
+windkraft_run_cost_usd_total{account="api",agent_type="claude",model="m1",project="alpha"} 2
+# HELP windkraft_run_tokens_total Tokens of the ended runs by type. The runner reports them with the end of a run. The values come from the database.
+# TYPE windkraft_run_tokens_total counter
+windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="cache_creation"} 40
+windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="cache_read"} 20
+windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="input"} 110
+windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="output"} 55
+# HELP windkraft_runs_live Runs that are starting or running now.
+# TYPE windkraft_runs_live gauge
+windkraft_runs_live{account="api",agent_type="claude",model="m1",project="alpha"} 1
+windkraft_runs_live{account="sub",agent_type="claude",model="m2",project="beta"} 0
+# HELP windkraft_runs_total Runs that ended by final state: succeeded, failed, stopped or lost.
+# TYPE windkraft_runs_total counter
+windkraft_runs_total{account="api",agent_type="claude",model="m1",project="alpha",state="failed"} 1
+windkraft_runs_total{account="api",agent_type="claude",model="m1",project="alpha",state="succeeded"} 1
+windkraft_runs_total{account="sub",agent_type="claude",model="m2",project="beta",state="succeeded"} 1
+`
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want)); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestCollectorEmitsNothingOnError(t *testing.T) {
+	t.Parallel()
+	pool := newPool(t)
+	pool.Close()
+	reg := prometheus.NewPedanticRegistry()
+	reg.MustRegister(usagestore.NewCollector(pool, slog.New(slog.DiscardHandler)))
+	n, err := testutil.GatherAndCount(reg)
+	if err != nil || n != 0 {
+		t.Errorf("GatherAndCount = %d, %v, want 0 series", n, err)
+	}
+}

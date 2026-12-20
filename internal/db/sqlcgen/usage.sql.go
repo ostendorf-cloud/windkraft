@@ -13,6 +13,53 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const accountCostSince = `-- name: AccountCostSince :many
+SELECT rn.account AS account, COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN runners rn ON rn.id = s.runner_id
+WHERE r.ended_at >= $1::timestamptz AND r.usage_cost_micros IS NOT NULL
+GROUP BY rn.account
+ORDER BY rn.account
+`
+
+type AccountCostSinceRow struct {
+	Account    string
+	CostMicros int64
+}
+
+// The estimated cost per account of the runs that ended since a time.
+func (q *Queries) AccountCostSince(ctx context.Context, since time.Time) ([]AccountCostSinceRow, error) {
+	rows, err := q.db.Query(ctx, accountCostSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AccountCostSinceRow{}
+	for rows.Next() {
+		var i AccountCostSinceRow
+		if err := rows.Scan(&i.Account, &i.CostMicros); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteAccountBudgets = `-- name: DeleteAccountBudgets :exec
+DELETE FROM account_budgets
+`
+
+// Replaces the budgets by a JSON array of {account, monthly_cost_micros}. Run
+// both statements in one transaction.
+func (q *Queries) DeleteAccountBudgets(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteAccountBudgets)
+	return err
+}
+
 const expireRunnerSamples = `-- name: ExpireRunnerSamples :execrows
 DELETE FROM runner_samples
 WHERE id IN (
@@ -55,6 +102,20 @@ type ExpireUsageEventsParams struct {
 // Deletes a page of requests that happened before a time. The sums at the run stay.
 func (q *Queries) ExpireUsageEvents(ctx context.Context, arg ExpireUsageEventsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, expireUsageEvents, arg.Before, arg.PageSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const insertAccountBudgets = `-- name: InsertAccountBudgets :execrows
+INSERT INTO account_budgets (account, monthly_cost_micros)
+SELECT b.account, b.monthly_cost_micros
+FROM jsonb_to_recordset($1::jsonb) AS b(account text, monthly_cost_micros bigint)
+`
+
+func (q *Queries) InsertAccountBudgets(ctx context.Context, budgets []byte) (int64, error) {
+	result, err := q.db.Exec(ctx, insertAccountBudgets, budgets)
 	if err != nil {
 		return 0, err
 	}
@@ -129,6 +190,44 @@ func (q *Queries) InsertUsageEvents(ctx context.Context, arg InsertUsageEventsPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listAccountBudgets = `-- name: ListAccountBudgets :many
+SELECT account, monthly_cost_micros, created_at, updated_at
+FROM account_budgets
+ORDER BY account
+`
+
+type ListAccountBudgetsRow struct {
+	Account           string
+	MonthlyCostMicros int64
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
+func (q *Queries) ListAccountBudgets(ctx context.Context) ([]ListAccountBudgetsRow, error) {
+	rows, err := q.db.Query(ctx, listAccountBudgets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAccountBudgetsRow{}
+	for rows.Next() {
+		var i ListAccountBudgetsRow
+		if err := rows.Scan(
+			&i.Account,
+			&i.MonthlyCostMicros,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRunnerSampleBuckets = `-- name: ListRunnerSampleBuckets :many
@@ -246,6 +345,60 @@ func (q *Queries) ListUsageModelsByRun(ctx context.Context, runID uuid.UUID) ([]
 	return items, nil
 }
 
+const runCountsForMetrics = `-- name: RunCountsForMetrics :many
+SELECT
+    p.name AS project,
+    rn.account AS account,
+    s.agent_type AS agent_type,
+    s.model AS model,
+    r.state AS state,
+    count(*)::bigint AS runs
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+JOIN runners rn ON rn.id = s.runner_id
+GROUP BY p.name, rn.account, s.agent_type, s.model, r.state
+ORDER BY p.name, rn.account, s.agent_type, s.model, r.state
+`
+
+type RunCountsForMetricsRow struct {
+	Project   string
+	Account   string
+	AgentType string
+	Model     string
+	State     string
+	Runs      int64
+}
+
+// The runs by state, for the metrics.
+func (q *Queries) RunCountsForMetrics(ctx context.Context) ([]RunCountsForMetricsRow, error) {
+	rows, err := q.db.Query(ctx, runCountsForMetrics)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RunCountsForMetricsRow{}
+	for rows.Next() {
+		var i RunCountsForMetricsRow
+		if err := rows.Scan(
+			&i.Project,
+			&i.Account,
+			&i.AgentType,
+			&i.Model,
+			&i.State,
+			&i.Runs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setRunUsage = `-- name: SetRunUsage :execrows
 UPDATE runs
 SET usage_requests = $1, usage_costed_requests = $2,
@@ -325,4 +478,160 @@ func (q *Queries) SumUsageByRun(ctx context.Context, runID uuid.UUID) (SumUsageB
 		&i.CostMicros,
 	)
 	return i, err
+}
+
+const usageMetrics = `-- name: UsageMetrics :many
+SELECT
+    p.name AS project,
+    rn.account AS account,
+    s.agent_type AS agent_type,
+    s.model AS model,
+    COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
+    COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
+    COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+JOIN runners rn ON rn.id = s.runner_id
+WHERE r.ended_at IS NOT NULL AND r.usage_requests IS NOT NULL
+GROUP BY p.name, rn.account, s.agent_type, s.model
+ORDER BY p.name, rn.account, s.agent_type, s.model
+`
+
+type UsageMetricsRow struct {
+	Project             string
+	Account             string
+	AgentType           string
+	Model               string
+	InputTokens         int64
+	OutputTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+	CostMicros          int64
+}
+
+// The sums of all ended runs with usage, for the metrics. The labels are
+// bounded: the current project name, the account, the agent type and the model
+// of the session.
+func (q *Queries) UsageMetrics(ctx context.Context) ([]UsageMetricsRow, error) {
+	rows, err := q.db.Query(ctx, usageMetrics)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UsageMetricsRow{}
+	for rows.Next() {
+		var i UsageMetricsRow
+		if err := rows.Scan(
+			&i.Project,
+			&i.Account,
+			&i.AgentType,
+			&i.Model,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheCreationTokens,
+			&i.CostMicros,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const usageReport = `-- name: UsageReport :many
+SELECT
+    date_trunc('day', r.ended_at AT TIME ZONE 'UTC')::date AS day,
+    CASE $1::text
+        WHEN 'project' THEN t.project_id::text
+        WHEN 'account' THEN rn.account
+        WHEN 'model' THEN s.model
+        ELSE ''
+    END::text AS key,
+    CASE $1::text
+        WHEN 'project' THEN p.name
+        WHEN 'account' THEN rn.account
+        WHEN 'model' THEN s.model
+        ELSE ''
+    END::text AS label,
+    count(*)::bigint AS runs,
+    COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
+    COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
+    COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
+    COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
+    COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+JOIN runners rn ON rn.id = s.runner_id
+WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $3::timestamptz
+  AND r.usage_requests IS NOT NULL
+GROUP BY 1, 2, 3
+ORDER BY 1, 3, 2
+`
+
+type UsageReportParams struct {
+	GroupBy    string
+	RangeStart time.Time
+	RangeEnd   time.Time
+}
+
+type UsageReportRow struct {
+	Day                 pgtype.Date
+	Key                 string
+	Label               string
+	Runs                int64
+	Requests            int64
+	CostedRequests      int64
+	InputTokens         int64
+	OutputTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+	CostMicros          int64
+}
+
+// The usage of the runs that ended in a half open range, by UTC day and one key.
+// group_by is ”, 'project', 'account' or 'model'. A run without usage adds
+// nothing, a live run has no day. The key of a project is its id, with the
+// current name as label.
+func (q *Queries) UsageReport(ctx context.Context, arg UsageReportParams) ([]UsageReportRow, error) {
+	rows, err := q.db.Query(ctx, usageReport, arg.GroupBy, arg.RangeStart, arg.RangeEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UsageReportRow{}
+	for rows.Next() {
+		var i UsageReportRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.Key,
+			&i.Label,
+			&i.Runs,
+			&i.Requests,
+			&i.CostedRequests,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheCreationTokens,
+			&i.CostMicros,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

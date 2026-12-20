@@ -18,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
 	"github.com/ostendorf-cloud/windkraft/internal/settings"
 	"github.com/ostendorf-cloud/windkraft/internal/task"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -30,6 +31,7 @@ type (
 	runHandlers          = runnerhub.Handlers
 	settingsHandlers     = settings.Handlers
 	taskHandlers         = task.Handlers
+	usageHandlers        = usagestore.Handlers
 	pushHandlers         = push.Service
 )
 
@@ -44,6 +46,7 @@ type API struct {
 	*runHandlers
 	*settingsHandlers
 	*taskHandlers
+	*usageHandlers
 	*pushHandlers
 	Server
 }
@@ -68,6 +71,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		runnerHandlers:       runners.NewHandlers(pool, svc.Bus()),
 		settingsHandlers:     settings.NewHandlers(pool),
 		taskHandlers:         task.NewHandlers(svc),
+		usageHandlers:        usagestore.NewHandlers(usagestore.New(pool), nil),
 		pushHandlers:         push.New(push.Options{Pool: pool, Logger: logger}),
 		Server:               Server{Auth: authService},
 	}

@@ -11,6 +11,14 @@ import (
 	"github.com/google/uuid"
 )
 
+type AccountBudget struct {
+	ID                uuid.UUID
+	Account           string
+	MonthlyCostMicros int64
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+}
+
 type AgentProfile struct {
 	ID        uuid.UUID
 	Name      string

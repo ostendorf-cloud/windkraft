@@ -12,6 +12,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
 // connectedSet returns the IDs of the runners with a live connection.
@@ -28,7 +29,7 @@ func (s *Service) connectedSet() map[uuid.UUID]bool {
 
 // SchedulerState reads the state the scheduler endpoint shows: whether it is
 // paused, the slots of the connected and enabled runners and the runs per
-// agent type, the usage limit pauses and the tasks that wait for a slot.
+// agent type, the usage limit pauses, the accounts stopped by their budget and the tasks that wait for a slot.
 func (s *Service) SchedulerState(ctx context.Context) (gen.Scheduler, error) {
 	q := sqlcgen.New(s.pool)
 	settings, err := q.GetSettings(ctx)
@@ -67,7 +68,22 @@ func (s *Service) SchedulerState(ctx context.Context) (gen.Scheduler, error) {
 	for _, t := range []string{string(gen.Claude), string(gen.Codex), string(gen.Opencode)} {
 		types = append(types, gen.AgentTypeState{AgentType: gen.AgentType(t), Slots: perType[t], Running: running[t]})
 	}
-	out := gen.Scheduler{Paused: settings.SchedulerPaused, AgentTypes: types, LimitPauses: []gen.LimitPause{}, Waiting: int(waiting)}
+	budgets, err := usagestore.New(s.pool).Budgets(ctx, s.now())
+	if err != nil {
+		return gen.Scheduler{}, fmt.Errorf("read budgets: %w", err)
+	}
+	out := gen.Scheduler{
+		Paused: settings.SchedulerPaused, AgentTypes: types, LimitPauses: []gen.LimitPause{},
+		BudgetStops: []gen.BudgetStop{}, Waiting: int(waiting),
+	}
+	for _, b := range budgets {
+		if b.Exceeded() {
+			out.BudgetStops = append(out.BudgetStops, gen.BudgetStop{
+				Account: b.Account, SpentUsd: float64(b.SpentMicros) / 1e6, MonthlyUsd: float64(b.MonthlyMicros) / 1e6,
+				Until: usagestore.NextMonthStart(s.now()),
+			})
+		}
+	}
 	for _, p := range pauses {
 		out.LimitPauses = append(out.LimitPauses, gen.LimitPause{Account: p.Account, AgentType: gen.AgentType(p.AgentType), PausedUntil: p.PausedUntil})
 	}

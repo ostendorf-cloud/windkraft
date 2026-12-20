@@ -54,6 +54,18 @@ func (unimplemented) AcknowledgeTask(context.Context, gen.AcknowledgeTaskRequest
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) GetUsage(context.Context, gen.GetUsageRequestObject) (gen.GetUsageResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ListBudgets(context.Context, gen.ListBudgetsRequestObject) (gen.ListBudgetsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ReplaceBudgets(context.Context, gen.ReplaceBudgetsRequestObject) (gen.ReplaceBudgetsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ListInbox(context.Context, gen.ListInboxRequestObject) (gen.ListInboxResponseObject, error) {
 	return nil, ErrNotImplemented
 }
