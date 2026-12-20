@@ -787,10 +787,14 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 		sw.active = false
 		if sw.pending != "" {
 			failStart(run, sw.pending)
-		} else {
-			failStart(run, fmt.Sprintf("no session started within %s", r.o.StartupWindow))
+			return true
 		}
-		return true
+		// No dialog waits and no reading showed a working session. That is not proof of a
+		// dead start: on a busy host a session takes longer than the window, and a screen
+		// the adapter does not know reads as nothing. Ending such a run kills healthy work,
+		// so the watch only stops here. The timeout of the run ends a session that is dead.
+		run.log.Warn("no working session seen within the start window, the run goes on", "window", r.o.StartupWindow.String())
+		return false
 	}
 	screen, last := run.tailBytes()
 	if len(screen) == 0 {

@@ -80,6 +80,13 @@ func ParseResult(raw string) (gen.AgentResult, error) {
 	if hasNUL(generic) {
 		return gen.AgentResult{}, &errInvalidResult{"The result holds a NUL character, which no text may hold."}
 	}
+	if normalizeOptions(generic) {
+		b, err := json.Marshal(generic)
+		if err != nil {
+			return gen.AgentResult{}, &errInvalidResult{"The result file cannot be read."}
+		}
+		raw = string(b)
+	}
 	schema, err := agentResultSchema()
 	if err != nil {
 		return gen.AgentResult{}, err
@@ -168,6 +175,39 @@ func checkQuestionOptions(q gen.Question) string {
 		return prefix + "is a single choice and recommends more than one option."
 	}
 	return ""
+}
+
+// normalizeOptions turns an option of a question that an agent wrote as plain
+// text into the object of the contract with that text as its label. Agents write
+// options that way often, and the meaning is clear, so the run is not failed for
+// it. It reports whether it changed anything.
+func normalizeOptions(v any) bool {
+	root, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	questions, ok := root["questions"].([]any)
+	if !ok {
+		return false
+	}
+	changed := false
+	for _, q := range questions {
+		question, ok := q.(map[string]any)
+		if !ok {
+			continue
+		}
+		options, ok := question["options"].([]any)
+		if !ok {
+			continue
+		}
+		for i, o := range options {
+			if text, ok := o.(string); ok {
+				options[i] = map[string]any{"label": text}
+				changed = true
+			}
+		}
+	}
+	return changed
 }
 
 // hasNUL reports whether a decoded JSON value holds a NUL character in a text
