@@ -110,9 +110,13 @@ func (s *Sender) Alert(ctx context.Context, a engine.Alert) {
 	select {
 	case <-s.closed:
 	case s.queue <- a:
-		s.dropMu.Lock()
-		s.dropping = false
-		s.dropMu.Unlock()
+		// A burst of drops ends when the queue has drained, not when the worker
+		// frees one slot that the next call fills at once.
+		if len(s.queue) == 0 {
+			s.dropMu.Lock()
+			s.dropping = false
+			s.dropMu.Unlock()
+		}
 	default:
 		s.dropMu.Lock()
 		first := !s.dropping
