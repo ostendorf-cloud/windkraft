@@ -225,6 +225,7 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 		AllowedHosts:   []string{"127.0.0.1"},
 		API:            httpserver.Server{Auth: svc},
 		Sessions:       svc,
+		Tokens:         svc,
 		RunnerAuth:     o.runnerAPI,
 		LoginLimiter:   auth.NewLimiter(30, time.Minute, clock.Now),
 		ClientIPHeader: o.ipHeader,
@@ -1210,7 +1211,7 @@ func (e *signInEnv) clearSessions() {
 type failTouchDB struct{ auth.DB }
 
 func (d failTouchDB) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	if strings.Contains(sql, "SET last_seen_at") {
+	if strings.Contains(sql, "SET last_seen_at") || strings.Contains(sql, "SET last_used_at") {
 		return pgconn.CommandTag{}, errors.New("simulated failure")
 	}
 	return d.DB.Exec(ctx, sql, args...)
@@ -1233,6 +1234,7 @@ func newSignInEnvOn(t *testing.T, e *signInEnv, o envOptions) *signInEnv {
 		AllowedHosts:   []string{"127.0.0.1"},
 		API:            httpserver.Server{Auth: svc},
 		Sessions:       svc,
+		Tokens:         svc,
 	})
 	if err != nil {
 		t.Fatalf("httpserver.New: %v", err)

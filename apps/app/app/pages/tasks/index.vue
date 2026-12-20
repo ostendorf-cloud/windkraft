@@ -17,6 +17,7 @@ const projectNames = computed(() => new Map(projects.items.value.map((p) => [p.i
 const all = computed(() => ({ value: '', label: t('filters.all') }))
 const stateOptions = computed(() => [
   all.value,
+  { value: openTaskFilter, label: t('filters.open') },
   ...taskStates.map((s) => ({ value: s, label: t(`task.state.${s}`) })),
 ])
 const priorityOptions = computed(() => [

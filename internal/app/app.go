@@ -123,6 +123,12 @@ func New(o Options) (*App, error) {
 		}
 		sessions = o.Auth
 	}
+	// A token is checked by the sign-in service only: a test that replaces the
+	// sessions has no tokens.
+	var tokens httpserver.TokenAuthenticator
+	if o.Auth != nil {
+		tokens = o.Auth
+	}
 	metrics := o.Metrics
 	if metrics == nil {
 		metrics = httpserver.NewMetrics()
@@ -137,6 +143,7 @@ func New(o Options) (*App, error) {
 		API:            resources,
 		Events:         bus,
 		Sessions:       sessions,
+		Tokens:         tokens,
 		RunnerAuth:     hub,
 		ClientIPHeader: cfg.Auth.ClientIPHeader,
 		Routes: []httpserver.Route{

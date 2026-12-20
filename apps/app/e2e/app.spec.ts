@@ -122,6 +122,17 @@ test.describe('with a session', () => {
     await expect(page.getByLabel('State')).toHaveValue('needs_attention')
   })
 
+  test('the filter "All except canceled/done" hides finished tasks', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Ship the release/ })).toBeVisible()
+    await page.getByLabel('State').selectOption({ label: 'All except canceled/done' })
+    await expect(page).toHaveURL(/state=open/)
+    await expect(page.getByRole('link', { name: /Ship the release/ })).toBeHidden()
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('State')).toHaveValue('open')
+  })
+
   test('a task is created with the keyboard shortcut', async ({ page }) => {
     await page.goto('/en-US/tasks')
     await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
@@ -141,7 +152,7 @@ test.describe('with a session', () => {
     await dialog.getByLabel('Priority').selectOption('high')
     await dialog.getByRole('button', { name: 'Create task' }).click()
 
-    await expect(page.getByText('Task 6 created')).toBeVisible()
+    await expect(page.getByText('Task 7 created')).toBeVisible()
     await expect(page.getByRole('link', { name: /Export the orders/ })).toBeVisible()
   })
 

@@ -12,7 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 )
 
@@ -577,4 +580,49 @@ func TestBodyDeadlineDoesNotBoundTheHandler(t *testing.T) {
 	if got := send(http.MethodPost, "/v1/projects", validProject); got != http.StatusOK {
 		t.Errorf("a request with a body that outlives the deadline = %d, want 200", got)
 	}
+}
+
+// A write with an Authorization header needs no Origin: no browser attaches
+// the header by itself, and the CORS answer does not allow it to another origin.
+func TestOriginCheckSkipsRequestsWithABearerHeader(t *testing.T) {
+	t.Parallel()
+	h, _, _ := newTestHandler(t, func(o *httpserver.Options) { o.Tokens = bearerOnly{} })
+
+	tests := []struct {
+		name          string
+		authorization string
+		origin        string
+		want          int
+	}{
+		{"valid token without origin", "Bearer wkp_" + strings.Repeat("a", 43), "", http.StatusNotImplemented},
+		{"valid token with foreign origin", "Bearer wkp_" + strings.Repeat("a", 43), "https://evil.example.com", http.StatusNotImplemented},
+		{"bad token without origin", "Bearer wkp_" + strings.Repeat("b", 43), "", http.StatusUnauthorized},
+		{"runner token without origin", "Bearer wkr_" + strings.Repeat("a", 43), "", http.StatusUnauthorized},
+		{"no header without origin", "", "", http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			header := map[string]string{"Content-Type": "application/json"}
+			if tt.origin != "" {
+				header["Origin"] = tt.origin
+			}
+			if tt.authorization != "" {
+				header["Authorization"] = tt.authorization
+			}
+			rec := do(h, http.MethodPost, "/v1/auth/logout", strings.NewReader("{}"), header)
+			if rec.Code != tt.want {
+				t.Errorf("status = %d, want %d: %s", rec.Code, tt.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+// bearerOnly accepts one token.
+type bearerOnly struct{}
+
+func (bearerOnly) AuthenticateToken(_ context.Context, value string) (auth.User, uuid.UUID, error) {
+	if value == "wkp_"+strings.Repeat("a", 43) {
+		return auth.User{Login: "tester"}, uuid.Nil, nil
+	}
+	return auth.User{}, uuid.Nil, auth.ErrUnauthenticated
 }

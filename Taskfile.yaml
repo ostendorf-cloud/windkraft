@@ -192,16 +192,21 @@ tasks:
       - go test -race -count=1 ./cmd/runner/... ./internal/runner/...
 
   check:runner-cross:
-    desc: Builds the runner for every system a release ships, so a call that exists on one system only fails here
+    desc: Builds the runner and the command line tool windkraft for every system a release ships, so a call that exists on one system only fails here
     cmds:
       - for:
           matrix:
             OS: [linux, darwin, windows]
             ARCH: [amd64, arm64]
         cmd: CGO_ENABLED=0 GOOS={{.ITEM.OS}} GOARCH={{.ITEM.ARCH}} go build -trimpath -o .tmp/runner-cross/runner-{{.ITEM.OS}}-{{.ITEM.ARCH}}{{if eq .ITEM.OS "windows"}}.exe{{end}} ./cmd/runner
+      - for:
+          matrix:
+            OS: [linux, darwin, windows]
+            ARCH: [amd64, arm64]
+        cmd: CGO_ENABLED=0 GOOS={{.ITEM.OS}} GOARCH={{.ITEM.ARCH}} go build -trimpath -o .tmp/runner-cross/windkraft-{{.ITEM.OS}}-{{.ITEM.ARCH}}{{if eq .ITEM.OS "windows"}}.exe{{end}} ./cmd/windkraft
 
   check:runner-smoke:
-    desc: Builds the runner for this system and starts it. CI runs it on Linux, macOS and Windows
+    desc: Builds the runner and the command line tool windkraft for this system and starts them. CI runs it on Linux, macOS and Windows
     env:
       PYTHONDONTWRITEBYTECODE: "1"
     cmds:
@@ -294,6 +299,7 @@ tasks:
       - build:landing
       - build:web
       - build:runner
+      - build:cli
 
   build:runner:
     desc: Build the runner binary into bin/
@@ -301,6 +307,13 @@ tasks:
       VERSION: '{{.VERSION | default "dev"}}'
     cmds:
       - go build -trimpath -ldflags "-X main.version={{.VERSION}}" -o bin/runner ./cmd/runner
+
+  build:cli:
+    desc: Build the command line tool into bin/windkraft
+    vars:
+      VERSION: '{{.VERSION | default "dev"}}'
+    cmds:
+      - go build -trimpath -ldflags "-X main.version={{.VERSION}}" -o bin/windkraft ./cmd/windkraft
 
   build:server:
     desc: Build the server binary into bin/
@@ -432,6 +445,18 @@ tasks:
     desc: Upload the runner archives, checksums and signatures that are not on the release yet. Runs only in the release workflow.
     cmds:
       - python scripts/release.py runner-upload
+
+  release:cli:
+    desc: Build the archives and checksums of the command line tool windkraft into dist/. With PUBLISH=true sign them. Needs RELEASE_TAG.
+    vars:
+      PUBLISH: '{{.PUBLISH | default "false"}}'
+    cmds:
+      - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}cli
+
+  release:cli-upload:
+    desc: Upload the archives, checksums and signatures of the command line tool that are not on the release yet. Runs only in the release workflow.
+    cmds:
+      - python scripts/release.py cli-upload
 
   release:chart:
     desc: Package the chart into dist/. With PUBLISH=true push it as OCI and sign it. Needs RELEASE_TAG and REPO_OWNER.

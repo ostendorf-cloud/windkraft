@@ -69,6 +69,8 @@ export function createApiClient(apiUrl: string, options: ClientOptions = {}) {
   const client = createClient<paths>({
     baseUrl: `${trimSlashes(apiUrl)}/v1`,
     credentials: 'include',
+    // The server reads a list as `state=a,b` (form, explode false), not as a repeated parameter.
+    querySerializer: { array: { style: 'form', explode: false } },
     ...(options.fetch ? { fetch: options.fetch } : {}),
   })
   const throwOnProblem: Middleware = {

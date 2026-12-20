@@ -47,6 +47,16 @@ describe('createApiClient', () => {
     expect(request?.credentials).toBe('include')
   })
 
+  it('sends a list as one comma separated parameter', async () => {
+    const fetchMock = vi.fn(async (_request: Request) => Response.json({ items: [], next_cursor: null }))
+    const client = createApiClient('https://api.example.com', { fetch: fetchMock as unknown as typeof fetch })
+
+    await client.GET('/tasks', { params: { query: { state: ['new', 'active'] } } })
+
+    const request = fetchMock.mock.calls[0]?.[0]
+    expect(new URL(request?.url ?? '').searchParams.getAll('state')).toEqual(['new,active'])
+  })
+
   it('throws an ApiError with the code of a Problem answer', async () => {
     const client = createApiClient('https://api.example.com', {
       fetch: (async () => problem(403, 'origin_not_allowed')) as unknown as typeof fetch,

@@ -15,6 +15,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
 const (
@@ -36,6 +37,10 @@ const keyRequest ctxKey = 100
 // ErrUnauthenticated is the answer to a request without a valid session.
 var ErrUnauthenticated = &Error{Code: gen.Unauthenticated, Title: "Sign in to use the API"}
 
+// ErrSessionRequired is the answer to a call with an API token to an operation
+// only a session may call.
+var ErrSessionRequired = problem.ErrSessionRequired
+
 // ErrRateLimited is the answer to a client that sends too many requests.
 var ErrRateLimited = &Error{Code: gen.RateLimited, Title: "Too many requests"}
 
@@ -44,6 +49,13 @@ type SessionAuthenticator interface {
 	// Authenticate returns auth.ErrUnauthenticated for a token that is not valid.
 	Authenticate(ctx context.Context, token string) (auth.User, uuid.UUID, error)
 	SessionCookieName() string
+}
+
+// TokenAuthenticator finds the user of a personal API token.
+type TokenAuthenticator interface {
+	// AuthenticateToken returns auth.ErrUnauthenticated for a token that is not
+	// valid. It returns the ID of the token as well.
+	AuthenticateToken(ctx context.Context, token string) (auth.User, uuid.UUID, error)
 }
 
 // RunnerAuthenticator checks the bearer token of a runner. The route
@@ -79,10 +91,12 @@ func protected(pattern, path string) bool {
 	return strings.HasPrefix(p, apiBasePath+"/")
 }
 
-// sessionMiddleware requires a session for every route under /v1 except
-// the list above and the runner connection, and puts the user into the
-// context. The runner connection is checked by runner instead.
-func sessionMiddleware(sessions SessionAuthenticator, runner RunnerAuthenticator, route func(*http.Request) string) Middleware {
+// sessionMiddleware requires a session or a personal API token for every route
+// under /v1 except the list above and the runner connection, and puts the user
+// into the context. A request with an Authorization header is checked as a
+// token alone and never falls back to the cookie. The runner connection is
+// checked by runner instead.
+func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator, runner RunnerAuthenticator, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			pattern := route(r)
@@ -124,6 +138,21 @@ func sessionMiddleware(sessions SessionAuthenticator, runner RunnerAuthenticator
 				return
 			}
 
+			if header := r.Header.Get("Authorization"); header != "" {
+				user, tokenID, err := authenticateBearer(r.Context(), tokens, header)
+				switch {
+				case errors.Is(err, auth.ErrUnauthenticated):
+					WriteProblem(w, r, ErrUnauthenticated)
+					return
+				case err != nil:
+					WriteProblem(w, r, ErrInternal.WithCause(err))
+					return
+				}
+				ctx := auth.WithAPIToken(auth.WithUser(r.Context(), user), tokenID)
+				next.ServeHTTP(w, r.WithContext(ctx))
+				return
+			}
+
 			var token string
 			if c, err := r.Cookie(sessions.SessionCookieName()); err == nil {
 				token = c.Value
@@ -141,6 +170,17 @@ func sessionMiddleware(sessions SessionAuthenticator, runner RunnerAuthenticator
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// authenticateBearer checks the Authorization header of a request as a
+// personal API token. Every other form of the header, a token of a runner
+// included, is refused.
+func authenticateBearer(ctx context.Context, tokens TokenAuthenticator, header string) (auth.User, uuid.UUID, error) {
+	scheme, value, ok := strings.Cut(header, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || !auth.IsAPIToken(value) || tokens == nil {
+		return auth.User{}, uuid.Nil, auth.ErrUnauthenticated
+	}
+	return tokens.AuthenticateToken(ctx, value)
 }
 
 // rateLimitMiddleware limits the two login routes per client address.
@@ -279,7 +319,8 @@ func (s Server) Logout(ctx context.Context, _ gen.LogoutRequestObject) (gen.Logo
 	}
 	id, ok := auth.SessionIDFrom(ctx)
 	if !ok {
-		return nil, ErrUnauthenticated
+		// A token has no session to end.
+		return nil, ErrSessionRequired
 	}
 	if err := s.Auth.Logout(ctx, id); err != nil {
 		return nil, ErrInternal.WithCause(err)

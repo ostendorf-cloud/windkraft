@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.2.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.1.1...v0.2.0) (2026-12-20)
+
+### Features
+
+- add API tokens and the command windkraft ([#76](https://github.com/ostendorf-cloud/windkraft/pull/76))
+
+### Bug Fixes
+
+- **runner:** name the new brief on resume, send a conflict back ([#78](https://github.com/ostendorf-cloud/windkraft/pull/78))
+- **landing:** show the flag of the current language in the switch ([#73](https://github.com/ostendorf-cloud/windkraft/pull/73))
+
 ## [v0.1.1](https://github.com/ostendorf-cloud/windkraft/compare/v0.1.0...v0.1.1) (2026-12-19)
 
 ### Bug Fixes
