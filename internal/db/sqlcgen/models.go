@@ -256,6 +256,7 @@ type Task struct {
 	UpdatedAt          time.Time
 	CurrentRunID       *uuid.UUID
 	KeptQuestions      []byte
+	DoneAcknowledgedAt *time.Time
 }
 
 type TaskStepCounter struct {

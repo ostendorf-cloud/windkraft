@@ -393,6 +393,33 @@ test.describe('with a session', () => {
     await expect(page.getByLabel('4 items wait for you')).toBeVisible()
   })
 
+  test('the inbox lists the finished tasks apart from the waiting ones', async ({ page }) => {
+    await page.goto('/en-US/inbox')
+    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Done (2)', level: 2 })).toBeVisible()
+    const done = page.getByRole('region', { name: 'Done (2)' })
+    await expect(done.getByRole('link')).toHaveText([/Update the changelog/, /Ship the release/])
+    await expect(page.getByLabel('4 items wait for you')).toBeVisible()
+  })
+
+  test('a finished task is marked as seen and leaves the section', async ({ page }) => {
+    await page.goto('/en-US/inbox')
+    const done = page.getByRole('region', { name: 'Done (2)' })
+    await done.getByRole('button', { name: 'Mark as seen' }).first().click()
+    await expect(page.getByRole('heading', { name: 'Done (1)', level: 2 })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Update the changelog/ })).toBeHidden()
+    await expect(page.getByRole('link', { name: /Ship the release/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
+  })
+
+  test('all finished tasks are marked as seen at once', async ({ page }) => {
+    await page.goto('/en-US/inbox')
+    await page.getByRole('button', { name: 'Mark all as seen' }).click()
+    await expect(page.getByRole('heading', { name: /^Done/, level: 2 })).toBeHidden()
+    await expect(page.getByRole('link', { name: /Ship the release/ })).toBeHidden()
+    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
+  })
+
   test('the board shows the columns of the project', async ({ page }) => {
     await page.goto('/en-US/board')
     await expect(page.getByRole('region', { name: 'Plan' })).toBeVisible()

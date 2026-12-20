@@ -883,6 +883,19 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
         default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/acknowledge:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: acknowledgeTask
+      summary: Mark a finished task as seen
+      description: |
+        Takes a task in `done` out of the list `GET /inbox/done`. Marking it again
+        changes nothing. A task in another state answers with `invalid_state`.
+      responses:
+        "204": { description: The task is marked as seen. }
+        default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/comments:
     parameters:
       - { $ref: "#/components/parameters/TaskId" }
@@ -928,7 +941,8 @@ paths:
         Returns the tasks that wait on a human step, the tasks in
         `needs_attention`.
         Highest priority first, then longest waiting. `total` is the number of
-        all items, for the badge.
+        all items, for the badge. Finished tasks are not in this list: they stand
+        under `/inbox/done`.
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
@@ -938,6 +952,35 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/InboxList" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /inbox/done:
+    get:
+      tags: [inbox]
+      operationId: listInboxDone
+      summary: List the finished tasks nobody marked as seen
+      description: |
+        Returns the tasks in `done` that nobody marked as seen, the task finished
+        last first. `total` is the number of all of them, for the title of the
+        section. They do not count in `GET /inbox`.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of finished tasks.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InboxDoneList" }
+        default: { $ref: "#/components/responses/Problem" }
+  /inbox/done/acknowledge:
+    post:
+      tags: [inbox]
+      operationId: acknowledgeAllInboxDone
+      summary: Mark all finished tasks as seen
+      description: Takes every finished task out of the list `GET /inbox/done`.
+      responses:
+        "204": { description: All finished tasks are marked as seen. }
         default: { $ref: "#/components/responses/Problem" }
 
   /sessions:
@@ -2040,6 +2083,22 @@ components:
           items: { $ref: "#/components/schemas/InboxItem" }
         next_cursor: { type: string, nullable: true }
         total: { type: integer, example: 4 }
+    InboxDoneItem:
+      type: object
+      required: [task, project_name, done_at]
+      properties:
+        task: { $ref: "#/components/schemas/TaskSummary" }
+        project_name: { type: string }
+        done_at: { type: string, format: date-time }
+    InboxDoneList:
+      type: object
+      required: [items, next_cursor, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/InboxDoneItem" }
+        next_cursor: { type: string, nullable: true }
+        total: { type: integer, example: 3 }
 
     RunState:
       type: string

@@ -258,6 +258,12 @@
   },
   "inbox": {
     "titleWithCount": "Posteingang ({count})",
+    "done": {
+      "title": "Erledigt ({count})",
+      "acknowledge": "Abhaken",
+      "acknowledgeAll": "Alle abhaken",
+      "doneAt": "Erledigt {time}"
+    },
     "reason": {
       "human_step": "Wartet auf deine Antwort",
       "needs_attention": "Braucht Aufmerksamkeit"

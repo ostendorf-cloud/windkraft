@@ -90,6 +90,8 @@ const runner = {
 interface State {
   tasks: Schemas['Task'][]
   comments: Record<string, Schemas['Comment'][]>
+  /** The ids of the finished tasks that a person marked as seen. */
+  seen: Set<string>
   nextNumber: number
   nextId: number
 }
@@ -167,6 +169,7 @@ function fresh(): State {
       actions: ['retry', 'move', 'rebind', 'defer', 'cancel'],
     }),
     task(6, 'Ship the release', { state: 'done', actions: [] }),
+    task(8, 'Update the changelog', { state: 'done', actions: [] }),
   ]
   // A system comment may carry a stable code. The app has a text for a known code and shows the body of
   // the server for an unknown one and for none.
@@ -198,7 +201,7 @@ function fresh(): State {
       system(10, 'The agent profile "claude-opus" does not exist.', 'needs_attention.step_missing'),
     ],
   }
-  return { tasks, comments, nextNumber: 7, nextId: 5000 }
+  return { tasks, comments, seen: new Set<string>(), nextNumber: 9, nextId: 5000 }
 }
 
 let state = fresh()
@@ -233,6 +236,16 @@ function inbox(): Schemas['InboxList'] {
     human_kind: t.pending_request?.kind ?? null,
     waiting_since: '2026-12-17T08:00:00Z',
   })) satisfies Schemas['InboxItem'][]
+  return { items, next_cursor: null, total: items.length }
+}
+
+// The finished tasks, the last one first. Task 8 finished after task 6.
+function inboxDone(): Schemas['InboxDoneList'] {
+  const doneAt = (t: Schemas['Task']) => (t.number === 8 ? '2026-12-19T09:00:00Z' : '2026-12-18T09:00:00Z')
+  const items = state.tasks
+    .filter((t) => t.state === 'done' && !state.seen.has(t.id))
+    .sort((a, b) => doneAt(b).localeCompare(doneAt(a)))
+    .map((t) => ({ task: summary(t), project_name: project.name, done_at: doneAt(t) }))
   return { items, next_cursor: null, total: items.length }
 }
 
@@ -349,6 +362,11 @@ function route(
       body: otherUser ? { ...user, id: id(2), github_login: 'hubot', name: 'Hubot' } : user,
     }
   if (path === '/v1/inbox') return { status: 200, body: inbox() }
+  if (path === '/v1/inbox/done' && method === 'GET') return { status: 200, body: inboxDone() }
+  if (path === '/v1/inbox/done/acknowledge' && method === 'POST') {
+    for (const t of state.tasks) if (t.state === 'done') state.seen.add(t.id)
+    return { status: 204 }
+  }
   const adminAnswer = admin.route(method, path, url, input, raw)
   if (adminAnswer) return adminAnswer
   const sessionAnswer = sessions.route(method, path, url, input)
@@ -433,6 +451,11 @@ function route(
       } satisfies Schemas['Comment']
       list.push(comment)
       return { status: 201, body: comment }
+    }
+    if (action === 'acknowledge' && method === 'POST') {
+      if (found.state !== 'done') return problem(409, 'invalid_state')
+      state.seen.add(found.id)
+      return { status: 204 }
     }
     if (action) return act(found, action, input)
   }

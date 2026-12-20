@@ -3,14 +3,17 @@
 package resourcetest
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 )
 
 func TestComments(t *testing.T) {
@@ -144,6 +147,110 @@ func TestInbox(t *testing.T) {
 		t.Errorf("the attention task is not among the normal ones: %v", order)
 	}
 	expectProblem(t, e.do(http.MethodGet, "/inbox?cursor=nope", nil), http.StatusBadRequest, gen.ValidationFailed)
+}
+
+func TestInboxDone(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+
+	empty := decode[gen.InboxDoneList](t, e.do(http.MethodGet, "/inbox/done", nil), http.StatusOK)
+	if len(empty.Items) != 0 || empty.Total != 0 || empty.NextCursor != nil {
+		t.Fatalf("empty list = %+v", empty)
+	}
+
+	// Three tasks finished at different times. One of them finished before the
+	// others were created, so the order is the one of the finish and not of the id.
+	first, second, third := e.task(project.Id, "done", ""), e.task(project.Id, "done", ""), e.task(project.Id, "done", "")
+	for i, id := range []uuid.UUID{second, first, third} {
+		e.exec("UPDATE tasks SET state_changed_at = now() - make_interval(hours => $2) WHERE id = $1", id, 3-i)
+	}
+	waiting := e.started(project.Id)
+	e.outcome(waiting.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
+
+	var order []uuid.UUID
+	cursor := ""
+	for range 5 {
+		target := "/inbox/done?limit=2"
+		if cursor != "" {
+			target += "&cursor=" + cursor
+		}
+		list := decode[gen.InboxDoneList](t, e.do(http.MethodGet, target, nil), http.StatusOK)
+		if list.Total != 3 {
+			t.Errorf("total = %d", list.Total)
+		}
+		for _, it := range list.Items {
+			order = append(order, it.Task.Id)
+			if it.ProjectName != "shop" || it.DoneAt.IsZero() || it.Task.State != gen.TaskState("done") {
+				t.Errorf("item = %+v", it)
+			}
+		}
+		if list.NextCursor == nil {
+			break
+		}
+		cursor = *list.NextCursor
+	}
+	if !slices.Equal(order, []uuid.UUID{third, first, second}) {
+		t.Errorf("order = %v, want %v", order, []uuid.UUID{third, first, second})
+	}
+
+	// The finished tasks do not count in the inbox.
+	inbox := decode[gen.InboxList](t, e.do(http.MethodGet, "/inbox", nil), http.StatusOK)
+	if inbox.Total != 1 || inbox.Items[0].Task.Id != waiting.Id {
+		t.Errorf("inbox = %+v", inbox)
+	}
+
+	rec := e.do(http.MethodPost, "/tasks/"+first.String()+"/acknowledge", nil)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("acknowledge = %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := e.do(http.MethodPost, "/tasks/"+first.String()+"/acknowledge", nil); rec.Code != http.StatusNoContent {
+		t.Errorf("a second acknowledge = %d", rec.Code)
+	}
+	list := decode[gen.InboxDoneList](t, e.do(http.MethodGet, "/inbox/done", nil), http.StatusOK)
+	if list.Total != 2 || len(list.Items) != 2 || list.Items[0].Task.Id != third || list.Items[1].Task.Id != second {
+		t.Errorf("list after acknowledge = %+v", list)
+	}
+
+	expectProblem(t, e.do(http.MethodPost, "/tasks/"+waiting.Id.String()+"/acknowledge", nil), http.StatusConflict, gen.InvalidState)
+	expectProblem(t, e.do(http.MethodPost, "/tasks/"+uuid.NewString()+"/acknowledge", nil), http.StatusNotFound, gen.NotFound)
+	expectProblem(t, e.do(http.MethodGet, "/inbox/done?cursor=nope", nil), http.StatusBadRequest, gen.ValidationFailed)
+
+	if rec := e.do(http.MethodPost, "/inbox/done/acknowledge", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("acknowledge all = %d: %s", rec.Code, rec.Body.String())
+	}
+	list = decode[gen.InboxDoneList](t, e.do(http.MethodGet, "/inbox/done", nil), http.StatusOK)
+	if len(list.Items) != 0 || list.Total != 0 {
+		t.Errorf("list after acknowledge all = %+v", list)
+	}
+}
+
+// A task that becomes done tells the open apps about the inbox, so the section
+// "Done" grows without a reload.
+func TestFinishedTaskPublishesInbox(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.profile("claude-sonnet")
+	project := e.project("shop", e.workflow("one", "claude-sonnet", "build").Id)
+	task := e.started(project.Id)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ch := e.bus.Subscribe(ctx)
+	e.outcome(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "ok"})
+	if got := e.getTask(task.Id); got.State != gen.TaskState("done") {
+		t.Fatalf("state = %s", got.State)
+	}
+	for {
+		select {
+		case ev := <-ch:
+			if ev.Kind == events.KindInbox && ev.TaskID != nil && *ev.TaskID == task.Id {
+				return
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no inbox event for the finished task")
+		}
+	}
 }
 
 func TestBoard(t *testing.T) {

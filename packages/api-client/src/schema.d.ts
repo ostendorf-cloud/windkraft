@@ -657,6 +657,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task_id}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a finished task as seen
+         * @description Takes a task in `done` out of the list `GET /inbox/done`. Marking it again
+         *     changes nothing. A task in another state answers with `invalid_state`.
+         */
+        post: operations["acknowledgeTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/comments": {
         parameters: {
             query?: never;
@@ -695,11 +718,54 @@ export interface paths {
          * @description Returns the tasks that wait on a human step, the tasks in
          *     `needs_attention`.
          *     Highest priority first, then longest waiting. `total` is the number of
-         *     all items, for the badge.
+         *     all items, for the badge. Finished tasks are not in this list: they stand
+         *     under `/inbox/done`.
          */
         get: operations["listInbox"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inbox/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the finished tasks nobody marked as seen
+         * @description Returns the tasks in `done` that nobody marked as seen, the task finished
+         *     last first. `total` is the number of all of them, for the title of the
+         *     section. They do not count in `GET /inbox`.
+         */
+        get: operations["listInboxDone"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/inbox/done/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark all finished tasks as seen
+         * @description Takes every finished task out of the list `GET /inbox/done`.
+         */
+        post: operations["acknowledgeAllInboxDone"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1601,6 +1667,18 @@ export interface components {
             items: components["schemas"]["InboxItem"][];
             next_cursor: string | null;
             /** @example 4 */
+            total: number;
+        };
+        InboxDoneItem: {
+            task: components["schemas"]["TaskSummary"];
+            project_name: string;
+            /** Format: date-time */
+            done_at: string;
+        };
+        InboxDoneList: {
+            items: components["schemas"]["InboxDoneItem"][];
+            next_cursor: string | null;
+            /** @example 3 */
             total: number;
         };
         /**
@@ -2918,6 +2996,27 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    acknowledgeTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The task is marked as seen. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listComments: {
         parameters: {
             query?: {
@@ -2995,6 +3094,51 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["InboxList"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listInboxDone: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of finished tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxDoneList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    acknowledgeAllInboxDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All finished tasks are marked as seen. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };
