@@ -56,6 +56,7 @@
       "unauthenticated": "Your session has ended. Sign in again.",
       "login_not_allowed": "This GitHub account is not allowed to sign in.",
       "origin_not_allowed": "This address of the app is not allowed by the server.",
+      "forbidden": "This request is not allowed.",
       "not_found": "The item does not exist any more.",
       "validation_failed": "The input is not valid.",
       "conflict": "The item changed in the meantime. Reload and try again.",
@@ -656,7 +657,9 @@
       "slots": "Slots",
       "slotsHint": "How many runs of this agent the runner works on at the same time.",
       "slotsFor": "Slots for {type}",
-      "enabled": "Enabled"
+      "enabled": "Enabled",
+      "readAccess": "Read access for agents",
+      "readAccessHint": "Runs on this runner can read tasks, comments, projects and workflows of windkraft."
     },
     "enable": {
       "done": "Runner enabled"

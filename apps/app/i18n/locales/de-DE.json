@@ -56,6 +56,7 @@
       "unauthenticated": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
       "login_not_allowed": "Dieses GitHub-Konto darf sich nicht anmelden.",
       "origin_not_allowed": "Der Server erlaubt diese Adresse der App nicht.",
+      "forbidden": "Diese Anfrage ist nicht erlaubt.",
       "not_found": "Der Eintrag existiert nicht mehr.",
       "validation_failed": "Die Eingabe ist nicht gültig.",
       "conflict": "Der Eintrag wurde in der Zwischenzeit geändert. Lade die Seite neu und versuche es erneut.",
@@ -656,7 +657,9 @@
       "slots": "Plätze",
       "slotsHint": "Wie viele Läufe dieses Agenten der Runner gleichzeitig bearbeitet.",
       "slotsFor": "Plätze für {type}",
-      "enabled": "Aktiv"
+      "enabled": "Aktiv",
+      "readAccess": "Lesezugriff für Agenten",
+      "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen."
     },
     "enable": {
       "done": "Runner aktiviert"
