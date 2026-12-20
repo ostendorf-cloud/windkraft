@@ -83,6 +83,21 @@ export function useTaskMutations() {
     })
   }
 
+  // A finished task leaves the section "Done" of the inbox. The answer has no body.
+  const acknowledge = useMutation({
+    mutation: async (id: string) => {
+      await $api.POST('/tasks/{task_id}/acknowledge', { params: { path: { task_id: id } } })
+    },
+    onSettled: refresh,
+  })
+
+  const acknowledgeAll = useMutation({
+    mutation: async () => {
+      await $api.POST('/inbox/done/acknowledge')
+    },
+    onSettled: refresh,
+  })
+
   const move = useMutation({
     mutation: async (input: { id: string; step_key: string }) =>
       body(
@@ -137,6 +152,8 @@ export function useTaskMutations() {
     activate: plain('activate'),
     retry: plain('retry'),
     cancel: plain('cancel'),
+    acknowledge,
+    acknowledgeAll,
     move,
     rebind,
     respond,

@@ -464,6 +464,10 @@ func TestChecks(t *testing.T) {
 		if ch.Task.State != "done" || !ch.Effects.EndSessions || ch.Effects.Cleanup == nil || *ch.Effects.Cleanup != runner {
 			t.Errorf("task = %+v, effects = %+v", ch.Task, ch.Effects)
 		}
+		// A finished task shows in the inbox without a push.
+		if ch.Effects.Inbox {
+			t.Error("a finished task asks for a push")
+		}
 	})
 }
 

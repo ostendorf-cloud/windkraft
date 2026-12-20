@@ -259,6 +259,12 @@
   },
   "inbox": {
     "titleWithCount": "Inbox ({count})",
+    "done": {
+      "title": "Done ({count})",
+      "acknowledge": "Mark as seen",
+      "acknowledgeAll": "Mark all as seen",
+      "doneAt": "Done {time}"
+    },
     "reason": {
       "human_step": "Waits for your answer",
       "needs_attention": "Needs attention"

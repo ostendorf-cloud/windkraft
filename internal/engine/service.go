@@ -465,7 +465,8 @@ func inInbox(t Task) bool {
 func (t *Tx) publishChange(before Task, c Change) {
 	pid, tid := c.Task.ProjectID, c.Task.ID
 	t.Publish(events.Event{Kind: events.KindTask, ID: tid, TaskID: &tid, ProjectID: &pid})
-	if inInbox(before) || inInbox(c.Task) {
+	// A finished task joins the section "Done" of the inbox. That is no push.
+	if inInbox(before) || inInbox(c.Task) || (before.State != StateDone && c.Task.State == StateDone) {
 		t.Publish(events.Event{Kind: events.KindInbox, ID: tid, TaskID: &tid, ProjectID: &pid})
 	}
 	if c.Effects.Inbox && t.s.notify != nil {

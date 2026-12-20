@@ -15,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
@@ -264,6 +265,33 @@ func (h *Handlers) CancelTask(ctx context.Context, req gen.CancelTaskRequestObje
 		return nil, err
 	}
 	return gen.CancelTask200JSONResponse(t), nil
+}
+
+// AcknowledgeTask marks a finished task as seen in the inbox.
+func (h *Handlers) AcknowledgeTask(ctx context.Context, req gen.AcknowledgeTaskRequestObject) (gen.AcknowledgeTaskResponseObject, error) {
+	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
+		q := tx.Queries()
+		row, err := q.GetTask(ctx, req.TaskId)
+		if db.IsNoRows(err) {
+			return problem.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("get task: %w", err)
+		}
+		if row.State != engine.StateDone {
+			return problem.InvalidState("The task is not done")
+		}
+		if _, err := q.AcknowledgeDoneTask(ctx, row.ID); err != nil {
+			return fmt.Errorf("acknowledge task: %w", err)
+		}
+		pid, tid := row.ProjectID, row.ID
+		tx.Publish(events.Event{Kind: events.KindInbox, ID: tid, TaskID: &tid, ProjectID: &pid})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gen.AcknowledgeTask204Response{}, nil
 }
 
 // MoveTask puts a task on another step.
