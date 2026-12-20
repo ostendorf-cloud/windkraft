@@ -1373,11 +1373,11 @@ export interface components {
             next_cursor: string | null;
         };
         /**
-         * @description The agent program a runner starts. More types follow.
+         * @description The agent program a runner starts.
          * @example claude
          * @enum {string}
          */
-        AgentType: "claude";
+        AgentType: "claude" | "codex" | "opencode";
         AgentProfile: {
             /** Format: uuid */
             id: string;

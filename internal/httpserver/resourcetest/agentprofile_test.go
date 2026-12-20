@@ -53,6 +53,18 @@ func TestAgentProfileWithoutArgumentsHasAnEmptyList(t *testing.T) {
 	}
 }
 
+func TestAgentProfileOfEveryAgentType(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+
+	for _, agentType := range []gen.AgentType{gen.Claude, gen.Codex, gen.Opencode} {
+		body := map[string]any{"name": "profile-" + string(agentType), "agent_type": agentType, "model": "m"}
+		if got := decode[gen.AgentProfile](t, e.do(http.MethodPost, "/agent-profiles", body), http.StatusCreated); got.AgentType != agentType {
+			t.Errorf("agent type = %q, want %q", got.AgentType, agentType)
+		}
+	}
+}
+
 func TestAgentProfileErrors(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

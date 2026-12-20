@@ -50,6 +50,8 @@ export const fieldErrorCodes = listOf<Schemas['FieldErrorCode']>({
 
 export const agentTypes = listOf<Schemas['AgentType']>({
   claude: true,
+  codex: true,
+  opencode: true,
 })
 
 export const taskStates = listOf<Schemas['TaskState']>({
