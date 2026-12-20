@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Loads the documentation site from a running docs image in Chromium, in both languages, searches
-// it, checks the icon link, and fails on a Content-Security-Policy violation, on a page error, on a failed request or on
-// a request to another origin. The site must work with no call outside its own origin.
+// it, checks the icon link, and fails on a Content-Security-Policy violation, on a page error, on a
+// failed request or on a request to another origin. The site must work with no call outside its own
+// origin.
 //
 // Usage: node scripts/image-csp.ts <site url>
 import { chromium } from '@playwright/test'
