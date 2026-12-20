@@ -16,11 +16,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ostendorf-cloud/windkraft/internal/alert"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	domainmetrics "github.com/ostendorf-cloud/windkraft/internal/metrics"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 )
@@ -59,6 +61,7 @@ type App struct {
 	Store     *runnerhub.Store
 	Bus       events.Bus
 	push      *push.Service
+	alert     *alert.Sender
 
 	tick   time.Duration
 	logger *slog.Logger
@@ -94,7 +97,23 @@ func New(o Options) (*App, error) {
 	})
 	// The hub needs the reports of the engine and the engine needs the hub:
 	// the engine is built first and gets the hub right after.
-	engineService := engine.NewService(engine.Options{Pool: o.Pool, Bus: bus, Notify: pushService, Logger: o.Logger, Now: o.Now})
+	metrics := o.Metrics
+	if metrics == nil {
+		metrics = httpserver.NewMetrics()
+	}
+	domain := domainmetrics.NewDomain(o.Logger)
+	alertSender := alert.New(alert.Options{
+		URL: cfg.Alert.WebhookURL.Reveal(), Secret: cfg.Alert.WebhookSecret.Reveal(), Logger: o.Logger,
+	})
+	// Without a webhook the engine gets no alerter, so the scheduler skips the alarm queries.
+	var alerter engine.Alerter
+	if alertSender.Enabled() {
+		alerter = alertSender
+	}
+	engineService := engine.NewService(engine.Options{
+		Pool: o.Pool, Bus: bus, Notify: pushService, Observe: domain, Alert: alerter,
+		AlertWaitThreshold: cfg.Alert.WaitThreshold, Logger: o.Logger, Now: o.Now,
+	})
 	hub, err := runnerhub.New(runnerhub.Options{
 		Pool: o.Pool, Reports: engineService.Reports(), Store: store, Bus: bus, Logger: o.Logger, Clock: o.HubClock,
 		HeartbeatInterval: o.HeartbeatInterval, HeartbeatTimeout: o.HeartbeatTimeout,
@@ -105,6 +124,7 @@ func New(o Options) (*App, error) {
 		return nil, fmt.Errorf("build the runner hub: %w", err)
 	}
 	engineService.SetHub(hub)
+	domain.Register(metrics.Registry(), o.Pool, hub.Connected)
 
 	runHandlers := runnerhub.NewHandlers(runnerhub.HandlerOptions{
 		Pool: o.Pool, Store: store, Stopper: engineService, AllowedOrigins: cfg.AllowedOrigins, Shutdown: lifecycle.Done(),
@@ -128,10 +148,6 @@ func New(o Options) (*App, error) {
 	var tokens httpserver.TokenAuthenticator
 	if o.Auth != nil {
 		tokens = o.Auth
-	}
-	metrics := o.Metrics
-	if metrics == nil {
-		metrics = httpserver.NewMetrics()
 	}
 	if err := metrics.Registry().Register(runnerhub.NewMetricsCollector(hub)); err != nil {
 		_ = store.Close()
@@ -161,7 +177,7 @@ func New(o Options) (*App, error) {
 		return nil, fmt.Errorf("build the handler: %w", err)
 	}
 	return &App{
-		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, push: pushService,
+		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, push: pushService, alert: alertSender,
 		tick: o.Tick, logger: o.Logger, cfg: cfg,
 	}, nil
 }
@@ -210,5 +226,6 @@ func (a *App) Close(ctx context.Context) error {
 	defer cancel()
 	a.Hub.Wait(ctx)
 	a.push.Close(ctx)
+	a.alert.Close(ctx)
 	return a.Store.Close()
 }

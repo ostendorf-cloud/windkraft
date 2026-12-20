@@ -112,11 +112,13 @@ UPDATE runs
 SET state = 'running', started_at = COALESCE(started_at, now()), updated_at = now()
 WHERE id = @id AND state = 'starting';
 
--- name: EndRun :exec
+-- name: EndRun :one
 UPDATE runs
 SET state = @state, outcome = @outcome, failure = @failure, failure_detail = @failure_detail,
     exit_code = @exit_code, read_token_hash = NULL, ended_at = now(), updated_at = now()
-WHERE id = @id AND state IN ('starting', 'running');
+WHERE runs.id = @id AND runs.state IN ('starting', 'running')
+RETURNING state, failure, created_at, started_at, ended_at,
+          (SELECT s.agent_type FROM sessions s WHERE s.id = runs.session_id)::text AS agent_type;
 
 -- name: GetRunnerReadAccess :one
 SELECT read_access FROM runners WHERE id = @id;

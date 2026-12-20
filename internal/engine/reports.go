@@ -204,10 +204,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 					p.Failure = &f.kind // The schema allows a failure only on a failed run.
 				}
 			}
-			if err := q.EndRun(ctx, p); err != nil {
-				return fmt.Errorf("end run: %w", err)
-			}
-			return nil
+			return tx.endRun(ctx, p)
 		}
 		if fin.Stopped {
 			if err := end("stopped", nil, nil); err != nil {

@@ -114,10 +114,11 @@ FROM human_request_questions
 WHERE request_id = @request_id
 ORDER BY position;
 
--- name: CloseRequest :exec
+-- name: CloseRequest :one
 UPDATE human_requests
 SET closed_at = now(), resolution = @resolution, outcome = @outcome, answered_by_user_id = @user_id, updated_at = now()
-WHERE id = @id AND closed_at IS NULL;
+WHERE id = @id AND closed_at IS NULL
+RETURNING resolution, created_at, closed_at;
 
 -- name: InsertCheck :exec
 INSERT INTO checks (id, task_id, runner_id, step_key, action, timeout_seconds)

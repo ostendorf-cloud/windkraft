@@ -93,7 +93,7 @@ type tick struct {
 
 // Tick makes one pass: it repairs tasks on removed steps, deals with runners
 // that are gone and, unless the scheduler is paused, starts tasks, runs and
-// checks.
+// checks and looks at the alarms.
 func (s *Service) Tick(ctx context.Context) error {
 	// One tick at a time: a second server process or an overlapping call skips.
 	conn, err := s.pool.Acquire(ctx)
@@ -136,7 +136,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	if settings.SchedulerPaused {
 		return errors.Join(errs...)
 	}
-	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.placeWaiting, t.openChecks, t.sendChecks} {
+	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.placeWaiting, t.openChecks, t.sendChecks, t.alarms} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
 		}
@@ -336,8 +336,8 @@ func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, n
 			return nil
 		}
 		d := detail
-		if err := q.EndRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
-			return fmt.Errorf("end run: %w", err)
+		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
+			return err
 		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &run.TaskID})
 		row, snap, steps, err := tx.Snapshot(ctx, run.TaskID, true)
