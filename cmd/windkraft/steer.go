@@ -429,17 +429,152 @@ func (a *app) tasksCancel() *cobra.Command {
 
 // change finds a task and applies a call that needs nothing more.
 func (a *app) change(ctx context.Context, ref, verb string, call func(*cli.Client, context.Context, uuid.UUID) (gen.Task, error)) error {
+	return a.changeAll(ctx, []string{ref}, verb, func(c *cli.Client, ctx context.Context, id uuid.UUID, _ gen.Task) (gen.Task, error) {
+		return call(c, ctx, id)
+	})
+}
+
+// changeAll finds each task and applies a call to it. A failure on one task
+// does not stop the others: it is printed at once and the command fails at the
+// end. One ref prints the task as a single JSON object, several refs print an
+// array of the tasks that changed.
+func (a *app) changeAll(ctx context.Context, refs []string, verb string, call func(*cli.Client, context.Context, uuid.UUID, gen.Task) (gen.Task, error)) error {
 	c, err := a.client()
 	if err != nil {
 		return err
 	}
-	task, err := c.FindTask(ctx, ref)
-	if err != nil {
-		return err
+	changed := []gen.Task{}
+	failed := 0
+	for _, ref := range refs {
+		task, err := c.FindTask(ctx, ref)
+		if err == nil {
+			task, err = call(c, ctx, task.Id, task)
+		}
+		if err != nil {
+			if len(refs) == 1 {
+				return err
+			}
+			failed++
+			_, _ = fmt.Fprintf(a.stderr, "error: task %s: %s\n", ref, oneLine(err.Error()))
+			continue
+		}
+		if a.output == "json" {
+			changed = append(changed, task)
+			continue
+		}
+		if err := a.printResult(verb, task); err != nil {
+			return err
+		}
 	}
-	out, err := call(c, ctx, task.Id)
-	if err != nil {
-		return err
+	if a.output == "json" {
+		var err error
+		if len(refs) == 1 {
+			err = a.json(changed[0])
+		} else {
+			err = a.json(changed)
+		}
+		if err != nil {
+			return err
+		}
 	}
-	return a.printResult(verb, out)
+	if failed > 0 {
+		return fmt.Errorf("%d of %d tasks failed", failed, len(refs))
+	}
+	return nil
+}
+
+// --- tasks update, park, start ---
+
+func (a *app) tasksUpdate() *cobra.Command {
+	var title, description, descriptionFile, priority string
+	cmd := &cobra.Command{
+		Use:   "update <id|number>...",
+		Short: "Change the priority, the title or the description of tasks",
+		Long: "Changes the fields of one or more tasks and prints each task after the change.\n" +
+			"--priority can change several tasks at once. The title and the description change one task at a time.\n" +
+			"The description is Markdown. --description-file reads it from a file, or from the standard input with -. --description \"\" clears it.\n" +
+			"Finished tasks (done, canceled) cannot change.",
+		Example: "  windkraft tasks update 11 12 15 --priority low\n" +
+			"  windkraft tasks update 42 --title \"Add cursor pagination\" --description-file plan.md",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			fl := cmd.Flags()
+			setTitle, setDescription := fl.Changed("title"), fl.Changed("description") || fl.Changed("description-file")
+			setPriority := fl.Changed("priority")
+			if !setTitle && !setDescription && !setPriority {
+				return usagef("give --priority, --title, --description or --description-file")
+			}
+			if (setTitle || setDescription) && len(args) > 1 {
+				return usagef("--title and the description change one task at a time")
+			}
+			if fl.Changed("description-file") && descriptionFile == "" {
+				return usagef("--description-file is empty: name a file, or - for the standard input (--description \"\" clears the description)")
+			}
+			if fl.Changed("description") && fl.Changed("description-file") {
+				return usagef("use --description or --description-file, not both")
+			}
+			var in gen.TaskUpdate
+			if setPriority {
+				p, err := parsePriority(priority)
+				if err != nil {
+					return err
+				}
+				in.Priority = &p
+			}
+			if setTitle {
+				t := strings.TrimSpace(title)
+				if t == "" {
+					return usagef("--title is empty")
+				}
+				in.Title = &t
+			}
+			if setDescription {
+				text, err := a.descriptionText(description, descriptionFile)
+				if err != nil {
+					return err
+				}
+				in.Description = &text
+			}
+			return a.changeAll(cmd.Context(), args, "Updated", func(c *cli.Client, ctx context.Context, id uuid.UUID, _ gen.Task) (gen.Task, error) {
+				return c.UpdateTask(ctx, id, in)
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&priority, "priority", "", "urgent, high, normal or low")
+	f.StringVar(&title, "title", "", "the new title (one task only)")
+	f.StringVar(&description, "description", "", "the new description in Markdown (one task only)")
+	f.StringVar(&descriptionFile, "description-file", "", "file with the new description, or - for the standard input (one task only)")
+	return cmd
+}
+
+func (a *app) tasksPark() *cobra.Command {
+	return &cobra.Command{
+		Use:   "park <id|number>...",
+		Short: "Move tasks into the backlog",
+		Long: "Moves one or more tasks into the backlog. Parking an active task stops its run; the server remembers its state and step.\n" +
+			"The server refuses a task in the backlog and a finished one (done, canceled).",
+		Example: "  windkraft tasks park 11 12",
+		Args:    cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return a.changeAll(cmd.Context(), args, "Parked", func(c *cli.Client, ctx context.Context, id uuid.UUID, _ gen.Task) (gen.Task, error) {
+				return c.DeferTask(ctx, id)
+			})
+		},
+	}
+}
+
+func (a *app) tasksStart() *cobra.Command {
+	return &cobra.Command{
+		Use:     "start <id|number>...",
+		Short:   "Start tasks from the backlog",
+		Long:    "Takes one or more tasks out of the backlog and puts each back in the state it was parked from (new, needs_attention, or active at its step). A task created in the backlog becomes new. The server refuses a task in any other state.",
+		Example: "  windkraft tasks start 11 12",
+		Args:    cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return a.changeAll(cmd.Context(), args, "Started", func(c *cli.Client, ctx context.Context, id uuid.UUID, _ gen.Task) (gen.Task, error) {
+				return c.ActivateTask(ctx, id)
+			})
+		},
+	}
 }
