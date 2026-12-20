@@ -604,7 +604,7 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 	if err != nil {
 		run.log.Warn("the loaded plugins cannot be listed", "error", err, "enabled", enabled)
 		if r.o.RequireEnabledPlugins {
-			return fmt.Errorf("enabled plugin %s is not loaded on this runner: %v", enabled[0], err)
+			return fmt.Errorf("enabled plugin %s is not loaded on this runner: %w", enabled[0], err)
 		}
 		return nil
 	}

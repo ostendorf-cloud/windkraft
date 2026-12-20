@@ -39,14 +39,14 @@ func (b *syncBuffer) String() string {
 }
 
 // enablePlugin commits .claude/settings.json to the default branch of the remote.
-func enablePlugin(t *testing.T, remote, id string) {
+func enablePlugin(t *testing.T, remote string) {
 	t.Helper()
 	clone := filepath.Join(t.TempDir(), "clone")
 	testutil.Git(t, filepath.Dir(clone), "clone", "--quiet", remote, clone)
 	if err := os.MkdirAll(filepath.Join(clone, ".claude"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	settings := `{"enabledPlugins":{"` + id + `":true}}`
+	settings := `{"enabledPlugins":{"` + skillsID + `":true}}`
 	if err := os.WriteFile(filepath.Join(clone, ".claude", "settings.json"), []byte(settings), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ const skillsID = "skills@market"
 
 func TestMissingPluginWarnsAndTheAgentStarts(t *testing.T) {
 	g, logs, _ := pluginRig(t, `[]`, false)
-	enablePlugin(t, g.remote, skillsID)
+	enablePlugin(t, g.remote)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
 		t.Fatalf("unexpected finished frame %+v", fin)
@@ -98,7 +98,7 @@ func TestMissingPluginWarnsAndTheAgentStarts(t *testing.T) {
 
 func TestMissingPluginFailsBeforeTheAgentWhenRequired(t *testing.T) {
 	g, _, _ := pluginRig(t, `[]`, true)
-	enablePlugin(t, g.remote, skillsID)
+	enablePlugin(t, g.remote)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error == nil || !strings.Contains(*fin.Error, "enabled plugin "+skillsID+" is not loaded on this runner") {
 		t.Fatalf("unexpected finished frame %+v", fin)
@@ -110,13 +110,13 @@ func TestMissingPluginFailsBeforeTheAgentWhenRequired(t *testing.T) {
 
 func TestFailedPluginListFailsWhenRequiredAndWarnsOtherwise(t *testing.T) {
 	g, _, _ := pluginRig(t, "", true)
-	enablePlugin(t, g.remote, skillsID)
+	enablePlugin(t, g.remote)
 	if _, fin := runOne(t, g, "mode=ok\n"); fin.Error == nil || !strings.Contains(*fin.Error, "is not loaded on this runner") {
 		t.Fatalf("unexpected finished frame %+v", fin)
 	}
 
 	g, logs, _ := pluginRig(t, "", false)
-	enablePlugin(t, g.remote, skillsID)
+	enablePlugin(t, g.remote)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
 		t.Fatalf("unexpected finished frame %+v", fin)
@@ -139,7 +139,7 @@ func TestLoadedPluginIsLoggedAndNamedInTheBrief(t *testing.T) {
 	list := `[{"id":"` + skillsID + `","version":"abc","enabled":true,"installPath":"` + skills + `"},
 	 {"id":"unrelated@market","version":"1","enabled":true}]`
 	g, logs, _ := pluginRig(t, list, true)
-	enablePlugin(t, g.remote, skillsID)
+	enablePlugin(t, g.remote)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
 		t.Fatalf("unexpected finished frame %+v", fin)
