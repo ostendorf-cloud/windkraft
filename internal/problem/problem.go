@@ -17,6 +17,7 @@ var StatusByCode = map[gen.ErrorCode]int{
 	gen.Unauthenticated:  http.StatusUnauthorized,
 	gen.LoginNotAllowed:  http.StatusForbidden,
 	gen.OriginNotAllowed: http.StatusForbidden,
+	gen.Forbidden:        http.StatusForbidden,
 	gen.NotFound:         http.StatusNotFound,
 	gen.ValidationFailed: http.StatusBadRequest,
 	gen.Conflict:         http.StatusConflict,
@@ -66,6 +67,7 @@ func (e *Error) WithCause(err error) *Error {
 // The errors the edge and the handlers answer with.
 var (
 	ErrNotImplemented   = &Error{Code: gen.Internal, Status: http.StatusNotImplemented, Title: "This operation is not implemented yet"}
+	ErrForbidden        = &Error{Code: gen.Forbidden, Title: "This token may not use this route"}
 	ErrNotFound         = &Error{Code: gen.NotFound, Title: "The resource does not exist"}
 	ErrMethodNotAllowed = &Error{Code: gen.NotFound, Status: http.StatusMethodNotAllowed, Title: "The method is not allowed for this resource"}
 	ErrOriginNotAllowed = &Error{Code: gen.OriginNotAllowed, Title: "The origin is not allowed"}

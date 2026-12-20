@@ -158,6 +158,7 @@ type ctxKey int
 const (
 	keyUser ctxKey = iota
 	keySession
+	keyRun
 )
 
 // WithUser returns a context that carries the signed-in user.
@@ -179,5 +180,17 @@ func WithSessionID(ctx context.Context, id uuid.UUID) context.Context {
 // SessionIDFrom returns the ID of the session of the request.
 func SessionIDFrom(ctx context.Context) (uuid.UUID, bool) {
 	id, ok := ctx.Value(keySession).(uuid.UUID)
+	return id, ok
+}
+
+// WithRunID returns a context that carries the ID of the agent run whose read
+// token made the request. Such a request has no user.
+func WithRunID(ctx context.Context, id uuid.UUID) context.Context {
+	return context.WithValue(ctx, keyRun, id)
+}
+
+// RunIDFrom returns the ID of the run whose read token made the request.
+func RunIDFrom(ctx context.Context) (uuid.UUID, bool) {
+	id, ok := ctx.Value(keyRun).(uuid.UUID)
 	return id, ok
 }

@@ -27,6 +27,7 @@ type Error = problem.Error
 var (
 	ErrNotImplemented   = problem.ErrNotImplemented
 	ErrNotFound         = problem.ErrNotFound
+	ErrForbidden        = problem.ErrForbidden
 	ErrMethodNotAllowed = problem.ErrMethodNotAllowed
 	ErrOriginNotAllowed = problem.ErrOriginNotAllowed
 	ErrHostNotAllowed   = problem.ErrHostNotAllowed

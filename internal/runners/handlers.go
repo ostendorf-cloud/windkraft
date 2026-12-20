@@ -74,7 +74,7 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 		problems = []string{}
 	}
 	return gen.Runner{
-		Id: r.ID, Name: r.Name, Account: r.Account, Enabled: r.Enabled,
+		Id: r.ID, Name: r.Name, Account: r.Account, Enabled: r.Enabled, ReadAccess: r.ReadAccess,
 		Connected: connected, LastSeenAt: r.LastSeenAt, Version: r.Version,
 		AgentTypes: &types, Capacity: capacity, Problems: problems,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
@@ -207,7 +207,7 @@ func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequest
 	var out gen.Runner
 	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		id, err := q.CreateRunner(ctx, sqlcgen.CreateRunnerParams{
-			Name: req.Body.Name, Account: req.Body.Account, Enabled: req.Body.Enabled, TokenHash: hash,
+			Name: req.Body.Name, Account: req.Body.Account, Enabled: req.Body.Enabled, ReadAccess: req.Body.ReadAccess, TokenHash: hash,
 		})
 		if err != nil {
 			return fmt.Errorf("create runner: %w", err)
@@ -242,7 +242,7 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 	var out gen.Runner
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		id, err := q.UpdateRunner(ctx, sqlcgen.UpdateRunnerParams{
-			ID: req.RunnerId, Name: req.Body.Name, Account: req.Body.Account, Enabled: req.Body.Enabled,
+			ID: req.RunnerId, Name: req.Body.Name, Account: req.Body.Account, Enabled: req.Body.Enabled, ReadAccess: req.Body.ReadAccess,
 		})
 		if db.IsNoRows(err) {
 			return problem.ErrNotFound

@@ -42,6 +42,9 @@ var (
 type Options struct {
 	// ConnectURL is the websocket URL of the runner endpoint.
 	ConnectURL string
+	// ServerURL is the base URL of the server. A run with a read token gets it
+	// as WINDKRAFT_SERVER_URL.
+	ServerURL string
 	// Token is the bearer token.
 	Token config.Secret
 	// Version is the version of the runner binary.

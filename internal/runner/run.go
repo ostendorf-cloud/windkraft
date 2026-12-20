@@ -574,7 +574,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
 	cmd.Dir = prep.Worktree
-	cmd.Env = agentEnv(os.Environ(), prep)
+	cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken)
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: uint16(f.Rows), Cols: uint16(f.Cols)}) //nolint:gosec // validated to 1..1000
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
@@ -830,18 +830,25 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 }
 
 // agentEnv is the environment of the agent: the one of the runner without its
-// own settings, plus the two files of the run and a terminal type.
-func agentEnv(base []string, prep workspace.Prepared) []string {
+// own settings, plus the two files of the run and a terminal type. A run with a
+// read token also gets the server URL and the token. Values of the same names
+// in the environment of the runner never reach the agent.
+func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken string) []string {
 	kept := make([]string, 0, len(base))
 	for _, kv := range base {
-		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, "TERM=") {
+		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, "TERM=") ||
+			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") {
 			continue
 		}
 		kept = append(kept, kv)
 	}
-	return config.ChildEnv(kept,
+	extra := []string{
 		"TERM=xterm-256color",
-		agent.EnvBriefFile+"="+prep.BriefFile,
-		agent.EnvResultFile+"="+prep.ResultFile,
-	)
+		agent.EnvBriefFile + "=" + prep.BriefFile,
+		agent.EnvResultFile + "=" + prep.ResultFile,
+	}
+	if readToken != "" {
+		extra = append(extra, agent.EnvServerURL+"="+serverURL, agent.EnvToken+"="+readToken)
+	}
+	return config.ChildEnv(kept, extra...)
 }

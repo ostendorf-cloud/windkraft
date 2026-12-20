@@ -13,6 +13,12 @@ import (
 const (
 	EnvBriefFile  = "WINDKRAFT_BRIEF_FILE"
 	EnvResultFile = "WINDKRAFT_RESULT_FILE"
+	// EnvServerURL is the base URL of the server, set when the run has a read
+	// token. The API is at this URL plus /v1.
+	EnvServerURL = "WINDKRAFT_SERVER_URL"
+	// EnvToken is the read-only token of the run for the API of the server. It
+	// is set only when the runner allows read access for the run.
+	EnvToken = "WINDKRAFT_TOKEN"
 )
 
 // Spec describes one start of an agent.

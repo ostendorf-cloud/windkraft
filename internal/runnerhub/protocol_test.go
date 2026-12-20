@@ -273,15 +273,21 @@ func TestRunWithOutput(t *testing.T) {
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
 
-	err := e.hub.StartRun(t.Context(), e.runnerID, engine.RunStart{
+	err := e.hub.StartRun(t.Context(), e.runnerID, engine.RunStart{ //nolint:gosec // A made-up token of a test.
 		RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, StepKey: "implement",
 		RepositoryURL: "https://github.com/o/r", DefaultBranch: "main", AgentType: "claude", Model: "m",
-		Brief: "do it", TimeoutSeconds: 60, Cols: 200, Rows: 50,
+		Brief: "do it", TimeoutSeconds: 60, Cols: 200, Rows: 50, ReadToken: "wkt_for_the_frame",
 	})
 	if err != nil {
 		t.Fatalf("StartRun: %v", err)
 	}
 	start := expect[*wire.Start](c)
+	if start.ReadToken != "wkt_for_the_frame" {
+		t.Errorf("read token of the frame = %q", start.ReadToken)
+	}
+	if strings.Contains(e.logs.String(), "wkt_for_the_frame") {
+		t.Error("the read token is in the log")
+	}
 	if start.RunID != s.RunID || start.Brief != "do it" || start.Arguments == nil {
 		t.Errorf("start = %+v", start)
 	}
