@@ -1,5 +1,30 @@
 # Changelog
 
+## [v0.3.1](https://github.com/ostendorf-cloud/windkraft/compare/v0.3.0...v0.3.1) (2026-12-20)
+
+### Bug Fixes
+
+- **runner:** take the remote branch when somebody else changed it ([#94](https://github.com/ostendorf-cloud/windkraft/pull/94))
+
+## [v0.3.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.2.0...v0.3.0) (2026-12-20)
+
+### Features
+
+- **inbox:** list finished tasks in a section and mark them as seen ([#89](https://github.com/ostendorf-cloud/windkraft/pull/89))
+- read-only access to all other repositories for agent steps ([#91](https://github.com/ostendorf-cloud/windkraft/pull/91))
+- show the usage of runs through OpenTelemetry ([#84](https://github.com/ostendorf-cloud/windkraft/pull/84))
+- read-only access to windkraft for agent runs ([#79](https://github.com/ostendorf-cloud/windkraft/pull/79))
+- ask questions with single or multiple choice options ([#77](https://github.com/ostendorf-cloud/windkraft/pull/77))
+- **app:** filter the task list by all states but canceled and done ([#80](https://github.com/ostendorf-cloud/windkraft/pull/80))
+
+### Bug Fixes
+
+- name the commit rules for the fix commits of the review step ([#92](https://github.com/ostendorf-cloud/windkraft/pull/92))
+- **workflow:** send a branch that needs a rebase back to Implement ([#90](https://github.com/ostendorf-cloud/windkraft/pull/90))
+- let a task branch be rewritten and name the priorities ([#87](https://github.com/ostendorf-cloud/windkraft/pull/87))
+- **release:** write Command-line in the description of the formula ([#83](https://github.com/ostendorf-cloud/windkraft/pull/83))
+- **app:** add the favicon ([#81](https://github.com/ostendorf-cloud/windkraft/pull/81))
+
 ## [v0.2.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.1.1...v0.2.0) (2026-12-20)
 
 ### Features
