@@ -22,7 +22,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -542,6 +544,10 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	for _, skipped := range prep.ReadonlySkipped {
 		run.log.Warn("read-only repository skipped", "repository", skipped)
 	}
+	if err := r.checkPlugins(ctx, run, adapter, prep); err != nil {
+		fail("%v", err)
+		return
+	}
 	var addDirs []string
 	if prep.ReadonlyDir != "" {
 		addDirs = []string{prep.ReadonlyDir}
@@ -568,6 +574,65 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		}
 	}
 	r.report(ctx, run, f, ps, out, prep)
+}
+
+// pluginLister is implemented by an adapter whose agent loads plugins.
+type pluginLister interface{ PluginBinary() string }
+
+// checkPlugins compares the plugins the repository enables with the plugins
+// the host has, logs both, and adds one line to the brief when a plugin of the
+// repository is loaded. A missing plugin is a warning, or an error when the
+// runner requires enabled plugins.
+func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapter, prep workspace.Prepared) error {
+	lister, ok := adapter.(pluginLister)
+	if !ok {
+		return nil
+	}
+	enabled, err := plugins.Enabled(prep.Worktree)
+	if err != nil {
+		run.log.Warn("the plugins of the repository cannot be read", "error", err)
+		return nil
+	}
+	if len(enabled) == 0 {
+		return nil
+	}
+	newExec := r.o.PluginExec
+	if newExec == nil {
+		newExec = checks.OSExec
+	}
+	loaded, err := plugins.Loaded(ctx, newExec(prep.Worktree), lister.PluginBinary())
+	if err != nil {
+		run.log.Warn("the loaded plugins cannot be listed", "error", err, "enabled", enabled)
+		if r.o.RequireEnabledPlugins {
+			return fmt.Errorf("enabled plugin %s is not loaded on this runner: %w", enabled[0], err)
+		}
+		return nil
+	}
+	own := plugins.Enabling(enabled, loaded)
+	versions, skills := make([]string, len(own)), []string{}
+	for i, p := range own {
+		versions[i] = p.ID + "@" + p.Version
+		skills = append(skills, p.Skills...)
+	}
+	run.log.Info("plugins of the session", "enabled", enabled, "loaded", versions, "skills", skills)
+	missing := plugins.Missing(enabled, loaded)
+	for _, id := range missing {
+		run.log.Warn("enabled plugin is not loaded", "plugin", id)
+	}
+	if len(missing) > 0 && r.o.RequireEnabledPlugins {
+		return fmt.Errorf("enabled plugin %s is not loaded on this runner", missing[0])
+	}
+	if line := plugins.Line(own); line != "" {
+		f, err := os.OpenFile(prep.BriefFile, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // the brief file of the run
+		if err == nil {
+			_, err = f.WriteString("\n# Skills\n\n" + line + "\n")
+			err = errors.Join(err, f.Close())
+		}
+		if err != nil {
+			run.log.Warn("the plugin line cannot be added to the brief", "error", err)
+		}
+	}
+	return nil
 }
 
 // allowedReadonly keeps the read-only repositories of a start frame that the

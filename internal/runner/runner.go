@@ -64,6 +64,10 @@ type Options struct {
 
 	// Usage turns the collection of the usage of agent runs on.
 	Usage bool
+	// RequireEnabledPlugins fails a run whose repository enables a plugin that is not loaded. Otherwise the run warns.
+	RequireEnabledPlugins bool
+	// PluginExec runs the program that lists the plugins, in a directory. Default checks.OSExec. It is a hook for tests.
+	PluginExec func(dir string) checks.Exec
 	// UsageGrace is how long the receiver of the usage export waits for a request in flight after the agent ended. Default 2 s.
 	UsageGrace time.Duration
 

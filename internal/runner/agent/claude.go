@@ -44,6 +44,9 @@ func (c Claude) Probe() error {
 	return nil
 }
 
+// PluginBinary is the program that lists the plugins of the host.
+func (c Claude) PluginBinary() string { return c.Binary }
+
 // Command builds an interactive session without permission prompts, so that an
 // unattended run never waits for a person. The session ID is fixed on the first
 // run and resumed afterwards. The arguments of the profile come before the
