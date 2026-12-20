@@ -108,7 +108,7 @@ describe('runners', () => {
     account: 'personal',
     enabled: true,
     readAccess: true,
-    slots: { claude: '2' },
+    slots: { claude: '2', codex: '0', opencode: '0' },
   }
 
   it('accepts a runner and sends the slots as numbers', () => {
@@ -118,7 +118,11 @@ describe('runners', () => {
       account: 'personal',
       enabled: true,
       read_access: true,
-      capacity: [{ agent_type: 'claude', slots: 2 }],
+      capacity: [
+        { agent_type: 'claude', slots: 2 },
+        { agent_type: 'codex', slots: 0 },
+        { agent_type: 'opencode', slots: 0 },
+      ],
     })
   })
 
@@ -131,7 +135,7 @@ describe('runners', () => {
   })
 
   it.each(['', '-1', '51', '1.5', 'many'])('refuses %j slots', (text) => {
-    expect(validateRunner({ ...values, slots: { claude: text } })['capacity.claude']).toBe(
+    expect(validateRunner({ ...values, slots: { ...values.slots, claude: text } })['capacity.claude']).toBe(
       'errors.field.out_of_range',
     )
   })
@@ -144,9 +148,10 @@ describe('runners', () => {
       read_access: false,
       capacity: [{ agent_type: 'claude', slots: 3 }],
     } as Schemas['Runner']
-    expect(runnerValues(runner).slots).toEqual({ claude: '3' })
+    // A type that is missing from the capacity is off, not one slot.
+    expect(runnerValues(runner).slots).toEqual({ claude: '3', codex: '0', opencode: '0' })
     expect(runnerValues(runner).readAccess).toBe(false)
-    expect(emptySlots()).toEqual({ claude: '1' })
+    expect(emptySlots()).toEqual({ claude: '1', codex: '0', opencode: '0' })
   })
 })
 

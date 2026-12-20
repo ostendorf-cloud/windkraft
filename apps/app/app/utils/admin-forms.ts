@@ -91,8 +91,9 @@ export interface RunnerValues {
   slots: Record<string, string>
 }
 
+/** A new runner gets one slot of `claude`. The other types stay off until a host sets them up. */
 export function emptySlots(): Record<string, string> {
-  return Object.fromEntries(agentTypes.map((type) => [type, '1']))
+  return Object.fromEntries(agentTypes.map((type) => [type, type === 'claude' ? '1' : '0']))
 }
 
 export function validateRunner(values: RunnerValues): FormErrors {
@@ -124,7 +125,8 @@ export function runnerBody(values: RunnerValues): Schemas['RunnerWrite'] {
 }
 
 export function runnerValues(runner: Schemas['Runner']): RunnerValues {
-  const slots = emptySlots()
+  // A type the runner has no capacity for is off, whatever a new runner gets by default.
+  const slots = Object.fromEntries(agentTypes.map((type) => [type, '0']))
   for (const item of runner.capacity) slots[item.agent_type] = String(item.slots)
   return {
     name: runner.name,
