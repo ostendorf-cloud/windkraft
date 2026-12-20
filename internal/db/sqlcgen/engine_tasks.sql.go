@@ -185,10 +185,11 @@ func (q *Queries) CancelCheck(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const closeRequest = `-- name: CloseRequest :exec
+const closeRequest = `-- name: CloseRequest :one
 UPDATE human_requests
 SET closed_at = now(), resolution = $1, outcome = $2, answered_by_user_id = $3, updated_at = now()
 WHERE id = $4 AND closed_at IS NULL
+RETURNING resolution, created_at, closed_at
 `
 
 type CloseRequestParams struct {
@@ -198,14 +199,22 @@ type CloseRequestParams struct {
 	ID         uuid.UUID
 }
 
-func (q *Queries) CloseRequest(ctx context.Context, arg CloseRequestParams) error {
-	_, err := q.db.Exec(ctx, closeRequest,
+type CloseRequestRow struct {
+	Resolution *string
+	CreatedAt  time.Time
+	ClosedAt   *time.Time
+}
+
+func (q *Queries) CloseRequest(ctx context.Context, arg CloseRequestParams) (CloseRequestRow, error) {
+	row := q.db.QueryRow(ctx, closeRequest,
 		arg.Resolution,
 		arg.Outcome,
 		arg.UserID,
 		arg.ID,
 	)
-	return err
+	var i CloseRequestRow
+	err := row.Scan(&i.Resolution, &i.CreatedAt, &i.ClosedAt)
+	return i, err
 }
 
 const countInbox = `-- name: CountInbox :one

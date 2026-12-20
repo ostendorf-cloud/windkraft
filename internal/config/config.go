@@ -73,6 +73,8 @@ type Config struct {
 	Usage Usage
 	// VAPID holds the key pair for web push. Push is off without it.
 	VAPID VAPID
+	// Alert holds the settings of the alarm webhook. It is off without a URL.
+	Alert Alert
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -85,7 +87,7 @@ func Load(lookup Lookup) (Config, error) {
 	cfg := Config{
 		ListenAddr:  r.value("LISTEN_ADDR", ":8080"),
 		MetricsAddr: r.value("METRICS_ADDR", ":9090"),
-		DatabaseURL: Secret(r.secret("DATABASE_URL", "")),
+		DatabaseURL: Secret(r.secret("DATABASE_URL")),
 	}
 
 	r.checkAddr("LISTEN_ADDR", cfg.ListenAddr)
@@ -114,6 +116,7 @@ func Load(lookup Lookup) (Config, error) {
 	cfg.AllowedHosts = hosts
 
 	cfg.VAPID = loadVAPID(&r)
+	cfg.Alert = loadAlert(&r)
 	cfg.Auth = loadAuth(&r)
 	cfg.Auth.check(&r, cfg.AllowedOrigins)
 	cfg.Recordings = loadRecordings(&r)
@@ -199,24 +202,24 @@ func (r *reader) value(name, fallback string) string {
 
 // secret reads NAME or, when it is not set, the file named in NAME_FILE.
 // Setting both is an error.
-func (r *reader) secret(name, fallback string) string {
+func (r *reader) secret(name string) string {
 	direct := r.value(name, "")
 	path := r.value(name+"_FILE", "")
 	switch {
 	case direct != "" && path != "":
 		r.fail(name, fmt.Errorf("set either %s%s or %s%s_FILE, not both", Prefix, name, Prefix, name))
-		return fallback
+		return ""
 	case path != "":
 		data, err := os.ReadFile(path) //nolint:gosec // The path is operator configuration.
 		if err != nil {
 			r.fail(name+"_FILE", errors.New("cannot read the file"))
-			return fallback
+			return ""
 		}
 		return strings.TrimSpace(string(data))
 	case direct != "":
 		return direct
 	}
-	return fallback
+	return ""
 }
 
 func splitList(s string) []string {

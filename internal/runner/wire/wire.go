@@ -111,6 +111,20 @@ type RunOffset struct {
 // Heartbeat keeps the connection alive.
 type Heartbeat struct {
 	Type string `json:"type"`
+	// Metrics is a sample of the host of the runner. An older runner does not
+	// send it, an older server ignores it.
+	Metrics *Metrics `json:"metrics,omitempty"`
+}
+
+// Metrics is one sample of the host of a runner. A value the runner could not
+// read is absent, never 0.
+type Metrics struct {
+	CPUPercent       *float64 `json:"cpu_percent,omitempty"`
+	MemoryUsedBytes  *int64   `json:"memory_used_bytes,omitempty"`
+	MemoryTotalBytes *int64   `json:"memory_total_bytes,omitempty"`
+	DiskUsedBytes    *int64   `json:"disk_used_bytes,omitempty"`
+	DiskTotalBytes   *int64   `json:"disk_total_bytes,omitempty"`
+	UptimeSeconds    *int64   `json:"uptime_seconds,omitempty"`
 }
 
 // Start asks the runner to start a run.

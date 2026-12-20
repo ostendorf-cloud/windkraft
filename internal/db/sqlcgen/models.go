@@ -202,6 +202,20 @@ type RunnerCapacity struct {
 	UpdatedAt time.Time
 }
 
+type RunnerSample struct {
+	ID               uuid.UUID
+	RunnerID         uuid.UUID
+	SampledAt        time.Time
+	CpuPercent       *float32
+	MemoryUsedBytes  *int64
+	MemoryTotalBytes *int64
+	DiskUsedBytes    *int64
+	DiskTotalBytes   *int64
+	UptimeSeconds    *int64
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
 type RunnersPublic struct {
 	ID         uuid.UUID
 	Name       string

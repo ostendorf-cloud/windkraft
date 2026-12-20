@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"unicode/utf8"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
 // Limits of the values in the frames of a runner. A value beyond its limit is
@@ -220,4 +222,35 @@ func normalizeCheckFinished(f *wire.CheckFinished) bool {
 	}
 	f.Detail = clean(f.Detail, maxDetailLength)
 	return true
+}
+
+// normalizeMetrics keeps the values of a heartbeat that are inside their
+// limits and drops the others, so a frame with a wrong value is never a reason
+// to close the connection. It returns false when nothing is left.
+func normalizeMetrics(m *wire.Metrics) (usagestore.Sample, bool) {
+	if m == nil {
+		return usagestore.Sample{}, false
+	}
+	var out usagestore.Sample
+	if v := m.CPUPercent; v != nil && !math.IsNaN(*v) && *v >= 0 && *v <= 100 {
+		out.CPUPercent = v
+	}
+	nonNegative := func(v *int64) *int64 {
+		if v == nil || *v < 0 {
+			return nil
+		}
+		return v
+	}
+	out.MemoryUsedBytes, out.MemoryTotalBytes = nonNegative(m.MemoryUsedBytes), nonNegative(m.MemoryTotalBytes)
+	out.DiskUsedBytes, out.DiskTotalBytes = nonNegative(m.DiskUsedBytes), nonNegative(m.DiskTotalBytes)
+	out.UptimeSeconds = nonNegative(m.UptimeSeconds)
+	// Used more than the total makes no sense: both are left out.
+	if out.MemoryUsedBytes != nil && out.MemoryTotalBytes != nil && *out.MemoryUsedBytes > *out.MemoryTotalBytes {
+		out.MemoryUsedBytes, out.MemoryTotalBytes = nil, nil
+	}
+	if out.DiskUsedBytes != nil && out.DiskTotalBytes != nil && *out.DiskUsedBytes > *out.DiskTotalBytes {
+		out.DiskUsedBytes, out.DiskTotalBytes = nil, nil
+	}
+	empty := out == usagestore.Sample{}
+	return out, !empty
 }

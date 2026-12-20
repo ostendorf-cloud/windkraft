@@ -131,3 +131,37 @@ func TestCheck(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckWithRepositoryDirReportsMissingPlugins(t *testing.T) {
+	bin := testutil.BuildTool(t, "fakeagent")
+	dir := testutil.FakeGH(t, map[string]any{}, true)
+	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, ".claude"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	settings := `{"enabledPlugins":{"skills@market":true,"other@market":true}}`
+	if err := os.WriteFile(filepath.Join(repo, ".claude", "settings.json"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_PLUGIN_LIST", `[{"id":"skills@market","version":"1.2","enabled":true},{"id":"x@builtin","version":"unknown","enabled":true}]`)
+
+	code, out, _ := run(t, nil, "check", "--repository-dir", repo)
+	if code != 1 {
+		t.Fatalf("code %d, output %q", code, out)
+	}
+	for _, want := range []string{"found plugin skills@market 1.2", "problem: enabled plugin other@market is not loaded: install it with claude plugin install other@market"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "builtin") || strings.Contains(out, "skills@market is not loaded") {
+		t.Errorf("unexpected output:\n%s", out)
+	}
+
+	// Without the flag the plugins are listed and nothing is a problem.
+	code, out, _ = run(t, nil, "check")
+	if code != 0 || !strings.Contains(out, "found plugin skills@market 1.2") {
+		t.Fatalf("code %d, output %q", code, out)
+	}
+}
