@@ -767,6 +767,14 @@ func TestMissingLoginEndsTheRun(t *testing.T) {
 	}
 }
 
+func TestMissingLoginAfterTheModeLineEndsTheRun(t *testing.T) {
+	g := newRig(t)
+	_, fin := runOne(t, g, "mode=ok\ndialogs=login_footer\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "not logged in") || fin.TimedOut || fin.Result != nil {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
 func TestScreenWithoutSessionEndsWhenTheWindowEnds(t *testing.T) {
 	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 3 * time.Second })
 	_, fin := runOne(t, g, "mode=ok\ndialogs=silent\n")

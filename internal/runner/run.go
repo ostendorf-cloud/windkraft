@@ -696,6 +696,10 @@ type startupWatch struct {
 	answered   map[string]bool
 	answeredAt time.Time
 	pending    string // why the last reading shows a screen that waits, "" when it does not
+	// workingSince is when the readings began to show a working session without a break, zero
+	// when the last reading that said anything was not working. The mode line of a session
+	// without a login shows before its "Not logged in" footer, so one reading does not count.
+	workingSince time.Time
 }
 
 // failStart ends the run because the start did not reach a session. It is the one place
@@ -707,7 +711,8 @@ func failStart(run *run, why string) {
 // watchStartup answers the known start-up dialogs once each and ends the run
 // when a dialog stays after its answer or an unknown prompt waits for input.
 // When the window ends and no reading ever showed a working session, the run
-// fails: with the last screen that waits, or with "no session started".
+// fails: with the last screen that waits, or with "no session started". A session counts
+// as started when the readings show it working for the settle time without a break.
 // It reads the last rows of the screen and never sleeps: the keys of an answer
 // go out from their own goroutine. It returns true when the run must end.
 func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch, send func([]agent.KeyStep), now time.Time) bool {
@@ -727,9 +732,17 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 	}
 	st := adapter.Startup(screen)
 	sw.pending = ""
+	if st.Dialog != "" || st.Blocked != "" {
+		sw.workingSince = time.Time{}
+	}
 	switch {
 	case st.Working:
-		sw.active = false
+		if sw.workingSince.IsZero() {
+			sw.workingSince = now
+		}
+		if now.Sub(sw.workingSince) >= r.o.StartupSettle {
+			sw.active = false // the session works and held for the settle time
+		}
 	case st.Dialog != "":
 		sw.pending = "the " + st.Dialog + " dialog is still shown"
 		if sw.answered[st.Dialog] {

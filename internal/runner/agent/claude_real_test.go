@@ -65,7 +65,7 @@ func TestRealClaudeStartup(t *testing.T) {
 			}
 			dialogs, end, screen := startRealClaude(t, path, home)
 			t.Logf("dialogs seen: %v, end: %s", dialogs, end)
-			// A machine whose CLI still finds a login (the keychain of macOS) ends in a session.
+			// Only a machine whose CLI finds a login (the keychain of macOS) ends in a session that holds.
 			if !slices.Equal(dialogs, tt.dialogs) || (end != "blocked: not logged in" && end != "working") {
 				t.Fatalf("dialogs %v, end %q, want dialogs %v and a missing login; the last screen:\n%s", dialogs, end, tt.dialogs, screen)
 			}
@@ -134,7 +134,7 @@ func startRealClaude(t *testing.T, binary, home string) (dialogs []string, end, 
 	began := time.Now()
 	answered := map[string]bool{}
 	var blocked string
-	var blockedSince time.Time
+	var blockedSince, workingSince time.Time
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	for now := range tick.C {
@@ -146,9 +146,16 @@ func startRealClaude(t *testing.T, binary, home string) (dialogs []string, end, 
 		st := agent.Claude{}.Startup(raw)
 		switch {
 		case st.Working:
-			return dialogs, "working", screen
+			// Like the runner: the mode line shows before the footer of a missing login, so
+			// a session counts only when it keeps working for the settle time.
+			if workingSince.IsZero() {
+				workingSince = now
+			}
+			if now.Sub(workingSince) >= realSettle {
+				return dialogs, "working", screen
+			}
 		case st.Dialog != "":
-			blocked = ""
+			blocked, workingSince = "", time.Time{}
 			if answered[st.Dialog] || now.Sub(lastWrite) < realQuiet {
 				continue
 			}
@@ -161,6 +168,7 @@ func startRealClaude(t *testing.T, binary, home string) (dialogs []string, end, 
 				}
 			}()
 		case st.Blocked != "":
+			workingSince = time.Time{}
 			if st.Blocked != blocked {
 				blocked, blockedSince = st.Blocked, now
 			}

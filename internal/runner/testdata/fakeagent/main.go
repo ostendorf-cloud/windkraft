@@ -188,7 +188,8 @@ const bypassScreen = "\x1b[2G\x1b[1mWARNING:\x1b[10GClaude\x1b[17GCode\x1b[22Gru
 	"\x1b[2GIn\x1b[5GBypass\x1b[12GPermissions\x1b[24Gmode,\x1b[30GClaude\x1b[37GCode\x1b[42Gwill\x1b[47Gnot\x1b[51Gask\x1b[55Gfor\x1b[59Gyour\x1b[64Gapproval.\r\n\r\n" +
 	"\x1b[2G\x1b[36m❯\x1b[39m No,\x1b[8Gexit\r\n\x1b[5GYes,\x1b[10GI\x1b[12Gaccept\r\n\r\n\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel\r\n"
 
-// The welcome line, the theme picker and the login screen of a fresh config, as 2.1.345 draws them.
+// The welcome line, the theme picker and the login screen of a fresh config. The texts are the
+// ones of 2.1.345, shortened and written by hand: the recorded screens are in the agent tests.
 const themeScreen = "\x1b[2GWelcome\x1b[10Gto\x1b[13GClaude\x1b[20GCode\x1b[25Gv2.1.345\r\n\r\n" +
 	"\x1b[2GLet's\x1b[8Gget\x1b[12Gstarted.\r\n\r\n\x1b[2G\x1b[1mChoose\x1b[9Gthe\x1b[13Gtext\x1b[18Gstyle\x1b[24Gthat\x1b[29Glooks\x1b[35Gbest\x1b[40Gwith\x1b[45Gyour\x1b[50Gterminal\x1b[22m\r\n" +
 	"\x1b[2G❯ ✔ Auto\x1b[11G(match\x1b[18Gterminal)\r\n\x1b[6GDark\x1b[11Gmode\r\n\x1b[6GLight\x1b[12Gmode\r\n\r\n" +
@@ -218,6 +219,12 @@ func showDialog(name, cwd string) {
 		return
 	case "login":
 		fmt.Print(loginScreen)
+		time.Sleep(time.Hour)
+	case "login_footer":
+		// The mode line of a session without a login shows first, the footer a moment later.
+		fmt.Print("\x1b[2GClaude Code v2.1.345\r\n\x1b[2G⏵⏵ bypass permissions on\r\n")
+		time.Sleep(300 * time.Millisecond)
+		fmt.Print("\x1b[2GNot\x1b[6Glogged\x1b[13Gin\x1b[16G·\x1b[18Grun\x1b[22G/login\r\n")
 		time.Sleep(time.Hour)
 	case "silent":
 		fmt.Print("\x1b[2GPress any key\r\n")
