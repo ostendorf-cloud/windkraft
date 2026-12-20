@@ -12,11 +12,13 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
 	"github.com/spf13/cobra"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
@@ -94,6 +96,8 @@ func (a *app) command() *cobra.Command {
 	f.StringVar(&a.flags.WorkDir, "work-dir", "", "directory for mirrors, worktrees, run directories and the spool (env "+config.Prefix+"WORK_DIR)")
 	f.StringVar(&a.flags.LogLevel, "log-level", "", "debug, info, warn or error (env "+config.Prefix+"LOG_LEVEL)")
 	f.StringVar(&a.flags.ClaudeBinary, "claude-binary", "", "the claude program (env "+config.Prefix+"CLAUDE_BINARY)")
+	f.StringVar(&a.flags.CodexBinary, "codex-binary", "", "the codex program, empty turns the agent type off (env "+config.Prefix+"CODEX_BINARY)")
+	f.StringVar(&a.flags.OpenCodeBinary, "opencode-binary", "", "the opencode program, empty turns the agent type off (env "+config.Prefix+"OPENCODE_BINARY)")
 
 	f.StringSliceVar(&a.flags.AllowedArguments, "allowed-agent-argument", nil, "agent option a start frame may pass besides the defaults, repeatable (env "+config.Prefix+"ALLOWED_AGENT_ARGUMENTS)")
 	f.StringSliceVar(&a.flags.AllowedFlags, "allowed-agent-flag", nil, "agent option without a value a start frame may pass, repeatable (env "+config.Prefix+"ALLOWED_AGENT_FLAGS)")
@@ -166,7 +170,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return a.fail(err)
 	}
-	adapters := []agent.Adapter{agent.Claude{Binary: cfg.ClaudeBinary}}
+	adapters := adaptersFor(config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary})
 	exec := checks.OSExec(cfg.WorkDir)
 	r := runner.New(runner.Options{
 		ConnectURL: url, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters, Usage: cfg.Usage, RequireEnabledPlugins: cfg.RequireEnabledPlugins,
@@ -192,8 +196,8 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return a.fail(err)
 	}
-	binary := config.ResolveClaudeBinary(a.flags, file, a.lookup)
-	adapters := []agent.Adapter{agent.Claude{Binary: binary}}
+	binaries := config.ResolveBinaries(a.flags, file, a.lookup)
+	adapters := adaptersFor(binaries)
 	types, problems := runner.Probe(cmd.Context(), adapters, func(ctx context.Context) []string {
 		return host.Problems(ctx, checks.OSExec(os.TempDir()))
 	})
@@ -205,7 +209,7 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	if len(problems) == 0 {
 		warnings = host.RepositoryWarnings(cmd.Context(), checks.OSExec(os.TempDir()), config.AllowedRepositories(a.flags, file, a.lookup))
 	}
-	problems = append(problems, a.checkPlugins(cmd.Context(), binary, len(types) > 0)...)
+	problems = append(problems, a.checkPlugins(cmd.Context(), binaries.Claude, slices.Contains(types, gen.Claude))...)
 	if len(problems) == 0 {
 		_, _ = fmt.Fprintln(a.stdout, "the host is ready")
 	}
@@ -219,6 +223,19 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 		return exitError{code: 1}
 	}
 	return nil
+}
+
+// adaptersFor builds the adapters of the runner: always claude, and codex and
+// opencode when their program is set.
+func adaptersFor(b config.Binaries) []agent.Adapter {
+	adapters := []agent.Adapter{agent.Claude{Binary: b.Claude}}
+	if b.Codex != "" {
+		adapters = append(adapters, agent.Codex{Binary: b.Codex})
+	}
+	if b.OpenCode != "" {
+		adapters = append(adapters, agent.OpenCode{Binary: b.OpenCode})
+	}
+	return adapters
 }
 
 // checkPlugins prints the loaded plugins and returns a problem for each plugin

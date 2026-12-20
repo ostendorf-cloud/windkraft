@@ -95,6 +95,7 @@ type fakeAdapter struct{ bin string }
 
 func (fakeAdapter) Type() gen.AgentType { return gen.Claude }
 func (fakeAdapter) Probe() error        { return nil }
+func (fakeAdapter) Resumable() bool     { return true }
 func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}}, nil
 }

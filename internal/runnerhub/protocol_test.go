@@ -131,7 +131,7 @@ func TestHelloAndWelcome(t *testing.T) {
 
 	c, welcome := e.connect(wire.Hello{
 		Version:    "1.2.3",
-		AgentTypes: []gen.AgentType{gen.Claude, "bogus", gen.Claude},
+		AgentTypes: []gen.AgentType{gen.Claude, "bogus", gen.Claude, gen.Codex, gen.Opencode},
 		Problems:   []string{"gh is not signed in"},
 		Runs: []wire.RunReport{
 			{RunID: s.RunID, State: wire.RunRunning},
@@ -149,7 +149,7 @@ func TestHelloAndWelcome(t *testing.T) {
 	}
 
 	hello := recv(t, e.reports.hellos, "RunnerConnected")
-	if hello.Version != "1.2.3" || !slices.Equal(hello.AgentTypes, []string{"claude"}) ||
+	if hello.Version != "1.2.3" || !slices.Equal(hello.AgentTypes, []string{"claude", "codex", "opencode"}) ||
 		!slices.Equal(hello.LiveRuns, []uuid.UUID{s.RunID}) || len(hello.FinishedRuns) != 0 ||
 		len(hello.Checks) != 1 || len(hello.Workspaces) != 1 || len(hello.Problems) != 1 {
 		t.Errorf("hello for the engine = %+v", hello)
@@ -162,13 +162,13 @@ func TestHelloAndWelcome(t *testing.T) {
 		Scan(&version, &types, &problems, &seen); err != nil {
 		t.Fatalf("read runner: %v", err)
 	}
-	if version != "1.2.3" || !slices.Equal(types, []string{"claude"}) || len(problems) != 1 || seen == nil {
+	if version != "1.2.3" || !slices.Equal(types, []string{"claude", "codex", "opencode"}) || len(problems) != 1 || seen == nil {
 		t.Errorf("runner row = %q %v %v %v", version, types, problems, seen)
 	}
 	if n := e.bus.count(events.KindRunner, e.runnerID); n == 0 {
 		t.Error("no runner event")
 	}
-	if got := e.hub.Connected(); len(got) != 1 || got[0].ID != e.runnerID || !slices.Equal(got[0].AgentTypes, []string{"claude"}) {
+	if got := e.hub.Connected(); len(got) != 1 || got[0].ID != e.runnerID || !slices.Equal(got[0].AgentTypes, []string{"claude", "codex", "opencode"}) {
 		t.Errorf("Connected = %+v", got)
 	}
 	_ = c

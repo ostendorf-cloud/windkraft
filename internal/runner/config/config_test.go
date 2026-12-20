@@ -241,6 +241,67 @@ func TestUsageCollectionIsOnByDefaultAndSwitchable(t *testing.T) {
 	}
 }
 
+func TestAgentBinaries(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://api.example.com", "WINDKRAFT_RUNNER_TOKEN": "t0k", "WINDKRAFT_RUNNER_WORK_DIR": "/var/lib/wk"}
+	with := func(extra map[string]string) map[string]string {
+		m := map[string]string{}
+		for k, v := range base {
+			m[k] = v
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	tests := []struct {
+		name  string
+		flags config.Sources
+		file  config.File
+		env   map[string]string
+		want  config.Binaries
+	}{
+		{"default: claude on, the others off", config.Sources{}, config.File{}, nil, config.Binaries{Claude: "claude"}},
+		{"env", config.Sources{}, config.File{}, map[string]string{"WINDKRAFT_RUNNER_CODEX_BINARY": "/env/codex", "WINDKRAFT_RUNNER_OPENCODE_BINARY": "/env/opencode"}, config.Binaries{Claude: "claude", Codex: "/env/codex", OpenCode: "/env/opencode"}},
+		{"file", config.Sources{}, config.File{CodexBinary: "/file/codex", OpenCodeBinary: "/file/opencode"}, nil, config.Binaries{Claude: "claude", Codex: "/file/codex", OpenCode: "/file/opencode"}},
+		{
+			"flag beats env beats file",
+			config.Sources{CodexBinary: "/flag/codex"},
+			config.File{CodexBinary: "/file/codex", OpenCodeBinary: "/file/opencode"},
+			map[string]string{"WINDKRAFT_RUNNER_CODEX_BINARY": "/env/codex", "WINDKRAFT_RUNNER_OPENCODE_BINARY": "/env/opencode"},
+			config.Binaries{Claude: "claude", Codex: "/flag/codex", OpenCode: "/env/opencode"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			env := with(tt.env)
+			cfg, err := config.Resolve(tt.flags, tt.file, lookup(env))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := (config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary}); got != tt.want {
+				t.Errorf("Resolve: got %+v, want %+v", got, tt.want)
+			}
+			if got := config.ResolveBinaries(tt.flags, tt.file, lookup(env)); got != tt.want {
+				t.Errorf("ResolveBinaries: got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadFileAgentBinaries(t *testing.T) {
+	t.Parallel()
+	p := writeFile(t, "c.yaml", "codex_binary: /opt/codex\nopencode_binary: /opt/opencode\n")
+	f, err := config.LoadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.CodexBinary != "/opt/codex" || f.OpenCodeBinary != "/opt/opencode" {
+		t.Fatalf("unexpected %+v", f)
+	}
+}
+
 func TestRequireEnabledPluginsIsOffByDefaultAndSwitchable(t *testing.T) {
 	t.Parallel()
 	base := map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}

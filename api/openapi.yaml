@@ -1828,8 +1828,8 @@ components:
 
     AgentType:
       type: string
-      description: The agent program a runner starts. More types follow.
-      enum: [claude]
+      description: The agent program a runner starts.
+      enum: [claude, codex, opencode]
       example: claude
     AgentProfile:
       type: object

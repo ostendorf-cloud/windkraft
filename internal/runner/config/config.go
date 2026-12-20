@@ -52,6 +52,10 @@ type Config struct {
 	LogLevel slog.Level
 	// ClaudeBinary is the program of the claude agent type.
 	ClaudeBinary string
+	// CodexBinary is the program of the codex agent type. Empty turns the type off.
+	CodexBinary string
+	// OpenCodeBinary is the program of the opencode agent type. Empty turns the type off.
+	OpenCodeBinary string
 	// MaxOutputMiB is the most terminal output a run keeps.
 	MaxOutputMiB int
 	// AllowMergeWithoutChecks is false by default.
@@ -66,11 +70,13 @@ type Config struct {
 
 // Sources are the raw values of one source, empty when unset.
 type Sources struct {
-	ServerURL    string
-	TokenFile    string
-	WorkDir      string
-	LogLevel     string
-	ClaudeBinary string
+	ServerURL      string
+	TokenFile      string
+	WorkDir        string
+	LogLevel       string
+	ClaudeBinary   string
+	CodexBinary    string
+	OpenCodeBinary string
 	// AllowedArguments and AllowedRepositories are lists from the command line.
 	AllowedArguments, AllowedFlags, AllowedRepositories []string
 	// AllowMergeWithoutChecks is nil when the flag is not given: a flag wins over the environment, the environment over the file.
@@ -85,11 +91,13 @@ type Sources struct {
 
 // File is the shape of the config file. It holds no token, only the path of a token file.
 type File struct {
-	Server       string `yaml:"server"`
-	TokenFile    string `yaml:"token_file"`
-	WorkDir      string `yaml:"work_dir"`
-	LogLevel     string `yaml:"log_level"`
-	ClaudeBinary string `yaml:"claude_binary"`
+	Server         string `yaml:"server"`
+	TokenFile      string `yaml:"token_file"`
+	WorkDir        string `yaml:"work_dir"`
+	LogLevel       string `yaml:"log_level"`
+	ClaudeBinary   string `yaml:"claude_binary"`
+	CodexBinary    string `yaml:"codex_binary"`
+	OpenCodeBinary string `yaml:"opencode_binary"`
 	// AllowedAgentArguments are option names a start frame may pass to the agent besides the defaults.
 	AllowedAgentArguments []string `yaml:"allowed_agent_arguments"`
 	// AllowedAgentFlags are option names without a value a start frame may pass to the agent.
@@ -144,9 +152,11 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	}
 
 	cfg := Config{
-		ServerURL:    pick(flags.ServerURL, env("SERVER"), file.Server),
-		WorkDir:      pick(flags.WorkDir, env("WORK_DIR"), file.WorkDir),
-		ClaudeBinary: pick(flags.ClaudeBinary, env("CLAUDE_BINARY"), file.ClaudeBinary, "claude"),
+		ServerURL:      pick(flags.ServerURL, env("SERVER"), file.Server),
+		WorkDir:        pick(flags.WorkDir, env("WORK_DIR"), file.WorkDir),
+		ClaudeBinary:   pick(flags.ClaudeBinary, env("CLAUDE_BINARY"), file.ClaudeBinary, "claude"),
+		CodexBinary:    pick(flags.CodexBinary, env("CODEX_BINARY"), file.CodexBinary),
+		OpenCodeBinary: pick(flags.OpenCodeBinary, env("OPENCODE_BINARY"), file.OpenCodeBinary),
 	}
 
 	cfg.Policy = wire.Policy{
@@ -338,19 +348,31 @@ func (c Config) ConnectURL() (string, error) {
 	return u.String(), nil
 }
 
-// ResolveClaudeBinary returns the agent program of the claude type. The check
-// command needs nothing else.
-func ResolveClaudeBinary(flags Sources, file File, lookup Lookup) string {
-	if flags.ClaudeBinary != "" {
-		return flags.ClaudeBinary
+// Binaries are the agent programs of a runner. An empty value turns the type off.
+type Binaries struct {
+	Claude, Codex, OpenCode string
+}
+
+// ResolveBinaries returns the agent programs without the rest of the
+// configuration. The check command needs nothing else.
+func ResolveBinaries(flags Sources, file File, lookup Lookup) Binaries {
+	pick := func(flag, name, fromFile, fallback string) string {
+		if flag != "" {
+			return flag
+		}
+		if v, _ := lookup(Prefix + name); v != "" {
+			return v
+		}
+		if fromFile != "" {
+			return fromFile
+		}
+		return fallback
 	}
-	if v, _ := lookup(Prefix + "CLAUDE_BINARY"); v != "" {
-		return v
+	return Binaries{
+		Claude:   pick(flags.ClaudeBinary, "CLAUDE_BINARY", file.ClaudeBinary, "claude"),
+		Codex:    pick(flags.CodexBinary, "CODEX_BINARY", file.CodexBinary, ""),
+		OpenCode: pick(flags.OpenCodeBinary, "OPENCODE_BINARY", file.OpenCodeBinary, ""),
 	}
-	if file.ClaudeBinary != "" {
-		return file.ClaudeBinary
-	}
-	return "claude"
 }
 
 // ChildEnv returns the environment for a program the runner starts: the

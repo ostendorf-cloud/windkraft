@@ -553,7 +553,8 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		addDirs = []string{prep.ReadonlyDir}
 	}
 	spec := agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString(), AddDirs: addDirs}
-	if stored, ok := r.o.Workspace.StoredAgentSession(f.TaskID, f.SessionID); ok && f.Resume {
+	// Only an agent that takes the session ID of the runner resumes. The others start fresh with the full prompt.
+	if stored, ok := r.o.Workspace.StoredAgentSession(f.TaskID, f.SessionID); ok && f.Resume && adapter.Resumable() {
 		spec.SessionID, spec.Resume = stored, true
 	}
 	began := r.o.Now()
@@ -567,7 +568,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		fail("%v", err)
 		return
 	}
-	if run.outputSize() > 0 {
+	if adapter.Resumable() && run.outputSize() > 0 {
 		// The agent has a session to resume only after a run that produced output.
 		if err := r.o.Workspace.StoreAgentSession(f.TaskID, f.SessionID, spec.SessionID); err != nil {
 			run.log.Warn("store the agent session", "error", err)
