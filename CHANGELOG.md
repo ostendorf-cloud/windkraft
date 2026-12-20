@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.5.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.4.0...v0.5.0) (2026-12-20)
+
+### Features
+
+- **runner:** support the agents codex and opencode ([#108](https://github.com/ostendorf-cloud/windkraft/pull/108))
+
+### Bug Fixes
+
+- keep a run whose start was not seen and accept plain text options ([#114](https://github.com/ostendorf-cloud/windkraft/pull/114))
+- **docs:** link the favicon below the base path ([#86](https://github.com/ostendorf-cloud/windkraft/pull/86))
+
 ## [v0.4.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.3.1...v0.4.0) (2026-12-20)
 
 ### Features
