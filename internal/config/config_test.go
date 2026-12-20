@@ -47,6 +47,7 @@ func TestLoadDefaults(t *testing.T) {
 		LogLevel:     slog.LevelInfo,
 		Recordings:   config.Recordings{Retention: config.DefaultRecordingRetention},
 		Usage:        config.Usage{Retention: config.DefaultUsageRetention},
+		Alert:        config.Alert{WaitThreshold: config.DefaultAlertWaitThreshold},
 		Auth: config.Auth{ //nolint:gosec // The URLs are public endpoints, not credentials.
 			SessionLifetime:    config.DefaultSessionLifetime,
 			SessionIdleTimeout: config.DefaultSessionIdleTimeout,
@@ -121,6 +122,12 @@ func TestLoadInvalid(t *testing.T) {
 		{"vapid keys without a subject", func(e map[string]string) {
 			e["WINDKRAFT_VAPID_PUBLIC_KEY"], e["WINDKRAFT_VAPID_PRIVATE_KEY"] = "abc", "def"
 		}, "WINDKRAFT_VAPID_SUBJECT"},
+		{"alert url without a scheme", func(e map[string]string) { e["WINDKRAFT_ALERT_WEBHOOK_URL"] = "hooks.example.com/x" }, "WINDKRAFT_ALERT_WEBHOOK_URL"},
+		{"alert url with another scheme", func(e map[string]string) { e["WINDKRAFT_ALERT_WEBHOOK_URL"] = "ftp://hooks.example.com/x" }, "http:// or https://"},
+		{"alert secret without a url", func(e map[string]string) { e["WINDKRAFT_ALERT_WEBHOOK_SECRET"] = "s" }, "only allowed together"},
+		{"alert threshold too short", func(e map[string]string) { e["WINDKRAFT_ALERT_WAIT_THRESHOLD"] = "30s" }, "WINDKRAFT_ALERT_WAIT_THRESHOLD"},
+		{"alert threshold too long", func(e map[string]string) { e["WINDKRAFT_ALERT_WAIT_THRESHOLD"] = "169h" }, "WINDKRAFT_ALERT_WAIT_THRESHOLD"},
+		{"alert threshold not a duration", func(e map[string]string) { e["WINDKRAFT_ALERT_WAIT_THRESHOLD"] = "soon" }, "WINDKRAFT_ALERT_WAIT_THRESHOLD"},
 		{"bad log level", func(e map[string]string) { e["WINDKRAFT_LOG_LEVEL"] = "loud" }, "WINDKRAFT_LOG_LEVEL"},
 	}
 	for _, tt := range tests {
@@ -152,6 +159,45 @@ func TestLoadVAPID(t *testing.T) {
 	}
 	if strings.Contains(fmt.Sprint(got.VAPID), "private") {
 		t.Error("the private key is printed")
+	}
+}
+
+func TestLoadAlertDefaults(t *testing.T) {
+	t.Parallel()
+
+	got, err := config.Load(lookup(validEnv()))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.Alert.WebhookURL.Reveal() != "" || got.Alert.WebhookSecret.Reveal() != "" || got.Alert.WaitThreshold != 15*time.Minute {
+		t.Errorf("Alert = %+v", got.Alert)
+	}
+}
+
+func TestLoadAlert(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	urlFile, secretFile := filepath.Join(dir, "url"), filepath.Join(dir, "secret")
+	if err := os.WriteFile(urlFile, []byte("https://hooks.example.com/x?token=abc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(secretFile, []byte("shh\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := validEnv()
+	env["WINDKRAFT_ALERT_WEBHOOK_URL_FILE"] = urlFile
+	env["WINDKRAFT_ALERT_WEBHOOK_SECRET_FILE"] = secretFile
+	env["WINDKRAFT_ALERT_WAIT_THRESHOLD"] = "1m"
+	got, err := config.Load(lookup(env))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got.Alert.WebhookURL.Reveal() != "https://hooks.example.com/x?token=abc" || got.Alert.WebhookSecret.Reveal() != "shh" || got.Alert.WaitThreshold != time.Minute {
+		t.Errorf("Alert = %+v", got.Alert)
+	}
+	if s := fmt.Sprint(got.Alert); strings.Contains(s, "token=abc") || strings.Contains(s, "shh") {
+		t.Errorf("a secret is printed: %s", s)
 	}
 }
 

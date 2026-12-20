@@ -90,7 +90,7 @@ var (
 func loadAuth(r *reader) Auth {
 	a := Auth{
 		GitHubClientID:     r.value("GITHUB_CLIENT_ID", ""),
-		GitHubClientSecret: Secret(r.secret("GITHUB_CLIENT_SECRET", "")),
+		GitHubClientSecret: Secret(r.secret("GITHUB_CLIENT_SECRET")),
 		GitHubAuthorizeURL: r.value("GITHUB_AUTHORIZE_URL", defaultGitHubAuthorizeURL),
 		GitHubTokenURL:     r.value("GITHUB_TOKEN_URL", defaultGitHubTokenURL),
 		GitHubUserURL:      r.value("GITHUB_USER_URL", defaultGitHubUserURL),

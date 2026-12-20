@@ -81,11 +81,13 @@ func (q *Queries) DeletePushSubscriptionByID(ctx context.Context, id uuid.UUID) 
 	return err
 }
 
-const endRun = `-- name: EndRun :exec
+const endRun = `-- name: EndRun :one
 UPDATE runs
 SET state = $1, outcome = $2, failure = $3, failure_detail = $4,
     exit_code = $5, read_token_hash = NULL, ended_at = now(), updated_at = now()
-WHERE id = $6 AND state IN ('starting', 'running')
+WHERE runs.id = $6 AND runs.state IN ('starting', 'running')
+RETURNING state, failure, created_at, started_at, ended_at,
+          (SELECT s.agent_type FROM sessions s WHERE s.id = runs.session_id)::text AS agent_type
 `
 
 type EndRunParams struct {
@@ -97,8 +99,17 @@ type EndRunParams struct {
 	ID            uuid.UUID
 }
 
-func (q *Queries) EndRun(ctx context.Context, arg EndRunParams) error {
-	_, err := q.db.Exec(ctx, endRun,
+type EndRunRow struct {
+	State     string
+	Failure   *string
+	CreatedAt time.Time
+	StartedAt *time.Time
+	EndedAt   *time.Time
+	AgentType string
+}
+
+func (q *Queries) EndRun(ctx context.Context, arg EndRunParams) (EndRunRow, error) {
+	row := q.db.QueryRow(ctx, endRun,
 		arg.State,
 		arg.Outcome,
 		arg.Failure,
@@ -106,7 +117,16 @@ func (q *Queries) EndRun(ctx context.Context, arg EndRunParams) error {
 		arg.ExitCode,
 		arg.ID,
 	)
-	return err
+	var i EndRunRow
+	err := row.Scan(
+		&i.State,
+		&i.Failure,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.EndedAt,
+		&i.AgentType,
+	)
+	return i, err
 }
 
 const endSession = `-- name: EndSession :exec
