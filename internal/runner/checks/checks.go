@@ -201,15 +201,30 @@ type verdict struct {
 	total   int
 }
 
-func (c *Checker) verdict(ctx context.Context, pr PullRequest) (verdict, error) {
+// tokenCannotReadChecksText is what GitHub answers when a fine-grained personal
+// access token reads check runs through GraphQL.
+const tokenCannotReadChecksText = "Resource not accessible by personal access token"
+
+// errTokenCannotReadChecks tells that gh pr checks cannot work with the token of gh.
+var errTokenCannotReadChecks = errors.New("the token of gh cannot read check runs through GraphQL")
+
+// restHint ends every error of the REST fallback that GitHub refused.
+const restHint = "The token of gh on the runner cannot read the checks of this private repository: give it Actions: read and Commit statuses: read, then run windkraft-runner check."
+
+var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+
+// verdict reads the checks of the head commit. gh pr checks comes first. When
+// GitHub refuses its token, the checks come through REST instead.
+func (c *Checker) verdict(ctx context.Context, pr PullRequest, headSHA string) (verdict, error) {
 	list, err := c.listChecks(ctx, pr, true)
+	if err == nil && len(list) == 0 {
+		list, err = c.listChecks(ctx, pr, false)
+	}
+	if errors.Is(err, errTokenCannotReadChecks) {
+		list, err = c.restChecks(ctx, pr, headSHA)
+	}
 	if err != nil {
 		return verdict{}, err
-	}
-	if len(list) == 0 {
-		if list, err = c.listChecks(ctx, pr, false); err != nil {
-			return verdict{}, err
-		}
 	}
 	v := verdict{total: len(list)}
 	for _, ch := range list {
@@ -234,6 +249,9 @@ func (c *Checker) listChecks(ctx context.Context, pr PullRequest, requiredOnly b
 	if err != nil {
 		return nil, err
 	}
+	if strings.Contains(out.Stdout+out.Stderr, tokenCannotReadChecksText) {
+		return nil, errTokenCannotReadChecks
+	}
 	var list []check
 	// gh exits with 1 for a red and 8 for a pending check but still prints the list.
 	if jsonErr := json.Unmarshal([]byte(out.Stdout), &list); jsonErr != nil {
@@ -244,6 +262,107 @@ func (c *Checker) listChecks(ctx context.Context, pr PullRequest, requiredOnly b
 		return nil, ghError("gh pr checks", out)
 	}
 	return list, nil
+}
+
+type workflowRun struct {
+	WorkflowID int64  `json:"workflow_id"`
+	Name       string `json:"name"`
+	RunNumber  int64  `json:"run_number"`
+	RunAttempt int64  `json:"run_attempt"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+}
+
+// restChecks reads the checks of a commit through the REST API: the newest
+// run of every workflow and the commit statuses. It needs Actions: read and
+// Commit statuses: read, which a fine-grained token can have. It cannot see
+// check runs of GitHub Apps other than GitHub Actions, and it cannot tell
+// required checks from the rest.
+func (c *Checker) restChecks(ctx context.Context, pr PullRequest, headSHA string) ([]check, error) {
+	if headSHA == "" {
+		return nil, errors.New("GitHub did not name the head commit")
+	}
+	if !fullSHA.MatchString(headSHA) {
+		return nil, errors.New("GitHub named a head commit that is not a SHA")
+	}
+	base := "repos/" + pr.Owner + "/" + pr.Repo
+	var runs struct {
+		WorkflowRuns []workflowRun `json:"workflow_runs"`
+	}
+	if err := c.api(ctx, &runs, base+"/actions/runs?head_sha="+headSHA+"&per_page=100"); err != nil {
+		return nil, err
+	}
+	var statuses struct {
+		Statuses []struct {
+			Context string `json:"context"`
+			State   string `json:"state"`
+		} `json:"statuses"`
+	}
+	if err := c.api(ctx, &statuses, base+"/commits/"+headSHA+"/status"); err != nil {
+		return nil, err
+	}
+
+	newest := map[int64]workflowRun{}
+	for _, r := range runs.WorkflowRuns {
+		if old, ok := newest[r.WorkflowID]; !ok || r.RunNumber > old.RunNumber || (r.RunNumber == old.RunNumber && r.RunAttempt > old.RunAttempt) {
+			newest[r.WorkflowID] = r
+		}
+	}
+	var list []check
+	for _, r := range newest {
+		list = append(list, check{Name: r.Name, Bucket: runBucket(r)})
+	}
+	for _, s := range statuses.Statuses {
+		list = append(list, check{Name: s.Context, Bucket: statusBucket(s.State)})
+	}
+	return list, nil
+}
+
+func runBucket(r workflowRun) string {
+	if r.Status != "completed" {
+		return "pending"
+	}
+	switch r.Conclusion {
+	case "success":
+		return "pass"
+	case "skipped", "neutral":
+		return "skipping"
+	case "cancelled": // spelling-ok: the value GitHub sends
+		return "cancel"
+	default:
+		return "fail"
+	}
+}
+
+func statusBucket(state string) string {
+	switch state {
+	case "success":
+		return "pass"
+	case "failure", "error":
+		return "fail"
+	default:
+		return "pending"
+	}
+}
+
+// api calls gh api and reads the JSON answer. A refusal of GitHub ends with restHint.
+func (c *Checker) api(ctx context.Context, into any, path string) error {
+	out, err := c.Exec(ctx, "gh", "api", path)
+	if err != nil {
+		return err
+	}
+	if out.ExitCode != 0 {
+		err := ghError("gh api", out)
+		msg := out.Stderr + out.Stdout
+		if strings.Contains(msg, "HTTP 403") || strings.Contains(msg, "HTTP 404") || strings.Contains(msg, "Resource not accessible") {
+			return errors.New(err.Error() + " " + restHint)
+		}
+		return err
+	}
+	if err := json.Unmarshal([]byte(out.Stdout), into); err != nil {
+		return fmt.Errorf("read gh api: %w", err)
+	}
+	return nil
 }
 
 func (c *Checker) waitForCI(ctx context.Context, pr PullRequest) Result {
@@ -284,7 +403,7 @@ func (c *Checker) ciStep(ctx context.Context, pr PullRequest, waited time.Durati
 	if st.Mergeable == "CONFLICTING" {
 		return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}, true, nil
 	}
-	v, err := c.verdict(ctx, pr)
+	v, err := c.verdict(ctx, pr, st.HeadSHA)
 	if err != nil {
 		return Result{}, false, err
 	}
@@ -345,7 +464,7 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 	if st.HeadSHA == "" {
 		return Result{Outcome: wire.OutcomeError, Detail: "GitHub did not name the head commit"}
 	}
-	v, err := c.verdictAfterGrace(ctx, pr)
+	v, err := c.verdictAfterGrace(ctx, pr, st.HeadSHA)
 	if err != nil {
 		return failure(ctx, err)
 	}
@@ -387,10 +506,10 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 
 // verdictAfterGrace reads the checks. A pull request without any check is
 // looked at again until the grace period ended, like in wait_for_ci.
-func (c *Checker) verdictAfterGrace(ctx context.Context, pr PullRequest) (verdict, error) {
+func (c *Checker) verdictAfterGrace(ctx context.Context, pr PullRequest, headSHA string) (verdict, error) {
 	started := time.Now()
 	for {
-		v, err := c.verdict(ctx, pr)
+		v, err := c.verdict(ctx, pr, headSHA)
 		if err != nil || v.total > 0 || time.Since(started) >= c.Opts.NoChecksGrace {
 			return v, err
 		}

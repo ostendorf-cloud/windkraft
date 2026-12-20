@@ -10,8 +10,10 @@ import (
 )
 
 // FakeGH puts the fake gh of internal/runner/testdata/fakegh first on PATH. The
-// script is JSON with the lists view, required, checks and merge: each call of
-// that kind answers with the first step and drops it, except the last step of a
+// script is JSON with the lists view, required, checks, merge, auth, runs,
+// statuses and repo: gh api answers from runs for a path with /actions/runs,
+// from statuses for a path that ends in /status and from repo otherwise. Each
+// call of that kind answers with the first step and drops it, except the last step of a
 // list. FAKE_GH_DIR points at the returned directory, whose calls.log holds one
 // JSON array of arguments per call. identity sets a git user in the global git
 // configuration. The test must not run in parallel, because it sets the environment.

@@ -110,7 +110,7 @@ func (a *app) command() *cobra.Command {
 
 	checkCmd := &cobra.Command{
 		Use:   "check",
-		Short: "Verify the host: git, gh login, the agent program and the plugins",
+		Short: "Verify the host: git, gh login, the agent program, the plugins and the checks of the allowed repositories",
 		Args:  cobra.NoArgs,
 		RunE:  a.check,
 	}
@@ -204,15 +204,25 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	for _, t := range types {
 		_, _ = fmt.Fprintf(a.stdout, "found agent type %s\n", t)
 	}
+	// Only a host that passed the other checks can have its repositories probed: gh must work.
+	var warnings []string
+	if len(problems) == 0 {
+		warnings = host.RepositoryWarnings(cmd.Context(), checks.OSExec(os.TempDir()), config.AllowedRepositories(a.flags, file, a.lookup))
+	}
 	problems = append(problems, a.checkPlugins(cmd.Context(), binaries.Claude, slices.Contains(types, gen.Claude))...)
 	if len(problems) == 0 {
 		_, _ = fmt.Fprintln(a.stdout, "the host is ready")
-		return nil
 	}
 	for _, p := range problems {
 		_, _ = fmt.Fprintln(a.stdout, "problem:", p)
 	}
-	return exitError{code: 1}
+	for _, w := range warnings {
+		_, _ = fmt.Fprintln(a.stdout, "warning:", w)
+	}
+	if len(problems) > 0 {
+		return exitError{code: 1}
+	}
+	return nil
 }
 
 // adaptersFor builds the adapters of the runner: always claude, and codex and

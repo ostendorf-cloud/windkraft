@@ -6,6 +6,7 @@ package host
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -41,4 +42,38 @@ func Problems(ctx context.Context, run checks.Exec) []string {
 		}
 	}
 	return problems
+}
+
+// RepositoryWarnings probes each allowed repository of the form owner/repository
+// and returns one sentence per repository whose checks the token of gh cannot
+// read. Only a private repository needs the permissions Actions: read and Commit
+// statuses: read, so a public one gets no further call. An entry that names only
+// an owner is skipped: the runner cannot list the repositories of an owner cheaply.
+func RepositoryWarnings(ctx context.Context, run checks.Exec, repositories []string) []string {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+
+	var warnings []string
+	for _, entry := range repositories {
+		owner, repo, ok := strings.Cut(entry, "/")
+		if !ok || owner == "" || repo == "" || strings.Contains(repo, "/") {
+			continue
+		}
+		base := "repos/" + owner + "/" + repo
+		out, err := run(ctx, "gh", "api", base, "--jq", "[.private, .default_branch] | @tsv")
+		if err != nil || out.ExitCode != 0 {
+			warnings = append(warnings, fmt.Sprintf("gh cannot read the repository %s", entry))
+			continue
+		}
+		private, branch, _ := strings.Cut(strings.TrimSpace(out.Stdout), "\t")
+		if private != "true" {
+			continue
+		}
+		runs, runsErr := run(ctx, "gh", "api", base+"/actions/runs?per_page=1")
+		status, statusErr := run(ctx, "gh", "api", base+"/commits/"+branch+"/status")
+		if runsErr != nil || runs.ExitCode != 0 || statusErr != nil || status.ExitCode != 0 {
+			warnings = append(warnings, fmt.Sprintf("the token of gh cannot read the checks of the private repository %s: give it Actions: read and Commit statuses: read, or wait_for_ci and merge_pull_request will stop", entry))
+		}
+	}
+	return warnings
 }

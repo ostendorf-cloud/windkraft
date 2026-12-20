@@ -192,3 +192,22 @@ func TestCheckWithRepositoryDirReportsMissingPlugins(t *testing.T) {
 		t.Fatalf("code %d, output %q", code, out)
 	}
 }
+
+func TestCheckWarnsAboutAPrivateRepositoryAndStillExitsWithZero(t *testing.T) {
+	bin := testutil.BuildTool(t, "fakeagent")
+	dir := testutil.FakeGH(t, map[string]any{
+		"repo":     []map[string]any{{"stdout": "true\tmain\n"}},
+		"runs":     []map[string]any{{"exit": 1, "stderr": "HTTP 403"}},
+		"statuses": []map[string]any{{"stdout": "{}"}},
+	}, true)
+	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
+	code, stdout, stderr := run(t, map[string]string{"WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES": "acme/secret"}, "check")
+	if code != 0 {
+		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"the host is ready", "warning: the token of gh cannot read the checks of the private repository acme/secret"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("output lacks %q:\n%s", want, stdout)
+		}
+	}
+}
