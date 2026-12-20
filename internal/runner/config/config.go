@@ -58,6 +58,8 @@ type Config struct {
 	AllowMergeWithoutChecks bool
 	// Usage turns the collection of the usage of agent runs on. It is on by default.
 	Usage bool
+	// RequireEnabledPlugins fails a run whose repository enables a plugin that is not loaded. It is false by default: the run warns.
+	RequireEnabledPlugins bool
 	// Policy holds the extra agent options and the repository list.
 	Policy wire.Policy
 }
@@ -75,6 +77,8 @@ type Sources struct {
 	AllowMergeWithoutChecks *bool
 	// Usage is nil when the flag is not given.
 	Usage *bool
+	// RequireEnabledPlugins is nil when the flag is not given.
+	RequireEnabledPlugins *bool
 	// MaxOutputMiB is the limit of the terminal output of a run, 0 when unset.
 	MaxOutputMiB int
 }
@@ -94,6 +98,8 @@ type File struct {
 	AllowMergeWithoutChecks bool `yaml:"allow_merge_without_checks"`
 	// Usage turns the collection of the usage of agent runs on or off. Unset means on.
 	Usage *bool `yaml:"usage"`
+	// RequireEnabledPlugins fails a run whose repository enables a plugin that is not loaded.
+	RequireEnabledPlugins bool `yaml:"require_enabled_plugins"`
 	// AllowedRepositories limits the repositories: "owner" or "owner/repository".
 	AllowedRepositories []string `yaml:"allowed_repositories"`
 	// MaxOutputMiB limits the terminal output a run keeps.
@@ -180,6 +186,18 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	}
 	if flags.AllowMergeWithoutChecks != nil {
 		cfg.AllowMergeWithoutChecks = *flags.AllowMergeWithoutChecks
+	}
+
+	cfg.RequireEnabledPlugins = file.RequireEnabledPlugins
+	if text := env("REQUIRE_ENABLED_PLUGINS"); text != "" {
+		on, err := strconv.ParseBool(text)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("require enabled plugins %q is not true or false", text))
+		}
+		cfg.RequireEnabledPlugins = on
+	}
+	if flags.RequireEnabledPlugins != nil {
+		cfg.RequireEnabledPlugins = *flags.RequireEnabledPlugins
 	}
 
 	cfg.Usage = true

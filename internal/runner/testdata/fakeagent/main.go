@@ -26,6 +26,15 @@ import (
 )
 
 func main() {
+	// `claude plugin list --json` prints the list in FAKE_PLUGIN_LIST (default none).
+	if len(os.Args) > 2 && os.Args[1] == "plugin" && os.Args[2] == "list" {
+		list := os.Getenv("FAKE_PLUGIN_LIST")
+		if list == "" {
+			list = "[]"
+		}
+		fmt.Println(list)
+		return
+	}
 	briefPath := os.Getenv("WINDKRAFT_BRIEF_FILE")
 	resultPath := os.Getenv("WINDKRAFT_RESULT_FILE")
 	brief, err := os.ReadFile(briefPath)
