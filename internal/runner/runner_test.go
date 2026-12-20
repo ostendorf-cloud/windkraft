@@ -800,10 +800,12 @@ func TestMissingLoginAfterTheModeLineEndsTheRun(t *testing.T) {
 	}
 }
 
-func TestScreenWithoutSessionEndsWhenTheWindowEnds(t *testing.T) {
-	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 3 * time.Second })
-	_, fin := runOne(t, g, "mode=ok\ndialogs=silent\n")
-	if fin.Error == nil || !strings.Contains(*fin.Error, "no session started") || fin.TimedOut || fin.Result != nil {
+// A screen the adapter cannot read is no proof of a dead start: the start watch
+// must not end the run. The timeout of the run does.
+func TestScreenWithoutSessionIsNotEndedByTheStartWindow(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 1 * time.Second })
+	_, fin := runOne(t, g, "mode=ok\ndialogs=silent\n", func(s *wire.Start) { s.TimeoutSecs = 4 })
+	if !fin.TimedOut || (fin.Error != nil && strings.Contains(*fin.Error, "waits for input at start")) {
 		t.Fatalf("got %+v", fin)
 	}
 }

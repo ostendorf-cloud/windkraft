@@ -43,6 +43,7 @@ func TestParseResultChecksTheOptionsOfAQuestion(t *testing.T) {
 		{"a single question", question(`"kind":"single",` + two + `,"recommended_options":["A"],"recommended":"why"`)},
 		{"a multiple question", question(`"kind":"multiple",` + two + `,"recommended_options":["A","B"]`)},
 		{"a choice without a recommendation", question(`"kind":"single",` + two)},
+		{"options written as plain text", question(`"kind":"single","options":["A","B"],"recommended_options":["A"]`)},
 	}
 	for _, tt := range valid {
 		t.Run(tt.name, func(t *testing.T) {
