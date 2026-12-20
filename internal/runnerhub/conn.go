@@ -505,7 +505,7 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		c.closeNow(websocket.StatusProtocolError, "a second hello")
 		return false
 	case *wire.Heartbeat:
-		return c.onHeartbeat(ctx, f)
+		return c.onHeartbeat(f)
 	case *wire.Started:
 		return c.onStarted(f)
 	case *wire.Finished:
@@ -529,7 +529,7 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 // onHeartbeat records the sign of life and checks that the runner may still
 // stay: it must not be deleted or have a new token. A disabled runner stays: it
 // finishes the runs it has.
-func (c *conn) onHeartbeat(ctx context.Context, f *wire.Heartbeat) bool {
+func (c *conn) onHeartbeat(f *wire.Heartbeat) bool {
 	h := c.h
 	row, err := h.q.TouchRunner(c.hctx, sqlcgen.TouchRunnerParams{ID: c.runnerID, SeenAt: h.clock.Now()})
 	switch {
@@ -542,14 +542,14 @@ func (c *conn) onHeartbeat(ctx context.Context, f *wire.Heartbeat) bool {
 		c.closeNow(websocket.StatusPolicyViolation, "the token of the runner changed")
 		return false
 	}
-	c.takeMetrics(ctx, f.Metrics)
+	c.takeMetrics(f.Metrics)
 	return true
 }
 
 // takeMetrics keeps the latest sample of the host in memory and stores one
 // sample a minute. The metrics are not critical for the connection: a failure
 // is logged and the heartbeat counts all the same.
-func (c *conn) takeMetrics(ctx context.Context, m *wire.Metrics) {
+func (c *conn) takeMetrics(m *wire.Metrics) {
 	sample, ok := normalizeMetrics(m)
 	if !ok {
 		return
@@ -568,8 +568,8 @@ func (c *conn) takeMetrics(ctx context.Context, m *wire.Metrics) {
 		return
 	}
 	c.sampledAt = now
-	if err := h.usage.RecordRunnerSample(ctx, c.runnerID, now, sample); err != nil {
-		h.log.WarnContext(ctx, "could not store a sample of a runner", "runner_id", c.runnerID, "error", err)
+	if err := h.usage.RecordRunnerSample(c.hctx, c.runnerID, now, sample); err != nil {
+		h.log.WarnContext(c.hctx, "could not store a sample of a runner", "runner_id", c.runnerID, "error", err)
 	}
 	h.publish(events.KindRunner, c.runnerID, nil)
 }

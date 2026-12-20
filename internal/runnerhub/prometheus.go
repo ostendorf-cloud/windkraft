@@ -58,8 +58,11 @@ func (c *MetricsCollector) Collect(ch chan<- prometheus.Metric) {
 			d *prometheus.Desc
 			v *int64
 		}{
-			{c.memUse, s.MemoryUsedBytes}, {c.memTot, s.MemoryTotalBytes},
-			{c.dskUse, s.DiskUsedBytes}, {c.dskTot, s.DiskTotalBytes}, {c.uptime, s.UptimeSeconds},
+			{c.memUse, s.MemoryUsedBytes},
+			{c.memTot, s.MemoryTotalBytes},
+			{c.dskUse, s.DiskUsedBytes},
+			{c.dskTot, s.DiskTotalBytes},
+			{c.uptime, s.UptimeSeconds},
 		} {
 			if g.v != nil {
 				gauge(g.d, float64(*g.v))
