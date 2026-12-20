@@ -23,6 +23,7 @@ const values: TaskFormValues = {
   title: '  Export the orders  ',
   description: 'Write **CSV**.',
   priority: 'high',
+  ask_level: 'owner_decisions',
   backlog: false,
 }
 
@@ -59,6 +60,7 @@ describe('buildTaskCreate', () => {
       title: 'Export the orders',
       description: 'Write **CSV**.',
       priority: 'high',
+      ask_level: 'owner_decisions',
       state: 'new',
     })
   })
@@ -104,6 +106,7 @@ const choices: Schemas['HumanRequest'] = {
   ],
 }
 const text = (value: string) => ({ text: value, selected: [] })
+const decide = { text: '', selected: [], decide: true }
 const chosen = (...labels: string[]) => ({ text: '', selected: labels })
 
 describe('validateRespond', () => {
@@ -166,6 +169,39 @@ describe('validateRespond', () => {
   })
 })
 
+describe('validateRespond with decide yourself', () => {
+  it('lets a question left to the agent pass, for every kind', () => {
+    const errors = validateRespond({
+      request: choices,
+      outcome: 'answered',
+      comment: '',
+      answers: { c1: decide, c2: decide, c3: decide },
+    })
+    expect(hasRespondErrors(errors)).toBe(false)
+  })
+
+  it('still needs an answer to the other questions', () => {
+    const errors = validateRespond({
+      request: choices,
+      outcome: 'answered',
+      comment: '',
+      answers: { c1: decide },
+    })
+    expect(errors.answers).toEqual({ c2: 'respond.choose', c3: 'errors.field.required' })
+  })
+
+  it('needs nothing from the questions without an answer when all open ones are left to the agent', () => {
+    const errors = validateRespond({
+      request: choices,
+      outcome: 'answered',
+      comment: '',
+      answers: { c3: text('50') },
+      decideAll: true,
+    })
+    expect(hasRespondErrors(errors)).toBe(false)
+  })
+})
+
 describe('buildRespond', () => {
   it('names the request it answers', () => {
     expect(buildRespond({ request: approval, outcome: 'approve', comment: '', answers: {} })).toEqual({
@@ -208,6 +244,50 @@ describe('buildRespond', () => {
       { question_id: 'c2', selected: ['CSV', 'XML'] },
       { question_id: 'c3', answer: '50' },
     ])
+  })
+})
+
+describe('buildRespond with decide yourself', () => {
+  it('sends the flag and no answer or choice for a question left to the agent', () => {
+    const body = buildRespond({
+      request: choices,
+      outcome: 'answered',
+      comment: '',
+      answers: {
+        c1: { text: 'old note', selected: ['Offset'], decide: true },
+        c2: chosen('CSV'),
+        c3: decide,
+      },
+    })
+    expect(body.decide_all_open).toBeUndefined()
+    expect(body.answers).toEqual([
+      { question_id: 'c1', decide_yourself: true },
+      { question_id: 'c2', selected: ['CSV'] },
+      { question_id: 'c3', decide_yourself: true },
+    ])
+  })
+
+  it('sends decide_all_open with the answers given so far, and leaves the others out', () => {
+    const body = buildRespond({
+      request: choices,
+      outcome: 'answered',
+      comment: '',
+      answers: { c1: chosen('Offset'), c2: chosen(), c3: text('  ') },
+      decideAll: true,
+    })
+    expect(body.decide_all_open).toBe(true)
+    expect(body.answers).toEqual([{ question_id: 'c1', selected: ['Offset'] }])
+  })
+
+  it('sends decide_all_open alone when nothing is answered', () => {
+    const body = buildRespond({
+      request: answers,
+      outcome: 'answered',
+      comment: '',
+      answers: {},
+      decideAll: true,
+    })
+    expect(body).toEqual({ request_id: 'r2', outcome: 'answered', decide_all_open: true, answers: [] })
   })
 })
 

@@ -15,6 +15,7 @@ export interface TaskFormValues {
   title: string
   description: string
   priority: Schemas['Priority']
+  ask_level: Schemas['AskLevel']
   backlog: boolean
 }
 
@@ -40,6 +41,7 @@ export function buildTaskCreate(values: TaskFormValues): Schemas['TaskCreate'] {
     title: values.title.trim(),
     description: values.description,
     priority: values.priority,
+    ask_level: values.ask_level,
     state: values.backlog ? 'backlog' : 'new',
   }
 }
@@ -48,6 +50,8 @@ export function buildTaskCreate(values: TaskFormValues): Schemas['TaskCreate'] {
 export interface AnswerValue {
   text: string
   selected: string[]
+  /** The person leaves this question to the agent. The text and the options do not count then. */
+  decide?: boolean
 }
 
 export interface RespondInput {
@@ -56,6 +60,8 @@ export interface RespondInput {
   comment: string
   /** The answer per question id. A missing one is empty. */
   answers: Record<string, AnswerValue | undefined>
+  /** Every question without an answer is left to the agent. */
+  decideAll?: boolean
 }
 
 export interface RespondErrors {
@@ -71,14 +77,16 @@ export function questionKind(question: Schemas['Question']): Schemas['QuestionKi
 
 /**
  * A rejection needs a comment. Every text question needs a text, a single choice exactly one
- * option and a multiple choice at least one. Nothing else is checked: the server decides the rest.
+ * option and a multiple choice at least one, unless the person leaves it to the agent, for that
+ * question or for all that are open. Nothing else is checked: the server decides the rest.
  */
 export function validateRespond(input: RespondInput): RespondErrors {
   const errors: RespondErrors = { answers: {} }
   if (input.outcome === 'reject' && input.comment.trim() === '') errors.comment = 'errors.field.required'
-  if (input.request.kind === 'answers') {
+  if (input.request.kind === 'answers' && !input.decideAll) {
     for (const question of input.request.questions ?? []) {
       const value = input.answers[question.id]
+      if (value?.decide) continue
       const kind = questionKind(question)
       if (kind === 'text') {
         if ((value?.text ?? '').trim() === '') errors.answers[question.id] = 'errors.field.required'
@@ -100,11 +108,17 @@ export function buildRespond(input: RespondInput): Schemas['HumanResponse'] {
   const comment = input.comment.trim()
   if (comment !== '') body.comment = comment
   if (input.request.kind === 'answers') {
-    body.answers = (input.request.questions ?? []).map((question) => {
+    if (input.decideAll) body.decide_all_open = true
+    const answers: Schemas['Answer'][] = []
+    for (const question of input.request.questions ?? []) {
       const value = input.answers[question.id]
       const text = (value?.text ?? '').trim()
       const answer: Schemas['Answer'] = { question_id: question.id }
-      if (questionKind(question) === 'text') {
+      if (value?.decide) {
+        answer.decide_yourself = true
+      } else if (questionKind(question) === 'text') {
+        // With "decide all", a question without a text is left to the server to fill in.
+        if (input.decideAll && text === '') continue
         answer.answer = text
       } else {
         // Keep the order of the options, not the order of the clicks.
@@ -112,10 +126,12 @@ export function buildRespond(input: RespondInput): Schemas['HumanResponse'] {
         answer.selected = (question.options ?? [])
           .map((option) => option.label)
           .filter((label) => chosen.includes(label))
+        if (input.decideAll && answer.selected.length === 0) continue
         if (text !== '') answer.answer = text
       }
-      return answer
-    })
+      answers.push(answer)
+    }
+    body.answers = answers
   }
   return body
 }

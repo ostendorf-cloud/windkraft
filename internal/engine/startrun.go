@@ -226,7 +226,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 
 	in := brief.Input{
 		StepName: step.Name, StepKey: step.Key, Prompt: step.Agent.Prompt, Outcomes: outcomesOf(steps, step),
-		TaskNumber: task.Number, Title: task.Title, Description: task.Description,
+		TaskNumber: task.Number, Title: task.Title, Description: task.Description, AskLevel: task.AskLevel,
 		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments,
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
 		CanCreateWork: step.SkipForUserTasks == nil || !*step.SkipForUserTasks, Resume: resume,

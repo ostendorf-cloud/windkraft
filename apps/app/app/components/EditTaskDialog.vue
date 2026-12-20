@@ -28,6 +28,7 @@ function fromTask(): TaskFormValues {
     title: props.task.title,
     description: props.task.description,
     priority: props.task.priority,
+    ask_level: props.task.ask_level,
     backlog: false,
   }
 }
@@ -51,7 +52,11 @@ async function submit() {
   try {
     await mutations.update.mutateAsync({
       id: props.task.id,
-      changes: { title: values.value.title.trim(), description: values.value.description },
+      changes: {
+        title: values.value.title.trim(),
+        description: values.value.description,
+        ask_level: values.value.ask_level,
+      },
     })
     open.value = false
     notify.success(t('task.edit.done'))
