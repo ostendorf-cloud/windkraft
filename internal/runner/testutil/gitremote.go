@@ -43,18 +43,35 @@ func GitRemote(t *testing.T, owner, name string) string {
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 
+	return seedRemote(t, base, hosted, owner, name)
+}
+
+// AddGitRemote creates one more bare repository next to the one of GitRemote,
+// with the branch main and one commit. Call GitRemote first.
+func AddGitRemote(t *testing.T, owner, name string) string {
+	t.Helper()
+	config := os.Getenv("GIT_CONFIG_GLOBAL")
+	if config == "" {
+		t.Fatal("AddGitRemote needs GitRemote first")
+	}
+	base := filepath.Dir(config)
+	return seedRemote(t, t.TempDir(), filepath.ToSlash(filepath.Join(base, "hosted"))+"/", owner, name)
+}
+
+func seedRemote(t *testing.T, seedBase, hosted, owner, name string) string {
+	t.Helper()
 	bare := filepath.Join(hosted, owner, name+".git")
-	if err := os.MkdirAll(bare, 0o700); err != nil {
+	if err := os.MkdirAll(bare, 0o700); err != nil { //nolint:gosec // The path lies in the temporary directory of the test.
 		t.Fatal(err)
 	}
 	Git(t, bare, "init", "--bare", "--quiet")
 
-	seed := filepath.Join(base, "seed")
+	seed := filepath.Join(seedBase, "seed")
 	if err := os.MkdirAll(seed, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	Git(t, seed, "init", "--quiet", "-b", "main")
-	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("hello\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("hello "+owner+"/"+name+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	Git(t, seed, "add", "README.md")

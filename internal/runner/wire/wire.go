@@ -131,9 +131,21 @@ type Start struct {
 	TimeoutSecs   int64         `json:"timeout_seconds"`
 	Cols          int           `json:"cols"`
 	Rows          int           `json:"rows"`
+	// ReadonlyRepositories are repositories of other projects the agent may
+	// read. The runner skips those its policy does not allow.
+	ReadonlyRepositories []ReadonlyRepository `json:"readonly_repositories,omitempty"`
 	// ReadToken is the read-only token of the run for the API of the server.
 	// It is empty when the runner does not allow read access.
 	ReadToken string `json:"read_token,omitempty"`
+}
+
+// MaxReadonlyRepositories is how many read-only repositories a start frame may carry.
+const MaxReadonlyRepositories = 100
+
+// ReadonlyRepository is a repository the agent reads and does not change.
+type ReadonlyRepository struct {
+	RepositoryURL string `json:"repository_url"`
+	DefaultBranch string `json:"default_branch"`
 }
 
 // Started tells that the agent runs.
@@ -377,6 +389,18 @@ func (s *Start) Validate(policy Policy) error {
 	}
 	if !s.AgentType.Valid() {
 		errs = append(errs, fmt.Errorf("unknown agent type %q", s.AgentType))
+	}
+	if len(s.ReadonlyRepositories) > MaxReadonlyRepositories {
+		errs = append(errs, fmt.Errorf("readonly_repositories holds more than %d entries", MaxReadonlyRepositories))
+	}
+	for i, r := range s.ReadonlyRepositories {
+		// A repository the policy does not allow is no error: the runner skips it.
+		if _, err := ParseRepository(r.RepositoryURL); err != nil {
+			errs = append(errs, fmt.Errorf("readonly_repositories[%d]: %w", i, err))
+		}
+		if !ValidBranch(r.DefaultBranch) {
+			errs = append(errs, fmt.Errorf("readonly_repositories[%d]: default_branch is not a valid branch name", i))
+		}
 	}
 	return errors.Join(errs...)
 }

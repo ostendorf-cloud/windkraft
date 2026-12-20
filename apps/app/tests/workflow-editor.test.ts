@@ -214,11 +214,34 @@ describe('outcomes of a type', () => {
   })
 })
 
+describe('reading other repositories', () => {
+  it('survives loading and saving', () => {
+    const source = workflow()
+    source.steps[0]!.agent!.read_other_repositories = true
+    const state = fromWorkflow(source)
+    expect(state.steps[0]?.agent?.read_other_repositories).toBe(true)
+    expect(state.steps[2]?.agent?.read_other_repositories).toBe(false)
+    const body = toWrite(state)
+    expect(body.steps[0]?.agent?.read_other_repositories).toBe(true)
+    expect(body.steps[2]?.agent?.read_other_repositories).toBe(false)
+  })
+
+  it('is written only for an agent step and is off in a new one', () => {
+    const state = fromWorkflow(workflow())
+    expect(toWrite(state).steps[1]?.human).not.toHaveProperty('read_other_repositories')
+    expect(newStep('agent', state.steps, 'claude-sonnet').agent?.read_other_repositories).toBe(false)
+  })
+})
+
 describe('numbers', () => {
   it('leaves an empty timeout out, so that the default applies', () => {
     const state = fromWorkflow(workflow())
     state.steps[0]!.numbers.timeout = ''
-    expect(toWrite(state).steps[0]?.agent).toEqual({ agent_profile: 'claude-sonnet', prompt: 'Plan it.' })
+    expect(toWrite(state).steps[0]?.agent).toEqual({
+      agent_profile: 'claude-sonnet',
+      prompt: 'Plan it.',
+      read_other_repositories: false,
+    })
   })
 
   it('sends the timeout and the visits as numbers and no visits as null', () => {
@@ -274,7 +297,7 @@ describe('dirty flag', () => {
 
   it('sends only the object of the type of a step', () => {
     const state = fromWorkflow(workflow())
-    state.steps[1]!.agent = { agent_profile: 'x', prompt: '' }
+    state.steps[1]!.agent = { agent_profile: 'x', prompt: '', read_other_repositories: false }
     expect(toWrite(state).steps[1]?.agent).toBeUndefined()
   })
 })

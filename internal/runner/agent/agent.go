@@ -13,6 +13,8 @@ import (
 const (
 	EnvBriefFile  = "WINDKRAFT_BRIEF_FILE"
 	EnvResultFile = "WINDKRAFT_RESULT_FILE"
+	// EnvReadonlyDir names the directory of the read-only copies of other repositories.
+	EnvReadonlyDir = "WINDKRAFT_READONLY_DIR"
 	// EnvServerURL is the base URL of the server, set when the run has a read
 	// token. The API is at this URL plus /v1.
 	EnvServerURL = "WINDKRAFT_SERVER_URL"
@@ -43,6 +45,8 @@ type Spec struct {
 	SessionID string
 	// Resume continues the session instead of creating it.
 	Resume bool
+	// AddDirs are directories the agent may read besides its working directory.
+	AddDirs []string
 }
 
 // Command is a program and its arguments. Never a shell line.

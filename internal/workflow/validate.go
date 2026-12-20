@@ -184,6 +184,10 @@ func Normalize(steps []gen.Step) []gen.Step {
 				t := defaultAgentTimeout
 				a.TimeoutSeconds = &t
 			}
+			if a.ReadOtherRepositories == nil {
+				f := false
+				a.ReadOtherRepositories = &f
+			}
 			s.Agent = &a
 		}
 		if s.Check != nil {

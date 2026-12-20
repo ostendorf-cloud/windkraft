@@ -78,6 +78,9 @@ type Input struct {
 	// CanCreateWork is false for a step that is skipped for tasks of people:
 	// its result cannot create tasks or suggestions.
 	CanCreateWork bool
+	// ReadonlyRepositories are the URLs of the repositories of other projects
+	// the agent may read. Empty when the step gets none.
+	ReadonlyRepositories []string
 	// Resume is true when the agent continues an earlier session of this step.
 	Resume bool
 }

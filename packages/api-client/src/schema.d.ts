@@ -1228,6 +1228,11 @@ export interface components {
             prompt: string;
             /** @default 3600 */
             timeout_seconds: number;
+            /**
+             * @description The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them.
+             * @default false
+             */
+            read_other_repositories: boolean;
         };
         HumanStep: {
             kind: components["schemas"]["HumanKind"];
@@ -1964,6 +1969,11 @@ export interface components {
             cols: number;
             /** @example 50 */
             rows: number;
+            /** @description Repositories of other projects the agent may read. The runner skips those its allow list does not permit. */
+            readonly_repositories?: {
+                repository_url: components["schemas"]["RepositoryUrl"];
+                default_branch: string;
+            }[];
         };
         RunnerStarted: {
             /** @enum {string} */

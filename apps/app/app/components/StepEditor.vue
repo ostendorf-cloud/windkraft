@@ -198,6 +198,21 @@ const timeoutPath = computed(() => `${props.item.type}.timeout_seconds`)
           required
           @update:model-value="patch({ agent: { ...item.agent, prompt: $event } })"
         />
+        <UiField orientation="horizontal">
+          <UiSwitch
+            :id="`step-${uid}-read-other-repositories`"
+            :model-value="item.agent.read_other_repositories"
+            @update:model-value="
+              patch({ agent: { ...item.agent, read_other_repositories: $event === true } })
+            "
+          />
+          <UiFieldContent>
+            <UiFieldLabel :for="`step-${uid}-read-other-repositories`">{{
+              t('workflow.agent.readOtherRepositories')
+            }}</UiFieldLabel>
+            <UiFieldDescription>{{ t('workflow.agent.readOtherRepositoriesHint') }}</UiFieldDescription>
+          </UiFieldContent>
+        </UiField>
       </template>
 
       <template v-if="item.type === 'human' && item.human">

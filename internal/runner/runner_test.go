@@ -110,6 +110,49 @@ func TestRunSuccess(t *testing.T) {
 	}
 }
 
+func TestStartWithReadonlyRepositoriesSkipsThoseThePolicyDoesNotAllow(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) {
+		o.Policy = wire.Policy{Repositories: []string{"example/shop", "example/billing"}}
+	})
+	testutil.AddGitRemote(t, "example", "billing")
+	testutil.AddGitRemote(t, "example", "secret")
+	start, fin := runOne(t, g, "mode=ok\n", func(s *wire.Start) {
+		s.ReadonlyRepositories = []wire.ReadonlyRepository{
+			{RepositoryURL: "https://github.com/example/billing", DefaultBranch: "main"},
+			{RepositoryURL: "https://github.com/example/secret", DefaultBranch: "main"},
+		}
+	})
+	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
+		t.Fatalf("the run did not end normally: %+v", fin)
+	}
+	out := g.srv.output(start.RunID)
+	dir := filepath.Join(g.ws.Root(), "tasks", start.TaskID.String(), "readonly")
+	for _, want := range []string{"readonly-entries=example__billing\r\n", "--add-dir " + dir} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "example__secret") {
+		t.Errorf("a repository outside the policy was checked out:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "example__secret")); !os.IsNotExist(err) {
+		t.Error("the checkout of the repository outside the policy exists")
+	}
+}
+
+func TestStartWithoutReadonlyRepositoriesHasNoReadonlyDir(t *testing.T) {
+	t.Setenv("WINDKRAFT_READONLY_DIR", "/inherited")
+	g := newRig(t)
+	start, fin := runOne(t, g, "mode=ok\n")
+	if fin.Error != nil {
+		t.Fatal(*fin.Error)
+	}
+	out := g.srv.output(start.RunID)
+	if !strings.Contains(out, "readonly-dir=none") || strings.Contains(out, "--add-dir") {
+		t.Errorf("the agent sees a read-only directory:\n%s", out)
+	}
+}
+
 func mustRunDir(t *testing.T, g *rig, s wire.Start) string {
 	t.Helper()
 	dir, err := g.ws.RunDir(s.TaskID, s.RunID)
