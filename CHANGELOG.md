@@ -1,5 +1,23 @@
 # Changelog
 
+## [v0.4.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.3.1...v0.4.0) (2026-12-20)
+
+### Features
+
+- **workflow:** add the built-in workflow Wait for merge ([#107](https://github.com/ostendorf-cloud/windkraft/pull/107))
+- **cli:** change, park and start tasks from the terminal ([#104](https://github.com/ostendorf-cloud/windkraft/pull/104))
+- decide yourself and a per-task ask level ([#101](https://github.com/ostendorf-cloud/windkraft/pull/101))
+- domain metrics and an alarm webhook ([#103](https://github.com/ostendorf-cloud/windkraft/pull/103))
+- **runner:** report CPU, RAM, disk and uptime of runners ([#99](https://github.com/ostendorf-cloud/windkraft/pull/99))
+- **runner:** check that the plugins a repository enables are loaded ([#98](https://github.com/ostendorf-cloud/windkraft/pull/98))
+- **cli:** steer a task from the terminal ([#96](https://github.com/ostendorf-cloud/windkraft/pull/96))
+
+### Bug Fixes
+
+- **runner:** read the checks through REST for a fine-grained token ([#106](https://github.com/ostendorf-cloud/windkraft/pull/106))
+- **runner:** never hang at the start of Claude Code ([#102](https://github.com/ostendorf-cloud/windkraft/pull/102))
+- **workflow:** rebase, not merge, and check commit subjects before push ([#100](https://github.com/ostendorf-cloud/windkraft/pull/100))
+
 ## [v0.3.1](https://github.com/ostendorf-cloud/windkraft/compare/v0.3.0...v0.3.1) (2026-12-20)
 
 ### Bug Fixes
