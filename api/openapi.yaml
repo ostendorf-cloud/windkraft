@@ -707,7 +707,6 @@ paths:
       security:
         - session: []
         - token: []
-        - run: []
       parameters:
         - name: range
           in: query
@@ -1855,7 +1854,7 @@ components:
         memory_total_bytes: { type: integer, format: int64, nullable: true, example: 17179869184 }
         disk_used_bytes: { type: integer, format: int64, nullable: true, description: Used bytes of the volume of the workspace directory of the runner. }
         disk_total_bytes: { type: integer, format: int64, nullable: true, description: Size of the volume of the workspace directory of the runner. }
-        uptime_seconds: { type: integer, format: int64, nullable: true, description: Seconds since the runner process started, not the uptime of the host. }
+        uptime_seconds: { type: integer, format: int64, nullable: true, description: "Seconds since the runner process started, not the uptime of the host." }
     RunnerMetricsRange:
       type: string
       enum: ["1h", "24h", "7d", "30d", "365d"]
@@ -2569,7 +2568,7 @@ components:
         memory_total_bytes: { type: integer, format: int64, minimum: 0 }
         disk_used_bytes: { type: integer, format: int64, minimum: 0, description: Used bytes of the volume of the workspace directory. }
         disk_total_bytes: { type: integer, format: int64, minimum: 0, description: Size of the volume of the workspace directory. }
-        uptime_seconds: { type: integer, format: int64, minimum: 0, description: Seconds since the runner process started, not the host uptime. }
+        uptime_seconds: { type: integer, format: int64, minimum: 0, description: "Seconds since the runner process started, not the host uptime." }
     RunnerStart:
       type: object
       required: [type, run_id, session_id, task_id, task_number, step_key, resume, repository_url, default_branch, agent_type, model, arguments, brief, timeout_seconds, cols, rows]

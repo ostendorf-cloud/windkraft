@@ -15,8 +15,8 @@ import (
 
 const expireRunnerSamples = `-- name: ExpireRunnerSamples :execrows
 DELETE FROM runner_samples
-WHERE (runner_id, sampled_at) IN (
-    SELECT s.runner_id, s.sampled_at FROM runner_samples s
+WHERE id IN (
+    SELECT s.id FROM runner_samples s
     WHERE s.sampled_at < $1::timestamptz
     ORDER BY s.sampled_at
     LIMIT $2::int

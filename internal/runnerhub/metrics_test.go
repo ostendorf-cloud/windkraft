@@ -132,8 +132,7 @@ func TestExpireUsageDeletesOldSamples(t *testing.T) {
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
 	e.heartbeat(c, goodMetrics())
-	e.clock.Advance(72 * time.Hour)
-	e.heartbeat(c, goodMetrics())
+	e.exec(`INSERT INTO runner_samples (runner_id, sampled_at, cpu_percent) VALUES ($1, $2, 5)`, e.runnerID, e.clock.Now().Add(-72*time.Hour))
 	if n := e.sampleRows(); n != 2 {
 		t.Fatalf("rows = %d, want 2", n)
 	}

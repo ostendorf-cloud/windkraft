@@ -96,8 +96,8 @@ ORDER BY 1;
 -- Deletes a page of samples that were taken before a time.
 -- name: ExpireRunnerSamples :execrows
 DELETE FROM runner_samples
-WHERE (runner_id, sampled_at) IN (
-    SELECT s.runner_id, s.sampled_at FROM runner_samples s
+WHERE id IN (
+    SELECT s.id FROM runner_samples s
     WHERE s.sampled_at < @before::timestamptz
     ORDER BY s.sampled_at
     LIMIT @page_size::int
