@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package usage
+
+import "sort"
+
+// Limits of a report. The runner stays inside them; the server enforces them
+// again on what it reads.
+const (
+	// MaxModels is the most models a report names.
+	MaxModels = 50
+	// MaxModelLength is the longest model name, in bytes.
+	MaxModelLength = 200
+	// MaxIDLength is the longest request id, in bytes.
+	MaxIDLength = 200
+)
+
+// Report is the usage of one run as the runner sends it: the sums and, while
+// the frame is small enough, the single requests.
+type Report struct {
+	// Requests counts every request of the run, also those beyond MaxEvents.
+	Requests int64 `json:"requests"`
+	// CostedRequests counts the requests that carry a cost.
+	CostedRequests      int64 `json:"costed_requests"`
+	InputTokens         int64 `json:"input_tokens"`
+	OutputTokens        int64 `json:"output_tokens"`
+	CacheReadTokens     int64 `json:"cache_read_tokens"`
+	CacheCreationTokens int64 `json:"cache_creation_tokens"`
+	// CostMicros sums the requests that report a cost, in millionths of a US
+	// dollar at list price.
+	CostMicros int64 `json:"cost_micros"`
+	// Models are the models that answered, sorted.
+	Models []string `json:"models"`
+	// Events are the single requests. It can hold fewer than Requests.
+	Events []Event `json:"events,omitempty"`
+}
+
+// Add counts one request in the sums. It does not keep the request.
+func (r *Report) Add(e Event) {
+	r.Requests++
+	if e.CostMicros != nil {
+		r.CostedRequests++
+		r.CostMicros = addSat(r.CostMicros, *e.CostMicros)
+	}
+	r.InputTokens = addSat(r.InputTokens, e.InputTokens)
+	r.OutputTokens = addSat(r.OutputTokens, e.OutputTokens)
+	r.CacheReadTokens = addSat(r.CacheReadTokens, e.CacheReadTokens)
+	r.CacheCreationTokens = addSat(r.CacheCreationTokens, e.CacheCreationTokens)
+	i := sort.SearchStrings(r.Models, e.Model)
+	if (i == len(r.Models) || r.Models[i] != e.Model) && len(r.Models) < MaxModels {
+		r.Models = append(r.Models, "")
+		copy(r.Models[i+1:], r.Models[i:])
+		r.Models[i] = e.Model
+	}
+}
+
+// Valid tells whether a report from a runner is inside its limits. A report
+// that is not valid is dropped as a whole, so no sum is half true.
+func (r *Report) Valid() bool {
+	for _, n := range []int64{
+		r.Requests, r.CostedRequests, r.InputTokens, r.OutputTokens,
+		r.CacheReadTokens, r.CacheCreationTokens, r.CostMicros,
+	} {
+		if n < 0 {
+			return false
+		}
+	}
+	if r.CostedRequests > r.Requests || int64(len(r.Events)) > r.Requests {
+		return false
+	}
+	if len(r.Models) > MaxModels || len(r.Events) > MaxEvents {
+		return false
+	}
+	for _, m := range r.Models {
+		if m == "" || len(m) > MaxModelLength {
+			return false
+		}
+	}
+	for _, e := range r.Events {
+		if !e.valid() {
+			return false
+		}
+	}
+	return true
+}
+
+// valid checks what the table of requests demands of a row.
+func (e Event) valid() bool {
+	if e.RequestID == "" || len(e.RequestID) > MaxIDLength || e.Model == "" || len(e.Model) > MaxModelLength {
+		return false
+	}
+	if len(e.QuerySource) > MaxModelLength || len(e.Speed) > MaxModelLength {
+		return false
+	}
+	for _, n := range []int64{e.InputTokens, e.OutputTokens, e.CacheReadTokens, e.CacheCreationTokens} {
+		if n < 0 {
+			return false
+		}
+	}
+	return (e.CostMicros == nil || *e.CostMicros >= 0) && (e.DurationMS == nil || *e.DurationMS >= 0)
+}
+
+func addSat(a, b int64) int64 {
+	const maxInt64 = 1<<63 - 1
+	if b > 0 && a > maxInt64-b {
+		return maxInt64
+	}
+	return a + b
+}

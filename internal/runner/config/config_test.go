@@ -216,3 +216,27 @@ func TestResolveFlagsAndMergeSetting(t *testing.T) {
 		t.Fatal("a reserved flag was accepted")
 	}
 }
+
+func TestUsageCollectionIsOnByDefaultAndSwitchable(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}
+	cfg, err := config.Resolve(config.Sources{}, config.File{}, lookup(base))
+	if err != nil || !cfg.Usage {
+		t.Fatalf("default: %+v %v", cfg, err)
+	}
+	yes, no := true, false
+	if cfg, err = config.Resolve(config.Sources{}, config.File{Usage: &no}, lookup(base)); err != nil || cfg.Usage {
+		t.Fatalf("file false: %+v %v", cfg, err)
+	}
+	base["WINDKRAFT_RUNNER_USAGE"] = "false"
+	if cfg, err = config.Resolve(config.Sources{}, config.File{Usage: &yes}, lookup(base)); err != nil || cfg.Usage {
+		t.Fatalf("environment false over file true: %+v %v", cfg, err)
+	}
+	if cfg, err = config.Resolve(config.Sources{Usage: &yes}, config.File{}, lookup(base)); err != nil || !cfg.Usage {
+		t.Fatalf("flag true over environment false: %+v %v", cfg, err)
+	}
+	base["WINDKRAFT_RUNNER_USAGE"] = "maybe"
+	if _, err = config.Resolve(config.Sources{}, config.File{}, lookup(base)); err == nil {
+		t.Fatal("a bad boolean was accepted")
+	}
+}

@@ -66,7 +66,9 @@ type app struct {
 	configFile string
 	// mergeWithoutChecks is the value of the flag, used only when the flag was given.
 	mergeWithoutChecks bool
-	flags              config.Sources
+	// usage is the value of the flag, used only when the flag was given.
+	usage bool
+	flags config.Sources
 }
 
 func (a *app) command() *cobra.Command {
@@ -91,6 +93,7 @@ func (a *app) command() *cobra.Command {
 	f.StringSliceVar(&a.flags.AllowedArguments, "allowed-agent-argument", nil, "agent option a start frame may pass besides the defaults, repeatable (env "+config.Prefix+"ALLOWED_AGENT_ARGUMENTS)")
 	f.StringSliceVar(&a.flags.AllowedFlags, "allowed-agent-flag", nil, "agent option without a value a start frame may pass, repeatable (env "+config.Prefix+"ALLOWED_AGENT_FLAGS)")
 	f.BoolVar(&a.mergeWithoutChecks, "allow-merge-without-checks", false, "let the merge check merge a pull request that has no check (env "+config.Prefix+"ALLOW_MERGE_WITHOUT_CHECKS)")
+	f.BoolVar(&a.usage, "usage", true, "collect the tokens and the estimated cost of agent runs; sets the OTEL_* variables of the agent (env "+config.Prefix+"USAGE)")
 	f.StringSliceVar(&a.flags.AllowedRepositories, "allowed-repository", nil, "owner or owner/repository this runner serves, repeatable, empty means all (env "+config.Prefix+"ALLOWED_REPOSITORIES)")
 
 	f.IntVar(&a.flags.MaxOutputMiB, "max-output-mib", 0, "most terminal output a run keeps, default 256 (env "+config.Prefix+"MAX_OUTPUT_MIB)")
@@ -128,6 +131,9 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	if cmd.Flags().Changed("allow-merge-without-checks") {
 		a.flags.AllowMergeWithoutChecks = &a.mergeWithoutChecks
 	}
+	if cmd.Flags().Changed("usage") {
+		a.flags.Usage = &a.usage
+	}
 	file, err := a.file()
 	if err != nil {
 		return a.fail(err)
@@ -152,7 +158,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	adapters := []agent.Adapter{agent.Claude{Binary: cfg.ClaudeBinary}}
 	exec := checks.OSExec(cfg.WorkDir)
 	r := runner.New(runner.Options{
-		ConnectURL: url, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters,
+		ConnectURL: url, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters, Usage: cfg.Usage,
 		Checker:      &checks.Checker{Exec: exec, Opts: checksOptions(cfg)},
 		HostProblems: func(ctx context.Context) []string { return host.Problems(ctx, exec) },
 		Logger:       logger,

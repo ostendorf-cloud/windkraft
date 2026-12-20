@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package runnerhub_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
+)
+
+func usageReport(at time.Time) *wire.Usage {
+	cost := int64(250_000)
+	return &wire.Usage{
+		Requests: 2, CostedRequests: 1, InputTokens: 120, OutputTokens: 30, CacheReadTokens: 900, CacheCreationTokens: 40,
+		CostMicros: 250_000, Models: []string{"claude-haiku-5-5", "claude-opus-5-5"},
+		Events: []usage.Event{
+			{RequestID: "req_1", Model: "claude-haiku-5-5", InputTokens: 20, OutputTokens: 10, CacheReadTokens: 400, CacheCreationTokens: 40, CostMicros: &cost, OccurredAt: at},
+			{RequestID: "req_2", Model: "claude-opus-5-5", InputTokens: 100, OutputTokens: 20, CacheReadTokens: 500, OccurredAt: at},
+		},
+	}
+}
+
+func (e *env) sessionRun(s seeded) gen.Run {
+	e.t.Helper()
+	resp, data := e.get("/v1/sessions/"+s.SessionID.String(), true)
+	if resp.StatusCode != http.StatusOK {
+		e.t.Fatalf("get the session: %d %s", resp.StatusCode, data)
+	}
+	var session gen.Session
+	if err := json.Unmarshal(data, &session); err != nil {
+		e.t.Fatalf("decode the session: %v\n%s", err, data)
+	}
+	if len(session.Runs) != 1 {
+		e.t.Fatalf("runs = %d, want 1", len(session.Runs))
+	}
+	return session.Runs[0]
+}
+
+func (e *env) usageRows(run uuid.UUID) int {
+	e.t.Helper()
+	var n int
+	if err := e.pool.QueryRow(e.t.Context(), `SELECT count(*) FROM usage_events WHERE run_id = $1`, run).Scan(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
+// finish sends the finished frame and waits for the acknowledgment.
+func finish(t *testing.T, e *env, c *client, f wire.Finished) {
+	t.Helper()
+	c.sendJSON(f)
+	recv(t, e.reports.finished, "RunFinished")
+	expect[*wire.FinishedAck](c)
+}
+
+func TestFinishedWithUsageStoresTheSumsAndTheRequests(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+
+	if got := e.sessionRun(s); got.Usage != nil {
+		t.Fatalf("a run without a report has usage %+v", got.Usage)
+	}
+
+	exit := 1
+	frame := wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, Usage: usageReport(e.clock.Now())}
+	finish(t, e, c, frame)
+
+	got := e.sessionRun(s).Usage
+	if got == nil {
+		t.Fatal("the run has no usage")
+	}
+	want := gen.RunUsage{
+		Requests: 2, CostedRequests: 1, InputTokens: 120, OutputTokens: 30, CacheReadTokens: 900, CacheCreationTokens: 40,
+		CostUsd: 0.25, Models: []string{"claude-haiku-5-5", "claude-opus-5-5"}, Approximate: true,
+	}
+	if got.Requests != want.Requests || got.CostedRequests != want.CostedRequests || got.InputTokens != want.InputTokens ||
+		got.OutputTokens != want.OutputTokens || got.CacheReadTokens != want.CacheReadTokens ||
+		got.CacheCreationTokens != want.CacheCreationTokens || got.CostUsd != want.CostUsd || !got.Approximate ||
+		strings.Join(got.Models, ",") != strings.Join(want.Models, ",") {
+		t.Errorf("usage = %+v, want %+v", *got, want)
+	}
+	if n := e.usageRows(s.RunID); n != 2 {
+		t.Errorf("stored requests = %d, want 2", n)
+	}
+
+	// The same frame again, and another with other numbers: nothing changes.
+	again := frame
+	again.Usage = &wire.Usage{Requests: 50, InputTokens: 5000, Models: []string{"other"}}
+	c.sendJSON(frame)
+	expect[*wire.FinishedAck](c)
+	c.sendJSON(again)
+	expect[*wire.FinishedAck](c)
+	if got := e.sessionRun(s).Usage; got == nil || got.Requests != 2 || got.InputTokens != 120 {
+		t.Errorf("usage after the repeat = %+v", got)
+	}
+	if n := e.usageRows(s.RunID); n != 2 {
+		t.Errorf("stored requests after the repeat = %d, want 2", n)
+	}
+}
+
+func TestFinishedWithoutUsageLeavesItNull(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	finish(t, e, c, wire.Finished{Type: wire.TypeFinished, RunID: s.RunID})
+	resp, data := e.get("/v1/sessions/"+s.SessionID.String(), true)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), `"usage":null`) {
+		t.Errorf("the run does not show usage null: %d %s", resp.StatusCode, data)
+	}
+}
+
+func TestFinishedWithInvalidUsageStillFinishesTheRun(t *testing.T) {
+	tooMany := make([]string, usage.MaxModels+10)
+	for i := range tooMany {
+		tooMany[i] = "m"
+	}
+	for name, u := range map[string]*wire.Usage{
+		"negative tokens":  {Requests: 1, InputTokens: -5},
+		"negative cost":    {Requests: 1, CostMicros: -1},
+		"more costed":      {Requests: 1, CostedRequests: 3},
+		"empty model name": {Requests: 1, Models: []string{""}},
+		"too long a model": {Requests: 1, Models: []string{strings.Repeat("m", usage.MaxModelLength+1)}},
+		"event of no id":   {Requests: 1, Events: []usage.Event{{Model: "m"}}},
+		"models cut, but a negative event": {
+			Requests: 1, Models: tooMany,
+			Events: []usage.Event{{RequestID: "a", Model: "m", OutputTokens: -1}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			s := e.seedRun(e.runnerID, "running")
+			c, _ := e.connect(wire.Hello{Version: "1"})
+			recv(t, e.reports.hellos, "hello")
+			exit := 0
+			finish(t, e, c, wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, Usage: u})
+			if got := e.sessionRun(s).Usage; got != nil {
+				t.Errorf("an invalid report was stored: %+v", got)
+			}
+			if n := e.usageRows(s.RunID); n != 0 {
+				t.Errorf("stored requests = %d, want 0", n)
+			}
+			if !strings.Contains(e.logs.String(), "the report is not valid") {
+				t.Errorf("the drop was not logged:\n%s", e.logs.String())
+			}
+		})
+	}
+}
+
+func TestFinishedWithTooManyModelsAndEventsIsCut(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	models := make([]string, usage.MaxModels+10)
+	for i := range models {
+		models[i] = "model-" + strings.Repeat("x", i%5+1) + string(rune('a'+i%26)) + string(rune('a'+i/26))
+	}
+	finish(t, e, c, wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, Usage: &wire.Usage{Requests: 5, Models: models}})
+	if got := e.sessionRun(s).Usage; got == nil || len(got.Models) != usage.MaxModels {
+		t.Errorf("usage = %+v, want %d models", got, usage.MaxModels)
+	}
+}
+
+func TestExpireUsageDeletesOldRequestsAndKeepsTheSums(t *testing.T) {
+	e := newEnvWith(t, 0, func(o *runnerhub.Options) { o.UsageRetention = 48 * time.Hour })
+	s := e.seedRun(e.runnerID, "running")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+
+	now := e.clock.Now()
+	report := usageReport(now)
+	report.Events[0].OccurredAt = now.Add(-72 * time.Hour)
+	finish(t, e, c, wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, Usage: report})
+	if n := e.usageRows(s.RunID); n != 2 {
+		t.Fatalf("stored requests = %d, want 2", n)
+	}
+
+	if err := e.hub.ExpireUsage(t.Context()); err != nil {
+		t.Fatalf("ExpireUsage: %v", err)
+	}
+	if n := e.usageRows(s.RunID); n != 1 {
+		t.Errorf("requests after the expiry = %d, want 1", n)
+	}
+	if got := e.sessionRun(s).Usage; got == nil || got.Requests != 2 || got.InputTokens != 120 {
+		t.Errorf("the sums changed: %+v", got)
+	}
+}

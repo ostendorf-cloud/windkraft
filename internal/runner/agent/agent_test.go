@@ -162,3 +162,25 @@ func TestClaudeStartup(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeTelemetryEnv(t *testing.T) {
+	t.Parallel()
+	got := agent.Claude{}.TelemetryEnv("http://127.0.0.1:4318/tok/v1/logs")
+	want := []string{
+		"CLAUDE_CODE_ENABLE_TELEMETRY=1",
+		"OTEL_LOGS_EXPORTER=otlp",
+		"OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf",
+		"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://127.0.0.1:4318/tok/v1/logs",
+		"OTEL_LOGS_EXPORT_INTERVAL=1000",
+		"OTEL_METRICS_EXPORTER=none",
+		"OTEL_TRACES_EXPORTER=none",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("TelemetryEnv = %v, want %v", got, want)
+	}
+	for _, kv := range got {
+		if strings.HasPrefix(kv, "OTEL_LOG_USER_PROMPTS") || strings.HasPrefix(kv, "OTEL_LOG_TOOL_DETAILS") {
+			t.Errorf("%q would export prompts or tools", kv)
+		}
+	}
+}

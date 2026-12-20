@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package usage_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
+)
+
+func TestReportAddSumsAndSortsTheModels(t *testing.T) {
+	t.Parallel()
+	var r usage.Report
+	for _, e := range []usage.Event{
+		{RequestID: "a", Model: "opus", InputTokens: 1, OutputTokens: 2, CacheReadTokens: 3, CacheCreationTokens: 4, CostMicros: ptr(10)},
+		{RequestID: "b", Model: "haiku", InputTokens: 10},
+		{RequestID: "c", Model: "opus", CostMicros: ptr(5)},
+	} {
+		r.Add(e)
+	}
+	want := usage.Report{
+		Requests: 3, CostedRequests: 2, InputTokens: 11, OutputTokens: 2, CacheReadTokens: 3, CacheCreationTokens: 4,
+		CostMicros: 15, Models: []string{"haiku", "opus"},
+	}
+	if diff := cmp.Diff(want, r); diff != "" {
+		t.Errorf("report mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestReportAddStopsAtTheModelLimitAndDoesNotOverflow(t *testing.T) {
+	t.Parallel()
+	var r usage.Report
+	for i := range usage.MaxModels + 5 {
+		r.Add(usage.Event{RequestID: "r", Model: string(rune('A'+i/26)) + string(rune('a'+i%26))})
+	}
+	if len(r.Models) != usage.MaxModels || r.Requests != usage.MaxModels+5 || !r.Valid() {
+		t.Errorf("models %d, requests %d, valid %v", len(r.Models), r.Requests, r.Valid())
+	}
+	var big usage.Report
+	const top = int64(1<<63 - 1)
+	big.Add(usage.Event{RequestID: "a", Model: "m", InputTokens: top})
+	big.Add(usage.Event{RequestID: "b", Model: "m", InputTokens: 5})
+	if big.InputTokens != top {
+		t.Errorf("the sum overflowed: %d", big.InputTokens)
+	}
+}
+
+func TestReportValid(t *testing.T) {
+	t.Parallel()
+	ok := usage.Event{RequestID: "a", Model: "m", OccurredAt: time.Now()}
+	neg := int64(-1)
+	for name, tt := range map[string]struct {
+		r    usage.Report
+		want bool
+	}{
+		"empty":               {usage.Report{}, true},
+		"a good report":       {usage.Report{Requests: 1, CostedRequests: 1, Models: []string{"m"}, Events: []usage.Event{ok}}, true},
+		"fewer events":        {usage.Report{Requests: 5, Events: []usage.Event{ok}}, true},
+		"negative sum":        {usage.Report{CacheReadTokens: -1}, false},
+		"costed above all":    {usage.Report{Requests: 1, CostedRequests: 2}, false},
+		"events above all":    {usage.Report{Requests: 0, Events: []usage.Event{ok}}, false},
+		"empty model":         {usage.Report{Models: []string{""}}, false},
+		"long model":          {usage.Report{Models: []string{strings.Repeat("m", usage.MaxModelLength+1)}}, false},
+		"long request id":     {usage.Report{Requests: 1, Events: []usage.Event{{RequestID: strings.Repeat("r", usage.MaxIDLength+1), Model: "m"}}}, false},
+		"negative event cost": {usage.Report{Requests: 1, Events: []usage.Event{{RequestID: "a", Model: "m", CostMicros: &neg}}}, false},
+		"negative duration":   {usage.Report{Requests: 1, Events: []usage.Event{{RequestID: "a", Model: "m", DurationMS: &neg}}}, false},
+		"negative event":      {usage.Report{Requests: 1, Events: []usage.Event{{RequestID: "a", Model: "m", OutputTokens: -2}}}, false},
+	} {
+		if got := tt.r.Valid(); got != tt.want {
+			t.Errorf("%s: Valid = %v, want %v", name, got, tt.want)
+		}
+	}
+}

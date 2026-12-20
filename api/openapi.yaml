@@ -2197,6 +2197,37 @@ components:
         started_at: { type: string, format: date-time, nullable: true }
         ended_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
+        usage:
+          allOf:
+            - { $ref: "#/components/schemas/RunUsage" }
+          nullable: true
+          description: What the agent used in this run. `null` when the runner reported nothing, for example an agent type that exports no usage or a runner that does not collect it.
+    RunUsage:
+      type: object
+      description: |
+        The tokens and the estimated cost of the requests the agent made in one run. The numbers are
+        collected on the host of the runner, from the telemetry of the agent, and cover a failed, stopped
+        or timed out run as well.
+      required: [requests, costed_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, models, approximate]
+      properties:
+        requests: { type: integer, format: int64, example: 12, description: "The number of requests to the model API that the runner counted." }
+        costed_requests: { type: integer, format: int64, example: 12, description: "The number of those requests that carry a cost. The cost is incomplete when this is less than `requests`." }
+        input_tokens: { type: integer, format: int64, example: 12345, description: "The input tokens, without the tokens read from and written to the cache." }
+        output_tokens: { type: integer, format: int64, example: 3210 }
+        cache_read_tokens: { type: integer, format: int64, example: 98765 }
+        cache_creation_tokens: { type: integer, format: int64, example: 4321 }
+        cost_usd: { type: number, format: double, example: 0.42, description: "The estimated cost in US dollars: the sum of the costs of the requests that report one." }
+        models:
+          type: array
+          items: { type: string }
+          example: [claude-sonnet-5-5]
+          description: The models that answered, sorted.
+        approximate:
+          type: boolean
+          description: |
+            Always `true`. The cost is an estimate of the agent at list price, not an invoice. An account
+            with a subscription pays no such amount. An agent that was ended may not have reported its last
+            requests.
     Session:
       type: object
       description: One agent session per task and step. Sessions end when the task is done, canceled or rebound.

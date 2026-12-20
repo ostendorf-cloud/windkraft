@@ -745,7 +745,15 @@
     "exitCode": "Exit code {code}",
     "started": "Started {time}",
     "ended": "Ended {time}",
-    "showTerminal": "Show the terminal"
+    "showTerminal": "Show the terminal",
+    "usage": {
+      "summary": "approx. {cost} · {input} tokens in · {output} out · {cache} cache",
+      "incomplete": "cost incomplete",
+      "details": "Input tokens: {input}. Output tokens: {output}. Read from the cache: {cacheRead}. Written to the cache: {cacheCreation}. Requests: {requests}. Models: {models}.",
+      "noModels": "none",
+      "estimate": "The cost is an estimate of the agent at list price, not an invoice. An account with a subscription pays no such amount. An agent that was ended may not have reported its last requests.",
+      "incompleteDetail": "Only {costed} of {requests} requests report a cost, so the sum is too low."
+    }
   },
   "terminal": {
     "title": "Terminal of attempt {attempt}",

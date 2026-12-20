@@ -325,3 +325,29 @@ func TestRecordings(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageRetention(t *testing.T) {
+	t.Parallel()
+
+	env := validEnv()
+	got, err := config.Load(lookup(env))
+	if err != nil || got.Usage.Retention != 365*24*time.Hour {
+		t.Fatalf("default: %+v, %v", got.Usage, err)
+	}
+	env["WINDKRAFT_USAGE_RETENTION"] = "48h"
+	if got, err = config.Load(lookup(env)); err != nil || got.Usage.Retention != 48*time.Hour {
+		t.Fatalf("48h: %+v, %v", got.Usage, err)
+	}
+	for _, ok := range []string{"1h", "87600h"} {
+		env["WINDKRAFT_USAGE_RETENTION"] = ok
+		if _, err := config.Load(lookup(env)); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"soon", "59m", "-5h", "87601h", "0"} {
+		env["WINDKRAFT_USAGE_RETENTION"] = bad
+		if _, err := config.Load(lookup(env)); err == nil || !strings.Contains(err.Error(), "USAGE_RETENTION") {
+			t.Errorf("%q: error = %v", bad, err)
+		}
+	}
+}

@@ -56,6 +56,8 @@ type Config struct {
 	MaxOutputMiB int
 	// AllowMergeWithoutChecks is false by default.
 	AllowMergeWithoutChecks bool
+	// Usage turns the collection of the usage of agent runs on. It is on by default.
+	Usage bool
 	// Policy holds the extra agent options and the repository list.
 	Policy wire.Policy
 }
@@ -71,6 +73,8 @@ type Sources struct {
 	AllowedArguments, AllowedFlags, AllowedRepositories []string
 	// AllowMergeWithoutChecks is nil when the flag is not given: a flag wins over the environment, the environment over the file.
 	AllowMergeWithoutChecks *bool
+	// Usage is nil when the flag is not given.
+	Usage *bool
 	// MaxOutputMiB is the limit of the terminal output of a run, 0 when unset.
 	MaxOutputMiB int
 }
@@ -88,6 +92,8 @@ type File struct {
 	AllowedAgentFlags []string `yaml:"allowed_agent_flags"`
 	// AllowMergeWithoutChecks lets the merge check merge a pull request that has no check.
 	AllowMergeWithoutChecks bool `yaml:"allow_merge_without_checks"`
+	// Usage turns the collection of the usage of agent runs on or off. Unset means on.
+	Usage *bool `yaml:"usage"`
 	// AllowedRepositories limits the repositories: "owner" or "owner/repository".
 	AllowedRepositories []string `yaml:"allowed_repositories"`
 	// MaxOutputMiB limits the terminal output a run keeps.
@@ -174,6 +180,21 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	}
 	if flags.AllowMergeWithoutChecks != nil {
 		cfg.AllowMergeWithoutChecks = *flags.AllowMergeWithoutChecks
+	}
+
+	cfg.Usage = true
+	if file.Usage != nil {
+		cfg.Usage = *file.Usage
+	}
+	if text := env("USAGE"); text != "" {
+		on, err := strconv.ParseBool(text)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("usage %q is not true or false", text))
+		}
+		cfg.Usage = on
+	}
+	if flags.Usage != nil {
+		cfg.Usage = *flags.Usage
 	}
 
 	level := pick(flags.LogLevel, env("LOG_LEVEL"), file.LogLevel, "info")

@@ -11,12 +11,15 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -30,13 +33,16 @@ func main() {
 		fmt.Println("cannot read the brief:", err)
 		os.Exit(3)
 	}
-	mode, gate, dialogs := "ok", "", ""
+	mode, gate, dialogs, export := "ok", "", "", 0
 	for _, line := range strings.Split(string(brief), "\n") {
 		if v, ok := strings.CutPrefix(line, "mode="); ok {
 			mode = strings.TrimSpace(v)
 		}
 		if v, ok := strings.CutPrefix(line, "dialogs="); ok {
 			dialogs = strings.TrimSpace(v)
+		}
+		if v, ok := strings.CutPrefix(line, "export="); ok {
+			export, _ = strconv.Atoi(strings.TrimSpace(v))
 		}
 		if v, ok := strings.CutPrefix(line, "gate="); ok {
 			gate = strings.TrimSpace(v)
@@ -71,6 +77,11 @@ func main() {
 	fmt.Printf("args=%s\n", strings.Join(os.Args[1:], " "))
 	fmt.Printf("cwd=%s\n", cwd)
 	fmt.Printf("runner-env-leak=%v\n", leak)
+	fmt.Printf("otel-endpoint-set=%v\n", os.Getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") != "")
+	fmt.Printf("otel-inherited=%q\n", os.Getenv("OTEL_SERVICE_NAME"))
+	if export > 0 {
+		exportUsage(export)
+	}
 
 	switch mode {
 	case "ok":
@@ -262,4 +273,34 @@ func writeResult(path, content string) {
 		fmt.Println("cannot write the result:", err)
 		os.Exit(5)
 	}
+}
+
+// exportUsage sends the OTLP log export of Claude Code: n requests to the model
+// API, each next to a record that carries the email address of the account and
+// the prompt, which must never leave the host.
+func exportUsage(n int) {
+	endpoint := os.Getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT")
+	if endpoint == "" {
+		return
+	}
+	str := func(k, v string) string { return fmt.Sprintf(`{"key":%q,"value":{"stringValue":%q}}`, k, v) }
+	var records []string
+	records = append(records, `{"timeUnixNano":"1797693820824000000","body":{"stringValue":"claude_code.user_prompt"},"attributes":[`+
+		str("user.email", "person@example.invalid")+","+str("prompt", "secret prompt")+"]}")
+	for i := range n {
+		records = append(records, fmt.Sprintf(`{"timeUnixNano":"%d","body":{"stringValue":"claude_code.api_request"},"attributes":[%s,%s,%s,%s,`+
+			`{"key":"input_tokens","value":{"intValue":"100"}},{"key":"output_tokens","value":{"intValue":"10"}},`+
+			`{"key":"cache_read_tokens","value":{"intValue":"1000"}},{"key":"cache_creation_tokens","value":{"intValue":"5"}},`+
+			`{"key":"cost_usd","value":{"doubleValue":0.01}}]}`,
+			1797693821594000000+int64(i), str("request_id", fmt.Sprintf("req_%d", i)), str("model", "claude-fake-1"),
+			str("user.email", "person@example.invalid"), str("user.account_uuid", "00000000-0000-4000-8000-000000000004")))
+	}
+	body := `{"resourceLogs":[{"scopeLogs":[{"logRecords":[` + strings.Join(records, ",") + `]}]}]}`
+	resp, err := http.Post(endpoint, "application/json", bytes.NewReader([]byte(body))) //nolint:gosec,noctx // a test tool
+	if err != nil {
+		fmt.Println("export failed:", err)
+		return
+	}
+	_ = resp.Body.Close()
+	fmt.Printf("export status=%d\n", resp.StatusCode)
 }

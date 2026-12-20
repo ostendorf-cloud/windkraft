@@ -130,6 +130,7 @@ async function stop(item: Schemas['Run']) {
                     · {{ t('session.ended', { time: format.dateTime(item.ended_at) }) }}</template
                   >
                   · {{ format.bytes(item.recording_size) }}
+                  <template v-if="item.usage"> · <RunUsage :usage="item.usage" /> </template>
                 </UiItemDescription>
               </UiItemContent>
               <UiItemActions>
