@@ -152,7 +152,7 @@ async function stop(item: Schemas['Run']) {
         </ul>
       </section>
 
-      <RunTerminal v-if="run" :key="run.id" :run="run" />
+      <RunTerminal v-if="run" :key="run.id" :run="run" @stop="stopping = run" />
     </template>
 
     <ConfirmDialog

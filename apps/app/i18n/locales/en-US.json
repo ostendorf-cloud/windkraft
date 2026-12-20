@@ -162,6 +162,7 @@
       "waiting": "Waiting",
       "running": "Running",
       "waiting_for_person": "Waiting for a person",
+      "waiting_for_input": "Waiting for input",
       "checking": "Checking"
     },
     "suggestionTarget": {
@@ -250,6 +251,7 @@
     "systemComment": {
       "usage_limit": "The run stopped at a usage limit. It starts again after the pause.",
       "run_repeated": "The run failed and is repeated once.",
+      "run_waiting": "The agent waits for input at start. Open the terminal to answer, or stop the run.",
       "step_changed": "The step changed while the task was there. The task entered it again.",
       "work_ignored": "The result named new tasks or suggestions. A triage step cannot create work, so they were ignored.",
       "task_created": "The result created a new task.",
@@ -267,7 +269,8 @@
     },
     "reason": {
       "human_step": "Waits for your answer",
-      "needs_attention": "Needs attention"
+      "needs_attention": "Needs attention",
+      "run_waiting": "The agent waits for input"
     },
     "empty": {
       "title": "Nothing waits for you",
@@ -768,6 +771,19 @@
     "region": "Terminal output of attempt {attempt}",
     "follow": "Follow output",
     "help": "The terminal is read only. Scroll back with the arrow keys, Page Up and Page Down.",
+    "helpInput": "Your keys go to the agent while it waits for input. Tab still moves the focus.",
+    "lastScreen": "Last screen",
+    "waiting": {
+      "title": "The agent waits for input",
+      "hint": "The agent waits for input. Your keys go to the agent. Click the terminal and type your answer, or stop the run.",
+      "reason": "Why: {reason}",
+      "refused": {
+        "not_waiting": "The run does not wait for input any more. Your keys were not sent.",
+        "too_large": "That input is too large. Your keys were not sent.",
+        "rate_limited": "You type too fast. Your keys were not sent.",
+        "unknown": "The server did not take your keys."
+      }
+    },
     "status": {
       "loading": "Loading",
       "live": "Live",
@@ -803,6 +819,7 @@
     "reason": {
       "human_step": "Task {number} waits for your answer",
       "needs_attention": "Task {number} needs attention",
+      "run_waiting": "The agent of task {number} waits for input",
       "fallback": "Task {number} needs you"
     }
   }

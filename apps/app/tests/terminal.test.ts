@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { TerminalScreen, paletteColor, rgbColor } from '../app/utils/terminal-screen'
+import { inputPieces, keyBytes, maxInputBytes } from '../app/utils/terminal-keys'
 import {
   createFeed,
   FeedError,
@@ -189,7 +190,11 @@ class FakeSocket implements SocketLike {
   onclose: (() => void) | null = null
   onerror: (() => void) | null = null
   closed = false
+  sent: string[] = []
   constructor(readonly offset: number) {}
+  send(data: string) {
+    this.sent.push(data)
+  }
   close() {
     this.closed = true
     this.onclose?.()
@@ -217,6 +222,7 @@ function streamOf(...chunks: Uint8Array[]): ReadableStream<Uint8Array> {
 
 function setup(
   options: { state?: 'running' | 'ended' | 'missing'; recording?: Uint8Array; chunk?: number } = {},
+  refused: string[] = [],
 ) {
   const written: string[] = []
   const statuses: [FeedStatus, FeedErrorCode | undefined][] = []
@@ -245,6 +251,7 @@ function setup(
     },
     onStatus: (status, code) => statuses.push([status, code]),
     onProgress: (offset) => progress.push(offset),
+    onInputRefused: (reason) => refused.push(reason),
     setTimer: (fn, ms) => {
       const timer = { fn, ms, cleared: false }
       timers.push(timer)
@@ -466,5 +473,66 @@ describe('createFeed', () => {
       t.feed.resume()
       expect(t.sockets).toHaveLength(1)
     })
+  })
+
+  describe('input', () => {
+    it('sends a frame of input over the open connection only', () => {
+      const t = setup({ state: 'running' })
+      expect(t.feed.sendInput('a')).toBe(false)
+      void t.feed.start(true)
+      expect(t.feed.sendInput('a')).toBe(false) // not open yet
+      t.sockets[0]!.open()
+      expect(t.feed.sendInput('\x1b[B')).toBe(true)
+      expect(JSON.parse(t.sockets[0]!.sent[0]!)).toEqual({ type: 'input', data: '\x1b[B' })
+      t.feed.suspend()
+      expect(t.feed.sendInput('a')).toBe(false)
+    })
+
+    it('tells the view when the server refuses the input', () => {
+      const refused: string[] = []
+      const t = setup({ state: 'running' }, refused)
+      void t.feed.start(true)
+      t.sockets[0]!.open()
+      t.sockets[0]!.text('{"type":"input_refused","reason":"not_waiting"}')
+      expect(refused).toEqual(['not_waiting'])
+      expect(t.names().at(-1)).toBe('live')
+    })
+  })
+})
+
+describe('keys of the terminal', () => {
+  const key = (name: string, extra: Partial<Parameters<typeof keyBytes>[0]> = {}) =>
+    keyBytes({ key: name, ctrlKey: false, altKey: false, metaKey: false, ...extra })
+
+  it('sends text and the keys a prompt takes', () => {
+    expect(key('a')).toBe('a')
+    expect(key('Ü')).toBe('Ü')
+    expect(key('Enter')).toBe('\r')
+    expect(key('Backspace')).toBe('\x7f')
+    expect(key('ArrowDown')).toBe('\x1b[B')
+    expect(key('Escape')).toBe('\x1b')
+  })
+
+  it('sends a control character for Ctrl and a letter', () => {
+    expect(key('c', { ctrlKey: true })).toBe('\x03')
+    expect(key('D', { ctrlKey: true })).toBe('\x04')
+  })
+
+  it('sends nothing for a modifier, a shortcut of the browser or an unknown key', () => {
+    expect(key('Shift')).toBeNull()
+    expect(key('c', { metaKey: true })).toBeNull()
+    expect(key('F5')).toBeNull()
+    expect(key('Tab')).toBeNull()
+    expect(key('1', { ctrlKey: true })).toBeNull()
+  })
+
+  it('cuts a paste into pieces that fit a frame, never inside a character', () => {
+    expect(inputPieces('')).toEqual([])
+    expect(inputPieces('abc')).toEqual(['abc'])
+    const pieces = inputPieces('ü'.repeat(300))
+    expect(pieces.length).toBe(3)
+    for (const piece of pieces)
+      expect(new TextEncoder().encode(piece).length).toBeLessThanOrEqual(maxInputBytes)
+    expect(pieces.join('')).toBe('ü'.repeat(300))
   })
 })

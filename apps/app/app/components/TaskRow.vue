@@ -16,7 +16,8 @@ const enumLabel = useEnumLabel()
 const route = useRoute()
 
 const to = computed(() => ({ query: { ...route.query, task: props.task.id } }))
-const running = computed(() => props.task.step_status === 'running')
+// A run that waits for input at start is alive: it counts as running.
+const running = computed(() => ['running', 'waiting_for_input'].includes(props.task.step_status ?? ''))
 const suggestion = computed(() =>
   props.task.suggestion_target
     ? t('task.suggestion', { target: enumLabel('task.suggestionTarget', props.task.suggestion_target) })

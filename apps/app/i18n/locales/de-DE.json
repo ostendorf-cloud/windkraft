@@ -162,6 +162,7 @@
       "waiting": "Wartet",
       "running": "Läuft",
       "waiting_for_person": "Wartet auf eine Person",
+      "waiting_for_input": "Wartet auf Eingabe",
       "checking": "Wird geprüft"
     },
     "suggestionTarget": {
@@ -250,6 +251,7 @@
     "systemComment": {
       "usage_limit": "Der Lauf wurde an einem Nutzungslimit angehalten. Er startet nach der Pause neu.",
       "run_repeated": "Der Lauf ist fehlgeschlagen und wird einmal wiederholt.",
+      "run_waiting": "Der Agent wartet beim Start auf eine Eingabe. Öffne das Terminal, um zu antworten, oder stoppe den Lauf.",
       "step_changed": "Der Schritt hat sich geändert, während die Aufgabe dort war. Die Aufgabe hat ihn erneut betreten.",
       "work_ignored": "Das Ergebnis nannte neue Aufgaben oder Vorschläge. Ein Triage-Schritt kann keine Arbeit anlegen, deshalb wurden sie ignoriert.",
       "task_created": "Das Ergebnis hat eine neue Aufgabe angelegt.",
@@ -267,7 +269,8 @@
     },
     "reason": {
       "human_step": "Wartet auf deine Antwort",
-      "needs_attention": "Braucht Aufmerksamkeit"
+      "needs_attention": "Braucht Aufmerksamkeit",
+      "run_waiting": "Der Agent wartet auf eine Eingabe"
     },
     "empty": {
       "title": "Nichts wartet auf dich",
@@ -768,6 +771,19 @@
     "region": "Terminalausgabe von Versuch {attempt}",
     "follow": "Ausgabe verfolgen",
     "help": "Das Terminal ist schreibgeschützt. Blättere mit den Pfeiltasten, Bild auf und Bild ab zurück.",
+    "helpInput": "Deine Tasten gehen an den Agenten, solange er auf eine Eingabe wartet. Mit Tab wechselst du weiter den Fokus.",
+    "lastScreen": "Letzter Bildschirm",
+    "waiting": {
+      "title": "Der Agent wartet auf eine Eingabe",
+      "hint": "Der Agent wartet auf eine Eingabe. Deine Tasten gehen an den Agenten. Klicke ins Terminal und tippe deine Antwort, oder stoppe den Lauf.",
+      "reason": "Grund: {reason}",
+      "refused": {
+        "not_waiting": "Der Lauf wartet nicht mehr auf eine Eingabe. Deine Tasten wurden nicht gesendet.",
+        "too_large": "Die Eingabe ist zu groß. Deine Tasten wurden nicht gesendet.",
+        "rate_limited": "Du tippst zu schnell. Deine Tasten wurden nicht gesendet.",
+        "unknown": "Der Server hat deine Tasten nicht angenommen."
+      }
+    },
     "status": {
       "loading": "Wird geladen",
       "live": "Live",
@@ -803,6 +819,7 @@
     "reason": {
       "human_step": "Aufgabe {number} wartet auf deine Antwort",
       "needs_attention": "Aufgabe {number} braucht Aufmerksamkeit",
+      "run_waiting": "Der Agent von Aufgabe {number} wartet auf eine Eingabe",
       "fallback": "Aufgabe {number} braucht dich"
     }
   }

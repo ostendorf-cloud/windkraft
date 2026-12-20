@@ -36,6 +36,8 @@ export interface SocketLike {
   onclose: (() => void) | null
   onerror: (() => void) | null
   close: () => void
+  /** Sends a text frame. A socket that cannot send is read only. */
+  send?: (data: string) => void
 }
 
 export interface FeedOptions {
@@ -48,6 +50,8 @@ export interface FeedOptions {
   /** Receives the bytes, in order. */
   write: (bytes: Uint8Array) => void | Promise<void>
   onStatus: (status: FeedStatus, code?: FeedErrorCode) => void
+  /** The server refused a frame of input, with its reason: `not_waiting`, `too_large` or `rate_limited`. */
+  onInputRefused?: (reason: string) => void
   /** The bytes shown so far and the bytes the server holds. */
   onProgress?: (offset: number, size: number) => void
   baseDelayMs?: number
@@ -61,6 +65,8 @@ export interface Feed {
   /** The number of bytes written so far. */
   readonly offset: number
   start: (live: boolean) => Promise<void>
+  /** Sends keys of a person to the run over the open connection. It returns false when there is none. */
+  sendInput: (data: string) => boolean
   /** Closes the connection of a live run without ending the feed. The page goes to the cache or away. */
   suspend: () => void
   /** Opens the connection again from the offset, after `suspend`. */
@@ -85,6 +91,7 @@ export function createFeed(options: FeedOptions): Feed {
   let live = false
   let ended = false
   let size = 0
+  let open = false
   let chain: Promise<void> = Promise.resolve()
 
   // Bytes go to the terminal one chunk after the other, also when frames arrive quickly.
@@ -143,9 +150,11 @@ export function createFeed(options: FeedOptions): Feed {
     const current = options.openSocket(offset)
     current.binaryType = 'arraybuffer'
     socket = current
+    open = false
     let opened = false
     current.onopen = () => {
       opened = true
+      open = true
       attempt = 0
       failedOpens = 0
       options.onStatus('live')
@@ -153,7 +162,9 @@ export function createFeed(options: FeedOptions): Feed {
     current.onmessage = (event) => {
       if (typeof event.data === 'string') {
         try {
-          if ((JSON.parse(event.data) as { type?: string }).type === 'end') {
+          const frame = JSON.parse(event.data) as { type?: string; reason?: string }
+          if (frame.type === 'input_refused') options.onInputRefused?.(String(frame.reason ?? ''))
+          if (frame.type === 'end') {
             ended = true
             void chain.then(() => {
               if (!stopped) options.onStatus(offset === 0 ? 'empty' : 'finished')
@@ -168,7 +179,10 @@ export function createFeed(options: FeedOptions): Feed {
       if (event.data instanceof ArrayBuffer) push(new Uint8Array(event.data))
     }
     const dropped = () => {
-      if (socket === current) socket = null
+      if (socket === current) {
+        socket = null
+        open = false
+      }
       if (ended || stopped || suspended) return
       if (!opened) failedOpens += 1
       // A refused upgrade tells the browser nothing. After three failed opens the feed asks the server.
@@ -218,6 +232,12 @@ export function createFeed(options: FeedOptions): Feed {
       options.onStatus('loading')
       if (live) connect()
       else await finishFromRecording()
+    },
+    sendInput(data) {
+      const current = socket
+      if (!current || !open || !current.send || stopped || suspended) return false
+      current.send(JSON.stringify({ type: 'input', data }))
+      return true
     },
     suspend() {
       if (!live || ended || stopped) return

@@ -876,8 +876,15 @@ export interface paths {
          * @description A websocket. The upgrade needs the session cookie and an allowed
          *     `Origin`. The server sends the recording from `offset` and then every
          *     new chunk as a binary frame. It sends the text frame `{"type":"end"}`
-         *     when the run ended, then closes. The terminal is read only: the server
-         *     ignores frames of the client.
+         *     when the run ended, then closes. The terminal is read only, except
+         *     while the run waits for input at start (`Run.waiting_since` is set):
+         *     then the client may send the text frame `{"type":"input","data":"<text>"}`
+         *     with at most 256 bytes of text, which goes to the agent as keys. At most 10
+         *     frames per second go through for a run, with a burst of 20, shared by all
+         *     viewers. The server answers a frame it refused with the text frame
+         *     `{"type":"input_refused","reason":"not_waiting"}`, `"too_large"` or
+         *     `"rate_limited"` and changes nothing. Every other frame of the client is
+         *     ignored. A read token of a run cannot open the terminal.
          */
         get: operations["watchRunTerminal"];
         put?: never;
@@ -1058,6 +1065,13 @@ export interface paths {
          *     the hello does not list is `lost`. A lost run counts as a failed run:
          *     it is repeated once, a second loss or failure moves the task to
          *     `needs_attention`.
+         *
+         *     A run that waits for input at start: the runner sends `RunnerWaiting`
+         *     with the reason and the last screen, and again when the screen changed.
+         *     It does not end the run. When the session works, it sends
+         *     `RunnerResumed`. While the run waits, the server may send
+         *     `RunnerInput`; the runner drops input for a run that does not wait. The
+         *     run timeout keeps counting.
          *
          *     The runner sends `finished` after the last output frame. When the
          *     server received fewer bytes than `output_size`, it closes the
@@ -1469,10 +1483,12 @@ export interface components {
         /**
          * @description What an `active` task does on its step. `waiting`: for a slot or for its
          *     runner. `running`: a run is alive, see `current_run_id`.
-         *     `waiting_for_person`: see `pending_request`. `checking`: a check runs.
+         *     `waiting_for_person`: see `pending_request`. `waiting_for_input`: the run
+         *     is alive and waits for an answer at start, see `waiting_since` of the run:
+         *     a person answers in its terminal or stops it. `checking`: a check runs.
          * @enum {string}
          */
-        StepStatus: "waiting" | "running" | "waiting_for_person" | "checking";
+        StepStatus: "waiting" | "running" | "waiting_for_person" | "waiting_for_input" | "checking";
         /** @enum {string} */
         TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel";
         /**
@@ -1697,9 +1713,10 @@ export interface components {
         /**
          * @description `human_step`: read the task for its `pending_request`.
          *     `needs_attention`: see `task.attention_reason`.
+         *     `run_waiting`: the run of the step waits for input at start, open its terminal.
          * @enum {string}
          */
-        InboxReason: "human_step" | "needs_attention";
+        InboxReason: "human_step" | "needs_attention" | "run_waiting";
         InboxItem: {
             task: components["schemas"]["TaskSummary"];
             project_name: string;
@@ -1766,6 +1783,15 @@ export interface components {
             ended_at?: string | null;
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description Set while the run waits for input at start. The terminal then takes input.
+             */
+            waiting_since?: string | null;
+            /** @description Why the agent counts as waiting. Set together with `waiting_since`. */
+            waiting_reason?: string | null;
+            /** @description The plain text of the last rows of the terminal when the run last waited for input. Kept after the run goes on or ends. */
+            last_screen?: string | null;
             /** @description What the agent used in this run. `null` when the runner reported nothing, for example an agent type that exports no usage or a runner that does not collect it. */
             usage?: components["schemas"]["RunUsage"] | null;
         };
@@ -2058,6 +2084,36 @@ export interface components {
             type: "started";
             /** Format: uuid */
             run_id: string;
+        };
+        /** @description The agent waits for input at start: an unknown prompt, a known dialog that stays after its answer, or no running session at the end of the start window. The run is not ended. The runner sends the frame again when the screen changed, at most once every 2 seconds. */
+        RunnerWaiting: {
+            /** @enum {string} */
+            type: "waiting";
+            /** Format: uuid */
+            run_id: string;
+            /** @description Why the agent counts as waiting. */
+            reason: string;
+            /** @description The plain text of the last rows of the terminal. */
+            screen: string;
+        };
+        /** @description The session of a run that waited for input works now. */
+        RunnerResumed: {
+            /** @enum {string} */
+            type: "resumed";
+            /** Format: uuid */
+            run_id: string;
+        };
+        /** @description Keys for the terminal of a run. The server sends it only for a run the runner reported as waiting. The runner writes it to the terminal and drops it when the run does not wait. */
+        RunnerInput: {
+            /** @enum {string} */
+            type: "input";
+            /** Format: uuid */
+            run_id: string;
+            /**
+             * Format: byte
+             * @description The bytes to write, base64 encoded, at most 256 bytes.
+             */
+            data: string;
         };
         RunnerFinished: {
             /** @enum {string} */

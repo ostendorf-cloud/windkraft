@@ -1,12 +1,15 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
+import { Square } from '@lucide/vue'
 import { ApiError, type Schemas } from '@windkraft/api-client'
 
-// A read-only terminal for one run. A finished run is read from its recording as a stream, a live run from
+// A terminal for one run. It is read only, except while the run waits for input at start: then the keys of
+// a person go to the agent. A finished run is read from its recording as a stream, a live run from
 // the websocket, from the offset of the bytes that are already shown. The screen has the fixed size of the
 // run. The lines are drawn as elements and only the visible ones, so the page needs no inline style
 // element: the policy of the app (`style-src 'self'`) forbids it, and the DOM renderer of xterm.js needs it.
 const props = defineProps<{ run: Schemas['Run'] }>()
+const emit = defineEmits<{ stop: [] }>()
 
 const { t } = useI18n()
 const { $api, $settings } = useNuxtApp()
@@ -26,6 +29,7 @@ const rowHeight = ref(20)
 const scrollTop = ref(0)
 const viewHeight = ref(600)
 let feed: Feed | null = null
+let refusedTimer: ReturnType<typeof setTimeout> | undefined
 let observer: ResizeObserver | null = null
 
 const total = computed(() => {
@@ -133,6 +137,49 @@ watch(follow, (on) => {
   if (on) void nextTick(scrollToEnd)
 })
 
+const refused = ref<string | null>(null)
+const refusedText = computed(() => {
+  switch (refused.value) {
+    case null:
+      return null
+    case 'not_waiting':
+      return t('terminal.waiting.refused.not_waiting')
+    case 'too_large':
+      return t('terminal.waiting.refused.too_large')
+    case 'rate_limited':
+      return t('terminal.waiting.refused.rate_limited')
+    default:
+      return t('terminal.waiting.refused.unknown')
+  }
+})
+
+function onInputRefused(reason: string) {
+  refused.value = reason
+  clearTimeout(refusedTimer)
+  refusedTimer = setTimeout(() => {
+    refused.value = null
+  }, 5000)
+}
+
+function sendInput(text: string) {
+  if (!waiting.value) return
+  for (const piece of inputPieces(text)) if (!feed?.sendInput(piece)) break
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (!waiting.value) return
+  const bytes = keyBytes(event)
+  if (bytes === null) return
+  event.preventDefault()
+  sendInput(bytes)
+}
+
+function onPaste(event: ClipboardEvent) {
+  if (!waiting.value) return
+  event.preventDefault()
+  sendInput(event.clipboardData?.getData('text') ?? '')
+}
+
 function pageHide() {
   feed?.suspend()
 }
@@ -157,6 +204,7 @@ onMounted(() => {
     openSocket: (offset) => new WebSocket(socketUrl(offset)) as unknown as SocketLike,
     runState,
     write,
+    onInputRefused,
     onStatus: (next, code) => {
       status.value = next
       if (next === 'error') errorCode.value = code ?? 'unknown'
@@ -172,12 +220,15 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('pagehide', pageHide)
   window.removeEventListener('pageshow', pageShow)
+  clearTimeout(refusedTimer)
   feed?.stop()
   observer?.disconnect()
   screen.value?.dispose()
 })
 
 const isLive = computed(() => ['starting', 'running'].includes(props.run.state))
+/** The run waits for input at start: the terminal takes keys. */
+const waiting = computed(() => isLive.value && !!props.run.waiting_since)
 const statusLabel = computed(() => t(`terminal.status.${status.value}`))
 
 /** The whole recording as a file. It is read again from the server, with every byte, not only what shows. */
@@ -238,6 +289,20 @@ async function copyAll() {
         </UiField>
       </div>
     </div>
+    <UiAlert v-if="waiting" role="status" data-testid="terminal-waiting">
+      <UiAlertTitle>{{ t('terminal.waiting.title') }}</UiAlertTitle>
+      <UiAlertDescription>
+        <p>{{ t('terminal.waiting.hint') }}</p>
+        <p v-if="run.waiting_reason" class="mt-1 break-words">
+          {{ t('terminal.waiting.reason', { reason: run.waiting_reason }) }}
+        </p>
+        <UiButton type="button" variant="outline" size="sm" class="mt-3" @click="emit('stop')">
+          <Square />
+          {{ t('run.stop.button') }}
+        </UiButton>
+      </UiAlertDescription>
+    </UiAlert>
+    <p v-if="refusedText" role="status" class="text-sm text-destructive">{{ refusedText }}</p>
     <UiAlert v-if="status === 'error'" variant="destructive" role="alert">
       <UiAlertDescription>
         {{ errorCode === 'unknown' ? t('terminal.status.error') : t(`terminal.error.${errorCode}`) }}
@@ -254,6 +319,8 @@ async function copyAll() {
       class="max-h-[70dvh] min-h-48 overflow-auto rounded-md border font-mono text-sm leading-5"
       :style="{ backgroundColor: 'var(--terminal-background)', color: 'var(--terminal-foreground)' }"
       @scroll.passive="onScroll"
+      @keydown="onKeydown"
+      @paste="onPaste"
     >
       <span ref="probe" class="invisible absolute block h-5" aria-hidden="true" />
       <div class="relative p-0" :style="{ height: `${total * rowHeight}px`, width: `${run.cols + 2}ch` }">
@@ -274,6 +341,16 @@ async function copyAll() {
         </div>
       </div>
     </div>
-    <p id="terminal-help" class="text-sm text-muted-foreground">{{ t('terminal.help') }}</p>
+    <p id="terminal-help" class="text-sm text-muted-foreground">
+      {{ waiting ? t('terminal.helpInput') : t('terminal.help') }}
+    </p>
+    <section v-if="run.last_screen" class="flex flex-col gap-2" :aria-label="t('terminal.lastScreen')">
+      <h3 class="text-sm font-semibold">{{ t('terminal.lastScreen') }}</h3>
+      <pre
+        data-testid="last-screen"
+        class="max-h-64 overflow-auto rounded-md border bg-muted p-3 font-mono text-xs whitespace-pre-wrap"
+        tabindex="0"
+        >{{ run.last_screen }}</pre>
+    </section>
   </section>
 </template>

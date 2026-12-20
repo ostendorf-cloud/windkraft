@@ -72,6 +72,7 @@ export const stepStatuses = listOf<Schemas['StepStatus']>({
   waiting: true,
   running: true,
   waiting_for_person: true,
+  waiting_for_input: true,
   checking: true,
 })
 
@@ -96,6 +97,7 @@ export const commentKinds = listOf<Schemas['CommentKind']>({
 export const inboxReasons = listOf<Schemas['InboxReason']>({
   human_step: true,
   needs_attention: true,
+  run_waiting: true,
 })
 
 export const suggestionTargets = listOf<Schemas['SuggestionTarget']>({

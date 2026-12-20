@@ -3,6 +3,7 @@
     "reasons": {
       "human_step": "Aufgabe {number} wartet auf deine Antwort",
       "needs_attention": "Aufgabe {number} braucht Aufmerksamkeit",
+      "run_waiting": "Der Agent von Aufgabe {number} wartet auf eine Eingabe",
       "fallback": "Aufgabe {number} braucht dich"
     }
   },
@@ -10,6 +11,7 @@
     "reasons": {
       "human_step": "Task {number} waits for your answer",
       "needs_attention": "Task {number} needs attention",
+      "run_waiting": "The agent of task {number} waits for input",
       "fallback": "Task {number} needs you"
     }
   }

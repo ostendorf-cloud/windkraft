@@ -50,7 +50,8 @@ const suggestion = computed(() =>
     ? t('task.suggestion', { target: label('task.suggestionTarget', task.value.suggestion_target) })
     : null,
 )
-const running = computed(() => task.value?.step_status === 'running')
+// A run that waits for input at start is alive: it counts as running.
+const running = computed(() => ['running', 'waiting_for_input'].includes(task.value?.step_status ?? ''))
 const stepName = computed(
   () =>
     workflow.data.value?.steps.find((step) => step.key === task.value?.step_key)?.name ??
