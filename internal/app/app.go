@@ -105,8 +105,13 @@ func New(o Options) (*App, error) {
 	alertSender := alert.New(alert.Options{
 		URL: cfg.Alert.WebhookURL.Reveal(), Secret: cfg.Alert.WebhookSecret.Reveal(), Logger: o.Logger,
 	})
+	// Without a webhook the engine gets no alerter, so the scheduler skips the alarm queries.
+	var alerter engine.Alerter
+	if alertSender.Enabled() {
+		alerter = alertSender
+	}
 	engineService := engine.NewService(engine.Options{
-		Pool: o.Pool, Bus: bus, Notify: pushService, Observe: domain, Alert: alertSender,
+		Pool: o.Pool, Bus: bus, Notify: pushService, Observe: domain, Alert: alerter,
 		AlertWaitThreshold: cfg.Alert.WaitThreshold, Logger: o.Logger, Now: o.Now,
 	})
 	hub, err := runnerhub.New(runnerhub.Options{

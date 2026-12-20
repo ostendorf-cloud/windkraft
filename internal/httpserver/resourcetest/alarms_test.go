@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
@@ -112,9 +114,10 @@ func TestTwoFailedRunsGiveOneNeedsAttentionAlert(t *testing.T) {
 
 	task := e.started(project.Id)
 	one := 1
+	var run uuid.UUID
 	for range 2 {
 		e.tick()
-		run := e.hub.lastStart(t).RunID
+		run = e.hub.lastStart(t).RunID
 		if err := e.svc.Reports().RunFinished(t.Context(), run, engine.RunFinished{ExitCode: &one}); err != nil {
 			t.Fatalf("RunFinished: %v", err)
 		}
@@ -125,7 +128,7 @@ func TestTwoFailedRunsGiveOneNeedsAttentionAlert(t *testing.T) {
 	e.expect("task_needs_attention/firing")
 	a := e.alerts.all()[0]
 	if a.Severity != "warning" || a.Reason != "run_failed" || a.TaskID == nil || *a.TaskID != task.Id || a.TaskNumber != int64(task.Number) ||
-		a.ProjectID == nil || *a.ProjectID != project.Id || a.Message == "" {
+		a.ProjectID == nil || *a.ProjectID != project.Id || a.Message == "" || a.RunID == nil || *a.RunID != run {
 		t.Errorf("alert = %+v", a)
 	}
 	// More ticks and a change that keeps the state fire nothing more.
@@ -237,8 +240,7 @@ func TestTaskThatWaitsTooLongAlertsOnce(t *testing.T) {
 	}
 
 	// The task is placed: the key is pruned.
-	runner := e.runnerOf("r1", "personal", 1, true)
-	_ = runner
+	e.runnerOf("r1", "personal", 1, true)
 	e.tick()
 	e.tick()
 	if n := len(e.svc.WaitAlertKeys()); n != 0 {

@@ -499,7 +499,7 @@ func (t *Tx) publishChange(before Task, c Change) {
 		t.After(func(ctx context.Context) { t.s.notify.InboxItem(ctx, tid) })
 	}
 	if t.s.alerter != nil && before.State != StateNeedsAttention && c.Task.State == StateNeedsAttention {
-		t.queueAttentionAlert(c.Task)
+		t.queueAttentionAlert(before, c.Task)
 	}
 	// A transition can free a slot or start a task: the scheduler looks again.
 	t.After(func(context.Context) { t.s.Wake() })
@@ -507,13 +507,18 @@ func (t *Tx) publishChange(before Task, c Change) {
 
 // queueAttentionAlert queues the alert for a task that entered needs
 // attention. It fires once for each transition, on the process that made it.
-func (t *Tx) queueAttentionAlert(task Task) {
+func (t *Tx) queueAttentionAlert(before, task Task) {
 	reason := deref(task.AttentionReason)
 	msg := fmt.Sprintf("Task #%d needs attention: %s", task.Number, reason)
 	if d := deref(task.AttentionDetail); d != "" {
 		msg += " (" + d + ")"
 	}
 	id, pid, runID := task.ID, task.ProjectID, task.CurrentRunID
+	if runID == nil {
+		// The decision clears the current run before it moves a task to needs
+		// attention: the run that led there is the one the task had before.
+		runID = before.CurrentRunID
+	}
 	a := Alert{
 		Event: AlertTaskNeedsAttention, Status: AlertFiring, Severity: SeverityWarning, Message: msg,
 		TaskID: &id, TaskNumber: task.Number, ProjectID: &pid, RunID: runID, Reason: reason, OccurredAt: t.s.now(),
