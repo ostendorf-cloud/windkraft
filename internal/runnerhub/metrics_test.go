@@ -3,12 +3,16 @@
 package runnerhub_test
 
 import (
+	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 )
@@ -173,5 +177,77 @@ windkraft_runner_uptime_seconds{runner="r1",runner_id="` + id + `"} 90
 	recv(t, e.reports.disconnected, "RunnerDisconnected")
 	if n := testutil.CollectAndCount(col); n != 0 {
 		t.Errorf("series after the disconnect = %d, want 0", n)
+	}
+}
+
+func TestRunnerAPIShowsTheLatestMetricsOnlyWhileConnected(t *testing.T) {
+	e := newEnv(t)
+	path := "/v1/runners/" + e.runnerID.String()
+	runner := func() gen.Runner {
+		t.Helper()
+		resp, data := e.get(path, true)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("get the runner: %d %s", resp.StatusCode, data)
+		}
+		var r gen.Runner
+		if err := json.Unmarshal(data, &r); err != nil {
+			t.Fatalf("decode: %v\n%s", err, data)
+		}
+		return r
+	}
+	if r := runner(); r.Metrics != nil {
+		t.Errorf("a runner that is not connected has metrics %+v", r.Metrics)
+	}
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	if r := runner(); !r.Connected || r.Metrics != nil {
+		t.Errorf("a runner without a sample has metrics %+v", r.Metrics)
+	}
+	e.heartbeat(c, goodMetrics())
+	r := runner()
+	if r.Metrics == nil || r.Metrics.CpuPercent == nil || *r.Metrics.CpuPercent != 12.5 || *r.Metrics.UptimeSeconds != 90 || !r.Metrics.SampledAt.Equal(e.clock.Now()) {
+		t.Errorf("metrics = %+v", r.Metrics)
+	}
+	_ = c.ws.Close(1000, "bye")
+	recv(t, e.reports.disconnected, "RunnerDisconnected")
+	if r := runner(); r.Metrics != nil {
+		t.Errorf("metrics after the disconnect: %+v", r.Metrics)
+	}
+}
+
+func TestRunnerMetricsSeriesEndpoint(t *testing.T) {
+	e := newEnv(t)
+	base := "/v1/runners/" + e.runnerID.String() + "/metrics"
+	now := time.Now().UTC()
+	e.exec(`INSERT INTO runner_samples (runner_id, sampled_at, cpu_percent, memory_used_bytes, memory_total_bytes) VALUES ($1, $2, 40, 100, 1000)`,
+		e.runnerID, now.Add(-30*time.Minute))
+	e.exec(`INSERT INTO runner_samples (runner_id, sampled_at, cpu_percent) VALUES ($1, $2, 20)`, e.runnerID, now.Add(-20*time.Hour))
+
+	series := func(query string) gen.RunnerMetricsSeries {
+		t.Helper()
+		resp, data := e.get(base+query, true)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("get %s: %d %s", query, resp.StatusCode, data)
+		}
+		var s gen.RunnerMetricsSeries
+		if err := json.Unmarshal(data, &s); err != nil {
+			t.Fatalf("decode: %v\n%s", err, data)
+		}
+		return s
+	}
+	if s := series("?range=1h"); s.BucketSeconds != 60 || len(s.Points) != 1 || *s.Points[0].CpuPercent != 40 || s.Points[0].DiskUsedBytes != nil {
+		t.Errorf("1h = %+v", s)
+	}
+	if s := series(""); s.Range != gen.RunnerMetricsRange("24h") || s.BucketSeconds != 600 || len(s.Points) != 2 {
+		t.Errorf("default = %+v", s)
+	}
+	if s := series("?range=365d"); s.BucketSeconds != 172800 || len(s.Points) == 0 {
+		t.Errorf("365d = %+v", s)
+	}
+	if resp, _ := e.get(base+"?range=2h", true); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("unknown range = %d, want 400", resp.StatusCode)
+	}
+	if resp, _ := e.get("/v1/runners/"+uuid.NewString()+"/metrics", true); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown runner = %d, want 404", resp.StatusCode)
 	}
 }
