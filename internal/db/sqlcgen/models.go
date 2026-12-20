@@ -158,6 +158,7 @@ type Run struct {
 	CreatedAt                time.Time
 	UpdatedAt                time.Time
 	FinishedReceivedAt       *time.Time
+	ReadTokenHash            []byte
 	UsageRequests            *int64
 	UsageCostedRequests      *int64
 	UsageInputTokens         *int64
@@ -190,6 +191,7 @@ type Runner struct {
 	Problems   []string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	ReadAccess bool
 }
 
 type RunnerCapacity struct {
@@ -211,6 +213,7 @@ type RunnersPublic struct {
 	Problems   []string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	ReadAccess bool
 }
 
 type Session struct {

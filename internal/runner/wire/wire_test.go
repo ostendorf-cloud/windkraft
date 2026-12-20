@@ -288,3 +288,30 @@ func TestFinishedUsageRoundTripAndOldFrames(t *testing.T) {
 		t.Fatalf("the frame names usage: %s (%v)", data, err)
 	}
 }
+
+func TestStartCarriesTheReadToken(t *testing.T) {
+	t.Parallel()
+	start := wire.Start{Type: wire.TypeStart, RunID: uuid.New(), TaskID: uuid.New(), ReadToken: "wkt_example"}
+	b, err := wire.Marshal(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := wire.Parse(b)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	parsed, ok := got.(*wire.Start)
+	if !ok || parsed.ReadToken != "wkt_example" || parsed.RunID != start.RunID {
+		t.Fatalf("parsed = %#v", got)
+	}
+
+	// Without a token the key is not on the wire.
+	start.ReadToken = ""
+	b, err = wire.Marshal(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "read_token") {
+		t.Errorf("a start without a token holds the key: %s", b)
+	}
+}

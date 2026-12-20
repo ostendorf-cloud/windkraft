@@ -90,6 +90,36 @@ func TestEqual(t *testing.T) {
 	}
 }
 
+func TestNewReadHasItsOwnPrefixAndHash(t *testing.T) {
+	t.Parallel()
+
+	random := bytes.Repeat([]byte{7}, 32)
+	read, hash, err := token.NewRead(bytes.NewReader(random))
+	if err != nil {
+		t.Fatalf("NewRead: %v", err)
+	}
+	runner, _, err := token.New(bytes.NewReader(random))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if !strings.HasPrefix(read, token.ReadPrefix) || strings.HasPrefix(read, token.Prefix) {
+		t.Errorf("read token %q has the wrong prefix", read)
+	}
+	if strings.TrimPrefix(read, token.ReadPrefix) != strings.TrimPrefix(runner, token.Prefix) {
+		t.Error("the random part differs for the same random bytes")
+	}
+	if !bytes.Equal(hash, token.Hash(read)) || !token.Equal(read, hash) {
+		t.Error("the hash is not the SHA-256 hash of the token")
+	}
+	if _, _, err := token.NewRead(bytes.NewReader(nil)); err == nil {
+		t.Error("NewRead accepted an empty random source")
+	}
+	generated, _, err := token.GenerateRead()
+	if err != nil || !strings.HasPrefix(generated, token.ReadPrefix) {
+		t.Errorf("GenerateRead: %q, %v", generated, err)
+	}
+}
+
 func TestNewWithPrefix(t *testing.T) {
 	t.Parallel()
 

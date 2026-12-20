@@ -81,6 +81,31 @@ func (q *Queries) GetRecording(ctx context.Context, runID uuid.UUID) (GetRecordi
 	return i, err
 }
 
+const getRunByReadToken = `-- name: GetRunByReadToken :one
+SELECT r.id, s.runner_id, s.task_id
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN runners n ON n.id = s.runner_id
+WHERE r.read_token_hash = $1
+  AND r.state IN ('starting', 'running')
+  AND n.enabled AND n.read_access
+`
+
+type GetRunByReadTokenRow struct {
+	ID       uuid.UUID
+	RunnerID uuid.UUID
+	TaskID   uuid.UUID
+}
+
+// The run a read token belongs to, only while the run lives and its runner is
+// enabled and allows read access.
+func (q *Queries) GetRunByReadToken(ctx context.Context, hash []byte) (GetRunByReadTokenRow, error) {
+	row := q.db.QueryRow(ctx, getRunByReadToken, hash)
+	var i GetRunByReadTokenRow
+	err := row.Scan(&i.ID, &i.RunnerID, &i.TaskID)
+	return i, err
+}
+
 const getRunOwner = `-- name: GetRunOwner :one
 
 SELECT r.id, r.state, r.recording_size, r.cols, r.rows, r.ended_at, r.finished_received_at, s.runner_id, s.task_id
@@ -192,6 +217,22 @@ type MarkRunFinishedReceivedParams struct {
 
 func (q *Queries) MarkRunFinishedReceived(ctx context.Context, arg MarkRunFinishedReceivedParams) error {
 	_, err := q.db.Exec(ctx, markRunFinishedReceived, arg.Now, arg.ID)
+	return err
+}
+
+const setRunReadToken = `-- name: SetRunReadToken :exec
+UPDATE runs
+SET read_token_hash = $1, updated_at = now()
+WHERE id = $2 AND state IN ('starting', 'running')
+`
+
+type SetRunReadTokenParams struct {
+	Hash  []byte
+	RunID uuid.UUID
+}
+
+func (q *Queries) SetRunReadToken(ctx context.Context, arg SetRunReadTokenParams) error {
+	_, err := q.db.Exec(ctx, setRunReadToken, arg.Hash, arg.RunID)
 	return err
 }
 

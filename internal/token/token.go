@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Package token makes and checks the tokens of runners and the personal API
-// tokens of people. A token is shown once. The server stores only its SHA-256
-// hash.
+// Package token makes and checks the tokens of runners, the personal API
+// tokens of people and the read tokens of runs. A token is shown once. The
+// server stores only its SHA-256 hash.
 package token
 
 import (
@@ -21,6 +21,10 @@ const Prefix = "wkr_"
 // PersonalPrefix marks a personal API token. It differs from the prefix of a
 // runner token, so the server and a secret scanner tell the two apart.
 const PersonalPrefix = "wkp_"
+
+// ReadPrefix marks the read token of one run. It is handed to the agent of the
+// run, so a leaked one is easy to find and to tell from a runner token.
+const ReadPrefix = "wkt_"
 
 // entropyBytes is the size of the random part: 256 bits.
 const entropyBytes = 32
@@ -42,8 +46,17 @@ func NewWithPrefix(random io.Reader, prefix string) (token string, hash []byte, 
 	return token, Hash(token), nil
 }
 
+// NewRead makes a read token of a run from the random source. It returns the
+// token and its hash.
+func NewRead(random io.Reader) (token string, hash []byte, err error) {
+	return NewWithPrefix(random, ReadPrefix)
+}
+
 // Generate makes a token with the system random source.
 func Generate() (token string, hash []byte, err error) { return New(rand.Reader) }
+
+// GenerateRead makes a read token with the system random source.
+func GenerateRead() (token string, hash []byte, err error) { return NewRead(rand.Reader) }
 
 // GeneratePersonal makes a personal API token with the system random source.
 func GeneratePersonal() (token string, hash []byte, err error) {

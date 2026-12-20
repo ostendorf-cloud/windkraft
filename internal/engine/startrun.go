@@ -15,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
 // defaultAgentTimeout is the timeout of an agent step that names none.
@@ -87,6 +88,20 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			return fmt.Errorf("insert run: %w", err)
 		}
 
+		readToken := ""
+		if access, err := q.GetRunnerReadAccess(ctx, runnerID); err != nil {
+			return fmt.Errorf("load read access of the runner: %w", err)
+		} else if access {
+			tok, hash, err := token.GenerateRead()
+			if err != nil {
+				return fmt.Errorf("make read token: %w", err)
+			}
+			if err := q.SetRunReadToken(ctx, sqlcgen.SetRunReadTokenParams{RunID: runID, Hash: hash}); err != nil {
+				return fmt.Errorf("store read token: %w", err)
+			}
+			readToken = tok
+		}
+
 		if _, err := tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunStarting, RunID: &runID, RunnerID: &runnerID}); err != nil {
 			return err
 		}
@@ -108,7 +123,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			RunID: runID, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, StepKey: step.Key,
 			Resume: next.Runs > 0, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 			AgentType: agentType, Model: model, Arguments: args, Brief: text, TimeoutSeconds: timeout,
-			Cols: terminalCols, Rows: terminalRows,
+			Cols: terminalCols, Rows: terminalRows, ReadToken: readToken,
 		}
 		return nil
 	})

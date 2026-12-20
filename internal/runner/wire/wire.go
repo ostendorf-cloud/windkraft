@@ -131,6 +131,9 @@ type Start struct {
 	TimeoutSecs   int64         `json:"timeout_seconds"`
 	Cols          int           `json:"cols"`
 	Rows          int           `json:"rows"`
+	// ReadToken is the read-only token of the run for the API of the server.
+	// It is empty when the runner does not allow read access.
+	ReadToken string `json:"read_token,omitempty"`
 }
 
 // Started tells that the agent runs.

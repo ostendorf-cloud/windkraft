@@ -79,6 +79,7 @@ const runner = {
   name: 'workstation',
   account: 'personal',
   enabled: true,
+  read_access: true,
   connected: true,
   last_seen_at: '2026-12-17T09:00:00Z',
   capacity: [],

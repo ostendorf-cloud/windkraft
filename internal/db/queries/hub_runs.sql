@@ -58,3 +58,19 @@ SELECT (SELECT count(*) FROM runs r JOIN sessions s ON s.id = r.session_id
 UPDATE runs
 SET finished_received_at = COALESCE(finished_received_at, @now::timestamptz), updated_at = @now::timestamptz
 WHERE id = @id;
+
+-- name: SetRunReadToken :exec
+UPDATE runs
+SET read_token_hash = @hash, updated_at = now()
+WHERE id = @run_id AND state IN ('starting', 'running');
+
+-- The run a read token belongs to, only while the run lives and its runner is
+-- enabled and allows read access.
+-- name: GetRunByReadToken :one
+SELECT r.id, s.runner_id, s.task_id
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN runners n ON n.id = s.runner_id
+WHERE r.read_token_hash = @hash
+  AND r.state IN ('starting', 'running')
+  AND n.enabled AND n.read_access;

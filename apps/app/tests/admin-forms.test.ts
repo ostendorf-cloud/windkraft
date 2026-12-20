@@ -103,7 +103,13 @@ describe('profiles', () => {
 })
 
 describe('runners', () => {
-  const values = { name: 'workstation', account: 'personal', enabled: true, slots: { claude: '2' } }
+  const values = {
+    name: 'workstation',
+    account: 'personal',
+    enabled: true,
+    readAccess: true,
+    slots: { claude: '2' },
+  }
 
   it('accepts a runner and sends the slots as numbers', () => {
     expect(validateRunner(values)).toEqual({})
@@ -111,8 +117,13 @@ describe('runners', () => {
       name: 'workstation',
       account: 'personal',
       enabled: true,
+      read_access: true,
       capacity: [{ agent_type: 'claude', slots: 2 }],
     })
+  })
+
+  it('sends read access off when the box is cleared', () => {
+    expect(runnerBody({ ...values, readAccess: false }).read_access).toBe(false)
   })
 
   it('refuses an account label in capitals', () => {
@@ -130,9 +141,11 @@ describe('runners', () => {
       name: 'a',
       account: 'b',
       enabled: false,
+      read_access: false,
       capacity: [{ agent_type: 'claude', slots: 3 }],
     } as Schemas['Runner']
     expect(runnerValues(runner).slots).toEqual({ claude: '3' })
+    expect(runnerValues(runner).readAccess).toBe(false)
     expect(emptySlots()).toEqual({ claude: '1' })
   })
 })

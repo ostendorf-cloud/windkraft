@@ -587,7 +587,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
 	cmd.Dir = prep.Worktree
-	cmd.Env = agentEnv(os.Environ(), prep)
+	cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken)
 	if r.o.Usage {
 		sink, err := startUsageSink(ctx, run.runDir(), run.log)
 		if err != nil {
@@ -596,7 +596,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 		} else {
 			defer sink.Close(ctx, r.o.UsageGrace)
 			if env := adapter.TelemetryEnv(sink.Endpoint()); len(env) > 0 {
-				cmd.Env = agentEnv(os.Environ(), prep, env...)
+				cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken, env...)
 			}
 		}
 	}
@@ -855,15 +855,18 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 }
 
 // agentEnv is the environment of the agent: the one of the runner without its
-// own settings, plus the two files of the run and a terminal type.
+// own settings, plus the two files of the run and a terminal type. A run with a
+// read token also gets the server URL and the token. Values of the same names
+// in the environment of the runner never reach the agent.
 //
 // With telemetry, the variables of the adapter come last and the telemetry
 // variables the runner inherited are removed first, so the agent exports to
 // the runner and nowhere else.
-func agentEnv(base []string, prep workspace.Prepared, telemetry ...string) []string {
+func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken string, telemetry ...string) []string {
 	kept := make([]string, 0, len(base))
 	for _, kv := range base {
-		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, "TERM=") {
+		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, "TERM=") ||
+			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") || strings.HasPrefix(kv, agent.EnvTokenFile+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") {
 			continue
 		}
 		if len(telemetry) > 0 && isTelemetryVar(kv) {
@@ -875,6 +878,9 @@ func agentEnv(base []string, prep workspace.Prepared, telemetry ...string) []str
 		"TERM=xterm-256color",
 		agent.EnvBriefFile + "=" + prep.BriefFile,
 		agent.EnvResultFile + "=" + prep.ResultFile,
+	}
+	if readToken != "" {
+		extra = append(extra, agent.EnvServerURL+"="+serverURL, agent.EnvServer+"="+serverURL, agent.EnvToken+"="+readToken)
 	}
 	return config.ChildEnv(kept, append(extra, telemetry...)...)
 }

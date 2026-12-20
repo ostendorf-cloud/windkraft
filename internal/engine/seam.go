@@ -53,6 +53,10 @@ type RunStart struct {
 	Brief                    string
 	TimeoutSeconds           int
 	Cols, Rows               int
+	// ReadToken is the read token of the run for the API, in plain text. It is
+	// empty when the runner does not allow read access. It is sent in the start
+	// frame only and never stored or logged: the server keeps its hash.
+	ReadToken string
 }
 
 // CheckStart mirrors the frame RunnerCheck.

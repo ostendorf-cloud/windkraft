@@ -19,7 +19,7 @@ import (
 
 func runnerBody(name string) map[string]any {
 	return map[string]any{
-		"name": name, "account": "personal", "enabled": true,
+		"name": name, "account": "personal", "enabled": true, "read_access": true,
 		"capacity": []map[string]any{{"agent_type": "claude", "slots": 2}},
 	}
 }
@@ -38,7 +38,7 @@ func TestRunnerLifecycleAndToken(t *testing.T) {
 	e := newEnv(t)
 
 	created := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", runnerBody("workstation")), http.StatusCreated)
-	if created.Runner.Connected || !created.Runner.Enabled || len(created.Runner.Capacity) != 1 || created.Runner.Capacity[0].Slots != 2 {
+	if created.Runner.Connected || !created.Runner.Enabled || !created.Runner.ReadAccess || len(created.Runner.Capacity) != 1 || created.Runner.Capacity[0].Slots != 2 {
 		t.Errorf("runner = %+v", created.Runner)
 	}
 	if !strings.HasPrefix(created.Token, token.Prefix) || len(created.Token) < 40 {
@@ -71,9 +71,10 @@ func TestRunnerLifecycleAndToken(t *testing.T) {
 
 	body := runnerBody("renamed")
 	body["enabled"] = false
+	body["read_access"] = false
 	body["capacity"] = []map[string]any{{"agent_type": "claude", "slots": 5}}
 	replaced := decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+created.Runner.Id.String(), body), http.StatusOK)
-	if replaced.Name != "renamed" || replaced.Enabled || replaced.Capacity[0].Slots != 5 {
+	if replaced.Name != "renamed" || replaced.Enabled || replaced.ReadAccess || replaced.Capacity[0].Slots != 5 {
 		t.Errorf("replaced = %+v", replaced)
 	}
 	if !bytes.Equal(e.storedHash(created.Runner.Id), hash) {
