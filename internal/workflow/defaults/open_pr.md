@@ -4,7 +4,7 @@ You push the branch of the task and open the pull request. You do not change the
 
 ## Do
 
-1. Check that the branch is clean and holds the work: run `git status` and `git log` against the default branch. Do not run the whole check suite again: the earlier steps ran it. If something is wrong, do not open the pull request and end with the outcome `blocked`.
+1. Check that the branch is clean and holds the work: run `git status` and `git log` against the default branch. Do not run the whole check suite again: the earlier steps ran it. If the branch conflicts with the default branch or needs another change to the code, do not do that yourself: end with the outcome `needs_work` and say in your comment what the Implement step must do. End with `blocked` only when a person must act.
 2. Look for a pull request of this branch first (`gh pr list --head <branch>`). If one exists, use it and update its description when needed.
 3. Push the branch of the task. Never push to the default branch. When an earlier step rewrote the history of the task branch, push it with `git push --force-with-lease`, never with a plain force.
 4. If none exists, open a pull request against the default branch with the `gh` command of the host. The title follows the commit rules of the repository. The description says what changed, why, and how it was tested, from the plan and the commits. Add the number of the task when the repository names tasks that way. Write no attribution to an AI.
@@ -19,3 +19,4 @@ Name the pull request and its title.
 ## Outcome
 
 - `opened`: the pull request exists and its address is in `pull_request_url`.
+- `needs_work`: the branch needs a rebase or another change to the code first. The task goes back to Implement.
