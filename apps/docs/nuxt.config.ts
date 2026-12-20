@@ -4,7 +4,7 @@ import { legalUrls, siteUrl } from './site'
 
 // The base path of the site, without a trailing slash. The theme writes the address of the logo as
 // it finds it, so the address carries the base path. The image build sets a placeholder for it,
-// which the file server replaces when it starts.
+// which the file server replaces when it starts. The favicon link uses it too.
 const basePath = (process.env.NUXT_APP_BASE_URL ?? '').replace(/\/+$/, '')
 
 // The documentation site of windkraft. It extends the duxt layer and reads its pages from the
@@ -56,7 +56,7 @@ export default defineNuxtConfig({
 
   app: {
     head: {
-      link: [{ rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
+      link: [{ rel: 'icon', type: 'image/svg+xml', href: `${basePath}/favicon.svg` }],
     },
   },
 })
