@@ -47,7 +47,7 @@ function useCursorList<T, P extends Page<T>>(
 
 export interface TaskFilters {
   project_id?: string
-  state?: Schemas['TaskState']
+  states?: Schemas['TaskState'][]
   priority?: Schemas['Priority']
 }
 
@@ -80,7 +80,7 @@ export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
               limit: 50,
               ...(cursor ? { cursor } : {}),
               ...(f.project_id ? { project_id: f.project_id } : {}),
-              ...(f.state ? { state: [f.state] } : {}),
+              ...(f.states?.length ? { state: f.states } : {}),
               ...(f.priority ? { priority: f.priority } : {}),
             },
           },

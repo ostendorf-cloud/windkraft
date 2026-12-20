@@ -103,6 +103,7 @@
   },
   "filters": {
     "all": "Alle",
+    "open": "Alle außer abgebrochen/erledigt",
     "state": "Status",
     "priority": "Priorität",
     "project": "Projekt"
