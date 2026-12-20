@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Loads the documentation site from a running docs image in Chromium, in both languages, searches
-// it, and fails on a Content-Security-Policy violation, on a page error, on a failed request or on
+// it, checks the icon link, and fails on a Content-Security-Policy violation, on a page error, on a failed request or on
 // a request to another origin. The site must work with no call outside its own origin.
 //
 // Usage: node scripts/image-csp.ts <site url>
@@ -80,6 +80,28 @@ try {
       .first()
       .waitFor({ timeout: 10_000 })
       .catch(() => problems.push(`the footer has no link to ${href}`))
+  }
+
+  // The icon link has to carry the base path. Below /docs, the address /favicon.svg answers 200 with
+  // the icon of the landing page, so the address is compared and not only the status.
+  const icons = await page
+    .locator('link[rel="icon"]')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href')))
+  if (icons.length !== 1) {
+    problems.push(`the page has ${icons.length} icon links`)
+  } else {
+    const href = icons[0] ?? ''
+    const wanted = `${base}/favicon.svg`
+    if (href !== wanted) {
+      problems.push(`the icon link points to ${href}, not ${wanted}`)
+    } else {
+      const address = new URL(href, siteUrl).href
+      const icon = await page.request.get(address)
+      const type = icon.headers()['content-type'] ?? ''
+      if (icon.status() !== 200 || !type.startsWith('image/svg+xml')) {
+        problems.push(`the icon ${address} answered ${icon.status()} with the type ${type}`)
+      }
+    }
   }
 
   // The search runs SQLite as WebAssembly in the page. It has to find a page.
