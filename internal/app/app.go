@@ -133,6 +133,10 @@ func New(o Options) (*App, error) {
 	if metrics == nil {
 		metrics = httpserver.NewMetrics()
 	}
+	if err := metrics.Registry().Register(runnerhub.NewMetricsCollector(hub)); err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("register the metrics of the runners: %w", err)
+	}
 	handler, err := httpserver.New(httpserver.Options{
 		Logger:         o.Logger,
 		Metrics:        metrics,

@@ -28,6 +28,7 @@ const maxTokenLength = 200
 // runnerIdentity is the runner a valid token belongs to.
 type runnerIdentity struct {
 	ID        uuid.UUID
+	Name      string
 	Enabled   bool
 	TokenHash []byte
 }
@@ -95,7 +96,7 @@ func (h *Hub) authenticate(ctx context.Context, r *http.Request) (runnerIdentity
 	if subtle.ConstantTimeCompare(row.TokenHash, hash) != 1 {
 		return fail()
 	}
-	return runnerIdentity{ID: row.ID, Enabled: row.Enabled, TokenHash: row.TokenHash}, nil
+	return runnerIdentity{ID: row.ID, Name: row.Name, Enabled: row.Enabled, TokenHash: row.TokenHash}, nil
 }
 
 // AuthenticateRunner is the hook the router calls before the connection. It

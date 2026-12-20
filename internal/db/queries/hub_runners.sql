@@ -4,7 +4,7 @@
 -- GetRunnerByTokenHash that reads the hash: the caller compares it again in
 -- constant time.
 -- name: GetRunnerAuth :one
-SELECT id, enabled, token_hash
+SELECT id, name, enabled, token_hash
 FROM runners
 WHERE token_hash = @token_hash;
 
