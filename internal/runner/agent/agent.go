@@ -22,6 +22,10 @@ const (
 	// EnvToken is the read-only token of the run for the API of the server. It
 	// is set only when the runner allows read access for the run.
 	EnvToken = "WINDKRAFT_TOKEN"
+	// EnvTokenFile names a token file the windkraft command reads before it reads
+	// EnvToken. The runner never passes it on, so the command cannot pick up a
+	// personal token in place of the token of the run.
+	EnvTokenFile = "WINDKRAFT_TOKEN_FILE"
 )
 
 // Spec describes one start of an agent.

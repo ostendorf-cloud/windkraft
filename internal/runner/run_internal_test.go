@@ -116,7 +116,7 @@ func TestAgentEnvWithAReadToken(t *testing.T) {
 	prep := workspace.Prepared{BriefFile: "/run/brief.md", ResultFile: "/run/result.json"}
 	base := []string{
 		"PATH=/usr/bin", "TERM=dumb", "WINDKRAFT_RUNNER_TOKEN=secret",
-		agent.EnvServerURL + "=https://inherited.example.com", agent.EnvServer + "=https://inherited.example.com", agent.EnvToken + "=wkt_inherited",
+		agent.EnvServerURL + "=https://inherited.example.com", agent.EnvServer + "=https://inherited.example.com", agent.EnvToken + "=wkt_inherited", agent.EnvTokenFile + "=/home/me/personal-token",
 	}
 	env := agentEnv(base, prep, "https://api.example.com", "wkt_run")
 
@@ -127,6 +127,9 @@ func TestAgentEnvWithAReadToken(t *testing.T) {
 		if got, n := envValue(env, name); got != want || n != 1 {
 			t.Errorf("%s = %q (set %d times), want %q once", name, got, n, want)
 		}
+	}
+	if got, n := envValue(env, agent.EnvTokenFile); n != 0 {
+		t.Errorf("%s = %q, want it dropped", agent.EnvTokenFile, got)
 	}
 	if _, n := envValue(env, "WINDKRAFT_RUNNER_TOKEN"); n != 0 {
 		t.Error("a setting of the runner reached the agent")
@@ -139,10 +142,10 @@ func TestAgentEnvWithAReadToken(t *testing.T) {
 func TestAgentEnvWithoutAReadTokenSetsNeitherVariable(t *testing.T) {
 	t.Parallel()
 	prep := workspace.Prepared{BriefFile: "/run/brief.md", ResultFile: "/run/result.json"}
-	base := []string{"PATH=/usr/bin", agent.EnvServerURL + "=https://inherited.example.com", agent.EnvServer + "=https://inherited.example.com", agent.EnvToken + "=wkt_inherited"}
+	base := []string{"PATH=/usr/bin", agent.EnvServerURL + "=https://inherited.example.com", agent.EnvServer + "=https://inherited.example.com", agent.EnvToken + "=wkt_inherited", agent.EnvTokenFile + "=/home/me/personal-token"}
 	env := agentEnv(base, prep, "https://api.example.com", "")
 
-	for _, name := range []string{agent.EnvServerURL, agent.EnvServer, agent.EnvToken} {
+	for _, name := range []string{agent.EnvServerURL, agent.EnvServer, agent.EnvToken, agent.EnvTokenFile} {
 		if got, n := envValue(env, name); n != 0 {
 			t.Errorf("%s = %q, want it unset", name, got)
 		}
