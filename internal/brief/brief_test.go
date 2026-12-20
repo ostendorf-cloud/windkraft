@@ -164,3 +164,28 @@ func TestLongTextIsCutOnARuneBoundary(t *testing.T) {
 		t.Error("the description was not cut cleanly")
 	}
 }
+
+func TestBriefListsTheRepositoriesToRead(t *testing.T) {
+	t.Parallel()
+	without, err := brief.Build(input())
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if strings.Contains(without, "WINDKRAFT_READONLY_DIR") || strings.Contains(without, "Other repositories") {
+		t.Error("the brief names read only repositories although there are none")
+	}
+	in := input()
+	in.ReadonlyRepositories = []string{"git@github.com:example/billing.git", "https://github.com/example/web"}
+	got, err := brief.Build(in)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	for _, want := range []string{
+		"# Other repositories (read only)", "- git@github.com:example/billing.git", "- https://github.com/example/web",
+		"WINDKRAFT_READONLY_DIR", "<owner>__<name>", "Do not change, commit or push",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the brief lacks %q:\n%s", want, got)
+		}
+	}
+}

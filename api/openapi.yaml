@@ -1673,6 +1673,10 @@ components:
           maxLength: 20000
           description: What the agent does in this step. The server adds the task, the comments and the result contract.
         timeout_seconds: { type: integer, minimum: 60, maximum: 86400, default: 3600 }
+        read_other_repositories:
+          type: boolean
+          default: false
+          description: The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them.
     HumanStep:
       type: object
       required: [kind]
@@ -2563,6 +2567,16 @@ components:
         timeout_seconds: { type: integer }
         cols: { type: integer, example: 200 }
         rows: { type: integer, example: 50 }
+        readonly_repositories:
+          type: array
+          maxItems: 100
+          description: Repositories of other projects the agent may read. The runner skips those its allow list does not permit.
+          items:
+            type: object
+            required: [repository_url, default_branch]
+            properties:
+              repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
+              default_branch: { type: string }
     RunnerStarted:
       type: object
       required: [type, run_id]

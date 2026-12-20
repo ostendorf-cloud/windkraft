@@ -6,6 +6,7 @@
 //	<root>/repos/<owner>__<name>/            bare clone of one repository
 //	<root>/tasks/<task id>/meta.json         repository and task number
 //	<root>/tasks/<task id>/worktree/         git worktree on windkraft/<task number>
+//	<root>/tasks/<task id>/readonly/<key>/   detached checkout of another repository on its default branch, read only by rule
 //	<root>/tasks/<task id>/sessions/<id>     agent session ID of a windkraft session
 //	<root>/tasks/<task id>/runs/<run id>/    brief.md, result.json, spool and state of one run
 //
@@ -23,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -128,6 +130,8 @@ func Branch(taskNumber int64) string { return fmt.Sprintf("windkraft/%d", taskNu
 type meta struct {
 	Repository string `json:"repository"`
 	TaskNumber int64  `json:"task_number"`
+	// Readonly are the keys of the read-only checkouts of the task.
+	Readonly []string `json:"readonly,omitempty"`
 }
 
 // PrepareInput is what a run needs from its start frame.
@@ -138,23 +142,83 @@ type PrepareInput struct {
 	RepositoryURL string
 	DefaultBranch string
 	Brief         string
+	// Readonly are repositories the agent may read. The caller has removed
+	// those the policy of the runner does not allow.
+	Readonly []wire.ReadonlyRepository
 }
 
 // Prepared are the paths a run uses.
 type Prepared struct {
-	Worktree   string
-	RunDir     string
-	BriefFile  string
-	ResultFile string
+	Worktree string
+	// ReadonlyDir holds one checkout for each read-only repository. It is
+	// empty when there is none.
+	ReadonlyDir string
+	// ReadonlySkipped lists the repositories that could not be prepared,
+	// with the reason.
+	ReadonlySkipped []string
+	staleReadonly   []string
+	RunDir          string
+	BriefFile       string
+	ResultFile      string
 }
 
 // Prepare fetches the repository, creates the worktree of the task on its
-// branch when it is missing and writes the brief into the run directory.
+// branch when it is missing, writes the brief into the run directory and
+// checks out the read-only repositories. A read-only repository that cannot be
+// prepared is skipped and does not fail the run.
 func (w *Workspace) Prepare(ctx context.Context, in PrepareInput) (Prepared, error) {
 	repo, err := wire.ParseRepository(in.RepositoryURL)
 	if err != nil {
 		return Prepared{}, err
 	}
+	readonly := uniqueReadonly(repo, in.Readonly)
+	prep, err := w.prepareOwn(ctx, in, repo, readonly)
+	if err != nil {
+		return Prepared{}, err
+	}
+	// The lock of the own repository is free now: no more than one lock is
+	// held at a time, so tasks of different repositories cannot wait for each other.
+	dir, err := SafeJoin(w.root, "tasks", in.TaskID.String(), "readonly")
+	if err != nil {
+		return Prepared{}, err
+	}
+	taskDir := filepath.Dir(dir)
+	for _, key := range prep.staleReadonly {
+		w.cleanupReadonly(ctx, taskDir, key)
+	}
+	for _, r := range readonly {
+		if err := w.prepareReadonly(ctx, dir, r.repo, r.in); err != nil {
+			prep.ReadonlySkipped = append(prep.ReadonlySkipped, r.repo.Slug()+": "+err.Error())
+			continue
+		}
+		prep.ReadonlyDir = dir
+	}
+	return prep, nil
+}
+
+type readonlyRepo struct {
+	repo wire.Repository
+	in   wire.ReadonlyRepository
+}
+
+// uniqueReadonly drops the entries that name the own repository, repeat a
+// repository or cannot be parsed.
+func uniqueReadonly(own wire.Repository, in []wire.ReadonlyRepository) []readonlyRepo {
+	seen := map[string]bool{own.Key(): true}
+	var out []readonlyRepo
+	for _, r := range in {
+		repo, err := wire.ParseRepository(r.RepositoryURL)
+		if err != nil || !wire.ValidBranch(r.DefaultBranch) || seen[repo.Key()] {
+			continue
+		}
+		seen[repo.Key()] = true
+		out = append(out, readonlyRepo{repo: repo, in: r})
+	}
+	return out
+}
+
+// prepareOwn prepares the repository of the task under its lock.
+func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.Repository, readonly []readonlyRepo) (Prepared, error) {
 	if !wire.ValidBranch(in.DefaultBranch) {
 		return Prepared{}, errors.New("default branch is not valid")
 	}
@@ -183,7 +247,24 @@ func (w *Workspace) Prepare(ctx context.Context, in PrepareInput) (Prepared, err
 	if err := os.MkdirAll(taskDir, 0o700); err != nil {
 		return Prepared{}, fmt.Errorf("create task directory: %w", err)
 	}
-	if err := writeJSON(filepath.Join(taskDir, "meta.json"), meta{Repository: repo.Key(), TaskNumber: in.TaskNumber}); err != nil {
+	// The keys of the read-only repositories are recorded before their
+	// checkouts exist, so Cleanup finds them after a crash.
+	m := meta{Repository: repo.Key(), TaskNumber: in.TaskNumber}
+	for _, r := range readonly {
+		m.Readonly = append(m.Readonly, r.repo.Key())
+	}
+	// A checkout of an earlier run that this run does not want stays recorded
+	// until it is removed after the lock is released.
+	var stale []string
+	if old, ok := w.readMeta(taskDir); ok {
+		for _, key := range old.Readonly {
+			if !slices.Contains(m.Readonly, key) {
+				stale = append(stale, key)
+			}
+		}
+	}
+	m.Readonly = append(m.Readonly, stale...)
+	if err := writeJSON(filepath.Join(taskDir, "meta.json"), m); err != nil {
 		return Prepared{}, err
 	}
 	if _, err := os.Stat(filepath.Join(worktree, ".git")); err != nil {
@@ -198,7 +279,41 @@ func (w *Workspace) Prepare(ctx context.Context, in PrepareInput) (Prepared, err
 	if err := os.WriteFile(brief, []byte(in.Brief), 0o600); err != nil {
 		return Prepared{}, fmt.Errorf("write brief: %w", err)
 	}
-	return Prepared{Worktree: worktree, RunDir: runDir, BriefFile: brief, ResultFile: filepath.Join(runDir, ResultFile)}, nil
+	return Prepared{Worktree: worktree, RunDir: runDir, BriefFile: brief, ResultFile: filepath.Join(runDir, ResultFile), staleReadonly: stale}, nil
+}
+
+// prepareReadonly makes a fresh detached checkout of the default branch of a
+// repository under dir, while it holds the lock of that repository.
+func (w *Workspace) prepareReadonly(ctx context.Context, dir string, repo wire.Repository, in wire.ReadonlyRepository) error {
+	repoDir, err := w.repoDir(repo)
+	if err != nil {
+		return err
+	}
+	target, err := SafeJoin(dir, repo.Key())
+	if err != nil {
+		return err
+	}
+	defer w.lock(repo.Key())()
+
+	if err := w.ensureClone(ctx, repoDir, in.RepositoryURL); err != nil {
+		return err
+	}
+	base := "refs/remotes/origin/" + in.DefaultBranch
+	if !refExists(ctx, repoDir, base) {
+		return fmt.Errorf("default branch %q does not exist in the repository", in.DefaultBranch)
+	}
+	w.removeCheckout(ctx, repoDir, target)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create read-only directory: %w", err)
+	}
+	return git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--detach", "--quiet", "--", target, base)
+}
+
+// removeCheckout removes a checkout of a bare clone, also one git lost track of.
+func (w *Workspace) removeCheckout(ctx context.Context, repoDir, target string) {
+	_ = git(ctx, gitQuickTimeout, repoDir, "worktree", "remove", "--force", "--", target)
+	_ = os.RemoveAll(target)
+	_ = git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
 }
 
 func (w *Workspace) ensureClone(ctx context.Context, repoDir, url string) error {
@@ -275,6 +390,11 @@ func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, taskNumber in
 	if data, err := os.ReadFile(filepath.Join(taskDir, "meta.json")); err == nil { //nolint:gosec // the path comes from SafeJoin
 		_ = json.Unmarshal(data, &m)
 	}
+	// One lock at a time: the read-only checkouts first, each under the lock
+	// of its repository, then the own repository.
+	for _, key := range m.Readonly {
+		w.cleanupReadonly(ctx, taskDir, key)
+	}
 	if m.Repository != "" {
 		defer w.lock(m.Repository)()
 	}
@@ -295,6 +415,35 @@ func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, taskNumber in
 		return fmt.Errorf("remove task directory: %w", err)
 	}
 	return nil
+}
+
+// readMeta reads the meta file of a task.
+func (w *Workspace) readMeta(taskDir string) (meta, bool) {
+	var m meta
+	data, err := os.ReadFile(filepath.Join(taskDir, "meta.json")) //nolint:gosec // the path comes from SafeJoin
+	if err != nil || json.Unmarshal(data, &m) != nil {
+		return meta{}, false
+	}
+	return m, true
+}
+
+func (w *Workspace) cleanupReadonly(ctx context.Context, taskDir, key string) {
+	if strings.ContainsAny(key, `/\`) {
+		return
+	}
+	repoDir, err := SafeJoin(w.root, "repos", key)
+	if err != nil {
+		return
+	}
+	target, err := SafeJoin(filepath.Join(taskDir, "readonly"), key)
+	if err != nil {
+		return
+	}
+	defer w.lock(key)()
+	if _, err := os.Stat(repoDir); err != nil {
+		return
+	}
+	w.removeCheckout(ctx, repoDir, target)
 }
 
 // TaskRepository returns the repository key recorded for a task, when the
@@ -467,7 +616,7 @@ func git(ctx context.Context, timeout time.Duration, dir string, args ...string)
 // gitFlags are the options this package passes to git.
 var gitFlags = map[string]bool{
 	"--bare": true, "--quiet": true, "--prune": true, "--verify": true,
-	"--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
+	"--detach": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 }
 
 // safeGitArg refuses a value that git would read as an option, unless it is one

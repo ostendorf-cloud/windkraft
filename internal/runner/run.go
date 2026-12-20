@@ -522,6 +522,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	prep, err := r.o.Workspace.Prepare(prepCtx, workspace.PrepareInput{
 		TaskID: f.TaskID, RunID: f.RunID, TaskNumber: f.TaskNumber,
 		RepositoryURL: f.RepositoryURL, DefaultBranch: f.DefaultBranch, Brief: f.Brief,
+		Readonly: r.allowedReadonly(run, f),
 	})
 	cancelPrep()
 	if run.stopRequested() {
@@ -538,7 +539,14 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		return
 	}
 
-	spec := agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString()}
+	for _, skipped := range prep.ReadonlySkipped {
+		run.log.Warn("read-only repository skipped", "repository", skipped)
+	}
+	var addDirs []string
+	if prep.ReadonlyDir != "" {
+		addDirs = []string{prep.ReadonlyDir}
+	}
+	spec := agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString(), AddDirs: addDirs}
 	if stored, ok := r.o.Workspace.StoredAgentSession(f.TaskID, f.SessionID); ok && f.Resume {
 		spec.SessionID, spec.Resume = stored, true
 	}
@@ -546,7 +554,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	out, ps, err := r.runAgent(ctx, run, f, adapter, prep, spec)
 	if err == nil && spec.Resume && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
 		run.log.Warn("the resumed agent session ended at once without a result, starting a fresh session")
-		spec = agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString()}
+		spec = agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString(), AddDirs: addDirs}
 		out, ps, err = r.runAgent(ctx, run, f, adapter, prep, spec)
 	}
 	if err != nil {
@@ -560,6 +568,24 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		}
 	}
 	r.report(ctx, run, f, ps, out, prep)
+}
+
+// allowedReadonly keeps the read-only repositories of a start frame that the
+// policy of the runner allows and logs the others.
+func (r *Runner) allowedReadonly(run *run, f *wire.Start) []wire.ReadonlyRepository {
+	var out []wire.ReadonlyRepository
+	for _, ro := range f.ReadonlyRepositories {
+		repo, err := wire.ParseRepository(ro.RepositoryURL)
+		if err != nil {
+			continue // Validate refused it before.
+		}
+		if !r.o.Policy.RepositoryAllowed(repo) {
+			run.log.Info("read-only repository skipped: not on the list of repositories of this runner", "repository", repo.Slug())
+			continue
+		}
+		out = append(out, ro)
+	}
+	return out
 }
 
 // resumeFailed tells that a resumed start ended within the probe time with
@@ -865,7 +891,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken string, telemetry ...string) []string {
 	kept := make([]string, 0, len(base))
 	for _, kv := range base {
-		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, "TERM=") ||
+		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, agent.EnvReadonlyDir+"=") || strings.HasPrefix(kv, "TERM=") ||
 			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") || strings.HasPrefix(kv, agent.EnvTokenFile+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") {
 			continue
 		}
@@ -881,6 +907,9 @@ func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken strin
 	}
 	if readToken != "" {
 		extra = append(extra, agent.EnvServerURL+"="+serverURL, agent.EnvServer+"="+serverURL, agent.EnvToken+"="+readToken)
+	}
+	if prep.ReadonlyDir != "" {
+		extra = append(extra, agent.EnvReadonlyDir+"="+prep.ReadonlyDir)
 	}
 	return config.ChildEnv(kept, append(extra, telemetry...)...)
 }

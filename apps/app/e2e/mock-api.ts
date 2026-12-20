@@ -47,7 +47,12 @@ const workflow = {
       name: 'Plan',
       type: 'agent',
       skip_for_user_tasks: false,
-      agent: { agent_profile: 'claude-sonnet', prompt: 'Plan it.', timeout_seconds: 3600 },
+      agent: {
+        agent_profile: 'claude-sonnet',
+        prompt: 'Plan it.',
+        timeout_seconds: 3600,
+        read_other_repositories: false,
+      },
       outcomes: [{ key: 'done', to: 'next' }],
     },
     {
@@ -66,7 +71,12 @@ const workflow = {
       name: 'Implement',
       type: 'agent',
       skip_for_user_tasks: false,
-      agent: { agent_profile: 'claude-sonnet', prompt: 'Build it.', timeout_seconds: 3600 },
+      agent: {
+        agent_profile: 'claude-sonnet',
+        prompt: 'Build it.',
+        timeout_seconds: 3600,
+        read_other_repositories: false,
+      },
       outcomes: [{ key: 'done', to: 'next' }],
     },
   ],

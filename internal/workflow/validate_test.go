@@ -145,6 +145,9 @@ func TestNormalizeWritesTheDefaults(t *testing.T) {
 	if *out[0].Agent.TimeoutSeconds != 3600 || *out[1].Check.TimeoutSeconds != 7200 || *out[2].Human.SkipWithoutQuestions || *out[0].SkipForUserTasks {
 		t.Errorf("defaults missing: %+v %+v %+v", out[0], out[1], out[2])
 	}
+	if out[0].Agent.ReadOtherRepositories == nil || *out[0].Agent.ReadOtherRepositories {
+		t.Error("read_other_repositories must default to false")
+	}
 	if in[0].Agent.TimeoutSeconds != nil {
 		t.Error("Normalize changed its input")
 	}
@@ -180,6 +183,15 @@ func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 	}
 	if !*byKey["triage"].SkipForUserTasks || !*byKey["triage_approval"].SkipForUserTasks {
 		t.Error("the triage steps must skip for tasks of a person")
+	}
+	for key, step := range byKey {
+		if step.Type != gen.StepTypeAgent {
+			continue
+		}
+		want := key != "open_pr"
+		if got := step.Agent.ReadOtherRepositories != nil && *step.Agent.ReadOtherRepositories; got != want {
+			t.Errorf("step %s reads other repositories = %v, want %v", key, got, want)
+		}
 	}
 	if *byKey["review"].MaxVisits != 5 || *byKey["security"].MaxVisits != 3 {
 		t.Error("max visits of review and security")

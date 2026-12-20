@@ -592,7 +592,9 @@
       "profile": "Agent profile",
       "prompt": "Prompt",
       "promptHint": "Tell the agent what to do in this step. It also gets the task, its comments and the way to report its result.",
-      "timeout": "Timeout in seconds"
+      "timeout": "Timeout in seconds",
+      "readOtherRepositories": "Read other repositories",
+      "readOtherRepositoriesHint": "The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them. Use it for steps that must know about the other repositories."
     },
     "human": {
       "kind": "Kind",
