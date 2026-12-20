@@ -7,6 +7,7 @@ package runner_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -136,7 +137,11 @@ func TestLoadedPluginIsLoggedAndNamedInTheBrief(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	list := `[{"id":"` + skillsID + `","version":"abc","enabled":true,"installPath":"` + skills + `"},
+	path, err := json.Marshal(skills)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := `[{"id":"` + skillsID + `","version":"abc","enabled":true,"installPath":` + string(path) + `},
 	 {"id":"unrelated@market","version":"1","enabled":true}]`
 	g, logs, _ := pluginRig(t, list, true)
 	enablePlugin(t, g.remote)

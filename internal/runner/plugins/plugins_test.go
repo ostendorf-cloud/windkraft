@@ -4,6 +4,7 @@ package plugins_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -64,10 +65,15 @@ func TestLoaded(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(install, "skills", "README.md"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// json.Marshal escapes the backslashes of a Windows path.
+	path, err := json.Marshal(install)
+	if err != nil {
+		t.Fatal(err)
+	}
 	list := `[
 	 {"id":"cc-plugin-easel@builtin","version":"unknown","enabled":true},
-	 {"id":"off@m","version":"1","enabled":false,"installPath":"` + install + `"},
-	 {"id":"on@m","version":"abc","enabled":true,"installPath":"` + install + `"}]`
+	 {"id":"off@m","version":"1","enabled":false,"installPath":` + string(path) + `},
+	 {"id":"on@m","version":"abc","enabled":true,"installPath":` + string(path) + `}]`
 	got, err := plugins.Loaded(context.Background(), fake(checks.Output{Stdout: list}, nil), "claude")
 	want := []plugins.Plugin{{ID: "on@m", Version: "abc", Skills: []string{"api", "go"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
