@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/app"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
@@ -172,8 +174,14 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 	if err := json.Unmarshal(data, &workflows); status != http.StatusOK || err != nil || len(workflows.Items) == 0 {
 		t.Fatalf("workflows = %d %s %v", status, data, err)
 	}
+	var defaultID uuid.UUID
+	for _, w := range workflows.Items {
+		if w.Name == workflow.DefaultWorkflowName {
+			defaultID = w.Id
+		}
+	}
 	if status, data := send(http.MethodPost, "/projects", map[string]any{
-		"name": "shop", "repository_url": "https://github.com/example/shop", "workflow_id": workflows.Items[0].Id,
+		"name": "shop", "repository_url": "https://github.com/example/shop", "workflow_id": defaultID,
 	}); status != http.StatusCreated {
 		t.Fatalf("create the project = %d: %s", status, data)
 	}

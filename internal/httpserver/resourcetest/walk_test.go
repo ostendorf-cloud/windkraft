@@ -28,7 +28,16 @@ func newWalker(t *testing.T, createdByAgent bool) *walker {
 		t.Fatalf("EnsureDefaults: %v", err)
 	}
 	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
-	project := e.project("shop", list.Items[0].Id)
+	var defaultID uuid.UUID
+	for _, w := range list.Items {
+		if w.Name == workflow.DefaultWorkflowName {
+			defaultID = w.Id
+		}
+	}
+	if defaultID == uuid.Nil {
+		t.Fatal("no default workflow")
+	}
+	project := e.project("shop", defaultID)
 	e.runnerOf("r1", "personal", 2, true)
 	task := e.newTask(project.Id, "Add cursor pagination")
 	if createdByAgent {
