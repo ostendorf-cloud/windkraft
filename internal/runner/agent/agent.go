@@ -28,6 +28,11 @@ const (
 	EnvTokenFile = "WINDKRAFT_TOKEN_FILE"
 )
 
+// EnvTelemetryPrefixes name the variables of the agent that carry telemetry
+// settings. The runner removes them from the environment it hands on when it
+// collects usage, so the settings of the host never mix with its own.
+var EnvTelemetryPrefixes = []string{"OTEL_", "CLAUDE_CODE_ENABLE_TELEMETRY"}
+
 // Spec describes one start of an agent.
 type Spec struct {
 	// Model is the model name of the profile.
@@ -64,6 +69,10 @@ type Adapter interface {
 	Command(spec Spec) (Command, error)
 	// DetectUsageLimit reads the tail of the terminal output.
 	DetectUsageLimit(tail []byte, now time.Time) UsageLimit
+	// TelemetryEnv returns the environment that makes the agent export the
+	// usage of its requests as OTLP logs to the endpoint. It returns nil for an
+	// agent that has no such export.
+	TelemetryEnv(endpoint string) []string
 	// Startup reads the output since the last answer and tells whether the session works, shows a known dialog or waits at an unknown prompt.
 	Startup(screen []byte) Startup
 }

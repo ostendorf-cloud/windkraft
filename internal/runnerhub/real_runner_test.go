@@ -153,3 +153,7 @@ func recvWithin[T any](t *testing.T, ch <-chan T, d time.Duration, what string) 
 		panic("unreachable")
 	}
 }
+
+func (fakeAdapter) TelemetryEnv(endpoint string) []string {
+	return agent.Claude{}.TelemetryEnv(endpoint)
+}

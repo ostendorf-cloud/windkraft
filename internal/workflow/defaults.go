@@ -106,7 +106,7 @@ func DefaultSteps() ([]gen.Step, error) {
 		agent("implement", "Implement", "claude-sonnet", work("implement", "conventions"), to("implemented", "next")),
 		review,
 		security,
-		agent("open_pr", "Open PR", "claude-sonnet", work("open_pr"), to("opened", "next")),
+		agent("open_pr", "Open PR", "claude-sonnet", work("open_pr"), to("opened", "next"), to("needs_work", "implement")),
 		{
 			Key: "ci", Name: "CI", Type: gen.StepTypeCheck, Check: &gen.CheckStep{Action: gen.WaitForCi},
 			Outcomes: []gen.Outcome{to("ok", "next"), to("failed", "implement")},

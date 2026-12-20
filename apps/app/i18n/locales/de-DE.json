@@ -751,7 +751,15 @@
     "exitCode": "Exit-Code {code}",
     "started": "Gestartet {time}",
     "ended": "Beendet {time}",
-    "showTerminal": "Terminal zeigen"
+    "showTerminal": "Terminal zeigen",
+    "usage": {
+      "summary": "ca. {cost} · {input} Tokens ein · {output} aus · {cache} Cache",
+      "incomplete": "Kosten unvollständig",
+      "details": "Eingabe-Tokens: {input}. Ausgabe-Tokens: {output}. Aus dem Cache gelesen: {cacheRead}. In den Cache geschrieben: {cacheCreation}. Requests: {requests}. Modelle: {models}.",
+      "noModels": "keine",
+      "estimate": "Die Kosten sind eine Schätzung des Agents zum Listenpreis, keine Abrechnung. Bei einem Konto mit Abo fällt kein solcher Betrag an. Ein beendeter Agent hat seine letzten Requests unter Umständen nicht mehr gemeldet.",
+      "incompleteDetail": "Nur {costed} von {requests} Requests melden Kosten, die Summe ist daher zu niedrig."
+    }
   },
   "terminal": {
     "title": "Terminal von Versuch {attempt}",

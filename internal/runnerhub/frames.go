@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
 // Limits of the values in the frames of a runner. A value beyond its limit is
@@ -175,6 +176,7 @@ func normalizeFinished(f *wire.Finished) bool {
 		e := clean(*f.Error, maxErrorLength)
 		f.Error = &e
 	}
+	clampUsage(f.Usage)
 	if f.Result != nil {
 		switch {
 		case len(*f.Result) > wire.MaxResultSize:
@@ -186,6 +188,21 @@ func normalizeFinished(f *wire.Finished) bool {
 		}
 	}
 	return true
+}
+
+// clampUsage cuts the lists of a usage report to their limits. The numbers are
+// checked when the report is stored: a report that is not valid is dropped
+// there, as a whole, and the run is reported without it.
+func clampUsage(u *wire.Usage) {
+	if u == nil {
+		return
+	}
+	if len(u.Models) > usage.MaxModels {
+		u.Models = u.Models[:usage.MaxModels]
+	}
+	if len(u.Events) > usage.MaxEvents {
+		u.Events = u.Events[:usage.MaxEvents]
+	}
 }
 
 // normalizeCheckFinished makes a check_finished frame fit what the engine

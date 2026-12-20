@@ -14,26 +14,36 @@ import (
 
 const getRun = `-- name: GetRun :one
 SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, cols, rows,
-       recording_size, started_at, ended_at, created_at
+       recording_size, started_at, ended_at, created_at,
+       usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
+       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models
 FROM runs
 WHERE id = $1
 `
 
 type GetRunRow struct {
-	ID            uuid.UUID
-	SessionID     uuid.UUID
-	Attempt       int32
-	State         string
-	Outcome       *string
-	Failure       *string
-	FailureDetail *string
-	ExitCode      *int32
-	Cols          int32
-	Rows          int32
-	RecordingSize int64
-	StartedAt     *time.Time
-	EndedAt       *time.Time
-	CreatedAt     time.Time
+	ID                       uuid.UUID
+	SessionID                uuid.UUID
+	Attempt                  int32
+	State                    string
+	Outcome                  *string
+	Failure                  *string
+	FailureDetail            *string
+	ExitCode                 *int32
+	Cols                     int32
+	Rows                     int32
+	RecordingSize            int64
+	StartedAt                *time.Time
+	EndedAt                  *time.Time
+	CreatedAt                time.Time
+	UsageRequests            *int64
+	UsageCostedRequests      *int64
+	UsageInputTokens         *int64
+	UsageOutputTokens        *int64
+	UsageCacheReadTokens     *int64
+	UsageCacheCreationTokens *int64
+	UsageCostMicros          *int64
+	UsageModels              []string
 }
 
 func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
@@ -54,6 +64,14 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
 		&i.StartedAt,
 		&i.EndedAt,
 		&i.CreatedAt,
+		&i.UsageRequests,
+		&i.UsageCostedRequests,
+		&i.UsageInputTokens,
+		&i.UsageOutputTokens,
+		&i.UsageCacheReadTokens,
+		&i.UsageCacheCreationTokens,
+		&i.UsageCostMicros,
+		&i.UsageModels,
 	)
 	return i, err
 }
@@ -105,27 +123,37 @@ func (q *Queries) GetSessionWithTask(ctx context.Context, id uuid.UUID) (GetSess
 
 const listRunsOfSessions = `-- name: ListRunsOfSessions :many
 SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, cols, rows,
-       recording_size, started_at, ended_at, created_at
+       recording_size, started_at, ended_at, created_at,
+       usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
+       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models
 FROM runs
 WHERE session_id = ANY($1::uuid[])
 ORDER BY session_id, attempt
 `
 
 type ListRunsOfSessionsRow struct {
-	ID            uuid.UUID
-	SessionID     uuid.UUID
-	Attempt       int32
-	State         string
-	Outcome       *string
-	Failure       *string
-	FailureDetail *string
-	ExitCode      *int32
-	Cols          int32
-	Rows          int32
-	RecordingSize int64
-	StartedAt     *time.Time
-	EndedAt       *time.Time
-	CreatedAt     time.Time
+	ID                       uuid.UUID
+	SessionID                uuid.UUID
+	Attempt                  int32
+	State                    string
+	Outcome                  *string
+	Failure                  *string
+	FailureDetail            *string
+	ExitCode                 *int32
+	Cols                     int32
+	Rows                     int32
+	RecordingSize            int64
+	StartedAt                *time.Time
+	EndedAt                  *time.Time
+	CreatedAt                time.Time
+	UsageRequests            *int64
+	UsageCostedRequests      *int64
+	UsageInputTokens         *int64
+	UsageOutputTokens        *int64
+	UsageCacheReadTokens     *int64
+	UsageCacheCreationTokens *int64
+	UsageCostMicros          *int64
+	UsageModels              []string
 }
 
 // Runs of sessions, oldest first.
@@ -153,6 +181,14 @@ func (q *Queries) ListRunsOfSessions(ctx context.Context, sessionIds []uuid.UUID
 			&i.StartedAt,
 			&i.EndedAt,
 			&i.CreatedAt,
+			&i.UsageRequests,
+			&i.UsageCostedRequests,
+			&i.UsageInputTokens,
+			&i.UsageOutputTokens,
+			&i.UsageCacheReadTokens,
+			&i.UsageCacheCreationTokens,
+			&i.UsageCostMicros,
+			&i.UsageModels,
 		); err != nil {
 			return nil, err
 		}

@@ -23,6 +23,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
 // runStateRefresh is how long the state of a run stays in the memory of a
@@ -643,6 +644,23 @@ func (c *conn) ack(runID uuid.UUID) {
 	_ = c.sendJSON(wire.FinishedAck{Type: wire.TypeFinishedAck, RunID: runID})
 }
 
+// recordUsage stores the usage a runner reports for a run. The usage is not
+// critical for the run: a failure is logged and the frame is acknowledged all
+// the same.
+func (c *conn) recordUsage(ctx context.Context, f *wire.Finished) {
+	if f.Usage == nil {
+		return
+	}
+	h := c.h
+	err := h.usage.RecordRun(ctx, f.RunID, *f.Usage)
+	switch {
+	case errors.Is(err, usagestore.ErrInvalid):
+		h.log.WarnContext(ctx, "dropped the usage of a run: the report is not valid", "run_id", f.RunID, "runner_id", c.runnerID)
+	case err != nil:
+		h.log.ErrorContext(ctx, "could not store the usage of a run", "run_id", f.RunID, "error", err)
+	}
+}
+
 func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 	h := c.h
 	if !normalizeFinished(f) {
@@ -683,6 +701,8 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 		return false
 	}
 	c.flush(ctx, f.RunID, received, h.clock.Now())
+
+	c.recordUsage(ctx, f)
 
 	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{
 		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped,

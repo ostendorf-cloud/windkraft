@@ -24,13 +24,17 @@ WHERE s.id = @id;
 -- Runs of sessions, oldest first.
 -- name: ListRunsOfSessions :many
 SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, cols, rows,
-       recording_size, started_at, ended_at, created_at
+       recording_size, started_at, ended_at, created_at,
+       usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
+       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models
 FROM runs
 WHERE session_id = ANY(@session_ids::uuid[])
 ORDER BY session_id, attempt;
 
 -- name: GetRun :one
 SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, cols, rows,
-       recording_size, started_at, ended_at, created_at
+       recording_size, started_at, ended_at, created_at,
+       usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
+       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models
 FROM runs
 WHERE id = @id;

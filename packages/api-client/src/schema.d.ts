@@ -1761,6 +1761,67 @@ export interface components {
             ended_at?: string | null;
             /** Format: date-time */
             created_at: string;
+            /** @description What the agent used in this run. `null` when the runner reported nothing, for example an agent type that exports no usage or a runner that does not collect it. */
+            usage?: components["schemas"]["RunUsage"] | null;
+        };
+        /**
+         * @description The tokens and the estimated cost of the requests the agent made in one run. The numbers are
+         *     collected on the host of the runner, from the telemetry of the agent, and cover a failed, stopped
+         *     or timed out run as well.
+         */
+        RunUsage: {
+            /**
+             * Format: int64
+             * @description The number of requests to the model API that the runner counted.
+             * @example 12
+             */
+            requests: number;
+            /**
+             * Format: int64
+             * @description The number of those requests that carry a cost. The cost is incomplete when this is less than `requests`.
+             * @example 12
+             */
+            costed_requests: number;
+            /**
+             * Format: int64
+             * @description The input tokens, without the tokens read from and written to the cache.
+             * @example 12345
+             */
+            input_tokens: number;
+            /**
+             * Format: int64
+             * @example 3210
+             */
+            output_tokens: number;
+            /**
+             * Format: int64
+             * @example 98765
+             */
+            cache_read_tokens: number;
+            /**
+             * Format: int64
+             * @example 4321
+             */
+            cache_creation_tokens: number;
+            /**
+             * Format: double
+             * @description The estimated cost in US dollars: the sum of the costs of the requests that report one.
+             * @example 0.42
+             */
+            cost_usd: number;
+            /**
+             * @description The models that answered, sorted.
+             * @example [
+             *       "claude-sonnet-5-5"
+             *     ]
+             */
+            models: string[];
+            /**
+             * @description Always `true`. The cost is an estimate of the agent at list price, not an invoice. An account
+             *     with a subscription pays no such amount. An agent that was ended may not have reported its last
+             *     requests.
+             */
+            approximate: boolean;
         };
         /** @description One agent session per task and step. Sessions end when the task is done, canceled or rebound. */
         Session: {

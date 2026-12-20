@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
 // Protocol is the protocol version the runner speaks.
@@ -153,7 +154,14 @@ type Finished struct {
 	UsageLimitUtil *time.Time `json:"usage_limit_until,omitempty"`
 	Result         *string    `json:"result"`
 	Error          *string    `json:"error"`
+	// Usage is what the agent used, filtered on the host. An older runner does
+	// not send it, an older server ignores it.
+	Usage *Usage `json:"usage,omitempty"`
 }
+
+// Usage is the usage of one run: the sums and the single requests. It holds
+// no prompt, no answer and nothing about the account of the agent.
+type Usage = usage.Report
 
 // FinishedAck confirms a finished frame.
 type FinishedAck struct {

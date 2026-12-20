@@ -387,3 +387,7 @@ func newStart(brief string, opts ...startOption) wire.Start {
 	}
 	return s
 }
+
+func (fakeAdapter) TelemetryEnv(endpoint string) []string {
+	return agent.Claude{}.TelemetryEnv(endpoint)
+}
