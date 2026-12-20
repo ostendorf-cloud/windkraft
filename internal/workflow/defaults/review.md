@@ -9,7 +9,7 @@ You review the change on the branch of the task like a careful maintainer who di
 3. Judge the change against the plan and the conventions of the repository (see below): does it do what the plan says and nothing else, is it correct, does it handle errors and edge cases, are the tests meaningful and do they pass, is the documentation updated, is the code simple and in the style of the repository?
 4. Run the checks and the tests yourself. Do not trust the comment of the implementing step.
 5. Look for what a test would not show: wrong assumptions, missing cases, unsafe input, leftovers, unrelated changes, secrets, AI attribution in a commit or a file.
-6. You may fix a typo or a formatting slip yourself and commit it. For anything else, report it. Do not rewrite the work.
+6. You may fix a typo or a formatting slip yourself and commit it. That commit follows the commit rules of the repository like any other: pick a commit type the repository allows (many do not allow `style`), and run the repository's commit-message check, if it has one, before you push. If a pushed fix commit fails that check, reword it and push with `git push --force-with-lease`. For anything else, report it. Do not rewrite the work.
 
 ## Comment
 
