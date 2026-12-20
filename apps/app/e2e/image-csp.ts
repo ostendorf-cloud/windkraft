@@ -244,6 +244,20 @@ try {
   const robots = await page.request.get(at('/robots.txt'))
   if ((await robots.text()).includes('Disallow: /'))
     problems.push('robots.txt disallows the app, which hides noindex')
+  // The favicon link carries the base path of the layout and the file is served as SVG.
+  const iconHref = await page.locator('link[rel="icon"]').first().getAttribute('href')
+  if (!iconHref) {
+    problems.push('the page has no icon link')
+  } else {
+    const iconUrl = new URL(iconHref, page.url())
+    if (!iconUrl.href.startsWith(at('/')))
+      problems.push(`the icon link ${iconHref} is not below the base of the app`)
+    const icon = await page.request.get(iconUrl.href)
+    if (icon.status() !== 200 || !(icon.headers()['content-type'] ?? '').includes('image/svg+xml'))
+      problems.push(
+        `the icon answered ${icon.status()} ${icon.headers()['content-type']}, not 200 image/svg+xml`,
+      )
+  }
   const header = response?.headers()['content-security-policy'] ?? ''
   if (!header.includes("script-src 'self' 'sha256-")) problems.push('the policy has no script hashes')
 
