@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -42,12 +43,30 @@ func (a allowAll) Authenticate(context.Context, string) (auth.User, uuid.UUID, e
 
 func (allowAll) SessionCookieName() string { return "__Host-session" }
 
+// syncBuffer is a log buffer that a test reads while the push worker still writes.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 // env is a server on its own migrated database.
 type env struct {
 	t    *testing.T
 	h    http.Handler
 	pool *pgxpool.Pool
-	logs *bytes.Buffer
+	logs *syncBuffer
 	svc  *engine.Service
 	bus  events.Bus
 	user auth.User
@@ -76,7 +95,7 @@ func newEnvFull(t *testing.T, hub engine.Hub, clock func() time.Time, pushOption
 		t.Fatalf("insert user: %v", err)
 	}
 	bus := events.NewMemory()
-	logs := &bytes.Buffer{}
+	logs := &syncBuffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	po := push.Options{}
 	if pushOptions != nil {

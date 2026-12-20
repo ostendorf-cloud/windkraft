@@ -214,7 +214,7 @@ function fresh(): State {
       system(10, 'The agent profile "claude-opus" does not exist.', 'needs_attention.step_missing'),
     ],
   }
-  return { tasks, comments, seen: new Set<string>(), nextNumber: 9, nextId: 5000 }
+  return { tasks, comments, seen: new Set<string>(), nextNumber: 7, nextId: 5000 }
 }
 
 let state = fresh()
