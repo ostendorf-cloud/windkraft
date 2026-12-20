@@ -84,7 +84,7 @@ func (q *Queries) DeletePushSubscriptionByID(ctx context.Context, id uuid.UUID) 
 const endRun = `-- name: EndRun :exec
 UPDATE runs
 SET state = $1, outcome = $2, failure = $3, failure_detail = $4,
-    exit_code = $5, ended_at = now(), updated_at = now()
+    exit_code = $5, read_token_hash = NULL, ended_at = now(), updated_at = now()
 WHERE id = $6 AND state IN ('starting', 'running')
 `
 
@@ -309,6 +309,17 @@ func (q *Queries) GetRunnerAccount(ctx context.Context, id uuid.UUID) (string, e
 	var account string
 	err := row.Scan(&account)
 	return account, err
+}
+
+const getRunnerReadAccess = `-- name: GetRunnerReadAccess :one
+SELECT read_access FROM runners WHERE id = $1
+`
+
+func (q *Queries) GetRunnerReadAccess(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getRunnerReadAccess, id)
+	var read_access bool
+	err := row.Scan(&read_access)
+	return read_access, err
 }
 
 const getSettingsRow = `-- name: GetSettingsRow :one

@@ -1045,7 +1045,7 @@ export interface components {
          * @example invalid_state
          * @enum {string}
          */
-        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "payload_too_large" | "rate_limited" | "internal";
+        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "forbidden" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "payload_too_large" | "rate_limited" | "internal";
         FieldError: {
             /** @example steps[2].outcomes[0].to */
             field: string;
@@ -1352,6 +1352,8 @@ export interface components {
              */
             account: string;
             enabled: boolean;
+            /** @description Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN. */
+            read_access: boolean;
             connected: boolean;
             /** Format: date-time */
             last_seen_at?: string | null;
@@ -1371,6 +1373,8 @@ export interface components {
             name: string;
             account: string;
             enabled: boolean;
+            /** @description Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN. */
+            read_access: boolean;
             capacity: components["schemas"]["RunnerCapacity"][];
         };
         RunnerWithToken: {

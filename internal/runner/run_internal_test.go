@@ -12,7 +12,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
 func newTestRun(t *testing.T, limit int64) *run {
@@ -96,5 +98,59 @@ func TestHeartbeatIntervalIsClamped(t *testing.T) {
 		if got := heartbeatInterval(in); got != want {
 			t.Errorf("heartbeatInterval(%d) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+func envValue(env []string, name string) (string, int) {
+	value, n := "", 0
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, name+"="); ok {
+			value, n = v, n+1
+		}
+	}
+	return value, n
+}
+
+func TestAgentEnvWithAReadToken(t *testing.T) {
+	t.Parallel()
+	prep := workspace.Prepared{BriefFile: "/run/brief.md", ResultFile: "/run/result.json"}
+	base := []string{
+		"PATH=/usr/bin", "TERM=dumb", "WINDKRAFT_RUNNER_TOKEN=secret",
+		agent.EnvServerURL + "=https://inherited.example.com", agent.EnvServer + "=https://inherited.example.com", agent.EnvToken + "=wkt_inherited", agent.EnvTokenFile + "=/home/me/personal-token",
+	}
+	env := agentEnv(base, prep, "https://api.example.com", "wkt_run")
+
+	for name, want := range map[string]string{
+		agent.EnvServerURL: "https://api.example.com", agent.EnvServer: "https://api.example.com", agent.EnvToken: "wkt_run",
+		agent.EnvBriefFile: "/run/brief.md", agent.EnvResultFile: "/run/result.json", "TERM": "xterm-256color",
+	} {
+		if got, n := envValue(env, name); got != want || n != 1 {
+			t.Errorf("%s = %q (set %d times), want %q once", name, got, n, want)
+		}
+	}
+	if got, n := envValue(env, agent.EnvTokenFile); n != 0 {
+		t.Errorf("%s = %q, want it dropped", agent.EnvTokenFile, got)
+	}
+	if _, n := envValue(env, "WINDKRAFT_RUNNER_TOKEN"); n != 0 {
+		t.Error("a setting of the runner reached the agent")
+	}
+	if got, _ := envValue(env, "PATH"); got != "/usr/bin" {
+		t.Errorf("PATH = %q", got)
+	}
+}
+
+func TestAgentEnvWithoutAReadTokenSetsNeitherVariable(t *testing.T) {
+	t.Parallel()
+	prep := workspace.Prepared{BriefFile: "/run/brief.md", ResultFile: "/run/result.json"}
+	base := []string{"PATH=/usr/bin", agent.EnvServerURL + "=https://inherited.example.com", agent.EnvServer + "=https://inherited.example.com", agent.EnvToken + "=wkt_inherited", agent.EnvTokenFile + "=/home/me/personal-token"}
+	env := agentEnv(base, prep, "https://api.example.com", "")
+
+	for _, name := range []string{agent.EnvServerURL, agent.EnvServer, agent.EnvToken, agent.EnvTokenFile} {
+		if got, n := envValue(env, name); n != 0 {
+			t.Errorf("%s = %q, want it unset", name, got)
+		}
+	}
+	if got, n := envValue(env, agent.EnvBriefFile); got != "/run/brief.md" || n != 1 {
+		t.Errorf("brief file = %q (%d)", got, n)
 	}
 }

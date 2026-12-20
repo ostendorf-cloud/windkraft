@@ -16,7 +16,7 @@ const dialog = ref<{ focusInvalid: () => void } | null>(null)
 function blank(): RunnerValues {
   return props.runner
     ? runnerValues(props.runner)
-    : { name: '', account: '', enabled: true, slots: emptySlots() }
+    : { name: '', account: '', enabled: true, readAccess: true, slots: emptySlots() }
 }
 
 const values = ref<RunnerValues>(blank())
@@ -89,6 +89,13 @@ async function submit() {
         mono
         required
       />
+      <UiField orientation="horizontal">
+        <UiCheckbox id="runner-read-access" v-model="values.readAccess" />
+        <UiFieldContent>
+          <UiFieldLabel for="runner-read-access">{{ t('runner.field.readAccess') }}</UiFieldLabel>
+          <UiFieldDescription>{{ t('runner.field.readAccessHint') }}</UiFieldDescription>
+        </UiFieldContent>
+      </UiField>
       <UiFieldSet>
         <UiFieldLegend variant="label">{{ t('runner.field.slots') }}</UiFieldLegend>
         <UiFieldDescription>{{ t('runner.field.slotsHint') }}</UiFieldDescription>

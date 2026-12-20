@@ -327,6 +327,10 @@ paths:
         - name: archived
           in: query
           schema: { type: boolean, default: false }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of projects.
@@ -359,6 +363,10 @@ paths:
       operationId: getProject
       summary: Get a project
       description: Returns one project.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The project.
@@ -400,6 +408,10 @@ paths:
         Returns one column per fixed state and per step of the workflow, in
         display order, each with its count and its first 50 tasks. The board is
         display only.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The board.
@@ -417,6 +429,10 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of workflows.
@@ -474,6 +490,10 @@ paths:
       operationId: getWorkflow
       summary: Get a workflow
       description: Returns one workflow with its steps in order.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The workflow.
@@ -511,6 +531,10 @@ paths:
       operationId: exportWorkflow
       summary: Export a workflow as YAML
       description: Returns the workflow as YAML in the shape of `WorkflowWrite`, ready for import into another instance.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The workflow as YAML.
@@ -528,6 +552,10 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of agent profiles.
@@ -560,6 +588,10 @@ paths:
       operationId: getAgentProfile
       summary: Get an agent profile
       description: Returns one agent profile.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The agent profile.
@@ -596,6 +628,10 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of runners.
@@ -628,6 +664,10 @@ paths:
       operationId: getRunner
       summary: Get a runner
       description: Returns one runner.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The runner.
@@ -695,6 +735,10 @@ paths:
         - name: priority
           in: query
           schema: { $ref: "#/components/schemas/Priority" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of tasks.
@@ -731,6 +775,10 @@ paths:
       operationId: getTask
       summary: Get a task
       description: Returns one task with its pending request for a person, when there is one.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The task.
@@ -894,6 +942,10 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of comments.
@@ -932,6 +984,10 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of inbox items.
@@ -959,6 +1015,10 @@ paths:
           in: query
           description: Only sessions with a run in state `starting` or `running`.
           schema: { type: boolean }
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: A page of sessions.
@@ -974,6 +1034,10 @@ paths:
       operationId: getSession
       summary: Get a session
       description: Returns one session with its runs, oldest first.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The session.
@@ -1079,6 +1143,10 @@ paths:
       operationId: getScheduler
       summary: State of the scheduler
       description: Returns whether the scheduler is paused, the slots per agent type and the pauses after a usage limit.
+      security:
+        - session: []
+        - token: []
+        - run: []
       responses:
         "200":
           description: The state.
@@ -1246,6 +1314,10 @@ components:
       type: http
       scheme: bearer
       description: The token of a runner. Valid on `/runner/connect` only.
+    run:
+      type: http
+      scheme: bearer
+      description: A read-only token of one agent run. Valid while the run lasts, on GET of the listed routes only.
 
   parameters:
     Limit:
@@ -1329,6 +1401,7 @@ components:
         - token_limit_reached
         - login_not_allowed
         - origin_not_allowed
+        - forbidden
         - not_found
         - validation_failed
         - conflict
@@ -1704,7 +1777,7 @@ components:
         slots: { type: integer, minimum: 0, maximum: 50, example: 2 }
     Runner:
       type: object
-      required: [id, name, account, enabled, connected, capacity, problems, created_at, updated_at]
+      required: [id, name, account, enabled, read_access, connected, capacity, problems, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: workstation }
@@ -1713,6 +1786,9 @@ components:
           description: A label for the agent login of the host. Runners with the same account share a usage limit.
           example: personal
         enabled: { type: boolean }
+        read_access:
+          type: boolean
+          description: Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN.
         connected: { type: boolean }
         last_seen_at: { type: string, format: date-time, nullable: true }
         version: { type: string, nullable: true, example: 0.1.0 }
@@ -1731,11 +1807,14 @@ components:
         updated_at: { type: string, format: date-time }
     RunnerWrite:
       type: object
-      required: [name, account, enabled, capacity]
+      required: [name, account, enabled, read_access, capacity]
       properties:
         name: { type: string, minLength: 1, maxLength: 60 }
         account: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$" }
         enabled: { type: boolean }
+        read_access:
+          type: boolean
+          description: Whether the runs of this runner get a read-only token for this API, in the variable WINDKRAFT_TOKEN.
         capacity:
           type: array
           maxItems: 10
