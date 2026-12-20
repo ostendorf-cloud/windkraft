@@ -98,6 +98,10 @@ func (unimplemented) CreateRunner(context.Context, gen.CreateRunnerRequestObject
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) GetRunnerMetrics(context.Context, gen.GetRunnerMetricsRequestObject) (gen.GetRunnerMetricsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetRunner(context.Context, gen.GetRunnerRequestObject) (gen.GetRunnerResponseObject, error) {
 	return nil, ErrNotImplemented
 }

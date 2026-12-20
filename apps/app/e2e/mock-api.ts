@@ -33,6 +33,8 @@ const project = {
   workflow_id: id(20),
   runner_ids: [],
   archived: false,
+  // A task of this project starts at the second level: the form has to preset it.
+  default_ask_level: 'owner_decisions',
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
 } satisfies Schemas['Project']
@@ -94,6 +96,15 @@ const runner = {
   last_seen_at: '2026-12-17T09:00:00Z',
   capacity: [],
   problems: [],
+  metrics: {
+    sampled_at: '2026-12-17T09:00:00Z',
+    cpu_percent: 12.4,
+    memory_used_bytes: 3.1 * 1024 ** 3,
+    memory_total_bytes: 16 * 1024 ** 3,
+    disk_used_bytes: 40 * 1024 ** 3,
+    disk_total_bytes: 200 * 1024 ** 3,
+    uptime_seconds: 3 * 86400 + 600,
+  },
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
 } satisfies Schemas['Runner']
@@ -115,6 +126,7 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     title,
     description: `The text of task ${n}.`,
     priority: 'normal',
+    ask_level: 'everything',
     state: 'active',
     step_key: null,
     step_status: null,
@@ -304,6 +316,7 @@ function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
   if (request.kind === 'answers') {
     for (const question of request.questions ?? []) {
       const given = input.answers?.find((a) => a.question_id === question.id)
+      if (given?.decide_yourself || (!given && input.decide_all_open)) continue
       const choice = question.kind === 'single' || question.kind === 'multiple'
       if (!(choice ? given?.selected?.length : given?.answer)) {
         missing.push({ field: `answers.${question.id}`, code: 'required' })
@@ -442,6 +455,7 @@ function route(
       id: id(state.nextId++),
       description: String(input.description ?? ''),
       priority: (input.priority as Schemas['Priority']) ?? 'normal',
+      ask_level: (input.ask_level as Schemas['AskLevel'] | undefined) ?? project.default_ask_level,
       state: input.state === 'backlog' ? 'backlog' : 'new',
       actions: input.state === 'backlog' ? ['activate', 'cancel'] : ['defer', 'cancel'],
     })

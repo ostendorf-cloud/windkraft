@@ -368,6 +368,46 @@ func TestResponseCommentOfChoiceQuestions(t *testing.T) {
 	}
 }
 
+func TestResponseCommentOfAnswersLeftToTheAgent(t *testing.T) {
+	t.Parallel()
+	single, multiple := gen.Single, gen.Multiple
+	list := func(l ...string) *[]string { return &l }
+	yes := true
+	questions := []gen.Question{
+		{Id: "q1", Title: "Paging", Body: "Which?", Kind: &single, RecommendedOptions: list("Cursor"), Recommended: sp("Stable under inserts.")},
+		{Id: "q2", Title: "Formats", Body: "Which?", Kind: &multiple, RecommendedOptions: list("A", "B")},
+		{Id: "q3", Title: "Limit", Body: "How many?", Recommended: sp("50")},
+		{Id: "q4", Title: "Plain", Body: "Which?", Kind: &single},
+		{Id: "q5", Title: "Free", Body: "What?"},
+	}
+	tests := []struct {
+		id   string
+		want string
+	}{
+		{"q1", "**Paging**\nWhich?\n\nAnswer: The person left this decision to you.\nRecommendation: Cursor (Stable under inserts.)"},
+		{"q2", "**Formats**\nWhich?\n\nAnswer: The person left this decision to you.\nRecommendation: A, B"},
+		{"q3", "**Limit**\nHow many?\n\nAnswer: The person left this decision to you.\nRecommendation: 50"},
+		{"q4", "**Plain**\nWhich?\n\nAnswer: The person left this decision to you."},
+		{"q5", "**Free**\nWhat?\n\nAnswer: The person left this decision to you."},
+		{"gone", "**gone**\n\nAnswer: The person left this decision to you."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.id, func(t *testing.T) {
+			t.Parallel()
+			tk := task("active", "answers", "waiting_for_person")
+			req := uuid.New()
+			tk.OpenRequestID = &req
+			tk.Questions, tk.QuestionCount = questions, len(questions)
+			c := cmd(engine.CmdRespond)
+			c.Response = &engine.Response{RequestID: req, Outcome: "answered", Answers: []gen.Answer{{QuestionId: tt.id, DecideYourself: &yes}}}
+			ch := decide(t, tk, flow(), c)
+			if len(ch.Effects.Comments) != 1 || ch.Effects.Comments[0].Body != tt.want {
+				t.Errorf("comments = %+v, want body %q", ch.Effects.Comments, tt.want)
+			}
+		})
+	}
+}
+
 func TestRespondRules(t *testing.T) {
 	t.Parallel()
 	tk := task("active", "plan_ok", "waiting_for_person")

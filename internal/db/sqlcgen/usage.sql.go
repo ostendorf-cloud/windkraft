@@ -10,7 +10,32 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const expireRunnerSamples = `-- name: ExpireRunnerSamples :execrows
+DELETE FROM runner_samples
+WHERE id IN (
+    SELECT s.id FROM runner_samples s
+    WHERE s.sampled_at < $1::timestamptz
+    ORDER BY s.sampled_at
+    LIMIT $2::int
+)
+`
+
+type ExpireRunnerSamplesParams struct {
+	Before   time.Time
+	PageSize int32
+}
+
+// Deletes a page of samples that were taken before a time.
+func (q *Queries) ExpireRunnerSamples(ctx context.Context, arg ExpireRunnerSamplesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, expireRunnerSamples, arg.Before, arg.PageSize)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
 
 const expireUsageEvents = `-- name: ExpireUsageEvents :execrows
 DELETE FROM usage_events
@@ -34,6 +59,43 @@ func (q *Queries) ExpireUsageEvents(ctx context.Context, arg ExpireUsageEventsPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const insertRunnerSample = `-- name: InsertRunnerSample :exec
+INSERT INTO runner_samples (
+    runner_id, sampled_at, cpu_percent, memory_used_bytes, memory_total_bytes,
+    disk_used_bytes, disk_total_bytes, uptime_seconds
+) VALUES (
+    $1, $2, $3, $4, $5,
+    $6, $7, $8
+)
+ON CONFLICT (runner_id, sampled_at) DO NOTHING
+`
+
+type InsertRunnerSampleParams struct {
+	RunnerID         uuid.UUID
+	SampledAt        time.Time
+	CpuPercent       *float32
+	MemoryUsedBytes  *int64
+	MemoryTotalBytes *int64
+	DiskUsedBytes    *int64
+	DiskTotalBytes   *int64
+	UptimeSeconds    *int64
+}
+
+// Stores one sample of the host of a runner. A sample at the same time is skipped.
+func (q *Queries) InsertRunnerSample(ctx context.Context, arg InsertRunnerSampleParams) error {
+	_, err := q.db.Exec(ctx, insertRunnerSample,
+		arg.RunnerID,
+		arg.SampledAt,
+		arg.CpuPercent,
+		arg.MemoryUsedBytes,
+		arg.MemoryTotalBytes,
+		arg.DiskUsedBytes,
+		arg.DiskTotalBytes,
+		arg.UptimeSeconds,
+	)
+	return err
 }
 
 const insertUsageEvents = `-- name: InsertUsageEvents :execrows
@@ -67,6 +129,93 @@ func (q *Queries) InsertUsageEvents(ctx context.Context, arg InsertUsageEventsPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listRunnerSampleBuckets = `-- name: ListRunnerSampleBuckets :many
+SELECT
+    date_bin($1::interval, sampled_at, $2::timestamptz)::timestamptz AS bucket_start,
+    count(cpu_percent)::bigint AS cpu_count,
+    COALESCE(avg(cpu_percent), 0)::float8 AS cpu_percent,
+    count(memory_used_bytes)::bigint AS memory_used_count,
+    COALESCE(avg(memory_used_bytes), 0)::float8 AS memory_used_bytes,
+    count(memory_total_bytes)::bigint AS memory_total_count,
+    COALESCE(max(memory_total_bytes), 0)::bigint AS memory_total_bytes,
+    count(disk_used_bytes)::bigint AS disk_used_count,
+    COALESCE(avg(disk_used_bytes), 0)::float8 AS disk_used_bytes,
+    count(disk_total_bytes)::bigint AS disk_total_count,
+    COALESCE(max(disk_total_bytes), 0)::bigint AS disk_total_bytes,
+    count(uptime_seconds)::bigint AS uptime_count,
+    COALESCE(max(uptime_seconds), 0)::bigint AS uptime_seconds
+FROM runner_samples
+WHERE runner_id = $3 AND sampled_at >= $2::timestamptz AND sampled_at < $4::timestamptz
+GROUP BY 1
+ORDER BY 1
+`
+
+type ListRunnerSampleBucketsParams struct {
+	Bucket     pgtype.Interval
+	RangeStart time.Time
+	RunnerID   uuid.UUID
+	RangeEnd   time.Time
+}
+
+type ListRunnerSampleBucketsRow struct {
+	BucketStart      time.Time
+	CpuCount         int64
+	CpuPercent       float64
+	MemoryUsedCount  int64
+	MemoryUsedBytes  float64
+	MemoryTotalCount int64
+	MemoryTotalBytes int64
+	DiskUsedCount    int64
+	DiskUsedBytes    float64
+	DiskTotalCount   int64
+	DiskTotalBytes   int64
+	UptimeCount      int64
+	UptimeSeconds    int64
+}
+
+// The samples of a runner in fixed buckets that start at @range_start: the
+// average of CPU and of used memory and disk, and the maximum of the totals and
+// of the uptime. A kind without a value in a bucket has a count of 0 and the
+// value 0, which a reader must not show: it leaves the value out.
+func (q *Queries) ListRunnerSampleBuckets(ctx context.Context, arg ListRunnerSampleBucketsParams) ([]ListRunnerSampleBucketsRow, error) {
+	rows, err := q.db.Query(ctx, listRunnerSampleBuckets,
+		arg.Bucket,
+		arg.RangeStart,
+		arg.RunnerID,
+		arg.RangeEnd,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunnerSampleBucketsRow{}
+	for rows.Next() {
+		var i ListRunnerSampleBucketsRow
+		if err := rows.Scan(
+			&i.BucketStart,
+			&i.CpuCount,
+			&i.CpuPercent,
+			&i.MemoryUsedCount,
+			&i.MemoryUsedBytes,
+			&i.MemoryTotalCount,
+			&i.MemoryTotalBytes,
+			&i.DiskUsedCount,
+			&i.DiskUsedBytes,
+			&i.DiskTotalCount,
+			&i.DiskTotalBytes,
+			&i.UptimeCount,
+			&i.UptimeSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUsageModelsByRun = `-- name: ListUsageModelsByRun :many

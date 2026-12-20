@@ -57,3 +57,48 @@ WHERE id IN (
     ORDER BY e.occurred_at
     LIMIT @page_size::int
 );
+
+-- Stores one sample of the host of a runner. A sample at the same time is skipped.
+-- name: InsertRunnerSample :exec
+INSERT INTO runner_samples (
+    runner_id, sampled_at, cpu_percent, memory_used_bytes, memory_total_bytes,
+    disk_used_bytes, disk_total_bytes, uptime_seconds
+) VALUES (
+    @runner_id, @sampled_at, @cpu_percent, @memory_used_bytes, @memory_total_bytes,
+    @disk_used_bytes, @disk_total_bytes, @uptime_seconds
+)
+ON CONFLICT (runner_id, sampled_at) DO NOTHING;
+
+-- The samples of a runner in fixed buckets that start at @range_start: the
+-- average of CPU and of used memory and disk, and the maximum of the totals and
+-- of the uptime. A kind without a value in a bucket has a count of 0 and the
+-- value 0, which a reader must not show: it leaves the value out.
+-- name: ListRunnerSampleBuckets :many
+SELECT
+    date_bin(@bucket::interval, sampled_at, @range_start::timestamptz)::timestamptz AS bucket_start,
+    count(cpu_percent)::bigint AS cpu_count,
+    COALESCE(avg(cpu_percent), 0)::float8 AS cpu_percent,
+    count(memory_used_bytes)::bigint AS memory_used_count,
+    COALESCE(avg(memory_used_bytes), 0)::float8 AS memory_used_bytes,
+    count(memory_total_bytes)::bigint AS memory_total_count,
+    COALESCE(max(memory_total_bytes), 0)::bigint AS memory_total_bytes,
+    count(disk_used_bytes)::bigint AS disk_used_count,
+    COALESCE(avg(disk_used_bytes), 0)::float8 AS disk_used_bytes,
+    count(disk_total_bytes)::bigint AS disk_total_count,
+    COALESCE(max(disk_total_bytes), 0)::bigint AS disk_total_bytes,
+    count(uptime_seconds)::bigint AS uptime_count,
+    COALESCE(max(uptime_seconds), 0)::bigint AS uptime_seconds
+FROM runner_samples
+WHERE runner_id = @runner_id AND sampled_at >= @range_start::timestamptz AND sampled_at < @range_end::timestamptz
+GROUP BY 1
+ORDER BY 1;
+
+-- Deletes a page of samples that were taken before a time.
+-- name: ExpireRunnerSamples :execrows
+DELETE FROM runner_samples
+WHERE id IN (
+    SELECT s.id FROM runner_samples s
+    WHERE s.sampled_at < @before::timestamptz
+    ORDER BY s.sampled_at
+    LIMIT @page_size::int
+);

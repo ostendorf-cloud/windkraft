@@ -45,6 +45,17 @@ function valueOf(id: string): AnswerValue {
   return answers.value[id] ?? { text: '', selected: [] }
 }
 
+const decided = (id: string) => answers.value[id]?.decide === true
+
+// "Decide yourself" leaves the question to the agent. The inputs of the question are cleared
+// while it is on, and the question no longer needs an answer.
+function setDecide(id: string, on: boolean | 'indeterminate') {
+  answers.value[id] = { text: '', selected: [], ...(on === true ? { decide: true } : {}) }
+  errors.value.answers = Object.fromEntries(
+    Object.entries(errors.value.answers).filter(([question]) => question !== id),
+  )
+}
+
 function setText(id: string, text: string) {
   answers.value[id] = { ...valueOf(id), text }
 }
@@ -68,10 +79,12 @@ function useAllRecommendations() {
   answers.value = { ...answers.value, ...recommended.value }
 }
 
-async function send(outcome: string) {
+// With `decideAll` every question without an answer is left to the agent. The answers given so
+// far stay as they are.
+async function send(outcome: string, decideAll = false) {
   failure.value = null
   conflict.value = false
-  const input = { request: props.request, outcome, comment: comment.value, answers: answers.value }
+  const input = { request: props.request, outcome, comment: comment.value, answers: answers.value, decideAll }
   errors.value = validateRespond(input)
   if (hasRespondErrors(errors.value)) {
     await nextTick()
@@ -140,6 +153,7 @@ async function send(outcome: string) {
                   :model-value="valueOf(question.id).text"
                   rows="3"
                   :maxlength="answerMaxLength"
+                  :disabled="decided(question.id)"
                   aria-required="true"
                   :aria-invalid="!!errors.answers[question.id]"
                   :aria-describedby="errors.answers[question.id] ? `answer-${question.id}-error` : undefined"
@@ -149,6 +163,19 @@ async function send(outcome: string) {
                   :id="`answer-${question.id}-error`"
                   :errors="errors.answers[question.id] ? [t(errors.answers[question.id] ?? '')] : []"
                 />
+                <UiField orientation="horizontal">
+                  <UiCheckbox
+                    :id="`answer-${question.id}-decide`"
+                    :model-value="decided(question.id)"
+                    @update:model-value="setDecide(question.id, $event)"
+                  />
+                  <UiFieldContent>
+                    <UiFieldLabel :for="`answer-${question.id}-decide`">{{
+                      t('respond.decideYourself')
+                    }}</UiFieldLabel>
+                    <UiFieldDescription>{{ t('respond.decideYourselfHint') }}</UiFieldDescription>
+                  </UiFieldContent>
+                </UiField>
               </UiField>
               <UiFieldSet v-else :data-invalid="!!errors.answers[question.id]">
                 <UiFieldLegend variant="label">{{ question.title }}</UiFieldLegend>
@@ -161,6 +188,7 @@ async function send(outcome: string) {
                 <UiRadioGroup
                   v-if="questionKind(question) === 'single'"
                   :model-value="valueOf(question.id).selected[0] ?? ''"
+                  :disabled="decided(question.id)"
                   :aria-describedby="errors.answers[question.id] ? `answer-${question.id}-error` : undefined"
                   @update:model-value="setSingle(question.id, String($event))"
                 >
@@ -199,6 +227,7 @@ async function send(outcome: string) {
                     <UiCheckbox
                       :id="`answer-${question.id}-${index}`"
                       :model-value="valueOf(question.id).selected.includes(option.label)"
+                      :disabled="decided(question.id)"
                       :aria-invalid="!!errors.answers[question.id]"
                       :aria-describedby="
                         errors.answers[question.id] ? `answer-${question.id}-error` : undefined
@@ -232,8 +261,22 @@ async function send(outcome: string) {
                     :model-value="valueOf(question.id).text"
                     rows="2"
                     :maxlength="answerMaxLength"
+                    :disabled="decided(question.id)"
                     @update:model-value="setText(question.id, String($event ?? ''))"
                   />
+                </UiField>
+                <UiField orientation="horizontal">
+                  <UiCheckbox
+                    :id="`answer-${question.id}-decide`"
+                    :model-value="decided(question.id)"
+                    @update:model-value="setDecide(question.id, $event)"
+                  />
+                  <UiFieldContent>
+                    <UiFieldLabel :for="`answer-${question.id}-decide`">{{
+                      t('respond.decideYourself')
+                    }}</UiFieldLabel>
+                    <UiFieldDescription>{{ t('respond.decideYourselfHint') }}</UiFieldDescription>
+                  </UiFieldContent>
                 </UiField>
               </UiFieldSet>
             </template>
@@ -282,6 +325,15 @@ async function send(outcome: string) {
             @click="send('answered')"
           >
             {{ t('respond.send') }}
+          </UiButton>
+          <UiButton
+            v-if="request.kind === 'answers' && can('answered')"
+            type="button"
+            variant="outline"
+            :disabled="busy"
+            @click="send('answered', true)"
+          >
+            {{ t('respond.decideAll') }}
           </UiButton>
           <UiButton
             v-if="request.kind === 'action' && can('done')"

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import type { Schemas } from '@windkraft/api-client'
+import { askLevels, type Schemas } from '@windkraft/api-client'
 
 // Create or edit a project: name, repository, default branch, workflow and the runners that may work on it.
 const props = defineProps<{ project?: Schemas['Project'] }>()
@@ -9,6 +9,7 @@ const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const notify = useNotify()
 const mutations = useAdminMutations()
+const label = useEnumLabel()
 const workflows = useWorkflowListQuery()
 const runners = useRunnerListQuery()
 const dialog = ref<{ focusInvalid: () => void } | null>(null)
@@ -20,6 +21,7 @@ function blank(): ProjectValues {
     default_branch: props.project?.default_branch ?? 'main',
     workflow_id: props.project?.workflow_id ?? workflows.items.value[0]?.id ?? '',
     runner_ids: [...(props.project?.runner_ids ?? [])],
+    default_ask_level: props.project?.default_ask_level ?? 'everything',
   }
 }
 
@@ -45,6 +47,9 @@ watch(
 
 const workflowOptions = computed(() =>
   workflows.items.value.map((item) => ({ value: item.id, label: item.name })),
+)
+const askLevelOptions = computed(() =>
+  askLevels.map((level) => ({ value: level, label: label('task.askLevel', level) })),
 )
 const everyRunner = computed(() => values.value.runner_ids.length === 0)
 
@@ -125,6 +130,13 @@ async function submit() {
         :options="workflowOptions"
         :error="errors.workflow_id"
         required
+      />
+      <SelectField
+        v-model="values.default_ask_level"
+        :label="t('project.field.askLevel')"
+        :hint="t('project.field.askLevelHint')"
+        :options="askLevelOptions"
+        :error="errors.default_ask_level"
       />
       <UiFieldSet :data-invalid="!!errors.runner_ids">
         <UiFieldLegend variant="label">{{ t('project.field.runners') }}</UiFieldLegend>

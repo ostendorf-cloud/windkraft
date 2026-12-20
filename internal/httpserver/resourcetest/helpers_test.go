@@ -83,6 +83,12 @@ func newEnvWith(t *testing.T, hub engine.Hub, clock func() time.Time) *env {
 // newEnvFull also takes the options of web push. Without them push is off.
 func newEnvFull(t *testing.T, hub engine.Hub, clock func() time.Time, pushOptions *push.Options) *env {
 	t.Helper()
+	return newEnvOptions(t, hub, clock, pushOptions, nil)
+}
+
+// newEnvOptions also lets the test change the options of the engine.
+func newEnvOptions(t *testing.T, hub engine.Hub, clock func() time.Time, pushOptions *push.Options, change func(*engine.Options)) *env {
+	t.Helper()
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -103,7 +109,11 @@ func newEnvFull(t *testing.T, hub engine.Hub, clock func() time.Time, pushOption
 	}
 	po.Pool, po.Logger = pool, logger
 	pushService := push.New(po)
-	svc := engine.NewService(engine.Options{Pool: pool, Bus: bus, Hub: hub, Now: clock, Notify: pushService, Logger: logger})
+	engineOptions := engine.Options{Pool: pool, Bus: bus, Hub: hub, Now: clock, Notify: pushService, Logger: logger}
+	if change != nil {
+		change(&engineOptions)
+	}
+	svc := engine.NewService(engineOptions)
 	api, err := httpserver.NewAPI(pool, nil, logger, svc, httpserver.WithPush(pushService))
 	if err != nil {
 		t.Fatalf("NewAPI: %v", err)

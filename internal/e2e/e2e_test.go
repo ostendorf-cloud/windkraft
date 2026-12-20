@@ -505,3 +505,53 @@ func TestRotatingTheTokenDropsTheConnection(t *testing.T) {
 	w.startRunner(rotated.Token)
 	w.waitConnected(true)
 }
+
+// A person leaves each kind of question to the agent: one by the flag, the rest
+// by decide_all_open. The next brief shows the answer, and the level of the
+// project reaches the task, its brief and the task an agent creates.
+func TestAnswersLeftToTheAgent(t *testing.T) {
+	w := newWorld(t, 1)
+	if status, data := w.do(http.MethodPatch, "/projects/"+w.project.Id.String(), map[string]any{"default_ask_level": "owner_decisions"}); status != http.StatusOK {
+		t.Fatalf("patch the project = %d: %s", status, data)
+	}
+	const questions = `{"outcome":"questions","comment":"Three questions.","questions":[` +
+		`{"id":"q1","title":"Limit","body":"How many?","recommended":"50"},` +
+		`{"id":"q2","title":"Paging","body":"Which kind?","kind":"single","options":[{"label":"Cursor"},{"label":"Offset"}],"recommended_options":["Cursor"],"recommended":"Stable."},` +
+		`{"id":"q3","title":"Formats","body":"Which?","kind":"multiple","options":[{"label":"JSON"},{"label":"CSV"}]}]}`
+	// The plan creates a task. Its triage run is the third start.
+	const plan = `{"outcome":"planned","comment":"Plan ready.","description":"## Plan\n\n1. Add the cursor.","new_tasks":[{"title":"Follow up"}]}`
+	w.script(ok(questions), ok(plan), ok(`{"outcome":"judged","comment":"A real need."}`))
+
+	task := w.newTask("Add cursor pagination")
+	if task.AskLevel != gen.OwnerDecisions {
+		t.Fatalf("the task took the level %q", task.AskLevel)
+	}
+	got := w.waitAt(task.Id, "answers", "waiting_for_person")
+	if got.PendingRequest == nil || got.PendingRequest.Questions == nil || len(*got.PendingRequest.Questions) != 3 {
+		t.Fatalf("pending = %+v", got.PendingRequest)
+	}
+	if first := w.brief(1); !strings.Contains(first, "# How much you ask") {
+		t.Errorf("the brief of the research run lacks the ask block:\n%s", first)
+	}
+	w.respond(got, map[string]any{
+		"outcome": "answered", "decide_all_open": true,
+		"answers": []map[string]any{{"question_id": "q1", "decide_yourself": true}},
+	})
+	w.waitAt(task.Id, "plan_approval", "waiting_for_person")
+
+	// The task an agent creates takes the default of the project.
+	var child gen.AskLevel
+	if err := w.pool.QueryRow(t.Context(), "SELECT ask_level FROM tasks WHERE parent_task_id = $1", task.Id).Scan(&child); err != nil || child != gen.OwnerDecisions {
+		t.Errorf("the task of the agent has the level %q, %v", child, err)
+	}
+
+	brief := w.brief(2)
+	if n := strings.Count(brief, "Answer: The person left this decision to you."); n != 3 {
+		t.Errorf("the brief of the plan shows %d answers left to the agent, want 3:\n%s", n, brief)
+	}
+	for _, want := range []string{"Recommendation: 50", "Recommendation: Cursor (Stable.)", "# How much you ask"} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("the brief of the plan lacks %q:\n%s", want, brief)
+		}
+	}
+}

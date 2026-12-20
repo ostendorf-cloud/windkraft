@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQuery } from '@pinia/colada'
 import type { EntryKey } from '@pinia/colada'
 import type { MaybeRefOrGetter } from 'vue'
 import type { Schemas } from '@windkraft/api-client'
+import type { MetricsRange } from '../utils/runner-metrics'
 
 // Every server read of the app. The first part of each key is a root that the
 // live events invalidate: see utils/live-events.ts.
@@ -247,6 +248,25 @@ export function useRunnerListQuery() {
         }),
       ),
   )
+}
+
+/** The samples of the host of a runner in buckets. Runner events refresh it: the key starts with `runners`. */
+export function useRunnerMetricsQuery(
+  id: MaybeRefOrGetter<string | null>,
+  range: MaybeRefOrGetter<MetricsRange>,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['runners', toValue(id), 'metrics', toValue(range)],
+    enabled: () => toValue(id) !== null,
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/runners/{runner_id}/metrics', {
+          params: { path: { runner_id: toValue(id) ?? '' }, query: { range: toValue(range) } },
+          signal,
+        }),
+      ),
+  })
 }
 
 export function useBoardQuery(projectId: MaybeRefOrGetter<string | null>) {

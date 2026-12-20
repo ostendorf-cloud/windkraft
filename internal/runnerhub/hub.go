@@ -133,6 +133,8 @@ type Hub struct {
 	locks map[uuid.UUID]*sync.Mutex
 	// cleanups are the clean-ups a runner has not confirmed, per runner.
 	cleanups map[uuid.UUID]map[uuid.UUID]int64
+	// metrics is the latest sample of each connected runner.
+	metrics map[uuid.UUID]RunnerMetrics
 }
 
 var _ engine.Hub = (*Hub)(nil)
@@ -146,7 +148,7 @@ func New(o Options) (*Hub, error) {
 		pool: o.Pool, q: sqlcgen.New(o.Pool), reports: o.Reports, store: o.Store, bus: o.Bus,
 		log: o.Logger, clock: o.Clock, interval: o.HeartbeatInterval, timeout: o.HeartbeatTimeout,
 		retention: o.Retention, usageKeep: o.UsageRetention, usage: usagestore.New(o.Pool), failedAuth: o.FailedAuth, ipHeader: o.ClientIPHeader, shutdown: o.Shutdown,
-		handled: o.FrameHandled, frameTimeout: o.FrameTimeout, acked: map[uuid.UUID]struct{}{}, locks: map[uuid.UUID]*sync.Mutex{}, conns: map[uuid.UUID]*conn{}, cleanups: map[uuid.UUID]map[uuid.UUID]int64{},
+		handled: o.FrameHandled, frameTimeout: o.FrameTimeout, acked: map[uuid.UUID]struct{}{}, locks: map[uuid.UUID]*sync.Mutex{}, conns: map[uuid.UUID]*conn{}, cleanups: map[uuid.UUID]map[uuid.UUID]int64{}, metrics: map[uuid.UUID]RunnerMetrics{},
 	}
 	if h.bus == nil {
 		h.bus = events.Discard{}

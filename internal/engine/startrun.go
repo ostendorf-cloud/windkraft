@@ -40,6 +40,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			return errSkip // The task moved on while the tick ran.
 		}
 		madeBinding = row.RunnerID == nil
+		startedAt := s.now()
 		profile, err := q.GetAgentProfileByName(ctx, step.Agent.AgentProfile)
 		if db.IsNoRows(err) {
 			return &errProfileMissing{name: step.Agent.AgentProfile}
@@ -129,6 +130,11 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		if step.Agent.TimeoutSeconds != nil {
 			timeout = *step.Agent.TimeoutSeconds
 		}
+		if s.observer != nil && row.StepEnteredAt != nil {
+			wait := max(startedAt.Sub(*row.StepEnteredAt), 0)
+			obs := s.observer
+			tx.After(func(context.Context) { obs.RunStarted(agentType, wait) })
+		}
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, StepKey: step.Key,
 			Resume: next.Runs > 0, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
@@ -177,8 +183,8 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbin
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		d := "The start frame could not be sent."
-		if err := q.EndRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
-			return fmt.Errorf("end run: %w", err)
+		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
+			return err
 		}
 		if unbind {
 			if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
@@ -220,7 +226,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 
 	in := brief.Input{
 		StepName: step.Name, StepKey: step.Key, Prompt: step.Agent.Prompt, Outcomes: outcomesOf(steps, step),
-		TaskNumber: task.Number, Title: task.Title, Description: task.Description,
+		TaskNumber: task.Number, Title: task.Title, Description: task.Description, AskLevel: task.AskLevel,
 		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments,
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
 		CanCreateWork: step.SkipForUserTasks == nil || !*step.SkipForUserTasks, Resume: resume,

@@ -124,6 +124,10 @@
       "normal": "Normal",
       "low": "Low"
     },
+    "askLevel": {
+      "everything": "Ask everything unclear",
+      "owner_decisions": "Ask only the owner's decisions"
+    },
     "attention": {
       "run_failed": "A run failed twice.",
       "visit_limit": "The task entered a step too often.",
@@ -175,6 +179,7 @@
       "state": "State",
       "step": "Step",
       "priority": "Priority",
+      "askLevel": "Asks",
       "updated": "Updated",
       "pullRequest": "Pull request",
       "description": "Description"
@@ -194,6 +199,8 @@
       "previewEmpty": "Nothing to preview yet.",
       "markdownHint": "Markdown is supported.",
       "priority": "Priority",
+      "askLevel": "How much the agent asks",
+      "askLevelHint": "With the second level the agent asks only what you must decide. It decides the rest itself and lists each decision as an assumption in its comment and in the plan.",
       "backlog": "Start in the backlog",
       "backlogHint": "The task is saved, but nothing starts until you activate it."
     },
@@ -367,6 +374,10 @@
     "empty": {
       "title": "No runners found",
       "text": "A runner is a computer that runs the agents for your tasks. Register one here, then start it on that computer with the token you get."
+    },
+    "metrics": {
+      "line": "CPU {cpu} · RAM {ramUsed} / {ramTotal} · Disk {diskUsed} / {diskTotal} · Uptime {uptime}",
+      "unknown": "–"
     }
   },
   "board": {
@@ -482,6 +493,9 @@
     "title": "Waiting for your response",
     "conflict": "The task changed in the meantime. It is loaded again and shows the current request.",
     "useAll": "Use all recommendations",
+    "decideYourself": "Decide yourself",
+    "decideYourselfHint": "The agent decides this one and lists it as an assumption.",
+    "decideAll": "Decide all open questions",
     "recommended": "Recommended answer",
     "useThis": "Use this answer",
     "recommendedBadge": "Recommended",
@@ -521,7 +535,9 @@
       "workflow": "Workflow",
       "runners": "Runners that may work on this project",
       "runnersHint": "Only the runners you choose work on tasks of this project. If you choose none, any runner may.",
-      "everyRunner": "Every runner"
+      "everyRunner": "Every runner",
+      "askLevel": "How much the agent asks in new tasks",
+      "askLevelHint": "The level a new task of this project starts with. Tasks that exist keep their level."
     },
     "runnerCount": "{count} runner | {count} runners",
     "archive": {
@@ -733,6 +749,25 @@
       "title": "Start the runner",
       "text": "Run this command on the computer of the runner. Save the token in the file the command names first.",
       "docs": "Read the runner documentation"
+    },
+    "metrics": {
+      "button": "Metrics",
+      "title": "Metrics of {name}",
+      "description": "CPU, memory and the disk of the workspace directory of this runner, as the runner reported them. The history is kept as long as the usage of runs.",
+      "rangeLabel": "Range",
+      "range": {
+        "1h": "Last hour",
+        "24h": "Last 24 hours",
+        "7d": "Last 7 days",
+        "30d": "Last 30 days",
+        "365d": "Last 365 days"
+      },
+      "cpu": "CPU",
+      "memory": "Memory used",
+      "disk": "Disk used",
+      "chartLabel": "{title}, latest value {latest}",
+      "empty": "This runner has not reported metrics in this range.",
+      "failed": "The metrics could not be loaded."
     }
   },
   "token": {

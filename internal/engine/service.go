@@ -32,7 +32,14 @@ type Options struct {
 	Bus    events.Bus
 	Hub    Hub
 	Notify Notifier
-	Logger *slog.Logger
+	// Observe receives the events the domain metrics count. Nil does nothing.
+	Observe Observer
+	// Alert sends the alarms for an operator. Nil does nothing.
+	Alert Alerter
+	// AlertWaitThreshold is how long a task may wait for a runner before it
+	// raises an alarm. Zero means DefaultAlertWaitThreshold.
+	AlertWaitThreshold time.Duration
+	Logger             *slog.Logger
 	// Now and NewID are injected for tests.
 	Now   func() time.Time
 	NewID func() uuid.UUID
@@ -45,10 +52,17 @@ type Service struct {
 	bus    events.Bus
 	hub    Hub
 	notify Notifier
-	logger *slog.Logger
-	now    func() time.Time
-	newID  func() uuid.UUID
-	wake   chan struct{}
+	// observer and alerter are nil when nobody listens.
+	observer Observer
+	alerter  Alerter
+	// waitThreshold is how long a task may wait before it raises an alarm.
+	waitThreshold time.Duration
+	logger        *slog.Logger
+	now           func() time.Time
+	newID         func() uuid.UUID
+	wake          chan struct{}
+	// alarms is the in-memory state of the threshold alarms of the scheduler.
+	alarms alarmState
 	// startedAt is when this process built the service.
 	startedAt time.Time
 }
@@ -63,6 +77,10 @@ func NewService(o Options) *Service {
 	s := &Service{
 		pool: o.Pool, bus: o.Bus, hub: o.Hub, notify: o.Notify, logger: o.Logger,
 		now: o.Now, newID: o.NewID, wake: make(chan struct{}, 1),
+		observer: o.Observe, alerter: o.Alert, waitThreshold: o.AlertWaitThreshold,
+	}
+	if s.waitThreshold <= 0 {
+		s.waitThreshold = DefaultAlertWaitThreshold
 	}
 	if s.bus == nil {
 		s.bus = events.Discard{}
@@ -288,11 +306,19 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 	}
 
 	if fx.CloseRequest != nil {
-		if err := t.q.CloseRequest(ctx, sqlcgen.CloseRequestParams{
+		closed, err := t.q.CloseRequest(ctx, sqlcgen.CloseRequestParams{
 			ID: fx.CloseRequest.ID, Resolution: &fx.CloseRequest.Resolution, Outcome: fx.CloseRequest.Outcome,
 			UserID: fx.CloseRequest.UserID,
-		}); err != nil {
+		})
+		switch {
+		case db.IsNoRows(err):
+			// The request was closed already: nothing to observe.
+		case err != nil:
 			return fmt.Errorf("close request: %w", err)
+		case t.s.observer != nil && closed.ClosedAt != nil && closed.Resolution != nil:
+			resolution, d := *closed.Resolution, max(closed.ClosedAt.Sub(closed.CreatedAt), 0)
+			obs := t.s.observer
+			t.After(func(context.Context) { obs.PersonWaitEnded(resolution, d) })
 		}
 	}
 	if fx.CancelCheck != nil {
@@ -472,8 +498,33 @@ func (t *Tx) publishChange(before Task, c Change) {
 	if c.Effects.Inbox && t.s.notify != nil {
 		t.After(func(ctx context.Context) { t.s.notify.InboxItem(ctx, tid) })
 	}
+	if t.s.alerter != nil && before.State != StateNeedsAttention && c.Task.State == StateNeedsAttention {
+		t.queueAttentionAlert(before, c.Task)
+	}
 	// A transition can free a slot or start a task: the scheduler looks again.
 	t.After(func(context.Context) { t.s.Wake() })
+}
+
+// queueAttentionAlert queues the alert for a task that entered needs
+// attention. It fires once for each transition, on the process that made it.
+func (t *Tx) queueAttentionAlert(before, task Task) {
+	reason := deref(task.AttentionReason)
+	msg := fmt.Sprintf("Task #%d needs attention: %s", task.Number, reason)
+	if d := deref(task.AttentionDetail); d != "" {
+		msg += " (" + d + ")"
+	}
+	id, pid, runID := task.ID, task.ProjectID, task.CurrentRunID
+	if runID == nil {
+		// The decision clears the current run before it moves a task to needs
+		// attention: the run that led there is the one the task had before.
+		runID = before.CurrentRunID
+	}
+	a := Alert{
+		Event: AlertTaskNeedsAttention, Status: AlertFiring, Severity: SeverityWarning, Message: msg,
+		TaskID: &id, TaskNumber: task.Number, ProjectID: &pid, RunID: runID, Reason: reason, OccurredAt: t.s.now(),
+	}
+	alerter := t.s.alerter
+	t.After(func(ctx context.Context) { alerter.Alert(ctx, a) })
 }
 
 // CreateTask inserts a task and publishes it. The scheduler starts a task in new.

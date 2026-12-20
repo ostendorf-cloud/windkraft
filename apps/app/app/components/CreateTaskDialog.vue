@@ -12,8 +12,15 @@ const mutations = useTaskMutations()
 const projects = useProjectListQuery(false)
 
 function blank(): TaskFormValues {
-  const first = projects.items.value.at(0)?.id
-  return { project_id: first ?? '', title: '', description: '', priority: 'normal', backlog: false }
+  const first = projects.items.value.at(0)
+  return {
+    project_id: first?.id ?? '',
+    title: '',
+    description: '',
+    priority: 'normal',
+    ask_level: first?.default_ask_level ?? 'everything',
+    backlog: false,
+  }
 }
 
 const values = ref<TaskFormValues>(blank())
@@ -31,7 +38,19 @@ async function focusInvalid() {
 watch(
   () => projects.items.value.length,
   () => {
-    if (!values.value.project_id) values.value.project_id = projects.items.value.at(0)?.id ?? ''
+    if (values.value.project_id) return
+    const first = projects.items.value.at(0)
+    values.value.project_id = first?.id ?? ''
+    if (first) values.value.ask_level = first.default_ask_level
+  },
+)
+
+// The level starts at the default of the project. The person can change it afterwards.
+watch(
+  () => values.value.project_id,
+  (id) => {
+    const project = projects.items.value.find((item) => item.id === id)
+    if (project) values.value.ask_level = project.default_ask_level
   },
 )
 

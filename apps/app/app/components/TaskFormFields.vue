@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { priorities, type Schemas } from '@windkraft/api-client'
+import { askLevels, priorities, type Schemas } from '@windkraft/api-client'
 
 // The fields of a task, for "New task" and "Edit task". The parent owns the values, the
 // errors per field and the request. The description is Markdown with a preview.
@@ -90,6 +90,16 @@ const message = (field: string) => (props.errors[field] ? t(props.errors[field])
           {{ label('task.priority', priority) }}
         </UiNativeSelectOption>
       </UiNativeSelect>
+    </UiField>
+
+    <UiField>
+      <UiFieldLabel :for="id('ask-level')">{{ t('task.form.askLevel') }}</UiFieldLabel>
+      <UiNativeSelect :id="id('ask-level')" v-model="values.ask_level">
+        <UiNativeSelectOption v-for="level in askLevels" :key="level" :value="level">
+          {{ label('task.askLevel', level) }}
+        </UiNativeSelectOption>
+      </UiNativeSelect>
+      <UiFieldDescription>{{ t('task.form.askLevelHint') }}</UiFieldDescription>
     </UiField>
 
     <UiField v-if="showBacklog" orientation="horizontal">

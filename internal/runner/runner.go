@@ -22,6 +22,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/metrics"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -64,6 +65,10 @@ type Options struct {
 
 	// Usage turns the collection of the usage of agent runs on.
 	Usage bool
+	// RequireEnabledPlugins fails a run whose repository enables a plugin that is not loaded. Otherwise the run warns.
+	RequireEnabledPlugins bool
+	// PluginExec runs the program that lists the plugins, in a directory. Default checks.OSExec. It is a hook for tests.
+	PluginExec func(dir string) checks.Exec
 	// UsageGrace is how long the receiver of the usage export waits for a request in flight after the agent ended. Default 2 s.
 	UsageGrace time.Duration
 
@@ -77,7 +82,8 @@ type Options struct {
 	SpoolLimit int64
 	// ResumeProbe is the time within which a resumed run that ends without a result counts as a failed resume. Default 5 s.
 	ResumeProbe time.Duration
-	// StartupWindow is how long after the start the runner watches for dialogs. Default 60 s.
+	// StartupWindow is how long after the start the runner waits for a working session and answers the
+	// known dialogs. A start without a session at the end of it fails the run. Default 60 s.
 	StartupWindow time.Duration
 	// StartupSettle is how long an unknown prompt may wait before the run ends. Default 3 s.
 	StartupSettle time.Duration
@@ -177,6 +183,7 @@ type Runner struct {
 	accepting bool
 	cleaning  map[uuid.UUID]bool // tasks under cleanup: no run starts for them
 	jobs      sync.WaitGroup
+	sampler   *metrics.Sampler
 }
 
 // New creates a runner.
@@ -187,8 +194,13 @@ func New(o Options) *Runner {
 		adapters[a.Type()] = a
 	}
 	workCtx, cancel := context.WithCancel(context.Background())
+	root := ""
+	if o.Workspace != nil {
+		root = o.Workspace.Root()
+	}
 	return &Runner{
-		o: o, adapters: adapters, log: o.Logger,
+		sampler: metrics.New(root, time.Now(), o.Logger),
+		o:       o, adapters: adapters, log: o.Logger,
 		workCtx: workCtx, cancelWork: cancel,
 		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]context.CancelFunc{},
 		accepting: true, cleaning: map[uuid.UUID]bool{},
@@ -441,15 +453,19 @@ func heartbeatInterval(seconds int) time.Duration {
 func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop context.CancelFunc) {
 	t := time.NewTicker(heartbeatInterval(seconds))
 	defer t.Stop()
-	hb, _ := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
+		// A failed sample never stops the heartbeat: without one it is a plain heartbeat.
+		hb, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: r.sampler.Sample()})
+		if err != nil {
+			hb, _ = wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
+		}
 		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := s.conn.Write(wctx, websocket.MessageText, hb)
+		err = s.conn.Write(wctx, websocket.MessageText, hb)
 		if err == nil {
 			err = s.conn.Ping(wctx)
 		}

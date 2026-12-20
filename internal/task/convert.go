@@ -56,7 +56,7 @@ func summary(t sqlcgen.Task) gen.TaskSummary {
 // full converts a task row to the full form. pending is the open request.
 func full(t sqlcgen.Task, pending *gen.HumanRequest) gen.Task {
 	out := gen.Task{
-		Id: t.ID, Number: int(t.Number), ProjectId: t.ProjectID, Title: t.Title, Description: t.Description,
+		Id: t.ID, Number: int(t.Number), ProjectId: t.ProjectID, Title: t.Title, Description: t.Description, AskLevel: gen.AskLevel(t.AskLevel),
 		Priority: gen.Priority(t.Priority), State: gen.TaskState(t.State), StepKey: t.StepKey,
 		StepStatus: stepStatusOf(t.StepStatus), CurrentRunId: t.CurrentRunID,
 		SuggestionTarget: suggestionOf(t.SuggestionTarget), AttentionReason: reasonOf(t), RunnerId: t.RunnerID,
