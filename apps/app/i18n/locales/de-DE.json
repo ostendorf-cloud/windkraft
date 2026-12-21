@@ -949,7 +949,7 @@
       "enable": "Runner wieder aktivieren",
       "update": {
         "packages": "Pakete aktualisieren",
-        "agents": "Codex und Antigravity aktualisieren",
+        "agents": "Agents aktualisieren",
         "runner-binary": "Runner aktualisieren"
       },
       "remove": {

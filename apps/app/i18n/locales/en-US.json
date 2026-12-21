@@ -949,7 +949,7 @@
       "enable": "Enable the runner again",
       "update": {
         "packages": "Update the packages",
-        "agents": "Update Codex and Antigravity",
+        "agents": "Update the agents",
         "runner-binary": "Update the runner"
       },
       "remove": {

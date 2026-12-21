@@ -195,9 +195,16 @@ const unpushedScript = `for d in ` + workDir + `/tasks/*/worktree; do [ -d "$d" 
 // unpushedCheck reports and never fails: the work is deleted in a later step, and the message
 // stays in the history of the operation.
 func (st *state) unpushedCheck(ctx context.Context) (bool, string, error) {
+	if gone, err := st.userGone(ctx); err == nil && gone {
+		return true, "The user " + runnerUser + " and its work directory are already gone, so there is no unpushed work to report.", nil
+	}
 	res, err := st.h.user(ctx, unpushedScript)
 	if err != nil {
 		return true, "The work directories could not be read, so unpushed work is unknown: " + err.Error(), nil
+	}
+	// The script ends in true: a failing exit code comes from runuser, not from a repository.
+	if res.ExitCode != 0 {
+		return true, fmt.Sprintf("The work directories could not be read (exit %d), so unpushed work is unknown: %s", res.ExitCode, st.h.output(res)), nil
 	}
 	var ids []uuid.UUID
 	for line := range strings.SplitSeq(res.Stdout, "\n") {

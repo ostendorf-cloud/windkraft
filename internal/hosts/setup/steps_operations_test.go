@@ -601,3 +601,58 @@ func newSetup(r *rig, version string) (*setup.Setup, error) {
 	opt.Version = version
 	return setup.New(opt)
 }
+
+func TestRemoveDoesNotCallAFailedReadNoUnpushedWork(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.setUp()
+	r.fake.FailRunuser = "runuser: Authentication failure"
+	steps, ok := r.remove()
+	if !ok {
+		t.Fatalf("remove failed: %+v", failedStep(steps))
+	}
+	m := step(steps, "unpushed-work").Message
+	if strings.Contains(m, "No task") || !strings.Contains(m, "unknown") || !strings.Contains(m, "Authentication failure") {
+		t.Errorf("unpushed-work = %q", m)
+	}
+}
+
+func TestRemoveAgainSaysTheWorkIsGone(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.setUp()
+	if steps, ok := r.remove(); !ok {
+		t.Fatalf("remove failed: %+v", failedStep(steps))
+	}
+	steps, ok := r.remove()
+	if !ok {
+		t.Fatalf("second remove failed: %+v", failedStep(steps))
+	}
+	if m := step(steps, "unpushed-work").Message; !strings.Contains(m, "already gone") {
+		t.Errorf("unpushed-work = %q", m)
+	}
+}
+
+// A check that cannot run fails the step at once, as in every other operation: its apply does not run.
+func TestUpdateCheckThatErrorsDoesNotApplyAndSaysTheRunnerStaysDisabled(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.setUp()
+	r.setup.BumpVersions()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r.fake.Hook = func(c string) {
+		if strings.Contains(c, "dpkg-query") {
+			cancel()
+		}
+	}
+	var steps []gen.HostStep
+	var ok bool
+	got := changes(t, r, func() { steps, ok = r.update(ctx) })
+	f := failedStep(steps)
+	if ok || f.Key != "packages" || !strings.HasSuffix(f.Message, hosts.RunnerStaysDisabled) || !strings.Contains(f.Message, "could not run") {
+		t.Fatalf("ok = %v, failed = %+v", ok, f)
+	}
+	for _, c := range got {
+		if strings.Contains(c, "apt-get") {
+			t.Errorf("the apply ran after a failed check: %s", c)
+		}
+	}
+}

@@ -78,7 +78,8 @@ func runnerStaysDisabled(s hosts.Step) hosts.Step {
 		ok, msg, err := check(ctx, sess)
 		switch {
 		case err != nil:
-			return false, "The step could not run: " + err.Error() + note, nil
+			// A check that fails stays a failure, so the apply does not run on a state nobody read.
+			return false, "", fmt.Errorf("%w.%s", err, note)
 		case !ok:
 			return false, msg + note, nil
 		}

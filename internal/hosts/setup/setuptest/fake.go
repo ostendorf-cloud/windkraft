@@ -59,6 +59,8 @@ type Host struct {
 	Unpushed map[string]int
 	// Home overrides the home that passwd names for the user.
 	Home string
+	// FailRunuser makes the read of the work directories fail as runuser does.
+	FailRunuser string
 	// running is the directory of the release the service runs.
 	running string
 }
@@ -356,6 +358,8 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		fl.mode, fl.owner, fl.group = m[1], m[3], m[3]
 		f.Files[m[2]] = fl
 		return ok
+	case strings.HasPrefix(cmd, "for d in /var/lib/windkraft/work/tasks/*/worktree;") && f.FailRunuser != "":
+		return hoststest.Answer{Code: 1, Out: f.FailRunuser}
 	case strings.HasPrefix(cmd, "for d in /var/lib/windkraft/work/tasks/*/worktree;"):
 		var b strings.Builder
 		for id, n := range f.Unpushed {
