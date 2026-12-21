@@ -355,12 +355,17 @@ type Runner struct {
 }
 
 type RunnerCapacity struct {
-	RunnerID  uuid.UUID
-	AgentType string
-	Slots     int32
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Account   string
+	RunnerID        uuid.UUID
+	AgentType       string
+	Slots           int32
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Account         string
+	SignInState     string
+	SignInKind      *string
+	SignInEndsAt    *time.Time
+	SignInReason    *string
+	SignInCheckedAt *time.Time
 }
 
 type RunnerSample struct {

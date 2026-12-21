@@ -108,6 +108,15 @@ type Options struct {
 	CheckEnded func(id uuid.UUID, answered bool)
 	// Now returns the current time. Default time.Now.
 	Now func() time.Time
+	// SignInInterval is how often the runner reports its sign-in state. Default 10 minutes.
+	SignInInterval time.Duration
+	// SignInLimit is how long a sign-in from the app may take. Default 15 minutes.
+	SignInLimit time.Duration
+	// SignInPromptWait is how long the sign-in command may take to print its link and code. Default 30 s.
+	SignInPromptWait time.Duration
+	// SignInEnv is the environment of a status command and of a sign-in. Default is the environment of
+	// a run without its files. It is a hook for tests and may be nil.
+	SignInEnv func() []string
 }
 
 func (o *Options) defaults() {
@@ -156,6 +165,15 @@ func (o *Options) defaults() {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.SignInInterval <= 0 {
+		o.SignInInterval = 10 * time.Minute
+	}
+	if o.SignInLimit <= 0 {
+		o.SignInLimit = wire.SignInLimit
+	}
+	if o.SignInPromptWait <= 0 {
+		o.SignInPromptWait = 30 * time.Second
+	}
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
 	}
@@ -191,6 +209,7 @@ type Runner struct {
 	cleaning  map[uuid.UUID]bool // tasks under cleanup: no run starts for them
 	jobs      sync.WaitGroup
 	sampler   *metrics.Sampler
+	signIn    signInState
 }
 
 // New creates a runner.
@@ -211,6 +230,7 @@ func New(o Options) *Runner {
 		workCtx: workCtx, cancelWork: cancel,
 		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]context.CancelFunc{},
 		accepting: true, cleaning: map[uuid.UUID]bool{},
+		signIn: signInState{sessions: map[gen.AgentType]*signInSession{}},
 	}
 }
 
@@ -278,6 +298,7 @@ func (r *Runner) shutdown(stopLoop context.CancelFunc) {
 		cancel()
 	}
 	r.mu.Unlock()
+	r.cancelSignIns()
 
 	waited := make(chan struct{})
 	go func() { r.jobs.Wait(); close(waited) }()
@@ -416,8 +437,11 @@ func (r *Runner) serve(ctx context.Context) (welcomed bool, err error) {
 
 	r.attach(s, welcome)
 	defer r.detach(s)
+	// A prompt cannot reach the person after the connection is gone: its sign-ins end with it.
+	defer r.cancelSignIns()
 
 	s.wg.Go(func() { r.heartbeat(sctx, s, welcome.HeartbeatSeconds, cancel) })
+	s.wg.Go(func() { r.signInLoop(sctx) })
 
 	for {
 		typ, raw, err := conn.Read(sctx)
@@ -618,6 +642,12 @@ func (r *Runner) dispatch(ctx context.Context, raw []byte) {
 		r.handleCheckCancel(f)
 	case *wire.Cleanup:
 		r.handleCleanup(f)
+	case *wire.SignInCheck:
+		r.checkSignIn()
+	case *wire.SignInStart:
+		r.handleSignInStart(f) //nolint:contextcheck // a sign-in belongs to the runner and ends with it
+	case *wire.SignInCancel:
+		r.handleSignInCancel(f)
 	default:
 		r.log.Warn("ignored a frame of an unexpected type")
 	}

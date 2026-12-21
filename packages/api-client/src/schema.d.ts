@@ -508,6 +508,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/runners/{runner_id}/sign-in-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask a runner for its sign-in state
+         * @description Asks the runner to read the sign-in state of every agent program on its host again. The answer is
+         *     `202`: the new state arrives with a runner event and is part of `capacity[].sign_in` of the runner.
+         *     The answer is `409` when the runner is not connected and `422` when the runner does not report
+         *     sign-in state (an older runner).
+         */
+        post: operations["checkRunnerSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runners/{runner_id}/sign-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in to an agent program on the host of a runner
+         * @description The runner starts the unmodified sign-in command of the agent program on its host. For Codex that is
+         *     `codex login --device-auth`. The answer is the sign-in in the state `starting`. The link and the one-time
+         *     code appear in it, in the state `waiting`, once the program printed them: read the sign-in again or wait
+         *     for the runner event. The person enters the code at the vendor, nothing goes back through the server.
+         *     The server keeps the link and the code in memory for at most 15 minutes. They are never stored or logged.
+         *     Only Codex has a sign-in from the app. The answer is `409` when the runner is not connected or a sign-in
+         *     of this agent type runs, and `422` when the agent type has no sign-in from the app or the runner does not
+         *     have the agent program or does not report sign-in state.
+         */
+        post: operations["startRunnerSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/runners/{runner_id}/sign-ins/{sign_in_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+                sign_in_id: components["parameters"]["SignInId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a sign-in
+         * @description Returns a sign-in. Link and code are set only while the state is `waiting`. The server forgets a sign-in
+         *     15 minutes after it ended, so a later read is `404`. A run token cannot read it.
+         */
+        get: operations["getRunnerSignIn"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel a sign-in
+         * @description Ends the sign-in command on the host. A sign-in that ended already is returned as it is.
+         */
+        delete: operations["cancelRunnerSignIn"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/runners/{runner_id}/rotate-token": {
         parameters: {
             query?: never;
@@ -1605,6 +1687,14 @@ export interface paths {
          *     end one. Before it acts, the runner refuses a pull request that is not
          *     in the `repository_url` of the check frame.
          *
+         *     Sign-in state: the runner sends `RunnerSignInStatus` after the hello, every 10 minutes, after a sign-in, after
+         *     a run stopped at a login screen and when the server sends `RunnerSignInCheck`. An older runner sends none and
+         *     its state stays `unknown`: the server sends no sign-in frame to a runner that has not sent one. The server
+         *     sends `RunnerSignInStart` for the sign-in of an agent program that needs no code relayed, today only Codex.
+         *     The runner answers with `RunnerSignInPrompt` once the program printed its link and one-time code, and ends
+         *     with `RunnerSignInFinished`. `RunnerSignInCancel` ends it. A sign-in ends with the connection. The link and
+         *     the code are never stored or logged.
+         *
          *     Clean-up: the server sends `RunnerCleanup` when a task is done,
          *     canceled or rebound, also for a workspace of the hello that belongs to
          *     such a task. The runner answers `RunnerCleanupFinished`.
@@ -2002,6 +2092,71 @@ export interface components {
              */
             account?: string;
         };
+        /** @enum {string} */
+        RunnerSignInState: "signed_in" | "signed_out" | "unknown";
+        /**
+         * @description `subscription`: the program is signed in with a subscription. `api_key`: the host sets an API key in its
+         *     environment, which is its own kind and never stands in for a subscription.
+         * @enum {string}
+         */
+        RunnerSignInKind: "subscription" | "api_key";
+        /**
+         * @description What the runner reported about the login of the agent program on its host. `unknown` while the runner
+         *     reports nothing, for an older runner and for a program without a login of its own. No credential is part
+         *     of it.
+         */
+        RunnerSignIn: {
+            state: components["schemas"]["RunnerSignInState"];
+            kind: components["schemas"]["RunnerSignInKind"] | null;
+            /**
+             * Format: date-time
+             * @description When the sign-in ends, when the program says so.
+             */
+            ends_at: string | null;
+            /** @description A fixed code that says why the state is not `signed_in`, such as `not_signed_in`, `status_failed` or `status_timeout`. */
+            reason: string | null;
+            /**
+             * Format: date-time
+             * @description When the server received the state.
+             */
+            checked_at: string | null;
+        };
+        /** @description A capacity of a runner with the sign-in state of its host. Read only. */
+        RunnerCapacityState: {
+            agent_type: components["schemas"]["AgentType"];
+            /** @example 2 */
+            slots: number;
+            /** @example claude-a */
+            account: string;
+            sign_in: components["schemas"]["RunnerSignIn"];
+        };
+        SignInStart: {
+            agent_type: components["schemas"]["AgentType"];
+        };
+        /**
+         * @description `starting`: the runner started the command. `waiting`: link and code are shown, the person enters the code.
+         *     `succeeded`, `failed`, `expired` and `canceled` are the ends.
+         * @enum {string}
+         */
+        SignInProgress: "starting" | "waiting" | "succeeded" | "failed" | "expired" | "canceled";
+        /** @description A sign-in to an agent program that the runner runs on its host. It lives in the memory of the server. */
+        SignIn: {
+            /** Format: uuid */
+            id: string;
+            agent_type: components["schemas"]["AgentType"];
+            state: components["schemas"]["SignInProgress"];
+            /** @description The link of the vendor. Set while the state is `waiting`. */
+            url: string | null;
+            /** @description The one-time code the person enters at the vendor. Valid only for the login that was just started. Set while the state is `waiting`. */
+            user_code: string | null;
+            /**
+             * Format: date-time
+             * @description When the server ends the sign-in.
+             */
+            expires_at: string;
+            /** @description A fixed code that says why a sign-in failed. */
+            reason: string | null;
+        };
         Runner: {
             /** Format: uuid */
             id: string;
@@ -2022,7 +2177,7 @@ export interface components {
             version?: string | null;
             /** @description The agent programs the runner found on its host. */
             agent_types?: components["schemas"]["AgentType"][];
-            capacity: components["schemas"]["RunnerCapacity"][];
+            capacity: components["schemas"]["RunnerCapacityState"][];
             /** @description What the runner found missing on its host at start, for example the GitHub login. */
             problems: string[];
             /** @description Set while the runner refused a run and gets no new one. `null` otherwise. */
@@ -3475,6 +3630,57 @@ export interface components {
             /** Format: uuid */
             check_id: string;
         };
+        RunnerSignInStatus: {
+            /** @enum {string} */
+            type: "sign_in_status";
+            statuses: {
+                agent_type: components["schemas"]["AgentType"];
+                state: components["schemas"]["RunnerSignInState"];
+                kind?: components["schemas"]["RunnerSignInKind"];
+                /** Format: date-time */
+                ends_at?: string;
+                /** @description A fixed code: not_signed_in, status_failed, status_timeout or no_sign_in. */
+                reason?: string;
+            }[];
+        };
+        /** @description The server accepts the link only on a host of the vendor and the code only in the shape of a device code, such as `ABCD-EFGH1`. */
+        RunnerSignInPrompt: {
+            /** @enum {string} */
+            type: "sign_in_prompt";
+            /** Format: uuid */
+            sign_in_id: string;
+            url: string;
+            user_code: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        RunnerSignInFinished: {
+            /** @enum {string} */
+            type: "sign_in_finished";
+            /** Format: uuid */
+            sign_in_id: string;
+            /** @enum {string} */
+            outcome: "ok" | "failed" | "timeout" | "canceled";
+            /** @description A fixed code, such as no_prompt, start_failed, exited or timeout. */
+            reason?: string;
+        };
+        RunnerSignInCheck: {
+            /** @enum {string} */
+            type: "sign_in_check";
+        };
+        RunnerSignInStart: {
+            /** @enum {string} */
+            type: "sign_in_start";
+            /** Format: uuid */
+            sign_in_id: string;
+            agent_type: components["schemas"]["AgentType"];
+        };
+        RunnerSignInCancel: {
+            /** @enum {string} */
+            type: "sign_in_cancel";
+            /** Format: uuid */
+            sign_in_id: string;
+        };
         RunnerCleanup: {
             /** @enum {string} */
             type: "cleanup";
@@ -3511,6 +3717,7 @@ export interface components {
         AgentProfileId: string;
         HostId: string;
         RunnerId: string;
+        SignInId: string;
         InitiativeId: string;
         TaskId: string;
         SessionId: string;
@@ -4261,6 +4468,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunnerMetricsSeries"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkRunnerSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runner was asked. */
+            202: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    startRunnerSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInStart"];
+            };
+        };
+        responses: {
+            /** @description The sign-in. */
+            201: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignIn"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRunnerSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+                sign_in_id: components["parameters"]["SignInId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sign-in. */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignIn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelRunnerSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+                sign_in_id: components["parameters"]["SignInId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sign-in, canceled. */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignIn"];
                 };
             };
             default: components["responses"]["Problem"];

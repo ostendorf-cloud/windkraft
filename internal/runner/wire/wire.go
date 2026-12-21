@@ -64,6 +64,15 @@ const (
 	TypeCheckCancel     = "check_cancel"
 	TypeCleanup         = "cleanup"
 	TypeCleanupFinished = "cleanup_finished"
+
+	// Sign-in frames. The runner sends the status, the prompt and the end of a
+	// sign-in. The server sends the check, the start and the cancel.
+	TypeSignInStatus   = "sign_in_status"
+	TypeSignInPrompt   = "sign_in_prompt"
+	TypeSignInFinished = "sign_in_finished"
+	TypeSignInCheck    = "sign_in_check"
+	TypeSignInStart    = "sign_in_start"
+	TypeSignInCancel   = "sign_in_cancel"
 )
 
 // Run states of the hello.
@@ -292,8 +301,8 @@ func Marshal(v any) ([]byte, error) {
 var ErrUnknownType = errors.New("unknown frame type")
 
 // Parse decodes a JSON frame sent by the server into a pointer to its struct.
-// The pointer type is Welcome, Start, Stop, FinishedAck, Check, CheckCancel or
-// Cleanup. A frame of another known type is ErrUnknownType too, because the
+// The pointer type is Welcome, Start, Stop, FinishedAck, Check, CheckCancel,
+// Cleanup, SignInCheck, SignInStart or SignInCancel. A frame of another known type is ErrUnknownType too, because the
 // server never sends it.
 func Parse(data []byte) (any, error) {
 	if len(data) > MaxTextFrame {
@@ -321,6 +330,12 @@ func Parse(data []byte) (any, error) {
 		target = &CheckCancel{}
 	case TypeCleanup:
 		target = &Cleanup{}
+	case TypeSignInCheck:
+		target = &SignInCheck{}
+	case TypeSignInStart:
+		target = &SignInStart{}
+	case TypeSignInCancel:
+		target = &SignInCancel{}
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnknownType, head.Type)
 	}

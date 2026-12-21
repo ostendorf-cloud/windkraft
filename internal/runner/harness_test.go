@@ -83,6 +83,9 @@ type server struct {
 	frames          []string             // started and finished frames in the order they arrived
 	checkFinished   []wire.CheckFinished
 	cleanupFinished []uuid.UUID
+	signInStatuses  []wire.SignInStatus
+	signInPrompts   []wire.SignInPrompt
+	signInFinished  []wire.SignInFinished
 	heartbeats      int
 	badToken        int
 	// onOutput runs after bytes of a run arrived, with the connection that got them.
@@ -238,6 +241,18 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		var f wire.CleanupFinished
 		_ = json.Unmarshal(raw, &f)
 		s.cleanupFinished = append(s.cleanupFinished, f.TaskID)
+	case wire.TypeSignInStatus:
+		var f wire.SignInStatus
+		_ = json.Unmarshal(raw, &f)
+		s.signInStatuses = append(s.signInStatuses, f)
+	case wire.TypeSignInPrompt:
+		var f wire.SignInPrompt
+		_ = json.Unmarshal(raw, &f)
+		s.signInPrompts = append(s.signInPrompts, f)
+	case wire.TypeSignInFinished:
+		var f wire.SignInFinished
+		_ = json.Unmarshal(raw, &f)
+		s.signInFinished = append(s.signInFinished, f)
 	default:
 		s.t.Errorf("unexpected frame %q", head.Type)
 	}

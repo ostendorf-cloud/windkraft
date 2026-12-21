@@ -42,11 +42,17 @@ func (q *Queries) CreateRunner(ctx context.Context, arg CreateRunnerParams) (uui
 }
 
 const deleteRunnerCapacities = `-- name: DeleteRunnerCapacities :exec
-DELETE FROM runner_capacities WHERE runner_id = $1
+DELETE FROM runner_capacities WHERE runner_id = $1 AND NOT (agent_type = ANY($2::text[]))
 `
 
-func (q *Queries) DeleteRunnerCapacities(ctx context.Context, runnerID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteRunnerCapacities, runnerID)
+type DeleteRunnerCapacitiesParams struct {
+	RunnerID uuid.UUID
+	Keep     []string
+}
+
+// Removes the capacities that are not in the list. A capacity that stays keeps its sign-in state.
+func (q *Queries) DeleteRunnerCapacities(ctx context.Context, arg DeleteRunnerCapacitiesParams) error {
+	_, err := q.db.Exec(ctx, deleteRunnerCapacities, arg.RunnerID, arg.Keep)
 	return err
 }
 
@@ -146,6 +152,8 @@ func (q *Queries) GetRunnerByTokenHash(ctx context.Context, tokenHash []byte) (G
 const insertRunnerCapacities = `-- name: InsertRunnerCapacities :exec
 INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
 SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), unnest($4::text[])
+ON CONFLICT (runner_id, agent_type) DO UPDATE
+SET slots = EXCLUDED.slots, account = EXCLUDED.account, updated_at = now()
 `
 
 type InsertRunnerCapacitiesParams struct {
@@ -166,17 +174,22 @@ func (q *Queries) InsertRunnerCapacities(ctx context.Context, arg InsertRunnerCa
 }
 
 const listRunnerCapacities = `-- name: ListRunnerCapacities :many
-SELECT runner_id, agent_type, slots, account
+SELECT runner_id, agent_type, slots, account, sign_in_state, sign_in_kind, sign_in_ends_at, sign_in_reason, sign_in_checked_at
 FROM runner_capacities
 WHERE runner_id = ANY($1::uuid[])
 ORDER BY runner_id, agent_type
 `
 
 type ListRunnerCapacitiesRow struct {
-	RunnerID  uuid.UUID
-	AgentType string
-	Slots     int32
-	Account   string
+	RunnerID        uuid.UUID
+	AgentType       string
+	Slots           int32
+	Account         string
+	SignInState     string
+	SignInKind      *string
+	SignInEndsAt    *time.Time
+	SignInReason    *string
+	SignInCheckedAt *time.Time
 }
 
 func (q *Queries) ListRunnerCapacities(ctx context.Context, runnerIds []uuid.UUID) ([]ListRunnerCapacitiesRow, error) {
@@ -193,6 +206,11 @@ func (q *Queries) ListRunnerCapacities(ctx context.Context, runnerIds []uuid.UUI
 			&i.AgentType,
 			&i.Slots,
 			&i.Account,
+			&i.SignInState,
+			&i.SignInKind,
+			&i.SignInEndsAt,
+			&i.SignInReason,
+			&i.SignInCheckedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -250,6 +268,53 @@ func (q *Queries) ListRunners(ctx context.Context, arg ListRunnersParams) ([]Run
 		return nil, err
 	}
 	return items, nil
+}
+
+const resetCapacitySignIn = `-- name: ResetCapacitySignIn :exec
+UPDATE runner_capacities
+SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = NULL, sign_in_checked_at = NULL
+WHERE runner_id = $1 AND NOT (agent_type = ANY($2::text[]))
+`
+
+type ResetCapacitySignInParams struct {
+	RunnerID uuid.UUID
+	Reported []string
+}
+
+// A runner that does not report keeps no old state.
+func (q *Queries) ResetCapacitySignIn(ctx context.Context, arg ResetCapacitySignInParams) error {
+	_, err := q.db.Exec(ctx, resetCapacitySignIn, arg.RunnerID, arg.Reported)
+	return err
+}
+
+const setCapacitySignIn = `-- name: SetCapacitySignIn :exec
+UPDATE runner_capacities
+SET sign_in_state = $1, sign_in_kind = $2, sign_in_ends_at = $3, sign_in_reason = $4, sign_in_checked_at = $5
+WHERE runner_id = $6 AND agent_type = $7
+`
+
+type SetCapacitySignInParams struct {
+	State     string
+	Kind      *string
+	EndsAt    *time.Time
+	Reason    *string
+	CheckedAt *time.Time
+	RunnerID  uuid.UUID
+	AgentType string
+}
+
+// The sign-in state a runner reported for one agent type. Nothing else is stored of it.
+func (q *Queries) SetCapacitySignIn(ctx context.Context, arg SetCapacitySignInParams) error {
+	_, err := q.db.Exec(ctx, setCapacitySignIn,
+		arg.State,
+		arg.Kind,
+		arg.EndsAt,
+		arg.Reason,
+		arg.CheckedAt,
+		arg.RunnerID,
+		arg.AgentType,
+	)
+	return err
 }
 
 const setRunnerTokenHash = `-- name: SetRunnerTokenHash :one

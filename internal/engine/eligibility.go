@@ -18,6 +18,8 @@ type Reason string
 const (
 	ReasonBillingUnknown   Reason = "billing_unknown"
 	ReasonAPIWithoutBudget Reason = "api_without_budget"
+	ReasonNotSignedIn      Reason = "not_signed_in"
+	ReasonSignInKind       Reason = "sign_in_kind"
 	ReasonLimitPause       Reason = "limit_pause"
 	ReasonBudgetSpent      Reason = "budget_spent"
 	ReasonBelowReserve     Reason = "below_reserve"
@@ -30,6 +32,15 @@ const (
 	BillingSubscription = "subscription"
 	BillingAPI          = "api"
 	BillingUnknown      = "unknown"
+)
+
+// Sign-in states and kinds a runner reports for the host of a capacity.
+const (
+	SignedIn  = "signed_in"
+	SignedOut = "signed_out"
+
+	SignInSubscription = "subscription"
+	SignInAPIKey       = "api_key"
 )
 
 // AccountInfo is what the scheduler knows of one provider account.
@@ -58,6 +69,10 @@ type Candidate struct {
 	Account *AccountInfo
 	// HasBudget is true when the account has a monthly budget.
 	HasBudget bool
+	// SignInState and SignInKind are what the runner reported for the host of the capacity.
+	// An empty or unknown state counts as not known and never blocks.
+	SignInState string
+	SignInKind  string
 	// Paused is true while a usage limit pause applies to the account and the agent type.
 	Paused bool
 	// BudgetSpent is true when the account spent its budget this month.
@@ -82,6 +97,10 @@ func Eligible(c Candidate) Reason {
 		return ReasonBillingUnknown
 	case a.Billing == BillingAPI && !c.HasBudget:
 		return ReasonAPIWithoutBudget
+	case c.SignInState == SignedOut:
+		return ReasonNotSignedIn
+	case signInKindMismatch(a.Billing, c.SignInState, c.SignInKind):
+		return ReasonSignInKind
 	case c.Paused:
 		return ReasonLimitPause
 	case c.BudgetSpent:
@@ -99,11 +118,23 @@ func Eligible(c Candidate) Reason {
 	return ""
 }
 
+// signInKindMismatch tells whether the login of the host does not fit the billing of the
+// account: an API key on a subscription account, or a subscription on an API account. A key in
+// the environment of a host never stands in for a subscription and the other way round.
+func signInKindMismatch(billing, state, kind string) bool {
+	if state != SignedIn {
+		return false
+	}
+	return (billing == BillingSubscription && kind == SignInAPIKey) || (billing == BillingAPI && kind == SignInSubscription)
+}
+
 // movesTask tells whether a reason of an account justifies moving a waiting
 // task to another runner. The limit, the reserve and the budget are states of
 // the account, and so is its family: a runner with an account of another
-// family can take the run. A reason of the project or of the billing an admin
-// must settle does not move a task: another runner would meet it too.
+// family can take the run. The login of a host is a state of the runner, so another runner may
+// be signed in. A reason of the project or of the billing an admin must settle does not move a
+// task: another runner would meet it too.
 func (r Reason) movesTask() bool {
-	return r == ReasonLimitPause || r == ReasonBelowReserve || r == ReasonBudgetSpent || r == ReasonSameFamily
+	return r == ReasonLimitPause || r == ReasonBelowReserve || r == ReasonBudgetSpent || r == ReasonSameFamily ||
+		r == ReasonNotSignedIn || r == ReasonSignInKind
 }

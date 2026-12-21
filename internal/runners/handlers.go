@@ -89,10 +89,9 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 	for _, t := range r.AgentTypes {
 		types = append(types, gen.AgentType(t))
 	}
-	capacity := make([]gen.RunnerCapacity, 0, len(capacities))
+	capacity := make([]gen.RunnerCapacityState, 0, len(capacities))
 	for _, c := range capacities {
-		account := c.Account
-		capacity = append(capacity, gen.RunnerCapacity{AgentType: gen.AgentType(c.AgentType), Slots: int(c.Slots), Account: &account})
+		capacity = append(capacity, gen.RunnerCapacityState{AgentType: gen.AgentType(c.AgentType), Slots: int(c.Slots), Account: c.Account, SignIn: signInToAPI(c)})
 	}
 	problems := r.Problems
 	if problems == nil {
@@ -118,7 +117,10 @@ func capacities(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[u
 	}
 	out := make(map[uuid.UUID][]sqlcgen.RunnerCapacity)
 	for _, r := range rows {
-		out[r.RunnerID] = append(out[r.RunnerID], sqlcgen.RunnerCapacity{RunnerID: r.RunnerID, AgentType: r.AgentType, Slots: r.Slots, Account: r.Account})
+		out[r.RunnerID] = append(out[r.RunnerID], sqlcgen.RunnerCapacity{
+			RunnerID: r.RunnerID, AgentType: r.AgentType, Slots: r.Slots, Account: r.Account,
+			SignInState: r.SignInState, SignInKind: r.SignInKind, SignInEndsAt: r.SignInEndsAt, SignInReason: r.SignInReason, SignInCheckedAt: r.SignInCheckedAt,
+		})
 	}
 	return out, nil
 }
@@ -145,9 +147,6 @@ func validate(body *gen.RunnerWrite) error {
 // account whose family does not fit the agent type is refused. A capacity with
 // 0 slots is off: its account is neither made nor checked.
 func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, runnerAccount string, list []gen.RunnerCapacity) error {
-	if err := q.DeleteRunnerCapacities(ctx, id); err != nil {
-		return fmt.Errorf("delete runner capacities: %w", err)
-	}
 	types := make([]string, 0, len(list))
 	slots := make([]int32, 0, len(list))
 	accounts := make([]string, 0, len(list))
@@ -177,6 +176,10 @@ func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, runn
 	}
 	if len(fields) > 0 {
 		return problem.Invalid(fields...)
+	}
+	// A capacity that stays is updated in place, so it keeps the sign-in state the runner reported.
+	if err := q.DeleteRunnerCapacities(ctx, sqlcgen.DeleteRunnerCapacitiesParams{RunnerID: id, Keep: types}); err != nil {
+		return fmt.Errorf("delete runner capacities: %w", err)
 	}
 	if err := q.InsertRunnerCapacities(ctx, sqlcgen.InsertRunnerCapacitiesParams{RunnerID: id, AgentTypes: types, Slots: slots, Accounts: accounts}); err != nil {
 		return fmt.Errorf("insert runner capacities: %w", err)

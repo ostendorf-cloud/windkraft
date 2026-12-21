@@ -74,7 +74,9 @@ func (s *Service) RunScheduler(ctx context.Context, interval time.Duration) {
 type runnerState struct {
 	id uuid.UUID
 	// accounts is the provider account per agent type.
-	accounts   map[string]string
+	accounts map[string]string
+	// signIn is what the runner reported about the login of its host, per agent type.
+	signIn     map[string]signInReport
 	readAccess bool
 	enabled    bool
 	connected  bool
@@ -86,6 +88,9 @@ type runnerState struct {
 	slots map[string]int
 	busy  map[string]int
 }
+
+// signInReport is the sign-in state of one capacity.
+type signInReport struct{ state, kind string }
 
 // tick holds what one pass of the scheduler reads once.
 type tick struct {
@@ -209,7 +214,7 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	t.runners = map[uuid.UUID]*runnerState{}
 	for _, r := range runners {
 		rs := &runnerState{
-			id: r.ID, accounts: map[string]string{}, readAccess: r.ReadAccess, enabled: r.Enabled, lastSeen: r.LastSeenAt,
+			id: r.ID, accounts: map[string]string{}, signIn: map[string]signInReport{}, readAccess: r.ReadAccess, enabled: r.Enabled, lastSeen: r.LastSeenAt,
 			refusedUntil: r.RefusedUntil,
 			types:        map[string]bool{}, slots: map[string]int{}, busy: map[string]int{},
 		}
@@ -225,6 +230,11 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 		if rs := t.runners[sl.ID]; rs != nil {
 			rs.slots[sl.AgentType] = int(sl.Slots)
 			rs.accounts[sl.AgentType] = sl.Account
+			rep := signInReport{state: sl.SignInState}
+			if sl.SignInKind != nil {
+				rep.kind = *sl.SignInKind
+			}
+			rs.signIn[sl.AgentType] = rep
 		}
 	}
 	for _, b := range busy {
@@ -604,6 +614,7 @@ func (t *tick) reasonFor(p *placement, r *runnerState, ref profileRef) Reason {
 	c := Candidate{
 		HasBudget: t.hasBudget[account], BudgetSpent: t.budgetSpent(account), ProjectPrivate: p.private,
 		Independent: p.independent, FamilyRule: t.independentFamily, WriterFamilies: p.writers, Now: t.now,
+		SignInState: r.signIn[ref.agentType].state, SignInKind: r.signIn[ref.agentType].kind,
 	}
 	if a, ok := t.accounts[account]; ok {
 		c.Account = &a

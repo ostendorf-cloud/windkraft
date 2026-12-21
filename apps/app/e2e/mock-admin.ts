@@ -42,6 +42,24 @@ interface Seed {
   openTasks: () => boolean
 }
 
+/** A capacity as the server returns it: a new one has not been checked yet, an old one keeps its sign-in. */
+function withSignIn(
+  items: Schemas['RunnerCapacity'][],
+  known: Schemas['RunnerCapacityState'][] = [],
+): Schemas['RunnerCapacityState'][] {
+  return items.map((item) => ({
+    ...item,
+    account: item.account ?? '',
+    sign_in: known.find((k) => k.agent_type === item.agent_type)?.sign_in ?? {
+      state: 'unknown',
+      kind: null,
+      ends_at: null,
+      reason: null,
+      checked_at: null,
+    },
+  }))
+}
+
 const page = <T>(items: T[]) => ({ items, next_cursor: null })
 
 export function createAdmin(seed: Seed) {
@@ -50,6 +68,7 @@ export function createAdmin(seed: Seed) {
   let workflows: Schemas['Workflow'][] = []
   let profiles: Schemas['AgentProfile'][] = []
   let runners: Schemas['Runner'][] = []
+  let signIns: Schemas['SignIn'][] = []
   let settings: Schemas['Settings'] = {
     independent_family: false,
     suggestion_projects: { tool: null, prompt: null, skill: null },
@@ -85,6 +104,7 @@ export function createAdmin(seed: Seed) {
       },
     ]
     runners = [structuredClone(seed.runner)]
+    signIns = []
     apiTokens = []
     webhook = null
     settings = {
@@ -387,6 +407,7 @@ export function createAdmin(seed: Seed) {
       const created = {
         id: next(),
         ...body,
+        capacity: withSignIn(body.capacity),
         connected: false,
         last_seen_at: null,
         version: null,
@@ -435,9 +456,47 @@ export function createAdmin(seed: Seed) {
       }
       if (method === 'GET') return { status: 200, body: found }
       if (method === 'PUT') {
-        Object.assign(found, input, { updated_at: now() })
+        const body = input as unknown as Schemas['RunnerWrite']
+        const known = found.capacity
+        Object.assign(found, body, {
+          capacity: withSignIn(body.capacity, known),
+          updated_at: now(),
+        })
         return { status: 200, body: found }
       }
+    }
+
+    // Sign in to an agent program on a runner. The mock keeps the sign-ins in memory like the server.
+    const signInCheck = /^\/v1\/runners\/([^/]+)\/sign-in-check$/.exec(path)
+    if (signInCheck && method === 'POST') {
+      if (!runners.some((r) => r.id === signInCheck[1])) return problem(404, 'not_found')
+      return { status: 202 }
+    }
+    const signInStart = /^\/v1\/runners\/([^/]+)\/sign-ins$/.exec(path)
+    if (signInStart && method === 'POST') {
+      if (!runners.some((r) => r.id === signInStart[1])) return problem(404, 'not_found')
+      const body = input as unknown as Schemas['SignInStart']
+      if (body.agent_type !== 'codex') return invalid([{ field: 'agent_type', code: 'invalid_format' }])
+      const created = {
+        id: next(),
+        agent_type: body.agent_type,
+        state: 'waiting',
+        url: 'https://auth.openai.com/codex/device',
+        user_code: 'WXYZ-12345',
+        expires_at: new Date(Date.parse(now()) + 15 * 60_000).toISOString(),
+        reason: null,
+      } satisfies Schemas['SignIn']
+      signIns.push(created)
+      return { status: 201, body: created }
+    }
+    const signInOne = /^\/v1\/runners\/([^/]+)\/sign-ins\/([^/]+)$/.exec(path)
+    if (signInOne) {
+      const found = signIns.find((item) => item.id === signInOne[2])
+      if (!found) return problem(404, 'not_found')
+      if (method === 'DELETE') {
+        Object.assign(found, { state: 'canceled', url: null, user_code: null })
+      }
+      return { status: 200, body: found }
     }
 
     // API tokens of the signed-in person

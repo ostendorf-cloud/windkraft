@@ -342,6 +342,29 @@ export function useRunnerMetricsQuery(
   })
 }
 
+/**
+ * One sign-in of a runner. Runner events refresh it: the key starts with `runners`. It reads only
+ * while an ID is given, and it keeps nothing once the dialog drops the ID.
+ */
+export function useSignInQuery(
+  runnerId: MaybeRefOrGetter<string>,
+  signInId: MaybeRefOrGetter<string | null>,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['runners', toValue(runnerId), 'sign-ins', toValue(signInId)],
+    enabled: () => toValue(signInId) !== null,
+    gcTime: 0,
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/runners/{runner_id}/sign-ins/{sign_in_id}', {
+          params: { path: { runner_id: toValue(runnerId), sign_in_id: toValue(signInId) ?? '' } },
+          signal,
+        }),
+      ),
+  })
+}
+
 export function useBoardQuery(projectId: MaybeRefOrGetter<string | null>) {
   const { $api } = useNuxtApp()
   return useQuery({
