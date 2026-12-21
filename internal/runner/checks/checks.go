@@ -112,6 +112,8 @@ type Options struct {
 // look like a repository without CI. It is a failure: the agent can rebase.
 const conflictDetail = "The pull request conflicts with its base branch, so GitHub runs no checks for it. Rebase the task branch onto the default branch, resolve the conflicts and push."
 
+const alreadyMergedDetail = "pull request is already merged"
+
 const noChecksDetail = "no checks reported after the grace period. The repository has no CI for this pull request. Set allow_merge_without_checks on the runner (--allow-merge-without-checks) to accept a pull request without checks."
 
 // DefaultOptions are the values of production.
@@ -452,6 +454,12 @@ func (c *Checker) api(ctx context.Context, into any, path string) error {
 }
 
 func (c *Checker) waitForCI(ctx context.Context, pr PullRequest) Result {
+	return c.waitForChecks(ctx, pr)
+}
+
+// waitForChecks waits for the checks of the current head of the pull request,
+// like wait_for_ci: pending checks are waited for, red checks fail.
+func (c *Checker) waitForChecks(ctx context.Context, pr PullRequest) Result {
 	started := time.Now()
 	failures := 0
 	for {
@@ -482,7 +490,7 @@ func (c *Checker) ciStep(ctx context.Context, pr PullRequest, waited time.Durati
 	}
 	switch st.State {
 	case "MERGED":
-		return Result{Outcome: wire.OutcomeOK, Detail: "pull request is already merged"}, true, nil
+		return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, true, nil
 	case "CLOSED":
 		return Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}, true, nil
 	}
@@ -566,6 +574,231 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 	if problem := TitleProblem(st.Title); problem != "" {
 		return Result{Outcome: wire.OutcomeError, Detail: problem}
 	}
+	q, err := c.queueState(ctx, pr, st.BaseRef)
+	if err != nil {
+		// Never merge without knowing whether a queue governs the base branch.
+		return failure(ctx, err)
+	}
+	if q.Exists {
+		return c.mergeByQueue(ctx, pr, st, q)
+	}
+	return c.mergeDirect(ctx, pr, st)
+}
+
+// queue is what GitHub says about the merge queue of a base branch and about
+// the place of a pull request in it.
+type queue struct {
+	// Exists tells that the base branch has a merge queue.
+	Exists bool
+	// State is the state of the pull request: OPEN, CLOSED or MERGED.
+	State string
+	// InQueue tells that the pull request has an entry in the queue.
+	InQueue bool
+	// Removals is the number of times a queue removed the pull request.
+	Removals int
+	// Reason is the reason of the last removal, empty when GitHub names none.
+	Reason string
+}
+
+const queueQuery = `query($owner:String!,$name:String!,$number:Int!,$branch:String!){
+  repository(owner:$owner,name:$name){
+    mergeQueue(branch:$branch){ id }
+    pullRequest(number:$number){
+      state
+      mergeQueueEntry{ state }
+      timelineItems(itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT], last:1){
+        totalCount
+        nodes{ ... on RemovedFromMergeQueueEvent{ reason } }
+      }
+    }
+  }
+}`
+
+// queueState reads the merge queue of the base branch and the entry of the
+// pull request with one GraphQL call.
+func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (queue, error) {
+	out, err := c.Exec(ctx, "gh", "api", "graphql", "-f", "query="+queueQuery,
+		"-f", "owner="+pr.Owner, "-f", "name="+pr.Repo, "-F", fmt.Sprintf("number=%d", pr.Number), "-f", "branch="+base)
+	if err != nil {
+		return queue{}, err
+	}
+	if out.ExitCode != 0 {
+		return queue{}, ghError("gh api graphql", out)
+	}
+	var body struct {
+		Data struct {
+			Repository *struct {
+				MergeQueue  *struct{} `json:"mergeQueue"`
+				PullRequest *struct {
+					State           string    `json:"state"`
+					MergeQueueEntry *struct{} `json:"mergeQueueEntry"`
+					TimelineItems   struct {
+						TotalCount int `json:"totalCount"`
+						Nodes      []struct {
+							Reason string `json:"reason"`
+						} `json:"nodes"`
+					} `json:"timelineItems"`
+				} `json:"pullRequest"`
+			} `json:"repository"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out.Stdout), &body); err != nil {
+		return queue{}, fmt.Errorf("read gh api graphql: %w", err)
+	}
+	repo := body.Data.Repository
+	if repo == nil || repo.PullRequest == nil {
+		return queue{}, errors.New("read gh api graphql: the answer holds no pull request")
+	}
+	q := queue{
+		Exists:   repo.MergeQueue != nil,
+		State:    repo.PullRequest.State,
+		InQueue:  repo.PullRequest.MergeQueueEntry != nil,
+		Removals: repo.PullRequest.TimelineItems.TotalCount,
+	}
+	if nodes := repo.PullRequest.TimelineItems.Nodes; len(nodes) > 0 {
+		q.Reason = nodes[len(nodes)-1].Reason
+	}
+	return q, nil
+}
+
+// mergeByQueue adds the pull request to the merge queue of its base branch and
+// waits until the queue merged it or removed it. The queue picks the method and
+// the message, and the repository setting deletes the branch.
+func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, before queue) Result {
+	out, err := c.Exec(ctx, "gh", "pr", "merge", pr.URL(), "--match-head-commit", st.HeadSHA)
+	if err != nil {
+		return failure(ctx, err)
+	}
+	if out.ExitCode != 0 {
+		// Somebody may have merged in the meantime: that is the wanted state.
+		if again, viewErr := c.view(ctx, pr); viewErr == nil && again.State == "MERGED" {
+			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}
+		}
+		return Result{Outcome: wire.OutcomeError, Detail: ghError("gh pr merge", out).Error()}
+	}
+	failures := 0
+	for {
+		q, err := c.queueState(ctx, pr, st.BaseRef)
+		switch {
+		case ctx.Err() != nil:
+			return Result{}
+		case err != nil:
+			failures++
+			if failures >= c.maxErrors() {
+				return Result{Outcome: wire.OutcomeError, Detail: err.Error()}
+			}
+		case q.State == "MERGED":
+			return Result{Outcome: wire.OutcomeOK}
+		case q.State == "CLOSED":
+			return Result{Outcome: wire.OutcomeFailed, Detail: "pull request was closed without a merge"}
+		case q.InQueue:
+			failures = 0
+		default:
+			if q.Removals > before.Removals {
+				return Result{Outcome: wire.OutcomeFailed, Detail: "the merge queue removed the pull request: " + q.Reason}
+			}
+			return Result{Outcome: wire.OutcomeFailed, Detail: "the merge queue removed the pull request; GitHub named no reason"}
+		}
+		if !sleep(ctx, c.Opts.Poll) {
+			return Result{}
+		}
+	}
+}
+
+// mergeDirect squash merges a pull request whose base branch has no merge
+// queue. A branch that is behind its base is rebased by GitHub first, and the
+// checks of the new head are waited for.
+func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState) Result {
+	behind, err := c.behindBy(ctx, pr, st.BaseRef, st.HeadSHA)
+	if err != nil {
+		return failure(ctx, err)
+	}
+	if behind > 0 {
+		if st.Mergeable == "CONFLICTING" {
+			return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}
+		}
+		out, err := c.Exec(ctx, "gh", "pr", "update-branch", pr.URL(), "--rebase")
+		if err != nil {
+			return failure(ctx, err)
+		}
+		if out.ExitCode != 0 {
+			if strings.Contains(strings.ToLower(out.Stderr+out.Stdout), "conflict") {
+				return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}
+			}
+			return Result{Outcome: wire.OutcomeError, Detail: ghError("gh pr update-branch", out).Error()}
+		}
+		if res, done := c.waitForNewHead(ctx, pr, st.HeadSHA); done {
+			return res
+		}
+		res := c.waitForChecks(ctx, pr)
+		if res.Outcome != wire.OutcomeOK || res.Detail == alreadyMergedDetail {
+			return res
+		}
+		st, err = c.view(ctx, pr)
+		if err != nil {
+			return failure(ctx, err)
+		}
+		switch st.State {
+		case "MERGED":
+			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}
+		case "CLOSED":
+			return Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}
+		}
+		if st.HeadSHA == "" {
+			return Result{Outcome: wire.OutcomeError, Detail: "GitHub did not name the head commit"}
+		}
+	}
+	return c.squashMerge(ctx, pr, st)
+}
+
+// behindBy tells by how many commits the head is behind the base branch.
+func (c *Checker) behindBy(ctx context.Context, pr PullRequest, base, headSHA string) (int, error) {
+	path := "repos/" + pr.Owner + "/" + pr.Repo + "/compare/" + base + "..." + headSHA
+	out, err := c.Exec(ctx, "gh", "api", path, "--jq", ".behind_by")
+	if err != nil {
+		return 0, err
+	}
+	if out.ExitCode != 0 {
+		return 0, ghError("gh api compare", out)
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out.Stdout))
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("read gh api compare: %q is not a number of commits", strings.TrimSpace(out.Stdout))
+	}
+	return n, nil
+}
+
+// waitForNewHead waits until the head of the pull request is not oldSHA any
+// more. It returns done with a result when the wait ended without a new head.
+func (c *Checker) waitForNewHead(ctx context.Context, pr PullRequest, oldSHA string) (Result, bool) {
+	failures := 0
+	for {
+		st, err := c.view(ctx, pr)
+		switch {
+		case ctx.Err() != nil:
+			return Result{}, true
+		case err != nil:
+			failures++
+			if failures >= c.maxErrors() {
+				return Result{Outcome: wire.OutcomeError, Detail: err.Error()}, true
+			}
+		case st.State == "MERGED":
+			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, true
+		case st.State == "CLOSED":
+			return Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}, true
+		case st.HeadSHA != "" && st.HeadSHA != oldSHA:
+			return Result{}, false
+		default:
+			failures = 0
+		}
+		if !sleep(ctx, c.Opts.Poll) {
+			return Result{}, true
+		}
+	}
+}
+
+// squashMerge squash merges the pull request at its head with the sign-off of the host.
+func (c *Checker) squashMerge(ctx context.Context, pr PullRequest, st prState) Result {
 	signoff, err := c.signoff(ctx)
 	if err != nil {
 		return failure(ctx, err)
@@ -578,17 +811,16 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 	if out.ExitCode != 0 {
 		// Somebody may have merged in the meantime: that is the wanted state.
 		if again, viewErr := c.view(ctx, pr); viewErr == nil && again.State == "MERGED" {
-			return Result{Outcome: wire.OutcomeOK, Detail: "pull request is already merged"}
+			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}
 		}
 		return Result{Outcome: wire.OutcomeError, Detail: ghError("gh pr merge", out).Error()}
 	}
-	// The command can succeed without a merge, for example when a merge queue takes over.
 	after, err := c.view(ctx, pr)
 	if err != nil {
 		return failure(ctx, err)
 	}
 	if after.State != "MERGED" {
-		return Result{Outcome: wire.OutcomeFailed, Detail: "the merge command succeeded but the pull request is " + strings.ToLower(after.State) + ", not merged (merge queue or branch rules)"}
+		return Result{Outcome: wire.OutcomeFailed, Detail: "the merge command succeeded but the pull request is " + strings.ToLower(after.State) + ", not merged (branch rules)"}
 	}
 	return Result{Outcome: wire.OutcomeOK}
 }

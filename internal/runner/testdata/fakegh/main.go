@@ -34,7 +34,12 @@ type state struct {
 	Commit    []step `json:"commit"`
 	Statuses  []step `json:"statuses"`
 	Repo      []step `json:"repo"`
-	NoBucket  bool   `json:"no_bucket"`
+	// Graphql answers gh api graphql, Compare a gh api path with /compare/ and
+	// Update gh pr update-branch.
+	Graphql  []step `json:"graphql"`
+	Compare  []step `json:"compare"`
+	Update   []step `json:"update"`
+	NoBucket bool   `json:"no_bucket"`
 }
 
 func main() {
@@ -84,6 +89,10 @@ func main() {
 	if args[0] == "api" {
 		path, _, _ := strings.Cut(args[1], "?")
 		switch {
+		case path == "graphql":
+			args = []string{"api", "graphql"}
+		case strings.Contains(path, "/compare/"):
+			args = []string{"api", "compare"}
 		case strings.Contains(path, "/actions/runs"):
 			args = []string{"api", "runs"}
 		case strings.Contains(path, "/check-runs"):
@@ -109,6 +118,12 @@ func main() {
 		list = &st.Statuses
 	case "repo":
 		list = &st.Repo
+	case "graphql":
+		list = &st.Graphql
+	case "compare":
+		list = &st.Compare
+	case "update-branch":
+		list = &st.Update
 	case "view":
 		list = &st.View
 	case "merge":

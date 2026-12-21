@@ -12,8 +12,10 @@ import (
 
 // FakeGH puts the fake gh of internal/runner/testdata/fakegh first on PATH. The
 // script is JSON with the lists view, required, checks, merge, auth, runs,
-// statuses and repo: gh api answers from runs for a path with /actions/runs,
-// from statuses for a path that ends in /status and from repo otherwise. Each
+// statuses, repo, graphql, compare and update: gh api graphql answers from
+// graphql, gh api with a path that contains /compare/ from compare, a path with
+// /actions/runs from runs, a path that ends in /status from statuses and any
+// other path from repo. gh pr update-branch answers from update. Each
 // call of that kind answers with the first step and drops it, except the last step of a
 // list. FAKE_GH_DIR points at the returned directory, whose calls.log holds one
 // JSON array of arguments per call. identity sets a git user in the global git
