@@ -14,6 +14,13 @@ The tag comes from RELEASE_TAG, for example `v1.2.3`. The registry owner comes
 from REPO_OWNER and is written in lower case. The revision is the full commit
 hash of the checkout.
 
+A main build is the same build without a release: a manual run of the workflow on main with no
+tag. Its version comes from BUILD_VERSION, for example `0.7.2-main.42.g45f9680`. RELEASE_TAG is
+empty.
+The step `main-version` makes that version. It has a pre-release part, so it gets no `latest`, no
+formula and no release. The step `cleanup-main` deletes the main builds in the registry beyond the
+newest few. Without `--publish` it only prints what it would delete.
+
 A step completes what is missing and never overwrites: an image or a chart that
 is already in the registry is only signed if it has no signature, and a runner
 asset that is already on the release is not uploaded again.
@@ -28,6 +35,8 @@ Usage:
     python scripts/release.py cli-upload
     python scripts/release.py [--publish] chart
     python scripts/release.py publish
+    python scripts/release.py main-version
+    python scripts/release.py [--publish] cleanup-main
 """
 
 from __future__ import annotations
@@ -39,6 +48,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -89,6 +99,14 @@ SBOM_SCANNER = (
 )
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 TAG_PATTERN = re.compile(r"v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)")
+# The version of a main build: the next patch version, `main`, the number of the run and the
+# first seven characters of the commit behind a `g`.
+MAIN_BUILD_PATTERN = re.compile(r"\d+\.\d+\.\d+-main\.\d+\.g[0-9a-f]{7}")
+PLAIN_VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+# The packages a main build writes to, as the GitHub API names them, and how many builds stay.
+MAIN_BUILD_PACKAGES = ("windkraft-api", "windkraft-app", "charts/windkraft")
+MAIN_BUILDS_KEPT = 5
+SIGNATURE_TAG = re.compile(r"sha256-([0-9a-f]{64})\.sig")
 DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 # What a registry or a tool says about something that is not there. Any other error stops the run.
 NOT_FOUND = re.compile(r"not found|manifest unknown|name unknown|no such manifest|\b404\b", re.I)
@@ -113,7 +131,47 @@ def version_from_tag(tag: str) -> str:
     match = TAG_PATTERN.fullmatch(tag)
     if not match:
         raise ValueError(f"{tag!r} is not a release tag like v1.2.3")
+    if "-main." in match.group(1):
+        raise ValueError(f"{tag!r} looks like a main build, which has no tag")
     return match.group(1)
+
+
+def is_main_build(version: str) -> bool:
+    """Whether a version is the version of a main build."""
+    return MAIN_BUILD_PATTERN.fullmatch(version) is not None
+
+
+def main_version(chart_version: str, run_number: str, revision: str) -> str:
+    """The version of a main build: the patch version after the last release, the run, the commit.
+
+    The `g` before the hash keeps the identifier valid SemVer when the hash starts with a digit.
+    """
+    match = PLAIN_VERSION_PATTERN.fullmatch(chart_version)
+    if not match:
+        raise ValueError(f"the chart version {chart_version!r} is not a release version like 1.2.3")
+    if not re.fullmatch(r"[1-9]\d*", run_number):
+        raise ValueError(f"{run_number!r} is not a run number")
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("the revision is not a full commit hash")
+    major, minor, patch = match.groups()
+    return f"{major}.{minor}.{int(patch) + 1}-main.{run_number}.g{revision[:7]}"
+
+
+def build_version(env: Mapping[str, str]) -> str:
+    """The version to build: BUILD_VERSION of a main build, else the version of RELEASE_TAG.
+
+    Every publish step asks here, so none reads RELEASE_TAG on its own. Both set is an error: a
+    step must never guess which one is meant.
+    """
+    build = env.get("BUILD_VERSION", "")
+    tag = env.get("RELEASE_TAG", "")
+    if build and tag:
+        raise ValueError("BUILD_VERSION and RELEASE_TAG are both set")
+    if build:
+        if not is_main_build(build):
+            raise ValueError(f"{build!r} is not the version of a main build")
+        return build
+    return version_from_tag(tag)
 
 
 def is_stable(version: str) -> bool:
@@ -282,14 +340,13 @@ def sign_if_missing(run: Runner, reference: str, digest: str, repository: str) -
 def release_image(
     run: Runner,
     name: str,
-    tag: str,
+    version: str,
     owner: str,
     repository: str,
     revision: str,
     publish: bool,
     now: datetime,
 ) -> None:
-    version = version_from_tag(tag)
     reference = registry_path(owner, f"windkraft-{name}")
     created = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     if not publish:
@@ -397,10 +454,9 @@ def subprocess_runner(
 
 
 def release_binary(
-    run: Runner, binary: Binary, tag: str, revision: str, publish: bool, dist: Path = DIST
+    run: Runner, binary: Binary, version: str, revision: str, publish: bool, dist: Path = DIST
 ) -> list[Path]:
     """Builds the archives and the checksum file of a program, and with publish signs them."""
-    version = version_from_tag(tag)
     dist.mkdir(parents=True, exist_ok=True)
     license = (ROOT / "LICENSE").read_bytes()
     archives: dict[str, bytes] = {}
@@ -428,17 +484,17 @@ def release_binary(
 
 
 def release_runner(
-    run: Runner, tag: str, revision: str, publish: bool, dist: Path = DIST
+    run: Runner, version: str, revision: str, publish: bool, dist: Path = DIST
 ) -> list[Path]:
     """Builds the archives of the runner."""
-    return release_binary(run, RUNNER, tag, revision, publish, dist)
+    return release_binary(run, RUNNER, version, revision, publish, dist)
 
 
 def release_cli(
-    run: Runner, tag: str, revision: str, publish: bool, dist: Path = DIST
+    run: Runner, version: str, revision: str, publish: bool, dist: Path = DIST
 ) -> list[Path]:
     """Builds the archives of the command line tool."""
-    return release_binary(run, CLI, tag, revision, publish, dist)
+    return release_binary(run, CLI, version, revision, publish, dist)
 
 
 def upload_binary(run: Runner, binary: Binary, tag: str, dist: Path = DIST) -> list[str]:
@@ -536,9 +592,16 @@ def verify_tag(run: Runner, tag: str, check_release: bool = False) -> None:
     check_chart_versions(shown, version)
 
 
+def with_chart_version(text: str, version: str) -> str:
+    """The text of a Chart.yaml with `version` and `appVersion` set to a version."""
+    chart_versions(text)
+    text = re.sub(r"^version:.*$", f"version: {version}", text, count=1, flags=re.M)
+    return re.sub(r"^appVersion:.*$", f'appVersion: "{version}"', text, count=1, flags=re.M)
+
+
 def release_chart(
     run: Runner,
-    tag: str,
+    version: str,
     owner: str,
     repository: str,
     publish: bool,
@@ -546,11 +609,23 @@ def release_chart(
     chart_file: Path = CHART_FILE,
     sleep: Callable[[float], None] = time.sleep,
 ) -> None:
-    """Packages the chart and with publish pushes it as OCI and signs its digest."""
-    version = version_from_tag(tag)
-    check_chart_versions(chart_file.read_text(), version)
+    """Packages the chart and with publish pushes it as OCI and signs its digest.
+
+    A release chart must carry the version of the tag. A main build packages a copy of the chart
+    with the version of the build in `version` and `appVersion`: the file in the repository stays
+    as it is.
+    """
     dist.mkdir(parents=True, exist_ok=True)
-    run(["helm", "package", str(chart_file.parent), "--destination", str(dist)], None, None)
+    if is_main_build(version):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / chart_file.parent.name
+            shutil.copytree(chart_file.parent, copy)
+            target = copy / chart_file.name
+            target.write_text(with_chart_version(target.read_text(), version))
+            run(["helm", "package", str(copy), "--destination", str(dist)], None, None)
+    else:
+        check_chart_versions(chart_file.read_text(), version)
+        run(["helm", "package", str(chart_file.parent), "--destination", str(dist)], None, None)
     if not publish:
         return
     reference = registry_path(owner, "charts", "windkraft")
@@ -594,13 +669,159 @@ def git_revision(run: Runner) -> str:
     return revision
 
 
+def main_build_version(
+    run: Runner, env: Mapping[str, str], chart_file: Path = CHART_FILE
+) -> tuple[str, str]:
+    """The version and the revision of a main build, for the head of main only.
+
+    A newer commit on main means the run is stale: a later run builds that one.
+    """
+    revision = git_revision(run)
+    head = run(["git", "rev-parse", "refs/remotes/origin/main"], None, None).strip()
+    if head != revision:
+        raise ValueError("the checked out commit is not the head of origin/main")
+    chart_version, _ = chart_versions(chart_file.read_text())
+    return main_version(chart_version, env.get("GITHUB_RUN_NUMBER", ""), revision), revision
+
+
+@dataclass(frozen=True)
+class PackageVersion:
+    """One version of a package in the registry, as the GitHub API lists it."""
+
+    id: int
+    digest: str
+    tags: tuple[str, ...]
+    created: str
+
+
+def list_versions(run: Runner, owner: str, package: str) -> list[PackageVersion]:
+    """Every version of a package, all pages, newest first."""
+    path = f"orgs/{owner.lower()}/packages/container/{quote(package, safe='')}/versions"
+    output = run(
+        [
+            "gh",
+            "api",
+            "--paginate",
+            f"{path}?per_page=100",
+            "--jq",
+            ".[] | [.id, .name, (.metadata.container.tags // []), .created_at] | @json",
+        ],
+        None,
+        None,
+    )
+    versions = []
+    for line in output.splitlines():
+        if line.strip():
+            number, digest, tags, created = json.loads(line)
+            versions.append(PackageVersion(number, digest, tuple(tags), created))
+    return sorted(versions, key=lambda v: (v.created, v.id), reverse=True)
+
+
+def child_digests(run: Runner, reference: str, digest: str) -> set[str]:
+    """The digests of the manifests an image index lists: the platform images and attestations.
+
+    A manifest that is not an index, such as a chart, lists none.
+    """
+    raw = run(
+        ["docker", "buildx", "imagetools", "inspect", "--raw", f"{reference}@{digest}"], None, None
+    )
+    manifests = json.loads(raw).get("manifests") or []
+    return {m["digest"] for m in manifests if DIGEST_PATTERN.fullmatch(m.get("digest", ""))}
+
+
+def all_tags_are_main_builds(version: PackageVersion) -> bool:
+    return bool(version.tags) and all(is_main_build(tag) for tag in version.tags)
+
+
+def select_main_deletions(
+    run: Runner,
+    owner: str,
+    package: str,
+    versions: list[PackageVersion],
+    keep: int = MAIN_BUILDS_KEPT,
+) -> list[PackageVersion]:
+    """The versions to delete: main builds beyond the newest `keep`, with signatures and children.
+
+    Only a version whose every tag is a main-build version counts as a main build. A version with
+    any other tag, a release, a pre-release or `latest`, is never selected. A child manifest that a
+    version that stays also lists is kept. Any lookup that fails stops the run before anything is
+    selected, so nothing is deleted on a guess.
+    """
+    reference = registry_path(owner, *package.split("/"))
+    main = [v for v in versions if all_tags_are_main_builds(v)]
+    old = main[keep:]
+    old_ids = {v.id for v in old}
+    by_digest = {v.digest: v for v in versions}
+    by_tag = {tag: v for v in versions for tag in v.tags}
+
+    # What the versions that stay hold: every other version with a tag, except a signature.
+    shared: set[str] = set()
+    for version in versions:
+        if version.id in old_ids or not version.tags:
+            continue
+        if all(SIGNATURE_TAG.fullmatch(tag) for tag in version.tags):
+            continue
+        shared |= child_digests(run, reference, version.digest)
+
+    chosen: dict[int, PackageVersion] = {}
+    for version in old:
+        signature = by_tag.get(f"sha256-{version.digest.removeprefix('sha256:')}.sig")
+        if signature is not None and all(SIGNATURE_TAG.fullmatch(t) for t in signature.tags):
+            chosen[signature.id] = signature
+        for child in sorted(child_digests(run, reference, version.digest) - shared):
+            found = by_digest.get(child)
+            if found is not None and not found.tags:
+                chosen[found.id] = found
+        chosen[version.id] = version
+    return list(chosen.values())
+
+
+def cleanup_main(
+    run: Runner,
+    owner: str,
+    publish: bool,
+    packages: Sequence[str] = MAIN_BUILD_PACKAGES,
+    keep: int = MAIN_BUILDS_KEPT,
+    out: Callable[[str], None] = print,
+) -> list[tuple[str, PackageVersion]]:
+    """Deletes the main builds beyond the newest `keep` of each package. Without publish it prints.
+
+    Every package is looked at before one is changed, so a lookup that fails deletes nothing.
+    """
+    plan: list[tuple[str, PackageVersion]] = []
+    for package in packages:
+        versions = list_versions(run, owner, package)
+        plan += [(package, v) for v in select_main_deletions(run, owner, package, versions, keep)]
+    verb = "delete" if publish else "would delete"
+    for package, version in plan:
+        label = ", ".join(version.tags) or "untagged"
+        out(f"{verb} {package} version {version.id} {version.digest} ({label})")
+    if not plan:
+        out("no main build to delete")
+    if publish:
+        for package, version in plan:
+            path = f"orgs/{owner.lower()}/packages/container/{quote(package, safe='')}"
+            run(["gh", "api", "--method", "DELETE", f"{path}/versions/{version.id}"], None, None)
+    return plan
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--publish", action="store_true", help="push, sign and upload")
     sub = parser.add_subparsers(dest="step", required=True)
     image = sub.add_parser("image")
     image.add_argument("name", choices=IMAGES)
-    steps = ("runner", "runner-upload", "cli", "cli-upload", "chart", "verify", "verify-release")
+    steps = (
+        "runner",
+        "runner-upload",
+        "cli",
+        "cli-upload",
+        "chart",
+        "verify",
+        "verify-release",
+        "main-version",
+        "cleanup-main",
+    )
     for step in (*steps, "publish"):
         sub.add_parser(step)
     args = parser.parse_args(argv[1:])
@@ -617,23 +838,40 @@ def main(argv: list[str]) -> int:
             "publish",
             "verify",
             "verify-release",
+            "main-version",
         ):
             require_workflow(env)
         if args.step == "image":
             revision = git_revision(run)
             release_image(
-                run, args.name, tag, owner, repository, revision, args.publish, datetime.now(UTC)
+                run,
+                args.name,
+                build_version(env),
+                owner,
+                repository,
+                revision,
+                args.publish,
+                datetime.now(UTC),
             )
         elif args.step == "runner":
-            release_runner(run, tag, git_revision(run), args.publish)
+            release_runner(run, build_version(env), git_revision(run), args.publish)
         elif args.step == "runner-upload":
             upload_runner(run, tag)
         elif args.step == "cli":
-            release_cli(run, tag, git_revision(run), args.publish)
+            release_cli(run, build_version(env), git_revision(run), args.publish)
         elif args.step == "cli-upload":
             upload_cli(run, tag)
         elif args.step == "chart":
-            release_chart(run, tag, owner, repository, args.publish)
+            release_chart(run, build_version(env), owner, repository, args.publish)
+        elif args.step == "main-version":
+            version, revision = main_build_version(run, env)
+            lines = f"version={version}\nrevision={revision}\n"
+            if env.get("GITHUB_OUTPUT"):
+                with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                    output.write(lines)
+            print(lines, end="")
+        elif args.step == "cleanup-main":
+            cleanup_main(run, owner, args.publish)
         elif args.step in ("verify", "verify-release"):
             verify_tag(run, tag, args.step == "verify-release")
         else:

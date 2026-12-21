@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -83,6 +84,138 @@ class TagTest(unittest.TestCase):
     def test_only_a_version_without_pre_release_is_stable(self) -> None:
         self.assertTrue(release.is_stable("1.2.3"))
         self.assertFalse(release.is_stable("1.2.3-rc.1"))
+
+
+MAIN_VERSION = "0.7.2-main.42.g45f9680"
+FULL_HASH = "45f9680" + "a" * 33
+
+
+class MainVersionTest(unittest.TestCase):
+    def test_the_version_is_the_next_patch_the_run_and_the_short_hash(self) -> None:
+        self.assertEqual(release.main_version("0.7.1", "42", FULL_HASH), MAIN_VERSION)
+        self.assertEqual(release.main_version("1.9.9", "7", FULL_HASH), "1.9.10-main.7.g45f9680")
+
+    def test_a_hash_that_starts_with_a_digit_is_still_semver(self) -> None:
+        # SemVer forbids a numeric identifier with a leading zero. The g avoids that.
+        semver = re.compile(
+            r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+            r"(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)"
+            r"(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?"
+        )
+        for revision in ("0123456" + "a" * 33, "0000000" + "1" * 33, "1234567" + "f" * 33):
+            version = release.main_version("0.7.1", "1", revision)
+            with self.subTest(version=version):
+                self.assertIsNotNone(semver.fullmatch(version))
+                self.assertTrue(release.is_main_build(version))
+
+    def test_it_is_never_stable_and_never_a_release_version(self) -> None:
+        self.assertFalse(release.is_stable(MAIN_VERSION))
+        self.assertEqual(
+            release.image_tags("ghcr.io/o/windkraft-api", MAIN_VERSION),
+            [f"ghcr.io/o/windkraft-api:{MAIN_VERSION}"],
+        )
+
+    def test_bad_input_is_refused(self) -> None:
+        for chart_version in ("", "0.7", "0.7.1-rc.1", "v0.7.1"):
+            with self.subTest(chart_version=chart_version), self.assertRaises(ValueError):
+                release.main_version(chart_version, "42", FULL_HASH)
+        for run_number in ("", "0", "x", "4 2", "042"):
+            with self.subTest(run_number=run_number), self.assertRaises(ValueError):
+                release.main_version("0.7.1", run_number, FULL_HASH)
+        for revision in ("", "45f9680", "G" * 40, "A" * 40):
+            with self.subTest(revision=revision), self.assertRaises(ValueError):
+                release.main_version("0.7.1", "42", revision)
+
+    def test_the_pattern_matches_only_a_main_build(self) -> None:
+        for good in (MAIN_VERSION, "10.20.30-main.1.g0000000"):
+            self.assertTrue(release.is_main_build(good))
+        for bad in (
+            "0.7.2",
+            "0.7.2-rc.1",
+            "0.7.2-main.42.45f9680",
+            "0.7.2-main.42.g45f968",
+            "0.7.2-main.42.g45f96800",
+            "0.7.2-main.42.gABCDEF0",
+            "0.7.2-main.42.g45f9680\n",
+            "v0.7.2-main.42.g45f9680",
+            "latest",
+        ):
+            self.assertFalse(release.is_main_build(bad), bad)
+
+
+class BuildVersionTest(unittest.TestCase):
+    def test_a_tag_gives_the_release_version(self) -> None:
+        self.assertEqual(release.build_version({"RELEASE_TAG": "v1.2.3"}), "1.2.3")
+        self.assertEqual(
+            release.build_version({"RELEASE_TAG": "v1.2.3", "BUILD_VERSION": ""}), "1.2.3"
+        )
+
+    def test_a_build_version_gives_the_main_version(self) -> None:
+        self.assertEqual(release.build_version({"BUILD_VERSION": MAIN_VERSION}), MAIN_VERSION)
+        self.assertEqual(
+            release.build_version({"BUILD_VERSION": MAIN_VERSION, "RELEASE_TAG": ""}), MAIN_VERSION
+        )
+
+    def test_a_build_version_that_is_not_a_main_build_is_refused(self) -> None:
+        for build in ("1.2.3", "v1.2.3", "1.2.3-rc.1", "0.7.2-main.42", "x"):
+            with self.subTest(build=build), self.assertRaises(ValueError):
+                release.build_version({"BUILD_VERSION": build})
+
+    def test_both_set_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            release.build_version({"BUILD_VERSION": MAIN_VERSION, "RELEASE_TAG": "v1.2.3"})
+
+    def test_neither_set_is_refused(self) -> None:
+        with self.assertRaises(ValueError):
+            release.build_version({})
+
+
+class MainBuildTagTest(unittest.TestCase):
+    def test_a_release_tag_never_looks_like_a_main_build(self) -> None:
+        for tag in ("v0.7.2-main.42.g45f9680", "v1.0.0-main.1", "v1.0.0-rc.1-main.2"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                release.version_from_tag(tag)
+
+    def test_a_pre_release_with_main_in_a_word_is_not_refused_by_accident(self) -> None:
+        self.assertEqual(release.version_from_tag("v1.0.0-mainline.1"), "1.0.0-mainline.1")
+
+
+class MainVersionStepTest(unittest.TestCase):
+    def run_step(self, run: Recorder, env: dict[str, str]) -> tuple[str, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            chart = Path(tmp) / "Chart.yaml"
+            chart.write_text('version: 0.7.1\nappVersion: "0.7.1"\n')
+            return release.main_build_version(run, env, chart)
+
+    def test_the_head_of_main_gives_version_and_revision(self) -> None:
+        run = Recorder(
+            {
+                "git rev-parse HEAD": FULL_HASH + "\n",
+                "git rev-parse refs/remotes/origin/main": FULL_HASH,
+            }
+        )
+        version, revision = self.run_step(run, {"GITHUB_RUN_NUMBER": "42"})
+        self.assertEqual((version, revision), (MAIN_VERSION, FULL_HASH))
+
+    def test_a_commit_that_is_not_the_head_of_main_is_refused(self) -> None:
+        run = Recorder(
+            {
+                "git rev-parse HEAD": FULL_HASH + "\n",
+                "git rev-parse refs/remotes/origin/main": REVISION,
+            }
+        )
+        with self.assertRaises(ValueError):
+            self.run_step(run, {"GITHUB_RUN_NUMBER": "42"})
+
+    def test_a_missing_run_number_is_refused(self) -> None:
+        run = Recorder(
+            {
+                "git rev-parse HEAD": FULL_HASH + "\n",
+                "git rev-parse refs/remotes/origin/main": FULL_HASH,
+            }
+        )
+        with self.assertRaises(ValueError):
+            self.run_step(run, {})
 
 
 class WorkflowGuardTest(unittest.TestCase):
@@ -252,7 +385,7 @@ class DeniedLookupTest(unittest.TestCase):
                 "cosign verify": "no signatures found",
             }
         )
-        release.release_image(run, "api", "v1.0.0", "Owner", REPO, REVISION, True, NOW)
+        release.release_image(run, "api", "1.0.0", "Owner", REPO, REVISION, True, NOW)
         self.assertTrue(any(c[:3] == ["docker", "buildx", "build"] for c in run.commands))
 
 
@@ -277,7 +410,7 @@ class SigningTest(unittest.TestCase):
 class ReleaseImageTest(unittest.TestCase):
     def test_publish_builds_and_signs_the_digest(self) -> None:
         run = Recorder(fail=ABSENT)
-        release.release_image(run, "api", "v1.0.0", "Owner", REPO, REVISION, True, NOW)
+        release.release_image(run, "api", "1.0.0", "Owner", REPO, REVISION, True, NOW)
         lines = run.lines()
         build = next(c for c in run.commands if c[:3] == ["docker", "buildx", "build"])
         self.assertIn("--push", build)
@@ -287,26 +420,20 @@ class ReleaseImageTest(unittest.TestCase):
         run = Recorder(
             {"docker buildx imagetools": DIGEST + "\n"}, {"cosign verify": "no signatures found"}
         )
-        release.release_image(run, "api", "v1.0.0", "Owner", REPO, REVISION, True, NOW)
+        release.release_image(run, "api", "1.0.0", "Owner", REPO, REVISION, True, NOW)
         self.assertFalse(any(c[:3] == ["docker", "buildx", "build"] for c in run.commands))
         self.assertEqual(run.lines()[-1], f"cosign sign --yes ghcr.io/owner/windkraft-api@{DIGEST}")
 
     def test_an_image_that_is_signed_needs_nothing(self) -> None:
         run = Recorder({"docker buildx imagetools": DIGEST + "\n"})
-        release.release_image(run, "api", "v1.0.0", "Owner", REPO, REVISION, True, NOW)
+        release.release_image(run, "api", "1.0.0", "Owner", REPO, REVISION, True, NOW)
         self.assertFalse(any(c[0] == "cosign" and c[1] == "sign" for c in run.commands))
 
     def test_without_publish_only_a_build_runs(self) -> None:
         run = Recorder()
-        release.release_image(run, "app", "v1.0.0", "Owner", REPO, REVISION, False, NOW)
+        release.release_image(run, "app", "1.0.0", "Owner", REPO, REVISION, False, NOW)
         self.assertEqual(len(run.commands), 1)
         self.assertNotIn("--push", run.commands[0])
-
-    def test_a_bad_tag_runs_nothing(self) -> None:
-        run = Recorder()
-        with self.assertRaises(ValueError):
-            release.release_image(run, "api", "main", "o", REPO, REVISION, True, NOW)
-        self.assertEqual(run.commands, [])
 
 
 class ArchiveTest(unittest.TestCase):
@@ -383,7 +510,7 @@ class ReleaseCliTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         dist = Path(tmp.name)
-        files = release.release_cli(run, "v1.0.0", REVISION, publish, dist)
+        files = release.release_cli(run, "1.0.0", REVISION, publish, dist)
         return run, files, dist
 
     def test_builds_the_command_package_for_six_platforms(self) -> None:
@@ -437,8 +564,8 @@ class ReleaseCliTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         dist = Path(tmp.name)
-        release.release_runner(run, "v1.0.0", REVISION, False, dist)
-        release.release_cli(run, "v1.0.0", REVISION, False, dist)
+        release.release_runner(run, "1.0.0", REVISION, False, dist)
+        release.release_cli(run, "1.0.0", REVISION, False, dist)
         names = sorted(p.name for p in dist.iterdir())
         self.assertEqual(len(names), 14)
         self.assertEqual(len([n for n in names if n.startswith("windkraft-runner_")]), 7)
@@ -487,7 +614,7 @@ class ReleaseRunnerTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         dist = Path(tmp.name)
-        files = release.release_runner(run, "v1.0.0", REVISION, publish, dist)
+        files = release.release_runner(run, "1.0.0", REVISION, publish, dist)
         return run, files, dist
 
     def test_builds_the_six_platforms_with_version_and_revision(self) -> None:
@@ -648,14 +775,20 @@ class FailingPushes(Recorder):
 
 
 class ReleaseChartTest(unittest.TestCase):
-    def run_chart(self, run: Recorder, publish: bool, chart_version: str = "1.0.0") -> None:
+    def run_chart(
+        self,
+        run: Recorder,
+        publish: bool,
+        chart_version: str = "1.0.0",
+        version: str = "1.0.0",
+    ) -> None:
         self.sleeps: list[float] = []
         with tempfile.TemporaryDirectory() as tmp:
             chart = Path(tmp) / "Chart.yaml"
             chart.write_text(f"version: {chart_version}\nappVersion: {chart_version}\n")
             release.release_chart(
                 run,
-                "v1.0.0",
+                version,
                 "Owner",
                 REPO,
                 publish,
@@ -669,6 +802,43 @@ class ReleaseChartTest(unittest.TestCase):
         self.run_chart(run, False)
         self.assertEqual(len(run.commands), 1)
         self.assertNotIn("--version", run.commands[0])
+
+    def test_a_main_build_packages_a_copy_and_leaves_the_chart_alone(self) -> None:
+        run = Recorder()
+        packaged: list[str] = []
+
+        def spy(command: Sequence[str], env: Mapping[str, str] | None, stdin: str | None) -> str:
+            if list(command)[:2] == ["helm", "package"]:
+                packaged.append((Path(command[2]) / "Chart.yaml").read_text())
+                self.package_dir = command[2]
+            return run(command, env, stdin)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "windkraft"
+            source.mkdir()
+            original = 'name: windkraft\nversion: 0.7.1\nappVersion: "0.7.1"\nkubeVersion: x\n'
+            (source / "Chart.yaml").write_text(original)
+            (source / "values.yaml").write_text("a: 1\n")
+            release.release_chart(
+                spy, MAIN_VERSION, "Owner", REPO, False, Path(tmp) / "dist", source / "Chart.yaml"
+            )
+            self.assertEqual((source / "Chart.yaml").read_text(), original)
+        self.assertEqual(
+            packaged,
+            [
+                "name: windkraft\nversion: 0.7.2-main.42.g45f9680\n"
+                'appVersion: "0.7.2-main.42.g45f9680"\nkubeVersion: x\n'
+            ],
+        )
+        self.assertNotEqual(self.package_dir, str(source))
+
+    def test_a_main_build_is_pushed_and_signed_like_a_release(self) -> None:
+        run = Recorder({"helm push": f"Digest: {DIGEST}\n"}, ABSENT)
+        self.run_chart(run, True, "0.7.1", MAIN_VERSION)
+        lines = run.lines()
+        pull = next(line for line in lines if line.startswith("helm pull"))
+        self.assertIn(f"--version {MAIN_VERSION}", pull)
+        self.assertEqual(lines[-1], f"cosign sign --yes ghcr.io/owner/charts/windkraft@{DIGEST}")
 
     def test_a_chart_that_does_not_match_the_tag_is_never_packaged(self) -> None:
         run = Recorder()
@@ -738,6 +908,187 @@ class ReleaseChartTest(unittest.TestCase):
         self.assertFalse(any(c[:2] == ["cosign", "sign"] for c in run.commands))
 
 
+def digest_of(number: int) -> str:
+    return "sha256:" + f"{number:064x}"
+
+
+def api_line(
+    number: int, digest: str, tags: list[str], created: str = "2026-12-01T00:00:00Z"
+) -> str:
+    return json.dumps([number, digest, tags, created])
+
+
+class CleanupRunner(Recorder):
+    """A registry with one package. `versions` are the lines of the API, `indexes` map the
+    digest of an index to the digests it lists."""
+
+    def __init__(self, versions: list[str], indexes: dict[str, list[str]]) -> None:
+        super().__init__()
+        self.versions = versions
+        self.indexes = indexes
+
+    def __call__(
+        self, command: Sequence[str], env: Mapping[str, str] | None, stdin: str | None
+    ) -> str:
+        super().__call__(command, env, stdin)
+        command = list(command)
+        if command[:2] == ["gh", "api"] and "--paginate" in command:
+            return "\n".join(self.versions) + "\n"
+        if command[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+            digest = command[-1].split("@")[1]
+            children = self.indexes.get(digest, [])
+            return json.dumps({"manifests": [{"digest": child} for child in children]})
+        return ""
+
+    def deleted(self) -> list[str]:
+        return [c[-1] for c in self.commands if "DELETE" in c]
+
+
+def main_tag(number: int) -> str:
+    return f"0.7.2-main.{number}.g{number:07x}"
+
+
+def main_build(number: int, children: int = 2) -> tuple[list[str], dict[str, list[str]]]:
+    """The lines of one main build: the index, its signature and its children. The ids are
+    number * 100 + n, and the creation time rises with the number."""
+    digest = digest_of(number * 100)
+    created = f"2026-12-01T00:{number:02d}:00Z"
+    kids = [digest_of(number * 100 + 10 + n) for n in range(children)]
+    lines = [
+        api_line(number * 100, digest, [main_tag(number)], created),
+        api_line(
+            number * 100 + 1, digest_of(number * 100 + 1), [f"sha256-{digest[7:]}.sig"], created
+        ),
+    ]
+    lines += [api_line(number * 100 + 10 + n, kid, [], created) for n, kid in enumerate(kids)]
+    return lines, {digest: kids}
+
+
+class CleanupMainTest(unittest.TestCase):
+    def registry(self, numbers: list[int], extra: list[str] | None = None) -> CleanupRunner:
+        lines: list[str] = list(extra or [])
+        indexes: dict[str, list[str]] = {}
+        for number in numbers:
+            built, listed = main_build(number)
+            lines += built
+            indexes.update(listed)
+        return CleanupRunner(lines, indexes)
+
+    def clean(self, run: Recorder, publish: bool) -> list[str]:
+        printed: list[str] = []
+        release.cleanup_main(run, "Owner", publish, ("windkraft-api",), 5, printed.append)
+        return printed
+
+    def test_it_keeps_the_newest_five_and_deletes_the_older_with_signature_and_children(
+        self,
+    ) -> None:
+        run = self.registry(list(range(1, 9)))
+        self.clean(run, True)
+        base = "orgs/owner/packages/container/windkraft-api/versions/"
+        expected = sorted(f"{base}{n * 100 + k}" for n in (1, 2, 3) for k in (0, 1, 10, 11))
+        self.assertEqual(sorted(run.deleted()), expected)
+
+    def test_fewer_than_six_builds_delete_nothing(self) -> None:
+        run = self.registry([1, 2, 3, 4, 5])
+        self.clean(run, True)
+        self.assertEqual(run.deleted(), [])
+
+    def test_a_release_a_pre_release_and_latest_are_never_deleted(self) -> None:
+        extra = [
+            api_line(9001, digest_of(9001), ["0.7.1", "latest"], "2020-01-01T00:00:00Z"),
+            api_line(9002, digest_of(9002), ["0.8.0-rc.1"], "2020-01-02T00:00:00Z"),
+            api_line(9003, digest_of(9003), ["0.7.0"], "2020-01-03T00:00:00Z"),
+            api_line(9004, digest_of(9004), [main_tag(50), "latest"], "2020-01-04T00:00:00Z"),
+            api_line(9005, digest_of(9005), [main_tag(51), "0.7.2"], "2020-01-05T00:00:00Z"),
+        ]
+        run = self.registry(list(range(1, 9)), extra)
+        self.clean(run, True)
+        ids = {int(d.rsplit("/", 1)[1]) for d in run.deleted()}
+        self.assertFalse(ids & {9001, 9002, 9003, 9004, 9005})
+        self.assertTrue(ids)
+
+    def test_an_untagged_version_is_not_a_main_build(self) -> None:
+        extra = [api_line(9001, digest_of(9001), [], "2020-01-01T00:00:00Z")]
+        run = self.registry(list(range(1, 7)), extra)
+        self.clean(run, True)
+        ids = {int(d.rsplit("/", 1)[1]) for d in run.deleted()}
+        self.assertNotIn(9001, ids)
+
+    def test_a_child_that_a_version_that_stays_lists_too_is_kept(self) -> None:
+        run = self.registry(list(range(1, 8)))
+        shared = digest_of(1 * 100 + 10)
+        # The newest build lists a child of the oldest one, and so does a release.
+        run.indexes[digest_of(7 * 100)].append(shared)
+        release_digest = digest_of(9001)
+        run.versions.append(api_line(9001, release_digest, ["0.7.1"], "2020-01-01T00:00:00Z"))
+        shared2 = digest_of(2 * 100 + 10)
+        run.indexes[release_digest] = [shared2]
+        self.clean(run, True)
+        ids = {int(d.rsplit("/", 1)[1]) for d in run.deleted()}
+        self.assertNotIn(110, ids)
+        self.assertNotIn(210, ids)
+        self.assertIn(111, ids)
+        self.assertIn(211, ids)
+        self.assertIn(100, ids)
+        self.assertIn(200, ids)
+
+    def test_the_signature_of_a_build_that_stays_is_never_deleted(self) -> None:
+        run = self.registry(list(range(1, 8)))
+        self.clean(run, True)
+        ids = {int(d.rsplit("/", 1)[1]) for d in run.deleted()}
+        for number in range(3, 8):
+            self.assertFalse(ids & {number * 100, number * 100 + 1, number * 100 + 10})
+
+    def test_a_dry_run_deletes_nothing_and_says_what_it_would_delete(self) -> None:
+        run = self.registry(list(range(1, 8)))
+        printed = self.clean(run, False)
+        self.assertEqual(run.deleted(), [])
+        self.assertFalse(any("DELETE" in line for line in run.lines()))
+        self.assertEqual(len(printed), 8)
+        self.assertTrue(all(line.startswith("would delete ") for line in printed))
+
+    def test_nothing_to_delete_says_so(self) -> None:
+        printed = self.clean(self.registry([1]), False)
+        self.assertEqual(printed, ["no main build to delete"])
+
+    def test_a_lookup_that_fails_deletes_nothing(self) -> None:
+        run = self.registry(list(range(1, 8)))
+        broken = digest_of(7 * 100)
+
+        def fail(command: Sequence[str], env: Mapping[str, str] | None, stdin: str | None) -> str:
+            if broken in " ".join(command) and command[0] == "docker":
+                raise subprocess.CalledProcessError(1, list(command), output="Error: unauthorized")
+            return run(command, env, stdin)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.cleanup_main(fail, "Owner", True, ("windkraft-api",))
+        self.assertEqual(run.deleted(), [])
+
+    def test_the_package_of_the_chart_is_asked_with_an_encoded_path(self) -> None:
+        run = self.registry([1])
+        release.cleanup_main(run, "Owner", False, ("charts/windkraft",))
+        listing = next(c for c in run.commands if "--paginate" in c)
+        self.assertTrue(
+            any(
+                part.startswith("orgs/owner/packages/container/charts%2Fwindkraft/versions")
+                for part in listing
+            )
+        )
+
+    def test_the_versions_are_sorted_newest_first(self) -> None:
+        run = self.registry([3, 1, 2])
+        versions = release.list_versions(run, "Owner", "windkraft-api")
+        self.assertEqual(
+            [v.created for v in versions], sorted((v.created for v in versions), reverse=True)
+        )
+
+    def test_the_packages_are_the_two_images_and_the_chart(self) -> None:
+        self.assertEqual(
+            release.MAIN_BUILD_PACKAGES, ("windkraft-api", "windkraft-app", "charts/windkraft")
+        )
+        self.assertEqual(release.MAIN_BUILDS_KEPT, 5)
+
+
 class RevisionTest(unittest.TestCase):
     def test_the_revision_is_the_full_hash(self) -> None:
         self.assertEqual(
@@ -758,9 +1109,27 @@ class MainTest(unittest.TestCase):
             self.assertEqual(release.main(["release.py", "cli-upload"]), 1)
             self.assertEqual(release.main(["release.py", "--publish", "cli"]), 1)
             self.assertEqual(release.main(["release.py", "verify-release"]), 1)
+            self.assertEqual(release.main(["release.py", "main-version"]), 1)
+            self.assertEqual(release.main(["release.py", "--publish", "cleanup-main"]), 1)
         finally:
             for key, value in keep.items():
                 if value is not None:
+                    os.environ[key] = value
+
+    def test_a_build_with_both_versions_fails_with_one(self) -> None:
+        import os
+
+        keep = {k: os.environ.get(k) for k in ("BUILD_VERSION", "RELEASE_TAG")}
+        os.environ["BUILD_VERSION"] = MAIN_VERSION
+        os.environ["RELEASE_TAG"] = "v1.2.3"
+        try:
+            self.assertEqual(release.main(["release.py", "runner"]), 1)
+            self.assertEqual(release.main(["release.py", "chart"]), 1)
+        finally:
+            for key, value in keep.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
                     os.environ[key] = value
 
 

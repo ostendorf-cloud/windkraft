@@ -12,6 +12,12 @@
 # signed if it has no signature, and an asset that is on the release is not uploaded again. A
 # version in the registry is never overwritten.
 #
+# A manual run without a tag is a main build: it builds and signs the images api and app, the chart and
+# the runner archives from the head of main, under the version X.Y.(Z+1)-main.<run>.g<commit>, and
+# releases nothing. It makes no tag, no GitHub release, no `latest` and no formula. The runner
+# archives are a workflow artifact for 14 days. The job cleanup-main lists the main builds of the
+# registry beyond the newest 5. It only prints them until its switch PUBLISH=true is set.
+#
 # Needs the variable GH_APP_RELEASE_CLIENT_ID and the secret GH_APP_RELEASE_PRIVATE_KEY of a GitHub App that is
 # installed on this repository with write access to contents, pull requests and issues.
 #
@@ -27,16 +33,23 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The existing release tag to publish, for example v1.2.3
-        required: true
+        description: >-
+          The existing release tag to publish, for example v1.2.3. Empty builds the head of main
+          as a main build: nothing is released.
+        required: false
+        default: ""
         type: string
 
 permissions:
   contents: read
 
-# A label event has a group of its own, so it never cancels or displaces a publishing run.
+# A label event has a group of its own, so it never cancels or displaces a publishing run. A main
+# build has one too, so it never cancels or displaces a pending release run.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && 'release-label' || 'release' }}
+  group: >-
+    ${{ github.event_name == 'pull_request' && 'release-label' ||
+    (github.event_name == 'workflow_dispatch' && inputs.tag == '' && 'release-main-build') ||
+    'release' }}
   cancel-in-progress: false
 
 jobs:
@@ -86,6 +99,31 @@ jobs:
         with:
           token: ${{ steps.app-token.outputs.token }}
 
+  # A main build: a manual run on main without a tag. It fixes the version and the commit once, so
+  # every job after it builds the same commit, even when main moves on. It refuses unless the
+  # checkout is the head of main.
+  main-build:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      revision: ${{ steps.version.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The history, to tell whether the commit is the head of main.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python task
+      - id: version
+        run: task release:main-version
+
   # Before anything is built: the tag is on main and matches the chart. On the path of a push the
   # tag and the fact that a release was created come from the release step. This job does not look
   # the release up: it is a draft at this point, and a token without push access does not list a
@@ -98,7 +136,7 @@ jobs:
       !cancelled() &&
       github.event_name != 'pull_request' &&
       ((github.event_name == 'push' && needs.release.outputs.released == 'true') ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -117,10 +155,11 @@ jobs:
           install_args: python task
       - run: task release:verify
 
-  # Only a manual run: the tag must have a release. A draft release is listed only to a token
-  # with push access, so this job has contents: write. It writes nothing.
+  # Only a manual run with a tag: the tag must have a release. A draft release is listed only to a
+  # token with push access, so this job has contents: write. It writes nothing.
   release-exists:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -140,12 +179,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # The jobs images, runner and chart run on the release path (preflight and release-exists) or on
+  # the path of a main build (main-build). Only one of the two paths runs. A main build builds the
+  # commit that main-build fixed, with the version it made, and only the images api and app.
   images:
-    needs: [release, preflight, release-exists]
+    needs: [release, main-build, preflight, release-exists]
     if: >-
       !cancelled() && github.event_name != 'pull_request' &&
-      needs.preflight.result == 'success' &&
-      (needs.release-exists.result == 'success' || needs.release-exists.result == 'skipped')
+      ((needs.preflight.result == 'success' &&
+      (needs.release-exists.result == 'success' || needs.release-exists.result == 'skipped')) ||
+      needs.main-build.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -155,14 +198,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [api, app, docs, landing]
+        image: ${{ fromJSON(needs.main-build.result == 'success' && '["api", "app"]' || '["api", "app", "docs", "landing"]') }}
     env:
       RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
+      BUILD_VERSION: ${{ needs.main-build.outputs.version }}
       REPO_OWNER: ${{ github.repository_owner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ needs.main-build.outputs.revision || format('refs/tags/{0}', env.RELEASE_TAG) }}
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
@@ -179,12 +223,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  # A main build has no release to attach the archives to: they are a workflow artifact that
+  # expires after 14 days, with their checksums and signature bundles.
   runner:
-    needs: [release, preflight, release-exists]
+    needs: [release, main-build, preflight, release-exists]
     if: >-
       !cancelled() && github.event_name != 'pull_request' &&
-      needs.preflight.result == 'success' &&
-      (needs.release-exists.result == 'success' || needs.release-exists.result == 'skipped')
+      ((needs.preflight.result == 'success' &&
+      (needs.release-exists.result == 'success' || needs.release-exists.result == 'skipped')) ||
+      needs.main-build.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -193,10 +240,11 @@ jobs:
       id-token: write
     env:
       RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
+      BUILD_VERSION: ${{ needs.main-build.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ needs.main-build.outputs.revision || format('refs/tags/{0}', env.RELEASE_TAG) }}
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
@@ -204,9 +252,18 @@ jobs:
       - name: Build and sign the archives
         run: task release:runner PUBLISH=true
       - name: Attach what is missing to the release
+        if: needs.main-build.result != 'success'
         run: task release:runner-upload
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Keep the archives of a main build as a workflow artifact
+        if: needs.main-build.result == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windkraft-runner-${{ needs.main-build.outputs.version }}
+          path: dist/windkraft-runner_*
+          retention-days: 14
+          if-no-files-found: error
 
   # The command line tool windkraft: its own archives, checksums and signatures, next to the
   # ones of the runner. The names do not overlap: windkraft-runner_* and windkraft_*.
@@ -241,7 +298,7 @@ jobs:
 
   chart:
     # The chart comes after the images it points at.
-    needs: [release, images]
+    needs: [release, main-build, images]
     if: >-
       !cancelled() && github.event_name != 'pull_request' && needs.images.result == 'success'
     runs-on: ubuntu-latest
@@ -252,11 +309,12 @@ jobs:
       id-token: write
     env:
       RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
+      BUILD_VERSION: ${{ needs.main-build.outputs.version }}
       REPO_OWNER: ${{ github.repository_owner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ needs.main-build.outputs.revision || format('refs/tags/{0}', env.RELEASE_TAG) }}
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
@@ -270,6 +328,46 @@ jobs:
       - run: task release:chart PUBLISH=true
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # The main builds of the registry beyond the newest 5, with their signatures and platform
+  # manifests. Deleting a package version cannot be undone, so this job only prints what it would
+  # delete: its task runs without PUBLISH=true. To switch deleting on, add PUBLISH=true to the
+  # task and give the job `packages: write`, after someone has read the output of a real run.
+  # It needs the repository to have the admin role on each package. A failure here leaves the
+  # build published: continue-on-error keeps the run green.
+  cleanup-main:
+    needs: [main-build, chart]
+    if: "!cancelled() && needs.main-build.result == 'success' && needs.chart.result == 'success'"
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    env:
+      REPO_OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.main-build.outputs.revision }}
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python task gh
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: task release:cleanup-main
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Say what to fix
+        if: failure()
+        run: >-
+          echo "::warning::The cleanup of main builds failed. Open the settings of each package
+          windkraft-api, windkraft-app and charts/windkraft, and under Manage Actions access add
+          this repository with the role Admin. The build itself is published."
 
   # The release becomes public only when the images, the binaries and the chart are there.
   publish:
