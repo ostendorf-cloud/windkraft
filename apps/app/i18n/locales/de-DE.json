@@ -1288,7 +1288,7 @@
     "cancel": {
       "button": "Chat abbrechen",
       "title": "Chat #{number} abbrechen?",
-      "description": "Der Chat endet ohne Ergebnis. Bestehende Aufgaben behalten ihren Status, und du kannst es nicht wieder öffnen.",
+      "description": "Der Chat endet ohne Ergebnis. Bestehende Aufgaben behalten ihren Status, und du kannst ihn nicht wieder öffnen.",
       "confirm": "Chat abbrechen",
       "keep": "Chat behalten",
       "done": "Chat abgebrochen"
