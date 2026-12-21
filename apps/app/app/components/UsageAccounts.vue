@@ -3,7 +3,7 @@
 import type { Schemas } from '@windkraft/api-client'
 
 // Each provider account with its tokens and cost in the range, its family and the last reading of its quota.
-// The quota block reads through `accountWindows` only, so that more windows with a reset time need no change here.
+// The limits block reads through `accountWindows` only, so that more windows with a reset time need no change here.
 const props = defineProps<{
   /** The accounts of the server, or `null` while they are not there (the usage still shows). */
   accounts: Schemas['ProviderAccount'][] | null
@@ -37,6 +37,11 @@ const rows = computed(() => {
       }
     })
 })
+
+function windowName(window: string): string {
+  const parsed = limitWindow(window)
+  return t(`providers.limit.${parsed.key}`, { model: parsed.model })
+}
 </script>
 
 <template>
@@ -77,13 +82,23 @@ const rows = computed(() => {
             <template v-if="row.windows.length > 0">
               <div v-for="w in row.windows" :key="w.window" class="flex flex-col gap-1">
                 <span class="text-sm tabular-nums">
-                  {{ t('usage.quota.left', { percent: format.percent(w.left_percent) }) }}
-                  <span v-if="w.resets_at" class="text-muted-foreground">
-                    · {{ t('usage.quota.resets', { time: format.dateTime(w.resets_at) }) }}
+                  {{ windowName(w.window) }}:
+                  <template v-if="w.left_percent !== null">
+                    {{ t('usage.quota.left', { percent: format.percent(w.left_percent) }) }}
+                    <span v-if="w.resets_at" class="text-muted-foreground">
+                      · {{ t('usage.quota.resets', { time: format.dateTime(w.resets_at) }) }}
+                    </span>
+                  </template>
+                  <span v-else class="text-muted-foreground">
+                    {{ t(`providers.limit.unavailable.${w.unavailable ?? 'not_reported'}`) }}
                   </span>
                 </span>
-                <UsageBar :width="w.left_percent" color="var(--usage-cache-read)" />
-                <span v-if="w.observed_at" class="text-xs text-muted-foreground">
+                <UsageBar
+                  v-if="w.left_percent !== null"
+                  :width="w.left_percent"
+                  color="var(--usage-cache-read)"
+                />
+                <span class="text-xs text-muted-foreground">
                   {{ t('usage.quota.observed', { time: format.dateTime(w.observed_at) }) }}
                 </span>
               </div>

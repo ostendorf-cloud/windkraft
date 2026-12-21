@@ -1131,7 +1131,7 @@
       "failed": "Das Kontingent der Accounts ließ sich nicht laden."
     },
     "quota": {
-      "left": "{percent} des Kontingents übrig",
+      "left": "{percent} übrig",
       "resets": "wird {time} zurückgesetzt",
       "observed": "Gemessen {time}",
       "none": "Keine Messung"

@@ -1131,7 +1131,7 @@
       "failed": "The quota of the accounts could not be loaded."
     },
     "quota": {
-      "left": "{percent} of the quota left",
+      "left": "{percent} left",
       "resets": "resets {time}",
       "observed": "Read {time}",
       "none": "No reading"

@@ -262,14 +262,47 @@ describe('numbers of the summary', () => {
 })
 
 describe('accountWindows', () => {
-  it('maps the single reading to one window without a reset time', () => {
-    expect(accountWindows({ quota_left_percent: 40, quota_observed_at: '2026-12-21T10:00:00Z' })).toEqual([
-      { window: 'quota', left_percent: 40, resets_at: null, observed_at: '2026-12-21T10:00:00Z' },
+  it('maps each limit to a window with its reset and reading time', () => {
+    expect(
+      accountWindows({
+        limits: [
+          {
+            window: 'five_hour',
+            left_percent: 40,
+            resets_at: '2026-12-21T12:00:00Z',
+            observed_at: '2026-12-21T10:00:00Z',
+            unavailable: null,
+          },
+        ],
+      }),
+    ).toEqual([
+      {
+        window: 'five_hour',
+        left_percent: 40,
+        resets_at: '2026-12-21T12:00:00Z',
+        observed_at: '2026-12-21T10:00:00Z',
+        unavailable: null,
+      },
     ])
   })
 
-  it('has no window without a reading', () => {
-    expect(accountWindows({ quota_left_percent: null, quota_observed_at: null })).toEqual([])
+  it('keeps the reason of a window that has no value', () => {
+    const [window] = accountWindows({
+      limits: [
+        {
+          window: 'week',
+          left_percent: null,
+          resets_at: null,
+          observed_at: '2026-12-21T10:00:00Z',
+          unavailable: 'api_key',
+        },
+      ],
+    })
+    expect(window).toMatchObject({ window: 'week', left_percent: null, unavailable: 'api_key' })
+  })
+
+  it('has no window without limits', () => {
+    expect(accountWindows({ limits: [] })).toEqual([])
   })
 })
 
