@@ -40,6 +40,7 @@ var wantTools = []string{
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings",
 	"activity_today", "activity_tasks", "activity_resources", "activity_reading",
 	"releases_list", "release_show", "task_set_target_release", "release_publish",
+	"sources_list", "incoming_list",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
 	"hosts_list", "host_show", "host_operation_show", "runner_login_show",
 	"workflows_list", "workflow_show", "workflow_set_run", "workflow_set_fallbacks", "workflow_clear_run",

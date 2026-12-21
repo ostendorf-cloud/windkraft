@@ -154,7 +154,7 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 				return
 			}
 			w.Header().Set("Cache-Control", "no-store")
-			if exemptFromSession[pattern] {
+			if exemptFromSession[pattern] || isHookPattern(pattern) {
 				next.ServeHTTP(w, r)
 				return
 			}

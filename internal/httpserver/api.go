@@ -16,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/incoming"
 	"github.com/ostendorf-cloud/windkraft/internal/initiative"
 	"github.com/ostendorf-cloud/windkraft/internal/message"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
@@ -49,6 +50,7 @@ type (
 	pushHandlers       = push.Service
 	notifyHandlers     = notify.Handlers
 	blockerHandlers    = blockers.Handlers
+	incomingHandlers   = incoming.Handlers
 )
 
 // API implements the operations of the contract. The handlers of the domains
@@ -72,6 +74,7 @@ type API struct {
 	*pushHandlers
 	*notifyHandlers
 	*blockerHandlers
+	*incomingHandlers
 	Server
 }
 
@@ -105,6 +108,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		pushHandlers:       push.New(push.Options{Pool: pool, Logger: logger}),
 		notifyHandlers:     notify.NewHandlers(pool),
 		blockerHandlers:    blockers.NewHandlers(pool),
+		incomingHandlers:   incoming.NewHandlers(pool, incoming.New(incoming.Options{Engine: svc, Logger: logger})),
 		Server:             Server{Auth: authService},
 	}
 	api.runnerHandlers.SetDeleter(svc)
@@ -173,4 +177,10 @@ func WithRunHandlers(h *runnerhub.Handlers) APIOption {
 // initiative runs before the approval is stored.
 func WithDeliveryCheck(c initiative.DeliveryCheck) APIOption {
 	return func(a *API) { a.SetDeliveryCheck(c) }
+}
+
+// WithIncoming replaces the handlers of sources and incoming items, which have
+// no kind on by default, with those of a service that has its adapters.
+func WithIncoming(svc *incoming.Service, pool *pgxpool.Pool) APIOption {
+	return func(a *API) { a.incomingHandlers = incoming.NewHandlers(pool, svc) }
 }

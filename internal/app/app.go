@@ -24,6 +24,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/incoming"
 	"github.com/ostendorf-cloud/windkraft/internal/initiative"
 	"github.com/ostendorf-cloud/windkraft/internal/message"
 	domainmetrics "github.com/ostendorf-cloud/windkraft/internal/metrics"
@@ -73,6 +74,7 @@ type App struct {
 	notify    *notify.Service
 	alert     *alert.Sender
 	hosts     *hosts.Handlers
+	incoming  *incoming.Service
 
 	tick   time.Duration
 	logger *slog.Logger
@@ -153,9 +155,17 @@ func New(o Options) (*App, error) {
 	runHandlers := runnerhub.NewHandlers(runnerhub.HandlerOptions{
 		Pool: o.Pool, Store: store, Stopper: engineService, AllowedOrigins: cfg.AllowedOrigins, Shutdown: lifecycle.Done(),
 	})
+	incomingMetrics := domainmetrics.NewIncoming()
+	incomingMetrics.Register(metrics.Registry())
+	incomingService, err := newIncoming(cfg, engineService, o, incomingMetrics)
+	if err != nil {
+		_ = store.Close()
+		return nil, err
+	}
 	resources, err := httpserver.NewAPI(o.Pool, o.Auth, o.Logger, engineService,
 		httpserver.WithPush(pushService), httpserver.WithRunHandlers(runHandlers), httpserver.WithRunnerHub(hub), httpserver.WithHostsKey(cfg.Hosts.Key()), httpserver.WithInstance(cfg.Instance),
-		httpserver.WithUsageRetention(cfg.Usage.Retention))
+		httpserver.WithUsageRetention(cfg.Usage.Retention),
+		httpserver.WithIncoming(incomingService, o.Pool))
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("build the API: %w", err)
@@ -201,6 +211,7 @@ func New(o Options) (*App, error) {
 		RunnerAuth:     hub,
 		RunReadAuth:    hub,
 		ClientIPHeader: cfg.Auth.ClientIPHeader,
+		Incoming:       incomingService,
 		Routes: []httpserver.Route{
 			{Pattern: "GET /v1/runner/connect", Handler: hub.ServeConnect()},
 			{Pattern: "GET /v1/runs/{run_id}/terminal", Handler: runHandlers.ServeTerminal()},
@@ -211,7 +222,7 @@ func New(o Options) (*App, error) {
 		return nil, fmt.Errorf("build the handler: %w", err)
 	}
 	return &App{
-		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, notify: notifier, alert: alertSender, hosts: resources.Hosts(),
+		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, notify: notifier, alert: alertSender, hosts: resources.Hosts(), incoming: incomingService,
 		tick: o.Tick, logger: o.Logger, cfg: cfg,
 	}, nil
 }
@@ -231,7 +242,7 @@ func (a *App) Start(ctx context.Context) {
 	if err := a.hosts.Recover(ctx); err != nil {
 		a.logger.Error("recover host operations", slog.Any("error", err))
 	}
-	a.running.Add(2)
+	a.running.Add(3)
 	go func() {
 		defer a.running.Done()
 		a.Engine.RunScheduler(ctx, a.tick)
@@ -239,6 +250,10 @@ func (a *App) Start(ctx context.Context) {
 	go func() {
 		defer a.running.Done()
 		a.Hub.RunRetention(ctx, RetentionInterval)
+	}()
+	go func() {
+		defer a.running.Done()
+		a.incoming.Run(ctx)
 	}()
 }
 
@@ -269,4 +284,25 @@ func (a *App) Close(ctx context.Context) error {
 	a.alert.Close(ctx)
 	a.hosts.Close()
 	return a.Store.Close()
+}
+
+// newIncoming builds the service of the sources with an adapter for every kind
+// that has credentials.
+func newIncoming(cfg config.Config, eng *engine.Service, o Options, obs incoming.Observer) (*incoming.Service, error) {
+	var adapters []incoming.Adapter
+	if g := cfg.Incoming.GitHub; g.Enabled() {
+		key, err := g.Key()
+		if err != nil {
+			return nil, fmt.Errorf("read the private key of the GitHub App: %w", err)
+		}
+		adapters = append(adapters, incoming.NewGitHub(incoming.GitHubOptions{
+			AppID: g.AppID, Key: key, WebhookSecret: g.WebhookSecret.Reveal(), APIURL: g.APIURL, Now: o.Now,
+		}))
+	}
+	if l := cfg.Incoming.Linear; l.Enabled() {
+		adapters = append(adapters, incoming.NewLinear(incoming.LinearOptions{
+			APIKey: l.APIKey.Reveal(), WebhookSecret: l.WebhookSecret.Reveal(), APIURL: l.APIURL, Now: o.Now,
+		}))
+	}
+	return incoming.New(incoming.Options{Engine: eng, Adapters: adapters, Logger: o.Logger, Observer: obs, Now: o.Now}), nil
 }

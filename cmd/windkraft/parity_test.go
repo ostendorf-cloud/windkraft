@@ -109,6 +109,12 @@ var commands = map[string]string{
 	"listReleases":             "releases list",
 	"getRelease":               "releases show",
 	"publishRelease":           "releases publish",
+	"listSources":              "sources list",
+	"getSource":                "sources show",
+	"createSource":             "sources add",
+	"updateSource":             "sources update",
+	"deleteSource":             "sources delete",
+	"listIncomingItems":        "incoming list",
 }
 
 // planned maps an operation to the command a task will add and the task. The
@@ -121,6 +127,10 @@ var planned = map[string]struct{ command, task string }{}
 // "Only in the web app".
 var exceptions = map[string]string{
 	"approveInitiative":      "only a person approves a concept (decision 0002)",
+	"acceptIncomingItem":     "session only: only a person in the web app starts an incoming item",
+	"ignoreIncomingItem":     "session only: only a person in the web app ignores an incoming item",
+	"receiveGitHubHook":      "GitHub calls it and signs the delivery",
+	"receiveLinearHook":      "Linear calls it and signs the delivery",
 	"startGithubLogin":       "session only: sign-in is a browser flow",
 	"finishGithubLogin":      "session only: sign-in is a browser flow",
 	"logout":                 "session only: ends a browser session",

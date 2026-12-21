@@ -17,6 +17,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/incoming"
 )
 
 const (
@@ -105,6 +106,12 @@ type Options struct {
 	// EventsPerUser is how many event streams one user may keep open. The
 	// default is 20.
 	EventsPerUser int
+	// Incoming serves the webhooks of the sources at /v1/hooks/github and
+	// /v1/hooks/linear. Without it they are not mounted.
+	Incoming *incoming.Service
+	// HookLimiter limits the webhooks per client address. The default allows
+	// 600 deliveries per minute.
+	HookLimiter *auth.Limiter
 	// BodyReadTimeout is how long a non-streaming request has to send its
 	// body. The default is 30 seconds.
 	BodyReadTimeout time.Duration
@@ -164,6 +171,14 @@ func New(opts Options) (http.Handler, error) {
 	})
 	for _, rt := range opts.Routes {
 		mux.Handle(rt.Pattern, rt.Handler)
+	}
+	if opts.Incoming != nil {
+		if opts.HookLimiter == nil {
+			opts.HookLimiter = auth.NewLimiter(hookRateLimit, hookRateWindow, nil)
+		}
+		for _, rt := range hookRoutes(opts.Incoming, opts.HookLimiter, opts.ClientIPHeader) {
+			mux.Handle(rt.Pattern, rt.Handler)
+		}
 	}
 	// The event stream is mounted here by hand, and the routes of Options.Routes
 	// with it.
