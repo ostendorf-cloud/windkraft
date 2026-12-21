@@ -6,6 +6,7 @@ import { ApiError } from '@windkraft/api-client'
 import { describeFailure, fieldMessageKey } from '../app/utils/form-errors'
 import { humanizeKey, nextSelection } from '../app/utils/text'
 import {
+  branchChange,
   buildRespond,
   buildTaskCreate,
   hasRespondErrors,
@@ -24,6 +25,7 @@ const values: TaskFormValues = {
   description: 'Write **CSV**.',
   priority: 'high',
   ask_level: 'owner_decisions',
+  branch: '',
   backlog: false,
 }
 
@@ -46,10 +48,50 @@ describe('validateTaskForm', () => {
     })
   })
 
+  it('accepts an empty branch and a branch of the form type/slug', () => {
+    expect(validateTaskForm({ ...values, branch: '' }, true)).toEqual({})
+    expect(validateTaskForm({ ...values, branch: 'fix/docs-favicon-base-path' }, true)).toEqual({})
+  })
+
+  it.each([
+    'main',
+    'windkraft/12',
+    'feature/x',
+    'feat/Upper',
+    'feat/a--b',
+    'feat/-a',
+    'feat/a-',
+    'feat/',
+    'feat/a b',
+  ])('refuses the branch %s', (branch) => {
+    expect(validateTaskForm({ ...values, branch }, true)).toEqual({ branch: 'errors.field.invalid_format' })
+  })
+
+  it('keeps the branch short', () => {
+    expect(validateTaskForm({ ...values, branch: `feat/${'a'.repeat(60)}` }, true)).toEqual({
+      branch: 'errors.field.too_long',
+    })
+  })
+
   it('keeps the description short', () => {
     expect(validateTaskForm({ ...values, description: 'x'.repeat(100001) }, true)).toEqual({
       description: 'errors.field.too_long',
     })
+  })
+})
+
+describe('branchChange', () => {
+  const task = { branch: 'windkraft/7', branch_pushed: false, current_run_id: null }
+
+  it('sends a changed name while the branch is not pushed', () => {
+    expect(branchChange(task, ' fix/typo ')).toBe('fix/typo')
+  })
+
+  it('sends nothing for the same name, an empty field or a pushed branch', () => {
+    expect(branchChange(task, 'windkraft/7')).toBeUndefined()
+    expect(branchChange(task, '  ')).toBeUndefined()
+    expect(branchChange({ ...task, branch_pushed: true }, 'fix/typo')).toBeUndefined()
+    expect(branchChange({ ...task, current_run_id: 'r1' }, 'fix/typo')).toBeUndefined()
   })
 })
 
@@ -63,6 +105,13 @@ describe('buildTaskCreate', () => {
       ask_level: 'owner_decisions',
       state: 'new',
     })
+  })
+
+  it('sends the branch only when a person typed one', () => {
+    expect(buildTaskCreate(values)).not.toHaveProperty('branch')
+    expect(buildTaskCreate({ ...values, branch: ' feat/cursor-pagination ' }).branch).toBe(
+      'feat/cursor-pagination',
+    )
   })
 
   it('parks the task in the backlog', () => {

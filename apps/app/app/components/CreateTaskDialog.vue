@@ -19,6 +19,7 @@ function blank(): TaskFormValues {
     description: '',
     priority: 'normal',
     ask_level: first?.default_ask_level ?? 'everything',
+    branch: '',
     backlog: false,
   }
 }

@@ -297,10 +297,10 @@ func TestRecordingSizeIsWhatTheServerHolds(t *testing.T) {
 func TestCleanupsOfADeletedRunnerAreDropped(t *testing.T) {
 	e := newEnv(t)
 	gone := uuid.New()
-	if err := e.hub.Cleanup(t.Context(), gone, uuid.New(), 1); err != nil {
+	if err := e.hub.Cleanup(t.Context(), gone, uuid.New(), 1, "windkraft/1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.hub.Cleanup(t.Context(), e.runnerID, uuid.New(), 2); err != nil {
+	if err := e.hub.Cleanup(t.Context(), e.runnerID, uuid.New(), 2, "windkraft/2"); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.hub.PendingCleanups(); got != 2 {

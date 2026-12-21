@@ -13,6 +13,7 @@ export const codesWithDetail: readonly string[] = [
   'task_created',
   'suggestion_task',
   'suggestion_note',
+  'branch_named',
 ]
 
 const attentionPrefix = 'needs_attention.'

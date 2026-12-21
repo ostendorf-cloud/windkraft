@@ -370,6 +370,8 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     description: `The text of task ${n}.`,
     priority: 'normal',
     ask_level: 'everything',
+    branch: `windkraft/${n}`,
+    branch_pushed: false,
     state: 'active',
     step_key: null,
     step_status: null,
@@ -395,6 +397,8 @@ function fresh(): State {
       suggestion_target: 'skill',
     }),
     task(2, 'Fix login redirect', {
+      branch: 'fix/login-redirect',
+      branch_pushed: true,
       state: 'needs_attention',
       step_key: 'plan',
       attention_reason: 'run_failed',
@@ -759,6 +763,7 @@ function route(
       description: String(input.description ?? ''),
       priority: (input.priority as Schemas['Priority']) ?? 'normal',
       ask_level: (input.ask_level as Schemas['AskLevel'] | undefined) ?? project.default_ask_level,
+      ...(typeof input.branch === 'string' ? { branch: input.branch } : {}),
       state: input.state === 'backlog' ? 'backlog' : 'new',
       actions: input.state === 'backlog' ? ['activate', 'cancel'] : ['defer', 'cancel'],
     })

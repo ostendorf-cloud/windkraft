@@ -76,7 +76,9 @@ type Input struct {
 	Instruction string
 	Outcomes    []Outcome
 
-	TaskNumber  int64
+	TaskNumber int64
+	// Branch is the branch of the task.
+	Branch      string
 	Title       string
 	Description string
 	// AskLevel is how much the agent asks: "everything" or "owner_decisions".
@@ -122,7 +124,6 @@ func Build(in Input) (string, error) {
 type view struct {
 	Input
 	Description string
-	TaskBranch  string
 	Origin      string
 	History     []line
 	Humans      []line
@@ -149,7 +150,7 @@ const (
 func prepare(in Input) view {
 	in.Title = oneLine(in.Title)
 	in.StepName = oneLine(in.StepName)
-	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), TaskBranch: fmt.Sprintf("windkraft/%d", in.TaskNumber), IsWork: in.ResultSchema != "judgment"}
+	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), IsWork: in.ResultSchema != "judgment"}
 	switch {
 	case in.SuggestionTarget != "" && in.ParentNumber > 0:
 		v.Origin = fmt.Sprintf("Created by an agent as a suggestion for the %s, from task %d.", in.SuggestionTarget, in.ParentNumber)

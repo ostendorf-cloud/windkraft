@@ -211,6 +211,13 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         </dd>
         <dt class="text-muted-foreground">{{ t('task.field.askLevel') }}</dt>
         <dd>{{ label('task.askLevel', task.ask_level) }}</dd>
+        <dt class="text-muted-foreground">{{ t('task.field.branch') }}</dt>
+        <dd class="min-w-0 break-all">
+          <code class="font-mono text-sm">{{ task.branch }}</code>
+          <span v-if="!task.branch_pushed" class="text-sm text-muted-foreground">
+            ({{ t('task.field.branchNotPushed') }})
+          </span>
+        </dd>
         <dt class="text-muted-foreground">{{ t('task.field.updated') }}</dt>
         <dd>{{ format.dateTime(task.updated_at) }}</dd>
         <template v-if="pullRequest">

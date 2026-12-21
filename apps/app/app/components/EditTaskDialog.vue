@@ -49,6 +49,7 @@ function fromTask(): TaskFormValues {
     description: props.task.description,
     priority: props.task.priority,
     ask_level: props.task.ask_level,
+    branch: props.task.branch,
     backlog: false,
   }
 }
@@ -65,7 +66,10 @@ watch(open, (isOpen) => {
 
 async function submit() {
   failure.value = null
-  errors.value = validateTaskForm(values.value, false)
+  errors.value = validateTaskForm(
+    { ...values.value, branch: branchChange(props.task, values.value.branch) ?? '' },
+    false,
+  )
   const parsed = limitsBody(limits.value)
   limitErrors.value = parsed.errors
   if (Object.keys(errors.value).length > 0 || Object.keys(parsed.errors).length > 0) {
@@ -80,6 +84,7 @@ async function submit() {
         title: values.value.title.trim(),
         description: values.value.description,
         ask_level: values.value.ask_level,
+        branch: branchChange(props.task, values.value.branch),
         limits: parsed.body,
       },
     })
@@ -88,6 +93,10 @@ async function submit() {
   } catch (error) {
     const result = describeFailure(error)
     errors.value = result.fields
+    // A clash and a branch that is on the remote already are both a conflict on the branch.
+    if (result.code === 'conflict' && branchChange(props.task, values.value.branch) !== undefined) {
+      errors.value = { ...errors.value, branch: 'task.form.branchConflict' }
+    }
     failure.value = t(result.messageKey)
     await focusInvalid()
   } finally {
@@ -115,6 +124,7 @@ async function submit() {
           :show-project="false"
           :show-priority="false"
           :show-backlog="false"
+          :branch-lock="task.branch_pushed ? 'pushed' : task.current_run_id ? 'run' : undefined"
           :errors="errors"
         />
         <fieldset class="flex flex-col gap-2">

@@ -76,7 +76,7 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest) gen.Task {
 		SuggestionTarget: suggestionOf(t.SuggestionTarget), AttentionReason: reasonOf(t), RunnerId: t.RunnerID,
 		CreatedBy: gen.TaskCreator(t.CreatedBy), InitiativeId: t.InitiativeID, UpdatedAt: t.UpdatedAt, CreatedAt: t.CreatedAt,
 		EntryStepKey: t.EntryStepKey, StepEnteredAt: t.StepEnteredAt, PullRequestUrl: t.PullRequestUrl,
-		ParentTaskId: t.ParentTaskID, PendingRequest: pending,
+		ParentTaskId: t.ParentTaskID, PendingRequest: pending, Branch: t.Branch, BranchPushed: t.BranchPushed,
 		AttentionAudience: audienceOf(t.State, t.StepStatus, t.AttentionAudience),
 		Actions:           engine.Actions(engine.Task{State: t.State, StepStatus: t.StepStatus, AttentionAudience: gen.AttentionAudience(t.AttentionAudience)}),
 	}

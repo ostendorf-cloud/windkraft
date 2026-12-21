@@ -6,6 +6,11 @@ import type { Schemas } from '@windkraft/api-client'
 
 export const titleMaxLength = 200
 export const descriptionMaxLength = 100000
+export const taskBranchMaxLength = 60
+
+/** The form of the branch of a task: a type of a conventional commit, a slash and a slug. */
+export const taskBranchPattern =
+  /^(feat|fix|chore|docs|refactor|test|ci|build|perf|style|revert)\/[a-z0-9]+(-[a-z0-9]+)*$/
 
 export const answerMaxLength = 4000
 export const commentMaxLength = 20000
@@ -16,6 +21,8 @@ export interface TaskFormValues {
   description: string
   priority: Schemas['Priority']
   ask_level: Schemas['AskLevel']
+  /** Empty keeps the name the Plan step gives. */
+  branch: string
   backlog: boolean
 }
 
@@ -23,7 +30,7 @@ export interface TaskFormValues {
 export type FormErrors = Record<string, string>
 
 export function validateTaskForm(
-  values: Pick<TaskFormValues, 'title' | 'description'> & { project_id?: string },
+  values: Pick<TaskFormValues, 'title' | 'description'> & { project_id?: string; branch?: string },
   needProject: boolean,
 ): FormErrors {
   const errors: FormErrors = {}
@@ -32,11 +39,14 @@ export function validateTaskForm(
   if (title === '') errors.title = 'errors.field.required'
   else if (title.length > titleMaxLength) errors.title = 'errors.field.too_long'
   if (values.description.length > descriptionMaxLength) errors.description = 'errors.field.too_long'
+  const branch = values.branch?.trim() ?? ''
+  if (branch.length > taskBranchMaxLength) errors.branch = 'errors.field.too_long'
+  else if (branch !== '' && !taskBranchPattern.test(branch)) errors.branch = 'errors.field.invalid_format'
   return errors
 }
 
 export function buildTaskCreate(values: TaskFormValues): Schemas['TaskCreate'] {
-  return {
+  const body: Schemas['TaskCreate'] = {
     project_id: values.project_id,
     title: values.title.trim(),
     description: values.description,
@@ -44,6 +54,22 @@ export function buildTaskCreate(values: TaskFormValues): Schemas['TaskCreate'] {
     ask_level: values.ask_level,
     state: values.backlog ? 'backlog' : 'new',
   }
+  const branch = values.branch.trim()
+  if (branch !== '') body.branch = branch
+  return body
+}
+
+/**
+ * The branch of an edited task, or `undefined` when it stays: it was pushed, or the person did not
+ * change it. An empty field keeps the name, a name cannot be taken back.
+ */
+export function branchChange(
+  task: Pick<Schemas['Task'], 'branch' | 'branch_pushed' | 'current_run_id'>,
+  value: string,
+): string | undefined {
+  const branch = value.trim()
+  if (task.branch_pushed || task.current_run_id || branch === '' || branch === task.branch) return undefined
+  return branch
 }
 
 /** What a person entered for one question: the text, and the labels of the chosen options. */

@@ -4,8 +4,8 @@
 // a bare clone per repository, a git worktree per task, a directory per run.
 //
 //	<root>/repos/<owner>__<name>/            bare clone of one repository
-//	<root>/tasks/<task id>/meta.json         repository and task number
-//	<root>/tasks/<task id>/worktree/         git worktree on windkraft/<task number>
+//	<root>/tasks/<task id>/meta.json         repository, task number and branch
+//	<root>/tasks/<task id>/worktree/         git worktree on the branch of the task
 //	<root>/tasks/<task id>/readonly/<key>/   detached checkout of another repository on its default branch, read only by rule
 //	<root>/tasks/<task id>/sessions/<id>     agent session ID of a windkraft session
 //	<root>/tasks/<task id>/sessions/<id>.usage  the token totals of that agent session
@@ -170,21 +170,31 @@ func (w *Workspace) RemoveInitiativeRun(initiativeID, runID uuid.UUID) error {
 	return nil
 }
 
-// Branch is the name of the branch of a task.
-func Branch(taskNumber int64) string { return fmt.Sprintf("windkraft/%d", taskNumber) }
+// legacyBranch is the branch of a task whose meta file has none.
+func legacyBranch(taskNumber int64) string { return fmt.Sprintf("windkraft/%d", taskNumber) }
 
 type meta struct {
 	Repository string `json:"repository"`
 	TaskNumber int64  `json:"task_number"`
+	// Branch is the branch of the task. An older meta file has none: the
+	// branch is then windkraft/<task_number>.
+	Branch string `json:"branch,omitempty"`
+	// DefaultBranch lets a restarted runner tell an empty branch from one with work.
+	DefaultBranch string `json:"default_branch,omitempty"`
 	// Readonly are the keys of the read-only checkouts of the task.
 	Readonly []string `json:"readonly,omitempty"`
 }
 
 // PrepareInput is what a run needs from its start frame.
 type PrepareInput struct {
-	TaskID        uuid.UUID
-	RunID         uuid.UUID
-	TaskNumber    int64
+	TaskID     uuid.UUID
+	RunID      uuid.UUID
+	TaskNumber int64
+	// Branch is the branch of the task. BranchPushed tells that it reached the
+	// remote: while it is false, a branch of that name on the remote belongs
+	// to somebody else.
+	Branch        string
+	BranchPushed  bool
 	RepositoryURL string
 	DefaultBranch string
 	Brief         string
@@ -274,6 +284,9 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	if in.TaskNumber < 1 {
 		return Prepared{}, errors.New("task number is not valid")
 	}
+	if !wire.ValidTaskBranch(in.Branch) {
+		return Prepared{}, errors.New("branch of the task is not valid")
+	}
 	repoDir, err := w.repoDir(repo)
 	if err != nil {
 		return Prepared{}, err
@@ -298,14 +311,23 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	}
 	// The keys of the read-only repositories are recorded before their
 	// checkouts exist, so Cleanup finds them after a crash.
-	m := meta{Repository: repo.Key(), TaskNumber: in.TaskNumber}
+	old, hadMeta := w.readMeta(taskDir)
+	if err := renameBranch(ctx, repoDir, old, hadMeta, in.Branch); err != nil {
+		return Prepared{}, err
+	}
+	if !in.BranchPushed {
+		if err := refuseForeignBranch(ctx, repoDir, in.Branch); err != nil {
+			return Prepared{}, err
+		}
+	}
+	m := meta{Repository: repo.Key(), TaskNumber: in.TaskNumber, Branch: in.Branch, DefaultBranch: in.DefaultBranch}
 	for _, r := range readonly {
 		m.Readonly = append(m.Readonly, r.repo.Key())
 	}
 	// A checkout of an earlier run that this run does not want stays recorded
 	// until it is removed after the lock is released.
 	var stale []string
-	if old, ok := w.readMeta(taskDir); ok {
+	if hadMeta {
 		for _, key := range old.Readonly {
 			if !slices.Contains(m.Readonly, key) {
 				stale = append(stale, key)
@@ -320,7 +342,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 		if err := w.addWorktree(ctx, repoDir, worktree, in); err != nil {
 			return Prepared{}, err
 		}
-	} else if err := syncWithRemote(ctx, worktree, Branch(in.TaskNumber)); err != nil {
+	} else if err := syncWithRemote(ctx, worktree, in.Branch); err != nil {
 		return Prepared{}, err
 	}
 	if err := os.MkdirAll(runDir, 0o700); err != nil {
@@ -360,6 +382,50 @@ func (w *Workspace) prepareReadonly(ctx context.Context, dir string, repo wire.R
 	return git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--detach", "--quiet", "--", target, base)
 }
 
+// recordedBranch is the branch a meta file names.
+func (m meta) recordedBranch() string {
+	if m.Branch != "" {
+		return m.Branch
+	}
+	if m.TaskNumber > 0 {
+		return legacyBranch(m.TaskNumber)
+	}
+	return ""
+}
+
+// renameBranch moves the local branch of a task to a new name, when the meta
+// file of an earlier run records another one. The branch was never pushed under
+// the old name, so nothing else refers to it.
+func renameBranch(ctx context.Context, repoDir string, old meta, hadMeta bool, branch string) error {
+	from := old.recordedBranch()
+	if !hadMeta || from == "" || from == branch || !wire.ValidBranch(from) || !refExists(ctx, repoDir, "refs/heads/"+from) {
+		return nil
+	}
+	if refExists(ctx, repoDir, "refs/heads/"+branch) {
+		return fmt.Errorf("the branch %s of the task cannot be renamed to %s: a local branch of that name exists already; change the branch of the task", from, branch)
+	}
+	return git(ctx, gitQuickTimeout, repoDir, "branch", "-m", "--", from, branch)
+}
+
+// A remote branch that is an ancestor of the local one counts as the task's
+// own, also when it points at an old commit of the default branch: the next
+// push moves it forward.
+// refuseForeignBranch fails when a branch of the task's name exists on the
+// remote although the task never pushed one. The local branch of the task may
+// hold the remote one: then an earlier push of this task did not reach the
+// server, and the branch is its own.
+func refuseForeignBranch(ctx context.Context, repoDir, branch string) error {
+	remote := "refs/remotes/origin/" + branch
+	if !refExists(ctx, repoDir, remote) {
+		return nil
+	}
+	local := "refs/heads/" + branch
+	if refExists(ctx, repoDir, local) && git(ctx, gitQuickTimeout, repoDir, "merge-base", "--is-ancestor", remote, local) == nil {
+		return nil
+	}
+	return fmt.Errorf("the branch %s exists on the remote and does not belong to this task; change the branch of the task", branch)
+}
+
 // removeCheckout removes a checkout of a bare clone, also one git lost track of.
 func (w *Workspace) removeCheckout(ctx context.Context, repoDir, target string) {
 	_ = git(ctx, gitQuickTimeout, repoDir, "worktree", "remove", "--force", "--", target)
@@ -388,7 +454,7 @@ func (w *Workspace) ensureClone(ctx context.Context, repoDir, url string) error 
 }
 
 func (w *Workspace) addWorktree(ctx context.Context, repoDir, worktree string, in PrepareInput) error {
-	branch := Branch(in.TaskNumber)
+	branch := in.Branch
 	_ = git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
 	if err := os.RemoveAll(worktree); err != nil {
 		return fmt.Errorf("remove stale worktree: %w", err)
@@ -455,15 +521,31 @@ func syncWithRemote(ctx context.Context, worktree, branch string) error {
 // task, and an agent may rebase it or reword its commits, so the push replaces
 // the remote branch, but only when the remote still is what the runner last
 // saw: the lease refuses to overwrite a commit somebody else pushed.
-func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, taskNumber int64) error {
+//
+// A branch that is not on the remote and holds no commit beyond the default
+// branch is not pushed: it carries no work, and the name may still change. An
+// empty defaultBranch, which an older meta file leaves, always pushes. Push
+// reports whether the branch is on the remote after the call.
+func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string) (bool, error) {
+	if !wire.ValidTaskBranch(branch) || (defaultBranch != "" && !wire.ValidBranch(defaultBranch)) {
+		return false, errors.New("branch name is not valid")
+	}
 	worktree, err := w.WorktreeDir(taskID)
 	if err != nil {
-		return err
+		return false, err
 	}
-	branch := Branch(taskNumber)
 	ref := "refs/heads/" + branch
-	err = git(ctx, gitPushTimeout, worktree, "push", "--quiet", "--force-with-lease", "--", "origin", ref+":"+ref)
-	return err
+	if defaultBranch != "" && !refExists(ctx, worktree, "refs/remotes/origin/"+branch) {
+		base := "refs/remotes/origin/" + defaultBranch
+		out, err := gitOutput(ctx, gitQuickTimeout, worktree, "rev-list", "--count", base+".."+ref)
+		if err == nil && strings.TrimSpace(out) == "0" {
+			return false, nil
+		}
+	}
+	if err := git(ctx, gitPushTimeout, worktree, "push", "--quiet", "--force-with-lease", "--", "origin", ref+":"+ref); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Head returns the commit the worktree of a task stands on.
@@ -482,7 +564,7 @@ func (w *Workspace) Head(ctx context.Context, taskID uuid.UUID) (string, error) 
 // Unpushed reports whether the worktree holds commits that are not on the
 // remote branch of the task, as the last fetch saw it. A branch the remote
 // does not have yet holds such commits when it is ahead of the default branch.
-func (w *Workspace) Unpushed(ctx context.Context, taskID uuid.UUID, taskNumber int64, defaultBranch string) (bool, error) {
+func (w *Workspace) Unpushed(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string) (bool, error) {
 	worktree, err := w.WorktreeDir(taskID)
 	if err != nil {
 		return false, err
@@ -491,7 +573,7 @@ func (w *Workspace) Unpushed(ctx context.Context, taskID uuid.UUID, taskNumber i
 	if err != nil {
 		return false, err
 	}
-	remote := "refs/remotes/origin/" + Branch(taskNumber)
+	remote := "refs/remotes/origin/" + branch
 	if refExists(ctx, worktree, remote) {
 		tip, err := gitOutput(ctx, gitQuickTimeout, worktree, "rev-parse", remote)
 		if err != nil {
@@ -512,7 +594,7 @@ func (w *Workspace) Unpushed(ctx context.Context, taskID uuid.UUID, taskNumber i
 
 // Cleanup removes the worktree, the local branch, the run directories and the
 // spool of a task. It succeeds when there is nothing to remove.
-func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, taskNumber int64) error {
+func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, branch string) error {
 	taskDir, err := w.TaskDir(taskID)
 	if err != nil {
 		return err
@@ -529,8 +611,8 @@ func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, taskNumber in
 	if m.Repository != "" {
 		defer w.lock(m.Repository)()
 	}
-	if m.TaskNumber > 0 {
-		taskNumber = m.TaskNumber
+	if recorded := m.recordedBranch(); recorded != "" {
+		branch = recorded
 	}
 	if m.Repository != "" && !strings.ContainsAny(m.Repository, `/\`) {
 		if repoDir, err := SafeJoin(w.root, "repos", m.Repository); err == nil {
@@ -538,7 +620,7 @@ func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, taskNumber in
 				worktree := filepath.Join(taskDir, "worktree")
 				_ = git(ctx, gitQuickTimeout, repoDir, "worktree", "remove", "--force", "--", worktree)
 				_ = git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
-				_ = git(ctx, gitQuickTimeout, repoDir, "branch", "-D", "--", Branch(taskNumber))
+				_ = git(ctx, gitQuickTimeout, repoDir, "branch", "-D", "--", branch)
 			}
 		}
 	}
@@ -759,21 +841,19 @@ func (w *Workspace) StoreUsageTotal(taskID, sessionID uuid.UUID, t UsageTotal) e
 	return WriteFileAtomic(file, append(data, '\n'))
 }
 
-// TaskNumber returns the task number recorded for a task.
-func (w *Workspace) TaskNumber(taskID uuid.UUID) (int64, bool) {
+// TaskBranch returns the branch and the default branch recorded for a task.
+// The default branch is empty when an older meta file has none.
+func (w *Workspace) TaskBranch(taskID uuid.UUID) (branch, defaultBranch string, ok bool) {
 	dir, err := w.TaskDir(taskID)
 	if err != nil {
-		return 0, false
+		return "", "", false
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "meta.json")) //nolint:gosec // the path comes from SafeJoin
-	if err != nil {
-		return 0, false
+	m, found := w.readMeta(dir)
+	if !found {
+		return "", "", false
 	}
-	var m meta
-	if json.Unmarshal(data, &m) != nil || m.TaskNumber < 1 {
-		return 0, false
-	}
-	return m.TaskNumber, true
+	branch = m.recordedBranch()
+	return branch, m.DefaultBranch, branch != ""
 }
 
 func writeJSON(path string, v any) error {
@@ -833,7 +913,7 @@ func gitOutput(ctx context.Context, timeout time.Duration, dir string, args ...s
 // gitFlags are the options this package passes to git.
 var gitFlags = map[string]bool{
 	"--bare": true, "--quiet": true, "--prune": true, "--verify": true,
-	"--hard": true, "--count": true, "--is-ancestor": true,
+	"--hard": true, "--is-ancestor": true, "--count": true, "-m": true,
 	"--detach": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 }
 

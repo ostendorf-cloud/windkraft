@@ -287,7 +287,7 @@ func TestRunWithOutput(t *testing.T) {
 	recv(t, e.reports.hellos, "hello")
 
 	err := e.hub.StartRun(t.Context(), e.runnerID, engine.RunStart{ //nolint:gosec // A made-up token of a test.
-		RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, StepKey: "implement",
+		RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, Branch: "feat/in-the-frame", BranchPushed: true, StepKey: "implement",
 		RepositoryURL: "https://github.com/o/r", DefaultBranch: "main", AgentType: "claude", Model: "m",
 		Brief: "do it", TimeoutSeconds: 60, Cols: 200, Rows: 50, ReadToken: "wkt_for_the_frame",
 		Skills: engine.SkillsSource{RepositoryURL: "https://github.com/o/skills", Ref: "v1.0.0", Names: []string{"windkraft-implement"}},
@@ -301,6 +301,9 @@ func TestRunWithOutput(t *testing.T) {
 	}
 	if strings.Contains(e.logs.String(), "wkt_for_the_frame") {
 		t.Error("the read token is in the log")
+	}
+	if start.Branch != "feat/in-the-frame" || !start.BranchPushed {
+		t.Errorf("branch of the start = %q, pushed %v", start.Branch, start.BranchPushed)
 	}
 	if start.RunID != s.RunID || start.Brief != "do it" || start.Arguments == nil {
 		t.Errorf("start = %+v", start)
@@ -326,9 +329,13 @@ func TestRunWithOutput(t *testing.T) {
 	}
 	exit := 0
 	result := `{"outcome":"done"}`
-	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: off, Result: &result})
+	pushed := false
+	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, OutputSize: off, Result: &result, Pushed: &pushed})
 
 	call := recv(t, e.reports.finished, "RunFinished")
+	if call.Info.Pushed == nil || *call.Info.Pushed {
+		t.Errorf("pushed of the finished run = %v", call.Info.Pushed)
+	}
 	if call.RunID != s.RunID || call.Info.OutputSize != 20 || call.Info.ExitCode == nil || *call.Info.ExitCode != 0 ||
 		call.Info.Result == nil || *call.Info.Result != result {
 		t.Errorf("RunFinished = %+v", call)
@@ -683,12 +690,12 @@ func TestCleanupIsRepeatedUntilConfirmed(t *testing.T) {
 	e := newEnv(t)
 	task := uuid.New()
 	// Asked while the runner is away: nothing to send, the hub remembers it.
-	if err := e.hub.Cleanup(t.Context(), e.runnerID, task, 7); err != nil {
+	if err := e.hub.Cleanup(t.Context(), e.runnerID, task, 7, "feat/renamed"); err != nil {
 		t.Fatalf("Cleanup: %v", err)
 	}
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
-	if got := expect[*wire.Cleanup](c); got.TaskID != task || got.TaskNumber != 7 {
+	if got := expect[*wire.Cleanup](c); got.TaskID != task || got.TaskNumber != 7 || got.Branch != "feat/renamed" {
 		t.Errorf("cleanup = %+v", got)
 	}
 	// The connection breaks before the runner confirmed.
@@ -713,10 +720,10 @@ func TestCleanupIsRepeatedUntilConfirmed(t *testing.T) {
 	}
 
 	// The engine can ask for a clean-up in the answer to the hello, too.
-	e.reports.setReconcile(engine.Reconcile{CleanupTasks: []engine.CleanupTask{{TaskID: task, TaskNumber: 9}}})
+	e.reports.setReconcile(engine.Reconcile{CleanupTasks: []engine.CleanupTask{{TaskID: task, TaskNumber: 9, Branch: "fix/nine"}}})
 	c4, _ := e.connect(wire.Hello{Version: "1", Workspaces: []uuid.UUID{task}})
 	recv(t, e.reports.hellos, "fourth hello")
-	if got := expect[*wire.Cleanup](c4); got.TaskNumber != 9 {
+	if got := expect[*wire.Cleanup](c4); got.TaskNumber != 9 || got.Branch != "fix/nine" {
 		t.Errorf("cleanup = %+v", got)
 	}
 }

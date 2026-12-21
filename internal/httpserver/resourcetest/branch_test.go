@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package resourcetest
+
+import (
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+)
+
+func (e *schedEnv) finishWith(run uuid.UUID, result string, pushed *bool) {
+	e.t.Helper()
+	zero := 0
+	if err := e.svc.Reports().RunFinished(e.t.Context(), run, engine.RunFinished{ExitCode: &zero, Result: &result, Pushed: pushed}); err != nil {
+		e.t.Fatalf("RunFinished: %v", err)
+	}
+}
+
+func (e *env) taskWithCode(id uuid.UUID, code string) bool {
+	e.t.Helper()
+	comments := decode[gen.CommentList](e.t, e.do(http.MethodGet, "/tasks/"+id.String()+"/comments", nil), http.StatusOK)
+	for _, c := range comments.Items {
+		if c.Code != nil && *c.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+func TestANewTaskStartsWithATemporaryBranchAndTheStartFrameCarriesIt(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	want := fmt.Sprintf("windkraft/%d", task.Number)
+	if task.Branch != want || task.BranchPushed {
+		t.Errorf("branch %q pushed %v, want %q not pushed", task.Branch, task.BranchPushed, want)
+	}
+	if start.Branch != want || start.BranchPushed {
+		t.Errorf("start frame: branch %q pushed %v", start.Branch, start.BranchPushed)
+	}
+}
+
+func TestAPlanResultNamesTheBranch(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	no := false
+	e.finishWith(start.RunID, `{"outcome":"no_questions","comment":"c","branch":"feat/some-change"}`, &no)
+
+	got := e.getTask(task.Id)
+	if got.Branch != "feat/some-change" || got.BranchPushed {
+		t.Fatalf("branch %q pushed %v", got.Branch, got.BranchPushed)
+	}
+	if !e.taskWithCode(task.Id, engine.CodeBranchNamed) {
+		t.Error("the new name is not noted on the task")
+	}
+}
+
+func TestAClashOfAProposalGetsASuffixOfFourHexCharacters(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	first := e.newTask(project.Id, "first")
+	decode[gen.Task](t, e.do(http.MethodPatch, "/tasks/"+first.Id.String(), map[string]any{"branch": "feat/some-change"}), http.StatusOK)
+
+	task, start := e.running(project.Id)
+	no := false
+	e.finishWith(start.RunID, `{"outcome":"no_questions","comment":"c","branch":"feat/some-change"}`, &no)
+	got := e.getTask(task.Id)
+	if !regexp.MustCompile(`^feat/some-change-[0-9a-f]{4}$`).MatchString(got.Branch) {
+		t.Fatalf("branch %q", got.Branch)
+	}
+	if first := e.getTask(first.Id); first.Branch != "feat/some-change" {
+		t.Errorf("the other task lost its name: %q", first.Branch)
+	}
+}
+
+func TestALongProposalStaysWithinSixtyCharactersWhenItGetsASuffix(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	long := "feat/" + strings.Repeat("a", 55)
+	first := e.newTask(project.Id, "first")
+	decode[gen.Task](t, e.do(http.MethodPatch, "/tasks/"+first.Id.String(), map[string]any{"branch": long}), http.StatusOK)
+	task, start := e.running(project.Id)
+	no := false
+	e.finishWith(start.RunID, `{"outcome":"no_questions","comment":"c","branch":"`+long+`"}`, &no)
+	got := e.getTask(task.Id)
+	if len(long) != 60 || len(got.Branch) > 60 || got.Branch == long {
+		t.Fatalf("branch %q (%d)", got.Branch, len(got.Branch))
+	}
+}
+
+func TestAnInvalidProposalMakesTheResultInvalid(t *testing.T) {
+	t.Parallel()
+	for name, branch := range map[string]string{
+		"the prefix of the server":   "windkraft/x",
+		"a legacy name":              "windkraft/12",
+		"an unknown type":            "feature/x",
+		"upper case":                 "feat/Upper",
+		"no type":                    "main",
+		"the default branch":         "feat/the-default",
+		"an option":                  "--force",
+		"more than sixty characters": "feat/" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, project, _ := reportsEnv(t)
+			e.exec("UPDATE projects SET default_branch = 'feat/the-default' WHERE id = $1", project.Id)
+			task, start := e.running(project.Id)
+			no := false
+			e.finishWith(start.RunID, `{"outcome":"no_questions","comment":"c","branch":"`+branch+`"}`, &no)
+			var state, failure string
+			if err := e.pool.QueryRow(t.Context(), "SELECT state, coalesce(failure, '') FROM runs WHERE id = $1", start.RunID).Scan(&state, &failure); err != nil {
+				t.Fatal(err)
+			}
+			if state != "failed" || failure != "invalid_result" {
+				t.Errorf("run %s %s", state, failure)
+			}
+			if got := e.getTask(task.Id); got.Branch != fmt.Sprintf("windkraft/%d", task.Number) {
+				t.Errorf("the branch changed to %q", got.Branch)
+			}
+		})
+	}
+}
+
+func TestAProposalAfterThePushIsIgnoredWithANote(t *testing.T) {
+	t.Parallel()
+	for name, pushed := range map[string]*bool{"pushed": new(true), "absent": nil} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, project, _ := reportsEnv(t)
+			task, start := e.running(project.Id)
+			e.finishWith(start.RunID, `{"outcome":"no_questions","comment":"c","branch":"feat/too-late"}`, pushed)
+			got := e.getTask(task.Id)
+			if got.Branch != fmt.Sprintf("windkraft/%d", task.Number) || !got.BranchPushed {
+				t.Errorf("branch %q pushed %v", got.Branch, got.BranchPushed)
+			}
+			if !e.taskWithCode(task.Id, engine.CodeBranchKept) {
+				t.Error("the ignored proposal is not noted")
+			}
+		})
+	}
+}
+
+func TestAFinishedRunMarksTheBranchAsPushedOnlyWhenTheRunnerSaysSo(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	empty, start := e.running(project.Id)
+	e.finishWith(start.RunID, `{"outcome":"no_questions","comment":"c"}`, new(false))
+	if got := e.getTask(empty.Id); got.BranchPushed {
+		t.Error("an empty branch counts as pushed")
+	}
+	work, start := e.running(project.Id)
+	e.finishWith(start.RunID, `{"outcome":"no_questions","comment":"c"}`, new(true))
+	if got := e.getTask(work.Id); !got.BranchPushed {
+		t.Error("a pushed branch is not marked")
+	}
+}
+
+func TestAPushedRunMarksTheBranchEvenWhenItsResultIsInvalid(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	e.finishWith(start.RunID, `{"outcome":"nonsense","comment":"c"}`, new(true))
+	if got := e.getTask(task.Id); !got.BranchPushed {
+		t.Fatal("a pushed branch is not marked")
+	}
+}
+
+func TestCreateTaskWithABranch(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	e.exec("UPDATE projects SET default_branch = 'feat/the-default' WHERE id = $1", project.Id)
+
+	created := decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{
+		"project_id": project.Id, "title": "x", "branch": "fix/docs-favicon-base-path",
+	}), http.StatusCreated)
+	if created.Branch != "fix/docs-favicon-base-path" || created.BranchPushed {
+		t.Errorf("branch %q pushed %v", created.Branch, created.BranchPushed)
+	}
+
+	post := func(branch string) int {
+		return e.do(http.MethodPost, "/tasks", map[string]any{"project_id": project.Id, "title": "y", "branch": branch}).Code
+	}
+	for _, branch := range []string{"windkraft/12", "main", "feature/x", "feat/Upper", "feat/a--b", "feat/-a", "feat/the-default", "feat/" + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} {
+		if status := post(branch); status != http.StatusBadRequest {
+			t.Errorf("the branch %q: status %d", branch, status)
+		}
+	}
+	p := expectProblem(t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": project.Id, "title": "z", "branch": "Bad"}), http.StatusBadRequest, gen.ValidationFailed)
+	expectField(t, p, "branch", gen.InvalidFormat)
+
+	// A clash is a conflict and no name with a suffix.
+	expectProblem(t, e.do(http.MethodPost, "/tasks", map[string]any{
+		"project_id": project.Id, "title": "again", "branch": "fix/docs-favicon-base-path",
+	}), http.StatusConflict, gen.Conflict)
+
+	// The same name in another project is fine.
+	w := e.workflow("other", "claude-sonnet", "one")
+	other := e.project("other", w.Id)
+	decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{
+		"project_id": other.Id, "title": "x", "branch": "fix/docs-favicon-base-path",
+	}), http.StatusCreated)
+}
+
+func TestUpdateTaskBranch(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	a := e.newTask(project.Id, "a")
+	b := e.newTask(project.Id, "b")
+	path := func(task gen.Task) string { return "/tasks/" + task.Id.String() }
+
+	got := decode[gen.Task](t, e.do(http.MethodPatch, path(a), map[string]any{"branch": "feat/a"}), http.StatusOK)
+	if got.Branch != "feat/a" {
+		t.Fatalf("branch %q", got.Branch)
+	}
+	// The name stays when the field is absent or the same.
+	got = decode[gen.Task](t, e.do(http.MethodPatch, path(a), map[string]any{"title": "renamed"}), http.StatusOK)
+	if got.Branch != "feat/a" {
+		t.Fatalf("branch %q", got.Branch)
+	}
+	decode[gen.Task](t, e.do(http.MethodPatch, path(a), map[string]any{"branch": "feat/a"}), http.StatusOK)
+
+	expectProblem(t, e.do(http.MethodPatch, path(b), map[string]any{"branch": "feat/a"}), http.StatusConflict, gen.Conflict)
+	p := expectProblem(t, e.do(http.MethodPatch, path(b), map[string]any{"branch": "windkraft/5"}), http.StatusBadRequest, gen.ValidationFailed)
+	expectField(t, p, "branch", gen.InvalidFormat)
+	expectProblem(t, e.do(http.MethodPatch, path(b), map[string]any{"branch": "nope"}), http.StatusBadRequest, gen.ValidationFailed)
+
+	// After the push the name is final.
+	e.exec("UPDATE tasks SET branch_pushed = true WHERE id = $1", a.Id)
+	expectProblem(t, e.do(http.MethodPatch, path(a), map[string]any{"branch": "feat/other"}), http.StatusConflict, gen.Conflict)
+	got = decode[gen.Task](t, e.do(http.MethodPatch, path(a), map[string]any{"branch": "feat/a", "title": "still fine"}), http.StatusOK)
+	if got.Branch != "feat/a" || !got.BranchPushed || got.Title != "still fine" {
+		t.Errorf("task %+v", got)
+	}
+}
+
+func TestACleanupNamesTheBranchOfTheTask(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	e.finishWith(start.RunID, `{"outcome":"no_questions","comment":"c","branch":"chore/cleanup-me"}`, new(false))
+	e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/cancel", nil)
+	e.hub.mu.Lock()
+	defer e.hub.mu.Unlock()
+	if got := e.hub.cleanupBranches[task.Id]; got != "chore/cleanup-me" {
+		t.Errorf("the cleanup names the branch %q", got)
+	}
+}
+
+func TestTheBranchDoesNotChangeWhileARunUsesIt(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	path := "/tasks/" + task.Id.String()
+
+	expectProblem(t, e.do(http.MethodPatch, path, map[string]any{"branch": "feat/new-name"}), http.StatusConflict, gen.Conflict)
+	if got := e.getTask(task.Id); got.Branch != start.Branch {
+		t.Fatalf("branch %q, want %q", got.Branch, start.Branch)
+	}
+	// Other fields still go through.
+	got := decode[gen.Task](t, e.do(http.MethodPatch, path, map[string]any{"title": "renamed"}), http.StatusOK)
+	if got.Title != "renamed" || got.Branch != start.Branch {
+		t.Errorf("task %+v", got)
+	}
+}

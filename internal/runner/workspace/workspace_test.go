@@ -5,6 +5,7 @@ package workspace_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,11 +23,20 @@ func TestMain(m *testing.M) { testutil.Main(m) }
 
 const repoURL = "https://github.com/example/shop"
 
+func branchOf(number int64) string { return fmt.Sprintf("windkraft/%d", number) }
+
+// input is a run of a task whose branch is on the remote, when it exists there.
 func input(taskID uuid.UUID, number int64) workspace.PrepareInput {
 	return workspace.PrepareInput{
-		TaskID: taskID, RunID: uuid.New(), TaskNumber: number,
+		TaskID: taskID, RunID: uuid.New(), TaskNumber: number, Branch: branchOf(number), BranchPushed: true,
 		RepositoryURL: repoURL, DefaultBranch: "main", Brief: "# brief\n",
 	}
+}
+
+// push pushes the branch windkraft/<number> of a task against the default branch main.
+func push(ctx context.Context, ws *workspace.Workspace, taskID uuid.UUID, number int64) error {
+	_, err := ws.Push(ctx, taskID, branchOf(number), "main")
+	return err
 }
 
 func TestPrepareCreatesBranchFromDefault(t *testing.T) {
@@ -111,13 +121,13 @@ func TestUnpushedSeesCommitsThatTheRemoteBranchLacks(t *testing.T) {
 		}, true},
 		{"a pushed branch", func(t *testing.T, ws *workspace.Workspace, id uuid.UUID, wt string) {
 			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
-			if err := ws.Push(context.Background(), id, 3); err != nil {
+			if _, err := ws.Push(context.Background(), id, branchOf(3), "main"); err != nil {
 				t.Fatal(err)
 			}
 		}, false},
 		{"a pushed branch and one more commit", func(t *testing.T, ws *workspace.Workspace, id uuid.UUID, wt string) {
 			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
-			if err := ws.Push(context.Background(), id, 3); err != nil {
+			if _, err := ws.Push(context.Background(), id, branchOf(3), "main"); err != nil {
 				t.Fatal(err)
 			}
 			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: more")
@@ -137,7 +147,7 @@ func TestUnpushedSeesCommitsThatTheRemoteBranchLacks(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.setup(t, ws, taskID, p.Worktree)
-			got, err := ws.Unpushed(ctx, taskID, 3, "main")
+			got, err := ws.Unpushed(ctx, taskID, branchOf(3), "main")
 			if err != nil || got != tt.want {
 				t.Fatalf("Unpushed = %v, %v, want %v", got, err, tt.want)
 			}
@@ -158,7 +168,7 @@ func TestPushAndFetchExistingBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
-	if err := ws.Push(ctx, taskID, 3); err != nil {
+	if err := push(ctx, ws, taskID, 3); err != nil {
 		t.Fatal(err)
 	}
 	if got := testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/3"); strings.TrimSpace(got) != "feat: work" {
@@ -192,13 +202,13 @@ func TestPushReplacesARewrittenBranchButNotTheWorkOfSomebodyElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "style: work")
-	if err := ws.Push(ctx, taskID, 5); err != nil {
+	if err := push(ctx, ws, taskID, 5); err != nil {
 		t.Fatal(err)
 	}
 
 	// The agent rewords its commit: the branch no longer contains the remote one.
 	testutil.Git(t, p.Worktree, "commit", "--quiet", "--amend", "--allow-empty", "-m", "fix: work")
-	if err := ws.Push(ctx, taskID, 5); err != nil {
+	if err := push(ctx, ws, taskID, 5); err != nil {
 		t.Fatalf("push of the rewritten branch: %v", err)
 	}
 	if got := testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/5"); strings.TrimSpace(got) != "fix: work" {
@@ -217,11 +227,11 @@ func TestPushReplacesARewrittenBranchButNotTheWorkOfSomebodyElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	testutil.Git(t, p2.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: of somebody else")
-	if err := other.Push(ctx, otherID, 5); err != nil {
+	if err := push(ctx, other, otherID, 5); err != nil {
 		t.Fatal(err)
 	}
 	testutil.Git(t, p.Worktree, "commit", "--quiet", "--amend", "--allow-empty", "-m", "fix: work again")
-	if err := ws.Push(ctx, taskID, 5); err == nil {
+	if err := push(ctx, ws, taskID, 5); err == nil {
 		t.Fatal("the push removed a commit the runner had not seen")
 	}
 	if got := testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/5"); strings.TrimSpace(got) != "feat: of somebody else" {
@@ -265,7 +275,7 @@ func TestCleanup(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(p.RunDir, "output.spool"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := ws.Cleanup(ctx, taskID, 5); err != nil {
+	if err := ws.Cleanup(ctx, taskID, branchOf(5)); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{p.Worktree, p.RunDir} {
@@ -281,7 +291,7 @@ func TestCleanup(t *testing.T) {
 		t.Fatalf("local branch kept: %q", out)
 	}
 	// Idempotent.
-	if err := ws.Cleanup(ctx, taskID, 5); err != nil {
+	if err := ws.Cleanup(ctx, taskID, branchOf(5)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -509,7 +519,7 @@ func TestPrepareChecksOutReadonlyRepositories(t *testing.T) {
 		t.Fatal("a repository the second run does not list is still there")
 	}
 
-	if err := ws.Cleanup(ctx, taskID, 7); err != nil {
+	if err := ws.Cleanup(ctx, taskID, branchOf(7)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(p.ReadonlyDir); !workspace.IsNotExist(err) {
@@ -586,7 +596,7 @@ func TestPrepareTakesTheRemoteBranchWhenSomebodyElseChangedIt(t *testing.T) {
 		write(t, filepath.Join(p.Worktree, "work.txt"), "work")
 		testutil.Git(t, p.Worktree, "add", "work.txt")
 		testutil.Git(t, p.Worktree, "commit", "--quiet", "-m", "style: work")
-		if err := ws.Push(ctx, taskID, number); err != nil {
+		if err := push(ctx, ws, taskID, number); err != nil {
 			t.Fatal(err)
 		}
 		if person, err = workspace.New(t.TempDir()); err != nil {
@@ -602,7 +612,7 @@ func TestPrepareTakesTheRemoteBranchWhenSomebodyElseChangedIt(t *testing.T) {
 	t.Run("a rewrite with the same files replaces the local commits", func(t *testing.T) {
 		ws, taskID, p, person, personID, pp := start(t, 11)
 		testutil.Git(t, pp.Worktree, "commit", "--quiet", "--amend", "-m", "fix: work")
-		if err := person.Push(ctx, personID, 11); err != nil {
+		if err := push(ctx, person, personID, 11); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := ws.Prepare(ctx, input(taskID, 11)); err != nil {
@@ -612,7 +622,7 @@ func TestPrepareTakesTheRemoteBranchWhenSomebodyElseChangedIt(t *testing.T) {
 			t.Fatalf("the worktree has %q", got)
 		}
 		// The push after the run keeps the rewrite.
-		if err := ws.Push(ctx, taskID, 11); err != nil {
+		if err := push(ctx, ws, taskID, 11); err != nil {
 			t.Fatal(err)
 		}
 		if got := strings.TrimSpace(testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/11")); got != "fix: work" {
@@ -623,7 +633,7 @@ func TestPrepareTakesTheRemoteBranchWhenSomebodyElseChangedIt(t *testing.T) {
 	t.Run("a new commit on the remote moves the worktree forward", func(t *testing.T) {
 		ws, taskID, p, person, personID, pp := start(t, 12)
 		testutil.Git(t, pp.Worktree, "commit", "--quiet", "--allow-empty", "-m", "fix: of a person")
-		if err := person.Push(ctx, personID, 12); err != nil {
+		if err := push(ctx, person, personID, 12); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := ws.Prepare(ctx, input(taskID, 12)); err != nil {
@@ -638,7 +648,7 @@ func TestPrepareTakesTheRemoteBranchWhenSomebodyElseChangedIt(t *testing.T) {
 		ws, taskID, p, person, personID, pp := start(t, 13)
 		write(t, filepath.Join(pp.Worktree, "work.txt"), "work of a person")
 		testutil.Git(t, pp.Worktree, "commit", "--quiet", "--all", "--amend", "-m", "fix: work of a person")
-		if err := person.Push(ctx, personID, 13); err != nil {
+		if err := push(ctx, person, personID, 13); err != nil {
 			t.Fatal(err)
 		}
 		write(t, filepath.Join(p.Worktree, "local.txt"), "local")

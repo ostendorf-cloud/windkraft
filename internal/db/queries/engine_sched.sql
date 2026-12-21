@@ -205,7 +205,7 @@ ORDER BY r.created_at DESC, r.id DESC
 LIMIT 1;
 
 -- name: ListTasksWithWorkspaceOnRunner :many
-SELECT id, number, state, runner_id FROM tasks WHERE id = ANY(@ids::uuid[]);
+SELECT id, number, branch, state, runner_id FROM tasks WHERE id = ANY(@ids::uuid[]);
 
 -- name: GetSettingsRow :one
 SELECT scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill

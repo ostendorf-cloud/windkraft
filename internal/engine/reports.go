@@ -108,7 +108,7 @@ func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID
 			over := t.State == StateDone || t.State == StateCanceled
 			elsewhere := t.RunnerID == nil || *t.RunnerID != runnerID
 			if over || (elsewhere && t.State != StateNew && t.State != StateBacklog) {
-				out.CleanupTasks = append(out.CleanupTasks, CleanupTask{TaskID: t.ID, TaskNumber: t.Number})
+				out.CleanupTasks = append(out.CleanupTasks, CleanupTask{TaskID: t.ID, TaskNumber: t.Number, Branch: t.Branch})
 			}
 		}
 	}
@@ -303,6 +303,15 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdWorkflowChanged})
 		}
 
+		// The runner says whether the branch is on the remote. A run that pushed it
+		// makes the name final, also when its result is not usable.
+		pushed := row.BranchPushed || (fin.Pushed != nil && *fin.Pushed)
+		if pushed && !row.BranchPushed {
+			if err := q.MarkTaskBranchPushed(ctx, row.ID); err != nil {
+				return fmt.Errorf("mark the branch as pushed: %w", err)
+			}
+		}
+
 		f := classify(fin)
 		if forced != nil {
 			f = forced
@@ -342,7 +351,15 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		if err := end("succeeded", &result.Outcome, nil); err != nil {
 			return err
 		}
-		return r.applyResult(ctx, tx, row, snap, steps, step, runID, result)
+		// A frame without the field comes from a runner that pushed after every
+		// valid result, so it counts as pushed.
+		if fin.Pushed == nil && !pushed {
+			pushed = true
+			if err := q.MarkTaskBranchPushed(ctx, row.ID); err != nil {
+				return fmt.Errorf("mark the branch as pushed: %w", err)
+			}
+		}
+		return r.applyResult(ctx, tx, row, snap, steps, step, runID, pushed, result)
 	})
 }
 
