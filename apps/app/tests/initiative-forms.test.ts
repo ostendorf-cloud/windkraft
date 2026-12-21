@@ -143,6 +143,20 @@ describe('groupInitiativeTasks', () => {
     expect(groups.waiting.map((t) => t.number)).toEqual([3, 4, 5])
   })
 
+  it('counts an active task that is queued or waits for a person as waiting', () => {
+    const active = (number: number, step_status: Schemas['StepStatus'] | null) =>
+      ({ number, state: 'active', step_status }) as Schemas['TaskSummary']
+    const groups = groupInitiativeTasks([
+      active(1, 'running'),
+      active(2, 'checking'),
+      active(3, 'waiting'),
+      active(4, 'waiting_for_person'),
+      active(5, null),
+    ])
+    expect(groups.running.map((t) => t.number)).toEqual([1, 2, 5])
+    expect(groups.waiting.map((t) => t.number)).toEqual([3, 4])
+  })
+
   it('is empty without tasks', () => {
     expect(groupInitiativeTasks([])).toEqual({ done: [], waiting: [], running: [] })
   })

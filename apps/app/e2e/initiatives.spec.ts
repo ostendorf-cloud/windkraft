@@ -135,7 +135,10 @@ test.describe('initiatives', () => {
     )
     await expect(page.getByRole('link', { name: /Fix login redirect/ })).toBeVisible()
     await expect(page.getByRole('link', { name: /Ship the release/ })).toBeVisible()
-    await expect(page.getByRole('heading', { name: /Waiting \(1\)/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Waiting \(2\)/ })).toBeVisible()
+    // An active task that waits for a person is waiting, not running.
+    await expect(page.getByRole('heading', { name: /Running \(1\)/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Choose the pagination/ })).toBeVisible()
     await expect(page.getByRole('heading', { name: /Done \(1\)/ })).toBeVisible()
     await page.getByRole('button', { name: 'Approved version 1' }).click()
     await expect(page.getByText('Customers pay by invoice.')).toBeVisible()

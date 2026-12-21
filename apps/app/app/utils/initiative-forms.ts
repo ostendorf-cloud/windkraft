@@ -63,7 +63,7 @@ export interface TaskGroups {
 
 /**
  * The tasks of an initiative in three groups: done, waiting (queued, in the backlog or waiting
- * for a person) and running. A canceled task belongs to none. The order inside a group is the
+ * for a person) and running (an active task whose step runs or is checked). A canceled task belongs to none. The order inside a group is the
  * order of the list.
  */
 export function groupInitiativeTasks(tasks: readonly Schemas['TaskSummary'][]): TaskGroups {
@@ -74,7 +74,12 @@ export function groupInitiativeTasks(tasks: readonly Schemas['TaskSummary'][]): 
         groups.done.push(task)
         break
       case 'active':
-        groups.running.push(task)
+        // An active task that is queued or waits for a person is not running.
+        if (task.step_status === 'waiting' || task.step_status === 'waiting_for_person') {
+          groups.waiting.push(task)
+        } else {
+          groups.running.push(task)
+        }
         break
       case 'backlog':
       case 'new':

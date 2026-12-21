@@ -238,8 +238,9 @@ function fresh(): State {
       system(10, 'The agent profile "claude-opus" does not exist.', 'needs_attention.step_missing'),
     ],
   }
-  // Three tasks belong to the initiative that is being built: one waits, one runs, one is done.
-  for (const n of [1, 2, 6]) {
+  // Four tasks belong to the initiative that is being built: one runs, two wait (one on a
+  // person), one is done.
+  for (const n of [1, 2, 4, 6]) {
     const own = tasks.find((t) => t.number === n)
     if (own) own.initiative_id = buildingInitiative
   }
