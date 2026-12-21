@@ -97,7 +97,7 @@ test.describe('workflows', () => {
           headers: { 'Content-Type': 'application/yaml' },
           body: data,
         })
-        return { status: response.status, body: (await response.json()) as { fields?: unknown[] } }
+        return { status: response.status, body: (await response.json()) as { errors?: unknown[] } }
       },
       [apiUrl, text] as const,
     )
@@ -106,7 +106,7 @@ test.describe('workflows', () => {
     await page.goto('/en-US/workflows')
     const result = await importYaml(page, yaml(unique('Broken')).replace('to: done', 'to: nowhere'))
     expect(result.status).toBe(400)
-    expect(result.body.fields).toContainEqual({ field: 'steps[0].outcomes[0].to', code: 'unknown_step' })
+    expect(result.body.errors).toContainEqual({ field: 'steps[0].outcomes[0].to', code: 'unknown_step' })
   })
 
   test('an imported workflow shows read-only with its skills and is exported', async ({ page }) => {
