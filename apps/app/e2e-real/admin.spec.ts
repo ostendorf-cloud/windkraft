@@ -106,7 +106,10 @@ test.describe('workflows', () => {
     await page.goto('/en-US/workflows')
     const result = await importYaml(page, yaml(unique('Broken')).replace('to: done', 'to: nowhere'))
     expect(result.status).toBe(400)
-    expect(result.body.errors).toContainEqual({ field: 'steps[0].outcomes[0].to', code: 'unknown_step' })
+    // The server also names the step that does not exist, in `detail`.
+    expect(result.body.errors).toContainEqual(
+      expect.objectContaining({ field: 'steps[0].outcomes[0].to', code: 'unknown_step' }),
+    )
   })
 
   test('an imported workflow shows read-only with its skills and is exported', async ({ page }) => {
