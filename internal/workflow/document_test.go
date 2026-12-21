@@ -13,7 +13,8 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
-// defaultPrompts are the default prompts of the last release, by step key.
+// defaultPrompts are the default prompts of the last commit before the change, by step key.
+// Take the file again with the merge base when main changes defaults/*.md before the merge.
 func defaultPrompts(t *testing.T) map[string]string {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/shape1_default_prompts.json")
