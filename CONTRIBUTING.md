@@ -29,6 +29,25 @@ task dev:landing   # the landing page on http://localhost:3200
 
 The API listens on `http://localhost:8080`. Sign in locally at `http://localhost:8080/v1/auth/github/login`: a stand-in for GitHub approves you as `octocat`. Set `COMPOSE="docker compose"` when you use Docker. The settings are in [the configuration reference](docs/04.reference/1.server-configuration.md).
 
+To try the sources locally, `task dev` and the sign-in stand-in on port 8081 also stand in for the GitHub App. The hook answers 404 until the server has the App settings, so export them before `task dev`. The stand-in accepts any key and any App ID, so make a key for this purpose and keep it out of the repository:
+
+```sh
+mkdir -p .tmp && openssl genrsa -out .tmp/app-key.pem 2048
+export WINDKRAFT_GITHUB_APP_ID=1 WINDKRAFT_GITHUB_API_URL=http://localhost:8081 \
+  WINDKRAFT_GITHUB_APP_PRIVATE_KEY_FILE=$PWD/.tmp/app-key.pem WINDKRAFT_GITHUB_WEBHOOK_SECRET=local-secret
+task dev
+```
+
+Add a GitHub source under Settings, Sources, for a repository that has a project, then send a signed delivery. The item shows under Incoming. Start it and the stand-in receives one status comment, and later changes of the task edit it. `curl http://localhost:8081/stub/comments` lists it with the count of its edits.
+
+```sh
+body='{"action":"opened","repository":{"full_name":"owner/repo"},"issue":{"node_id":"I_1","number":1,"html_url":"https://github.com/owner/repo/issues/1","title":"Try it","body":"text","state":"open","user":{"login":"octocat"},"labels":[]}}'
+sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac local-secret | sed 's/^.* //')
+curl -i -H 'X-GitHub-Event: issues' -H "X-Hub-Signature-256: sha256=$sig" -H 'Content-Type: application/json' -d "$body" http://localhost:8080/v1/hooks/github
+```
+
+The answer is `204`. A wrong signature answers `401`, and `404` means the App settings are not set.
+
 Compose does not start a runner. For a first real run on one machine, use one terminal for each long running command:
 
 ```sh

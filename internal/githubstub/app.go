@@ -99,6 +99,24 @@ func (s *Stub) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("GET /repos/{owner}/{repo}/issues", s.appListIssues)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{number}/comments", s.appCreateComment)
 	mux.HandleFunc("PATCH /repos/{owner}/{repo}/issues/comments/{id}", s.appEditComment)
+	mux.HandleFunc("GET /stub/comments", s.appShowComments)
+}
+
+// appShowComments lists the comments the App wrote, so a person who tries the
+// sources locally can see that one comment is edited and not repeated.
+func (s *Stub) appShowComments(w http.ResponseWriter, _ *http.Request) {
+	type out struct {
+		ID    int64  `json:"id"`
+		Repo  string `json:"repo"`
+		Issue int64  `json:"issue"`
+		Body  string `json:"body"`
+		Edits int    `json:"edits"`
+	}
+	list := []out{}
+	for _, c := range s.Comments() {
+		list = append(list, out(c))
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 // checkJWT checks the bearer token of the request as the JWT of the App.
