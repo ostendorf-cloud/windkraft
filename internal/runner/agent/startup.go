@@ -18,7 +18,10 @@ var (
 	// options "No, exit" (selected) and "Yes, add it". Claude Code asks once for every
 	// directory of --add-dir it does not know, in every session. The path is the first group:
 	// a long path wraps, so it runs up to the sentence that follows it.
-	addDirDialog = regexp.MustCompile(`adding a new directory: (.+?) this session hasn't worked here before.*?yes, add it(?: enter to confirm . esc to cancel)?`)
+	// A directory inside a git repository adds "This directory is part of the repository at
+	// <path>. Trusting it trusts that whole repository, including its other worktrees and
+	// subdirectories." between the path and that sentence.
+	addDirDialog = regexp.MustCompile(`adding a new directory: (.+?) this (?:directory is part of the repository at|session hasn't worked here before).*?yes, add it(?: enter to confirm . esc to cancel)?`)
 	// The first-start theme picker: "Let's get started. Choose the text style that looks best
 	// with your terminal". "Auto (match terminal)" is preselected. It has no confirm hint.
 	themeDialog = regexp.MustCompile(`let's get started.*choose the text style`)
@@ -55,15 +58,19 @@ func (Claude) Startup(screen []byte) Startup {
 	trust, bypass, login, wait := end(trustDialog), end(bypassDialog), end(loginPrompt), end(waiting)
 	// The dialog of a second directory looks like the one of the first, so its name carries
 	// the path: the watch answers each dialog name once.
-	addDir, addDirPath := -1, ""
-	if m := addDirDialog.FindAllStringSubmatchIndex(flat, -1); len(m) > 0 {
-		last := m[len(m)-1]
-		addDir, addDirPath = last[1], flat[last[2]:last[3]]
-	}
-	// The theme picker is taller than the other screens: its question stands above the list of
-	// themes and the preview of the syntax colors.
-	theme := -1
+	// The theme picker and the add directory dialog are taller than the other screens. The
+	// theme question stands above the list of themes. The add directory dialog of a directory
+	// that belongs to a git repository has two more sentences and long paths that wrap, so its
+	// first line can stand above the last rows: on the runner hosts it did, and the dialog
+	// read as an unknown prompt.
 	tall := flatten(lastRows(text, themeRows))
+	addDir, addDirPath := -1, ""
+	if m := addDirDialog.FindAllStringSubmatchIndex(tall, -1); len(m) > 0 {
+		last := m[len(m)-1]
+		// The last rows are the end of the taller text: shift the position to the one in flat.
+		addDir, addDirPath = max(last[1]-(len(tall)-len(flat)), 0), tall[last[2]:last[3]]
+	}
+	theme := -1
 	if m := themeDialog.FindAllStringIndex(tall, -1); len(m) > 0 {
 		// The last rows are the end of the taller text: shift the position to the one in flat.
 		theme = max(m[len(m)-1][1]-(len(tall)-len(flat)), 0)

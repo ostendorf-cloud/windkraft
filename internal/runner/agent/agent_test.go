@@ -28,9 +28,10 @@ func TestClaudeCommand(t *testing.T) {
 			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--effort", "high", "--", agent.Prompt},
 		},
 		{
-			name: "read-only directory",
-			spec: agent.Spec{Model: "sonnet", SessionID: id, Arguments: []string{"--effort", "high"}, AddDirs: []string{"/work/tasks/t/readonly"}},
-			want: []string{"--model", "sonnet", "--add-dir", "/work/tasks/t/readonly", "--permission-mode", "bypassPermissions", "--session-id", id, "--effort", "high", "--", agent.Prompt},
+			// No --add-dir: it brings a dialog at every start, and the mode reads the directory anyway.
+			name: "further directories are not passed",
+			spec: agent.Spec{Model: "sonnet", SessionID: id, Arguments: []string{"--effort", "high"}, AddDirs: []string{"/work/tasks/t/readonly", "/work/skills/abc"}},
+			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--effort", "high", "--", agent.Prompt},
 		},
 		{
 			name: "resume",
@@ -126,7 +127,23 @@ const (
 	addDirBody = "\x1b[2GAdding\x1b[9Ga\x1b[11Gnew\x1b[15Gdirectory:\r\r\n\r\r\n\x1b[2G/var/lib/runner/skills/abc\r\r\n\r\r\n" +
 		"\x1b[2GThis\x1b[7Gsession\x1b[15Ghasn't\x1b[22Gworked\x1b[29Ghere\x1b[34Gbefore.\r\r\n" +
 		"\x1b[2G\x1b[36m❯\x1b[39m No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10Gadd\x1b[14Git\r\r\n\r\r\n"
-	addDirScreen    = addDirBody + "\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
+	addDirScreen = addDirBody + "\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
+	// The dialog for a directory that belongs to a git repository, as Claude Code 2.1.345 drew it
+	// on 2026-12-21 for a worktree of a bare repository: two more sentences, a long path that
+	// wraps and the security text, so the first line stands more than fifteen rows above the end.
+	addDirRepoScreen = "\x1b[2GAdding\x1b[9Ga\x1b[11Gnew\x1b[15Gdirectory:\r\r\n\r\r\n" +
+		"\x1b[2G/var/lib/windkraft-runner/work/skills/checkouts/\r\r\n\x1b[2G2d0e66fb3dfafd3e16f81fdf1e38d2d002320472\r\r\n\r\r\n" +
+		"\x1b[2GThis\x1b[7Gdirectory\x1b[17Gis\x1b[20Gpart\x1b[25Gof\x1b[28Gthe\x1b[32Grepository\x1b[43Gat\r\r\n" +
+		"\x1b[2G/var/lib/windkraft-runner/work/skills/mirror.git.\r\r\n" +
+		"\x1b[2GTrusting\x1b[11Git\x1b[14Gtrusts\x1b[21Gthat\x1b[26Gwhole\x1b[32Grepository,\r\r\n" +
+		"\x1b[2Gincluding\x1b[12Gits\x1b[16Gother\x1b[22Gworktrees\x1b[32Gand\x1b[36Gsubdirectories.\r\r\n\r\r\n" +
+		"\x1b[2GThis\x1b[7Gsession\x1b[15Ghasn't\x1b[22Gworked\x1b[29Ghere\x1b[34Gbefore.\r\r\n" +
+		"\x1b[2GIs\x1b[5Gthis\x1b[10Ga\x1b[12Gdirectory\x1b[22Gyou\x1b[26Gcreated\x1b[34Gor\x1b[37Gone\x1b[41Gyou\x1b[45Gtrust?\r\r\n\r\r\n" +
+		"\x1b[2GClaude\x1b[9GCode'll\x1b[17Gbe\x1b[20Gable\x1b[25Gto\x1b[28Gread,\x1b[34Gedit,\x1b[40Gand\x1b[44Gexecute\x1b[52Gfiles\x1b[58Ghere.\r\r\n" +
+		"\x1b[2GIts\x1b[6Gskills,\x1b[14Gcommands,\x1b[24Gand\x1b[28Gagents\x1b[35Gload\x1b[40Gand\x1b[44Gcan\x1b[48Grun.\r\r\n\r\r\n" +
+		"\x1b[2GYour\x1b[7Ganswer\x1b[14Gholds\x1b[20Gfor\x1b[24Gthis\x1b[29Gsession.\r\r\n\r\r\n\x1b[2GSecurity\x1b[11Gguide\r\r\n\r\r\n" +
+		"\x1b[2G\x1b[36m❯\x1b[39m No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10Gadd\x1b[14Git\r\r\n\r\r\n" +
+		"\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
 	addDirOtherHint = addDirBody + "\x1b[2Gpress\x1b[8Genter\x1b[14Gto\x1b[17Gconfirm\x1b[25Gor\x1b[28Gesc\x1b[32Gto\x1b[35Gcancel\x1b[42Gthe\x1b[46Gstart"
 	bypassScreen    = "\x1b[2GWARNING:\x1b[10GClaude\x1b[17GCode\x1b[22Grunning\x1b[30Gin\x1b[33GBypass\x1b[40GPermissions\x1b[52Gmode\r\r\n" +
 		"\x1b[2G❯ No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10GI\x1b[12Gaccept\r\r\n\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
@@ -167,6 +184,8 @@ func TestClaudeStartup(t *testing.T) {
 		{"add directory dialog with another hint", addDirOtherHint, "add directory /var/lib/runner/skills/abc", false, ""},
 		{"add directory dialog after the trust dialog", trustScreen + "\x1b[2J" + addDirScreen, "add directory /var/lib/runner/skills/abc", false, ""},
 		{"working after the add directory dialog", addDirScreen + workingScreen, "", true, ""},
+		{"add directory dialog of a directory in a git repository, taller than the last rows", addDirRepoScreen, "add directory /var/lib/windkraft-runner/work/skills/checkouts/ 2d0e66fb3dfafd3e16f81fdf1e38d2d002320472", false, ""},
+		{"working after the tall add directory dialog", addDirRepoScreen + workingScreen, "", true, ""},
 		{"working session", workingScreen, "", true, ""},
 		{"working after a dialog", trustScreen + workingScreen, "", true, ""},
 		{"unknown prompt", "\x1b[2GDo you want to proceed?\r\n\x1b[2G❯ 1. Yes\r\n\x1b[2Genter to confirm · esc to cancel", "", false, "Do you want to proceed?"},
