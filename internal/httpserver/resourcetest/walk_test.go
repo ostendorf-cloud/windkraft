@@ -78,7 +78,7 @@ func (w *walker) agentStep(step, result string) {
 		w.t.Fatalf("the last run is of step %q, want %q", start.StepKey, step)
 	}
 	w.at(step, "running")
-	for _, want := range []string{"Task #", "$WINDKRAFT_RESULT_FILE", "`blocked`", "Add cursor pagination"} {
+	for _, want := range []string{"# Task ", "$WINDKRAFT_RESULT_FILE", "`blocked`", "Add cursor pagination"} {
 		if !contains2(start.Brief, want) {
 			w.t.Errorf("the brief of %s lacks %q", step, want)
 		}
