@@ -105,6 +105,7 @@ func TestSettingsSkills(t *testing.T) {
 	e := newEnv(t)
 	put := func(url, ref string) *httptest.ResponseRecorder {
 		return e.do(http.MethodPut, "/settings", map[string]any{
+			"independent_family":  false,
 			"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil},
 			"skills":              map[string]any{"repository_url": url, "ref": ref},
 		})

@@ -70,13 +70,13 @@ func (e *schedEnv) reviewFlow(private bool) gen.Project {
 	steps := []map[string]any{
 		{
 			"key": "implement", "name": "Implement", "type": "agent",
-			"agent":    map[string]any{"agent_profile": "claude-sonnet", "prompt": "p"},
+			"agent":    map[string]any{"agent_profile": "claude-sonnet", "instruction": "p"},
 			"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
 		},
 		{
 			"key": "review", "name": "Review", "type": "agent",
 			"agent": map[string]any{
-				"agent_profile": "claude-opus", "agent_profiles": []string{"claude-opus", "codex"}, "independent": true, "prompt": "p",
+				"agent_profile": "claude-opus", "agent_profiles": []string{"claude-opus", "codex"}, "independent": true, "instruction": "p",
 			},
 			"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
 		},
@@ -126,7 +126,7 @@ func TestPlacementFollowsTheProfileOrderThenTheQuota(t *testing.T) {
 	e.typedProfile("claude-sonnet", "claude", "sonnet")
 	steps := []map[string]any{{
 		"key": "build", "name": "Build", "type": "agent",
-		"agent":    map[string]any{"agent_profile": "codex", "agent_profiles": []string{"codex", "claude-sonnet"}, "prompt": "p"},
+		"agent":    map[string]any{"agent_profile": "codex", "agent_profiles": []string{"codex", "claude-sonnet"}, "instruction": "p"},
 		"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
 	}}
 	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "flow", "steps": steps}), http.StatusCreated)
