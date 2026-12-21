@@ -16,12 +16,28 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
+// unknownOutcomeDetail says which outcome a result named and which the step
+// takes, so a person sees what went wrong without the result file. The outcome
+// is text of an agent: it is quoted and cut.
+func unknownOutcomeDetail(outcome string, step gen.Step) string {
+	const limit = 40
+	if r := []rune(outcome); len(r) > limit {
+		outcome = string(r[:limit]) + "..."
+	}
+	keys := make([]string, 0, len(step.Outcomes)+1)
+	for _, o := range step.Outcomes {
+		keys = append(keys, o.Key)
+	}
+	keys = append(keys, workflow.BlockedOutcome)
+	return fmt.Sprintf("The outcome %q is not an outcome of the step %q. It takes: %s.", outcome, step.Key, strings.Join(keys, ", "))
+}
+
 // checkResult checks a parsed result against the step and the project: the
 // outcome must be an outcome of the step or blocked, and a pull request must
 // be one of the repository of the project.
 func checkResult(res gen.AgentResult, step gen.Step, task sqlcgen.Task, q *sqlcgen.Queries, ctx context.Context) error { //nolint:revive // The query comes with the context in this order for the caller.
 	if res.Outcome != workflow.BlockedOutcome && !hasOutcome(step, res.Outcome) {
-		return &errInvalidResult{"The outcome is not an outcome of the step."}
+		return &errInvalidResult{unknownOutcomeDetail(res.Outcome, step)}
 	}
 	if res.Outcome == workflow.BlockedOutcome || res.PullRequestUrl == nil {
 		return nil
