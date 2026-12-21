@@ -126,7 +126,7 @@ func seedReport(w *world) {
 	w.run(runSpec{project: "beta", account: "acc1", model: "m1", endedAt: at(2026, 12, 2, 0, 0), usage: u(3, 30, 15, 250_000)})
 	// Partial cost: one of two requests carries a cost.
 	w.run(runSpec{project: "beta", account: "acc1", model: "m1", endedAt: at(2026, 12, 2, 8, 0), usage: &usageSpec{requests: 2, costed: 1, in: 4, out: 2, cost: 100_000}})
-	// No usage, live runs and a run outside the range add nothing.
+	// A run without usage counts as a run. Live runs and a run outside the range add nothing.
 	w.run(runSpec{project: "alpha", account: "acc1", model: "m1", endedAt: at(2026, 12, 2, 9, 0)})
 	w.run(runSpec{project: "alpha", account: "acc1", model: "m1", state: "running"})
 	w.run(runSpec{project: "alpha", account: "acc1", model: "m1", endedAt: at(2026, 11, 30, 23, 59), usage: u(9, 9, 9, 9)})
@@ -162,7 +162,7 @@ func TestReportGroups(t *testing.T) {
 	t.Run("by day", func(t *testing.T) {
 		want := []got{
 			{"2026-12-01", "", "", 2, 3, 3, 110, 1_500_000},
-			{"2026-12-02", "", "", 2, 5, 4, 34, 350_000},
+			{"2026-12-02", "", "", 3, 5, 4, 34, 350_000},
 		}
 		if d := cmp.Diff(want, rows(usagestore.GroupNone)); d != "" {
 			t.Errorf("rows (-want +got):\n%s", d)
@@ -170,14 +170,18 @@ func TestReportGroups(t *testing.T) {
 	})
 	t.Run("by project", func(t *testing.T) {
 		g := rows(usagestore.GroupProject)
-		if len(g) != 2 {
-			t.Fatalf("rows = %+v, want 2", g)
+		if len(g) != 3 {
+			t.Fatalf("rows = %+v, want 3", g)
 		}
 		if g[0].Day != "2026-12-01" || g[0].Label != "alpha" || g[0].Key != w.projects["alpha"].String() || g[0].Runs != 2 || g[0].CostMic != 1_500_000 {
 			t.Errorf("first row = %+v", g[0])
 		}
-		if g[1].Day != "2026-12-02" || g[1].Label != "beta" || g[1].Key != w.projects["beta"].String() || g[1].Runs != 2 || g[1].Reqs != 5 || g[1].Costed != 4 {
-			t.Errorf("beta row = %+v", g[1])
+		// The run of alpha without usage counts as a run with no tokens.
+		if g[1].Label != "alpha" || g[1].Runs != 1 || g[1].Reqs != 0 || g[1].CostMic != 0 {
+			t.Errorf("alpha row of day 2 = %+v", g[1])
+		}
+		if g[2].Day != "2026-12-02" || g[2].Label != "beta" || g[2].Key != w.projects["beta"].String() || g[2].Runs != 2 || g[2].Reqs != 5 || g[2].Costed != 4 {
+			t.Errorf("beta row = %+v", g[2])
 		}
 	})
 	t.Run("by account", func(t *testing.T) {
@@ -185,7 +189,7 @@ func TestReportGroups(t *testing.T) {
 		want := []got{
 			{"2026-12-01", "acc1", "acc1", 1, 2, 2, 100, 1_000_000},
 			{"2026-12-01", "acc2", "acc2", 1, 1, 1, 10, 500_000},
-			{"2026-12-02", "acc1", "acc1", 2, 5, 4, 34, 350_000},
+			{"2026-12-02", "acc1", "acc1", 3, 5, 4, 34, 350_000},
 		}
 		if d := cmp.Diff(want, g); d != "" {
 			t.Errorf("rows (-want +got):\n%s", d)
@@ -202,7 +206,7 @@ func TestReportGroups(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := usagestore.Sums{Runs: 4, Requests: 8, CostedRequests: 7, InputTokens: 144, OutputTokens: 72, CacheReadTokens: 30, CacheCreationTokens: 60, CostMicros: 1_850_000}
+		want := usagestore.Sums{Runs: 5, Requests: 8, CostedRequests: 7, InputTokens: 144, OutputTokens: 72, CacheReadTokens: 30, CacheCreationTokens: 60, CostMicros: 1_850_000}
 		if d := cmp.Diff(want, rep.Totals); d != "" {
 			t.Errorf("totals (-want +got):\n%s", d)
 		}

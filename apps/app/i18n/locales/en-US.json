@@ -928,7 +928,7 @@
     "empty": {
       "title": "No usage yet",
       "text": "The usage of a run appears here after it ended.",
-      "range": "No run with usage ended in this range."
+      "range": "No run ended in this range."
     }
   },
   "limits": {

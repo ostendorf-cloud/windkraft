@@ -50,15 +50,21 @@ windkraft_account_budget_usd{account="api"} 10
 # HELP windkraft_run_cost_usd_total Estimated cost in US dollars at list price of the ended runs. A run may report only part of its cost. The values come from the database.
 # TYPE windkraft_run_cost_usd_total counter
 windkraft_run_cost_usd_total{account="api",agent_type="claude",model="m1",project="alpha"} 2
+windkraft_run_cost_usd_total{account="sub",agent_type="claude",model="m2",project="beta"} 0
 # HELP windkraft_run_seconds_total Seconds between start and end of the ended runs that started. The values come from the database.
 # TYPE windkraft_run_seconds_total counter
 windkraft_run_seconds_total{account="api",agent_type="claude",model="m1",project="alpha"} 90
+windkraft_run_seconds_total{account="sub",agent_type="claude",model="m2",project="beta"} 0
 # HELP windkraft_run_tokens_total Tokens of the ended runs by type. The runner reports them with the end of a run. The values come from the database.
 # TYPE windkraft_run_tokens_total counter
 windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="cache_creation"} 40
 windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="cache_read"} 20
 windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="input"} 110
 windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="output"} 55
+windkraft_run_tokens_total{account="sub",agent_type="claude",model="m2",project="beta",type="cache_creation"} 0
+windkraft_run_tokens_total{account="sub",agent_type="claude",model="m2",project="beta",type="cache_read"} 0
+windkraft_run_tokens_total{account="sub",agent_type="claude",model="m2",project="beta",type="input"} 0
+windkraft_run_tokens_total{account="sub",agent_type="claude",model="m2",project="beta",type="output"} 0
 # HELP windkraft_tasks_limit_reached Tasks that stopped at their cost, run or run time limit and wait for a person.
 # TYPE windkraft_tasks_limit_reached gauge
 windkraft_tasks_limit_reached{project="alpha"} 1

@@ -105,7 +105,8 @@ WHERE id IN (
 
 -- The usage of the runs that ended in a half open range, by UTC day and one key.
 -- group_by is '', 'project', 'account', 'model', 'task', 'step' or 'provider'.
--- A run without usage adds nothing, a live run has no day. The key of a project
+-- A run that ended without usage counts as a run with its run time and no
+-- tokens or cost, a live run has no day. The key of a project
 -- is its id, with the current name as label. The key of a task is its id, with
 -- '#number title' as label. The key of a step is the step key, with the name of
 -- the step of the session as label. A provider is an account and an agent type.
@@ -146,7 +147,6 @@ JOIN tasks t ON t.id = s.task_id
 JOIN projects p ON p.id = t.project_id
 JOIN runners rn ON rn.id = s.runner_id
 WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
-  AND r.usage_requests IS NOT NULL
 GROUP BY 1, 2, 3
 ORDER BY 1, 3, 2;
 
@@ -189,7 +189,6 @@ JOIN tasks t ON t.id = s.task_id
 JOIN projects p ON p.id = t.project_id
 JOIN runners rn ON rn.id = s.runner_id
 WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
-  AND r.usage_requests IS NOT NULL
 GROUP BY 1, 2, 3
 ORDER BY 1, 3, 2;
 
@@ -247,7 +246,7 @@ JOIN sessions s ON s.id = r.session_id
 JOIN tasks t ON t.id = s.task_id
 JOIN projects p ON p.id = t.project_id
 JOIN runners rn ON rn.id = s.runner_id
-WHERE r.ended_at IS NOT NULL AND r.usage_requests IS NOT NULL
+WHERE r.ended_at IS NOT NULL
 GROUP BY p.name, rn.account, s.agent_type, s.model
 ORDER BY p.name, rn.account, s.agent_type, s.model;
 

@@ -1176,11 +1176,12 @@ export interface paths {
          * Report the usage of runs by day
          * @description Sums the tokens and the estimated cost of the runs that ended in the range, by UTC day of the end of
          *     the run, alone or with one more dimension. The report reads the sums stored at the runs, so it still
-         *     works after the single requests expired. A run that reported no usage and a run that did not end add
-         *     nothing. The model is the model the session was started with: the sums of a run cannot be split by the
+         *     works after the single requests expired. A run that ended without a usage report counts as a run with its
+         *     run time and no tokens or cost. A run that did not end adds nothing. The model is the model the session was started with: the sums of a run cannot be split by the
          *     models that answered. The cost is an estimate at list price and may be partial, see `costed_requests`.
-         *     `run_seconds` sums the time between start and end of the runs that started. The groups `task`, `step`
-         *     and `provider` (account and agent type of the runner) are new. A range that is empty, longer than 366
+         *     `run_seconds` sums the time between start and end of the runs that started. The groups are `project`,
+         *     `account`, `model`, `task`, `step` and `provider`, which is the account and the agent type of the
+         *     runner. A range that is empty, longer than 366
          *     days or malformed is answered with a problem.
          */
         get: operations["getUsage"];
@@ -2526,7 +2527,7 @@ export interface components {
         UsageSums: {
             /**
              * Format: int64
-             * @description The runs that ended and reported usage.
+             * @description The runs that ended, with or without a usage report.
              */
             runs: number;
             /** Format: int64 */

@@ -928,7 +928,7 @@
     "empty": {
       "title": "Noch kein Verbrauch",
       "text": "Der Verbrauch eines Laufs erscheint hier, nachdem er endete.",
-      "range": "In diesem Zeitraum endete kein Lauf mit Verbrauch."
+      "range": "In diesem Zeitraum endete kein Lauf."
     }
   },
   "limits": {
