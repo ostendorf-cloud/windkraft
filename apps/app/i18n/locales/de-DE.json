@@ -1226,8 +1226,8 @@
     "notFound": {
       "title": "Vorhaben nicht gefunden",
       "text": "Es existiert nicht oder du darfst es nicht lesen."
-      }
-    },
+    }
+  },
   "provider": {
     "family": {
       "anthropic": "Anthropic",

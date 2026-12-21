@@ -1226,8 +1226,8 @@
     "notFound": {
       "title": "Initiative not found",
       "text": "It does not exist or you may not read it."
-      }
-    },
+    }
+  },
   "provider": {
     "family": {
       "anthropic": "Anthropic",
