@@ -35,6 +35,12 @@ const (
 	// EnvToken. The runner never passes it on, so the command cannot pick up a
 	// personal token in place of the token of the run.
 	EnvTokenFile = "WINDKRAFT_TOKEN_FILE"
+	// EnvRunMarker carries the ID of the run to every process the agent starts, so the runner
+	// finds them again at the end of the run, also outside the process group of the agent. The
+	// name stays outside WINDKRAFT_RUNNER_, which config.ChildEnv strips, and outside
+	// WINDKRAFT_, which test helpers such as testutil.Main clear in their own process, so the
+	// children of a test suite would lose it. The value is no secret.
+	EnvRunMarker = "WK_RUN_ID"
 )
 
 // EnvTelemetryPrefixes name the variables of the agent that carry telemetry

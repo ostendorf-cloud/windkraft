@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -14,7 +16,7 @@ import (
 func TestAgentEnvKeepsTheEnvironmentWithoutUsageCollection(t *testing.T) {
 	t.Parallel()
 	base := []string{"PATH=/bin", "OTEL_SERVICE_NAME=mine", "CLAUDE_CODE_ENABLE_TELEMETRY=1", "WINDKRAFT_RUNNER_TOKEN=secret", "TERM=dumb"}
-	env := agentEnv(base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "")
+	env := agentEnv(base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil)
 	for _, want := range []string{"PATH=/bin", "OTEL_SERVICE_NAME=mine", "CLAUDE_CODE_ENABLE_TELEMETRY=1", "TERM=xterm-256color", "WINDKRAFT_BRIEF_FILE=/b"} {
 		if !slices.Contains(env, want) {
 			t.Errorf("%q is missing from %v", want, env)
@@ -33,7 +35,7 @@ func TestAgentEnvReplacesTheTelemetrySettingsWithUsageCollection(t *testing.T) {
 		"PATH=/bin", "OTEL_SERVICE_NAME=mine", "OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example", "OTEL_LOG_USER_PROMPTS=1",
 		"OTEL_LOG_TOOL_DETAILS=1", "CLAUDE_CODE_ENABLE_TELEMETRY=0", "HOME=/home/x",
 	}
-	env := agentEnv(base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", agent.Claude{}.TelemetryEnv("http://127.0.0.1:1/t/v1/logs")...)
+	env := agentEnv(base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil, agent.Claude{}.TelemetryEnv("http://127.0.0.1:1/t/v1/logs")...)
 	for _, kv := range env {
 		for _, gone := range []string{"OTEL_SERVICE_NAME", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL_DETAILS", "CLAUDE_CODE_ENABLE_TELEMETRY=0"} {
 			if strings.HasPrefix(kv, gone) {
@@ -45,5 +47,24 @@ func TestAgentEnvReplacesTheTelemetrySettingsWithUsageCollection(t *testing.T) {
 		if !slices.Contains(env, want) {
 			t.Errorf("%q is missing from %v", want, env)
 		}
+	}
+}
+
+func TestAgentEnvHoldsTheMarkerOfTheRunOnce(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	base := []string{"PATH=/bin", "WK_RUN_ID=" + uuid.NewString(), "WINDKRAFT_RUNNER_TOKEN=secret"}
+	env := agentEnv(base, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", id, agent.Claude{}.TelemetryEnv("http://127.0.0.1:1/t/v1/logs")...)
+	var got []string
+	for _, kv := range env {
+		if strings.HasPrefix(kv, agent.EnvRunMarker+"=") {
+			got = append(got, kv)
+		}
+		if strings.HasPrefix(kv, "WINDKRAFT_RUNNER_") {
+			t.Errorf("%q reached the agent", kv)
+		}
+	}
+	if len(got) != 1 || got[0] != "WK_RUN_ID="+id.String() {
+		t.Errorf("marker entries = %v, want exactly WK_RUN_ID=%s", got, id)
 	}
 }

@@ -355,7 +355,16 @@ func (u *run) ack() error {
 // result file, it is reported with that result and its branch is pushed.
 // Otherwise it is reported as ended.
 func (r *Runner) recoverRuns(ctx context.Context) {
-	for _, ref := range r.o.Workspace.Runs() {
+	refs := r.o.Workspace.Runs()
+	// At start no run of this runner is active, and the IDs of this work directory never belong
+	// to another runner on the host: what still carries one of them was left by an earlier
+	// process. The lines go to the log of the runner with the ID of the run.
+	ids := make([]uuid.UUID, 0, len(refs))
+	for _, ref := range refs {
+		ids = append(ids, ref.RunID)
+	}
+	r.endLeftovers(r.log, ids...)
+	for _, ref := range refs {
 		run := newRun(ref.RunID, ref.TaskID, uuid.Nil, 0, r.o.SpoolLimit, r.log)
 		run.initiativeID = ref.InitiativeID
 		run.dir = ref.Dir
@@ -856,7 +865,11 @@ func (r *Runner) resumeFailed(run *run, out outcome, ps *os.ProcessState, prep w
 
 // launch starts the agent the way its adapter asks for: without a terminal when
 // the adapter reads an event stream, in a pseudo terminal otherwise.
+//
+// Whatever way the agent ends, the processes the run left behind end before launch returns, so
+// the run is reported and its directory removed only after them.
 func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, spec agent.Spec, prior *workspace.UsageTotal) (outcome, *os.ProcessState, error) {
+	defer r.endLeftovers(run.log, run.id)
 	if h, ok := adapter.(agent.Headless); ok {
 		return r.runHeadless(ctx, run, f, adapter, h, prep, spec, prior)
 	}
@@ -873,7 +886,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
 	cmd.Dir = prep.Worktree
-	cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken)
+	cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken, f.RunID)
 	done := func() {}
 	if r.o.Usage {
 		sink, err := startUsageSink(ctx, run.runDir(), run.log)
@@ -883,7 +896,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		} else {
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
 			if env := adapter.TelemetryEnv(sink.Endpoint()); len(env) > 0 {
-				cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken, env...)
+				cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken, f.RunID, env...)
 			}
 		}
 	}
@@ -1270,18 +1283,19 @@ func (r *Runner) pullRequestTitleProblem(ctx context.Context, f *wire.Start, res
 }
 
 // agentEnv is the environment of the agent: the one of the runner without its
-// own settings, plus the two files of the run and a terminal type. A run with a
+// own settings, plus the two files of the run, the marker of the run (endLeftovers
+// finds the processes of the run by it) and a terminal type. A run with a
 // read token also gets the server URL and the token. Values of the same names
 // in the environment of the runner never reach the agent.
 //
 // With telemetry, the variables of the adapter come last and the telemetry
 // variables the runner inherited are removed first, so the agent exports to
 // the runner and nowhere else.
-func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken string, telemetry ...string) []string {
+func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken string, runID uuid.UUID, telemetry ...string) []string {
 	kept := make([]string, 0, len(base))
 	for _, kv := range base {
 		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, agent.EnvReadonlyDir+"=") || strings.HasPrefix(kv, agent.EnvSkillsDir+"=") || strings.HasPrefix(kv, "TERM=") ||
-			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") || strings.HasPrefix(kv, agent.EnvTokenFile+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") {
+			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") || strings.HasPrefix(kv, agent.EnvTokenFile+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") || strings.HasPrefix(kv, agent.EnvRunMarker+"=") {
 			continue
 		}
 		if len(telemetry) > 0 && isTelemetryVar(kv) {
@@ -1293,6 +1307,7 @@ func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken strin
 		"TERM=xterm-256color",
 		agent.EnvBriefFile + "=" + prep.BriefFile,
 		agent.EnvResultFile + "=" + prep.ResultFile,
+		agent.EnvRunMarker + "=" + runID.String(),
 	}
 	if readToken != "" {
 		extra = append(extra, agent.EnvServerURL+"="+serverURL, agent.EnvServer+"="+serverURL, agent.EnvToken+"="+readToken)

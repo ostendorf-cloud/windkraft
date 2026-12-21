@@ -724,7 +724,7 @@ func (r *Runner) cleanup(f *wire.Cleanup) {
 		run.requestStop(stopServer)
 		select {
 		case <-run.wait():
-		case <-time.After(r.o.TermGrace + 10*time.Second):
+		case <-time.After(2*r.o.TermGrace + 10*time.Second): // the end of the agent, then the cleanup of its leftovers
 			// The directory stays while a run uses it. The server asks again after the next hello.
 			r.log.Error("a run of the task did not end, the task directory stays", "task_id", f.TaskID, "run_id", run.id)
 			return
