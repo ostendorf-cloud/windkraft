@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Command windkraft is the command line tool of windkraft. It lists projects
-// and creates, lists, shows and steers tasks with a personal API token, so a
-// person or a Claude session can file and steer tasks from a terminal.
+// and creates, lists, shows and steers tasks and initiatives with a personal
+// API token, so a person or an AI client can steer windkraft from a terminal.
+// `windkraft mcp` serves the same operations as an MCP server over stdio.
 package main
 
 import (
@@ -89,7 +90,7 @@ func (a *app) command() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "windkraft",
 		Short:   "The command line tool of windkraft",
-		Long:    "windkraft lists projects, creates, lists, shows and steers tasks of a windkraft server with a personal API token.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, retry, cancel, update, park and start.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
+		Long:    "windkraft lists projects, creates, lists, shows and steers tasks and initiatives of a windkraft server with a personal API token.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, retry, cancel, update, park and start. For initiatives it files, shows, saves and answers rounds, asks for changes and cancels. status tells what needs a person, and mcp serves all of it to an AI client. A concept is approved in the web app only.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
 		Version: version + " (" + revision + ")",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -114,7 +115,7 @@ func (a *app) command() *cobra.Command {
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
 	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRetry(), a.tasksCancel(), a.tasksUpdate(), a.tasksPark(), a.tasksStart())
 
-	root.AddCommand(projects, tasks, &cobra.Command{
+	root.AddCommand(projects, tasks, a.initiativesCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the revision",
 		Args:  cobra.NoArgs,

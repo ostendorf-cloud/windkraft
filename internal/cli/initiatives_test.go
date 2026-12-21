@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+)
+
+func id(n int) uuid.UUID {
+	return uuid.MustParse("0192f0a0-0000-7000-8000-" + strings.Repeat("0", 9) + strconv.Itoa(100+n))
+}
+
+func newClient(t *testing.T, h http.HandlerFunc) (*Client, *[]string) {
+	t.Helper()
+	var seen []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.URL.Path+"?"+r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		h(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return NewClient(Config{Server: srv.URL, Token: "wkp_x"}, "test"), &seen
+}
+
+func TestFindInitiative(t *testing.T) {
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/initiatives":
+			start, _ := strconv.Atoi(r.URL.Query().Get("cursor"))
+			var items []gen.InitiativeSummary
+			for n := 5; n >= 1; n-- {
+				items = append(items, gen.InitiativeSummary{Id: id(n), Number: n})
+			}
+			end := min(start+2, len(items))
+			page := gen.InitiativeList{Items: items[start:end]}
+			if end < len(items) {
+				next := strconv.Itoa(end)
+				page.NextCursor = &next
+			}
+			_ = json.NewEncoder(w).Encode(page)
+		case strings.HasPrefix(r.URL.Path, "/v1/initiatives/"):
+			got, err := uuid.Parse(strings.TrimPrefix(r.URL.Path, "/v1/initiatives/"))
+			if err != nil {
+				t.Errorf("bad path %s", r.URL.Path)
+			}
+			_ = json.NewEncoder(w).Encode(gen.Initiative{Id: got, Title: "found"})
+		}
+	})
+	for _, tc := range []struct {
+		ref  string
+		want uuid.UUID
+		fail bool
+	}{
+		{ref: id(2).String(), want: id(2)},
+		{ref: "#1", want: id(1)},
+		{ref: "4", want: id(4)},
+		{ref: " 5 ", want: id(5)},
+		{ref: "9", fail: true},
+		{ref: "0", fail: true},
+		{ref: "abc", fail: true},
+	} {
+		got, err := c.FindInitiative(context.Background(), tc.ref)
+		if tc.fail {
+			if err == nil {
+				t.Errorf("%q: want an error", tc.ref)
+			}
+			continue
+		}
+		if err != nil || got.Id != tc.want {
+			t.Errorf("%q: got %v, %v; want %v", tc.ref, got.Id, err, tc.want)
+		}
+	}
+}
+
+func TestStatusAsksThreeSmallQuestions(t *testing.T) {
+	at := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	c, seen := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/inbox":
+			human := gen.HumanKind("approval")
+			_ = json.NewEncoder(w).Encode(gen.InboxList{Total: 12, Items: []gen.InboxItem{{
+				Task: gen.TaskSummary{Number: 3, Title: "T"}, ProjectName: "p", Reason: gen.InboxReasonHumanStep, HumanKind: &human, WaitingSince: at,
+			}}})
+		case "/v1/inbox/done":
+			_ = json.NewEncoder(w).Encode(gen.InboxDoneList{Total: 2, Items: []gen.InboxDoneItem{{Task: gen.TaskSummary{Number: 4, Title: "D"}, ProjectName: "p", DoneAt: at}}})
+		case "/v1/initiatives":
+			_ = json.NewEncoder(w).Encode(gen.InitiativeList{Items: []gen.InitiativeSummary{{Number: 1, Title: "I", State: gen.InitiativeStateAsking}}})
+		default:
+			t.Errorf("unexpected %s", r.URL.Path)
+		}
+	})
+	s, err := c.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"/v1/inbox?limit=10",
+		"/v1/inbox/done?limit=5",
+		"/v1/initiatives?limit=20&state=asking&state=concept_ready&state=waiting_for_owner&state=building",
+	}
+	if strings.Join(*seen, "\n") != strings.Join(want, "\n") {
+		t.Errorf("requests\n%s\nwant\n%s", strings.Join(*seen, "\n"), strings.Join(want, "\n"))
+	}
+	if s.NeedsYou.Total != 12 || len(s.NeedsYou.Items) != 1 || s.NeedsYou.Items[0].HumanKind != "approval" || s.DoneUnseen.Total != 2 || len(s.Initiatives) != 1 {
+		t.Errorf("status = %+v", s)
+	}
+	raw, _ := json.Marshal(s)
+	for _, bad := range []string{"description", "rounds", "idea"} {
+		if strings.Contains(string(raw), bad) {
+			t.Errorf("status holds %q: %s", bad, raw)
+		}
+	}
+}
+
+func TestStatusFailsOnAProblem(t *testing.T) {
+	c, _ := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(gen.Problem{Code: gen.Forbidden, Title: "no", Status: 403})
+	})
+	if _, err := c.Status(context.Background()); !IsProblem(err, gen.Forbidden) {
+		t.Errorf("err = %v", err)
+	}
+}
