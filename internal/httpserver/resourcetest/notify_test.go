@@ -259,6 +259,24 @@ func (r *receiverOf) waitHits(t *testing.T, n int) []receivedHook {
 	return append([]receivedHook(nil), r.hits...)
 }
 
+// waitLastDelivery polls the webhook of the signed-in user until its last
+// delivery satisfies ok, because the server stores the result only after the
+// receiver has answered. It returns the delivery that matched.
+func (e *env) waitLastDelivery(t *testing.T, what string, ok func(*gen.WebhookDelivery) bool) *gen.WebhookDelivery {
+	t.Helper()
+	var last *gen.WebhookDelivery
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		last = decode[gen.Webhook](t, e.do(http.MethodGet, "/me/webhook", nil), http.StatusOK).LastDelivery
+		if last != nil && ok(last) {
+			return last
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("no last delivery that is %s, last seen %+v", what, last)
+	return nil
+}
+
 func webhookEnv(t *testing.T, r *receiverOf) *env {
 	t.Helper()
 	return newEnvNotify(t, nil, nil, nil, nil, r.srv.Client())
@@ -502,8 +520,10 @@ func TestWebhookReceivesTheNotificationsAndRetries(t *testing.T) {
 	if body.Event != "task.needs_person" || body.Reason == nil || *body.Reason != "human_step" || body.Task.ID != task.Id.String() || body.Task.Title != "task" {
 		t.Errorf("body = %s", first.body)
 	}
-	last := decode[gen.Webhook](t, e.do(http.MethodGet, "/me/webhook", nil), http.StatusOK).LastDelivery
-	if last == nil || last.Status != gen.WebhookDeliveryStatus("delivered") || last.Error != nil {
+	last := e.waitLastDelivery(t, "delivered", func(d *gen.WebhookDelivery) bool {
+		return d.Status == gen.WebhookDeliveryStatus("delivered")
+	})
+	if last.Error != nil {
 		t.Errorf("last delivery = %+v", last)
 	}
 
@@ -512,16 +532,11 @@ func TestWebhookReceivesTheNotificationsAndRetries(t *testing.T) {
 	second := e.started(project.Id)
 	e.outcome(second.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
 	rcv.waitHits(t, 2)
-	var last2 *gen.WebhookDelivery
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		last2 = decode[gen.Webhook](t, e.do(http.MethodGet, "/me/webhook", nil), http.StatusOK).LastDelivery
-		if last2 != nil && last2.Status == gen.WebhookDeliveryStatus("pending") {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if last2 == nil || last2.Status != gen.WebhookDeliveryStatus("pending") || last2.Error == nil || *last2.Error != "status 503" {
+	// A delivery is also pending before its first attempt, so wait for the stored failure.
+	last2 := e.waitLastDelivery(t, "pending with an error", func(d *gen.WebhookDelivery) bool {
+		return d.Status == gen.WebhookDeliveryStatus("pending") && d.Error != nil
+	})
+	if *last2.Error != "status 503" {
 		t.Fatalf("last delivery = %+v", last2)
 	}
 	if strings.Contains(e.logs.String(), rcv.srv.URL) || strings.Contains(e.logs.String(), *saved.Secret) {
@@ -536,17 +551,9 @@ func TestWebhookReceivesTheNotificationsAndRetries(t *testing.T) {
 	if hits[1].header.Get(notify.DeliveryHeader) != hits[2].header.Get(notify.DeliveryHeader) {
 		t.Error("a retry has another delivery ID")
 	}
-	deadline = time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		last2 = decode[gen.Webhook](t, e.do(http.MethodGet, "/me/webhook", nil), http.StatusOK).LastDelivery
-		if last2 != nil && last2.Status == gen.WebhookDeliveryStatus("delivered") {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if last2 == nil || last2.Status != gen.WebhookDeliveryStatus("delivered") {
-		t.Errorf("last delivery after the retry = %+v", last2)
-	}
+	e.waitLastDelivery(t, "delivered after the retry", func(d *gen.WebhookDelivery) bool {
+		return d.Status == gen.WebhookDeliveryStatus("delivered")
+	})
 }
 
 func TestADisabledWebhookGetsNothingAndADoneTaskIsSent(t *testing.T) {
