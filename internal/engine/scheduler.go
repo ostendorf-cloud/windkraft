@@ -34,7 +34,8 @@ const (
 	// MaxLimitPause caps a pause after a usage limit.
 	MaxLimitPause = 7 * 24 * time.Hour
 	// StartingTimeout is how long a run may stay in starting before it is lost.
-	StartingTimeout = 5 * time.Minute
+	// The runner clones, checks its host and runs mise install in this time.
+	StartingTimeout = 10 * time.Minute
 	// CheckMargin is added to the timeout of a check before the server gives up on it.
 	CheckMargin = 2 * time.Minute
 

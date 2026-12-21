@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
@@ -282,5 +284,20 @@ func TestSignInProblems(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The server loses a run that stays starting for engine.StartingTimeout. The
+// preflight, the clone between its two parts and the start of the agent must
+// fit in it with a margin.
+func TestPreflightLimitsFitInTheStartingTimeout(t *testing.T) {
+	t.Parallel()
+	const margin = 3 * time.Minute // for the clone and the start of the agent
+	if host.MiseTimeout >= host.RepositoryTimeout {
+		t.Errorf("mise install (%s) must end before the repository checks (%s)", host.MiseTimeout, host.RepositoryTimeout)
+	}
+	if total := host.HostTimeout + host.RepositoryTimeout + margin; total > engine.StartingTimeout {
+		t.Errorf("host %s + repository %s + margin %s = %s, more than the starting timeout %s",
+			host.HostTimeout, host.RepositoryTimeout, margin, total, engine.StartingTimeout)
 	}
 }

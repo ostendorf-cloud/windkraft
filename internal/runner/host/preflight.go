@@ -17,6 +17,18 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
 )
 
+// The time limits of the preflight. The server loses a run that stays starting
+// for engine.StartingTimeout, so the host checks, the repository checks and the
+// clone between them must end well inside it. A test pins the relation.
+const (
+	// HostTimeout limits Preflight.
+	HostTimeout = time.Minute
+	// MiseTimeout limits `mise install`.
+	MiseTimeout = 4 * time.Minute
+	// RepositoryTimeout limits RepositoryPreflight as a whole.
+	RepositoryTimeout = 5 * time.Minute
+)
+
 // Agent is an agent program the preflight looks at.
 type Agent struct {
 	// Type is the agent type: claude, codex or opencode.
@@ -41,7 +53,7 @@ type Input struct {
 // required plugin is loaded and git can sign a commit. It returns one sentence
 // per problem. An empty list means the run may start.
 func Preflight(ctx context.Context, run checks.Exec, in Input) []string {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, HostTimeout)
 	defer cancel()
 
 	var problems []string
@@ -128,9 +140,9 @@ func signingProblem(ctx context.Context, run checks.Exec, base string) string {
 
 // RepositoryPreflight checks the worktree of a run: the tools of mise are
 // installed and git can push. install runs `mise install`, which may take
-// long, so it has its own time limit. It returns one sentence per problem.
+// long, so it has its own time limit (MiseTimeout). It returns one sentence per problem.
 func RepositoryPreflight(ctx context.Context, run, install checks.Exec, worktree, runID string) []string {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, RepositoryTimeout)
 	defer cancel()
 
 	var problems []string

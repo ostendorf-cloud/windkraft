@@ -536,15 +536,9 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		fail("agent type %s is not available on this runner", f.AgentType)
 		return
 	}
-	if r.o.HostPreflight != nil {
-		if problems := r.o.HostPreflight(ctx, adapter, dir); len(problems) > 0 {
-			r.refuse(run, problems)
-			return
-		}
-	}
-
-	// A stop during the preparation ends it.
+	// A stop during the preflight and the preparation ends them.
 	prepCtx, cancelPrep := context.WithCancel(ctx)
+	defer cancelPrep()
 	go func() {
 		select {
 		case <-run.stopCh:
@@ -552,19 +546,22 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		case <-prepCtx.Done():
 		}
 	}()
+	if r.o.HostPreflight != nil {
+		problems := r.o.HostPreflight(prepCtx, adapter, dir)
+		if r.finishStopped(run) {
+			return
+		}
+		if len(problems) > 0 {
+			r.refuse(run, problems)
+			return
+		}
+	}
 	prep, err := r.o.Workspace.Prepare(prepCtx, workspace.PrepareInput{
 		TaskID: f.TaskID, RunID: f.RunID, TaskNumber: f.TaskNumber,
 		RepositoryURL: f.RepositoryURL, DefaultBranch: f.DefaultBranch, Brief: f.Brief,
 		Readonly: r.allowedReadonly(run, f),
 	})
-	cancelPrep()
-	if run.stopRequested() {
-		fin := wire.Finished{Stopped: run.stopReason() == stopServer}
-		if !fin.Stopped {
-			msg := "the runner shut down"
-			fin.Error = &msg
-		}
-		run.finish(fin)
+	if r.finishStopped(run) {
 		return
 	}
 	if err != nil {
@@ -573,7 +570,11 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	}
 
 	if r.o.RepositoryPreflight != nil {
-		if problems := r.o.RepositoryPreflight(ctx, prep.Worktree, f.RunID); len(problems) > 0 {
+		problems := r.o.RepositoryPreflight(prepCtx, prep.Worktree, f.RunID)
+		if r.finishStopped(run) {
+			return
+		}
+		if len(problems) > 0 {
 			r.refuse(run, problems)
 			return
 		}
@@ -612,6 +613,21 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		}
 	}
 	r.report(ctx, run, f, ps, out, prep)
+}
+
+// finishStopped ends a run that was stopped before the agent started and
+// reports whether it did.
+func (r *Runner) finishStopped(run *run) bool {
+	if !run.stopRequested() {
+		return false
+	}
+	fin := wire.Finished{Stopped: run.stopReason() == stopServer}
+	if !fin.Stopped {
+		msg := "the runner shut down"
+		fin.Error = &msg
+	}
+	run.finish(fin)
+	return true
 }
 
 // refuse ends a run before the agent started because the preflight found

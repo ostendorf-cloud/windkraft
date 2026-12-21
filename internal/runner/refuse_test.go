@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -103,5 +104,56 @@ func TestPassingPreflightStartsTheRun(t *testing.T) {
 	}
 	if len(g.srv.refused[start.RunID]) != 0 {
 		t.Fatal("a passing run was refused")
+	}
+}
+
+func TestStopDuringThePreflightEndsTheRunAsStopped(t *testing.T) {
+	tests := []struct {
+		name   string
+		option func(entered chan<- struct{}) rigOption
+	}{
+		{"host", func(entered chan<- struct{}) rigOption {
+			return func(o *runner.Options) {
+				o.HostPreflight = func(ctx context.Context, _ agent.Adapter, _ string) []string {
+					close(entered)
+					<-ctx.Done() // a long check ends with the stop
+					return nil
+				}
+			}
+		}},
+		{"repository", func(entered chan<- struct{}) rigOption {
+			return func(o *runner.Options) {
+				o.RepositoryPreflight = func(ctx context.Context, _ string, _ uuid.UUID) []string {
+					close(entered)
+					<-ctx.Done()
+					return nil // a check that passed late must not start the agent
+				}
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			entered := make(chan struct{})
+			g := newRig(t, tt.option(entered))
+			start := newStart("mode=ok\n")
+			g.start()
+			g.srv.send(start)
+			select {
+			case <-entered:
+			case <-time.After(20 * time.Second):
+				t.Fatal("the preflight did not start")
+			}
+			g.srv.send(wire.Stop{Type: wire.TypeStop, RunID: start.RunID})
+			fin := g.srv.waitFinished(start.RunID, 1)
+			if !fin.Stopped {
+				t.Errorf("finished = %+v, want stopped", fin)
+			}
+			g.srv.mu.Lock()
+			started, refused := g.srv.started[start.RunID], len(g.srv.refused[start.RunID])
+			g.srv.mu.Unlock()
+			if started != 0 || refused != 0 || g.srv.output(start.RunID) != "" {
+				t.Errorf("started %d, refused %d, output %q: a stopped run starts no agent and is not refused", started, refused, g.srv.output(start.RunID))
+			}
+		})
 	}
 }

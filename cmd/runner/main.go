@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -176,7 +175,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	}
 	adapters := adaptersFor(config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary})
 	exec := checks.OSExec(cfg.WorkDir)
-	pre := preflight{required: cfg.RequiredPlugins, exec: exec, install: checks.OSExecTimeout(cfg.WorkDir, miseTimeout)}
+	pre := preflight{required: cfg.RequiredPlugins, exec: exec, install: checks.OSExecTimeout(cfg.WorkDir, host.MiseTimeout)}
 	r := runner.New(runner.Options{
 		ConnectURL: url, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters, Usage: cfg.Usage, RequireEnabledPlugins: cfg.RequireEnabledPlugins,
 		Checker: &checks.Checker{Exec: exec, Opts: checksOptions(cfg)},
@@ -238,9 +237,6 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	}
 	return nil
 }
-
-// miseTimeout limits `mise install` of the preflight.
-const miseTimeout = 10 * time.Minute
 
 // preflight builds the checks the runner makes before a run.
 type preflight struct {
