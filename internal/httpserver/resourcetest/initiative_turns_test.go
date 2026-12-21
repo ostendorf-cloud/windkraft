@@ -621,3 +621,46 @@ func TestTurnsAPendingTurnTakesTheRepeatWhenTheStartCannotBeSent(t *testing.T) {
 	e.tick()
 	wantTurns(t, e.get(i.Id), "message:pending")
 }
+
+func TestTurnsWaitForAnEligibleAccount(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		block func(e *turnEnv)
+		allow func(e *turnEnv)
+	}{
+		{"a paused account", func(e *turnEnv) {
+			e.exec("INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('personal', 'claude', $1)", e.clock.Now().Add(time.Hour))
+		}, func(e *turnEnv) { e.clock.Advance(2 * time.Hour) }},
+		{"an account with unknown billing", func(e *turnEnv) {
+			e.exec("UPDATE provider_accounts SET billing = 'unknown' WHERE name = 'personal'")
+		}, func(e *turnEnv) {
+			e.exec("UPDATE provider_accounts SET billing = 'subscription' WHERE name = 'personal'")
+		}},
+		{"an api account without a budget", func(e *turnEnv) {
+			e.exec("UPDATE provider_accounts SET billing = 'api' WHERE name = 'personal'")
+		}, func(e *turnEnv) {
+			e.exec("UPDATE provider_accounts SET billing = 'subscription' WHERE name = 'personal'")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newTurnEnv(t, true)
+			tt.block(e)
+			i := e.create("Invoices")
+			e.message(i.Id, "Let us start.")
+			e.nothingStarts()
+			tt.allow(e)
+			start := e.next(i.Id)
+
+			var account, family *string
+			if err := e.pool.QueryRow(t.Context(), "SELECT account, family FROM runs WHERE id = $1", start.RunID).Scan(&account, &family); err != nil {
+				t.Fatal(err)
+			}
+			if account == nil || *account != "personal" || family == nil || *family == "" {
+				t.Errorf("the run has account %v and family %v, want the account of the runner and its family", account, family)
+			}
+		})
+	}
+}

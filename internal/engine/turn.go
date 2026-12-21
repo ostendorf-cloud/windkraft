@@ -164,7 +164,10 @@ func ParseTurnResult(raw string) (gen.InitiativeTurnResult, error) {
 }
 
 // placeTurns starts the pending turns of initiatives that have no running
-// turn, on any free runner that offers the agent type of the profile.
+// turn, on a runner that offers the agent type of the profile, has a free slot
+// and whose account may take the run. A turn has no repository, so it counts as
+// a run of a private project: the rule about public projects does not hold it
+// back. It is not independent and has no writer families.
 func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
 	settings, err := q.GetSettings(ctx)
 	if err != nil {
@@ -182,14 +185,21 @@ func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
 	if err != nil {
 		return fmt.Errorf("list pending turns: %w", err)
 	}
+	p := &placement{refs: []profileRef{{name: profile, agentType: agentType}}, private: true}
+	runners := make([]*runnerState, 0, len(t.runners))
+	for _, r := range t.runners {
+		runners = append(runners, r)
+	}
 	var errs []error
 	for _, turn := range rows {
-		r := t.chooseAny(agentType)
-		if r == nil {
-			break // No runner has a free slot now.
+		opt := t.best(t.optionsOn(p, runners))
+		if opt == nil {
+			break // No runner has a free slot and an eligible account now.
 		}
+		r := opt.r
 		r.busy[agentType]++
-		if err := t.s.startTurn(ctx, turn.ID, turn.InitiativeID, r.id, profile); err != nil {
+		choice := startChoice{profile: profile, account: opt.account, family: t.accounts[opt.account].Family}
+		if err := t.s.startTurn(ctx, turn.ID, turn.InitiativeID, r.id, choice); err != nil {
 			r.busy[agentType]--
 			errs = append(errs, fmt.Errorf("start turn %s: %w", turn.ID, err))
 		}
@@ -197,27 +207,11 @@ func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
 	return errors.Join(errs...)
 }
 
-// chooseAny picks the runner with the most free slots of the type, any runner.
-func (t *tick) chooseAny(agentType string) *runnerState {
-	var best *runnerState
-	for _, r := range t.runners {
-		if !t.free(r, agentType) {
-			continue
-		}
-		free := r.slots[agentType] - r.busy[agentType]
-		if best == nil || free > best.slots[agentType]-best.busy[agentType] ||
-			(free == best.slots[agentType]-best.busy[agentType] && r.id.String() < best.id.String()) {
-			best = r
-		}
-	}
-	return best
-}
-
 // startTurn starts the run of a pending turn: it builds the input from the
 // stored state, creates the session and the run, marks the turn running and,
 // after the commit, sends the start frame. When the frame cannot be sent the
 // turn waits again.
-func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID uuid.UUID, profileName string) error {
+func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID uuid.UUID, choice startChoice) error {
 	var start RunStart
 	var runID uuid.UUID
 	// started is false when the turn ended without a run: there is no frame to send.
@@ -243,12 +237,12 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 			detail := "The initiative is " + row.State + "."
 			return s.finishTurn(ctx, tx, turn, row.ID, initiative.TurnFailed, &detail, nil)
 		}
-		profile, err := q.GetAgentProfileByName(ctx, profileName)
+		profile, err := q.GetAgentProfileByName(ctx, choice.profile)
 		if db.IsNoRows(err) {
 			return errSkip
 		}
 		if err != nil {
-			return fmt.Errorf("load agent profile %s: %w", profileName, err)
+			return fmt.Errorf("load agent profile %s: %w", choice.profile, err)
 		}
 
 		inputUntil, err := q.GetClockTimestamp(ctx)
@@ -276,7 +270,8 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 		if err != nil {
 			return fmt.Errorf("next attempt: %w", err)
 		}
-		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt})
+		account, family := choice.account, choice.family
+		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family})
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}
