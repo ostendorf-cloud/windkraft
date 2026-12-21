@@ -107,7 +107,7 @@ export function createAdmin(seed: Seed) {
         billing: 'unknown',
         extra_usage: false,
         reserve_percent: 20,
-        public_projects: false,
+        public_projects: true,
         quota_left_percent: null,
         quota_observed_at: null,
         blocked_by: 'billing_unknown',

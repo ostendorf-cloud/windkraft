@@ -48,7 +48,7 @@ function add() {
     billing: 'unknown',
     extra_usage: false,
     reserve: '20',
-    public_projects: false,
+    public_projects: true,
   })
   edit()
 }
@@ -215,6 +215,21 @@ async function setIndependent(value: boolean) {
                   <UiFieldDescription>{{
                     t('settings.providers.field.publicProjectsHint')
                   }}</UiFieldDescription>
+                  <p
+                    v-if="storedSignInWarning(draft)"
+                    class="text-sm text-muted-foreground"
+                    data-testid="provider-public-warning"
+                  >
+                    {{ t('settings.providers.field.publicProjectsWarning') }}
+                    <a
+                      :href="codexPublicRepoWarningUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="text-primary underline underline-offset-4"
+                    >
+                      {{ t('settings.providers.field.publicProjectsWarningSource') }}
+                    </a>
+                  </p>
                 </UiFieldContent>
               </UiField>
               <UiField orientation="horizontal">

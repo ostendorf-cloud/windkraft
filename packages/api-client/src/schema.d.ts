@@ -2795,7 +2795,7 @@ export interface components {
              * @example 20
              */
             reserve_percent: number;
-            /** @description Whether the account may serve a public project. A stored ChatGPT sign-in must stay off. */
+            /** @description Whether the account may serve a public project. A new account created by a runner may. */
             public_projects: boolean;
         };
         ProviderAccount: {

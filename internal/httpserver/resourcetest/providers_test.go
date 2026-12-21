@@ -209,7 +209,24 @@ func TestAnApiAccountNeedsABudget(t *testing.T) {
 	}
 }
 
-func TestACodexAccountNeverTakesAPublicProject(t *testing.T) {
+func TestANewAccountServesPublicProjects(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.typedProfile("codex", "codex", "gpt")
+	w := e.workflow("flow", "codex", "build")
+	project := e.project("shop", w.Id)
+	e.exec("UPDATE projects SET private = false WHERE id = $1", project.Id)
+	// The runner names the account, so the insert takes the default of the column.
+	e.runnerWith("r1", true, capacity{"codex", "codex-a", 1})
+
+	e.started(project.Id)
+	e.tick()
+	if len(e.hub.started()) != 1 {
+		t.Errorf("a new account did not take a public project: %v", e.hub.started())
+	}
+}
+
+func TestAnAccountKeptOffPublicProjectsNeverTakesOne(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
 	e.typedProfile("codex", "codex", "gpt")
@@ -217,6 +234,7 @@ func TestACodexAccountNeverTakesAPublicProject(t *testing.T) {
 	project := e.project("shop", w.Id)
 	e.exec("UPDATE projects SET private = false WHERE id = $1", project.Id)
 	e.runnerWith("r1", true, capacity{"codex", "codex-a", 1})
+	e.exec("UPDATE provider_accounts SET public_projects = false WHERE name = 'codex-a'")
 
 	task := e.started(project.Id)
 	e.tick()

@@ -13,6 +13,7 @@ import {
   runnerValues,
   settingsBody,
   skillsBody,
+  storedSignInWarning,
   toggleRunner,
   validateProfile,
   validateProject,
@@ -295,5 +296,19 @@ describe('provider accounts', () => {
 
   it('refuses a name twice', () => {
     expect(providerBody([draft, { ...draft }]).errors).toEqual({ 1: 'duplicate' })
+  })
+})
+
+describe('storedSignInWarning', () => {
+  it('warns for an OpenAI account with a subscription', () => {
+    expect(storedSignInWarning({ family: 'openai', billing: 'subscription' })).toBe(true)
+  })
+
+  it.each([
+    ['openai', 'api'],
+    ['openai', 'unknown'],
+    ['anthropic', 'subscription'],
+  ] as const)('does not warn for %s with %s', (family, billing) => {
+    expect(storedSignInWarning({ family, billing })).toBe(false)
   })
 })
