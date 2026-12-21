@@ -238,7 +238,7 @@ func (w *world) startServer(addr string) {
 	// The sessions are a stub; the service of the sign-in only checks API tokens.
 	tokens, err := auth.New(auth.Options{
 		Config: config.Auth{
-			GitHubClientID: "e2e", GitHubClientSecret: "e2e-secret", PublicURL: "http://localhost:8080",
+			GitHubClientID: "e2e", GitHubClientSecret: "e2e-secret", AllowedLogins: []string{"tester"}, PublicURL: "http://localhost:8080",
 			SessionLifetime: config.DefaultSessionLifetime, SessionIdleTimeout: config.DefaultSessionIdleTimeout, InsecureCookies: true,
 		},
 		Origin: origin, DB: w.pool, Logger: w.logger,
