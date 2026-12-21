@@ -797,8 +797,9 @@ export interface paths {
          *     initiative to `concept_ready`, also after an approval: the approval
          *     names the old version until a new approval replaces it. A round is
          *     refused with `invalid_state` while the initiative is `live`, `failed`
-         *     or `canceled`, and when it holds 50 rounds. A round of questions is
-         *     refused with `conflict` while the last round of questions is still open.
+         *     or `canceled`, and when it holds 50 rounds. A newer round
+         *     makes an open round of questions unanswerable: `answers` then gives
+         *     `conflict`.
          *     Each project of `project_ids` must exist, else the field is
          *     `unknown_project`.
          */
