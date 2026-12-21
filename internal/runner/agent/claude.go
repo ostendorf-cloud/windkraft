@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -93,7 +94,7 @@ func (Claude) VerifiedVersion() string { return "2.1.345" }
 func (c Claude) ProgramPath() string { return c.Binary }
 
 // Quota is nil: no reading of the quota of Claude Code is recorded yet.
-func (Claude) Quota() *int { return nil }
+func (Claude) Quota(context.Context) *int { return nil }
 
 // TelemetryEnv makes Claude Code send one log record per request to the model
 // API to the endpoint. Metrics and traces stay off, and so do the prompts and

@@ -1,0 +1,14 @@
+{
+  "agent": "antigravity",
+  "case": "quota-reading",
+  "version": "1.6.1",
+  "command": [
+    "agy",
+    "usage",
+    "--json"
+  ],
+  "home": "user",
+  "exit_code": 0,
+  "source": "run by the owner on macOS on 2026-12-21 and copied from the comment of the task; the usage fields of the tokens were shortened to zeros as the owner showed them",
+  "recorded_at": "2026-12-21T14:36:00Z"
+}

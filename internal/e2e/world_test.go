@@ -100,7 +100,7 @@ func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}}, nil
 }
 
-func (fakeAdapter) Quota() *int                         { return nil }
+func (fakeAdapter) Quota(context.Context) *int          { return nil }
 func (fakeAdapter) Startup(screen []byte) agent.Startup { return agent.Claude{}.Startup(screen) }
 
 func (fakeAdapter) DetectUsageLimit(tail []byte, now time.Time) agent.UsageLimit {

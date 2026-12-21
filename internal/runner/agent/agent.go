@@ -92,7 +92,7 @@ type Adapter interface {
 	// Quota returns the share of the quota left in percent when the adapter can
 	// read it from its program, and nil otherwise. An adapter returns a value
 	// only when a recorded fixture shows where the number comes from.
-	Quota() *int
+	Quota(ctx context.Context) *int
 }
 
 // Versioned is implemented by an adapter that knows the version of its program
@@ -121,6 +121,9 @@ type Startup struct {
 	Blocked string
 }
 
+// WarningPrefix starts a line of the problems of a runner that is a warning and no failure.
+const WarningPrefix = "warning: "
+
 // versionNumber finds the first dotted number in the output of a program.
 var versionNumber = regexp.MustCompile(`\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?`)
 
@@ -148,5 +151,5 @@ func versionMessage(name, verified, output string) string {
 	if found == "" || found == verified {
 		return ""
 	}
-	return fmt.Sprintf("warning: %s is version %s, windkraft was verified with %s", name, found, verified)
+	return fmt.Sprintf("%s%s is version %s, windkraft was verified with %s", WarningPrefix, name, found, verified)
 }

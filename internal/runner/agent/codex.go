@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -68,7 +69,7 @@ func (Codex) VerifiedVersion() string { return "0.179.0" }
 func (c Codex) ProgramPath() string { return c.Binary }
 
 // Quota is nil: no reading of the quota of Codex is recorded yet.
-func (Codex) Quota() *int { return nil }
+func (Codex) Quota(context.Context) *int { return nil }
 
 // TelemetryEnv is nil: the runner collects no usage of Codex.
 func (Codex) TelemetryEnv(string) []string { return nil }

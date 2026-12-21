@@ -218,9 +218,17 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	for _, t := range types {
 		_, _ = fmt.Fprintf(a.stdout, "found agent type %s\n", t)
 	}
-	// Only a host that passed the other checks can have its repositories probed: gh must work.
-	// A signed-out agent never refuses a run, so it is a warning here.
+	// A version that differs from the verified one is a warning: the program may still work.
+	// A signed-out agent never refuses a run, so it is a warning here too.
 	warnings := pre.signInProblems(cmd.Context(), adapters)
+	problems = slices.DeleteFunc(problems, func(p string) bool {
+		if strings.HasPrefix(p, agent.WarningPrefix) {
+			warnings = append(warnings, strings.TrimPrefix(p, agent.WarningPrefix))
+			return true
+		}
+		return false
+	})
+	// Only a host that passed the other checks can have its repositories probed: gh must work.
 	if len(problems) == 0 {
 		warnings = append(warnings, host.RepositoryWarnings(cmd.Context(), checks.OSExec(os.TempDir()), config.AllowedRepositories(a.flags, file, a.lookup))...)
 	}

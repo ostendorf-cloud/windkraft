@@ -16,7 +16,7 @@ import (
 //
 // The options and the sign-in screen were observed with agy 1.6.1. What is not
 // proven by a recorded fixture is not built: the screen of a working session,
-// the limit message, the denial of a tool call and the quota reading are open
+// the limit message, the denial of a tool call and the quota reading from a signed-in host are open
 // until scripts/record_agent_fixtures.py ran on a signed-in host. Until then
 // the adapter detects no usage limit, reads no quota and cannot resume.
 // The report page docs/04.reference/9.agent-programs.md lists what is open.
@@ -67,9 +67,6 @@ func (Antigravity) DetectUsageLimit([]byte, time.Time) UsageLimit { return Usage
 
 // TelemetryEnv is nil: the runner collects no usage of agy.
 func (Antigravity) TelemetryEnv(string) []string { return nil }
-
-// Quota is nil: `agy usage` shows the quota, but no signed-in output is recorded.
-func (Antigravity) Quota() *int { return nil }
 
 var (
 	// "Welcome to the Antigravity CLI. You are currently not signed in." with "Select login method".

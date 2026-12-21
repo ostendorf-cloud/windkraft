@@ -105,10 +105,10 @@ func TestSignedOutScreens(t *testing.T) {
 	}
 }
 
-func TestNoAdapterReadsAQuotaWithoutAFixture(t *testing.T) {
+func TestAdaptersWithoutAQuotaFixtureReadNone(t *testing.T) {
 	t.Parallel()
-	for _, a := range []agent.Adapter{agent.Claude{}, agent.Codex{}, agent.OpenCode{}, agent.Antigravity{}} {
-		if q := a.Quota(); q != nil {
+	for _, a := range []agent.Adapter{agent.Claude{}, agent.Codex{}, agent.OpenCode{}} {
+		if q := a.Quota(t.Context()); q != nil {
 			t.Errorf("%s Quota = %d, want nil until a fixture proves it", a.Type(), *q)
 		}
 		if a.Resumable() && a.Type() != "claude" {
@@ -147,6 +147,35 @@ func TestAntigravityStartup(t *testing.T) {
 			got := agent.Antigravity{}.Startup([]byte(tt.screen))
 			if (got.Blocked != "") != tt.blocked || got.Working || got.Dialog != "" {
 				t.Fatalf("got %+v", got)
+			}
+		})
+	}
+}
+
+func TestParseAntigravityUsage(t *testing.T) {
+	t.Parallel()
+	want := func(n int) *int { return &n }
+	fixtureUsage := fixture(t, "antigravity", "quota-reading")
+	tests := []struct {
+		name string
+		in   string
+		want *int
+	}{
+		{"the recording: the five hour bucket is the lowest", string(fixtureUsage), want(68)},
+		{"a bucket of another group does not count", `{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"remaining_fraction":0.5}]},{"name":"Claude and GPT models","buckets":[{"remaining_fraction":0}]}]}}}`, want(50)},
+		{"rounded down", `{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"remaining_fraction":0.999}]}]}}}`, want(99)},
+		{"spent", `{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"remaining_fraction":0}]}]}}}`, want(0)},
+		{"an error status", `{"status":"ERROR","error":"authentication failed or timed out"}`, nil},
+		{"no bucket", `{"status":"SUCCESS","command":{"data":{"groups":[]}}}`, nil},
+		{"a value out of range", `{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"remaining_fraction":1.5}]}]}}}`, nil},
+		{"not JSON", `Please sign in to view account usage.`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := agent.ParseAntigravityUsage([]byte(tt.in))
+			if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
+				t.Fatalf("got %v, want %v", got, tt.want)
 			}
 		})
 	}
