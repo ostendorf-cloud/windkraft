@@ -59,6 +59,7 @@ const page = <T>(items: T[]) => ({ items, next_cursor: null })
 
 function seed(): Schemas['Initiative'][] {
   const base = {
+    waiting_tasks: [],
     created_by_user_id: id(1),
     created_at: '2026-12-20T09:00:00Z',
     updated_at: '2026-12-21T09:00:00Z',
@@ -224,6 +225,7 @@ export function createInitiatives() {
           concept: null,
           approval: null,
           rounds: [],
+          waiting_tasks: [],
         }
         next += 1
         initiatives.unshift(created)
