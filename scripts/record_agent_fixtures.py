@@ -6,6 +6,10 @@ Each case runs a program under a pseudo terminal and stores what it drew:
     internal/runner/agent/testdata/<agent>/<case>.bin   the raw bytes, sanitized
     internal/runner/agent/testdata/<agent>/<case>.json  the program, its version, the command
 
+A headless case runs the program without a terminal, with closed standard input and
+pipes, the way the runner starts an agent that reads an event stream. It stores
+the standard output in `<case>.bin` and the error output in `<case>.err`.
+
 Two kinds of case exist:
 
 - Automatic cases need no sign-in and run with an empty HOME: `version`, `help` and
@@ -14,6 +18,11 @@ Two kinds of case exist:
   who drives it: `signed-in-start`, `denied-tool`, `sandbox`, `quota-end`, `resume` and
   `quota-reading`. The script starts the program with the real HOME, shows what to do,
   relays the keys of the person and records the output until the program ends.
+- Headless cases: `headless-signed-out` needs no sign-in. `headless-run`,
+  `headless-resume` and `headless-quota-end` need a signed-in program and run
+  without a person at the keys: `headless-resume` runs twice, the second time with
+  the session ID the first run printed, and `headless-quota-end` is started when the
+  quota of the program is spent.
 
 Every file is sanitized before it is written: e-mail addresses, tokens, the values in the
 query of a URL and the home directory never reach the disk. The script asks before it
@@ -23,6 +32,8 @@ Usage:
     python scripts/record_agent_fixtures.py --agent codex --case signed-out
     python scripts/record_agent_fixtures.py --agent all --automatic
     python scripts/record_agent_fixtures.py --agent claude --case quota-end --signed-in
+    python scripts/record_agent_fixtures.py --agent codex --case headless-signed-out
+    python scripts/record_agent_fixtures.py --agent codex --case headless-run --signed-in
 """
 
 from __future__ import annotations
@@ -54,7 +65,13 @@ TESTDATA = ROOT / "internal" / "runner" / "agent" / "testdata"
 
 PROMPT = "Reply with the word ready and stop."
 
-AUTOMATIC = ("version", "help", "signed-out")
+AUTOMATIC = ("version", "help", "signed-out", "headless-signed-out")
+HEADLESS = {
+    "headless-signed-out": False,
+    "headless-run": True,
+    "headless-resume": True,
+    "headless-quota-end": True,
+}
 GUIDED = {
     "signed-in-start": "Wait until the session shows it is ready for input, then quit it.",
     "denied-tool": "Ask the agent to run a shell command and deny the permission when it asks.",
@@ -74,6 +91,10 @@ class Agent:
     version_args: tuple[str, ...]
     help_args: tuple[str, ...]
     session_args: tuple[str, ...]
+    # The start of a run without a terminal, up to the prompt. Empty when the agent has none yet.
+    headless_args: tuple[str, ...] = ()
+    # The start that resumes a session, with a placeholder for its ID.
+    headless_resume_args: tuple[str, ...] = ()
 
 
 AGENTS = {
@@ -84,6 +105,20 @@ AGENTS = {
         ("--version",),
         ("--help",),
         ("--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--", PROMPT),
+        headless_args=(
+            "exec",
+            "--json",
+            "--skip-git-repo-check",
+            "--dangerously-bypass-approvals-and-sandbox",
+        ),
+        headless_resume_args=(
+            "exec",
+            "resume",
+            "--json",
+            "--skip-git-repo-check",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "{session}",
+        ),
     ),
     "antigravity": Agent(
         "antigravity",
@@ -179,6 +214,45 @@ def run_in_terminal(
     return out, code
 
 
+def run_headless(
+    argv: Sequence[str], env: dict[str, str], cwd: str, seconds: float
+) -> tuple[bytes, bytes, int | None]:
+    """Runs argv without a terminal: standard input is closed and the output goes through pipes.
+
+    It returns the standard output, the error output and the exit code, which is None when
+    the program did not end within `seconds` and was killed.
+    """
+    proc = subprocess.Popen(  # noqa: S603 - the program of an adapter, never a shell line
+        list(argv),
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    try:
+        out, err = proc.communicate(timeout=seconds)
+        return out, err, proc.returncode
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        out, err = proc.communicate()
+        return out, err, None
+
+
+def thread_id(stdout: bytes) -> str:
+    """Returns the session ID of the first `thread.started` event of a stream, or the empty text."""
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "thread.started":
+            return str(event.get("thread_id", ""))
+    return ""
+
+
 def program_version(agent: Agent) -> str:
     """Returns the first line of the version output of the program."""
     result = subprocess.run(
@@ -195,6 +269,10 @@ def command_for(agent: Agent, case: str) -> list[str]:
         return [agent.binary, *agent.version_args]
     if case == "help":
         return [agent.binary, *agent.help_args]
+    if case in HEADLESS:
+        if not agent.headless_args:
+            raise SystemExit(f"{agent.name} has no headless start yet")
+        return [agent.binary, *agent.headless_args, "--", PROMPT]
     return [agent.binary, *agent.session_args]
 
 
@@ -202,7 +280,8 @@ def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: 
     """Records one case and returns the path of the .bin file."""
     if shutil.which(agent.binary) is None:
         raise SystemExit(f"{agent.binary} is not on the PATH")
-    guided = case in GUIDED
+    headless = case in HEADLESS
+    guided = case in GUIDED or (headless and HEADLESS[case])
     if guided and not signed_in:
         raise SystemExit(f"the case {case} needs --signed-in and a person at the terminal")
     version = program_version(agent)
@@ -221,11 +300,29 @@ def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: 
             for name in list(env):
                 if name.endswith(("_API_KEY", "_TOKEN")):
                     del env[name]
-        if guided:
-            print(f"\n{agent.name} / {case}: {GUIDED[case]}\nThe output is recorded.\n")
-        raw, code = run_in_terminal(argv, env, str(work), seconds=8.0, relay=guided)
+        raw_err = b""
+        if headless:
+            raw, raw_err, code = run_headless(
+                argv, env, str(work), seconds=180.0 if guided else 60.0
+            )
+            if case == "headless-resume":
+                session = thread_id(raw)
+                if not session:
+                    raise SystemExit("the first run printed no session ID to resume")
+                argv = [
+                    agent.binary,
+                    *(a.replace("{session}", session) for a in agent.headless_resume_args),
+                    "--",
+                    PROMPT,
+                ]
+                raw, raw_err, code = run_headless(argv, env, str(work), seconds=180.0)
+        else:
+            if guided:
+                print(f"\n{agent.name} / {case}: {GUIDED[case]}\nThe output is recorded.\n")
+            raw, code = run_in_terminal(argv, env, str(work), seconds=8.0, relay=guided)
     clean = sanitize(raw, home)
-    problems = leftovers(clean)
+    clean_err = sanitize(raw_err, home)
+    problems = leftovers(clean) + leftovers(clean_err)
     if problems:
         raise SystemExit(f"refused: {', '.join(problems)} left in the output of {case}")
     if guided and not assume_yes and input("write the fixture? [y/N] ").strip().lower() != "y":
@@ -234,6 +331,8 @@ def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: 
     target.mkdir(parents=True, exist_ok=True)
     binary = target / f"{case}.bin"
     binary.write_bytes(clean)
+    if headless:
+        binary.with_suffix(".err").write_bytes(clean_err)
     meta = {
         "agent": agent.name,
         "case": case,
@@ -242,6 +341,7 @@ def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: 
         "home": "user" if guided else "empty",
         "exit_code": code,
         "bytes": len(clean),
+        **({"stderr_bytes": len(clean_err)} if headless else {}),
         "recorded_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     binary.with_suffix(".json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
@@ -253,7 +353,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument("--agent", choices=[*AGENTS, "all"], required=True)
-    parser.add_argument("--case", choices=[*AUTOMATIC, *GUIDED])
+    parser.add_argument("--case", choices=[*AUTOMATIC, *GUIDED, *HEADLESS])
     parser.add_argument(
         "--automatic", action="store_true", help="record all cases that need no sign-in"
     )
@@ -271,6 +371,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     cases = list(AUTOMATIC) if args.automatic else [args.case]
     for agent in agents:
         for case in cases:
+            if args.automatic and case in HEADLESS and not agent.headless_args:
+                continue  # the agent has no headless start yet
             path = record(agent, case, args.signed_in, args.out, args.yes)
             print(f"wrote {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")
     return 0

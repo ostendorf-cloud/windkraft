@@ -52,6 +52,14 @@ type usageSink struct {
 	token    string
 	listener net.Listener
 	server   *http.Server
+	out      *usageLog
+}
+
+// usageLog appends the requests of a run to usage.jsonl. It skips a request it
+// has seen and keeps the limits of the file. The receiver of an export and the
+// event stream of a headless agent write through it.
+type usageLog struct {
+	log *slog.Logger
 
 	mu     sync.Mutex
 	file   *os.File
@@ -59,6 +67,62 @@ type usageSink struct {
 	lines  int
 	events int
 	seen   map[string]struct{}
+}
+
+// openUsageLog opens usage.jsonl in the run directory for appending.
+func openUsageLog(dir string, log *slog.Logger) (*usageLog, error) {
+	f, err := os.OpenFile(filepath.Join(dir, usageName), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // the directory belongs to the run
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", usageName, err)
+	}
+	return &usageLog{log: log, file: f, seen: map[string]struct{}{}}, nil
+}
+
+// add appends the requests. A request after close is dropped.
+func (l *usageLog) add(events []usage.Event) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed {
+		return
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	for _, e := range events {
+		if _, dup := l.seen[e.RequestID]; dup {
+			continue
+		}
+		if len(l.seen) < usageSeenLimit {
+			l.seen[e.RequestID] = struct{}{}
+		}
+		if l.lines >= usageLineLimit {
+			continue
+		}
+		line := usageLine{Event: e, SumOnly: l.events >= usage.MaxEvents}
+		if !line.SumOnly {
+			l.events++
+		}
+		l.lines++
+		if err := enc.Encode(line); err != nil {
+			l.log.Warn("could not encode a request", "error", err.Error())
+			return
+		}
+	}
+	if buf.Len() == 0 {
+		return
+	}
+	if _, err := l.file.Write(buf.Bytes()); err != nil {
+		l.log.Warn("could not store the requests of a usage export", "error", err.Error())
+	}
+}
+
+// close ends the log.
+func (l *usageLog) close() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.closed = true
+	if err := l.file.Close(); err != nil {
+		l.log.Warn("close the usage file", "error", err)
+	}
 }
 
 // startUsageSink listens on a free loopback port and serves the export. The
@@ -72,15 +136,12 @@ func startUsageSink(ctx context.Context, dir string, log *slog.Logger) (*usageSi
 	if err != nil {
 		return nil, fmt.Errorf("listen on the loopback interface: %w", err)
 	}
-	f, err := os.OpenFile(filepath.Join(dir, usageName), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // the directory belongs to the run
+	out, err := openUsageLog(dir, log)
 	if err != nil {
 		_ = ln.Close()
-		return nil, fmt.Errorf("open %s: %w", usageName, err)
+		return nil, err
 	}
-	s := &usageSink{
-		log: log, token: base64.RawURLEncoding.EncodeToString(raw), listener: ln, file: f,
-		seen: map[string]struct{}{},
-	}
+	s := &usageSink{log: log, token: base64.RawURLEncoding.EncodeToString(raw), listener: ln, out: out}
 	s.path = "/" + s.token + "/v1/logs"
 	s.server = &http.Server{
 		Handler:           http.HandlerFunc(s.serve),
@@ -105,12 +166,7 @@ func (s *usageSink) Close(ctx context.Context, grace time.Duration) {
 	if err := s.server.Shutdown(ctx); err != nil {
 		_ = s.server.Close()
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.closed = true
-	if err := s.file.Close(); err != nil {
-		s.log.Warn("close the usage file", "error", err)
-	}
+	s.out.close()
 }
 
 func (s *usageSink) serve(w http.ResponseWriter, r *http.Request) {
@@ -183,39 +239,7 @@ func (s *usageSink) take(contentType string, body []byte) {
 	if res.Skipped > 0 {
 		s.log.Warn("skipped requests of a usage export", "count", res.Skipped)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.closed {
-		return
-	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	for _, e := range res.Events {
-		if _, dup := s.seen[e.RequestID]; dup {
-			continue
-		}
-		if len(s.seen) < usageSeenLimit {
-			s.seen[e.RequestID] = struct{}{}
-		}
-		if s.lines >= usageLineLimit {
-			continue
-		}
-		line := usageLine{Event: e, SumOnly: s.events >= usage.MaxEvents}
-		if !line.SumOnly {
-			s.events++
-		}
-		s.lines++
-		if err := enc.Encode(line); err != nil {
-			s.log.Warn("could not encode a request", "error", err.Error())
-			return
-		}
-	}
-	if buf.Len() == 0 {
-		return
-	}
-	if _, err := s.file.Write(buf.Bytes()); err != nil {
-		s.log.Warn("could not store the requests of a usage export", "error", err.Error())
-	}
+	s.out.add(res.Events)
 }
 
 // readUsage sums the requests of a run directory. It returns nil when the run

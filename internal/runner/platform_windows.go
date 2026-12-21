@@ -7,6 +7,7 @@ package runner
 import (
 	"errors"
 	"os"
+	"os/exec"
 )
 
 // resultOpenFlags open the result file read only. Windows has no O_NOFOLLOW. The caller checks
@@ -21,6 +22,9 @@ func PlatformProblem() error {
 		"and a process group, so run the Linux build in WSL 2 instead, see " +
 		"https://docs.windkraft.dev/guides/run-a-runner-on-windows")
 }
+
+// ownProcessGroup does nothing: no agent starts on Windows.
+func ownProcessGroup(*exec.Cmd) {}
 
 // terminateGroup is never reached, because no agent starts on Windows.
 func terminateGroup(pid int) { killGroup(pid) }

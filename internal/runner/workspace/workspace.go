@@ -8,6 +8,7 @@
 //	<root>/tasks/<task id>/worktree/         git worktree on windkraft/<task number>
 //	<root>/tasks/<task id>/readonly/<key>/   detached checkout of another repository on its default branch, read only by rule
 //	<root>/tasks/<task id>/sessions/<id>     agent session ID of a windkraft session
+//	<root>/tasks/<task id>/sessions/<id>.usage  the token totals of that agent session
 //	<root>/tasks/<task id>/runs/<run id>/    brief.md, result.json, spool and state of one run
 //
 // Every path is built from a UUID, a number or a key derived from a validated
@@ -24,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -626,7 +628,8 @@ func (w *Workspace) sessionFile(taskID, sessionID uuid.UUID) (dir, file string, 
 }
 
 // StoredAgentSession returns the session ID the agent program uses for a
-// session of windkraft, when an earlier run stored one.
+// session of windkraft, when an earlier run stored one. The ID is a token of up
+// to 128 letters, digits, dashes and underscores.
 func (w *Workspace) StoredAgentSession(taskID, sessionID uuid.UUID) (string, bool) {
 	_, file, err := w.sessionFile(taskID, sessionID)
 	if err != nil {
@@ -636,12 +639,17 @@ func (w *Workspace) StoredAgentSession(taskID, sessionID uuid.UUID) (string, boo
 	if err != nil {
 		return "", false
 	}
-	id, err := uuid.Parse(strings.TrimSpace(string(data)))
-	if err != nil {
+	id := strings.TrimSpace(string(data))
+	if !agentSessionPattern.MatchString(id) {
 		return "", false
 	}
-	return id.String(), true
+	return id, true
 }
+
+// agentSessionPattern is what a stored agent session ID looks like: a UUID of
+// Claude Code or the token an agent such as Codex chose itself. The ID ends up
+// in the arguments of a command, so it is a bounded token that does not start with a dash and never a path.
+var agentSessionPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$`)
 
 // StoreAgentSession remembers the agent session ID of a session of windkraft.
 // Call it only after a run that produced output: the agent program has a
@@ -655,6 +663,55 @@ func (w *Workspace) StoreAgentSession(taskID, sessionID uuid.UUID, agentSession 
 		return fmt.Errorf("create session directory: %w", err)
 	}
 	return WriteFileAtomic(file, []byte(agentSession+"\n"))
+}
+
+// UsageTotal is what an agent reported as the tokens of a whole session, kept
+// with the agent session ID it belongs to. An agent whose turn event counts the
+// whole thread needs it to find the tokens of one run.
+type UsageTotal struct {
+	AgentSession        string `json:"agent_session"`
+	InputTokens         int64  `json:"input_tokens"`
+	OutputTokens        int64  `json:"output_tokens"`
+	CacheReadTokens     int64  `json:"cache_read_tokens"`
+	CacheCreationTokens int64  `json:"cache_creation_tokens"`
+}
+
+func (w *Workspace) usageTotalFile(taskID, sessionID uuid.UUID) (dir, file string, err error) {
+	dir, file, err = w.sessionFile(taskID, sessionID)
+	return dir, file + ".usage", err
+}
+
+// StoredUsageTotal returns the totals stored for a session of windkraft.
+func (w *Workspace) StoredUsageTotal(taskID, sessionID uuid.UUID) (UsageTotal, bool) {
+	_, file, err := w.usageTotalFile(taskID, sessionID)
+	if err != nil {
+		return UsageTotal{}, false
+	}
+	data, err := os.ReadFile(file) //nolint:gosec // the path comes from SafeJoin
+	if err != nil {
+		return UsageTotal{}, false
+	}
+	var t UsageTotal
+	if json.Unmarshal(data, &t) != nil || !agentSessionPattern.MatchString(t.AgentSession) {
+		return UsageTotal{}, false
+	}
+	return t, true
+}
+
+// StoreUsageTotal remembers the totals of a session of windkraft.
+func (w *Workspace) StoreUsageTotal(taskID, sessionID uuid.UUID, t UsageTotal) error {
+	dir, file, err := w.usageTotalFile(taskID, sessionID)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("create session directory: %w", err)
+	}
+	data, err := json.Marshal(t)
+	if err != nil {
+		return fmt.Errorf("encode the usage total: %w", err)
+	}
+	return WriteFileAtomic(file, append(data, '\n'))
 }
 
 // TaskNumber returns the task number recorded for a task.

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
 // Environment variables the agent finds in its environment.
@@ -104,6 +105,43 @@ type Versioned interface {
 	VerifiedVersion() string
 	// ProgramPath is the program to ask for its version.
 	ProgramPath() string
+}
+
+// Event is what an adapter reads from one line of the event stream of a
+// headless agent. The zero value is a line that says nothing.
+type Event struct {
+	// SessionID is the session ID the agent chose, when the line names it.
+	SessionID string
+	// Usage holds the requests the line reports. A request without a model gets
+	// the model of the start.
+	Usage []usage.Event
+	// Final is true when the line ends the work of the agent: the turn is over.
+	Final bool
+	// Failure is why the run cannot succeed, for example a missing sign-in or a
+	// denied tool. The run fails at once with this text.
+	Failure string
+	// UsageTotal is true when Usage holds the totals of the whole agent session and
+	// not the tokens of one turn. The runner then reports the difference to the totals
+	// it kept from the earlier runs of the session.
+	UsageTotal bool
+	// UsageLimit is set when the line shows that the agent stopped at a usage limit.
+	UsageLimit UsageLimit
+}
+
+// Headless is implemented by an adapter whose agent runs without a terminal:
+// the runner starts it with closed standard input and pipes, and reads its event
+// stream instead of a screen. Such an agent never meets a start-up screen. An
+// adapter without it keeps the terminal path.
+type Headless interface {
+	// HeadlessCommand builds the command of a start. The prompt tells the agent to
+	// read the brief and write the result. With Spec.Resume it continues the session
+	// Spec.AgentSessionID.
+	HeadlessCommand(spec Spec) (Command, error)
+	// ReadEvent reads one line of standard output. A line that is no event gives the zero Event.
+	ReadEvent(line []byte, now time.Time) Event
+	// ResumeWith is true when the adapter resumes with the ID it read from its own
+	// stream. The runner passes only such an ID back.
+	ResumeWith(id string) bool
 }
 
 // KeyStep is a write to the terminal of the agent, then a pause.

@@ -27,6 +27,16 @@ func fixture(t *testing.T, name, kase string) []byte {
 	return data
 }
 
+// fixtureFile reads the other file of a recording, for example the error output of a headless case.
+func fixtureFile(t *testing.T, name, kase, suffix string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", name, kase+suffix)) //nolint:gosec // the path is built from the names of the test
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 type fixtureMeta struct {
 	Agent   string `json:"agent"`
 	Version string `json:"version"`
