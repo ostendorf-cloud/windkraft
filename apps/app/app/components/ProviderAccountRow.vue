@@ -100,12 +100,20 @@ const badgeKey: Record<SignInBadge, string> = {
     <div class="flex flex-wrap items-center gap-2">
       <h3 class="font-mono font-semibold">{{ account.name }}</h3>
       <UiBadge variant="outline">{{ label('provider.billing', account.billing) }}</UiBadge>
-      <UiBadge v-if="paused" variant="destructive">{{
-        t('providers.account.paused', { time: format.dateTime(paused) })
-      }}</UiBadge>
-      <UiBadge v-else-if="account.blocked_by" variant="destructive">{{
-        t('providers.account.blocked', { reason: label('provider.blocked', account.blocked_by) })
-      }}</UiBadge>
+      <UiBadge
+        v-if="paused"
+        variant="destructive"
+        class="h-auto max-w-full text-left break-words whitespace-normal"
+        >{{ t('providers.account.paused', { time: format.dateTime(paused) }) }}</UiBadge
+      >
+      <UiBadge
+        v-else-if="account.blocked_by"
+        variant="destructive"
+        class="h-auto max-w-full text-left break-words whitespace-normal"
+        >{{
+          t('providers.account.blocked', { reason: label('provider.blocked', account.blocked_by) })
+        }}</UiBadge
+      >
     </div>
 
     <div v-if="account.limits.length" class="flex flex-col gap-2">

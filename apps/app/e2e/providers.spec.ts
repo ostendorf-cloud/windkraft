@@ -93,3 +93,16 @@ test('the page has no horizontal scroll on a phone and no axe finding', async ({
   const results = await new AxeBuilder({ page }).analyze()
   expect(results.violations).toEqual([])
 })
+
+test('a wide font does not push the page sideways on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/en-US/providers')
+  await expect(page.getByTestId('provider-claude')).toBeVisible()
+  // The fonts of a host differ: a monospace face is wider than the one the page asks for.
+  await page.addStyleTag({
+    content: "* { font-family: 'Liberation Mono', 'Courier New', monospace !important }",
+  })
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    .toBeLessThanOrEqual(0)
+})
