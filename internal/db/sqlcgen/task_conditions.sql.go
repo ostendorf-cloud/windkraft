@@ -411,10 +411,15 @@ func (q *Queries) ListConditionsToProbe(ctx context.Context, arg ListConditionsT
 const listExpiredConditions = `-- name: ListExpiredConditions :many
 SELECT c.id, c.task_id, c.kind, c.target, c.last_detail, c.deadline_at, c.failed_at
 FROM task_conditions c
-WHERE c.satisfied_at IS NULL AND c.deadline_at < now()
+WHERE c.satisfied_at IS NULL AND c.deadline_at < $1::timestamptz
 ORDER BY c.id
-LIMIT $1::int
+LIMIT $2::int
 `
+
+type ListExpiredConditionsParams struct {
+	Now      time.Time
+	PageSize int32
+}
 
 type ListExpiredConditionsRow struct {
 	ID         uuid.UUID
@@ -426,8 +431,8 @@ type ListExpiredConditionsRow struct {
 	FailedAt   *time.Time
 }
 
-func (q *Queries) ListExpiredConditions(ctx context.Context, pageSize int32) ([]ListExpiredConditionsRow, error) {
-	rows, err := q.db.Query(ctx, listExpiredConditions, pageSize)
+func (q *Queries) ListExpiredConditions(ctx context.Context, arg ListExpiredConditionsParams) ([]ListExpiredConditionsRow, error) {
+	rows, err := q.db.Query(ctx, listExpiredConditions, arg.Now, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}

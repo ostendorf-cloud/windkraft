@@ -61,6 +61,73 @@ func TestMigrateAppliesOnceToAnEmptyDatabase(t *testing.T) {
 	}
 }
 
+// TestMigrationMarksTheWritingSteps runs the data change of migration 53 on a
+// stored default workflow, as it ran on the databases that were there before.
+func TestMigrationMarksTheWritingSteps(t *testing.T) {
+	t.Parallel()
+	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
+	if err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+
+	raw, err := os.ReadFile("migrations/00057_task_conditions.sql")
+	if err != nil {
+		t.Fatalf("read migration: %v", err)
+	}
+	text := string(raw)
+	start := strings.Index(text, "UPDATE workflows")
+	end := strings.Index(text[start:], ";\n")
+	if start < 0 || end < 0 {
+		t.Fatal("the data change is not in the migration")
+	}
+	update := text[start : start+end+1]
+
+	step := func(key, typ string, agent bool) string {
+		if !agent {
+			return `{"key":"` + key + `","type":"` + typ + `"}`
+		}
+		return `{"key":"` + key + `","type":"agent","agent":{"agent_profile":"p","prompt":"x"}}`
+	}
+	steps := strings.Join([]string{
+		step("plan", "agent", true), step("ready", "queue", false), step("implement", "agent", true), step("review", "agent", true),
+		step("security", "agent", true), step("open_pr", "agent", true), step("ci", "check", false), step("my_step", "agent", true),
+	}, ",")
+	doc := `{"shape":1,"steps":[` + steps + `]}`
+	var id string
+	if err := pool.QueryRow(t.Context(), "INSERT INTO workflows (name, document) VALUES ('old', $1::jsonb) RETURNING id", doc).Scan(&id); err != nil {
+		t.Fatalf("insert workflow: %v", err)
+	}
+	if _, err := pool.Exec(t.Context(), update); err != nil {
+		t.Fatalf("data change: %v", err)
+	}
+	var got []byte
+	if err := pool.QueryRow(t.Context(), "SELECT document FROM workflows WHERE id = $1", id).Scan(&got); err != nil {
+		t.Fatalf("read workflow: %v", err)
+	}
+	var stored struct {
+		Steps []struct {
+			Key   string `json:"key"`
+			Agent *struct {
+				Writes *bool `json:"writes"`
+			} `json:"agent"`
+		} `json:"steps"`
+	}
+	if err := json.Unmarshal(got, &stored); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	writing := map[string]bool{"implement": true, "review": true, "security": true, "open_pr": true}
+	if len(stored.Steps) != 8 {
+		t.Fatalf("%d steps, want 8", len(stored.Steps))
+	}
+	for _, s := range stored.Steps {
+		marked := s.Agent != nil && s.Agent.Writes != nil && *s.Agent.Writes
+		if marked != writing[s.Key] {
+			t.Errorf("step %s: writes = %v, want %v", s.Key, marked, writing[s.Key])
+		}
+	}
+}
+
 // TestSchemaFollowsTheSkill checks the rules of the skill postgres on the
 // migrated schema, so a later migration cannot break them unseen.
 func TestSchemaFollowsTheSkill(t *testing.T) {

@@ -91,7 +91,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		notifyHandlers:       notify.NewHandlers(pool),
 		Server:               Server{Auth: authService},
 	}
-	api.initiativeHandlers.SetPlan(api.taskHandlers.PlanFunc())
+	api.SetPlan(api.PlanFunc())
 	for _, o := range opts {
 		o(api)
 	}

@@ -969,7 +969,7 @@ func (t *tick) conditions(ctx context.Context, q *sqlcgen.Queries) error {
 	if err := q.SatisfyTaskDoneConditions(ctx); err != nil {
 		return fmt.Errorf("settle task_done conditions: %w", err)
 	}
-	expired, err := q.ListExpiredConditions(ctx, batch)
+	expired, err := q.ListExpiredConditions(ctx, sqlcgen.ListExpiredConditionsParams{Now: t.now, PageSize: batch})
 	if err != nil {
 		return fmt.Errorf("list expired conditions: %w", err)
 	}
