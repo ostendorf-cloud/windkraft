@@ -6,6 +6,7 @@ import {
   Folder,
   HardDrive,
   Inbox,
+  LayoutDashboard,
   Lightbulb,
   ListChecks,
   Server,
@@ -19,6 +20,7 @@ const localePath = useLocalePath()
 const inboxCount = useInboxCountQuery()
 
 const items = [
+  { to: '/', icon: LayoutDashboard, labelKey: 'nav.overview' },
   { to: '/initiatives', icon: Lightbulb, labelKey: 'nav.initiatives' },
   { to: '/inbox', icon: Inbox, labelKey: 'nav.inbox' },
   { to: '/tasks', icon: ListChecks, labelKey: 'nav.tasks' },
@@ -31,7 +33,9 @@ const items = [
   { to: '/usage', icon: ChartColumn, labelKey: 'nav.usage' },
 ]
 
+// The overview is the root of the locale: it is active on that path only, every other path starts with it.
 function active(path: string): boolean {
+  if (path === '/') return route.path === localePath('/') || route.path === `${localePath('/')}/`
   return route.path.startsWith(localePath(path))
 }
 </script>

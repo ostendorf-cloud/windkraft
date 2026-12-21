@@ -440,6 +440,50 @@ function route(
     }
     return { status: 200, body: { total: none, steps: [] } satisfies Schemas['TaskUsage'] }
   }
+  // Three buckets of one provider that end at the time of the mock. The range of the request is echoed.
+  if (path === '/v1/usage/series' && method === 'GET') {
+    const bucket = (url.searchParams.get('bucket') ?? '1h') as Schemas['UsageSeries']['bucket']
+    const end = Date.parse(url.searchParams.get('to') ?? new Date().toISOString())
+    const none = { requests: 0, costed_requests: 0, run_seconds: 0 }
+    const points = [3, 2, 1].map((back, i) => ({
+      ...none,
+      runs: 1,
+      requests: 4,
+      costed_requests: 4,
+      input_tokens: 1000 * (i + 1),
+      output_tokens: 500,
+      cache_read_tokens: 200,
+      cache_creation_tokens: 100,
+      cost_usd: 0.5 * (i + 1),
+      run_seconds: 120,
+      start: new Date(end - back * 3_600_000).toISOString(),
+      key: 'personal/claude',
+      label: 'personal / claude',
+    })) satisfies Schemas['UsageSeriesPoint'][]
+    const total = (pick: (p: (typeof points)[number]) => number) =>
+      points.reduce((sum, p) => sum + pick(p), 0)
+    return {
+      status: 200,
+      body: {
+        from: url.searchParams.get('from') ?? '',
+        to: new Date(end).toISOString(),
+        bucket,
+        group_by: 'provider',
+        points,
+        totals: {
+          runs: total((p) => p.runs),
+          requests: total((p) => p.requests),
+          costed_requests: total((p) => p.costed_requests),
+          input_tokens: total((p) => p.input_tokens),
+          output_tokens: total((p) => p.output_tokens),
+          cache_read_tokens: total((p) => p.cache_read_tokens),
+          cache_creation_tokens: total((p) => p.cache_creation_tokens),
+          cost_usd: total((p) => p.cost_usd),
+          run_seconds: total((p) => p.run_seconds),
+        },
+      } satisfies Schemas['UsageSeries'],
+    }
+  }
   if (path === '/v1/scheduler') {
     return {
       status: 200,
