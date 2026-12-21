@@ -251,6 +251,17 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 			return fmt.Errorf("load agent profile %s: %w", choice.profile, err)
 		}
 
+		// A turn loads the core rules of the skills repository like any run.
+		settings, err := q.GetSettings(ctx)
+		if err != nil {
+			return fmt.Errorf("load settings: %w", err)
+		}
+		if settings.SkillsRepositoryUrl == "" || settings.SkillsRef == "" {
+			detail := NoSkillsRepositoryDetail
+			return s.finishTurn(ctx, tx, turn, row.ID, initiative.TurnFailed, &detail, nil)
+		}
+		source := SkillsSource{RepositoryURL: settings.SkillsRepositoryUrl, Ref: settings.SkillsRef, Names: []string{}}
+
 		inputUntil, err := q.GetClockTimestamp(ctx)
 		if err != nil {
 			return fmt.Errorf("read the clock: %w", err)
@@ -277,7 +288,7 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 			return fmt.Errorf("next attempt: %w", err)
 		}
 		account, family := choice.account, choice.family
-		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family})
+		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family, SkillsRepositoryUrl: &source.RepositoryURL})
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}
@@ -314,7 +325,7 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, InitiativeID: row.ID, StepKey: turnStepKey,
 			AgentType: profile.AgentType, Model: profile.Model, Arguments: profile.Arguments, Brief: text,
-			TimeoutSeconds: turnTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken,
+			TimeoutSeconds: turnTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken, Skills: source,
 		}
 		started = true
 		return nil

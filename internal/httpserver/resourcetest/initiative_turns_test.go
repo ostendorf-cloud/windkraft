@@ -41,7 +41,7 @@ func newTurnEnv(t *testing.T, on bool) *turnEnv {
 func (e *turnEnv) setTurns(profile string) gen.Settings {
 	e.t.Helper()
 	return decode[gen.Settings](e.t, e.do(http.MethodPut, "/settings", map[string]any{
-		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "initiative_agent_profile": profile,
+		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef}, "initiative_agent_profile": profile,
 	}), http.StatusOK)
 }
 
@@ -228,7 +228,7 @@ func TestTurnsSettingValidatesTheProfile(t *testing.T) {
 	t.Parallel()
 	e := newTurnEnv(t, false)
 	body := func(profile any) map[string]any {
-		m := map[string]any{"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false}
+		m := map[string]any{"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef}}
 		if profile != nil {
 			m["initiative_agent_profile"] = profile
 		}
@@ -669,6 +669,7 @@ func TestTurnsDoNotReachAnAccountWithoutPublicProjectsWhileAProjectIsPublic(t *t
 	t.Parallel()
 	e := newTurnEnv(t, true)
 	e.exec("UPDATE projects SET private = false WHERE id = $1", e.project.Id)
+	e.exec("UPDATE provider_accounts SET public_projects = false WHERE name = 'personal'")
 	i := e.create("Invoices")
 	e.message(i.Id, "Let us start.")
 	e.nothingStarts()
@@ -682,6 +683,7 @@ func TestTurnsStartOnceTheProjectIsPrivate(t *testing.T) {
 	t.Parallel()
 	e := newTurnEnv(t, true)
 	e.exec("UPDATE projects SET private = false WHERE id = $1", e.project.Id)
+	e.exec("UPDATE provider_accounts SET public_projects = false WHERE name = 'personal'")
 	i := e.create("Invoices")
 	e.message(i.Id, "Let us start.")
 	e.nothingStarts()
