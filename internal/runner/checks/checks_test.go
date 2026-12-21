@@ -725,12 +725,13 @@ func TestMergeWithQueue(t *testing.T) {
 func TestMergeWithRebase(t *testing.T) {
 	t.Run("behind: rebase, wait for the new head and its checks, squash", func(t *testing.T) {
 		dir := fakeGH(t, script{
-			// merge start, poll (old head), poll (new head), checks of the new head, re-read, after merge.
+			// merge start, poll (old head), poll (new head), checks of the new head
+			// (pending, then pass), re-read, after merge.
 			View: []step{
 				view("OPEN", "old", ""), view("OPEN", "old", ""), view("OPEN", "new", ""),
-				view("OPEN", "new", ""), view("OPEN", "new", "Why."), view("MERGED", "new", ""),
+				view("OPEN", "new", ""), view("OPEN", "new", ""), view("OPEN", "new", "Why."), view("MERGED", "new", ""),
 			},
-			Checks: []step{list("c", "pass"), list("c", "pass"), list("c", "pending"), list("c", "pass")},
+			Checks: []step{list("c", "pass"), list("c", "pending"), list("c", "pass")},
 			Merge:  []step{{}}, Graphql: noQueue(), Compare: behind(), Update: []step{{}},
 		}, true)
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
@@ -740,6 +741,19 @@ func TestMergeWithRebase(t *testing.T) {
 		all := calls(t, dir)
 		if findCall(all, "update-branch", "--rebase", prURL) == nil {
 			t.Fatal("no update-branch --rebase call")
+		}
+		afterUpdate, checkCalls := false, 0
+		for _, c := range all {
+			joined := strings.Join(c, " ")
+			switch {
+			case strings.Contains(joined, "update-branch"):
+				afterUpdate = true
+			case afterUpdate && strings.Contains(joined, "pr checks"):
+				checkCalls++
+			}
+		}
+		if checkCalls != 2 {
+			t.Fatalf("%d pr checks calls after update-branch, want 2", checkCalls)
 		}
 		merge := strings.Join(findCall(all, "pr merge"), "\x00")
 		if !strings.Contains(merge, "--squash") || !strings.Contains(merge, "--match-head-commit\x00new") {
