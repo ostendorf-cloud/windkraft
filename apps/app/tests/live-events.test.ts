@@ -83,6 +83,15 @@ describe('queryKeysForEvent', () => {
     expect(queryKeysForEvent('run')).toEqual(expect.arrayContaining(['inbox', 'board', 'sessions', 'tasks']))
   })
 
+  it('refreshes the initiatives on an initiative event', () => {
+    expect(queryKeysForEvent('initiative')).toEqual(['initiatives', 'initiative'])
+  })
+
+  it('refreshes the tasks of an initiative when a task or a run changes', () => {
+    expect(queryKeysForEvent('task')).toContain('initiative-tasks')
+    expect(queryKeysForEvent('run')).toContain('initiative-tasks')
+  })
+
   it('ignores an unknown event', () => {
     expect(queryKeysForEvent('from_the_future')).toEqual([])
   })

@@ -159,6 +159,18 @@ export const eventNames = [
   'inbox',
   'workflow',
   'project',
+  'initiative',
   // The server lost events for this client. Read everything again.
   'resync',
 ] as const
+
+export const initiativeStates = listOf<Schemas['InitiativeState']>({
+  asking: true,
+  concept_ready: true,
+  approved: true,
+  building: true,
+  waiting_for_owner: true,
+  live: true,
+  failed: true,
+  canceled: true,
+})
