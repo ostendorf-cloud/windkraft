@@ -418,6 +418,27 @@ test.describe('with a session', () => {
     await expect(alert).toContainText('does not have')
   })
 
+  test('start conditions show their state and a removal asks first', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    const region = page.getByRole('region', { name: 'Start conditions' })
+    await expect(region.getByRole('listitem')).toHaveCount(2)
+    await expect(region).toContainText('Another task is done')
+    await expect(region).toContainText('Ship the release')
+    await expect(region).toContainText('Satisfied')
+    await expect(region).toContainText('https://api.example.com/version')
+    await expect(region).toContainText('Last answer: The value is 1.3.9.')
+
+    await region.getByRole('button', { name: 'Remove the condition' }).nth(1).click()
+    const dialog = page.getByRole('alertdialog', { name: 'Remove the condition?' })
+    await dialog.getByRole('button', { name: 'Keep the condition' }).click()
+    await expect(region.getByRole('listitem')).toHaveCount(2)
+
+    await region.getByRole('button', { name: 'Remove the condition' }).nth(1).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(page.getByText('The condition is removed.')).toBeVisible()
+    await expect(region.getByRole('listitem')).toHaveCount(1)
+  })
+
   test('cancel asks first and names what is lost', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(2)}`)
     await page.getByRole('button', { name: 'Cancel task', exact: true }).click()

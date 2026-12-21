@@ -157,6 +157,35 @@ function fresh(): State {
       step_status: 'running',
       current_run_id: sessionIds.liveRun,
       suggestion_target: 'skill',
+      aim_key: 'cursor-paging',
+      open_conditions: 1,
+      conditions: [
+        {
+          id: id(900),
+          kind: 'task_done',
+          state: 'satisfied',
+          depends_on: {
+            id: id(106),
+            number: 6,
+            title: 'Ship the release',
+            project_id: project.id,
+            state: 'done',
+          },
+          deadline_at: '2026-12-24T09:00:00Z',
+          satisfied_at: '2026-12-17T08:00:00Z',
+        },
+        {
+          id: id(901),
+          kind: 'http_version',
+          state: 'open',
+          target: 'https://api.example.com/version',
+          expect: '1.4.0',
+          json_field: 'build.version',
+          deadline_at: '2026-12-24T09:00:00Z',
+          last_checked_at: '2026-12-17T08:55:00Z',
+          last_detail: 'The value is 1.3.9.',
+        },
+      ],
     }),
     task(2, 'Fix login redirect', {
       state: 'needs_attention',
@@ -513,6 +542,16 @@ function route(
     state.nextNumber += 1
     state.tasks.unshift(created)
     return { status: 201, body: created }
+  }
+
+  const condition = /^\/v1\/tasks\/([^/]+)\/conditions\/([^/]+)$/.exec(path)
+  if (condition && method === 'DELETE') {
+    const owner = findTask(condition[1] ?? '')
+    const index = owner?.conditions.findIndex((c) => c.id === condition[2]) ?? -1
+    if (!owner || index < 0) return problem(404, 'not_found')
+    owner.conditions.splice(index, 1)
+    owner.open_conditions = owner.conditions.filter((c) => c.state !== 'satisfied').length
+    return { status: 204 }
   }
 
   const one = /^\/v1\/tasks\/([^/]+)(?:\/([a-z]+))?$/.exec(path)

@@ -268,7 +268,7 @@
       "task_created": "Das Ergebnis hat eine neue Aufgabe angelegt.",
       "suggestion_task": "Ein Vorschlag wurde zu einer Aufgabe.",
       "suggestion_note": "Ein Vorschlag bleibt als Notiz.",
-      "follow_up_proposed": "Der Agent schlägt Folgearbeit vor. Darüber entscheidet die Planung der Initiative."
+      "follow_up_proposed": "Der Agent schlägt Folgearbeit vor. Darüber entscheidet die Planung des Vorhabens."
     },
     "usage": {
       "title": "Verbrauch",
@@ -291,7 +291,7 @@
     },
     "conditions": {
       "title": "Startbedingungen",
-      "hint": "Der Task startet, wenn alle Bedingungen gelten. Eine Bedingung, die einmal galt, bleibt erfüllt.",
+      "hint": "Die Aufgabe startet, wenn alle Bedingungen gelten. Eine Bedingung, die einmal galt, bleibt erfüllt.",
       "expect": "Erwartet: {value}",
       "jsonField": "Wert unter: {path}",
       "deadline": "Wartet bis {date}",
@@ -301,14 +301,14 @@
       "removed": "Die Bedingung ist entfernt.",
       "confirm": {
         "title": "Bedingung entfernen?",
-        "text": "Task {number} wartet nicht mehr darauf und kann starten, sobald die anderen Bedingungen gelten. Das lässt sich nicht rückgängig machen.",
+        "text": "Aufgabe {number} wartet nicht mehr darauf und kann starten, sobald die anderen Bedingungen gelten. Das lässt sich nicht rückgängig machen.",
         "action": "Entfernen",
         "keep": "Bedingung behalten"
       }
     },
     "condition": {
       "kind": {
-        "task_done": "Ein anderer Task ist erledigt",
+        "task_done": "Eine andere Aufgabe ist erledigt",
         "pull_request_merged": "Ein Pull Request ist gemergt",
         "release_published": "Ein Release existiert",
         "image_published": "Ein Image ist veröffentlicht",
@@ -787,7 +787,7 @@
       "readOtherRepositories": "Andere Repos lesen",
       "readOtherRepositoriesHint": "Der Agent bekommt schreibgeschützte Kopien der Repos aller anderen Projekte, die nicht archiviert sind, soweit der Runner sie erlaubt. Nutze es für Schritte, die die anderen Repos kennen müssen.",
       "writes": "Schreibt ins Repo",
-      "writesHint": "Der Schritt ändert das Repo. Pro Repo läuft nur ein schreibender Lauf zur Zeit, damit zwei Tasks eines Repos nicht gleichzeitig schreiben. Markiere die Schritte, die schreiben: umsetzen, prüfen und Pull Request öffnen."
+      "writesHint": "Der Schritt ändert das Repo. Pro Repo läuft nur ein schreibender Lauf zur Zeit, damit zwei Aufgaben eines Repos nicht gleichzeitig schreiben. Markiere die Schritte, die schreiben: umsetzen, prüfen und Pull Request öffnen."
     },
     "human": {
       "kind": "Art",
