@@ -553,3 +553,71 @@ func TestTurnsARunTheRunnerRefusedWaitsAgainWithoutAFailure(t *testing.T) {
 	e.exec("UPDATE runners SET last_seen_at = $1", e.clock.Now())
 	e.next(i.Id)
 }
+
+// A message while a turn runs makes a pending turn. When the run of the running
+// turn then ends without a result, the pending turn is the repeat: there is one
+// pending turn at most.
+func TestTurnsAPendingTurnTakesTheRepeatOfARunThatEndedWithoutAResult(t *testing.T) {
+	t.Parallel()
+	one := 1
+	tests := []struct {
+		name string
+		end  func(e *turnEnv, start engine.RunStart)
+		// attempts is what the pending turn holds after the end.
+		attempts int
+		// starting leaves the run before its started frame, as a refusal needs.
+		starting bool
+	}{
+		{"a failed run", func(e *turnEnv, s engine.RunStart) {
+			if err := e.svc.Reports().RunFinished(e.t.Context(), s.RunID, engine.RunFinished{ExitCode: &one}); err != nil {
+				e.t.Fatalf("RunFinished: %v", err)
+			}
+		}, 1, false},
+		{"a usage limit", func(e *turnEnv, s engine.RunStart) {
+			until := e.clock.Now().Add(time.Hour)
+			if err := e.svc.Reports().RunFinished(e.t.Context(), s.RunID, engine.RunFinished{UsageLimit: true, UsageLimitUntil: &until}); err != nil {
+				e.t.Fatalf("RunFinished: %v", err)
+			}
+		}, 0, false},
+		{"a refused run", func(e *turnEnv, s engine.RunStart) {
+			if !e.refuse(e.runner, s.RunID, "not loaded") {
+				e.t.Fatal("the refusal was not accepted")
+			}
+		}, 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			e := newTurnEnv(t, true)
+			i := e.create("Invoices")
+			var first engine.RunStart
+			if tt.starting {
+				e.tickOnly()
+				e.hub.mu.Lock()
+				first = e.hub.starts[len(e.hub.starts)-1]
+				e.hub.mu.Unlock()
+			} else {
+				first = e.next(i.Id)
+			}
+			e.message(i.Id, "A thought.")
+			wantTurns(t, e.get(i.Id), "message:pending", "created:running")
+			tt.end(e, first)
+			wantTurns(t, e.get(i.Id), "message:pending")
+			var attempts int
+			if err := e.pool.QueryRow(t.Context(), `SELECT attempts FROM initiative_turns WHERE initiative_id = $1`, i.Id).Scan(&attempts); err != nil || attempts != tt.attempts {
+				t.Errorf("attempts = %d, %v, want %d", attempts, err, tt.attempts)
+			}
+		})
+	}
+}
+
+func TestTurnsAPendingTurnTakesTheRepeatWhenTheStartCannotBeSent(t *testing.T) {
+	t.Parallel()
+	e := newTurnEnv(t, true)
+	i := e.create("Invoices")
+	e.hub.failStart = errors.New("the connection broke")
+	// The message comes in after the turn started and before the frame failed: the hub fails inside the start.
+	e.hub.onStart = func() { e.message(i.Id, "A thought.") }
+	e.tick()
+	wantTurns(t, e.get(i.Id), "message:pending")
+}

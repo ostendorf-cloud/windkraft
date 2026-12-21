@@ -79,6 +79,17 @@ SET state = 'pending', failure_detail = @failure_detail,
     attempts = GREATEST(attempts - @refund::int, 0), updated_at = now()
 WHERE id = @id AND state = 'running';
 
+-- name: MergeInitiativeTurnIntoPending :execrows
+-- A running turn that must wait again, while a newer turn is pending, hands its
+-- attempts to the pending turn, because one pending turn is the most there is.
+UPDATE initiative_turns p
+SET attempts = GREATEST(r.attempts - @refund::int, 0), failure_detail = @failure_detail, updated_at = now()
+FROM initiative_turns r
+WHERE r.id = @id AND r.state = 'running' AND p.initiative_id = r.initiative_id AND p.state = 'pending';
+
+-- name: DeleteInitiativeTurn :exec
+DELETE FROM initiative_turns WHERE id = @id;
+
 -- name: FinishInitiativeTurn :exec
 UPDATE initiative_turns
 SET state = @state, failure_detail = @failure_detail, comment = @comment, updated_at = now()

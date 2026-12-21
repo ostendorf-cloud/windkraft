@@ -241,7 +241,7 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 		}
 		if initiative.Final(initiative.State(row.State)) {
 			detail := "The initiative is " + row.State + "."
-			return s.finishTurn(ctx, tx, turn, row.ID, initiative.TurnFailed, &detail, nil, nil)
+			return s.finishTurn(ctx, tx, turn, row.ID, initiative.TurnFailed, &detail, nil)
 		}
 		profile, err := q.GetAgentProfileByName(ctx, profileName)
 		if db.IsNoRows(err) {
@@ -262,7 +262,7 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 		text, err := brief.BuildTurn(in)
 		if errors.Is(err, brief.ErrOverBound) {
 			detail := "input over the bound"
-			return s.finishTurn(ctx, tx, turn, row.ID, initiative.TurnFailed, &detail, nil, nil)
+			return s.finishTurn(ctx, tx, turn, row.ID, initiative.TurnFailed, &detail, nil)
 		}
 		if err != nil {
 			return err
@@ -325,10 +325,10 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 		return err
 	}
 	if s.hub == nil {
-		return s.turnNotSent(ctx, turnID, runID, "No runner hub is connected.")
+		return s.turnNotSent(ctx, initiativeID, turnID, runID, "No runner hub is connected.")
 	}
 	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
-		return s.turnNotSent(ctx, turnID, runID, err.Error())
+		return s.turnNotSent(ctx, initiativeID, turnID, runID, err.Error())
 	}
 	return nil
 }
@@ -366,7 +366,7 @@ func (s *Service) turnSession(ctx context.Context, tx *Tx, initiativeID, runnerI
 
 // turnNotSent undoes a run whose start frame could not be sent: the run is
 // lost, the session ends and the turn waits again without counting an attempt.
-func (s *Service) turnNotSent(ctx context.Context, turnID, runID uuid.UUID, detail string) error {
+func (s *Service) turnNotSent(ctx context.Context, initiativeID, turnID, runID uuid.UUID, detail string) error {
 	s.logger.WarnContext(ctx, "start frame of a turn not sent", "turn_id", turnID, "run_id", runID, "error", detail)
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
@@ -377,6 +377,10 @@ func (s *Service) turnNotSent(ctx context.Context, turnID, runID uuid.UUID, deta
 		if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
 			return fmt.Errorf("end session: %w", err)
 		}
+		// The lock order is the one of the handlers: initiative, then turn.
+		if _, err := initiative.Lock(ctx, q, initiativeID); err != nil && !isNotFound(err) {
+			return err
+		}
 		turn, err := q.GetInitiativeTurnOfRunForUpdate(ctx, &runID)
 		if db.IsNoRows(err) {
 			return nil
@@ -384,12 +388,11 @@ func (s *Service) turnNotSent(ctx context.Context, turnID, runID uuid.UUID, deta
 		if err != nil {
 			return fmt.Errorf("lock turn: %w", err)
 		}
-		if err := q.RequeueInitiativeTurn(ctx, sqlcgen.RequeueInitiativeTurnParams{ID: turn.ID, Refund: 1}); err != nil {
-			return fmt.Errorf("requeue turn: %w", err)
-		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID})
-		tx.Publish(events.Event{Kind: events.KindInitiative, ID: turn.InitiativeID})
-		return nil
+		if turn.State != initiative.TurnRunning {
+			return nil
+		}
+		return s.requeueTurn(ctx, tx, turn, turn.InitiativeID, d, 1)
 	})
 }
 
@@ -479,7 +482,7 @@ func (s *Service) turnInput(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 
 // finishTurn ends a turn in the state succeeded or failed, ends its session and
 // publishes the change. The caller holds the locks of the initiative and the turn.
-func (s *Service) finishTurn(ctx context.Context, tx *Tx, turn sqlcgen.InitiativeTurn, initiativeID uuid.UUID, state string, detail, comment *string, endRunID *uuid.UUID) error {
+func (s *Service) finishTurn(ctx context.Context, tx *Tx, turn sqlcgen.InitiativeTurn, initiativeID uuid.UUID, state string, detail, comment *string) error {
 	q := tx.Queries()
 	if detail != nil {
 		d := bound(*detail)
@@ -496,7 +499,6 @@ func (s *Service) finishTurn(ctx context.Context, tx *Tx, turn sqlcgen.Initiativ
 	} else if !db.IsNoRows(err) {
 		return fmt.Errorf("load session: %w", err)
 	}
-	_ = endRunID
 	tx.Publish(events.Event{Kind: events.KindInitiative, ID: initiativeID})
 	// A trigger that came in meanwhile waits as a pending turn: the next tick starts it.
 	tx.After(func(context.Context) { s.Wake() })
@@ -537,7 +539,7 @@ func (r *ReportsHandler) turnFinished(ctx context.Context, tx *Tx, run sqlcgen.G
 		return tx.endRun(ctx, p)
 	}
 	fail := func(detail string) error {
-		return s.finishTurn(ctx, tx, turn, initiativeID, initiative.TurnFailed, &detail, nil, &runID)
+		return s.finishTurn(ctx, tx, turn, initiativeID, initiative.TurnFailed, &detail, nil)
 	}
 
 	if fin.Stopped {
@@ -594,10 +596,10 @@ func (r *ReportsHandler) turnFinished(ctx context.Context, tx *Tx, run sqlcgen.G
 	// Save the round and the working state. A refusal comes before any write.
 	body := gen.SaveRound{Questions: result.Questions, Concept: result.Concept}
 	if err := initiative.CheckRound(body); err != nil {
-		return r.refuseTurn(ctx, tx, end, fail, err)
+		return r.refuseTurn(end, fail, err)
 	}
 	if err := initiative.SaveRound(ctx, q, row, nil, body); err != nil {
-		return r.refuseTurn(ctx, tx, end, fail, err)
+		return r.refuseTurn(end, fail, err)
 	}
 	if err := q.SetInitiativeWorkingState(ctx, sqlcgen.SetInitiativeWorkingStateParams{ID: initiativeID, WorkingState: result.WorkingState}); err != nil {
 		return fmt.Errorf("store working state: %w", err)
@@ -606,7 +608,7 @@ func (r *ReportsHandler) turnFinished(ctx context.Context, tx *Tx, run sqlcgen.G
 		return err
 	}
 	comment := result.Comment
-	if err := s.finishTurn(ctx, tx, turn, initiativeID, initiative.TurnSucceeded, nil, &comment, &runID); err != nil {
+	if err := s.finishTurn(ctx, tx, turn, initiativeID, initiative.TurnSucceeded, nil, &comment); err != nil {
 		return err
 	}
 	s.countTurnTokens(ctx, tx, runID)
@@ -616,7 +618,7 @@ func (r *ReportsHandler) turnFinished(ctx context.Context, tx *Tx, run sqlcgen.G
 // refuseTurn ends the turn of a result the initiative did not accept: the run
 // ends as failed with invalid_result and the turn as failed with the reason. An
 // error that is not a refusal of the contract is returned for a retry.
-func (r *ReportsHandler) refuseTurn(_ context.Context, _ *Tx, end func(string, *string, *failure) error, fail func(string) error, err error) error {
+func (r *ReportsHandler) refuseTurn(end func(string, *string, *failure) error, fail func(string) error, err error) error {
 	var pe *problem.Error
 	if !errors.As(err, &pe) {
 		return err
@@ -641,6 +643,20 @@ func (r *ReportsHandler) refuseTurn(_ context.Context, _ *Tx, end func(string, *
 // requeueTurn puts a turn back to pending after a failed run. The session stays
 // alive, so the repeat is attempt 2 of the same session.
 func (s *Service) requeueTurn(ctx context.Context, tx *Tx, turn sqlcgen.InitiativeTurn, initiativeID uuid.UUID, detail string, refund int32) error {
+	// A newer turn that is pending already is the repeat: it takes the attempts
+	// and the running turn goes, as the index allows one pending turn only.
+	merged, err := tx.Queries().MergeInitiativeTurnIntoPending(ctx, sqlcgen.MergeInitiativeTurnIntoPendingParams{ID: turn.ID, FailureDetail: &detail, Refund: refund})
+	if err != nil {
+		return fmt.Errorf("merge turn: %w", err)
+	}
+	if merged > 0 {
+		if err := tx.Queries().DeleteInitiativeTurn(ctx, turn.ID); err != nil {
+			return fmt.Errorf("delete merged turn: %w", err)
+		}
+		tx.Publish(events.Event{Kind: events.KindInitiative, ID: initiativeID})
+		tx.After(func(context.Context) { s.Wake() })
+		return nil
+	}
 	if err := tx.Queries().RequeueInitiativeTurn(ctx, sqlcgen.RequeueInitiativeTurnParams{ID: turn.ID, FailureDetail: &detail, Refund: refund}); err != nil {
 		return fmt.Errorf("requeue turn: %w", err)
 	}
@@ -679,7 +695,7 @@ func (s *Service) loseTurnRun(ctx context.Context, tx *Tx, run sqlcgen.GetRunFor
 	if !noRepeat && turn.Attempts < maxFailures {
 		return s.requeueTurn(ctx, tx, turn, initiativeID, detail, 0)
 	}
-	return s.finishTurn(ctx, tx, turn, initiativeID, initiative.TurnFailed, &detail, nil, &runID)
+	return s.finishTurn(ctx, tx, turn, initiativeID, initiative.TurnFailed, &detail, nil)
 }
 
 // countTurnTokens feeds the token counters of the metrics with the usage of

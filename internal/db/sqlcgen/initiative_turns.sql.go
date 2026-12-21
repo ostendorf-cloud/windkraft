@@ -23,6 +23,15 @@ func (q *Queries) CountRunsOfSession(ctx context.Context, sessionID uuid.UUID) (
 	return count, err
 }
 
+const deleteInitiativeTurn = `-- name: DeleteInitiativeTurn :exec
+DELETE FROM initiative_turns WHERE id = $1
+`
+
+func (q *Queries) DeleteInitiativeTurn(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteInitiativeTurn, id)
+	return err
+}
+
 const finishInitiativeTurn = `-- name: FinishInitiativeTurn :exec
 UPDATE initiative_turns
 SET state = $1, failure_detail = $2, comment = $3, updated_at = now()
@@ -684,6 +693,29 @@ func (q *Queries) ListQuestionsAndAnswersOfRound(ctx context.Context, roundID uu
 		return nil, err
 	}
 	return items, nil
+}
+
+const mergeInitiativeTurnIntoPending = `-- name: MergeInitiativeTurnIntoPending :execrows
+UPDATE initiative_turns p
+SET attempts = GREATEST(r.attempts - $1::int, 0), failure_detail = $2, updated_at = now()
+FROM initiative_turns r
+WHERE r.id = $3 AND r.state = 'running' AND p.initiative_id = r.initiative_id AND p.state = 'pending'
+`
+
+type MergeInitiativeTurnIntoPendingParams struct {
+	Refund        int32
+	FailureDetail *string
+	ID            uuid.UUID
+}
+
+// A running turn that must wait again, while a newer turn is pending, hands its
+// attempts to the pending turn, because one pending turn is the most there is.
+func (q *Queries) MergeInitiativeTurnIntoPending(ctx context.Context, arg MergeInitiativeTurnIntoPendingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, mergeInitiativeTurnIntoPending, arg.Refund, arg.FailureDetail, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const requeueInitiativeTurn = `-- name: RequeueInitiativeTurn :exec
