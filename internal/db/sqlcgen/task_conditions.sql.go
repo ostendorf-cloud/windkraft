@@ -409,9 +409,9 @@ func (q *Queries) ListConditionsToProbe(ctx context.Context, arg ListConditionsT
 }
 
 const listExpiredConditions = `-- name: ListExpiredConditions :many
-SELECT c.id, c.task_id, c.kind, c.target, c.last_detail, c.deadline_at, c.failed_at
+SELECT c.id, c.task_id, c.kind, c.target, c.last_detail, c.deadline_at
 FROM task_conditions c
-WHERE c.satisfied_at IS NULL AND c.deadline_at < $1::timestamptz
+WHERE c.satisfied_at IS NULL AND c.failed_at IS NULL AND c.deadline_at < $1::timestamptz
 ORDER BY c.id
 LIMIT $2::int
 `
@@ -428,7 +428,6 @@ type ListExpiredConditionsRow struct {
 	Target     *string
 	LastDetail *string
 	DeadlineAt time.Time
-	FailedAt   *time.Time
 }
 
 func (q *Queries) ListExpiredConditions(ctx context.Context, arg ListExpiredConditionsParams) ([]ListExpiredConditionsRow, error) {
@@ -447,7 +446,6 @@ func (q *Queries) ListExpiredConditions(ctx context.Context, arg ListExpiredCond
 			&i.Target,
 			&i.LastDetail,
 			&i.DeadlineAt,
-			&i.FailedAt,
 		); err != nil {
 			return nil, err
 		}

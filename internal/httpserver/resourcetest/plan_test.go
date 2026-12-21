@@ -387,6 +387,27 @@ func TestSchedulerFailsAConditionPastItsDeadline(t *testing.T) {
 	}
 }
 
+func TestSchedulerFailsAnExpiredConditionBehindManyFailedOnes(t *testing.T) {
+	t.Parallel()
+	e := newPlanEnv(t)
+	res := decode[gen.InitiativePlanResult](t, e.plan(e.initiative.Id,
+		planned("a-api", e.a.Id), planned("b-ui", e.b.Id, taskDone("a-api"))), http.StatusOK)
+	a, b := res.Tasks[0].Task, res.Tasks[1].Task
+	e.onReady(b.Id)
+	// More failed, expired conditions than one page, all with ids before the one of b.
+	e.exec(`INSERT INTO task_conditions (id, task_id, kind, target, deadline_at, failed_at)
+		SELECT ('00000000-0000-7000-8000-' || lpad(n::text, 12, '0'))::uuid, $1, 'pull_request_merged',
+		       'https://github.com/example/repo/pull/' || n, now() - interval '1 day', now() - interval '1 day'
+		FROM generate_series(1, 600) n`, a.Id)
+
+	e.clock.Advance(8 * 24 * time.Hour)
+	e.tick()
+	got := e.getTask(b.Id)
+	if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("condition_failed") {
+		t.Errorf("task = %s %v, want needs_attention condition_failed", got.State, got.AttentionReason)
+	}
+}
+
 func TestSchedulerRunsOneWritingStepPerRepository(t *testing.T) {
 	t.Parallel()
 	e := newPlanEnv(t)

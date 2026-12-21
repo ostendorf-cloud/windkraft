@@ -85,9 +85,9 @@ SET satisfied_at = CASE WHEN @ok::boolean THEN now() END,
 WHERE id = @id AND probe_runner_id = @runner_id AND satisfied_at IS NULL AND failed_at IS NULL;
 
 -- name: ListExpiredConditions :many
-SELECT c.id, c.task_id, c.kind, c.target, c.last_detail, c.deadline_at, c.failed_at
+SELECT c.id, c.task_id, c.kind, c.target, c.last_detail, c.deadline_at
 FROM task_conditions c
-WHERE c.satisfied_at IS NULL AND c.deadline_at < @now::timestamptz
+WHERE c.satisfied_at IS NULL AND c.failed_at IS NULL AND c.deadline_at < @now::timestamptz
 ORDER BY c.id
 LIMIT @page_size::int;
 

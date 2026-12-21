@@ -975,9 +975,6 @@ func (t *tick) conditions(ctx context.Context, q *sqlcgen.Queries) error {
 	}
 	var errs []error
 	for _, c := range expired {
-		if c.FailedAt != nil {
-			continue
-		}
 		detail := "The condition was not satisfied by its deadline."
 		if c.LastDetail != nil && *c.LastDetail != "" {
 			detail += " Last answer: " + *c.LastDetail
