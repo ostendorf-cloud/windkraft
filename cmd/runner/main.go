@@ -212,15 +212,16 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	}
 	pre := preflight{required: required, exec: checks.OSExec(os.TempDir())}
 	types, problems := runner.Probe(cmd.Context(), adapters, func(ctx context.Context) []string {
-		return append(host.Problems(ctx, pre.exec), pre.helloProblems(ctx, adapters)...)
+		return append(host.Problems(ctx, pre.exec), pre.preflightProblems(ctx, adapters)...)
 	})
 	for _, t := range types {
 		_, _ = fmt.Fprintf(a.stdout, "found agent type %s\n", t)
 	}
 	// Only a host that passed the other checks can have its repositories probed: gh must work.
-	var warnings []string
+	// A signed-out agent never refuses a run, so it is a warning here.
+	warnings := pre.signInProblems(cmd.Context(), adapters)
 	if len(problems) == 0 {
-		warnings = host.RepositoryWarnings(cmd.Context(), checks.OSExec(os.TempDir()), config.AllowedRepositories(a.flags, file, a.lookup))
+		warnings = append(warnings, host.RepositoryWarnings(cmd.Context(), checks.OSExec(os.TempDir()), config.AllowedRepositories(a.flags, file, a.lookup))...)
 	}
 	problems = append(problems, a.checkPlugins(cmd.Context(), binaries.Claude, slices.Contains(types, gen.Claude))...)
 	if len(problems) == 0 {
@@ -278,16 +279,29 @@ func (p preflight) repository(ctx context.Context, worktree string, runID uuid.U
 // the agents that report to be signed out. They show on the runner before any
 // run starts. Only a failing run check refuses a run.
 func (p preflight) helloProblems(ctx context.Context, adapters []agent.Adapter) []string {
-	// A program that is missing is a problem of its adapter already.
-	var found []agent.Adapter
+	return append(p.preflightProblems(ctx, adapters), p.signInProblems(ctx, adapters)...)
+}
+
+// found are the adapters whose program runs. A program that is missing is a
+// problem of its adapter already.
+func found(adapters []agent.Adapter) []host.Agent {
+	var ok []agent.Adapter
 	for _, ad := range adapters {
 		if ad.Probe() == nil {
-			found = append(found, ad)
+			ok = append(ok, ad)
 		}
 	}
-	agents := agentsOf(found)
-	problems := host.Preflight(ctx, p.exec, host.Input{Agents: agents, Required: p.required})
-	return append(problems, host.SignInProblems(ctx, p.exec, agents)...)
+	return agentsOf(ok)
+}
+
+// preflightProblems are the problems of the host preflight without a run.
+func (p preflight) preflightProblems(ctx context.Context, adapters []agent.Adapter) []string {
+	return host.Preflight(ctx, p.exec, host.Input{Agents: found(adapters), Required: p.required})
+}
+
+// signInProblems name the agents that report to be signed out.
+func (p preflight) signInProblems(ctx context.Context, adapters []agent.Adapter) []string {
+	return host.SignInProblems(ctx, p.exec, found(adapters))
 }
 
 // adaptersFor builds the adapters of the runner: always claude, and codex and

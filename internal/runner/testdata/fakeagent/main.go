@@ -26,6 +26,11 @@ import (
 )
 
 func main() {
+	// `--version` is the preflight of the runner: the program runs.
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("fakeagent 1.0.0")
+		return
+	}
 	// `claude plugin list --json` prints the list in FAKE_PLUGIN_LIST (default none).
 	if len(os.Args) > 2 && os.Args[1] == "plugin" && os.Args[2] == "list" {
 		list := os.Getenv("FAKE_PLUGIN_LIST")

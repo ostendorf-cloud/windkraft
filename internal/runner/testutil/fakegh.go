@@ -37,7 +37,7 @@ func FakeGH(t *testing.T, script any, identity bool) string {
 		if out, err := exec.CommandContext(t.Context(), "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput(); err != nil { //nolint:gosec // fixed arguments, a path of the test
 			t.Fatalf("make a signing key: %v\n%s", err, out)
 		}
-		content = "[user]\n\tname = Test Owner\n\temail = owner@example.com\n\tsigningkey = " + key + "\n[gpg]\n\tformat = ssh\n"
+		content = "[user]\n\tname = Test Owner\n\temail = owner@example.com\n\tsigningkey = " + filepath.ToSlash(key) + "\n[gpg]\n\tformat = ssh\n"
 	}
 	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
