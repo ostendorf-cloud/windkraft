@@ -499,6 +499,7 @@ test.describe('the editor', () => {
       agent_profile: 'claude-sonnet',
       prompt: 'Plan it.',
       read_other_repositories: false,
+      writes: false,
     })
     expect(body.steps[0]?.max_visits).toBeNull()
   })

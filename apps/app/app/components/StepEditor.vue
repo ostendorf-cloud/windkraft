@@ -213,6 +213,17 @@ const timeoutPath = computed(() => `${props.item.type}.timeout_seconds`)
             <UiFieldDescription>{{ t('workflow.agent.readOtherRepositoriesHint') }}</UiFieldDescription>
           </UiFieldContent>
         </UiField>
+        <UiField orientation="horizontal">
+          <UiSwitch
+            :id="`step-${uid}-writes`"
+            :model-value="item.agent.writes"
+            @update:model-value="patch({ agent: { ...item.agent, writes: $event === true } })"
+          />
+          <UiFieldContent>
+            <UiFieldLabel :for="`step-${uid}-writes`">{{ t('workflow.agent.writes') }}</UiFieldLabel>
+            <UiFieldDescription>{{ t('workflow.agent.writesHint') }}</UiFieldDescription>
+          </UiFieldContent>
+        </UiField>
       </template>
 
       <template v-if="item.type === 'human' && item.human">

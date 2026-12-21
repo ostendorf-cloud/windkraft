@@ -34,6 +34,8 @@ const families: Family[] = [
   { prefix: 'task.askLevel', values: contract.askLevels },
   { prefix: 'task.suggestionTarget', values: contract.suggestionTargets },
   { prefix: 'task.comment.kind', values: contract.commentKinds },
+  { prefix: 'task.condition.kind', values: contract.conditionKinds },
+  { prefix: 'task.condition.state', values: contract.conditionStates },
   { prefix: 'errors.code', values: contract.errorCodes, extra: ['unknown'] },
   { prefix: 'errors.field', values: contract.fieldErrorCodes, extra: ['unknown'] },
   { prefix: 'inbox.reason', values: contract.inboxReasons },

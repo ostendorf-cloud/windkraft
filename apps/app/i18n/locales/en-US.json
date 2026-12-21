@@ -140,7 +140,8 @@
       "check_timeout": "A check ran into its timeout.",
       "check_error": "A check could not run.",
       "agent_blocked": "The agent cannot go on. A person must act.",
-      "limit_reached": "The task reached a limit. Raise the limit, then retry."
+      "limit_reached": "The task reached a limit. Raise the limit, then retry.",
+      "condition_failed": "A start condition failed or ran out of time. Remove it or fix the cause, then retry."
     },
     "comment": {
       "title": "Comments",
@@ -266,7 +267,8 @@
       "work_ignored": "The result named new tasks or suggestions. A triage step cannot create work, so they were ignored.",
       "task_created": "The result created a new task.",
       "suggestion_task": "A suggestion became a task.",
-      "suggestion_note": "A suggestion stays as a note."
+      "suggestion_note": "A suggestion stays as a note.",
+      "follow_up_proposed": "The agent proposes follow-up work. The planner of the initiative decides about it."
     },
     "usage": {
       "title": "Usage",
@@ -285,6 +287,37 @@
         "runs": "Runs: {used} of {allowed}",
         "cost": "Cost: {used} of {allowed}",
         "time": "Run time: {used} of {allowed}"
+      }
+    },
+    "conditions": {
+      "title": "Start conditions",
+      "hint": "The task starts when every condition holds. A condition that held stays satisfied.",
+      "expect": "Expected: {value}",
+      "jsonField": "Value at: {path}",
+      "deadline": "Waits until {date}",
+      "lastDetail": "Last answer: {detail}",
+      "waits": "waits for {count} condition | waits for {count} conditions",
+      "remove": "Remove the condition",
+      "removed": "The condition is removed.",
+      "confirm": {
+        "title": "Remove the condition?",
+        "text": "Task {number} no longer waits for it and can start as soon as the other conditions hold. This cannot be undone.",
+        "action": "Remove",
+        "keep": "Keep the condition"
+      }
+    },
+    "condition": {
+      "kind": {
+        "task_done": "Another task is done",
+        "pull_request_merged": "A pull request is merged",
+        "release_published": "A release exists",
+        "image_published": "An image is published",
+        "http_version": "A web address shows the version"
+      },
+      "state": {
+        "open": "Open",
+        "satisfied": "Satisfied",
+        "failed": "Failed"
       }
     }
   },
@@ -752,7 +785,9 @@
       "promptHint": "Tell the agent what to do in this step. It also gets the task, its comments and the way to report its result.",
       "timeout": "Timeout in seconds",
       "readOtherRepositories": "Read other repositories",
-      "readOtherRepositoriesHint": "The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them. Use it for steps that must know about the other repositories."
+      "readOtherRepositoriesHint": "The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them. Use it for steps that must know about the other repositories.",
+      "writes": "Writes to the repository",
+      "writesHint": "The step changes the repository. Only one writing run per repository runs at a time, so two tasks of one repository do not write at once. Mark the steps that write: implement, review and open a pull request."
     },
     "human": {
       "kind": "Kind",

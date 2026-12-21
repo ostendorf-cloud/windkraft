@@ -22,6 +22,11 @@ const suggestion = computed(() =>
     ? t('task.suggestion', { target: enumLabel('task.suggestionTarget', props.task.suggestion_target) })
     : null,
 )
+const waiting = computed(() =>
+  props.task.open_conditions > 0
+    ? t('task.conditions.waits', { count: props.task.open_conditions }, props.task.open_conditions)
+    : null,
+)
 const priority = computed(() => enumLabel('task.priority', props.task.priority))
 </script>
 
@@ -36,8 +41,8 @@ const priority = computed(() => enumLabel('task.priority', props.task.priority))
           <span class="tabular-nums text-muted-foreground">#{{ task.number }}</span>
           <span class="truncate">{{ task.title }}</span>
         </UiItemTitle>
-        <UiItemDescription v-if="projectName || note">
-          {{ [projectName, note].filter(Boolean).join(' · ') }}
+        <UiItemDescription v-if="projectName || note || waiting">
+          {{ [projectName, note, waiting].filter(Boolean).join(' · ') }}
         </UiItemDescription>
       </UiItemContent>
       <UiItemActions>

@@ -43,7 +43,7 @@ export interface EditorStep {
   key: string
   name: string
   type: StepType
-  agent?: { agent_profile: string; prompt: string; read_other_repositories: boolean }
+  agent?: { agent_profile: string; prompt: string; read_other_repositories: boolean; writes: boolean }
   human?: { kind: HumanKind; instruction: string; skip_without_questions: boolean }
   check?: { action: CheckAction }
   outcomes: EditorOutcome[]
@@ -91,6 +91,7 @@ export function fromWorkflow(workflow: Schemas['Workflow']): EditorState {
           agent_profile: step.agent.agent_profile,
           prompt: step.agent.prompt,
           read_other_repositories: step.agent.read_other_repositories ?? false,
+          writes: step.agent.writes ?? false,
         }
       }
       if (step.human) {
@@ -156,7 +157,8 @@ export function newStep(type: StepType, steps: readonly EditorStep[], profile = 
     skipForUserTasks: false,
     numbers: { timeout: type === 'agent' ? '3600' : type === 'check' ? '7200' : '', maxVisits: '' },
   }
-  if (type === 'agent') item.agent = { agent_profile: profile, prompt: '', read_other_repositories: false }
+  if (type === 'agent')
+    item.agent = { agent_profile: profile, prompt: '', read_other_repositories: false, writes: false }
   if (type === 'human') item.human = { kind: 'approval', instruction: '', skip_without_questions: false }
   if (type === 'check') item.check = { action: 'wait_for_ci' }
   item.outcomes = defaultOutcomes(item)
@@ -281,6 +283,7 @@ export function toWrite(state: EditorState): Schemas['WorkflowWrite'] {
           agent_profile: item.agent.agent_profile,
           prompt: item.agent.prompt,
           read_other_repositories: item.agent.read_other_repositories,
+          writes: item.agent.writes,
           ...(timeout !== undefined ? { timeout_seconds: timeout } : {}),
         } as Schemas['AgentStep']
       }

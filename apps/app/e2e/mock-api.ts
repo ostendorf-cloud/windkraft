@@ -56,6 +56,7 @@ const workflow = {
         prompt: 'Plan it.',
         timeout_seconds: 3600,
         read_other_repositories: false,
+        writes: false,
       },
       outcomes: [{ key: 'done', to: 'next' }],
     },
@@ -80,6 +81,7 @@ const workflow = {
         prompt: 'Build it.',
         timeout_seconds: 3600,
         read_other_repositories: false,
+        writes: true,
       },
       outcomes: [{ key: 'done', to: 'next' }],
     },
@@ -137,6 +139,9 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     runner_id: null,
     created_by: 'user',
     initiative_id: null,
+    aim_key: null,
+    conditions: [],
+    open_conditions: 0,
     actions: ['defer', 'cancel'],
     updated_at: '2026-12-17T09:00:00Z',
     created_at: '2026-12-16T09:00:00Z',
@@ -268,7 +273,15 @@ const admin = createAdmin({
 const streams = new Set<ServerResponse>()
 
 const summary = (t: Schemas['Task']): Schemas['TaskSummary'] => {
-  const { description: _d, actions: _a, pending_request: _p, created_at: _c, ...short } = t
+  const {
+    description: _d,
+    actions: _a,
+    pending_request: _p,
+    created_at: _c,
+    conditions: _k,
+    aim_key: _m,
+    ...short
+  } = t
   return short
 }
 const page = <T>(items: T[], extra: Record<string, unknown> = {}) => ({ items, next_cursor: null, ...extra })

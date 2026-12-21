@@ -167,6 +167,7 @@ export function createAdmin(seed: Seed) {
           'prompt',
           'timeout_seconds',
           'read_other_repositories',
+          'writes',
         ])
         if (!profiles.some((p) => p.name === agent.agent_profile))
           bad(`${at}.agent.agent_profile`, 'unknown_agent_profile')
@@ -218,6 +219,7 @@ export function createAdmin(seed: Seed) {
               ...step.agent,
               timeout_seconds: step.agent.timeout_seconds ?? 3600,
               read_other_repositories: step.agent.read_other_repositories ?? false,
+              writes: step.agent.writes ?? false,
             },
           }
         : {}),

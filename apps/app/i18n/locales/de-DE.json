@@ -140,7 +140,8 @@
       "check_timeout": "Eine Prüfung hat ihr Zeitlimit erreicht.",
       "check_error": "Eine Prüfung konnte nicht ausgeführt werden.",
       "agent_blocked": "Der Agent kommt nicht weiter. Eine Person muss handeln.",
-      "limit_reached": "Die Aufgabe hat ein Limit erreicht. Erhöhe das Limit und starte dann neu."
+      "limit_reached": "Die Aufgabe hat ein Limit erreicht. Erhöhe das Limit und starte dann neu.",
+      "condition_failed": "Eine Startbedingung ist fehlgeschlagen oder abgelaufen. Entferne sie oder behebe die Ursache und versuche es dann erneut."
     },
     "comment": {
       "title": "Kommentare",
@@ -266,7 +267,8 @@
       "work_ignored": "Das Ergebnis nannte neue Aufgaben oder Vorschläge. Ein Triage-Schritt kann keine Arbeit anlegen, deshalb wurden sie ignoriert.",
       "task_created": "Das Ergebnis hat eine neue Aufgabe angelegt.",
       "suggestion_task": "Ein Vorschlag wurde zu einer Aufgabe.",
-      "suggestion_note": "Ein Vorschlag bleibt als Notiz."
+      "suggestion_note": "Ein Vorschlag bleibt als Notiz.",
+      "follow_up_proposed": "Der Agent schlägt Folgearbeit vor. Darüber entscheidet die Planung der Initiative."
     },
     "usage": {
       "title": "Verbrauch",
@@ -285,6 +287,37 @@
         "runs": "Läufe: {used} von {allowed}",
         "cost": "Kosten: {used} von {allowed}",
         "time": "Laufzeit: {used} von {allowed}"
+      }
+    },
+    "conditions": {
+      "title": "Startbedingungen",
+      "hint": "Der Task startet, wenn alle Bedingungen gelten. Eine Bedingung, die einmal galt, bleibt erfüllt.",
+      "expect": "Erwartet: {value}",
+      "jsonField": "Wert unter: {path}",
+      "deadline": "Wartet bis {date}",
+      "lastDetail": "Letzte Antwort: {detail}",
+      "waits": "wartet auf {count} Bedingung | wartet auf {count} Bedingungen",
+      "remove": "Bedingung entfernen",
+      "removed": "Die Bedingung ist entfernt.",
+      "confirm": {
+        "title": "Bedingung entfernen?",
+        "text": "Task {number} wartet nicht mehr darauf und kann starten, sobald die anderen Bedingungen gelten. Das lässt sich nicht rückgängig machen.",
+        "action": "Entfernen",
+        "keep": "Bedingung behalten"
+      }
+    },
+    "condition": {
+      "kind": {
+        "task_done": "Ein anderer Task ist erledigt",
+        "pull_request_merged": "Ein Pull Request ist gemergt",
+        "release_published": "Ein Release existiert",
+        "image_published": "Ein Image ist veröffentlicht",
+        "http_version": "Eine Webadresse zeigt die Version"
+      },
+      "state": {
+        "open": "Offen",
+        "satisfied": "Erfüllt",
+        "failed": "Fehlgeschlagen"
       }
     }
   },
@@ -752,7 +785,9 @@
       "promptHint": "Sage dem Agenten, was er in diesem Schritt tun soll. Er bekommt außerdem die Aufgabe, ihre Kommentare und den Weg, sein Ergebnis zu melden.",
       "timeout": "Zeitlimit in Sekunden",
       "readOtherRepositories": "Andere Repos lesen",
-      "readOtherRepositoriesHint": "Der Agent bekommt schreibgeschützte Kopien der Repos aller anderen Projekte, die nicht archiviert sind, soweit der Runner sie erlaubt. Nutze es für Schritte, die die anderen Repos kennen müssen."
+      "readOtherRepositoriesHint": "Der Agent bekommt schreibgeschützte Kopien der Repos aller anderen Projekte, die nicht archiviert sind, soweit der Runner sie erlaubt. Nutze es für Schritte, die die anderen Repos kennen müssen.",
+      "writes": "Schreibt ins Repo",
+      "writesHint": "Der Schritt ändert das Repo. Pro Repo läuft nur ein schreibender Lauf zur Zeit, damit zwei Tasks eines Repos nicht gleichzeitig schreiben. Markiere die Schritte, die schreiben: umsetzen, prüfen und Pull Request öffnen."
     },
     "human": {
       "kind": "Art",

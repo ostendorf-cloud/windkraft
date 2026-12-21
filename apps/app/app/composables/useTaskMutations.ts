@@ -83,6 +83,16 @@ export function useTaskMutations() {
     })
   }
 
+  // The task starts without waiting for the condition. The answer has no body.
+  const removeCondition = useMutation({
+    mutation: async (input: { id: string; conditionId: string }) => {
+      await $api.DELETE('/tasks/{task_id}/conditions/{condition_id}', {
+        params: { path: { task_id: input.id, condition_id: input.conditionId } },
+      })
+    },
+    onSettled: refresh,
+  })
+
   // A finished task leaves the section "Done" of the inbox. The answer has no body.
   const acknowledge = useMutation({
     mutation: async (id: string) => {
@@ -158,5 +168,6 @@ export function useTaskMutations() {
     rebind,
     respond,
     comment,
+    removeCondition,
   }
 }

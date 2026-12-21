@@ -114,6 +114,7 @@ export const attentionReasons = listOf<Schemas['AttentionReason']>({
   check_error: true,
   agent_blocked: true,
   limit_reached: true,
+  condition_failed: true,
 })
 
 export const commentKinds = listOf<Schemas['CommentKind']>({
@@ -175,6 +176,20 @@ export const stepTypes = listOf<Schemas['StepType']>({
   human: true,
   check: true,
   queue: true,
+})
+
+export const conditionKinds = listOf<Schemas['ConditionKind']>({
+  task_done: true,
+  pull_request_merged: true,
+  release_published: true,
+  image_published: true,
+  http_version: true,
+})
+
+export const conditionStates = listOf<Schemas['ConditionState']>({
+  open: true,
+  satisfied: true,
+  failed: true,
 })
 
 /** The names of the events of `watchEvents`. The contract describes them in text only. */

@@ -241,6 +241,7 @@ describe('numbers', () => {
       agent_profile: 'claude-sonnet',
       prompt: 'Plan it.',
       read_other_repositories: false,
+      writes: false,
     })
   })
 
@@ -295,9 +296,21 @@ describe('dirty flag', () => {
     expect(isDirty(toWrite(emptyState()), emptyState())).toBe(false)
   })
 
+  it('keeps the flag that a step writes to the repository', () => {
+    const source = workflow()
+    source.steps[2]!.agent!.writes = true
+    const state = fromWorkflow(source)
+    expect(state.steps[0]?.agent?.writes).toBe(false)
+    expect(state.steps[2]?.agent?.writes).toBe(true)
+    const body = toWrite(state)
+    expect(body.steps[0]?.agent?.writes).toBe(false)
+    expect(body.steps[2]?.agent?.writes).toBe(true)
+    expect(newStep('agent', state.steps, 'claude-sonnet').agent?.writes).toBe(false)
+  })
+
   it('sends only the object of the type of a step', () => {
     const state = fromWorkflow(workflow())
-    state.steps[1]!.agent = { agent_profile: 'x', prompt: '', read_other_repositories: false }
+    state.steps[1]!.agent = { agent_profile: 'x', prompt: '', read_other_repositories: false, writes: false }
     expect(toWrite(state).steps[1]?.agent).toBeUndefined()
   })
 })

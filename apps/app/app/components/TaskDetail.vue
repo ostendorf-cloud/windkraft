@@ -245,6 +245,8 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
 
       <TaskActions :task="task" :workflow="workflow.data.value" />
 
+      <TaskConditions :task="task" />
+
       <section class="flex flex-col gap-2" :aria-label="t('task.field.description')">
         <MarkdownText v-if="task.description" :source="task.description" />
         <p v-else class="text-sm text-muted-foreground">{{ t('task.detail.noDescription') }}</p>
