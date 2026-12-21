@@ -176,6 +176,7 @@ func validTurnStart() wire.Start {
 	return wire.Start{
 		Type: wire.TypeStart, RunID: uuid.New(), SessionID: uuid.New(), InitiativeID: uuid.New(),
 		StepKey: "converse", AgentType: "claude", Model: "sonnet", Brief: "talk", TimeoutSecs: 600, Cols: 200, Rows: 50,
+		Skills: wire.Skills{RepositoryURL: "https://github.com/example/skills", Ref: "v1.0.0", Names: []string{}},
 	}
 }
 
@@ -459,8 +460,12 @@ func TestStartOfAnInitiativeCarriesNoTaskFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{`"task_id"`, `"task_number"`, `"repository_url"`, `"default_branch"`} {
-		if strings.Contains(string(turn), field) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(turn, &top); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"task_id", "task_number", "repository_url", "default_branch"} {
+		if _, ok := top[field]; ok {
 			t.Errorf("a turn carries %s: %s", field, turn)
 		}
 	}
