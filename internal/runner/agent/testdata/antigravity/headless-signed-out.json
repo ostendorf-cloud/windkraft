@@ -1,0 +1,20 @@
+{
+  "agent": "antigravity",
+  "case": "headless-signed-out",
+  "version": "1.6.1",
+  "command": [
+    "agy",
+    "--output-format",
+    "stream-json",
+    "--no-server",
+    "--dangerously-skip-permissions",
+    "--settings",
+    "{\"useG1Credits\":false}",
+    "-p=Reply with the word ready and stop."
+  ],
+  "home": "empty",
+  "exit_code": 1,
+  "bytes": 292,
+  "stderr_bytes": 284,
+  "recorded_at": "2026-12-21T22:29:23Z"
+}

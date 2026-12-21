@@ -34,6 +34,8 @@ Usage:
     python scripts/record_agent_fixtures.py --agent claude --case quota-end --signed-in
     python scripts/record_agent_fixtures.py --agent codex --case headless-signed-out
     python scripts/record_agent_fixtures.py --agent codex --case headless-run --signed-in
+    python scripts/record_agent_fixtures.py --agent antigravity --case headless-signed-out
+    python scripts/record_agent_fixtures.py --agent antigravity --case headless-run --signed-in
 """
 
 from __future__ import annotations
@@ -95,6 +97,11 @@ class Agent:
     headless_args: tuple[str, ...] = ()
     # The start that resumes a session, with a placeholder for its ID.
     headless_resume_args: tuple[str, ...] = ()
+    # How the prompt follows the arguments: `--` and the prompt as the next arguments, or one
+    # argument built from this prefix (agy takes its prompt from `-p`, so `-p=` and the prompt).
+    headless_prompt: str = "--"
+    # Programs that read a directory of their own in HOME: it exists in an empty HOME.
+    home_dirs: tuple[str, ...] = ()
 
 
 AGENTS = {
@@ -105,6 +112,7 @@ AGENTS = {
         ("--version",),
         ("--help",),
         ("--no-daemon", "--dangerously-bypass-approvals-and-sandbox", "--", PROMPT),
+        home_dirs=(".codex",),
         headless_args=(
             "exec",
             "--json",
@@ -126,6 +134,25 @@ AGENTS = {
         ("--version",),
         ("--help",),
         ("--dangerously-skip-permissions", "--no-server", "-i", PROMPT),
+        headless_args=(
+            "--output-format",
+            "stream-json",
+            "--no-server",
+            "--dangerously-skip-permissions",
+            "--settings",
+            '{"useG1Credits":false}',
+        ),
+        headless_resume_args=(
+            "--output-format",
+            "stream-json",
+            "--no-server",
+            "--dangerously-skip-permissions",
+            "--settings",
+            '{"useG1Credits":false}',
+            "--conversation",
+            "{session}",
+        ),
+        headless_prompt="-p=",
     ),
 }
 
@@ -242,15 +269,34 @@ def run_headless(
 
 
 def thread_id(stdout: bytes) -> str:
-    """Returns the session ID of the first `thread.started` event of a stream, or the empty text."""
+    """Returns the session ID of a stream, or the empty text.
+
+    Codex prints it in the first `thread.started` event, agy in `result.conversation_id`.
+    """
     for line in stdout.splitlines():
         try:
             event = json.loads(line)
         except ValueError:
             continue
-        if isinstance(event, dict) and event.get("type") == "thread.started":
+        if not isinstance(event, dict):
+            continue
+        if event.get("type") == "thread.started":
             return str(event.get("thread_id", ""))
+        result = event.get("result")
+        if (
+            event.get("event") == "result"
+            and isinstance(result, dict)
+            and result.get("conversation_id")
+        ):
+            return str(result["conversation_id"])
     return ""
+
+
+def prompt_args(agent: Agent) -> list[str]:
+    """Returns the arguments that hand the prompt to a headless start."""
+    if agent.headless_prompt == "--":
+        return ["--", PROMPT]
+    return [agent.headless_prompt + PROMPT]
 
 
 def program_version(agent: Agent) -> str:
@@ -272,7 +318,7 @@ def command_for(agent: Agent, case: str) -> list[str]:
     if case in HEADLESS:
         if not agent.headless_args:
             raise SystemExit(f"{agent.name} has no headless start yet")
-        return [agent.binary, *agent.headless_args, "--", PROMPT]
+        return [agent.binary, *agent.headless_args, *prompt_args(agent)]
     return [agent.binary, *agent.session_args]
 
 
@@ -294,16 +340,21 @@ def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: 
         if not guided:
             # A fresh HOME is empty: nothing of a sign-in is read, nothing of it is written.
             home = str(Path(tmp, "home"))
-            Path(home, ".codex").mkdir(parents=True)
-            env.update(HOME=home, CODEX_HOME=str(Path(home, ".codex")))
+            Path(home).mkdir(parents=True)
+            for name in agent.home_dirs:
+                Path(home, name).mkdir()
+            env.update(HOME=home)
+            if agent.name == "codex":
+                env.update(CODEX_HOME=str(Path(home, ".codex")))
             env.pop("XDG_CONFIG_HOME", None)
             for name in list(env):
                 if name.endswith(("_API_KEY", "_TOKEN")):
                     del env[name]
         raw_err = b""
         if headless:
+            # agy waits 60 seconds for a sign-in before it prints its error result.
             raw, raw_err, code = run_headless(
-                argv, env, str(work), seconds=180.0 if guided else 60.0
+                argv, env, str(work), seconds=180.0 if guided else 120.0
             )
             if case == "headless-resume":
                 session = thread_id(raw)
@@ -312,8 +363,7 @@ def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: 
                 argv = [
                     agent.binary,
                     *(a.replace("{session}", session) for a in agent.headless_resume_args),
-                    "--",
-                    PROMPT,
+                    *prompt_args(agent),
                 ]
                 raw, raw_err, code = run_headless(argv, env, str(work), seconds=180.0)
         else:
