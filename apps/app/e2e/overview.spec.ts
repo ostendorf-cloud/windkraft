@@ -12,7 +12,7 @@ test('the root shows the overview and does not redirect', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible()
   await expect(page).not.toHaveURL(/inbox/)
   await expect(page.getByRole('heading', { name: 'Needs you (4)', level: 2 })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Hosts', level: 2 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Runners', level: 2 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Usage per account', level: 2 })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute(
     'aria-current',
@@ -74,7 +74,7 @@ test('on a phone needs you comes first and the page does not scroll sideways', a
   await page.goto('/en-US')
   const needs = await page.getByRole('heading', { name: /Needs you/, level: 2 }).boundingBox()
   const stats = await page.getByRole('heading', { name: 'Agents and usage', level: 2 }).boundingBox()
-  const hosts = await page.getByRole('heading', { name: 'Hosts', level: 2 }).boundingBox()
+  const hosts = await page.getByRole('heading', { name: 'Runners', level: 2 }).boundingBox()
   expect(needs!.y).toBeLessThan(stats!.y)
   expect(stats!.y).toBeLessThan(hosts!.y)
   const overflow = await page.evaluate(

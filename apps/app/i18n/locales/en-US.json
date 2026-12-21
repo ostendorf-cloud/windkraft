@@ -1289,7 +1289,7 @@
       }
     },
     "hosts": {
-      "title": "Hosts",
+      "title": "Runners",
       "empty": {
         "title": "No runners found",
         "text": "A runner is a computer that runs the agents for your tasks. Register one under Runners.",
@@ -1308,7 +1308,7 @@
       "title": "Usage per account",
       "chartLabel": "{name}: tokens over time, latest bucket {latest}",
       "noPoints": "No run ended in this range.",
-      "hint": "Tokens per bucket. The percent of a budget is the estimated cost against it. How much of the weekly and the five-hour window is left is not shown yet."
+      "hint": "Tokens per bucket. The percent of a budget is the estimated cost against it. How much of the quota of an account is left is not shown here yet: see Settings, Provider accounts."
     },
     "section": {
       "failed": "This part could not be loaded."

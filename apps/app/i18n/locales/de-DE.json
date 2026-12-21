@@ -1289,7 +1289,7 @@
       }
     },
     "hosts": {
-      "title": "Hosts",
+      "title": "Runner",
       "empty": {
         "title": "Keine Runner gefunden",
         "text": "Ein Runner ist ein Rechner, auf dem die Agenten für deine Aufgaben laufen. Lege unter Runner einen an.",
@@ -1308,7 +1308,7 @@
       "title": "Verbrauch je Konto",
       "chartLabel": "{name}: Tokens über die Zeit, letzter Block {latest}",
       "noPoints": "In diesem Zeitraum ist kein Lauf beendet worden.",
-      "hint": "Tokens je Block. Der Prozentwert eines Budgets setzt die geschätzten Kosten ins Verhältnis zum Budget. Wie viel vom Wochen- und vom Fünf-Stunden-Fenster übrig ist, wird noch nicht gezeigt."
+      "hint": "Tokens je Block. Der Prozentwert eines Budgets setzt die geschätzten Kosten ins Verhältnis zum Budget. Wie viel vom Kontingent eines Kontos übrig ist, zeigt die Übersicht noch nicht: siehe Einstellungen, Provider-Konten."
     },
     "section": {
       "failed": "Dieser Teil konnte nicht geladen werden."
