@@ -67,12 +67,13 @@ func (c Claude) Command(spec Spec) (Command, error) {
 	if _, err := uuid.Parse(spec.SessionID); err != nil {
 		return Command{}, errors.New("agent session ID is not a UUID")
 	}
-	args := []string{"--model", spec.Model}
-	// --add-dir takes values up to the next option, so an option follows it.
-	for _, dir := range spec.AddDirs {
-		args = append(args, "--add-dir", dir)
-	}
-	args = append(args, "--permission-mode", "bypassPermissions")
+	// The directories of spec.AddDirs are not passed with --add-dir. In the mode
+	// bypassPermissions Claude Code reads a file outside its working directory
+	// without it (observed with 2.1.345 on 2026-12-21), and every --add-dir
+	// directory brings a dialog at each start of a session, with "No, exit"
+	// selected and a wording that changes with the directory. That dialog stopped
+	// every run of two releases. The start watch still knows it, as a second net.
+	args := []string{"--model", spec.Model, "--permission-mode", "bypassPermissions"}
 	if spec.Resume {
 		args = append(args, "--resume", spec.SessionID)
 	} else {
