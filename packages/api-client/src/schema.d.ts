@@ -3569,6 +3569,56 @@ export interface components {
         HostOperationKind: "check" | "setup" | "update" | "remove";
         HostOperationStart: {
             kind: components["schemas"]["HostOperationKind"];
+            /** @description The form of a setup. Required when `kind` is `setup`, refused otherwise. */
+            setup?: components["schemas"]["HostSetup"];
+        };
+        /** @description The agent programs the setup installs. Claude Code is always installed. */
+        HostSetupAgents: {
+            /** @default false */
+            codex: boolean;
+            /** @default false */
+            antigravity: boolean;
+        };
+        HostSetupPlugin: {
+            /** @example ostendorf-cloud/skills */
+            marketplace: string;
+            /**
+             * @description A tag or a full commit. A branch is refused.
+             * @example v1.2.0
+             */
+            ref: string;
+            /** @example skills@ostendorf-cloud-skills */
+            plugin: string;
+        };
+        /**
+         * @description What the setup of a host needs. The logins (`writeOnly`) go to the host
+         *     once, on the standard input of a command. The server keeps none of them.
+         */
+        HostSetup: {
+            runner_name: string;
+            allowed_repositories: string[];
+            agents: components["schemas"]["HostSetupAgents"];
+            /** @default 1 */
+            claude_slots: number;
+            git_name?: string;
+            git_email?: string;
+            /** @description OpenSSH private key for git SSH signing. */
+            signing_key?: string;
+            gh_token?: string;
+            /** @description Lines `KEY=value` for the environment of the runner service. */
+            claude_env?: string;
+            /** @description Lines `KEY=value` for mise, for example `GITHUB_TOKEN`. */
+            mise_env?: string;
+            /** @description JSON for ~/.claude/settings.json. */
+            claude_settings?: string;
+            /** @description JSON for ~/.claude.json. */
+            claude_json?: string;
+            plugins?: components["schemas"]["HostSetupPlugin"][];
+        };
+        HostSignIn: {
+            agent_type: components["schemas"]["AgentType"];
+            /** @description The command to run on the host as the user windkraft. */
+            command: string;
         };
         /** @enum {string} */
         HostOperationState: "running" | "succeeded" | "failed";
@@ -3602,6 +3652,8 @@ export interface components {
             started_at: string;
             /** Format: date-time */
             ended_at?: string | null;
+            /** @description After a successful setup, the command of each chosen agent to sign in on the host. */
+            sign_in?: components["schemas"]["HostSignIn"][];
         };
         Event: {
             /**
