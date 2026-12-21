@@ -29,3 +29,14 @@ export function describeFailure(error: unknown): Failure {
   }
   return { code: 'network', messageKey: 'errors.network', fields: {} }
 }
+
+/**
+ * The text of a failed request. A refused `invalid_state` carries the reason of the server, for
+ * example a delivery target that is not ready. It follows the message.
+ */
+export function failureText(error: unknown, t: (key: string) => string): string {
+  const failure = describeFailure(error)
+  const message = t(failure.messageKey)
+  const detail = error instanceof ApiError ? error.problem?.detail : undefined
+  return failure.code === 'invalid_state' && detail ? `${message} ${detail}` : message
+}

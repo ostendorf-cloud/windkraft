@@ -1,6 +1,16 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ChartColumn, Columns3, Folder, Inbox, ListChecks, Server, Terminal, Workflow } from '@lucide/vue'
+import {
+  ChartColumn,
+  Columns3,
+  Folder,
+  Inbox,
+  Lightbulb,
+  ListChecks,
+  Server,
+  Terminal,
+  Workflow,
+} from '@lucide/vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -8,6 +18,7 @@ const localePath = useLocalePath()
 const inboxCount = useInboxCountQuery()
 
 const items = [
+  { to: '/initiatives', icon: Lightbulb, labelKey: 'nav.initiatives' },
   { to: '/inbox', icon: Inbox, labelKey: 'nav.inbox' },
   { to: '/tasks', icon: ListChecks, labelKey: 'nav.tasks' },
   { to: '/board', icon: Columns3, labelKey: 'nav.board' },

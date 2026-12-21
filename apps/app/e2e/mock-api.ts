@@ -8,6 +8,7 @@ import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
 import { createAdmin } from './mock-admin.ts'
+import { buildingInitiative, createInitiatives } from './mock-initiatives.ts'
 import { createSessions, ids as sessionIds } from './mock-sessions.ts'
 
 type Schemas = components['schemas']
@@ -237,6 +238,12 @@ function fresh(): State {
       system(10, 'The agent profile "claude-opus" does not exist.', 'needs_attention.step_missing'),
     ],
   }
+  // Four tasks belong to the initiative that is being built: one runs, two wait (one on a
+  // person), one is done.
+  for (const n of [1, 2, 4, 6]) {
+    const own = tasks.find((t) => t.number === n)
+    if (own) own.initiative_id = buildingInitiative
+  }
   return { tasks, comments, seen: new Set<string>(), nextNumber: 7, nextId: 5000 }
 }
 
@@ -246,6 +253,8 @@ let state = fresh()
 let otherUser = false
 
 const sessions = createSessions({ cookieName })
+
+const initiatives = createInitiatives()
 
 const admin = createAdmin({
   project,
@@ -406,6 +415,8 @@ function route(
     for (const t of state.tasks) if (t.state === 'done') state.seen.add(t.id)
     return { status: 204 }
   }
+  const initiativeAnswer = initiatives.route(method, path, input, url.searchParams)
+  if (initiativeAnswer) return initiativeAnswer
   const adminAnswer = admin.route(method, path, url, input, raw)
   if (adminAnswer) return adminAnswer
   const sessionAnswer = sessions.route(method, path, url, input)
@@ -465,7 +476,11 @@ function route(
 
   if (path === '/v1/tasks' && method === 'GET') {
     const wanted = url.searchParams.get('state')?.split(',')
-    const items = state.tasks.filter((t) => !wanted || wanted.includes(t.state)).map(summary)
+    const initiative = url.searchParams.get('initiative_id')
+    const items = state.tasks
+      .filter((t) => !wanted || wanted.includes(t.state))
+      .filter((t) => !initiative || t.initiative_id === initiative)
+      .map(summary)
     return { status: 200, body: page(items) }
   }
   if (path === '/v1/tasks' && method === 'POST') {
@@ -561,6 +576,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (url.pathname === '/__mock/reset' && method === 'POST') {
     state = fresh()
     admin.reset()
+    initiatives.reset()
     otherUser = false
     sessions.reset()
     response.writeHead(204).end()
@@ -605,6 +621,18 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (bump && method === 'POST') {
     admin.bump(bump[1] ?? '')
     response.writeHead(204).end()
+    return
+  }
+  const newVersion = /^\/__mock\/initiative-version\/([^/]+)$/.exec(url.pathname)
+  if (newVersion && method === 'POST') {
+    initiatives.newVersion(newVersion[1] ?? '')
+    response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/initiative-requests') {
+    response
+      .writeHead(200, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify(initiatives.requests()))
     return
   }
   const rotate = /^\/__mock\/new-request\/([^/]+)$/.exec(url.pathname)
