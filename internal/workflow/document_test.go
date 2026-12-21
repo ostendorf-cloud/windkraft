@@ -135,3 +135,34 @@ func TestLoadRefusesAnUnknownShape(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadKeepsTheProvidersOfAStep(t *testing.T) {
+	t.Parallel()
+
+	step := map[string]any{
+		"key": "review", "name": "Review", "type": "agent",
+		"agent": map[string]any{
+			"agent_profile": "claude-opus", "agent_profiles": []string{"claude-opus", "codex"}, "independent": true,
+			"prompt": "Review it my way.",
+		},
+		"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
+	}
+	raw, err := json.Marshal(map[string]any{"shape": 1, "steps": []any{step}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, err := workflow.Load(raw)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	a := steps[0].Agent
+	if a.AgentProfiles == nil || !cmp.Equal(*a.AgentProfiles, []string{"claude-opus", "codex"}) {
+		t.Errorf("agent profiles = %v", a.AgentProfiles)
+	}
+	if a.Independent == nil || !*a.Independent {
+		t.Errorf("independent = %v", a.Independent)
+	}
+	if a.Instruction == nil || *a.Instruction != "Review it my way." {
+		t.Errorf("instruction = %v", a.Instruction)
+	}
+}
