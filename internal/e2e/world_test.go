@@ -171,7 +171,7 @@ func newWorld(t *testing.T, slots int) *world {
 	}
 
 	// The fake gh sets the git configuration first, the local remote overrides it.
-	w.ghDir = testutil.FakeGH(t, ghScript(openPR(), openPR(), mergedPR()), false)
+	w.ghDir = testutil.FakeGH(t, ghScript(openPR(), openPR(), openPR(), mergedPR()), false)
 	w.bare = testutil.GitRemote(t, "example", "shop")
 	// The rules come from the reference skill set of this repository, in a repository of its own.
 	testutil.AddSkillsRemote(t, "example", "skills", "v1.0.0", referenceSkills(t))
@@ -542,7 +542,7 @@ type ghScriptT struct {
 }
 
 func prState(state string) ghStep {
-	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": "abc123", "body": "Why."})
+	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": "abc123", "body": "Why.", "title": "feat: x"})
 	return ghStep{Stdout: string(b)}
 }
 

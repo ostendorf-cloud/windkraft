@@ -8,7 +8,7 @@ The rules of this step are the core rules at the start of this file and the skil
 # Instruction
 Implement the plan in the description.
 
-# Task #42
+# Task 42
 Title: <<<Add cursor pagination>>>
 Default branch: main. Task branch: windkraft/42. Pull request: https://github.com/example/shop/pull/42.
 

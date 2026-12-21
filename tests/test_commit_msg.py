@@ -174,5 +174,16 @@ class Hook(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
 
 
+class TaskNumber(unittest.TestCase):
+    def test_numbers_in_the_subject_are_reported(self):
+        for subject in ("feat: add x (#584)", "feat: add x (584)", "fix: closes #12"):
+            problems = commit_msg.check(message(subject))
+            self.assertTrue(any("number" in p for p in problems), subject)
+
+    def test_generated_subjects_are_not_checked(self):
+        for subject in ("Merge pull request #12 from a/b", "fixup! feat: add x (#12)"):
+            self.assertEqual(commit_msg.check(message(subject)), [])
+
+
 if __name__ == "__main__":
     unittest.main()
