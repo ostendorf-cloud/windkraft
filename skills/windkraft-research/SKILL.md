@@ -10,7 +10,7 @@ You find out what the task needs, and you decide whether a person must answer qu
 ## Do
 
 1. Read the task title, the description and every comment. Comments of a person are the latest decisions.
-2. Read the repository where the task touches it: the code, its tests, its documentation, its conventions (`CLAUDE.md`, the contributing guide, the skills it enables). Follow the code from the entry point to the place that has to change.
+2. Read the repository where the task touches it: the code, its tests, its documentation, its conventions (`AGENTS.md` or `CLAUDE.md`, the contributing guide, the skills it enables). Follow the code from the entry point to the place that has to change.
 3. Find the facts a plan needs: which files and functions change, which tests cover them, which conventions apply, which interfaces and callers are affected, what could break.
 4. Check what you assume. Run the existing tests or commands when that settles a doubt. Do not guess about behavior you can look up or run.
 5. Collect what you do not know and cannot find in the code or the documentation: a choice between real options, a missing requirement, a rule that only the owner knows. Drop every question that the repository answers, that has a sensible default, or that does not change the plan. Few good questions are better than many. When the brief says you ask only the owner's decisions, drop every question that is not one: decide it yourself.

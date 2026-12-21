@@ -1,0 +1,31 @@
+# Agents
+
+A feature always covers every component the repository has: app, API, command line tool, docs, landing page and tests.
+Change all of them in the same pull request, or say in the pull request why one stays.
+
+## What belongs to a feature
+
+- `api/openapi.yaml`, with the server and client code generated again (`task generate`).
+- The server (`internal/…`), with a new migration in `internal/db` when the data changes.
+- The web app `apps/app`: English and German, light and dark, usable at phone width.
+- The command line tool `internal/cli` (`cmd/windkraft`) and the MCP tools `internal/mcpserver`.
+- The runner `internal/runner`, the chart `charts/windkraft` and the settings `internal/settings`, when the feature touches them.
+- `docs/` and `docs/de/`: they mirror each other and stay true after the change.
+- The landing page `apps/landing`, when the feature is a reason to use windkraft or changes something the page claims.
+- Tests: Go, the web app, the browser suites (`e2e` mock, `e2e-real`, `internal/e2e`), and a test that fails without the fix.
+
+## Rules you cannot see in the code
+
+- Others use windkraft too. Nothing may assume this owner, their repositories, hosts or addresses (pull request 132).
+- No new mechanism without the owner. Ask in the result and do not build one (core rules, `decisions/`).
+- Tests leave the run around them alone: no `WINDKRAFT_*` variables (`testutil.Main` clears them), no result file, no fixed port or shared folder that another run on the host also uses (pull request 147, task #582).
+- Every list keeps a long, unbroken title inside its row (task #764).
+- After a rebase, generate the generated files again instead of merging them by hand. Renumber a migration whose number `main` already took (tasks #590, #600).
+- Build output goes to `bin/` or `.tmp/` and is never committed (task #589).
+- No agent approves a concept, in no client (`decisions/0002`).
+
+## Where the rest is
+
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): setup, checks, commits, pull requests, releases.
+- [`decisions/`](decisions/): read a record before you change what it covers.
+- [`skills/README.md`](skills/README.md): the rules of the agent steps.
