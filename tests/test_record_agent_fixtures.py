@@ -107,6 +107,48 @@ class RecordTest(unittest.TestCase):
         self.assertIn("--signed-in", str(raised.exception))
 
 
+class AntigravityHeadlessTest(unittest.TestCase):
+    agy = recorder.AGENTS["antigravity"]
+
+    def test_the_prompt_is_glued_to_p_and_comes_last(self):
+        argv = recorder.command_for(self.agy, "headless-signed-out")
+        self.assertEqual(argv[-1], "-p=" + recorder.PROMPT)
+        self.assertNotIn("--", argv)
+        self.assertIn("--dangerously-skip-permissions", argv)
+        self.assertEqual(argv[argv.index("--settings") + 1], '{"useG1Credits":false}')
+
+    def test_codex_keeps_the_prompt_after_two_dashes(self):
+        argv = recorder.command_for(recorder.AGENTS["codex"], "headless-signed-out")
+        self.assertEqual(argv[-2:], ["--", recorder.PROMPT])
+
+    def test_the_resume_start_names_the_conversation(self):
+        args = [a.replace("{session}", "abc") for a in self.agy.headless_resume_args]
+        self.assertEqual(args[args.index("--conversation") + 1], "abc")
+        self.assertEqual(recorder.prompt_args(self.agy), ["-p=" + recorder.PROMPT])
+
+    def test_thread_id_reads_the_conversation_of_a_result_line(self):
+        line = b'{"event":"result","result":{"conversation_id":"666a7068","status":"SUCCESS"}}\n'
+        self.assertEqual(recorder.thread_id(line), "666a7068")
+        codex = b'{"type":"thread.started","thread_id":"t-1"}\n'
+        self.assertEqual(recorder.thread_id(codex), "t-1")
+        empty = b'{"event":"result","result":{"conversation_id":"","status":"ERROR"}}\n'
+        self.assertEqual(recorder.thread_id(empty), "")
+        self.assertEqual(recorder.thread_id(b"not json\n"), "")
+
+    def test_a_signed_out_recording_keeps_no_code_challenge(self):
+        stderr = (
+            b"Authentication required. Please visit the URL to log in:\n"
+            b"https://accounts.google.com/o/oauth2/v2/auth?client_id=x&code_challenge=AbC123&state=s\n"
+        )
+        clean = recorder.sanitize(stderr)
+        self.assertNotIn(b"code_challenge", clean)
+        self.assertIn(b"https://accounts.google.com/o/oauth2/v2/auth?<query>", clean)
+
+    def test_an_empty_home_holds_the_codex_directory_for_codex_only(self):
+        self.assertEqual(self.agy.home_dirs, ())
+        self.assertEqual(recorder.AGENTS["codex"].home_dirs, (".codex",))
+
+
 class CommittedFixturesTest(unittest.TestCase):
     def test_no_committed_fixture_holds_a_token_or_an_email_address(self):
         files = sorted(recorder.TESTDATA.glob("*/*.bin"))

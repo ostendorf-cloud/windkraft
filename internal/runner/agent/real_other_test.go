@@ -208,3 +208,32 @@ func TestRealCodexHeadlessRun(t *testing.T) {
 		t.Fatalf("session %q, final %v, usage %v in:\n%s", session, final, usage, stdout)
 	}
 }
+
+// TestRealAntigravityHeadlessRun runs one tiny turn of the real agy on a host that is signed in
+// and checks that it ends with a result that is no error and holds no denied action. It skips
+// on a host that is not signed in: a signed-out agy prints an ERROR result and waits 60 seconds
+// for a login first. It calls a model once.
+func TestRealAntigravityHeadlessRun(t *testing.T) {
+	path := realProgram(t, "agy")
+	a := agent.Antigravity{Binary: path}
+	realVersion(t, path, a)
+	model := os.Getenv("WINDKRAFT_REAL_ANTIGRAVITY_MODEL")
+	if model == "" {
+		t.Skip("set WINDKRAFT_REAL_ANTIGRAVITY_MODEL to a model of the subscription, on a host that is signed in to agy")
+	}
+	stdout, stderr, code := runRealHeadless(t, a, path, agent.Spec{Model: model}, os.Environ(), 5*time.Minute)
+	if code != 0 {
+		t.Fatalf("exit code %d:\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	var final bool
+	for line := range strings.SplitSeq(stdout, "\n") {
+		e := a.ReadEvent([]byte(line), time.Now())
+		if e.Failure != "" {
+			t.Fatalf("the run failed: %s\n%s", e.Failure, stdout)
+		}
+		final = final || e.Final
+	}
+	if !final {
+		t.Fatalf("no result in:\n%s", stdout)
+	}
+}

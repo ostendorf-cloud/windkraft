@@ -1,0 +1,12 @@
+{
+  "agent": "antigravity",
+  "case": "headless-denied-tool",
+  "version": "1.6.1",
+  "command": ["agy","--output-format","stream-json","--no-server","--settings","{\"useG1Credits\":false}","-p=<a prompt that runs a command>"],
+  "home": "user",
+  "exit_code": 0,
+  "bytes": 982,
+  "recorded_at": "2026-12-21T22:20:00Z",
+  "recorded_by": "the orchestrator session of task 765, by hand on macOS, signed in, not with scripts/record_agent_fixtures.py",
+  "note": "Made on macOS with agy 1.6.1, signed in, in an empty folder, from a run WITHOUT --dangerously-skip-permissions: the command curl --version was refused and the run ended with exit code 0 and status SUCCESS. It shows the denied_actions field. Paths are shortened."
+}
