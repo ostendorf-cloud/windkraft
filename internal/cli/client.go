@@ -401,3 +401,51 @@ func (c *Client) ListInbox(ctx context.Context, limit int) ([]gen.InboxItem, err
 	}
 	return out, nil
 }
+
+// FindInitiative returns the ID of the initiative a person names by ID or by
+// number. The API has no lookup by number, so the client walks the list,
+// newest first, until it finds the number.
+func (c *Client) FindInitiative(ctx context.Context, ref string) (uuid.UUID, error) {
+	ref = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ref), "#"))
+	if id, err := uuid.Parse(ref); err == nil {
+		return id, nil
+	}
+	number, err := strconv.Atoi(ref)
+	if err != nil || number < 1 {
+		return uuid.Nil, fmt.Errorf("%q is neither an initiative ID nor an initiative number", ref)
+	}
+	cursor := ""
+	for range maxNumberPages {
+		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var page gen.InitiativeList
+		if err := c.do(ctx, http.MethodGet, "/initiatives", q, nil, &page); err != nil {
+			return uuid.Nil, err
+		}
+		for _, i := range page.Items {
+			if i.Number == number {
+				return i.Id, nil
+			}
+		}
+		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
+			break
+		}
+		cursor = *page.NextCursor
+	}
+	return uuid.Nil, fmt.Errorf("no initiative with the number %d", number)
+}
+
+// PlanInitiative sends the plan of an approved initiative. The server creates
+// the tasks, or reuses the open task of an aim key that was planned before.
+func (c *Client) PlanInitiative(ctx context.Context, id uuid.UUID, plan gen.InitiativePlan) (gen.InitiativePlanResult, error) {
+	var out gen.InitiativePlanResult
+	err := c.do(ctx, http.MethodPost, "/initiatives/"+id.String()+"/plan", nil, plan, &out)
+	return out, err
+}
+
+// DeleteCondition removes a condition of a task.
+func (c *Client) DeleteCondition(ctx context.Context, task, condition uuid.UUID) error {
+	return c.do(ctx, http.MethodDelete, "/tasks/"+task.String()+"/conditions/"+condition.String(), nil, nil, nil)
+}
