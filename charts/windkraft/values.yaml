@@ -56,6 +56,10 @@ api:
   databaseUrlSecretName: ""
   # -- Key in that Secret.
   databaseUrlSecretKey: "url"
+  # -- Name of the existing Secret that holds the master key of the hosts: 32 random bytes in base64 (`WINDKRAFT_HOSTS_SECRET`). Empty turns the hosts feature off. The chart never takes the value.
+  hostsSecretName: ""
+  # -- Key in that Secret.
+  hostsSecretKey: "master-key"
   # -- Header a trusted proxy sets to the client address, for example `CF-Connecting-IP` (`WINDKRAFT_CLIENT_IP_HEADER`). Empty uses the address of the connection.
   clientIpHeader: ""
   # -- Absolute lifetime of a session (`WINDKRAFT_SESSION_LIFETIME`). Empty uses the default of the server.

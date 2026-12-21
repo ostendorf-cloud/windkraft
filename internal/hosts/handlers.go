@@ -1,0 +1,595 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package hosts
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/page"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
+)
+
+// operationTimeout is how long one operation may run.
+const operationTimeout = 15 * time.Minute
+
+// Handlers implements the host operations of the contract and runs the operations.
+type Handlers struct {
+	pool   *pgxpool.Pool
+	bus    events.Bus
+	logger *slog.Logger
+	// masterKey is nil while the feature is off.
+	masterKey []byte
+	now       func() time.Time
+	// ctx ends the operations at shutdown.
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// NewHandlers returns the handlers. A nil masterKey turns the feature off: every operation answers 409.
+func NewHandlers(pool *pgxpool.Pool, bus events.Bus, logger *slog.Logger, masterKey []byte) *Handlers {
+	if bus == nil {
+		bus = events.Discard{}
+	}
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Handlers{pool: pool, bus: bus, logger: logger, masterKey: masterKey, now: time.Now, ctx: ctx, cancel: cancel}
+}
+
+// SetMasterKey turns the feature on. Call it before the handlers serve.
+func (h *Handlers) SetMasterKey(key []byte) { h.masterKey = key }
+
+// Close stops the running operations and waits for them.
+func (h *Handlers) Close() {
+	h.cancel()
+	h.wg.Wait()
+}
+
+// Recover marks the operations a restart interrupted as failed. The step that
+// ran fails with a message and the steps after it are skipped. Call it once at start.
+func (h *Handlers) Recover(ctx context.Context) error {
+	q := sqlcgen.New(h.pool)
+	rows, err := q.ListRunningHostOperations(ctx)
+	if err != nil {
+		return fmt.Errorf("list running host operations: %w", err)
+	}
+	for _, r := range rows {
+		steps, err := interruptedSteps(r.Steps)
+		if err != nil {
+			return err
+		}
+		data, err := json.Marshal(steps)
+		if err != nil {
+			return fmt.Errorf("encode steps: %w", err)
+		}
+		end := h.now().UTC()
+		if err := q.UpdateHostOperation(ctx, sqlcgen.UpdateHostOperationParams{ID: r.ID, State: "failed", Steps: data, EndedAt: &end}); err != nil {
+			return fmt.Errorf("fail host operation: %w", err)
+		}
+		h.bus.Publish(events.Event{Kind: events.KindHost, ID: r.HostID})
+	}
+	return nil
+}
+
+// interruptedSteps fails the running step, or the first waiting one when none
+// runs, and skips the steps after it.
+func interruptedSteps(raw []byte) ([]gen.HostStep, error) {
+	steps := []gen.HostStep{}
+	if err := json.Unmarshal(raw, &steps); err != nil {
+		return nil, fmt.Errorf("read steps: %w", err)
+	}
+	failed := false
+	for i := range steps {
+		switch steps[i].State {
+		case gen.HostStepStateRunning:
+			steps[i].State, steps[i].Message, failed = gen.HostStepStateFailed, "The server stopped during this step. Run the operation again.", true
+		case gen.HostStepStatePending:
+			if failed {
+				steps[i].State = gen.HostStepStateSkipped
+				continue
+			}
+			steps[i].State, steps[i].Message, failed = gen.HostStepStateFailed, "The server stopped before this step. Run the operation again.", true
+		case gen.HostStepStateSucceeded, gen.HostStepStateFailed, gen.HostStepStateSkipped:
+		}
+	}
+	return steps, nil
+}
+
+func (h *Handlers) enabled() error {
+	if h.masterKey == nil {
+		return problem.Conflict("Hosts are off: set WINDKRAFT_HOSTS_SECRET or WINDKRAFT_HOSTS_SECRET_FILE to 32 random bytes in base64")
+	}
+	return nil
+}
+
+var (
+	userPattern = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	labelRe     = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
+)
+
+func validAddress(s string) bool {
+	if net.ParseIP(s) != nil {
+		return true
+	}
+	if s == "" || len(s) > 253 {
+		return false
+	}
+	for label := range strings.SplitSeq(s, ".") {
+		if !labelRe.MatchString(label) {
+			return false
+		}
+	}
+	return true
+}
+
+type hostFields struct {
+	name, address, user string
+	port                int
+}
+
+func validateFields(name, address, user string, port *int) (hostFields, []gen.FieldError) {
+	var fields []gen.FieldError
+	f := hostFields{name: strings.TrimSpace(name), address: strings.TrimSpace(address), user: user, port: 22}
+	if f.name == "" || len(f.name) > 60 {
+		fields = append(fields, problem.Field("name", gen.InvalidFormat))
+	}
+	if !validAddress(f.address) {
+		fields = append(fields, problem.Field("address", gen.InvalidFormat))
+	}
+	if !userPattern.MatchString(user) {
+		fields = append(fields, problem.Field("login_user", gen.InvalidFormat))
+	}
+	if port != nil {
+		if *port < 1 || *port > 65535 {
+			fields = append(fields, problem.Field("port", gen.OutOfRange))
+		}
+		f.port = *port
+	}
+	return f, fields
+}
+
+// newKey makes or reads the key of a request and seals it.
+func (h *Handlers) newKey(id uuid.UUID, source gen.HostKeySource, pasted *string) (public string, sealed []byte, field []gen.FieldError, err error) {
+	var private []byte
+	switch source {
+	case "generate":
+		if pasted != nil && *pasted != "" {
+			return "", nil, []gen.FieldError{problem.Field("private_key", gen.InvalidFormat)}, nil
+		}
+		private, public, err = GenerateKey()
+		if err != nil {
+			return "", nil, nil, err
+		}
+	case "paste":
+		if pasted == nil || strings.TrimSpace(*pasted) == "" {
+			return "", nil, []gen.FieldError{problem.Field("private_key", gen.Required)}, nil
+		}
+		var perr error
+		private, public, perr = ParseKey(*pasted)
+		if perr != nil {
+			return "", nil, []gen.FieldError{problem.FieldWithDetail("private_key", gen.InvalidFormat, perr.Error())}, nil
+		}
+	default:
+		return "", nil, []gen.FieldError{problem.Field("key_source", gen.InvalidFormat)}, nil
+	}
+	sealed, err = Seal(h.masterKey, id, private)
+	return public, sealed, nil, err
+}
+
+func toHost(r sqlcgen.GetHostRow, last *gen.HostOperation) gen.Host {
+	h := gen.Host{
+		Id: r.ID, Name: r.Name, Address: r.Address, Port: int(r.Port), LoginUser: r.LoginUser,
+		PublicKey: r.PublicKey, RunnerId: r.RunnerID, LastOperation: last, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+	}
+	if r.HostKey != nil {
+		if fp := Fingerprint(*r.HostKey); fp != "" {
+			h.HostKeyFingerprint = &fp
+		}
+	}
+	if r.PendingHostKey != nil {
+		if fp := Fingerprint(*r.PendingHostKey); fp != "" {
+			h.PendingHostKeyFingerprint = &fp
+		}
+	}
+	return h
+}
+
+func toOperation(r sqlcgen.HostOperation) (gen.HostOperation, error) {
+	steps := []gen.HostStep{}
+	if err := json.Unmarshal(r.Steps, &steps); err != nil {
+		return gen.HostOperation{}, fmt.Errorf("read steps: %w", err)
+	}
+	return gen.HostOperation{
+		Id: r.ID, HostId: r.HostID, Kind: gen.HostOperationKind(r.Kind), State: gen.HostOperationState(r.State),
+		Steps: steps, StartedBy: r.StartedBy, StartedAt: r.StartedAt, EndedAt: r.EndedAt,
+	}, nil
+}
+
+// read loads a host with its last operation.
+func (h *Handlers) read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Host, error) {
+	row, err := q.GetHost(ctx, id)
+	if db.IsNoRows(err) {
+		return gen.Host{}, problem.ErrNotFound
+	}
+	if err != nil {
+		return gen.Host{}, fmt.Errorf("get host: %w", err)
+	}
+	var last *gen.HostOperation
+	op, err := q.LastHostOperation(ctx, id)
+	switch {
+	case err == nil:
+		o, err := toOperation(op)
+		if err != nil {
+			return gen.Host{}, err
+		}
+		last = &o
+	case !db.IsNoRows(err):
+		return gen.Host{}, fmt.Errorf("last host operation: %w", err)
+	}
+	return toHost(row, last), nil
+}
+
+func asPg(err error) (*pgconn.PgError, bool) {
+	var pg *pgconn.PgError
+	return pg, errors.As(err, &pg)
+}
+
+func uniqueName(err error) bool {
+	pg, ok := asPg(err)
+	return ok && pg.Code == "23505" && strings.Contains(pg.ConstraintName, "name")
+}
+
+// ListHosts returns a page of hosts ordered by name.
+func (h *Handlers) ListHosts(ctx context.Context, req gen.ListHostsRequestObject) (gen.ListHostsResponseObject, error) {
+	if err := h.enabled(); err != nil {
+		return nil, err
+	}
+	cursor, err := page.Decode(req.Params.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	size := page.Size(req.Params.Limit)
+	name, id := cursor.After()
+	q := sqlcgen.New(h.pool)
+	rows, err := q.ListHosts(ctx, sqlcgen.ListHostsParams{AfterName: name, AfterID: id, PageSize: page.Fetch(size)})
+	if err != nil {
+		return nil, fmt.Errorf("list hosts: %w", err)
+	}
+	rows, next := page.Cut(rows, size, func(r sqlcgen.ListHostsRow) page.Cursor { return page.Cursor{Name: r.Name, ID: r.ID} })
+	items := make([]gen.Host, 0, len(rows))
+	for _, r := range rows {
+		host, err := h.read(ctx, q, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, host)
+	}
+	return gen.ListHosts200JSONResponse{Items: items, NextCursor: next}, nil
+}
+
+// CreateHost adds a host with a generated or pasted key.
+func (h *Handlers) CreateHost(ctx context.Context, req gen.CreateHostRequestObject) (gen.CreateHostResponseObject, error) {
+	if err := h.enabled(); err != nil {
+		return nil, err
+	}
+	f, fields := validateFields(req.Body.Name, req.Body.Address, req.Body.LoginUser, req.Body.Port)
+	id, err := uuid.NewV7()
+	if err != nil {
+		return nil, fmt.Errorf("make host id: %w", err)
+	}
+	public, sealed, keyFields, err := h.newKey(id, req.Body.KeySource, req.Body.PrivateKey)
+	if err != nil {
+		return nil, fmt.Errorf("make host key: %w", err)
+	}
+	if fields = append(fields, keyFields...); len(fields) > 0 {
+		return nil, problem.Invalid(fields...)
+	}
+	var out gen.Host
+	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if _, err := q.CreateHost(ctx, sqlcgen.CreateHostParams{
+			ID: id, Name: f.name, Address: f.address, Port: int32(f.port), LoginUser: f.user, //nolint:gosec // Validated to 65535.
+			PublicKey: public, PrivateKeyCiphertext: sealed, KeyVersion: KeyVersion,
+		}); err != nil {
+			if uniqueName(err) {
+				return problem.Invalid(problem.Field("name", gen.NotUnique))
+			}
+			return fmt.Errorf("create host: %w", err)
+		}
+		out, err = h.read(ctx, q, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.bus.Publish(events.Event{Kind: events.KindHost, ID: id})
+	return gen.CreateHost201JSONResponse(out), nil
+}
+
+// GetHost returns one host.
+func (h *Handlers) GetHost(ctx context.Context, req gen.GetHostRequestObject) (gen.GetHostResponseObject, error) {
+	if err := h.enabled(); err != nil {
+		return nil, err
+	}
+	out, err := h.read(ctx, sqlcgen.New(h.pool), req.HostId)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetHost200JSONResponse(out), nil
+}
+
+// ReplaceHost changes a host.
+func (h *Handlers) ReplaceHost(ctx context.Context, req gen.ReplaceHostRequestObject) (gen.ReplaceHostResponseObject, error) {
+	if err := h.enabled(); err != nil {
+		return nil, err
+	}
+	f, fields := validateFields(req.Body.Name, req.Body.Address, req.Body.LoginUser, req.Body.Port)
+	var public string
+	var sealed []byte
+	if req.Body.KeySource != nil {
+		var keyFields []gen.FieldError
+		var err error
+		public, sealed, keyFields, err = h.newKey(req.HostId, *req.Body.KeySource, req.Body.PrivateKey)
+		if err != nil {
+			return nil, fmt.Errorf("make host key: %w", err)
+		}
+		fields = append(fields, keyFields...)
+	}
+	if len(fields) > 0 {
+		return nil, problem.Invalid(fields...)
+	}
+	var out gen.Host
+	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if _, err := q.GetHost(ctx, req.HostId); db.IsNoRows(err) {
+			return problem.ErrNotFound
+		} else if err != nil {
+			return fmt.Errorf("get host: %w", err)
+		}
+		if _, err := q.UpdateHost(ctx, sqlcgen.UpdateHostParams{
+			ID: req.HostId, Name: f.name, Address: f.address, Port: int32(f.port), LoginUser: f.user, //nolint:gosec // Validated to 65535.
+		}); err != nil {
+			if uniqueName(err) {
+				return problem.Invalid(problem.Field("name", gen.NotUnique))
+			}
+			return fmt.Errorf("update host: %w", err)
+		}
+		if sealed != nil {
+			if err := q.ReplaceHostKey(ctx, sqlcgen.ReplaceHostKeyParams{ID: req.HostId, PublicKey: public, PrivateKeyCiphertext: sealed, KeyVersion: KeyVersion}); err != nil {
+				return fmt.Errorf("replace host key: %w", err)
+			}
+		}
+		var err error
+		out, err = h.read(ctx, q, req.HostId)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.bus.Publish(events.Event{Kind: events.KindHost, ID: out.Id})
+	return gen.ReplaceHost200JSONResponse(out), nil
+}
+
+// DeleteHost removes the record of a host.
+func (h *Handlers) DeleteHost(ctx context.Context, req gen.DeleteHostRequestObject) (gen.DeleteHostResponseObject, error) {
+	if err := h.enabled(); err != nil {
+		return nil, err
+	}
+	n, err := sqlcgen.New(h.pool).DeleteHost(ctx, req.HostId)
+	if err != nil {
+		return nil, fmt.Errorf("delete host: %w", err)
+	}
+	if n == 0 {
+		return nil, problem.ErrNotFound
+	}
+	h.bus.Publish(events.Event{Kind: events.KindHost, ID: req.HostId})
+	return gen.DeleteHost204Response{}, nil
+}
+
+// ConfirmHostKey pins the key the host showed, when the fingerprint is its one.
+func (h *Handlers) ConfirmHostKey(ctx context.Context, req gen.ConfirmHostKeyRequestObject) (gen.ConfirmHostKeyResponseObject, error) {
+	if err := h.enabled(); err != nil {
+		return nil, err
+	}
+	var out gen.Host
+	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		row, err := q.GetHost(ctx, req.HostId)
+		if db.IsNoRows(err) {
+			return problem.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("get host: %w", err)
+		}
+		if row.PendingHostKey == nil {
+			return problem.InvalidState("The host showed no key to confirm: run a check first")
+		}
+		if Fingerprint(*row.PendingHostKey) != strings.TrimSpace(req.Body.Fingerprint) {
+			return problem.Conflict("The fingerprint is not the one of the key the host showed: run the check again")
+		}
+		// Pin exactly the key whose fingerprint the person confirmed.
+		if _, err := q.PinHostKey(ctx, sqlcgen.PinHostKeyParams{ID: req.HostId, PendingHostKey: *row.PendingHostKey}); db.IsNoRows(err) {
+			return problem.Conflict("The host showed another key meanwhile: run the check again")
+		} else if err != nil {
+			return fmt.Errorf("pin host key: %w", err)
+		}
+		out, err = h.read(ctx, q, req.HostId)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.bus.Publish(events.Event{Kind: events.KindHost, ID: out.Id})
+	return gen.ConfirmHostKey200JSONResponse(out), nil
+}
+
+// ForgetHostKey removes the pinned host key.
+func (h *Handlers) ForgetHostKey(ctx context.Context, req gen.ForgetHostKeyRequestObject) (gen.ForgetHostKeyResponseObject, error) {
+	if err := h.enabled(); err != nil {
+		return nil, err
+	}
+	q := sqlcgen.New(h.pool)
+	if _, err := q.ForgetHostKey(ctx, req.HostId); db.IsNoRows(err) {
+		return nil, problem.ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("forget host key: %w", err)
+	}
+	out, err := h.read(ctx, q, req.HostId)
+	if err != nil {
+		return nil, err
+	}
+	h.bus.Publish(events.Event{Kind: events.KindHost, ID: out.Id})
+	return gen.ForgetHostKey200JSONResponse(out), nil
+}
+
+// GetHostOperation returns one operation.
+func (h *Handlers) GetHostOperation(ctx context.Context, req gen.GetHostOperationRequestObject) (gen.GetHostOperationResponseObject, error) {
+	if err := h.enabled(); err != nil {
+		return nil, err
+	}
+	row, err := sqlcgen.New(h.pool).GetHostOperation(ctx, sqlcgen.GetHostOperationParams{ID: req.OperationId, HostID: req.HostId})
+	if db.IsNoRows(err) {
+		return nil, problem.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get host operation: %w", err)
+	}
+	out, err := toOperation(row)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetHostOperation200JSONResponse(out), nil
+}
+
+// StartHostOperation starts a check in the background.
+func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOperationRequestObject) (gen.StartHostOperationResponseObject, error) {
+	if err := h.enabled(); err != nil {
+		return nil, err
+	}
+	if req.Body.Kind != "check" {
+		return nil, problem.Invalid(problem.Field("kind", gen.InvalidFormat))
+	}
+	q := sqlcgen.New(h.pool)
+	secret, err := q.GetHostSecret(ctx, req.HostId)
+	if db.IsNoRows(err) {
+		return nil, problem.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get host secret: %w", err)
+	}
+	private, err := Open(h.masterKey, req.HostId, secret.PrivateKeyCiphertext)
+	if err != nil {
+		h.logger.Error("open host key", slog.String("host_id", req.HostId.String()), slog.Any("error", err))
+		return nil, problem.Conflict("The stored key of this host does not open with the master key: replace the key of the host")
+	}
+	signer, err := Signer(private)
+	if err != nil {
+		return nil, fmt.Errorf("read host key: %w", err)
+	}
+	var startedBy *uuid.UUID
+	if u, ok := auth.UserFrom(ctx); ok && u.ID != uuid.Nil {
+		id := u.ID
+		startedBy = &id
+	}
+	steps := CheckSteps(Target{
+		Dial:  DialConfig{Address: secret.Address, Port: int(secret.Port), User: secret.LoginUser, Signer: signer, Pinned: deref(secret.HostKey)},
+		Store: offerStore{pool: h.pool, hostID: req.HostId},
+	})
+	initial, err := json.Marshal(Pending(steps))
+	if err != nil {
+		return nil, fmt.Errorf("encode steps: %w", err)
+	}
+	opID, err := q.CreateHostOperation(ctx, sqlcgen.CreateHostOperationParams{HostID: req.HostId, Kind: "check", Steps: initial, StartedBy: startedBy})
+	if err != nil {
+		if pg, ok := asPg(err); ok && pg.Code == "23505" {
+			return nil, problem.Conflict("An operation is already running on this host")
+		}
+		return nil, fmt.Errorf("create host operation: %w", err)
+	}
+	row, err := q.GetHostOperation(ctx, sqlcgen.GetHostOperationParams{ID: opID, HostID: req.HostId})
+	if err != nil {
+		return nil, fmt.Errorf("get host operation: %w", err)
+	}
+	out, err := toOperation(row)
+	if err != nil {
+		return nil, err
+	}
+	h.bus.Publish(events.Event{Kind: events.KindHost, ID: req.HostId})
+	h.wg.Add(1)
+	go h.execute(opID, req.HostId, steps) //nolint:contextcheck // The operation outlives the request and ends with h.ctx.
+	return gen.StartHostOperation202JSONResponse(out), nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+// execute runs the steps of an operation and keeps its row current.
+func (h *Handlers) execute(opID, hostID uuid.UUID, steps []Step) {
+	defer h.wg.Done()
+	ctx, cancel := context.WithTimeout(h.ctx, operationTimeout)
+	defer cancel()
+	q := sqlcgen.New(h.pool)
+	save := func(state string, list []gen.HostStep, ended *time.Time) {
+		data, err := json.Marshal(list)
+		if err != nil {
+			h.logger.Error("encode host steps", slog.Any("error", err))
+			return
+		}
+		// A write that ends the operation must survive the end of ctx.
+		wctx, wcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer wcancel()
+		if err := q.UpdateHostOperation(wctx, sqlcgen.UpdateHostOperationParams{ID: opID, State: state, Steps: data, EndedAt: ended}); err != nil {
+			h.logger.Error("update host operation", slog.String("host_id", hostID.String()), slog.Any("error", err))
+			return
+		}
+		h.bus.Publish(events.Event{Kind: events.KindHost, ID: hostID})
+	}
+	sess := &Session{}
+	defer func() {
+		if sess.Remote != nil {
+			_ = sess.Remote.Close()
+		}
+	}()
+	var last []gen.HostStep
+	ok := Run(ctx, steps, sess, h.now, func(list []gen.HostStep) {
+		last = list
+		save("running", list, nil)
+	})
+	end := h.now().UTC()
+	state := "succeeded"
+	if !ok {
+		state = "failed"
+	}
+	save(state, last, &end)
+}
+
+// offerStore saves the key a host showed while none was pinned.
+type offerStore struct {
+	pool   *pgxpool.Pool
+	hostID uuid.UUID
+}
+
+func (o offerStore) Offer(ctx context.Context, key string) error {
+	return sqlcgen.New(o.pool).SetPendingHostKey(ctx, sqlcgen.SetPendingHostKeyParams{ID: o.hostID, PendingHostKey: &key})
+}

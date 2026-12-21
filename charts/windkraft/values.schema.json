@@ -129,6 +129,13 @@
           "type": "string",
           "minLength": 1
         },
+        "hostsSecretName": {
+          "type": "string"
+        },
+        "hostsSecretKey": {
+          "type": "string",
+          "minLength": 1
+        },
         "clientIpHeader": {
           "type": "string"
         },

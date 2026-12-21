@@ -75,6 +75,8 @@ type Config struct {
 	VAPID VAPID
 	// Alert holds the settings of the alarm webhook. It is off without a URL.
 	Alert Alert
+	// Hosts holds the settings of the hosts set up over SSH. They are off without a master key.
+	Hosts Hosts
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -117,6 +119,7 @@ func Load(lookup Lookup) (Config, error) {
 
 	cfg.VAPID = loadVAPID(&r)
 	cfg.Alert = loadAlert(&r)
+	cfg.Hosts = loadHosts(&r)
 	cfg.Auth = loadAuth(&r)
 	cfg.Auth.check(&r, cfg.AllowedOrigins)
 	cfg.Recordings = loadRecordings(&r)

@@ -31,6 +31,7 @@ api:
   githubClientId: "client-id"
   githubClientSecretName: "windkraft-github"
   databaseUrlSecretName: "windkraft-database"
+  hostsSecretName: "windkraft-hosts"
   allowedLogins: ["octocat", "hubot"]
   allowedGithubIds: ["583231"]
   clientIpHeader: "CF-Connecting-IP"

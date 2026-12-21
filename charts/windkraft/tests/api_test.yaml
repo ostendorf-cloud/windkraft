@@ -25,6 +25,24 @@ tests:
             app.kubernetes.io/instance: wk
             app.kubernetes.io/component: api
 
+  - it: sets no master key of the hosts by default
+    asserts:
+      - notContains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_HOSTS_SECRET }
+          any: true
+
+  - it: reads the master key of the hosts from a Secret and never takes the value
+    set:
+      api.hostsSecretName: wk-hosts
+      api.hostsSecretKey: key
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content:
+            name: WINDKRAFT_HOSTS_SECRET
+            valueFrom: { secretKeyRef: { name: wk-hosts, key: key } }
+
   - it: takes the image tag from appVersion
     asserts:
       - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-api:9.9.9" }

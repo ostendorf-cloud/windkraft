@@ -22,6 +22,7 @@ const (
 	KindSession    Kind = "session"
 	KindRun        Kind = "run"
 	KindRunner     Kind = "runner"
+	KindHost       Kind = "host"
 	KindScheduler  Kind = "scheduler"
 	KindInbox      Kind = "inbox"
 	KindWorkflow   Kind = "workflow"

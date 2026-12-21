@@ -72,6 +72,35 @@ type Comment struct {
 	Code      *string
 }
 
+type Host struct {
+	ID                   uuid.UUID
+	Name                 string
+	Address              string
+	Port                 int32
+	LoginUser            string
+	PublicKey            string
+	PrivateKeyCiphertext []byte
+	KeyVersion           int32
+	HostKey              *string
+	PendingHostKey       *string
+	RunnerID             *uuid.UUID
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+}
+
+type HostOperation struct {
+	ID        uuid.UUID
+	HostID    uuid.UUID
+	Kind      string
+	State     string
+	Steps     json.RawMessage
+	StartedBy *uuid.UUID
+	StartedAt time.Time
+	EndedAt   *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type HumanRequest struct {
 	ID               uuid.UUID
 	TaskID           uuid.UUID

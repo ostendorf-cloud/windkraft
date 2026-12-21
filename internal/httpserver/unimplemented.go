@@ -289,3 +289,39 @@ func (unimplemented) DeleteMyWebhook(context.Context, gen.DeleteMyWebhookRequest
 func (unimplemented) RotateMyWebhookSecret(context.Context, gen.RotateMyWebhookSecretRequestObject) (gen.RotateMyWebhookSecretResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (unimplemented) ListHosts(context.Context, gen.ListHostsRequestObject) (gen.ListHostsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) CreateHost(context.Context, gen.CreateHostRequestObject) (gen.CreateHostResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetHost(context.Context, gen.GetHostRequestObject) (gen.GetHostResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ReplaceHost(context.Context, gen.ReplaceHostRequestObject) (gen.ReplaceHostResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeleteHost(context.Context, gen.DeleteHostRequestObject) (gen.DeleteHostResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ConfirmHostKey(context.Context, gen.ConfirmHostKeyRequestObject) (gen.ConfirmHostKeyResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ForgetHostKey(context.Context, gen.ForgetHostKeyRequestObject) (gen.ForgetHostKeyResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) StartHostOperation(context.Context, gen.StartHostOperationRequestObject) (gen.StartHostOperationResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetHostOperation(context.Context, gen.GetHostOperationRequestObject) (gen.GetHostOperationResponseObject, error) {
+	return nil, ErrNotImplemented
+}

@@ -21,6 +21,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	domainmetrics "github.com/ostendorf-cloud/windkraft/internal/metrics"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
@@ -63,6 +64,7 @@ type App struct {
 	Bus       events.Bus
 	notify    *notify.Service
 	alert     *alert.Sender
+	hosts     *hosts.Handlers
 
 	tick   time.Duration
 	logger *slog.Logger
@@ -136,7 +138,7 @@ func New(o Options) (*App, error) {
 		Pool: o.Pool, Store: store, Stopper: engineService, AllowedOrigins: cfg.AllowedOrigins, Shutdown: lifecycle.Done(),
 	})
 	resources, err := httpserver.NewAPI(o.Pool, o.Auth, o.Logger, engineService,
-		httpserver.WithPush(pushService), httpserver.WithRunHandlers(runHandlers), httpserver.WithRunnerHub(hub))
+		httpserver.WithPush(pushService), httpserver.WithRunHandlers(runHandlers), httpserver.WithRunnerHub(hub), httpserver.WithHostsKey(cfg.Hosts.Key()))
 	if err != nil {
 		_ = store.Close()
 		return nil, fmt.Errorf("build the API: %w", err)
@@ -183,7 +185,7 @@ func New(o Options) (*App, error) {
 		return nil, fmt.Errorf("build the handler: %w", err)
 	}
 	return &App{
-		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, notify: notifier, alert: alertSender,
+		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, notify: notifier, alert: alertSender, hosts: resources.Hosts(),
 		tick: o.Tick, logger: o.Logger, cfg: cfg,
 	}, nil
 }
@@ -199,6 +201,10 @@ func (a *App) Start(ctx context.Context) {
 	ctx, a.cancel = context.WithCancel(ctx)
 	// Deliveries that were pending when the server stopped go out now.
 	a.notify.Start(ctx)
+	// An operation a restart cut off is not running any more.
+	if err := a.hosts.Recover(ctx); err != nil {
+		a.logger.Error("recover host operations", slog.Any("error", err))
+	}
 	a.running.Add(2)
 	go func() {
 		defer a.running.Done()
@@ -235,5 +241,6 @@ func (a *App) Close(ctx context.Context) error {
 	a.Hub.Wait(ctx)
 	a.notify.Close(ctx)
 	a.alert.Close(ctx)
+	a.hosts.Close()
 	return a.Store.Close()
 }

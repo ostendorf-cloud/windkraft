@@ -530,6 +530,139 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List hosts
+         * @description Returns the hosts ordered by name. The private key is never part of an answer.
+         */
+        get: operations["listHosts"];
+        put?: never;
+        /**
+         * Add a host
+         * @description Adds a host and its SSH key. With `key_source` `generate` the server makes an ed25519 key and shows the
+         *     public part in the answer. With `paste` the person sends a private key without a passphrase. The server
+         *     stores the private key encrypted and never returns it. The answer is `409` with the code `conflict` while
+         *     the server has no `WINDKRAFT_HOSTS_SECRET`.
+         */
+        post: operations["createHost"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{host_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a host
+         * @description Returns one host.
+         */
+        get: operations["getHost"];
+        /**
+         * Change a host
+         * @description Changes name, address, port and login user, and optionally the key. A new address or port forgets the
+         *     pinned host key.
+         */
+        put: operations["replaceHost"];
+        post?: never;
+        /**
+         * Remove a host
+         * @description Removes the record of the host and its operations. A runner that was set up on the host stays on it.
+         */
+        delete: operations["deleteHost"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{host_id}/host-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the host key
+         * @description Pins the key the host showed on the last connection. The request names its SHA-256 fingerprint. The
+         *     server pins the key only when the fingerprint is the one it holds. A later connection with another key
+         *     is refused.
+         */
+        post: operations["confirmHostKey"];
+        /**
+         * Forget the host key
+         * @description Removes the pinned and the shown host key. The next connection shows the key again.
+         */
+        delete: operations["forgetHostKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{host_id}/operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start an operation on a host
+         * @description Starts an operation in the background and returns it with its steps. The operation changes over time:
+         *     read it again on a `host` event. Only one operation runs on a host at a time. `check` is the only kind
+         *     so far.
+         */
+        post: operations["startHostOperation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/hosts/{host_id}/operations/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get an operation of a host
+         * @description Returns one operation with the result of each step.
+         */
+        get: operations["getHostOperation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks": {
         parameters: {
             query?: never;
@@ -1376,8 +1509,8 @@ export interface paths {
         /**
          * Live updates
          * @description A stream of server-sent events. The event name says what changed:
-         *     `task`, `comment`, `session`, `run`, `runner`, `scheduler`, `inbox`,
-         *     `workflow`, `project`, `initiative`. The data is an `Event`. The web app then reads
+         *     `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
+         *     `workflow`, `project`, `initiative`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
          *     the object again. The event `resync` has an empty object as data: the
          *     client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
          *     After a reconnect the client reads everything again. There is no replay.
@@ -2834,6 +2967,110 @@ export interface components {
             /** Format: date-time */
             occurred_at: string;
         };
+        HostCreate: {
+            /** @example build-01 */
+            name: string;
+            /** @example build-01.example.com */
+            address: string;
+            /** @default 22 */
+            port: number;
+            /**
+             * @description `root` or an admin user with passwordless sudo.
+             * @example admin
+             */
+            login_user: string;
+            key_source: components["schemas"]["HostKeySource"];
+            /** @description The private key in OpenSSH or PEM form, without a passphrase. Only with `key_source` `paste`. */
+            private_key?: string;
+        };
+        HostUpdate: {
+            name: string;
+            address: string;
+            /** @default 22 */
+            port: number;
+            login_user: string;
+            key_source?: components["schemas"]["HostKeySource"];
+            /** @description Only with `key_source` `paste`. Without `key_source` the key stays. */
+            private_key?: string;
+        };
+        /**
+         * @description `generate`: the server makes an ed25519 key. `paste`: the person sends a private key.
+         * @enum {string}
+         */
+        HostKeySource: "generate" | "paste";
+        Host: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            address: string;
+            port: number;
+            login_user: string;
+            /**
+             * @description The public key, as a line for `authorized_keys`.
+             * @example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample windkraft
+             */
+            public_key: string;
+            /**
+             * @description The SHA-256 fingerprint of the pinned host key.
+             * @example SHA256:abc
+             */
+            host_key_fingerprint?: string | null;
+            /** @description The fingerprint of a host key that waits for a confirmation. */
+            pending_host_key_fingerprint?: string | null;
+            /** Format: uuid */
+            runner_id?: string | null;
+            last_operation?: components["schemas"]["HostOperation"] | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        HostList: {
+            items: components["schemas"]["Host"][];
+            next_cursor: string | null;
+        };
+        HostKeyConfirm: {
+            /** @example SHA256:abc */
+            fingerprint: string;
+        };
+        /** @enum {string} */
+        HostOperationKind: "check" | "setup" | "update" | "remove";
+        HostOperationStart: {
+            kind: components["schemas"]["HostOperationKind"];
+        };
+        /** @enum {string} */
+        HostOperationState: "running" | "succeeded" | "failed";
+        /** @enum {string} */
+        HostStepState: "pending" | "running" | "succeeded" | "failed" | "skipped";
+        HostStep: {
+            /**
+             * @description Stable name of the step.
+             * @example connect
+             */
+            key: string;
+            state: components["schemas"]["HostStepState"];
+            /** @description What happened and, on a failure, what to do. */
+            message: string;
+            /** Format: date-time */
+            started_at?: string | null;
+            /** Format: date-time */
+            ended_at?: string | null;
+        };
+        HostOperation: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            host_id: string;
+            kind: components["schemas"]["HostOperationKind"];
+            state: components["schemas"]["HostOperationState"];
+            steps: components["schemas"]["HostStep"][];
+            /** Format: uuid */
+            started_by?: string | null;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at?: string | null;
+        };
         Event: {
             /**
              * Format: uuid
@@ -3123,6 +3360,7 @@ export interface components {
         ProjectId: string;
         WorkflowId: string;
         AgentProfileId: string;
+        HostId: string;
         RunnerId: string;
         InitiativeId: string;
         TaskId: string;
@@ -3897,6 +4135,229 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunnerWithToken"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listHosts: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of hosts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostCreate"];
+            };
+        };
+        responses: {
+            /** @description The host. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Host"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The host. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Host"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostUpdate"];
+            };
+        };
+        responses: {
+            /** @description The host. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Host"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The host is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    confirmHostKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostKeyConfirm"];
+            };
+        };
+        responses: {
+            /** @description The host with the pinned key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Host"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    forgetHostKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The host. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Host"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startHostOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostOperationStart"];
+            };
+        };
+        responses: {
+            /** @description The operation, running. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostOperation"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getHostOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host_id: components["parameters"]["HostId"];
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The operation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostOperation"];
                 };
             };
             default: components["responses"]["Problem"];
