@@ -27,7 +27,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
-// operationTimeout is how long one operation may run.
+// operationTimeout is how long a check may run. A setup has setupTimeout.
 const operationTimeout = 15 * time.Minute
 
 // Handlers implements the host operations of the contract and runs the operations.
@@ -42,6 +42,8 @@ type Handlers struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+	// setup builds the steps of a setup. It is nil while the setup is off.
+	setup SetupSteps
 }
 
 // NewHandlers returns the handlers. A nil masterKey turns the feature off: every operation answers 409.
@@ -219,10 +221,20 @@ func toOperation(r sqlcgen.HostOperation) (gen.HostOperation, error) {
 	if err := json.Unmarshal(r.Steps, &steps); err != nil {
 		return gen.HostOperation{}, fmt.Errorf("read steps: %w", err)
 	}
-	return gen.HostOperation{
+	op := gen.HostOperation{
 		Id: r.ID, HostId: r.HostID, Kind: gen.HostOperationKind(r.Kind), State: gen.HostOperationState(r.State),
 		Steps: steps, StartedBy: r.StartedBy, StartedAt: r.StartedAt, EndedAt: r.EndedAt,
-	}, nil
+	}
+	// The commands to sign in are the message of the last step of a setup that succeeded.
+	if r.Kind == "setup" && r.State == "succeeded" {
+		for _, st := range steps {
+			if st.Key == "sign-in" {
+				signIn := SignInFromMessage(st.Message)
+				op.SignIn = &signIn
+			}
+		}
+	}
+	return op, nil
 }
 
 // read loads a host with its last operation.
@@ -478,13 +490,26 @@ func (h *Handlers) GetHostOperation(ctx context.Context, req gen.GetHostOperatio
 	return gen.GetHostOperation200JSONResponse(out), nil
 }
 
-// StartHostOperation starts a check in the background.
+// StartHostOperation starts a check or a setup in the background.
 func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOperationRequestObject) (gen.StartHostOperationResponseObject, error) {
 	if err := h.enabled(); err != nil {
 		return nil, err
 	}
-	if req.Body.Kind != "check" {
+	kind := req.Body.Kind
+	switch {
+	case kind != "check" && kind != "setup":
 		return nil, problem.Invalid(problem.Field("kind", gen.InvalidFormat))
+	case kind == "setup" && req.Body.Setup == nil:
+		return nil, problem.Invalid(problem.Field("setup", gen.Required))
+	case kind == "check" && req.Body.Setup != nil:
+		return nil, problem.Invalid(problem.Field("setup", gen.InvalidFormat))
+	case kind == "setup" && h.setup == nil:
+		return nil, problem.Conflict("The setup of hosts is off in this build")
+	}
+	if kind == "setup" {
+		if fields := ValidateSetup(req.Body.Setup); len(fields) > 0 {
+			return nil, problem.Invalid(fields...)
+		}
 	}
 	q := sqlcgen.New(h.pool)
 	secret, err := q.GetHostSecret(ctx, req.HostId)
@@ -508,15 +533,25 @@ func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOper
 		id := u.ID
 		startedBy = &id
 	}
-	steps := CheckSteps(Target{
+	target := Target{
 		Dial:  DialConfig{Address: secret.Address, Port: int(secret.Port), User: secret.LoginUser, Signer: signer, Pinned: deref(secret.HostKey)},
 		Store: offerStore{pool: h.pool, hostID: req.HostId},
-	})
+	}
+	steps := CheckSteps(target)
+	timeout := operationTimeout
+	if kind == "setup" {
+		// The form with the logins lives in the closures of the steps and nowhere else.
+		steps, err = h.setup.Steps(target, req.HostId, *req.Body.Setup)
+		if err != nil {
+			return nil, fmt.Errorf("build setup steps: %w", err)
+		}
+		timeout = setupTimeout
+	}
 	initial, err := json.Marshal(Pending(steps))
 	if err != nil {
 		return nil, fmt.Errorf("encode steps: %w", err)
 	}
-	opID, err := q.CreateHostOperation(ctx, sqlcgen.CreateHostOperationParams{HostID: req.HostId, Kind: "check", Steps: initial, StartedBy: startedBy})
+	opID, err := q.CreateHostOperation(ctx, sqlcgen.CreateHostOperationParams{HostID: req.HostId, Kind: string(kind), Steps: initial, StartedBy: startedBy})
 	if err != nil {
 		if pg, ok := asPg(err); ok && pg.Code == "23505" {
 			return nil, problem.Conflict("An operation is already running on this host")
@@ -533,7 +568,7 @@ func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOper
 	}
 	h.bus.Publish(events.Event{Kind: events.KindHost, ID: req.HostId})
 	h.wg.Add(1)
-	go h.execute(opID, req.HostId, steps) //nolint:contextcheck // The operation outlives the request and ends with h.ctx.
+	go h.execute(opID, req.HostId, steps, timeout) //nolint:contextcheck // The operation outlives the request and ends with h.ctx.
 	return gen.StartHostOperation202JSONResponse(out), nil
 }
 
@@ -545,9 +580,9 @@ func deref(s *string) string {
 }
 
 // execute runs the steps of an operation and keeps its row current.
-func (h *Handlers) execute(opID, hostID uuid.UUID, steps []Step) {
+func (h *Handlers) execute(opID, hostID uuid.UUID, steps []Step, timeout time.Duration) {
 	defer h.wg.Done()
-	ctx, cancel := context.WithTimeout(h.ctx, operationTimeout)
+	ctx, cancel := context.WithTimeout(h.ctx, timeout)
 	defer cancel()
 	q := sqlcgen.New(h.pool)
 	save := func(state string, list []gen.HostStep, ended *time.Time) {

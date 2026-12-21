@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package setuptest is a Debian host in memory for the tests of the setup. It
+// understands the commands of the setup and keeps their effects.
+package setuptest
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
+)
+
+// Host is a Debian host in memory. It understands the commands of the setup
+// and keeps their effects, so a second run finds the state of the first one.
+type Host struct {
+	mu    sync.Mutex
+	Files map[string]File
+	dirs  map[string]string
+	links map[string]string
+	// targets are the programs that exist and can be run.
+	targets map[string]bool
+	pkgs    map[string]string
+	Enabled bool
+	Active  bool
+
+	UserExists bool
+	Groups     string
+	Sudoers    string
+
+	Arch      string
+	OSRelease string
+
+	FailKeySum, FailKeyFpr bool
+	FailDownload           string
+	CheckFails             string
+	// Installed is the content of installed_plugins.json.
+	Installed string
+	// applied lists the commands that change the host, in order.
+	applied []string
+}
+
+// File is a file of the host with the checksum of its content.
+type File struct {
+	sum, owner, mode, group string
+}
+
+// New returns a host without a user and without packages.
+func New() *Host {
+	return &Host{
+		Files: map[string]File{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
+		Groups: "windkraft", Arch: "x86_64",
+		OSRelease: "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\nVERSION_ID=\"13\"\n",
+	}
+}
+
+func hash(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
+
+// unwrap returns the shell command inside "sh -c '...'".
+func unwrap(cmd string) string {
+	for _, prefix := range []string{"sh -c '", "runuser -u windkraft -- env HOME=/var/lib/windkraft sh -c '"} {
+		if rest, ok := strings.CutPrefix(cmd, prefix); ok && strings.HasSuffix(rest, "'") {
+			return unwrap(strings.ReplaceAll(strings.TrimSuffix(rest, "'"), `'\''`, `'`))
+		}
+	}
+	return cmd
+}
+
+var (
+	reInstallFile = regexp.MustCompile(`^install -m (\d+) -o (\S+) -g (\S+) /dev/stdin '(.*)'$`)
+	reInstallDir  = regexp.MustCompile(`^install -d -m (\d+) -o (\S+) -g (\S+) (.*)$`)
+	reStat        = regexp.MustCompile(`^stat -c '%n\|%a\|%U\|%G' (.*) 2>/dev/null; true$`)
+	reSums        = regexp.MustCompile(`^sha256sum (.*) 2>/dev/null; true$`)
+	reTest        = regexp.MustCompile(`^test -x '?([^' ]+)'? && \[ "\$\(readlink '?([^' )]+)'?\)" = '?([^' ]+)'? \]$`)
+	reLn          = regexp.MustCompile(`ln -sfn '?([^' \n]+)'? '?([^' \n]+)'?\n`)
+	reKeyCheck    = regexp.MustCompile(`echo ([0-9a-f]{64})"  `)
+	reKeyDest     = regexp.MustCompile(`install -m 0644 -o root -g root "\$tmp" '([^']+)'`)
+	rePlugin      = regexp.MustCompile(`claude plugin install '([^']+)' --scope user`)
+)
+
+func fields(s string) []string {
+	var out []string
+	for _, f := range strings.Fields(s) {
+		out = append(out, strings.Trim(f, "'"))
+	}
+	return out
+}
+
+// Answer is the handler of the fake SSH host: pass it to hoststest.Host.Handle.
+func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cmd := unwrap(command)
+	ok := hoststest.Answer{}
+	mutate := func() { f.applied = append(f.applied, cmd) }
+	switch {
+	case cmd == "uname -m":
+		return hoststest.Answer{Out: f.Arch + "\n"}
+	case cmd == "cat /etc/os-release":
+		return hoststest.Answer{Out: f.OSRelease}
+	case cmd == "cat /proc/1/comm":
+		return hoststest.Answer{Out: "systemd\n"}
+	case strings.HasPrefix(cmd, "df -Pk"):
+		return hoststest.Answer{Out: "Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 100000000 1000 20971520 5% /\n"}
+	case strings.Contains(cmd, "useradd"):
+		mutate()
+		f.UserExists = true
+		return ok
+	case strings.HasPrefix(cmd, "getent passwd"):
+		if !f.UserExists {
+			return hoststest.Answer{Code: 2}
+		}
+		return hoststest.Answer{Out: "windkraft:x:998:998::/var/lib/windkraft:/bin/bash\n"}
+	case strings.HasPrefix(cmd, "id -nG"):
+		return hoststest.Answer{Out: f.Groups + "\n"}
+	case strings.HasPrefix(cmd, "grep -rlsE"):
+		return hoststest.Answer{Out: f.Sudoers}
+	case reStat.MatchString(cmd):
+		var b strings.Builder
+		for _, p := range fields(reStat.FindStringSubmatch(cmd)[1]) {
+			if d, in := f.dirs[p]; in {
+				fmt.Fprintf(&b, "%s|%s\n", p, strings.ReplaceAll(strings.Replace(d, " ", "|", 1), ":", "|"))
+			} else if fl, in := f.Files[p]; in {
+				fmt.Fprintf(&b, "%s|%s|%s|%s\n", p, strings.TrimPrefix(fl.mode, "0"), fl.owner, fl.groupOf())
+			}
+		}
+		return hoststest.Answer{Out: b.String()}
+	case reSums.MatchString(cmd):
+		var b strings.Builder
+		for _, p := range fields(reSums.FindStringSubmatch(cmd)[1]) {
+			if fl, in := f.Files[p]; in {
+				fmt.Fprintf(&b, "%s  %s\n", fl.sum, p)
+			}
+		}
+		return hoststest.Answer{Out: b.String()}
+	case reInstallDir.MatchString(cmd):
+		m := reInstallDir.FindStringSubmatch(cmd)
+		mutate()
+		for _, p := range fields(m[4]) {
+			f.dirs[p] = strings.TrimPrefix(m[1], "0") + " " + m[2] + ":" + m[3]
+		}
+		return ok
+	case reInstallFile.MatchString(cmd):
+		m := reInstallFile.FindStringSubmatch(cmd)
+		mutate()
+		f.Files[m[4]] = File{sum: hash(stdin), owner: m[2], mode: m[1], group: m[3]}
+		if strings.HasSuffix(m[4], "installed_plugins.json") {
+			f.Installed = string(stdin)
+		}
+		return ok
+	case strings.Contains(cmd, "gpg --show-keys"):
+		mutate()
+		if f.FailKeySum {
+			return hoststest.Answer{Code: 10}
+		}
+		if f.FailKeyFpr {
+			return hoststest.Answer{Code: 11}
+		}
+		dest := reKeyDest.FindStringSubmatch(cmd)[1]
+		f.Files[dest] = File{sum: reKeyCheck.FindStringSubmatch(cmd)[1], owner: "root", mode: "0644", group: "root"}
+		return ok
+	case strings.HasPrefix(cmd, "DEBIAN_FRONTEND=noninteractive apt-get install"):
+		mutate()
+		for _, a := range fields(cmd) {
+			if strings.HasPrefix(a, "-") || strings.Contains(a, "=") && strings.HasPrefix(a, "DEBIAN") || a == "apt-get" || a == "install" {
+				continue
+			}
+			name, ver, _ := strings.Cut(a, "=")
+			if ver == "" {
+				ver = "1"
+			}
+			f.pkgs[name] = ver
+		}
+		return ok
+	case strings.Contains(cmd, "apt-get update"):
+		mutate()
+		return ok
+	case strings.HasPrefix(cmd, "dpkg-query -W"):
+		var b strings.Builder
+		for _, n := range fields(cmd[strings.Index(cmd, "\\n' ")+4:]) {
+			if n == "2>/dev/null;" || n == "true" {
+				break
+			}
+			if v, in := f.pkgs[n]; in {
+				fmt.Fprintf(&b, "%s\t%s\tii \n", n, v)
+			}
+		}
+		return hoststest.Answer{Out: b.String()}
+	case strings.Contains(cmd, "tar -xzf"):
+		mutate()
+		if f.FailDownload != "" && strings.Contains(cmd, f.FailDownload) {
+			return hoststest.Answer{Code: 10}
+		}
+		for _, m := range reLn.FindAllStringSubmatch(cmd, -1) {
+			f.links[m[2]] = m[1]
+		}
+		for _, m := range regexp.MustCompile(`install -m 0755 -o root -g root \S+ '?([^' \n]+)'?\n`).FindAllStringSubmatch(cmd, -1) {
+			f.targets[m[1]] = true
+		}
+		return ok
+	case reTest.MatchString(cmd):
+		m := reTest.FindStringSubmatch(cmd)
+		if f.targets[m[1]] && f.links[m[2]] == m[3] {
+			return ok
+		}
+		return hoststest.Answer{Code: 1}
+	case strings.Contains(cmd, "cat /var/lib/windkraft/.claude/plugins/installed_plugins.json"):
+		return hoststest.Answer{Out: f.Installed}
+	case strings.Contains(cmd, "claude plugin marketplace add"):
+		mutate()
+		return ok
+	case rePlugin.MatchString(cmd):
+		mutate()
+		id := rePlugin.FindStringSubmatch(cmd)[1]
+		if f.Installed == "" {
+			f.Installed = fmt.Sprintf(`{"version":2,"plugins":{%q:[{"scope":"user","gitCommitSha":"abc"}]}}`, id)
+		}
+		return ok
+	case strings.Contains(cmd, "windkraft-runner check"):
+		if f.CheckFails != "" {
+			return hoststest.Answer{Code: 1, Out: f.CheckFails}
+		}
+		return ok
+	case cmd == "systemctl is-active windkraft-runner":
+		if f.Active {
+			return hoststest.Answer{Out: "active\n"}
+		}
+		return hoststest.Answer{Out: "inactive\n", Code: 3}
+	case strings.HasPrefix(cmd, "systemctl is-enabled"):
+		if f.Enabled {
+			return hoststest.Answer{Out: "enabled\nenabled\nenabled\n"}
+		}
+		return hoststest.Answer{Out: "disabled\ndisabled\ndisabled\n", Code: 1}
+	case cmd == "systemctl daemon-reload", strings.HasPrefix(cmd, "systemctl try-restart"):
+		mutate()
+		return ok
+	case strings.HasPrefix(cmd, "systemctl enable --now windkraft-runner"):
+		mutate()
+		f.Active = true
+		return ok
+	case strings.HasPrefix(cmd, "systemctl enable windkraft-runner.service"):
+		mutate()
+		f.Enabled = true
+		return ok
+	}
+	return hoststest.Answer{Code: 127, Out: "unknown command: " + cmd}
+}
+
+func (fl File) groupOf() string {
+	if fl.group != "" {
+		return fl.group
+	}
+	return fl.owner
+}
+
+// Applied lists the commands that changed the host, sorted.
+func (f *Host) Applied() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := append([]string(nil), f.applied...)
+	sort.Strings(out)
+	return out
+}

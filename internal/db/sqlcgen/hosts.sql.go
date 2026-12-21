@@ -166,6 +166,17 @@ func (q *Queries) GetHostOperation(ctx context.Context, arg GetHostOperationPara
 	return i, err
 }
 
+const getHostRunnerID = `-- name: GetHostRunnerID :one
+SELECT runner_id FROM hosts WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) GetHostRunnerID(ctx context.Context, id uuid.UUID) (*uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getHostRunnerID, id)
+	var runner_id *uuid.UUID
+	err := row.Scan(&runner_id)
+	return runner_id, err
+}
+
 const getHostSecret = `-- name: GetHostSecret :one
 SELECT address, port, login_user, private_key_ciphertext, key_version, host_key
 FROM hosts
@@ -359,6 +370,20 @@ func (q *Queries) ReplaceHostKey(ctx context.Context, arg ReplaceHostKeyParams) 
 		arg.KeyVersion,
 		arg.ID,
 	)
+	return err
+}
+
+const setHostRunner = `-- name: SetHostRunner :exec
+UPDATE hosts SET runner_id = $1, updated_at = now() WHERE id = $2
+`
+
+type SetHostRunnerParams struct {
+	RunnerID *uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) SetHostRunner(ctx context.Context, arg SetHostRunnerParams) error {
+	_, err := q.db.Exec(ctx, setHostRunner, arg.RunnerID, arg.ID)
 	return err
 }
 

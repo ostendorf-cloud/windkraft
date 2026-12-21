@@ -22,6 +22,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/initiative"
 	domainmetrics "github.com/ostendorf-cloud/windkraft/internal/metrics"
@@ -45,6 +46,8 @@ type Options struct {
 	// Lifecycle is shared with httpserver.Run. The default is a new one.
 	Lifecycle *httpserver.Lifecycle
 	Metrics   *httpserver.Metrics
+	// Version is the release version of the server. The setup of a host installs the runner of this release.
+	Version string
 	// Now is the clock of the engine. The default is the wall clock.
 	Now func() time.Time
 	// Tick is the interval of the scheduler. The default is engine.DefaultTick.
@@ -146,6 +149,12 @@ func New(o Options) (*App, error) {
 		_ = store.Close()
 		return nil, fmt.Errorf("build the API: %w", err)
 	}
+	setupSteps, err := setup.New(setup.Options{Version: o.Version, ServerURL: cfg.Auth.PublicURL, Registrar: resources.Hosts().Registrar()})
+	if err != nil {
+		_ = store.Close()
+		return nil, fmt.Errorf("build the host setup: %w", err)
+	}
+	resources.Hosts().SetSetup(setupSteps)
 	sessions := o.Sessions
 	if sessions == nil {
 		if o.Auth == nil {

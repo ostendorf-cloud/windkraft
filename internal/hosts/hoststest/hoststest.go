@@ -7,6 +7,7 @@ package hoststest
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -34,6 +35,18 @@ type Host struct {
 	answers map[string]Answer
 	// Ran is the list of commands the host received.
 	ran []string
+	// stdin holds what each command received on its standard input, by index of ran.
+	stdin [][]byte
+	// handler answers a command that is not in the table, when set.
+	handler func(command string, stdin []byte) Answer
+}
+
+// Handle sets a function that answers the commands that are not in the table.
+// It sees the standard input of the command too.
+func (f *Host) Handle(fn func(command string, stdin []byte) Answer) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.handler = fn
 }
 
 // NewSigner makes a key.
@@ -122,11 +135,19 @@ func (f *Host) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			return
 		}
 		_ = r.Reply(true, nil)
+		// The client sends its standard input and then closes the channel for writing.
+		in, _ := io.ReadAll(ch)
 		f.mu.Lock()
 		f.ran = append(f.ran, p.Command)
+		f.stdin = append(f.stdin, in)
 		a, ok := f.answers[p.Command]
+		h := f.handler
 		f.mu.Unlock()
-		if !ok {
+		switch {
+		case ok:
+		case h != nil:
+			a = h(p.Command, in)
+		default:
 			a = Answer{Code: 127}
 		}
 		_, _ = ch.Write([]byte(a.Out))
@@ -140,6 +161,23 @@ func (f *Host) Commands() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.ran...)
+}
+
+// Run is a command the host received with what it read on its standard input.
+type Run struct {
+	Command string
+	Stdin   []byte
+}
+
+// Runs returns the commands the host received with their standard input.
+func (f *Host) Runs() []Run {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]Run, len(f.ran))
+	for i, c := range f.ran {
+		out[i] = Run{Command: c, Stdin: f.stdin[i]}
+	}
+	return out
 }
 
 // HostKeyLine is the host key in authorized_keys form.

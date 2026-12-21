@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package setup
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestVersionsFile(t *testing.T) {
+	v, err := LoadVersions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hex := func(n int) *regexp.Regexp { return regexp.MustCompile(`^[0-9a-f]{` + itoa(n) + `}$`) }
+	t.Run("keys", func(t *testing.T) {
+		if len(v.Repositories) != 3 {
+			t.Fatalf("repositories = %d, want 3", len(v.Repositories))
+		}
+		for _, r := range v.Repositories {
+			if !strings.HasPrefix(r.URI, "https://") || !strings.HasPrefix(r.KeyURL, "https://") || r.Suite == "" || r.Component == "" {
+				t.Errorf("%s: incomplete: %+v", r.Name, r)
+			}
+			if !hex(64).MatchString(r.KeySHA256) {
+				t.Errorf("%s: key_sha256 %q is no SHA-256", r.Name, r.KeySHA256)
+			}
+			if !regexp.MustCompile(`^[0-9A-F]{40}$`).MatchString(r.KeyFingerprint) {
+				t.Errorf("%s: key_fingerprint %q is no fingerprint", r.Name, r.KeyFingerprint)
+			}
+			if !strings.HasPrefix(r.KeyPath, "/etc/apt/keyrings/") {
+				t.Errorf("%s: key_path %q", r.Name, r.KeyPath)
+			}
+		}
+	})
+	t.Run("third party packages are exact", func(t *testing.T) {
+		for _, name := range []string{"claude-code", "gh", "mise"} {
+			p, ok := v.Package(name)
+			if !ok || !regexp.MustCompile(`^\d[\w.+~-]*$`).MatchString(p.Version) {
+				t.Errorf("%s: version %q is not exact", name, p.Version)
+			}
+		}
+		if p, _ := v.Package("claude-code"); p.Version < "2.1.354" {
+			t.Errorf("claude-code %s is older than 2.1.354", p.Version)
+		}
+	})
+	t.Run("archives have a checksum for both architectures", func(t *testing.T) {
+		for _, name := range []string{"codex", "antigravity"} {
+			a, ok := v.Agents[name]
+			if !ok || a.Version == "" || a.Binary == "" {
+				t.Fatalf("%s: missing or incomplete", name)
+			}
+			size := map[string]int{"sha256": 64, "sha512": 128}[a.Hash]
+			if size == 0 {
+				t.Fatalf("%s: hash %q", name, a.Hash)
+			}
+			for _, arch := range []string{"amd64", "arm64"} {
+				ar, ok := a.Archives[arch]
+				if !ok || !strings.HasPrefix(ar.URL, "https://") || ar.Member == "" || !hex(size).MatchString(ar.Sum) {
+					t.Errorf("%s %s: %+v", name, arch, ar)
+				}
+			}
+		}
+	})
+	t.Run("chromium names follow the release", func(t *testing.T) {
+		if !contains(v.ChromiumPackages("debian", "13"), "libasound2t64") || contains(v.ChromiumPackages("debian", "12"), "libasound2t64") {
+			t.Error("t64 names are wrong for Debian")
+		}
+		if !contains(v.ChromiumPackages("ubuntu", "24.04"), "libglib2.0-0t64") || !contains(v.ChromiumPackages("ubuntu", "22.04"), "libglib2.0-0") {
+			t.Error("t64 names are wrong for Ubuntu")
+		}
+	})
+}
+
+func contains(l []string, s string) bool {
+	for _, x := range l {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func itoa(n int) string {
+	return map[int]string{64: "64", 128: "128"}[n]
+}

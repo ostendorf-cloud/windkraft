@@ -1,0 +1,125 @@
+# The sources the setup of a host installs from, pinned. Every checksum here
+# was checked against the download. Renovate moves the versions; it cannot
+# recompute a checksum, so the pull request of an update changes the SHA values
+# in the same commit (see the customManagers rule in renovate.json).
+
+# The apt repositories of third parties. Each key file is pinned by its SHA-256
+# and its fingerprint: the setup writes nothing when either differs.
+repositories:
+  - name: claude-code
+    uri: https://downloads.claude.ai/claude-code/apt/latest
+    suite: latest
+    component: main
+    key_url: https://downloads.claude.ai/keys/claude-code.asc
+    key_sha256: bd70a5e4a268002704024ceba7f8446024114e94f3f0bdd11c23a9e592be81c6
+    key_fingerprint: 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
+    key_path: /etc/apt/keyrings/claude-code.asc
+  - name: github-cli
+    uri: https://cli.github.com/packages
+    suite: stable
+    component: main
+    key_url: https://cli.github.com/packages/githubcli-archive-keyring.gpg
+    key_sha256: 6084d5d7bd8e288441e0e94fc6275570895da18e6751f70f057485dc2d1a811b
+    key_fingerprint: 7F38BBB59D064DBCB3D84D725612B36462313325
+    key_path: /etc/apt/keyrings/github-cli.gpg
+  - name: mise
+    uri: https://mise.jdx.dev/deb
+    suite: stable
+    component: main
+    key_url: https://mise.jdx.dev/gpg-key.pub
+    key_sha256: 91c72340c5cc84ae2ba98c1070083feacf789b0a4a3d34b2416147769e475d96
+    key_fingerprint: 24853EC9F655CE80B48E6C3A8B81C9D17413A06D
+    key_path: /etc/apt/keyrings/mise.asc
+
+# Packages of third party repositories, each at an exact version.
+packages:
+  # renovate: datasource=deb depName=claude-code registryUrl=https://downloads.claude.ai/claude-code/apt/latest?suite=latest&components=main&binaryArch=amd64
+  - { name: claude-code, version: "2.1.354-1" }
+  # renovate: datasource=deb depName=gh registryUrl=https://cli.github.com/packages?suite=stable&components=main&binaryArch=amd64
+  - { name: gh, version: "2.108.0" }
+  # renovate: datasource=deb depName=mise registryUrl=https://mise.jdx.dev/deb?suite=stable&components=main&binaryArch=amd64
+  - { name: mise, version: "2026.12.15" }
+
+# Packages of the distribution. They are not pinned: the versions differ per
+# release (Debian 12 and 13, Ubuntu 22.04 and 24.04) and the security updates
+# of the distribution replace them, so an exact pin would break the next
+# `apt-get install` on a host. The runner needs none of them at a version.
+distribution:
+  - acl
+  - ca-certificates
+  - curl
+  - gcc
+  - git
+  - gpg
+  - libc6-dev
+  - make
+  - unzip
+
+# The libraries of Chromium (what `playwright install-deps chromium` installs),
+# for the browser checks of the repositories. Debian 13 and Ubuntu 24.04 renamed
+# some packages for the 64 bit time_t (the suffix t64).
+chromium:
+  common:
+    - fonts-liberation
+    - libcairo2
+    - libdbus-1-3
+    - libdrm2
+    - libgbm1
+    - libnspr4
+    - libnss3
+    - libpango-1.0-0
+    - libx11-6
+    - libxcb1
+    - libxcomposite1
+    - libxdamage1
+    - libxext6
+    - libxfixes3
+    - libxkbcommon0
+    - libxrandr2
+  plain:
+    - libasound2
+    - libatk-bridge2.0-0
+    - libatk1.0-0
+    - libatspi2.0-0
+    - libcups2
+    - libglib2.0-0
+  t64:
+    - libasound2t64
+    - libatk-bridge2.0-0t64
+    - libatk1.0-0t64
+    - libatspi2.0-0t64
+    - libcups2t64
+    - libglib2.0-0t64
+
+# Agent programs from the vendor, unpacked into /opt/windkraft-runner/agents.
+agents:
+  codex:
+    # renovate: datasource=github-releases depName=openai/codex
+    version: "rust-v0.179.0"
+    binary: codex
+    hash: sha256
+    archives:
+      amd64:
+        url: https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-x86_64-unknown-linux-musl.tar.gz
+        sum: 8b465d21c85547983e2b4c789f5c05075b746fcff7cd67455b65481c78c93e74
+        member: codex-x86_64-unknown-linux-musl
+      arm64:
+        url: https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-aarch64-unknown-linux-musl.tar.gz
+        sum: 822d7addc8c196cb61a6e34a6f5f95bbd8a60932c348784e70d6535582097a04
+        member: codex-aarch64-unknown-linux-musl
+  antigravity:
+    # Moves by hand: Google publishes no feed Renovate reads. The manifests are
+    # https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_{amd64,arm64}.json
+    # 1.6.1 is the version the adapter of the runner is verified with.
+    version: "1.6.1"
+    binary: agy
+    hash: sha512
+    archives:
+      amd64:
+        url: https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-x64/cli_linux_x64.tar.gz
+        sum: 30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0
+        member: antigravity
+      arm64:
+        url: https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-arm/cli_linux_arm64.tar.gz
+        sum: 285b61051acd1d6ff45caf837e7ec8c967fd19ebaae3f9f497f1e1518d90c7eed0cff59a5d210d59f52488655868e405f4fef4cd3d9c9908cd7288edf75cd474
+        member: antigravity
