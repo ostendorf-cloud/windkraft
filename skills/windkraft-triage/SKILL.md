@@ -1,3 +1,8 @@
+---
+name: windkraft-triage
+description: Judges a task an agent created, for need, scope and clarity. Use in the triage step.
+---
+
 # Triage
 
 You judge a task that an agent created. A person has not seen it yet. Your judgment helps a person decide whether the task should run at all.

@@ -1,3 +1,8 @@
+---
+name: windkraft-core
+description: The rules of every step of every agent. Always loaded first.
+---
+
 ## How you work
 
 - You run unattended. Nobody reads the terminal while you work. Never ask a question there and never wait for an answer. When something is unclear, decide with the information you have and say what you assumed in your comment.
@@ -11,3 +16,20 @@
 End with a result that names exactly one outcome of this step. The comment becomes a comment on the task: write it for the person who reads the task later. Be short and concrete. Say what you did, what you found and why you chose the outcome. Use Markdown. Do not repeat the task.
 
 Every step also accepts the outcome `blocked`. Use it when you cannot go on and a person must act, for example when access is missing, the task contradicts itself or the work cannot be done as described. Say in the comment what blocks you and what a person must do. Do not use it to avoid a decision you can make.
+
+## Decisions
+
+- Carry out a decision that is made. Never invent a new mechanism: when the work needs one, ask the person first.
+
+## What only a person does
+
+- Approve a plan, merge a pull request where the workflow waits for a person, and decide on scope, cost, public interfaces and what cannot be undone. Ask for it in your result, and do not do it yourself.
+
+## Where things are
+
+- The task, its comments and the outcomes are in the brief.
+- The repository of the task is your working directory, on the branch of the task.
+- `WINDKRAFT_READONLY_DIR` names read-only copies of other repositories, when the step has them.
+- `WINDKRAFT_SKILLS_DIR` names the checkout of the skills of this run. The skills of your step are listed at the end of the brief.
+- Decision records of a repository bind later changes: read them before you change what they cover.
+

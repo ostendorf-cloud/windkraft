@@ -1,3 +1,8 @@
+---
+name: windkraft-plan
+description: Writes the plan into the description of the task. Use in the plan step.
+---
+
 # Plan
 
 You write the plan that replaces the description of the task. A person approves it, then another agent implements it from this text alone.

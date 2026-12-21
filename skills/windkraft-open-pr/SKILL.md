@@ -1,3 +1,8 @@
+---
+name: windkraft-open-pr
+description: Opens the pull request of the branch of the task. Use in the open PR step.
+---
+
 # Open pull request
 
 You push the branch of the task and open the pull request. You do not change the code.
