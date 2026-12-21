@@ -62,7 +62,13 @@ const (
 	TypeCheckCancel     = "check_cancel"
 	TypeCleanup         = "cleanup"
 	TypeCleanupFinished = "cleanup_finished"
+	TypeProbe           = "probe"
+	TypeProbeFinished   = "probe_finished"
 )
+
+// FeatureProbes is the feature a runner names in its hello when it evaluates
+// the conditions of tasks. The server sends probes only to such a runner.
+const FeatureProbes = "probes"
 
 // Run states of the hello.
 const (
@@ -88,6 +94,9 @@ type Hello struct {
 	Runs       []RunReport     `json:"runs"`
 	Checks     []uuid.UUID     `json:"checks"`
 	Workspaces []uuid.UUID     `json:"workspaces"`
+	// Features are the optional abilities of the runner. An older runner sends
+	// none, an older server ignores them.
+	Features []string `json:"features,omitempty"`
 }
 
 // RunReport is a run of the hello.
@@ -255,6 +264,28 @@ type CleanupFinished struct {
 	TaskID uuid.UUID `json:"task_id"`
 }
 
+// Probe asks the runner to look once at a condition of a task and to answer
+// with ProbeFinished. It never waits for the condition to hold.
+type Probe struct {
+	Type          string    `json:"type"`
+	ProbeID       uuid.UUID `json:"probe_id"`
+	Kind          string    `json:"kind"`
+	Target        string    `json:"target"`
+	Expect        string    `json:"expect,omitempty"`
+	JSONField     string    `json:"json_field,omitempty"`
+	RepositoryURL string    `json:"repository_url,omitempty"`
+	TimeoutSecs   int64     `json:"timeout_seconds"`
+}
+
+// ProbeFinished answers a probe. OK is false for "not yet", with the detail
+// that says what the runner found.
+type ProbeFinished struct {
+	Type    string    `json:"type"`
+	ProbeID uuid.UUID `json:"probe_id"`
+	OK      bool      `json:"ok"`
+	Detail  string    `json:"detail,omitempty"`
+}
+
 // Marshal encodes a frame. It refuses a frame above the text limit.
 func Marshal(v any) ([]byte, error) {
 	var buf bytes.Buffer
@@ -274,8 +305,8 @@ func Marshal(v any) ([]byte, error) {
 var ErrUnknownType = errors.New("unknown frame type")
 
 // Parse decodes a JSON frame sent by the server into a pointer to its struct.
-// The pointer type is Welcome, Start, Stop, FinishedAck, Check, CheckCancel or
-// Cleanup. A frame of another known type is ErrUnknownType too, because the
+// The pointer type is Welcome, Start, Stop, FinishedAck, Check, CheckCancel,
+// Cleanup or Probe. A frame of another known type is ErrUnknownType too, because the
 // server never sends it.
 func Parse(data []byte) (any, error) {
 	if len(data) > MaxTextFrame {
@@ -303,6 +334,8 @@ func Parse(data []byte) (any, error) {
 		target = &CheckCancel{}
 	case TypeCleanup:
 		target = &Cleanup{}
+	case TypeProbe:
+		target = &Probe{}
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnknownType, head.Type)
 	}

@@ -60,6 +60,7 @@ type conn struct {
 	out  chan outFrame
 
 	agentTypes []string
+	features   []string
 
 	closeOnce sync.Once
 	closing   atomic.Bool
@@ -221,6 +222,7 @@ func (c *conn) serve(ctx context.Context) {
 	}
 	c.disarm()
 	c.agentTypes = hello.AgentTypes
+	c.features = hello.Features
 
 	// Order of the first steps: store the hello, answer with the welcome, then
 	// become visible to the engine and let it decide.
@@ -514,6 +516,8 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return c.onFinished(ctx, f)
 	case *wire.CheckFinished:
 		return c.onCheckFinished(f)
+	case *wire.ProbeFinished:
+		return c.onProbeFinished(ctx, f)
 	case *wire.CleanupFinished:
 		if f.TaskID == uuid.Nil {
 			return true
@@ -839,6 +843,19 @@ func (c *conn) onCheckFinished(f *wire.CheckFinished) bool {
 	}
 	if err := h.reports.CheckFinished(c.hctx, f.CheckID, f.Outcome, f.Detail); err != nil {
 		h.log.ErrorContext(c.hctx, "the engine could not take a finished check", "check_id", f.CheckID, "error", err)
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	return true
+}
+
+func (c *conn) onProbeFinished(ctx context.Context, f *wire.ProbeFinished) bool {
+	h := c.h
+	if !normalizeProbeFinished(f) {
+		return true
+	}
+	if err := h.reports.ProbeFinished(ctx, c.runnerID, f.ProbeID, f.OK, f.Detail); err != nil {
+		h.log.ErrorContext(ctx, "the engine could not take a finished probe", "probe_id", f.ProbeID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}

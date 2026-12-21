@@ -28,6 +28,7 @@ type fakeHub struct {
 	checks   []engine.CheckStart
 	cancels  []uuid.UUID
 	cleanups []uuid.UUID
+	probes   []engine.ProbeStart
 }
 
 func newFakeHub() *fakeHub { return &fakeHub{connected: map[uuid.UUID][]string{}} }
@@ -56,7 +57,7 @@ func (h *fakeHub) Connected() []engine.ConnectedRunner {
 	defer h.mu.Unlock()
 	var out []engine.ConnectedRunner
 	for id, types := range h.connected {
-		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: types})
+		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: types, Features: []string{engine.FeatureProbes}})
 	}
 	return out
 }
@@ -105,6 +106,16 @@ func (h *fakeHub) Cleanup(_ context.Context, _, task uuid.UUID, _ int64) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.cleanups = append(h.cleanups, task)
+	return nil
+}
+
+func (h *fakeHub) StartProbe(_ context.Context, runner uuid.UUID, p engine.ProbeStart) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.connected[runner]; !ok {
+		return engine.ErrRunnerGone
+	}
+	h.probes = append(h.probes, p)
 	return nil
 }
 

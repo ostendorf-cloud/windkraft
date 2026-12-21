@@ -455,3 +455,18 @@ func (s *Service) StopRunByUser(ctx context.Context, runID uuid.UUID) error {
 	}
 	return nil
 }
+
+// ProbeFinished stores the answer of a runner to a probe of a condition. A
+// probe of an unknown or closed condition, or one that went to another runner,
+// changes nothing. Waking the scheduler lets a task whose last condition holds
+// move on without waiting for the tick.
+func (r *ReportsHandler) ProbeFinished(ctx context.Context, runnerID, probeID uuid.UUID, ok bool, detail string) error {
+	n, err := sqlcgen.New(r.s.pool).FinishProbe(ctx, sqlcgen.FinishProbeParams{ID: probeID, RunnerID: &runnerID, Ok: ok, Detail: &detail})
+	if err != nil {
+		return fmt.Errorf("finish probe: %w", err)
+	}
+	if n > 0 && ok {
+		r.s.Wake()
+	}
+	return nil
+}

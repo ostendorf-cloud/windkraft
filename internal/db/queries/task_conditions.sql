@@ -73,21 +73,16 @@ SET probe_runner_id = @runner_id, probe_sent_at = now(), updated_at = now()
 WHERE id = @id AND satisfied_at IS NULL AND failed_at IS NULL;
 
 -- name: FinishProbe :execrows
--- The answer of a runner. An open condition only: a closed one stays as it is.
+-- The answer of the runner the probe went to. An open condition only: a closed
+-- one stays as it is. A negative answer keeps the time of the probe, so the next
+-- probe goes out after the interval.
 UPDATE task_conditions
 SET satisfied_at = CASE WHEN @ok::boolean THEN now() END,
     last_checked_at = now(),
     last_detail = @detail,
     probe_runner_id = NULL,
-    probe_sent_at = CASE WHEN @ok::boolean THEN probe_sent_at ELSE now() END,
     updated_at = now()
-WHERE id = @id AND satisfied_at IS NULL AND failed_at IS NULL;
-
--- name: ClearProbesOfRunner :exec
--- A runner that left will not answer: its probes go out again.
-UPDATE task_conditions
-SET probe_runner_id = NULL, probe_sent_at = NULL, updated_at = now()
-WHERE probe_runner_id = @runner_id AND satisfied_at IS NULL AND failed_at IS NULL;
+WHERE id = @id AND probe_runner_id = @runner_id AND satisfied_at IS NULL AND failed_at IS NULL;
 
 -- name: ListExpiredConditions :many
 SELECT c.id, c.task_id, c.kind, c.target, c.last_detail, c.deadline_at, c.failed_at
@@ -98,9 +93,10 @@ LIMIT @page_size::int;
 
 -- name: ListFailedConditionTasks :many
 -- The active tasks with a condition that failed, with what to tell the person.
-SELECT DISTINCT ON (c.task_id) c.task_id, c.id, c.kind, c.target, c.last_detail, c.depends_on_task_id
+SELECT DISTINCT ON (c.task_id) c.task_id, c.id, c.kind, c.target, c.last_detail, d.number AS depends_on_number
 FROM task_conditions c
 JOIN tasks t ON t.id = c.task_id
+LEFT JOIN tasks d ON d.id = c.depends_on_task_id
 WHERE c.failed_at IS NOT NULL AND t.state = 'active'
 ORDER BY c.task_id, c.failed_at
 LIMIT @page_size::int;

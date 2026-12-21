@@ -22,16 +22,18 @@ import (
 // every reconnect, so a frame is never a reason to close the connection when
 // it decodes.
 const (
-	maxVersionLength  = 100
-	maxProblems       = 20
-	maxProblemLength  = 500
-	maxHelloRuns      = 1000
-	maxHelloChecks    = 1000
-	maxHelloSpaces    = 10000
-	maxErrorLength    = 8000
-	maxDetailLength   = 20000
-	maxExitCodeAbs    = 1 << 16
-	maxOutputSizeBits = 1 << 62
+	maxVersionLength = 100
+	maxProblems      = 20
+	maxProblemLength = 500
+	maxHelloRuns     = 1000
+	maxHelloChecks   = 1000
+	maxHelloSpaces   = 10000
+	maxErrorLength   = 8000
+	maxDetailLength  = 20000
+	// maxProbeDetailLength is what a condition keeps of the answer of a probe.
+	maxProbeDetailLength = 2000
+	maxExitCodeAbs       = 1 << 16
+	maxOutputSizeBits    = 1 << 62
 )
 
 var errFrame = errors.New("invalid frame")
@@ -65,6 +67,8 @@ func parseFrame(data []byte) (any, error) {
 		target = &wire.CheckFinished{}
 	case wire.TypeCleanupFinished:
 		target = &wire.CleanupFinished{}
+	case wire.TypeProbeFinished:
+		target = &wire.ProbeFinished{}
 	default:
 		return nil, nil //nolint:nilnil // An unknown type is ignored on purpose.
 	}
@@ -95,6 +99,7 @@ type helloContent struct {
 	Runs       []wire.RunReport
 	Checks     []uuid.UUID
 	Workspaces []uuid.UUID
+	Features   []string
 }
 
 // readHelloContent keeps what is usable in a hello: texts are cleaned and cut,
@@ -118,6 +123,11 @@ func readHelloContent(h *wire.Hello) helloContent {
 	}
 	out.Checks = idsOf(h.Checks, maxHelloChecks)
 	out.Workspaces = idsOf(h.Workspaces, maxHelloSpaces)
+	for _, f := range h.Features {
+		if f == wire.FeatureProbes && !contains(out.Features, f) {
+			out.Features = append(out.Features, f)
+		}
+	}
 	for i, t := range h.AgentTypes {
 		if i >= 100 {
 			break
@@ -223,6 +233,16 @@ func normalizeCheckFinished(f *wire.CheckFinished) bool {
 		f.Detail = "the runner reported an unknown outcome. " + f.Detail
 	}
 	f.Detail = clean(f.Detail, maxDetailLength)
+	return true
+}
+
+// normalizeProbeFinished makes a probe_finished frame fit what the engine takes.
+// It returns false for a frame that names no probe.
+func normalizeProbeFinished(f *wire.ProbeFinished) bool {
+	if f.ProbeID == uuid.Nil {
+		return false
+	}
+	f.Detail = clean(f.Detail, maxProbeDetailLength)
 	return true
 }
 

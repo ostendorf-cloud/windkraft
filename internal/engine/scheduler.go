@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/initiative"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
@@ -39,6 +42,11 @@ const (
 	StartingTimeout = 10 * time.Minute
 	// CheckMargin is added to the timeout of a check before the server gives up on it.
 	CheckMargin = 2 * time.Minute
+	// ProbeInterval is how long a runner is left alone with a condition before
+	// the next look at it.
+	ProbeInterval = 5 * time.Minute
+	// ProbeTimeout is how long a runner may take for one look at a condition.
+	ProbeTimeout = 60 * time.Second
 
 	// tickLockKey is the advisory lock that lets one tick run at a time, over
 	// every server process that shares the database.
@@ -83,8 +91,10 @@ type runnerState struct {
 	refusedUntil *time.Time
 	// types are the agent types the runner reported.
 	types map[string]bool
-	slots map[string]int
-	busy  map[string]int
+	// features are the optional abilities the runner reported.
+	features map[string]bool
+	slots    map[string]int
+	busy     map[string]int
 }
 
 // tick holds what one pass of the scheduler reads once.
@@ -110,6 +120,8 @@ type tick struct {
 	steps   map[uuid.UUID][]gen.Step
 	allowed map[uuid.UUID][]uuid.UUID
 	types   map[string]string // agent profile name to agent type
+	// writing counts the live runs of writing steps per repository (lower case URL).
+	writing map[string]int
 }
 
 // Tick makes one pass: it repairs tasks on removed steps, deals with runners
@@ -162,7 +174,9 @@ func (s *Service) Tick(ctx context.Context) error {
 	}
 	t.limits = limitsOfSettings(settings)
 	t.independentFamily = settings.IndependentFamily
-	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.placeWaiting, t.openChecks, t.sendChecks, t.alarms} {
+	for _, step := range []func(context.Context, *sqlcgen.Queries) error{
+		t.startNew, t.conditions, t.sendProbes, t.syncInitiatives, t.placeWaiting, t.openChecks, t.sendChecks, t.alarms,
+	} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
 		}
@@ -211,12 +225,15 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 		rs := &runnerState{
 			id: r.ID, accounts: map[string]string{}, readAccess: r.ReadAccess, enabled: r.Enabled, lastSeen: r.LastSeenAt,
 			refusedUntil: r.RefusedUntil,
-			types:        map[string]bool{}, slots: map[string]int{}, busy: map[string]int{},
+			types:        map[string]bool{}, features: map[string]bool{}, slots: map[string]int{}, busy: map[string]int{},
 		}
 		if c, ok := connected[r.ID]; ok {
 			rs.connected = true
 			for _, ty := range c.AgentTypes {
 				rs.types[ty] = true
+			}
+			for _, f := range c.Features {
+				rs.features[f] = true
 			}
 		}
 		t.runners[r.ID] = rs
@@ -235,6 +252,14 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	t.pauses = map[string]time.Time{}
 	for _, p := range pauses {
 		t.pauses[p.Account+"/"+p.AgentType] = p.PausedUntil
+	}
+	writing, err := q.CountLiveWritingRunsByRepository(ctx)
+	if err != nil {
+		return fmt.Errorf("count writing runs: %w", err)
+	}
+	t.writing = map[string]int{}
+	for _, w := range writing {
+		t.writing[w.Repository] = int(w.Running)
 	}
 	budgets, err := usagestore.New(t.s.pool).Budgets(ctx, t.now)
 	if err != nil {
@@ -431,36 +456,118 @@ func (t *tick) startNew(ctx context.Context, q *sqlcgen.Queries) error {
 	return errors.Join(errs...)
 }
 
-// placeWaiting walks the waiting tasks in the order of the contract: priority,
-// then tasks that already ran, then age. It starts runs and releases queues.
+// placeWaiting walks the waiting tasks in the order of the contract: priority
+// first, then the repository that was served least recently, then tasks that
+// already ran, then age. It starts runs and releases queues.
 func (t *tick) placeWaiting(ctx context.Context, q *sqlcgen.Queries) error {
 	var errs []error
+	var rows []sqlcgen.ListWaitingTasksRow
 	cursor := sqlcgen.ListWaitingTasksParams{
 		AfterRank: -1, AfterNotRan: false, AfterCreated: time.Time{}, AfterID: uuid.Nil, PageSize: batch,
 	}
-	// Page on until the list ends or no runner has a free slot: tasks that
+	// Read on until the list ends or no runner has a free slot: tasks that
 	// cannot be placed now must not hide the ones behind them.
 	for range maxPages {
-		rows, err := q.ListWaitingTasks(ctx, cursor)
+		page, err := q.ListWaitingTasks(ctx, cursor)
 		if err != nil {
 			return errors.Join(append(errs, fmt.Errorf("list waiting tasks: %w", err))...)
 		}
-		for _, w := range rows {
-			if err := t.place(ctx, q, w); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		if len(rows) < batch || !t.anyFree() {
+		rows = append(rows, page...)
+		if len(page) < batch || !t.anyFree() {
 			break
 		}
-		last := rows[len(rows)-1]
+		last := page[len(page)-1]
 		rank := int16(0)
 		if last.PriorityRank != nil {
 			rank = *last.PriorityRank
 		}
 		cursor.AfterRank, cursor.AfterNotRan, cursor.AfterCreated, cursor.AfterID = rank, last.NotRan, last.CreatedAt, last.ID
 	}
+	if len(rows) == 0 {
+		return nil
+	}
+	served, err := q.ListRepositoryLastServed(ctx)
+	if err != nil {
+		return fmt.Errorf("list repositories last served: %w", err)
+	}
+	lastServed := make(map[string]time.Time, len(served))
+	for _, s := range served {
+		lastServed[s.Repository] = s.LastServed
+	}
+	for _, w := range fairOrder(rows, lastServed) {
+		if err := t.place(ctx, q, w); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// fairOrder orders the waiting tasks. Priority comes first. Within one priority
+// the repositories take turns: the repository served least recently (one never
+// served first) goes first, then the next, and so on round after round. Within
+// one repository the order is the order of the contract: tasks that already ran,
+// then age, then the id.
+func fairOrder(rows []sqlcgen.ListWaitingTasksRow, lastServed map[string]time.Time) []sqlcgen.ListWaitingTasksRow {
+	rank := func(r sqlcgen.ListWaitingTasksRow) int16 {
+		if r.PriorityRank == nil {
+			return 0
+		}
+		return *r.PriorityRank
+	}
+	sorted := slices.Clone(rows)
+	slices.SortStableFunc(sorted, func(a, b sqlcgen.ListWaitingTasksRow) int {
+		if c := cmp.Compare(rank(a), rank(b)); c != 0 {
+			return c
+		}
+		if a.NotRan != b.NotRan {
+			if !a.NotRan {
+				return -1
+			}
+			return 1
+		}
+		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID.String(), b.ID.String())
+	})
+
+	out := make([]sqlcgen.ListWaitingTasksRow, 0, len(sorted))
+	for start := 0; start < len(sorted); {
+		end := start
+		for end < len(sorted) && rank(sorted[end]) == rank(sorted[start]) {
+			end++
+		}
+		group := sorted[start:end]
+		start = end
+
+		queues := map[string][]sqlcgen.ListWaitingTasksRow{}
+		var repos []string
+		for _, r := range group {
+			if _, ok := queues[r.Repository]; !ok {
+				repos = append(repos, r.Repository)
+			}
+			queues[r.Repository] = append(queues[r.Repository], r)
+		}
+		slices.SortFunc(repos, func(a, b string) int {
+			if c := lastServed[a].Compare(lastServed[b]); c != 0 {
+				return c // A repository that was never served has the zero time.
+			}
+			return strings.Compare(a, b)
+		})
+		for len(queues) > 0 {
+			for _, repo := range repos {
+				if next := queues[repo]; len(next) > 0 {
+					out = append(out, next[0])
+					queues[repo] = next[1:]
+					if len(queues[repo]) == 0 {
+						delete(queues, repo)
+					}
+				}
+			}
+			repos = slices.DeleteFunc(repos, func(r string) bool { return queues[r] == nil })
+		}
+	}
+	return out
 }
 
 // maxPages bounds the pages of the waiting list one tick reads.
@@ -776,13 +883,18 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 		if stopped, err := t.limitReached(ctx, w); err != nil || stopped {
 			return err
 		}
+		if t.writeBlocked(step, w.Repository) {
+			return nil // One writing run per repository: the task waits its turn.
+		}
 		opt, err := t.choose(ctx, q, w, step, steps)
 		if err != nil || opt == nil {
 			return err
 		}
 		opt.r.busy[opt.agentType]++
+		t.reserveWrite(step, w.Repository, 1)
 		if err := t.s.startRun(ctx, w.ID, opt.r.id, step, startChoice{profile: opt.profile, account: opt.account, family: t.accounts[opt.account].Family}); err != nil {
 			opt.r.busy[opt.agentType]--
+			t.reserveWrite(step, w.Repository, -1)
 			return fmt.Errorf("start run of task %d: %w", w.Number, err)
 		}
 	case gen.StepTypeQueue:
@@ -797,6 +909,14 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 // is free on its runner, or on any allowed runner while it is unbound.
 func (t *tick) release(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, steps []gen.Step, idx int) error {
 	step := steps[idx]
+	// A task does not leave a queue step while a condition is open.
+	open, err := q.ListOpenConditionsOfTask(ctx, w.ID)
+	if err != nil {
+		return fmt.Errorf("list open conditions of task %d: %w", w.Number, err)
+	}
+	if len(open) > 0 {
+		return nil
+	}
 	nextIdx, ok := EffectiveNext(steps, idx, step.Outcomes[0].To, taskKind{createdBy: w.CreatedBy, initiative: w.InitiativeID != nil})
 	if !ok || nextIdx < 0 || steps[nextIdx].Type != gen.StepTypeAgent || steps[nextIdx].Agent == nil {
 		// The entry of the queue step sends the task on at once in this case.
@@ -806,6 +926,9 @@ func (t *tick) release(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWa
 		}
 		return err
 	}
+	if t.writeBlocked(steps[nextIdx], w.Repository) {
+		return nil
+	}
 	opt, err := t.choose(ctx, q, w, steps[nextIdx], steps)
 	if err != nil || opt == nil {
 		return err
@@ -813,14 +936,162 @@ func (t *tick) release(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWa
 	// The slot is reserved for the task that leaves the queue.
 	r, agentType := opt.r, opt.agentType
 	r.busy[agentType]++
+	t.reserveWrite(steps[nextIdx], w.Repository, 1)
 	if _, err := t.s.Apply(ctx, w.ID, Command{Kind: CmdOutcome, Outcome: step.Outcomes[0].Key}); err != nil {
 		r.busy[agentType]--
+		t.reserveWrite(steps[nextIdx], w.Repository, -1)
 		if isInvalidState(err) {
 			return nil
 		}
 		return fmt.Errorf("release task %d: %w", w.Number, err)
 	}
 	return nil
+}
+
+// writeBlocked reports whether the step writes and a writing run of the
+// repository is live or was placed in this tick.
+func (t *tick) writeBlocked(step gen.Step, repository string) bool {
+	return stepWrites(step) && t.writing[repository] >= 1
+}
+
+// reserveWrite counts a placed writing run, or takes the count back.
+func (t *tick) reserveWrite(step gen.Step, repository string, by int) {
+	if stepWrites(step) {
+		t.writing[repository] += by
+	}
+}
+
+// conditions settles the conditions of the tasks: it marks the task_done
+// conditions whose task is done, fails those whose task was canceled or whose
+// deadline passed, and moves the tasks with a failed condition to needs
+// attention.
+func (t *tick) conditions(ctx context.Context, q *sqlcgen.Queries) error {
+	if err := q.SatisfyTaskDoneConditions(ctx); err != nil {
+		return fmt.Errorf("settle task_done conditions: %w", err)
+	}
+	expired, err := q.ListExpiredConditions(ctx, batch)
+	if err != nil {
+		return fmt.Errorf("list expired conditions: %w", err)
+	}
+	var errs []error
+	for _, c := range expired {
+		if c.FailedAt != nil {
+			continue
+		}
+		detail := "The condition was not satisfied by its deadline."
+		if c.LastDetail != nil && *c.LastDetail != "" {
+			detail += " Last answer: " + *c.LastDetail
+		}
+		if err := q.FailCondition(ctx, sqlcgen.FailConditionParams{ID: c.ID, Detail: &detail}); err != nil {
+			errs = append(errs, fmt.Errorf("fail condition %s: %w", c.ID, err))
+		}
+	}
+	failed, err := q.ListFailedConditionTasks(ctx, batch)
+	if err != nil {
+		return errors.Join(append(errs, fmt.Errorf("list failed conditions: %w", err))...)
+	}
+	for _, f := range failed {
+		what := f.Kind
+		switch {
+		case f.DependsOnNumber != nil:
+			what += " #" + strconv.FormatInt(*f.DependsOnNumber, 10)
+		case f.Target != nil:
+			what += " " + *f.Target
+		}
+		detail := "The condition " + what + " failed."
+		if f.LastDetail != nil && *f.LastDetail != "" {
+			detail += " " + *f.LastDetail
+		}
+		if _, err := t.s.Apply(ctx, f.TaskID, Command{Kind: CmdAttention, Reason: ReasonConditionFailed, Detail: detail}); err != nil && !isInvalidState(err) {
+			errs = append(errs, fmt.Errorf("move task %s: %w", f.TaskID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// sendProbes sends the conditions that wait for a look to a connected, enabled
+// runner that is allowed for the project and can probe.
+func (t *tick) sendProbes(ctx context.Context, q *sqlcgen.Queries) error {
+	if t.s.hub == nil {
+		return nil
+	}
+	rows, err := q.ListConditionsToProbe(ctx, sqlcgen.ListConditionsToProbeParams{
+		IntervalSeconds: int32(ProbeInterval / time.Second), PageSize: batch,
+	})
+	if err != nil {
+		return fmt.Errorf("list conditions to probe: %w", err)
+	}
+	var errs []error
+	for _, c := range rows {
+		allowed, err := t.allowedRunners(ctx, q, c.ProjectID)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		var pick *runnerState
+		for _, r := range t.runners {
+			if !r.connected || !r.enabled || !r.features[FeatureProbes] || (len(allowed) > 0 && !slices.Contains(allowed, r.id)) {
+				continue
+			}
+			if pick == nil || r.id.String() < pick.id.String() {
+				pick = r
+			}
+		}
+		if pick == nil {
+			continue
+		}
+		probe := ProbeStart{
+			ProbeID: c.ID, Kind: c.Kind, Target: deref(c.Target), Expect: deref(c.Expect), JSONField: deref(c.JsonField),
+			RepositoryURL: c.RepositoryUrl, TimeoutSeconds: int(ProbeTimeout / time.Second),
+		}
+		if err := t.s.hub.StartProbe(ctx, pick.id, probe); err != nil {
+			if !errors.Is(err, ErrRunnerGone) {
+				errs = append(errs, fmt.Errorf("send probe %s: %w", c.ID, err))
+			}
+			continue
+		}
+		if err := q.MarkProbeSent(ctx, sqlcgen.MarkProbeSentParams{ID: c.ID, RunnerID: &pick.id}); err != nil {
+			errs = append(errs, fmt.Errorf("mark probe sent: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// syncInitiatives moves an initiative in building to waiting_for_owner while one
+// of its tasks needs the owner, and back to building when none does.
+func (t *tick) syncInitiatives(ctx context.Context, q *sqlcgen.Queries) error {
+	rows, err := q.ListInitiativesToSync(ctx)
+	if err != nil {
+		return fmt.Errorf("list initiatives: %w", err)
+	}
+	var errs []error
+	for _, r := range rows {
+		to := initiative.Building
+		if r.HasWaiting {
+			to = initiative.WaitingForOwner
+		}
+		if initiative.State(r.State) == to {
+			continue
+		}
+		err := t.s.Do(ctx, func(tx *Tx) error {
+			row, err := initiative.Lock(ctx, tx.Queries(), r.ID)
+			if err != nil {
+				return err
+			}
+			if row.State != r.State {
+				return nil // Changed in the meantime.
+			}
+			if err := initiative.SystemTransition(ctx, tx.Queries(), row, to); err != nil {
+				return err
+			}
+			tx.Publish(events.Event{Kind: events.KindInitiative, ID: r.ID})
+			return nil
+		})
+		if err != nil && !isInvalidState(err) {
+			errs = append(errs, fmt.Errorf("move initiative %s: %w", r.ID, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // sendChecks sends the pending checks the runner has not got yet.

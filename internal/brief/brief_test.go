@@ -224,3 +224,34 @@ func TestBriefWithoutALevelOrAtEverythingHasNoAskBlock(t *testing.T) {
 		}
 	}
 }
+
+func TestBriefOfATaskOfAnInitiative(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.Initiative = true
+	in.Conditions = []brief.Condition{
+		{Kind: "task_done", Target: "#12 Add the endpoint", SatisfiedAt: "2026-12-21 14:00"},
+		{Kind: "http_version", Target: "https://api.example.test/version", Expect: "1.2.3", SatisfiedAt: "2026-12-21 14:05"},
+	}
+	got, err := brief.Build(in)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	golden(t, "initiative_task.golden", got)
+	for _, want := range []string{"windkraft does not create them", "the concept of the initiative is wrong or incomplete", "# Conditions this task waited for"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the brief lacks %q", want)
+		}
+	}
+}
+
+func TestBriefOfATaskWithoutAnInitiativeHasNoConditionsBlock(t *testing.T) {
+	t.Parallel()
+	got, err := brief.Build(input())
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if strings.Contains(got, "Conditions this task waited for") || strings.Contains(got, "windkraft does not create them") {
+		t.Errorf("a task without an initiative gets the text of an initiative:\n%s", got)
+	}
+}

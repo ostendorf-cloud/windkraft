@@ -200,7 +200,7 @@ func (h *Hub) Connected() []engine.ConnectedRunner {
 	defer h.mu.Unlock()
 	out := make([]engine.ConnectedRunner, 0, len(h.conns))
 	for id, c := range h.conns {
-		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: append([]string(nil), c.agentTypes...)})
+		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: append([]string(nil), c.agentTypes...), Features: append([]string(nil), c.features...)})
 	}
 	return out
 }
@@ -294,6 +294,18 @@ func checkFrame(c engine.CheckStart) wire.Check {
 		Type: wire.TypeCheck, CheckID: c.CheckID, TaskID: c.TaskID, Action: gen.CheckAction(c.Action),
 		RepositoryURL: c.RepositoryURL, PullRequestURL: c.PullRequestURL, TimeoutSecs: int64(c.TimeoutSeconds),
 	}
+}
+
+// StartProbe sends a probe frame. A runner without the feature probes gets none.
+func (h *Hub) StartProbe(_ context.Context, runnerID uuid.UUID, p engine.ProbeStart) error {
+	c := h.conn(runnerID)
+	if c == nil || !contains(c.features, wire.FeatureProbes) {
+		return engine.ErrRunnerGone
+	}
+	return c.sendJSON(wire.Probe{
+		Type: wire.TypeProbe, ProbeID: p.ProbeID, Kind: p.Kind, Target: p.Target, Expect: p.Expect,
+		JSONField: p.JSONField, RepositoryURL: p.RepositoryURL, TimeoutSecs: int64(p.TimeoutSeconds),
+	})
 }
 
 // CancelCheck sends a check_cancel frame.

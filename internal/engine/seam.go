@@ -31,12 +31,30 @@ type Hub interface {
 	// Cleanup asks the runner to remove the workspace of a task. The hub
 	// repeats it after a reconnect until the runner confirmed.
 	Cleanup(ctx context.Context, runnerID, taskID uuid.UUID, taskNumber int64) error
+	// StartProbe sends a probe frame. ErrRunnerGone as above.
+	StartProbe(ctx context.Context, runnerID uuid.UUID, probe ProbeStart) error
 }
+
+// FeatureProbes is the feature of a runner that evaluates conditions.
+const FeatureProbes = "probes"
 
 // ConnectedRunner is a runner with a live connection.
 type ConnectedRunner struct {
 	ID         uuid.UUID
 	AgentTypes []string
+	// Features are what the runner can do besides runs and checks, for example FeatureProbes.
+	Features []string
+}
+
+// ProbeStart mirrors the frame RunnerProbe: one look at a condition.
+type ProbeStart struct {
+	ProbeID        uuid.UUID
+	Kind           string
+	Target         string
+	Expect         string
+	JSONField      string
+	RepositoryURL  string
+	TimeoutSeconds int
 }
 
 // RunStart mirrors the frame RunnerStart of the API contract.
@@ -101,6 +119,8 @@ type Reports interface {
 	CheckFinished(ctx context.Context, checkID uuid.UUID, outcome, detail string) error
 	// CleanupFinished is called for a cleanup_finished frame.
 	CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID) error
+	// ProbeFinished is called for a probe_finished frame. ok is false for "not yet".
+	ProbeFinished(ctx context.Context, runnerID, probeID uuid.UUID, ok bool, detail string) error
 }
 
 // Hello is what a runner reports after it connected.

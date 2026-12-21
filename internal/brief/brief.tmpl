@@ -16,7 +16,11 @@ Description:
 <<<
 {{data .Description}}
 >>>
-{{if eq .AskLevel "owner_decisions"}}
+{{if .Conditions}}
+# Conditions this task waited for
+The task started because these held:
+{{range .Conditions}}- {{.Kind}}: {{data .Target}}{{if .Expect}}, expected {{data .Expect}}{{end}}{{if .SatisfiedAt}}, satisfied at {{.SatisfiedAt}}{{end}}
+{{end}}{{end}}{{if eq .AskLevel "owner_decisions"}}
 # How much you ask
 The person asks you to ask only what is a decision of the owner: scope, cost, a public interface, or something that cannot be undone. Look for every other answer first in the repository, its conventions and the earlier comments. Decide the rest yourself and list each such decision with its reason under the heading "Assumptions" in your comment.
 {{end}}{{if .ReadonlyRepositories}}
@@ -44,9 +48,9 @@ Other projects of this server use these repositories:
 # Outcomes
 Choose exactly one:
 {{range .Outcomes}}- `{{.Key}}`: the task goes to {{.Leads}}.
-{{end}}- `blocked`: you cannot go on and a person must act. Say in the comment what blocks you and what the person must do.
+{{end}}- `blocked`: you cannot go on and a person must act{{if .Initiative}}, also when the concept of the initiative is wrong or incomplete{{end}}. Say in the comment what blocks you and what the person must do.
 
 # Result
 Write a JSON file at the path in $WINDKRAFT_RESULT_FILE when you are done. Nothing else counts.
-Fields: `outcome` (required, one of the outcomes above), `comment` (required, Markdown, at most 20000 characters, for the person who reads the task){{if .CanCreateWork}}, and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`), `pull_request_url`, `new_tasks` (a list of `title`, `description`, `priority`, which is one of `low`, `normal`, `high` or `urgent`; at most 10) and `suggestions` (a list of `target`, `title`, `description`; at most 5){{else}}, and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`) and `pull_request_url`{{end}}.
+Fields: `outcome` (required, one of the outcomes above), `comment` (required, Markdown, at most 20000 characters, for the person who reads the task){{if .CanCreateWork}}, and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`), `pull_request_url`, `new_tasks` ({{if .Initiative}}proposals for follow-up work; windkraft does not create them, the planner of the initiative decides; {{end}}a list of `title`, `description`, `priority`, which is one of `low`, `normal`, `high` or `urgent`; at most 10) and `suggestions` (a list of `target`, `title`, `description`; at most 5){{else}}, and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`) and `pull_request_url`{{end}}.
 Example: {"outcome":"{{if .Outcomes}}{{(index .Outcomes 0).Key}}{{else}}blocked{{end}}","comment":"What I did and found."}

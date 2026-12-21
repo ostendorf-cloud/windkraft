@@ -213,6 +213,10 @@ func Normalize(steps []gen.Step) []gen.Step {
 				f := false
 				a.ReadOtherRepositories = &f
 			}
+			if a.Writes == nil {
+				f := false
+				a.Writes = &f
+			}
 			s.Agent = &a
 		}
 		if s.Check != nil {

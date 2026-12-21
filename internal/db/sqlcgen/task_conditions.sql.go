@@ -12,18 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const clearProbesOfRunner = `-- name: ClearProbesOfRunner :exec
-UPDATE task_conditions
-SET probe_runner_id = NULL, probe_sent_at = NULL, updated_at = now()
-WHERE probe_runner_id = $1 AND satisfied_at IS NULL AND failed_at IS NULL
-`
-
-// A runner that left will not answer: its probes go out again.
-func (q *Queries) ClearProbesOfRunner(ctx context.Context, runnerID *uuid.UUID) error {
-	_, err := q.db.Exec(ctx, clearProbesOfRunner, runnerID)
-	return err
-}
-
 const countOpenConditionsOfTasks = `-- name: CountOpenConditionsOfTasks :many
 SELECT task_id, count(*) AS open
 FROM task_conditions
@@ -95,20 +83,27 @@ SET satisfied_at = CASE WHEN $1::boolean THEN now() END,
     last_checked_at = now(),
     last_detail = $2,
     probe_runner_id = NULL,
-    probe_sent_at = CASE WHEN $1::boolean THEN probe_sent_at ELSE now() END,
     updated_at = now()
-WHERE id = $3 AND satisfied_at IS NULL AND failed_at IS NULL
+WHERE id = $3 AND probe_runner_id = $4 AND satisfied_at IS NULL AND failed_at IS NULL
 `
 
 type FinishProbeParams struct {
-	Ok     bool
-	Detail *string
-	ID     uuid.UUID
+	Ok       bool
+	Detail   *string
+	ID       uuid.UUID
+	RunnerID *uuid.UUID
 }
 
-// The answer of a runner. An open condition only: a closed one stays as it is.
+// The answer of the runner the probe went to. An open condition only: a closed
+// one stays as it is. A negative answer keeps the time of the probe, so the next
+// probe goes out after the interval.
 func (q *Queries) FinishProbe(ctx context.Context, arg FinishProbeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, finishProbe, arg.Ok, arg.Detail, arg.ID)
+	result, err := q.db.Exec(ctx, finishProbe,
+		arg.Ok,
+		arg.Detail,
+		arg.ID,
+		arg.RunnerID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -460,9 +455,10 @@ func (q *Queries) ListExpiredConditions(ctx context.Context, pageSize int32) ([]
 }
 
 const listFailedConditionTasks = `-- name: ListFailedConditionTasks :many
-SELECT DISTINCT ON (c.task_id) c.task_id, c.id, c.kind, c.target, c.last_detail, c.depends_on_task_id
+SELECT DISTINCT ON (c.task_id) c.task_id, c.id, c.kind, c.target, c.last_detail, d.number AS depends_on_number
 FROM task_conditions c
 JOIN tasks t ON t.id = c.task_id
+LEFT JOIN tasks d ON d.id = c.depends_on_task_id
 WHERE c.failed_at IS NOT NULL AND t.state = 'active'
 ORDER BY c.task_id, c.failed_at
 LIMIT $1::int
@@ -474,7 +470,7 @@ type ListFailedConditionTasksRow struct {
 	Kind            string
 	Target          *string
 	LastDetail      *string
-	DependsOnTaskID *uuid.UUID
+	DependsOnNumber *int64
 }
 
 // The active tasks with a condition that failed, with what to tell the person.
@@ -493,7 +489,7 @@ func (q *Queries) ListFailedConditionTasks(ctx context.Context, pageSize int32) 
 			&i.Kind,
 			&i.Target,
 			&i.LastDetail,
-			&i.DependsOnTaskID,
+			&i.DependsOnNumber,
 		); err != nil {
 			return nil, err
 		}

@@ -139,12 +139,14 @@ type fakeReports struct {
 	finished        chan finishedCall
 	checksFinished  chan checkCall
 	cleanupFinished chan cleanupCall
+	probes          chan probeCall
 }
 
 func newFakeReports() *fakeReports {
 	return &fakeReports{
 		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64), refused: make(chan refusedCall, 64),
 		finished: make(chan finishedCall, 64), checksFinished: make(chan checkCall, 64), cleanupFinished: make(chan cleanupCall, 64),
+		probes: make(chan probeCall, 64),
 	}
 }
 
@@ -615,3 +617,16 @@ func noRecv[T any](t *testing.T, ch <-chan T, what string) {
 }
 
 var errTest = errors.New("simulated failure")
+
+func (f *fakeReports) ProbeFinished(_ context.Context, runnerID, probeID uuid.UUID, ok bool, detail string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.probes <- probeCall{runner: runnerID, probe: probeID, ok: ok, detail: detail}
+	return nil
+}
+
+type probeCall struct {
+	runner, probe uuid.UUID
+	ok            bool
+	detail        string
+}

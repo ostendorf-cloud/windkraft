@@ -75,6 +75,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			sessionID, err = q.InsertSession(ctx, sqlcgen.InsertSessionParams{
 				TaskID: taskID, StepKey: step.Key, StepName: step.Name, RunnerID: runnerID,
 				AgentProfile: profile.Name, AgentType: profile.AgentType, Model: profile.Model, Arguments: profile.Arguments,
+				Writes: stepWrites(step),
 			})
 			if err != nil {
 				return fmt.Errorf("insert session: %w", err)
@@ -173,6 +174,11 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 	return nil
 }
 
+// stepWrites reports whether the step changes the repository.
+func stepWrites(step gen.Step) bool {
+	return step.Agent != nil && step.Agent.Writes != nil && *step.Agent.Writes
+}
+
 // errProfileMissing stops the transaction of a start: the step names an agent
 // profile that does not exist.
 type errProfileMissing struct{ name string }
@@ -244,6 +250,12 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 	for _, r := range readonly {
 		in.ReadonlyRepositories = append(in.ReadonlyRepositories, r.URL)
 	}
+	if task.InitiativeID != nil {
+		in.Initiative = true
+		if in.Conditions, err = conditionsOfBrief(ctx, q, task.ID); err != nil {
+			return "", err
+		}
+	}
 	if task.SuggestionTarget != nil {
 		in.SuggestionTarget = *task.SuggestionTarget
 	}
@@ -289,4 +301,27 @@ func outcomesOf(steps []gen.Step, step gen.Step) []brief.Outcome {
 		out = append(out, brief.Outcome{Key: o.Key, Leads: leads})
 	}
 	return out
+}
+
+// conditionsOfBrief lists the conditions a task waited for, for its brief.
+func conditionsOfBrief(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID) ([]brief.Condition, error) {
+	rows, err := q.ListConditionsOfTasks(ctx, []uuid.UUID{taskID})
+	if err != nil {
+		return nil, fmt.Errorf("list conditions: %w", err)
+	}
+	var out []brief.Condition
+	for _, r := range rows {
+		if r.SatisfiedAt == nil {
+			continue
+		}
+		c := brief.Condition{Kind: r.Kind, Target: deref(r.Target), Expect: deref(r.Expect), SatisfiedAt: r.SatisfiedAt.UTC().Format("2006-01-02 15:04")}
+		if r.DependsOnNumber != nil {
+			c.Target = fmt.Sprintf("task #%d", *r.DependsOnNumber)
+			if r.DependsOnTitle != nil {
+				c.Target += " " + *r.DependsOnTitle
+			}
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }

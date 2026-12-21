@@ -109,16 +109,26 @@ func buildSteps(last gen.Step) ([]gen.Step, error) {
 	work := func(file string, extra ...string) string {
 		return text(file, append([]string{"common", "suggestions"}, extra...)...)
 	}
+	// The steps that change the repository or its pull request write: one live
+	// run of such a step runs per repository.
+	writes := func(s gen.Step) gen.Step {
+		s.Agent.Writes = &yes
+		return s
+	}
+	implement := writes(agent("implement", "Implement", "claude-sonnet", work("implement", "conventions"), to("implemented", "next")))
 	review := agent("review", "Review", "claude-opus", work("review", "conventions"), to("approved", "next"), to("changes_requested", "implement"))
+	review = writes(review)
 	review.MaxVisits = visits(5)
 	review.Agent.Independent = &yes
 	security := agent("security", "Security", "claude-opus", work("security", "conventions"), to("approved", "next"), to("changes_requested", "implement"))
+	security = writes(security)
 	security.MaxVisits = visits(3)
 	security.Agent.Independent = &yes
 
 	// The step opens the pull request of its own branch and reads no other repository.
 	openPR := agent("open_pr", "Open PR", "claude-sonnet", work("open_pr"), to("opened", "next"), to("needs_work", "implement"))
 	openPR.Agent.ReadOtherRepositories = nil
+	openPR = writes(openPR)
 
 	all := []gen.Step{
 		triage,
@@ -143,7 +153,7 @@ func buildSteps(last gen.Step) ([]gen.Step, error) {
 			Outcomes: []gen.Outcome{to("approve", "next"), to("reject", "plan")},
 		},
 		{Key: "ready", Name: "Ready", Type: gen.StepTypeQueue, Outcomes: []gen.Outcome{to("ready", "next")}},
-		agent("implement", "Implement", "claude-sonnet", work("implement", "conventions"), to("implemented", "next")),
+		implement,
 		review,
 		security,
 		openPR,

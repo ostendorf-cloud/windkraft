@@ -86,6 +86,20 @@ type Input struct {
 	ReadonlyRepositories []string
 	// Resume is true when the agent continues an earlier session of this step.
 	Resume bool
+	// Initiative is true for a task of an initiative. The planner of the
+	// initiative creates tasks, so the agent only proposes follow-up work.
+	Initiative bool
+	// Conditions are the conditions the task waited for, all satisfied.
+	Conditions []Condition
+}
+
+// Condition is a condition the task waited for.
+type Condition struct {
+	Kind   string
+	Target string
+	Expect string
+	// SatisfiedAt is the time it held first, as text.
+	SatisfiedAt string
 }
 
 // Build writes the brief.
@@ -117,6 +131,11 @@ type line struct {
 func prepare(in Input) view {
 	in.Title = oneLine(in.Title)
 	in.StepName = oneLine(in.StepName)
+	conditions := make([]Condition, len(in.Conditions))
+	for i, c := range in.Conditions {
+		conditions[i] = Condition{Kind: oneLine(c.Kind), Target: oneLine(c.Target), Expect: oneLine(c.Expect), SatisfiedAt: oneLine(c.SatisfiedAt)}
+	}
+	in.Conditions = conditions
 	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), TaskBranch: fmt.Sprintf("windkraft/%d", in.TaskNumber)}
 	switch {
 	case in.SuggestionTarget != "" && in.ParentNumber > 0:
