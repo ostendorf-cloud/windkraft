@@ -68,6 +68,9 @@ test.describe('projects', () => {
   })
 })
 
+// The real server of this suite, see playwright.real.config.ts.
+const apiUrl = 'http://localhost:18080'
+
 test.describe('workflows', () => {
   const yaml = (name: string) =>
     [
@@ -84,16 +87,20 @@ test.describe('workflows', () => {
       '        to: done',
     ].join('\n')
 
-  // The page sends the YAML, so that the request has the session and the origin of the app.
+  // The page sends the YAML to the API, so that the request has the session and the origin of the app.
   const importYaml = (page: Page, text: string) =>
-    page.evaluate(async (data) => {
-      const response = await fetch('/v1/workflows/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/yaml' },
-        body: data,
-      })
-      return { status: response.status, body: (await response.json()) as { fields?: unknown[] } }
-    }, text)
+    page.evaluate(
+      async ([api, data]) => {
+        const response = await fetch(`${api}/v1/workflows/import`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/yaml' },
+          body: data,
+        })
+        return { status: response.status, body: (await response.json()) as { fields?: unknown[] } }
+      },
+      [apiUrl, text] as const,
+    )
 
   test('a YAML with an error is refused by the server at its path', async ({ page }) => {
     await page.goto('/en-US/workflows')
