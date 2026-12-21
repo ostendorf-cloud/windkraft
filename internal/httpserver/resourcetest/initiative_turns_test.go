@@ -664,3 +664,27 @@ func TestTurnsWaitForAnEligibleAccount(t *testing.T) {
 		})
 	}
 }
+
+func TestTurnsDoNotReachAnAccountWithoutPublicProjectsWhileAProjectIsPublic(t *testing.T) {
+	t.Parallel()
+	e := newTurnEnv(t, true)
+	e.exec("UPDATE projects SET private = false WHERE id = $1", e.project.Id)
+	i := e.create("Invoices")
+	e.message(i.Id, "Let us start.")
+	e.nothingStarts()
+
+	// An account that may read public projects takes the turn.
+	e.exec("UPDATE provider_accounts SET public_projects = true WHERE name = 'personal'")
+	e.next(i.Id)
+}
+
+func TestTurnsStartOnceTheProjectIsPrivate(t *testing.T) {
+	t.Parallel()
+	e := newTurnEnv(t, true)
+	e.exec("UPDATE projects SET private = false WHERE id = $1", e.project.Id)
+	i := e.create("Invoices")
+	e.message(i.Id, "Let us start.")
+	e.nothingStarts()
+	e.exec("UPDATE projects SET private = true WHERE id = $1", e.project.Id)
+	e.next(i.Id)
+}

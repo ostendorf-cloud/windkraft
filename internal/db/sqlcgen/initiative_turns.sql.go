@@ -12,6 +12,18 @@ import (
 	"github.com/google/uuid"
 )
 
+const anyPublicProjectForLookup = `-- name: AnyPublicProjectForLookup :one
+SELECT EXISTS (SELECT 1 FROM projects WHERE NOT archived AND NOT private) AS found
+`
+
+// Whether a project the brief of a turn may list is not marked private.
+func (q *Queries) AnyPublicProjectForLookup(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, anyPublicProjectForLookup)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
 const countRunsOfSession = `-- name: CountRunsOfSession :one
 SELECT count(*) FROM runs WHERE session_id = $1
 `

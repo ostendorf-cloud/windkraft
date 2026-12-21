@@ -165,9 +165,11 @@ func ParseTurnResult(raw string) (gen.InitiativeTurnResult, error) {
 
 // placeTurns starts the pending turns of initiatives that have no running
 // turn, on a runner that offers the agent type of the profile, has a free slot
-// and whose account may take the run. A turn has no repository, so it counts as
-// a run of a private project: the rule about public projects does not hold it
-// back. It is not independent and has no writer families.
+// and whose account may take the run. The brief of a turn tells the agent to
+// read the repositories of the projects it lists, so a turn counts as a run of
+// a private project only when no listed project is public: with one public
+// project, an account without public_projects is not eligible. A turn is not
+// independent and has no writer families.
 func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
 	settings, err := q.GetSettings(ctx)
 	if err != nil {
@@ -185,7 +187,11 @@ func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
 	if err != nil {
 		return fmt.Errorf("list pending turns: %w", err)
 	}
-	p := &placement{refs: []profileRef{{name: profile, agentType: agentType}}, private: true}
+	public, err := q.AnyPublicProjectForLookup(ctx)
+	if err != nil {
+		return fmt.Errorf("check the projects for public ones: %w", err)
+	}
+	p := &placement{refs: []profileRef{{name: profile, agentType: agentType}}, private: !public}
 	runners := make([]*runnerState, 0, len(t.runners))
 	for _, r := range t.runners {
 		runners = append(runners, r)

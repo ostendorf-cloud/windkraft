@@ -130,6 +130,10 @@ WHERE NOT archived
 ORDER BY name
 LIMIT 50;
 
+-- name: AnyPublicProjectForLookup :one
+-- Whether a project the brief of a turn may list is not marked private.
+SELECT EXISTS (SELECT 1 FROM projects WHERE NOT archived AND NOT private) AS found;
+
 -- name: GetLastAnsweredInitiativeRound :one
 -- The newest round that carries input for a turn: answered questions, or a change request.
 SELECT r.id, r.number, r.version_id, v.version AS concept_version, r.change_request, r.change_requested_at,
