@@ -67,6 +67,8 @@ function session(id: string, runner: string, runs: Schemas['Run'][], ended = fal
     task_id: `task-${id}`,
     task_number: 7,
     task_title: `Title ${id}`,
+    initiative_id: null,
+    initiative_number: null,
     step_key: 'implement',
     step_name: 'Implement',
     runner_id: runner,
@@ -98,12 +100,30 @@ describe('runsByRunner', () => {
   it('judges a session by its last run', () => {
     const map = runsByRunner([session('a', 'r1', [run('failed'), run('running')])])
     expect(map.get('r1')?.[0]).toMatchObject({
-      taskNumber: 7,
-      taskTitle: 'Title a',
+      kind: 'task',
+      targetId: 'task-a',
+      number: 7,
+      title: 'Title a',
       stepName: 'Implement',
       agentType: 'claude',
       state: 'running',
       startedAt: '2026-12-21T11:00:00Z',
+    })
+  })
+
+  it('links a turn of an initiative to the initiative', () => {
+    const turn: Schemas['Session'] = {
+      ...session('t', 'r1', [run('running')]),
+      task_id: null,
+      task_number: null,
+      task_title: null,
+      initiative_id: 'init-1',
+      initiative_number: 4,
+    }
+    expect(runsByRunner([turn]).get('r1')?.[0]).toMatchObject({
+      kind: 'initiative',
+      targetId: 'init-1',
+      number: 4,
     })
   })
 
