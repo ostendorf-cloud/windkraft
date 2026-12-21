@@ -900,3 +900,49 @@ export function useSettingsQuery() {
     query: async ({ signal }) => body(await $api.GET('/settings', { signal })),
   })
 }
+
+/** Every source and the kinds this installation has credentials for. */
+export function useSourceListQuery() {
+  const { $api } = useNuxtApp()
+  const list = useCursorList<Schemas['Source'], Schemas['SourceList']>(
+    () => ['sources'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/sources', {
+          params: { query: { limit: 100, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+    { all: true },
+  )
+  const availableKinds = computed(() => list.pages.value[0]?.available_kinds ?? [])
+  return { ...list, availableKinds }
+}
+
+export function useIncomingListQuery(state: MaybeRefOrGetter<Schemas['IncomingState'] | undefined>) {
+  const { $api } = useNuxtApp()
+  const list = useCursorList<Schemas['IncomingItem'], Schemas['IncomingItemList']>(
+    () => ['incoming', 'list', toValue(state) ?? 'all'],
+    async (cursor, signal) => {
+      const s = toValue(state)
+      return body(
+        await $api.GET('/incoming', {
+          params: { query: { limit: 50, ...(cursor ? { cursor } : {}), ...(s ? { state: s } : {}) } },
+          signal,
+        }),
+      )
+    },
+  )
+  const waiting = computed(() => list.pages.value.at(-1)?.waiting_count ?? 0)
+  return { ...list, waiting }
+}
+
+/** How many incoming items wait for a person, for the navigation. */
+export function useIncomingCountQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['incoming', 'count'],
+    query: async ({ signal }) =>
+      body(await $api.GET('/incoming', { params: { query: { limit: 1 } }, signal })).waiting_count,
+  })
+}

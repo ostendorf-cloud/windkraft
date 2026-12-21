@@ -191,6 +191,17 @@ export const checkActions = listOf<Schemas['CheckAction']>({
   wait_for_merge: true,
 })
 
+export const sourceKinds = listOf<Schemas['SourceKind']>({
+  github: true,
+  linear: true,
+})
+
+export const incomingStates = listOf<Schemas['IncomingState']>({
+  waiting: true,
+  started: true,
+  ignored: true,
+})
+
 export const stepTypes = listOf<Schemas['StepType']>({
   agent: true,
   human: true,
@@ -212,6 +223,7 @@ export const eventNames = [
   'project',
   'initiative',
   'message',
+  'incoming',
   // The server lost events for this client. Read everything again.
   'resync',
 ] as const

@@ -23,6 +23,7 @@ const session = useSessionStore()
       <SettingsTaskLimits />
       <SettingsBudgets />
       <SettingsNotifications />
+      <SettingsSources />
       <SettingsTokens />
       <SettingsAppearance />
     </div>
