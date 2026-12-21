@@ -1020,6 +1020,7 @@
   },
   "session": {
     "openTask": "Open the task",
+    "sorting": "Sorting a message",
     "runs": "Runs",
     "noRuns": "This session has not started a run yet. The run shows up here when a runner picks it up.",
     "attempt": "Attempt {attempt}",
@@ -1384,6 +1385,7 @@
         "action": "Open the runners"
       },
       "noRuns": "No run on this host",
+      "sorting": "Sorting a message",
       "runs": "Runs on this host",
       "history": "History of {name}: CPU {cpu}",
       "cpu": "CPU",

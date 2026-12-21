@@ -3964,14 +3964,15 @@ components:
       description: |
         One agent session per task and step. Sessions end when the task is done, canceled or rebound.
         A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
-      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, step_key, step_name, runner_id, agent_profile, agent_type, model, runs, ended, created_at, updated_at]
+      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, step_key, step_name, runner_id, agent_profile, agent_type, model, runs, ended, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
-        task_id: { type: string, format: uuid, nullable: true, description: The task of the session. `null` for a turn of an initiative. }
+        task_id: { type: string, format: uuid, nullable: true, description: The task of the session. `null` for a turn of an initiative and for the sorting of a message. }
         task_number: { type: integer, nullable: true }
         task_title: { type: string, nullable: true }
         initiative_id: { type: string, format: uuid, nullable: true, description: The initiative of a turn. `null` for a session of a task. }
         initiative_number: { type: integer, nullable: true }
+        message_id: { type: string, format: uuid, nullable: true, description: The message of a sorting. `null` for a session of a task and for a turn of an initiative. }
         step_key: { $ref: "#/components/schemas/StepKey" }
         step_name: { type: string }
         runner_id: { type: string, format: uuid }

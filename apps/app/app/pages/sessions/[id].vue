@@ -77,10 +77,10 @@ async function stop(item: Schemas['Run']) {
     <template v-else-if="session">
       <header class="flex flex-col gap-1">
         <h1 tabindex="-1" class="text-xl font-semibold break-words outline-none">
-          <span class="tabular-nums text-muted-foreground"
+          <span v-if="!session.message_id" class="tabular-nums text-muted-foreground"
             >#{{ session.task_number ?? session.initiative_number }}</span
           >
-          {{ session.task_title ?? session.step_name }}
+          {{ session.message_id ? t('session.sorting') : (session.task_title ?? session.step_name) }}
         </h1>
         <p class="text-sm text-muted-foreground">
           {{ session.step_name }} · {{ session.agent_profile }} · {{ session.model }} ·

@@ -75,6 +75,20 @@ func TestMessageIsSortedIntoATaskThatStartsAtOnce(t *testing.T) {
 	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM sessions WHERE message_id = $1 AND task_id IS NULL AND initiative_id IS NULL AND NOT ended`, m.Id).Scan(&sessions); err != nil || sessions != 1 {
 		t.Errorf("sessions of the message = %d, %v", sessions, err)
 	}
+	// The API names the message of the session, and no task and no chat.
+	list := decode[gen.SessionList](t, e.do(http.MethodGet, "/sessions", nil), http.StatusOK)
+	var seen int
+	for _, s := range list.Items {
+		if s.MessageId != nil && *s.MessageId == m.Id {
+			seen++
+			if s.TaskId != nil || s.InitiativeId != nil || s.StepKey != "sort" {
+				t.Errorf("session = %+v", s)
+			}
+		}
+	}
+	if seen != 1 {
+		t.Errorf("%d sessions name the message, want 1", seen)
+	}
 
 	e.finishRun(start.RunID, e.taskResult("Fix the typo in the login hint"))
 	got := e.message2(m.Id)

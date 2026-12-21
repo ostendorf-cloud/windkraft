@@ -1020,6 +1020,7 @@
   },
   "session": {
     "openTask": "Aufgabe öffnen",
+    "sorting": "Nachricht wird einsortiert",
     "runs": "Läufe",
     "noRuns": "Diese Sitzung hat noch keinen Lauf gestartet. Der Lauf erscheint hier, sobald ein Runner ihn übernimmt.",
     "attempt": "Versuch {attempt}",
@@ -1384,6 +1385,7 @@
         "action": "Runner öffnen"
       },
       "noRuns": "Kein Lauf auf diesem Host",
+      "sorting": "Nachricht wird einsortiert",
       "runs": "Läufe auf diesem Host",
       "history": "Verlauf von {name}: CPU {cpu}",
       "cpu": "CPU",

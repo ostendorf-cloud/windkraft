@@ -3280,7 +3280,7 @@ export interface components {
             id: string;
             /**
              * Format: uuid
-             * @description The task of the session. `null` for a turn of an initiative.
+             * @description The task of the session. `null` for a turn of an initiative and for the sorting of a message.
              */
             task_id: string | null;
             task_number: number | null;
@@ -3291,6 +3291,11 @@ export interface components {
              */
             initiative_id: string | null;
             initiative_number: number | null;
+            /**
+             * Format: uuid
+             * @description The message of a sorting. `null` for a session of a task and for a turn of an initiative.
+             */
+            message_id: string | null;
             step_key: components["schemas"]["StepKey"];
             step_name: string;
             /** Format: uuid */

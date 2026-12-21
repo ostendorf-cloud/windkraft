@@ -2,7 +2,7 @@
 
 -- A session with the number and title of its task or the number of its initiative. Most recently active first.
 -- name: ListSessions :many
-SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number,
+SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number, s.message_id,
        s.step_key, s.step_name, s.runner_id, s.agent_profile, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
 FROM sessions s
 LEFT JOIN tasks t ON t.id = s.task_id
@@ -16,7 +16,7 @@ ORDER BY s.updated_at DESC, s.id DESC
 LIMIT @page_size::int;
 
 -- name: GetSessionWithTask :one
-SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number,
+SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number, s.message_id,
        s.step_key, s.step_name, s.runner_id, s.agent_profile, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
 FROM sessions s
 LEFT JOIN tasks t ON t.id = s.task_id
