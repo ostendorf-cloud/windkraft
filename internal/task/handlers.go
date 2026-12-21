@@ -79,63 +79,13 @@ func (h *Handlers) ListTasks(ctx context.Context, req gen.ListTasksRequestObject
 
 // CreateTask creates a task of the signed-in person.
 func (h *Handlers) CreateTask(ctx context.Context, req gen.CreateTaskRequestObject) (gen.CreateTaskResponseObject, error) {
-	body := req.Body
 	var out gen.Task
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
-		q := tx.Queries()
-		// FOR SHARE: the project cannot be archived while the task is created.
-		locked, err := q.GetProjectForShareTask(ctx, body.ProjectId)
-		if db.IsNoRows(err) {
-			return problem.Invalid(problem.Field("project_id", gen.UnknownProject))
-		}
+		row, err := Create(ctx, tx, userID(ctx), *req.Body)
 		if err != nil {
-			return fmt.Errorf("lock project: %w", err)
+			return err
 		}
-		project, err := q.GetProject(ctx, locked.ID)
-		if err != nil {
-			return fmt.Errorf("load project: %w", err)
-		}
-		if locked.Archived {
-			return problem.Invalid(problem.Field("project_id", gen.ArchivedProject))
-		}
-		if body.EntryStepKey != nil {
-			if err := checkEntryStep(ctx, q, project, *body.EntryStepKey); err != nil {
-				return err
-			}
-		}
-		requested := engine.StateNew
-		if body.State != nil {
-			requested = string(*body.State)
-		}
-		priority := string(gen.Normal)
-		if body.Priority != nil {
-			priority = string(*body.Priority)
-		}
-		description := ""
-		if body.Description != nil {
-			description = *body.Description
-		}
-		// Without a level the query takes the default of the project.
-		var askLevel *string
-		if body.AskLevel != nil {
-			l := string(*body.AskLevel)
-			askLevel = &l
-		}
-		if body.Branch != nil {
-			if err := checkBranch(ctx, q, project, uuid.Nil, *body.Branch); err != nil {
-				return err
-			}
-		}
-		row, err := q.InsertTask(ctx, sqlcgen.InsertTaskParams{
-			ProjectID: body.ProjectId, Title: body.Title, Description: description, Priority: priority,
-			State: engine.InitialState(engine.CreatorUser, requested, nil), EntryStepKey: body.EntryStepKey,
-			CreatedBy: engine.CreatorUser, CreatedByUserID: userID(ctx), AskLevel: askLevel, Branch: body.Branch,
-		})
-		if err != nil {
-			return fmt.Errorf("insert task: %w", err)
-		}
-		tx.TaskCreated(row)
-		out, err = load(ctx, q, row.ID)
+		out, err = load(ctx, tx.Queries(), row.ID)
 		return err
 	})
 	if err != nil {
@@ -162,6 +112,66 @@ func checkBranch(ctx context.Context, q *sqlcgen.Queries, project sqlcgen.Projec
 		return problem.Conflict("Another task of the project has this branch")
 	}
 	return nil
+}
+
+// Create inserts a task of a person in the transaction and announces it. A
+// task of a person starts at once unless the body asks for another state. The
+// project must exist and must not be archived.
+func Create(ctx context.Context, tx *engine.Tx, user *uuid.UUID, body gen.TaskCreate) (sqlcgen.Task, error) {
+	q := tx.Queries()
+	// FOR SHARE: the project cannot be archived while the task is created.
+	locked, err := q.GetProjectForShareTask(ctx, body.ProjectId)
+	if db.IsNoRows(err) {
+		return sqlcgen.Task{}, problem.Invalid(problem.Field("project_id", gen.UnknownProject))
+	}
+	if err != nil {
+		return sqlcgen.Task{}, fmt.Errorf("lock project: %w", err)
+	}
+	project, err := q.GetProject(ctx, locked.ID)
+	if err != nil {
+		return sqlcgen.Task{}, fmt.Errorf("load project: %w", err)
+	}
+	if locked.Archived {
+		return sqlcgen.Task{}, problem.Invalid(problem.Field("project_id", gen.ArchivedProject))
+	}
+	if body.EntryStepKey != nil {
+		if err := checkEntryStep(ctx, q, project, *body.EntryStepKey); err != nil {
+			return sqlcgen.Task{}, err
+		}
+	}
+	requested := engine.StateNew
+	if body.State != nil {
+		requested = string(*body.State)
+	}
+	priority := string(gen.Normal)
+	if body.Priority != nil {
+		priority = string(*body.Priority)
+	}
+	description := ""
+	if body.Description != nil {
+		description = *body.Description
+	}
+	// Without a level the query takes the default of the project.
+	var askLevel *string
+	if body.AskLevel != nil {
+		l := string(*body.AskLevel)
+		askLevel = &l
+	}
+	if body.Branch != nil {
+		if err := checkBranch(ctx, q, project, uuid.Nil, *body.Branch); err != nil {
+			return sqlcgen.Task{}, err
+		}
+	}
+	row, err := q.InsertTask(ctx, sqlcgen.InsertTaskParams{
+		ProjectID: body.ProjectId, Title: body.Title, Description: description, Priority: priority,
+		State: engine.InitialState(engine.CreatorUser, requested, nil), EntryStepKey: body.EntryStepKey,
+		CreatedBy: engine.CreatorUser, CreatedByUserID: user, AskLevel: askLevel, Branch: body.Branch,
+	})
+	if err != nil {
+		return sqlcgen.Task{}, fmt.Errorf("insert task: %w", err)
+	}
+	tx.TaskCreated(row)
+	return row, nil
 }
 
 // checkEntryStep checks that the entry step names a queue step of the workflow.

@@ -133,16 +133,11 @@ func (h *Handlers) CreateInitiative(ctx context.Context, req gen.CreateInitiativ
 	var out gen.Initiative
 	var id uuid.UUID
 	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		row, err := q.InsertInitiative(ctx, sqlcgen.InsertInitiativeParams{
-			Title: req.Body.Title, Idea: req.Body.Idea, CreatedByUserID: user,
-		})
+		row, err := Open(ctx, q, user, req.Body.Title, req.Body.Idea)
 		if err != nil {
-			return fmt.Errorf("insert initiative: %w", err)
-		}
-		id = row.ID
-		if err := enqueueTurn(ctx, q, row, TriggerCreated); err != nil {
 			return err
 		}
+		id = row.ID
 		out, err = load(ctx, q, row)
 		return err
 	})
@@ -151,6 +146,19 @@ func (h *Handlers) CreateInitiative(ctx context.Context, req gen.CreateInitiativ
 	}
 	h.publish(id)
 	return gen.CreateInitiative201JSONResponse(out), nil
+}
+
+// Open inserts an initiative in state asking and queues its first turn, in the
+// transaction of the caller. The caller publishes the change after the commit.
+func Open(ctx context.Context, q *sqlcgen.Queries, user uuid.UUID, title, idea string) (sqlcgen.Initiative, error) {
+	row, err := q.InsertInitiative(ctx, sqlcgen.InsertInitiativeParams{Title: title, Idea: idea, CreatedByUserID: user})
+	if err != nil {
+		return sqlcgen.Initiative{}, fmt.Errorf("insert initiative: %w", err)
+	}
+	if err := enqueueTurn(ctx, q, row, TriggerCreated); err != nil {
+		return sqlcgen.Initiative{}, err
+	}
+	return row, nil
 }
 
 // GetInitiative returns one initiative.

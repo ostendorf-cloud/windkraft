@@ -171,46 +171,78 @@ func ParseTurnResult(raw string) (gen.InitiativeTurnResult, error) {
 // project, an account without public_projects is not eligible. A turn is not
 // independent and has no writer families.
 func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
-	settings, err := q.GetSettings(ctx)
-	if err != nil {
-		return fmt.Errorf("read settings: %w", err)
-	}
-	if settings.InitiativeAgentProfile == nil {
-		return nil
-	}
-	profile := *settings.InitiativeAgentProfile
-	agentType, ok, err := t.agentTypeOf(ctx, q, profile)
-	if err != nil || !ok {
+	c, err := t.chatSlots(ctx, q)
+	if err != nil || c == nil {
 		return err
 	}
 	rows, err := q.ListPendingInitiativeTurns(ctx, batch)
 	if err != nil {
 		return fmt.Errorf("list pending turns: %w", err)
 	}
-	public, err := q.AnyPublicProjectForLookup(ctx)
-	if err != nil {
-		return fmt.Errorf("check the projects for public ones: %w", err)
-	}
-	p := &placement{refs: []profileRef{{name: profile, agentType: agentType}}, private: !public}
-	runners := make([]*runnerState, 0, len(t.runners))
-	for _, r := range t.runners {
-		runners = append(runners, r)
-	}
 	var errs []error
 	for _, turn := range rows {
-		opt := t.best(t.optionsOn(p, runners))
+		opt := c.take(t)
 		if opt == nil {
 			break // No runner has a free slot and an eligible account now.
 		}
-		r := opt.r
-		r.busy[agentType]++
-		choice := startChoice{profile: profile, account: opt.account, family: t.accounts[opt.account].Family}
-		if err := t.s.startTurn(ctx, turn.ID, turn.InitiativeID, r.id, choice); err != nil {
-			r.busy[agentType]--
+		if err := t.s.startTurn(ctx, turn.ID, turn.InitiativeID, opt.r.id, c.choice(t, opt)); err != nil {
+			opt.r.busy[c.agentType]--
 			errs = append(errs, fmt.Errorf("start turn %s: %w", turn.ID, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// chatSlots is where the short runs of the chats are placed: the turns and the
+// sortings of messages. They use the agent profile of the chats.
+type chatSlots struct {
+	profile   string
+	agentType string
+	p         *placement
+	runners   []*runnerState
+}
+
+// chatSlots returns the places for the runs of the chats, or nil while no agent
+// profile is set for them or the profile does not exist.
+func (t *tick) chatSlots(ctx context.Context, q *sqlcgen.Queries) (*chatSlots, error) {
+	settings, err := q.GetSettings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read settings: %w", err)
+	}
+	if settings.InitiativeAgentProfile == nil {
+		return nil, nil
+	}
+	profile := *settings.InitiativeAgentProfile
+	agentType, ok, err := t.agentTypeOf(ctx, q, profile)
+	if err != nil || !ok {
+		return nil, err
+	}
+	public, err := q.AnyPublicProjectForLookup(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("check the projects for public ones: %w", err)
+	}
+	c := &chatSlots{
+		profile: profile, agentType: agentType,
+		p: &placement{refs: []profileRef{{name: profile, agentType: agentType}}, private: !public},
+	}
+	for _, r := range t.runners {
+		c.runners = append(c.runners, r)
+	}
+	return c, nil
+}
+
+// take reserves a slot on the best runner, or returns nil when none is free.
+// The caller gives the slot back when the start fails.
+func (c *chatSlots) take(t *tick) *option {
+	opt := t.best(t.optionsOn(c.p, c.runners))
+	if opt != nil {
+		opt.r.busy[c.agentType]++
+	}
+	return opt
+}
+
+func (c *chatSlots) choice(t *tick, opt *option) startChoice {
+	return startChoice{profile: c.profile, account: opt.account, family: t.accounts[opt.account].Family}
 }
 
 // startTurn starts the run of a pending turn: it builds the input from the
