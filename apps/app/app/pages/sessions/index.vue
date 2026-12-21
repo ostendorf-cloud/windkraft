@@ -85,18 +85,18 @@ function runState(session: Session): string {
             <UiItemMedia class="w-5">
               <RotorMark v-if="isRunning(session)" turning />
             </UiItemMedia>
-            <UiItemContent>
-              <UiItemTitle>
-                <span class="tabular-nums text-muted-foreground"
+            <UiItemContent class="min-w-0">
+              <UiItemTitle class="w-full min-w-0 items-start">
+                <span class="shrink-0 tabular-nums text-muted-foreground"
                   >#{{ session.task_number ?? session.initiative_number }}</span
                 >
-                <span class="truncate">{{ session.task_title ?? session.step_name }}</span>
+                <span class="min-w-0 wrap-anywhere">{{ session.task_title ?? session.step_name }}</span>
               </UiItemTitle>
               <UiItemDescription>
                 {{ session.step_name }} · {{ session.agent_profile }} · {{ session.model }}
               </UiItemDescription>
             </UiItemContent>
-            <UiItemActions>
+            <UiItemActions class="shrink-0">
               <span class="text-sm text-muted-foreground">{{ format.relative(session.updated_at) }}</span>
               <UiBadge :variant="session.ended ? 'outline' : 'secondary'">{{ runState(session) }}</UiBadge>
             </UiItemActions>
