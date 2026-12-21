@@ -326,15 +326,20 @@ func TestSchedulerReleasesATaskOfAGoneRunner(t *testing.T) {
 			gone(e, first)
 			second := e.runnerOf("r2", "b", 1, true)
 			e.tick()
-			if st, status := e.state(task.Id); st != "active" || status != "waiting" || e.runnerOfTask(task.Id) != nil && *e.runnerOfTask(task.Id) == first {
-				t.Fatalf("after the first tick: %s/%s on %v", st, status, e.runnerOfTask(task.Id))
+			// The pass that releases the task also places it: goneRunners runs before the placement.
+			if st, status := e.state(task.Id); st != "active" || status != "running" || e.runnerOfTask(task.Id) == nil || *e.runnerOfTask(task.Id) != second {
+				t.Fatalf("after the tick: %s/%s on %v, want running on %s", st, status, e.runnerOfTask(task.Id), second)
 			}
 			if n := e.releasedNotes(task.Id); n != 1 {
 				t.Errorf("runner_released comments = %d, want 1", n)
 			}
+			if got := e.hub.started(); len(got) != 1 {
+				t.Errorf("starts = %v, want one", got)
+			}
+			// A second tick changes nothing.
 			e.tick()
-			if st, status := e.state(task.Id); st != "active" || status != "running" || e.runnerOfTask(task.Id) == nil || *e.runnerOfTask(task.Id) != second {
-				t.Errorf("after the second tick: %s/%s on %v, want running on %s", st, status, e.runnerOfTask(task.Id), second)
+			if n := e.releasedNotes(task.Id); n != 1 || len(e.hub.started()) != 1 {
+				t.Errorf("after the second tick: %d comments, starts %v", n, e.hub.started())
 			}
 		})
 	}

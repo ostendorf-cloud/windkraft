@@ -1184,7 +1184,7 @@ func (d *decision) runFailed() error {
 	d.t.CurrentRunID = nil
 	switch {
 	case d.c.Lost:
-		return d.attention(ReasonRunnerLost, d.c.Detail+" "+runnerLostHint)
+		return d.attention(ReasonRunnerLost, strings.TrimSpace(d.c.Detail+" "+runnerLostHint))
 	case d.c.UsageLimit:
 		d.t.StepStatus = str(StatusWaiting)
 		d.system(CodeUsageLimit, "The run stopped at a usage limit. It starts again after the pause.")
