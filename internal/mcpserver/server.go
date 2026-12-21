@@ -92,6 +92,9 @@ type (
 	projectsList struct {
 		Archived bool `json:"archived,omitempty" jsonschema:"list archived projects instead"`
 	}
+	projectShowIn struct {
+		Ref string `json:"ref" jsonschema:"the ID or the name of the project, also an archived one"`
+	}
 	initiativesListIn struct {
 		States []string `json:"states,omitempty" jsonschema:"only these states: asking, concept_ready, approved, building, waiting_for_owner, live, failed, canceled"`
 		Limit  int      `json:"limit,omitempty" jsonschema:"most initiatives, default 50"`
@@ -196,6 +199,7 @@ type saveRoundConcept struct {
 func (s *Server) addTools() {
 	add(s, "status", "What needs a person: waiting tasks, finished tasks not seen yet and open initiatives, as counts and short items.", readOnly, s.status)
 	add(s, "projects_list", "List the projects with ID and name.", readOnly, s.projectsList)
+	add(s, "project_show", "Show a project: repository, default branch, workflow, runners, visibility, default ask level and whether it is archived.", readOnly, s.projectShow)
 
 	add(s, "initiatives_list", "List initiatives, newest first.", readOnly, s.initiativesList)
 	add(s, "initiative_show", "Show an initiative: idea, state, latest concept and latest round.", readOnly, s.initiativeShow)
@@ -276,6 +280,10 @@ func (s *Server) projectsList(ctx context.Context, in projectsList) (any, error)
 		out[i] = project{ID: p.Id.String(), Name: p.Name}
 	}
 	return out, nil
+}
+
+func (s *Server) projectShow(ctx context.Context, in projectShowIn) (any, error) {
+	return s.c.FindAnyProject(ctx, in.Ref)
 }
 
 func limitOf(n int) (int, error) {
