@@ -59,7 +59,7 @@ func TestMessageIsSortedIntoATaskThatStartsAtOnce(t *testing.T) {
 		t.Fatalf("message = %+v", m)
 	}
 	start := e.nextSort(m.Id)
-	if start.StepKey != "sort" || start.RepositoryURL != "" || start.Resume || start.ReadToken == "" || start.TimeoutSeconds < 1 {
+	if start.StepKey != "sort" || start.RepositoryURL != "" || start.DefaultBranch != "" || start.Branch != "" || start.BranchPushed || start.Resume || start.ReadToken == "" || start.TimeoutSeconds < 1 {
 		t.Errorf("start = %+v", start)
 	}
 	for _, want := range []string{"Fix the typo in the login hint", e.project.Id.String(), "shop"} {
