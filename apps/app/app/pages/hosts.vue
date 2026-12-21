@@ -24,6 +24,13 @@ const editOpen = computed({
     if (!value) editing.value = null
   },
 })
+const settingUp = ref<Host | null>(null)
+const setupOpen = computed({
+  get: () => settingUp.value !== null,
+  set: (value: boolean) => {
+    if (!value) settingUp.value = null
+  },
+})
 const forgetting = ref<Host | null>(null)
 const forgetOpen = computed({
   get: () => forgetting.value !== null,
@@ -144,6 +151,13 @@ async function remove(host: Host) {
             <UiButton size="sm" :disabled="running(host)" @click="check(host)">{{
               t('host.check.button')
             }}</UiButton>
+            <UiButton
+              size="sm"
+              variant="secondary"
+              :disabled="running(host) || !host.host_key_fingerprint"
+              @click="settingUp = host"
+              >{{ t('host.setup.button') }}</UiButton
+            >
             <UiButton variant="outline" size="sm" @click="editing = host">{{
               t('host.edit.button')
             }}</UiButton>
@@ -170,6 +184,7 @@ async function remove(host: Host) {
 
     <template #dialogs>
       <HostDialog v-model:open="creating" />
+      <HostSetupDialog v-if="settingUp" :key="settingUp.id" v-model:open="setupOpen" :host="settingUp" />
       <HostDialog v-if="editing" :key="editing.id" v-model:open="editOpen" :host="editing" />
       <ConfirmDialog
         v-model:open="forgetOpen"

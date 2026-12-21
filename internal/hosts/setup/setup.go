@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package setup
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+)
+
+// Options is what the server brings to a setup.
+type Options struct {
+	// Version is the version of the server. The runner binary of this release is installed.
+	Version string
+	// ServerURL is the public URL the runner connects to.
+	ServerURL string
+	// Registrar makes or rotates the runner of the host.
+	Registrar hosts.Registrar
+}
+
+// Setup builds the steps of a setup.
+type Setup struct {
+	opt Options
+	v   Versions
+}
+
+// New returns a Setup. It fails when versions.yaml is broken.
+func New(opt Options) (*Setup, error) {
+	v, err := LoadVersions()
+	if err != nil {
+		return nil, err
+	}
+	return &Setup{opt: opt, v: v}, nil
+}
+
+// state is what the steps of one operation share. It lives in memory and ends with the operation.
+type state struct {
+	s      *Setup
+	body   gen.HostSetup
+	hostID uuid.UUID
+	h      host
+	// Facts of the host, read once.
+	arch, osID, osVersion string
+	probed                bool
+	// version is the release of the runner binary, without a leading v.
+	version string
+	// token is the token of the runner for the step that writes it. It is never in a message.
+	token string
+	// forced is set once the logins step wrote the files that cannot be compared.
+	forced bool
+}
+
+// Steps returns the steps of a setup: the system check, then the setup itself.
+func (s *Setup) Steps(t hosts.Target, hostID uuid.UUID, body gen.HostSetup) ([]hosts.Step, error) {
+	st := &state{s: s, body: body, hostID: hostID, version: strings.TrimPrefix(s.opt.Version, "v")}
+	st.h.secrets = secretsOf(body)
+	steps := hosts.CheckSteps(t)
+	steps = append(steps,
+		st.step("user", st.userCheck, st.userApply),
+		st.step("apt-repositories", st.reposCheck, st.reposApply),
+		st.step("packages", st.packagesCheck, st.packagesApply),
+		st.step("agents", st.agentsCheck, st.agentsApply),
+		st.step("runner-binary", st.binaryCheck, st.binaryApply),
+		st.step("register", st.registerCheck, st.registerApply),
+		st.step("logins", st.loginsCheck, st.loginsApply),
+		st.step("plugins", st.pluginsCheck, st.pluginsApply),
+		st.step("service", st.serviceCheck, st.serviceApply),
+		st.step("runner-check", st.runnerCheckCheck, st.runnerCheckApply),
+		hosts.Step{Key: "sign-in", Check: func(context.Context, *hosts.Session) (bool, string, error) {
+			return true, hosts.SignInMessage(SignInCommands(body)), nil
+		}},
+	)
+	return steps, nil
+}
+
+// SignInCommands lists the command to sign in for each chosen agent.
+func SignInCommands(body gen.HostSetup) []gen.HostSignIn {
+	out := []gen.HostSignIn{{AgentType: gen.Claude, Command: "sudo -u windkraft -i claude auth login"}}
+	if body.Agents.Codex != nil && *body.Agents.Codex {
+		out = append(out, gen.HostSignIn{AgentType: gen.Codex, Command: "sudo -u windkraft -i codex login --device-auth"})
+	}
+	if body.Agents.Antigravity != nil && *body.Agents.Antigravity {
+		out = append(out, gen.HostSignIn{AgentType: gen.Antigravity, Command: "sudo -u windkraft -i agy login --no-browser"})
+	}
+	return out
+}
+
+// secretsOf lists the login values of a setup.
+func secretsOf(b gen.HostSetup) []string {
+	var out []string
+	for _, p := range []*string{b.GitName, b.GitEmail, b.SigningKey, b.GhToken, b.ClaudeEnv, b.MiseEnv, b.ClaudeSettings, b.ClaudeJson} {
+		if p != nil && *p != "" {
+			out = append(out, *p)
+			for line := range strings.SplitSeq(*p, "\n") {
+				if _, v, ok := strings.Cut(line, "="); ok && len(strings.TrimSpace(v)) >= 6 {
+					out = append(out, strings.TrimSpace(v))
+				}
+			}
+		}
+	}
+	return out
+}
+
+type (
+	checkFn func(ctx context.Context) (ok bool, message string, err error)
+	applyFn func(ctx context.Context) error
+)
+
+// step adapts a check and an apply to the steps of the hosts package. The step
+// that ends the system check sets the remote, so these steps read it from the session.
+func (st *state) step(key string, check checkFn, apply applyFn) hosts.Step {
+	return hosts.Step{
+		Key: key,
+		Check: func(ctx context.Context, s *hosts.Session) (bool, string, error) {
+			st.h.r = s.Remote
+			return check(ctx)
+		},
+		Apply: func(ctx context.Context, s *hosts.Session) error {
+			st.h.r = s.Remote
+			return apply(ctx)
+		},
+	}
+}
+
+var osReleaseKey = regexp.MustCompile(`^([A-Z_]+)=(.*)$`)
+
+// probe reads the architecture and the release of the host once.
+func (st *state) probe(ctx context.Context) error {
+	if st.probed {
+		return nil
+	}
+	res, err := st.h.run(ctx, "read the architecture", "uname -m")
+	if err != nil {
+		return err
+	}
+	switch strings.TrimSpace(res.Stdout) {
+	case "x86_64":
+		st.arch = "amd64"
+	case "aarch64":
+		st.arch = "arm64"
+	default:
+		return fmt.Errorf("the architecture %q is not supported", strings.TrimSpace(res.Stdout))
+	}
+	res, err = st.h.run(ctx, "read /etc/os-release", "cat /etc/os-release")
+	if err != nil {
+		return err
+	}
+	for line := range strings.SplitSeq(res.Stdout, "\n") {
+		m := osReleaseKey.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil {
+			continue
+		}
+		switch m[1] {
+		case "ID":
+			st.osID = strings.Trim(m[2], `"'`)
+		case "VERSION_ID":
+			st.osVersion = strings.Trim(m[2], `"'`)
+		}
+	}
+	st.probed = true
+	return nil
+}
+
+var semver = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+
+// releaseVersion is the version of the runner binary, or an error when the server has no release version.
+func (st *state) releaseVersion() (string, error) {
+	if !semver.MatchString(st.version) {
+		return "", fmt.Errorf("this server has no release version (%q), so it cannot know which runner binary to install: run a released build", st.s.opt.Version)
+	}
+	return st.version, nil
+}

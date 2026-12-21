@@ -117,6 +117,19 @@ export function useAdminMutations() {
     onSettled: () => refresh('hosts'),
   })
 
+  // The form of a setup holds logins. Like a token, it must live nowhere but in its dialog, so this is
+  // a plain call of the client and not a mutation of the query library, which keeps its variables.
+  async function startHostSetup(id: string, setup: Schemas['HostSetup']): Promise<Schemas['HostOperation']> {
+    const result = body(
+      await $api.POST('/hosts/{host_id}/operations', {
+        params: { path: { host_id: id } },
+        body: { kind: 'setup', setup },
+      }),
+    )
+    await cache.invalidateQueries({ key: ['hosts'] })
+    return result
+  }
+
   // The token of a runner is shown once. These two calls are plain calls of the client, outside the
   // query library: the library keeps the result of a mutation, and the token must live nowhere else
   // than in the dialog that shows it. The list of runners is read again by hand.
@@ -225,6 +238,7 @@ export function useAdminMutations() {
     confirmHostKey,
     forgetHostKey,
     startHostOperation,
+    startHostSetup,
     createApiToken,
     deleteApiToken,
     replaceSettings,

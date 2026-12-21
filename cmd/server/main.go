@@ -160,7 +160,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	metrics := httpserver.NewMetrics()
 	metrics.Registry().MustRegister(usagestore.NewCollector(pool, logger))
 	server, err := app.New(app.Options{
-		Config: cfg, Pool: pool, Logger: logger, Auth: authService, Lifecycle: lifecycle, Metrics: metrics,
+		Config: cfg, Pool: pool, Logger: logger, Auth: authService, Lifecycle: lifecycle, Metrics: metrics, Version: version,
 	})
 	if err != nil {
 		return err

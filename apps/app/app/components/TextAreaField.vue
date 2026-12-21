@@ -10,6 +10,8 @@ const props = withDefaults(
     rows?: number
     mono?: boolean
     required?: boolean
+    /** The autocomplete attribute. Off by default: a login must not end up in the autofill of the browser. */
+    autocomplete?: string
     /** Show "n of max" under the field. */
     count?: boolean
   }>(),
@@ -20,6 +22,7 @@ const props = withDefaults(
     rows: 4,
     mono: false,
     required: false,
+    autocomplete: 'off',
     count: false,
   },
 )
@@ -42,6 +45,7 @@ const describedBy = computed(
       :id="id"
       v-model="model"
       :rows="rows"
+      :autocomplete="autocomplete"
       :maxlength="maxlength"
       :class="mono ? 'font-mono text-sm' : undefined"
       :aria-required="required ? 'true' : undefined"

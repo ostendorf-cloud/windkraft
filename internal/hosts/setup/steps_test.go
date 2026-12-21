@@ -1,0 +1,480 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package setup_test
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/pem"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"golang.org/x/crypto/ssh"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
+)
+
+//nolint:gosec // A canary the tests look for, not a credential.
+const canaryToken = "wkr_CANARY_RUNNER_TOKEN_1f9"
+
+type memStore struct{}
+
+func (memStore) Offer(context.Context, string) error { return nil }
+
+type fakeRegistrar struct {
+	calls int
+	// gone makes the registrar report that the runner of the host was deleted.
+	gone bool
+}
+
+func (r *fakeRegistrar) HasRunner(context.Context, uuid.UUID) (bool, error) {
+	return r.calls > 0 && !r.gone, nil
+}
+
+func (r *fakeRegistrar) Register(context.Context, uuid.UUID, hosts.RegisterParams) (hosts.Registration, error) {
+	r.calls++
+	r.gone = false
+	return hosts.Registration{RunnerID: uuid.New(), Token: canaryToken, Created: true}, nil
+}
+
+type rig struct {
+	t      *testing.T
+	fake   *setuptest.Host
+	host   *hoststest.Host
+	client ssh.Signer
+	reg    *fakeRegistrar
+	setup  *setup.Setup
+}
+
+func newRig(t *testing.T, version string) *rig {
+	t.Helper()
+	client := hoststest.NewSigner(t)
+	fake := setuptest.New()
+	host := hoststest.Start(t, client.PublicKey(), nil)
+	host.Handle(fake.Answer)
+	reg := &fakeRegistrar{}
+	s, err := setup.New(setup.Options{Version: version, ServerURL: "https://windkraft.example.com", Registrar: reg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &rig{t: t, fake: fake, host: host, client: client, reg: reg, setup: s}
+}
+
+// run runs a setup and returns its steps.
+func (r *rig) run(body gen.HostSetup) ([]gen.HostStep, bool) {
+	r.t.Helper()
+	target := hosts.Target{
+		Dial:  hosts.DialConfig{Address: r.host.Addr, Port: r.host.Port, User: "root", Signer: r.client, Pinned: r.host.HostKeyLine()},
+		Store: memStore{},
+	}
+	steps, err := r.setup.Steps(target, uuid.New(), body)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	var last []gen.HostStep
+	sess := &hosts.Session{}
+	ok := hosts.Run(r.t.Context(), steps, sess, time.Now, func(l []gen.HostStep) { last = append([]gen.HostStep(nil), l...) })
+	if sess.Remote != nil {
+		_ = sess.Remote.Close()
+	}
+	return last, ok
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func baseBody() gen.HostSetup {
+	return gen.HostSetup{RunnerName: "Build Host 1", AllowedRepositories: []string{"acme/shop"}}
+}
+
+func step(steps []gen.HostStep, key string) gen.HostStep {
+	for _, s := range steps {
+		if s.Key == key {
+			return s
+		}
+	}
+	return gen.HostStep{}
+}
+
+func failedStep(steps []gen.HostStep) gen.HostStep {
+	for _, s := range steps {
+		if s.State == gen.HostStepStateFailed {
+			return s
+		}
+	}
+	return gen.HostStep{}
+}
+
+func TestSetupThenRepeatChangesNothing(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Codex: ptr(true), Antigravity: ptr(true)}
+	steps, ok := r.run(body)
+	if !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	if r.reg.calls != 1 {
+		t.Errorf("registrations = %d, want 1", r.reg.calls)
+	}
+	signIn := hosts.SignInFromMessage(step(steps, "sign-in").Message)
+	if len(signIn) != 3 || signIn[0].AgentType != gen.Claude || !strings.Contains(signIn[2].Command, "agy login --no-browser") {
+		t.Errorf("sign-in = %+v", signIn)
+	}
+	if !r.fake.Active || !r.fake.Enabled {
+		t.Error("the service is not enabled and started")
+	}
+	before := len(r.fake.Applied())
+	steps, ok = r.run(body)
+	if !ok {
+		t.Fatalf("repeat failed: %+v", failedStep(steps))
+	}
+	if after := len(r.fake.Applied()); after != before {
+		t.Errorf("the repeat changed the host: %d commands more: %v", after-before, r.fake.Applied()[before:])
+	}
+	if r.reg.calls != 1 {
+		t.Errorf("the repeat registered again: %d", r.reg.calls)
+	}
+	for _, key := range []string{"user", "apt-repositories", "packages", "agents", "runner-binary", "register", "logins", "plugins", "service", "runner-check"} {
+		if m := step(steps, key).Message; !strings.Contains(m, "already done") && key != "plugins" {
+			t.Errorf("step %s on repeat: %q", key, m)
+		}
+	}
+}
+
+func TestSetupSteps(t *testing.T) {
+	tests := []struct {
+		name    string
+		version string
+		prepare func(*setuptest.Host, *rig)
+		body    func(*gen.HostSetup)
+		failed  string
+		want    string
+		after   func(*testing.T, *setuptest.Host)
+	}{
+		{
+			name: "key with another checksum", version: "0.7.1", failed: "apt-repositories", want: "does not match the pinned SHA-256",
+			prepare: func(f *setuptest.Host, _ *rig) { f.FailKeySum = true },
+			after: func(t *testing.T, f *setuptest.Host) {
+				for p := range f.Files {
+					if strings.HasSuffix(p, ".sources") {
+						t.Errorf("%s was written although the key failed", p)
+					}
+				}
+			},
+		},
+		{
+			name: "key with another fingerprint", version: "0.7.1", failed: "apt-repositories", want: "does not have the pinned fingerprint",
+			prepare: func(f *setuptest.Host, _ *rig) { f.FailKeyFpr = true },
+		},
+		{
+			name: "user with sudo", version: "0.7.1", failed: "user", want: "has sudo rights",
+			prepare: func(f *setuptest.Host, _ *rig) { f.UserExists, f.Sudoers = true, "/etc/sudoers.d/windkraft\n" },
+			after: func(t *testing.T, f *setuptest.Host) {
+				for _, c := range f.Applied() {
+					if strings.Contains(c, "useradd") || strings.Contains(c, "install -d") {
+						t.Errorf("the step changed the host: %s", c)
+					}
+				}
+			},
+		},
+		{
+			name: "user with an extra group", version: "0.7.1", failed: "user", want: "must be in its own group only",
+			prepare: func(f *setuptest.Host, _ *rig) { f.UserExists, f.Groups = true, "windkraft docker" },
+		},
+		{
+			name: "no pin for the architecture", version: "0.7.1", failed: "agents", want: "no pinned download of codex for the architecture arm64",
+			prepare: func(f *setuptest.Host, r *rig) { f.Arch = "aarch64"; r.setup.DropArchive("codex", "arm64") },
+			body:    func(b *gen.HostSetup) { b.Agents.Codex = ptr(true) },
+		},
+		{
+			name: "agent download with another checksum", version: "0.7.1", failed: "agents", want: "does not match the pinned SHA256 checksum",
+			prepare: func(f *setuptest.Host, _ *rig) { f.FailDownload = "codex" },
+			body:    func(b *gen.HostSetup) { b.Agents.Codex = ptr(true) },
+		},
+		{
+			name: "a server without a release version", version: "dev", failed: "runner-binary", want: "no release version",
+		},
+		{
+			name: "runner check fails", version: "0.7.1", failed: "runner-check", want: "the service stays stopped",
+			prepare: func(f *setuptest.Host, _ *rig) { f.CheckFails = "problem: git has no identity" },
+			after: func(t *testing.T, f *setuptest.Host) {
+				if f.Active {
+					t.Error("the service was started")
+				}
+			},
+		},
+		{
+			name: "duplicate plugin installs are removed", version: "0.7.1", failed: "",
+			prepare: func(f *setuptest.Host, _ *rig) {
+				f.Installed = `{"version":2,"plugins":{"skills@market":[{"scope":"user","gitCommitSha":"x"},{"scope":"project","projectPath":"/w/1"},{"scope":"project","projectPath":"/w/2"}]}}`
+			},
+			body: func(b *gen.HostSetup) {
+				b.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "acme/skills", Ref: "v1.0.0", Plugin: "skills@market"}}
+			},
+			after: func(t *testing.T, f *setuptest.Host) {
+				if _, ok := f.Files["/var/lib/windkraft/.claude/plugins/installed_plugins.json"]; !ok {
+					t.Error("installed_plugins.json was not rewritten")
+				}
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRig(t, tt.version)
+			if tt.prepare != nil {
+				tt.prepare(r.fake, r)
+			}
+			body := baseBody()
+			if tt.body != nil {
+				tt.body(&body)
+			}
+			steps, ok := r.run(body)
+			if tt.failed == "" {
+				if !ok {
+					t.Fatalf("setup failed: %+v", failedStep(steps))
+				}
+			} else {
+				f := failedStep(steps)
+				if ok || f.Key != tt.failed || !strings.Contains(f.Message, tt.want) {
+					t.Fatalf("failed step = %s %q, want %s containing %q", f.Key, f.Message, tt.failed, tt.want)
+				}
+			}
+			if tt.after != nil {
+				tt.after(t, r.fake)
+			}
+		})
+	}
+}
+
+// privateKey makes an OpenSSH private key for a test.
+func privateKey(t *testing.T) string {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(block))
+}
+
+func TestLoginsNeverInACommandLine(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	key := privateKey(t)
+	body := baseBody()
+	body.GitName, body.GitEmail = ptr("Canary Name"), ptr("canary-mail@example.com")
+	body.SigningKey = ptr(key)
+	body.GhToken = ptr("ghp_CANARY_GH_TOKEN_55")
+	body.ClaudeEnv = ptr("ANTHROPIC_CANARY=claude-canary-value-77")
+	body.MiseEnv = ptr("GITHUB_TOKEN=mise-canary-value-99")
+	body.ClaudeSettings = ptr(`{"env":{"X":"settings-canary-value-11"}}`)
+	steps, ok := r.run(body)
+	if !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	canaries := []string{"Canary Name", "canary-mail@example.com", strings.TrimSpace(key), "ghp_CANARY_GH_TOKEN_55", "claude-canary-value-77", "mise-canary-value-99", "settings-canary-value-11", canaryToken}
+	runs := r.host.Runs()
+	for _, run := range runs {
+		for _, c := range canaries {
+			if strings.Contains(run.Command, c) {
+				t.Errorf("a command line holds a login: %.80s", run.Command)
+			}
+		}
+	}
+	for _, s := range steps {
+		for _, c := range canaries {
+			if strings.Contains(s.Message, c) {
+				t.Errorf("the message of %s holds a login", s.Key)
+			}
+		}
+	}
+	// Each secret arrived on the standard input of install -m 0600 -o windkraft.
+	want := map[string]string{
+		"/var/lib/windkraft/.config/gh/hosts.yml":             "ghp_CANARY_GH_TOKEN_55",
+		"/var/lib/windkraft/.ssh/signing_key":                 strings.TrimSpace(key),
+		"/etc/windkraft-runner/claude.env":                    "claude-canary-value-77",
+		"/etc/windkraft-runner/mise.env":                      "mise-canary-value-99",
+		"/var/lib/windkraft/.claude/settings.json":            "settings-canary-value-11",
+		"/var/lib/windkraft/.config/git/windkraft/user-email": "canary-mail@example.com",
+		"/etc/windkraft-runner/token":                         canaryToken,
+		"/var/lib/windkraft/.config/git/allowed_signers":      "canary-mail@example.com ssh-ed25519",
+	}
+	for path, secret := range want {
+		found := false
+		for _, run := range runs {
+			if (strings.Contains(run.Command, "install -m 0600 -o windkraft -g windkraft /dev/stdin") || strings.Contains(run.Command, "runuser -u windkraft")) && strings.Contains(run.Command, path) && strings.Contains(string(run.Stdin), secret) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s did not arrive on stdin of install", path)
+		}
+	}
+}
+
+func TestFailureMessageHidesLogins(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.fake.CheckFails = "gh: bad credentials ghp_CANARY_GH_TOKEN_55 and " + canaryToken
+	body := baseBody()
+	body.GhToken = ptr("ghp_CANARY_GH_TOKEN_55")
+	steps, ok := r.run(body)
+	f := failedStep(steps)
+	if ok || f.Key != "runner-check" {
+		t.Fatalf("failed step = %+v", f)
+	}
+	if strings.Contains(f.Message, "ghp_CANARY_GH_TOKEN_55") || strings.Contains(f.Message, canaryToken) || !strings.Contains(f.Message, "[hidden]") {
+		t.Errorf("message = %q", f.Message)
+	}
+}
+
+func fileSums(f *setuptest.Host) map[string]string {
+	out := map[string]string{}
+	for path, file := range f.Files {
+		out[path] = file.Sum()
+	}
+	return out
+}
+
+func TestRepeatWithoutLoginsKeepsTheFiles(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	key := privateKey(t)
+	body := baseBody()
+	body.GitName, body.GitEmail = ptr("Some Person"), ptr("person@example.com")
+	body.SigningKey = ptr(key)
+	body.GhToken = ptr("ghp_keep_me_123456")
+	body.ClaudeEnv = ptr("CLAUDE_CODE_OAUTH_TOKEN=keep-this-oauth-token")
+	body.MiseEnv = ptr("GITHUB_TOKEN=keep-this-mise-token")
+	body.ClaudeSettings = ptr(`{"theme":"dark"}`)
+	body.ClaudeJson = ptr(`{"x":1}`)
+	if steps, ok := r.run(body); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	before := fileSums(r.fake)
+
+	// The same host, the form without any login.
+	empty := baseBody()
+	steps, ok := r.run(empty)
+	if !ok {
+		t.Fatalf("repeat failed: %+v", failedStep(steps))
+	}
+	after := fileSums(r.fake)
+	for path, sum := range before {
+		if after[path] != sum {
+			t.Errorf("%s changed on a repeat without logins", path)
+		}
+	}
+	if len(after) != len(before) {
+		t.Errorf("files: %d before, %d after", len(before), len(after))
+	}
+
+	// A repeat that gives one login keeps the others, the git identity and the signing included.
+	only := baseBody()
+	only.GhToken = ptr("ghp_new_token_654321")
+	if steps, ok := r.run(only); !ok {
+		t.Fatalf("repeat with one login failed: %+v", failedStep(steps))
+	}
+	changed := after
+	after = fileSums(r.fake)
+	for path, sum := range changed {
+		want := sum
+		if path == "/var/lib/windkraft/.config/gh/hosts.yml" {
+			if after[path] == sum {
+				t.Error("the new token was not written")
+			}
+			continue
+		}
+		if after[path] != want {
+			t.Errorf("%s changed although its login was not given", path)
+		}
+	}
+}
+
+func TestEnvKeepsTheLoginsAndAddsTheUsageLine(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	// A person put a token into the file by hand, and the line of the setup is gone.
+	r.fake.SetContent("/etc/windkraft-runner/claude.env", "CLAUDE_CODE_OAUTH_TOKEN=by-hand\n")
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatalf("repeat failed: %+v", failedStep(steps))
+	}
+	got := r.fake.Content("/etc/windkraft-runner/claude.env")
+	if !strings.Contains(got, "CLAUDE_CODE_OAUTH_TOKEN=by-hand") || !strings.Contains(got, "DISABLE_EXTRA_USAGE_COMMAND=1") {
+		t.Errorf("claude.env = %q", got)
+	}
+}
+
+func pluginBody(ref string) gen.HostSetup {
+	b := baseBody()
+	b.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "acme/skills", Ref: ref, Plugin: "skills@market"}}
+	return b
+}
+
+func TestAnotherPluginRefMovesThePin(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	if steps, ok := r.run(pluginBody("v1.0.0")); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	if got := r.fake.Marketplaces["market"]; got != "v1.0.0" {
+		t.Fatalf("pin = %q", got)
+	}
+	// The same pin changes nothing.
+	n := len(r.fake.Applied())
+	if steps, ok := r.run(pluginBody("v1.0.0")); !ok || len(r.fake.Applied()) != n {
+		t.Fatalf("repeat changed the host or failed: %+v", failedStep(steps))
+	}
+	if steps, ok := r.run(pluginBody("v2.0.0")); !ok {
+		t.Fatalf("new pin failed: %+v", failedStep(steps))
+	}
+	if got := r.fake.Marketplaces["market"]; got != "v2.0.0" {
+		t.Errorf("pin = %q, want v2.0.0", got)
+	}
+}
+
+func TestRunnerDeletedInTheAppIsRegisteredAgain(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	r.reg.gone = true
+	steps, ok := r.run(baseBody())
+	if !ok || r.reg.calls != 2 {
+		t.Fatalf("ok = %v, registrations = %d, step = %+v", ok, r.reg.calls, step(steps, "register"))
+	}
+}
+
+func TestLinksInTheHomeAreNeverFollowedAsRoot(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.GhToken = ptr("ghp_link_test_123456")
+	if steps, ok := r.run(body); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	// An agent run left links where the setup writes: files and folders of the home.
+	links := []string{
+		"/var/lib/windkraft/.claude/settings.json",
+		"/var/lib/windkraft/.claude.json",
+		"/var/lib/windkraft/work",
+	}
+	for _, l := range links {
+		r.fake.Symlinks[l] = "/etc/passwd"
+	}
+	if steps, ok := r.run(body); !ok {
+		t.Fatalf("repeat failed: %+v", failedStep(steps))
+	}
+	if len(r.fake.ThroughLinks) > 0 {
+		t.Errorf("root changed through links: %v", r.fake.ThroughLinks)
+	}
+	if len(r.fake.Symlinks) > 0 {
+		t.Errorf("links left in place: %v", r.fake.Symlinks)
+	}
+}

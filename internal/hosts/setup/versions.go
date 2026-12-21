@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package setup holds the steps that turn a host into a runner. The sources it
+// installs from are pinned in versions.yaml.
+package setup
+
+import (
+	_ "embed"
+	"fmt"
+
+	"go.yaml.in/yaml/v3"
+)
+
+//go:embed versions.yaml
+var versionsYAML []byte
+
+// Repository is an apt repository of a third party.
+type Repository struct {
+	Name           string `yaml:"name"`
+	URI            string `yaml:"uri"`
+	Suite          string `yaml:"suite"`
+	Component      string `yaml:"component"`
+	KeyURL         string `yaml:"key_url"`
+	KeySHA256      string `yaml:"key_sha256"`
+	KeyFingerprint string `yaml:"key_fingerprint"`
+	KeyPath        string `yaml:"key_path"`
+}
+
+// Package is a package at an exact version.
+type Package struct {
+	Name    string `yaml:"name"`
+	Version string `yaml:"version"`
+}
+
+// Archive is one download of an agent program for one architecture.
+type Archive struct {
+	URL string `yaml:"url"`
+	Sum string `yaml:"sum"`
+	// Member is the file of the archive that holds the program.
+	Member string `yaml:"member"`
+}
+
+// Agent is an agent program from its vendor.
+type Agent struct {
+	Version string `yaml:"version"`
+	// Binary is the name of the link in /usr/local/bin.
+	Binary string `yaml:"binary"`
+	// Hash is sha256 or sha512.
+	Hash string `yaml:"hash"`
+	// Archives maps amd64 or arm64 to the download.
+	Archives map[string]Archive `yaml:"archives"`
+}
+
+// Versions is the content of versions.yaml.
+type Versions struct {
+	Repositories []Repository `yaml:"repositories"`
+	Packages     []Package    `yaml:"packages"`
+	Distribution []string     `yaml:"distribution"`
+	Chromium     struct {
+		Common []string `yaml:"common"`
+		Plain  []string `yaml:"plain"`
+		T64    []string `yaml:"t64"`
+	} `yaml:"chromium"`
+	Agents map[string]Agent `yaml:"agents"`
+}
+
+// LoadVersions parses the embedded versions.yaml.
+func LoadVersions() (Versions, error) {
+	var v Versions
+	if err := yaml.Unmarshal(versionsYAML, &v); err != nil {
+		return Versions{}, fmt.Errorf("read versions.yaml: %w", err)
+	}
+	return v, nil
+}
+
+// Package returns the pinned package of a name.
+func (v Versions) Package(name string) (Package, bool) {
+	for _, p := range v.Packages {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return Package{}, false
+}
+
+// ChromiumPackages returns the libraries of Chromium for a release. Debian 13
+// and Ubuntu 24.04 use the names with the suffix t64.
+func (v Versions) ChromiumPackages(id, versionID string) []string {
+	out := append([]string(nil), v.Chromium.Common...)
+	if (id == "debian" && versionID == "13") || (id == "ubuntu" && versionID == "24.04") {
+		return append(out, v.Chromium.T64...)
+	}
+	return append(out, v.Chromium.Plain...)
+}

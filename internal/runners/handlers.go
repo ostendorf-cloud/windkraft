@@ -260,26 +260,74 @@ func (h *Handlers) ListRunners(ctx context.Context, req gen.ListRunnersRequestOb
 	return gen.ListRunners200JSONResponse{Items: items, NextCursor: next}, nil
 }
 
+// RegisterParams is what a new runner needs.
+type RegisterParams struct {
+	Name       string
+	Account    string
+	Enabled    bool
+	ReadAccess bool
+	Capacity   []gen.RunnerCapacity
+	// NewToken makes a token and its hash. It defaults to token.Generate.
+	NewToken func() (string, []byte, error)
+}
+
+// Register makes a runner with its capacities and returns its ID and its token,
+// which is not stored in clear. Call it inside a transaction.
+func Register(ctx context.Context, q *sqlcgen.Queries, p RegisterParams) (uuid.UUID, string, error) {
+	newToken := p.NewToken
+	if newToken == nil {
+		newToken = token.Generate
+	}
+	tok, hash, err := newToken()
+	if err != nil {
+		return uuid.Nil, "", fmt.Errorf("make runner token: %w", err)
+	}
+	id, err := q.CreateRunner(ctx, sqlcgen.CreateRunnerParams{
+		Name: p.Name, Account: p.Account, Enabled: p.Enabled, ReadAccess: p.ReadAccess, TokenHash: hash,
+	})
+	if err != nil {
+		return uuid.Nil, "", fmt.Errorf("create runner: %w", err)
+	}
+	if err := writeCapacities(ctx, q, id, p.Account, p.Capacity); err != nil {
+		return uuid.Nil, "", err
+	}
+	return id, tok, nil
+}
+
+// RotateToken replaces the token of a runner and returns the new one. The old
+// token stops working. It returns problem.ErrNotFound for an unknown runner.
+func RotateToken(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, newToken func() (string, []byte, error)) (string, error) {
+	if newToken == nil {
+		newToken = token.Generate
+	}
+	tok, hash, err := newToken()
+	if err != nil {
+		return "", fmt.Errorf("make runner token: %w", err)
+	}
+	if _, err := q.SetRunnerTokenHash(ctx, sqlcgen.SetRunnerTokenHashParams{ID: id, TokenHash: hash}); db.IsNoRows(err) {
+		return "", problem.ErrNotFound
+	} else if err != nil {
+		return "", fmt.Errorf("set runner token: %w", err)
+	}
+	return tok, nil
+}
+
 // CreateRunner registers a runner and returns its token once.
 func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequestObject) (gen.CreateRunnerResponseObject, error) {
 	if err := validate(req.Body); err != nil {
 		return nil, err
 	}
-	tok, hash, err := h.newToken()
-	if err != nil {
-		return nil, fmt.Errorf("make runner token: %w", err)
-	}
 	var out gen.Runner
-	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		id, err := q.CreateRunner(ctx, sqlcgen.CreateRunnerParams{
-			Name: req.Body.Name, Account: req.Body.Account, Enabled: req.Body.Enabled, ReadAccess: req.Body.ReadAccess, TokenHash: hash,
+	var tok string
+	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		id, t, err := Register(ctx, q, RegisterParams{
+			Name: req.Body.Name, Account: req.Body.Account, Enabled: req.Body.Enabled, ReadAccess: req.Body.ReadAccess,
+			Capacity: req.Body.Capacity, NewToken: h.newToken,
 		})
 		if err != nil {
-			return fmt.Errorf("create runner: %w", err)
-		}
-		if err := writeCapacities(ctx, q, id, req.Body.Account, req.Body.Capacity); err != nil {
 			return err
 		}
+		tok = t
 		out, err = h.read(ctx, q, id)
 		return err
 	})

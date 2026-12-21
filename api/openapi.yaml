@@ -4184,6 +4184,79 @@ components:
       required: [kind]
       properties:
         kind: { $ref: "#/components/schemas/HostOperationKind" }
+        setup:
+          description: The form of a setup. Required when `kind` is `setup`, refused otherwise.
+          allOf: [{ $ref: "#/components/schemas/HostSetup" }]
+    HostSetupAgents:
+      type: object
+      description: The agent programs the setup installs. Claude Code is always installed.
+      properties:
+        codex: { type: boolean, default: false }
+        antigravity: { type: boolean, default: false }
+    HostSetupPlugin:
+      type: object
+      required: [marketplace, ref, plugin]
+      properties:
+        marketplace:
+          type: string
+          maxLength: 140
+          pattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+          example: ostendorf-cloud/skills
+        ref:
+          type: string
+          maxLength: 100
+          description: A tag or a full commit. A branch is refused.
+          example: v1.2.0
+        plugin:
+          type: string
+          maxLength: 140
+          pattern: "^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+$"
+          example: skills@ostendorf-cloud-skills
+    HostSetup:
+      type: object
+      description: |
+        What the setup of a host needs. The logins (`writeOnly`) go to the host
+        once, on the standard input of a command. The server keeps none of them.
+      required: [runner_name, allowed_repositories, agents]
+      properties:
+        runner_name: { type: string, minLength: 1, maxLength: 60 }
+        allowed_repositories:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { type: string, minLength: 1, maxLength: 140 }
+        agents: { $ref: "#/components/schemas/HostSetupAgents" }
+        claude_slots: { type: integer, minimum: 1, maximum: 50, default: 1 }
+        git_name: { type: string, maxLength: 200, writeOnly: true }
+        git_email: { type: string, maxLength: 200, writeOnly: true }
+        signing_key:
+          type: string
+          maxLength: 16384
+          writeOnly: true
+          description: OpenSSH private key for git SSH signing.
+        gh_token: { type: string, maxLength: 1000, writeOnly: true }
+        claude_env:
+          type: string
+          maxLength: 8192
+          writeOnly: true
+          description: Lines `KEY=value` for the environment of the runner service.
+        mise_env:
+          type: string
+          maxLength: 8192
+          writeOnly: true
+          description: Lines `KEY=value` for mise, for example `GITHUB_TOKEN`.
+        claude_settings: { type: string, maxLength: 65536, writeOnly: true, description: "JSON for ~/.claude/settings.json." }
+        claude_json: { type: string, maxLength: 65536, writeOnly: true, description: "JSON for ~/.claude.json." }
+        plugins:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/HostSetupPlugin" }
+    HostSignIn:
+      type: object
+      required: [agent_type, command]
+      properties:
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+        command: { type: string, description: The command to run on the host as the user windkraft. }
     HostOperationState:
       type: string
       enum: [running, succeeded, failed]
@@ -4213,6 +4286,10 @@ components:
         started_by: { type: string, format: uuid, nullable: true }
         started_at: { type: string, format: date-time }
         ended_at: { type: string, format: date-time, nullable: true }
+        sign_in:
+          type: array
+          description: After a successful setup, the command of each chosen agent to sign in on the host.
+          items: { $ref: "#/components/schemas/HostSignIn" }
 
     Event:
       type: object

@@ -81,3 +81,9 @@ FROM host_operations
 WHERE state = 'running'
 ORDER BY started_at, id
 LIMIT 1000;
+
+-- name: SetHostRunner :exec
+UPDATE hosts SET runner_id = @runner_id, updated_at = now() WHERE id = @id;
+
+-- name: GetHostRunnerID :one
+SELECT runner_id FROM hosts WHERE id = @id FOR UPDATE;
