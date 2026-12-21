@@ -194,8 +194,15 @@ WHERE t.state = 'active'
 LIMIT @page_size::int;
 
 -- name: ListBoundTasksOfRunner :many
-SELECT id FROM tasks
+SELECT id, step_status FROM tasks
 WHERE runner_id = @runner_id AND state = 'active' AND step_status IN ('waiting', 'checking');
+
+-- name: LastRunStateOfTask :one
+SELECT r.state FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = @task_id
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT 1;
 
 -- name: ListTasksWithWorkspaceOnRunner :many
 SELECT id, number, state, runner_id FROM tasks WHERE id = ANY(@ids::uuid[]);

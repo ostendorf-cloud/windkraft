@@ -468,6 +468,11 @@ function fresh(): State {
       system(2, 'A note of a kind the app does not know.', 'a_future_code'),
       system(3, 'A note without a code.'),
       system(4, 'The agent exited with code 2.', 'run_repeated'),
+      system(
+        11,
+        'The runner of the task is gone. Its last run pushed the branch, so the scheduler chooses another runner.',
+        'runner_released',
+      ),
       system(5, 'The step changed. The task entered it again.', 'step_changed'),
       system(
         6,

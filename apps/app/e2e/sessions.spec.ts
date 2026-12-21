@@ -362,6 +362,9 @@ test.describe('system comments with a code', () => {
     const comments = page.getByRole('region', { name: 'Comments' })
     const item = (text: string) => comments.getByRole('listitem').filter({ hasText: text })
     await expect(item('The run failed and is repeated once.')).toContainText('The agent exited with code 2.')
+    await expect(
+      item('Its last run pushed the branch, so the task continues on another runner.'),
+    ).not.toContainText('the scheduler chooses')
     await expect(item('The step changed while the task was there.')).not.toContainText(
       'The step changed. The task',
     )
@@ -378,6 +381,11 @@ test.describe('system comments with a code', () => {
     await page.goto(`/de-DE/tasks/${taskId(1)}`)
     await expect(page.getByText('Der Lauf ist fehlgeschlagen und wird einmal wiederholt.')).toBeVisible()
     await expect(page.getByText('Das Ergebnis hat eine neue Aufgabe angelegt.')).toBeVisible()
+    await expect(
+      page.getByText(
+        'Sein letzter Lauf hat den Branch gepusht, darum läuft die Aufgabe auf einem anderen Runner weiter.',
+      ),
+    ).toBeVisible()
     await expect(page.getByText('Der Schritt der Aufgabe existiert nicht mehr.')).toBeVisible()
   })
 

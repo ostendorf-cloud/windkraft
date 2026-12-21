@@ -489,24 +489,44 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (u
 	return id, err
 }
 
+const lastRunStateOfTask = `-- name: LastRunStateOfTask :one
+SELECT r.state FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = $1
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT 1
+`
+
+func (q *Queries) LastRunStateOfTask(ctx context.Context, taskID *uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lastRunStateOfTask, taskID)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
+
 const listBoundTasksOfRunner = `-- name: ListBoundTasksOfRunner :many
-SELECT id FROM tasks
+SELECT id, step_status FROM tasks
 WHERE runner_id = $1 AND state = 'active' AND step_status IN ('waiting', 'checking')
 `
 
-func (q *Queries) ListBoundTasksOfRunner(ctx context.Context, runnerID *uuid.UUID) ([]uuid.UUID, error) {
+type ListBoundTasksOfRunnerRow struct {
+	ID         uuid.UUID
+	StepStatus *string
+}
+
+func (q *Queries) ListBoundTasksOfRunner(ctx context.Context, runnerID *uuid.UUID) ([]ListBoundTasksOfRunnerRow, error) {
 	rows, err := q.db.Query(ctx, listBoundTasksOfRunner, runnerID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []ListBoundTasksOfRunnerRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ListBoundTasksOfRunnerRow
+		if err := rows.Scan(&i.ID, &i.StepStatus); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
