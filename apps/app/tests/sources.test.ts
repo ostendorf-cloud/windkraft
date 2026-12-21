@@ -108,7 +108,7 @@ describe('sourceChanges', () => {
       linear_project_id: '',
     })
     expect(changes).not.toHaveProperty('kind')
-    expect(changes.linear_project_id).toBeNull()
+    expect(changes.linear_project_id).toBe('')
   })
 })
 

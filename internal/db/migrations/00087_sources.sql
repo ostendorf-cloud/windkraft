@@ -11,7 +11,7 @@ CREATE TABLE sources (
     id             uuid        PRIMARY KEY DEFAULT uuidv7(),
     kind           text        NOT NULL CHECK (kind IN ('github', 'linear')),
     name           text        NOT NULL CHECK (char_length(name) BETWEEN 1 AND 100),
-    -- owner/repo for GitHub. The Linear team id, then a space and the Linear
+    -- owner/repo for GitHub. The Linear team id, then a slash and the Linear
     -- project id when the source is narrowed to one project.
     external_key   text        NOT NULL CHECK (char_length(external_key) BETWEEN 1 AND 200),
     project_id     uuid        NOT NULL REFERENCES projects (id),

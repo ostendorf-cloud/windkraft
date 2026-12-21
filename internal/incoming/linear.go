@@ -229,8 +229,9 @@ func (l *Linear) List(ctx context.Context, src sqlcgen.Source, since time.Time) 
 		}
 		for _, n := range data.Issues.Nodes {
 			is := n.issue()
-			// The key of the source decides where the issue goes.
-			is.SourceKey, is.ProjectKey = team, project
+			// The issue keeps its own project, so a reconcile run of the team
+			// source picks the same source as the webhook does.
+			is.SourceKey = team
 			out = append(out, is)
 		}
 		if !data.Issues.PageInfo.HasNextPage {

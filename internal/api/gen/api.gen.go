@@ -5492,8 +5492,10 @@ type SourceList struct {
 
 // SourceUpdate defines model for SourceUpdate.
 type SourceUpdate struct {
-	Enabled         *bool               `json:"enabled,omitempty"`
-	LinearProjectId *string             `json:"linear_project_id"`
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// LinearProjectId An empty string takes the narrowing to one project away. Omitting the field keeps it.
+	LinearProjectId *string             `json:"linear_project_id,omitempty"`
 	Name            *string             `json:"name,omitempty"`
 	ProjectId       *openapi_types.UUID `json:"project_id,omitempty"`
 	Repository      *string             `json:"repository,omitempty"`

@@ -78,7 +78,7 @@ type Adapter interface {
 type Observer interface {
 	// Delivery counts one delivery or reconciled issue: result is ok, ignored or error.
 	Delivery(kind, result string)
-	// Report counts one write to an issue: result is ok, dropped or error.
+	// Report counts one write to an issue: result is ok or error.
 	Report(kind, result string)
 }
 

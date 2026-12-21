@@ -5561,7 +5561,8 @@ export interface components {
             name?: string;
             repository?: string;
             team_id?: string;
-            linear_project_id?: string | null;
+            /** @description An empty string takes the narrowing to one project away. Omitting the field keeps it. */
+            linear_project_id?: string;
             /** Format: uuid */
             project_id?: string;
             start_labels?: string[];

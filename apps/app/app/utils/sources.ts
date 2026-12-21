@@ -109,7 +109,7 @@ export function sourceChanges(values: SourceValues): Schemas['SourceUpdate'] {
   const { kind: _kind, ...rest } = sourceBody(values)
   const changes: Schemas['SourceUpdate'] = { ...rest }
   // An empty field takes the narrowing away.
-  if (values.kind === 'linear') changes.linear_project_id = values.linear_project_id.trim() || null
+  if (values.kind === 'linear') changes.linear_project_id = values.linear_project_id.trim()
   return changes
 }
 

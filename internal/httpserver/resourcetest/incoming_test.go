@@ -463,6 +463,15 @@ func TestIncomingSourceCrud(t *testing.T) {
 	if upd.Name != "Renamed" || upd.Enabled || len(upd.StartLabels) != 2 {
 		t.Errorf("updated = %+v", upd)
 	}
+	// An empty linear_project_id takes the narrowing away, and leaving it out keeps it.
+	kept := decode[gen.Source](t, e.do(http.MethodPatch, "/sources/"+lin.Id.String(), map[string]any{"name": "Eng 2"}), http.StatusOK)
+	if kept.LinearProjectId == nil || *kept.LinearProjectId != "proj-1" {
+		t.Errorf("project after a change without it = %v", kept.LinearProjectId)
+	}
+	cleared := decode[gen.Source](t, e.do(http.MethodPatch, "/sources/"+lin.Id.String(), map[string]any{"linear_project_id": ""}), http.StatusOK)
+	if cleared.LinearProjectId != nil && *cleared.LinearProjectId != "" {
+		t.Errorf("project after clearing = %q, want none", *cleared.LinearProjectId)
+	}
 	// A disabled source ignores deliveries.
 	e.githubHook("issues", "opened")
 	if n := e.count("incoming_items"); n != 0 {
@@ -593,4 +602,43 @@ func TestIncomingLinear(t *testing.T) {
 		defer e.linear.mu.Unlock()
 		return e.linear.edits == 1 && e.linear.creates == 1 && strings.Contains(e.linear.comments["c1"], "canceled")
 	})
+}
+
+// A Linear issue of a project that has its own source goes to that source from
+// the webhook and from the reconcile job of the team source alike: one item.
+func TestIncomingLinearTwoSourcesOneItem(t *testing.T) {
+	t.Parallel()
+	e := newIncomingEnv(t, incomingOptions{linear: true})
+	wf := e.workflow("wf", "work")
+	proj := e.project("web", wf.Id)
+	for _, s := range []map[string]any{
+		{"kind": "linear", "name": "Team", "team_id": "team-1", "project_id": proj.Id},
+		{"kind": "linear", "name": "Project", "team_id": "team-1", "linear_project_id": "proj-1", "project_id": proj.Id},
+	} {
+		decode[gen.Source](t, e.do(http.MethodPost, "/sources", s), http.StatusCreated)
+	}
+	e.linear.issues = []map[string]any{{
+		"id": "lin-1", "identifier": "ENG-12", "number": 12, "title": "In a project", "description": "text", "url": "https://linear.app/x/issue/ENG-12",
+		"team": map[string]string{"id": "team-1"}, "project": map[string]string{"id": "proj-1"}, "state": map[string]any{"type": "started"},
+	}}
+	issue := map[string]any{
+		"id": "lin-1", "identifier": "ENG-12", "number": 12, "title": "In a project", "url": "https://linear.app/x/issue/ENG-12",
+		"teamId": "team-1", "projectId": "proj-1", "state": map[string]any{"type": "started"},
+	}
+	body, _ := json.Marshal(map[string]any{"action": "create", "type": "Issue", "data": issue, "webhookTimestamp": time.Now().UnixMilli()})
+	if rec := e.hook("linear", body, map[string]string{"Linear-Signature": mac(linearSecret, body)}); rec.Code != http.StatusNoContent {
+		t.Fatalf("hook = %d: %s", rec.Code, rec.Body)
+	}
+	e.svc.Reconcile(t.Context())
+	e.svc.Reconcile(t.Context())
+	if n := e.count("incoming_items"); n != 1 {
+		t.Fatalf("%d items, want 1", n)
+	}
+	var source string
+	if err := e.pool.QueryRow(t.Context(), `SELECT s.name FROM incoming_items i JOIN sources s ON s.id = i.source_id`).Scan(&source); err != nil {
+		t.Fatal(err)
+	}
+	if source != "Project" {
+		t.Errorf("item of source %q, want the narrower one", source)
+	}
 }

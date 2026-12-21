@@ -1214,7 +1214,7 @@ export function createAdmin(seed: Seed) {
         name: body.name,
         repository: body.repository ?? null,
         team_id: body.team_id ?? null,
-        linear_project_id: body.linear_project_id ?? null,
+        linear_project_id: body.linear_project_id || null,
         project_id: body.project_id ?? projects[0]?.id ?? id(1),
         start_labels: body.start_labels ?? [],
         start_authors: body.start_authors ?? [],
