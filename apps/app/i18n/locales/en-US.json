@@ -766,6 +766,7 @@
     "capacityOf": "{type}: {slots} slots",
     "noCapacity": "no slots",
     "problems": "Problems of the runner",
+    "refused": "Refuses runs until {time}: {reason}",
     "start": {
       "title": "Start the runner",
       "text": "Run this command on the computer of the runner. Save the token in the file the command names first.",

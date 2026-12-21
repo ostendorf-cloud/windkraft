@@ -34,6 +34,9 @@ type OpenCode struct {
 // Type returns the agent type.
 func (OpenCode) Type() gen.AgentType { return gen.Opencode }
 
+// Program is the program name or path.
+func (o OpenCode) Program() string { return o.Binary }
+
 // Probe looks for the program.
 func (o OpenCode) Probe() error {
 	if _, err := exec.LookPath(o.Binary); err != nil {

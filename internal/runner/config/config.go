@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -64,8 +65,37 @@ type Config struct {
 	Usage bool
 	// RequireEnabledPlugins fails a run whose repository enables a plugin that is not loaded. It is false by default: the run warns.
 	RequireEnabledPlugins bool
+	// RequiredPlugins are the plugins the host must have loaded before a run starts.
+	RequiredPlugins []PluginRequirement
 	// Policy holds the extra agent options and the repository list.
 	Policy wire.Policy
+}
+
+// PluginRequirement is a plugin the host must have loaded: name@marketplace,
+// and optionally the version it must have.
+type PluginRequirement struct {
+	ID      string
+	Version string
+}
+
+// String returns the entry as it is written in the settings.
+func (r PluginRequirement) String() string {
+	if r.Version == "" {
+		return r.ID
+	}
+	return r.ID + ":" + r.Version
+}
+
+var requirementPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9][A-Za-z0-9.+_-]*)?$`)
+
+// ParsePluginRequirement reads an entry of the form name@marketplace or
+// name@marketplace:version.
+func ParsePluginRequirement(entry string) (PluginRequirement, error) {
+	if !requirementPattern.MatchString(entry) {
+		return PluginRequirement{}, fmt.Errorf("required plugin %q is not name@marketplace or name@marketplace:version", entry)
+	}
+	id, version, _ := strings.Cut(entry, ":")
+	return PluginRequirement{ID: id, Version: version}, nil
 }
 
 // Sources are the raw values of one source, empty when unset.
@@ -77,8 +107,8 @@ type Sources struct {
 	ClaudeBinary   string
 	CodexBinary    string
 	OpenCodeBinary string
-	// AllowedArguments and AllowedRepositories are lists from the command line.
-	AllowedArguments, AllowedFlags, AllowedRepositories []string
+	// AllowedArguments, AllowedFlags, AllowedRepositories and RequiredPlugins are lists from the command line.
+	AllowedArguments, AllowedFlags, AllowedRepositories, RequiredPlugins []string
 	// AllowMergeWithoutChecks is nil when the flag is not given: a flag wins over the environment, the environment over the file.
 	AllowMergeWithoutChecks *bool
 	// Usage is nil when the flag is not given.
@@ -110,6 +140,8 @@ type File struct {
 	RequireEnabledPlugins bool `yaml:"require_enabled_plugins"`
 	// AllowedRepositories limits the repositories: "owner" or "owner/repository".
 	AllowedRepositories []string `yaml:"allowed_repositories"`
+	// RequiredPlugins are plugins the host must have loaded, as name@marketplace or name@marketplace:version.
+	RequiredPlugins []string `yaml:"required_plugins"`
 	// MaxOutputMiB limits the terminal output a run keeps.
 	MaxOutputMiB int `yaml:"max_output_mib"`
 }
@@ -167,6 +199,12 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	if err := wire.ValidatePolicy(cfg.Policy); err != nil {
 		errs = append(errs, err)
 	}
+
+	required, err := RequiredPlugins(flags, file, lookup)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.RequiredPlugins = required
 
 	cfg.MaxOutputMiB = 256
 	if text := env("MAX_OUTPUT_MIB"); flags.MaxOutputMiB == 0 && text != "" {
@@ -269,6 +307,23 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 func AllowedRepositories(flags Sources, file File, lookup Lookup) []string {
 	env, _ := lookup(Prefix + "ALLOWED_REPOSITORIES")
 	return list(flags.AllowedRepositories, env, file.AllowedRepositories)
+}
+
+// RequiredPlugins returns the plugins the host must have, from the flag, the
+// environment or the file, in this order. Every invalid entry is reported.
+func RequiredPlugins(flags Sources, file File, lookup Lookup) ([]PluginRequirement, error) {
+	env, _ := lookup(Prefix + "REQUIRED_PLUGINS")
+	var out []PluginRequirement
+	var errs []error
+	for _, entry := range list(flags.RequiredPlugins, env, file.RequiredPlugins) {
+		req, err := ParsePluginRequirement(entry)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		out = append(out, req)
+	}
+	return out, errors.Join(errs...)
 }
 
 // list returns the first non-empty source: a list, a comma separated text, a list.

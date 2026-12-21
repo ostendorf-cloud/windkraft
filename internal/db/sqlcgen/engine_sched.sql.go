@@ -797,15 +797,16 @@ func (q *Queries) ListRecentComments(ctx context.Context, taskID uuid.UUID) ([]L
 }
 
 const listRunnersForScheduling = `-- name: ListRunnersForScheduling :many
-SELECT id, account, enabled, last_seen_at
+SELECT id, account, enabled, last_seen_at, refused_until
 FROM runners_public
 `
 
 type ListRunnersForSchedulingRow struct {
-	ID         uuid.UUID
-	Account    string
-	Enabled    bool
-	LastSeenAt *time.Time
+	ID           uuid.UUID
+	Account      string
+	Enabled      bool
+	LastSeenAt   *time.Time
+	RefusedUntil *time.Time
 }
 
 func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersForSchedulingRow, error) {
@@ -822,6 +823,7 @@ func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersFo
 			&i.Account,
 			&i.Enabled,
 			&i.LastSeenAt,
+			&i.RefusedUntil,
 		); err != nil {
 			return nil, err
 		}
@@ -1043,6 +1045,22 @@ func (q *Queries) NextAttempt(ctx context.Context, sessionID uuid.UUID) (NextAtt
 	var i NextAttemptRow
 	err := row.Scan(&i.Attempt, &i.Runs)
 	return i, err
+}
+
+const taskHasStartedRun = `-- name: TaskHasStartedRun :one
+SELECT EXISTS (
+    SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
+    WHERE s.task_id = $1 AND r.started_at IS NOT NULL
+)
+`
+
+// Whether any run of the task started: only then a workspace of the task may
+// exist on its runner.
+func (q *Queries) TaskHasStartedRun(ctx context.Context, taskID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, taskHasStartedRun, taskID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const upsertLimitPause = `-- name: UpsertLimitPause :exec

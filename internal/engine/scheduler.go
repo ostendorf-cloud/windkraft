@@ -34,7 +34,8 @@ const (
 	// MaxLimitPause caps a pause after a usage limit.
 	MaxLimitPause = 7 * 24 * time.Hour
 	// StartingTimeout is how long a run may stay in starting before it is lost.
-	StartingTimeout = 5 * time.Minute
+	// The runner clones, checks its host and runs mise install in this time.
+	StartingTimeout = 10 * time.Minute
 	// CheckMargin is added to the timeout of a check before the server gives up on it.
 	CheckMargin = 2 * time.Minute
 
@@ -75,6 +76,8 @@ type runnerState struct {
 	enabled   bool
 	connected bool
 	lastSeen  *time.Time
+	// refusedUntil is when the runner may get runs again after it refused one.
+	refusedUntil *time.Time
 	// types are the agent types the runner reported.
 	types map[string]bool
 	slots map[string]int
@@ -186,7 +189,7 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	t.runners = map[uuid.UUID]*runnerState{}
 	for _, r := range runners {
 		rs := &runnerState{
-			id: r.ID, account: r.Account, enabled: r.Enabled, lastSeen: r.LastSeenAt,
+			id: r.ID, account: r.Account, enabled: r.Enabled, lastSeen: r.LastSeenAt, refusedUntil: r.RefusedUntil,
 			types: map[string]bool{}, slots: map[string]int{}, busy: map[string]int{},
 		}
 		if c, ok := connected[r.ID]; ok {
@@ -221,6 +224,10 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 // free reports whether the runner can take a run of the type now.
 func (t *tick) free(r *runnerState, agentType string) bool {
 	if r == nil || !r.connected || !r.enabled || !r.types[agentType] {
+		return false
+	}
+	// A runner that refused a run gets none until the hold-off ends.
+	if r.refusedUntil != nil && r.refusedUntil.After(t.now) {
 		return false
 	}
 	if until, paused := t.pauses[r.account+"/"+agentType]; paused && until.After(t.now) {

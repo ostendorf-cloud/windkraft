@@ -24,6 +24,12 @@ function variant(runner: Runner) {
 }
 
 // The latest host metrics as one line. A value the runner could not read shows a dash.
+function refusal(runner: Runner): { reason: string; until: string } | null {
+  const refused = runner.refused
+  if (!refused || new Date(refused.until).getTime() <= Date.now()) return null
+  return refused
+}
+
 function metricsLine(runner: Runner): string {
   const view = metricsLineView(runner.metrics)
   if (!view) return ''
@@ -159,6 +165,14 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
             </p>
             <p v-if="runner.metrics" class="text-sm text-muted-foreground" data-testid="runner-metrics">
               {{ metricsLine(runner) }}
+            </p>
+            <p v-if="refusal(runner)" class="text-sm text-destructive" data-testid="runner-refused">
+              {{
+                t('runner.refused', {
+                  time: format.dateTime(refusal(runner)?.until),
+                  reason: refusal(runner)?.reason,
+                })
+              }}
             </p>
             <ul
               v-if="runner.problems.length"

@@ -1605,7 +1605,8 @@ paths:
         3. The runner sends `RunnerHeartbeat` at the interval.
 
         Runs: the server sends `RunnerStart`. A start with a known `run_id` is
-        ignored. The runner answers `RunnerStarted`, streams output and ends
+        ignored. The runner answers `RunnerStarted`, or `RunnerRefused` when it
+        will not start the agent, streams output and ends
         with `RunnerFinished`, also after a `RunnerStop`. It keeps the finished
         frame and sends it again after every reconnect until the server
         confirms with `RunnerFinishedAck`. The server confirms every `finished`,
@@ -2177,6 +2178,11 @@ components:
           type: array
           description: What the runner found missing on its host at start, for example the GitHub login.
           items: { type: string }
+        refused:
+          allOf:
+            - { $ref: "#/components/schemas/RunnerRefusal" }
+          nullable: true
+          description: Set while the runner refused a run and gets no new one. `null` otherwise.
         metrics:
           allOf:
             - { $ref: "#/components/schemas/RunnerMetrics" }
@@ -2184,6 +2190,15 @@ components:
           description: The latest sample of the host. `null` while the runner is not connected or has not sent one.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    RunnerRefusal:
+      type: object
+      description: >-
+        A runner that refused a run because its host or the repository failed the preflight. The
+        scheduler gives it no run until `until`, or until it connects again.
+      required: [reason, until]
+      properties:
+        reason: { type: string }
+        until: { type: string, format: date-time }
     RunnerMetrics:
       type: object
       description: The latest sample of the host of a runner. A value the runner could not read is `null`.
@@ -3284,6 +3299,17 @@ components:
             Why the runner could not start or run the agent. A frame with an
             `error` and no result is the failure `runner_error`. A non-empty result
             wins over a non-zero exit code and over an error of the runner.
+    RunnerRefused:
+      type: object
+      required: [type, run_id, reason]
+      description: >-
+        The runner refused to start the run: its host or the repository failed the preflight, so the agent
+        never started. It is no `finished` frame and no failed run. The server ends the run as lost, lets the
+        task wait again and gives the runner no run for a while.
+      properties:
+        type: { type: string, enum: [refused] }
+        run_id: { type: string, format: uuid }
+        reason: { type: string, maxLength: 2000, description: "What failed, in one text." }
     RunnerFinishedAck:
       type: object
       required: [type, run_id]

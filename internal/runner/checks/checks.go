@@ -36,14 +36,18 @@ type Output struct {
 // that exits with a code is no error: gh uses codes to report pending checks.
 type Exec func(ctx context.Context, name string, args ...string) (Output, error)
 
-// OSExec runs programs found through PATH at the time of the call.
-func OSExec(dir string) Exec {
+// OSExec runs programs found through PATH at the time of the call. A call ends
+// after 60 seconds.
+func OSExec(dir string) Exec { return OSExecTimeout(dir, callTimeout) }
+
+// OSExecTimeout is OSExec with its own limit for a single call.
+func OSExecTimeout(dir string, limit time.Duration) Exec {
 	return func(ctx context.Context, name string, args ...string) (Output, error) {
 		path, err := exec.LookPath(name)
 		if err != nil {
 			return Output{}, fmt.Errorf("program %s not found: %w", name, err)
 		}
-		callCtx, cancel := context.WithTimeout(ctx, callTimeout)
+		callCtx, cancel := context.WithTimeout(ctx, limit)
 		defer cancel()
 		cmd := exec.CommandContext(callCtx, path, args...) //nolint:gosec // fixed program names, argument list, URLs validated by ParsePullRequest
 		cmd.Dir = dir
@@ -62,12 +66,12 @@ func OSExec(dir string) Exec {
 				return out, ctx.Err()
 			}
 			if callCtx.Err() != nil {
-				return out, fmt.Errorf("%s timed out after %s", name, callTimeout)
+				return out, fmt.Errorf("%s timed out after %s", name, limit)
 			}
 			out.ExitCode = exit.ExitCode()
 		default:
 			if ctx.Err() == nil && callCtx.Err() != nil {
-				return out, fmt.Errorf("%s timed out after %s", name, callTimeout)
+				return out, fmt.Errorf("%s timed out after %s", name, limit)
 			}
 			return out, fmt.Errorf("run %s: %w", name, err)
 		}

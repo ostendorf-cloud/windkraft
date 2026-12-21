@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
+)
+
+// The time limits of the preflight. The server loses a run that stays starting
+// for engine.StartingTimeout, so the host checks, the repository checks and the
+// clone between them must end well inside it. A test pins the relation.
+const (
+	// HostTimeout limits Preflight.
+	HostTimeout = time.Minute
+	// MiseTimeout limits `mise install`.
+	MiseTimeout = 4 * time.Minute
+	// RepositoryTimeout limits RepositoryPreflight as a whole.
+	RepositoryTimeout = 5 * time.Minute
+)
+
+// Agent is an agent program the preflight looks at.
+type Agent struct {
+	// Type is the agent type: claude, codex or opencode.
+	Type string
+	// Program is the program name or path.
+	Program string
+	// PluginProgram is the program that lists the plugins. It is empty for an
+	// agent that loads none.
+	PluginProgram string
+}
+
+// Input is what the host preflight looks at.
+type Input struct {
+	Agents   []Agent
+	Required []config.PluginRequirement
+	// Dir holds the scratch directory of the signing check. Default is the
+	// temporary directory of the host.
+	Dir string
+}
+
+// Preflight checks the host before a run: every agent program runs, every
+// required plugin is loaded and git can sign a commit. It returns one sentence
+// per problem. An empty list means the run may start.
+func Preflight(ctx context.Context, run checks.Exec, in Input) []string {
+	ctx, cancel := context.WithTimeout(ctx, HostTimeout)
+	defer cancel()
+
+	var problems []string
+	for _, a := range in.Agents {
+		out, err := run(ctx, a.Program, "--version")
+		switch {
+		case err != nil:
+			problems = append(problems, fmt.Sprintf("the agent program %s does not run: %v", a.Program, err))
+		case out.ExitCode != 0:
+			problems = append(problems, fmt.Sprintf("the agent program %s does not run: --version exited with code %d%s", a.Program, out.ExitCode, tail(out.Stderr)))
+		}
+	}
+	problems = append(problems, requiredPlugins(ctx, run, in)...)
+	if p := signingProblem(ctx, run, in.Dir); p != "" {
+		problems = append(problems, p)
+	}
+	return problems
+}
+
+// requiredPlugins checks the plugins of the setting against the first agent
+// that loads plugins.
+func requiredPlugins(ctx context.Context, run checks.Exec, in Input) []string {
+	if len(in.Required) == 0 {
+		return nil
+	}
+	program := ""
+	for _, a := range in.Agents {
+		if a.PluginProgram != "" {
+			program = a.PluginProgram
+			break
+		}
+	}
+	if program == "" {
+		return nil
+	}
+	loaded, err := plugins.Loaded(ctx, run, program)
+	if err != nil {
+		return []string{"the loaded plugins cannot be listed: " + err.Error()}
+	}
+	var problems []string
+	for _, req := range in.Required {
+		var versions []string
+		found := false
+		for _, p := range loaded {
+			if p.ID != req.ID {
+				continue
+			}
+			versions = append(versions, p.Version)
+			if req.Version == "" || p.Version == req.Version {
+				found = true
+			}
+		}
+		switch {
+		case found:
+		case len(versions) == 0:
+			problems = append(problems, fmt.Sprintf("the required plugin %s is not loaded", req.ID))
+		default:
+			problems = append(problems, fmt.Sprintf("the required plugin %s needs version %s, loaded: %s", req.ID, req.Version, strings.Join(versions, ", ")))
+		}
+	}
+	return problems
+}
+
+// signingProblem makes a signed empty commit in a temporary repository. It
+// returns "" when git signs.
+func signingProblem(ctx context.Context, run checks.Exec, base string) string {
+	if base == "" {
+		base = os.TempDir()
+	}
+	dir, err := os.MkdirTemp(base, "preflight-sign-")
+	if err != nil {
+		return "git signing cannot be tested: " + err.Error()
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if out, err := run(ctx, "git", "-C", dir, "init", "--quiet"); err != nil || out.ExitCode != 0 {
+		return "git signing cannot be tested: git init failed" + failure(out, err)
+	}
+	out, err := run(ctx, "git", "-C", dir, "commit", "--quiet", "--allow-empty", "-S", "-m", "preflight")
+	if err != nil || out.ExitCode != 0 {
+		return "git cannot sign a commit" + failure(out, err)
+	}
+	return ""
+}
+
+// RepositoryPreflight checks the worktree of a run: the tools of mise are
+// installed and git can push. install runs `mise install`, which may take
+// long, so it has its own time limit (MiseTimeout). It returns one sentence per problem.
+func RepositoryPreflight(ctx context.Context, run, install checks.Exec, worktree, runID string) []string {
+	ctx, cancel := context.WithTimeout(ctx, RepositoryTimeout)
+	defer cancel()
+
+	var problems []string
+	if hasMise(worktree) {
+		if out, err := run(ctx, "mise", "--version"); err != nil || out.ExitCode != 0 {
+			problems = append(problems, "the repository has a mise.toml and mise is not installed or does not run")
+		} else if out, err := install(ctx, "mise", "-C", worktree, "install"); err != nil || out.ExitCode != 0 {
+			problems = append(problems, "mise install failed in the repository"+failure(out, err))
+		}
+	}
+	ref := "refs/heads/windkraft-preflight-" + runID
+	if out, err := run(ctx, "git", "-C", worktree, "push", "--dry-run", "origin", "HEAD:"+ref); err != nil || out.ExitCode != 0 {
+		problems = append(problems, "git cannot push to the repository"+failure(out, err))
+	}
+	return problems
+}
+
+func hasMise(worktree string) bool {
+	for _, name := range []string{"mise.toml", ".mise.toml"} {
+		if _, err := os.Stat(filepath.Join(worktree, name)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// SignInProblems asks each agent whether it is signed in. It only reports: the
+// commands are not reliable on every host, so a signed out answer never
+// refuses a run. An agent whose answer cannot be read gives no problem.
+func SignInProblems(ctx context.Context, run checks.Exec, agents []Agent) []string {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+
+	var problems []string
+	for _, a := range agents {
+		var signedOut bool
+		switch a.Type {
+		case "claude":
+			out, err := run(ctx, a.Program, "auth", "status")
+			if err != nil {
+				continue
+			}
+			var status struct {
+				LoggedIn *bool `json:"loggedIn"`
+			}
+			signedOut = json.Unmarshal([]byte(out.Stdout), &status) == nil && status.LoggedIn != nil && !*status.LoggedIn
+		case "codex":
+			out, err := run(ctx, a.Program, "login", "status")
+			signedOut = err == nil && out.ExitCode != 0
+		case "opencode":
+			out, err := run(ctx, a.Program, "auth", "list")
+			signedOut = err == nil && (out.ExitCode != 0 || strings.Contains(out.Stdout+out.Stderr, "0 credentials"))
+		}
+		if signedOut {
+			problems = append(problems, fmt.Sprintf("the agent %s reports that it is not signed in: runs still start, sign in with %s", a.Type, signInCommand(a)))
+		}
+	}
+	return problems
+}
+
+func signInCommand(a Agent) string {
+	switch a.Type {
+	case "codex":
+		return a.Program + " login"
+	case "opencode":
+		return a.Program + " auth login"
+	}
+	return a.Program + " auth login"
+}
+
+// failure formats why a call failed: the error, or the last lines of stderr.
+func failure(out checks.Output, err error) string {
+	if err != nil {
+		return ": " + err.Error()
+	}
+	return tail(out.Stderr)
+}
+
+// tail returns the last lines of a text, ready to follow a sentence.
+func tail(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if len(lines) == 1 && lines[0] == "" {
+		return ""
+	}
+	lines = lines[max(0, len(lines)-5):]
+	joined := strings.Join(slices.DeleteFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "" }), " / ")
+	if len(joined) > 400 {
+		joined = joined[len(joined)-400:]
+	}
+	if joined == "" {
+		return ""
+	}
+	return ": " + joined
+}

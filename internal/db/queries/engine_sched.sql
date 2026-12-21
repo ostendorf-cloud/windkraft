@@ -4,7 +4,7 @@
 SELECT id FROM tasks WHERE state = 'new' ORDER BY id LIMIT @page_size::int;
 
 -- name: ListRunnersForScheduling :many
-SELECT id, account, enabled, last_seen_at
+SELECT id, account, enabled, last_seen_at, refused_until
 FROM runners_public;
 
 -- name: CountLiveRunsByRunner :many
@@ -47,6 +47,14 @@ UPDATE sessions
 SET ended = true, updated_at = now()
 WHERE id = (SELECT session_id FROM runs WHERE runs.id = @run_id)
   AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.session_id = sessions.id AND r.started_at IS NOT NULL);
+
+-- Whether any run of the task started: only then a workspace of the task may
+-- exist on its runner.
+-- name: TaskHasStartedRun :one
+SELECT EXISTS (
+    SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
+    WHERE s.task_id = @task_id AND r.started_at IS NOT NULL
+);
 
 -- name: EndSession :exec
 UPDATE sessions SET ended = true, updated_at = now() WHERE id = @id;

@@ -260,18 +260,20 @@ type RunRecording struct {
 }
 
 type Runner struct {
-	ID         uuid.UUID
-	Name       string
-	Account    string
-	Enabled    bool
-	TokenHash  []byte
-	LastSeenAt *time.Time
-	Version    *string
-	AgentTypes []string
-	Problems   []string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	ReadAccess bool
+	ID            uuid.UUID
+	Name          string
+	Account       string
+	Enabled       bool
+	TokenHash     []byte
+	LastSeenAt    *time.Time
+	Version       *string
+	AgentTypes    []string
+	Problems      []string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ReadAccess    bool
+	RefusedReason *string
+	RefusedUntil  *time.Time
 }
 
 type RunnerCapacity struct {
@@ -297,17 +299,19 @@ type RunnerSample struct {
 }
 
 type RunnersPublic struct {
-	ID         uuid.UUID
-	Name       string
-	Account    string
-	Enabled    bool
-	LastSeenAt *time.Time
-	Version    *string
-	AgentTypes []string
-	Problems   []string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	ReadAccess bool
+	ID            uuid.UUID
+	Name          string
+	Account       string
+	Enabled       bool
+	LastSeenAt    *time.Time
+	Version       *string
+	AgentTypes    []string
+	Problems      []string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ReadAccess    bool
+	RefusedReason *string
+	RefusedUntil  *time.Time
 }
 
 type Session struct {

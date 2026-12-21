@@ -135,6 +135,8 @@ type Hub struct {
 	cleanups map[uuid.UUID]map[uuid.UUID]int64
 	// metrics is the latest sample of each connected runner.
 	metrics map[uuid.UUID]RunnerMetrics
+	// refused counts the refused runs per runner, in this process.
+	refused map[uuid.UUID]refusedCount
 }
 
 var _ engine.Hub = (*Hub)(nil)
