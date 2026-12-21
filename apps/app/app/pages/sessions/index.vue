@@ -87,8 +87,10 @@ function runState(session: Session): string {
             </UiItemMedia>
             <UiItemContent>
               <UiItemTitle>
-                <span class="tabular-nums text-muted-foreground">#{{ session.task_number }}</span>
-                <span class="truncate">{{ session.task_title }}</span>
+                <span class="tabular-nums text-muted-foreground"
+                  >#{{ session.task_number ?? session.initiative_number }}</span
+                >
+                <span class="truncate">{{ session.task_title ?? session.step_name }}</span>
               </UiItemTitle>
               <UiItemDescription>
                 {{ session.step_name }} · {{ session.agent_profile }} · {{ session.model }}
