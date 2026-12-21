@@ -165,9 +165,13 @@ func Line(loaded []Plugin) string {
 	if len(loaded) == 0 {
 		return ""
 	}
-	names := make([]string, len(loaded))
-	for i, p := range loaded {
-		names[i] = p.ID
+	// One name per plugin: the command line tool lists a plugin once for every
+	// worktree it was installed in, which made this line hundreds of names long.
+	names := make([]string, 0, len(loaded))
+	for _, p := range loaded {
+		if !slices.Contains(names, p.ID) {
+			names = append(names, p.ID)
+		}
 	}
 	return "Plugins loaded in this session: " + strings.Join(names, ", ") + ". Their skills hold the conventions of the repository."
 }

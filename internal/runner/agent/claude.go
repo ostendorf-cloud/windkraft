@@ -17,7 +17,7 @@ import (
 // Prompt is the first message of every run. The brief holds everything else.
 const Prompt = "Read the brief in the file named by the environment variable " + EnvBriefFile +
 	" and do what it says. When you are done, write your result as JSON to the file named by the environment variable " +
-	EnvResultFile + ". The brief describes the result."
+	EnvResultFile + ". The brief describes the result. " + outcomeRule
 
 // ResumePrompt is the first message of a run that continues an earlier session.
 // The session already holds the first prompt, an old brief and an old result,
@@ -26,7 +26,12 @@ const Prompt = "Read the brief in the file named by the environment variable " +
 const ResumePrompt = "This is a new run of your step. The task came back to you, and there is a new brief with new results and comments. " +
 	"The paths in the environment variables " + EnvBriefFile + " and " + EnvResultFile + " changed, so read both variables again. " +
 	"Read the new brief in full, do what it asks now, and do not repeat your earlier result: an earlier result does not count for this run. " +
-	"When you are done, write your result as JSON to the file named by " + EnvResultFile + "."
+	"When you are done, write your result as JSON to the file named by " + EnvResultFile + ". " + outcomeRule
+
+// outcomeRule closes both prompts. Agents wrote the outcome "done" for steps
+// that do not have it, and the run failed after the work was finished.
+const outcomeRule = "The outcome in the result must be exactly one of the outcome keys the brief lists for this step, or blocked. " +
+	"Never write another word such as done: the server then rejects the result and the run counts as failed."
 
 // Claude starts the Claude Code CLI in an interactive session.
 type Claude struct {
