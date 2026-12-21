@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -147,12 +148,16 @@ type Metrics struct {
 // initiative, exactly one: a turn of an initiative has no repository, no task
 // number and no default branch.
 type Start struct {
-	Type          string        `json:"type"`
-	RunID         uuid.UUID     `json:"run_id"`
-	SessionID     uuid.UUID     `json:"session_id"`
-	TaskID        uuid.UUID     `json:"task_id"`
-	InitiativeID  uuid.UUID     `json:"initiative_id"`
-	TaskNumber    int64         `json:"task_number"`
+	Type         string    `json:"type"`
+	RunID        uuid.UUID `json:"run_id"`
+	SessionID    uuid.UUID `json:"session_id"`
+	TaskID       uuid.UUID `json:"task_id"`
+	InitiativeID uuid.UUID `json:"initiative_id"`
+	TaskNumber   int64     `json:"task_number"`
+	// Branch is the branch of the task. BranchPushed tells that it reached the
+	// remote, so it must exist there.
+	Branch        string        `json:"branch"`
+	BranchPushed  bool          `json:"branch_pushed"`
 	StepKey       string        `json:"step_key"`
 	Resume        bool          `json:"resume"`
 	RepositoryURL string        `json:"repository_url"`
@@ -195,9 +200,10 @@ func (s Start) MarshalJSON() ([]byte, error) {
 		TaskID        *uuid.UUID `json:"task_id,omitempty"`
 		InitiativeID  *uuid.UUID `json:"initiative_id,omitempty"`
 		TaskNumber    int64      `json:"task_number,omitempty"`
+		Branch        string     `json:"branch,omitempty"`
 		RepositoryURL string     `json:"repository_url,omitempty"`
 		DefaultBranch string     `json:"default_branch,omitempty"`
-	}{plain: plain(s), TaskNumber: s.TaskNumber, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch}
+	}{plain: plain(s), TaskNumber: s.TaskNumber, Branch: s.Branch, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch}
 	if s.TaskID != uuid.Nil {
 		aux.TaskID = &s.TaskID
 	}
@@ -258,6 +264,10 @@ type Finished struct {
 	// differs from the tip when the run started. An older runner does not send
 	// it, an older server ignores it, and a recovered run leaves it out.
 	BranchMoved *bool `json:"branch_moved,omitempty"`
+	// Pushed tells whether the branch of the task is on the remote after the
+	// run. Absent counts as pushed, so the server never renames a branch it
+	// cannot be sure about.
+	Pushed *bool `json:"pushed,omitempty"`
 }
 
 // Usage is the usage of one run: the sums and the single requests. It holds
@@ -306,6 +316,8 @@ type Cleanup struct {
 	Type       string    `json:"type"`
 	TaskID     uuid.UUID `json:"task_id"`
 	TaskNumber int64     `json:"task_number"`
+	// Branch is the branch of the task, deleted with the workspace.
+	Branch string `json:"branch"`
 }
 
 // CleanupFinished answers a cleanup.
@@ -467,12 +479,15 @@ func (s *Start) Validate(policy Policy) error {
 	}
 	if s.InitiativeID != uuid.Nil {
 		// A turn of an initiative has no repository: it runs in an empty directory.
-		if s.TaskNumber != 0 || s.RepositoryURL != "" || s.DefaultBranch != "" || len(s.ReadonlyRepositories) > 0 {
-			errs = append(errs, errors.New("a start for an initiative carries no task_number, repository, default_branch or readonly_repositories"))
+		if s.TaskNumber != 0 || s.Branch != "" || s.RepositoryURL != "" || s.DefaultBranch != "" || len(s.ReadonlyRepositories) > 0 {
+			errs = append(errs, errors.New("a start for an initiative carries no task_number, branch, repository, default_branch or readonly_repositories"))
 		}
 	} else {
 		if s.TaskNumber < 1 || s.TaskNumber > 1<<40 {
 			errs = append(errs, errors.New("task_number out of range"))
+		}
+		if !ValidTaskBranch(s.Branch) {
+			errs = append(errs, errors.New("branch is not a valid branch name of a task"))
 		}
 		if repo, err := ParseRepository(s.RepositoryURL); err != nil {
 			errs = append(errs, err)
@@ -577,6 +592,37 @@ func ValidBranch(name string) bool {
 	return true
 }
 
+// MaxTaskBranch is the longest name of a task branch, in characters.
+const MaxTaskBranch = 60
+
+// TaskBranchTypes are the types a task branch may start with, the types of a
+// conventional commit.
+var TaskBranchTypes = []string{"feat", "fix", "chore", "docs", "refactor", "test", "ci", "build", "perf", "style", "revert"}
+
+var (
+	legacyTaskBranch = regexp.MustCompile(`^windkraft/[0-9]{1,15}$`)
+	taskBranchSlug   = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+)
+
+// NamedTaskBranch reports whether a name has the form <type>/<slug> with a type
+// of TaskBranchTypes. It is the form an agent and a person may choose.
+func NamedTaskBranch(name string) bool {
+	if len(name) > MaxTaskBranch || !ValidBranch(name) {
+		return false
+	}
+	kind, slug, ok := strings.Cut(name, "/")
+	return ok && slices.Contains(TaskBranchTypes, kind) && taskBranchSlug.MatchString(slug)
+}
+
+// ValidTaskBranch reports whether a name is the branch of a task: the legacy
+// form windkraft/<number> or the form <type>/<slug>.
+func ValidTaskBranch(name string) bool {
+	if !ValidBranch(name) {
+		return false
+	}
+	return legacyTaskBranch.MatchString(name) || NamedTaskBranch(name)
+}
+
 // Validate checks a cleanup frame.
 func (c *Cleanup) Validate() error {
 	if c.TaskID == uuid.Nil {
@@ -584,6 +630,9 @@ func (c *Cleanup) Validate() error {
 	}
 	if c.TaskNumber < 1 || c.TaskNumber > 1<<40 {
 		return errors.New("task_number out of range")
+	}
+	if !ValidTaskBranch(c.Branch) {
+		return errors.New("branch is not a valid branch name of a task")
 	}
 	return nil
 }

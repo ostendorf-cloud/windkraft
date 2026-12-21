@@ -11,6 +11,8 @@ const props = defineProps<{
   showProject: boolean
   showPriority: boolean
   showBacklog: boolean
+  /** The branch is on the remote: its name cannot change any more. */
+  branchLocked?: boolean
   /** Message key per field path. */
   errors: Record<string, string>
 }>()
@@ -100,6 +102,27 @@ const message = (field: string) => (props.errors[field] ? t(props.errors[field])
         </UiNativeSelectOption>
       </UiNativeSelect>
       <UiFieldDescription>{{ t('task.form.askLevelHint') }}</UiFieldDescription>
+    </UiField>
+
+    <UiField :data-invalid="!!errors.branch" :data-disabled="branchLocked || undefined">
+      <UiFieldLabel :for="id('branch')">{{ t('task.form.branch') }}</UiFieldLabel>
+      <UiInput
+        :id="id('branch')"
+        v-model="values.branch"
+        class="font-mono"
+        :maxlength="taskBranchMaxLength"
+        :disabled="branchLocked"
+        :placeholder="t('task.form.branchPlaceholder')"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        :aria-invalid="!!errors.branch"
+        :aria-describedby="id('branch-hint')"
+      />
+      <UiFieldDescription :id="id('branch-hint')">
+        {{ branchLocked ? t('task.form.branchLockedHint') : t('task.form.branchHint') }}
+      </UiFieldDescription>
+      <UiFieldError :errors="[message('branch')]" />
     </UiField>
 
     <UiField v-if="showBacklog" orientation="horizontal">

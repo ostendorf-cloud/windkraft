@@ -1777,7 +1777,7 @@ export interface paths {
          *
          *     Run directory: the runner writes the brief to `brief.md` in a
          *     directory of the run outside the worktree and starts the agent in the
-         *     worktree of the task, on the branch `windkraft/<task number>`. The
+         *     worktree of the task, on the branch of the task. The
          *     environment variable `WINDKRAFT_BRIEF_FILE` names the brief,
          *     `WINDKRAFT_RESULT_FILE` the file the agent writes its result to: JSON,
          *     UTF-8, an `AgentResult`.
@@ -2553,6 +2553,16 @@ export interface components {
         Task: components["schemas"]["TaskSummary"] & {
             /** @description Markdown. A plan step replaces it with the plan. */
             description: string;
+            /**
+             * @description The git branch of the task. A new task starts as `windkraft/<task number>`.
+             *     The plan step proposes a name like `feat/usage-through-opentelemetry`, and
+             *     a person may set one. It changes only while `branch_pushed` is `false`.
+             *     The name is unique in the project.
+             * @example feat/cursor-pagination
+             */
+            branch: string;
+            /** @description The branch reached the remote. The name cannot change any more. */
+            branch_pushed: boolean;
             ask_level: components["schemas"]["AskLevel"];
             /** @description Where the task enters the workflow. `null` is the first step. */
             entry_step_key?: (string & components["schemas"]["StepKey"]) | null;
@@ -2584,6 +2594,7 @@ export interface components {
             priority?: components["schemas"]["Priority"];
             /** @description Absent takes the `default_ask_level` of the project. */
             ask_level?: components["schemas"]["AskLevel"];
+            branch?: components["schemas"]["TaskBranch"];
             /** @description Must name a queue step. `null` is the first step. Only for a task of a person, every other task enters at the first step. */
             entry_step_key?: (string & components["schemas"]["StepKey"]) | null;
             /**
@@ -2597,9 +2608,20 @@ export interface components {
             description?: string;
             priority?: components["schemas"]["Priority"];
             ask_level?: components["schemas"]["AskLevel"];
+            branch?: components["schemas"]["TaskBranch"];
             /** @description Replaces the limits of the task. Absent keeps them. */
             limits?: components["schemas"]["TaskLimits"];
         };
+        /**
+         * @description The branch of the task, `<type>/<slug>`. The type is one of `feat`, `fix`,
+         *     `chore`, `docs`, `refactor`, `test`, `ci`, `build`, `perf`, `style` and `revert`.
+         *     The slug has lower case letters, digits and single hyphens. It must not be
+         *     the default branch of the project, and no other task of the project has it.
+         *     A clash is a `409`, and so is a change after the branch was pushed.
+         *     Absent keeps the name.
+         * @example feat/cursor-pagination
+         */
+        TaskBranch: string;
         TaskMove: {
             step_key: components["schemas"]["StepKey"];
         };
@@ -3742,6 +3764,16 @@ export interface components {
              * @description Must be a pull request of the repository of the project, or the result is invalid.
              */
             pull_request_url?: string;
+            /**
+             * @description A name for the branch of the task, `<type>/<short-slug>` with the type of the
+             *     conventional commit of the change, for example `feat/cursor-pagination`.
+             *     Only the plan step uses it. The result is invalid when the name has another
+             *     form, starts with `windkraft/` or is the default branch of the project. When
+             *     another task of the project has the name, the server adds `-` and four
+             *     random hexadecimal characters. After the branch was pushed, the field is
+             *     ignored and a note on the task says so.
+             */
+            branch?: string;
         };
         RunnerRunReport: {
             /** Format: uuid */
@@ -3815,7 +3847,7 @@ export interface components {
         };
         /**
          * @description Exactly one of `task_id` and `initiative_id` is set. A run of a task
-         *     carries `task_id`, `task_number`, `repository_url` and `default_branch`.
+         *     carries `task_id`, `task_number`, `branch`, `branch_pushed`, `repository_url` and `default_branch`.
          *     A turn of an initiative carries `initiative_id` and none of them: the
          *     runner prepares an empty scratch directory without a repository.
          */
@@ -3829,6 +3861,10 @@ export interface components {
             /** Format: uuid */
             task_id?: string;
             task_number?: number;
+            /** @description The branch of the task. The runner checks it out and deletes it with the workspace. */
+            branch?: string;
+            /** @description The branch is on the remote. While it is `false`, a branch of that name on the remote belongs to somebody else and the run fails. */
+            branch_pushed?: boolean;
             /** Format: uuid */
             initiative_id?: string;
             step_key: components["schemas"]["StepKey"];
@@ -3891,6 +3927,8 @@ export interface components {
             usage_limit_until?: string | null;
             /** @description The raw content of the result file. */
             result?: string | null;
+            /** @description The branch of the task is on the remote after the run. Absent counts as pushed, so the server never changes a name it cannot be sure about. */
+            pushed?: boolean;
             /** @description Why the runner could not start or run the agent. A frame with an `error` and no result is the failure `runner_error`. A non-empty result wins over a non-zero exit code and over an error of the runner. */
             error?: string | null;
         };
@@ -4005,6 +4043,8 @@ export interface components {
             /** Format: uuid */
             task_id: string;
             task_number: number;
+            /** @description The branch of the task. It is deleted with the workspace. */
+            branch: string;
         };
         RunnerCleanupFinished: {
             /** @enum {string} */

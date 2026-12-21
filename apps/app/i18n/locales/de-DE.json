@@ -188,6 +188,8 @@
       "step": "Schritt",
       "priority": "Priorität",
       "askLevel": "Fragt",
+      "branch": "Branch",
+      "branchNotPushed": "noch nicht gepusht",
       "updated": "Geändert",
       "pullRequest": "Pull Request",
       "description": "Beschreibung"
@@ -209,6 +211,11 @@
       "priority": "Priorität",
       "askLevel": "Wie viel der Agent fragt",
       "askLevelHint": "Mit der zweiten Stufe fragt der Agent nur, was du entscheiden musst. Den Rest entscheidet er selbst und nennt jede Entscheidung als Annahme in seinem Kommentar und im Plan.",
+      "branch": "Branch",
+      "branchPlaceholder": "feat/kurzer-name",
+      "branchHint": "Geschrieben als Typ/Name, zum Beispiel feat/cursor-pagination. Die Typen sind feat, fix, chore, docs, refactor, test, ci, build, perf, style und revert. Bleibt das Feld leer, vergibt der Planungsschritt den Namen. Der Name kann sich ändern, bis der Branch gepusht ist.",
+      "branchLockedHint": "Der Branch liegt auf dem Remote. Sein Name lässt sich nicht mehr ändern.",
+      "branchConflict": "Eine andere Aufgabe des Projekts hat diesen Namen, oder der Branch liegt schon auf dem Remote.",
       "backlog": "Im Backlog beginnen",
       "backlogHint": "Die Aufgabe wird gespeichert, aber nichts startet, bis du sie aktivierst."
     },
@@ -275,7 +282,9 @@
       "work_ignored": "Das Ergebnis nannte neue Aufgaben oder Vorschläge. Ein Triage-Schritt kann keine Arbeit anlegen, deshalb wurden sie ignoriert.",
       "task_created": "Das Ergebnis hat eine neue Aufgabe angelegt.",
       "suggestion_task": "Ein Vorschlag wurde zu einer Aufgabe.",
-      "suggestion_note": "Ein Vorschlag bleibt als Notiz."
+      "suggestion_note": "Ein Vorschlag bleibt als Notiz.",
+      "branch_named": "Der Branch der Aufgabe hat seinen Namen bekommen.",
+      "branch_kept": "Das Ergebnis hat einen Branch-Namen vorgeschlagen. Der Branch liegt schon auf dem Remote und behält seinen Namen."
     },
     "usage": {
       "title": "Verbrauch",

@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package workspace_test
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+func named(taskID uuid.UUID, number int64, branch string, pushed bool) workspace.PrepareInput {
+	in := input(taskID, number)
+	in.Branch, in.BranchPushed = branch, pushed
+	return in
+}
+
+func newWorkspace(t *testing.T) *workspace.Workspace {
+	t.Helper()
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ws
+}
+
+func TestPushSkipsAnEmptyBranchAndPushesOneWithWork(t *testing.T) {
+	remote := testutil.GitRemote(t, "example", "shop")
+	ws := newWorkspace(t)
+	ctx := context.Background()
+	taskID := uuid.New()
+	p, err := ws.Prepare(ctx, named(taskID, 21, "windkraft/21", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pushed, err := ws.Push(ctx, taskID, "windkraft/21", "main")
+	if err != nil || pushed {
+		t.Fatalf("an empty branch: pushed %v, error %v", pushed, err)
+	}
+	if out := testutil.Git(t, remote, "branch", "--list", "windkraft/21"); strings.TrimSpace(out) != "" {
+		t.Fatalf("an empty branch reached the remote: %q", out)
+	}
+
+	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+	pushed, err = ws.Push(ctx, taskID, "windkraft/21", "main")
+	if err != nil || !pushed {
+		t.Fatalf("a branch with a commit: pushed %v, error %v", pushed, err)
+	}
+	if got := testutil.Git(t, remote, "log", "--format=%s", "-1", "windkraft/21"); strings.TrimSpace(got) != "feat: work" {
+		t.Fatalf("remote branch has %q", got)
+	}
+	// Once it is on the remote, a branch without new commits is pushed again.
+	pushed, err = ws.Push(ctx, taskID, "windkraft/21", "main")
+	if err != nil || !pushed {
+		t.Fatalf("a branch on the remote: pushed %v, error %v", pushed, err)
+	}
+}
+
+func TestPushWithoutADefaultBranchPushes(t *testing.T) {
+	remote := testutil.GitRemote(t, "example", "shop")
+	ws := newWorkspace(t)
+	ctx := context.Background()
+	taskID := uuid.New()
+	if _, err := ws.Prepare(ctx, named(taskID, 22, "windkraft/22", false)); err != nil {
+		t.Fatal(err)
+	}
+	// A meta file of an older runner has no default branch.
+	pushed, err := ws.Push(ctx, taskID, "windkraft/22", "")
+	if err != nil || !pushed {
+		t.Fatalf("pushed %v, error %v", pushed, err)
+	}
+	if out := testutil.Git(t, remote, "branch", "--list", "windkraft/22"); strings.TrimSpace(out) == "" {
+		t.Fatal("the branch did not reach the remote")
+	}
+}
+
+func TestPushRefusesAnInvalidBranch(t *testing.T) {
+	testutil.GitRemote(t, "example", "shop")
+	ws := newWorkspace(t)
+	taskID := uuid.New()
+	if _, err := ws.Prepare(context.Background(), input(taskID, 23)); err != nil {
+		t.Fatal(err)
+	}
+	for _, branch := range []string{"main", "--force", "feat/Upper", ""} {
+		if _, err := ws.Push(context.Background(), taskID, branch, "main"); err == nil {
+			t.Errorf("the branch %q was accepted", branch)
+		}
+	}
+}
+
+func TestARenameBetweenTwoRunsMovesTheLocalBranchAndTheMeta(t *testing.T) {
+	remote := testutil.GitRemote(t, "example", "shop")
+	ws := newWorkspace(t)
+	ctx := context.Background()
+	taskID := uuid.New()
+	p, err := ws.Prepare(ctx, named(taskID, 24, "windkraft/24", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "docs: unpushed")
+
+	p2, err := ws.Prepare(ctx, named(taskID, 24, "feat/some-change", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p2.Worktree != p.Worktree {
+		t.Fatal("the worktree was recreated")
+	}
+	if got := strings.TrimSpace(testutil.Git(t, p2.Worktree, "rev-parse", "--abbrev-ref", "HEAD")); got != "feat/some-change" {
+		t.Fatalf("branch %q", got)
+	}
+	if got := strings.TrimSpace(testutil.Git(t, p2.Worktree, "log", "--format=%s", "-1")); got != "docs: unpushed" {
+		t.Fatalf("the commit is gone: %q", got)
+	}
+	repo := filepath.Join(ws.Root(), "repos", "example__shop")
+	if out := testutil.Git(t, repo, "branch", "--list", "windkraft/24"); strings.TrimSpace(out) != "" {
+		t.Fatalf("the old branch stays: %q", out)
+	}
+	branch, base, ok := ws.TaskBranch(taskID)
+	if !ok || branch != "feat/some-change" || base != "main" {
+		t.Fatalf("meta: %q %q %v", branch, base, ok)
+	}
+
+	pushed, err := ws.Push(ctx, taskID, "feat/some-change", "main")
+	if err != nil || !pushed {
+		t.Fatalf("pushed %v, error %v", pushed, err)
+	}
+	if got := testutil.Git(t, remote, "log", "--format=%s", "-1", "feat/some-change"); strings.TrimSpace(got) != "docs: unpushed" {
+		t.Fatalf("remote branch has %q", got)
+	}
+	if out := testutil.Git(t, remote, "branch", "--list", "windkraft/24"); strings.TrimSpace(out) != "" {
+		t.Fatalf("the old name reached the remote: %q", out)
+	}
+}
+
+func TestARenameToAnExistingLocalBranchFails(t *testing.T) {
+	testutil.GitRemote(t, "example", "shop")
+	ws := newWorkspace(t)
+	ctx := context.Background()
+	first, second := uuid.New(), uuid.New()
+	if _, err := ws.Prepare(ctx, named(first, 25, "feat/taken", false)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.Prepare(ctx, named(second, 26, "windkraft/26", false)); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ws.Prepare(ctx, named(second, 26, "feat/taken", false))
+	if err == nil || !strings.Contains(err.Error(), "change the branch of the task") {
+		t.Fatalf("error %v", err)
+	}
+}
+
+func TestAForeignRemoteBranchWithTheNameOfAnUnpushedTaskFails(t *testing.T) {
+	remote := testutil.GitRemote(t, "example", "shop")
+	ws := newWorkspace(t)
+	ctx := context.Background()
+
+	// Somebody else made feat/foreign on the remote.
+	other := newWorkspace(t)
+	otherID := uuid.New()
+	pp, err := other.Prepare(ctx, named(otherID, 27, "feat/foreign", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, pp.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: of somebody else")
+	if pushed, err := other.Push(ctx, otherID, "feat/foreign", "main"); err != nil || !pushed {
+		t.Fatalf("pushed %v, error %v", pushed, err)
+	}
+	if out := testutil.Git(t, remote, "branch", "--list", "feat/foreign"); strings.TrimSpace(out) == "" {
+		t.Fatal("setup: the branch is not on the remote")
+	}
+
+	_, err = ws.Prepare(ctx, named(uuid.New(), 28, "feat/foreign", false))
+	if err == nil || !strings.Contains(err.Error(), "feat/foreign") || !strings.Contains(err.Error(), "does not belong to this task") {
+		t.Fatalf("error %v", err)
+	}
+	// A task whose branch was pushed adopts it, as a rebind does.
+	if _, err := ws.Prepare(ctx, named(uuid.New(), 29, "feat/foreign", true)); err != nil {
+		t.Fatalf("a pushed branch: %v", err)
+	}
+}
+
+func TestATaskKeepsItsOwnPushedBranchWhenTheServerNeverLearnedOfThePush(t *testing.T) {
+	testutil.GitRemote(t, "example", "shop")
+	ws := newWorkspace(t)
+	ctx := context.Background()
+	taskID := uuid.New()
+	p, err := ws.Prepare(ctx, named(taskID, 30, "feat/own", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: own")
+	if pushed, err := ws.Push(ctx, taskID, "feat/own", "main"); err != nil || !pushed {
+		t.Fatalf("pushed %v, error %v", pushed, err)
+	}
+	if _, err := ws.Prepare(ctx, named(taskID, 30, "feat/own", false)); err != nil {
+		t.Fatalf("the next run: %v", err)
+	}
+}
+
+func TestCleanupDeletesTheRenamedBranchAndAnOldMetaFallsBack(t *testing.T) {
+	testutil.GitRemote(t, "example", "shop")
+	ws := newWorkspace(t)
+	ctx := context.Background()
+	taskID := uuid.New()
+	if _, err := ws.Prepare(ctx, named(taskID, 31, "windkraft/31", false)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.Prepare(ctx, named(taskID, 31, "fix/renamed", false)); err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(ws.Root(), "repos", "example__shop")
+	if out := testutil.Git(t, repo, "branch", "--list", "fix/renamed"); strings.TrimSpace(out) == "" {
+		t.Fatal("setup: the renamed branch is missing")
+	}
+	// The branch of the frame is not the one of the meta: the meta wins.
+	if err := ws.Cleanup(ctx, taskID, "windkraft/31"); err != nil {
+		t.Fatal(err)
+	}
+	if out := testutil.Git(t, repo, "branch", "--list", "fix/renamed"); strings.TrimSpace(out) != "" {
+		t.Fatalf("the renamed branch stays: %q", out)
+	}
+
+	// A meta file of an older runner has no branch: it falls back to windkraft/<number>.
+	old := uuid.New()
+	if _, err := ws.Prepare(ctx, named(old, 32, "windkraft/32", true)); err != nil {
+		t.Fatal(err)
+	}
+	metaPath := filepath.Join(ws.Root(), "tasks", old.String(), "meta.json")
+	if err := os.WriteFile(metaPath, []byte(`{"repository":"example__shop","task_number":32}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if branch, _, ok := ws.TaskBranch(old); !ok || branch != "windkraft/32" {
+		t.Fatalf("fallback %q %v", branch, ok)
+	}
+	if err := ws.Cleanup(ctx, old, "windkraft/32"); err != nil {
+		t.Fatal(err)
+	}
+	if out := testutil.Git(t, repo, "branch", "--list", "windkraft/32"); strings.TrimSpace(out) != "" {
+		t.Fatalf("the legacy branch stays: %q", out)
+	}
+}
+
+func TestPrepareRefusesAnInvalidBranch(t *testing.T) {
+	testutil.GitRemote(t, "example", "shop")
+	ws := newWorkspace(t)
+	for _, branch := range []string{"", "main", "-x", "feat/Upper", "windkraft/x"} {
+		if _, err := ws.Prepare(context.Background(), named(uuid.New(), 33, branch, true)); err == nil {
+			t.Errorf("the branch %q was accepted", branch)
+		}
+	}
+}

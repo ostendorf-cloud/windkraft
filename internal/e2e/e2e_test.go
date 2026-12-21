@@ -7,6 +7,7 @@ package e2e
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -149,6 +150,47 @@ func (w *world) recording(run uuid.UUID) string {
 		w.t.Errorf("the terminal and the recording differ: %d and %d bytes", len(streamed), len(data))
 	}
 	return string(data)
+}
+
+// The Research and the Plan step commit nothing, so nothing reaches the remote
+// while the name of the branch can still change. The plan names the branch, and
+// the Implement step pushes it under that name.
+func TestThePlanNamesTheBranchAndImplementPushesIt(t *testing.T) {
+	w := newWorld(t, 2)
+	noQuestions := `{"outcome":"no_questions","comment":"Nothing to ask."}`
+	named := `{"outcome":"planned","comment":"Plan ready.","description":"## Plan\n\n1. Add the cursor.","branch":"feat/some-change"}`
+	w.script(
+		agentEntry{Mode: "ok_no_commit", Result: noQuestions}, agentEntry{Mode: "ok_no_commit", Result: named},
+		ok(result("implemented", "Built it.")), ok(result("approved", "Fine.")),
+		ok(result("approved", "No findings.")), ok(openedResult),
+	)
+
+	task := w.newTask("Add cursor pagination")
+	if task.Branch != fmt.Sprintf("windkraft/%d", task.Number) || task.BranchPushed {
+		t.Fatalf("a new task has the branch %q, pushed %v", task.Branch, task.BranchPushed)
+	}
+	got := w.waitAt(task.Id, "plan_approval", "waiting_for_person")
+	if got.Branch != "feat/some-change" || got.BranchPushed {
+		t.Errorf("after the plan: branch %q, pushed %v", got.Branch, got.BranchPushed)
+	}
+	if branches := w.remoteBranches(); len(branches) != 0 {
+		t.Errorf("Research and Plan pushed %v", branches)
+	}
+	w.respond(got, map[string]any{"outcome": "approve"})
+
+	got = w.waitState(task.Id, "done")
+	if got.Branch != "feat/some-change" || !got.BranchPushed {
+		t.Errorf("at the end: branch %q, pushed %v", got.Branch, got.BranchPushed)
+	}
+	if brief := w.brief(3); !strings.Contains(brief, "Task branch: feat/some-change.") {
+		t.Errorf("the brief of the implement run does not name the branch:\n%s", brief)
+	}
+	if branches := w.remoteBranches(); len(branches) != 1 || branches[0] != "feat/some-change" {
+		t.Errorf("branches on the remote: %v", branches)
+	}
+	if w.branchOnRemote(got.Number) {
+		t.Errorf("windkraft/%d is on the remote", got.Number)
+	}
 }
 
 func TestDefaultWorkflowOfAPerson(t *testing.T) {

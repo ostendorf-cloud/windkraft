@@ -584,6 +584,17 @@ func (w *world) branchOnRemote(number int) bool {
 	return strings.Contains(out, cmd)
 }
 
+// remoteBranches lists the branches on the local remote except the default branch.
+func (w *world) remoteBranches() []string {
+	var out []string
+	for line := range strings.SplitSeq(testutil.Git(w.t, w.bare, "branch", "--list"), "\n") {
+		if name := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "*")); name != "" && name != "main" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 func (fakeAdapter) TelemetryEnv(endpoint string) []string {
 	return agent.Claude{}.TelemetryEnv(endpoint)
 }

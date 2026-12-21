@@ -938,12 +938,13 @@ func (q *Queries) ListTasksOnMissingSteps(ctx context.Context, pageSize int32) (
 }
 
 const listTasksWithWorkspaceOnRunner = `-- name: ListTasksWithWorkspaceOnRunner :many
-SELECT id, number, state, runner_id FROM tasks WHERE id = ANY($1::uuid[])
+SELECT id, number, branch, state, runner_id FROM tasks WHERE id = ANY($1::uuid[])
 `
 
 type ListTasksWithWorkspaceOnRunnerRow struct {
 	ID       uuid.UUID
 	Number   int64
+	Branch   string
 	State    string
 	RunnerID *uuid.UUID
 }
@@ -960,6 +961,7 @@ func (q *Queries) ListTasksWithWorkspaceOnRunner(ctx context.Context, ids []uuid
 		if err := rows.Scan(
 			&i.ID,
 			&i.Number,
+			&i.Branch,
 			&i.State,
 			&i.RunnerID,
 		); err != nil {

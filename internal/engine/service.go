@@ -284,7 +284,7 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 
 func fromRow(r sqlcgen.Task) Task {
 	t := Task{
-		ID: r.ID, ProjectID: r.ProjectID, Number: r.Number, Priority: r.Priority, CreatedBy: r.CreatedBy,
+		ID: r.ID, ProjectID: r.ProjectID, Number: r.Number, Branch: r.Branch, Priority: r.Priority, CreatedBy: r.CreatedBy,
 		State: r.State, StepKey: r.StepKey, StepStatus: r.StepStatus, EntryStepKey: r.EntryStepKey,
 		StepEntered: r.StepEnteredAt, RunnerID: r.RunnerID, PullRequestURL: r.PullRequestUrl,
 		CurrentRunID: r.CurrentRunID, AttentionReason: r.AttentionReason, AttentionDetail: r.AttentionDetail,
@@ -528,9 +528,9 @@ func (t *Tx) hubEffects(ctx context.Context, task Task, fx Effects) error {
 		})
 	}
 	if fx.Cleanup != nil {
-		runner, id, number := *fx.Cleanup, task.ID, task.Number
+		runner, id, number, branch := *fx.Cleanup, task.ID, task.Number, task.Branch
 		t.After(func(ctx context.Context) {
-			if err := hub.Cleanup(ctx, runner, id, number); err != nil {
+			if err := hub.Cleanup(ctx, runner, id, number, branch); err != nil {
 				t.s.logger.WarnContext(ctx, "ask for cleanup", "task_id", id, "error", err)
 			}
 		})

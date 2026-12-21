@@ -108,7 +108,7 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 
 	s := e.seedRun(e.runnerID, "starting")
 	err = e.hub.StartRun(t.Context(), e.runnerID, engine.RunStart{
-		RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, StepKey: "implement",
+		RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, Branch: fmt.Sprintf("windkraft/%d", s.Number), StepKey: "implement",
 		RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", AgentType: "claude", Model: "sonnet",
 		Brief: "mode=ok\n", TimeoutSeconds: 60, Cols: 200, Rows: 50,
 		Skills: engine.SkillsSource{RepositoryURL: "https://github.com/example/skills", Ref: "v1.0.0", Names: []string{"windkraft-implement"}},

@@ -165,7 +165,7 @@ func TestMarshalLimit(t *testing.T) {
 func validStart() wire.Start {
 	return wire.Start{
 		Type: wire.TypeStart, RunID: uuid.New(), SessionID: uuid.New(), TaskID: uuid.New(),
-		TaskNumber: 7, StepKey: "implement", RepositoryURL: "git@github.com:example/shop-api.git",
+		TaskNumber: 7, Branch: "feat/some-change", StepKey: "implement", RepositoryURL: "git@github.com:example/shop-api.git",
 		DefaultBranch: "main", AgentType: "claude", Model: "sonnet", Arguments: []string{"--effort", "high"},
 		Brief: "do it", TimeoutSecs: 600, Cols: 200, Rows: 50,
 		Skills: wire.Skills{RepositoryURL: "https://github.com/example/skills", Ref: "v1.0.0", Names: []string{"windkraft-implement"}},
@@ -201,6 +201,11 @@ func TestStartValidate(t *testing.T) {
 		{"upper step key", func(s *wire.Start) { s.StepKey = "Review" }, false},
 		{"zero task number", func(s *wire.Start) { s.TaskNumber = 0 }, false},
 		{"negative task number", func(s *wire.Start) { s.TaskNumber = -3 }, false},
+		{"legacy branch", func(s *wire.Start) { s.Branch = "windkraft/7" }, true},
+		{"no branch", func(s *wire.Start) { s.Branch = "" }, false},
+		{"unknown type of branch", func(s *wire.Start) { s.Branch = "feature/x" }, false},
+		{"the default branch as branch", func(s *wire.Start) { s.Branch = "main" }, false},
+		{"option as branch", func(s *wire.Start) { s.Branch = "-x" }, false},
 		{"other host", func(s *wire.Start) { s.RepositoryURL = "https://evil.example/a/b" }, false},
 		{"file url", func(s *wire.Start) { s.RepositoryURL = "file:///etc/passwd" }, false},
 		{"dots repo", func(s *wire.Start) { s.RepositoryURL = "https://github.com/example/.." }, false},
@@ -288,13 +293,68 @@ func TestValidBranch(t *testing.T) {
 	}
 }
 
+func TestValidTaskBranch(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		ok   bool
+	}{
+		{"windkraft/52", true},
+		{"windkraft/1", true},
+		{"feat/usage-through-opentelemetry", true},
+		{"fix/docs-favicon-base-path", true},
+		{"chore/static-server-0-2-0", true},
+		{"revert/a", true},
+		{"style/a1", true},
+		{"feat/" + strings.Repeat("a", 55), true},  // 60 characters
+		{"feat/" + strings.Repeat("a", 56), false}, // 61 characters
+		{"windkraft/x", false},
+		{"windkraft/", false},
+		{"windkraft/12/3", false},
+		{"feature/x", false},
+		{"main", false},
+		{"feat", false},
+		{"feat/", false},
+		{"Feat/x", false},
+		{"feat/Upper", false},
+		{"feat/a--b", false},
+		{"feat/-a", false},
+		{"feat/a-", false},
+		{"feat/a/b", false},
+		{"feat/a_b", false},
+		{"feat/a.b", false},
+		{"feat/a..b", false},
+		{"-feat/a", false},
+		{"--upload-pack=x", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := wire.ValidTaskBranch(tt.name); got != tt.ok {
+			t.Errorf("ValidTaskBranch(%q) = %v, want %v", tt.name, got, tt.ok)
+		}
+	}
+	// Only the form of a person and an agent has no windkraft/ form.
+	if wire.NamedTaskBranch("windkraft/12") || !wire.NamedTaskBranch("feat/x") {
+		t.Error("NamedTaskBranch")
+	}
+}
+
 func TestCleanupValidate(t *testing.T) {
 	t.Parallel()
-	if err := (&wire.Cleanup{TaskID: uuid.New(), TaskNumber: 1}).Validate(); err != nil {
+	if err := (&wire.Cleanup{TaskID: uuid.New(), TaskNumber: 1, Branch: "windkraft/1"}).Validate(); err != nil {
 		t.Error(err)
 	}
-	if err := (&wire.Cleanup{TaskID: uuid.New(), TaskNumber: 0}).Validate(); err == nil {
+	if err := (&wire.Cleanup{TaskID: uuid.New(), TaskNumber: 1, Branch: "feat/x"}).Validate(); err != nil {
+		t.Error(err)
+	}
+	if err := (&wire.Cleanup{TaskID: uuid.New(), TaskNumber: 0, Branch: "windkraft/1"}).Validate(); err == nil {
 		t.Error("zero number accepted")
+	}
+	if err := (&wire.Cleanup{TaskID: uuid.New(), TaskNumber: 1}).Validate(); err == nil {
+		t.Error("no branch accepted")
+	}
+	if err := (&wire.Cleanup{TaskID: uuid.New(), TaskNumber: 1, Branch: "--x"}).Validate(); err == nil {
+		t.Error("an option as branch accepted")
 	}
 }
 
@@ -457,6 +517,7 @@ func TestStartValidateTakesExactlyOneOfTaskAndInitiative(t *testing.T) {
 		{"a turn with a task too", validTurnStart, func(s *wire.Start) { s.TaskID = uuid.New() }, false},
 		{"a turn with a repository", validTurnStart, func(s *wire.Start) { s.RepositoryURL = "https://github.com/example/shop" }, false},
 		{"a turn with a task number", validTurnStart, func(s *wire.Start) { s.TaskNumber = 3 }, false},
+		{"a turn with a branch", validTurnStart, func(s *wire.Start) { s.Branch = "feat/x" }, false},
 		{"a turn with a branch", validTurnStart, func(s *wire.Start) { s.DefaultBranch = "main" }, false},
 		{"a turn without a session", validTurnStart, func(s *wire.Start) { s.SessionID = uuid.Nil }, false},
 	}

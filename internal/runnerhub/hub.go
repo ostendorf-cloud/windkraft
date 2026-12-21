@@ -132,7 +132,7 @@ type Hub struct {
 	// locks order the arrival and the departure of the connections of a runner.
 	locks map[uuid.UUID]*sync.Mutex
 	// cleanups are the clean-ups a runner has not confirmed, per runner.
-	cleanups map[uuid.UUID]map[uuid.UUID]int64
+	cleanups map[uuid.UUID]map[uuid.UUID]cleanupRef
 	// metrics is the latest sample of each connected runner.
 	metrics map[uuid.UUID]RunnerMetrics
 	// refused counts the refused runs per runner, in this process.
@@ -153,7 +153,7 @@ func New(o Options) (*Hub, error) {
 		pool: o.Pool, q: sqlcgen.New(o.Pool), reports: o.Reports, store: o.Store, bus: o.Bus,
 		log: o.Logger, clock: o.Clock, interval: o.HeartbeatInterval, timeout: o.HeartbeatTimeout,
 		retention: o.Retention, usageKeep: o.UsageRetention, usage: usagestore.New(o.Pool), failedAuth: o.FailedAuth, ipHeader: o.ClientIPHeader, shutdown: o.Shutdown,
-		handled: o.FrameHandled, frameTimeout: o.FrameTimeout, acked: map[uuid.UUID]struct{}{}, locks: map[uuid.UUID]*sync.Mutex{}, conns: map[uuid.UUID]*conn{}, cleanups: map[uuid.UUID]map[uuid.UUID]int64{}, metrics: map[uuid.UUID]RunnerMetrics{},
+		handled: o.FrameHandled, frameTimeout: o.FrameTimeout, acked: map[uuid.UUID]struct{}{}, locks: map[uuid.UUID]*sync.Mutex{}, conns: map[uuid.UUID]*conn{}, cleanups: map[uuid.UUID]map[uuid.UUID]cleanupRef{}, metrics: map[uuid.UUID]RunnerMetrics{},
 	}
 	h.signIns.init()
 	if h.bus == nil {
@@ -276,7 +276,7 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 		readonly = append(readonly, wire.ReadonlyRepository{RepositoryURL: r.URL, DefaultBranch: r.DefaultBranch})
 	}
 	return h.sendJSON(runnerID, wire.Start{
-		Type: wire.TypeStart, RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber,
+		Type: wire.TypeStart, RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber, Branch: s.Branch, BranchPushed: s.BranchPushed,
 		InitiativeID: s.InitiativeID,
 		StepKey:      s.StepKey, Resume: s.Resume, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Arguments: args, Brief: s.Brief,
@@ -317,17 +317,28 @@ func (h *Hub) CancelCheck(_ context.Context, runnerID, checkID uuid.UUID) error 
 // Cleanup asks a runner to remove the workspace of a task. The hub remembers
 // the request and sends it again after every reconnect, until the runner
 // confirmed it.
-func (h *Hub) Cleanup(_ context.Context, runnerID, taskID uuid.UUID, taskNumber int64) error {
+func (h *Hub) Cleanup(_ context.Context, runnerID, taskID uuid.UUID, taskNumber int64, branch string) error {
+	ref := cleanupRef{number: taskNumber, branch: branch}
 	h.mu.Lock()
 	if h.cleanups[runnerID] == nil {
-		h.cleanups[runnerID] = map[uuid.UUID]int64{}
+		h.cleanups[runnerID] = map[uuid.UUID]cleanupRef{}
 	}
-	h.cleanups[runnerID][taskID] = taskNumber
+	h.cleanups[runnerID][taskID] = ref
 	h.mu.Unlock()
-	if err := h.sendJSON(runnerID, wire.Cleanup{Type: wire.TypeCleanup, TaskID: taskID, TaskNumber: taskNumber}); err != nil && !errors.Is(err, engine.ErrRunnerGone) {
+	if err := h.sendJSON(runnerID, ref.frame(taskID)); err != nil && !errors.Is(err, engine.ErrRunnerGone) {
 		return err
 	}
 	return nil
+}
+
+// cleanupRef is a clean-up the hub sends again until the runner confirmed it.
+type cleanupRef struct {
+	number int64
+	branch string
+}
+
+func (c cleanupRef) frame(taskID uuid.UUID) wire.Cleanup {
+	return wire.Cleanup{Type: wire.TypeCleanup, TaskID: taskID, TaskNumber: c.number, Branch: c.branch}
 }
 
 func (h *Hub) cleanupDone(runnerID, taskID uuid.UUID) {

@@ -188,6 +188,8 @@
       "step": "Step",
       "priority": "Priority",
       "askLevel": "Asks",
+      "branch": "Branch",
+      "branchNotPushed": "not pushed yet",
       "updated": "Updated",
       "pullRequest": "Pull request",
       "description": "Description"
@@ -209,6 +211,11 @@
       "priority": "Priority",
       "askLevel": "How much the agent asks",
       "askLevelHint": "With the second level the agent asks only what you must decide. It decides the rest itself and lists each decision as an assumption in its comment and in the plan.",
+      "branch": "Branch",
+      "branchPlaceholder": "feat/short-name",
+      "branchHint": "Written as type/name, for example feat/cursor-pagination. The types are feat, fix, chore, docs, refactor, test, ci, build, perf, style and revert. Leave it empty and the Plan step names the branch. The name can change until the branch is pushed.",
+      "branchLockedHint": "The branch is on the remote. Its name cannot change any more.",
+      "branchConflict": "Another task of the project has this name, or the branch is on the remote already.",
       "backlog": "Start in the backlog",
       "backlogHint": "The task is saved, but nothing starts until you activate it."
     },
@@ -275,7 +282,9 @@
       "work_ignored": "The result named new tasks or suggestions. A triage step cannot create work, so they were ignored.",
       "task_created": "The result created a new task.",
       "suggestion_task": "A suggestion became a task.",
-      "suggestion_note": "A suggestion stays as a note."
+      "suggestion_note": "A suggestion stays as a note.",
+      "branch_named": "The branch of the task got its name.",
+      "branch_kept": "The result proposed a branch name. The branch is on the remote already, so it keeps its name."
     },
     "usage": {
       "title": "Usage",

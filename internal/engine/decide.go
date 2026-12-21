@@ -62,6 +62,8 @@ type Task struct {
 	ID        uuid.UUID
 	ProjectID uuid.UUID
 	Number    int64
+	// Branch is the branch of the task, deleted from the runner with its workspace.
+	Branch    string
 	Priority  string
 	CreatedBy string
 
@@ -278,6 +280,8 @@ const (
 	CodeTaskCreated     = "task_created"
 	CodeSuggestionTask  = "suggestion_task"
 	CodeSuggestionNote  = "suggestion_note"
+	CodeBranchNamed     = "branch_named"
+	CodeBranchKept      = "branch_kept"
 )
 
 // Decide is the one transition function of a task. It applies the rules of

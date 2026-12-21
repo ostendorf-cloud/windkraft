@@ -30,7 +30,7 @@ type Hub interface {
 	CancelCheck(ctx context.Context, runnerID, checkID uuid.UUID) error
 	// Cleanup asks the runner to remove the workspace of a task. The hub
 	// repeats it after a reconnect until the runner confirmed.
-	Cleanup(ctx context.Context, runnerID, taskID uuid.UUID, taskNumber int64) error
+	Cleanup(ctx context.Context, runnerID, taskID uuid.UUID, taskNumber int64, branch string) error
 }
 
 // ConnectedRunner is a runner with a live connection.
@@ -43,6 +43,9 @@ type ConnectedRunner struct {
 type RunStart struct {
 	RunID, SessionID, TaskID uuid.UUID
 	TaskNumber               int64
+	// Branch is the branch of the task. BranchPushed tells that it is on the remote.
+	Branch       string
+	BranchPushed bool
 	// InitiativeID is set instead of TaskID for a turn of the conversation about
 	// an initiative: it has no task, no repository and no branch.
 	InitiativeID   uuid.UUID
@@ -137,6 +140,7 @@ type Reconcile struct {
 type CleanupTask struct {
 	TaskID     uuid.UUID
 	TaskNumber int64
+	Branch     string
 }
 
 // RunFinished is the finished frame of a run.
@@ -151,6 +155,9 @@ type RunFinished struct {
 	Error           *string
 	// BranchMoved is nil when the runner did not say.
 	BranchMoved *bool
+	// Pushed tells whether the branch of the task is on the remote after the
+	// run. Nil counts as pushed.
+	Pushed *bool
 }
 
 // RefusalHoldOff is how long the scheduler gives a runner no run after it

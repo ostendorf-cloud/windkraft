@@ -18,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/question"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -120,10 +121,15 @@ func (h *Handlers) CreateTask(ctx context.Context, req gen.CreateTaskRequestObje
 			l := string(*body.AskLevel)
 			askLevel = &l
 		}
+		if body.Branch != nil {
+			if err := checkBranch(ctx, q, project, uuid.Nil, *body.Branch); err != nil {
+				return err
+			}
+		}
 		row, err := q.InsertTask(ctx, sqlcgen.InsertTaskParams{
 			ProjectID: body.ProjectId, Title: body.Title, Description: description, Priority: priority,
 			State: engine.InitialState(engine.CreatorUser, requested, nil), EntryStepKey: body.EntryStepKey,
-			CreatedBy: engine.CreatorUser, CreatedByUserID: userID(ctx), AskLevel: askLevel,
+			CreatedBy: engine.CreatorUser, CreatedByUserID: userID(ctx), AskLevel: askLevel, Branch: body.Branch,
 		})
 		if err != nil {
 			return fmt.Errorf("insert task: %w", err)
@@ -136,6 +142,26 @@ func (h *Handlers) CreateTask(ctx context.Context, req gen.CreateTaskRequestObje
 		return nil, err
 	}
 	return gen.CreateTask201JSONResponse(out), nil
+}
+
+// checkBranch checks the branch name a person gave: its form, the default
+// branch of the project and the other tasks of the project. A person's name gets
+// no suffix, so a clash is an error.
+func checkBranch(ctx context.Context, q *sqlcgen.Queries, project sqlcgen.Project, taskID uuid.UUID, name string) error {
+	if !wire.NamedTaskBranch(name) {
+		return problem.Invalid(problem.FieldWithDetail("branch", gen.InvalidFormat, "The branch has the form <type>/<slug>."))
+	}
+	if name == project.DefaultBranch {
+		return problem.Invalid(problem.FieldWithDetail("branch", gen.InvalidFormat, "The branch is the default branch of the project."))
+	}
+	taken, err := q.TaskBranchTaken(ctx, sqlcgen.TaskBranchTakenParams{ProjectID: project.ID, Branch: name, ExceptID: taskID})
+	if err != nil {
+		return fmt.Errorf("look up the branch name: %w", err)
+	}
+	if taken {
+		return problem.Conflict("Another task of the project has this branch")
+	}
+	return nil
 }
 
 // checkEntryStep checks that the entry step names a queue step of the workflow.
@@ -201,6 +227,23 @@ func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObje
 			}
 			if b.AskLevel != nil {
 				p.AskLevel = string(*b.AskLevel)
+			}
+			if b.Branch != nil && *b.Branch != row.Branch {
+				if row.BranchPushed {
+					return problem.Conflict("The branch is on the remote already and keeps its name")
+				}
+				project, err := q.GetProject(ctx, row.ProjectID)
+				if err != nil {
+					return fmt.Errorf("load project: %w", err)
+				}
+				if err := checkBranch(ctx, q, project, row.ID, *b.Branch); err != nil {
+					return err
+				}
+				if n, err := q.SetTaskBranch(ctx, sqlcgen.SetTaskBranchParams{ID: row.ID, Branch: *b.Branch}); err != nil {
+					return fmt.Errorf("set the branch: %w", err)
+				} else if n == 0 {
+					return problem.Conflict("The branch is on the remote already and keeps its name")
+				}
 			}
 			if b.Limits != nil {
 				if fields := usagestore.ValidateLimits("limits", *b.Limits); len(fields) > 0 {

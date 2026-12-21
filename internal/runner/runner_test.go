@@ -29,7 +29,7 @@ import (
 
 func workspacePrepare(task uuid.UUID) workspace.PrepareInput {
 	return workspace.PrepareInput{
-		TaskID: task, RunID: uuid.New(), TaskNumber: 3, RepositoryURL: "https://github.com/example/shop",
+		TaskID: task, RunID: uuid.New(), TaskNumber: 3, Branch: "windkraft/3", RepositoryURL: "https://github.com/example/shop",
 		DefaultBranch: "main", Brief: "x",
 	}
 }
@@ -108,6 +108,51 @@ func TestRunSuccess(t *testing.T) {
 	}
 	if got := testutil.Git(t, g.remote, "log", "--format=%s", "-1", "windkraft/7"); strings.TrimSpace(got) != "feat: work of the fake agent" {
 		t.Fatalf("branch not pushed, remote has %q", got)
+	}
+	if fin.Pushed == nil || !*fin.Pushed {
+		t.Fatalf("the finished frame does not say the branch was pushed: %v", fin.Pushed)
+	}
+}
+
+func TestRunPushesTheBranchOfTheFrameUnderItsName(t *testing.T) {
+	g := newRig(t)
+	start, fin := runOne(t, g, "mode=ok\n", func(s *wire.Start) { s.Branch = "feat/some-change" })
+	if fin.Error != nil || fin.Pushed == nil || !*fin.Pushed {
+		t.Fatalf("got %+v", fin)
+	}
+	if got := testutil.Git(t, g.remote, "log", "--format=%s", "-1", "feat/some-change"); strings.TrimSpace(got) != "feat: work of the fake agent" {
+		t.Fatalf("remote has %q", got)
+	}
+	if got := remoteBranches(t, g.remote); strings.TrimSpace(got) != "" {
+		t.Fatalf("a branch of the number reached the remote: %q", got)
+	}
+	if start.Branch != "feat/some-change" {
+		t.Fatalf("start %+v", start)
+	}
+}
+
+func TestRunWithoutACommitPushesNothingAndSaysSo(t *testing.T) {
+	g := newRig(t)
+	_, fin := runOne(t, g, "mode=ok_no_commit\n")
+	if fin.Error != nil || fin.Result == nil {
+		t.Fatalf("got %+v", fin)
+	}
+	if fin.Pushed == nil || *fin.Pushed {
+		t.Fatalf("the finished frame says the empty branch was pushed: %v", fin.Pushed)
+	}
+	if got := remoteBranches(t, g.remote); strings.TrimSpace(got) != "" {
+		t.Fatalf("an empty branch reached the remote: %q", got)
+	}
+}
+
+func TestACleanupFrameDeletesTheBranchOfTheFrame(t *testing.T) {
+	g := newRig(t)
+	start, _ := runOne(t, g, "mode=ok\n", func(s *wire.Start) { s.Branch = "fix/cleanup-me" })
+	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: start.TaskID, TaskNumber: start.TaskNumber, Branch: start.Branch})
+	g.srv.waitFor("cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, start.TaskID) })
+	repo := filepath.Join(g.ws.Root(), "repos", "example__shop")
+	if out := testutil.Git(t, repo, "branch", "--list", "fix/cleanup-me"); strings.TrimSpace(out) != "" {
+		t.Fatalf("the branch stays: %q", out)
 	}
 }
 
@@ -651,7 +696,7 @@ func TestCleanup(t *testing.T) {
 	if !dirExists(worktree) {
 		t.Fatal("no worktree before the cleanup")
 	}
-	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: start.TaskID, TaskNumber: start.TaskNumber})
+	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: start.TaskID, TaskNumber: start.TaskNumber, Branch: start.Branch})
 	g.srv.waitFor("cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, start.TaskID) })
 	taskDir, _ := g.ws.TaskDir(start.TaskID)
 	if dirExists(taskDir) {
@@ -662,7 +707,7 @@ func TestCleanup(t *testing.T) {
 	}
 	// A cleanup of a task without a workspace is answered too.
 	other := uuid.New()
-	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: other, TaskNumber: 99})
+	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: other, TaskNumber: 99, Branch: "windkraft/99"})
 	g.srv.waitFor("second cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, other) })
 }
 
@@ -672,7 +717,7 @@ func TestCleanupStopsARunningRun(t *testing.T) {
 	start := newStart("mode=hang\n")
 	g.srv.send(start)
 	g.srv.waitFor("output", func() bool { return strings.Contains(string(g.srv.received[start.RunID]), "cwd=") })
-	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: start.TaskID, TaskNumber: start.TaskNumber})
+	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: start.TaskID, TaskNumber: start.TaskNumber, Branch: start.Branch})
 	g.srv.waitFor("cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, start.TaskID) })
 }
 
@@ -779,7 +824,7 @@ func TestRestartWithAValidResultReportsItAndPushesTheBranch(t *testing.T) {
 	g := newRig(t)
 	taskID, runID := uuid.New(), uuid.New()
 	prep, err := g.ws.Prepare(context.Background(), workspace.PrepareInput{
-		TaskID: taskID, RunID: runID, TaskNumber: 11, RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", Brief: "x",
+		TaskID: taskID, RunID: runID, TaskNumber: 11, Branch: "windkraft/11", RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", Brief: "x",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -888,7 +933,7 @@ func TestStartForATaskUnderCleanupIsRefusedAndNotKept(t *testing.T) {
 	g.srv.send(first)
 	g.srv.waitFor("output", func() bool { return strings.Contains(string(g.srv.received[first.RunID]), "cwd=") })
 	// The cleanup waits for the run that ignores SIGTERM. The next frame already sees the task under cleanup.
-	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: first.TaskID, TaskNumber: first.TaskNumber})
+	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: first.TaskID, TaskNumber: first.TaskNumber, Branch: first.Branch})
 	second := newStart("mode=noresult\n", func(s *wire.Start) { s.TaskID = first.TaskID })
 	g.srv.send(second)
 	fin := g.srv.waitFinished(second.RunID, 1)
@@ -948,7 +993,7 @@ func TestStartedComesBeforeFinishedAfterAReconnect(t *testing.T) {
 func TestInitiativeRunUsesAScratchDirectoryAndPushesNothing(t *testing.T) {
 	g := newRig(t)
 	start := newStart("mode=ok\n", func(s *wire.Start) {
-		s.TaskID, s.TaskNumber, s.RepositoryURL, s.DefaultBranch = uuid.Nil, 0, "", ""
+		s.TaskID, s.TaskNumber, s.Branch, s.RepositoryURL, s.DefaultBranch = uuid.Nil, 0, "", "", ""
 		s.InitiativeID, s.StepKey = uuid.New(), "converse"
 	})
 	g.start()

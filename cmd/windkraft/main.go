@@ -174,8 +174,8 @@ func (a *app) projectsList(ctx context.Context, archived bool) error {
 
 func (a *app) tasksCreate() *cobra.Command {
 	var (
-		project, title, description, descriptionFile, priority, askLevel string
-		backlog                                                          bool
+		project, title, description, descriptionFile, priority, askLevel, branch string
+		backlog                                                                  bool
 	)
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -224,6 +224,9 @@ func (a *app) tasksCreate() *cobra.Command {
 				return err
 			}
 			in := gen.TaskCreate{ProjectId: p.Id, Title: strings.TrimSpace(title), Priority: prio, AskLevel: level}
+			if b := strings.TrimSpace(branch); b != "" {
+				in.Branch = &b
+			}
 			if text != "" {
 				in.Description = &text
 			}
@@ -250,6 +253,7 @@ func (a *app) tasksCreate() *cobra.Command {
 	f.StringVar(&descriptionFile, "description-file", "", "file with the description, or - for the standard input")
 	f.StringVar(&priority, "priority", "", "urgent, high, normal or low (the server's default is normal)")
 	f.StringVar(&askLevel, "ask-level", "", "everything or owner_decisions: how much the agent asks (the server uses the default of the project)")
+	f.StringVar(&branch, "branch", "", "branch of the task as <type>/<slug>, for example feat/cursor-pagination (without it the Plan step names the branch)")
 	f.BoolVar(&backlog, "backlog", false, "park the task in the backlog instead of starting it")
 	return cmd
 }
@@ -468,6 +472,11 @@ func (a *app) printTask(t gen.Task) {
 	}
 	row("priority:", string(t.Priority))
 	row("ask level:", string(t.AskLevel))
+	if t.BranchPushed {
+		row("branch:", t.Branch)
+	} else {
+		row("branch:", t.Branch+" (not pushed yet)")
+	}
 	row("created by:", string(t.CreatedBy))
 	row("created:", t.CreatedAt.UTC().Format(time.RFC3339))
 	row("updated:", t.UpdatedAt.UTC().Format(time.RFC3339))

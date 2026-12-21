@@ -138,6 +138,7 @@ type (
 		Description string `json:"description,omitempty" jsonschema:"Markdown"`
 		Priority    string `json:"priority,omitempty" jsonschema:"urgent, high, normal or low"`
 		AskLevel    string `json:"ask_level,omitempty" jsonschema:"everything or owner_decisions"`
+		Branch      string `json:"branch,omitempty" jsonschema:"branch of the task as type/slug, such as feat/cursor-pagination; without it the Plan step names the branch"`
 		Backlog     bool   `json:"backlog,omitempty" jsonschema:"park the task in the backlog instead of starting it"`
 	}
 	taskRespondIn struct {
@@ -233,12 +234,13 @@ type taskBrief struct {
 	Title      string  `json:"title"`
 	State      string  `json:"state"`
 	Priority   string  `json:"priority"`
+	Branch     string  `json:"branch"`
 	StepKey    *string `json:"step_key"`
 	StepStatus *string `json:"step_status"`
 }
 
 func briefTask(t gen.Task) taskBrief {
-	b := taskBrief{Number: t.Number, ID: t.Id.String(), Title: t.Title, State: string(t.State), Priority: string(t.Priority), StepKey: t.StepKey}
+	b := taskBrief{Number: t.Number, ID: t.Id.String(), Title: t.Title, State: string(t.State), Priority: string(t.Priority), Branch: t.Branch, StepKey: t.StepKey}
 	if t.StepStatus != nil {
 		b.StepStatus = ptr(string(*t.StepStatus))
 	}
@@ -535,6 +537,9 @@ func (s *Server) taskCreate(ctx context.Context, in taskCreateIn) (any, error) {
 	}
 	if in.Description != "" {
 		body.Description = &in.Description
+	}
+	if b := strings.TrimSpace(in.Branch); b != "" {
+		body.Branch = &b
 	}
 	if in.Backlog {
 		body.State = ptr(gen.TaskCreateState("backlog"))

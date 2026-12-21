@@ -497,6 +497,8 @@ type Task struct {
 	SkillsRef          *string
 	AttentionAudience  string
 	EscalationReason   *string
+	Branch             string
+	BranchPushed       bool
 }
 
 type TaskStepCounter struct {

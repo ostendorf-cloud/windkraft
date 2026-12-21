@@ -732,7 +732,7 @@ func (r *Runner) cleanup(f *wire.Cleanup) {
 			return
 		}
 	}
-	if err := r.o.Workspace.Cleanup(r.workCtx, f.TaskID, f.TaskNumber); err != nil {
+	if err := r.o.Workspace.Cleanup(r.workCtx, f.TaskID, f.Branch); err != nil {
 		r.log.Error("clean up the task", "task_id", f.TaskID, "error", err)
 		return
 	}

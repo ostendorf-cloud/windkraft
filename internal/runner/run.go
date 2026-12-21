@@ -398,22 +398,22 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 		return
 	}
 	if valid {
-		number, known := r.o.Workspace.TaskNumber(ref.TaskID)
+		branch, base, known := r.o.Workspace.TaskBranch(ref.TaskID)
 		if !known {
-			msg += "; the task number is unknown, the branch was not pushed"
+			msg += "; the branch of the task is unknown, it was not pushed"
 		} else {
 			pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-			err := r.o.Workspace.Push(pushCtx, ref.TaskID, number)
+			pushed, err := r.o.Workspace.Push(pushCtx, ref.TaskID, branch, base)
 			cancel()
 			if ctx.Err() != nil {
 				return // shut down: the next start recovers the run again
 			}
 			if err == nil {
 				r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
-				run.finish(wire.Finished{Result: result})
+				run.finish(wire.Finished{Result: result, Pushed: &pushed})
 				return
 			}
-			msg += fmt.Sprintf("; push the branch %s: %v", workspace.Branch(number), err)
+			msg += fmt.Sprintf("; push the branch %s: %v", branch, err)
 		}
 	}
 	run.finish(wire.Finished{Error: &msg})
@@ -585,7 +585,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		prep, err = r.o.Workspace.PrepareScratch(f.InitiativeID, f.RunID, f.Brief)
 	} else {
 		prep, err = r.o.Workspace.Prepare(prepCtx, workspace.PrepareInput{
-			TaskID: f.TaskID, RunID: f.RunID, TaskNumber: f.TaskNumber,
+			TaskID: f.TaskID, RunID: f.RunID, TaskNumber: f.TaskNumber, Branch: f.Branch, BranchPushed: f.BranchPushed,
 			RepositoryURL: f.RepositoryURL, DefaultBranch: f.DefaultBranch, Brief: f.Brief,
 			Readonly: r.allowedReadonly(run, f),
 		})
@@ -1206,7 +1206,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		} else {
 			moved := head != run.startHead
 			// Commits of an earlier run that were never pushed count as moved.
-			if unpushed, err := r.o.Workspace.Unpushed(ctx, f.TaskID, f.TaskNumber, f.DefaultBranch); err != nil {
+			if unpushed, err := r.o.Workspace.Unpushed(ctx, f.TaskID, f.Branch, f.DefaultBranch); err != nil {
 				run.log.Warn("look for unpushed commits of the task branch", "error", err)
 			} else if unpushed {
 				moved = true
@@ -1216,10 +1216,11 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	}
 	if valid && f.InitiativeID == uuid.Nil {
 		pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-		err := r.o.Workspace.Push(pushCtx, f.TaskID, f.TaskNumber)
+		pushed, err := r.o.Workspace.Push(pushCtx, f.TaskID, f.Branch, f.DefaultBranch)
 		cancel()
+		fin.Pushed = &pushed
 		if err != nil {
-			problems = append(problems, fmt.Sprintf("push the branch %s: %v", workspace.Branch(f.TaskNumber), err))
+			problems = append(problems, fmt.Sprintf("push the branch %s: %v", f.Branch, err))
 			result = nil
 		} else if problem := r.pullRequestTitleProblem(ctx, f, result); problem != "" {
 			problems = append(problems, problem)

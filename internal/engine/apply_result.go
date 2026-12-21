@@ -4,6 +4,9 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -39,27 +43,83 @@ func checkResult(res gen.AgentResult, step gen.Step, task sqlcgen.Task, q *sqlcg
 	if res.Outcome != workflow.BlockedOutcome && !hasOutcome(step, res.Outcome) {
 		return &errInvalidResult{unknownOutcomeDetail(res.Outcome, step)}
 	}
-	if res.Outcome == workflow.BlockedOutcome || res.PullRequestUrl == nil {
+	if res.Outcome == workflow.BlockedOutcome || (res.PullRequestUrl == nil && res.Branch == nil) {
 		return nil
 	}
 	project, err := q.GetProject(ctx, task.ProjectID)
 	if err != nil {
 		return fmt.Errorf("load project: %w", err)
 	}
-	if !PullRequestBelongs(*res.PullRequestUrl, project.RepositoryUrl) {
+	if res.Branch != nil {
+		if detail := checkBranch(*res.Branch, project.DefaultBranch); detail != "" {
+			return &errInvalidResult{detail}
+		}
+	}
+	if res.PullRequestUrl != nil && !PullRequestBelongs(*res.PullRequestUrl, project.RepositoryUrl) {
 		return &errInvalidResult{"The pull request is not a pull request of the repository of the project."}
 	}
 	return nil
 }
 
+// checkBranch says why a branch name of a result is not allowed, or returns an
+// empty text. The name is text of an agent: it is quoted and cut.
+func checkBranch(name, defaultBranch string) string {
+	shown := name
+	if r := []rune(shown); len(r) > 80 {
+		shown = string(r[:80]) + "..."
+	}
+	switch {
+	case strings.HasPrefix(name, "windkraft/"):
+		return fmt.Sprintf("The branch %q is not allowed: the prefix windkraft/ belongs to the server.", shown)
+	case name == defaultBranch:
+		return fmt.Sprintf("The branch %q is the default branch of the project.", shown)
+	case !wire.NamedTaskBranch(name):
+		return fmt.Sprintf("The branch %q is not a name of the form <type>/<slug> with a type of %s, a slug of lower case letters, digits and single hyphens, and at most %d characters.",
+			shown, strings.Join(wire.TaskBranchTypes, ", "), wire.MaxTaskBranch)
+	}
+	return ""
+}
+
+// chooseBranch names the branch of a task after the proposal of an agent. When
+// another task of the project has the name, it adds a dash and four random
+// hexadecimal characters.
+func chooseBranch(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, proposal string) (string, error) {
+	name := proposal
+	for range 5 {
+		taken, err := q.TaskBranchTaken(ctx, sqlcgen.TaskBranchTakenParams{ProjectID: task.ProjectID, Branch: name, ExceptID: task.ID})
+		if err != nil {
+			return "", fmt.Errorf("look up the branch name: %w", err)
+		}
+		if !taken {
+			return name, nil
+		}
+		var b [2]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return "", fmt.Errorf("random branch suffix: %w", err)
+		}
+		const suffix = 5 // a dash and four characters
+		base := proposal
+		if len(base) > wire.MaxTaskBranch-suffix {
+			base = strings.TrimRight(base[:wire.MaxTaskBranch-suffix], "-")
+		}
+		name = base + "-" + hex.EncodeToString(b[:])
+	}
+	return "", errors.New("no free branch name found")
+}
+
 // applyResult applies a valid result of an agent step: the description, the
 // kept questions and the pull request, the new tasks and the suggestions, and
 // the move of the task. A blocked result carries only its comment.
-func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Task, snap Task, steps []gen.Step, step gen.Step, runID uuid.UUID, res gen.AgentResult) error {
+func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Task, snap Task, steps []gen.Step, step gen.Step, runID uuid.UUID, pushed bool, res gen.AgentResult) error {
 	q := tx.Queries()
 	cmd := Command{Kind: CmdOutcome, Outcome: res.Outcome, Comment: res.Comment, RunID: &runID}
 
 	if res.Outcome != workflow.BlockedOutcome {
+		if res.Branch != nil && *res.Branch != row.Branch {
+			if err := r.nameBranch(ctx, tx, row, step, pushed, *res.Branch); err != nil {
+				return err
+			}
+		}
 		if res.PullRequestUrl != nil {
 			// Stored in its canonical form, built from the parsed parts.
 			if pr, err := ParsePullRequestURL(*res.PullRequestUrl); err == nil {
@@ -82,6 +142,31 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 		}
 	}
 	return r.move(ctx, tx, row, snap, steps, cmd)
+}
+
+// nameBranch gives the task the branch an agent proposed, as long as the
+// branch is not on the remote. Afterwards the proposal is ignored and a note on
+// the task says so.
+func (r *ReportsHandler) nameBranch(ctx context.Context, tx *Tx, row sqlcgen.Task, step gen.Step, pushed bool, proposal string) error {
+	q := tx.Queries()
+	if pushed {
+		return r.note(ctx, tx, row, step, CodeBranchKept,
+			fmt.Sprintf("The result proposed the branch %s. The branch %s is on the remote already, so it keeps its name.", proposal, row.Branch))
+	}
+	name, err := chooseBranch(ctx, q, row, proposal)
+	if err != nil {
+		return err
+	}
+	changed, err := q.SetTaskBranch(ctx, sqlcgen.SetTaskBranchParams{ID: row.ID, Branch: name})
+	if err != nil {
+		return fmt.Errorf("set the branch: %w", err)
+	}
+	if changed == 0 {
+		return nil
+	}
+	pid, tid := row.ProjectID, row.ID
+	tx.Publish(events.Event{Kind: events.KindTask, ID: tid, TaskID: &tid, ProjectID: &pid})
+	return r.note(ctx, tx, row, step, CodeBranchNamed, name)
 }
 
 // createWork creates the tasks and the suggestions of a result. A step with

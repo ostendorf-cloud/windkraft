@@ -24,7 +24,7 @@ func input() brief.Input {
 		Instruction: "Implement the plan in the description.",
 		Outcomes:    []brief.Outcome{{Key: "implemented", Leads: "Review"}, {Key: "needs_plan", Leads: "Plan"}},
 
-		TaskNumber: 42, Title: "Add cursor pagination", Description: "## Plan\n\n1. Add the cursor.\n2. Test it.",
+		TaskNumber: 42, Branch: "windkraft/42", Title: "Add cursor pagination", Description: "## Plan\n\n1. Add the cursor.\n2. Test it.",
 		CreatedByAgent: true, ParentNumber: 41, SuggestionTarget: "tool",
 		Comments: []brief.Comment{
 			{Kind: "result", StepName: "Research", Outcome: "no_questions", Body: "Looked at the list code.\nNothing open.", At: at},

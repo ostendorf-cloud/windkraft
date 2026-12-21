@@ -379,7 +379,7 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 	h.mu.Lock()
 	old := h.conns[c.runnerID]
 	h.conns[c.runnerID] = c
-	pending := make(map[uuid.UUID]int64, len(h.cleanups[c.runnerID]))
+	pending := make(map[uuid.UUID]cleanupRef, len(h.cleanups[c.runnerID]))
 	for k, v := range h.cleanups[c.runnerID] {
 		pending[k] = v
 	}
@@ -412,8 +412,8 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}
-	for taskID, number := range pending {
-		_ = c.sendJSON(wire.Cleanup{Type: wire.TypeCleanup, TaskID: taskID, TaskNumber: number})
+	for taskID, ref := range pending {
+		_ = c.sendJSON(ref.frame(taskID))
 	}
 	for _, id := range rec.StopRuns {
 		_ = c.sendJSON(wire.Stop{Type: wire.TypeStop, RunID: id})
@@ -424,11 +424,12 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 	for _, t := range rec.CleanupTasks {
 		h.mu.Lock()
 		if h.cleanups[c.runnerID] == nil {
-			h.cleanups[c.runnerID] = map[uuid.UUID]int64{}
+			h.cleanups[c.runnerID] = map[uuid.UUID]cleanupRef{}
 		}
-		h.cleanups[c.runnerID][t.TaskID] = t.TaskNumber
+		ref := cleanupRef{number: t.TaskNumber, branch: t.Branch}
+		h.cleanups[c.runnerID][t.TaskID] = ref
 		h.mu.Unlock()
-		_ = c.sendJSON(wire.Cleanup{Type: wire.TypeCleanup, TaskID: t.TaskID, TaskNumber: t.TaskNumber})
+		_ = c.sendJSON(ref.frame(t.TaskID))
 	}
 	return true
 }
@@ -810,7 +811,7 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{
 		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped,
 		UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
-		BranchMoved: f.BranchMoved,
+		BranchMoved: f.BranchMoved, Pushed: f.Pushed,
 	})
 	if err != nil {
 		// No acknowledgment: the runner keeps the frame and sends it after it reconnects.

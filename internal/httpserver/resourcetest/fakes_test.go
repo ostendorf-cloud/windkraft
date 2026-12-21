@@ -30,6 +30,8 @@ type fakeHub struct {
 	checks   []engine.CheckStart
 	cancels  []uuid.UUID
 	cleanups []uuid.UUID
+	// cleanupBranches is the branch each cleanup named.
+	cleanupBranches map[uuid.UUID]string
 }
 
 func newFakeHub() *fakeHub { return &fakeHub{connected: map[uuid.UUID][]string{}} }
@@ -106,10 +108,14 @@ func (h *fakeHub) CancelCheck(_ context.Context, _, check uuid.UUID) error {
 	return nil
 }
 
-func (h *fakeHub) Cleanup(_ context.Context, _, task uuid.UUID, _ int64) error {
+func (h *fakeHub) Cleanup(_ context.Context, _, task uuid.UUID, _ int64, branch string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.cleanups = append(h.cleanups, task)
+	if h.cleanupBranches == nil {
+		h.cleanupBranches = map[uuid.UUID]string{}
+	}
+	h.cleanupBranches[task] = branch
 	return nil
 }
 
