@@ -117,6 +117,30 @@ func LimitsEffectiveToAPI(l Limits, used Used) gen.TaskLimitsEffective {
 	}
 }
 
+// filterOf reads the filters of a report. A malformed account is a field error.
+func filterOf(project *openapi_types.UUID, account *string) (Filter, error) {
+	var f Filter
+	if project != nil {
+		id := *project
+		f.ProjectID = &id
+	}
+	if account != nil {
+		if !accountPattern.MatchString(*account) || len(*account) > maxAccountLen {
+			return Filter{}, problem.Invalid(problem.Field("account", gen.InvalidFormat))
+		}
+		f.Account = account
+	}
+	return f, nil
+}
+
+func familyPtr(family string) *gen.ProviderFamily {
+	if family == "" {
+		return nil
+	}
+	f := gen.ProviderFamily(family)
+	return &f
+}
+
 // GetUsage reports the usage of the runs by day.
 func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) (gen.GetUsageResponseObject, error) {
 	today := h.now().UTC()
@@ -132,8 +156,12 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 	if req.Params.GroupBy != nil {
 		group = Group(*req.Params.GroupBy)
 	}
+	f, err := filterOf(req.Params.Project, req.Params.Account)
+	if err != nil {
+		return nil, err
+	}
 	// The last day is inclusive, the range of the store is half open.
-	rep, err := h.store.Report(ctx, first, last.AddDate(0, 0, 1), group)
+	rep, err := h.store.Report(ctx, first, last.AddDate(0, 0, 1), group, f)
 	if errors.Is(err, ErrInvalid) {
 		return nil, problem.Invalid(problem.FieldWithDetail("from", gen.OutOfRange, err.Error()))
 	}
@@ -143,6 +171,7 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 	out := gen.UsageReport{
 		From: openapi_types.Date{Time: first}, To: openapi_types.Date{Time: last},
 		Approximate: true, Rows: make([]gen.UsageReportRow, 0, len(rep.Rows)), Totals: toSums(rep.Totals),
+		MergedPullRequests: rep.Merged,
 	}
 	if group != GroupNone {
 		g := gen.UsageGroupBy(group)
@@ -154,6 +183,7 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 			CostedRequests: r.CostedRequests, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 			CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
 			CostUsd: usd(r.CostMicros), RunSeconds: r.RunSeconds,
+			Family: familyPtr(r.Family), MergedPullRequests: r.Merged,
 		}
 		if group != GroupNone {
 			key, label := r.Key, r.Label
@@ -174,7 +204,11 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 	if req.Params.GroupBy != nil {
 		group = Group(*req.Params.GroupBy)
 	}
-	ser, err := h.store.Series(ctx, req.Params.From, req.Params.To, bucket, group)
+	f, err := filterOf(req.Params.Project, req.Params.Account)
+	if err != nil {
+		return nil, err
+	}
+	ser, err := h.store.Series(ctx, req.Params.From, req.Params.To, bucket, group, f)
 	if errors.Is(err, ErrInvalid) {
 		return nil, problem.Invalid(problem.FieldWithDetail("from", gen.OutOfRange, err.Error()))
 	}
@@ -184,6 +218,7 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 	out := gen.UsageSeries{
 		From: ser.From, To: ser.To, Bucket: gen.UsageSeriesBucket(bucket),
 		Points: make([]gen.UsageSeriesPoint, 0, len(ser.Points)), Totals: toSums(ser.Totals),
+		MergedPullRequests: ser.Merged,
 	}
 	if group != GroupNone {
 		g := gen.UsageGroupBy(group)
@@ -195,6 +230,7 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 			Start: p.Start, Runs: sums.Runs, Requests: sums.Requests, CostedRequests: sums.CostedRequests,
 			InputTokens: sums.InputTokens, OutputTokens: sums.OutputTokens, CacheReadTokens: sums.CacheReadTokens,
 			CacheCreationTokens: sums.CacheCreationTokens, CostUsd: sums.CostUsd, RunSeconds: sums.RunSeconds,
+			Family: familyPtr(p.Family), MergedPullRequests: p.Merged,
 		}
 		if group != GroupNone {
 			key, label := p.Key, p.Label

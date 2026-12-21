@@ -7,10 +7,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/provider"
 )
 
 // invalidError is an ErrInvalid with a message for the caller.
@@ -40,11 +44,13 @@ const (
 	GroupTask     Group = "task"
 	GroupStep     Group = "step"
 	GroupProvider Group = "provider"
+	// GroupAgentType splits by the agent program of the session.
+	GroupAgentType Group = "agent_type"
 )
 
 func (g Group) valid() bool {
 	switch g {
-	case GroupNone, GroupProject, GroupAccount, GroupModel, GroupTask, GroupStep, GroupProvider:
+	case GroupNone, GroupProject, GroupAccount, GroupModel, GroupTask, GroupStep, GroupProvider, GroupAgentType:
 		return true
 	}
 	return false
@@ -87,8 +93,46 @@ type Row struct {
 	// Label is the name of the project, "#number title" of a task, the name of
 	// a step, otherwise the same as Key.
 	Label string
+	// Family is the model family of the row, empty when it has none: see
+	// familyOf.
+	Family string
+	// Merged counts the tasks whose pull request was merged. It is set without
+	// a group and for the group project, nil for the other groups.
+	Merged *int64
 	Sums
 }
+
+// Filter narrows the runs of a report. A nil field does not narrow.
+type Filter struct {
+	ProjectID *uuid.UUID
+	Account   *string
+}
+
+// familyOf gives the family of a row of a group. The groups account and
+// provider carry the family of the account, which the query reads.
+func familyOf(group Group, key, accountFamily string) string {
+	switch group {
+	case GroupModel:
+		family, _ := provider.FamilyOfModel(key)
+		return family
+	case GroupAccount, GroupProvider:
+		return accountFamily
+	case GroupAgentType:
+		if key == "opencode" {
+			return ""
+		}
+		if family := provider.DefaultFamily(key); family != provider.Other {
+			return family
+		}
+		return ""
+	case GroupNone, GroupProject, GroupTask, GroupStep:
+		return ""
+	}
+	return ""
+}
+
+// mergedKey reports whether a group counts merged pull requests per row.
+func mergedKey(g Group) bool { return g == GroupNone || g == GroupProject }
 
 // Report is the usage of the runs that ended in a range.
 type Report struct {
@@ -96,14 +140,18 @@ type Report struct {
 	Group    Group
 	Rows     []Row
 	Totals   Sums
+	// Merged is the number of tasks whose pull request was merged in the range.
+	Merged int64
 }
 
 // Report sums the usage of the runs that ended in [from, to) by UTC day, alone
 // or with one more dimension. It reads the sums at the runs, so it works after
-// the requests expired. The dimension model is the model the session started
+// the requests expired. The filter narrows the runs. A day with a merged pull
+// request and no run is a row with zero sums when the group is none or project.
+// The dimension model is the model the session started
 // with. A range that is empty or longer than MaxReportDays and an unknown group
 // give ErrInvalid.
-func (s *Store) Report(ctx context.Context, from, to time.Time, group Group) (Report, error) {
+func (s *Store) Report(ctx context.Context, from, to time.Time, group Group, f Filter) (Report, error) {
 	if !group.valid() {
 		return Report{}, invalid("unknown group %q", group)
 	}
@@ -114,14 +162,16 @@ func (s *Store) Report(ctx context.Context, from, to time.Time, group Group) (Re
 	if to.Sub(from) > MaxReportDays*24*time.Hour {
 		return Report{}, invalid("the range is longer than %d days", MaxReportDays)
 	}
-	rows, err := s.q.UsageReport(ctx, sqlcgen.UsageReportParams{GroupBy: string(group), RangeStart: from, RangeEnd: to})
+	rows, err := s.q.UsageReport(ctx, sqlcgen.UsageReportParams{
+		GroupBy: string(group), RangeStart: from, RangeEnd: to, ProjectID: f.ProjectID, Account: f.Account,
+	})
 	if err != nil {
 		return Report{}, fmt.Errorf("sum the usage: %w", err)
 	}
 	out := Report{From: from, To: to, Group: group, Rows: make([]Row, 0, len(rows))}
 	for _, r := range rows {
 		row := Row{
-			Day: r.Day.Time.UTC(), Key: r.Key, Label: r.Label,
+			Day: r.Day.Time.UTC(), Key: r.Key, Label: r.Label, Family: familyOf(group, r.Key, r.AccountFamily),
 			Sums: Sums{
 				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests,
 				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
@@ -132,7 +182,53 @@ func (s *Store) Report(ctx context.Context, from, to time.Time, group Group) (Re
 		out.Rows = append(out.Rows, row)
 		out.Totals.add(row.Sums)
 	}
+	merged, err := s.q.MergedByDay(ctx, sqlcgen.MergedByDayParams{
+		GroupBy: string(group), RangeStart: from, RangeEnd: to, ProjectID: f.ProjectID, Account: f.Account,
+	})
+	if err != nil {
+		return Report{}, fmt.Errorf("count the merged pull requests: %w", err)
+	}
+	if mergedKey(group) {
+		type slot struct {
+			day time.Time
+			key string
+		}
+		at := map[slot]int{}
+		for i := range out.Rows {
+			zero := int64(0)
+			out.Rows[i].Merged = &zero
+			at[slot{out.Rows[i].Day, out.Rows[i].Key}] = i
+		}
+		for _, m := range merged {
+			day := m.Day.Time.UTC()
+			n := m.Merged
+			if i, ok := at[slot{day, m.Key}]; ok {
+				out.Rows[i].Merged = &n
+				continue
+			}
+			out.Rows = append(out.Rows, Row{Day: day, Key: m.Key, Label: m.Label, Merged: &n})
+		}
+		sortRows(out.Rows)
+	}
+	out.Merged, err = s.mergedTotal(ctx, from, to, f)
+	if err != nil {
+		return Report{}, err
+	}
 	return out, nil
+}
+
+// sortRows orders rows by day. The sort is stable, so the rows of a day keep the
+// order of the query and a row that only has merges follows them.
+func sortRows(rows []Row) {
+	slices.SortStableFunc(rows, func(a, b Row) int { return a.Day.Compare(b.Day) })
+}
+
+func (s *Store) mergedTotal(ctx context.Context, from, to time.Time, f Filter) (int64, error) {
+	n, err := s.q.MergedTotal(ctx, sqlcgen.MergedTotalParams{RangeStart: from, RangeEnd: to, ProjectID: f.ProjectID, Account: f.Account})
+	if err != nil {
+		return 0, fmt.Errorf("count the merged pull requests: %w", err)
+	}
+	return n, nil
 }
 
 // accountPattern is the form of an account name, the same as the check at runners.

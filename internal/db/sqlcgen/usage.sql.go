@@ -382,6 +382,182 @@ func (q *Queries) ListUsageModelsByRun(ctx context.Context, runID uuid.UUID) ([]
 	return items, nil
 }
 
+const mergedByBucket = `-- name: MergedByBucket :many
+SELECT
+    date_bin($1::interval, c.finished_at, $2::timestamptz)::timestamptz AS bucket_start,
+    CASE WHEN $3::text = 'project' THEN t.project_id::text ELSE '' END::text AS key,
+    CASE WHEN $3::text = 'project' THEN p.name ELSE '' END::text AS label,
+    count(DISTINCT c.task_id)::bigint AS merged
+FROM checks c
+JOIN tasks t ON t.id = c.task_id
+JOIN projects p ON p.id = t.project_id
+WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_request', 'wait_for_merge')
+  AND c.finished_at >= $2::timestamptz AND c.finished_at < $4::timestamptz
+  AND ($5::uuid IS NULL OR t.project_id = $5)
+  AND ($6::text IS NULL OR EXISTS (
+        SELECT 1 FROM runs r
+        JOIN sessions s ON s.id = r.session_id
+        JOIN runners rn ON rn.id = s.runner_id
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = $6))
+GROUP BY 1, 2, 3
+ORDER BY 1, 3, 2
+`
+
+type MergedByBucketParams struct {
+	Bucket     pgtype.Interval
+	RangeStart time.Time
+	GroupBy    string
+	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+	Account    *string
+}
+
+type MergedByBucketRow struct {
+	BucketStart time.Time
+	Key         string
+	Label       string
+	Merged      int64
+}
+
+// As MergedByDay, in fixed buckets that start at @range_start.
+func (q *Queries) MergedByBucket(ctx context.Context, arg MergedByBucketParams) ([]MergedByBucketRow, error) {
+	rows, err := q.db.Query(ctx, mergedByBucket,
+		arg.Bucket,
+		arg.RangeStart,
+		arg.GroupBy,
+		arg.RangeEnd,
+		arg.ProjectID,
+		arg.Account,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MergedByBucketRow{}
+	for rows.Next() {
+		var i MergedByBucketRow
+		if err := rows.Scan(
+			&i.BucketStart,
+			&i.Key,
+			&i.Label,
+			&i.Merged,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mergedByDay = `-- name: MergedByDay :many
+SELECT
+    date_trunc('day', c.finished_at AT TIME ZONE 'UTC')::date AS day,
+    CASE WHEN $1::text = 'project' THEN t.project_id::text ELSE '' END::text AS key,
+    CASE WHEN $1::text = 'project' THEN p.name ELSE '' END::text AS label,
+    count(DISTINCT c.task_id)::bigint AS merged
+FROM checks c
+JOIN tasks t ON t.id = c.task_id
+JOIN projects p ON p.id = t.project_id
+WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_request', 'wait_for_merge')
+  AND c.finished_at >= $2::timestamptz AND c.finished_at < $3::timestamptz
+  AND ($4::uuid IS NULL OR t.project_id = $4)
+  AND ($5::text IS NULL OR EXISTS (
+        SELECT 1 FROM runs r
+        JOIN sessions s ON s.id = r.session_id
+        JOIN runners rn ON rn.id = s.runner_id
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = $5))
+GROUP BY 1, 2, 3
+ORDER BY 1, 3, 2
+`
+
+type MergedByDayParams struct {
+	GroupBy    string
+	RangeStart time.Time
+	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+	Account    *string
+}
+
+type MergedByDayRow struct {
+	Day    pgtype.Date
+	Key    string
+	Label  string
+	Merged int64
+}
+
+// The tasks whose pull request was merged in a half open range, by UTC day. A
+// merge is a finished check with outcome ok and action merge_pull_request or
+// wait_for_merge, at its finished_at. A task counts once a day. group_by is
+// 'project' or anything else, which gives the key ”. With account set, the
+// task needs an ended run on that account.
+func (q *Queries) MergedByDay(ctx context.Context, arg MergedByDayParams) ([]MergedByDayRow, error) {
+	rows, err := q.db.Query(ctx, mergedByDay,
+		arg.GroupBy,
+		arg.RangeStart,
+		arg.RangeEnd,
+		arg.ProjectID,
+		arg.Account,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MergedByDayRow{}
+	for rows.Next() {
+		var i MergedByDayRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.Key,
+			&i.Label,
+			&i.Merged,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const mergedTotal = `-- name: MergedTotal :one
+SELECT count(DISTINCT c.task_id)::bigint AS merged
+FROM checks c
+JOIN tasks t ON t.id = c.task_id
+WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_request', 'wait_for_merge')
+  AND c.finished_at >= $1::timestamptz AND c.finished_at < $2::timestamptz
+  AND ($3::uuid IS NULL OR t.project_id = $3)
+  AND ($4::text IS NULL OR EXISTS (
+        SELECT 1 FROM runs r
+        JOIN sessions s ON s.id = r.session_id
+        JOIN runners rn ON rn.id = s.runner_id
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = $4))
+`
+
+type MergedTotalParams struct {
+	RangeStart time.Time
+	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+	Account    *string
+}
+
+// The tasks whose pull request was merged in a half open range, each once.
+func (q *Queries) MergedTotal(ctx context.Context, arg MergedTotalParams) (int64, error) {
+	row := q.db.QueryRow(ctx, mergedTotal,
+		arg.RangeStart,
+		arg.RangeEnd,
+		arg.ProjectID,
+		arg.Account,
+	)
+	var merged int64
+	err := row.Scan(&merged)
+	return merged, err
+}
+
 const runCountsForMetrics = `-- name: RunCountsForMetrics :many
 SELECT
     p.name AS project,
@@ -693,6 +869,7 @@ SELECT
         WHEN 'task' THEN t.id::text
         WHEN 'step' THEN COALESCE(s.step_key, '')
         WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'agent_type' THEN s.agent_type
         ELSE ''
     END::text AS key,
     CASE $1::text
@@ -702,8 +879,10 @@ SELECT
         WHEN 'task' THEN '#' || t.number || ' ' || t.title
         WHEN 'step' THEN COALESCE(s.step_name, s.step_key, '')
         WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'agent_type' THEN s.agent_type
         ELSE ''
     END::text AS label,
+    CASE WHEN $1::text IN ('account', 'provider') THEN COALESCE(pa.family, '') ELSE '' END::text AS account_family,
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
     COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
@@ -718,8 +897,11 @@ JOIN sessions s ON s.id = r.session_id
 JOIN tasks t ON t.id = s.task_id
 JOIN projects p ON p.id = t.project_id
 JOIN runners rn ON rn.id = s.runner_id
+LEFT JOIN provider_accounts pa ON pa.name = rn.account
 WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $3::timestamptz
-GROUP BY 1, 2, 3
+  AND ($4::uuid IS NULL OR t.project_id = $4)
+  AND ($5::text IS NULL OR rn.account = $5)
+GROUP BY 1, 2, 3, 4
 ORDER BY 1, 3, 2
 `
 
@@ -727,12 +909,15 @@ type UsageReportParams struct {
 	GroupBy    string
 	RangeStart time.Time
 	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+	Account    *string
 }
 
 type UsageReportRow struct {
 	Day                 pgtype.Date
 	Key                 string
 	Label               string
+	AccountFamily       string
 	Runs                int64
 	Requests            int64
 	CostedRequests      int64
@@ -745,7 +930,9 @@ type UsageReportRow struct {
 }
 
 // The usage of the runs that ended in a half open range, by UTC day and one key.
-// group_by is ”, 'project', 'account', 'model', 'task', 'step' or 'provider'.
+// group_by is ”, 'project', 'account', 'model', 'task', 'step', 'provider' or
+// 'agent_type'. The filters project_id and account narrow the runs. account_family
+// is the family of the account for the groups account and provider, else ”.
 // A run that ended without usage counts as a run with its run time and no
 // tokens or cost, a live run has no day. The key of a project
 // is its id, with the current name as label. The key of a task is its id, with
@@ -753,7 +940,13 @@ type UsageReportRow struct {
 // the step of the session as label. A provider is an account and an agent type.
 // run_seconds sums the time of the runs that started and ended.
 func (q *Queries) UsageReport(ctx context.Context, arg UsageReportParams) ([]UsageReportRow, error) {
-	rows, err := q.db.Query(ctx, usageReport, arg.GroupBy, arg.RangeStart, arg.RangeEnd)
+	rows, err := q.db.Query(ctx, usageReport,
+		arg.GroupBy,
+		arg.RangeStart,
+		arg.RangeEnd,
+		arg.ProjectID,
+		arg.Account,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -765,6 +958,7 @@ func (q *Queries) UsageReport(ctx context.Context, arg UsageReportParams) ([]Usa
 			&i.Day,
 			&i.Key,
 			&i.Label,
+			&i.AccountFamily,
 			&i.Runs,
 			&i.Requests,
 			&i.CostedRequests,
@@ -795,6 +989,7 @@ SELECT
         WHEN 'task' THEN t.id::text
         WHEN 'step' THEN COALESCE(s.step_key, '')
         WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'agent_type' THEN s.agent_type
         ELSE ''
     END::text AS key,
     CASE $3::text
@@ -804,8 +999,10 @@ SELECT
         WHEN 'task' THEN '#' || t.number || ' ' || t.title
         WHEN 'step' THEN COALESCE(s.step_name, s.step_key, '')
         WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'agent_type' THEN s.agent_type
         ELSE ''
     END::text AS label,
+    CASE WHEN $3::text IN ('account', 'provider') THEN COALESCE(pa.family, '') ELSE '' END::text AS account_family,
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
     COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
@@ -820,8 +1017,11 @@ JOIN sessions s ON s.id = r.session_id
 JOIN tasks t ON t.id = s.task_id
 JOIN projects p ON p.id = t.project_id
 JOIN runners rn ON rn.id = s.runner_id
+LEFT JOIN provider_accounts pa ON pa.name = rn.account
 WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $4::timestamptz
-GROUP BY 1, 2, 3
+  AND ($5::uuid IS NULL OR t.project_id = $5)
+  AND ($6::text IS NULL OR rn.account = $6)
+GROUP BY 1, 2, 3, 4
 ORDER BY 1, 3, 2
 `
 
@@ -830,12 +1030,15 @@ type UsageSeriesParams struct {
 	RangeStart time.Time
 	GroupBy    string
 	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+	Account    *string
 }
 
 type UsageSeriesRow struct {
 	BucketStart         time.Time
 	Key                 string
 	Label               string
+	AccountFamily       string
 	Runs                int64
 	Requests            int64
 	CostedRequests      int64
@@ -856,6 +1059,8 @@ func (q *Queries) UsageSeries(ctx context.Context, arg UsageSeriesParams) ([]Usa
 		arg.RangeStart,
 		arg.GroupBy,
 		arg.RangeEnd,
+		arg.ProjectID,
+		arg.Account,
 	)
 	if err != nil {
 		return nil, err
@@ -868,6 +1073,7 @@ func (q *Queries) UsageSeries(ctx context.Context, arg UsageSeriesParams) ([]Usa
 			&i.BucketStart,
 			&i.Key,
 			&i.Label,
+			&i.AccountFamily,
 			&i.Runs,
 			&i.Requests,
 			&i.CostedRequests,

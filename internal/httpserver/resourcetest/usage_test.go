@@ -187,6 +187,38 @@ func TestGetUsage(t *testing.T) {
 	}
 }
 
+func TestGetUsageFiltersAndAgentType(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	shop := e.project("shop", w.Id)
+	other := e.project("other", w.Id)
+	mine := e.runnerOf("r1", "personal", 1, false)
+	theirs := e.runnerOf("r2", "team", 1, false)
+	end := time.Now().UTC().Add(-time.Hour)
+	e.endedRunWithCost(mine, e.doneTask(shop.Id), end, 2_000_000)
+	e.endedRunWithCost(theirs, e.doneTask(other.Id), end, 1_000_000)
+
+	rep := decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage?project="+shop.Id.String(), nil), http.StatusOK)
+	if rep.Totals.CostUsd != 2 || rep.MergedPullRequests != 0 {
+		t.Errorf("by project filter = %+v", rep)
+	}
+	rep = decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage?account=team&group_by=agent_type", nil), http.StatusOK)
+	if rep.Totals.CostUsd != 1 || len(rep.Rows) != 1 || *rep.Rows[0].Key != "claude" ||
+		rep.Rows[0].Family == nil || *rep.Rows[0].Family != gen.Anthropic {
+		t.Errorf("by account filter and agent type = %+v", rep)
+	}
+	rep = decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage?group_by=model", nil), http.StatusOK)
+	if len(rep.Rows) != 1 || rep.Rows[0].Family == nil || *rep.Rows[0].Family != gen.Anthropic || rep.Rows[0].MergedPullRequests != nil {
+		t.Errorf("by model = %+v", rep)
+	}
+	for _, q := range []string{"project=not-a-uuid", "account=Not%20Valid"} {
+		expectProblem(t, e.do(http.MethodGet, "/usage?"+q, nil), http.StatusBadRequest, gen.ValidationFailed)
+		expectProblem(t, e.do(http.MethodGet, "/usage/series?bucket=1h&from=2026-12-01T00:00:00Z&to=2026-12-01T05:00:00Z&"+q, nil), http.StatusBadRequest, gen.ValidationFailed)
+	}
+}
+
 func TestSchedulerDailyBudgetBlocksTheAccountUntilMidnight(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
