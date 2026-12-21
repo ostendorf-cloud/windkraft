@@ -651,6 +651,62 @@ func TestChecks(t *testing.T) {
 	}
 }
 
+func TestProbes(t *testing.T) {
+	probe := engine.ProbeStart{
+		ProbeID: uuid.New(), Kind: "http_version", Target: "https://x.example/version", Expect: "1.2.3",
+		JSONField: "build.version", RepositoryURL: "https://github.com/o/r", TimeoutSeconds: 60,
+	}
+
+	t.Run("no probe goes to a runner without the feature", func(t *testing.T) {
+		e := newEnv(t)
+		if err := e.hub.StartProbe(t.Context(), e.runnerID, probe); !errors.Is(err, engine.ErrRunnerGone) {
+			t.Errorf("StartProbe without a connection = %v, want ErrRunnerGone", err)
+		}
+		c, _ := e.connect(wire.Hello{Version: "1"})
+		recv(t, e.reports.hellos, "hello")
+		if err := e.hub.StartProbe(t.Context(), e.runnerID, probe); !errors.Is(err, engine.ErrRunnerGone) {
+			t.Errorf("StartProbe to a runner without the feature = %v, want ErrRunnerGone", err)
+		}
+		for _, r := range e.hub.Connected() {
+			if len(r.Features) != 0 {
+				t.Errorf("features = %v, want none", r.Features)
+			}
+		}
+		// The connection stays open and quiet.
+		c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat})
+		noRecv(t, e.reports.probes, "a probe answer")
+	})
+
+	t.Run("a runner with the feature gets the probe and its answer closes it", func(t *testing.T) {
+		e := newEnv(t)
+		c, _ := e.connect(wire.Hello{Version: "1", Features: []string{wire.FeatureProbes, "unknown"}})
+		recv(t, e.reports.hellos, "hello")
+		for _, r := range e.hub.Connected() {
+			if len(r.Features) != 1 || r.Features[0] != engine.FeatureProbes {
+				t.Errorf("features = %v, want only the known one", r.Features)
+			}
+		}
+		if err := e.hub.StartProbe(t.Context(), e.runnerID, probe); err != nil {
+			t.Fatalf("StartProbe: %v", err)
+		}
+		got := expect[*wire.Probe](c)
+		if got.ProbeID != probe.ProbeID || got.Kind != probe.Kind || got.Target != probe.Target || got.Expect != probe.Expect ||
+			got.JSONField != probe.JSONField || got.RepositoryURL != probe.RepositoryURL || got.TimeoutSecs != 60 {
+			t.Errorf("probe frame = %+v", got)
+		}
+		c.sendJSON(wire.ProbeFinished{Type: wire.TypeProbeFinished, ProbeID: probe.ProbeID, OK: true, Detail: "a\x00b"})
+		if call := recv(t, e.reports.probes, "ProbeFinished"); call.probe != probe.ProbeID || call.runner != e.runnerID || !call.ok || call.detail != "ab" {
+			t.Errorf("ProbeFinished = %+v", call)
+		}
+		c.sendJSON(wire.ProbeFinished{Type: wire.TypeProbeFinished, ProbeID: probe.ProbeID, Detail: strings.Repeat("d", 2500)})
+		if call := recv(t, e.reports.probes, "ProbeFinished"); call.ok || len(call.detail) != 2000 {
+			t.Errorf("a long detail is cut to 2000: %+v (%d)", call.ok, len(call.detail))
+		}
+		c.sendJSON(wire.ProbeFinished{Type: wire.TypeProbeFinished})
+		noRecv(t, e.reports.probes, "an answer without a probe")
+	})
+}
+
 func must[T any](v T, err error) T {
 	if err != nil {
 		panic(err)

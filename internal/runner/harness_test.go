@@ -78,6 +78,7 @@ type server struct {
 	refused         map[uuid.UUID][]wire.Refused
 	frames          []string // started and finished frames in the order they arrived
 	checkFinished   []wire.CheckFinished
+	probeFinished   []wire.ProbeFinished
 	cleanupFinished []uuid.UUID
 	heartbeats      int
 	badToken        int
@@ -229,6 +230,10 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		var f wire.CheckFinished
 		_ = json.Unmarshal(raw, &f)
 		s.checkFinished = append(s.checkFinished, f)
+	case wire.TypeProbeFinished:
+		var f wire.ProbeFinished
+		_ = json.Unmarshal(raw, &f)
+		s.probeFinished = append(s.probeFinished, f)
 	case wire.TypeCleanupFinished:
 		var f wire.CleanupFinished
 		_ = json.Unmarshal(raw, &f)

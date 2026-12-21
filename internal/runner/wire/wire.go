@@ -491,6 +491,22 @@ func (c *Cleanup) Validate() error {
 	return nil
 }
 
+// Validate checks a probe frame. The target is checked again by the prober,
+// because it ends up in a request or a command line.
+func (p *Probe) Validate() error {
+	var errs []error
+	if p.ProbeID == uuid.Nil {
+		errs = append(errs, errors.New("probe_id is required"))
+	}
+	if p.TimeoutSecs < 1 || p.TimeoutSecs > 600 {
+		errs = append(errs, errors.New("timeout_seconds out of range"))
+	}
+	if len(p.Target) > 2000 || len(p.Expect) > 2000 || len(p.JSONField) > 200 {
+		errs = append(errs, errors.New("target, expect or json_field is too long"))
+	}
+	return errors.Join(errs...)
+}
+
 // Validate checks a check frame.
 func (c *Check) Validate() error {
 	var errs []error

@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ostendorf-cloud/windkraft/internal/condition"
+
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 
@@ -58,6 +60,8 @@ type Options struct {
 	Policy wire.Policy
 	// Checker runs the built-in checks.
 	Checker *checks.Checker
+	// Prober looks at the conditions of tasks. Nil takes a prober with gh from PATH.
+	Prober *checks.Prober
 	// HostProblems lists problems of the host for the hello. It may be nil.
 	HostProblems func(ctx context.Context) []string
 	// HostPreflight is called before the workspace of a run is prepared. It returns one sentence per
@@ -189,6 +193,7 @@ type Runner struct {
 	accepting bool
 	cleaning  map[uuid.UUID]bool // tasks under cleanup: no run starts for them
 	jobs      sync.WaitGroup
+	probing   int
 	sampler   *metrics.Sampler
 }
 
@@ -507,7 +512,7 @@ func (r *Runner) buildHello(ctx context.Context) wire.Hello {
 	types, problems := Probe(ctx, r.o.Adapters, r.o.HostProblems)
 	h := wire.Hello{
 		Type: wire.TypeHello, Protocol: wire.Protocol, Version: clip(r.o.Version, 40),
-		AgentTypes: types, Problems: problems,
+		AgentTypes: types, Problems: problems, Features: []string{wire.FeatureProbes},
 		Runs: []wire.RunReport{}, Checks: []uuid.UUID{}, Workspaces: []uuid.UUID{},
 	}
 	r.mu.Lock()
@@ -615,6 +620,8 @@ func (r *Runner) dispatch(ctx context.Context, raw []byte) {
 		r.handleCheck(ctx, f)
 	case *wire.CheckCancel:
 		r.handleCheckCancel(f)
+	case *wire.Probe:
+		r.handleProbe(ctx, f)
 	case *wire.Cleanup:
 		r.handleCleanup(f)
 	default:
@@ -749,6 +756,86 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 			r.o.CheckEnded(f.CheckID, err == nil)
 		}
 	}()
+}
+
+// maxProbes is how many probes a runner looks at in parallel.
+const maxProbes = 8
+
+// handleProbe looks once at a condition and answers. It never waits for the
+// condition to hold: the server asks again after its interval.
+func (r *Runner) handleProbe(_ context.Context, f *wire.Probe) { //nolint:contextcheck // a probe belongs to the runner and outlives the connection
+	answer := func(res checks.ProbeResult) {
+		r.emit(wire.ProbeFinished{Type: wire.TypeProbeFinished, ProbeID: f.ProbeID, OK: res.OK, Detail: clip(res.Detail, 2000)}, uuid.Nil)
+	}
+	if err := r.vetProbe(f); err != nil {
+		r.log.Warn("refused a probe", "probe_id", f.ProbeID, "error", err.Error())
+		answer(checks.ProbeResult{Detail: "refused: " + err.Error()})
+		return
+	}
+	r.mu.Lock()
+	if !r.accepting {
+		r.mu.Unlock()
+		return
+	}
+	if r.probing >= maxProbes {
+		r.mu.Unlock()
+		answer(checks.ProbeResult{Detail: "The runner is busy with other probes."})
+		return
+	}
+	r.probing++
+	r.jobs.Add(1)
+	r.mu.Unlock()
+
+	go func() { //nolint:contextcheck // see above
+		defer r.jobs.Done()
+		ctx, cancel := context.WithTimeout(r.workCtx, time.Duration(f.TimeoutSecs)*time.Second)
+		defer cancel()
+		prober := r.o.Prober
+		if prober == nil {
+			prober = &checks.Prober{}
+		}
+		res := prober.Probe(ctx, checks.Probe{Kind: f.Kind, Target: f.Target, Expect: f.Expect, JSONField: f.JSONField})
+		r.mu.Lock()
+		r.probing--
+		r.mu.Unlock()
+		if r.workCtx.Err() != nil {
+			return
+		}
+		r.log.Info("probe finished", "probe_id", f.ProbeID, "kind", f.Kind, "ok", res.OK)
+		answer(res)
+	}()
+}
+
+// vetProbe refuses a probe that is not valid or that names a repository this
+// runner does not serve.
+func (r *Runner) vetProbe(f *wire.Probe) error {
+	if err := f.Validate(); err != nil {
+		return err
+	}
+	// The repository of the project and, for the kinds that read GitHub with the
+	// credentials of this runner, the repository the target names.
+	repos := []string{f.RepositoryURL}
+	switch f.Kind {
+	case condition.PullRequestMerged:
+		if pr, err := condition.ParsePullRequest(f.Target); err == nil {
+			repos = append(repos, "https://github.com/"+pr.Owner+"/"+pr.Repo)
+		}
+	case condition.ReleasePublished:
+		repos = append(repos, f.Target)
+	}
+	for _, raw := range repos {
+		if raw == "" {
+			continue
+		}
+		repo, err := wire.ParseRepository(raw)
+		if err != nil {
+			return err
+		}
+		if !r.o.Policy.RepositoryAllowed(repo) {
+			return fmt.Errorf("repository %s is not on the list of repositories of this runner", repo.Slug())
+		}
+	}
+	return nil
 }
 
 func (r *Runner) handleCheckCancel(f *wire.CheckCancel) {
