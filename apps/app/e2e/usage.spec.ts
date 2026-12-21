@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+import AxeBuilder from '@axe-core/playwright'
+import { expect, signIn, test } from './fixtures'
+
+const projectId = '0192f0a0-0000-7000-8000-000000000010'
+
+test.beforeEach(async ({ page: _page, context }) => {
+  await signIn(context)
+})
+
+test('the summary, the models and the yield of the range', async ({ page }) => {
+  await page.goto('/en-US/usage')
+  await expect(page.getByRole('heading', { name: 'Usage', level: 1 })).toBeVisible()
+  await expect(page.getByTestId('usage-total-tokens')).toHaveText('65,400')
+  await expect(page.getByTestId('usage-total-cost')).toHaveText('$27.00')
+  await expect(page.getByTestId('usage-cost-note')).toHaveText(
+    'Estimate at API list price. A subscription is not billed per token.',
+  )
+  await expect(page.getByTestId('usage-uncosted')).toHaveText(
+    '6 requests without a price are not in this sum.',
+  )
+  const agents = page.getByTestId('usage-agents').getByRole('listitem')
+  await expect(agents).toHaveCount(2)
+  await expect(agents.first()).toContainText('Claude Code')
+  await expect(agents.last()).toContainText('Codex')
+
+  // Sorted by share, with the model that has no name last as its own row.
+  const rows = page.getByTestId('usage-model-row')
+  await expect(rows).toHaveCount(3)
+  await expect(rows.nth(0)).toContainText('claude-opus-5-5')
+  await expect(rows.nth(0)).toContainText('62%')
+  await expect(rows.nth(0)).toContainText('Anthropic')
+  await expect(rows.nth(1)).toContainText('gpt-6.3-astra')
+  await expect(rows.nth(1)).toContainText('OpenAI')
+  await expect(rows.nth(2)).toContainText('Unknown model')
+  await expect(rows.nth(2)).toContainText('Unknown provider')
+
+  await expect(page.getByTestId('usage-tokens-legend')).toContainText('Cache write')
+  await expect(page.getByTestId('usage-yield')).toContainText(
+    '65,400 tokens per merged pull request (1 merged)',
+  )
+})
+
+test('the quota block shows the last reading of each account', async ({ page }) => {
+  await page.goto('/en-US/usage')
+  const accounts = page.getByTestId('usage-account')
+  await expect(accounts).toHaveCount(2)
+  await expect(accounts.filter({ hasText: 'team' }).getByTestId('usage-quota')).toContainText(
+    '35% of the quota left',
+  )
+  await expect(accounts.filter({ hasText: 'personal' }).getByTestId('usage-quota')).toContainText(
+    'No reading',
+  )
+})
+
+test('the range switch changes the endpoint and the bucket', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/v1/usage')) requests.push(request.url())
+  })
+  await page.goto('/en-US/usage')
+  await expect(page.getByTestId('usage-total-tokens')).toBeVisible()
+  expect(requests.some((url) => url.includes('/v1/usage/series') && url.includes('bucket=1d'))).toBe(true)
+
+  requests.length = 0
+  await page.getByRole('combobox', { name: 'Range' }).selectOption('24h')
+  await expect(page).toHaveURL(/range=24h/)
+  await expect
+    .poll(() => requests.some((url) => url.includes('/v1/usage/series') && url.includes('bucket=1h')))
+    .toBe(true)
+
+  requests.length = 0
+  await page.getByRole('combobox', { name: 'Range' }).selectOption('7d')
+  await expect.poll(() => requests.some((url) => url.includes('bucket=6h'))).toBe(true)
+
+  requests.length = 0
+  await page.getByRole('combobox', { name: 'Range' }).selectOption('90d')
+  await expect.poll(() => requests.some((url) => /\/v1\/usage\?/.test(url))).toBe(true)
+  expect(requests.some((url) => url.includes('/v1/usage/series'))).toBe(false)
+
+  await page.getByRole('combobox', { name: 'Range' }).selectOption('custom')
+  await expect(page.getByLabel('From')).toBeVisible()
+  await expect(page.getByLabel('To (included)')).toBeVisible()
+})
+
+test('the filters live in the URL and narrow every section', async ({ page }) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/v1/usage')) requests.push(request.url())
+  })
+  await page.goto(`/en-US/usage?account=team&project=${projectId}`)
+  await expect(page.getByRole('combobox', { name: 'Account' })).toHaveValue('team')
+  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveValue(projectId)
+  const rows = page.getByTestId('usage-model-row')
+  await expect(rows).toHaveCount(1)
+  await expect(rows.first()).toContainText('gpt-6.3-astra')
+  expect(requests.every((url) => url.includes('account=team') && url.includes(`project=${projectId}`))).toBe(
+    true,
+  )
+
+  await page.reload()
+  await expect(page.getByRole('combobox', { name: 'Account' })).toHaveValue('team')
+  await page.getByRole('combobox', { name: 'Account' }).selectOption('')
+  await expect(page).not.toHaveURL(/account=/)
+  await expect(rows).toHaveCount(3)
+})
+
+test('on a phone the page is one column and does not scroll sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/en-US/usage')
+  await expect(page.getByTestId('usage-model-row').first()).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  expect(overflow).toBeLessThanOrEqual(0)
+  const summary = await page.getByTestId('usage-summary').boundingBox()
+  const models = await page.getByTestId('usage-models').boundingBox()
+  expect(models!.y).toBeGreaterThan(summary!.y)
+  expect(Math.abs(models!.x - summary!.x)).toBeLessThan(1)
+})
+
+test('the German page has the same sections', async ({ page }) => {
+  await page.goto('/de-DE/usage')
+  await expect(page.getByTestId('usage-cost-note')).toContainText('nicht pro Token abgerechnet')
+  await expect(page.getByTestId('usage-model-row').nth(2)).toContainText('Unbekanntes Modell')
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the usage page has no finding in ${scheme} mode`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.goto('/en-US/usage')
+    await expect(page.getByTestId('usage-tokens-chart')).toBeVisible()
+    const result = await new AxeBuilder({ page }).analyze()
+    expect(
+      result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+    ).toEqual([])
+  })
+}
+
+test.describe('with a failing section', () => {
+  test.use({ allowStatuses: [500] })
+
+  test('a failed section shows one alert and the rest stays', async ({ page }) => {
+    await page.route(/\/v1\/usage\/series\?.*group_by=model/, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
+    )
+    await page.goto('/en-US/usage')
+    await expect(page.getByRole('alert').first()).toContainText('A part of the page could not be loaded')
+    await expect(page.getByTestId('usage-total-tokens')).toBeVisible()
+  })
+})

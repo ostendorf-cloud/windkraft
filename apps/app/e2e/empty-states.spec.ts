@@ -63,6 +63,14 @@ test('overview: an installation without runners links to the runners', async ({ 
   await expect(main(page)).not.toContainText(/\bAPI\b/)
 })
 
+test('usage: a range without a run says so and the charts stay out', async ({ page }) => {
+  await page.goto('/en-US/usage')
+  await expect(page.getByRole('heading', { name: 'Usage', level: 1 })).toBeVisible()
+  await expect(page.getByText('No run ended in this range.').first()).toBeVisible()
+  await expect(page.getByTestId('usage-tokens-chart')).toHaveCount(0)
+  await expect(page.getByTestId('usage-yield')).toContainText('No merged pull request in this range.')
+})
+
 test('the same pages in German say what to do', async ({ page }) => {
   await page.goto('/de-DE/projects')
   await expect(page.getByText('Keine Projekte gefunden')).toBeVisible()

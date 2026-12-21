@@ -388,16 +388,40 @@ export function useSchedulerQuery() {
   })
 }
 
+/** The filters of a usage report: a project id and an account name. Empty or missing does not narrow. */
+export interface UsageFilters {
+  project?: string | null
+  account?: string | null
+}
+
+type UsageGroupBy = NonNullable<Schemas['UsageReport']['group_by']>
+
+const filterQuery = (filters: UsageFilters) => ({
+  ...(filters.project ? { project: filters.project } : {}),
+  ...(filters.account ? { account: filters.account } : {}),
+})
+
 /** The usage of the runs by day. The range is in UTC days, the group is empty or a dimension. */
-export function useUsageQuery(range: MaybeRefOrGetter<{ from: string; to: string; group: string }>) {
+export function useUsageQuery(
+  range: MaybeRefOrGetter<{ from: string; to: string; group: string } & UsageFilters>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
   const { $api } = useNuxtApp()
   return useQuery({
-    key: () => ['usage', toValue(range).from, toValue(range).to, toValue(range).group],
+    key: () => ['usage', 'report', toValue(range)],
+    enabled: () => toValue(enabled),
     query: async ({ signal }) => {
-      const { from, to, group } = toValue(range)
+      const { from, to, group, ...filters } = toValue(range)
       return body(
         await $api.GET('/usage', {
-          params: { query: { from, to, group_by: group === '' ? undefined : (group as 'project') } },
+          params: {
+            query: {
+              from,
+              to,
+              group_by: group === '' ? undefined : (group as UsageGroupBy),
+              ...filterQuery(filters),
+            },
+          },
           signal,
         }),
       )
@@ -407,22 +431,32 @@ export function useUsageQuery(range: MaybeRefOrGetter<{ from: string; to: string
 
 /** The usage in buckets over a window, split by a dimension. Under `usage`, so the events of a run read it again. */
 export function useUsageSeriesQuery(
-  window: MaybeRefOrGetter<{
-    from: string
-    to: string
-    bucket: Schemas['UsageSeries']['bucket']
-    group: string
-  }>,
+  window: MaybeRefOrGetter<
+    {
+      from: string
+      to: string
+      bucket: Schemas['UsageSeries']['bucket']
+      group: string
+    } & UsageFilters
+  >,
+  enabled: MaybeRefOrGetter<boolean> = true,
 ) {
   const { $api } = useNuxtApp()
   return useQuery({
     key: () => ['usage', 'series', toValue(window)],
+    enabled: () => toValue(enabled),
     query: async ({ signal }) => {
-      const { from, to, bucket, group } = toValue(window)
+      const { from, to, bucket, group, ...filters } = toValue(window)
       return body(
         await $api.GET('/usage/series', {
           params: {
-            query: { from, to, bucket, group_by: group === '' ? undefined : (group as 'provider') },
+            query: {
+              from,
+              to,
+              bucket,
+              group_by: group === '' ? undefined : (group as UsageGroupBy),
+              ...filterQuery(filters),
+            },
           },
           signal,
         }),

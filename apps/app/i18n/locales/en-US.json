@@ -1035,41 +1035,112 @@
     }
   },
   "usage": {
-    "text": "The tokens, the estimated cost and the run time of the runs that ended on each day (UTC). Split each day by project, account, model, task, step or provider (account and agent).",
+    "text": "What the runs used, by agent program, model, step, project and account. The numbers are the runs that ended in the range (UTC). The filters narrow every section.",
+    "rangeLabel": "Range",
+    "range": {
+      "24h": "24 hours",
+      "7d": "7 days",
+      "30d": "30 days",
+      "90d": "90 days",
+      "custom": "Custom"
+    },
     "from": "From",
     "to": "To (included)",
-    "groupBy": "Split by",
-    "group": {
-      "none": "Nothing",
-      "project": "Project",
-      "account": "Account",
-      "model": "Model",
-      "task": "Task",
-      "step": "Step",
-      "provider": "Provider"
+    "projectLabel": "Project",
+    "allProjects": "All projects",
+    "accountLabel": "Account",
+    "allAccounts": "All accounts",
+    "invalidRange": "The range must have at least one day and at most 366 days.",
+    "partial": "A part of the page could not be loaded. The other parts show what they have.",
+    "unknownModel": "Unknown model",
+    "unknownProvider": "Unknown provider",
+    "noStep": "No step",
+    "noValue": "–",
+    "family": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI",
+      "google": "Google",
+      "unknown": "Unknown provider"
     },
-    "caption": "Usage of the runs by day",
+    "agent": {
+      "claude": "Claude Code",
+      "codex": "Codex",
+      "antigravity": "Antigravity",
+      "opencode": "OpenCode"
+    },
     "column": {
-      "day": "Day (UTC)",
+      "time": "Time (UTC)",
+      "model": "Model",
+      "bar": "Bar",
+      "share": "Share",
+      "tokens": "Tokens",
+      "cost": "Estimated cost",
       "runs": "Runs",
-      "requests": "Requests",
+      "step": "Step",
+      "project": "Project",
+      "merged": "Merged",
+      "yield": "Tokens per merge"
+    },
+    "summary": {
+      "title": "All sessions",
+      "text": "Everything that ran in the range.",
+      "tokens": "Total tokens",
+      "cost": "Estimated cost",
+      "line": "{tokens} tokens · {cost}",
+      "note": "Estimate at API list price. A subscription is not billed per token.",
+      "uncosted": "{count} requests without a price are not in this sum."
+    },
+    "models": {
+      "title": "Models",
+      "text": "The share of all tokens by model, sorted by share. A run counts under the model its session started with.",
+      "caption": "Tokens and estimated cost by model"
+    },
+    "tokens": {
+      "title": "Tokens over time",
+      "text": "Input, output, cache read and cache write tokens of the runs that ended in each bucket.",
+      "caption": "Tokens by kind and time",
+      "chartLabel": "Stacked bars of {tokens} tokens over the range",
       "input": "Input",
       "output": "Output",
       "cacheRead": "Cache read",
-      "cacheWrite": "Cache write",
-      "cost": "Cost",
-      "runTime": "Run time"
+      "cacheWrite": "Cache write"
     },
-    "totals": "Total",
-    "approx": "approx. {cost}",
-    "approxPartial": "approx. {cost} (incomplete)",
-    "estimate": "The cost is an estimate at list price, not an invoice. Some requests report no cost, so a sum can be too low. The model is the one the session started with. A subscription account pays no such amount.",
-    "invalidRange": "The range must have at least one day and at most 366 days.",
+    "accounts": {
+      "title": "Accounts",
+      "text": "The tokens and the estimated cost of each account in the range, and the last reading of its quota.",
+      "none": "No account has a run in this range.",
+      "failed": "The quota of the accounts could not be loaded."
+    },
+    "quota": {
+      "left": "{percent} of the quota left",
+      "resets": "resets {time}",
+      "observed": "Read {time}",
+      "none": "No reading"
+    },
+    "steps": {
+      "title": "Steps",
+      "text": "Runs and tokens by step of the workflow.",
+      "caption": "Runs and tokens by step"
+    },
+    "projects": {
+      "title": "Projects",
+      "text": "Runs and tokens by project, with the pull requests that were merged and the tokens for one merge.",
+      "caption": "Runs, tokens and merged pull requests by project"
+    },
+    "yield": {
+      "title": "Yield",
+      "text": "The tokens of the range divided by the pull requests that were merged in it. A merge is a finished check that merged the pull request or saw it merged.",
+      "value": "{tokens} tokens per merged pull request ({merged} merged)",
+      "none": "No merged pull request in this range."
+    },
     "empty": {
       "title": "No usage yet",
       "text": "The usage of a run appears here after it ended.",
       "range": "No run ended in this range."
-    }
+    },
+    "totals": "Total",
+    "approx": "approx. {cost}",
+    "approxPartial": "approx. {cost} (incomplete)"
   },
   "limits": {
     "title": "Limits",
@@ -1258,7 +1329,8 @@
       "title": "Usage per account",
       "chartLabel": "{name}: tokens over time, latest bucket {latest}",
       "noPoints": "No run ended in this range.",
-      "hint": "Tokens per bucket. The percent of a budget is the estimated cost against it. How much of the quota of an account is left is not shown here yet: see Settings, Provider accounts."
+      "hint": "Tokens per bucket. The percent of a budget is the estimated cost against it. How much of the quota of an account is left is not shown here yet: see Settings, Provider accounts.",
+      "show": "Show usage"
     },
     "section": {
       "failed": "This part could not be loaded."

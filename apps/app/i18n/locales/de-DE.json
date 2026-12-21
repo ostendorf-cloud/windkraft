@@ -1035,41 +1035,112 @@
     }
   },
   "usage": {
-    "text": "Die Tokens, die geschätzten Kosten und die Laufzeit der Läufe, die an jedem Tag (UTC) endeten. Teile jeden Tag nach Projekt, Konto, Modell, Aufgabe, Schritt oder Anbieter (Konto und Agent).",
-    "from": "Von",
-    "to": "Bis (eingeschlossen)",
-    "groupBy": "Aufteilen nach",
-    "group": {
-      "none": "Nichts",
-      "project": "Projekt",
-      "account": "Konto",
-      "model": "Modell",
-      "task": "Aufgabe",
-      "step": "Schritt",
-      "provider": "Anbieter"
+    "text": "Was die Läufe verbraucht haben, nach Agentenprogramm, Modell, Schritt, Projekt und Account. Die Zahlen sind die Läufe, die im Zeitraum endeten (UTC). Die Filter grenzen jeden Abschnitt ein.",
+    "rangeLabel": "Zeitraum",
+    "range": {
+      "24h": "24 Stunden",
+      "7d": "7 Tage",
+      "30d": "30 Tage",
+      "90d": "90 Tage",
+      "custom": "Eigener Zeitraum"
     },
-    "caption": "Verbrauch der Läufe nach Tag",
+    "from": "Von",
+    "to": "Bis (einschließlich)",
+    "projectLabel": "Projekt",
+    "allProjects": "Alle Projekte",
+    "accountLabel": "Account",
+    "allAccounts": "Alle Accounts",
+    "invalidRange": "Der Zeitraum muss mindestens einen Tag und höchstens 366 Tage haben.",
+    "partial": "Ein Teil der Seite ließ sich nicht laden. Die anderen Teile zeigen, was sie haben.",
+    "unknownModel": "Unbekanntes Modell",
+    "unknownProvider": "Unbekannter Anbieter",
+    "noStep": "Kein Schritt",
+    "noValue": "–",
+    "family": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI",
+      "google": "Google",
+      "unknown": "Unbekannter Anbieter"
+    },
+    "agent": {
+      "claude": "Claude Code",
+      "codex": "Codex",
+      "antigravity": "Antigravity",
+      "opencode": "OpenCode"
+    },
     "column": {
-      "day": "Tag (UTC)",
+      "time": "Zeit (UTC)",
+      "model": "Modell",
+      "bar": "Balken",
+      "share": "Anteil",
+      "tokens": "Tokens",
+      "cost": "Geschätzte Kosten",
       "runs": "Läufe",
-      "requests": "Anfragen",
+      "step": "Schritt",
+      "project": "Projekt",
+      "merged": "Gemergt",
+      "yield": "Tokens je Merge"
+    },
+    "summary": {
+      "title": "Alle Sitzungen",
+      "text": "Alles, was im Zeitraum lief.",
+      "tokens": "Tokens gesamt",
+      "cost": "Geschätzte Kosten",
+      "line": "{tokens} Tokens · {cost}",
+      "note": "Schätzung zum Listenpreis der API. Ein Abonnement wird nicht pro Token abgerechnet.",
+      "uncosted": "{count} Anfragen ohne Preis sind nicht in dieser Summe."
+    },
+    "models": {
+      "title": "Modelle",
+      "text": "Der Anteil an allen Tokens je Modell, nach Anteil sortiert. Ein Lauf zählt unter dem Modell, mit dem seine Sitzung gestartet ist.",
+      "caption": "Tokens und geschätzte Kosten je Modell"
+    },
+    "tokens": {
+      "title": "Tokens im Zeitverlauf",
+      "text": "Eingabe-, Ausgabe-, Cache-Lese- und Cache-Schreib-Tokens der Läufe, die in jedem Abschnitt endeten.",
+      "caption": "Tokens nach Art und Zeit",
+      "chartLabel": "Gestapelte Balken mit {tokens} Tokens im Zeitraum",
       "input": "Eingabe",
       "output": "Ausgabe",
       "cacheRead": "Cache gelesen",
-      "cacheWrite": "Cache geschrieben",
-      "cost": "Kosten",
-      "runTime": "Laufzeit"
+      "cacheWrite": "Cache geschrieben"
     },
-    "totals": "Summe",
-    "approx": "ca. {cost}",
-    "approxPartial": "ca. {cost} (unvollständig)",
-    "estimate": "Die Kosten sind eine Schätzung zum Listenpreis, keine Rechnung. Manche Anfragen melden keine Kosten, deshalb kann eine Summe zu niedrig sein. Das Modell ist das, mit dem die Sitzung gestartet wurde. Ein Konto mit Abo zahlt keinen solchen Betrag.",
-    "invalidRange": "Der Zeitraum muss mindestens einen und höchstens 366 Tage haben.",
+    "accounts": {
+      "title": "Accounts",
+      "text": "Die Tokens und die geschätzten Kosten jedes Accounts im Zeitraum und die letzte Messung seines Kontingents.",
+      "none": "Kein Account hat einen Lauf in diesem Zeitraum.",
+      "failed": "Das Kontingent der Accounts ließ sich nicht laden."
+    },
+    "quota": {
+      "left": "{percent} des Kontingents übrig",
+      "resets": "wird {time} zurückgesetzt",
+      "observed": "Gemessen {time}",
+      "none": "Keine Messung"
+    },
+    "steps": {
+      "title": "Schritte",
+      "text": "Läufe und Tokens je Schritt des Workflows.",
+      "caption": "Läufe und Tokens je Schritt"
+    },
+    "projects": {
+      "title": "Projekte",
+      "text": "Läufe und Tokens je Projekt, mit den gemergten Pull Requests und den Tokens für einen Merge.",
+      "caption": "Läufe, Tokens und gemergte Pull Requests je Projekt"
+    },
+    "yield": {
+      "title": "Ertrag",
+      "text": "Die Tokens des Zeitraums geteilt durch die Pull Requests, die darin gemergt wurden. Ein Merge ist eine beendete Prüfung, die den Pull Request gemergt hat oder seinen Merge gesehen hat.",
+      "value": "{tokens} Tokens je gemergtem Pull Request ({merged} gemergt)",
+      "none": "Kein Pull Request wurde in diesem Zeitraum gemergt."
+    },
     "empty": {
       "title": "Noch kein Verbrauch",
       "text": "Der Verbrauch eines Laufs erscheint hier, nachdem er endete.",
       "range": "In diesem Zeitraum endete kein Lauf."
-    }
+    },
+    "totals": "Summe",
+    "approx": "ca. {cost}",
+    "approxPartial": "ca. {cost} (unvollständig)"
   },
   "limits": {
     "title": "Limits",
@@ -1258,7 +1329,8 @@
       "title": "Verbrauch je Konto",
       "chartLabel": "{name}: Tokens über die Zeit, letzter Block {latest}",
       "noPoints": "In diesem Zeitraum ist kein Lauf beendet worden.",
-      "hint": "Tokens je Block. Der Prozentwert eines Budgets setzt die geschätzten Kosten ins Verhältnis zum Budget. Wie viel vom Kontingent eines Kontos übrig ist, zeigt die Übersicht noch nicht: siehe Einstellungen, Provider-Konten."
+      "hint": "Tokens je Block. Der Prozentwert eines Budgets setzt die geschätzten Kosten ins Verhältnis zum Budget. Wie viel vom Kontingent eines Kontos übrig ist, zeigt die Übersicht noch nicht: siehe Einstellungen, Provider-Konten.",
+      "show": "Verbrauch anzeigen"
     },
     "section": {
       "failed": "Dieser Teil konnte nicht geladen werden."

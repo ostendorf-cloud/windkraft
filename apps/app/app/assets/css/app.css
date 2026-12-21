@@ -61,6 +61,17 @@
   --terminal-15: #ffffff;
   --terminal-ink-light: #ffffff;
   --terminal-ink-dark: #000000;
+
+  /* The data colors of the usage page. One token per kind of token and one per model family. They are
+     told apart by hue and by lightness, and every chart has a legend and a table next to the colors. */
+  --usage-input: oklch(0.5 0.15 255);
+  --usage-output: oklch(0.55 0.16 310);
+  --usage-cache-read: oklch(0.62 0.11 190);
+  --usage-cache-write: oklch(0.72 0.14 80);
+  --family-anthropic: oklch(0.58 0.14 45);
+  --family-openai: oklch(0.55 0.13 155);
+  --family-google: oklch(0.52 0.15 265);
+  --family-unknown: oklch(0.6 0.01 250);
 }
 
 .dark {
@@ -93,6 +104,15 @@
   --sidebar-accent-foreground: oklch(0.96 0.003 250);
   --sidebar-border: oklch(0.3 0.005 250);
   --sidebar-ring: oklch(0.78 0.1 195);
+
+  --usage-input: oklch(0.72 0.13 255);
+  --usage-output: oklch(0.74 0.14 310);
+  --usage-cache-read: oklch(0.76 0.11 190);
+  --usage-cache-write: oklch(0.82 0.12 80);
+  --family-anthropic: oklch(0.74 0.13 45);
+  --family-openai: oklch(0.75 0.13 155);
+  --family-google: oklch(0.74 0.13 265);
+  --family-unknown: oklch(0.68 0.01 250);
 }
 
 /* The rotor mark turns slowly while a task or a session runs. It stands still for a person who

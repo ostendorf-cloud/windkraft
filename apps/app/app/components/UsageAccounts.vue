@@ -1,0 +1,94 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+import type { Schemas } from '@windkraft/api-client'
+
+// Each provider account with its tokens and cost in the range, its family and the last reading of its quota.
+// The quota block reads through `accountWindows` only, so that more windows with a reset time need no change here.
+const props = defineProps<{
+  /** The accounts of the server, or `null` while they are not there (the usage still shows). */
+  accounts: Schemas['ProviderAccount'][] | null
+  usage: UsageLine[]
+  accountsFailed: boolean
+}>()
+
+const { t } = useI18n()
+const format = useFormat()
+
+const rows = computed(() => {
+  const used = new Map(props.usage.map((line) => [line.key, line]))
+  const names = new Set([...(props.accounts ?? []).map((a) => a.name), ...used.keys()])
+  const byName = new Map((props.accounts ?? []).map((a) => [a.name, a]))
+  return [...names]
+    .sort((a, b) => (used.get(b)?.tokens ?? 0) - (used.get(a)?.tokens ?? 0) || a.localeCompare(b))
+    .map((name) => {
+      const account = byName.get(name) ?? null
+      const line = used.get(name) ?? null
+      const family = familyKey(account?.family ?? null)
+      return {
+        name,
+        family,
+        tokens: line?.tokens ?? 0,
+        cost: line?.cost ?? 0,
+        windows: account ? accountWindows(account) : [],
+        known: account !== null,
+      }
+    })
+})
+</script>
+
+<template>
+  <UiCard class="min-w-0" data-testid="usage-accounts">
+    <UiCardHeader>
+      <h2 class="leading-none font-semibold">{{ t('usage.accounts.title') }}</h2>
+      <UiCardDescription>{{ t('usage.accounts.text') }}</UiCardDescription>
+    </UiCardHeader>
+    <UiCardContent class="flex flex-col gap-3">
+      <p v-if="accountsFailed" class="text-sm text-destructive" role="alert">
+        {{ t('usage.accounts.failed') }}
+      </p>
+      <p v-if="rows.length === 0" class="text-sm text-muted-foreground" role="status">
+        {{ t('usage.accounts.none') }}
+      </p>
+      <ul v-else class="grid gap-3 md:grid-cols-2">
+        <li
+          v-for="row in rows"
+          :key="row.name"
+          class="flex flex-col gap-2 rounded-lg border p-3"
+          data-testid="usage-account"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-medium break-words">{{ row.name }}</span>
+            <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span
+                class="inline-block size-2 rounded-full"
+                :style="{ backgroundColor: familyColor(row.family) }"
+                aria-hidden="true"
+              />
+              {{ row.known ? t(`usage.family.${row.family}`) : t('usage.unknownProvider') }}
+            </span>
+          </div>
+          <p class="text-sm text-muted-foreground tabular-nums">
+            {{ t('usage.summary.line', { tokens: format.number(row.tokens), cost: format.cost(row.cost) }) }}
+          </p>
+          <div class="flex flex-col gap-1" data-testid="usage-quota">
+            <template v-if="row.windows.length > 0">
+              <div v-for="w in row.windows" :key="w.window" class="flex flex-col gap-1">
+                <span class="text-sm tabular-nums">
+                  {{ t('usage.quota.left', { percent: format.percent(w.left_percent) }) }}
+                  <span v-if="w.resets_at" class="text-muted-foreground">
+                    · {{ t('usage.quota.resets', { time: format.dateTime(w.resets_at) }) }}
+                  </span>
+                </span>
+                <UsageBar :width="w.left_percent" color="var(--usage-cache-read)" />
+                <span v-if="w.observed_at" class="text-xs text-muted-foreground">
+                  {{ t('usage.quota.observed', { time: format.dateTime(w.observed_at) }) }}
+                </span>
+              </div>
+            </template>
+            <span v-else class="text-sm text-muted-foreground">{{ t('usage.quota.none') }}</span>
+          </div>
+        </li>
+      </ul>
+    </UiCardContent>
+  </UiCard>
+</template>
