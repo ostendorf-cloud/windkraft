@@ -954,14 +954,17 @@ def main_build(number: int, children: int = 2) -> tuple[list[str], dict[str, lis
     digest = digest_of(number * 100)
     created = f"2026-12-01T00:{number:02d}:00Z"
     kids = [digest_of(number * 100 + 10 + n) for n in range(children)]
+    signature = digest_of(number * 100 + 1)
+    bundle = digest_of(number * 100 + 20)
     lines = [
         api_line(number * 100, digest, [main_tag(number)], created),
-        api_line(
-            number * 100 + 1, digest_of(number * 100 + 1), [f"sha256-{digest[7:]}.sig"], created
-        ),
+        # The signature of cosign 3 on ghcr: the fallback tag without a suffix, an index that
+        # lists one bundle manifest.
+        api_line(number * 100 + 1, signature, [f"sha256-{digest[7:]}"], created),
+        api_line(number * 100 + 20, bundle, [], created),
     ]
     lines += [api_line(number * 100 + 10 + n, kid, [], created) for n, kid in enumerate(kids)]
-    return lines, {digest: kids}
+    return lines, {digest: kids, signature: [bundle]}
 
 
 class CleanupMainTest(unittest.TestCase):
@@ -985,7 +988,7 @@ class CleanupMainTest(unittest.TestCase):
         run = self.registry(list(range(1, 9)))
         self.clean(run, True)
         base = "orgs/owner/packages/container/windkraft-api/versions/"
-        expected = sorted(f"{base}{n * 100 + k}" for n in (1, 2, 3) for k in (0, 1, 10, 11))
+        expected = sorted(f"{base}{n * 100 + k}" for n in (1, 2, 3) for k in (0, 1, 10, 11, 20))
         self.assertEqual(sorted(run.deleted()), expected)
 
     def test_fewer_than_six_builds_delete_nothing(self) -> None:
@@ -1032,6 +1035,50 @@ class CleanupMainTest(unittest.TestCase):
         self.assertIn(100, ids)
         self.assertIn(200, ids)
 
+    def test_the_signature_index_and_its_bundle_go_with_the_build(self) -> None:
+        run = self.registry(list(range(1, 7)))
+        self.clean(run, True)
+        ids = {int(d.rsplit("/", 1)[1]) for d in run.deleted()}
+        # Build 1 is the only old one: index 100, signature index 101, bundle manifest 120.
+        self.assertIn(101, ids)
+        self.assertIn(120, ids)
+        self.assertFalse(ids & {201, 220, 601, 620})
+
+    def test_a_signature_with_the_old_suffix_is_still_selected(self) -> None:
+        run = self.registry(list(range(1, 7)))
+        digest = digest_of(100)
+        run.versions = [
+            api_line(101, digest_of(101), [f"sha256-{digest[7:]}.sig"], "2026-12-01T00:01:00Z")
+            if f"{digest_of(101)}" in line
+            else line
+            for line in run.versions
+        ]
+        self.assertTrue(any(".sig" in line for line in run.versions))
+        self.clean(run, True)
+        ids = {int(d.rsplit("/", 1)[1]) for d in run.deleted()}
+        self.assertIn(101, ids)
+
+    def test_a_signature_whose_build_is_gone_stays_with_its_bundle(self) -> None:
+        orphan = digest_of(9100)
+        extra = [
+            api_line(9101, digest_of(9101), [f"sha256-{orphan[7:]}"], "2020-01-01T00:00:00Z"),
+            api_line(9102, digest_of(9102), [], "2020-01-01T00:00:00Z"),
+        ]
+        run = self.registry(list(range(1, 8)), extra)
+        run.indexes[digest_of(9101)] = [digest_of(9102)]
+        self.clean(run, True)
+        ids = {int(d.rsplit("/", 1)[1]) for d in run.deleted()}
+        self.assertFalse(ids & {9101, 9102})
+
+    def test_a_bundle_that_a_signature_that_stays_lists_is_kept(self) -> None:
+        run = self.registry(list(range(1, 8)))
+        # The signature of the newest build lists the bundle of the oldest one too.
+        run.indexes[digest_of(701)].append(digest_of(120))
+        self.clean(run, True)
+        ids = {int(d.rsplit("/", 1)[1]) for d in run.deleted()}
+        self.assertNotIn(120, ids)
+        self.assertIn(101, ids)
+
     def test_the_signature_of_a_build_that_stays_is_never_deleted(self) -> None:
         run = self.registry(list(range(1, 8)))
         self.clean(run, True)
@@ -1044,7 +1091,7 @@ class CleanupMainTest(unittest.TestCase):
         printed = self.clean(run, False)
         self.assertEqual(run.deleted(), [])
         self.assertFalse(any("DELETE" in line for line in run.lines()))
-        self.assertEqual(len(printed), 8)
+        self.assertEqual(len(printed), 10)
         self.assertTrue(all(line.startswith("would delete ") for line in printed))
 
     def test_nothing_to_delete_says_so(self) -> None:

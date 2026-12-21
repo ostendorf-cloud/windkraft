@@ -106,7 +106,10 @@ PLAIN_VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 # The packages a main build writes to, as the GitHub API names them, and how many builds stay.
 MAIN_BUILD_PACKAGES = ("windkraft-api", "windkraft-app", "charts/windkraft")
 MAIN_BUILDS_KEPT = 5
-SIGNATURE_TAG = re.compile(r"sha256-([0-9a-f]{64})\.sig")
+# cosign stores a signature as an OCI referrer. A registry without the referrers API, such as ghcr,
+# gets the fallback tag `sha256-<hex>` of the signed digest: an index that lists the bundle
+# manifests. Older signatures have the suffix `.sig`.
+SIGNATURE_TAG = re.compile(r"sha256-([0-9a-f]{64})(?:\.sig)?")
 DIGEST_PATTERN = re.compile(r"sha256:[0-9a-f]{64}")
 # What a registry or a tool says about something that is not there. Any other error stops the run.
 NOT_FOUND = re.compile(r"not found|manifest unknown|name unknown|no such manifest|\b404\b", re.I)
@@ -752,22 +755,40 @@ def select_main_deletions(
     old = main[keep:]
     old_ids = {v.id for v in old}
     by_digest = {v.digest: v for v in versions}
-    by_tag = {tag: v for v in versions for tag in v.tags}
 
-    # What the versions that stay hold: every other version with a tag, except a signature.
+    def subject(version: PackageVersion) -> str | None:
+        """The digest a version is the signature of, or None for any other version."""
+        found = [SIGNATURE_TAG.fullmatch(tag) for tag in version.tags]
+        if not found or not all(found):
+            return None
+        subjects = {f"sha256:{m.group(1)}" for m in found if m}
+        return subjects.pop() if len(subjects) == 1 else None
+
+    signatures: dict[str, list[PackageVersion]] = {}
+    for version in versions:
+        target = subject(version)
+        if target is not None:
+            signatures.setdefault(target, []).append(version)
+
+    # What the versions that stay hold: the children of every other version with a tag, and of the
+    # signature of every digest that stays. A signature whose subject is gone stays too.
     shared: set[str] = set()
     for version in versions:
         if version.id in old_ids or not version.tags:
             continue
-        if all(SIGNATURE_TAG.fullmatch(tag) for tag in version.tags):
+        target = subject(version)
+        if target is not None and target in {v.digest for v in old}:
             continue
         shared |= child_digests(run, reference, version.digest)
 
     chosen: dict[int, PackageVersion] = {}
     for version in old:
-        signature = by_tag.get(f"sha256-{version.digest.removeprefix('sha256:')}.sig")
-        if signature is not None and all(SIGNATURE_TAG.fullmatch(t) for t in signature.tags):
+        for signature in signatures.get(version.digest, []):
             chosen[signature.id] = signature
+            for child in sorted(child_digests(run, reference, signature.digest) - shared):
+                found = by_digest.get(child)
+                if found is not None and not found.tags:
+                    chosen[found.id] = found
         for child in sorted(child_digests(run, reference, version.digest) - shared):
             found = by_digest.get(child)
             if found is not None and not found.tags:
