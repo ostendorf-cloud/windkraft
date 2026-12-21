@@ -23,6 +23,13 @@ test('the root shows the overview and does not redirect', async ({ page }) => {
   )
 })
 
+test('the message field is off without an agent profile for chats', async ({ page }) => {
+  await page.goto('/en-US')
+  await expect(page.getByLabel('What should happen?')).toBeDisabled()
+  await expect(page.getByText('Set an agent profile for chats in the settings.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open the settings' })).toBeVisible()
+})
+
 test('the status line is on every page', async ({ page }) => {
   await page.goto('/en-US/tasks')
   const line = page.getByTestId('status-line')

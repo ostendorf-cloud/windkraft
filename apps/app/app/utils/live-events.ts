@@ -33,6 +33,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
   workflow: ['workflows'],
   project: ['projects', 'board'],
   initiative: ['initiatives', 'initiative'],
+  message: ['messages'],
   // Not a family of queries: it means "everything". See `needsResync`.
   resync: [],
 }
