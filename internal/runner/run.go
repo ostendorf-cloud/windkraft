@@ -1006,6 +1006,8 @@ func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *ex
 			run.log.Info("stop requested, ending the agent")
 		case now := <-tick.C:
 			if sw.active && r.watchStartup(run, adapter, &sw, send, now) {
+				// The start may have stopped at a login screen: read the state again.
+				r.checkSignIn()
 				out.failed = true
 				r.terminate(cmd, exitCh)
 				return out
