@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -74,9 +75,12 @@ type Task struct {
 	PullRequestURL *string
 	CurrentRunID   *uuid.UUID
 
-	AttentionReason *string
-	AttentionDetail *string
-	AttentionAt     *time.Time
+	AttentionReason    *string
+	AttentionDetail    *string
+	AttentionAt        *time.Time
+	AttentionAudience  gen.AttentionAudience
+	EscalationReason   *string
+	InitiativeApproved bool
 
 	DeferredState      *string
 	DeferredStepStatus *string
@@ -131,6 +135,7 @@ const (
 	CmdRunStopped      CommandKind = "run_stopped"      // a person stopped a run
 	CmdOpenCheck       CommandKind = "open_check"       // the scheduler opens the check of a step
 	CmdAttention       CommandKind = "attention"        // needs attention for a given reason
+	CmdEscalate        CommandKind = "escalate"         // Send an operator item to the owner.
 	CmdWorkflowChanged CommandKind = "workflow_changed" // the steps of the workflow changed
 )
 
@@ -330,6 +335,8 @@ func (d *decision) run() error {
 		return d.openCheckCommand()
 	case CmdAttention:
 		return d.attention(d.c.Reason, d.c.Detail)
+	case CmdEscalate:
+		return d.escalate()
 	case CmdWorkflowChanged:
 		return d.workflowChanged()
 	}
@@ -338,21 +345,48 @@ func (d *decision) run() error {
 
 // Actions lists the actions valid now, in the order of the contract.
 func Actions(t Task) []gen.TaskAction {
+	var actions []gen.TaskAction
 	switch t.State {
 	case StateNew:
 		return []gen.TaskAction{gen.Defer, gen.Cancel}
 	case StateBacklog:
 		return []gen.TaskAction{gen.Activate, gen.Cancel}
 	case StateActive:
-		a := []gen.TaskAction{gen.Defer, gen.Cancel}
+		actions = []gen.TaskAction{gen.Defer, gen.Cancel}
 		if t.StepStatus != nil && *t.StepStatus == StatusWaitingForPerson {
-			a = append([]gen.TaskAction{gen.Respond}, a...)
+			actions = append([]gen.TaskAction{gen.Respond}, actions...)
 		}
-		return a
 	case StateNeedsAttention:
-		return []gen.TaskAction{gen.Retry, gen.Move, gen.Rebind, gen.Defer, gen.Cancel}
+		actions = []gen.TaskAction{gen.Retry, gen.Move, gen.Rebind, gen.Defer, gen.Cancel}
+	default:
+		return []gen.TaskAction{}
 	}
-	return []gen.TaskAction{}
+	if t.canEscalate() {
+		actions = append(actions, gen.Escalate)
+	}
+	return actions
+}
+
+func (t Task) canEscalate() bool {
+	return inInbox(t) && t.AttentionAudience == gen.AttentionAudienceOperator
+}
+
+func (d *decision) escalate() error {
+	if !d.t.canEscalate() {
+		return d.invalid("Only operator inbox items can go to the owner")
+	}
+	reason := strings.TrimSpace(d.c.Reason)
+	if reason == "" {
+		return problem.Invalid(problem.Field("reason", gen.Required))
+	}
+	if utf8.RuneCountInString(reason) > 500 {
+		return problem.Invalid(problem.Field("reason", gen.TooLong))
+	}
+	d.t.AttentionAudience = gen.AttentionAudienceOwner
+	d.t.EscalationReason = &reason
+	d.fx.Inbox = true
+	d.system("escalated", reason)
+	return nil
 }
 
 // InitialState is the state of a new task. A task of a person starts in the
@@ -433,6 +467,7 @@ func (d *decision) setState(state string) { d.t.State = state }
 func (d *decision) finish(state string) {
 	d.leaveStep()
 	d.setState(state)
+	d.t.EscalationReason = nil
 	d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
 	d.t.DeferredState, d.t.DeferredStepStatus = nil, nil
 	d.fx.EndSessions = true
@@ -450,6 +485,11 @@ func (d *decision) attention(reason, detail string) error {
 	d.leaveStep()
 	d.setState(StateNeedsAttention)
 	d.t.AttentionReason = &reason
+	d.t.EscalationReason = nil
+	d.t.AttentionAudience = gen.AttentionAudienceOperator
+	if reason == ReasonLimitReached {
+		d.t.AttentionAudience = gen.AttentionAudienceOwner
+	}
 	if detail == "" {
 		d.t.AttentionDetail = nil
 	} else {
@@ -529,6 +569,7 @@ func (d *decision) enter(idx int, count bool) {
 		d.t.StepEntered = &now
 		d.setState(StateActive)
 		d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
+		d.t.EscalationReason = nil
 
 		switch s.Type {
 		case gen.StepTypeAgent:
@@ -608,6 +649,17 @@ func (d *decision) openRequest(s gen.Step) {
 	d.fx.OpenRequest = req
 	d.t.OpenRequestID = &req.ID
 	d.t.StepStatus = str(StatusWaitingForPerson)
+	d.t.AttentionAudience = gen.AttentionAudienceOperator
+	switch h.Kind {
+	case gen.Answers, gen.Approval, gen.Action:
+		triage := s.SkipForUserTasks != nil && *s.SkipForUserTasks
+		if !triage && (h.Kind != gen.Approval || !d.t.InitiativeApproved) {
+			d.t.AttentionAudience = gen.AttentionAudienceOwner
+		}
+	}
+	if d.t.EscalationReason != nil {
+		d.t.AttentionAudience = gen.AttentionAudienceOwner
+	}
 	d.fx.Inbox = true
 }
 

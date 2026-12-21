@@ -341,6 +341,13 @@ func (c *Client) MoveTask(ctx context.Context, id uuid.UUID, stepKey string) (ge
 	return out, err
 }
 
+// EscalateTask sends the current operator wait to the owner.
+func (c *Client) EscalateTask(ctx context.Context, id uuid.UUID, reason string) (gen.Task, error) {
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/escalate", nil, gen.TaskEscalate{Reason: reason}, &out)
+	return out, err
+}
+
 // RetryTask runs the step of a task in needs_attention again.
 func (c *Client) RetryTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
 	var out gen.Task
@@ -378,11 +385,11 @@ func (c *Client) ActivateTask(ctx context.Context, id uuid.UUID) (gen.Task, erro
 
 // ListInbox returns at most limit tasks that wait for a person, across all
 // projects, highest priority first and longest waiting first.
-func (c *Client) ListInbox(ctx context.Context, limit int) ([]gen.InboxItem, error) {
+func (c *Client) ListInbox(ctx context.Context, limit int, audience string) ([]gen.InboxItem, error) {
 	var out []gen.InboxItem
 	cursor := ""
 	for len(out) < limit {
-		q := url.Values{"limit": {strconv.Itoa(min(limit-len(out), pageSize))}}
+		q := url.Values{"limit": {strconv.Itoa(min(limit-len(out), pageSize))}, "audience": {audience}}
 		if cursor != "" {
 			q.Set("cursor", cursor)
 		}

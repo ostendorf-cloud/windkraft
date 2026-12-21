@@ -98,6 +98,34 @@ func (h *Handlers) load(ctx context.Context, q *sqlcgen.Queries, userID uuid.UUI
 	return out, nil
 }
 
+// GetMyNotifications reads the preference for both delivery channels.
+func (h *Handlers) GetMyNotifications(ctx context.Context, _ gen.GetMyNotificationsRequestObject) (gen.GetMyNotificationsResponseObject, error) {
+	id, err := sessionUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	include, err := sqlcgen.New(h.pool).GetNotifyOperator(ctx, id)
+	if err != nil {
+		return nil, wrap(err)
+	}
+	return gen.GetMyNotifications200JSONResponse{IncludeOperator: include}, nil
+}
+
+// PutMyNotifications sets the preference for both delivery channels.
+func (h *Handlers) PutMyNotifications(ctx context.Context, req gen.PutMyNotificationsRequestObject) (gen.PutMyNotificationsResponseObject, error) {
+	id, err := sessionUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if req.Body == nil {
+		return nil, problem.Invalid(problem.Field("include_operator", gen.Required))
+	}
+	if err := sqlcgen.New(h.pool).SetNotifyOperator(ctx, sqlcgen.SetNotifyOperatorParams{ID: id, NotifyOperator: req.Body.IncludeOperator}); err != nil {
+		return nil, wrap(err)
+	}
+	return gen.PutMyNotifications204Response{}, nil
+}
+
 // GetMyWebhook returns the webhook of the user, without its secret.
 func (h *Handlers) GetMyWebhook(ctx context.Context, _ gen.GetMyWebhookRequestObject) (gen.GetMyWebhookResponseObject, error) {
 	id, err := sessionUser(ctx)

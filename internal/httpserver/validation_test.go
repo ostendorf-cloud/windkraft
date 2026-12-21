@@ -27,6 +27,14 @@ func TestRequestValidation(t *testing.T) {
 		want   []gen.FieldError
 	}{
 		{
+			name: "missing escalation reason", method: http.MethodPost, target: "/v1/tasks/0190a000-0000-7000-8000-000000000000/escalate",
+			body: `{}`, want: []gen.FieldError{{Field: "reason", Code: gen.Required}},
+		},
+		{
+			name: "long escalation reason", method: http.MethodPost, target: "/v1/tasks/0190a000-0000-7000-8000-000000000000/escalate",
+			body: `{"reason":"` + strings.Repeat("x", 501) + `"}`, want: []gen.FieldError{{Field: "reason", Code: gen.TooLong}},
+		},
+		{
 			name: "missing required fields", method: http.MethodPost, target: "/v1/projects", body: `{}`,
 			want: []gen.FieldError{
 				{Field: "name", Code: gen.Required},
@@ -140,6 +148,10 @@ func TestValidationAppliesToEveryServedRequest(t *testing.T) {
 		target string
 		want   int
 	}{
+		{"owner inbox", http.MethodGet, "/v1/inbox?audience=owner", http.StatusNotImplemented},
+		{"operator inbox", http.MethodGet, "/v1/inbox?audience=operator", http.StatusNotImplemented},
+		{"whole inbox", http.MethodGet, "/v1/inbox?audience=all", http.StatusNotImplemented},
+		{"unknown inbox", http.MethodGet, "/v1/inbox?audience=other", http.StatusBadRequest},
 		{"HEAD is checked like GET", http.MethodHead, "/v1/projects?limit=999999", http.StatusBadRequest},
 		{"HEAD with a valid query passes", http.MethodHead, "/v1/projects?limit=5", http.StatusNotImplemented},
 		{"GET is checked", http.MethodGet, "/v1/projects?limit=999999", http.StatusBadRequest},

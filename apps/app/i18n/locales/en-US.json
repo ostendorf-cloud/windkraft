@@ -238,6 +238,10 @@
       "deferred": "Task moved to the backlog",
       "activated": "Task activated",
       "retried": "Task runs again",
+      "escalate": "Send to owner",
+      "escalated": "Sent to owner",
+      "escalateHint": "What does the owner need to decide or do?",
+      "reason": "Reason",
       "moved": "Task moved",
       "rebound": "Task bound to the runner",
       "canceled": "Task canceled"
@@ -294,6 +298,7 @@
   },
   "inbox": {
     "titleWithCount": "Inbox ({count})",
+    "operator": "Operator tasks ({count})",
     "done": {
       "title": "Done ({count})",
       "acknowledge": "Mark as seen",
@@ -306,7 +311,7 @@
     },
     "empty": {
       "title": "Nothing waits for you",
-      "text": "Tasks show up here when an agent waits for your answer or approval, or when something went wrong. Right now nothing needs you.",
+      "text": "No task needs an owner decision or action.",
       "action": "Open the tasks"
     }
   },
@@ -544,6 +549,7 @@
       "done": "Limits saved"
     },
     "notifications": {
+      "operator": "Also notify me about operator tasks",
       "title": "Notifications",
       "text": "Choose where windkraft tells you that a task waits for you or is done. Every task also appears in the inbox, whatever you choose here.",
       "webhook": {

@@ -9,13 +9,13 @@ VALUES (@project_id, @title, @description, @priority, @state, @entry_step_key, @
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref;
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason;
 
 -- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason
 FROM tasks
 WHERE id = @id;
 
@@ -26,7 +26,7 @@ SELECT id, archived FROM projects WHERE id = @id FOR SHARE;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason
 FROM tasks
 WHERE id = @id
 FOR UPDATE;
@@ -40,6 +40,8 @@ SET state = @state,
     pull_request_url = @pull_request_url,
     attention_reason = @attention_reason,
     attention_detail = @attention_detail,
+    attention_audience = @attention_audience,
+    escalation_reason = @escalation_reason,
     attention_at = @attention_at,
     runner_id = @runner_id,
     deferred_state = @deferred_state,
@@ -60,7 +62,7 @@ WHERE id = @id;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason
 FROM tasks
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
   AND (cardinality(@states::text[]) = 0 OR state = ANY(@states::text[]))
@@ -172,13 +174,14 @@ WHERE r.id = @run_id;
 -- name: ListInbox :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
        t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.priority_rank,
-       p.name AS project_name,
+       t.attention_audience, t.escalation_reason, p.name AS project_name,
        COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
        hr.kind AS human_kind
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
 LEFT JOIN human_requests hr ON hr.task_id = t.id AND hr.closed_at IS NULL
 WHERE (t.state = 'needs_attention' OR (t.state = 'active' AND t.step_status = 'waiting_for_person'))
+  AND (@audience::text = 'all' OR t.attention_audience = @audience)
   AND (t.priority_rank, COALESCE(t.attention_at, t.step_entered_at, t.updated_at), t.id)
       > (@after_rank::smallint, @after_since::timestamptz, @after_id::uuid)
 ORDER BY t.priority_rank, COALESCE(t.attention_at, t.step_entered_at, t.updated_at), t.id
@@ -187,7 +190,8 @@ LIMIT @page_size::int;
 -- name: CountInbox :one
 SELECT count(*)
 FROM tasks
-WHERE state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_for_person');
+WHERE (state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_for_person'))
+  AND (@audience::text = 'all' OR attention_audience = @audience);
 
 -- name: ListInboxDone :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
@@ -226,7 +230,7 @@ GROUP BY state, step_key;
 -- board gives each column its first 50 tasks without sorting the rest.
 -- name: BoardTasks :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
-       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at
+       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.attention_audience, t.escalation_reason
 FROM (
     SELECT s AS col_state, ''::text AS col_step FROM unnest(@states::text[]) AS s
     UNION ALL
@@ -234,7 +238,7 @@ FROM (
 ) cols
 CROSS JOIN LATERAL (
     SELECT id, number, project_id, title, priority, priority_rank, state, step_key, step_status, current_run_id,
-           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at
+           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, escalation_reason
     FROM tasks
     WHERE project_id = @project_id AND state = cols.col_state AND (cols.col_step = '' OR step_key = cols.col_step)
     ORDER BY priority_rank, id

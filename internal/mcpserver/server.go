@@ -124,7 +124,7 @@ type (
 	tasksListIn struct {
 		Project   string   `json:"project,omitempty" jsonschema:"name or ID of a project"`
 		States    []string `json:"states,omitempty" jsonschema:"only these states: backlog, new, active, needs_attention, done, canceled"`
-		Attention bool     `json:"attention,omitempty" jsonschema:"list the tasks that wait for a person instead"`
+		Attention any      `json:"attention,omitempty" jsonschema:"list inbox items for owner, operator or all"`
 		Limit     int      `json:"limit,omitempty" jsonschema:"most tasks, default 50"`
 	}
 	taskShowIn struct {
@@ -148,6 +148,10 @@ type (
 	taskCommentIn struct {
 		Ref  string `json:"ref" jsonschema:"the ID or the number of the task"`
 		Body string `json:"body" jsonschema:"Markdown"`
+	}
+	taskEscalateIn struct {
+		Ref    string `json:"ref" jsonschema:"the ID or the number of the task"`
+		Reason string `json:"reason" jsonschema:"what the owner needs to decide or do"`
 	}
 	taskMoveIn struct {
 		Ref  string `json:"ref" jsonschema:"the ID or the number of the task"`
@@ -189,6 +193,7 @@ func (s *Server) addTools() {
 	add(s, "task_respond", "Answer the human step a task waits on: approve or reject a plan, or answer questions.", writes, s.taskRespond)
 	add(s, "task_comment", "Write a comment on a task.", writes, s.taskComment)
 	add(s, "task_move", "Move a task that needs attention to a step.", writes, s.taskMove)
+	add(s, "task_escalate", "Send an operator inbox item to the owner.", writes, s.taskEscalate)
 	add(s, "task_retry", "Run the step of a task that needs attention again.", writes, s.taskRetry)
 	add(s, "task_cancel", "Cancel a task.", destructive, s.taskCancel)
 	add(s, "task_update", "Change the title, the description or the priority of a task.", writes, s.taskUpdate)
@@ -403,11 +408,18 @@ func (s *Server) tasksList(ctx context.Context, in tasksListIn) (any, error) {
 		}
 		projectID = &p.Id
 	}
-	if in.Attention {
+	if in.Attention != nil && in.Attention != false {
+		audience, _ := in.Attention.(string)
+		if in.Attention == true {
+			audience = "all"
+		}
+		if !gen.ListInboxParamsAudience(audience).Valid() {
+			return nil, errors.New("attention must be owner, operator or all")
+		}
 		if len(in.States) > 0 {
 			return nil, errors.New("attention cannot be combined with states")
 		}
-		return s.attention(ctx, projectID, limit)
+		return s.attention(ctx, projectID, limit, audience)
 	}
 	filter := cli.TaskFilter{ProjectID: projectID}
 	for _, v := range in.States {
@@ -424,13 +436,13 @@ func (s *Server) tasksList(ctx context.Context, in tasksListIn) (any, error) {
 	return list, err
 }
 
-func (s *Server) attention(ctx context.Context, projectID *uuid.UUID, limit int) (any, error) {
+func (s *Server) attention(ctx context.Context, projectID *uuid.UUID, limit int, audience string) (any, error) {
 	fetch := limit
 	if projectID != nil {
 		// The limit applies after the filter, so read the whole inbox.
 		fetch = 1 << 30
 	}
-	items, err := s.c.ListInbox(ctx, fetch)
+	items, err := s.c.ListInbox(ctx, fetch, audience)
 	if err != nil {
 		return nil, err
 	}
@@ -442,7 +454,10 @@ func (s *Server) attention(ctx context.Context, projectID *uuid.UUID, limit int)
 		if len(out) == limit {
 			break
 		}
-		item := cli.StatusNeedsItem{Number: i.Task.Number, Title: i.Task.Title, Project: i.ProjectName, Reason: string(i.Reason), WaitingSince: i.WaitingSince}
+		item := cli.StatusNeedsItem{
+			Number: i.Task.Number, Title: i.Task.Title, Project: i.ProjectName, Reason: string(i.Reason), WaitingSince: i.WaitingSince,
+			Audience: i.Audience, EscalationReason: i.Task.EscalationReason,
+		}
 		if i.HumanKind != nil {
 			item.HumanKind = string(*i.HumanKind)
 		} else if i.Task.AttentionReason != nil {
@@ -591,6 +606,16 @@ func (s *Server) taskMove(ctx context.Context, in taskMoveIn) (any, error) {
 		return nil, errors.New("step is required")
 	}
 	return s.change(ctx, in.Ref, func(ctx context.Context, id uuid.UUID) (gen.Task, error) { return s.c.MoveTask(ctx, id, step) })
+}
+
+func (s *Server) taskEscalate(ctx context.Context, in taskEscalateIn) (any, error) {
+	reason := strings.TrimSpace(in.Reason)
+	if reason == "" {
+		return nil, errors.New("reason is required")
+	}
+	return s.change(ctx, in.Ref, func(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+		return s.c.EscalateTask(ctx, id, reason)
+	})
 }
 
 func (s *Server) taskRetry(ctx context.Context, in refIn) (any, error) {

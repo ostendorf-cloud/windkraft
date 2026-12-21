@@ -49,6 +49,24 @@ func (e *env) notifications() []storedNotification {
 	return out
 }
 
+func TestNotificationPreference(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	const path = "/me/notifications"
+	get := func() bool {
+		return decode[gen.NotificationPreferences](t, e.do(http.MethodGet, path, nil), http.StatusOK).IncludeOperator
+	}
+	if get() {
+		t.Fatal("operator notifications enabled by default")
+	}
+	for _, include := range []bool{true, false} {
+		rec := e.do(http.MethodPut, path, gen.NotificationPreferences{IncludeOperator: include})
+		if rec.Code != http.StatusNoContent || get() != include {
+			t.Fatalf("include_operator = %t: %d %s", include, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestNotificationsFollowTheTransitions(t *testing.T) {
 	t.Parallel()
 	type want struct{ kind, reason string }
@@ -386,10 +404,12 @@ func TestWebhookNeedsASession(t *testing.T) {
 		method, path string
 		body         any
 	}{
-		"get":    {http.MethodGet, "/me/webhook", nil},
-		"put":    {http.MethodPut, "/me/webhook", map[string]any{"url": "https://evil.example.com/x", "enabled": true}},
-		"rotate": {http.MethodPost, "/me/webhook/secret", nil},
-		"delete": {http.MethodDelete, "/me/webhook", nil},
+		"preferences": {http.MethodGet, "/me/notifications", nil},
+		"opt in":      {http.MethodPut, "/me/notifications", map[string]any{"include_operator": true}},
+		"get":         {http.MethodGet, "/me/webhook", nil},
+		"put":         {http.MethodPut, "/me/webhook", map[string]any{"url": "https://evil.example.com/x", "enabled": true}},
+		"rotate":      {http.MethodPost, "/me/webhook/secret", nil},
+		"delete":      {http.MethodDelete, "/me/webhook", nil},
 	} {
 		expectProblem(t, withToken(tt.method, tt.path, tt.body), http.StatusForbidden, gen.SessionRequired)
 		_ = name

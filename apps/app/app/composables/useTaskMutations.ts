@@ -98,6 +98,17 @@ export function useTaskMutations() {
     onSettled: refresh,
   })
 
+  const escalate = useMutation({
+    mutation: async (input: { id: string; reason: string }) =>
+      body(
+        await $api.POST('/tasks/{task_id}/escalate', {
+          params: { path: { task_id: input.id } },
+          body: { reason: input.reason },
+        }),
+      ),
+    onSettled: refresh,
+  })
+
   const move = useMutation({
     mutation: async (input: { id: string; step_key: string }) =>
       body(
@@ -154,6 +165,7 @@ export function useTaskMutations() {
     cancel: plain('cancel'),
     acknowledge,
     acknowledgeAll,
+    escalate,
     move,
     rebind,
     respond,

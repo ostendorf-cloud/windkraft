@@ -270,6 +270,20 @@ func (h *Handlers) ActivateTask(ctx context.Context, req gen.ActivateTaskRequest
 	return gen.ActivateTask200JSONResponse(t), nil
 }
 
+// EscalateTask leaves the current wait open for the owner.
+func (h *Handlers) EscalateTask(ctx context.Context, req gen.EscalateTaskRequestObject) (gen.EscalateTaskResponseObject, error) {
+	if req.Body == nil {
+		return nil, problem.Invalid(problem.Field("reason", gen.Required))
+	}
+	t, err := h.act(ctx, req.TaskId, func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
+		return engine.Command{Kind: engine.CmdEscalate, Reason: req.Body.Reason}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gen.EscalateTask200JSONResponse(t), nil
+}
+
 // RetryTask runs the current step again.
 func (h *Handlers) RetryTask(ctx context.Context, req gen.RetryTaskRequestObject) (gen.RetryTaskResponseObject, error) {
 	t, err := h.act(ctx, req.TaskId, func(tx *engine.Tx, row sqlcgen.Task, _ engine.Task, _ []gen.Step) (engine.Command, error) {

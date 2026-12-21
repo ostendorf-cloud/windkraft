@@ -31,7 +31,7 @@ var (
 var wantTools = []string{
 	"status", "projects_list",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
-	"tasks_list", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
+	"tasks_list", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
 }
 
 type call struct{ method, path, query, body string }
@@ -265,6 +265,33 @@ func TestTaskRespondPath(t *testing.T) {
 	}
 	if res := callTool(t, cs, "task_respond", map[string]any{"ref": taskID.String()}); !res.IsError {
 		t.Error("an approval needs an outcome")
+	}
+}
+
+func TestInvalidAttentionAudience(t *testing.T) {
+	t.Parallel()
+	s := New(nil, "test")
+	for _, invalid := range []tasksListIn{
+		{Attention: "other"}, {Attention: 12}, {Attention: "owner", States: []string{"active"}},
+	} {
+		if _, err := s.tasksList(t.Context(), invalid); err == nil {
+			t.Errorf("accepted %+v", invalid)
+		}
+	}
+}
+
+func TestAttentionAudience(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	for _, audience := range []string{"owner", "operator", "all"} {
+		res := callTool(t, cs, "tasks_list", map[string]any{"attention": audience})
+		if res.IsError || !strings.Contains(f.last().query, "audience="+audience) {
+			t.Fatalf("list %s: %s", audience, text(res))
+		}
+	}
+	res := callTool(t, cs, "task_escalate", map[string]any{"ref": taskID.String(), "reason": "Release now?"})
+	if c := f.last(); res.IsError || !strings.HasSuffix(c.path, "/escalate") || !strings.Contains(c.body, "Release now?") {
+		t.Fatalf("escalate: %+v", c)
 	}
 }
 

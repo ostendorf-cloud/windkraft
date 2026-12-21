@@ -141,6 +141,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read my notification preferences
+         * @description Returns the preference for web push and webhook deliveries.
+         */
+        get: operations["getMyNotifications"];
+        /**
+         * Choose whether to receive operator notifications too
+         * @description The default includes owner items and completed tasks.
+         */
+        put: operations["putMyNotifications"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/webhook": {
         parameters: {
             query?: never;
@@ -890,6 +914,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task_id}/escalate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send an operator inbox item to the owner
+         * @description Keeps the current step, reason and open request. Only operator items allow this action.
+         */
+        post: operations["escalateTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/retry": {
         parameters: {
             query?: never;
@@ -1275,7 +1321,7 @@ export interface paths {
          * @description Returns the tasks that wait on a human step, the tasks in
          *     `needs_attention`.
          *     Highest priority first, then longest waiting. `total` is the number of
-         *     all items, for the badge. Finished tasks are not in this list: they stand
+         *     matching items. An omitted audience includes both. Finished tasks stand
          *     under `/inbox/done`.
          */
         get: operations["listInbox"];
@@ -1629,7 +1675,8 @@ export interface paths {
         /**
          * Subscribe this browser to web push
          * @description Stores the subscription of the browser. The server sends a `PushPayload`
-         *     for every new inbox item. The same endpoint twice is one subscription.
+         *     for owner items and completed tasks. Users can opt into operator items
+         *     under `/me/notifications`. The same endpoint twice is one subscription.
          */
         post: operations["createPushSubscription"];
         delete?: never;
@@ -2350,7 +2397,15 @@ export interface components {
          */
         StepStatus: "waiting" | "running" | "waiting_for_person" | "checking";
         /** @enum {string} */
-        TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel";
+        TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel" | "escalate";
+        TaskEscalate: {
+            reason: string;
+        };
+        NotificationPreferences: {
+            include_operator: boolean;
+        };
+        /** @enum {string} */
+        AttentionAudience: "owner" | "operator";
         /**
          * @description Why a task is in `needs_attention`. `limit_reached`: the task used its cost, run or run time limit, see
          *     `limits_effective`. Raise the limit of the task or the default in the settings, then retry.
@@ -2476,6 +2531,8 @@ export interface components {
             current_run_id?: string | null;
             /** @description Set when the task came from a suggestion of an agent. */
             suggestion_target?: (string & components["schemas"]["SuggestionTarget"]) | null;
+            attention_audience?: components["schemas"]["AttentionAudience"];
+            escalation_reason?: string;
             attention_reason?: (string & components["schemas"]["AttentionReason"]) | null;
             /**
              * Format: uuid
@@ -2829,6 +2886,7 @@ export interface components {
          */
         NotificationReason: "human_step" | "needs_attention" | "done";
         InboxItem: {
+            audience: components["schemas"]["AttentionAudience"];
             task: components["schemas"]["TaskSummary"];
             project_name: string;
             reason: components["schemas"]["InboxReason"];
@@ -4043,6 +4101,51 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getMyNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preferences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putMyNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The preference for both channels. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferences"];
+            };
+        };
+        responses: {
+            /** @description Preferences saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getMyWebhook: {
         parameters: {
             query?: never;
@@ -5188,6 +5291,34 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    escalateTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        /** @description What the owner needs to decide or do. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskEscalate"];
+            };
+        };
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     retryTask: {
         parameters: {
             query?: never;
@@ -5625,6 +5756,7 @@ export interface operations {
     listInbox: {
         parameters: {
             query?: {
+                audience?: "owner" | "operator" | "all";
                 /** @description Page size. */
                 limit?: components["parameters"]["Limit"];
                 /** @description The `next_cursor` of the page before. */

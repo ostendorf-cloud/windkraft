@@ -152,6 +152,7 @@ const runner = {
 } satisfies Schemas['Runner']
 
 interface State {
+  notifyOperator: boolean
   tasks: Schemas['Task'][]
   comments: Record<string, Schemas['Comment'][]>
   /** The ids of the finished tasks that a person marked as seen. */
@@ -198,7 +199,7 @@ function fresh(): State {
       step_key: 'plan',
       attention_reason: 'run_failed',
       attention_detail: 'The agent exited with code 2.',
-      actions: ['retry', 'move', 'rebind', 'defer', 'cancel'],
+      actions: ['retry', 'move', 'rebind', 'defer', 'cancel', 'escalate'],
     }),
     task(3, 'Plan the export', {
       step_key: 'plan_approval',
@@ -244,7 +245,7 @@ function fresh(): State {
       attention_reason: 'agent_blocked',
       attention_detail:
         'The **tests** need a database that this machine does not have: postgres://user:password@database.internal.example.com:5432/windkraft_test?sslmode=disable&application_name=windkraft-agent',
-      actions: ['retry', 'move', 'rebind', 'defer', 'cancel'],
+      actions: ['retry', 'move', 'rebind', 'defer', 'cancel', 'escalate'],
     }),
     task(6, 'Ship the release', { state: 'done', actions: [] }),
     task(8, 'Update the changelog', { state: 'done', actions: [] }),
@@ -285,7 +286,7 @@ function fresh(): State {
     const own = tasks.find((t) => t.number === n)
     if (own) own.initiative_id = buildingInitiative
   }
-  return { tasks, comments, seen: new Set<string>(), nextNumber: 7, nextId: 5000 }
+  return { tasks, comments, seen: new Set<string>(), nextNumber: 7, nextId: 5000, notifyOperator: false }
 }
 
 let state = fresh()
@@ -314,14 +315,16 @@ const summary = (t: Schemas['Task']): Schemas['TaskSummary'] => {
 const page = <T>(items: T[], extra: Record<string, unknown> = {}) => ({ items, next_cursor: null, ...extra })
 const waiting = () => state.tasks.filter((t) => t.pending_request || t.state === 'needs_attention')
 
-function inbox(): Schemas['InboxList'] {
-  const items = waiting().map((t) => ({
+function inbox(audience: string | null): Schemas['InboxList'] {
+  const all = waiting().map((t) => ({
+    audience: t.attention_audience ?? (t.pending_request ? 'owner' : 'operator'),
     task: summary(t),
     project_name: project.name,
     reason: t.pending_request ? 'human_step' : 'needs_attention',
     human_kind: t.pending_request?.kind ?? null,
     waiting_since: '2026-12-17T08:00:00Z',
   })) satisfies Schemas['InboxItem'][]
+  const items = all.filter((item) => !audience || audience === 'all' || item.audience === audience)
   return { items, next_cursor: null, total: items.length }
 }
 
@@ -398,6 +401,11 @@ function act(t: Schemas['Task'], action: string, input: Record<string, unknown>)
   if (!t.actions.includes(action as Schemas['TaskAction'])) return problem(409, 'invalid_state')
   t.updated_at = new Date().toISOString()
   switch (action) {
+    case 'escalate':
+      t.attention_audience = 'owner'
+      t.escalation_reason = String(input.reason)
+      t.actions = t.actions.filter((a) => a !== 'escalate')
+      break
     case 'cancel':
       t.state = 'canceled'
       t.actions = []
@@ -450,7 +458,14 @@ function route(
       status: 200,
       body: otherUser ? { ...user, id: id(2), github_login: 'hubot', name: 'Hubot' } : user,
     }
-  if (path === '/v1/inbox') return { status: 200, body: inbox() }
+  if (path === '/v1/me/notifications') {
+    if (method === 'PUT') {
+      state.notifyOperator = input.include_operator === true
+      return { status: 204 }
+    }
+    return { status: 200, body: { include_operator: state.notifyOperator } }
+  }
+  if (path === '/v1/inbox') return { status: 200, body: inbox(url.searchParams.get('audience')) }
   if (path === '/v1/inbox/done' && method === 'GET') return { status: 200, body: inboxDone() }
   if (path === '/v1/inbox/done/acknowledge' && method === 'POST') {
     for (const t of state.tasks) if (t.state === 'done') state.seen.add(t.id)

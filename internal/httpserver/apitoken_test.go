@@ -200,6 +200,7 @@ func TestAPITokens(t *testing.T) {
 			"create comment": {http.MethodPost, "/v1/tasks/" + id + "/comments", map[string]any{"body": "hi"}},
 			"list comments":  {http.MethodGet, "/v1/tasks/" + id + "/comments", nil},
 			"move":           {http.MethodPost, "/v1/tasks/" + id + "/move", map[string]any{"step_key": "implement"}},
+			"escalate":       {http.MethodPost, "/v1/tasks/" + id + "/escalate", map[string]any{"reason": "Sign in."}},
 			"retry":          {http.MethodPost, "/v1/tasks/" + id + "/retry", nil},
 			"cancel":         {http.MethodPost, "/v1/tasks/" + id + "/cancel", nil},
 			"get":            {http.MethodGet, "/v1/tasks/" + id, nil},

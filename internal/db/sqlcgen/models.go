@@ -258,6 +258,7 @@ type Notification struct {
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	ExpandedAt *time.Time
+	Audience   string
 }
 
 type NotificationDelivery struct {
@@ -494,6 +495,8 @@ type Task struct {
 	LimitRuns          *int32
 	LimitRunSeconds    *int32
 	SkillsRef          *string
+	AttentionAudience  string
+	EscalationReason   *string
 }
 
 type TaskStepCounter struct {
@@ -524,13 +527,14 @@ type UsageEvent struct {
 }
 
 type User struct {
-	ID          uuid.UUID
-	GithubID    int64
-	GithubLogin string
-	Name        *string
-	AvatarUrl   string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID             uuid.UUID
+	GithubID       int64
+	GithubLogin    string
+	Name           *string
+	AvatarUrl      string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	NotifyOperator bool
 }
 
 type UserWebhook struct {

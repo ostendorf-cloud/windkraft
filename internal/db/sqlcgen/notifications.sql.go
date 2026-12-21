@@ -15,10 +15,13 @@ import (
 const claimDeliveries = `-- name: ClaimDeliveries :many
 WITH due AS (
     SELECT d.id FROM notification_deliveries d
+    JOIN notifications n ON n.id = d.notification_id
+    JOIN users u ON u.id = d.user_id
     WHERE d.status = 'pending' AND d.next_attempt_at <= $1
+      AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
     ORDER BY d.next_attempt_at
     LIMIT $2
-    FOR UPDATE SKIP LOCKED
+    FOR UPDATE OF d SKIP LOCKED
 ), claimed AS (
     UPDATE notification_deliveries d
     SET attempts = d.attempts + 1, next_attempt_at = $1::timestamptz + interval '2 minutes', last_attempt_at = $1, updated_at = now()
@@ -119,7 +122,9 @@ INSERT INTO notification_deliveries (notification_id, user_id, channel, push_sub
 SELECT n.id, s.user_id, 'push', s.id, $1, $1
 FROM notifications n
 CROSS JOIN push_subscriptions s
+JOIN users u ON u.id = s.user_id
 WHERE n.id = ANY($2::uuid[])
+  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
 ON CONFLICT DO NOTHING
 `
 
@@ -138,7 +143,9 @@ INSERT INTO notification_deliveries (notification_id, user_id, channel, next_att
 SELECT n.id, w.user_id, 'webhook', $1, $1
 FROM notifications n
 CROSS JOIN user_webhooks w
+JOIN users u ON u.id = w.user_id
 WHERE n.id = ANY($2::uuid[]) AND w.enabled
+  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
 ON CONFLICT DO NOTHING
 `
 
@@ -150,6 +157,17 @@ type ExpandWebhookDeliveriesParams struct {
 func (q *Queries) ExpandWebhookDeliveries(ctx context.Context, arg ExpandWebhookDeliveriesParams) error {
 	_, err := q.db.Exec(ctx, expandWebhookDeliveries, arg.At, arg.Ids)
 	return err
+}
+
+const getNotifyOperator = `-- name: GetNotifyOperator :one
+SELECT notify_operator FROM users WHERE id = $1
+`
+
+func (q *Queries) GetNotifyOperator(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getNotifyOperator, id)
+	var notify_operator bool
+	err := row.Scan(&notify_operator)
+	return notify_operator, err
 }
 
 const getUserWebhook = `-- name: GetUserWebhook :one
@@ -181,8 +199,8 @@ func (q *Queries) GetUserWebhook(ctx context.Context, userID uuid.UUID) (GetUser
 
 const insertNotification = `-- name: InsertNotification :one
 
-INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id
 `
 
@@ -194,6 +212,7 @@ type InsertNotificationParams struct {
 	TaskNumber int64
 	Title      string
 	CreatedAt  time.Time
+	Audience   string
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -206,6 +225,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.TaskNumber,
 		arg.Title,
 		arg.CreatedAt,
+		arg.Audience,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -367,6 +387,20 @@ func (q *Queries) RotateUserWebhookSecret(ctx context.Context, arg RotateUserWeb
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setNotifyOperator = `-- name: SetNotifyOperator :exec
+UPDATE users SET notify_operator = $1 WHERE id = $2
+`
+
+type SetNotifyOperatorParams struct {
+	NotifyOperator bool
+	ID             uuid.UUID
+}
+
+func (q *Queries) SetNotifyOperator(ctx context.Context, arg SetNotifyOperatorParams) error {
+	_, err := q.db.Exec(ctx, setNotifyOperator, arg.NotifyOperator, arg.ID)
+	return err
 }
 
 const updateUserWebhook = `-- name: UpdateUserWebhook :execrows

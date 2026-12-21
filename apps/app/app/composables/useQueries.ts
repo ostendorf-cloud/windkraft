@@ -111,14 +111,14 @@ export function useInitiativeTasksQuery(id: MaybeRefOrGetter<string | null>) {
   )
 }
 
-export function useInboxQuery() {
+export function useInboxQuery(audience: Schemas['AttentionAudience'] = 'owner') {
   const { $api } = useNuxtApp()
   const list = useCursorList<Schemas['InboxItem'], Schemas['InboxList']>(
-    () => ['inbox'],
+    () => ['inbox', audience],
     async (cursor, signal) =>
       body(
         await $api.GET('/inbox', {
-          params: { query: { limit: 50, ...(cursor ? { cursor } : {}) } },
+          params: { query: { audience, limit: 50, ...(cursor ? { cursor } : {}) } },
           signal,
         }),
       ),
@@ -476,7 +476,7 @@ export function useInboxCountQuery() {
   return useQuery({
     key: () => ['inbox', 'count'],
     query: async ({ signal }) =>
-      body(await $api.GET('/inbox', { params: { query: { limit: 1 } }, signal })).total,
+      body(await $api.GET('/inbox', { params: { query: { audience: 'owner', limit: 1 } }, signal })).total,
   })
 }
 
