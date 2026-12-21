@@ -74,10 +74,22 @@ func (h host) output(res hosts.Result) string {
 	return s
 }
 
-// writeFile writes a file that only root can replace, with the content on the
-// standard input of install. Every secret goes through here.
+// inHome reports whether a path is inside the home of the runner user. The agents run as that
+// user and may change anything in there between two setups, a link included. The setup therefore
+// changes these paths as that user and never as root: a link it meets cannot lead it to a file
+// that the user does not own.
+func inHome(path string) bool { return strings.HasPrefix(path, homeDir+"/") }
+
+// writeFile writes a file, with the content on the standard input of install. Every secret goes
+// through here. A file inside the home is written as the runner user: install replaces a link at
+// the destination and does not follow it. Anywhere else the file is written as root.
 func (h host) writeFile(ctx context.Context, path, mode, owner, group string, content []byte) error {
-	cmd := fmt.Sprintf("install -m %s -o %s -g %s /dev/stdin %s", mode, owner, group, hosts.Quote(path))
+	var cmd string
+	if inHome(path) {
+		cmd = asUser(fmt.Sprintf("install -m %s /dev/stdin %s", mode, hosts.Quote(path)))
+	} else {
+		cmd = fmt.Sprintf("install -m %s -o %s -g %s /dev/stdin %s", mode, owner, group, hosts.Quote(path))
+	}
 	res, err := h.sudo(ctx, cmd, content)
 	if err != nil {
 		return err
@@ -88,9 +100,22 @@ func (h host) writeFile(ctx context.Context, path, mode, owner, group string, co
 	return nil
 }
 
-// ensureDir makes a directory with a mode and an owner.
+// ensureDir makes a directory with a mode and an owner. Inside the home it runs as the runner
+// user and replaces a link in its place.
 func (h host) ensureDir(ctx context.Context, path, mode, owner, group string) error {
+	if inHome(path) {
+		q := hosts.Quote(path)
+		_, err := h.run(ctx, "make "+path, asUser(fmt.Sprintf("if [ -L %[1]s ]; then rm -f %[1]s; fi; install -d -m %[2]s %[1]s", q, mode)))
+		return err
+	}
 	_, err := h.run(ctx, "make "+path, fmt.Sprintf("install -d -m %s -o %s -g %s %s", mode, owner, group, hosts.Quote(path)))
+	return err
+}
+
+// fixMode sets the mode of a file inside the home as the runner user. A link is replaced by the
+// caller, never changed.
+func (h host) fixMode(ctx context.Context, path, mode string) error {
+	_, err := h.run(ctx, "fix "+path, asUser(fmt.Sprintf("chmod %s %s", mode, hosts.Quote(path))))
 	return err
 }
 
@@ -107,15 +132,19 @@ func (h host) fileStates(ctx context.Context, paths ...string) (map[string]strin
 	for i, p := range paths {
 		quoted[i] = hosts.Quote(p)
 	}
-	res, err := h.sudo(ctx, "stat -c '%n|%a|%U|%G' "+strings.Join(quoted, " ")+" 2>/dev/null; true", nil)
+	res, err := h.sudo(ctx, "stat -c '%n|%a|%U|%G|%F' "+strings.Join(quoted, " ")+" 2>/dev/null; true", nil)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
 	for line := range strings.SplitSeq(res.Stdout, "\n") {
 		parts := strings.Split(strings.TrimSpace(line), "|")
-		if len(parts) == 4 {
+		if len(parts) == 5 {
 			out[parts[0]] = parts[1] + " " + parts[2] + ":" + parts[3]
+			// A link is never as wanted: the setup replaces it.
+			if parts[4] == "symbolic link" {
+				out[parts[0]] = "link " + out[parts[0]]
+			}
 		}
 	}
 	return out, nil

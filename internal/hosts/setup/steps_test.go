@@ -310,12 +310,12 @@ func TestLoginsNeverInACommandLine(t *testing.T) {
 	for path, secret := range want {
 		found := false
 		for _, run := range runs {
-			if strings.Contains(run.Command, "install -m 0600 -o windkraft -g windkraft /dev/stdin") && strings.Contains(run.Command, path) && strings.Contains(string(run.Stdin), secret) {
+			if (strings.Contains(run.Command, "install -m 0600 -o windkraft -g windkraft /dev/stdin") || strings.Contains(run.Command, "runuser -u windkraft")) && strings.Contains(run.Command, path) && strings.Contains(string(run.Stdin), secret) {
 				found = true
 			}
 		}
 		if !found {
-			t.Errorf("%s did not arrive on stdin of install -m 0600 -o windkraft", path)
+			t.Errorf("%s did not arrive on stdin of install", path)
 		}
 	}
 }
@@ -449,5 +449,32 @@ func TestRunnerDeletedInTheAppIsRegisteredAgain(t *testing.T) {
 	steps, ok := r.run(baseBody())
 	if !ok || r.reg.calls != 2 {
 		t.Fatalf("ok = %v, registrations = %d, step = %+v", ok, r.reg.calls, step(steps, "register"))
+	}
+}
+
+func TestLinksInTheHomeAreNeverFollowedAsRoot(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.GhToken = ptr("ghp_link_test_123456")
+	if steps, ok := r.run(body); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	// An agent run left links where the setup writes: files and folders of the home.
+	links := []string{
+		"/var/lib/windkraft/.claude/settings.json",
+		"/var/lib/windkraft/.claude.json",
+		"/var/lib/windkraft/work",
+	}
+	for _, l := range links {
+		r.fake.Symlinks[l] = "/etc/passwd"
+	}
+	if steps, ok := r.run(body); !ok {
+		t.Fatalf("repeat failed: %+v", failedStep(steps))
+	}
+	if len(r.fake.ThroughLinks) > 0 {
+		t.Errorf("root changed through links: %v", r.fake.ThroughLinks)
+	}
+	if len(r.fake.Symlinks) > 0 {
+		t.Errorf("links left in place: %v", r.fake.Symlinks)
 	}
 }

@@ -269,7 +269,7 @@ func (st *state) pending(ctx context.Context) ([]loginAction, error) {
 		got, exists := states[f.path]
 		wantState := strings.TrimPrefix(f.mode, "0") + " " + f.owner + ":" + f.owner
 		switch {
-		case !exists:
+		case !exists, strings.HasPrefix(got, "link "):
 			out = append(out, loginAction{f, actWrite})
 		case f.given && ((f.force && !st.forced) || sums[f.path] != sum(f.content)):
 			out = append(out, loginAction{f, actWrite})
@@ -320,7 +320,7 @@ func (st *state) loginsApply(ctx context.Context) error {
 		f := a.file
 		switch a.kind {
 		case actFixMode:
-			if _, err := st.h.run(ctx, "fix "+f.path, fmt.Sprintf("chmod %s %s && chown %s:%s %s", f.mode, hosts.Quote(f.path), f.owner, f.owner, hosts.Quote(f.path))); err != nil {
+			if err := st.h.fixMode(ctx, f.path, f.mode); err != nil {
 				return err
 			}
 		case actAddLine:

@@ -43,6 +43,10 @@ type Host struct {
 	Installed string
 	// Marketplaces maps the name of a marketplace to the ref it is at.
 	Marketplaces map[string]string
+	// Symlinks maps a path to what it points to, as an agent may leave it in the home.
+	Symlinks map[string]string
+	// ThroughLinks lists the changes that root made on a path that is or lies behind a link.
+	ThroughLinks []string
 	lastRef      string
 	// applied lists the commands that change the host, in order.
 	applied []string
@@ -57,7 +61,7 @@ type File struct {
 // New returns a host without a user and without packages.
 func New() *Host {
 	return &Host{
-		Files: map[string]File{}, Marketplaces: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
+		Files: map[string]File{}, Marketplaces: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
 		Groups: "windkraft", Arch: "x86_64",
 		OSRelease: "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\nVERSION_ID=\"13\"\n",
 	}
@@ -81,7 +85,7 @@ func unwrap(cmd string) string {
 var (
 	reInstallFile = regexp.MustCompile(`^install -m (\d+) -o (\S+) -g (\S+) /dev/stdin '(.*)'$`)
 	reInstallDir  = regexp.MustCompile(`^install -d -m (\d+) -o (\S+) -g (\S+) (.*)$`)
-	reStat        = regexp.MustCompile(`^stat -c '%n\|%a\|%U\|%G' (.*) 2>/dev/null; true$`)
+	reStat        = regexp.MustCompile(`^stat -c '%n\|%a\|%U\|%G\|%F' (.*) 2>/dev/null; true$`)
 	reSums        = regexp.MustCompile(`^sha256sum (.*) 2>/dev/null; true$`)
 	reTest        = regexp.MustCompile(`^test -x '?([^' ]+)'? && \[ "\$\(readlink '?([^' )]+)'?\)" = '?([^' ]+)'? \]$`)
 	reLn          = regexp.MustCompile(`ln -sfn '?([^' \n]+)'? '?([^' \n]+)'?\n`)
@@ -90,6 +94,9 @@ var (
 	reMarketAdd   = regexp.MustCompile(`claude plugin marketplace add '[^#']*#([^']*)'`)
 	reAddLine     = regexp.MustCompile(`echo >> '([^']+)'; echo '([^']+)' >> `)
 	reChmod       = regexp.MustCompile(`^chmod (\d+) '([^']+)' && chown (\S+):\S+ `)
+	reUserFile    = regexp.MustCompile(`^install -m (\d+) /dev/stdin '(.*)'$`)
+	reUserDir     = regexp.MustCompile(`^if \[ -L '([^']+)' \]; then rm -f '[^']+'; fi; install -d -m (\d+) '[^']+'$`)
+	reUserChmod   = regexp.MustCompile(`^chmod (\d+) '([^']+)'$`)
 	rePlugin      = regexp.MustCompile(`claude plugin install '([^']+)' --scope user`)
 )
 
@@ -107,6 +114,30 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 	defer f.mu.Unlock()
 	cmd := unwrap(command)
 	ok := hoststest.Answer{}
+	asRoot := !strings.HasPrefix(command, "runuser ")
+	// behindLink reports whether a path is a link or lies below one.
+	behindLink := func(p string) bool {
+		for l := range f.Symlinks {
+			if p == l || strings.HasPrefix(p, l+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	if asRoot {
+		for _, m := range [][]string{reInstallFile.FindStringSubmatch(cmd), reChmod.FindStringSubmatch(cmd)} {
+			if len(m) > 0 && behindLink(m[len(m)-1]) {
+				f.ThroughLinks = append(f.ThroughLinks, m[len(m)-1])
+			}
+		}
+		if m := reInstallDir.FindStringSubmatch(cmd); m != nil {
+			for _, p := range fields(m[4]) {
+				if behindLink(p) {
+					f.ThroughLinks = append(f.ThroughLinks, p)
+				}
+			}
+		}
+	}
 	mutate := func() { f.applied = append(f.applied, cmd) }
 	switch {
 	case cmd == "uname -m":
@@ -130,19 +161,46 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return hoststest.Answer{Out: f.Groups + "\n"}
 	case strings.HasPrefix(cmd, "grep -rlsE"):
 		return hoststest.Answer{Out: f.Sudoers}
+	case reUserFile.MatchString(cmd):
+		m := reUserFile.FindStringSubmatch(cmd)
+		mutate()
+		delete(f.Symlinks, m[2]) // install replaces a link and does not follow it
+		f.Files[m[2]] = File{sum: hash(stdin), owner: "windkraft", mode: m[1], group: "windkraft", content: stdin}
+		if strings.HasSuffix(m[2], "installed_plugins.json") {
+			f.Installed = string(stdin)
+		}
+		return ok
+	case reUserDir.MatchString(cmd):
+		m := reUserDir.FindStringSubmatch(cmd)
+		mutate()
+		delete(f.Symlinks, m[1])
+		f.dirs[m[1]] = strings.TrimPrefix(m[2], "0") + " windkraft:windkraft"
+		return ok
+	case reUserChmod.MatchString(cmd):
+		m := reUserChmod.FindStringSubmatch(cmd)
+		mutate()
+		fl := f.Files[m[2]]
+		fl.mode = m[1]
+		f.Files[m[2]] = fl
+		return ok
 	case reStat.MatchString(cmd):
 		var b strings.Builder
 		for _, p := range fields(reStat.FindStringSubmatch(cmd)[1]) {
-			if d, in := f.dirs[p]; in {
-				fmt.Fprintf(&b, "%s|%s\n", p, strings.ReplaceAll(strings.Replace(d, " ", "|", 1), ":", "|"))
+			if _, in := f.Symlinks[p]; in {
+				fmt.Fprintf(&b, "%s|777|windkraft|windkraft|symbolic link\n", p)
+			} else if d, in := f.dirs[p]; in {
+				fmt.Fprintf(&b, "%s|%s|directory\n", p, strings.ReplaceAll(strings.Replace(d, " ", "|", 1), ":", "|"))
 			} else if fl, in := f.Files[p]; in {
-				fmt.Fprintf(&b, "%s|%s|%s|%s\n", p, strings.TrimPrefix(fl.mode, "0"), fl.owner, fl.groupOf())
+				fmt.Fprintf(&b, "%s|%s|%s|%s|regular file\n", p, strings.TrimPrefix(fl.mode, "0"), fl.owner, fl.groupOf())
 			}
 		}
 		return hoststest.Answer{Out: b.String()}
 	case reSums.MatchString(cmd):
 		var b strings.Builder
 		for _, p := range fields(reSums.FindStringSubmatch(cmd)[1]) {
+			if _, link := f.Symlinks[p]; link {
+				continue
+			}
 			if fl, in := f.Files[p]; in {
 				fmt.Fprintf(&b, "%s  %s\n", fl.sum, p)
 			}
