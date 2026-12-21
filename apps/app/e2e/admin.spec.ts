@@ -329,6 +329,22 @@ test.describe('runners', () => {
     expect(await appState(page)).not.toContain('WXYZ-12345')
   })
 
+  test('closing the Codex dialog with Escape ends the sign-in', async ({ page }) => {
+    await page.goto('/en-US/runners')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Sign in to Codex on workstation' })
+    await expect(dialog.getByTestId('sign-in-code')).toBeVisible()
+    const canceled = page.waitForRequest(
+      (request) => request.method() === 'DELETE' && /\/sign-ins\/[^/]+$/.test(request.url()),
+    )
+    await page.keyboard.press('Escape')
+    await canceled
+    await expect(dialog).toHaveCount(0)
+    // The next sign-in starts: the first one does not block it.
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page.getByTestId('sign-in-code')).toBeVisible()
+  })
+
   test('Claude Code and Antigravity show the command of the host', async ({ page }) => {
     await page.goto('/en-US/runners')
     await page.getByRole('button', { name: 'How to sign in' }).first().click()

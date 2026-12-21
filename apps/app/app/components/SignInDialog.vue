@@ -65,13 +65,25 @@ watch(
       void begin()
     } else {
       // A sign-in that runs ends with the dialog, and the code goes with it.
-      if (active.value) void cancel()
-      signInId.value = null
+      if (active.value) {
+        const id = signInId.value
+        signInId.value = null
+        if (id) void mutations.cancelSignIn(props.runner.id, id).catch(() => undefined)
+      }
     }
   },
   { immediate: true },
 )
-onBeforeUnmount(() => clearInterval(ticker))
+// The page unmounts the dialog when it closes, so the watch above may never see `false`. A sign-in that
+// still runs ends here, and the code goes with it.
+onBeforeUnmount(() => {
+  clearInterval(ticker)
+  const id = signInId.value
+  if (id && active.value) {
+    signInId.value = null
+    void mutations.cancelSignIn(props.runner.id, id).catch(() => undefined)
+  }
+})
 
 // A sign-in that worked closes the dialog and asks the runner for its new state.
 watch(
