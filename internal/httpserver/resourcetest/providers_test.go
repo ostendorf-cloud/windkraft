@@ -422,7 +422,7 @@ func TestReplaceProviderAccountsChecksTheList(t *testing.T) {
 			t.Fatalf("stored = %+v", got)
 		}
 		for _, a := range got {
-			if a.Name == "codex-a" && (a.Billing != gen.Api || a.ReservePercent != 10 || a.BlockedBy == nil || *a.BlockedBy != gen.ProviderAccountBlockedByApiWithoutBudget) {
+			if a.Name == "codex-a" && (a.Billing != gen.ProviderBillingApi || a.ReservePercent != 10 || a.BlockedBy == nil || *a.BlockedBy != gen.ProviderAccountBlockedByApiWithoutBudget) {
 				t.Errorf("codex-a = %+v, want API billing, reserve 10, blocked without a budget", a)
 			}
 		}
@@ -542,4 +542,108 @@ func TestTheDefaultWorkflowListsAnIndependentProfileOnlyWhenItExists(t *testing.
 			t.Errorf("lists = %v, want review and security only", got)
 		}
 	})
+}
+
+// signIn stores the sign-in state a runner reported for one agent type.
+func (e *schedEnv) signIn(runner uuid.UUID, agentType, state, kind string) {
+	e.t.Helper()
+	var k *string
+	if kind != "" {
+		k = &kind
+	}
+	e.exec("UPDATE runner_capacities SET sign_in_state = $3, sign_in_kind = $4 WHERE runner_id = $1 AND agent_type = $2", runner, agentType, state, k)
+}
+
+func TestARunnerThatIsSignedOutGetsNoRun(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	r1 := e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
+
+	// A host that reports nothing is unknown and stays eligible.
+	task := e.started(project.Id)
+	e.signIn(r1, "claude", "signed_out", "")
+	e.tick()
+	if st, status := e.state(task.Id); st != "active" || status != "waiting" || len(e.hub.started()) != 0 {
+		t.Fatalf("signed out: task = %s/%s, starts = %v", st, status, e.hub.started())
+	}
+
+	// The host signs in again: the task starts at the next pass.
+	e.signIn(r1, "claude", "signed_in", "subscription")
+	e.tick()
+	if len(e.hub.started()) != 1 {
+		t.Errorf("after the sign-in: %v", e.hub.started())
+	}
+}
+
+func TestAnUnknownSignInStaysEligible(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	r1 := e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
+	e.signIn(r1, "claude", "unknown", "")
+	e.started(project.Id)
+	e.tick()
+	if len(e.hub.started()) != 1 {
+		t.Errorf("starts = %v", e.hub.started())
+	}
+}
+
+func TestAKeyOnASubscriptionAccountGetsNoRunAndTheTaskMovesOn(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	keyed := e.runnerWith("keyed", true, capacity{"claude", "claude-a", 1})
+	other := e.runnerWith("other", true, capacity{"claude", "claude-b", 1})
+	e.signIn(keyed, "claude", "signed_in", "api_key")
+	e.signIn(other, "claude", "signed_in", "subscription")
+
+	e.started(project.Id)
+	e.tick()
+	if n := len(e.hub.started()); n != 1 {
+		t.Fatalf("starts = %v, want one", e.hub.started())
+	}
+	var runner uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), "SELECT runner_id FROM sessions").Scan(&runner); err != nil || runner != other {
+		t.Fatalf("the run went to %v (%v), want the runner with the subscription %v", runner, err, other)
+	}
+}
+
+func TestEditingARunnerKeepsItsSignInState(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	r1 := e.runnerWith("r1", true, capacity{"claude", "claude-a", 1}, capacity{"codex", "codex-a", 1})
+	e.signIn(r1, "claude", "signed_in", "subscription")
+	e.signIn(r1, "codex", "signed_out", "")
+
+	// More slots for claude and no capacity for codex any more.
+	body := map[string]any{
+		"name": "r1", "account": "claude-a", "enabled": true, "read_access": true,
+		"capacity": []map[string]any{{"agent_type": "claude", "slots": 3, "account": "claude-a"}},
+	}
+	got := decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+r1.String(), body), http.StatusOK)
+	if len(got.Capacity) != 1 || got.Capacity[0].Slots != 3 {
+		t.Fatalf("capacity = %+v", got.Capacity)
+	}
+	if s := got.Capacity[0].SignIn; s.State != gen.RunnerSignInStateSignedIn || s.Kind == nil || *s.Kind != gen.RunnerSignInKindSubscription {
+		t.Errorf("sign-in after the edit = %+v", s)
+	}
+
+	// A capacity that comes back starts unknown, because the old state is gone.
+	body["capacity"] = []map[string]any{
+		{"agent_type": "claude", "slots": 3, "account": "claude-a"},
+		{"agent_type": "codex", "slots": 1, "account": "codex-a"},
+	}
+	got = decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+r1.String(), body), http.StatusOK)
+	for _, c := range got.Capacity {
+		if c.AgentType == gen.Codex && c.SignIn.State != gen.RunnerSignInStateUnknown {
+			t.Errorf("codex after it came back = %+v", c.SignIn)
+		}
+	}
 }

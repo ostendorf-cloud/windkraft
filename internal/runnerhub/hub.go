@@ -137,6 +137,9 @@ type Hub struct {
 	metrics map[uuid.UUID]RunnerMetrics
 	// refused counts the refused runs per runner, in this process.
 	refused map[uuid.UUID]refusedCount
+	// signIns holds the sign-ins started from the app and the sign-in state runners reported. The
+	// API runs as one pod, so memory is the right place: a link or a code never reaches the database.
+	signIns signInStore
 }
 
 var _ engine.Hub = (*Hub)(nil)
@@ -152,6 +155,7 @@ func New(o Options) (*Hub, error) {
 		retention: o.Retention, usageKeep: o.UsageRetention, usage: usagestore.New(o.Pool), failedAuth: o.FailedAuth, ipHeader: o.ClientIPHeader, shutdown: o.Shutdown,
 		handled: o.FrameHandled, frameTimeout: o.FrameTimeout, acked: map[uuid.UUID]struct{}{}, locks: map[uuid.UUID]*sync.Mutex{}, conns: map[uuid.UUID]*conn{}, cleanups: map[uuid.UUID]map[uuid.UUID]int64{}, metrics: map[uuid.UUID]RunnerMetrics{},
 	}
+	h.signIns.init()
 	if h.bus == nil {
 		h.bus = events.Discard{}
 	}

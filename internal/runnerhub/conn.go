@@ -60,6 +60,8 @@ type conn struct {
 	out  chan outFrame
 
 	agentTypes []string
+	// reportsSignIn is set once the runner sent a sign_in_status. Only such a runner gets sign_in frames.
+	reportsSignIn atomic.Bool
 
 	closeOnce sync.Once
 	closing   atomic.Bool
@@ -448,6 +450,7 @@ func (c *conn) unregister(ctx context.Context) {
 	if !current {
 		return
 	}
+	h.endRunnerSignIns(c.runnerID)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	if _, err := h.q.TouchRunner(ctx, sqlcgen.TouchRunnerParams{ID: c.runnerID, SeenAt: h.clock.Now()}); err != nil && !db.IsNoRows(err) {
@@ -514,6 +517,12 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return c.onFinished(ctx, f)
 	case *wire.CheckFinished:
 		return c.onCheckFinished(f)
+	case *wire.SignInStatus:
+		return c.onSignInStatus(f)
+	case *wire.SignInPrompt:
+		return c.onSignInPrompt(f)
+	case *wire.SignInFinished:
+		return c.onSignInFinished(f)
 	case *wire.CleanupFinished:
 		if f.TaskID == uuid.Nil {
 			return true

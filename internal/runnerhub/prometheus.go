@@ -4,6 +4,8 @@ package runnerhub
 
 import (
 	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // MetricsCollector exposes the latest sample of each connected runner as
@@ -18,6 +20,7 @@ type MetricsCollector struct {
 	dskTot *prometheus.Desc
 	uptime *prometheus.Desc
 	refuse *prometheus.Desc
+	signed *prometheus.Desc
 }
 
 // NewMetricsCollector returns a collector over the metrics of a hub.
@@ -36,12 +39,14 @@ func NewMetricsCollector(h *Hub) *MetricsCollector {
 		uptime: desc("uptime_seconds", "Seconds since the runner process started."),
 		refuse: prometheus.NewDesc("windkraft_runner_refused_runs_total",
 			"Runs a runner refused to start because its host or the repository failed the preflight. Per process.", []string{"runner"}, nil),
+		signed: prometheus.NewDesc("windkraft_runner_signed_in",
+			"Whether the host of the runner is signed in to an agent program: 1 or 0. No series while the state is unknown.", []string{"runner", "agent_type"}, nil),
 	}
 }
 
 // Describe implements prometheus.Collector.
 func (c *MetricsCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{c.cpu, c.memUse, c.memTot, c.dskUse, c.dskTot, c.uptime, c.refuse} {
+	for _, d := range []*prometheus.Desc{c.cpu, c.memUse, c.memTot, c.dskUse, c.dskTot, c.uptime, c.refuse, c.signed} {
 		ch <- d
 	}
 }
@@ -50,6 +55,14 @@ func (c *MetricsCollector) Describe(ch chan<- *prometheus.Desc) {
 func (c *MetricsCollector) Collect(ch chan<- prometheus.Metric) {
 	for name, n := range c.hub.refusedCounts() {
 		ch <- prometheus.MustNewConstMetric(c.refuse, prometheus.CounterValue, n, name)
+	}
+	for _, s := range c.hub.SignInStatuses() {
+		switch s.State {
+		case wire.SignedIn:
+			ch <- prometheus.MustNewConstMetric(c.signed, prometheus.GaugeValue, 1, s.Runner, s.AgentType)
+		case wire.SignedOut:
+			ch <- prometheus.MustNewConstMetric(c.signed, prometheus.GaugeValue, 0, s.Runner, s.AgentType)
+		}
 	}
 	for _, m := range c.hub.AllRunnerMetrics() {
 		id, name := m.RunnerID.String(), m.Name

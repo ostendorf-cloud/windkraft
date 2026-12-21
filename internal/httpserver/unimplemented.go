@@ -142,6 +142,22 @@ func (unimplemented) RotateRunnerToken(context.Context, gen.RotateRunnerTokenReq
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) CheckRunnerSignIn(context.Context, gen.CheckRunnerSignInRequestObject) (gen.CheckRunnerSignInResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) StartRunnerSignIn(context.Context, gen.StartRunnerSignInRequestObject) (gen.StartRunnerSignInResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetRunnerSignIn(context.Context, gen.GetRunnerSignInRequestObject) (gen.GetRunnerSignInResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) CancelRunnerSignIn(context.Context, gen.CancelRunnerSignInRequestObject) (gen.CancelRunnerSignInResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetRunRecording(context.Context, gen.GetRunRecordingRequestObject) (gen.GetRunRecordingResponseObject, error) {
 	return nil, ErrNotImplemented
 }

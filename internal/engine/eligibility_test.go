@@ -33,6 +33,19 @@ func TestEligible(t *testing.T) {
 		{"billing unknown", with(func(c *Candidate) { c.Account.Billing = BillingUnknown }), ReasonBillingUnknown},
 		{"api without a budget", with(func(c *Candidate) { c.Account.Billing = BillingAPI }), ReasonAPIWithoutBudget},
 		{"api with a budget", with(func(c *Candidate) { c.Account.Billing = BillingAPI; c.HasBudget = true }), ""},
+		{"signed out", with(func(c *Candidate) { c.SignInState = SignedOut }), ReasonNotSignedIn},
+		{"signed in with a subscription on a subscription account", with(func(c *Candidate) { c.SignInState, c.SignInKind = SignedIn, SignInSubscription }), ""},
+		{"an API key on a subscription account", with(func(c *Candidate) { c.SignInState, c.SignInKind = SignedIn, SignInAPIKey }), ReasonSignInKind},
+		{"a subscription on an API account", with(func(c *Candidate) {
+			c.Account.Billing, c.HasBudget, c.SignInState, c.SignInKind = BillingAPI, true, SignedIn, SignInSubscription
+		}), ReasonSignInKind},
+		{"an API key on an API account", with(func(c *Candidate) {
+			c.Account.Billing, c.HasBudget, c.SignInState, c.SignInKind = BillingAPI, true, SignedIn, SignInAPIKey
+		}), ""},
+		{"sign-in unknown stays eligible", with(func(c *Candidate) { c.SignInState = "unknown" }), ""},
+		{"no report stays eligible", with(func(c *Candidate) { c.SignInState, c.SignInKind = "", "" }), ""},
+		{"signed out before the pause", with(func(c *Candidate) { c.SignInState, c.Paused = SignedOut, true }), ReasonNotSignedIn},
+		{"billing before the sign-in", with(func(c *Candidate) { c.Account.Billing, c.SignInState = BillingUnknown, SignedOut }), ReasonBillingUnknown},
 		{"limit pause", with(func(c *Candidate) { c.Paused = true }), ReasonLimitPause},
 		{"budget spent", with(func(c *Candidate) { c.BudgetSpent = true }), ReasonBudgetSpent},
 		{"quota at the reserve", with(func(c *Candidate) { c.Account.QuotaLeft, c.Account.QuotaObservedAt = ptr(20), at(time.Hour) }), ReasonBelowReserve},
@@ -86,7 +99,7 @@ func TestEligible(t *testing.T) {
 
 func TestReasonMovesTask(t *testing.T) {
 	t.Parallel()
-	for _, r := range []Reason{ReasonLimitPause, ReasonBelowReserve, ReasonBudgetSpent, ReasonSameFamily} {
+	for _, r := range []Reason{ReasonLimitPause, ReasonBelowReserve, ReasonBudgetSpent, ReasonSameFamily, ReasonNotSignedIn, ReasonSignInKind} {
 		if !r.movesTask() {
 			t.Errorf("%s does not move a task", r)
 		}

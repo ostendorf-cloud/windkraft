@@ -1195,18 +1195,20 @@ func (q *Queries) ListRequestQuestions(ctx context.Context, requestID uuid.UUID)
 }
 
 const listRunnerSlots = `-- name: ListRunnerSlots :many
-SELECT r.id, c.account, r.enabled, c.agent_type, c.slots
+SELECT r.id, c.account, r.enabled, c.agent_type, c.slots, c.sign_in_state, c.sign_in_kind
 FROM runners r
 JOIN runner_capacities c ON c.runner_id = r.id
 ORDER BY r.id, c.agent_type
 `
 
 type ListRunnerSlotsRow struct {
-	ID        uuid.UUID
-	Account   string
-	Enabled   bool
-	AgentType string
-	Slots     int32
+	ID          uuid.UUID
+	Account     string
+	Enabled     bool
+	AgentType   string
+	Slots       int32
+	SignInState string
+	SignInKind  *string
 }
 
 func (q *Queries) ListRunnerSlots(ctx context.Context) ([]ListRunnerSlotsRow, error) {
@@ -1224,6 +1226,8 @@ func (q *Queries) ListRunnerSlots(ctx context.Context) ([]ListRunnerSlotsRow, er
 			&i.Enabled,
 			&i.AgentType,
 			&i.Slots,
+			&i.SignInState,
+			&i.SignInKind,
 		); err != nil {
 			return nil, err
 		}

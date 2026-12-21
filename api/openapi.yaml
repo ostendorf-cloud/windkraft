@@ -806,6 +806,92 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/RunnerMetricsSeries" }
         default: { $ref: "#/components/responses/Problem" }
+  /runners/{runner_id}/sign-in-check:
+    parameters:
+      - { $ref: "#/components/parameters/RunnerId" }
+    post:
+      tags: [runners]
+      operationId: checkRunnerSignIn
+      summary: Ask a runner for its sign-in state
+      description: |
+        Asks the runner to read the sign-in state of every agent program on its host again. The answer is
+        `202`: the new state arrives with a runner event and is part of `capacity[].sign_in` of the runner.
+        The answer is `409` when the runner is not connected and `422` when the runner does not report
+        sign-in state (an older runner).
+      responses:
+        "202":
+          description: The runner was asked.
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /runners/{runner_id}/sign-ins:
+    parameters:
+      - { $ref: "#/components/parameters/RunnerId" }
+    post:
+      tags: [runners]
+      operationId: startRunnerSignIn
+      summary: Sign in to an agent program on the host of a runner
+      description: |
+        The runner starts the unmodified sign-in command of the agent program on its host. For Codex that is
+        `codex login --device-auth`. The answer is the sign-in in the state `starting`. The link and the one-time
+        code appear in it, in the state `waiting`, once the program printed them: read the sign-in again or wait
+        for the runner event. The person enters the code at the vendor, nothing goes back through the server.
+        The server keeps the link and the code in memory for at most 15 minutes. They are never stored or logged.
+        Only Codex has a sign-in from the app. The answer is `409` when the runner is not connected or a sign-in
+        of this agent type runs, and `422` when the agent type has no sign-in from the app or the runner does not
+        have the agent program or does not report sign-in state.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignInStart" }
+      responses:
+        "201":
+          description: The sign-in.
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignIn" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /runners/{runner_id}/sign-ins/{sign_in_id}:
+    parameters:
+      - { $ref: "#/components/parameters/RunnerId" }
+      - { $ref: "#/components/parameters/SignInId" }
+    get:
+      tags: [runners]
+      operationId: getRunnerSignIn
+      summary: Get a sign-in
+      description: |
+        Returns a sign-in. Link and code are set only while the state is `waiting`. The server forgets a sign-in
+        15 minutes after it ended, so a later read is `404`. A run token cannot read it.
+      responses:
+        "200":
+          description: The sign-in.
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignIn" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [runners]
+      operationId: cancelRunnerSignIn
+      summary: Cancel a sign-in
+      description: Ends the sign-in command on the host. A sign-in that ended already is returned as it is.
+      responses:
+        "200":
+          description: The sign-in, canceled.
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SignIn" }
+        default: { $ref: "#/components/responses/Problem" }
   /runners/{runner_id}/rotate-token:
     parameters:
       - { $ref: "#/components/parameters/RunnerId" }
@@ -1973,6 +2059,14 @@ paths:
         end one. Before it acts, the runner refuses a pull request that is not
         in the `repository_url` of the check frame.
 
+        Sign-in state: the runner sends `RunnerSignInStatus` after the hello, every 10 minutes, after a sign-in, after
+        a run stopped at a login screen and when the server sends `RunnerSignInCheck`. An older runner sends none and
+        its state stays `unknown`: the server sends no sign-in frame to a runner that has not sent one. The server
+        sends `RunnerSignInStart` for the sign-in of an agent program that needs no code relayed, today only Codex.
+        The runner answers with `RunnerSignInPrompt` once the program printed its link and one-time code, and ends
+        with `RunnerSignInFinished`. `RunnerSignInCancel` ends it. A sign-in ends with the connection. The link and
+        the code are never stored or logged.
+
         Clean-up: the server sends `RunnerCleanup` when a task is done,
         canceled or rebound, also for a workspace of the hello that belongs to
         such a task. The runner answers `RunnerCleanupFinished`.
@@ -2040,6 +2134,11 @@ components:
       schema: { type: string, format: uuid }
     RunnerId:
       name: runner_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    SignInId:
+      name: sign_in_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -2548,6 +2647,69 @@ components:
           pattern: "^[a-z0-9][a-z0-9._-]*$"
           description: The provider account this agent type signs in with on the host. Defaults to the account of the runner.
           example: claude-a
+    RunnerSignInState:
+      type: string
+      enum: [signed_in, signed_out, unknown]
+    RunnerSignInKind:
+      type: string
+      description: |
+        `subscription`: the program is signed in with a subscription. `api_key`: the host sets an API key in its
+        environment, which is its own kind and never stands in for a subscription.
+      enum: [subscription, api_key]
+    RunnerSignIn:
+      type: object
+      description: |
+        What the runner reported about the login of the agent program on its host. `unknown` while the runner
+        reports nothing, for an older runner and for a program without a login of its own. No credential is part
+        of it.
+      required: [state, kind, ends_at, reason, checked_at]
+      properties:
+        state: { $ref: "#/components/schemas/RunnerSignInState" }
+        kind:
+          allOf:
+            - { $ref: "#/components/schemas/RunnerSignInKind" }
+          nullable: true
+        ends_at: { type: string, format: date-time, nullable: true, description: "When the sign-in ends, when the program says so." }
+        reason:
+          type: string
+          nullable: true
+          description: A fixed code that says why the state is not `signed_in`, such as `not_signed_in`, `status_failed` or `status_timeout`.
+        checked_at: { type: string, format: date-time, nullable: true, description: When the server received the state. }
+    RunnerCapacityState:
+      type: object
+      description: A capacity of a runner with the sign-in state of its host. Read only.
+      required: [agent_type, slots, account, sign_in]
+      properties:
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+        slots: { type: integer, minimum: 0, maximum: 50, example: 2 }
+        account: { type: string, example: claude-a }
+        sign_in: { $ref: "#/components/schemas/RunnerSignIn" }
+    SignInStart:
+      type: object
+      required: [agent_type]
+      properties:
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+    SignInProgress:
+      type: string
+      description: |
+        `starting`: the runner started the command. `waiting`: link and code are shown, the person enters the code.
+        `succeeded`, `failed`, `expired` and `canceled` are the ends.
+      enum: [starting, waiting, succeeded, failed, expired, canceled]
+    SignIn:
+      type: object
+      description: A sign-in to an agent program that the runner runs on its host. It lives in the memory of the server.
+      required: [id, agent_type, state, url, user_code, expires_at, reason]
+      properties:
+        id: { type: string, format: uuid }
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+        state: { $ref: "#/components/schemas/SignInProgress" }
+        url: { type: string, nullable: true, description: "The link of the vendor. Set while the state is `waiting`." }
+        user_code:
+          type: string
+          nullable: true
+          description: The one-time code the person enters at the vendor. Valid only for the login that was just started. Set while the state is `waiting`.
+        expires_at: { type: string, format: date-time, description: When the server ends the sign-in. }
+        reason: { type: string, nullable: true, description: "A fixed code that says why a sign-in failed." }
     Runner:
       type: object
       required: [id, name, account, enabled, read_access, connected, capacity, problems, created_at, updated_at]
@@ -2571,7 +2733,7 @@ components:
           items: { $ref: "#/components/schemas/AgentType" }
         capacity:
           type: array
-          items: { $ref: "#/components/schemas/RunnerCapacity" }
+          items: { $ref: "#/components/schemas/RunnerCapacityState" }
         problems:
           type: array
           description: What the runner found missing on its host at start, for example the GitHub login.
@@ -4097,6 +4259,59 @@ components:
       properties:
         type: { type: string, enum: [check_cancel] }
         check_id: { type: string, format: uuid }
+    RunnerSignInStatus:
+      type: object
+      required: [type, statuses]
+      properties:
+        type: { type: string, enum: [sign_in_status] }
+        statuses:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [agent_type, state]
+            properties:
+              agent_type: { $ref: "#/components/schemas/AgentType" }
+              state: { $ref: "#/components/schemas/RunnerSignInState" }
+              kind: { $ref: "#/components/schemas/RunnerSignInKind" }
+              ends_at: { type: string, format: date-time }
+              reason: { type: string, description: "A fixed code: not_signed_in, status_failed, status_timeout or no_sign_in." }
+    RunnerSignInPrompt:
+      type: object
+      description: The server accepts the link only on a host of the vendor and the code only in the shape of a device code, such as `ABCD-EFGH1`.
+      required: [type, sign_in_id, url, user_code, expires_at]
+      properties:
+        type: { type: string, enum: [sign_in_prompt] }
+        sign_in_id: { type: string, format: uuid }
+        url: { type: string, maxLength: 500 }
+        user_code: { type: string }
+        expires_at: { type: string, format: date-time }
+    RunnerSignInFinished:
+      type: object
+      required: [type, sign_in_id, outcome]
+      properties:
+        type: { type: string, enum: [sign_in_finished] }
+        sign_in_id: { type: string, format: uuid }
+        outcome: { type: string, enum: [ok, failed, timeout, canceled] }
+        reason: { type: string, description: "A fixed code, such as no_prompt, start_failed, exited or timeout." }
+    RunnerSignInCheck:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [sign_in_check] }
+    RunnerSignInStart:
+      type: object
+      required: [type, sign_in_id, agent_type]
+      properties:
+        type: { type: string, enum: [sign_in_start] }
+        sign_in_id: { type: string, format: uuid }
+        agent_type: { $ref: "#/components/schemas/AgentType" }
+    RunnerSignInCancel:
+      type: object
+      required: [type, sign_in_id]
+      properties:
+        type: { type: string, enum: [sign_in_cancel] }
+        sign_in_id: { type: string, format: uuid }
     RunnerCleanup:
       type: object
       required: [type, task_id, task_number]
