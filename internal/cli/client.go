@@ -81,6 +81,22 @@ func (e *ProblemError) Error() string {
 
 // do sends a request and decodes a JSON answer into out, when out is not nil.
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body, out any) error {
+	data, _, err := c.send(ctx, method, path, query, body, maxResponse)
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("the answer of the server is not valid: %w", err)
+	}
+	return nil
+}
+
+// send sends a request and returns the body and the headers of a successful
+// answer. It reads at most limit bytes of the body.
+func (c *Client) send(ctx context.Context, method, path string, query url.Values, body any, limit int64) ([]byte, http.Header, error) {
 	target := c.base + "/v1" + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
@@ -89,13 +105,13 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
-			return fmt.Errorf("encode the request: %w", err)
+			return nil, nil, fmt.Errorf("encode the request: %w", err)
 		}
 		reader = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {
-		return fmt.Errorf("build the request: %w", err)
+		return nil, nil, fmt.Errorf("build the request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+string(c.token))
 	req.Header.Set("Accept", "application/json, application/problem+json")
@@ -106,26 +122,20 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	resp, err := c.http.Do(req)
 	if err != nil {
 		// The error of the http package names the URL and never a header.
-		return fmt.Errorf("call the server: %w", err)
+		return nil, nil, fmt.Errorf("call the server: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return fmt.Errorf("read the answer: %w", err)
+		return nil, nil, fmt.Errorf("read the answer: %w", err)
 	}
-	if len(data) > maxResponse {
-		return errors.New("the answer of the server is too large")
+	if int64(len(data)) > limit {
+		return nil, nil, errors.New("the answer of the server is too large")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return problemOf(resp.StatusCode, data)
+		return nil, nil, problemOf(resp.StatusCode, data)
 	}
-	if out == nil {
-		return nil
-	}
-	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("the answer of the server is not valid: %w", err)
-	}
-	return nil
+	return data, resp.Header, nil
 }
 
 // problemOf turns an error answer into an error. An answer that is no problem
