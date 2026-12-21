@@ -1,12 +1,30 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
   "minimumReleaseAge": "5 days",
   "automerge": false,
   "packageRules": [
     {
-      "matchUpdateTypes": ["minor", "patch"],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
       "groupName": "minor and patch updates"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The pinned sources of the host setup. Renovate cannot recompute checksums: the agent that handles the update pull request must also update the SHA values (and the archive URLs) next to the version in the same file.",
+      "managerFilePatterns": [
+        "/^internal/hosts/setup/versions\\.yaml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)( registryUrl=(?<registryUrl>\\S+))?\\s+(?:- \\{ name: \\S+, )?version: \"?(?<currentValue>[^\"\\s}]+)\"?"
+      ]
     }
   ]
 }
