@@ -61,12 +61,12 @@ test.describe('projects', () => {
     await expect(dialog.getByLabel('Name')).toBeFocused()
 
     await dialog.getByLabel('Name').fill('docs')
-    await dialog.getByLabel('Repository').fill('gitlab.com/example/docs')
+    await dialog.getByLabel('Repository', { exact: true }).fill('gitlab.com/example/docs')
     await dialog.getByRole('button', { name: 'Create project' }).click()
     await expect(dialog.getByText('The format is not valid.')).toBeVisible()
     await expect(dialog.getByText(/git@github.com:owner\/name.git/)).toBeVisible()
 
-    await dialog.getByLabel('Repository').fill('git@github.com:example/docs.git')
+    await dialog.getByLabel('Repository', { exact: true }).fill('git@github.com:example/docs.git')
     await dialog.getByRole('button', { name: 'Create project' }).click()
     await expect(page.getByText('Project created')).toBeVisible()
     await expect(page.getByText('git@github.com:example/docs.git')).toBeVisible()
@@ -89,10 +89,10 @@ test.describe('projects', () => {
     await page.goto('/en-US/projects')
     await page.getByRole('button', { name: 'Edit' }).click()
     const dialog = page.getByRole('dialog', { name: 'Edit project' })
-    await dialog.getByLabel('Repository').fill('git@github.com:example/other.git')
+    await dialog.getByLabel('Repository', { exact: true }).fill('git@github.com:example/other.git')
     await dialog.getByRole('button', { name: 'Save' }).click()
     await expect(dialog.getByText('This is in use and cannot change.')).toBeVisible()
-    await expect(dialog.getByLabel('Repository')).toBeFocused()
+    await expect(dialog.getByLabel('Repository', { exact: true })).toBeFocused()
   })
 
   test('archive asks first, refuses a project with open tasks and restores', async ({ page }) => {
@@ -107,7 +107,7 @@ test.describe('projects', () => {
     await page.getByRole('button', { name: 'New project' }).first().click()
     const create = page.getByRole('dialog', { name: 'New project' })
     await create.getByLabel('Name').fill('docs')
-    await create.getByLabel('Repository').fill('git@github.com:example/docs.git')
+    await create.getByLabel('Repository', { exact: true }).fill('git@github.com:example/docs.git')
     await create.getByRole('button', { name: 'Create project' }).click()
     await expect(page.getByText('Project created')).toBeVisible()
     const row = page.getByRole('listitem').filter({ hasText: 'docs' })
@@ -589,9 +589,9 @@ test.describe('runners', () => {
     await page.goto('/en-US/runners')
     await page.getByRole('button', { name: 'New runner' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'New runner' })
-    await expect(dialog.getByText(/pause together when that account hits a usage limit/)).toBeVisible()
+    await expect(dialog.getByText(/pause together when it hits a usage limit/)).toBeVisible()
     await dialog.getByLabel('Name').fill('build-box')
-    await dialog.getByLabel('Account').fill('work')
+    await dialog.getByLabel('Account', { exact: true }).fill('work')
     await dialog.getByLabel('Slots for claude').fill('3')
     await dialog.getByRole('button', { name: 'Create runner' }).click()
 
@@ -796,7 +796,7 @@ test.describe('settings', () => {
     await page.getByRole('button', { name: 'New project' }).first().click()
     const create = page.getByRole('dialog', { name: 'New project' })
     await create.getByLabel('Name').fill('docs')
-    await create.getByLabel('Repository').fill('git@github.com:example/docs.git')
+    await create.getByLabel('Repository', { exact: true }).fill('git@github.com:example/docs.git')
     await create.getByRole('button', { name: 'Create project' }).click()
     await expect(page.getByText('Project created')).toBeVisible()
 
