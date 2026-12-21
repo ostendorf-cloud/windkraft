@@ -48,6 +48,7 @@ type Notification struct {
 	// Reason is ReasonHumanStep or ReasonNeedsAttention for NotifyNeedsPerson
 	// and empty for the other kinds.
 	Reason     string
+	Audience   gen.AttentionAudience
 	TaskID     uuid.UUID
 	ProjectID  uuid.UUID
 	TaskNumber int64
@@ -257,6 +258,13 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 		return row, Task{}, nil, fmt.Errorf("load counters: %w", err)
 	}
 	snap := fromRow(row)
+	if row.InitiativeID != nil {
+		i, err := t.q.GetInitiative(ctx, *row.InitiativeID)
+		if err != nil {
+			return row, Task{}, nil, fmt.Errorf("load initiative: %w", err)
+		}
+		snap.InitiativeApproved = i.ApprovedVersion != nil && i.CurrentVersion != nil && *i.ApprovedVersion == *i.CurrentVersion
+	}
 	for _, c := range counters {
 		snap.Visits[c.StepKey] = int(c.Visits)
 		snap.Failures[c.StepKey] = int(c.Failures)
@@ -281,6 +289,7 @@ func fromRow(r sqlcgen.Task) Task {
 		StepEntered: r.StepEnteredAt, RunnerID: r.RunnerID, PullRequestURL: r.PullRequestUrl,
 		CurrentRunID: r.CurrentRunID, AttentionReason: r.AttentionReason, AttentionDetail: r.AttentionDetail,
 		AttentionAt: r.AttentionAt, DeferredState: r.DeferredState, DeferredStepStatus: r.DeferredStepStatus,
+		AttentionAudience: gen.AttentionAudience(r.AttentionAudience), EscalationReason: r.EscalationReason,
 		Visits: map[string]int{}, Failures: map[string]int{},
 	}
 	var q []gen.Question
@@ -342,6 +351,7 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		ID: task.ID, State: task.State, StepKey: task.StepKey, StepStatus: task.StepStatus,
 		StepEnteredAt: task.StepEntered, PullRequestUrl: task.PullRequestURL,
 		AttentionReason: task.AttentionReason, AttentionDetail: task.AttentionDetail, AttentionAt: task.AttentionAt,
+		AttentionAudience: string(task.AttentionAudience), EscalationReason: task.EscalationReason,
 		RunnerID: task.RunnerID, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
 		CurrentRunID: task.CurrentRunID, KeptQuestions: kept,
 	}); err != nil {
@@ -564,6 +574,7 @@ func (t *Tx) notifyChange(ctx context.Context, title string, c Change, done bool
 		Title: cutTitle(title), OccurredAt: t.s.now(),
 	}
 	if c.Effects.Inbox {
+		n.Audience = c.Task.AttentionAudience
 		n.Kind, n.Reason = NotifyNeedsPerson, ReasonHumanStep
 		if c.Task.State == StateNeedsAttention {
 			n.Reason = ReasonNeedsAttention

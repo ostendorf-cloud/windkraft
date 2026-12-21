@@ -113,7 +113,7 @@ func (a *app) command() *cobra.Command {
 	projects.AddCommand(projectsList)
 
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
-	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRetry(), a.tasksCancel(), a.tasksUpdate(), a.tasksPark(), a.tasksStart())
+	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksEscalate(), a.tasksRetry(), a.tasksCancel(), a.tasksUpdate(), a.tasksPark(), a.tasksStart())
 
 	root.AddCommand(projects, tasks, a.initiativesCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
 		Use:   "version",
@@ -316,7 +316,7 @@ func (a *app) tasksList() *cobra.Command {
 		project   string
 		states    []string
 		limit     int
-		attention bool
+		attention string
 	)
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -324,17 +324,29 @@ func (a *app) tasksList() *cobra.Command {
 		Long: "Lists tasks, newest first.\n" +
 			"With --attention it lists the tasks that wait for a person across all projects instead: the highest priority first, the longest waiting first.",
 		Example: "  windkraft tasks list --project shop-api --state active\n" +
-			"  windkraft tasks list --attention",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
+			"  windkraft tasks list --attention operator",
+		Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if limit < 1 {
 				return usagef("--limit is %d: use 1 or more", limit)
 			}
-			if attention {
+			if cmd.Flags().Changed("attention") {
+				// A bare flag keeps the original unfiltered inbox.
+				if len(args) == 1 && attention == "all" {
+					attention = args[0]
+				} else if len(args) > 0 {
+					return usagef("use one audience")
+				}
+				if !gen.ListInboxParamsAudience(attention).Valid() {
+					return usagef("--attention needs owner, operator or all")
+				}
 				if len(states) > 0 {
 					return usagef("--attention cannot be combined with --state")
 				}
-				return a.tasksAttention(cmd.Context(), project, limit)
+				return a.tasksAttention(cmd.Context(), project, limit, attention)
+			}
+			if len(args) > 0 {
+				return usagef("tasks list takes no arguments")
 			}
 			var filter cli.TaskFilter
 			for _, s := range states {
@@ -377,7 +389,8 @@ func (a *app) tasksList() *cobra.Command {
 	f.StringVar(&project, "project", "", "only tasks of this project, by name or ID")
 	f.StringSliceVar(&states, "state", nil, "only tasks in these states, comma separated: backlog, new, active, needs_attention, done, canceled")
 	f.IntVar(&limit, "limit", 50, "most tasks to list")
-	f.BoolVar(&attention, "attention", false, "list the tasks that wait for a person, across all projects")
+	f.StringVar(&attention, "attention", "", "list inbox items for owner, operator or all")
+	f.Lookup("attention").NoOptDefVal = "all"
 	return cmd
 }
 
@@ -460,6 +473,12 @@ func (a *app) printTask(t gen.Task) {
 	row("updated:", t.UpdatedAt.UTC().Format(time.RFC3339))
 	if t.PullRequestUrl != nil {
 		row("pull request:", *t.PullRequestUrl)
+	}
+	if t.AttentionAudience != nil {
+		row("audience:", string(*t.AttentionAudience))
+	}
+	if t.EscalationReason != nil {
+		row("escalation:", oneLine(*t.EscalationReason))
 	}
 	if t.AttentionReason != nil {
 		row("attention reason:", oneLine(string(*t.AttentionReason)))

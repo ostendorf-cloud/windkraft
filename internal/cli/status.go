@@ -41,12 +41,14 @@ type StatusNeedsYou struct {
 
 // StatusNeedsItem is one task that waits for a person.
 type StatusNeedsItem struct {
-	Number       int       `json:"number"`
-	Title        string    `json:"title"`
-	Project      string    `json:"project"`
-	Reason       string    `json:"reason"`
-	HumanKind    string    `json:"human_kind,omitempty"`
-	WaitingSince time.Time `json:"waiting_since"`
+	Audience         gen.AttentionAudience `json:"audience"`
+	EscalationReason *string               `json:"escalation_reason,omitempty"`
+	Number           int                   `json:"number"`
+	Title            string                `json:"title"`
+	Project          string                `json:"project"`
+	Reason           string                `json:"reason"`
+	HumanKind        string                `json:"human_kind,omitempty"`
+	WaitingSince     time.Time             `json:"waiting_since"`
 }
 
 // StatusDone are the finished tasks the person has not seen.
@@ -82,12 +84,13 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 		Initiatives: []StatusInitiative{},
 	}
 	var inbox gen.InboxList
-	if err := c.do(ctx, http.MethodGet, "/inbox", url.Values{"limit": {strconv.Itoa(statusInbox)}}, nil, &inbox); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/inbox", url.Values{"limit": {strconv.Itoa(statusInbox)}, "audience": {"owner"}}, nil, &inbox); err != nil {
 		return Status{}, err
 	}
 	out.NeedsYou.Total = inbox.Total
 	for _, i := range inbox.Items {
 		item := StatusNeedsItem{
+			Audience: i.Audience, EscalationReason: i.Task.EscalationReason,
 			Number: i.Task.Number, Title: i.Task.Title, Project: i.ProjectName,
 			Reason: string(i.Reason), WaitingSince: i.WaitingSince,
 		}

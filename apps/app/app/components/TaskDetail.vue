@@ -9,7 +9,7 @@ import { priorities, type Schemas } from '@windkraft/api-client'
 const props = withDefaults(defineProps<{ taskId: string; variant?: 'page' | 'panel' }>(), {
   variant: 'page',
 })
-const emit = defineEmits<{ responded: [] }>()
+const emit = defineEmits<{ responded: [audience: Schemas['AttentionAudience'] | undefined] }>()
 
 const { t } = useI18n()
 const route = useRoute()
@@ -160,12 +160,17 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         </div>
       </header>
 
+      <UiAlert v-if="task.escalation_reason">
+        <UiAlertTitle>{{ t('task.action.escalated') }}</UiAlertTitle>
+        <UiAlertDescription>{{ task.escalation_reason }}</UiAlertDescription>
+      </UiAlert>
+
       <RespondForm
         v-if="task.pending_request"
         :task-id="task.id"
         :request="task.pending_request"
         :level="variant === 'page' ? 'h2' : 'h3'"
-        @responded="emit('responded')"
+        @responded="emit('responded', task.attention_audience)"
       />
 
       <dl class="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3 text-sm">
@@ -243,7 +248,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         <UiAlertDescription v-if="task.attention_detail">{{ task.attention_detail }}</UiAlertDescription>
       </UiAlert>
 
-      <TaskActions :task="task" :workflow="workflow.data.value" />
+      <TaskActions :key="task.id" :task="task" :workflow="workflow.data.value" />
 
       <section class="flex flex-col gap-2" :aria-label="t('task.field.description')">
         <MarkdownText v-if="task.description" :source="task.description" />

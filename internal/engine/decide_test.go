@@ -5,6 +5,7 @@ package engine_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,6 +113,81 @@ func decide(t *testing.T, tk engine.Task, steps []gen.Step, c engine.Command) en
 		t.Fatalf("Decide(%s): %v", c.Kind, err)
 	}
 	return ch
+}
+
+func TestAttentionAudience(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{
+		engine.ReasonRunFailed, engine.ReasonVisitLimit, engine.ReasonStepMissing, engine.ReasonStopped,
+		engine.ReasonRunnerLost, engine.ReasonCheckTimeout, engine.ReasonCheckError, engine.ReasonAgentBlocked,
+		engine.ReasonLimitReached, "future_reason",
+	} {
+		t.Run(reason, func(t *testing.T) {
+			c := cmd(engine.CmdAttention)
+			c.Reason = reason
+			got := decide(t, task("active", "plan", "waiting"), flow(), c)
+			want := gen.AttentionAudienceOperator
+			if reason == engine.ReasonLimitReached {
+				want = gen.AttentionAudienceOwner
+			}
+			if got.Task.AttentionAudience != want || !got.Effects.Inbox {
+				t.Fatalf("change = %+v", got)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name     string
+		step     gen.Step
+		approved bool
+		want     gen.AttentionAudience
+	}{
+		{"question", human("ask", gen.Answers), true, "owner"},
+		{"action", human("release", gen.Action), true, "owner"},
+		{"approval", human("plan", gen.Approval), false, "owner"},
+		{"approved initiative", human("plan", gen.Approval), true, "operator"},
+		{"triage", skip(human("triage", gen.Approval)), false, "operator"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tk := task("new", "", "")
+			tk.CreatedBy = engine.CreatorAgent
+			tk.InitiativeApproved = tc.approved
+			got := decide(t, tk, []gen.Step{tc.step}, cmd(engine.CmdStart))
+			if got.Task.AttentionAudience != tc.want || got.Task.OpenRequestID == nil {
+				t.Fatalf("task = %+v", got.Task)
+			}
+		})
+	}
+}
+
+func TestEscalate(t *testing.T) {
+	t.Parallel()
+	tk := task("active", "triage", "running")
+	tk.CreatedBy = engine.CreatorAgent
+	outcome := cmd(engine.CmdOutcome)
+	outcome.Outcome = "judged"
+	wait := decide(t, tk, flow(), outcome).Task
+	if !slices.Contains(engine.Actions(wait), gen.Escalate) || wait.OpenRequestID == nil {
+		t.Fatalf("operator request = %+v", wait)
+	}
+	c := cmd(engine.CmdEscalate)
+	for _, reason := range []string{"  ", strings.Repeat("a", 501)} {
+		c.Reason = reason
+		if _, err := engine.Decide(wait, flow(), c); err == nil {
+			t.Fatal("accepted invalid reason")
+		}
+	}
+	c.Reason = "  Approve the scope?  "
+	got := decide(t, wait, flow(), c)
+	if !got.Effects.Inbox || got.Effects.CloseRequest != nil || got.Task.OpenRequestID == nil ||
+		*got.Task.OpenRequestID != *wait.OpenRequestID || got.Task.AttentionAudience != "owner" ||
+		got.Task.EscalationReason == nil || *got.Task.EscalationReason != "Approve the scope?" {
+		t.Fatalf("escalation = %+v", got)
+	}
+	for _, invalid := range []engine.Task{tk, got.Task} {
+		if _, err := engine.Decide(invalid, flow(), c); !isInvalidState(err) {
+			t.Fatalf("invalid escalation = %v", err)
+		}
+	}
 }
 
 func isInvalidState(err error) bool {

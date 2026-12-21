@@ -136,6 +136,7 @@ func (w *world) notification(s *notify.Service, kind engine.NotificationKind, at
 	w.t.Helper()
 	n := engine.Notification{Kind: kind, TaskID: w.task, ProjectID: w.project, TaskNumber: 7, Title: "A task", OccurredAt: at}
 	if kind == engine.NotifyNeedsPerson {
+		n.Audience = "owner"
 		n.Reason = engine.ReasonHumanStep
 	}
 	if err := s.Notify(w.t.Context(), sqlcgen.New(w.pool), n); err != nil {
@@ -159,6 +160,32 @@ func (w *world) deliveryStatus() (status string, attempts int, next time.Time, l
 		w.t.Fatalf("read delivery: %v", err)
 	}
 	return status, attempts, next, lastError
+}
+
+func TestOperatorDeliveriesRequireOptIn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a, b := w.user(), w.user()
+	w.subscription(a, "https://push.example.com/a")
+	w.subscription(b, "https://push.example.com/b")
+	w.webhook(a, true)
+	w.webhook(b, true)
+	w.exec("UPDATE users SET notify_operator = true WHERE id = $1", b)
+	s := w.service(&fake{results: []notify.Result{{OK: true}}})
+	n := engine.Notification{
+		Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonNeedsAttention, Audience: "operator",
+		TaskID: w.task, ProjectID: w.project, TaskNumber: 7, Title: "A task", OccurredAt: w.clock.now(),
+	}
+	if err := s.Notify(t.Context(), sqlcgen.New(w.pool), n); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Expand(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if w.count("SELECT count(*) FROM notification_deliveries") != 2 ||
+		w.count("SELECT count(*) FROM notification_deliveries d JOIN users u ON d.user_id = u.id WHERE NOT u.notify_operator") != 0 {
+		t.Fatal("expected only the opted in user's push and webhook")
+	}
 }
 
 func TestExpandTwiceMakesEachDeliveryOnce(t *testing.T) {

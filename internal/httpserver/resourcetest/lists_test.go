@@ -147,6 +147,33 @@ func TestInbox(t *testing.T) {
 		t.Errorf("the attention task is not among the normal ones: %v", order)
 	}
 	expectProblem(t, e.do(http.MethodGet, "/inbox?cursor=nope", nil), http.StatusBadRequest, gen.ValidationFailed)
+	expectProblem(t, e.do(http.MethodGet, "/inbox?audience=nope", nil), http.StatusBadRequest, gen.ValidationFailed)
+	for audience, count := range map[string]int{"owner": 4, "operator": 1, "all": 5} {
+		page := decode[gen.InboxList](t, e.do(http.MethodGet, "/inbox?limit=1&audience="+audience, nil), http.StatusOK)
+		if page.Total != count || len(page.Items) != 1 || (page.NextCursor != nil) != (count > 1) {
+			t.Fatalf("%s page = %+v", audience, page)
+		}
+		if audience != "all" && string(page.Items[0].Audience) != audience {
+			t.Errorf("%s item = %+v", audience, page.Items[0])
+		}
+	}
+	path := "/tasks/" + attention.Id.String() + "/escalate"
+	body := gen.TaskEscalate{Reason: "Sign in on the host."}
+	got := decode[gen.Task](t, e.do(http.MethodPost, path, body), http.StatusOK)
+	if got.AttentionAudience == nil || *got.AttentionAudience != "owner" || got.EscalationReason == nil ||
+		*got.EscalationReason != body.Reason || got.AttentionReason == nil || *got.AttentionReason != "run_failed" {
+		t.Fatalf("escalation = %+v", got)
+	}
+	expectProblem(t, e.do(http.MethodPost, path, body), http.StatusConflict, gen.InvalidState)
+	operators := decode[gen.InboxList](t, e.do(http.MethodGet, "/inbox?audience=operator", nil), http.StatusOK)
+	if operators.Total != 0 || len(operators.Items) != 0 {
+		t.Errorf("remaining operator tasks = %+v", operators)
+	}
+	e.apply(attention.Id, engine.Command{Kind: engine.CmdRetry})
+	e.apply(attention.Id, engine.Command{Kind: engine.CmdAttention, Reason: "run_failed"})
+	if next := e.getTask(attention.Id); next.EscalationReason != nil || next.AttentionAudience == nil || *next.AttentionAudience != "operator" {
+		t.Fatalf("next failure = %+v", next)
+	}
 }
 
 func TestInboxDone(t *testing.T) {

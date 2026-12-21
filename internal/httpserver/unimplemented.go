@@ -238,6 +238,10 @@ func (unimplemented) RespondToTask(context.Context, gen.RespondToTaskRequestObje
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) EscalateTask(context.Context, gen.EscalateTaskRequestObject) (gen.EscalateTaskResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) RetryTask(context.Context, gen.RetryTaskRequestObject) (gen.RetryTaskResponseObject, error) {
 	return nil, ErrNotImplemented
 }
@@ -303,6 +307,14 @@ func (unimplemented) RetryInitiativeTurn(context.Context, gen.RetryInitiativeTur
 }
 
 func (unimplemented) CancelInitiative(context.Context, gen.CancelInitiativeRequestObject) (gen.CancelInitiativeResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetMyNotifications(context.Context, gen.GetMyNotificationsRequestObject) (gen.GetMyNotificationsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) PutMyNotifications(context.Context, gen.PutMyNotificationsRequestObject) (gen.PutMyNotificationsResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 

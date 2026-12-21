@@ -66,9 +66,9 @@ const hostStatus = useViewState(runners.query, () => runners.items.value.length)
 const runsFailed = computed(() => sessions.query.error.value)
 
 // After an answer the next item is selected, as in the inbox.
-function selectNext() {
+function selectNext(audience?: string) {
   const ids = inbox.items.value.map((item) => item.task.id)
-  selected.value = nextSelection(ids, selected.value)
+  selected.value = audience === 'operator' ? null : nextSelection(ids, selected.value)
 }
 </script>
 
@@ -87,7 +87,10 @@ function selectNext() {
       </header>
 
       <div class="grid items-start gap-8 md:grid-cols-2">
-        <OverviewNeedsYou :selected="selected" />
+        <div class="flex min-w-0 flex-col gap-4">
+          <OverviewNeedsYou :selected="selected" />
+          <InboxOperator :selected="selected" />
+        </div>
         <OverviewSection
           :title="t('overview.stats.title')"
           :status="statsStatus"

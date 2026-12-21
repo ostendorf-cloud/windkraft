@@ -1,9 +1,15 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: InsertNotification :one
-INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at)
-VALUES (@kind, sqlc.narg('reason'), @task_id, @project_id, @task_number, @title, @created_at)
+INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience)
+VALUES (@kind, sqlc.narg('reason'), @task_id, @project_id, @task_number, @title, @created_at, @audience)
 RETURNING id;
+
+-- name: GetNotifyOperator :one
+SELECT notify_operator FROM users WHERE id = @id;
+
+-- name: SetNotifyOperator :exec
+UPDATE users SET notify_operator = @notify_operator WHERE id = @id;
 
 -- name: LockUnexpandedNotifications :many
 -- The rows stay locked until the transaction ends, so two servers do not
@@ -19,7 +25,9 @@ INSERT INTO notification_deliveries (notification_id, user_id, channel, push_sub
 SELECT n.id, s.user_id, 'push', s.id, @at, @at
 FROM notifications n
 CROSS JOIN push_subscriptions s
+JOIN users u ON u.id = s.user_id
 WHERE n.id = ANY(@ids::uuid[])
+  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
 ON CONFLICT DO NOTHING;
 
 -- name: ExpandWebhookDeliveries :exec
@@ -27,7 +35,9 @@ INSERT INTO notification_deliveries (notification_id, user_id, channel, next_att
 SELECT n.id, w.user_id, 'webhook', @at, @at
 FROM notifications n
 CROSS JOIN user_webhooks w
+JOIN users u ON u.id = w.user_id
 WHERE n.id = ANY(@ids::uuid[]) AND w.enabled
+  AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
 ON CONFLICT DO NOTHING;
 
 -- name: MarkNotificationsExpanded :exec
@@ -38,10 +48,13 @@ UPDATE notifications SET expanded_at = @at, updated_at = now() WHERE id = ANY(@i
 -- server that dies in the middle of a send loses nothing.
 WITH due AS (
     SELECT d.id FROM notification_deliveries d
+    JOIN notifications n ON n.id = d.notification_id
+    JOIN users u ON u.id = d.user_id
     WHERE d.status = 'pending' AND d.next_attempt_at <= sqlc.arg(claimed_at)
+      AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
     ORDER BY d.next_attempt_at
     LIMIT @max_rows
-    FOR UPDATE SKIP LOCKED
+    FOR UPDATE OF d SKIP LOCKED
 ), claimed AS (
     UPDATE notification_deliveries d
     SET attempts = d.attempts + 1, next_attempt_at = sqlc.arg(claimed_at)::timestamptz + interval '2 minutes', last_attempt_at = sqlc.arg(claimed_at), updated_at = now()

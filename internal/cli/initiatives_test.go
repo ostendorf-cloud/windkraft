@@ -105,7 +105,7 @@ func TestStatusAsksThreeSmallQuestions(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"/v1/inbox?limit=10",
+		"/v1/inbox?audience=owner&limit=10",
 		"/v1/inbox/done?limit=5",
 		"/v1/initiatives?limit=20&state=asking&state=concept_ready&state=waiting_for_owner&state=building",
 	}

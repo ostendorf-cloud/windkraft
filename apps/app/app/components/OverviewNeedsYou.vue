@@ -13,6 +13,7 @@ const shown = computed(() => items.value.slice(0, props.limit))
 const hidden = computed(() => Math.max(0, total.value - shown.value.length))
 
 function reason(item: (typeof items.value)[number]): string {
+  if (item.task.escalation_reason) return item.task.escalation_reason
   const parts = [label('inbox.reason', item.reason)]
   if (item.human_kind) parts.push(label('human.kind', item.human_kind))
   return parts.join(' · ')

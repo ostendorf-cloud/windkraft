@@ -365,6 +365,17 @@ test.describe('runners', () => {
 })
 
 test.describe('settings', () => {
+  test('operator notifications require an explicit choice', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const option = page.getByRole('switch', { name: 'Also notify me about operator tasks' })
+    await expect(option).toBeEnabled()
+    await expect(option).not.toBeChecked()
+    await option.click()
+    await expect(option).toBeChecked()
+    await page.reload()
+    await expect(option).toBeChecked()
+  })
+
   test('the webhook is created, shows its secret once, gets a new secret and is deleted', async ({
     page,
   }) => {

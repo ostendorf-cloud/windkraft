@@ -135,11 +135,15 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 	}
 	size := page.Size(req.Params.Limit)
 	q := sqlcgen.New(h.svc.Pool())
-	rows, err := q.ListInbox(ctx, sqlcgen.ListInboxParams{AfterRank: rank, AfterSince: since, AfterID: id, PageSize: page.Fetch(size)})
+	audience := gen.ListInboxParamsAudienceAll
+	if req.Params.Audience != nil {
+		audience = *req.Params.Audience
+	}
+	rows, err := q.ListInbox(ctx, sqlcgen.ListInboxParams{Audience: string(audience), AfterRank: rank, AfterSince: since, AfterID: id, PageSize: page.Fetch(size)})
 	if err != nil {
 		return nil, fmt.Errorf("list inbox: %w", err)
 	}
-	total, err := q.CountInbox(ctx)
+	total, err := q.CountInbox(ctx, string(audience))
 	if err != nil {
 		return nil, fmt.Errorf("count inbox: %w", err)
 	}
@@ -153,8 +157,10 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 	items := make([]gen.InboxItem, 0, len(rows))
 	for _, r := range rows {
 		item := gen.InboxItem{
+			Audience:    gen.AttentionAudience(r.AttentionAudience),
 			ProjectName: r.ProjectName, WaitingSince: r.WaitingSince,
 			Task: gen.TaskSummary{
+				AttentionAudience: audienceOf(r.State, r.StepStatus, r.AttentionAudience), EscalationReason: r.EscalationReason,
 				Id: r.ID, Number: int(r.Number), ProjectId: r.ProjectID, Title: r.Title, Priority: gen.Priority(r.Priority),
 				State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
 				CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
@@ -320,10 +326,14 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 
 func boardSummary(r sqlcgen.BoardTasksRow) gen.TaskSummary {
 	s := gen.TaskSummary{
-		Id: r.ID, Number: int(r.Number), ProjectId: r.ProjectID, Title: r.Title, Priority: gen.Priority(r.Priority),
+		AttentionAudience: audienceOf(r.State, r.StepStatus, r.AttentionAudience),
+		Id:                r.ID, Number: int(r.Number), ProjectId: r.ProjectID, Title: r.Title, Priority: gen.Priority(r.Priority),
 		State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
 		CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
 		CreatedBy: gen.TaskCreator(r.CreatedBy), InitiativeId: r.InitiativeID, UpdatedAt: r.UpdatedAt,
+	}
+	if s.AttentionAudience != nil {
+		s.EscalationReason = r.EscalationReason
 	}
 	if r.State == engine.StateNeedsAttention && r.AttentionReason != nil {
 		a := gen.AttentionReason(*r.AttentionReason)

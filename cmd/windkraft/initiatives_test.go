@@ -348,7 +348,7 @@ func TestStatus(t *testing.T) {
 	for _, req := range f.requests {
 		paths[req.URL.Path] = req.URL.RawQuery
 	}
-	if q := paths["/v1/inbox"]; q != "limit=10" {
+	if q := paths["/v1/inbox"]; q != "audience=owner&limit=10" {
 		t.Errorf("inbox query = %q", q)
 	}
 	if q := paths["/v1/inbox/done"]; q != "limit=5" {

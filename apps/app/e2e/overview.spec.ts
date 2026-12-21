@@ -11,7 +11,9 @@ test('the root shows the overview and does not redirect', async ({ page }) => {
   await page.goto('/en-US')
   await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible()
   await expect(page).not.toHaveURL(/inbox/)
-  await expect(page.getByRole('heading', { name: 'Needs you (4)', level: 2 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 2 })).toBeVisible()
+  await expect(page.getByText('Operator tasks (2)')).toBeVisible()
+  await expect(page.getByTestId('overview-needs-you')).not.toContainText('Fix login redirect')
   await expect(page.getByRole('heading', { name: 'Runners', level: 2 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Usage per account', level: 2 })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute(
@@ -23,7 +25,7 @@ test('the root shows the overview and does not redirect', async ({ page }) => {
 test('the status line is on every page', async ({ page }) => {
   await page.goto('/en-US/tasks')
   const line = page.getByTestId('status-line')
-  await expect(line).toContainText('4 need you')
+  await expect(line).toContainText('2 need you')
   await expect(line).toContainText('working')
   await expect(line).toContainText('done')
 })
@@ -93,7 +95,7 @@ test.describe('with a failing usage', () => {
     await page.goto('/en-US')
     await expect(page.getByRole('alert').first()).toBeVisible()
     await expect(page.getByRole('button', { name: 'Try again' }).first()).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Needs you (4)', level: 2 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 2 })).toBeVisible()
   })
 })
 

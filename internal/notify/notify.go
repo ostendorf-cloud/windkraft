@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
@@ -143,8 +144,12 @@ func (s *Service) Notify(ctx context.Context, tx *sqlcgen.Queries, n engine.Noti
 	if n.Reason != "" {
 		reason = &n.Reason
 	}
+	if n.Kind == engine.NotifyDone {
+		n.Audience = gen.AttentionAudienceOwner
+	}
 	if _, err := tx.InsertNotification(ctx, sqlcgen.InsertNotificationParams{
-		Kind: string(n.Kind), Reason: reason, TaskID: n.TaskID, ProjectID: n.ProjectID, TaskNumber: n.TaskNumber,
+		Audience: string(n.Audience),
+		Kind:     string(n.Kind), Reason: reason, TaskID: n.TaskID, ProjectID: n.ProjectID, TaskNumber: n.TaskNumber,
 		Title: n.Title, CreatedAt: n.OccurredAt,
 	}); err != nil {
 		return fmt.Errorf("insert notification: %w", err)

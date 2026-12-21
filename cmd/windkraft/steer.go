@@ -44,7 +44,7 @@ func (a *app) printPosition(t gen.Task) {
 // --- tasks list --attention ---
 
 // tasksAttention lists the tasks that wait for a person, across all projects.
-func (a *app) tasksAttention(ctx context.Context, project string, limit int) error {
+func (a *app) tasksAttention(ctx context.Context, project string, limit int, audience string) error {
 	c, err := a.client()
 	if err != nil {
 		return err
@@ -60,7 +60,7 @@ func (a *app) tasksAttention(ctx context.Context, project string, limit int) err
 		// The limit applies after the filter, so read the whole inbox.
 		fetch = math.MaxInt
 	}
-	items, err := c.ListInbox(ctx, fetch)
+	items, err := c.ListInbox(ctx, fetch, audience)
 	if err != nil {
 		return err
 	}
@@ -77,9 +77,9 @@ func (a *app) tasksAttention(ctx context.Context, project string, limit int) err
 		return a.json(items)
 	}
 	w := a.table()
-	_, _ = fmt.Fprintln(w, "NUMBER\tID\tPROJECT\tPRIORITY\tREASON\tWAITING\tTITLE")
+	_, _ = fmt.Fprintln(w, "NUMBER\tID\tPROJECT\tPRIORITY\tAUDIENCE\tREASON\tWAITING\tTITLE")
 	for _, i := range items {
-		_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\t%s\t%s\n", i.Task.Number, i.Task.Id, oneLine(i.ProjectName), i.Task.Priority,
+		_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", i.Task.Number, i.Task.Id, oneLine(i.ProjectName), i.Task.Priority, i.Audience,
 			inboxReason(i), i.WaitingSince.UTC().Format(time.RFC3339), oneLine(i.Task.Title))
 	}
 	return w.Flush()
@@ -399,6 +399,26 @@ func (a *app) tasksMove() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&step, "step", "", "the key of the step (required)")
+	return cmd
+}
+
+func (a *app) tasksEscalate() *cobra.Command {
+	var reason string
+	cmd := &cobra.Command{
+		Use:   "escalate <id|number> --reason <text>",
+		Short: "Send an operator inbox item to the owner",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			reason = strings.TrimSpace(reason)
+			if reason == "" {
+				return usagef("--reason is required")
+			}
+			return a.change(cmd.Context(), args[0], "Escalated", func(c *cli.Client, ctx context.Context, id uuid.UUID) (gen.Task, error) {
+				return c.EscalateTask(ctx, id, reason)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&reason, "reason", "", "what the owner needs to decide or do")
 	return cmd
 }
 

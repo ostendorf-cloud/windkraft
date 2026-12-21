@@ -529,10 +529,13 @@ func (a *app) status(ctx context.Context) error {
 		if i.HumanKind != "" {
 			reason += "/" + i.HumanKind
 		}
+		if i.EscalationReason != nil {
+			reason += ": " + *i.EscalationReason
+		}
 		_, _ = fmt.Fprintf(w, "  #%d  %s  %s  %s\n", i.Number, oneLine(i.Project), oneLine(reason), oneLine(i.Title))
 	}
 	if s.NeedsYou.Total > len(s.NeedsYou.Items) {
-		_, _ = fmt.Fprintf(w, "  … %d more: windkraft tasks list --attention\n", s.NeedsYou.Total-len(s.NeedsYou.Items))
+		_, _ = fmt.Fprintf(w, "  … %d more: windkraft tasks list --attention owner\n", s.NeedsYou.Total-len(s.NeedsYou.Items))
 	}
 	_, _ = fmt.Fprintf(w, "\nFinished, not seen: %d\n", s.DoneUnseen.Total)
 	for _, i := range s.DoneUnseen.Items {

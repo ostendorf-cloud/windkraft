@@ -55,6 +55,7 @@ func TestWholeChanges(t *testing.T) {
 		got := decide(t, tk, flow(), c)
 
 		want := task("active", "plan_ok", "waiting_for_person")
+		want.AttentionAudience = "owner"
 		want.ID, want.ProjectID = tk.ID, tk.ProjectID
 		want.StepEntered = &now
 		want.Visits = map[string]int{"plan_ok": 1}

@@ -43,15 +43,28 @@ func suggestionOf(s *string) *gen.SuggestionTarget {
 	return &v
 }
 
+func audienceOf(state string, status *string, audience string) *gen.AttentionAudience {
+	if state == engine.StateNeedsAttention || (state == engine.StateActive && status != nil && *status == engine.StatusWaitingForPerson) {
+		a := gen.AttentionAudience(audience)
+		return &a
+	}
+	return nil
+}
+
 // summary converts a task row to the short form.
 func summary(t sqlcgen.Task) gen.TaskSummary {
-	return gen.TaskSummary{
+	s := gen.TaskSummary{
 		Id: t.ID, Number: int(t.Number), ProjectId: t.ProjectID, Title: t.Title,
 		Priority: gen.Priority(t.Priority), State: gen.TaskState(t.State), StepKey: t.StepKey,
 		StepStatus: stepStatusOf(t.StepStatus), CurrentRunId: t.CurrentRunID,
 		SuggestionTarget: suggestionOf(t.SuggestionTarget), AttentionReason: reasonOf(t),
-		RunnerId: t.RunnerID, CreatedBy: gen.TaskCreator(t.CreatedBy), InitiativeId: t.InitiativeID, UpdatedAt: t.UpdatedAt,
+		AttentionAudience: audienceOf(t.State, t.StepStatus, t.AttentionAudience),
+		RunnerId:          t.RunnerID, CreatedBy: gen.TaskCreator(t.CreatedBy), InitiativeId: t.InitiativeID, UpdatedAt: t.UpdatedAt,
 	}
+	if s.AttentionAudience != nil {
+		s.EscalationReason = t.EscalationReason
+	}
+	return s
 }
 
 // full converts a task row to the full form. pending is the open request.
@@ -64,7 +77,11 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest) gen.Task {
 		CreatedBy: gen.TaskCreator(t.CreatedBy), InitiativeId: t.InitiativeID, UpdatedAt: t.UpdatedAt, CreatedAt: t.CreatedAt,
 		EntryStepKey: t.EntryStepKey, StepEnteredAt: t.StepEnteredAt, PullRequestUrl: t.PullRequestUrl,
 		ParentTaskId: t.ParentTaskID, PendingRequest: pending,
-		Actions: engine.Actions(engine.Task{State: t.State, StepStatus: t.StepStatus}),
+		AttentionAudience: audienceOf(t.State, t.StepStatus, t.AttentionAudience),
+		Actions:           engine.Actions(engine.Task{State: t.State, StepStatus: t.StepStatus, AttentionAudience: gen.AttentionAudience(t.AttentionAudience)}),
+	}
+	if out.AttentionAudience != nil {
+		out.EscalationReason = t.EscalationReason
 	}
 	if t.State == engine.StateNeedsAttention {
 		out.AttentionDetail = t.AttentionDetail

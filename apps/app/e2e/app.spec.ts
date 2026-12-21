@@ -68,7 +68,7 @@ test.describe('without a session', () => {
     await page.goto('/en-US/login')
     await page.getByRole('button', { name: 'Sign in with GitHub' }).click()
     await expect(page).toHaveURL(/\/en-US\/inbox/)
-    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Inbox (2)', level: 1 })).toBeVisible()
   })
 
   test('the language switch on the login page keeps the page', async ({ page }) => {
@@ -274,7 +274,7 @@ test.describe('with a session', () => {
   test('the pages load data across eight different addresses', async ({ page }) => {
     const views = [
       ['/en-US/tasks', 'Add cursor pagination'],
-      ['/en-US/inbox', 'Fix login redirect'],
+      ['/en-US/inbox', 'Plan the export'],
       ['/en-US/board', 'Plan'],
       ['/en-US/sessions', 'Fix login redirect'],
       ['/en-US/projects', 'shop-api'],
@@ -476,16 +476,34 @@ test.describe('with a session', () => {
 
   test('the inbox count shows in the navigation', async ({ page }) => {
     await page.goto('/en-US/tasks')
-    await expect(page.getByLabel('4 items wait for you')).toBeVisible()
+    await expect(page.getByLabel('2 items wait for you')).toBeVisible()
+  })
+
+  test('operator tasks stay collapsed until opened and can go to the owner', async ({ page }) => {
+    await page.goto('/en-US/inbox')
+    const item = page.getByRole('link', { name: /Fix login redirect/ })
+    await expect(page.getByText('Operator tasks (2)')).toBeVisible()
+    await expect(item).toBeHidden()
+    await page.getByText('Operator tasks (2)').click()
+    await item.click()
+    await page.getByRole('button', { name: 'Send to owner' }).click()
+    const dialog = page.getByRole('dialog')
+    const send = dialog.getByRole('button', { name: 'Send to owner' })
+    await expect(send).toBeDisabled()
+    await dialog.getByLabel('Reason').fill('Sign in on the runner.')
+    await send.click()
+    await expect(page.getByRole('heading', { name: 'Inbox (3)' })).toBeVisible()
+    await expect(item).toContainText('Sign in on the runner.')
+    await expect(page.getByText('Operator tasks (1)')).toBeVisible()
   })
 
   test('the inbox lists the finished tasks apart from the waiting ones', async ({ page }) => {
     await page.goto('/en-US/inbox')
-    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Inbox (2)', level: 1 })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Done (2)', level: 2 })).toBeVisible()
     const done = page.getByRole('region', { name: 'Done (2)' })
     await expect(done.getByRole('link')).toHaveText([/Update the changelog/, /Ship the release/])
-    await expect(page.getByLabel('4 items wait for you')).toBeVisible()
+    await expect(page.getByLabel('2 items wait for you')).toBeVisible()
   })
 
   test('a finished task is marked as seen and leaves the section', async ({ page }) => {
@@ -495,7 +513,7 @@ test.describe('with a session', () => {
     await expect(page.getByRole('heading', { name: 'Done (1)', level: 2 })).toBeVisible()
     await expect(page.getByRole('link', { name: /Update the changelog/ })).toBeHidden()
     await expect(page.getByRole('link', { name: /Ship the release/ })).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Inbox (2)', level: 1 })).toBeVisible()
   })
 
   test('all finished tasks are marked as seen at once', async ({ page }) => {
@@ -503,7 +521,7 @@ test.describe('with a session', () => {
     await page.getByRole('button', { name: 'Mark all as seen' }).click()
     await expect(page.getByRole('heading', { name: /^Done/, level: 2 })).toBeHidden()
     await expect(page.getByRole('link', { name: /Ship the release/ })).toBeHidden()
-    await expect(page.getByRole('heading', { name: 'Inbox (4)', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Inbox (2)', level: 1 })).toBeVisible()
   })
 
   test('the board shows the columns of the project', async ({ page }) => {

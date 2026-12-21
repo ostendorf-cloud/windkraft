@@ -238,6 +238,10 @@
       "deferred": "Aufgabe ins Backlog verschoben",
       "activated": "Aufgabe aktiviert",
       "retried": "Aufgabe läuft erneut",
+      "escalate": "An den Eigentümer senden",
+      "escalated": "An den Eigentümer gesendet",
+      "escalateHint": "Was muss der Eigentümer entscheiden oder tun?",
+      "reason": "Grund",
       "moved": "Aufgabe verschoben",
       "rebound": "Aufgabe an den Runner gebunden",
       "canceled": "Aufgabe abgebrochen"
@@ -294,6 +298,7 @@
   },
   "inbox": {
     "titleWithCount": "Posteingang ({count})",
+    "operator": "Aufgaben für den Betreiber ({count})",
     "done": {
       "title": "Erledigt ({count})",
       "acknowledge": "Abhaken",
@@ -306,7 +311,7 @@
     },
     "empty": {
       "title": "Nichts wartet auf dich",
-      "text": "Hier erscheinen Aufgaben, bei denen ein Agent auf deine Antwort oder Freigabe wartet oder etwas schiefgelaufen ist. Im Moment braucht dich nichts.",
+      "text": "Keine Aufgabe erfordert eine Entscheidung oder Aktion des Eigentümers.",
       "action": "Aufgaben öffnen"
     }
   },
@@ -544,6 +549,7 @@
       "done": "Limits gespeichert"
     },
     "notifications": {
+      "operator": "Mich auch über Aufgaben für den Betreiber benachrichtigen",
       "title": "Benachrichtigungen",
       "text": "Wähle, wo windkraft dir meldet, dass eine Aufgabe auf dich wartet oder erledigt ist. Jede Aufgabe erscheint außerdem im Posteingang, egal was du hier wählst.",
       "webhook": {

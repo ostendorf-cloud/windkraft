@@ -14,7 +14,8 @@ const runners = useRunnerListQuery()
 
 const has = (action: Schemas['TaskAction']) => props.task.actions.includes(action)
 
-type Dialog = 'move' | 'rebind' | 'cancel' | null
+type Dialog = 'move' | 'rebind' | 'cancel' | 'escalate' | null
+const reason = ref('')
 const dialog = ref<Dialog>(null)
 const open = computed({
   get: () => dialog.value !== null,
@@ -31,6 +32,7 @@ watch(dialog, (next) => {
   failure.value = null
   if (next === 'move') step.value = props.task.step_key ?? props.workflow?.steps[0]?.key ?? ''
   if (next === 'rebind') runner.value = ''
+  if (next === 'escalate') reason.value = ''
 })
 
 async function run(action: () => Promise<unknown>, done: string, closeDialog: boolean) {
@@ -53,6 +55,12 @@ const id = computed(() => props.task.id)
 const defer = () => run(() => mutations.defer.mutateAsync(id.value), t('task.action.deferred'), false)
 const activate = () => run(() => mutations.activate.mutateAsync(id.value), t('task.action.activated'), false)
 const retry = () => run(() => mutations.retry.mutateAsync(id.value), t('task.action.retried'), false)
+const escalate = () =>
+  run(
+    () => mutations.escalate.mutateAsync({ id: id.value, reason: reason.value.trim() }),
+    t('task.action.escalated'),
+    true,
+  )
 const move = () =>
   run(() => mutations.move.mutateAsync({ id: id.value, step_key: step.value }), t('task.action.moved'), true)
 const rebind = () =>
@@ -68,6 +76,9 @@ const cancel = () => run(() => mutations.cancel.mutateAsync(id.value), t('task.a
 
 <template>
   <div class="flex flex-wrap gap-2">
+    <UiButton v-if="has('escalate')" variant="outline" size="sm" @click="dialog = 'escalate'">
+      {{ t('task.action.escalate') }}
+    </UiButton>
     <UiButton v-if="has('activate')" variant="outline" size="sm" :disabled="busy" @click="activate">
       {{ t('task.action.activate') }}
     </UiButton>
@@ -86,6 +97,25 @@ const cancel = () => run(() => mutations.cancel.mutateAsync(id.value), t('task.a
     <UiButton v-if="has('cancel')" variant="outline" size="sm" @click="dialog = 'cancel'">
       {{ t('task.action.cancel') }}
     </UiButton>
+
+    <UiDialog :open="dialog === 'escalate'" @update:open="open = $event">
+      <CustomDialogContent :close-label="t('dialog.close')">
+        <UiDialogHeader>
+          <UiDialogTitle>{{ t('task.action.escalate') }}</UiDialogTitle>
+          <UiDialogDescription>{{ t('task.action.escalateHint') }}</UiDialogDescription>
+        </UiDialogHeader>
+        <p v-if="failure" role="alert" class="text-destructive">{{ failure }}</p>
+        <UiField>
+          <UiFieldLabel for="escalate-reason">{{ t('task.action.reason') }}</UiFieldLabel>
+          <UiInput id="escalate-reason" v-model="reason" maxlength="500" required />
+        </UiField>
+        <CustomDialogFooter :close-label="t('dialog.cancel')">
+          <UiButton :disabled="busy || !reason.trim()" @click="escalate">
+            {{ t('task.action.escalate') }}
+          </UiButton>
+        </CustomDialogFooter>
+      </CustomDialogContent>
+    </UiDialog>
 
     <UiDialog :open="dialog === 'move' || dialog === 'rebind'" @update:open="open = $event">
       <CustomDialogContent :close-label="t('dialog.close')">

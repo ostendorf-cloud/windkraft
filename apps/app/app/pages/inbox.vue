@@ -10,6 +10,7 @@ const status = useViewState(query, () => items.value.length)
 const selected = useQueryParam('task')
 
 function reason(item: (typeof items.value)[number]): string {
+  if (item.task.escalation_reason) return item.task.escalation_reason
   const parts = [label('inbox.reason', item.reason)]
   if (item.human_kind) parts.push(label('human.kind', item.human_kind))
   return parts.join(' · ')
@@ -17,9 +18,9 @@ function reason(item: (typeof items.value)[number]): string {
 
 // After a response the next item is selected. The list is read again by then, so the order
 // is taken before the answer goes out: the item after the selected one, else the one before.
-function selectNext() {
+function selectNext(audience?: string) {
   const ids = items.value.map((item) => item.task.id)
-  selected.value = nextSelection(ids, selected.value)
+  selected.value = audience === 'operator' ? null : nextSelection(ids, selected.value)
 }
 </script>
 
@@ -55,6 +56,7 @@ function selectNext() {
           @more="query.loadNextPage()"
         />
       </ViewFrame>
+      <InboxOperator :selected="selected" />
       <InboxDone :selected="selected" />
     </div>
     <template #detail>

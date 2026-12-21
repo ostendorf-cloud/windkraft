@@ -48,7 +48,7 @@ info:
     | `done`, `canceled` | none |
 
     `Task.actions` lists the actions valid now. An action in another state is
-    answered with `invalid_state`.
+    answered with `invalid_state`. Operator inbox items also allow `escalate`.
 
     Every task starts by itself. A task a person created never enters a step
     with `skip_for_user_tasks`, whatever leads there: it goes on to the step
@@ -323,6 +323,38 @@ paths:
         "204": { description: The token is revoked. }
         default: { $ref: "#/components/responses/Problem" }
 
+  /me/notifications:
+    get:
+      tags: [notifications]
+      operationId: getMyNotifications
+      summary: Read my notification preferences
+      description: Returns the preference for web push and webhook deliveries.
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The preferences.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPreferences" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [notifications]
+      operationId: putMyNotifications
+      summary: Choose whether to receive operator notifications too
+      description: The default includes owner items and completed tasks.
+      security:
+        - session: []
+      requestBody:
+        description: The preference for both channels.
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationPreferences" }
+      responses:
+        "204":
+          description: Preferences saved.
+        default: { $ref: "#/components/responses/Problem" }
   /me/webhook:
     get:
       tags: [notifications]
@@ -1235,6 +1267,27 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
         default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/escalate:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: escalateTask
+      summary: Send an operator inbox item to the owner
+      description: Keeps the current step, reason and open request. Only operator items allow this action.
+      requestBody:
+        description: What the owner needs to decide or do.
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TaskEscalate" }
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/retry:
     parameters:
       - { $ref: "#/components/parameters/TaskId" }
@@ -1611,9 +1664,12 @@ paths:
         Returns the tasks that wait on a human step, the tasks in
         `needs_attention`.
         Highest priority first, then longest waiting. `total` is the number of
-        all items, for the badge. Finished tasks are not in this list: they stand
+        matching items. An omitted audience includes both. Finished tasks stand
         under `/inbox/done`.
       parameters:
+        - name: audience
+          in: query
+          schema: { type: string, enum: [owner, operator, all] }
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
       security:
@@ -2006,7 +2062,8 @@ paths:
       summary: Subscribe this browser to web push
       description: |
         Stores the subscription of the browser. The server sends a `PushPayload`
-        for every new inbox item. The same endpoint twice is one subscription.
+        for owner items and completed tasks. Users can opt into operator items
+        under `/me/notifications`. The same endpoint twice is one subscription.
       requestBody:
         required: true
         content:
@@ -2889,7 +2946,20 @@ components:
       enum: [waiting, running, waiting_for_person, checking]
     TaskAction:
       type: string
-      enum: [respond, defer, activate, retry, move, rebind, cancel]
+      enum: [respond, defer, activate, retry, move, rebind, cancel, escalate]
+    TaskEscalate:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    NotificationPreferences:
+      type: object
+      required: [include_operator]
+      properties:
+        include_operator: { type: boolean }
+    AttentionAudience:
+      type: string
+      enum: [owner, operator]
     AttentionReason:
       type: string
       description: |
@@ -3042,6 +3112,8 @@ components:
           type: string
           nullable: true
           description: Set when the task came from a suggestion of an agent.
+        attention_audience: { $ref: "#/components/schemas/AttentionAudience" }
+        escalation_reason: { type: string }
         attention_reason:
           allOf:
             - { $ref: "#/components/schemas/AttentionReason" }
@@ -3502,8 +3574,9 @@ components:
       enum: [human_step, needs_attention, done]
     InboxItem:
       type: object
-      required: [task, project_name, reason, waiting_since]
+      required: [task, project_name, reason, audience, waiting_since]
       properties:
+        audience: { $ref: "#/components/schemas/AttentionAudience" }
         task: { $ref: "#/components/schemas/TaskSummary" }
         project_name: { type: string }
         reason: { $ref: "#/components/schemas/InboxReason" }
