@@ -23,8 +23,10 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
-// Protocol is the protocol version the runner speaks.
-const Protocol = 1
+// Protocol is the protocol version the runner speaks. Version 2: the start
+// frame names the skills repository, and the started frame returns the commit.
+// A runner of version 1 cannot load skills, so the server refuses it.
+const Protocol = 2
 
 // Limits of the protocol.
 const (
@@ -156,7 +158,21 @@ type Start struct {
 	// ReadToken is the read-only token of the run for the API of the server.
 	// It is empty when the runner does not allow read access.
 	ReadToken string `json:"read_token,omitempty"`
+	// Skills says where the rules of the step are.
+	Skills Skills `json:"skills"`
 }
+
+// Skills is the skills repository, the pin and the skills of the step.
+type Skills struct {
+	RepositoryURL string `json:"repository_url"`
+	// Ref is a commit of 40 hexadecimal characters or a tag.
+	Ref string `json:"ref"`
+	// Names are the skills of the step. The core rules are always loaded.
+	Names []string `json:"names"`
+}
+
+// MaxSkills is how many skills a step may name.
+const MaxSkills = 20
 
 // MaxReadonlyRepositories is how many read-only repositories a start frame may carry.
 const MaxReadonlyRepositories = 100
@@ -171,6 +187,8 @@ type ReadonlyRepository struct {
 type Started struct {
 	Type  string    `json:"type"`
 	RunID uuid.UUID `json:"run_id"`
+	// SkillsCommit is the commit of the skills repository the run uses.
+	SkillsCommit string `json:"skills_commit,omitempty"`
 }
 
 // Refused tells that the runner will not start the agent of a run: its host or
@@ -348,6 +366,12 @@ var (
 	repoPattern    = regexp.MustCompile(`^(git@github\.com:|https://github\.com/)([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+?)(\.git)?$`)
 	branchPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 	modelPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`)
+	skillPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	commitPattern  = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	// A skills repository is an HTTPS or SSH address. The characters are those
+	// a host, a path and a user need, so no value reaches a command line as an
+	// option or carries a space.
+	skillsURLPattern = regexp.MustCompile(`^(https://|ssh://([A-Za-z0-9._-]+@)?|[A-Za-z0-9._-]+@)[A-Za-z0-9][A-Za-z0-9._~:/%+-]*$`)
 )
 
 // Repository is a parsed repository URL.
@@ -432,8 +456,57 @@ func (s *Start) Validate(policy Policy) error {
 			errs = append(errs, fmt.Errorf("readonly_repositories[%d]: default_branch is not a valid branch name", i))
 		}
 	}
+	if !ValidSkillsURL(s.Skills.RepositoryURL) {
+		errs = append(errs, errors.New("skills.repository_url is not a valid repository address"))
+	}
+	if !ValidSkillsRef(s.Skills.Ref) {
+		errs = append(errs, errors.New("skills.ref is not a commit or a tag"))
+	}
+	if len(s.Skills.Names) > MaxSkills {
+		errs = append(errs, fmt.Errorf("skills.names holds more than %d entries", MaxSkills))
+	}
+	for i, n := range s.Skills.Names {
+		if !ValidSkillName(n) {
+			errs = append(errs, fmt.Errorf("skills.names[%d] does not match the pattern", i))
+		}
+	}
 	return errors.Join(errs...)
 }
+
+// ValidSkillsURL reports whether an address may name the skills repository: the
+// form `https://host/path`, `ssh://host/path` or `git@host:path`, at most 500
+// characters.
+func ValidSkillsURL(raw string) bool {
+	return len(raw) <= 500 && skillsURLPattern.MatchString(raw) && !strings.Contains(raw, "..")
+}
+
+// IsCommit reports whether a ref is a full commit: 40 lowercase hexadecimal characters.
+func IsCommit(ref string) bool { return commitPattern.MatchString(ref) }
+
+// ValidSkillsRef reports whether a pin is a full commit or a tag name. A
+// branch is not a pin, and the name cannot tell it from a tag: the runner
+// fetches `refs/tags/<ref>` only, so a branch fails there.
+//
+// Forty hex digits in upper case are refused: they look like a commit, git
+// does not take them as one, and a tag of that form would be a trap.
+func ValidSkillsRef(ref string) bool {
+	if len(ref) == 40 && !IsCommit(ref) && isHex(ref) {
+		return false
+	}
+	return IsCommit(ref) || ValidBranch(ref)
+}
+
+func isHex(s string) bool {
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidSkillName reports whether a name may name a skill.
+func ValidSkillName(name string) bool { return skillPattern.MatchString(name) }
 
 // ValidBranch reports whether a name is safe as a branch name in a command line and a ref.
 func ValidBranch(name string) bool {

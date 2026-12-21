@@ -23,6 +23,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/metrics"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/skills"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -704,6 +705,8 @@ func (r *Runner) cleanup(f *wire.Cleanup) {
 		delete(r.runs, run.id)
 	}
 	r.mu.Unlock()
+	// Old checkouts of the skills repositories go with the task directories.
+	skills.Prune(r.workCtx, r.o.Workspace)
 	r.log.Info("task cleaned up", "task_id", f.TaskID)
 	r.emit(wire.CleanupFinished{Type: wire.TypeCleanupFinished, TaskID: f.TaskID}, uuid.Nil)
 }

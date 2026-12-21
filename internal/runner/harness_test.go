@@ -5,10 +5,13 @@ package runner_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -76,7 +79,8 @@ type server struct {
 	finished        map[uuid.UUID][]wire.Finished
 	started         map[uuid.UUID]int
 	refused         map[uuid.UUID][]wire.Refused
-	frames          []string // started and finished frames in the order they arrived
+	startedCommit   map[uuid.UUID]string // the skills commit of the started frame
+	frames          []string             // started and finished frames in the order they arrived
 	checkFinished   []wire.CheckFinished
 	cleanupFinished []uuid.UUID
 	heartbeats      int
@@ -91,7 +95,7 @@ func newServer(t *testing.T) *server {
 	t.Helper()
 	s := &server{
 		t: t, cond: make(chan struct{}),
-		received: map[uuid.UUID][]byte{}, finished: map[uuid.UUID][]wire.Finished{}, started: map[uuid.UUID]int{}, refused: map[uuid.UUID][]wire.Refused{},
+		received: map[uuid.UUID][]byte{}, finished: map[uuid.UUID][]wire.Finished{}, started: map[uuid.UUID]int{}, refused: map[uuid.UUID][]wire.Refused{}, startedCommit: map[uuid.UUID]string{},
 	}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.handle))
 	t.Cleanup(s.srv.Close)
@@ -208,6 +212,7 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		var f wire.Started
 		_ = json.Unmarshal(raw, &f)
 		s.started[f.RunID]++
+		s.startedCommit[f.RunID] = f.SkillsCommit
 		s.frames = append(s.frames, "started "+f.RunID.String())
 	case wire.TypeRefused:
 		var f wire.Refused
@@ -327,8 +332,10 @@ type rig struct {
 	ws     *workspace.Workspace
 	runner *runner.Runner
 	remote string
-	cancel context.CancelFunc
-	done   chan error
+	// skillsCommit is the commit of the skills repository of the rig, which newStart names by its tag.
+	skillsCommit string
+	cancel       context.CancelFunc
+	done         chan error
 }
 
 type rigOption func(*runner.Options)
@@ -336,12 +343,16 @@ type rigOption func(*runner.Options)
 func newRig(t *testing.T, opts ...rigOption) *rig {
 	t.Helper()
 	remote := testutil.GitRemote(t, "example", "shop")
+	skillsCommit := testutil.AddSkillsRemote(t, "example", "skills", skillsTag, map[string]string{
+		"skills/windkraft-core/SKILL.md":      "---\nname: windkraft-core\ndescription: Core.\n---\n\nThe core rules of the test.\n",
+		"skills/windkraft-implement/SKILL.md": "---\nname: windkraft-implement\ndescription: Implement.\n---\n\nImplement the plan.\n",
+	})
 	t.Setenv("WINDKRAFT_RUNNER_TOKEN", "secret-token-of-the-runner")
 	ws, err := workspace.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &rig{t: t, srv: newServer(t), ws: ws, remote: remote}
+	g := &rig{t: t, srv: newServer(t), ws: ws, remote: remote, skillsCommit: skillsCommit}
 	o := runner.Options{
 		ConnectURL: g.srv.url(), Token: "", Version: "0.0.1-test", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}},
@@ -390,7 +401,23 @@ func (g *rig) stop() error {
 	}
 }
 
+// skillsFile is the path of the skill file of the implement step in the checkout of the rig.
+func (g *rig) skillsFile() string {
+	sum := sha256.Sum256([]byte("https://github.com/example/skills"))
+	return filepath.Join(g.ws.Root(), "skills", hex.EncodeToString(sum[:]), g.skillsCommit, "skills", "windkraft-implement", "SKILL.md")
+}
+
+// expectedBrief is the brief file of a run that got the body mode=ok: the core rules
+// first and the skill file of the step last.
+func (g *rig) expectedBrief() string {
+	return "# Core rules\n\nThe core rules of the test.\n\nmode=ok\n" +
+		"\n# Rules of this step\n\nRead these skill files first. Their paths are absolute.\n\n- " + g.skillsFile() + "\n"
+}
+
 type startOption func(*wire.Start)
+
+// skillsTag is the tag of the skills repository that every start frame of the tests names.
+const skillsTag = "v1.0.0"
 
 func newStart(brief string, opts ...startOption) wire.Start {
 	s := wire.Start{
@@ -398,6 +425,7 @@ func newStart(brief string, opts ...startOption) wire.Start {
 		StepKey: "implement", RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main",
 		AgentType: gen.Claude, Model: "sonnet", Arguments: []string{}, Brief: brief,
 		TimeoutSecs: 60, Cols: 200, Rows: 50,
+		Skills: wire.Skills{RepositoryURL: "https://github.com/example/skills", Ref: skillsTag, Names: []string{"windkraft-implement"}},
 	}
 	for _, o := range opts {
 		o(&s)

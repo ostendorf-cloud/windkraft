@@ -14,6 +14,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
@@ -32,6 +33,8 @@ func toAPI(s sqlcgen.Setting) gen.Settings {
 	out.SuggestionProjects.Skill = s.SuggestionProjectSkill
 	limits := usagestore.LimitsToAPI(usagestore.Limits{CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds})
 	out.TaskLimits = &limits
+	out.Skills.RepositoryUrl = s.SkillsRepositoryUrl
+	out.Skills.Ref = s.SkillsRef
 	return out
 }
 
@@ -55,6 +58,10 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 		{"suggestion_projects.tool", sp.Tool},
 		{"suggestion_projects.prompt", sp.Prompt},
 		{"suggestion_projects.skill", sp.Skill},
+	}
+	skills := req.Body.Skills
+	if fields := validateSkills(skills.RepositoryUrl, skills.Ref); len(fields) > 0 {
+		return nil, problem.Invalid(fields...)
 	}
 	var out sqlcgen.Setting
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
@@ -102,7 +109,8 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 		out, err = q.UpdateSettings(ctx, sqlcgen.UpdateSettingsParams{
 			Tool: sp.Tool, Prompt: sp.Prompt, Skill: sp.Skill,
 			LimitCostMicros: limits.CostMicros, LimitRuns: limits.Runs, LimitRunSeconds: limits.RunSeconds,
-			IndependentFamily: req.Body.IndependentFamily,
+			IndependentFamily:   req.Body.IndependentFamily,
+			SkillsRepositoryUrl: skills.RepositoryUrl, SkillsRef: skills.Ref,
 		})
 		if err != nil {
 			return fmt.Errorf("update settings: %w", err)
@@ -113,4 +121,25 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 		return nil, err
 	}
 	return gen.ReplaceSettings200JSONResponse(toAPI(out)), nil
+}
+
+// validateSkills checks the skills repository and the pin. Both are empty or
+// both are set. The address is an HTTPS or SSH address and the pin is a full
+// commit or a tag name. A branch cannot be told from a tag by its name: the
+// runner fetches tags only, so a branch fails when the run starts.
+func validateSkills(url, ref string) []gen.FieldError {
+	var fields []gen.FieldError
+	if url != "" && !wire.ValidSkillsURL(url) {
+		fields = append(fields, problem.Field("skills.repository_url", gen.InvalidRepositoryUrl))
+	}
+	if ref != "" && !wire.ValidSkillsRef(ref) {
+		fields = append(fields, problem.Field("skills.ref", gen.InvalidRef))
+	}
+	switch {
+	case url != "" && ref == "":
+		fields = append(fields, problem.Field("skills.ref", gen.SkillsIncomplete))
+	case url == "" && ref != "":
+		fields = append(fields, problem.Field("skills.repository_url", gen.SkillsIncomplete))
+	}
+	return fields
 }

@@ -19,6 +19,8 @@ const (
 	EnvResultFile = "WINDKRAFT_RESULT_FILE"
 	// EnvReadonlyDir names the directory of the read-only copies of other repositories.
 	EnvReadonlyDir = "WINDKRAFT_READONLY_DIR"
+	// EnvSkillsDir names the read-only checkout of the skills repository the run uses.
+	EnvSkillsDir = "WINDKRAFT_SKILLS_DIR"
 	// EnvServerURL is the base URL of the server, set when the run has a read
 	// token. The API is at this URL plus /v1.
 	EnvServerURL = "WINDKRAFT_SERVER_URL"

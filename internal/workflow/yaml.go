@@ -20,7 +20,7 @@ import (
 )
 
 // ExportYAML writes a workflow in the shape of WorkflowWrite, with the keys in
-// reading order and a prompt as a block of text.
+// reading order and an instruction as a block of text.
 func ExportYAML(name string, steps []gen.Step) ([]byte, error) {
 	raw, err := json.Marshal(gen.WorkflowWrite{Name: name, Steps: steps})
 	if err != nil {
@@ -48,7 +48,7 @@ func ExportYAML(name string, steps []gen.Step) ([]byte, error) {
 // in alphabetical order.
 var keyOrder = []string{
 	"key", "name", "steps", "type", "agent", "human", "check", "agent_profile", "agent_profiles", "independent", "kind", "action",
-	"instruction", "prompt", "timeout_seconds", "read_other_repositories", "skip_without_questions", "skip_for_user_tasks",
+	"skills", "result_schema", "instruction", "timeout_seconds", "read_other_repositories", "skip_without_questions", "skip_for_user_tasks",
 	"max_visits", "outcomes", "to",
 }
 

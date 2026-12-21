@@ -131,6 +131,15 @@ async function stop(item: Schemas['Run']) {
                   >
                   · {{ format.bytes(item.recording_size) }}
                   <template v-if="item.usage"> · <RunUsage :usage="item.usage" /> </template>
+                  <template v-if="item.skills_commit">
+                    ·
+                    {{
+                      t('session.rules', {
+                        repository: item.skills_repository_url,
+                        commit: item.skills_commit.slice(0, 7),
+                      })
+                    }}
+                  </template>
                 </UiItemDescription>
               </UiItemContent>
               <UiItemActions>

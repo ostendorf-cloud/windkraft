@@ -34,34 +34,6 @@ export function useAdminMutations() {
     onSettled: () => refresh('projects', 'board', 'tasks'),
   })
 
-  const createWorkflow = useMutation({
-    mutation: async (input: Schemas['WorkflowWrite']) => body(await $api.POST('/workflows', { body: input })),
-    onSettled: () => refresh('workflows'),
-  })
-
-  const replaceWorkflow = useMutation({
-    mutation: async (input: { id: string; workflow: Schemas['WorkflowReplace'] }) =>
-      body(
-        await $api.PUT('/workflows/{workflow_id}', {
-          params: { path: { workflow_id: input.id } },
-          body: input.workflow,
-        }),
-      ),
-    onSettled: () => refresh('workflows', 'board', 'tasks'),
-  })
-
-  const importWorkflow = useMutation({
-    mutation: async (yaml: string) =>
-      body(
-        await $api.POST('/workflows/import', {
-          body: yaml,
-          bodySerializer: (value) => value as string,
-          headers: { 'Content-Type': 'application/yaml' },
-        }),
-      ),
-    onSettled: () => refresh('workflows'),
-  })
-
   /** The workflow as YAML text. */
   async function exportWorkflow(id: string): Promise<string> {
     const result = await $api.GET('/workflows/{workflow_id}/export', {
@@ -210,9 +182,6 @@ export function useAdminMutations() {
   return {
     createProject,
     updateProject,
-    createWorkflow,
-    replaceWorkflow,
-    importWorkflow,
     exportWorkflow,
     createProfile,
     replaceProfile,

@@ -102,7 +102,10 @@
       "in_use": "This is in use and cannot change.",
       "unknown": "The value is not valid.",
       "unknown_project": "The project does not exist.",
-      "archived_project": "The project is archived."
+      "archived_project": "The project is archived.",
+      "invalid_repository_url": "The address is not a valid repository address.",
+      "invalid_ref": "Use a tag or the full commit ID.",
+      "skills_incomplete": "Set both the address and the version, or leave both empty."
     }
   },
   "filters": {
@@ -379,7 +382,7 @@
     },
     "empty": {
       "title": "No workflows found",
-      "text": "A workflow lists the steps a task goes through, for example plan, build and review. Create one, then choose it in a project."
+      "text": "A workflow lists the steps a task goes through, for example plan, build and review. A workflow comes from a YAML file that an administrator imports. Then choose it in a project."
     },
     "checkAction": {
       "wait_for_ci": "Wait for CI",
@@ -613,6 +616,20 @@
         "hint": "A step marked independent, such as the review and the security check, never runs on a model family that wrote on the task. When no other family is free, the step waits.",
         "done": "Setting saved"
       }
+    },
+    "skills": {
+      "title": "Skills repository",
+      "text": "The agent steps take their rules from the skills in this repository, at the version you pin. Without it, no agent step starts and the task waits for you.",
+      "repository": {
+        "label": "Repository address",
+        "hint": "The address of a Git repository that holds the skills, for example https://github.com/example/skills. The runner must be able to read it."
+      },
+      "ref": {
+        "label": "Version",
+        "hint": "A tag or the full commit ID of 40 characters. A branch name is not accepted, so that a run always uses the rules you reviewed."
+      },
+      "save": "Save repository",
+      "done": "Skills repository saved"
     }
   },
   "a11y": {
@@ -696,86 +713,17 @@
     }
   },
   "workflow": {
-    "name": "Name",
-    "unsaved": "Unsaved changes",
     "export": "Export as YAML",
-    "create": {
-      "button": "New workflow",
-      "title": "New workflow",
-      "done": "Workflow created"
-    },
-    "save": {
-      "button": "Save workflow",
-      "done": "Workflow saved"
-    },
-    "error": {
-      "noSteps": "A workflow needs at least one step."
-    },
-    "conflict": {
-      "title": "The workflow changed in the meantime",
-      "text": "Somebody saved a newer version. Nothing was saved. Your changes stay in the editor. Reload to take the new version, or overwrite it with your version.",
-      "reload": "Reload",
-      "reloaded": "Workflow reloaded",
-      "overwrite": "Overwrite with my version"
-    },
-    "leave": {
-      "title": "Leave without saving?",
-      "lost": "Your changes to the workflow are lost.",
-      "confirm": "Leave without saving",
-      "stay": "Stay and keep editing"
-    },
-    "step": {
-      "label": "Step {number}: {name}",
-      "add": "Add step",
-      "addType": "Type of the new step",
-      "name": "Name",
-      "key": "Key",
-      "keyHint": "A short name that other steps and tasks use for this step: letters, digits and underscores, starting with a letter. next, done, canceled and backlog are taken. You cannot change the key after the first save.",
-      "keyFixed": "The key cannot change any more, because tasks may be on this step.",
-      "type": "Type",
-      "chooseProfile": "Choose a profile",
-      "moveUp": "Move {name} up",
-      "moveDown": "Move {name} down",
-      "remove": "Remove {name}",
-      "maxVisits": "Most visits",
-      "maxVisitsHint": "How many times a task may come to this step, for example after a rejection. When the limit is reached, the task needs attention. Empty means no limit.",
-      "skipForUsers": "Skip for tasks of a person",
-      "skipForUsersHint": "Tasks that a person creates go past this step. Tasks that an agent creates still go through it.",
-      "expandAll": "Expand all",
-      "collapseAll": "Collapse all",
-      "hasErrors": "Needs a look",
-      "emptyDefault": "Leave it empty for the default."
-    },
+    "readOnly": "The steps of a workflow come from a YAML file. Export it, change it, then import it with the API or the command line tool. Agent steps take their rules from the skills repository that you set in Settings.",
     "agent": {
-      "profile": "Agent profile",
-      "prompt": "Prompt",
-      "promptHint": "Tell the agent what to do in this step. It also gets the task, its comments and the way to report its result.",
-      "timeout": "Timeout in seconds",
-      "readOtherRepositories": "Read other repositories",
-      "readOtherRepositoriesHint": "The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them. Use it for steps that must know about the other repositories."
-    },
-    "human": {
-      "kind": "Kind",
-      "instruction": "Instruction",
-      "skipWithout": "Skip without questions",
-      "skipWithoutHint": "When the agent before this step asked no questions, there is nothing to answer and the step ends at once."
-    },
-    "check": {
-      "action": "Action",
-      "timeout": "Timeout in seconds"
-    },
-    "queue": {
-      "hint": "A task waits in this step until a runner has a free slot for the next agent step."
-    },
-    "outcome": {
-      "title": "Outcomes",
-      "freeHint": "The agent ends its step with one of these outcomes, and each outcome leads to a step. An agent can also report that it is blocked, then a person has to act.",
-      "singleHint": "A queue step has one outcome. Choose the step it leads to.",
-      "fixedHint": "This step type has fixed outcomes. Choose the step each one leads to.",
-      "key": "Outcome",
-      "target": "Leads to",
-      "add": "Add outcome",
-      "remove": "Remove the outcome {key}"
+      "skills": "Skills",
+      "noSkills": "None",
+      "resultSchema": "Result",
+      "instruction": "Own instruction",
+      "schema": {
+        "work": "Work: the agent may add tasks and suggestions",
+        "judgment": "Judgment: the agent only decides"
+      }
     },
     "target": {
       "next": "The next step",
@@ -784,31 +732,9 @@
     },
     "flow": {
       "title": "Flow",
-      "empty": "Add a step and the flow of your workflow shows up here.",
       "leadsTo": "leads to",
       "back": "jumps back"
-    },
-    "import": {
-      "button": "Import",
-      "title": "Import a workflow",
-      "description": "Create a new workflow from YAML, for example one you exported from another windkraft.",
-      "submit": "Import workflow",
-      "file": "YAML file",
-      "paste": "Or paste the YAML",
-      "errors": "Errors of the import",
-      "done": "Workflow imported",
-      "tooLarge": "The file is larger than 1 MiB. Choose a smaller file."
-    },
-    "outdated": {
-      "title": "The workflow changed on the server",
-      "text": "Somebody saved a newer version while you edited. Your changes stay here. Reload to take the new version, or overwrite it with your version."
-    },
-    "reload": {
-      "title": "Reload and drop your changes?",
-      "lost": "Your unsaved changes to the workflow are lost. The editor shows the version of the server.",
-      "confirm": "Reload and drop my changes"
-    },
-    "exportSaved": "The export has the saved version. Save your changes first to export them."
+    }
   },
   "profile": {
     "title": "Agent profiles",
@@ -1037,7 +963,8 @@
       "noModels": "none",
       "estimate": "The cost is an estimate of the agent at list price, not an invoice. An account with a subscription pays no such amount. An agent that was ended may not have reported its last requests.",
       "incompleteDetail": "Only {costed} of {requests} requests report a cost, so the sum is too low."
-    }
+    },
+    "rules": "Rules: {repository} at {commit}"
   },
   "terminal": {
     "title": "Terminal of attempt {attempt}",

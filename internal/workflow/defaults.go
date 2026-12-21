@@ -4,7 +4,6 @@ package workflow
 
 import (
 	"context"
-	"embed"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -16,12 +15,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 )
-
-// The prompts of the default workflow are Markdown files, so a person can
-// read them. A prompt is the file of its step plus the shared sections.
-//
-//go:embed defaults/*.md
-var promptFiles embed.FS
 
 // DefaultWorkflowName is the name of the workflow created at first start.
 const DefaultWorkflowName = "Default"
@@ -38,18 +31,6 @@ const waitForMergeTimeoutSeconds = 604800
 var DefaultProfiles = []gen.AgentProfileWrite{
 	{Name: "claude-sonnet", AgentType: gen.Claude, Model: "sonnet"},
 	{Name: "claude-opus", AgentType: gen.Claude, Model: "opus"},
-}
-
-func prompt(file string, extra ...string) (string, error) {
-	var parts []string
-	for _, name := range append([]string{file}, extra...) {
-		data, err := promptFiles.ReadFile("defaults/" + name + ".md")
-		if err != nil {
-			return "", fmt.Errorf("read prompt %s: %w", name, err)
-		}
-		parts = append(parts, strings.TrimSpace(string(data))+"\n")
-	}
-	return strings.TrimSpace(strings.Join(parts, "\n")), nil
 }
 
 // DefaultSteps returns the steps of the default workflow.
@@ -73,29 +54,34 @@ func WaitForMergeSteps() ([]gen.Step, error) {
 	})
 }
 
+// DefaultSkill returns the name of the skill that holds the rules of a default
+// step: windkraft- and the key of the step, with a dash in place of an
+// underscore.
+func DefaultSkill(key string) gen.SkillName {
+	return "windkraft-" + strings.ReplaceAll(key, "_", "-")
+}
+
 // buildSteps returns the steps that both built-in workflows share, then last.
 func buildSteps(last gen.Step) ([]gen.Step, error) {
 	yes := true
 	visits := func(n int) *int { return &n }
-	var promptErr error
-	text := func(file string, extra ...string) string {
-		t, err := prompt(file, extra...)
-		if err != nil && promptErr == nil {
-			promptErr = err
-		}
-		return t
-	}
-	// Reading the repositories of the other projects is harmless, so every
-	// agent step but the one that opens the pull request gets it.
-	agent := func(key, name, profile, prompt string, outcomes ...gen.Outcome) gen.Step {
+	// The rules of a step are the skill of its name in the skills repository
+	// of the installation. Reading the repositories of the other projects is
+	// harmless, so every agent step but the one that opens the pull request
+	// gets it.
+	agent := func(key, name, profile string, outcomes ...gen.Outcome) gen.Step {
+		skills := []gen.SkillName{DefaultSkill(key)}
+		schema := gen.Work
 		return gen.Step{Key: key, Name: name, Type: gen.StepTypeAgent, Outcomes: outcomes, Agent: &gen.AgentStep{
-			AgentProfile: profile, Prompt: prompt, ReadOtherRepositories: &yes,
+			AgentProfile: profile, Skills: &skills, ResultSchema: &schema, ReadOtherRepositories: &yes,
 		}}
 	}
 	to := func(key, target string) gen.Outcome { return gen.Outcome{Key: key, To: target} }
 
-	// The triage steps cannot create work, so their prompts name no tasks and no suggestions.
-	triage := agent("triage", "Triage", "claude-sonnet", text("triage", "common"), to("judged", "next"))
+	// The triage step cannot create work, so its result is a judgment.
+	triage := agent("triage", "Triage", "claude-sonnet", to("judged", "next"))
+	judgment := gen.Judgment
+	triage.Agent.ResultSchema = &judgment
 	triage.SkipForUserTasks = &yes
 	approval := gen.Step{
 		Key: "triage_approval", Name: "Triage approval", Type: gen.StepTypeHuman, SkipForUserTasks: &yes,
@@ -106,24 +92,21 @@ func buildSteps(last gen.Step) ([]gen.Step, error) {
 		Outcomes: []gen.Outcome{to("approve", "next"), to("reject", "canceled")},
 	}
 
-	work := func(file string, extra ...string) string {
-		return text(file, append([]string{"common", "suggestions"}, extra...)...)
-	}
-	review := agent("review", "Review", "claude-opus", work("review", "conventions"), to("approved", "next"), to("changes_requested", "implement"))
+	review := agent("review", "Review", "claude-opus", to("approved", "next"), to("changes_requested", "implement"))
 	review.MaxVisits = visits(5)
 	review.Agent.Independent = &yes
-	security := agent("security", "Security", "claude-opus", work("security", "conventions"), to("approved", "next"), to("changes_requested", "implement"))
+	security := agent("security", "Security", "claude-opus", to("approved", "next"), to("changes_requested", "implement"))
 	security.MaxVisits = visits(3)
 	security.Agent.Independent = &yes
 
 	// The step opens the pull request of its own branch and reads no other repository.
-	openPR := agent("open_pr", "Open PR", "claude-sonnet", work("open_pr"), to("opened", "next"), to("needs_work", "implement"))
+	openPR := agent("open_pr", "Open PR", "claude-sonnet", to("opened", "next"), to("needs_work", "implement"))
 	openPR.Agent.ReadOtherRepositories = nil
 
 	all := []gen.Step{
 		triage,
 		approval,
-		agent("research", "Research", "claude-sonnet", work("research"), to("questions", "answers"), to("no_questions", "plan")),
+		agent("research", "Research", "claude-sonnet", to("questions", "answers"), to("no_questions", "plan")),
 		{
 			Key: "answers", Name: "Answers", Type: gen.StepTypeHuman,
 			Human: &gen.HumanStep{
@@ -133,7 +116,7 @@ func buildSteps(last gen.Step) ([]gen.Step, error) {
 			},
 			Outcomes: []gen.Outcome{to("answered", "next")},
 		},
-		agent("plan", "Plan", "claude-opus", work("plan"), to("planned", "next")),
+		agent("plan", "Plan", "claude-opus", to("planned", "next")),
 		{
 			Key: "plan_approval", Name: "Plan approval", Type: gen.StepTypeHuman,
 			Human: &gen.HumanStep{
@@ -143,7 +126,7 @@ func buildSteps(last gen.Step) ([]gen.Step, error) {
 			Outcomes: []gen.Outcome{to("approve", "next"), to("reject", "plan")},
 		},
 		{Key: "ready", Name: "Ready", Type: gen.StepTypeQueue, Outcomes: []gen.Outcome{to("ready", "next")}},
-		agent("implement", "Implement", "claude-sonnet", work("implement", "conventions"), to("implemented", "next")),
+		agent("implement", "Implement", "claude-sonnet", to("implemented", "next")),
 		review,
 		security,
 		openPR,
@@ -153,7 +136,7 @@ func buildSteps(last gen.Step) ([]gen.Step, error) {
 		},
 		last,
 	}
-	return all, promptErr
+	return all, nil
 }
 
 func ptr[T any](v T) *T { return &v }

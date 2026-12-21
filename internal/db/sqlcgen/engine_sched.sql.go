@@ -428,16 +428,17 @@ func (q *Queries) GetTaskNumber(ctx context.Context, id uuid.UUID) (GetTaskNumbe
 }
 
 const insertRun = `-- name: InsertRun :one
-INSERT INTO runs (session_id, attempt, state, account, family)
-VALUES ($1, $2, 'starting', $3, $4)
+INSERT INTO runs (session_id, attempt, state, account, family, skills_repository_url)
+VALUES ($1, $2, 'starting', $3, $4, $5)
 RETURNING id
 `
 
 type InsertRunParams struct {
-	SessionID uuid.UUID
-	Attempt   int32
-	Account   *string
-	Family    *string
+	SessionID           uuid.UUID
+	Attempt             int32
+	Account             *string
+	Family              *string
+	SkillsRepositoryUrl *string
 }
 
 func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID, error) {
@@ -446,6 +447,7 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID
 		arg.Attempt,
 		arg.Account,
 		arg.Family,
+		arg.SkillsRepositoryUrl,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -1076,12 +1078,18 @@ func (q *Queries) MarkCheckSent(ctx context.Context, id uuid.UUID) error {
 
 const markRunRunning = `-- name: MarkRunRunning :exec
 UPDATE runs
-SET state = 'running', started_at = COALESCE(started_at, now()), updated_at = now()
-WHERE id = $1 AND state = 'starting'
+SET state = 'running', started_at = COALESCE(started_at, now()),
+    skills_commit = COALESCE($1, skills_commit), updated_at = now()
+WHERE id = $2 AND state = 'starting'
 `
 
-func (q *Queries) MarkRunRunning(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, markRunRunning, id)
+type MarkRunRunningParams struct {
+	SkillsCommit *string
+	ID           uuid.UUID
+}
+
+func (q *Queries) MarkRunRunning(ctx context.Context, arg MarkRunRunningParams) error {
+	_, err := q.db.Exec(ctx, markRunRunning, arg.SkillsCommit, arg.ID)
 	return err
 }
 

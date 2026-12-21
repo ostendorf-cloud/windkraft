@@ -102,7 +102,10 @@
       "in_use": "Der Eintrag wird verwendet und kann nicht geändert werden.",
       "unknown": "Der Wert ist nicht gültig.",
       "unknown_project": "Das Projekt existiert nicht.",
-      "archived_project": "Das Projekt ist archiviert."
+      "archived_project": "Das Projekt ist archiviert.",
+      "invalid_repository_url": "Das ist keine gültige Adresse eines Repositorys.",
+      "invalid_ref": "Nutze einen Tag oder die vollständige Commit-ID.",
+      "skills_incomplete": "Lege Adresse und Version fest, oder lasse beide leer."
     }
   },
   "filters": {
@@ -379,7 +382,7 @@
     },
     "empty": {
       "title": "Keine Workflows gefunden",
-      "text": "Ein Workflow legt fest, welche Schritte eine Aufgabe durchläuft, zum Beispiel planen, bauen und prüfen. Lege einen an und wähle ihn dann in einem Projekt."
+      "text": "Ein Workflow listet die Schritte, die eine Aufgabe durchläuft, zum Beispiel Plan, Umsetzung und Review. Ein Workflow kommt aus einer YAML-Datei, die eine Administratorin oder ein Administrator importiert. Wähle ihn dann in einem Projekt."
     },
     "checkAction": {
       "wait_for_ci": "Auf CI warten",
@@ -613,6 +616,20 @@
         "hint": "Ein Schritt, der als unabhängig markiert ist, etwa die Prüfung und der Sicherheitscheck, läuft nie auf einer Modellfamilie, die an der Aufgabe geschrieben hat. Ist keine andere Familie frei, wartet der Schritt.",
         "done": "Einstellung gespeichert"
       }
+    },
+    "skills": {
+      "title": "Skills-Repository",
+      "text": "Die Agent-Schritte holen ihre Regeln aus den Skills in diesem Repository, in der Version, die du festlegst. Ohne es startet kein Agent-Schritt, und die Aufgabe wartet auf dich.",
+      "repository": {
+        "label": "Adresse des Repositorys",
+        "hint": "Die Adresse eines Git-Repositorys mit den Skills, zum Beispiel https://github.com/example/skills. Der Runner muss es lesen können."
+      },
+      "ref": {
+        "label": "Version",
+        "hint": "Ein Tag oder die vollständige Commit-ID mit 40 Zeichen. Ein Branch-Name wird nicht angenommen, damit ein Lauf immer die Regeln nutzt, die du geprüft hast."
+      },
+      "save": "Repository speichern",
+      "done": "Skills-Repository gespeichert"
     }
   },
   "a11y": {
@@ -696,86 +713,17 @@
     }
   },
   "workflow": {
-    "name": "Name",
-    "unsaved": "Ungespeicherte Änderungen",
     "export": "Als YAML exportieren",
-    "create": {
-      "button": "Neuer Workflow",
-      "title": "Neuer Workflow",
-      "done": "Workflow angelegt"
-    },
-    "save": {
-      "button": "Workflow speichern",
-      "done": "Workflow gespeichert"
-    },
-    "error": {
-      "noSteps": "Ein Workflow braucht mindestens einen Schritt."
-    },
-    "conflict": {
-      "title": "Der Workflow hat sich in der Zwischenzeit geändert",
-      "text": "Jemand hat eine neuere Version gespeichert. Es wurde nichts gespeichert. Deine Änderungen bleiben im Editor. Lade neu, um die neue Version zu übernehmen, oder überschreibe sie mit deiner Version.",
-      "reload": "Neu laden",
-      "reloaded": "Workflow neu geladen",
-      "overwrite": "Mit meiner Version überschreiben"
-    },
-    "leave": {
-      "title": "Ohne Speichern verlassen?",
-      "lost": "Deine Änderungen am Workflow gehen verloren.",
-      "confirm": "Ohne Speichern verlassen",
-      "stay": "Bleiben und weiter bearbeiten"
-    },
-    "step": {
-      "label": "Schritt {number}: {name}",
-      "add": "Schritt hinzufügen",
-      "addType": "Typ des neuen Schritts",
-      "name": "Name",
-      "key": "Schlüssel",
-      "keyHint": "Ein kurzer Name, mit dem andere Schritte und Aufgaben diesen Schritt ansprechen: Buchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben. next, done, canceled und backlog sind vergeben. Nach dem ersten Speichern lässt sich der Schlüssel nicht mehr ändern.",
-      "keyFixed": "Der Schlüssel lässt sich nicht mehr ändern, weil Aufgaben auf diesem Schritt stehen können.",
-      "type": "Typ",
-      "chooseProfile": "Profil wählen",
-      "moveUp": "{name} nach oben",
-      "moveDown": "{name} nach unten",
-      "remove": "{name} entfernen",
-      "maxVisits": "Höchste Besuchszahl",
-      "maxVisitsHint": "Wie oft eine Aufgabe zu diesem Schritt kommen darf, zum Beispiel nach einer Ablehnung. Ist die Grenze erreicht, braucht die Aufgabe Aufmerksamkeit. Leer heißt ohne Grenze.",
-      "skipForUsers": "Für Aufgaben einer Person überspringen",
-      "skipForUsersHint": "Aufgaben, die eine Person anlegt, überspringen diesen Schritt. Aufgaben, die ein Agent anlegt, durchlaufen ihn weiterhin.",
-      "expandAll": "Alle aufklappen",
-      "collapseAll": "Alle zuklappen",
-      "hasErrors": "Bitte ansehen",
-      "emptyDefault": "Leer lassen für den Standardwert."
-    },
+    "readOnly": "Die Schritte eines Workflows kommen aus einer YAML-Datei. Exportiere sie, ändere sie und importiere sie dann über die API oder das Kommandozeilenwerkzeug. Agent-Schritte holen ihre Regeln aus dem Skills-Repository, das du in den Einstellungen festlegst.",
     "agent": {
-      "profile": "Agentenprofil",
-      "prompt": "Prompt",
-      "promptHint": "Sage dem Agenten, was er in diesem Schritt tun soll. Er bekommt außerdem die Aufgabe, ihre Kommentare und den Weg, sein Ergebnis zu melden.",
-      "timeout": "Zeitlimit in Sekunden",
-      "readOtherRepositories": "Andere Repos lesen",
-      "readOtherRepositoriesHint": "Der Agent bekommt schreibgeschützte Kopien der Repos aller anderen Projekte, die nicht archiviert sind, soweit der Runner sie erlaubt. Nutze es für Schritte, die die anderen Repos kennen müssen."
-    },
-    "human": {
-      "kind": "Art",
-      "instruction": "Anweisung",
-      "skipWithout": "Ohne Fragen überspringen",
-      "skipWithoutHint": "Hat der Agent vor diesem Schritt keine Fragen gestellt, gibt es nichts zu beantworten, und der Schritt endet sofort."
-    },
-    "check": {
-      "action": "Aktion",
-      "timeout": "Zeitlimit in Sekunden"
-    },
-    "queue": {
-      "hint": "Eine Aufgabe wartet in diesem Schritt, bis ein Runner einen freien Platz für den nächsten Agentenschritt hat."
-    },
-    "outcome": {
-      "title": "Ergebnisse",
-      "freeHint": "Der Agent beendet seinen Schritt mit einem dieser Ergebnisse, und jedes Ergebnis führt zu einem Schritt. Ein Agent kann auch melden, dass er blockiert ist, dann muss eine Person handeln.",
-      "singleHint": "Ein Warteschlangenschritt hat ein Ergebnis. Wähle den Schritt, zu dem es führt.",
-      "fixedHint": "Dieser Schritttyp hat feste Ergebnisse. Wähle für jedes den Schritt, zu dem es führt.",
-      "key": "Ergebnis",
-      "target": "Führt zu",
-      "add": "Ergebnis hinzufügen",
-      "remove": "Ergebnis {key} entfernen"
+      "skills": "Skills",
+      "noSkills": "Keine",
+      "resultSchema": "Ergebnis",
+      "instruction": "Eigene Anweisung",
+      "schema": {
+        "work": "Arbeit: Der Agent darf Aufgaben und Vorschläge anlegen",
+        "judgment": "Urteil: Der Agent entscheidet nur"
+      }
     },
     "target": {
       "next": "Der nächste Schritt",
@@ -784,31 +732,9 @@
     },
     "flow": {
       "title": "Ablauf",
-      "empty": "Füge einen Schritt hinzu, dann erscheint hier der Ablauf deines Workflows.",
       "leadsTo": "führt zu",
       "back": "springt zurück"
-    },
-    "import": {
-      "button": "Importieren",
-      "title": "Workflow importieren",
-      "description": "Lege einen neuen Workflow aus YAML an, zum Beispiel einen, den du aus einem anderen windkraft exportiert hast.",
-      "submit": "Workflow importieren",
-      "file": "YAML-Datei",
-      "paste": "Oder füge das YAML ein",
-      "errors": "Fehler des Imports",
-      "done": "Workflow importiert",
-      "tooLarge": "Die Datei ist größer als 1 MiB. Wähle eine kleinere Datei."
-    },
-    "outdated": {
-      "title": "Der Workflow hat sich auf dem Server geändert",
-      "text": "Jemand hat eine neuere Version gespeichert, während du bearbeitet hast. Deine Änderungen bleiben hier. Lade neu, um die neue Version zu übernehmen, oder überschreibe sie mit deiner Version."
-    },
-    "reload": {
-      "title": "Neu laden und deine Änderungen verwerfen?",
-      "lost": "Deine ungespeicherten Änderungen am Workflow gehen verloren. Der Editor zeigt die Version des Servers.",
-      "confirm": "Neu laden und Änderungen verwerfen"
-    },
-    "exportSaved": "Der Export enthält die gespeicherte Version. Speichere deine Änderungen zuerst, um sie zu exportieren."
+    }
   },
   "profile": {
     "title": "Agentenprofile",
@@ -1037,7 +963,8 @@
       "noModels": "keine",
       "estimate": "Die Kosten sind eine Schätzung des Agents zum Listenpreis, keine Abrechnung. Bei einem Konto mit Abo fällt kein solcher Betrag an. Ein beendeter Agent hat seine letzten Requests unter Umständen nicht mehr gemeldet.",
       "incompleteDetail": "Nur {costed} von {requests} Requests melden Kosten, die Summe ist daher zu niedrig."
-    }
+    },
+    "rules": "Regeln: {repository} bei {commit}"
   },
   "terminal": {
     "title": "Terminal von Versuch {attempt}",

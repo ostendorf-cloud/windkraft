@@ -26,7 +26,8 @@ WHERE s.id = @id;
 SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, cols, rows,
        recording_size, started_at, ended_at, created_at,
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
-       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models
+       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models,
+       skills_repository_url, skills_commit
 FROM runs
 WHERE session_id = ANY(@session_ids::uuid[])
 ORDER BY session_id, attempt;
@@ -35,6 +36,7 @@ ORDER BY session_id, attempt;
 SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, cols, rows,
        recording_size, started_at, ended_at, created_at,
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
-       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models
+       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models,
+       skills_repository_url, skills_commit
 FROM runs
 WHERE id = @id;

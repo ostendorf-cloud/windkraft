@@ -174,15 +174,38 @@ export function toggleRunner(ids: readonly string[], id: string | null): string[
   return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]
 }
 
-/** The change a settings form sends. An empty choice is `null`: the suggestions stay comments. */
+export type SkillsValues = Schemas['Settings']['skills']
+
+const noSkills: SkillsValues = { repository_url: '', ref: '' }
+
+/** The parts of the settings that a form of another part passes on unchanged. */
+export type SettingsRest = Partial<Pick<Schemas['Settings'], 'independent_family' | 'skills'>>
+
+/**
+ * The change a settings form sends. The settings are replaced as a whole, so the form of one part
+ * passes the current value of the other. An empty choice is `null`: the suggestions stay comments.
+ */
 export function settingsBody(
   choice: Record<'tool' | 'prompt' | 'skill', string>,
-  independentFamily = false,
+  rest: SettingsRest = {},
 ): Schemas['Settings'] {
   const pick = (value: string) => (value === '' ? null : value)
   return {
-    independent_family: independentFamily,
+    independent_family: rest.independent_family ?? false,
     suggestion_projects: { tool: pick(choice.tool), prompt: pick(choice.prompt), skill: pick(choice.skill) },
+    skills: { ...(rest.skills ?? noSkills) },
+  }
+}
+
+/** The change the skills form sends: the trimmed repository and ref, with the rest as it is. */
+export function skillsBody(
+  values: SkillsValues,
+  current: Pick<Schemas['Settings'], 'independent_family' | 'suggestion_projects'>,
+): Schemas['Settings'] {
+  return {
+    independent_family: current.independent_family,
+    suggestion_projects: { ...current.suggestion_projects },
+    skills: { repository_url: values.repository_url.trim(), ref: values.ref.trim() },
   }
 }
 

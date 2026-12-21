@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ArrowLeft } from '@lucide/vue'
+import { ArrowLeft, Download } from '@lucide/vue'
 import { ApiError } from '@windkraft/api-client'
 
 const { t } = useI18n()
@@ -17,9 +17,27 @@ const errorText = computed(() =>
   query.error.value instanceof ApiError ? t(errorMessageKey(query.error.value.code)) : t('errors.network'),
 )
 
-async function reload() {
-  const state = await query.refetch()
-  return state.data
+const notify = useNotify()
+const mutations = useAdminMutations()
+async function exportYaml() {
+  if (!workflow.value) return
+  try {
+    const textBody = await mutations.exportWorkflow(workflow.value.id)
+    const link = document.createElement('a')
+    const url = URL.createObjectURL(new Blob([textBody], { type: 'application/yaml' }))
+    link.href = url
+    link.download = `${
+      workflow.value.name
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'workflow'
+    }.yaml`
+    link.click()
+    // The download has started. The address of the file is not needed any more.
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  } catch (error) {
+    notify.failure(error)
+  }
 }
 </script>
 
@@ -50,6 +68,15 @@ async function reload() {
         }}</UiButton>
       </UiAlertDescription>
     </UiAlert>
-    <WorkflowEditor v-else-if="workflow" :key="workflow.id" :workflow="workflow" :reload="reload" />
+    <template v-else-if="workflow">
+      <p class="max-w-prose text-sm text-muted-foreground">{{ t('workflow.readOnly') }}</p>
+      <div>
+        <UiButton type="button" variant="outline" @click="exportYaml">
+          <Download />
+          {{ t('workflow.export') }}
+        </UiButton>
+      </div>
+      <WorkflowFlow :steps="workflow.steps" />
+    </template>
   </div>
 </template>

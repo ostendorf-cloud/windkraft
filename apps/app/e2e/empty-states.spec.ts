@@ -37,13 +37,14 @@ test('runners: the empty state registers a runner and mentions no API', async ({
   await expect(page.getByRole('dialog', { name: 'New runner' })).toBeVisible()
 })
 
-test('workflows: the empty state leads to the editor and mentions no API', async ({ page }) => {
+test('workflows: the empty state says where a workflow comes from and has no create button', async ({
+  page,
+}) => {
   await page.goto('/en-US/workflows')
   await expect(page.getByText('No workflows found')).toBeVisible()
   await expect(main(page)).not.toContainText(/\bAPI\b/)
-  await expect(page.getByRole('link', { name: 'New workflow' })).toHaveCount(2)
-  await page.getByRole('link', { name: 'New workflow' }).last().click()
-  await expect(page).toHaveURL(/\/en-US\/workflows\/new/)
+  await expect(main(page)).toContainText('comes from a YAML file')
+  await expect(page.getByRole('link', { name: 'New workflow' })).toHaveCount(0)
 })
 
 test('agent profiles: the empty state creates a profile', async ({ page }) => {

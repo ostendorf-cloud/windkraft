@@ -30,6 +30,7 @@ const tabModel = computed({
             <UiCardDescription>{{ session.user?.github_login }}</UiCardDescription>
           </UiCardHeader>
         </UiCard>
+        <SettingsSkills />
         <SettingsSuggestions />
         <SettingsScheduler />
         <SettingsTaskLimits />

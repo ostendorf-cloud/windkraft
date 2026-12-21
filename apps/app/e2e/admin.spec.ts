@@ -2,7 +2,7 @@
 
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { expect, signIn, taskId, test } from './fixtures'
 
 const defaultWorkflow = '0192f0a0-0000-7000-8000-000000000020'
 
@@ -122,201 +122,27 @@ test.describe('projects', () => {
 })
 
 test.describe('workflows', () => {
-  test('a workflow with a jump back is built and saved', async ({ page }) => {
-    await page.goto('/en-US/workflows/new')
-    await page.getByLabel('Name', { exact: true }).first().fill('Review loop')
+  test('a workflow is read-only and shows the skills, the result and the instruction of an agent step', async ({
+    page,
+  }) => {
+    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
+    await expect(page.getByRole('heading', { name: 'Default', level: 1 })).toBeVisible()
+    await expect(page.getByText('The steps of a workflow come from a YAML file.')).toBeVisible()
+    await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Save workflow' })).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'Add step' }).click()
-    const first = page.getByRole('group', { name: /^Step 1:/ })
-    await first.getByLabel('Name').fill('Write')
-    await first.getByLabel('Agent profile').selectOption('claude-sonnet')
-    await first.getByLabel('Prompt').fill('Write the change.')
-    await expect(first.getByText('17 of 20000 characters')).toBeVisible()
-
-    await page.getByLabel('Type of the new step').selectOption('human')
-    await page.getByRole('button', { name: 'Add step' }).click()
-    const second = page.getByRole('group', { name: /^Step 2:/ })
-    await second.getByLabel('Name').fill('Review')
-    // The keys of an approval are fixed. Only the targets change.
-    await expect(second.getByText('approve', { exact: true })).toBeVisible()
-    await expect(second.getByText('reject', { exact: true })).toBeVisible()
-    const rejectTarget = second.getByLabel('Leads to').nth(1)
-    await rejectTarget.selectOption({ label: 'Write' })
-
-    // The flow list shows the jump back.
     const flow = page.getByRole('region', { name: 'Flow' })
+    await expect(flow).toContainText('windkraft-plan')
+    await expect(flow).toContainText('Work: the agent may add tasks and suggestions')
+    await expect(flow).toContainText('Plan it.')
     await expect(flow).toContainText('jumps back')
-
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    await expect(page.getByText('Workflow created')).toBeVisible()
-    await expect(page).toHaveURL(/\/en-US\/workflows\/0192f0a0/)
-    await expect(page.getByRole('heading', { name: 'Review loop', level: 1 })).toBeVisible()
-    // The key of a saved step is fixed.
-    await page
-      .getByRole('group', { name: /^Step 1:/ })
-      .getByRole('button', { expanded: false })
-      .click()
-    await expect(page.getByRole('group', { name: /^Step 1:/ }).getByLabel('Key')).toBeDisabled()
   })
 
-  test('steps are reordered with the keyboard', async ({ page }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    const down = page.getByRole('button', { name: 'Move Plan down' })
-    await down.focus()
-    await page.keyboard.press('Enter')
-    await expect(page.getByRole('group', { name: /^Step 2: Plan/ })).toBeVisible()
-    // The focus stays on a button of the moved step, so that it can move on.
-    await expect(page.getByRole('button', { name: 'Move Plan down' })).toBeFocused()
-    await page.keyboard.press('Enter')
-    await expect(page.getByRole('group', { name: /^Step 3: Plan/ })).toBeVisible()
-    // At the end only "up" remains and has the focus.
-    await expect(page.getByRole('button', { name: 'Move Plan up' })).toBeFocused()
-    await expect(page.getByText('Unsaved changes')).toBeVisible()
-  })
-
-  test('removing a step sends the outcomes that led to it to the next step', async ({ page }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    await page.getByRole('button', { name: 'Remove Plan', exact: true }).click()
-    const flow = page.getByRole('region', { name: 'Flow' })
-    // Plan is gone. Plan approval is the first step now, and its reject no longer jumps back.
-    await expect(page.getByRole('group', { name: /^Step 1: Plan approval/ })).toBeVisible()
-    await expect(flow).not.toContainText('jumps back')
-  })
-
-  test('unsaved changes are guarded with a dialog of the app', async ({ page }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    await page.getByLabel('Name', { exact: true }).first().fill('Changed')
-    await page.getByRole('link', { name: 'Tasks' }).click()
-    const dialog = page.getByRole('alertdialog', { name: 'Leave without saving?' })
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole('button', { name: 'Stay and keep editing' }).click()
-    await expect(page).toHaveURL(/\/workflows\//)
-    await expect(page.getByLabel('Name', { exact: true }).first()).toHaveValue('Changed')
-
-    await page.getByRole('link', { name: 'Tasks' }).click()
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Leave without saving' }).click()
-    await expect(page).toHaveURL(/\/en-US\/tasks/)
-  })
-
-  test('the guard also asks when another workflow opens under the same page', async ({ page }) => {
+  test('the list has no button to create or import a workflow', async ({ page }) => {
     await page.goto('/en-US/workflows')
-    await page.getByRole('button', { name: 'Import' }).click()
-    await page.getByRole('dialog').getByLabel('Or paste the YAML').fill('name: Other\nsteps: []')
-    await page.getByRole('dialog').getByRole('button', { name: 'Import workflow' }).click()
-    await expect(page.getByRole('heading', { name: 'Other', level: 1 })).toBeVisible()
-    const other = new URL(page.url()).pathname
-
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    await page.getByLabel('Name', { exact: true }).first().fill('Changed')
-    await page.evaluate((path) => {
-      const root = document.querySelector('#__nuxt') as unknown as {
-        __vue_app__: { config: { globalProperties: { $router: { push: (to: string) => void } } } }
-      }
-      root.__vue_app__.config.globalProperties.$router.push(path)
-    }, other)
-    const dialog = page.getByRole('alertdialog', { name: 'Leave without saving?' })
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole('button', { name: 'Stay and keep editing' }).click()
-    await expect(page).toHaveURL(new RegExp(defaultWorkflow))
-    await expect(page.getByLabel('Name', { exact: true }).first()).toHaveValue('Changed')
-  })
-
-  test('a refused Back leaves the history where it was', async ({ page }) => {
-    await page.goto('/en-US/tasks')
-    await page.getByRole('link', { name: 'Workflows' }).click()
-    await page.getByRole('link', { name: /Default/ }).click()
-    await expect(page).toHaveURL(new RegExp(defaultWorkflow))
-    await page.getByLabel('Name', { exact: true }).first().fill('Changed')
-    await page.goBack()
-    const dialog = page.getByRole('alertdialog', { name: 'Leave without saving?' })
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole('button', { name: 'Stay and keep editing' }).click()
-    await expect(page).toHaveURL(new RegExp(defaultWorkflow))
-    // One step back still goes to the list of workflows.
-    await page.getByLabel('Name', { exact: true }).first().fill('Default')
-    await page.goBack()
-    await expect(page).toHaveURL(/\/en-US\/workflows$/)
-  })
-
-  test('a conflict on save keeps the unsaved state and offers to reload', async ({ page, request }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    const name = page.getByLabel('Name', { exact: true }).first()
-    await name.fill('My version')
-    await request.post(`${apiOrigin}/__mock/bump-workflow/${defaultWorkflow}`)
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    await expect(page.getByText('The workflow changed in the meantime')).toBeVisible()
-    await expect(name).toHaveValue('My version')
-
-    // Reload asks first: the draft is lost.
-    await page.getByRole('button', { name: 'Reload', exact: true }).click()
-    const dialog = page.getByRole('alertdialog', { name: 'Reload and drop your changes?' })
-    await expect(dialog).toContainText('unsaved changes')
-    await dialog.getByRole('button', { name: 'Reload and drop my changes' }).click()
-    await expect(page.getByText('Workflow reloaded')).toBeVisible()
-    await expect(name).toHaveValue('Default')
-    await expect(page.getByText('Unsaved changes')).toBeHidden()
-  })
-
-  test('a conflict can be overwritten with the own version', async ({ page, request }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    await page.getByLabel('Name', { exact: true }).first().fill('My version')
-    await request.post(`${apiOrigin}/__mock/bump-workflow/${defaultWorkflow}`)
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    await expect(page.getByText('The workflow changed in the meantime')).toBeVisible()
-    await page.getByRole('button', { name: 'Overwrite with my version' }).click()
-    await expect(page.getByText('Workflow saved')).toBeVisible()
-    await expect(page.getByText('The workflow changed in the meantime')).toBeHidden()
-    const sent = (await (await request.get(`${apiOrigin}/__mock/last-workflow`)).json()) as {
-      name: string
-      version: number
-    }
-    expect(sent.name).toBe('My version')
-    expect(sent.version).toBe(2)
-  })
-
-  test('server errors show at the right step and field', async ({ page }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    await page
-      .getByRole('group', { name: /^Step 2:/ })
-      .getByRole('button', { expanded: false })
-      .click()
-    await page
-      .getByRole('group', { name: /^Step 2:/ })
-      .getByLabel('Name')
-      .fill('Refuse me')
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    const second = page.getByRole('group', { name: /^Step 2:/ })
-    await expect(second.getByText('The text is too long.')).toBeVisible()
-    await expect(second.getByLabel('Name')).toBeFocused()
-    await expect(
-      page.getByRole('group', { name: /^Step 1:/ }).getByText('The text is too long.'),
-    ).toHaveCount(0)
-  })
-
-  test('the problems a person can see are shown before the request', async ({ page }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    await page.getByRole('button', { name: 'Add step' }).click()
-    const added = page.getByRole('group', { name: /^Step 4:/ })
-    await added.getByLabel('Name').fill('Extra')
-    await added.getByLabel('Key').fill('done')
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    await expect(added.getByText('This key is reserved.')).toBeVisible()
-    await expect(added.getByLabel('Key')).toBeFocused()
-  })
-
-  test('a YAML with an error shows its errors, a good one is imported', async ({ page }) => {
-    await page.goto('/en-US/workflows')
-    await page.getByRole('button', { name: 'Import' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Import a workflow' })
-    await dialog.getByLabel('Or paste the YAML').fill('name: Broken\nunknown_target')
-    await dialog.getByRole('button', { name: 'Import workflow' }).click()
-    await expect(dialog.getByText('steps[1].outcomes[0].to')).toBeVisible()
-    await expect(dialog.getByText('The step does not exist.')).toBeVisible()
-
-    await dialog.getByLabel('Or paste the YAML').fill('name: From YAML\nsteps: []')
-    await dialog.getByRole('button', { name: 'Import workflow' }).click()
-    await expect(page.getByText('Workflow imported')).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'From YAML', level: 1 })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Default/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Import' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'New workflow' })).toHaveCount(0)
   })
 
   test('a workflow is exported as YAML', async ({ page }) => {
@@ -324,205 +150,6 @@ test.describe('workflows', () => {
     const download = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Export as YAML' }).click()
     expect((await download).suggestedFilename()).toBe('default.yaml')
-  })
-})
-
-test.describe('the editor', () => {
-  const step = (page: Page, position: number) =>
-    page.getByRole('group', { name: new RegExp(`^Step ${position}:`) })
-  const lastBody = async (request: import('@playwright/test').APIRequestContext) =>
-    (await (await request.get(`${apiOrigin}/__mock/last-workflow`)).json()) as {
-      name: string
-      steps: {
-        key: string
-        agent?: Record<string, unknown>
-        human?: unknown
-        check?: Record<string, unknown>
-        max_visits: number | null
-        outcomes: { key: string; to: string }[]
-      }[]
-    }
-
-  test('a step is one row until it opens, with its outcomes in a short line', async ({ page }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    const second = step(page, 2)
-    await expect(second).toContainText('Plan approval')
-    await expect(second).toContainText('plan_approval')
-    await expect(second).toContainText('approve → The next step, reject → Plan')
-    await expect(second.getByLabel('Name')).toHaveCount(0)
-
-    // Click and Enter both open and close a step.
-    const header = second.locator('[id$="-toggle"]')
-    await header.click()
-    await expect(second.getByLabel('Name')).toBeVisible()
-    await header.focus()
-    await page.keyboard.press('Enter')
-    await expect(second.getByLabel('Name')).toHaveCount(0)
-  })
-
-  test('at most one step is open unless expand all is used', async ({ page }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    await step(page, 1).getByRole('button', { expanded: false }).click()
-    await expect(step(page, 1).getByLabel('Name')).toBeVisible()
-    // Opening another step folds the first one.
-    await step(page, 2).getByRole('button', { expanded: false }).click()
-    await expect(step(page, 2).getByLabel('Name')).toBeVisible()
-    await expect(step(page, 1).getByLabel('Name')).toHaveCount(0)
-
-    // A new empty step is open and the others fold.
-    await page.getByRole('button', { name: 'Add step' }).click()
-    await expect(step(page, 4).getByLabel('Name')).toBeVisible()
-    await expect(step(page, 2).getByLabel('Name')).toHaveCount(0)
-
-    // Expand all lifts the rule until collapse all.
-    await page.getByRole('button', { name: 'Expand all' }).click()
-    await step(page, 1).getByRole('button', { expanded: true }).click()
-    await expect(step(page, 1).getByLabel('Name')).toHaveCount(0)
-    await expect(step(page, 2).getByLabel('Name')).toBeVisible()
-    await expect(step(page, 3).getByLabel('Prompt')).toBeVisible()
-    await page.getByRole('button', { name: 'Collapse all' }).click()
-    await step(page, 1).getByRole('button', { expanded: false }).click()
-    await step(page, 2).getByRole('button', { expanded: false }).click()
-    await expect(step(page, 1).getByLabel('Name')).toHaveCount(0)
-  })
-
-  test('expand all, collapse all and the rows of the flow list', async ({ page }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    await page.getByRole('button', { name: 'Expand all' }).click()
-    await expect(page.getByLabel('Name', { exact: false })).not.toHaveCount(1)
-    await expect(step(page, 3).getByLabel('Prompt')).toBeVisible()
-    await page.getByRole('button', { name: 'Collapse all' }).click()
-    await expect(step(page, 3).getByLabel('Prompt')).toHaveCount(0)
-
-    // A row of the flow list opens its step and moves the focus to it.
-    await page
-      .getByRole('region', { name: 'Flow' })
-      .getByRole('button', { name: /Implement/ })
-      .click()
-    await expect(step(page, 3).getByLabel('Prompt')).toBeVisible()
-    await expect(step(page, 3).getByRole('button', { expanded: true })).toBeFocused()
-  })
-
-  test('a step with an error opens when the save finds it', async ({ page }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    const first = step(page, 1)
-    await first.getByRole('button', { expanded: false }).click()
-    await first.getByLabel('Name').fill('')
-    await first.getByRole('button', { expanded: true }).click()
-    await expect(first.getByLabel('Name')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    await expect(first.getByLabel('Name')).toBeVisible()
-    await expect(first.getByLabel('Name')).toBeFocused()
-    await expect(first.getByText('This field is required.')).toBeVisible()
-    await expect(first).toContainText('Needs a look')
-  })
-
-  test('a key that passes through an existing key does not take its outcomes', async ({ page, request }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    await page.getByRole('button', { name: 'Add step' }).click()
-    const added = step(page, 4)
-    await added.getByLabel('Name').fill('Extra')
-    await added.getByLabel('Agent profile').selectOption('claude-sonnet')
-    await added.getByLabel('Prompt').fill('Do more.')
-
-    // The approval of step 2 goes to the new step. Its reject still goes to Plan. Opening step 2
-    // folds the new step.
-    const second = step(page, 2)
-    await second.getByRole('button', { expanded: false }).click()
-    await second.getByLabel('Leads to').first().selectOption({ label: 'Extra' })
-
-    // The key is typed letter by letter. It passes through "plan" and through "next".
-    await added.getByRole('button', { expanded: false }).click()
-    const key = added.getByLabel('Key')
-    await key.fill('')
-    await key.pressSequentially('plan_b')
-    await key.fill('')
-    await key.pressSequentially('next_s')
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    await expect(page.getByText('Workflow saved')).toBeVisible()
-
-    const body = await lastBody(request)
-    const review = body.steps.find((item) => item.key === 'plan_approval')
-    expect(review?.outcomes).toEqual([
-      { key: 'approve', to: 'next_s' },
-      { key: 'reject', to: 'plan' },
-    ])
-    const plan = body.steps.find((item) => item.key === 'plan')
-    expect(plan?.outcomes).toEqual([{ key: 'done', to: 'next' }])
-    expect(body.steps.map((item) => item.key)).toEqual(['plan', 'plan_approval', 'implement', 'next_s'])
-  })
-
-  test('a changed type sends the object of the new type and none of the old', async ({ page, request }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    const first = step(page, 1)
-    await first.getByRole('button', { expanded: false }).click()
-    await first.getByLabel('Type', { exact: true }).selectOption('check')
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    await expect(page.getByText('Workflow saved')).toBeVisible()
-    const body = await lastBody(request)
-    expect(body.steps[0]?.agent).toBeUndefined()
-    expect(body.steps[0]?.check).toEqual({ action: 'wait_for_ci', timeout_seconds: 7200 })
-    expect(body.steps[0]?.outcomes.map((outcome) => outcome.key)).toEqual(['ok', 'failed'])
-  })
-
-  test('the checks before the save use the messages of the server codes', async ({ page }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    const third = step(page, 3)
-    await third.getByRole('button', { expanded: false }).click()
-    await third.getByLabel('Prompt').fill('  ')
-    await third.getByLabel('Outcome', { exact: true }).first().fill('blocked')
-    await third.getByRole('button', { name: 'Add outcome' }).click()
-    await third.getByLabel('Outcome', { exact: true }).nth(1).fill('Not Valid')
-    await third.getByRole('button', { name: 'Add outcome' }).click()
-    await third.getByLabel('Outcome', { exact: true }).nth(2).fill('blocked')
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    await expect(third.getByText('This field is required.').first()).toBeVisible()
-    await expect(third.getByText('This key is reserved.').first()).toBeVisible()
-    await expect(third.getByText('The format is not valid.')).toBeVisible()
-  })
-
-  test('an empty timeout means the default and a fraction is refused', async ({ page, request }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    const first = step(page, 1)
-    await first.getByRole('button', { expanded: false }).click()
-    await first.getByLabel('Timeout in seconds').fill('1.5')
-    await first.getByLabel('Most visits').fill('2.5')
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    await expect(first.getByText('The format is not valid.')).toHaveCount(2)
-
-    await first.getByLabel('Timeout in seconds').fill('')
-    await first.getByLabel('Most visits').fill('')
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    await expect(page.getByText('Workflow saved')).toBeVisible()
-    const body = await lastBody(request)
-    expect(body.steps[0]?.agent).toEqual({
-      agent_profile: 'claude-sonnet',
-      prompt: 'Plan it.',
-      read_other_repositories: false,
-    })
-    expect(body.steps[0]?.max_visits).toBeNull()
-  })
-
-  test('the export has the saved version, so it waits until the changes are saved', async ({ page }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
-    const exportButton = page.getByRole('button', { name: 'Export as YAML' })
-    await expect(exportButton).toBeEnabled()
-    await page.getByLabel('Name', { exact: true }).first().fill('Changed')
-    await expect(exportButton).toBeDisabled()
-    await expect(page.getByText('The export has the saved version.')).toBeVisible()
-  })
-
-  test('a file larger than 1 MiB is not read', async ({ page }) => {
-    await page.goto('/en-US/workflows')
-    await page.getByRole('button', { name: 'Import' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Import a workflow' })
-    await dialog.getByLabel('YAML file').setInputFiles({
-      name: 'big.yaml',
-      mimeType: 'application/yaml',
-      buffer: Buffer.alloc(1024 * 1024 + 1, 'a'),
-    })
-    await expect(dialog.getByText('The file is larger than 1 MiB.')).toBeVisible()
-    await expect(dialog.getByLabel('Or paste the YAML')).toHaveValue('')
   })
 })
 
@@ -751,6 +378,33 @@ test.describe('settings', () => {
     await expect(account).toContainText('Enter a whole number from 0 to 90.')
   })
 
+  test('the skills repository is set and its errors show next to the fields', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const address = page.getByLabel('Repository address')
+    const version = page.getByLabel('Version')
+    await address.fill('https://github.com/example/skills')
+    await page.getByRole('button', { name: 'Save repository' }).click()
+    await expect(page.getByText('Set both the address and the version, or leave both empty.')).toBeVisible()
+
+    await version.fill('main')
+    await page.getByRole('button', { name: 'Save repository' }).click()
+    await expect(page.getByText('Use a tag or the full commit ID.')).toBeVisible()
+
+    await version.fill('v1.2.0')
+    await page.getByRole('button', { name: 'Save repository' }).click()
+    await expect(page.getByText('Skills repository saved')).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('Repository address')).toHaveValue('https://github.com/example/skills')
+    await expect(page.getByLabel('Version')).toHaveValue('v1.2.0')
+
+    // The suggestions form keeps the repository when it saves.
+    await page.getByLabel('Ideas about windkraft itself').selectOption({ label: 'shop-api' })
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page.getByText('Settings saved')).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('Version')).toHaveValue('v1.2.0')
+  })
+
   test('the project for suggestions is chosen', async ({ page }) => {
     await page.goto('/en-US/settings')
     await page.getByLabel('Ideas about windkraft itself').selectOption({ label: 'shop-api' })
@@ -859,7 +513,7 @@ test.describe('accessibility of the admin views', () => {
   const views = [
     ['projects', '/en-US/projects'],
     ['workflows', '/en-US/workflows'],
-    ['workflow editor', `/en-US/workflows/${defaultWorkflow}`],
+    ['workflow', `/en-US/workflows/${defaultWorkflow}`],
     ['runners', '/en-US/runners'],
     ['settings', '/en-US/settings'],
     ['agent profiles', '/en-US/settings?tab=profiles'],
@@ -871,8 +525,7 @@ test.describe('accessibility of the admin views', () => {
         await page.emulateMedia({ colorScheme: scheme })
         await page.goto(path)
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-        if (name === 'workflow editor')
-          await expect(page.getByRole('group', { name: /^Step 1:/ })).toBeVisible()
+        if (name === 'workflow') await expect(page.getByRole('region', { name: 'Flow' })).toBeVisible()
         if (name === 'settings') await expect(page.getByText('1 of 2 running')).toBeVisible()
         if (name === 'agent profiles') await expect(page.getByText('claude-sonnet')).toBeVisible()
         if (name === 'runners') await expect(page.getByText('workstation')).toBeVisible()

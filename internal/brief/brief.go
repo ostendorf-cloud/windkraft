@@ -56,8 +56,10 @@ type Comment struct {
 type Input struct {
 	StepName string
 	StepKey  string
-	Prompt   string
-	Outcomes []Outcome
+	// Instruction is the own instruction of the step, when it has one. The
+	// rules of the step are skills, which the runner adds.
+	Instruction string
+	Outcomes    []Outcome
 
 	TaskNumber  int64
 	Title       string
@@ -78,9 +80,9 @@ type Input struct {
 
 	// Comments are the comments of the task, oldest first.
 	Comments []Comment
-	// CanCreateWork is false for a step that is skipped for tasks of people:
-	// its result cannot create tasks or suggestions.
-	CanCreateWork bool
+	// ResultSchema is "work" or "judgment". A judgment cannot create tasks or
+	// suggestions.
+	ResultSchema string
 	// ReadonlyRepositories are the URLs of the repositories of other projects
 	// the agent may read. Empty when the step gets none.
 	ReadonlyRepositories []string
@@ -106,6 +108,7 @@ type view struct {
 	History     []line
 	Humans      []line
 	Skipped     int
+	IsWork      bool
 }
 
 type line struct {
@@ -117,7 +120,7 @@ type line struct {
 func prepare(in Input) view {
 	in.Title = oneLine(in.Title)
 	in.StepName = oneLine(in.StepName)
-	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), TaskBranch: fmt.Sprintf("windkraft/%d", in.TaskNumber)}
+	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), TaskBranch: fmt.Sprintf("windkraft/%d", in.TaskNumber), IsWork: in.ResultSchema != "judgment"}
 	switch {
 	case in.SuggestionTarget != "" && in.ParentNumber > 0:
 		v.Origin = fmt.Sprintf("Created by an agent as a suggestion for the %s, from task #%d.", in.SuggestionTarget, in.ParentNumber)

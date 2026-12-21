@@ -56,10 +56,19 @@ type RunStart struct {
 	// ReadonlyRepositories are the repositories of the other projects the
 	// agent may read.
 	ReadonlyRepositories []ReadonlyRepository
+	// Skills says where the rules of the step are.
+	Skills SkillsSource
 	// ReadToken is the read token of the run for the API, in plain text. It is
 	// empty when the runner does not allow read access. It is sent in the start
 	// frame only and never stored or logged: the server keeps its hash.
 	ReadToken string
+}
+
+// SkillsSource is the skills repository and the pin a run takes its rules
+// from, and the names of the skills of its step.
+type SkillsSource struct {
+	RepositoryURL, Ref string
+	Names              []string
 }
 
 // ReadonlyRepository is a repository of another project.
@@ -89,7 +98,7 @@ type Reports interface {
 	// RunnerDisconnected is called when the connection ended.
 	RunnerDisconnected(ctx context.Context, runnerID uuid.UUID)
 	// RunStarted is called for a started frame.
-	RunStarted(ctx context.Context, runID uuid.UUID) error
+	RunStarted(ctx context.Context, runID uuid.UUID, skillsCommit string) error
 	// RunRefused is called for a refused frame of the runner of the run: the
 	// agent never started. It returns false when the frame changed nothing: the
 	// run is unknown, belongs to another runner or is not starting any more.

@@ -612,7 +612,12 @@ func (c *conn) onStarted(f *wire.Started) bool {
 		c.h.log.WarnContext(c.hctx, "started frame for a run of no one", "runner_id", c.runnerID)
 		return true
 	}
-	if err := c.h.reports.RunStarted(c.hctx, f.RunID); err != nil {
+	commit := f.SkillsCommit
+	if commit != "" && !wire.IsCommit(commit) {
+		c.h.log.WarnContext(c.hctx, "started frame with a commit that is not valid", "runner_id", c.runnerID, "run_id", f.RunID)
+		commit = ""
+	}
+	if err := c.h.reports.RunStarted(c.hctx, f.RunID, commit); err != nil {
 		c.h.log.ErrorContext(c.hctx, "the engine could not take a started run", "run_id", f.RunID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false

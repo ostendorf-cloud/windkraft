@@ -53,7 +53,9 @@ const workflow = {
       skip_for_user_tasks: false,
       agent: {
         agent_profile: 'claude-sonnet',
-        prompt: 'Plan it.',
+        skills: ['windkraft-plan'],
+        result_schema: 'work',
+        instruction: 'Plan it.',
         timeout_seconds: 3600,
         read_other_repositories: false,
       },
@@ -77,7 +79,8 @@ const workflow = {
       skip_for_user_tasks: false,
       agent: {
         agent_profile: 'claude-sonnet',
-        prompt: 'Build it.',
+        skills: ['windkraft-implement'],
+        result_schema: 'work',
         timeout_seconds: 3600,
         read_other_repositories: false,
       },

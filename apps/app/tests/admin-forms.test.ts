@@ -12,6 +12,7 @@ import {
   runnerBody,
   runnerValues,
   settingsBody,
+  skillsBody,
   toggleRunner,
   validateProfile,
   validateProject,
@@ -190,15 +191,39 @@ describe('runners', () => {
 })
 
 describe('settingsBody', () => {
-  it('turns an empty choice into null', () => {
-    expect(settingsBody({ tool: 'p1', prompt: '', skill: '' })).toEqual({
+  it('turns an empty choice into null and keeps the skills it is given', () => {
+    const skills = { repository_url: 'https://github.com/example/skills', ref: 'v1.0.0' }
+    expect(settingsBody({ tool: 'p1', prompt: '', skill: '' }, { skills })).toEqual({
       independent_family: false,
       suggestion_projects: { tool: 'p1', prompt: null, skill: null },
+      skills,
+    })
+  })
+
+  it('sends no skills source when none is given', () => {
+    expect(settingsBody({ tool: '', prompt: '', skill: '' }).skills).toEqual({ repository_url: '', ref: '' })
+  })
+})
+
+describe('skillsBody', () => {
+  it('trims the address and the version and keeps the suggestions', () => {
+    const projects = { tool: 'p1', prompt: null, skill: null }
+    expect(
+      skillsBody(
+        { repository_url: ' https://github.com/example/skills ', ref: ' v1 ' },
+        { independent_family: true, suggestion_projects: projects },
+      ),
+    ).toEqual({
+      independent_family: true,
+      suggestion_projects: projects,
+      skills: { repository_url: 'https://github.com/example/skills', ref: 'v1' },
     })
   })
 
   it('carries the family rule', () => {
-    expect(settingsBody({ tool: '', prompt: '', skill: '' }, true).independent_family).toBe(true)
+    expect(
+      settingsBody({ tool: '', prompt: '', skill: '' }, { independent_family: true }).independent_family,
+    ).toBe(true)
   })
 })
 

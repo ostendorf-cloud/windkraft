@@ -179,6 +179,40 @@ func (q *Queries) ListWorkflows(ctx context.Context, arg ListWorkflowsParams) ([
 	return items, nil
 }
 
+const listWorkflowsForUpdate = `-- name: ListWorkflowsForUpdate :many
+SELECT id, name, version, document, created_at, updated_at
+FROM workflows
+ORDER BY id
+FOR UPDATE
+`
+
+func (q *Queries) ListWorkflowsForUpdate(ctx context.Context) ([]Workflow, error) {
+	rows, err := q.db.Query(ctx, listWorkflowsForUpdate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Workflow{}
+	for rows.Next() {
+		var i Workflow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Version,
+			&i.Document,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDefaults = `-- name: LockDefaults :exec
 SELECT pg_advisory_xact_lock(7001)
 `
