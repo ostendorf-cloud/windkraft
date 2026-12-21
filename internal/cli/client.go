@@ -155,69 +155,6 @@ func problemOf(status int, data []byte) error {
 	return e
 }
 
-// ListProjects returns the projects, ordered by name. Archived projects only
-// when asked for.
-func (c *Client) ListProjects(ctx context.Context, archived bool) ([]gen.Project, error) {
-	var out []gen.Project
-	cursor := ""
-	for {
-		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
-		if archived {
-			q.Set("archived", "true")
-		}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.ProjectList
-		if err := c.do(ctx, http.MethodGet, "/projects", q, nil, &page); err != nil {
-			return nil, err
-		}
-		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" {
-			return out, nil
-		}
-		cursor = *page.NextCursor
-	}
-}
-
-// FindProject returns the project a person names by ID or by name. The name
-// is compared as it is first, then without regard to case. It is an error when
-// the name fits more than one project.
-func (c *Client) FindProject(ctx context.Context, ref string) (gen.Project, error) {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
-		return gen.Project{}, errors.New("the project is empty")
-	}
-	projects, err := c.ListProjects(ctx, false)
-	if err != nil {
-		return gen.Project{}, err
-	}
-	if id, err := uuid.Parse(ref); err == nil {
-		for _, p := range projects {
-			if p.Id == id {
-				return p, nil
-			}
-		}
-		return gen.Project{}, fmt.Errorf("no project with the ID %s", ref)
-	}
-	for _, same := range []func(string, string) bool{func(a, b string) bool { return a == b }, strings.EqualFold} {
-		var found []gen.Project
-		for _, p := range projects {
-			if same(p.Name, ref) {
-				found = append(found, p)
-			}
-		}
-		switch len(found) {
-		case 0:
-		case 1:
-			return found[0], nil
-		default:
-			return gen.Project{}, fmt.Errorf("%d projects are named %q: use the ID", len(found), ref)
-		}
-	}
-	return gen.Project{}, fmt.Errorf("no project named %q", ref)
-}
-
 // TaskFilter narrows ListTasks.
 type TaskFilter struct {
 	ProjectID *uuid.UUID

@@ -31,7 +31,7 @@ var (
 
 // wantTools is the exact tool list. It has no tool that approves.
 var wantTools = []string{
-	"status", "projects_list",
+	"status", "projects_list", "project_show",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"tasks_list", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
 	"runs_list", "run_show", "run_recording", "run_stop",
@@ -47,6 +47,8 @@ type fakeAPI struct {
 	// recording is the terminal output of the run.
 	recording []byte
 }
+
+var projectID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000f1")
 
 var runID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000e2")
 
@@ -113,7 +115,11 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/v1/runners":
 		reply(200, gen.RunnerList{Items: []gen.Runner{{Id: runnerID, Name: "workstation"}}})
 	case p == "/v1/projects":
-		reply(200, gen.ProjectList{Items: []gen.Project{}})
+		items := []gen.Project{{Id: uuid.New(), Name: "shop", RunnerIds: []uuid.UUID{}}}
+		if r.URL.Query().Get("archived") == "true" {
+			items = append(items, gen.Project{Id: projectID, Name: "old-shop", Archived: true, RepositoryUrl: "git@github.com:example/old-shop.git", DefaultBranch: "main", RunnerIds: []uuid.UUID{}})
+		}
+		reply(200, gen.ProjectList{Items: items})
 	case p == "/v1/sessions":
 		reply(200, gen.SessionList{Items: []gen.Session{testSession()}})
 	case p == "/v1/runs/"+runID.String()+"/recording":
@@ -176,7 +182,7 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "initiatives_list", "initiative_show", "tasks_list", "task_show", "runs_list", "run_show", "run_recording":
+		case "status", "projects_list", "project_show", "initiatives_list", "initiative_show", "tasks_list", "task_show", "runs_list", "run_show", "run_recording":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
@@ -362,6 +368,22 @@ func TestTaskRebind(t *testing.T) {
 	}
 	if c := f.last(); c.path != "/v1/runners" {
 		t.Errorf("nothing is rebound for an unknown runner: %+v", c)
+	}
+}
+
+func TestProjectShowFindsAnArchivedProjectByName(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "project_show", map[string]any{"ref": "old-shop"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	var p gen.Project
+	if err := json.Unmarshal([]byte(text(res)), &p); err != nil || p.Id != projectID || !p.Archived || p.DefaultBranch != "main" {
+		t.Fatalf("project = %s, %v", text(res), err)
+	}
+	if res := callTool(t, cs, "project_show", map[string]any{"ref": "missing"}); !res.IsError {
+		t.Error("an unknown name is an error")
 	}
 }
 

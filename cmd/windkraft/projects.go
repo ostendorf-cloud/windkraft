@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/spf13/cobra"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+)
+
+func (a *app) projectsCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "projects",
+		Short: "List, show, create and change projects",
+		Long: "A project is a repository with a workflow and the runners that may work on it. These commands list the projects, show one, create one and change one.\n" +
+			"A project is named by its ID or its name. show and update also find an archived project by name.",
+		Args: cobra.NoArgs,
+		RunE: helpRun,
+	}
+	cmd.AddCommand(a.projectsListCommand(), a.projectsShow(), a.projectsCreate(), a.projectsUpdate())
+	return cmd
+}
+
+func (a *app) projectsListCommand() *cobra.Command {
+	var archived bool
+	cmd := &cobra.Command{
+		Use:   "list",
+		Short: "List the projects: ID and name",
+		Args:  cobra.NoArgs,
+		RunE:  func(cmd *cobra.Command, _ []string) error { return a.projectsList(cmd.Context(), archived) },
+	}
+	cmd.Flags().BoolVar(&archived, "archived", false, "list the archived projects")
+	return cmd
+}
+
+func (a *app) projectsList(ctx context.Context, archived bool) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	projects, err := c.ListProjects(ctx, archived)
+	if err != nil {
+		return err
+	}
+	if a.output == "json" {
+		if projects == nil {
+			projects = []gen.Project{}
+		}
+		return a.json(projects)
+	}
+	w := a.table()
+	_, _ = fmt.Fprintln(w, "ID\tNAME")
+	for _, p := range projects {
+		_, _ = fmt.Fprintf(w, "%s\t%s\n", p.Id, oneLine(p.Name))
+	}
+	return w.Flush()
+}
+
+func (a *app) projectsShow() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show <id|name>",
+		Short: "Show a project",
+		Long: "Shows the repository, the default branch, the workflow, the runners, the visibility, the default ask level and whether the project is archived.\n" +
+			"The project is named by ID or name, also when it is archived. -o json prints the project as the API returns it.",
+		Example: "  windkraft projects show shop-api\n  windkraft projects show shop-api -o json",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			p, err := c.FindAnyProject(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(p)
+			}
+			a.printProject(p)
+			return nil
+		},
+	}
+}
+
+func (a *app) printProject(p gen.Project) {
+	w := a.table()
+	row := func(k, v string) { _, _ = fmt.Fprintf(w, "%s\t%s\n", k, v) }
+	row("ID", p.Id.String())
+	row("name", oneLine(p.Name))
+	row("repository", oneLine(p.RepositoryUrl))
+	row("default branch", oneLine(p.DefaultBranch))
+	row("workflow", p.WorkflowId.String())
+	runners := "every runner"
+	if len(p.RunnerIds) > 0 {
+		ids := make([]string, len(p.RunnerIds))
+		for i, id := range p.RunnerIds {
+			ids[i] = id.String()
+		}
+		runners = strings.Join(ids, ", ")
+	}
+	row("runners", runners)
+	row("private", fmt.Sprint(p.Private))
+	row("archived", fmt.Sprint(p.Archived))
+	row("default ask level", oneLine(string(p.DefaultAskLevel)))
+	row("created", p.CreatedAt.UTC().Format(time.RFC3339))
+	row("updated", p.UpdatedAt.UTC().Format(time.RFC3339))
+	_ = w.Flush()
+}
+
+func (a *app) projectsCreate() *cobra.Command {
+	var (
+		repositoryURL, workflow, branch, askLevel string
+		runners                                   []string
+		private                                   bool
+	)
+	cmd := &cobra.Command{
+		Use:   "create <name>",
+		Short: "Create a project",
+		Long: "Creates a project with a repository and a workflow. --repository-url and --workflow are required. --workflow takes the ID or the name of a workflow.\n" +
+			"A flag you leave out is not sent, so the server default applies: the branch main, every runner, a public repository and the ask level everything. --runner repeats and takes the ID or the name of a runner. --ask-level is everything or owner_decisions.\n" +
+			"-o json prints the new project as the API returns it.",
+		Example: "  windkraft projects create shop-api --repository-url git@github.com:example/shop-api.git --workflow default\n" +
+			"  windkraft projects create blog --repository-url https://github.com/example/blog.git --workflow default --default-branch trunk --runner workstation --private",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			name := strings.TrimSpace(args[0])
+			switch {
+			case name == "":
+				return usagef("the name is empty")
+			case strings.TrimSpace(repositoryURL) == "":
+				return usagef("--repository-url is required")
+			case strings.TrimSpace(workflow) == "":
+				return usagef("--workflow is required")
+			}
+			in := gen.ProjectCreate{Name: name, RepositoryUrl: strings.TrimSpace(repositoryURL)}
+			f := cmd.Flags()
+			if f.Changed("default-branch") {
+				in.DefaultBranch = &branch
+			}
+			if f.Changed("private") {
+				in.Private = &private
+			}
+			if f.Changed("ask-level") {
+				l, err := parseAskLevel(askLevel)
+				if err != nil {
+					return err
+				}
+				in.DefaultAskLevel = &l
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			if in.WorkflowId, err = c.FindWorkflow(ctx, workflow); err != nil {
+				return err
+			}
+			if len(runners) > 0 {
+				ids, err := a.findRunners(ctx, runners)
+				if err != nil {
+					return err
+				}
+				in.RunnerIds = &ids
+			}
+			p, err := c.CreateProject(ctx, in)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(p)
+			}
+			_, _ = fmt.Fprintf(a.stdout, "Created project %s (%s)\n", oneLine(p.Name), p.Id)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&repositoryURL, "repository-url", "", "the repository on GitHub, in the SSH or the HTTPS form (required)")
+	f.StringVar(&workflow, "workflow", "", "the ID or the name of the workflow (required)")
+	f.StringVar(&branch, "default-branch", "", "the default branch (server default: main)")
+	f.StringArrayVar(&runners, "runner", nil, "a runner that may work on the project, by ID or name; repeat for more (server default: every runner)")
+	f.BoolVar(&private, "private", false, "the repository is private (server default: public)")
+	f.StringVar(&askLevel, "ask-level", "", "how much agents ask: everything or owner_decisions (server default: everything)")
+	return cmd
+}
+
+func (a *app) projectsUpdate() *cobra.Command {
+	var (
+		name, repositoryURL, workflow, branch, askLevel string
+		runners                                         []string
+		allRunners, private, archive, unarchive         bool
+	)
+	cmd := &cobra.Command{
+		Use:   "update <id|name>",
+		Short: "Change a project",
+		Long: "Changes only the fields you give a flag for. Everything else stays as it is. Give at least one flag.\n" +
+			"--runner repeats and replaces the list of runners. --all-runners lets every runner work on the project. --private=false makes the project public. --archive and --unarchive exclude each other.\n" +
+			"A new workflow applies to every task of the project: a task on a step the new workflow lacks moves to needs_attention. The server refuses to archive a project and to change its repository URL while a task of it is open. The server's message is printed as it comes.\n" +
+			"-o json prints the changed project as the API returns it.",
+		Example: "  windkraft projects update shop-api --ask-level owner_decisions\n" +
+			"  windkraft projects update shop-api --runner workstation --runner laptop\n" +
+			"  windkraft projects update shop-api --all-runners --private=false\n" +
+			"  windkraft projects update old --unarchive",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			f := cmd.Flags()
+			var in gen.ProjectUpdate
+			given := 0
+			for _, n := range []string{"name", "repository-url", "default-branch", "workflow", "runner", "all-runners", "private", "ask-level", "archive", "unarchive"} {
+				if f.Changed(n) {
+					given++
+				}
+			}
+			switch {
+			case given == 0:
+				return usagef("give at least one flag that says what to change")
+			case f.Changed("archive") && f.Changed("unarchive"):
+				return usagef("--archive and --unarchive exclude each other")
+			case f.Changed("runner") && f.Changed("all-runners"):
+				return usagef("--runner and --all-runners exclude each other")
+			}
+			if f.Changed("name") {
+				in.Name = &name
+			}
+			if f.Changed("repository-url") {
+				in.RepositoryUrl = &repositoryURL
+			}
+			if f.Changed("default-branch") {
+				in.DefaultBranch = &branch
+			}
+			if f.Changed("private") {
+				in.Private = &private
+			}
+			if f.Changed("ask-level") {
+				l, err := parseAskLevel(askLevel)
+				if err != nil {
+					return err
+				}
+				in.DefaultAskLevel = &l
+			}
+			switch {
+			case f.Changed("archive") && !archive, f.Changed("unarchive") && !unarchive:
+				return usagef("--archive and --unarchive take no value: use --unarchive to bring a project back")
+			case archive:
+				in.Archived = &archive
+			case unarchive:
+				back := false
+				in.Archived = &back
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			p, err := c.FindAnyProject(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			if f.Changed("workflow") {
+				id, err := c.FindWorkflow(ctx, workflow)
+				if err != nil {
+					return err
+				}
+				in.WorkflowId = &id
+			}
+			switch {
+			case allRunners && f.Changed("all-runners"):
+				none := []uuid.UUID{}
+				in.RunnerIds = &none
+			case f.Changed("runner"):
+				ids, err := a.findRunners(ctx, runners)
+				if err != nil {
+					return err
+				}
+				in.RunnerIds = &ids
+			}
+			out, err := c.UpdateProject(ctx, p.Id, in)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(out)
+			}
+			_, _ = fmt.Fprintf(a.stdout, "Changed project %s (%s)\n", oneLine(out.Name), out.Id)
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&name, "name", "", "the new name")
+	f.StringVar(&repositoryURL, "repository-url", "", "the new repository URL")
+	f.StringVar(&branch, "default-branch", "", "the new default branch")
+	f.StringVar(&workflow, "workflow", "", "the ID or the name of the new workflow")
+	f.StringArrayVar(&runners, "runner", nil, "a runner that may work on the project, by ID or name; repeat for more; replaces the list")
+	f.BoolVar(&allRunners, "all-runners", false, "let every runner work on the project")
+	f.BoolVar(&private, "private", false, "the repository is private; --private=false makes it public")
+	f.StringVar(&askLevel, "ask-level", "", "how much agents ask: everything or owner_decisions")
+	f.BoolVar(&archive, "archive", false, "archive the project")
+	f.BoolVar(&unarchive, "unarchive", false, "bring an archived project back")
+	return cmd
+}
+
+// findRunners resolves runners named by ID or by name, in the order given.
+func (a *app) findRunners(ctx context.Context, refs []string) ([]uuid.UUID, error) {
+	c, err := a.client()
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(refs))
+	for _, ref := range refs {
+		id, err := c.FindRunner(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}

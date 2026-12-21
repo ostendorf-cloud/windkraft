@@ -90,7 +90,7 @@ func (a *app) command() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "windkraft",
 		Short:   "The command line tool of windkraft",
-		Long:    "windkraft lists projects, creates, lists, shows and steers tasks and initiatives of a windkraft server with a personal API token.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, rebind, retry, cancel, update, park and start. For initiatives it files, shows, saves and answers rounds, asks for changes and cancels. runs lists the runs of agents, shows one, reads what its agent wrote in the terminal and stops it. status tells what needs a person, and mcp serves all of it to an AI client. A concept is approved in the web app only.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
+		Long:    "windkraft lists, shows, creates and changes projects, and creates, lists, shows and steers tasks and initiatives of a windkraft server with a personal API token.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, rebind, retry, cancel, update, park and start. For initiatives it files, shows, saves and answers rounds, asks for changes and cancels. runs lists the runs of agents, shows one, reads what its agent wrote in the terminal and stops it. status tells what needs a person, and mcp serves all of it to an AI client. A concept is approved in the web app only.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
 		Version: version + " (" + revision + ")",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -101,21 +101,10 @@ func (a *app) command() *cobra.Command {
 	f.StringVar(&a.flags.TokenFile, "token-file", "", "file that holds the API token, readable by you only (env "+cli.EnvTokenFile+")")
 	f.StringVarP(&a.output, "output", "o", "text", "output format: text or json")
 
-	projects := &cobra.Command{Use: "projects", Short: "Work with projects", Args: cobra.NoArgs, RunE: helpRun}
-	var archived bool
-	projectsList := &cobra.Command{
-		Use:   "list",
-		Short: "List the projects: ID and name",
-		Args:  cobra.NoArgs,
-		RunE:  func(cmd *cobra.Command, _ []string) error { return a.projectsList(cmd.Context(), archived) },
-	}
-	projectsList.Flags().BoolVar(&archived, "archived", false, "list the archived projects")
-	projects.AddCommand(projectsList)
-
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
 	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksEscalate(), a.tasksRetry(), a.tasksCancel(), a.tasksUpdate(), a.tasksPark(), a.tasksStart())
 
-	root.AddCommand(projects, tasks, a.initiativesCommand(), a.runsCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
+	root.AddCommand(a.projectsCommand(), tasks, a.initiativesCommand(), a.runsCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the revision",
 		Args:  cobra.NoArgs,
@@ -148,29 +137,6 @@ func (a *app) json(v any) error {
 }
 
 func (a *app) table() *tabwriter.Writer { return tabwriter.NewWriter(a.stdout, 0, 8, 2, ' ', 0) }
-
-func (a *app) projectsList(ctx context.Context, archived bool) error {
-	c, err := a.client()
-	if err != nil {
-		return err
-	}
-	projects, err := c.ListProjects(ctx, archived)
-	if err != nil {
-		return err
-	}
-	if a.output == "json" {
-		if projects == nil {
-			projects = []gen.Project{}
-		}
-		return a.json(projects)
-	}
-	w := a.table()
-	_, _ = fmt.Fprintln(w, "ID\tNAME")
-	for _, p := range projects {
-		_, _ = fmt.Fprintf(w, "%s\t%s\n", p.Id, oneLine(p.Name))
-	}
-	return w.Flush()
-}
 
 func (a *app) tasksCreate() *cobra.Command {
 	var (
