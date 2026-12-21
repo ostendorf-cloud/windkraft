@@ -45,8 +45,8 @@ const rows = computed(() =>
           </UiTableHeader>
           <UiTableBody>
             <UiTableRow v-for="row in rows" :key="row.model.key" data-testid="usage-model-row">
-              <UiTableCell>
-                <span class="block font-medium break-words">{{ row.name }}</span>
+              <UiTableCell class="whitespace-normal">
+                <span class="block min-w-0 font-medium wrap-anywhere">{{ row.name }}</span>
                 <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <span
                     class="inline-block size-2 rounded-full"

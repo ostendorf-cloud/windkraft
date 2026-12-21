@@ -165,6 +165,7 @@ function retry() {
         :accounts="accounts.data.value ?? null"
         :usage="accountLines"
         :accounts-failed="accounts.status.value === 'error'"
+        :only="accountParam"
       />
 
       <div class="flex flex-col gap-4">

@@ -95,6 +95,9 @@ test('the filters live in the URL and narrow every section', async ({ page }) =>
   const rows = page.getByTestId('usage-model-row')
   await expect(rows).toHaveCount(1)
   await expect(rows.first()).toContainText('gpt-6.3-astra')
+  // The accounts section shows only the chosen account, with no row for the others.
+  await expect(page.getByTestId('usage-account')).toHaveCount(1)
+  await expect(page.getByTestId('usage-account')).toContainText('team')
   expect(requests.every((url) => url.includes('account=team') && url.includes(`project=${projectId}`))).toBe(
     true,
   )
@@ -118,6 +121,50 @@ test('on a phone the page is one column and does not scroll sideways', async ({ 
   const models = await page.getByTestId('usage-models').boundingBox()
   expect(models!.y).toBeGreaterThan(summary!.y)
   expect(Math.abs(models!.x - summary!.x)).toBeLessThan(1)
+})
+
+test('long unbroken names stay inside their rows at phone width', async ({ page }) => {
+  const long = (prefix: string) => `${prefix}${'x'.repeat(60 - prefix.length)}`
+  // Every name of the usage answers and of the accounts is replaced by one that cannot break.
+  await page.route(/\/v1\/usage/, async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as {
+      group_by: string | null
+      points?: { key: string | null; label: string | null }[]
+      rows?: { key: string | null; label: string | null }[]
+    }
+    const name = long(body.group_by ?? 'none')
+    for (const entry of [...(body.points ?? []), ...(body.rows ?? [])]) {
+      if (entry.key !== null && entry.key !== '' && body.group_by !== 'agent_type') {
+        entry.key = name
+        entry.label = name
+      }
+    }
+    await route.fulfill({ response, json: body })
+  })
+  await page.route(/\/v1\/provider-accounts$/, async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as { name: string }[]
+    await route.fulfill({ response, json: body.map((a) => ({ ...a, name: long('account') })) })
+  })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/en-US/usage')
+  await expect(page.getByTestId('usage-account').first()).toBeVisible()
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  expect(overflow).toBeLessThanOrEqual(0)
+  // A wide table may scroll inside its card, but the row holds the name: the name wraps and stays on screen.
+  const names = page.getByText(/^(model|step|project|account)x+$/).filter({ visible: true })
+  expect(await names.count()).toBeGreaterThanOrEqual(4)
+  for (const name of await names.all()) {
+    const box = await name.boundingBox()
+    expect(box!.x + box!.width).toBeLessThanOrEqual(360)
+  }
+  const account = page.getByTestId('usage-account').first()
+  const box = await account.boundingBox()
+  const name = await account.getByText(long('account')).boundingBox()
+  expect(name!.x + name!.width).toBeLessThanOrEqual(box!.x + box!.width + 1)
 })
 
 test('the German page has the same sections', async ({ page }) => {

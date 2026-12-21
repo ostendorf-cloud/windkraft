@@ -9,6 +9,8 @@ const props = defineProps<{
   accounts: Schemas['ProviderAccount'][] | null
   usage: UsageLine[]
   accountsFailed: boolean
+  /** The account of the filter: only this one shows. Empty shows all. */
+  only?: string | null
 }>()
 
 const { t } = useI18n()
@@ -16,7 +18,8 @@ const format = useFormat()
 
 const rows = computed(() => {
   const used = new Map(props.usage.map((line) => [line.key, line]))
-  const names = new Set([...(props.accounts ?? []).map((a) => a.name), ...used.keys()])
+  const all = new Set([...(props.accounts ?? []).map((a) => a.name), ...used.keys()])
+  const names = props.only ? new Set([...all].filter((name) => name === props.only)) : all
   const byName = new Map((props.accounts ?? []).map((a) => [a.name, a]))
   return [...names]
     .sort((a, b) => (used.get(b)?.tokens ?? 0) - (used.get(a)?.tokens ?? 0) || a.localeCompare(b))
@@ -56,8 +59,8 @@ const rows = computed(() => {
           class="flex flex-col gap-2 rounded-lg border p-3"
           data-testid="usage-account"
         >
-          <div class="flex items-center justify-between gap-2">
-            <span class="font-medium break-words">{{ row.name }}</span>
+          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <span class="min-w-0 font-medium wrap-anywhere">{{ row.name }}</span>
             <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span
                 class="inline-block size-2 rounded-full"

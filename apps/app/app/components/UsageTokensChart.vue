@@ -107,25 +107,28 @@ const total = computed(() =>
             {{ names[s.key] }}
           </li>
         </ul>
-        <table class="sr-only">
-          <caption>
-            {{
-              t('usage.tokens.caption')
-            }}
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">{{ t('usage.column.time') }}</th>
-              <th v-for="s in tokenSeries" :key="s.key" scope="col">{{ names[s.key] }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="bucket in buckets" :key="bucket.at">
-              <th scope="row">{{ timeLabel(bucket.at) }}</th>
-              <td v-for="s in tokenSeries" :key="s.key">{{ format.number(bucket.values[s.key] ?? 0) }}</td>
-            </tr>
-          </tbody>
-        </table>
+        <!-- The table sits in a box that clips it, so its wide content adds nothing to the width of the page. -->
+        <div class="sr-only">
+          <table>
+            <caption>
+              {{
+                t('usage.tokens.caption')
+              }}
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">{{ t('usage.column.time') }}</th>
+                <th v-for="s in tokenSeries" :key="s.key" scope="col">{{ names[s.key] }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="bucket in buckets" :key="bucket.at">
+                <th scope="row">{{ timeLabel(bucket.at) }}</th>
+                <td v-for="s in tokenSeries" :key="s.key">{{ format.number(bucket.values[s.key] ?? 0) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </template>
     </UiCardContent>
   </UiCard>

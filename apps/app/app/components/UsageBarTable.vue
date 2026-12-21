@@ -55,7 +55,7 @@ const rows = computed(() =>
           </UiTableHeader>
           <UiTableBody>
             <UiTableRow v-for="row in rows" :key="row.line.key">
-              <UiTableCell class="font-medium break-words">{{ row.name }}</UiTableCell>
+              <UiTableCell class="font-medium whitespace-normal wrap-anywhere">{{ row.name }}</UiTableCell>
               <UiTableCell><UsageBar :width="row.width" color="var(--usage-input)" /></UiTableCell>
               <UiTableCell class="text-right tabular-nums">{{ format.number(row.line.runs) }}</UiTableCell>
               <UiTableCell class="text-right tabular-nums">{{ format.number(row.line.tokens) }}</UiTableCell>
