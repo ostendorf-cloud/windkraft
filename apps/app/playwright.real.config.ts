@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { defineConfig, devices } from '@playwright/test'
+import { ports } from './e2e/ports.ts'
 
 // The suite runs the static build against the real server, with PostgreSQL through
 // Compose and the real GitHub sign-in through the GitHub stand-in (see
 // e2e-real/stack.ts). The mock suite of playwright.config.ts stays for edge cases.
-// The ports differ from `task dev` and from the mock suite: app 4174, API 18080.
+// The ports are free ones, picked once and handed down through the environment (e2e/ports.ts):
+// app, API, metrics and GitHub stand-in. The stack and the specs read them from there.
 // `task check:web-e2e-real` builds the app, the server and the stand-in first.
+const { E2E_APP_PORT: appPort, E2E_API_PORT: apiPort } = ports([
+  'E2E_APP_PORT',
+  'E2E_API_PORT',
+  'E2E_METRICS_PORT',
+  'E2E_STUB_PORT',
+])
+process.env.E2E_API_URL = `http://localhost:${apiPort}`
+
 export default defineConfig({
   testDir: 'e2e-real',
   testMatch: '**/*.spec.ts',
@@ -15,14 +25,14 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:4174',
+    baseURL: `http://localhost:${appPort}`,
     trace: 'off',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
     {
       command: 'node e2e-real/stack.ts',
-      url: 'http://127.0.0.1:18080/readyz',
+      url: `http://127.0.0.1:${apiPort}/readyz`,
       timeout: 120_000,
       reuseExistingServer: false,
       // The stack removes its Compose project when it gets SIGTERM.
@@ -30,8 +40,8 @@ export default defineConfig({
     },
     {
       command: 'node e2e/static-server.ts',
-      url: 'http://127.0.0.1:4174/config.json',
-      env: { E2E_APP_PORT: '4174', E2E_API_URL: 'http://localhost:18080' },
+      url: `http://127.0.0.1:${appPort}/config.json`,
+      env: { E2E_APP_PORT: String(appPort), E2E_API_URL: `http://localhost:${apiPort}` },
       reuseExistingServer: false,
     },
   ],

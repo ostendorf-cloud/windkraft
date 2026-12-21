@@ -248,7 +248,9 @@ test.describe('the terminal, harder cases', () => {
     page,
     context,
   }) => {
-    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'http://127.0.0.1:4173' })
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+      origin: process.env.E2E_APP_ORIGIN!,
+    })
     await page.goto(`/en-US/sessions/${ids.longSession}`)
     const region = terminal(page, 1)
     await expect(page.getByRole('status').filter({ hasText: 'Finished' })).toBeVisible({ timeout: 15000 })

@@ -13,15 +13,15 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type BrowserContext, chromium } from '@playwright/test'
 import sharp from 'sharp'
+import { ports } from '../../app/e2e/ports.ts'
 import { locales } from '../shared/settings.ts'
 import { shotHeight, shotName, shotScales, shotWidth, themes } from '../shared/shots.ts'
 
 const appDir = fileURLToPath(new URL('../../app', import.meta.url))
 const outDir = fileURLToPath(new URL('../public/screenshots', import.meta.url))
-// The mock API allows the origin of the static build on port 4173 only, so the ports are the ones
-// of the browser tests of the app. Stop `task check:web-e2e` before this task.
-const apiPort = 8787
-const appPort = 4173
+// Free ports, so the task runs next to the browser tests of the app. The mock API allows the
+// origin of the static build, so it gets the origin of the app.
+const { E2E_API_PORT: apiPort, E2E_APP_PORT: appPort } = ports(['E2E_API_PORT', 'E2E_APP_PORT'])
 const apiOrigin = `http://127.0.0.1:${apiPort}`
 const appOrigin = `http://127.0.0.1:${appPort}`
 // The clock stands still, so a relative time reads the same on every run.
@@ -76,7 +76,7 @@ async function waitFor(url: string) {
 }
 
 try {
-  start('e2e/mock-api.ts', { E2E_API_PORT: String(apiPort) })
+  start('e2e/mock-api.ts', { E2E_API_PORT: String(apiPort), E2E_APP_ORIGIN: appOrigin })
   start('e2e/static-server.ts', {
     E2E_APP_PORT: String(appPort),
     E2E_API_URL: apiOrigin,

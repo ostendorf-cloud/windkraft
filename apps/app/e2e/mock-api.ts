@@ -13,8 +13,14 @@ import { createSessions, ids as sessionIds } from './mock-sessions.ts'
 
 type Schemas = components['schemas']
 
-const port = Number(process.env.E2E_API_PORT ?? 8787)
-const appOrigin = process.env.E2E_APP_ORIGIN ?? 'http://127.0.0.1:4173'
+function required(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is not set: the browser suite picks it (see e2e/ports.ts)`)
+  return value
+}
+
+const port = Number(required('E2E_API_PORT'))
+const appOrigin = required('E2E_APP_ORIGIN')
 const cookieName = 'mock_session'
 
 const id = (n: number) => `0192f0a0-0000-7000-8000-${String(n).padStart(12, '0')}`

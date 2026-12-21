@@ -8,7 +8,9 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const port = Number(process.env.E2E_LANDING_PORT ?? 4273)
+if (!process.env.E2E_LANDING_PORT)
+  throw new Error('E2E_LANDING_PORT is not set: playwright.config.ts picks it')
+const port = Number(process.env.E2E_LANDING_PORT)
 const root = fileURLToPath(new URL('../.output/public', import.meta.url))
 
 const types: Record<string, string> = {

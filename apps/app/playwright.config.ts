@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { defineConfig, devices } from '@playwright/test'
+import { ports } from './e2e/ports.ts'
 
 // The suite runs the static build against a small mock API. `task check:web-e2e` builds first.
+// The ports are free ones, picked once and handed down through the environment (e2e/ports.ts),
+// so two runs on one host do not collide. The specs read the origins from the environment.
+const { E2E_APP_PORT: appPort, E2E_API_PORT: apiPort } = ports(['E2E_APP_PORT', 'E2E_API_PORT'])
+const appOrigin = `http://127.0.0.1:${appPort}`
+const apiOrigin = `http://127.0.0.1:${apiPort}`
+process.env.E2E_APP_ORIGIN = appOrigin
+process.env.E2E_API_URL = apiOrigin
+
 export default defineConfig({
   testDir: 'e2e',
   testMatch: '**/*.spec.ts',
@@ -11,15 +20,21 @@ export default defineConfig({
   retries: 0,
   reporter: [['list']],
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: appOrigin,
     trace: 'off',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: [
-    { command: 'node e2e/mock-api.ts', url: 'http://127.0.0.1:8787/health', reuseExistingServer: false },
+    {
+      command: 'node e2e/mock-api.ts',
+      url: `${apiOrigin}/health`,
+      env: { E2E_API_PORT: String(apiPort), E2E_APP_ORIGIN: appOrigin },
+      reuseExistingServer: false,
+    },
     {
       command: 'node e2e/static-server.ts',
-      url: 'http://127.0.0.1:4173/config.json',
+      url: `${appOrigin}/config.json`,
+      env: { E2E_APP_PORT: String(appPort), E2E_API_URL: apiOrigin },
       reuseExistingServer: false,
     },
   ],
