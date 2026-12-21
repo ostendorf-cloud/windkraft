@@ -581,7 +581,7 @@ tasks:
       - pnpm --filter @windkraft/landing exec nuxt generate
 
   landing:screenshots:
-    desc: Take the pictures of the hero from the real web app with the mock API of its browser tests and write them, optimized, into apps/landing. Needs ports 8787 and 4173 free
+    desc: Take the pictures of the hero from the real web app with the mock API of its browser tests and write them, optimized, into apps/landing
     deps: [build:web, install:web-browsers]
     cmds:
       - pnpm --filter @windkraft/landing exec node scripts/screenshots.ts

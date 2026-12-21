@@ -69,7 +69,7 @@ test.describe('projects', () => {
 })
 
 // The real server of this suite, see playwright.real.config.ts.
-const apiUrl = 'http://localhost:18080'
+const apiUrl = process.env.E2E_API_URL!
 
 test.describe('workflows', () => {
   const yaml = (name: string) =>

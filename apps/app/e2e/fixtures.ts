@@ -2,7 +2,8 @@
 
 import { expect, test as base, type BrowserContext } from '@playwright/test'
 
-export const apiOrigin = 'http://127.0.0.1:8787'
+// The config of the suite sets E2E_API_URL to the free port it picked.
+export const apiOrigin = process.env.E2E_API_URL!
 
 /** The ID of task number `n` in the mock API. */
 export const taskId = (n: number) => `0192f0a0-0000-7000-8000-${String(100 + n).padStart(12, '0')}`

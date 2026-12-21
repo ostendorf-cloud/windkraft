@@ -2,7 +2,7 @@
 
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
-import { expect, signIn, taskId, test } from './fixtures'
+import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 const defaultWorkflow = '0192f0a0-0000-7000-8000-000000000020'
 
@@ -356,7 +356,7 @@ test.describe('runners', () => {
 
   test('the box tells how to start the runner', async ({ page }) => {
     await page.goto('/en-US/runners')
-    await expect(page.getByText('runner run --server http://127.0.0.1:8787')).toBeVisible()
+    await expect(page.getByText(`runner run --server ${apiOrigin}`)).toBeVisible()
     await expect(page.getByRole('link', { name: 'Read the runner documentation' })).toHaveAttribute(
       'href',
       'https://github.com/ostendorf-cloud/windkraft/blob/main/docs/02.guides/3.run-a-runner.md',

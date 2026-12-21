@@ -8,8 +8,9 @@
 // SIGTERM, SIGINT or exit it stops both binaries and removes the Compose project with
 // its volume, so every run starts from an empty database and leaves nothing behind.
 //
-// Ports on 127.0.0.1 (they differ from `task dev` and from the mock suite):
-//   app 4174 (started by the config), API 18080, metrics 19090, GitHub stand-in 18081.
+// Ports on 127.0.0.1:
+//   app (started by the config), API, metrics and GitHub stand-in: free ports, picked by the
+// config (e2e/ports.ts) and read here from E2E_APP_PORT, E2E_API_PORT, E2E_METRICS_PORT, E2E_STUB_PORT.
 // PostgreSQL gets a free port. The app and the API use the host name localhost, so the
 // browser treats them as one site and sends the session cookie.
 //
@@ -23,10 +24,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const appPort = 4174
-const apiPort = 18080
-const metricsPort = 19090
-const stubPort = 18081
+function port(name: string): number {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is not set: playwright.real.config.ts picks it (see e2e/ports.ts)`)
+  return Number(value)
+}
+
+const appPort = port('E2E_APP_PORT')
+const apiPort = port('E2E_API_PORT')
+const metricsPort = port('E2E_METRICS_PORT')
+const stubPort = port('E2E_STUB_PORT')
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const compose = (process.env.COMPOSE ?? 'docker compose').trim().split(/\s+/)

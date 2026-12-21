@@ -7,8 +7,14 @@ import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const port = Number(process.env.E2E_APP_PORT ?? 4173)
-const apiUrl = process.env.E2E_API_URL ?? 'http://127.0.0.1:8787'
+function required(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`${name} is not set: the browser suite picks it (see e2e/ports.ts)`)
+  return value
+}
+
+const port = Number(required('E2E_APP_PORT'))
+const apiUrl = required('E2E_API_URL')
 const root = fileURLToPath(new URL('../.output/public', import.meta.url))
 
 const types: Record<string, string> = {
