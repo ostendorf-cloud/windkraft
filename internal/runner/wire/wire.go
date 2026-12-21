@@ -486,7 +486,24 @@ func IsCommit(ref string) bool { return commitPattern.MatchString(ref) }
 // ValidSkillsRef reports whether a pin is a full commit or a tag name. A
 // branch is not a pin, and the name cannot tell it from a tag: the runner
 // fetches `refs/tags/<ref>` only, so a branch fails there.
-func ValidSkillsRef(ref string) bool { return IsCommit(ref) || ValidBranch(ref) }
+//
+// Forty hex digits in upper case are refused: they look like a commit, git
+// does not take them as one, and a tag of that form would be a trap.
+func ValidSkillsRef(ref string) bool {
+	if len(ref) == 40 && !IsCommit(ref) && isHex(ref) {
+		return false
+	}
+	return IsCommit(ref) || ValidBranch(ref)
+}
+
+func isHex(s string) bool {
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
 
 // ValidSkillName reports whether a name may name a skill.
 func ValidSkillName(name string) bool { return skillPattern.MatchString(name) }

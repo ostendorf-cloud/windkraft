@@ -136,6 +136,7 @@ func TestSettingsSkills(t *testing.T) {
 		{"ref like an option", "https://example.com/a", "--all", "skills.ref", gen.InvalidRef},
 		{"ref with dots", "https://example.com/a", "a..b", "skills.ref", gen.InvalidRef},
 		{"ref with a space", "https://example.com/a", "a b", "skills.ref", gen.InvalidRef},
+		{"ref of upper case hex", "https://example.com/a", "ABCDEF0123456789ABCDEF0123456789ABCDEF01", "skills.ref", gen.InvalidRef},
 		{"address without a ref", "https://example.com/a", "", "skills.ref", gen.SkillsIncomplete},
 		{"ref without an address", "", "v1", "skills.repository_url", gen.SkillsIncomplete},
 	} {

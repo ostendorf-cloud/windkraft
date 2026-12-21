@@ -207,6 +207,7 @@ func TestStartValidate(t *testing.T) {
 		{"unknown agent", func(s *wire.Start) { s.AgentType = "other" }, false},
 		{"nil ids", func(s *wire.Start) { s.RunID = uuid.Nil }, false},
 		{"skills at a commit", func(s *wire.Start) { s.Skills.Ref = strings.Repeat("a", 40) }, true},
+		{"skills at an upper case commit", func(s *wire.Start) { s.Skills.Ref = strings.Repeat("A", 40) }, false},
 		{"skills by ssh", func(s *wire.Start) { s.Skills.RepositoryURL = "git@git.example.com:team/skills.git" }, true},
 		{"skills by ssh url", func(s *wire.Start) { s.Skills.RepositoryURL = "ssh://git@git.example.com/team/skills.git" }, true},
 		{"skills without names", func(s *wire.Start) { s.Skills.Names = []string{} }, true},
