@@ -1303,7 +1303,8 @@ export interface paths {
          *     3. The runner sends `RunnerHeartbeat` at the interval.
          *
          *     Runs: the server sends `RunnerStart`. A start with a known `run_id` is
-         *     ignored. The runner answers `RunnerStarted`, streams output and ends
+         *     ignored. The runner answers `RunnerStarted`, or `RunnerRefused` when it
+         *     will not start the agent, streams output and ends
          *     with `RunnerFinished`, also after a `RunnerStop`. It keeps the finished
          *     frame and sends it again after every reconnect until the server
          *     confirms with `RunnerFinishedAck`. The server confirms every `finished`,
@@ -1707,12 +1708,20 @@ export interface components {
             capacity: components["schemas"]["RunnerCapacity"][];
             /** @description What the runner found missing on its host at start, for example the GitHub login. */
             problems: string[];
+            /** @description Set while the runner refused a run and gets no new one. `null` otherwise. */
+            refused?: components["schemas"]["RunnerRefusal"] | null;
             /** @description The latest sample of the host. `null` while the runner is not connected or has not sent one. */
             metrics?: components["schemas"]["RunnerMetrics"] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description A runner that refused a run because its host or the repository failed the preflight. The scheduler gives it no run until `until`, or until it connects again. */
+        RunnerRefusal: {
+            reason: string;
+            /** Format: date-time */
+            until: string;
         };
         /** @description The latest sample of the host of a runner. A value the runner could not read is `null`. */
         RunnerMetrics: {
@@ -2712,6 +2721,15 @@ export interface components {
             result?: string | null;
             /** @description Why the runner could not start or run the agent. A frame with an `error` and no result is the failure `runner_error`. A non-empty result wins over a non-zero exit code and over an error of the runner. */
             error?: string | null;
+        };
+        /** @description The runner refused to start the run: its host or the repository failed the preflight, so the agent never started. It is no `finished` frame and no failed run. The server ends the run as lost, lets the task wait again and gives the runner no run for a while. */
+        RunnerRefused: {
+            /** @enum {string} */
+            type: "refused";
+            /** Format: uuid */
+            run_id: string;
+            /** @description What failed, in one text. */
+            reason: string;
         };
         RunnerFinishedAck: {
             /** @enum {string} */

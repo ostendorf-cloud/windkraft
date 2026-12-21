@@ -74,6 +74,7 @@ type server struct {
 	received        map[uuid.UUID][]byte // contiguous output per run
 	finished        map[uuid.UUID][]wire.Finished
 	started         map[uuid.UUID]int
+	refused         map[uuid.UUID][]wire.Refused
 	frames          []string // started and finished frames in the order they arrived
 	checkFinished   []wire.CheckFinished
 	cleanupFinished []uuid.UUID
@@ -89,7 +90,7 @@ func newServer(t *testing.T) *server {
 	t.Helper()
 	s := &server{
 		t: t, cond: make(chan struct{}),
-		received: map[uuid.UUID][]byte{}, finished: map[uuid.UUID][]wire.Finished{}, started: map[uuid.UUID]int{},
+		received: map[uuid.UUID][]byte{}, finished: map[uuid.UUID][]wire.Finished{}, started: map[uuid.UUID]int{}, refused: map[uuid.UUID][]wire.Refused{},
 	}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.handle))
 	t.Cleanup(s.srv.Close)
@@ -207,6 +208,11 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		_ = json.Unmarshal(raw, &f)
 		s.started[f.RunID]++
 		s.frames = append(s.frames, "started "+f.RunID.String())
+	case wire.TypeRefused:
+		var f wire.Refused
+		_ = json.Unmarshal(raw, &f)
+		s.refused[f.RunID] = append(s.refused[f.RunID], f)
+		s.frames = append(s.frames, "refused "+f.RunID.String())
 	case wire.TypeFinished:
 		var f wire.Finished
 		if err := json.Unmarshal(raw, &f); err != nil {

@@ -15,7 +15,9 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -106,6 +108,8 @@ func (a *app) command() *cobra.Command {
 	f.BoolVar(&a.requirePlugins, "require-enabled-plugins", false, "fail a run whose repository enables a plugin that is not loaded, instead of a warning (env "+config.Prefix+"REQUIRE_ENABLED_PLUGINS)")
 	f.StringSliceVar(&a.flags.AllowedRepositories, "allowed-repository", nil, "owner or owner/repository this runner serves, repeatable, empty means all (env "+config.Prefix+"ALLOWED_REPOSITORIES)")
 
+	f.StringSliceVar(&a.flags.RequiredPlugins, "required-plugin", nil, "plugin the host must have loaded before a run starts, name@marketplace or name@marketplace:version, repeatable (env "+config.Prefix+"REQUIRED_PLUGINS)")
+
 	f.IntVar(&a.flags.MaxOutputMiB, "max-output-mib", 0, "most terminal output a run keeps, default 256 (env "+config.Prefix+"MAX_OUTPUT_MIB)")
 
 	checkCmd := &cobra.Command{
@@ -172,11 +176,16 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	}
 	adapters := adaptersFor(config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary})
 	exec := checks.OSExec(cfg.WorkDir)
+	pre := preflight{required: cfg.RequiredPlugins, exec: exec, install: checks.OSExecTimeout(cfg.WorkDir, miseTimeout)}
 	r := runner.New(runner.Options{
 		ConnectURL: url, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters, Usage: cfg.Usage, RequireEnabledPlugins: cfg.RequireEnabledPlugins,
-		Checker:      &checks.Checker{Exec: exec, Opts: checksOptions(cfg)},
-		HostProblems: func(ctx context.Context) []string { return host.Problems(ctx, exec) },
-		Logger:       logger,
+		Checker: &checks.Checker{Exec: exec, Opts: checksOptions(cfg)},
+		HostProblems: func(ctx context.Context) []string {
+			return append(host.Problems(ctx, exec), pre.helloProblems(ctx, adapters)...)
+		},
+		HostPreflight:       pre.host,
+		RepositoryPreflight: pre.repository,
+		Logger:              logger,
 	})
 
 	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM, syscall.SIGINT)
@@ -198,8 +207,13 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	}
 	binaries := config.ResolveBinaries(a.flags, file, a.lookup)
 	adapters := adaptersFor(binaries)
+	required, err := config.RequiredPlugins(a.flags, file, a.lookup)
+	if err != nil {
+		return a.fail(err)
+	}
+	pre := preflight{required: required, exec: checks.OSExec(os.TempDir())}
 	types, problems := runner.Probe(cmd.Context(), adapters, func(ctx context.Context) []string {
-		return host.Problems(ctx, checks.OSExec(os.TempDir()))
+		return append(host.Problems(ctx, pre.exec), pre.helloProblems(ctx, adapters)...)
 	})
 	for _, t := range types {
 		_, _ = fmt.Fprintf(a.stdout, "found agent type %s\n", t)
@@ -223,6 +237,61 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 		return exitError{code: 1}
 	}
 	return nil
+}
+
+// miseTimeout limits `mise install` of the preflight.
+const miseTimeout = 10 * time.Minute
+
+// preflight builds the checks the runner makes before a run.
+type preflight struct {
+	required []config.PluginRequirement
+	exec     checks.Exec
+	// install runs mise install, which may take long.
+	install checks.Exec
+}
+
+// agentsOf describes the adapters for the preflight.
+func agentsOf(adapters []agent.Adapter) []host.Agent {
+	var out []host.Agent
+	for _, ad := range adapters {
+		a := host.Agent{Type: string(ad.Type())}
+		if p, ok := ad.(interface{ Program() string }); ok {
+			a.Program = p.Program()
+		}
+		if p, ok := ad.(interface{ PluginBinary() string }); ok {
+			a.PluginProgram = p.PluginBinary()
+		}
+		if a.Program != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// host is the check before the workspace of a run is prepared.
+func (p preflight) host(ctx context.Context, adapter agent.Adapter, runDir string) []string {
+	return host.Preflight(ctx, p.exec, host.Input{Agents: agentsOf([]agent.Adapter{adapter}), Required: p.required, Dir: runDir})
+}
+
+// repository is the check after the workspace is prepared.
+func (p preflight) repository(ctx context.Context, worktree string, runID uuid.UUID) []string {
+	return host.RepositoryPreflight(ctx, p.exec, p.install, worktree, runID.String())
+}
+
+// helloProblems are the problems the host preflight finds without a run, and
+// the agents that report to be signed out. They show on the runner before any
+// run starts. Only a failing run check refuses a run.
+func (p preflight) helloProblems(ctx context.Context, adapters []agent.Adapter) []string {
+	// A program that is missing is a problem of its adapter already.
+	var found []agent.Adapter
+	for _, ad := range adapters {
+		if ad.Probe() == nil {
+			found = append(found, ad)
+		}
+	}
+	agents := agentsOf(found)
+	problems := host.Preflight(ctx, p.exec, host.Input{Agents: agents, Required: p.required})
+	return append(problems, host.SignInProblems(ctx, p.exec, agents)...)
 }
 
 // adaptersFor builds the adapters of the runner: always claude, and codex and

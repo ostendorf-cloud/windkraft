@@ -53,6 +53,7 @@ const (
 	TypeHeartbeat       = "heartbeat"
 	TypeStart           = "start"
 	TypeStarted         = "started"
+	TypeRefused         = "refused"
 	TypeFinished        = "finished"
 	TypeFinishedAck     = "finished_ack"
 	TypeStop            = "stop"
@@ -167,6 +168,17 @@ type Started struct {
 	Type  string    `json:"type"`
 	RunID uuid.UUID `json:"run_id"`
 }
+
+// Refused tells that the runner will not start the agent of a run: its host or
+// the repository failed the preflight. It is no failed run.
+type Refused struct {
+	Type   string    `json:"type"`
+	RunID  uuid.UUID `json:"run_id"`
+	Reason string    `json:"reason"`
+}
+
+// MaxRefusedReason is the longest reason of a refused frame, in characters.
+const MaxRefusedReason = 2000
 
 // Finished tells that a run ended.
 type Finished struct {

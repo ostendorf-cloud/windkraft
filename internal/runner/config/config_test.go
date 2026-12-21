@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -327,5 +328,65 @@ func TestRequireEnabledPluginsIsOffByDefaultAndSwitchable(t *testing.T) {
 	base["WINDKRAFT_RUNNER_REQUIRE_ENABLED_PLUGINS"] = "maybe"
 	if _, err = config.Resolve(config.Sources{}, config.File{}, lookup(base)); err == nil {
 		t.Fatal("a bad boolean was accepted")
+	}
+}
+
+func TestResolveRequiredPlugins(t *testing.T) {
+	t.Parallel()
+	base := map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}
+	with := func(key, value string) map[string]string {
+		m := map[string]string{key: value}
+		for k, v := range base {
+			m[k] = v
+		}
+		return m
+	}
+	skills := config.PluginRequirement{ID: "skills@market"}
+	pinned := config.PluginRequirement{ID: "tools@market", Version: "1.2.3"}
+
+	tests := []struct {
+		name    string
+		flags   config.Sources
+		file    config.File
+		env     map[string]string
+		want    []config.PluginRequirement
+		wantErr string
+	}{
+		{name: "unset", env: base},
+		{name: "file", file: config.File{RequiredPlugins: []string{"skills@market", "tools@market:1.2.3"}}, env: base, want: []config.PluginRequirement{skills, pinned}},
+		{name: "environment wins over the file", file: config.File{RequiredPlugins: []string{"tools@market:1.2.3"}}, env: with("WINDKRAFT_RUNNER_REQUIRED_PLUGINS", "skills@market"), want: []config.PluginRequirement{skills}},
+		{name: "environment is a comma list", env: with("WINDKRAFT_RUNNER_REQUIRED_PLUGINS", "skills@market, tools@market:1.2.3"), want: []config.PluginRequirement{skills, pinned}},
+		{name: "flag wins over the environment", flags: config.Sources{RequiredPlugins: []string{"tools@market:1.2.3"}}, env: with("WINDKRAFT_RUNNER_REQUIRED_PLUGINS", "skills@market"), want: []config.PluginRequirement{pinned}},
+		{name: "no marketplace", file: config.File{RequiredPlugins: []string{"skills"}}, env: base, wantErr: `required plugin "skills"`},
+		{name: "empty version", file: config.File{RequiredPlugins: []string{"skills@market:"}}, env: base, wantErr: `required plugin "skills@market:"`},
+		{name: "a space", flags: config.Sources{RequiredPlugins: []string{"skills @market"}}, env: base, wantErr: `required plugin "skills @market"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, err := config.Resolve(tt.flags, tt.file, lookup(tt.env))
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("error = %v, want one with %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(cfg.RequiredPlugins, tt.want) {
+				t.Fatalf("required plugins = %+v, want %+v", cfg.RequiredPlugins, tt.want)
+			}
+		})
+	}
+}
+
+func TestRequiredPluginString(t *testing.T) {
+	t.Parallel()
+	if got := (config.PluginRequirement{ID: "a@b", Version: "1"}).String(); got != "a@b:1" {
+		t.Fatal(got)
+	}
+	if got := (config.PluginRequirement{ID: "a@b"}).String(); got != "a@b" {
+		t.Fatal(got)
 	}
 }

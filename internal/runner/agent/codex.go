@@ -27,6 +27,9 @@ type Codex struct {
 // Type returns the agent type.
 func (Codex) Type() gen.AgentType { return gen.Codex }
 
+// Program is the program name or path.
+func (c Codex) Program() string { return c.Binary }
+
 // Probe looks for the program.
 func (c Codex) Probe() error {
 	if _, err := exec.LookPath(c.Binary); err != nil {

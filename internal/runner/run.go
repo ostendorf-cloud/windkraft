@@ -296,6 +296,31 @@ func (u *run) finish(f wire.Finished) {
 	u.broadcastLocked()
 }
 
+// refuse ends a run the runner will not start. It leaves no finished frame and
+// no run directory: nothing of the run is worth keeping, and a restart must not
+// find it. It returns false when the run has its final frame already.
+func (u *run) refuse() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.finished != nil {
+		return false
+	}
+	if u.spool != nil {
+		_ = u.spool.Close()
+		u.spool = nil
+	}
+	if u.dir != "" {
+		if err := os.RemoveAll(u.dir); err != nil {
+			u.log.Warn("remove the directory of a refused run", "error", err)
+		}
+	}
+	// An acknowledged run needs no more output: the pumps of the run end.
+	u.acked = true
+	close(u.doneCh)
+	u.broadcastLocked()
+	return true
+}
+
 // ack records the confirmation of the server and frees the spool.
 func (u *run) ack() error {
 	u.mu.Lock()
@@ -511,6 +536,12 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		fail("agent type %s is not available on this runner", f.AgentType)
 		return
 	}
+	if r.o.HostPreflight != nil {
+		if problems := r.o.HostPreflight(ctx, adapter, dir); len(problems) > 0 {
+			r.refuse(run, problems)
+			return
+		}
+	}
 
 	// A stop during the preparation ends it.
 	prepCtx, cancelPrep := context.WithCancel(ctx)
@@ -541,6 +572,12 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		return
 	}
 
+	if r.o.RepositoryPreflight != nil {
+		if problems := r.o.RepositoryPreflight(ctx, prep.Worktree, f.RunID); len(problems) > 0 {
+			r.refuse(run, problems)
+			return
+		}
+	}
 	for _, skipped := range prep.ReadonlySkipped {
 		run.log.Warn("read-only repository skipped", "repository", skipped)
 	}
@@ -575,6 +612,23 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		}
 	}
 	r.report(ctx, run, f, ps, out, prep)
+}
+
+// refuse ends a run before the agent started because the preflight found
+// problems. It tells the server with a refused frame and forgets the run: the
+// run is no failed run. The worktree stays for the next run of the task. A
+// frame lost with the connection is fine: the server loses a run that stays
+// starting too long.
+func (r *Runner) refuse(run *run, problems []string) {
+	reason := clip(strings.Join(problems, "; "), wire.MaxRefusedReason)
+	run.log.Warn("refused the run", "reason", reason)
+	if !run.refuse() {
+		return
+	}
+	r.mu.Lock()
+	delete(r.runs, run.id)
+	r.mu.Unlock()
+	r.emit(wire.Refused{Type: wire.TypeRefused, RunID: run.id, Reason: reason}, uuid.Nil)
 }
 
 // pluginLister is implemented by an adapter whose agent loads plugins.

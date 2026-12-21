@@ -5,6 +5,7 @@ package testutil
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -31,7 +32,12 @@ func FakeGH(t *testing.T, script any, identity bool) string {
 	config := filepath.Join(dir, "gitconfig")
 	content := ""
 	if identity {
-		content = "[user]\n\tname = Test Owner\n\temail = owner@example.com\n"
+		// The host preflight signs a commit, so the identity comes with a key.
+		key := filepath.Join(dir, "signing-key")
+		if out, err := exec.CommandContext(t.Context(), "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput(); err != nil { //nolint:gosec // fixed arguments, a path of the test
+			t.Fatalf("make a signing key: %v\n%s", err, out)
+		}
+		content = "[user]\n\tname = Test Owner\n\temail = owner@example.com\n\tsigningkey = " + key + "\n[gpg]\n\tformat = ssh\n"
 	}
 	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
 		t.Fatal(err)

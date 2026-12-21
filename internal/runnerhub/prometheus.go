@@ -17,6 +17,7 @@ type MetricsCollector struct {
 	dskUse *prometheus.Desc
 	dskTot *prometheus.Desc
 	uptime *prometheus.Desc
+	refuse *prometheus.Desc
 }
 
 // NewMetricsCollector returns a collector over the metrics of a hub.
@@ -33,18 +34,23 @@ func NewMetricsCollector(h *Hub) *MetricsCollector {
 		dskUse: desc("disk_used_bytes", "Used bytes of the volume of the workspace directory of the runner."),
 		dskTot: desc("disk_total_bytes", "Size of the volume of the workspace directory of the runner."),
 		uptime: desc("uptime_seconds", "Seconds since the runner process started."),
+		refuse: prometheus.NewDesc("windkraft_runner_refused_runs_total",
+			"Runs a runner refused to start because its host or the repository failed the preflight. Per process.", []string{"runner"}, nil),
 	}
 }
 
 // Describe implements prometheus.Collector.
 func (c *MetricsCollector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{c.cpu, c.memUse, c.memTot, c.dskUse, c.dskTot, c.uptime} {
+	for _, d := range []*prometheus.Desc{c.cpu, c.memUse, c.memTot, c.dskUse, c.dskTot, c.uptime, c.refuse} {
 		ch <- d
 	}
 }
 
 // Collect implements prometheus.Collector.
 func (c *MetricsCollector) Collect(ch chan<- prometheus.Metric) {
+	for name, n := range c.hub.refusedCounts() {
+		ch <- prometheus.MustNewConstMetric(c.refuse, prometheus.CounterValue, n, name)
+	}
 	for _, m := range c.hub.AllRunnerMetrics() {
 		id, name := m.RunnerID.String(), m.Name
 		gauge := func(d *prometheus.Desc, v float64) {

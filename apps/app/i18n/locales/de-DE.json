@@ -766,6 +766,7 @@
     "capacityOf": "{type}: {slots} Plätze",
     "noCapacity": "keine Plätze",
     "problems": "Probleme des Runners",
+    "refused": "Nimmt keine Läufe an bis {time}: {reason}",
     "start": {
       "title": "Runner starten",
       "text": "Führe diesen Befehl auf dem Rechner des Runners aus. Speichere vorher das Token in der Datei, die der Befehl nennt.",

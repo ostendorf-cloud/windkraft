@@ -11,7 +11,14 @@ WHERE token_hash = @token_hash;
 -- name: UpdateRunnerHello :exec
 UPDATE runners
 SET version = @version, agent_types = @agent_types::text[], problems = @problems::text[],
-    last_seen_at = @seen_at::timestamptz, updated_at = @seen_at::timestamptz
+    last_seen_at = @seen_at::timestamptz, updated_at = @seen_at::timestamptz,
+    refused_reason = NULL, refused_until = NULL
+WHERE id = @id;
+
+-- A runner refused a run: it gets no run until the given time.
+-- name: SetRunnerRefused :exec
+UPDATE runners
+SET refused_reason = @reason, refused_until = @until::timestamptz
 WHERE id = @id;
 
 -- A heartbeat updates the time of the last sign of life and returns what the

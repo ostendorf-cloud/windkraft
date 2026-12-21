@@ -39,6 +39,9 @@ func (Claude) Type() gen.AgentType { return gen.Claude }
 // Resumable is true: Claude Code continues the session with the ID the runner chose.
 func (Claude) Resumable() bool { return true }
 
+// Program is the program name or path.
+func (c Claude) Program() string { return c.Binary }
+
 // Probe looks for the program.
 func (c Claude) Probe() error {
 	if _, err := exec.LookPath(c.Binary); err != nil {

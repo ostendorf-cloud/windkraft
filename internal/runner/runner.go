@@ -60,6 +60,12 @@ type Options struct {
 	Checker *checks.Checker
 	// HostProblems lists problems of the host for the hello. It may be nil.
 	HostProblems func(ctx context.Context) []string
+	// HostPreflight is called before the workspace of a run is prepared. It returns one sentence per
+	// problem of the host. A problem makes the runner refuse the run. It may be nil: nothing is checked.
+	HostPreflight func(ctx context.Context, adapter agent.Adapter, runDir string) []string
+	// RepositoryPreflight is called after the workspace is prepared, with its worktree. It works like
+	// HostPreflight. It may be nil.
+	RepositoryPreflight func(ctx context.Context, worktree string, runID uuid.UUID) []string
 	// Logger receives the log lines. It must never get the token.
 	Logger *slog.Logger
 

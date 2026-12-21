@@ -77,7 +77,7 @@ func (q *Queries) ExistingRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uui
 }
 
 const getRunner = `-- name: GetRunner :one
-SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access
+SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
 FROM runners_public
 WHERE id = $1
 `
@@ -97,6 +97,8 @@ func (q *Queries) GetRunner(ctx context.Context, id uuid.UUID) (RunnersPublic, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ReadAccess,
+		&i.RefusedReason,
+		&i.RefusedUntil,
 	)
 	return i, err
 }
@@ -191,7 +193,7 @@ func (q *Queries) ListRunnerCapacities(ctx context.Context, runnerIds []uuid.UUI
 }
 
 const listRunners = `-- name: ListRunners :many
-SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access
+SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
 FROM runners_public
 WHERE (name, id) > ($1::text, $2::uuid)
 ORDER BY name, id
@@ -225,6 +227,8 @@ func (q *Queries) ListRunners(ctx context.Context, arg ListRunnersParams) ([]Run
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ReadAccess,
+			&i.RefusedReason,
+			&i.RefusedUntil,
 		); err != nil {
 			return nil, err
 		}

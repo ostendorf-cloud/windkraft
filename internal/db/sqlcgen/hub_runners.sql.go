@@ -42,6 +42,24 @@ func (q *Queries) GetRunnerAuth(ctx context.Context, tokenHash []byte) (GetRunne
 	return i, err
 }
 
+const setRunnerRefused = `-- name: SetRunnerRefused :exec
+UPDATE runners
+SET refused_reason = $1, refused_until = $2::timestamptz
+WHERE id = $3
+`
+
+type SetRunnerRefusedParams struct {
+	Reason *string
+	Until  time.Time
+	ID     uuid.UUID
+}
+
+// A runner refused a run: it gets no run until the given time.
+func (q *Queries) SetRunnerRefused(ctx context.Context, arg SetRunnerRefusedParams) error {
+	_, err := q.db.Exec(ctx, setRunnerRefused, arg.Reason, arg.Until, arg.ID)
+	return err
+}
+
 const touchRunner = `-- name: TouchRunner :one
 UPDATE runners
 SET last_seen_at = $1::timestamptz
@@ -72,7 +90,8 @@ func (q *Queries) TouchRunner(ctx context.Context, arg TouchRunnerParams) (Touch
 const updateRunnerHello = `-- name: UpdateRunnerHello :exec
 UPDATE runners
 SET version = $1, agent_types = $2::text[], problems = $3::text[],
-    last_seen_at = $4::timestamptz, updated_at = $4::timestamptz
+    last_seen_at = $4::timestamptz, updated_at = $4::timestamptz,
+    refused_reason = NULL, refused_until = NULL
 WHERE id = $5
 `
 

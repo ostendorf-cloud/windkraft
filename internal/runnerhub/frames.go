@@ -57,6 +57,8 @@ func parseFrame(data []byte) (any, error) {
 		target = &wire.Heartbeat{}
 	case wire.TypeStarted:
 		target = &wire.Started{}
+	case wire.TypeRefused:
+		target = &wire.Refused{}
 	case wire.TypeFinished:
 		target = &wire.Finished{}
 	case wire.TypeCheckFinished:

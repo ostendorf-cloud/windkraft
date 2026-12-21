@@ -90,6 +90,10 @@ type Reports interface {
 	RunnerDisconnected(ctx context.Context, runnerID uuid.UUID)
 	// RunStarted is called for a started frame.
 	RunStarted(ctx context.Context, runID uuid.UUID) error
+	// RunRefused is called for a refused frame of the runner of the run: the
+	// agent never started. It returns false when the frame changed nothing: the
+	// run is unknown, belongs to another runner or is not starting any more.
+	RunRefused(ctx context.Context, runnerID, runID uuid.UUID, reason string) (bool, error)
 	// RunFinished is called for a finished frame, after the hub stored all
 	// output up to OutputSize. The engine validates the result and moves the task.
 	RunFinished(ctx context.Context, runID uuid.UUID, finished RunFinished) error
@@ -134,6 +138,10 @@ type RunFinished struct {
 	Result          *string // raw content of the result file
 	Error           *string
 }
+
+// RefusalHoldOff is how long the scheduler gives a runner no run after it
+// refused one, unless the runner connects again before.
+const RefusalHoldOff = 10 * time.Minute
 
 // ErrRunnerGone is returned when the runner has no live connection.
 var ErrRunnerGone = errors.New("the runner has no live connection")

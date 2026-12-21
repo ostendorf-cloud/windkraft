@@ -132,6 +132,64 @@ func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID) error 
 	})
 }
 
+// RunRefused ends a run the runner refused to start. The run is lost and
+// counts no failure, the task waits again and, when no run of the task ever
+// started, is unbound from the runner, so another runner may take it. The
+// runner gets no run for RefusalHoldOff, or until it connects again.
+func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UUID, reason string) (bool, error) {
+	s := r.s
+	accepted := false
+	err := s.Do(ctx, func(tx *Tx) error {
+		q := tx.Queries()
+		run, err := q.GetRunForUpdate(ctx, runID)
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock run: %w", err)
+		}
+		if run.RunnerID != runnerID || run.State != "starting" {
+			return nil // Not this runner's, or handled already.
+		}
+		accepted = true
+		reason = bound(reason)
+		s.logger.WarnContext(ctx, "runner refused a run", "runner_id", runnerID, "run_id", runID, "reason", reason)
+		detail := "Refused by the runner: " + reason
+		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &detail}); err != nil {
+			return err
+		}
+		started, err := q.TaskHasStartedRun(ctx, run.TaskID)
+		if err != nil {
+			return fmt.Errorf("look up started runs: %w", err)
+		}
+		if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
+			return fmt.Errorf("end session: %w", err)
+		}
+		until := s.now().Add(RefusalHoldOff)
+		if err := q.SetRunnerRefused(ctx, sqlcgen.SetRunnerRefusedParams{ID: runnerID, Reason: &reason, Until: until}); err != nil {
+			return fmt.Errorf("mark runner refused: %w", err)
+		}
+		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &run.TaskID})
+		tx.Publish(events.Event{Kind: events.KindRunner, ID: runnerID})
+		row, snap, steps, err := tx.Snapshot(ctx, run.TaskID, true)
+		if err != nil {
+			return err
+		}
+		if snap.CurrentRunID == nil || *snap.CurrentRunID != runID {
+			return nil
+		}
+		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &runID, Unbind: !started})
+		if isInvalidState(err) {
+			return nil
+		}
+		return err
+	})
+	if err == nil && accepted {
+		s.Wake()
+	}
+	return accepted, err
+}
+
 // CleanupFinished is called when a runner removed a workspace. The server keeps
 // no state for it: the hello of a runner lists the workspaces it still has.
 func (r *ReportsHandler) CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID) error {

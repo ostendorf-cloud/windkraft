@@ -44,3 +44,34 @@ func (h *Hub) AllRunnerMetrics() []RunnerMetrics {
 	}
 	return out
 }
+
+// refusedCount is the number of runs a runner refused since the process began.
+type refusedCount struct {
+	name string
+	n    float64
+}
+
+// countRefused counts an accepted refused frame of a runner.
+func (h *Hub) countRefused(id uuid.UUID, name string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.refused == nil {
+		h.refused = map[uuid.UUID]refusedCount{}
+	}
+	c := h.refused[id]
+	c.name = name
+	c.n++
+	h.refused[id] = c
+}
+
+// refusedCounts returns the counts of refused runs, by runner name. Runners of
+// one name add up.
+func (h *Hub) refusedCounts() map[string]float64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make(map[string]float64, len(h.refused))
+	for _, c := range h.refused {
+		out[c.name] += c.n
+	}
+	return out
+}

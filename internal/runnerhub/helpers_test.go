@@ -101,6 +101,12 @@ type finishedCall struct {
 	Info  engine.RunFinished
 }
 
+// refusedCall is a call of Reports.RunRefused.
+type refusedCall struct {
+	RunnerID, RunID uuid.UUID
+	Reason          string
+}
+
 type checkCall struct {
 	CheckID         uuid.UUID
 	Outcome, Detail string
@@ -124,9 +130,12 @@ type fakeReports struct {
 	finishWaitsForContext bool
 	order                 []string
 
-	hellos          chan engine.Hello
-	disconnected    chan uuid.UUID
-	started         chan uuid.UUID
+	hellos       chan engine.Hello
+	disconnected chan uuid.UUID
+	started      chan uuid.UUID
+	refused      chan refusedCall
+	// refuseIgnored makes RunRefused answer that the frame changed nothing.
+	refuseIgnored   bool
 	finished        chan finishedCall
 	checksFinished  chan checkCall
 	cleanupFinished chan cleanupCall
@@ -134,7 +143,7 @@ type fakeReports struct {
 
 func newFakeReports() *fakeReports {
 	return &fakeReports{
-		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64),
+		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64), refused: make(chan refusedCall, 64),
 		finished: make(chan finishedCall, 64), checksFinished: make(chan checkCall, 64), cleanupFinished: make(chan cleanupCall, 64),
 	}
 }
@@ -185,6 +194,13 @@ func (f *fakeReports) orderNow() []string {
 func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID) error {
 	f.started <- id
 	return nil
+}
+
+func (f *fakeReports) RunRefused(_ context.Context, runnerID, runID uuid.UUID, reason string) (bool, error) {
+	f.refused <- refusedCall{runnerID, runID, reason}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.refuseIgnored, nil
 }
 
 func (f *fakeReports) RunFinished(ctx context.Context, id uuid.UUID, r engine.RunFinished) error {

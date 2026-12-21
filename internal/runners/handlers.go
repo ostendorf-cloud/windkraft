@@ -96,10 +96,14 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 	if problems == nil {
 		problems = []string{}
 	}
+	var refused *gen.RunnerRefusal
+	if r.RefusedReason != nil && r.RefusedUntil != nil {
+		refused = &gen.RunnerRefusal{Reason: *r.RefusedReason, Until: *r.RefusedUntil}
+	}
 	return gen.Runner{
 		Id: r.ID, Name: r.Name, Account: r.Account, Enabled: r.Enabled, ReadAccess: r.ReadAccess,
 		Connected: connected, LastSeenAt: r.LastSeenAt, Version: r.Version,
-		AgentTypes: &types, Capacity: capacity, Problems: problems, Metrics: metrics,
+		AgentTypes: &types, Capacity: capacity, Problems: problems, Refused: refused, Metrics: metrics,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 	}
 }

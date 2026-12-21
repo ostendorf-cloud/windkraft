@@ -508,6 +508,8 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return c.onHeartbeat(f)
 	case *wire.Started:
 		return c.onStarted(f)
+	case *wire.Refused:
+		return c.onRefused(f)
 	case *wire.Finished:
 		return c.onFinished(ctx, f)
 	case *wire.CheckFinished:
@@ -588,6 +590,34 @@ func (c *conn) onStarted(f *wire.Started) bool {
 		c.h.log.ErrorContext(c.hctx, "the engine could not take a started run", "run_id", f.RunID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
+	}
+	return true
+}
+
+// onRefused hands a refused frame to the engine. The frame of a run of another
+// runner and a run that does not start any more change nothing.
+func (c *conn) onRefused(f *wire.Refused) bool {
+	if f.RunID == uuid.Nil {
+		return true
+	}
+	o, err := c.ownedRun(f.RunID)
+	if err != nil {
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	if o == nil {
+		c.h.log.WarnContext(c.hctx, "refused frame for a run of no one", "runner_id", c.runnerID)
+		return true
+	}
+	reason := clean(f.Reason, wire.MaxRefusedReason)
+	accepted, err := c.h.reports.RunRefused(c.hctx, c.runnerID, f.RunID, reason)
+	if err != nil {
+		c.h.log.ErrorContext(c.hctx, "the engine could not take a refused run", "run_id", f.RunID, "error", err)
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	if accepted {
+		c.h.countRefused(c.runnerID, c.name)
 	}
 	return true
 }
