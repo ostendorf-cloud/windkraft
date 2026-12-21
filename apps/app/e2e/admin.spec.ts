@@ -701,6 +701,36 @@ test.describe('settings', () => {
     await expect(page.getByLabel('Ideas about skills')).toHaveValue('')
   })
 
+  test('the default limits of a task are saved and kept after a reload', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    await page.getByLabel('Runs').fill('12')
+    await page.getByLabel('Run time (minutes)').fill('90')
+    await page.getByLabel('Cost (USD)').fill('0')
+    await page.getByRole('button', { name: 'Save limits' }).click()
+    await expect(page.getByText('Enter an amount above zero.')).toBeVisible()
+    await page.getByLabel('Cost (USD)').fill('5,5')
+    await page.getByRole('button', { name: 'Save limits' }).click()
+    await expect(page.getByText('Limits saved')).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('Runs')).toHaveValue('12')
+    await expect(page.getByLabel('Run time (minutes)')).toHaveValue('90')
+    await expect(page.getByLabel('Cost (USD)')).toHaveValue('5.5')
+  })
+
+  test('a budget has a daily and a monthly amount, and needs one of them', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    await page.getByRole('button', { name: 'Add a budget' }).click()
+    await page.getByLabel('Account', { exact: true }).fill('team-api')
+    await page.getByRole('button', { name: 'Save budgets' }).click()
+    await expect(page.getByText('Enter a daily or a monthly amount.')).toBeVisible()
+    await page.getByLabel('Daily budget (USD)').fill('2,5')
+    await page.getByRole('button', { name: 'Save budgets' }).click()
+    await expect(page.getByText('Budgets saved')).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('Daily budget (USD)')).toHaveValue('2.5')
+    await expect(page.getByLabel('Monthly budget (USD)')).toHaveValue('')
+  })
+
   test('a project that is chosen and then archived shows as archived with its name', async ({ page }) => {
     await page.goto('/en-US/projects')
     await page.getByRole('button', { name: 'New project' }).first().click()

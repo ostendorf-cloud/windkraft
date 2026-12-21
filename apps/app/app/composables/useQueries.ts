@@ -309,7 +309,18 @@ export function useUsageQuery(range: MaybeRefOrGetter<{ from: string; to: string
   })
 }
 
-/** The monthly budgets of the accounts with what they spent this month. */
+/** The usage of the runs of one task by step. */
+export function useTaskUsageQuery(id: MaybeRefOrGetter<string>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    // The key starts with the task, so a change of the task reads the usage again.
+    key: () => ['task', toValue(id), 'usage'],
+    query: async ({ signal }) =>
+      body(await $api.GET('/tasks/{task_id}/usage', { params: { path: { task_id: toValue(id) } }, signal })),
+  })
+}
+
+/** The budgets of the accounts with what they spent today and this month. */
 export function useBudgetsQuery() {
   const { $api } = useNuxtApp()
   return useQuery({

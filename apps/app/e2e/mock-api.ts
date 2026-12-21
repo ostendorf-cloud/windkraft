@@ -410,6 +410,21 @@ function route(
   if (adminAnswer) return adminAnswer
   const sessionAnswer = sessions.route(method, path, url, input)
   if (sessionAnswer) return sessionAnswer
+  const taskUsage = /^\/v1\/tasks\/[^/]+\/usage$/.exec(path)
+  if (taskUsage && method === 'GET') {
+    const none = {
+      runs: 0,
+      requests: 0,
+      costed_requests: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0,
+      cost_usd: 0,
+      run_seconds: 0,
+    }
+    return { status: 200, body: { total: none, steps: [] } satisfies Schemas['TaskUsage'] }
+  }
   if (path === '/v1/scheduler') {
     return {
       status: 200,

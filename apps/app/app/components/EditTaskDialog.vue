@@ -12,6 +12,26 @@ const notify = useNotify()
 const mutations = useTaskMutations()
 
 const values = ref<TaskFormValues>(fromTask())
+const limits = ref<LimitDrafts>(limitDrafts(props.task.limits))
+const limitErrors = ref<Partial<Record<LimitField, string>>>({})
+const settings = useSettingsQuery()
+
+// A task without its own value uses the default of the settings: the hint names it.
+const limitHints = computed(() => {
+  const own = props.task.limits
+  const def = settings.data.value?.task_limits
+  if (!def) return {}
+  const hint = (value: string | null) =>
+    value === null ? t('limits.defaultNone') : t('limits.defaultValue', { value })
+  return {
+    cost: own?.cost_usd == null ? hint(def.cost_usd === null ? null : String(def.cost_usd)) : undefined,
+    runs: own?.runs == null ? hint(def.runs === null ? null : String(def.runs)) : undefined,
+    minutes:
+      own?.run_seconds == null
+        ? hint(def.run_seconds === null ? null : String(Math.round((def.run_seconds / 60) * 100) / 100))
+        : undefined,
+  }
+})
 const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
 const busy = ref(false)
@@ -37,6 +57,8 @@ function fromTask(): TaskFormValues {
 watch(open, (isOpen) => {
   if (!isOpen) return
   values.value = fromTask()
+  limits.value = limitDrafts(props.task.limits)
+  limitErrors.value = {}
   errors.value = {}
   failure.value = null
 })
@@ -44,7 +66,9 @@ watch(open, (isOpen) => {
 async function submit() {
   failure.value = null
   errors.value = validateTaskForm(values.value, false)
-  if (Object.keys(errors.value).length > 0) {
+  const parsed = limitsBody(limits.value)
+  limitErrors.value = parsed.errors
+  if (Object.keys(errors.value).length > 0 || Object.keys(parsed.errors).length > 0) {
     await focusInvalid()
     return
   }
@@ -56,6 +80,7 @@ async function submit() {
         title: values.value.title.trim(),
         description: values.value.description,
         ask_level: values.value.ask_level,
+        limits: parsed.body,
       },
     })
     open.value = false
@@ -92,6 +117,11 @@ async function submit() {
           :show-backlog="false"
           :errors="errors"
         />
+        <fieldset class="flex flex-col gap-2">
+          <legend class="text-sm font-medium">{{ t('limits.title') }}</legend>
+          <p class="text-sm text-muted-foreground">{{ t('limits.taskText') }}</p>
+          <TaskLimitFields v-model="limits" :errors="limitErrors" :hints="limitHints" />
+        </fieldset>
       </form>
       <CustomDialogFooter :close-label="t('dialog.cancel')">
         <UiButton type="submit" form="edit-task-form" :disabled="busy">{{ t('task.edit.submit') }}</UiButton>

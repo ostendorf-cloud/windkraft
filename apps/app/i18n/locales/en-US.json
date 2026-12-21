@@ -137,7 +137,8 @@
       "runner_lost": "The runner of the task was lost.",
       "check_timeout": "A check ran into its timeout.",
       "check_error": "A check could not run.",
-      "agent_blocked": "The agent cannot go on. A person must act."
+      "agent_blocked": "The agent cannot go on. A person must act.",
+      "limit_reached": "The task reached a limit. Raise the limit, then retry."
     },
     "comment": {
       "title": "Comments",
@@ -263,6 +264,25 @@
       "task_created": "The result created a new task.",
       "suggestion_task": "A suggestion became a task.",
       "suggestion_note": "A suggestion stays as a note."
+    },
+    "usage": {
+      "title": "Usage",
+      "noLimits": "This task has no limit.",
+      "none": "No run of this task ended yet.",
+      "caption": "Usage of the task by step",
+      "column": {
+        "step": "Step",
+        "runs": "Runs",
+        "runTime": "Run time",
+        "tokens": "Tokens",
+        "cost": "Cost"
+      },
+      "tokens": "{input} in · {output} out · {cacheWrite} cache write · {cacheRead} cache read",
+      "limit": {
+        "runs": "Runs: {used} of {allowed}",
+        "cost": "Cost: {used} of {allowed}",
+        "time": "Run time: {used} of {allowed}"
+      }
     }
   },
   "inbox": {
@@ -410,7 +430,8 @@
       "limitUntil": "{account} paused {type} until {time}",
       "budgetsTitle": "Stopped by a budget",
       "noBudgetStops": "No account spent its budget.",
-      "budgetUntil": "{account} spent {spent} of {budget} and starts no new run until {time}"
+      "budgetUntil": "{account} spent {spent} of {budget} and starts no new run until {time}",
+      "budgetUntilDay": "{account} spent {spent} of its daily budget {budget} and starts no new run until {time}"
     },
     "tab": {
       "general": "General",
@@ -480,20 +501,30 @@
     },
     "budgets": {
       "title": "Budgets",
-      "text": "Set a monthly budget for an account that pays per token. When the estimated cost of its runs in the current UTC month reaches the budget, no new run starts on its runners until the next month. Runs that are running finish. An account with a subscription needs no budget.",
+      "text": "Set a daily or a monthly budget, or both, for an account that pays per token. When the estimated cost of its runs in the current UTC day or month reaches a budget, no new run starts on its runners until the day or the month ends. Runs that are running finish. An account with a subscription needs no budget.",
       "none": "No account has a budget.",
       "account": "Account",
       "monthly": "Monthly budget (USD)",
+      "daily": "Daily budget (USD)",
       "add": "Add a budget",
       "save": "Save budgets",
       "done": "Budgets saved",
       "remove": "Remove the budget of {account}",
       "spent": "Spent this month: {spent} of {budget}",
+      "spentToday": "Spent today: {spent} of {budget}",
       "problem": {
         "account": "Use lower case letters, digits, dots, dashes and underscores, at most 60.",
         "duplicate": "This account is in the list twice.",
-        "monthly": "Enter an amount above zero."
+        "monthly": "Enter an amount above zero.",
+        "none": "Enter a daily or a monthly amount.",
+        "daily": "Enter an amount above zero."
       }
+    },
+    "limits": {
+      "title": "Task limits",
+      "text": "The limits of every task. A task that reaches one stops before its next run and waits in the inbox. The cost is an estimate and counts only agents that report usage. Leave a field empty for no limit. A task can set its own limits.",
+      "save": "Save limits",
+      "done": "Limits saved"
     }
   },
   "a11y": {
@@ -864,7 +895,7 @@
     }
   },
   "usage": {
-    "text": "The tokens and the estimated cost of the runs that ended on each day (UTC). Split each day by project, account or model.",
+    "text": "The tokens, the estimated cost and the run time of the runs that ended on each day (UTC). Split each day by project, account, model, task, step or provider (account and agent).",
     "from": "From",
     "to": "To (included)",
     "groupBy": "Split by",
@@ -872,7 +903,10 @@
       "none": "Nothing",
       "project": "Project",
       "account": "Account",
-      "model": "Model"
+      "model": "Model",
+      "task": "Task",
+      "step": "Step",
+      "provider": "Provider"
     },
     "caption": "Usage of the runs by day",
     "column": {
@@ -883,7 +917,8 @@
       "output": "Output",
       "cacheRead": "Cache read",
       "cacheWrite": "Cache write",
-      "cost": "Cost"
+      "cost": "Cost",
+      "runTime": "Run time"
     },
     "totals": "Total",
     "approx": "approx. {cost}",
@@ -894,6 +929,20 @@
       "title": "No usage yet",
       "text": "The usage of a run appears here after it ended.",
       "range": "No run with usage ended in this range."
+    }
+  },
+  "limits": {
+    "title": "Limits",
+    "taskText": "The task stops before its next run when it reaches one limit. An empty field uses the default of the settings.",
+    "cost": "Cost (USD)",
+    "runs": "Runs",
+    "minutes": "Run time (minutes)",
+    "defaultNone": "Default: no limit",
+    "defaultValue": "Default: {value}",
+    "problem": {
+      "cost": "Enter an amount above zero.",
+      "runs": "Enter a whole number above zero.",
+      "minutes": "Enter a time above zero."
     }
   }
 }
