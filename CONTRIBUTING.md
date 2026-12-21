@@ -48,7 +48,7 @@ Accepting the trust dialog of the agent loads the settings and hooks of a reposi
 task check
 ```
 
-Each check is its own task named `check:<name>`. CI runs one job per check, named like the check. Each job is a required status of `main`.
+Each check is its own task named `check:<name>`. CI runs one job per check, named like the check. Each job is a required status of `main`. The jobs of `check` and `codeql` also run for the merge queue of `main`. `commit-signoff`, `commit-subjects` and `dependency-review` are skipped there, because they read the pull request.
 
 `check:gitignore` fails when the `.gitignore` differs from the stacks in its managed region. `task gitignore:sync` renders the region again after a tool update. Add own lines below the region, with a comment that says why.
 
