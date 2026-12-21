@@ -66,6 +66,9 @@ test('long unbroken issue text stays inside its card at phone width', async ({ p
 })
 
 test.describe('sources', () => {
+  // The settings page also asks for the webhook of the notifications, which may not exist yet.
+  test.use({ allowStatuses: [404, 409, 422] })
+
   test('a source is added with its rule, switched off and deleted', async ({ page }) => {
     await page.goto('/en-US/settings')
     await expect(page.getByText('No source yet.')).toBeVisible()
