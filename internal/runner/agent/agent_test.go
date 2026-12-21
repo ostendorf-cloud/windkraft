@@ -119,6 +119,16 @@ func ptr[T any](v T) *T { return &v }
 // The screens are the ones Claude Code 2.1.345 drew in a pseudo terminal: words placed
 // with "ESC [ n G" instead of spaces.
 const (
+	// The trust dialogs of Claude Code 2.1.354, seen on 2026-12-21.
+	trustFolderScreen = "\x1b[2GTrust\x1b[8Gthis\x1b[13Gfolder?\r\r\n\r\r\n\x1b[2G/tmp/x\r\r\n\r\r\n" +
+		"\x1b[2GFiles here can run code without asking.   Learn more: https://code.claude.com/docs/en/permissions\r\r\n\r\r\n" +
+		"\x1b[2G\x1b[36m❯\x1b[39m No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10GI\x1b[12Gtrust\x1b[18Gthis\x1b[23Gfolder\r\r\n\r\r\n" +
+		"\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
+	trustWorktreesScreen = "\x1b[2GTrust every worktree listed in this folder, now or later?\r\r\n\r\r\n\x1b[2G/work/repos/o__r\r\r\n" +
+		"\x1b[2GOpened from /work/tasks/t/wt\r\r\n\r\r\n" +
+		"\x1b[2GFiles here can run code without asking.   Learn more: https://code.claude.com/docs/en/permissions\r\r\n\r\r\n" +
+		"\x1b[2G\x1b[36m❯\x1b[39m No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10Gtrust\x1b[16Gevery\x1b[22Glisted\x1b[29Gworktree\r\r\n\r\r\n" +
+		"\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
 	trustScreen = "\x1b[38;2;255;193;7m\x1b[1mAccessing\x1b[12Gworkspace:\x1b[22m\x1b[39m\r\r\n\r\r\n\x1b[2G/tmp/x\r\r\n\r\r\n" +
 		"\x1b[2GQuick\x1b[8Gsafety\x1b[15Gcheck:\x1b[22GIs\x1b[25Gthis\x1b[30Ga\x1b[32Gproject\x1b[40Gyou\x1b[44Gcreated\x1b[52Gor\x1b[55Gone\x1b[59Gyou\x1b[63Gtrust?\r\r\n" +
 		"\x1b[2G\x1b[36m❯\x1b[39m No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10GI\x1b[12Gtrust\x1b[18Gthis\x1b[23Gfolder\r\r\n\r\r\n\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
@@ -179,6 +189,10 @@ func TestClaudeStartup(t *testing.T) {
 		{"login prompt after answered dialogs", trustScreen + bypassScreen + notLoggedInScreen, "", false, notLoggedIn},
 		{"nothing yet", "\x1b[?25l\x1b[?2004h", "", false, ""},
 		{"trust dialog", trustScreen, "workspace trust", false, ""},
+		{"trust dialog since 2.1.353", trustFolderScreen, "workspace trust", false, ""},
+		{"trust dialog for the worktrees of a repository", trustWorktreesScreen, "workspace trust", false, ""},
+		{"bypass dialog after the newer trust dialog", trustFolderScreen + bypassScreen, "bypass permissions", false, ""},
+		{"working after the newer trust dialog", trustWorktreesScreen + workingScreen, "", true, ""},
 		{"bypass dialog", bypassScreen, "bypass permissions", false, ""},
 		{"add directory dialog", addDirScreen, "add directory /var/lib/runner/skills/abc", false, ""},
 		{"add directory dialog with another hint", addDirOtherHint, "add directory /var/lib/runner/skills/abc", false, ""},
