@@ -30,7 +30,7 @@ const (
 // leftover is one process that carries the marker of a run.
 type leftover struct {
 	pid   int
-	start uint64 // start time in clock ticks after boot: with the PID it names the process
+	start int64 // start time in clock ticks after boot: with the PID it names the process
 	comm  string
 	runID string
 }
@@ -38,7 +38,7 @@ type leftover struct {
 // leftoverKey is the identity of a process: the PID alone can be reused.
 type leftoverKey struct {
 	pid   int
-	start uint64
+	start int64
 }
 
 // ended is a process the runner signaled, for its log line.
@@ -173,7 +173,7 @@ func readStat(dir string) (statInfo, bool) {
 	if len(fields) < 20 {
 		return statInfo{}, false
 	}
-	start, err := strconv.ParseUint(fields[19], 10, 64)
+	start, err := strconv.ParseInt(fields[19], 10, 64)
 	if err != nil {
 		return statInfo{}, false
 	}
@@ -222,11 +222,11 @@ func (e *leftoverEnd) logger(p statInfo) *slog.Logger {
 }
 
 // age is how long the process lived, rounded to seconds.
-func (e *leftoverEnd) age(start uint64) time.Duration {
+func (e *leftoverEnd) age(start int64) time.Duration {
 	if e.boot.IsZero() {
 		return 0
 	}
-	began := e.boot.Add(time.Duration(start) * time.Second / clockTicks) //nolint:gosec // a start time after boot fits an int64
+	began := e.boot.Add(time.Duration(start) * time.Second / clockTicks)
 	return max(time.Since(began), 0).Round(time.Second)
 }
 
