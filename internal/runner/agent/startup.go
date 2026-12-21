@@ -10,8 +10,10 @@ import (
 
 var (
 	// "Quick safety check ... Is this a project you created or one you trust?" with the options
-	// "No, exit" (selected) and "Yes, I trust this folder".
-	trustDialog = regexp.MustCompile(`quick safety check.*yes, i trust this folder(?: enter to confirm . esc to cancel)?`)
+	// "No, exit" (selected) and "Yes, I trust this folder". Since 2.1.353 the question is "Trust
+	// this folder?". A worktree of a bare repository gets "Trust every worktree listed in this
+	// folder, now or later?" with "Yes, trust every listed worktree".
+	trustDialog = regexp.MustCompile(`(?:(?:quick safety check|trust this folder\?).*yes, i trust this folder|trust every worktree listed in this folder.*yes, trust every listed worktree)(?: enter to confirm . esc to cancel)?`)
 	// "WARNING: Claude Code running in Bypass Permissions mode" with "No, exit" (selected) and "Yes, I accept".
 	bypassDialog = regexp.MustCompile(`bypass permissions mode.*yes, i accept(?: enter to confirm . esc to cancel)?`)
 	// "Adding a new directory: <path> This session hasn't worked here before. ..." with the
@@ -42,7 +44,7 @@ var (
 // trust, the bypass and the add directory dialog the selected option is "No, exit", so the answer moves down once
 // and confirms with Enter. The theme picker of the first start is answered with Enter: "Auto"
 // is preselected. The login screens are blocked: a login is never automated. The screens were
-// observed with Claude Code 2.1.345.
+// observed with Claude Code 2.1.345, the newer trust dialogs with 2.1.354.
 func (Claude) Startup(screen []byte) Startup {
 	// Only the last rows count: a dialog that is gone can still stand above them.
 	text := plainCase(afterLastErase(screen))
