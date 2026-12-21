@@ -4,12 +4,28 @@ const { t } = useI18n()
 const format = useFormat()
 useHead({ title: () => t('nav.usage') })
 
-// The range and the group live in the URL, so that a reload and a shared link show the same report.
-const defaults = lastDays(new Date())
+// The range and the filters live in the URL, so that a reload and a shared link show the same page.
+const now = ref(new Date())
+const defaults = lastDays(now.value, 7)
+const rangeParam = useQueryParam('range')
 const fromParam = useQueryParam('from')
 const toParam = useQueryParam('to')
-const groupParam = useQueryParam('group')
+const projectParam = useQueryParam('project')
+const accountParam = useQueryParam('account')
 
+const preset = computed<UsagePreset>({
+  get: () => (isUsagePreset(rangeParam.value) ? rangeParam.value : defaultUsagePreset),
+  set: (value) => {
+    now.value = new Date()
+    rangeParam.value = value === defaultUsagePreset ? null : value
+  },
+})
+const presetValue = computed({
+  get: () => preset.value as string,
+  set: (value: string) => {
+    if (isUsagePreset(value)) preset.value = value
+  },
+})
 const from = computed({
   get: () => fromParam.value ?? defaults.from,
   set: (value: string) => {
@@ -22,42 +38,68 @@ const to = computed({
     toParam.value = value === defaults.to ? null : value
   },
 })
-const group = computed<UsageGroup>({
-  get: () => usageGroups.find((g) => g === groupParam.value) ?? '',
-  set: (value) => {
-    groupParam.value = value || null
-  },
+const projectValue = computed({
+  get: () => projectParam.value ?? '',
+  set: (value: string) => (projectParam.value = value || null),
+})
+const accountValue = computed({
+  get: () => accountParam.value ?? '',
+  set: (value: string) => (accountParam.value = value || null),
 })
 
-const valid = computed(() => rangeIsValid(from.value, to.value))
-const query = useUsageQuery(() => ({ from: from.value, to: to.value, group: group.value }))
-const report = computed(() => (valid.value ? query.data.value : undefined))
-const lines = computed(() => (report.value ? usageLines(report.value) : []))
-const totalsPartial = computed(() => (report.value ? costIsPartial(report.value.totals) : false))
+const range = computed<UsageRange | null>(() =>
+  preset.value === 'custom'
+    ? rangeFor({ from: from.value, to: to.value }, now.value)
+    : rangeFor({ preset: preset.value }, now.value),
+)
+const filters = computed<UsageFilters>(() => ({ project: projectParam.value, account: accountParam.value }))
 
-const groupOptions = computed(() => [
-  { value: '', label: t('usage.group.none') },
-  { value: 'project', label: t('usage.group.project') },
-  { value: 'account', label: t('usage.group.account') },
-  { value: 'model', label: t('usage.group.model') },
-  { value: 'task', label: t('usage.group.task') },
-  { value: 'step', label: t('usage.group.step') },
-  { value: 'provider', label: t('usage.group.provider') },
+const total = useUsageSection(range, filters, '')
+const models = useUsageSection(range, filters, 'model')
+const agentTypes = useUsageSection(range, filters, 'agent_type')
+const steps = useUsageSection(range, filters, 'step')
+const projectsUsage = useUsageSection(range, filters, 'project')
+const accountsUsage = useUsageSection(range, filters, 'account')
+const sections = [total, models, agentTypes, steps, projectsUsage, accountsUsage]
+
+const projects = useProjectListQuery(false)
+const accounts = useProviderAccountsQuery()
+
+const presetOptions = computed(() =>
+  usagePresets.map((value) => ({ value, label: t(`usage.range.${value}`) })),
+)
+const projectOptions = computed(() => [
+  { value: '', label: t('usage.allProjects') },
+  ...projects.items.value.map((p) => ({ value: p.id, label: p.name })),
+])
+const accountOptions = computed(() => [
+  { value: '', label: t('usage.allAccounts') },
+  ...(accounts.data.value ?? []).map((a) => ({ value: a.name, label: a.name })),
 ])
 
 const status = computed<ViewStatus>(() => {
-  if (!valid.value) return 'content'
-  if (query.status.value === 'pending') return 'loading'
-  if (query.status.value === 'error' && !query.data.value) return 'error'
+  if (!range.value) return 'content'
+  if (total.status.value === 'pending' && !total.hasData.value) return 'loading'
+  if (total.status.value === 'error' && !total.hasData.value) return 'error'
   return 'content'
 })
+// A section that failed while the rest is there shows one alert with a retry, so the page stays partial.
+const partial = computed(() => sections.slice(1).some((s) => s.status.value === 'error'))
+const mainError = computed(() => total.error.value)
 
-const keyHeader = computed(() => (group.value ? t(`usage.group.${group.value}`) : ''))
+const modelLines = computed(() => byModel(models.entries.value))
+const agentLines = computed(() => byAgentType(agentTypes.entries.value))
+const stepLines = computed(() => byStep(steps.entries.value))
+const projectLines = computed(() => byProject(projectsUsage.entries.value))
+const accountLines = computed(() => byAccount(accountsUsage.entries.value))
 
-function cost(sums: { cost_usd: number }, partial: boolean): string {
-  return partial
-    ? t('usage.approxPartial', { cost: format.cost(sums.cost_usd) })
-    : t('usage.approx', { cost: format.cost(sums.cost_usd) })
+const sums = computed(() => total.totals.value?.sums ?? emptySums)
+const merged = computed(() => total.totals.value?.merged ?? 0)
+const yieldTokens = computed(() => yieldPerMerge(tokensOf(sums.value), merged.value))
+const empty = computed(() => sums.value.runs === 0 && merged.value === 0)
+
+function retry() {
+  for (const section of sections) void section.refetch()
 }
 </script>
 
@@ -65,102 +107,86 @@ function cost(sums: { cost_usd: number }, partial: boolean): string {
   <ViewFrame
     :title="t('nav.usage')"
     :status="status"
-    :error="query.error.value"
+    :error="mainError"
     :empty-title="t('usage.empty.title')"
     :empty-text="t('usage.empty.text')"
-    @retry="query.refetch()"
+    @retry="retry"
   >
     <template #filters>
-      <TextField v-model="from" type="date" :label="t('usage.from')" />
-      <TextField v-model="to" type="date" :label="t('usage.to')" />
-      <FilterSelect v-model="group" :label="t('usage.groupBy')" :options="groupOptions" />
+      <FilterSelect v-model="presetValue" :label="t('usage.rangeLabel')" :options="presetOptions" />
+      <template v-if="preset === 'custom'">
+        <TextField v-model="from" type="date" :label="t('usage.from')" />
+        <TextField v-model="to" type="date" :label="t('usage.to')" />
+      </template>
+      <FilterSelect v-model="projectValue" :label="t('usage.projectLabel')" :options="projectOptions" />
+      <FilterSelect v-model="accountValue" :label="t('usage.accountLabel')" :options="accountOptions" />
     </template>
 
     <p class="max-w-3xl text-sm text-muted-foreground">{{ t('usage.text') }}</p>
 
-    <UiAlert v-if="!valid" variant="destructive" role="alert">
+    <UiAlert v-if="!range" variant="destructive" role="alert">
       <UiAlertDescription>{{ t('usage.invalidRange') }}</UiAlertDescription>
     </UiAlert>
 
-    <template v-else-if="report">
-      <p v-if="lines.length === 0" class="text-sm text-muted-foreground" role="status">
-        {{ t('usage.empty.range') }}
-      </p>
-      <UiTable v-else data-testid="usage-table">
-        <UiTableCaption>{{ t('usage.caption') }}</UiTableCaption>
-        <UiTableHeader>
-          <UiTableRow>
-            <UiTableHead>{{ t('usage.column.day') }}</UiTableHead>
-            <UiTableHead v-if="group">{{ keyHeader }}</UiTableHead>
-            <UiTableHead class="text-right">{{ t('usage.column.runs') }}</UiTableHead>
-            <UiTableHead class="text-right">{{ t('usage.column.runTime') }}</UiTableHead>
-            <UiTableHead class="text-right">{{ t('usage.column.requests') }}</UiTableHead>
-            <UiTableHead class="text-right">{{ t('usage.column.input') }}</UiTableHead>
-            <UiTableHead class="text-right">{{ t('usage.column.output') }}</UiTableHead>
-            <UiTableHead class="text-right">{{ t('usage.column.cacheRead') }}</UiTableHead>
-            <UiTableHead class="text-right">{{ t('usage.column.cacheWrite') }}</UiTableHead>
-            <UiTableHead class="min-w-40 text-right">{{ t('usage.column.cost') }}</UiTableHead>
-          </UiTableRow>
-        </UiTableHeader>
-        <UiTableBody>
-          <UiTableRow v-for="line in lines" :key="line.id">
-            <UiTableCell class="tabular-nums">{{ line.day }}</UiTableCell>
-            <UiTableCell v-if="group">{{ line.label }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{ format.number(line.sums.runs) }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              format.duration(line.sums.run_seconds)
-            }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{ format.number(line.sums.requests) }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              format.number(line.sums.input_tokens)
-            }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              format.number(line.sums.output_tokens)
-            }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              format.number(line.sums.cache_read_tokens)
-            }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              format.number(line.sums.cache_creation_tokens)
-            }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">
-              <span>{{ cost(line.sums, line.partial) }}</span>
-              <!-- The bar is the cost against the largest line. The number beside it says the same. -->
-              <span class="mt-1 block h-1.5 rounded-full bg-muted" aria-hidden="true">
-                <span class="block h-full rounded-full bg-primary" :style="{ width: `${line.share}%` }" />
-              </span>
-            </UiTableCell>
-          </UiTableRow>
-        </UiTableBody>
-        <UiTableFooter>
-          <UiTableRow>
-            <UiTableCell :colspan="group ? 2 : 1" class="font-semibold">{{ t('usage.totals') }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{ format.number(report.totals.runs) }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              format.duration(report.totals.run_seconds)
-            }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              format.number(report.totals.requests)
-            }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              format.number(report.totals.input_tokens)
-            }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              format.number(report.totals.output_tokens)
-            }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              format.number(report.totals.cache_read_tokens)
-            }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              format.number(report.totals.cache_creation_tokens)
-            }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{
-              cost(report.totals, totalsPartial)
-            }}</UiTableCell>
-          </UiTableRow>
-        </UiTableFooter>
-      </UiTable>
-      <p class="max-w-3xl text-sm text-muted-foreground">{{ t('usage.estimate') }}</p>
+    <template v-else>
+      <UiAlert v-if="partial" variant="destructive" role="alert">
+        <UiAlertDescription>
+          <p>{{ t('usage.partial') }}</p>
+          <UiButton variant="outline" size="sm" class="mt-3" @click="retry">{{
+            t('states.error.retry')
+          }}</UiButton>
+        </UiAlertDescription>
+      </UiAlert>
+      <p v-if="empty" class="text-sm text-muted-foreground" role="status">{{ t('usage.empty.range') }}</p>
+
+      <div class="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+        <UsageSummary :sums="sums" :agents="agentLines" />
+        <UsageModelTable :models="modelLines" />
+      </div>
+
+      <UsageTokensChart :range="range" :entries="total.entries.value" />
+
+      <UiCard class="min-w-0" data-testid="usage-yield">
+        <UiCardHeader>
+          <h2 class="leading-none font-semibold">{{ t('usage.yield.title') }}</h2>
+          <UiCardDescription>{{ t('usage.yield.text') }}</UiCardDescription>
+        </UiCardHeader>
+        <UiCardContent>
+          <p v-if="yieldTokens === null" class="text-sm text-muted-foreground">{{ t('usage.yield.none') }}</p>
+          <p v-else class="text-2xl font-semibold tabular-nums">
+            {{
+              t('usage.yield.value', { tokens: format.number(yieldTokens), merged: format.number(merged) })
+            }}
+          </p>
+        </UiCardContent>
+      </UiCard>
+
+      <UsageAccounts
+        :accounts="accounts.data.value ?? null"
+        :usage="accountLines"
+        :accounts-failed="accounts.status.value === 'error'"
+        :only="accountParam"
+      />
+
+      <div class="flex flex-col gap-4">
+        <UsageBarTable
+          :title="t('usage.steps.title')"
+          :text="t('usage.steps.text')"
+          :caption="t('usage.steps.caption')"
+          :name-header="t('usage.column.step')"
+          :lines="stepLines"
+          :empty-name="t('usage.noStep')"
+        />
+        <UsageBarTable
+          merges
+          :title="t('usage.projects.title')"
+          :text="t('usage.projects.text')"
+          :caption="t('usage.projects.caption')"
+          :name-header="t('usage.column.project')"
+          :lines="projectLines"
+          :empty-name="t('usage.noStep')"
+        />
+      </div>
     </template>
   </ViewFrame>
 </template>

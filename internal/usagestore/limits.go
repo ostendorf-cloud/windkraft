@@ -5,6 +5,7 @@ package usagestore
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -178,6 +179,9 @@ const (
 type SeriesPoint struct {
 	Start      time.Time
 	Key, Label string
+	// Family and Merged are as at Row.
+	Family string
+	Merged *int64
 	Sums
 }
 
@@ -188,13 +192,15 @@ type Series struct {
 	Group    Group
 	Points   []SeriesPoint
 	Totals   Sums
+	// Merged is the number of tasks whose pull request was merged in the range.
+	Merged int64
 }
 
 // Series sums the usage of the runs that ended in [from, to) in buckets that
 // start at from, alone or by one more dimension. A range that is empty or
 // longer than MaxSeriesRange, more than MaxSeriesBuckets buckets, an unknown
 // bucket and an unknown group give ErrInvalid.
-func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, group Group) (Series, error) {
+func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, group Group, f Filter) (Series, error) {
 	size := bucket.Duration()
 	if size == 0 {
 		return Series{}, invalid("unknown bucket %q", bucket)
@@ -213,7 +219,7 @@ func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, g
 		return Series{}, invalid("the range has more than %d buckets: use a larger bucket", MaxSeriesBuckets)
 	}
 	rows, err := s.q.UsageSeries(ctx, sqlcgen.UsageSeriesParams{
-		Bucket: pgtype.Interval{Microseconds: size.Microseconds(), Valid: true}, GroupBy: string(group), RangeStart: from, RangeEnd: to,
+		Bucket: pgtype.Interval{Microseconds: size.Microseconds(), Valid: true}, GroupBy: string(group), RangeStart: from, RangeEnd: to, ProjectID: f.ProjectID, Account: f.Account,
 	})
 	if err != nil {
 		return Series{}, fmt.Errorf("sum the usage over time: %w", err)
@@ -221,7 +227,7 @@ func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, g
 	out := Series{From: from, To: to, Bucket: bucket, Group: group, Points: make([]SeriesPoint, 0, len(rows))}
 	for _, r := range rows {
 		p := SeriesPoint{
-			Start: r.BucketStart.UTC(), Key: r.Key, Label: r.Label,
+			Start: r.BucketStart.UTC(), Key: r.Key, Label: r.Label, Family: familyOf(group, r.Key, r.AccountFamily),
 			Sums: Sums{
 				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests,
 				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
@@ -231,6 +237,39 @@ func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, g
 		}
 		out.Points = append(out.Points, p)
 		out.Totals.add(p.Sums)
+	}
+	merged, err := s.q.MergedByBucket(ctx, sqlcgen.MergedByBucketParams{
+		Bucket: pgtype.Interval{Microseconds: size.Microseconds(), Valid: true}, GroupBy: string(group),
+		RangeStart: from, RangeEnd: to, ProjectID: f.ProjectID, Account: f.Account,
+	})
+	if err != nil {
+		return Series{}, fmt.Errorf("count the merged pull requests: %w", err)
+	}
+	if mergedKey(group) {
+		type slot struct {
+			start time.Time
+			key   string
+		}
+		at := map[slot]int{}
+		for i := range out.Points {
+			zero := int64(0)
+			out.Points[i].Merged = &zero
+			at[slot{out.Points[i].Start, out.Points[i].Key}] = i
+		}
+		for _, m := range merged {
+			start := m.BucketStart.UTC()
+			n := m.Merged
+			if i, ok := at[slot{start, m.Key}]; ok {
+				out.Points[i].Merged = &n
+				continue
+			}
+			out.Points = append(out.Points, SeriesPoint{Start: start, Key: m.Key, Label: m.Label, Merged: &n})
+		}
+		slices.SortStableFunc(out.Points, func(a, b SeriesPoint) int { return a.Start.Compare(b.Start) })
+	}
+	out.Merged, err = s.mergedTotal(ctx, from, to, f)
+	if err != nil {
+		return Series{}, err
 	}
 	return out, nil
 }

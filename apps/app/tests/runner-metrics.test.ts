@@ -3,13 +3,8 @@
 import { ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
-import {
-  chartBox,
-  chartGeometry,
-  isMetricsRange,
-  metricsChartView,
-  metricsLineView,
-} from '../app/utils/runner-metrics'
+import { chartBox, chartGeometry } from '../app/utils/chart'
+import { isMetricsRange, metricsChartView, metricsLineView } from '../app/utils/runner-metrics'
 import { useFormat } from '../app/composables/useFormat'
 
 const GIB = 1024 ** 3

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { Schemas } from '@windkraft/api-client'
-import type { ChartPoint, MetricsRange } from './runner-metrics'
+import type { ChartPoint } from './chart'
+import type { MetricsRange } from './runner-metrics'
 
 type Bucket = Schemas['UsageSeries']['bucket']
 

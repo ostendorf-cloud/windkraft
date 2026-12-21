@@ -154,8 +154,16 @@ function series(points: { key: string | null; start: string; over?: Partial<Sche
     to: '2026-12-21T12:00:00Z',
     bucket: '15m',
     group_by: 'provider',
-    points: points.map((p) => ({ ...sums(p.over), start: p.start, key: p.key, label: p.key })),
+    points: points.map((p) => ({
+      ...sums(p.over),
+      start: p.start,
+      key: p.key,
+      label: p.key,
+      family: null,
+      merged_pull_requests: null,
+    })),
     totals: sums(),
+    merged_pull_requests: 0,
   } satisfies Schemas['UsageSeries']
 }
 

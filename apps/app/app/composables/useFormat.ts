@@ -96,5 +96,21 @@ export function useFormat() {
     }).format(value)
   }
 
-  return { dateTime, date, relative, number, bytes, cost, duration, gigabytes, percent }
+  /** A large number short: 1.2M, 340K. Used on the axis of a chart. */
+  function compact(value: number): string {
+    return new Intl.NumberFormat(locale.value, { notation: 'compact', maximumFractionDigits: 1 }).format(
+      value,
+    )
+  }
+
+  /** A share from 0 to 100 with one digit after the point when it is small. */
+  function share(value: number): string {
+    return new Intl.NumberFormat(locale.value, {
+      style: 'unit',
+      unit: 'percent',
+      maximumFractionDigits: value < 10 ? 1 : 0,
+    }).format(value)
+  }
+
+  return { dateTime, date, relative, number, bytes, cost, duration, gigabytes, percent, compact, share }
 }

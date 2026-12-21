@@ -10,6 +10,7 @@ const props = defineProps<{
 
 const { t, locale } = useI18n()
 const format = useFormat()
+const localePath = useLocalePath()
 
 const wide = computed(() => props.range === '1h' || props.range === '24h')
 function tickX(at: number): string {
@@ -62,6 +63,9 @@ const chartLabel = computed(() =>
       <p v-if="card.pausedUntil" class="text-sm font-medium text-destructive">
         {{ t('overview.stats.paused', { time: format.dateTime(card.pausedUntil) }) }}
       </p>
+      <NuxtLink :to="localePath('/usage')" class="w-fit text-sm underline underline-offset-4">
+        {{ t('overview.usage.show') }}
+      </NuxtLink>
     </UiCardContent>
   </UiCard>
 </template>

@@ -104,7 +104,9 @@ WHERE id IN (
 );
 
 -- The usage of the runs that ended in a half open range, by UTC day and one key.
--- group_by is '', 'project', 'account', 'model', 'task', 'step' or 'provider'.
+-- group_by is '', 'project', 'account', 'model', 'task', 'step', 'provider' or
+-- 'agent_type'. The filters project_id and account narrow the runs. account_family
+-- is the family of the account for the groups account and provider, else ''.
 -- A run that ended without usage counts as a run with its run time and no
 -- tokens or cost, a live run has no day. The key of a project
 -- is its id, with the current name as label. The key of a task is its id, with
@@ -121,6 +123,7 @@ SELECT
         WHEN 'task' THEN t.id::text
         WHEN 'step' THEN COALESCE(s.step_key, '')
         WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'agent_type' THEN s.agent_type
         ELSE ''
     END::text AS key,
     CASE @group_by::text
@@ -130,8 +133,10 @@ SELECT
         WHEN 'task' THEN '#' || t.number || ' ' || t.title
         WHEN 'step' THEN COALESCE(s.step_name, s.step_key, '')
         WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'agent_type' THEN s.agent_type
         ELSE ''
     END::text AS label,
+    CASE WHEN @group_by::text IN ('account', 'provider') THEN COALESCE(pa.family, '') ELSE '' END::text AS account_family,
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
     COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
@@ -146,8 +151,11 @@ JOIN sessions s ON s.id = r.session_id
 JOIN tasks t ON t.id = s.task_id
 JOIN projects p ON p.id = t.project_id
 JOIN runners rn ON rn.id = s.runner_id
+LEFT JOIN provider_accounts pa ON pa.name = rn.account
 WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
-GROUP BY 1, 2, 3
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+  AND (sqlc.narg('account')::text IS NULL OR rn.account = sqlc.narg('account'))
+GROUP BY 1, 2, 3, 4
 ORDER BY 1, 3, 2;
 
 -- The usage of the runs that ended in a half open range in fixed buckets that
@@ -163,6 +171,7 @@ SELECT
         WHEN 'task' THEN t.id::text
         WHEN 'step' THEN COALESCE(s.step_key, '')
         WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'agent_type' THEN s.agent_type
         ELSE ''
     END::text AS key,
     CASE @group_by::text
@@ -172,8 +181,10 @@ SELECT
         WHEN 'task' THEN '#' || t.number || ' ' || t.title
         WHEN 'step' THEN COALESCE(s.step_name, s.step_key, '')
         WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        WHEN 'agent_type' THEN s.agent_type
         ELSE ''
     END::text AS label,
+    CASE WHEN @group_by::text IN ('account', 'provider') THEN COALESCE(pa.family, '') ELSE '' END::text AS account_family,
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
     COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
@@ -188,9 +199,72 @@ JOIN sessions s ON s.id = r.session_id
 JOIN tasks t ON t.id = s.task_id
 JOIN projects p ON p.id = t.project_id
 JOIN runners rn ON rn.id = s.runner_id
+LEFT JOIN provider_accounts pa ON pa.name = rn.account
 WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+  AND (sqlc.narg('account')::text IS NULL OR rn.account = sqlc.narg('account'))
+GROUP BY 1, 2, 3, 4
+ORDER BY 1, 3, 2;
+
+-- The tasks whose pull request was merged in a half open range, by UTC day. A
+-- merge is a finished check with outcome ok and action merge_pull_request or
+-- wait_for_merge, at its finished_at. A task counts once a day. group_by is
+-- 'project' or anything else, which gives the key ''. With account set, the
+-- task needs an ended run on that account.
+-- name: MergedByDay :many
+SELECT
+    date_trunc('day', c.finished_at AT TIME ZONE 'UTC')::date AS day,
+    CASE WHEN @group_by::text = 'project' THEN t.project_id::text ELSE '' END::text AS key,
+    CASE WHEN @group_by::text = 'project' THEN p.name ELSE '' END::text AS label,
+    count(DISTINCT c.task_id)::bigint AS merged
+FROM checks c
+JOIN tasks t ON t.id = c.task_id
+JOIN projects p ON p.id = t.project_id
+WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_request', 'wait_for_merge')
+  AND c.finished_at >= @range_start::timestamptz AND c.finished_at < @range_end::timestamptz
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+  AND (sqlc.narg('account')::text IS NULL OR EXISTS (
+        SELECT 1 FROM runs r
+        JOIN sessions s ON s.id = r.session_id
+        JOIN runners rn ON rn.id = s.runner_id
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = sqlc.narg('account')))
 GROUP BY 1, 2, 3
 ORDER BY 1, 3, 2;
+
+-- As MergedByDay, in fixed buckets that start at @range_start.
+-- name: MergedByBucket :many
+SELECT
+    date_bin(@bucket::interval, c.finished_at, @range_start::timestamptz)::timestamptz AS bucket_start,
+    CASE WHEN @group_by::text = 'project' THEN t.project_id::text ELSE '' END::text AS key,
+    CASE WHEN @group_by::text = 'project' THEN p.name ELSE '' END::text AS label,
+    count(DISTINCT c.task_id)::bigint AS merged
+FROM checks c
+JOIN tasks t ON t.id = c.task_id
+JOIN projects p ON p.id = t.project_id
+WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_request', 'wait_for_merge')
+  AND c.finished_at >= @range_start::timestamptz AND c.finished_at < @range_end::timestamptz
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+  AND (sqlc.narg('account')::text IS NULL OR EXISTS (
+        SELECT 1 FROM runs r
+        JOIN sessions s ON s.id = r.session_id
+        JOIN runners rn ON rn.id = s.runner_id
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = sqlc.narg('account')))
+GROUP BY 1, 2, 3
+ORDER BY 1, 3, 2;
+
+-- The tasks whose pull request was merged in a half open range, each once.
+-- name: MergedTotal :one
+SELECT count(DISTINCT c.task_id)::bigint AS merged
+FROM checks c
+JOIN tasks t ON t.id = c.task_id
+WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_request', 'wait_for_merge')
+  AND c.finished_at >= @range_start::timestamptz AND c.finished_at < @range_end::timestamptz
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+  AND (sqlc.narg('account')::text IS NULL OR EXISTS (
+        SELECT 1 FROM runs r
+        JOIN sessions s ON s.id = r.session_id
+        JOIN runners rn ON rn.id = s.runner_id
+        WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND rn.account = sqlc.narg('account')));
 
 -- The sums of all ended runs of one task by the step of the session, with the
 -- runs that are live now. A run without usage counts as a run and adds no

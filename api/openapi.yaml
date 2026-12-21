@@ -1901,9 +1901,10 @@ paths:
         run time and no tokens or cost. A run that did not end adds nothing. The model is the model the session was started with: the sums of a run cannot be split by the
         models that answered. The cost is an estimate at list price and may be partial, see `costed_requests`.
         `run_seconds` sums the time between start and end of the runs that started. The groups are `project`,
-        `account`, `model`, `task`, `step` and `provider`, which is the account and the agent type of the
-        runner. A range that is empty, longer than 366
-        days or malformed is answered with a problem.
+        `account`, `model`, `task`, `step`, `provider`, which is the account and the agent type of the
+        runner, and `agent_type`, which is the agent program of the session. `project` and `account` narrow the
+        runs. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
+        `UsageReport`. A range that is empty, longer than 366 days or malformed is answered with a problem.
       parameters:
         - name: from
           in: query
@@ -1917,6 +1918,14 @@ paths:
           in: query
           description: Split each day by this dimension.
           schema: { $ref: "#/components/schemas/UsageGroupBy" }
+        - name: project
+          in: query
+          description: Only the runs of tasks of this project.
+          schema: { type: string, format: uuid }
+        - name: account
+          in: query
+          description: Only the runs on runners with this provider account.
+          schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-a }
       responses:
         "200":
           description: The report.
@@ -1932,7 +1941,8 @@ paths:
       description: |
         Sums the usage of the runs that ended in the range in buckets of a fixed size, alone or with one more
         dimension, for a chart over time such as a burn-down line. The buckets start at `from`. A bucket
-        without a run has no point. The range may be from a minute to 31 days, with at most 1000 buckets.
+        without a run has no point, unless a pull request was merged in it. The range may be from a minute to 31
+        days, with at most 1000 buckets. `project` and `account` narrow the runs as at `getUsage`.
       parameters:
         - name: from
           in: query
@@ -1951,6 +1961,14 @@ paths:
           in: query
           description: Split each bucket by this dimension.
           schema: { $ref: "#/components/schemas/UsageGroupBy" }
+        - name: project
+          in: query
+          description: Only the runs of tasks of this project.
+          schema: { type: string, format: uuid }
+        - name: account
+          in: query
+          description: Only the runs on runners with this provider account.
+          schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-a }
       responses:
         "200":
           description: The series.
@@ -3814,10 +3832,11 @@ components:
         until: { type: string, format: date-time, description: The start of the next UTC day or month. }
     UsageGroupBy:
       type: string
-      enum: [project, account, model, task, step, provider]
+      enum: [project, account, model, task, step, provider, agent_type]
       description: |
         The dimension a report splits by. `provider` is the account and the agent type of the runner of the
-        session, such as `personal/claude`.
+        session, such as `personal/claude`. `agent_type` is the agent program of the session: `claude`, `codex`,
+        `antigravity` or `opencode`.
     UsageSums:
       type: object
       required: [runs, requests, costed_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd, run_seconds]
@@ -3835,14 +3854,30 @@ components:
       allOf:
         - { $ref: "#/components/schemas/UsageSums" }
         - type: object
-          required: [day, key, label]
+          required: [day, key, label, family, merged_pull_requests]
           properties:
             day: { type: string, format: date, description: The UTC day the runs ended. }
             key: { type: string, nullable: true, description: "The project id, the account, the model, the task id, the step key or the provider. `null` without a group." }
             label: { type: string, nullable: true, description: "The name of the project, `#number title` of a task, the name of a step, otherwise the same as `key`." }
+            family:
+              allOf: [{ $ref: "#/components/schemas/ProviderFamily" }]
+              nullable: true
+              description: |
+                The model family. Group `model`: the family from the model catalog of the server, `null` for a model
+                that is not in it and for an empty model. Groups `account` and `provider`: the family of the provider
+                account. Group `agent_type`: the family of the agent program, `null` for `opencode`, which takes any
+                provider. `null` for every other group and without a group.
+            merged_pull_requests:
+              type: integer
+              format: int64
+              nullable: true
+              description: |
+                The tasks whose pull request was merged in the row, see `UsageReport`. Set without a group and for group
+                `project`, `null` for the other groups, because a merged pull request has no single account, model or
+                step.
     UsageReport:
       type: object
-      required: [from, to, approximate, rows, totals]
+      required: [from, to, approximate, rows, totals, merged_pull_requests]
       properties:
         from: { type: string, format: date }
         to: { type: string, format: date, description: "The last day, inclusive." }
@@ -3852,18 +3887,42 @@ components:
           type: array
           items: { $ref: "#/components/schemas/UsageReportRow" }
         totals: { $ref: "#/components/schemas/UsageSums" }
+        merged_pull_requests:
+          type: integer
+          format: int64
+          description: |
+            The tasks whose pull request was merged in the range, after the filters. A merge is a finished check
+            with outcome `ok` and action `merge_pull_request` or `wait_for_merge`, counted at its `finished_at`,
+            once per task and day or bucket. With `account` set, a merge counts only when the task had an ended run
+            on that account.
     UsageSeriesPoint:
       allOf:
         - { $ref: "#/components/schemas/UsageSums" }
         - type: object
-          required: [start, key, label]
+          required: [start, key, label, family, merged_pull_requests]
           properties:
             start: { type: string, format: date-time, description: The start of the bucket. }
             key: { type: string, nullable: true, description: "As in the report. `null` without a group." }
             label: { type: string, nullable: true }
+            family:
+              allOf: [{ $ref: "#/components/schemas/ProviderFamily" }]
+              nullable: true
+              description: |
+                The model family. Group `model`: the family from the model catalog of the server, `null` for a model
+                that is not in it and for an empty model. Groups `account` and `provider`: the family of the provider
+                account. Group `agent_type`: the family of the agent program, `null` for `opencode`, which takes any
+                provider. `null` for every other group and without a group.
+            merged_pull_requests:
+              type: integer
+              format: int64
+              nullable: true
+              description: |
+                The tasks whose pull request was merged in the row, see `UsageReport`. Set without a group and for group
+                `project`, `null` for the other groups, because a merged pull request has no single account, model or
+                step.
     UsageSeries:
       type: object
-      required: [from, to, bucket, points, totals]
+      required: [from, to, bucket, points, totals, merged_pull_requests]
       properties:
         from: { type: string, format: date-time }
         to: { type: string, format: date-time }
@@ -3873,6 +3932,14 @@ components:
           type: array
           items: { $ref: "#/components/schemas/UsageSeriesPoint" }
         totals: { $ref: "#/components/schemas/UsageSums" }
+        merged_pull_requests:
+          type: integer
+          format: int64
+          description: |
+            The tasks whose pull request was merged in the range, after the filters. A merge is a finished check
+            with outcome `ok` and action `merge_pull_request` or `wait_for_merge`, counted at its `finished_at`,
+            once per task and day or bucket. With `account` set, a merge counts only when the task had an ended run
+            on that account.
     StepUsage:
       type: object
       required: [step_key, step_name, live_runs, sums]

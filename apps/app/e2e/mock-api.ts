@@ -161,6 +161,200 @@ interface State {
   nextId: number
 }
 
+interface UsageFact {
+  account: string
+  agent: string
+  family: Schemas['ProviderFamily']
+  model: string
+  step: string
+  stepName: string
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  cost: number
+  /** The requests with no price. */
+  uncosted: number
+  merged: number
+}
+
+/** True after `/__mock/empty`: no run ended yet. */
+let noUsage = false
+
+const usageFacts: UsageFact[] = [
+  {
+    account: 'personal',
+    agent: 'claude',
+    family: 'anthropic',
+    model: 'claude-opus-5-5',
+    step: 'build',
+    stepName: 'Build',
+    tokens: { input: 4000, output: 1500, cacheRead: 900, cacheWrite: 300 },
+    cost: 3.2,
+    uncosted: 0,
+    merged: 1,
+  },
+  {
+    account: 'team',
+    agent: 'codex',
+    family: 'openai',
+    model: 'gpt-6.3-astra',
+    step: 'review',
+    stepName: 'Review',
+    tokens: { input: 2500, output: 800, cacheRead: 100, cacheWrite: 0 },
+    cost: 1.1,
+    uncosted: 0,
+    merged: 0,
+  },
+  {
+    account: 'personal',
+    agent: 'claude',
+    family: 'anthropic',
+    model: '',
+    step: 'build',
+    stepName: 'Build',
+    tokens: { input: 600, output: 200, cacheRead: 0, cacheWrite: 0 },
+    cost: 0.2,
+    uncosted: 2,
+    merged: 0,
+  },
+]
+
+/** The body of `/v1/usage/series` or `/v1/usage`. The provider group keeps the one provider of the overview. */
+function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas['UsageReport'] {
+  const group = url.searchParams.get('group_by') ?? ''
+  const account = url.searchParams.get('account')
+  const projectId = url.searchParams.get('project')
+  const facts =
+    group === 'provider' || noUsage ? [] : usageFacts.filter((f) => !account || f.account === account)
+  const inProject = !projectId || projectId === project.id
+  const zero = {
+    runs: 0,
+    requests: 0,
+    costed_requests: 0,
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    cache_creation_tokens: 0,
+    cost_usd: 0,
+    run_seconds: 0,
+  }
+  const sumsOf = (f: UsageFact, scale: number): Schemas['UsageSums'] => ({
+    runs: scale,
+    requests: 4 * scale,
+    costed_requests: 4 * scale - f.uncosted,
+    input_tokens: f.tokens.input * scale,
+    output_tokens: f.tokens.output * scale,
+    cache_read_tokens: f.tokens.cacheRead * scale,
+    cache_creation_tokens: f.tokens.cacheWrite * scale,
+    cost_usd: f.cost * scale,
+    run_seconds: 120 * scale,
+  })
+  const add = (a: Schemas['UsageSums'], b: Schemas['UsageSums']): Schemas['UsageSums'] => ({
+    runs: a.runs + b.runs,
+    requests: a.requests + b.requests,
+    costed_requests: a.costed_requests + b.costed_requests,
+    input_tokens: a.input_tokens + b.input_tokens,
+    output_tokens: a.output_tokens + b.output_tokens,
+    cache_read_tokens: a.cache_read_tokens + b.cache_read_tokens,
+    cache_creation_tokens: a.cache_creation_tokens + b.cache_creation_tokens,
+    cost_usd: a.cost_usd + b.cost_usd,
+    run_seconds: a.run_seconds + b.run_seconds,
+  })
+  const keyOf = (f: UsageFact): { key: string; label: string; family: Schemas['ProviderFamily'] | null } => {
+    switch (group) {
+      case 'model':
+        return { key: f.model, label: f.model, family: f.model === '' ? null : f.family }
+      case 'agent_type':
+        return { key: f.agent, label: f.agent, family: f.family }
+      case 'account':
+        return { key: f.account, label: f.account, family: f.family }
+      case 'step':
+        return { key: f.step, label: f.stepName, family: null }
+      case 'project':
+        return { key: project.id, label: project.name, family: null }
+      default:
+        return { key: '', label: '', family: null }
+    }
+  }
+  const end = Date.parse(url.searchParams.get('to') ?? new Date().toISOString())
+  const slots = [3, 2, 1].map((back) => (series ? end - back * 3_600_000 : end - (back - 1) * 86_400_000))
+  const merges = group === '' || group === 'project'
+  const emit = (at: number, scale: number) => {
+    const groups = new Map<
+      string,
+      { sums: Schemas['UsageSums']; meta: ReturnType<typeof keyOf>; merged: number }
+    >()
+    for (const f of inProject ? facts : []) {
+      const meta = keyOf(f)
+      const found = groups.get(meta.key)
+      groups.set(meta.key, {
+        meta,
+        sums: found ? add(found.sums, sumsOf(f, scale)) : sumsOf(f, scale),
+        merged: (found?.merged ?? 0) + f.merged,
+      })
+    }
+    return [...groups.values()].map((g) => ({
+      at,
+      ...g.sums,
+      key: group === '' ? null : g.meta.key,
+      label: group === '' ? null : g.meta.label,
+      family: g.meta.family,
+      merged_pull_requests: merges ? g.merged : null,
+    }))
+  }
+  if (group === 'provider' && !noUsage) {
+    const points = [3, 2, 1].map((back, i) => ({
+      ...zero,
+      runs: 1,
+      requests: 4,
+      costed_requests: 4,
+      input_tokens: 1000 * (i + 1),
+      output_tokens: 500,
+      cache_read_tokens: 200,
+      cache_creation_tokens: 100,
+      cost_usd: 0.5 * (i + 1),
+      run_seconds: 120,
+      start: new Date(end - back * 3_600_000).toISOString(),
+      key: 'personal/claude',
+      label: 'personal / claude',
+      family: 'anthropic' as const,
+      merged_pull_requests: null,
+    }))
+    const totals = points.reduce<Schemas['UsageSums']>((sum, p) => add(sum, p), zero)
+    return {
+      from: url.searchParams.get('from') ?? '',
+      to: new Date(end).toISOString(),
+      bucket: (url.searchParams.get('bucket') ?? '1h') as Schemas['UsageSeries']['bucket'],
+      group_by: 'provider',
+      points,
+      totals,
+      merged_pull_requests: 0,
+    }
+  }
+  const entries = slots.flatMap((at, i) => emit(at, i + 1))
+  const totals = entries.reduce<Schemas['UsageSums']>((sum, e) => add(sum, e), zero)
+  const merged = inProject ? facts.reduce((sum, f) => sum + f.merged, 0) : 0
+  const grouped = group === '' ? null : (group as NonNullable<Schemas['UsageReport']['group_by']>)
+  if (series) {
+    return {
+      from: url.searchParams.get('from') ?? '',
+      to: new Date(end).toISOString(),
+      bucket: (url.searchParams.get('bucket') ?? '1h') as Schemas['UsageSeries']['bucket'],
+      group_by: grouped,
+      points: entries.map(({ at, ...rest }) => ({ ...rest, start: new Date(at).toISOString() })),
+      totals,
+      merged_pull_requests: merged,
+    }
+  }
+  return {
+    from: url.searchParams.get('from') ?? '',
+    to: url.searchParams.get('to') ?? '',
+    group_by: grouped,
+    approximate: true,
+    rows: entries.map(({ at, ...rest }) => ({ ...rest, day: new Date(at).toISOString().slice(0, 10) })),
+    totals,
+    merged_pull_requests: merged,
+  }
+}
+
 function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schemas['Task'] {
   return {
     id: id(100 + n),
@@ -492,49 +686,10 @@ function route(
     }
     return { status: 200, body: { total: none, steps: [] } satisfies Schemas['TaskUsage'] }
   }
-  // Three buckets of one provider that end at the time of the mock. The range of the request is echoed.
-  if (path === '/v1/usage/series' && method === 'GET') {
-    const bucket = (url.searchParams.get('bucket') ?? '1h') as Schemas['UsageSeries']['bucket']
-    const end = Date.parse(url.searchParams.get('to') ?? new Date().toISOString())
-    const none = { requests: 0, costed_requests: 0, run_seconds: 0 }
-    const points = [3, 2, 1].map((back, i) => ({
-      ...none,
-      runs: 1,
-      requests: 4,
-      costed_requests: 4,
-      input_tokens: 1000 * (i + 1),
-      output_tokens: 500,
-      cache_read_tokens: 200,
-      cache_creation_tokens: 100,
-      cost_usd: 0.5 * (i + 1),
-      run_seconds: 120,
-      start: new Date(end - back * 3_600_000).toISOString(),
-      key: 'personal/claude',
-      label: 'personal / claude',
-    })) satisfies Schemas['UsageSeriesPoint'][]
-    const total = (pick: (p: (typeof points)[number]) => number) =>
-      points.reduce((sum, p) => sum + pick(p), 0)
-    return {
-      status: 200,
-      body: {
-        from: url.searchParams.get('from') ?? '',
-        to: new Date(end).toISOString(),
-        bucket,
-        group_by: 'provider',
-        points,
-        totals: {
-          runs: total((p) => p.runs),
-          requests: total((p) => p.requests),
-          costed_requests: total((p) => p.costed_requests),
-          input_tokens: total((p) => p.input_tokens),
-          output_tokens: total((p) => p.output_tokens),
-          cache_read_tokens: total((p) => p.cache_read_tokens),
-          cache_creation_tokens: total((p) => p.cache_creation_tokens),
-          cost_usd: total((p) => p.cost_usd),
-          run_seconds: total((p) => p.run_seconds),
-        },
-      } satisfies Schemas['UsageSeries'],
-    }
+  // The usage: three buckets that end at the time of the mock, or three days. `group_by`, `project` and
+  // `account` work on the facts below, so the usage page shows models, agent programs and accounts.
+  if ((path === '/v1/usage/series' || path === '/v1/usage') && method === 'GET') {
+    return { status: 200, body: usageBody(url, path === '/v1/usage/series') }
   }
   if (path === '/v1/scheduler') {
     return {
@@ -674,6 +829,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     return
   }
   if (url.pathname === '/__mock/reset' && method === 'POST') {
+    noUsage = false
     state = fresh()
     admin.reset()
     initiatives.reset()
@@ -714,6 +870,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/__mock/empty' && method === 'POST') {
     admin.empty()
+    noUsage = true
     response.writeHead(204).end()
     return
   }

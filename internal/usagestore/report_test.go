@@ -148,7 +148,7 @@ func TestReportGroups(t *testing.T) {
 	}
 	rows := func(g usagestore.Group) []got {
 		t.Helper()
-		rep, err := store.Report(t.Context(), from, to, g)
+		rep, err := store.Report(t.Context(), from, to, g, usagestore.Filter{})
 		if err != nil {
 			t.Fatalf("Report(%q): %v", g, err)
 		}
@@ -202,7 +202,7 @@ func TestReportGroups(t *testing.T) {
 		}
 	})
 	t.Run("totals", func(t *testing.T) {
-		rep, err := store.Report(t.Context(), from, to, usagestore.GroupNone)
+		rep, err := store.Report(t.Context(), from, to, usagestore.GroupNone, usagestore.Filter{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -225,7 +225,7 @@ func TestReportUTCDayBoundary(t *testing.T) {
 	if _, err := w.pool.Exec(t.Context(), `SET timezone = 'America/Los_Angeles'`); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := usagestore.New(w.pool).Report(t.Context(), day(12, 1), day(12, 3), usagestore.GroupNone)
+	rep, err := usagestore.New(w.pool).Report(t.Context(), day(12, 1), day(12, 3), usagestore.GroupNone, usagestore.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,11 +247,11 @@ func TestReportLimits(t *testing.T) {
 		"too long":      {from, from.AddDate(0, 0, usagestore.MaxReportDays+1), ""},
 		"unknown group": {from, from.AddDate(0, 0, 1), "runner"},
 	} {
-		if _, err := store.Report(t.Context(), c.from, c.to, c.group); !errors.Is(err, usagestore.ErrInvalid) {
+		if _, err := store.Report(t.Context(), c.from, c.to, c.group, usagestore.Filter{}); !errors.Is(err, usagestore.ErrInvalid) {
 			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
 		}
 	}
-	if _, err := store.Report(t.Context(), from, from.AddDate(0, 0, usagestore.MaxReportDays), ""); err != nil {
+	if _, err := store.Report(t.Context(), from, from.AddDate(0, 0, usagestore.MaxReportDays), "", usagestore.Filter{}); err != nil {
 		t.Errorf("the longest range: %v", err)
 	}
 }
@@ -385,7 +385,7 @@ func TestReportNewGroups(t *testing.T) {
 	}
 	rows := func(g usagestore.Group) []got {
 		t.Helper()
-		rep, err := store.Report(t.Context(), day(12, 1), day(12, 2), g)
+		rep, err := store.Report(t.Context(), day(12, 1), day(12, 2), g, usagestore.Filter{})
 		if err != nil {
 			t.Fatalf("Report(%q): %v", g, err)
 		}
@@ -419,7 +419,7 @@ func TestReportNewGroups(t *testing.T) {
 			}
 		})
 	}
-	rep, err := store.Report(t.Context(), day(12, 1), day(12, 2), usagestore.GroupNone)
+	rep, err := store.Report(t.Context(), day(12, 1), day(12, 2), usagestore.GroupNone, usagestore.Filter{})
 	if err != nil || rep.Totals.RunSeconds != 190 {
 		t.Errorf("total run seconds = %v, %v, want 190", rep.Totals.RunSeconds, err)
 	}
@@ -541,7 +541,7 @@ func TestSeries(t *testing.T) {
 	w.run(runSpec{project: "p", account: "b", model: "m", endedAt: at(2026, 12, 1, 12, 0), usage: u(1, 1, 1, 400)})
 	w.run(runSpec{project: "p", account: "b", model: "m", endedAt: at(2026, 12, 1, 13, 0), usage: u(1, 1, 1, 800)})
 
-	ser, err := store.Series(t.Context(), at(2026, 12, 1, 10, 0), at(2026, 12, 1, 13, 0), usagestore.Bucket1h, usagestore.GroupNone)
+	ser, err := store.Series(t.Context(), at(2026, 12, 1, 10, 0), at(2026, 12, 1, 13, 0), usagestore.Bucket1h, usagestore.GroupNone, usagestore.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -550,7 +550,7 @@ func TestSeries(t *testing.T) {
 		!ser.Points[1].Start.Equal(at(2026, 12, 1, 12, 0)) || ser.Points[1].CostMicros != 400 || ser.Totals.CostMicros != 700 {
 		t.Errorf("series = %+v", ser)
 	}
-	ser, err = store.Series(t.Context(), at(2026, 12, 1, 10, 0), at(2026, 12, 1, 13, 0), usagestore.Bucket6h, usagestore.GroupAccount)
+	ser, err = store.Series(t.Context(), at(2026, 12, 1, 10, 0), at(2026, 12, 1, 13, 0), usagestore.Bucket6h, usagestore.GroupAccount, usagestore.Filter{})
 	if err != nil || len(ser.Points) != 2 || ser.Points[0].Key != "a" || ser.Points[1].Key != "b" {
 		t.Errorf("grouped series = %+v, %v", ser.Points, err)
 	}
@@ -567,13 +567,172 @@ func TestSeries(t *testing.T) {
 		"unknown bucket": {from.AddDate(0, 0, 1), "2h", ""},
 		"unknown group":  {from.AddDate(0, 0, 1), usagestore.Bucket1h, "runner"},
 	} {
-		if _, err := store.Series(t.Context(), from, c.to, c.bucket, c.group); !errors.Is(err, usagestore.ErrInvalid) {
+		if _, err := store.Series(t.Context(), from, c.to, c.bucket, c.group, usagestore.Filter{}); !errors.Is(err, usagestore.ErrInvalid) {
 			t.Errorf("%s: err = %v, want ErrInvalid", name, err)
 		}
 	}
-	if _, err := store.Series(t.Context(), from, from.AddDate(0, 0, 31), usagestore.Bucket1h, ""); err != nil {
+	if _, err := store.Series(t.Context(), from, from.AddDate(0, 0, 31), usagestore.Bucket1h, "", usagestore.Filter{}); err != nil {
 		t.Errorf("31 days by the hour: %v", err)
 	}
 }
 
 func i32(n int32) *int32 { return &n }
+
+// check seeds a finished check of a task. The task and the runner of the
+// account must exist: seed a run first.
+func (w *world) check(task, account, action, outcome string, finishedAt time.Time) {
+	w.t.Helper()
+	if _, err := w.pool.Exec(w.t.Context(), `INSERT INTO checks (task_id, runner_id, step_key, action, state, timeout_seconds, outcome, finished_at)
+		VALUES ($1, $2, 'merge', $3, 'finished', 60, $4, $5)`, w.tasks[task], w.runners[account], action, outcome, finishedAt); err != nil {
+		w.t.Fatalf("seed check: %v", err)
+	}
+}
+
+func TestReportFilters(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	seedReport(w)
+	store := usagestore.New(w.pool)
+	acc2, beta := "acc2", w.projects["beta"]
+
+	rep, err := store.Report(t.Context(), day(12, 1), day(12, 3), usagestore.GroupNone, usagestore.Filter{Account: &acc2})
+	if err != nil || rep.Totals.Runs != 1 || rep.Totals.CostMicros != 500_000 {
+		t.Errorf("account filter = %+v, %v, want one run of 500000", rep.Totals, err)
+	}
+	rep, err = store.Report(t.Context(), day(12, 1), day(12, 3), usagestore.GroupNone, usagestore.Filter{ProjectID: &beta})
+	if err != nil || rep.Totals.Runs != 2 || rep.Totals.CostMicros != 350_000 {
+		t.Errorf("project filter = %+v, %v, want two runs of 350000", rep.Totals, err)
+	}
+	acc1 := "acc1"
+	rep, err = store.Report(t.Context(), day(12, 1), day(12, 3), usagestore.GroupNone, usagestore.Filter{ProjectID: &beta, Account: &acc1})
+	if err != nil || rep.Totals.Runs != 2 {
+		t.Errorf("both filters = %+v, %v, want two runs", rep.Totals, err)
+	}
+	ser, err := store.Series(t.Context(), at(2026, 12, 1, 0, 0), at(2026, 12, 3, 0, 0), usagestore.Bucket1d, usagestore.GroupNone, usagestore.Filter{Account: &acc2})
+	if err != nil || ser.Totals.Runs != 1 {
+		t.Errorf("series account filter = %+v, %v, want one run", ser.Totals, err)
+	}
+}
+
+func TestReportAgentTypeAndFamily(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	end := at(2026, 12, 1, 10, 0)
+	w.run(runSpec{project: "p", account: "acc1", model: "opus", endedAt: end, usage: u(1, 10, 5, 100_000)})
+	w.run(runSpec{project: "p", account: "acc2", agentType: "codex", model: "gpt-6.3-astra", endedAt: end, usage: u(1, 10, 5, 100_000)})
+	w.run(runSpec{project: "p", account: "acc2", agentType: "opencode", model: "mystery", endedAt: end, usage: u(1, 10, 5, 100_000)})
+	w.run(runSpec{project: "p", account: "acc1", model: "", endedAt: end, usage: u(1, 10, 5, 100_000)})
+	if _, err := w.pool.Exec(t.Context(), `INSERT INTO provider_accounts (name, family) VALUES ('acc1', 'anthropic'), ('acc2', 'google')
+		ON CONFLICT (name) DO UPDATE SET family = EXCLUDED.family`); err != nil {
+		t.Fatalf("set family: %v", err)
+	}
+
+	families := func(g usagestore.Group) map[string]string {
+		t.Helper()
+		rep, err := store.Report(t.Context(), day(12, 1), day(12, 2), g, usagestore.Filter{})
+		if err != nil {
+			t.Fatalf("Report(%q): %v", g, err)
+		}
+		out := map[string]string{}
+		for _, r := range rep.Rows {
+			out[r.Key] = r.Family
+			if r.Merged != nil {
+				t.Errorf("group %q: merged = %d, want nil", g, *r.Merged)
+			}
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		group usagestore.Group
+		want  map[string]string
+	}{
+		"model":      {usagestore.GroupModel, map[string]string{"opus": "anthropic", "gpt-6.3-astra": "openai", "mystery": "", "": ""}},
+		"agent_type": {usagestore.GroupAgentType, map[string]string{"claude": "anthropic", "codex": "openai", "opencode": ""}},
+		"account":    {usagestore.GroupAccount, map[string]string{"acc1": "anthropic", "acc2": "google"}},
+		"provider":   {usagestore.GroupProvider, map[string]string{"acc1/claude": "anthropic", "acc2/codex": "google", "acc2/opencode": "google"}},
+		"step":       {usagestore.GroupStep, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := families(c.group)
+			if c.want == nil {
+				for k, f := range got {
+					if f != "" {
+						t.Errorf("family of %q = %q, want none", k, f)
+					}
+				}
+				return
+			}
+			if d := cmp.Diff(c.want, got); d != "" {
+				t.Errorf("families (-want +got):\n%s", d)
+			}
+		})
+	}
+}
+
+func TestReportMergedPullRequests(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	d1 := at(2026, 12, 1, 10, 0)
+	w.run(runSpec{project: "p", task: "one", account: "acc1", model: "m", endedAt: d1, usage: u(1, 10, 5, 100_000)})
+	w.run(runSpec{project: "q", task: "two", account: "acc2", model: "m", endedAt: d1, usage: u(1, 10, 5, 100_000)})
+	// Task one has both merge checks on day 1: it counts once. Task two merged
+	// on day 2, which has no run. A failed check and a wait_for_ci do not count.
+	w.check("one", "acc1", "wait_for_merge", "ok", d1.Add(time.Hour))
+	w.check("one", "acc1", "merge_pull_request", "ok", d1.Add(2*time.Hour))
+	w.check("two", "acc2", "merge_pull_request", "ok", at(2026, 12, 2, 9, 0))
+	w.check("two", "acc2", "merge_pull_request", "failed", at(2026, 12, 1, 9, 0))
+	w.check("two", "acc2", "wait_for_ci", "ok", at(2026, 12, 1, 9, 0))
+
+	merged := func(r usagestore.Row) int64 {
+		if r.Merged == nil {
+			return -1
+		}
+		return *r.Merged
+	}
+	rep, err := store.Report(t.Context(), day(12, 1), day(12, 4), usagestore.GroupNone, usagestore.Filter{})
+	if err != nil || rep.Merged != 2 || len(rep.Rows) != 2 {
+		t.Fatalf("report = %+v, %v, want 2 merged and two days", rep, err)
+	}
+	if rep.Rows[0].Day != day(12, 1) || merged(rep.Rows[0]) != 1 || rep.Rows[0].Runs != 2 {
+		t.Errorf("day 1 = %+v, want one merge and two runs", rep.Rows[0])
+	}
+	if rep.Rows[1].Day != day(12, 2) || merged(rep.Rows[1]) != 1 || rep.Rows[1].Runs != 0 || rep.Rows[1].CostMicros != 0 {
+		t.Errorf("day 2 = %+v, want a row with one merge and no sums", rep.Rows[1])
+	}
+
+	rep, err = store.Report(t.Context(), day(12, 1), day(12, 4), usagestore.GroupProject, usagestore.Filter{})
+	if err != nil || rep.Merged != 2 {
+		t.Fatalf("by project = %+v, %v", rep, err)
+	}
+	perProject := map[string]int64{}
+	for _, r := range rep.Rows {
+		perProject[r.Label] += merged(r)
+	}
+	if d := cmp.Diff(map[string]int64{"p": 1, "q": 1}, perProject); d != "" {
+		t.Errorf("merged per project (-want +got):\n%s", d)
+	}
+
+	rep, err = store.Report(t.Context(), day(12, 1), day(12, 4), usagestore.GroupModel, usagestore.Filter{})
+	if err != nil || rep.Merged != 2 || len(rep.Rows) != 1 || rep.Rows[0].Merged != nil {
+		t.Errorf("by model = %+v, %v, want the total and no merged on rows", rep, err)
+	}
+
+	acc2 := "acc2"
+	rep, err = store.Report(t.Context(), day(12, 1), day(12, 4), usagestore.GroupNone, usagestore.Filter{Account: &acc2})
+	if err != nil || rep.Merged != 1 {
+		t.Errorf("account filter merged = %d, %v, want 1", rep.Merged, err)
+	}
+	// An account that never ran the task does not get its merge.
+	w.check("one", "acc1", "merge_pull_request", "ok", at(2026, 12, 3, 9, 0))
+	rep, err = store.Report(t.Context(), day(12, 3), day(12, 4), usagestore.GroupNone, usagestore.Filter{Account: &acc2})
+	if err != nil || rep.Merged != 0 || len(rep.Rows) != 0 {
+		t.Errorf("foreign account = %+v, %v, want no merge", rep, err)
+	}
+
+	ser, err := store.Series(t.Context(), at(2026, 12, 1, 0, 0), at(2026, 12, 3, 0, 0), usagestore.Bucket1d, usagestore.GroupNone, usagestore.Filter{})
+	if err != nil || ser.Merged != 2 || len(ser.Points) != 2 || ser.Points[1].Merged == nil || *ser.Points[1].Merged != 1 || ser.Points[1].Runs != 0 {
+		t.Errorf("series = %+v, %v, want a point for the merge on day 2", ser, err)
+	}
+}

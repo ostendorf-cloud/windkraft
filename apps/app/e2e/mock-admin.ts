@@ -132,6 +132,17 @@ export function createAdmin(seed: Seed) {
         quota_observed_at: null,
         blocked_by: 'billing_unknown',
       },
+      {
+        name: 'team',
+        family: 'openai',
+        billing: 'api',
+        extra_usage: false,
+        reserve_percent: 20,
+        public_projects: false,
+        quota_left_percent: 35,
+        quota_observed_at: '2026-12-17T09:00:00Z',
+        blocked_by: 'api_without_budget',
+      },
     ]
   }
   reset()
