@@ -159,6 +159,32 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// The check asks every agent program for its sign-in. When an agent runs this test inside its own
+// run, that must not touch the brief and the result file of the run.
+func TestCheckLeavesTheRunAroundItAlone(t *testing.T) {
+	bin := testutil.BuildTool(t, "fakeagent")
+	dir := testutil.FakeGH(t, map[string]any{}, true)
+	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
+	for _, name := range []string{"WINDKRAFT_RESULT_FILE", "WINDKRAFT_BRIEF_FILE"} {
+		if v, ok := os.LookupEnv(name); ok {
+			t.Errorf("%s=%s of the run around the tests is still set", name, v)
+		}
+	}
+	brief, result := filepath.Join(t.TempDir(), "brief.md"), filepath.Join(t.TempDir(), "result.json")
+	if err := os.WriteFile(brief, []byte("# Task"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("WINDKRAFT_BRIEF_FILE", brief)
+	t.Setenv("WINDKRAFT_RESULT_FILE", result)
+
+	if code, stdout, stderr := run(t, nil, "check", "--codex-binary", bin, "--opencode-binary", bin, "--antigravity-binary", bin); code != 0 {
+		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
+	}
+	if _, err := os.Stat(result); !os.IsNotExist(err) {
+		t.Fatalf("the check wrote a result into the run around it: %v", err)
+	}
+}
+
 func TestCheckWithRepositoryDirReportsMissingPlugins(t *testing.T) {
 	bin := testutil.BuildTool(t, "fakeagent")
 	dir := testutil.FakeGH(t, map[string]any{}, true)
