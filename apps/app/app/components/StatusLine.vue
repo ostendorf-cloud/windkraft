@@ -1,39 +1,124 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-// The line at the top of every page: what waits for the person, what works, what is done, and each
-// account that is paused or has a budget. It reads the same queries as the overview.
+// The line at the top of every page. Left: what needs the person, only when something does, and a dot while
+// work is in progress. Right: per provider the limit with the least left and when it resets. The spending
+// budget is never shown here.
 const { t } = useI18n()
 const format = useFormat()
 const localePath = useLocalePath()
 
 const waiting = useInboxCountQuery()
-const done = useInboxDoneQuery()
 const scheduler = useSchedulerQuery()
-const budgets = useBudgetsQuery()
+const accounts = useProviderAccountsQuery()
 
-const counts = computed(() => agentCounts(waiting.data.value, scheduler.data.value, done.total.value))
-const items = computed(() => statusItems(budgets.data.value, scheduler.data.value))
+// Reset times pass without an event: read again and count from a new "now" every minute.
+const now = ref(Date.now())
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  timer = setInterval(() => {
+    now.value = Date.now()
+    void accounts.refetch()
+  }, 60_000)
+})
+onBeforeUnmount(() => clearInterval(timer))
+
+const left = computed(() => statusLineLeft(agentCounts(waiting.data.value, scheduler.data.value)))
+const statuses = computed(() => providerStatuses(accounts.data.value, now.value))
+
+function text(status: ProviderStatus): string {
+  if (status.kind === 'paused') return t('statusLine.paused', { time: format.dateTime(status.until) })
+  if (status.kind === 'unavailable') return t('statusLine.unavailable')
+  const left = format.percent(status.leftPercent ?? 0)
+  return status.until
+    ? t('statusLine.limit', { percent: left, time: format.duration(secondsUntil(status.until, now.value)) })
+    : left
+}
 </script>
 
 <template>
   <div
-    class="sticky top-0 z-10 flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-background px-4 py-2 text-sm md:px-8"
+    class="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b bg-background px-4 py-2 text-sm md:px-8"
     role="group"
     :aria-label="t('statusLine.label')"
     data-testid="status-line"
   >
-    <NuxtLink :to="localePath('/inbox')" class="font-medium underline-offset-4 hover:underline">
-      {{ t('statusLine.needYou', { count: counts.waiting }, counts.waiting) }}
-    </NuxtLink>
-    <span>{{ t('statusLine.working', { count: counts.working }) }}</span>
-    <span>{{ t('statusLine.done', { count: counts.done }) }}</span>
-    <template v-for="item in items" :key="item.key">
-      <span v-if="item.kind === 'paused'" class="text-destructive">
-        {{ t('statusLine.paused', { provider: item.provider, time: format.dateTime(item.until) }) }}
-      </span>
-      <span v-else class="text-muted-foreground tabular-nums">
-        {{ t('statusLine.budget', { provider: item.provider, percent: format.percent(item.percent ?? 0) }) }}
-      </span>
-    </template>
+    <div class="flex items-center gap-4">
+      <NuxtLink
+        v-if="left.needYou !== null"
+        :to="localePath('/inbox')"
+        class="font-medium underline-offset-4 hover:underline"
+      >
+        {{ t('statusLine.needYou', { count: left.needYou ?? 0 }, left.needYou ?? 0) }}
+      </NuxtLink>
+      <span
+        v-if="left.working"
+        class="inline-block size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+        role="img"
+        :aria-label="t('statusLine.working')"
+        data-testid="status-working"
+      />
+    </div>
+    <ul class="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <li v-for="status in statuses" :key="status.provider">
+        <UiPopover>
+          <UiPopoverTrigger as-child>
+            <button
+              type="button"
+              class="inline-flex min-h-6 items-center gap-1.5 rounded-md tabular-nums underline-offset-4 hover:underline"
+              :class="
+                status.kind === 'paused'
+                  ? 'text-destructive'
+                  : status.kind === 'unavailable'
+                    ? 'text-muted-foreground'
+                    : ''
+              "
+              :data-testid="`status-${status.provider}`"
+            >
+              <ProviderLogo :provider="status.provider" />
+              <span>{{ text(status) }}</span>
+            </button>
+          </UiPopoverTrigger>
+          <UiPopoverContent class="w-80 text-sm">
+            <p class="mb-2 font-medium">{{ t(`providers.name.${status.provider}`) }}</p>
+            <p v-if="status.kind === 'unavailable'" class="mb-2 text-muted-foreground">
+              {{ t(`providers.limit.unavailable.${status.reason ?? 'not_reported'}`) }}
+            </p>
+            <ul class="flex flex-col gap-2">
+              <li v-for="account in status.accounts" :key="account.name">
+                <p class="font-mono">
+                  {{ account.name }}
+                  <span v-if="pausedUntil(account, now)" class="text-destructive">
+                    · {{ t('statusLine.paused', { time: format.dateTime(pausedUntil(account, now)) }) }}
+                  </span>
+                </p>
+                <ul class="text-muted-foreground">
+                  <li v-for="limit in account.limits" :key="limit.window">
+                    {{
+                      limitWindow(limit.window).key === 'model'
+                        ? t('providers.limit.model', { model: limitWindow(limit.window).model })
+                        : t(`providers.limit.${limitWindow(limit.window).key}`)
+                    }}:
+                    <template v-if="limitCounts(limit, now) && limit.left_percent !== null">
+                      {{ t('providers.limit.left', { percent: format.percent(limit.left_percent) }) }}
+                      <template v-if="limit.resets_at">
+                        ·
+                        {{
+                          t('providers.limit.resets', {
+                            time: format.duration(secondsUntil(limit.resets_at, now)),
+                          })
+                        }}
+                      </template>
+                    </template>
+                    <template v-else>{{
+                      t(`providers.limit.unavailable.${limit.unavailable ?? 'not_reported'}`)
+                    }}</template>
+                  </li>
+                </ul>
+              </li>
+            </ul>
+          </UiPopoverContent>
+        </UiPopover>
+      </li>
+    </ul>
   </div>
 </template>

@@ -77,3 +77,17 @@ test('the same pages in German say what to do', async ({ page }) => {
   await expect(main(page)).toContainText('Aufgaben gehören zu einem Projekt')
   await expect(main(page)).not.toContainText(/\bAPI\b/)
 })
+
+test('providers: every provider says it has no account and offers to add one', async ({ page }) => {
+  await page.goto('/en-US/providers')
+  await expect(page.getByRole('heading', { name: 'Providers', level: 1 })).toBeVisible()
+  await expect(page.getByText('No account yet. Add one to put it on a runner.')).toHaveCount(4)
+  await expect(page.getByRole('button', { name: /Add account/ })).toHaveCount(4)
+  await expect(page.getByTestId('provider-api-keys')).toContainText('Comes with task #659')
+  await expect(main(page)).not.toContainText(/\bAPI\b(?! keys)/)
+  await page
+    .getByTestId('provider-claude')
+    .getByRole('button', { name: /Add account/ })
+    .click()
+  await expect(page.getByRole('dialog', { name: 'Add an account for Claude Code' })).toBeVisible()
+})

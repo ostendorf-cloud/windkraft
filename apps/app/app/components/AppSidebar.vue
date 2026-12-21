@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Lightbulb,
   ListChecks,
+  Plug,
   Server,
   Terminal,
   Workflow,
@@ -29,6 +30,7 @@ const items = [
   { to: '/projects', icon: Folder, labelKey: 'nav.projects' },
   { to: '/workflows', icon: Workflow, labelKey: 'nav.workflows' },
   { to: '/runners', icon: Server, labelKey: 'nav.runners' },
+  { to: '/providers', icon: Plug, labelKey: 'nav.providers' },
   { to: '/hosts', icon: HardDrive, labelKey: 'nav.hosts' },
   { to: '/usage', icon: ChartColumn, labelKey: 'nav.usage' },
 ]

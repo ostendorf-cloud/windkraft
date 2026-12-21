@@ -299,31 +299,27 @@ export function byAccount(entries: UsageEntry[]): UsageLine[] {
   return lines(entries).sort(byTokens)
 }
 
-/** The quota of an account as the windows it has. Today it is one reading with no reset time. */
+/** One window of the limits of an account: a share left, or the reason there is none. */
 export interface AccountWindow {
-  window: 'quota'
-  left_percent: number
+  window: string
+  left_percent: number | null
   resets_at: string | null
-  observed_at: string | null
+  observed_at: string
+  unavailable: Schemas['ProviderLimit']['unavailable']
 }
 
 /**
- * The windows of the quota of an account. The only reading today is `quota_left_percent`, so it gives one
- * window without a reset time, or none when the account has no reading. When the server reports the
- * windows of an account (five hours, week, per model), only this function maps them.
+ * The windows of the limits of an account, as the runners read them: five hours, week, one per model. The
+ * tightest window comes first, as the server sorts them. A window with no value keeps its reason.
  */
-export function accountWindows(
-  account: Pick<Schemas['ProviderAccount'], 'quota_left_percent' | 'quota_observed_at'>,
-): AccountWindow[] {
-  if (account.quota_left_percent === null) return []
-  return [
-    {
-      window: 'quota',
-      left_percent: account.quota_left_percent,
-      resets_at: null,
-      observed_at: account.quota_observed_at,
-    },
-  ]
+export function accountWindows(account: Pick<Schemas['ProviderAccount'], 'limits'>): AccountWindow[] {
+  return account.limits.map((limit) => ({
+    window: limit.window,
+    left_percent: limit.left_percent,
+    resets_at: limit.resets_at,
+    observed_at: limit.observed_at,
+    unavailable: limit.unavailable,
+  }))
 }
 
 /** A budget as the form holds it: the amounts are text until they are saved. */

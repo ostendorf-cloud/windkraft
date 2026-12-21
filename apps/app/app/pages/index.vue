@@ -49,7 +49,11 @@ const series = useUsageSeriesQuery(() => ({ ...window.value, group: 'provider' }
 const runners = useRunnerListQuery()
 const sessions = useSessionListQuery({ running: true })
 
-const counts = computed(() => agentCounts(inbox.total.value, scheduler.data.value, inboxDone.total.value))
+// The overview still shows what is done and not seen yet: the status line no longer does.
+const counts = computed(() => ({
+  ...agentCounts(inbox.total.value, scheduler.data.value),
+  done: inboxDone.total.value ?? 0,
+}))
 const cards = computed(() => providerCards(series.data.value, budgets.data.value, scheduler.data.value))
 const runs = computed(() => runsByRunner(sessions.items.value))
 

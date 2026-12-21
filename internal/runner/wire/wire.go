@@ -127,10 +127,32 @@ type Heartbeat struct {
 	// Metrics is a sample of the host of the runner. An older runner does not
 	// send it, an older server ignores it.
 	Metrics *Metrics `json:"metrics,omitempty"`
-	// QuotaLeftPercent is the share of the quota that is left per agent type, in
-	// percent from 0 to 100. An agent type whose program shows no quota is absent.
-	// An older runner does not send it, an older server ignores it.
-	QuotaLeftPercent map[string]int `json:"quota_left_percent,omitempty"`
+	// Limits are the limits of the account per agent type, as the program of
+	// the agent type reported them. An agent type whose program reports none is
+	// absent. An older runner does not send them, an older server ignores them.
+	Limits map[string][]Limit `json:"limits,omitempty"`
+}
+
+// The reasons a limit has no value. A reason is a fixed key, never free text.
+const (
+	LimitNotReported         = "not_reported"
+	LimitProgramHasNoReading = "program_has_no_reading"
+	LimitAPIKey              = "api_key"
+	LimitReadFailed          = "read_failed"
+)
+
+// Limit is one limit of an account: the five hour window, the week or the
+// limit of one model.
+type Limit struct {
+	// Window is "five_hour", "week" or "model:<name>".
+	Window string `json:"window"`
+	// LeftPercent is the share that is left, from 0 to 100. Nil when the program shows no value.
+	LeftPercent *int       `json:"left_percent,omitempty"`
+	ResetsAt    *time.Time `json:"resets_at,omitempty"`
+	// ObservedAt is when the runner read the value, when it is older than the heartbeat.
+	ObservedAt *time.Time `json:"observed_at,omitempty"`
+	// Unavailable is one of the Limit* reasons and is set exactly when LeftPercent is nil.
+	Unavailable string `json:"unavailable,omitempty"`
 }
 
 // Metrics is one sample of the host of a runner. A value the runner could not

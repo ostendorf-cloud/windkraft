@@ -1,21 +1,25 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Package provideraccounts serves the provider accounts: the logins of the
-// agent programs, with their model family, billing and reserve.
+// agent programs, with their model family, billing, reserve and limits, and the
+// runners each is on.
 package provideraccounts
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"slices"
+	"sort"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
@@ -24,15 +28,59 @@ import (
 // Handlers implements the provider account operations of the contract.
 type Handlers struct {
 	pool *pgxpool.Pool
+	bus  events.Bus
 	now  func() time.Time
 }
 
-// NewHandlers returns the handlers on a pool. A nil clock is the system clock.
-func NewHandlers(pool *pgxpool.Pool, now func() time.Time) *Handlers {
+// NewHandlers returns the handlers on a pool. A nil bus drops the events and a
+// nil clock is the system clock.
+func NewHandlers(pool *pgxpool.Pool, bus events.Bus, now func() time.Time) *Handlers {
 	if now == nil {
 		now = time.Now
 	}
-	return &Handlers{pool: pool, now: now}
+	if bus == nil {
+		bus = events.Discard{}
+	}
+	return &Handlers{pool: pool, bus: bus, now: now}
+}
+
+// weekStart is the Monday 00:00 UTC of the week of a time.
+func weekStart(t time.Time) time.Time {
+	d := usagestore.DayStart(t)
+	return d.AddDate(0, 0, -((int(d.Weekday()) + 6) % 7))
+}
+
+// limitOrder sorts the limits of an account: the tightest first, then the ones without a
+// value, and by window name for a stable order.
+func limitOrder(l []gen.ProviderLimit) {
+	rank := func(x gen.ProviderLimit) int {
+		if x.LeftPercent == nil {
+			return 101
+		}
+		return *x.LeftPercent
+	}
+	sort.SliceStable(l, func(i, j int) bool {
+		if ri, rj := rank(l[i]), rank(l[j]); ri != rj {
+			return ri < rj
+		}
+		return l[i].Window < l[j].Window
+	})
+}
+
+func signIn(state string, kind *string, endsAt *time.Time, reason *string, checkedAt *time.Time) gen.RunnerSignIn {
+	out := gen.RunnerSignIn{State: gen.RunnerSignInState(state), EndsAt: endsAt, Reason: reason, CheckedAt: checkedAt}
+	if kind != nil {
+		k := gen.RunnerSignInKind(*kind)
+		out.Kind = &k
+	}
+	return out
+}
+
+func command(agentType string) *string {
+	if c := provider.SignInCommand(agentType); c != "" {
+		return &c
+	}
+	return nil
 }
 
 func (h *Handlers) list(ctx context.Context, q *sqlcgen.Queries) ([]gen.ProviderAccount, error) {
@@ -49,37 +97,84 @@ func (h *Handlers) list(ctx context.Context, q *sqlcgen.Queries) ([]gen.Provider
 	if err != nil {
 		return nil, fmt.Errorf("read budgets: %w", err)
 	}
-	paused := map[string]bool{}
+	limitRows, err := q.ListProviderLimits(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list limits: %w", err)
+	}
+	runnerRows, err := q.ListAccountRunners(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list account runners: %w", err)
+	}
+	day, err := h.tokensSince(ctx, q, usagestore.DayStart(now))
+	if err != nil {
+		return nil, err
+	}
+	week, err := h.tokensSince(ctx, q, weekStart(now))
+	if err != nil {
+		return nil, err
+	}
+	paused := map[string]time.Time{}
 	for _, p := range pauses {
-		paused[p.Account] = true
+		if p.PausedUntil.After(paused[p.Account]) {
+			paused[p.Account] = p.PausedUntil
+		}
 	}
 	hasBudget, spent := map[string]bool{}, map[string]bool{}
 	for _, b := range budgets {
 		hasBudget[b.Account] = b.MonthlyMicros != nil || b.DailyMicros != nil
 		spent[b.Account] = b.Exceeded(now)
 	}
+	limits := map[string][]gen.ProviderLimit{}
+	readings := map[string][]engine.LimitReading{}
+	for _, l := range limitRows {
+		out := gen.ProviderLimit{Window: l.Window, ResetsAt: l.ResetsAt, ObservedAt: l.ObservedAt}
+		reading := engine.LimitReading{Window: l.Window, ResetsAt: l.ResetsAt, ObservedAt: l.ObservedAt}
+		if l.LeftPercent != nil {
+			v := int(*l.LeftPercent)
+			out.LeftPercent, reading.LeftPercent = &v, &v
+		}
+		if l.Unavailable != nil {
+			u := gen.ProviderLimitUnavailable(*l.Unavailable)
+			out.Unavailable = &u
+		}
+		limits[l.Account] = append(limits[l.Account], out)
+		readings[l.Account] = append(readings[l.Account], reading)
+	}
+	runners := map[string][]gen.ProviderAccountRunner{}
+	for _, r := range runnerRows {
+		runners[r.Account] = append(runners[r.Account], gen.ProviderAccountRunner{
+			RunnerId: r.RunnerID, RunnerName: r.RunnerName, AgentType: gen.AgentType(r.AgentType), Slots: int(r.Slots),
+			SignIn:        signIn(r.SignInState, r.SignInKind, r.SignInEndsAt, r.SignInReason, r.SignInCheckedAt),
+			SignInCommand: command(r.AgentType),
+		})
+	}
 	out := make([]gen.ProviderAccount, 0, len(rows))
 	for _, r := range rows {
 		info := engine.AccountInfo{
 			Name: r.Name, Family: r.Family, Billing: r.Billing, ReservePercent: int(r.ReservePercent),
-			PublicProjects: r.PublicProjects, QuotaObservedAt: r.QuotaObservedAt,
+			PublicProjects: r.PublicProjects, Limits: readings[r.Name],
 		}
-		if r.QuotaLeftPercent != nil {
-			v := int(*r.QuotaLeftPercent)
-			info.QuotaLeft = &v
-		}
+		_, isPaused := paused[r.Name]
 		a := gen.ProviderAccount{
-			Name: r.Name, Family: gen.ProviderFamily(r.Family), Billing: gen.ProviderBilling(r.Billing),
-			ExtraUsage: r.ExtraUsage, ReservePercent: int(r.ReservePercent), PublicProjects: r.PublicProjects,
+			Name: r.Name, Family: gen.ProviderFamily(r.Family), Provider: gen.AgentType(provider.AgentType(r.Family)),
+			Billing: gen.ProviderBilling(r.Billing), ReservePercent: int(r.ReservePercent), PublicProjects: r.PublicProjects,
+			Limits: limits[r.Name], Runners: runners[r.Name],
+			Usage: gen.ProviderAccountUsage{TodayTokens: day.of(r.Name), WeekTokens: week.of(r.Name)},
 		}
-		// An old reading counts as unknown, so the API shows none.
-		if quota := info.Quota(now); quota != nil {
-			a.QuotaLeftPercent, a.QuotaObservedAt = quota, r.QuotaObservedAt
+		if a.Limits == nil {
+			a.Limits = []gen.ProviderLimit{}
+		}
+		if a.Runners == nil {
+			a.Runners = []gen.ProviderAccountRunner{}
+		}
+		limitOrder(a.Limits)
+		if until, ok := paused[r.Name]; ok {
+			a.PausedUntil = &until
 		}
 		// The block that applies to every run of the account: the project and the
 		// family belong to a task, so the account is judged as if for a private project.
 		reason := engine.Eligible(engine.Candidate{
-			Account: &info, HasBudget: hasBudget[r.Name], Paused: paused[r.Name], BudgetSpent: spent[r.Name],
+			Account: &info, HasBudget: hasBudget[r.Name], Paused: isPaused, BudgetSpent: spent[r.Name],
 			ProjectPrivate: true, Now: now,
 		})
 		if reason != "" {
@@ -100,64 +195,261 @@ func (h *Handlers) ListProviderAccounts(ctx context.Context, _ gen.ListProviderA
 	return gen.ListProviderAccounts200JSONResponse(out), nil
 }
 
-// ReplaceProviderAccounts replaces the list. The family of an account must fit
-// the agent types that sign in with it, and an account a runner uses stays.
-func (h *Handlers) ReplaceProviderAccounts(ctx context.Context, req gen.ReplaceProviderAccountsRequestObject) (gen.ReplaceProviderAccountsResponseObject, error) {
+// one returns a single account by name.
+func (h *Handlers) one(ctx context.Context, q *sqlcgen.Queries, name string) (gen.ProviderAccount, error) {
+	all, err := h.list(ctx, q)
+	if err != nil {
+		return gen.ProviderAccount{}, err
+	}
+	for _, a := range all {
+		if a.Name == name {
+			return a, nil
+		}
+	}
+	return gen.ProviderAccount{}, problem.ErrNotFound
+}
+
+// checkFamily returns the field errors of a family that does not fit an agent type that signs in with the account.
+func checkFamily(uses []sqlcgen.ListCapacityAccountTypesRow, name, family string) []gen.FieldError {
+	var fields []gen.FieldError
+	for _, u := range uses {
+		if u.Account == name && !provider.Fits(u.AgentType, family) {
+			fields = append(fields, problem.FieldWithDetail("family", gen.InvalidFormat,
+				fmt.Sprintf("The agent type %s signs in with this account and needs the family %s.", u.AgentType, provider.DefaultFamily(u.AgentType))))
+			break
+		}
+	}
+	return fields
+}
+
+// CreateProviderAccount adds an account.
+func (h *Handlers) CreateProviderAccount(ctx context.Context, req gen.CreateProviderAccountRequestObject) (gen.CreateProviderAccountResponseObject, error) {
 	body := *req.Body
-	var out []gen.ProviderAccount
+	var out gen.ProviderAccount
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		// One replace at a time: the capacities cannot change under the check.
 		if err := q.LockProviderAccounts(ctx); err != nil {
 			return fmt.Errorf("lock provider accounts: %w", err)
 		}
-		uses, err := q.ListCapacityAccountTypes(ctx)
-		if err != nil {
-			return fmt.Errorf("list account uses: %w", err)
-		}
 		var fields []gen.FieldError
-		seen := map[string]bool{}
-		names := make([]string, 0, len(body))
-		for i, a := range body {
-			field := fmt.Sprintf("[%d]", i)
-			if seen[a.Name] {
-				fields = append(fields, problem.Field(field+".name", gen.NotUnique))
-			}
-			seen[a.Name] = true
-			names = append(names, a.Name)
-			if a.ReservePercent < 0 || a.ReservePercent > 90 {
-				fields = append(fields, problem.Field(field+".reserve_percent", gen.OutOfRange))
-			}
-			for _, u := range uses {
-				if u.Account == a.Name && !provider.Fits(u.AgentType, string(a.Family)) {
-					fields = append(fields, problem.FieldWithDetail(field+".family", gen.InvalidFormat,
-						fmt.Sprintf("The agent type %s signs in with this account and needs the family %s.", u.AgentType, provider.DefaultFamily(u.AgentType))))
-				}
-			}
+		if body.ReservePercent < 0 || body.ReservePercent > 90 {
+			fields = append(fields, problem.Field("reserve_percent", gen.OutOfRange))
+		}
+		if _, err := q.GetProviderAccount(ctx, body.Name); err == nil {
+			fields = append(fields, problem.Field("name", gen.NotUnique))
+		} else if !db.IsNoRows(err) {
+			return fmt.Errorf("get provider account: %w", err)
 		}
 		if len(fields) > 0 {
 			return problem.Invalid(fields...)
 		}
-		for _, u := range uses {
-			if !slices.Contains(names, u.Account) {
-				return problem.InvalidState(fmt.Sprintf("The account %s is used by a runner and cannot be removed", u.Account))
-			}
+		if err := q.CreateProviderAccount(ctx, sqlcgen.CreateProviderAccountParams{
+			Name: body.Name, Family: string(body.Family), Billing: string(body.Billing),
+			ReservePercent: int32(body.ReservePercent), PublicProjects: body.PublicProjects, //nolint:gosec // The schema limits it to 90.
+		}); err != nil {
+			return fmt.Errorf("create provider account: %w", err)
 		}
-		if err := q.DeleteProviderAccountsNotIn(ctx, names); err != nil {
-			return fmt.Errorf("delete provider accounts: %w", err)
-		}
-		for _, a := range body {
-			if err := q.UpsertProviderAccount(ctx, sqlcgen.UpsertProviderAccountParams{
-				Name: a.Name, Family: string(a.Family), Billing: string(a.Billing), ExtraUsage: a.ExtraUsage,
-				ReservePercent: int32(a.ReservePercent), PublicProjects: a.PublicProjects, //nolint:gosec // The schema limits it to 90.
-			}); err != nil {
-				return fmt.Errorf("store provider account %s: %w", a.Name, err)
-			}
-		}
-		out, err = h.list(ctx, q)
+		var err error
+		out, err = h.one(ctx, q, body.Name)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	return gen.ReplaceProviderAccounts200JSONResponse(out), nil
+	h.bus.Publish(events.Event{Kind: events.KindRunner})
+	return gen.CreateProviderAccount201JSONResponse(out), nil
+}
+
+// UpdateProviderAccount changes the fields that are sent.
+func (h *Handlers) UpdateProviderAccount(ctx context.Context, req gen.UpdateProviderAccountRequestObject) (gen.UpdateProviderAccountResponseObject, error) {
+	body := *req.Body
+	var out gen.ProviderAccount
+	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if err := q.LockProviderAccounts(ctx); err != nil {
+			return fmt.Errorf("lock provider accounts: %w", err)
+		}
+		cur, err := q.GetProviderAccount(ctx, req.Name)
+		if db.IsNoRows(err) {
+			return problem.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("get provider account: %w", err)
+		}
+		p := sqlcgen.UpdateProviderAccountParams{
+			Name: cur.Name, Family: cur.Family, Billing: cur.Billing, ReservePercent: cur.ReservePercent, PublicProjects: cur.PublicProjects,
+		}
+		var fields []gen.FieldError
+		if body.Family != nil {
+			p.Family = string(*body.Family)
+		}
+		if body.Billing != nil {
+			p.Billing = string(*body.Billing)
+		}
+		if body.ReservePercent != nil {
+			if *body.ReservePercent < 0 || *body.ReservePercent > 90 {
+				fields = append(fields, problem.Field("reserve_percent", gen.OutOfRange))
+			}
+			p.ReservePercent = int32(*body.ReservePercent) //nolint:gosec // Checked above, and the schema limits it to 90.
+		}
+		if body.PublicProjects != nil {
+			p.PublicProjects = *body.PublicProjects
+		}
+		if p.Family != cur.Family {
+			uses, err := q.ListCapacityAccountTypes(ctx)
+			if err != nil {
+				return fmt.Errorf("list account uses: %w", err)
+			}
+			fields = append(fields, checkFamily(uses, cur.Name, p.Family)...)
+		}
+		if len(fields) > 0 {
+			return problem.Invalid(fields...)
+		}
+		if err := q.UpdateProviderAccount(ctx, p); err != nil {
+			return fmt.Errorf("update provider account: %w", err)
+		}
+		out, err = h.one(ctx, q, cur.Name)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.bus.Publish(events.Event{Kind: events.KindRunner})
+	return gen.UpdateProviderAccount200JSONResponse(out), nil
+}
+
+// DeleteProviderAccount removes an account that no runner capacity uses.
+func (h *Handlers) DeleteProviderAccount(ctx context.Context, req gen.DeleteProviderAccountRequestObject) (gen.DeleteProviderAccountResponseObject, error) {
+	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if err := q.LockProviderAccounts(ctx); err != nil {
+			return fmt.Errorf("lock provider accounts: %w", err)
+		}
+		if _, err := q.GetProviderAccount(ctx, req.Name); err != nil {
+			if db.IsNoRows(err) {
+				return problem.ErrNotFound
+			}
+			return fmt.Errorf("get provider account: %w", err)
+		}
+		n, err := q.CountCapacitiesOfAccount(ctx, req.Name)
+		if err != nil {
+			return fmt.Errorf("count capacities: %w", err)
+		}
+		if n > 0 {
+			return problem.InvalidState(fmt.Sprintf("The account %s is on a runner and cannot be removed. Take it off the runners first", req.Name))
+		}
+		if err := q.DeleteProviderAccount(ctx, req.Name); err != nil {
+			return fmt.Errorf("delete provider account: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.bus.Publish(events.Event{Kind: events.KindRunner})
+	return gen.DeleteProviderAccount204Response{}, nil
+}
+
+// AttachProviderAccount puts an account on a runner.
+func (h *Handlers) AttachProviderAccount(ctx context.Context, req gen.AttachProviderAccountRequestObject) (gen.AttachProviderAccountResponseObject, error) {
+	replace := req.Params.Replace != nil && *req.Params.Replace
+	var out gen.ProviderAccountRunner
+	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if err := q.LockProviderAccounts(ctx); err != nil {
+			return fmt.Errorf("lock provider accounts: %w", err)
+		}
+		acc, err := q.GetProviderAccount(ctx, req.Name)
+		if db.IsNoRows(err) {
+			return problem.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("get provider account: %w", err)
+		}
+		ids, err := q.ExistingRunnerIDs(ctx, []uuid.UUID{req.RunnerId})
+		if err != nil {
+			return fmt.Errorf("get runner: %w", err)
+		}
+		if len(ids) == 0 {
+			return problem.ErrNotFound
+		}
+		agentType := provider.AgentType(acc.Family)
+		cur, err := q.GetCapacity(ctx, sqlcgen.GetCapacityParams{RunnerID: req.RunnerId, AgentType: agentType})
+		switch {
+		case err == nil && cur.Account != acc.Name && !replace:
+			return problem.InvalidState(fmt.Sprintf("The runner has the account %s for %s already. Replace it on purpose", cur.Account, agentType))
+		case err != nil && !db.IsNoRows(err):
+			return fmt.Errorf("get capacity: %w", err)
+		}
+		if err := q.SetCapacityAccount(ctx, sqlcgen.SetCapacityAccountParams{RunnerID: req.RunnerId, AgentType: agentType, Account: acc.Name}); err != nil {
+			return fmt.Errorf("set capacity account: %w", err)
+		}
+		out, err = h.runnerOf(ctx, q, acc.Name, req.RunnerId)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: req.RunnerId})
+	return gen.AttachProviderAccount200JSONResponse(out), nil
+}
+
+// runnerOf returns the account on one runner.
+func (h *Handlers) runnerOf(ctx context.Context, q *sqlcgen.Queries, account string, runnerID uuid.UUID) (gen.ProviderAccountRunner, error) {
+	rows, err := q.ListAccountRunners(ctx)
+	if err != nil {
+		return gen.ProviderAccountRunner{}, fmt.Errorf("list account runners: %w", err)
+	}
+	for _, r := range rows {
+		if r.Account == account && r.RunnerID == runnerID {
+			return gen.ProviderAccountRunner{
+				RunnerId: r.RunnerID, RunnerName: r.RunnerName, AgentType: gen.AgentType(r.AgentType), Slots: int(r.Slots),
+				SignIn:        signIn(r.SignInState, r.SignInKind, r.SignInEndsAt, r.SignInReason, r.SignInCheckedAt),
+				SignInCommand: command(r.AgentType),
+			}, nil
+		}
+	}
+	return gen.ProviderAccountRunner{}, errors.New("the capacity is gone")
+}
+
+// DetachProviderAccount takes an account off a runner.
+func (h *Handlers) DetachProviderAccount(ctx context.Context, req gen.DetachProviderAccountRequestObject) (gen.DetachProviderAccountResponseObject, error) {
+	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		if err := q.LockProviderAccounts(ctx); err != nil {
+			return fmt.Errorf("lock provider accounts: %w", err)
+		}
+		acc, err := q.GetProviderAccount(ctx, req.Name)
+		if db.IsNoRows(err) {
+			return problem.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("get provider account: %w", err)
+		}
+		agentType := provider.AgentType(acc.Family)
+		cur, err := q.GetCapacity(ctx, sqlcgen.GetCapacityParams{RunnerID: req.RunnerId, AgentType: agentType})
+		if db.IsNoRows(err) || (err == nil && cur.Account != acc.Name) {
+			return problem.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("get capacity: %w", err)
+		}
+		return q.DeleteCapacity(ctx, sqlcgen.DeleteCapacityParams{RunnerID: req.RunnerId, AgentType: agentType})
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: req.RunnerId})
+	return gen.DetachProviderAccount204Response{}, nil
+}
+
+type tokens map[string]int64
+
+func (t tokens) of(name string) int64 { return t[name] }
+
+func (h *Handlers) tokensSince(ctx context.Context, q *sqlcgen.Queries, since time.Time) (tokens, error) {
+	rows, err := q.AccountTokensSince(ctx, since)
+	if err != nil {
+		return nil, fmt.Errorf("sum the tokens since %s: %w", since.Format(time.RFC3339), err)
+	}
+	out := make(tokens, len(rows))
+	for _, r := range rows {
+		out[r.Account] = r.Tokens
+	}
+	return out, nil
 }

@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/provider"
+)
+
+// Programs are the values of --provider: the agent programs an account signs in with.
+var Programs = []string{"claude", "codex", "antigravity", "opencode"}
+
+// FamilyOf returns the model family of an account of a program, or an error that lists the programs.
+func FamilyOf(program string) (gen.ProviderFamily, error) {
+	for _, p := range Programs {
+		if p == program {
+			return gen.ProviderFamily(provider.DefaultFamily(program)), nil
+		}
+	}
+	return "", fmt.Errorf("the provider %q is not one of %s", program, strings.Join(Programs, ", "))
+}
+
+// BillingOf returns the billing of a kind of account: subscription or api.
+func BillingOf(kind string) (gen.ProviderBilling, error) {
+	switch kind {
+	case "subscription":
+		return gen.ProviderBillingSubscription, nil
+	case "api":
+		return gen.ProviderBillingApi, nil
+	}
+	return "", fmt.Errorf("the kind %q is neither subscription nor api", kind)
+}
+
+func accountPath(name string) string { return "/provider-accounts/" + url.PathEscape(name) }
+
+// ListProviderAccounts returns the provider accounts with their limits, usage and runners.
+func (c *Client) ListProviderAccounts(ctx context.Context) ([]gen.ProviderAccount, error) {
+	var out []gen.ProviderAccount
+	err := c.do(ctx, http.MethodGet, "/provider-accounts", nil, nil, &out)
+	return out, err
+}
+
+// CreateProviderAccount adds a provider account.
+func (c *Client) CreateProviderAccount(ctx context.Context, in gen.ProviderAccountWrite) (gen.ProviderAccount, error) {
+	var out gen.ProviderAccount
+	err := c.do(ctx, http.MethodPost, "/provider-accounts", nil, in, &out)
+	return out, err
+}
+
+// UpdateProviderAccount changes the fields of a provider account that are set.
+func (c *Client) UpdateProviderAccount(ctx context.Context, name string, in gen.ProviderAccountPatch) (gen.ProviderAccount, error) {
+	var out gen.ProviderAccount
+	err := c.do(ctx, http.MethodPatch, accountPath(name), nil, in, &out)
+	return out, err
+}
+
+// DeleteProviderAccount removes a provider account. The server refuses it while a runner uses it.
+func (c *Client) DeleteProviderAccount(ctx context.Context, name string) error {
+	return c.do(ctx, http.MethodDelete, accountPath(name), nil, nil, nil)
+}
+
+// AttachProviderAccount puts an account on a runner. replace takes the place of the account the runner holds.
+func (c *Client) AttachProviderAccount(ctx context.Context, name string, runnerID uuid.UUID, replace bool) (gen.ProviderAccountRunner, error) {
+	var q url.Values
+	if replace {
+		q = url.Values{"replace": {"true"}}
+	}
+	var out gen.ProviderAccountRunner
+	err := c.do(ctx, http.MethodPut, accountPath(name)+"/runners/"+runnerID.String(), q, nil, &out)
+	return out, err
+}
+
+// DetachProviderAccount takes an account off a runner.
+func (c *Client) DetachProviderAccount(ctx context.Context, name string, runnerID uuid.UUID) error {
+	return c.do(ctx, http.MethodDelete, accountPath(name)+"/runners/"+runnerID.String(), nil, nil, nil)
+}
+
+// FindRunnerRecord returns the runner a person names by ID or by name. The name is compared as it is first, then
+// without regard to case. It is an error when the name fits more than one runner.
+func (c *Client) FindRunnerRecord(ctx context.Context, ref string) (gen.Runner, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return gen.Runner{}, errors.New("the runner is empty")
+	}
+	runners, err := c.ListRunners(ctx)
+	if err != nil {
+		return gen.Runner{}, err
+	}
+	if id, err := uuid.Parse(ref); err == nil {
+		for _, r := range runners {
+			if r.Id == id {
+				return r, nil
+			}
+		}
+		return gen.Runner{}, fmt.Errorf("no runner with the ID %s", ref)
+	}
+	for _, same := range []func(string, string) bool{func(a, b string) bool { return a == b }, strings.EqualFold} {
+		var found []gen.Runner
+		for _, r := range runners {
+			if same(r.Name, ref) {
+				found = append(found, r)
+			}
+		}
+		switch len(found) {
+		case 0:
+		case 1:
+			return found[0], nil
+		default:
+			return gen.Runner{}, fmt.Errorf("%d runners are named %q: use the ID", len(found), ref)
+		}
+	}
+	return gen.Runner{}, fmt.Errorf("no runner named %q", ref)
+}
+
+// AddedProviderAccount is the result of adding an account: the account as the server has it
+// after the runners were put on, and for each of them the state of its host.
+type AddedProviderAccount struct {
+	Account gen.ProviderAccount         `json:"account"`
+	Runners []gen.ProviderAccountRunner `json:"runners"`
+}
+
+// AddProviderAccount creates an account and puts it on each runner, named by ID or name. The runners
+// are looked up first, so a wrong name fails before the account is made.
+func (c *Client) AddProviderAccount(ctx context.Context, in gen.ProviderAccountWrite, runners []string) (AddedProviderAccount, error) {
+	ids := make([]uuid.UUID, 0, len(runners))
+	for _, ref := range runners {
+		r, err := c.FindRunnerRecord(ctx, ref)
+		if err != nil {
+			return AddedProviderAccount{}, err
+		}
+		ids = append(ids, r.Id)
+	}
+	if _, err := c.CreateProviderAccount(ctx, in); err != nil {
+		return AddedProviderAccount{}, err
+	}
+	out := AddedProviderAccount{Runners: []gen.ProviderAccountRunner{}}
+	for _, id := range ids {
+		r, err := c.AttachProviderAccount(ctx, in.Name, id, false)
+		if err != nil {
+			return out, fmt.Errorf("the account %s is added, but not on the runner %s: %w", in.Name, id, err)
+		}
+		out.Runners = append(out.Runners, r)
+	}
+	all, err := c.ListProviderAccounts(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, a := range all {
+		if a.Name == in.Name {
+			out.Account = a
+		}
+	}
+	return out, nil
+}
+
+// SignInHint returns the command a person runs on the host of a runner to sign in, or the empty text when
+// the host is signed in or its program has no command.
+func SignInHint(r gen.ProviderAccountRunner) string {
+	if r.SignIn.State == gen.RunnerSignInStateSignedIn || r.SignInCommand == nil {
+		return ""
+	}
+	return *r.SignInCommand
+}

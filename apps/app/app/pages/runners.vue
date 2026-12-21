@@ -5,6 +5,7 @@ import type { Schemas } from '@windkraft/api-client'
 
 const { t } = useI18n()
 const format = useFormat()
+const localePath = useLocalePath()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const { $settings } = useNuxtApp()
@@ -197,6 +198,10 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
             </UiItemTitle>
             <UiItemDescription class="line-clamp-none">
               {{ t('runners.account', { account: runner.account }) }}
+              ·
+              <NuxtLink :to="localePath('/providers')" class="underline underline-offset-4">{{
+                t('runners.providersLink')
+              }}</NuxtLink>
               <template v-if="runner.last_seen_at">
                 · {{ t('runners.lastSeen', { time: format.relative(runner.last_seen_at) }) }}
               </template>
@@ -212,7 +217,13 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
               {{
                 runner.capacity.length
                   ? runner.capacity
-                      .map((item) => t('runner.capacityOf', { type: item.agent_type, slots: item.slots }))
+                      .map((item) =>
+                        t('runner.capacityOf', {
+                          type: item.agent_type,
+                          slots: item.slots,
+                          account: item.account,
+                        }),
+                      )
                       .join(', ')
                   : t('runner.noCapacity')
               }}

@@ -261,23 +261,35 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	if err != nil {
 		return fmt.Errorf("list provider accounts: %w", err)
 	}
+	limits, err := q.ListProviderLimits(ctx)
+	if err != nil {
+		return fmt.Errorf("list provider limits: %w", err)
+	}
 	t.accounts = make(map[string]AccountInfo, len(accounts))
 	for _, a := range accounts {
 		t.accounts[a.Name] = accountInfo(a)
+	}
+	for _, l := range limits {
+		info, ok := t.accounts[l.Account]
+		if !ok {
+			continue
+		}
+		reading := LimitReading{Window: l.Window, ResetsAt: l.ResetsAt, ObservedAt: l.ObservedAt}
+		if l.LeftPercent != nil {
+			v := int(*l.LeftPercent)
+			reading.LeftPercent = &v
+		}
+		info.Limits = append(info.Limits, reading)
+		t.accounts[l.Account] = info
 	}
 	return nil
 }
 
 func accountInfo(a sqlcgen.ListProviderAccountsRow) AccountInfo {
-	info := AccountInfo{
+	return AccountInfo{
 		Name: a.Name, Family: a.Family, Billing: a.Billing, ReservePercent: int(a.ReservePercent),
-		PublicProjects: a.PublicProjects, QuotaObservedAt: a.QuotaObservedAt,
+		PublicProjects: a.PublicProjects,
 	}
-	if a.QuotaLeftPercent != nil {
-		q := int(*a.QuotaLeftPercent)
-		info.QuotaLeft = &q
-	}
-	return info
 }
 
 // free reports whether the runner has a free slot of the type now. Whether the

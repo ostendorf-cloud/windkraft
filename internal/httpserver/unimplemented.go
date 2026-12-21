@@ -46,7 +46,23 @@ func (unimplemented) ListProviderAccounts(context.Context, gen.ListProviderAccou
 	return nil, ErrNotImplemented
 }
 
-func (unimplemented) ReplaceProviderAccounts(context.Context, gen.ReplaceProviderAccountsRequestObject) (gen.ReplaceProviderAccountsResponseObject, error) {
+func (unimplemented) CreateProviderAccount(context.Context, gen.CreateProviderAccountRequestObject) (gen.CreateProviderAccountResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) UpdateProviderAccount(context.Context, gen.UpdateProviderAccountRequestObject) (gen.UpdateProviderAccountResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeleteProviderAccount(context.Context, gen.DeleteProviderAccountRequestObject) (gen.DeleteProviderAccountResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) AttachProviderAccount(context.Context, gen.AttachProviderAccountRequestObject) (gen.AttachProviderAccountResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DetachProviderAccount(context.Context, gen.DetachProviderAccountRequestObject) (gen.DetachProviderAccountResponseObject, error) {
 	return nil, ErrNotImplemented
 }
 

@@ -76,7 +76,7 @@ describe('queryKeysForEvent', () => {
       expect(queryKeysForEvent(name).length).toBeGreaterThan(0)
     }
     expect(queryKeysForEvent('task')).toContain('tasks')
-    expect(queryKeysForEvent('runner')).toEqual(['runners'])
+    expect(queryKeysForEvent('runner')).toEqual(['runners', 'provider-accounts'])
   })
 
   it('lets a run change the inbox and the board too', () => {

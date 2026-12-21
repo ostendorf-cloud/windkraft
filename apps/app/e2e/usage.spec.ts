@@ -42,16 +42,16 @@ test('the summary, the models and the yield of the range', async ({ page }) => {
   )
 })
 
-test('the quota block shows the last reading of each account', async ({ page }) => {
+test('the limits block shows the windows of each account', async ({ page }) => {
   await page.goto('/en-US/usage')
   const accounts = page.getByTestId('usage-account')
   await expect(accounts).toHaveCount(2)
   await expect(accounts.filter({ hasText: 'team' }).getByTestId('usage-quota')).toContainText(
-    '35% of the quota left',
+    '5 hours: 35% left',
   )
-  await expect(accounts.filter({ hasText: 'personal' }).getByTestId('usage-quota')).toContainText(
-    'No reading',
-  )
+  const personal = accounts.filter({ hasText: 'personal' }).getByTestId('usage-quota')
+  await expect(personal).toContainText('5 hours: 62% left')
+  await expect(personal).toContainText('Week: 90% left')
 })
 
 test('the range switch changes the endpoint and the bucket', async ({ page }) => {

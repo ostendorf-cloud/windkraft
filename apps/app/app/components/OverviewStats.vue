@@ -3,7 +3,7 @@
 // The numbers at a glance: the agents and, per provider, the tokens, the cost, the budget and a pause.
 defineProps<{
   cards: ProviderCard[]
-  counts: AgentCounts
+  counts: AgentCounts & { done: number }
   /** Runs that ended in the range, or `null` while the usage is not loaded. */
   runs: number | null
 }>()

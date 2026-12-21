@@ -18,7 +18,8 @@
     "usage": "Verbrauch",
     "initiatives": "Vorhaben",
     "hosts": "Hosts",
-    "overview": "Übersicht"
+    "overview": "Übersicht",
+    "providers": "Anbieter"
   },
   "preferences": {
     "language": "Sprache",
@@ -422,7 +423,8 @@
     "metrics": {
       "line": "CPU {cpu} · RAM {ramUsed} / {ramTotal} · Datenträger {diskUsed} / {diskTotal} · Laufzeit {uptime}",
       "unknown": "–"
-    }
+    },
+    "providersLink": "Konten bei Anbieter"
   },
   "hosts": {
     "empty": {
@@ -597,44 +599,6 @@
         "dismiss": "Ich habe es kopiert",
         "waiting": "wartet auf den Versand.",
         "gone": "der Webhook wurde ausgeschaltet oder gelöscht"
-      }
-    },
-    "providers": {
-      "title": "Provider-Konten",
-      "text": "Ein Provider-Konto ist ein Login eines Agent-Programms, zum Beispiel ein Claude-Code-Abonnement. Runner nennen das Konto, mit dem sich jeder Agent-Typ anmeldet. Der Scheduler startet einen Lauf auf einem Konto nur, wenn die Abrechnung bekannt ist und das Kontingent über der Reserve liegt.",
-      "none": "Noch keine Provider-Konten. Ein Runner, der ein Konto nennt, legt es hier mit unbekannter Abrechnung an.",
-      "add": "Konto hinzufügen",
-      "save": "Konten speichern",
-      "done": "Provider-Konten gespeichert",
-      "remove": "Konto {account} entfernen",
-      "quota": "Kontingent übrig: {percent} Prozent, gelesen {time}",
-      "quotaUnknown": "Kontingent übrig: unbekannt",
-      "blocked": "Nimmt jetzt keinen Lauf: {reason}",
-      "field": {
-        "name": "Kontoname",
-        "nameHint": "Der Name, den Runner für diesen Login verwenden.",
-        "family": "Modellfamilie",
-        "familyHint": "Wessen Modelle der Login bedient. Die Familienregel hält eine Prüfung von der Familie fern, die die Änderung geschrieben hat.",
-        "billing": "Abrechnung",
-        "billingHint": "Ein Abonnement hat ein Kontingent. Ein API-Konto zahlt pro Nutzung und braucht ein Monatsbudget. Bei unbekannter Abrechnung nimmt das Konto keinen Lauf.",
-        "reserve": "Reserve in Prozent",
-        "reserveHint": "Der Anteil des Kontingents, der ungenutzt bleibt. Bei oder unter diesem Wert nimmt das Konto keinen neuen Lauf.",
-        "publicProjects": "Bedient öffentliche Projekte",
-        "publicProjectsHint": "Standardmäßig an. Schalte es aus, um das Konto auf private Projekte zu beschränken.",
-        "publicProjectsWarning": "OpenAI schreibt zu einer gespeicherten ChatGPT-Anmeldung in Automatisierung: Nicht für öffentliche oder Open-Source-Repositories verwenden.",
-        "publicProjectsWarningSource": "Quelle: OpenAI",
-        "extraUsage": "Zusatznutzung",
-        "extraUsageHint": "Windkraft schaltet nie bezahlte Zusatznutzung ein. An einem Nutzungslimit pausiert das Konto, egal was hier steht."
-      },
-      "problem": {
-        "name": "Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche, 1 bis 60 Zeichen.",
-        "duplicate": "Ein anderes Konto hat diesen Namen.",
-        "reserve": "Gib eine ganze Zahl von 0 bis 90 ein."
-      },
-      "independent": {
-        "label": "Unabhängige Prüfung",
-        "hint": "Ein Schritt, der als unabhängig markiert ist, etwa die Prüfung und der Sicherheitscheck, läuft nie auf einer Modellfamilie, die an der Aufgabe geschrieben hat. Ist keine andere Familie frei, wartet der Schritt.",
-        "done": "Einstellung gespeichert"
       }
     },
     "skills": {
@@ -812,10 +776,7 @@
       "slotsFor": "Plätze für {type}",
       "enabled": "Aktiv",
       "readAccess": "Lesezugriff für Agenten",
-      "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen.",
-      "accounts": "Konto je Agent-Typ",
-      "accountsHint": "Lass ein Feld leer, um das Konto des Runners zu nutzen. Jeder Agent-Typ kann sich mit einem eigenen Login anmelden.",
-      "accountFor": "Konto für {type}"
+      "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen."
     },
     "enable": {
       "done": "Runner aktiviert"
@@ -833,7 +794,7 @@
     "version": "Version {version}",
     "agentTypes": "Agententypen: {types}",
     "none": "keine",
-    "capacityOf": "{type}: {slots} Plätze",
+    "capacityOf": "{type}: {slots} Plätze, Konto {account}",
     "noCapacity": "keine Plätze",
     "problems": "Probleme des Runners",
     "refused": "Nimmt keine Läufe an bis {time}: {reason}",
@@ -1170,7 +1131,7 @@
       "failed": "Das Kontingent der Accounts ließ sich nicht laden."
     },
     "quota": {
-      "left": "{percent} des Kontingents übrig",
+      "left": "{percent} übrig",
       "resets": "wird {time} zurückgesetzt",
       "observed": "Gemessen {time}",
       "none": "Keine Messung"
@@ -1397,10 +1358,10 @@
   "statusLine": {
     "label": "Status",
     "needYou": "{count} braucht dich | {count} brauchen dich",
-    "working": "{count} arbeiten",
-    "done": "{count} fertig",
-    "paused": "{provider} pausiert bis {time}",
-    "budget": "{provider} {percent} des Budgets"
+    "working": "Arbeit läuft",
+    "paused": "pausiert bis {time}",
+    "limit": "{percent}, {time}",
+    "unavailable": "k. A."
   },
   "signIn": {
     "agent": {
@@ -1437,6 +1398,107 @@
       "title": "Bei {agent} auf {runner} anmelden",
       "description": "Führe diesen Befehl auf dem Rechner des Runners aus, als der Benutzer, der den Runner betreibt. Wähle danach Erneut prüfen.",
       "why": "{agent} verlangt, dass du einen Code in das Programm zurückfügst. windkraft leitet keinen Code weiter, darum läuft diese Anmeldung auf dem Rechner selbst."
+    }
+  },
+  "providers": {
+    "intro": "Lege die Konten jedes Agentenprogramms an, setze sie auf Runner und sieh ihre Limits. Ein Runner hält pro Programm ein Login, zwei Konten eines Anbieters laufen also auf zwei Runnern.",
+    "name": {
+      "claude": "Claude",
+      "codex": "Codex",
+      "antigravity": "Antigravity",
+      "opencode": "OpenCode"
+    },
+    "vendor": {
+      "claude": "Anthropic",
+      "codex": "OpenAI",
+      "antigravity": "Google",
+      "opencode": "Andere Anbieter"
+    },
+    "empty": {
+      "title": "Noch keine Anbieter",
+      "text": "Anbieter erscheinen hier, sobald die Konten gelesen werden können."
+    },
+    "independent": {
+      "label": "Unabhängige Prüfung",
+      "hint": "Ein Schritt mit der Markierung unabhängig, etwa die Prüfung und der Sicherheitscheck, läuft nie auf einer Modellfamilie, die an der Aufgabe geschrieben hat. Ist keine andere Familie frei, wartet der Schritt.",
+      "done": "Einstellung gespeichert"
+    },
+    "card": {
+      "title": "{vendor} · {program}",
+      "add": "Konto hinzufügen",
+      "none": "Noch kein Konto. Lege eines an, um es auf einen Runner zu setzen."
+    },
+    "apiKeys": {
+      "title": "API-Schlüssel",
+      "soon": "Kommt mit Aufgabe #659"
+    },
+    "account": {
+      "paused": "Pausiert bis {time}",
+      "blocked": "Nimmt jetzt keinen Lauf an: {reason}",
+      "usage": "Heute {today} Token · diese Woche {week} Token",
+      "runners": "Runner",
+      "noRunner": "Noch auf keinem Runner. Setze es auf einen, um es zu nutzen.",
+      "putOn": "Auf Runner setzen",
+      "chooseRunner": "Runner wählen",
+      "put": "Auf Runner setzen",
+      "takeOff": "Konto von {runner} nehmen",
+      "takeOffShort": "Abnehmen",
+      "copyCommand": "Anmeldebefehl für {runner} kopieren",
+      "edit": "Bearbeiten",
+      "remove": "Entfernen",
+      "attached": "Das Konto ist auf dem Runner",
+      "detached": "Das Konto ist nicht mehr auf dem Runner",
+      "replaceTitle": "Konto auf {runner} ersetzen?",
+      "replaceText": "Der Runner nutzt ein anderes Konto dieses Programms. {account} ersetzt es, bereits gestartete Läufe enden normal.",
+      "replace": "Konto ersetzen",
+      "removeTitle": "Konto {name} entfernen?",
+      "removeText": "Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal. | Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal.",
+      "removed": "Das Konto {name} ist entfernt"
+    },
+    "limit": {
+      "five_hour": "5 Stunden",
+      "week": "Woche",
+      "model": "Modell {model}",
+      "barLabel": "{window}: {percent} Prozent übrig",
+      "left": "{percent} übrig",
+      "resets": "setzt in {time} zurück",
+      "belowReserve": "unter der Reserve von {percent}",
+      "observed": "Gelesen {time}",
+      "unavailable": {
+        "not_reported": "nicht verfügbar: noch kein Lauf hat es gemeldet",
+        "program_has_no_reading": "nicht verfügbar: das Programm zeigt kein Limit",
+        "api_key": "nicht verfügbar: ein API-Schlüssel hat kein Limit des Tarifs",
+        "read_failed": "nicht verfügbar: das Programm hat nicht geantwortet"
+      }
+    },
+    "tokens": {
+      "k": "{amount} Tsd.",
+      "m": "{amount} Mio."
+    },
+    "dialog": {
+      "addTitle": "Konto für {program} hinzufügen",
+      "editTitle": "Konto {name} ändern",
+      "description": "Ein Konto ist ein Login von {program}. Setze es unten auf Runner und melde dich dann auf jedem Rechner an.",
+      "name": "Kontoname",
+      "nameHint": "Der Name dieses Logins, zum Beispiel simon-max. Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
+      "kind": "Art",
+      "kindHint": "Ein Abo hat Limits. Ein API-Konto zahlt pro Nutzung und braucht ein Budget. Bei unbekannter Abrechnung nimmt das Konto keinen Lauf an.",
+      "reserve": "Reserve in Prozent",
+      "reserveHint": "Der Anteil des Limits, der ungenutzt bleibt. Bei oder unter diesem Wert nimmt das Konto keinen neuen Lauf an.",
+      "publicProjects": "Bedient öffentliche Projekte",
+      "publicProjectsHint": "Schalte es aus, um das Konto auf private Projekte zu beschränken.",
+      "publicProjectsWarning": "OpenAI schreibt zu einer gespeicherten ChatGPT-Anmeldung in der Automatisierung: „Do not use this workflow for public or open-source repositories.“",
+      "publicProjectsWarningSource": "Quelle: OpenAI",
+      "replaceTitle": "Konto auf {runners} ersetzen?",
+      "replaceText": "Das Konto ist gespeichert. {runners} nutzen ein anderes Konto dieses Programms. {account} ersetzt es, bereits gestartete Läufe enden normal.",
+      "attachFailed": "Das Konto ist gespeichert, aber nicht auf {runners}: {reason}",
+      "runners": "Runner",
+      "runnersHint": "Beim Speichern kommt das Konto auf die gewählten Runner und von den anderen herunter.",
+      "noRunners": "Noch kein Runner. Lege einen auf der Seite Runner an.",
+      "create": "Konto hinzufügen",
+      "save": "Konto speichern",
+      "created": "Konto hinzugefügt",
+      "edited": "Konto gespeichert"
     }
   }
 }

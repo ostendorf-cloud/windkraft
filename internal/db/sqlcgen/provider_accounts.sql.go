@@ -8,14 +8,118 @@ package sqlcgen
 import (
 	"context"
 	"time"
+
+	"github.com/google/uuid"
 )
 
-const deleteProviderAccountsNotIn = `-- name: DeleteProviderAccountsNotIn :exec
-DELETE FROM provider_accounts WHERE NOT (name = ANY($1::text[]))
+const accountTokensSince = `-- name: AccountTokensSince :many
+SELECT account::text AS account,
+       COALESCE(sum(COALESCE(usage_input_tokens, 0) + COALESCE(usage_output_tokens, 0)), 0)::bigint AS tokens
+FROM runs
+WHERE ended_at >= $1::timestamptz AND account IS NOT NULL
+GROUP BY account
 `
 
-func (q *Queries) DeleteProviderAccountsNotIn(ctx context.Context, names []string) error {
-	_, err := q.db.Exec(ctx, deleteProviderAccountsNotIn, names)
+type AccountTokensSinceRow struct {
+	Account string
+	Tokens  int64
+}
+
+// Input and output tokens per account of the runs that ended since a time.
+func (q *Queries) AccountTokensSince(ctx context.Context, since time.Time) ([]AccountTokensSinceRow, error) {
+	rows, err := q.db.Query(ctx, accountTokensSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AccountTokensSinceRow{}
+	for rows.Next() {
+		var i AccountTokensSinceRow
+		if err := rows.Scan(&i.Account, &i.Tokens); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countCapacitiesOfAccount = `-- name: CountCapacitiesOfAccount :one
+SELECT count(*)::bigint FROM runner_capacities WHERE account = $1
+`
+
+func (q *Queries) CountCapacitiesOfAccount(ctx context.Context, name string) (int64, error) {
+	row := q.db.QueryRow(ctx, countCapacitiesOfAccount, name)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const createProviderAccount = `-- name: CreateProviderAccount :exec
+INSERT INTO provider_accounts (name, family, billing, reserve_percent, public_projects)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type CreateProviderAccountParams struct {
+	Name           string
+	Family         string
+	Billing        string
+	ReservePercent int32
+	PublicProjects bool
+}
+
+func (q *Queries) CreateProviderAccount(ctx context.Context, arg CreateProviderAccountParams) error {
+	_, err := q.db.Exec(ctx, createProviderAccount,
+		arg.Name,
+		arg.Family,
+		arg.Billing,
+		arg.ReservePercent,
+		arg.PublicProjects,
+	)
+	return err
+}
+
+const deleteCapacity = `-- name: DeleteCapacity :exec
+DELETE FROM runner_capacities WHERE runner_id = $1 AND agent_type = $2
+`
+
+type DeleteCapacityParams struct {
+	RunnerID  uuid.UUID
+	AgentType string
+}
+
+func (q *Queries) DeleteCapacity(ctx context.Context, arg DeleteCapacityParams) error {
+	_, err := q.db.Exec(ctx, deleteCapacity, arg.RunnerID, arg.AgentType)
+	return err
+}
+
+const deleteProviderAccount = `-- name: DeleteProviderAccount :exec
+DELETE FROM provider_accounts WHERE name = $1
+`
+
+func (q *Queries) DeleteProviderAccount(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, deleteProviderAccount, name)
+	return err
+}
+
+const deleteStaleProviderLimits = `-- name: DeleteStaleProviderLimits :exec
+DELETE FROM provider_account_limits
+WHERE account_id = (SELECT id FROM provider_accounts WHERE name = $1)
+  AND NOT ("window" = ANY($2::text[])) AND observed_at < $3::timestamptz
+`
+
+type DeleteStaleProviderLimitsParams struct {
+	Name      string
+	Windows   []string
+	OlderThan time.Time
+}
+
+// Drops the windows an account no longer reports, once their reading is too old to count anyway.
+// Another runner of the same account may still report a window this runner does not.
+func (q *Queries) DeleteStaleProviderLimits(ctx context.Context, arg DeleteStaleProviderLimitsParams) error {
+	_, err := q.db.Exec(ctx, deleteStaleProviderLimits, arg.Name, arg.Windows, arg.OlderThan)
 	return err
 }
 
@@ -32,6 +136,59 @@ type EnsureProviderAccountParams struct {
 func (q *Queries) EnsureProviderAccount(ctx context.Context, arg EnsureProviderAccountParams) error {
 	_, err := q.db.Exec(ctx, ensureProviderAccount, arg.Name, arg.Family)
 	return err
+}
+
+const getCapacity = `-- name: GetCapacity :one
+SELECT agent_type, slots, account FROM runner_capacities WHERE runner_id = $1 AND agent_type = $2
+`
+
+type GetCapacityParams struct {
+	RunnerID  uuid.UUID
+	AgentType string
+}
+
+type GetCapacityRow struct {
+	AgentType string
+	Slots     int32
+	Account   string
+}
+
+func (q *Queries) GetCapacity(ctx context.Context, arg GetCapacityParams) (GetCapacityRow, error) {
+	row := q.db.QueryRow(ctx, getCapacity, arg.RunnerID, arg.AgentType)
+	var i GetCapacityRow
+	err := row.Scan(&i.AgentType, &i.Slots, &i.Account)
+	return i, err
+}
+
+const getProviderAccount = `-- name: GetProviderAccount :one
+SELECT id, name, family, billing, extra_usage, reserve_percent, public_projects
+FROM provider_accounts
+WHERE name = $1
+`
+
+type GetProviderAccountRow struct {
+	ID             uuid.UUID
+	Name           string
+	Family         string
+	Billing        string
+	ExtraUsage     bool
+	ReservePercent int32
+	PublicProjects bool
+}
+
+func (q *Queries) GetProviderAccount(ctx context.Context, name string) (GetProviderAccountRow, error) {
+	row := q.db.QueryRow(ctx, getProviderAccount, name)
+	var i GetProviderAccountRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Family,
+		&i.Billing,
+		&i.ExtraUsage,
+		&i.ReservePercent,
+		&i.PublicProjects,
+	)
+	return i, err
 }
 
 const getProviderAccountFamily = `-- name: GetProviderAccountFamily :one
@@ -62,6 +219,59 @@ func (q *Queries) ListAccountNamesInUse(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		items = append(items, account)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAccountRunners = `-- name: ListAccountRunners :many
+SELECT c.account, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
+       c.sign_in_state, c.sign_in_kind, c.sign_in_ends_at, c.sign_in_reason, c.sign_in_checked_at
+FROM runner_capacities c
+JOIN runners r ON r.id = c.runner_id
+ORDER BY c.account, r.name, c.agent_type
+`
+
+type ListAccountRunnersRow struct {
+	Account         string
+	RunnerID        uuid.UUID
+	RunnerName      string
+	AgentType       string
+	Slots           int32
+	SignInState     string
+	SignInKind      *string
+	SignInEndsAt    *time.Time
+	SignInReason    *string
+	SignInCheckedAt *time.Time
+}
+
+// The runners an account is on, with the sign-in state the runner reported.
+func (q *Queries) ListAccountRunners(ctx context.Context) ([]ListAccountRunnersRow, error) {
+	rows, err := q.db.Query(ctx, listAccountRunners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAccountRunnersRow{}
+	for rows.Next() {
+		var i ListAccountRunnersRow
+		if err := rows.Scan(
+			&i.Account,
+			&i.RunnerID,
+			&i.RunnerName,
+			&i.AgentType,
+			&i.Slots,
+			&i.SignInState,
+			&i.SignInKind,
+			&i.SignInEndsAt,
+			&i.SignInReason,
+			&i.SignInCheckedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -102,20 +312,19 @@ func (q *Queries) ListCapacityAccountTypes(ctx context.Context) ([]ListCapacityA
 
 const listProviderAccounts = `-- name: ListProviderAccounts :many
 
-SELECT name, family, billing, extra_usage, reserve_percent, public_projects, quota_left_percent, quota_observed_at
+SELECT id, name, family, billing, extra_usage, reserve_percent, public_projects
 FROM provider_accounts
 ORDER BY name
 `
 
 type ListProviderAccountsRow struct {
-	Name             string
-	Family           string
-	Billing          string
-	ExtraUsage       bool
-	ReservePercent   int32
-	PublicProjects   bool
-	QuotaLeftPercent *int32
-	QuotaObservedAt  *time.Time
+	ID             uuid.UUID
+	Name           string
+	Family         string
+	Billing        string
+	ExtraUsage     bool
+	ReservePercent int32
+	PublicProjects bool
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -129,14 +338,56 @@ func (q *Queries) ListProviderAccounts(ctx context.Context) ([]ListProviderAccou
 	for rows.Next() {
 		var i ListProviderAccountsRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.Name,
 			&i.Family,
 			&i.Billing,
 			&i.ExtraUsage,
 			&i.ReservePercent,
 			&i.PublicProjects,
-			&i.QuotaLeftPercent,
-			&i.QuotaObservedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProviderLimits = `-- name: ListProviderLimits :many
+SELECT a.name AS account, l."window", l.left_percent, l.resets_at, l.observed_at, l.unavailable
+FROM provider_account_limits l
+JOIN provider_accounts a ON a.id = l.account_id
+ORDER BY a.name, l."window"
+`
+
+type ListProviderLimitsRow struct {
+	Account     string
+	Window      string
+	LeftPercent *int32
+	ResetsAt    *time.Time
+	ObservedAt  time.Time
+	Unavailable *string
+}
+
+func (q *Queries) ListProviderLimits(ctx context.Context) ([]ListProviderLimitsRow, error) {
+	rows, err := q.db.Query(ctx, listProviderLimits)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProviderLimitsRow{}
+	for rows.Next() {
+		var i ListProviderLimitsRow
+		if err := rows.Scan(
+			&i.Account,
+			&i.Window,
+			&i.LeftPercent,
+			&i.ResetsAt,
+			&i.ObservedAt,
+			&i.Unavailable,
 		); err != nil {
 			return nil, err
 		}
@@ -157,48 +408,75 @@ func (q *Queries) LockProviderAccounts(ctx context.Context) error {
 	return err
 }
 
-const setProviderQuota = `-- name: SetProviderQuota :exec
-UPDATE provider_accounts
-SET quota_left_percent = $1, quota_observed_at = $2, updated_at = now()
-WHERE name = $3
+const setCapacityAccount = `-- name: SetCapacityAccount :exec
+INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
+VALUES ($1, $2, 1, $3)
+ON CONFLICT (runner_id, agent_type) DO UPDATE
+SET account = EXCLUDED.account,
+    slots = GREATEST(runner_capacities.slots, 1),
+    sign_in_state = CASE WHEN runner_capacities.account = EXCLUDED.account THEN runner_capacities.sign_in_state ELSE 'unknown' END,
+    updated_at = now()
 `
 
-type SetProviderQuotaParams struct {
-	QuotaLeftPercent *int32
-	ObservedAt       *time.Time
-	Name             string
+type SetCapacityAccountParams struct {
+	RunnerID  uuid.UUID
+	AgentType string
+	Account   string
 }
 
-func (q *Queries) SetProviderQuota(ctx context.Context, arg SetProviderQuotaParams) error {
-	_, err := q.db.Exec(ctx, setProviderQuota, arg.QuotaLeftPercent, arg.ObservedAt, arg.Name)
+func (q *Queries) SetCapacityAccount(ctx context.Context, arg SetCapacityAccountParams) error {
+	_, err := q.db.Exec(ctx, setCapacityAccount, arg.RunnerID, arg.AgentType, arg.Account)
 	return err
 }
 
-const upsertProviderAccount = `-- name: UpsertProviderAccount :exec
-INSERT INTO provider_accounts (name, family, billing, extra_usage, reserve_percent, public_projects)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (name) DO UPDATE
-SET family = EXCLUDED.family, billing = EXCLUDED.billing, extra_usage = EXCLUDED.extra_usage,
-    reserve_percent = EXCLUDED.reserve_percent, public_projects = EXCLUDED.public_projects, updated_at = now()
+const updateProviderAccount = `-- name: UpdateProviderAccount :exec
+UPDATE provider_accounts
+SET family = $1, billing = $2, reserve_percent = $3, public_projects = $4, updated_at = now()
+WHERE name = $5
 `
 
-type UpsertProviderAccountParams struct {
-	Name           string
+type UpdateProviderAccountParams struct {
 	Family         string
 	Billing        string
-	ExtraUsage     bool
 	ReservePercent int32
 	PublicProjects bool
+	Name           string
 }
 
-func (q *Queries) UpsertProviderAccount(ctx context.Context, arg UpsertProviderAccountParams) error {
-	_, err := q.db.Exec(ctx, upsertProviderAccount,
-		arg.Name,
+func (q *Queries) UpdateProviderAccount(ctx context.Context, arg UpdateProviderAccountParams) error {
+	_, err := q.db.Exec(ctx, updateProviderAccount,
 		arg.Family,
 		arg.Billing,
-		arg.ExtraUsage,
 		arg.ReservePercent,
 		arg.PublicProjects,
+		arg.Name,
 	)
+	return err
+}
+
+const upsertProviderLimits = `-- name: UpsertProviderLimits :exec
+INSERT INTO provider_account_limits (account_id, "window", left_percent, resets_at, observed_at, unavailable)
+SELECT a.id, l."window", l.left_percent, l.resets_at, l.observed_at, l.unavailable
+FROM provider_accounts a,
+     jsonb_to_recordset($1::jsonb) AS l("window" text, left_percent int, resets_at timestamptz, observed_at timestamptz, unavailable text)
+WHERE a.name = $2
+ON CONFLICT (account_id, "window") DO UPDATE
+SET left_percent = EXCLUDED.left_percent, resets_at = EXCLUDED.resets_at,
+    observed_at = EXCLUDED.observed_at, unavailable = EXCLUDED.unavailable, updated_at = now()
+WHERE provider_account_limits.left_percent IS NULL
+   OR provider_account_limits.observed_at < EXCLUDED.observed_at - make_interval(secs => $3::int)
+   OR (EXCLUDED.left_percent IS NOT NULL AND EXCLUDED.observed_at >= provider_account_limits.observed_at)
+`
+
+type UpsertProviderLimitsParams struct {
+	Limits        []byte
+	Name          string
+	MaxAgeSeconds int32
+}
+
+// The readings of one account. An account can sit on several runners, so a reading is not
+// replaced by one that has no value, nor by an older one. A reading that is too old to count is.
+func (q *Queries) UpsertProviderLimits(ctx context.Context, arg UpsertProviderLimitsParams) error {
+	_, err := q.db.Exec(ctx, upsertProviderLimits, arg.Limits, arg.Name, arg.MaxAgeSeconds)
 	return err
 }

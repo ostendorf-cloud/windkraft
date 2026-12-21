@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+
+# Provider logos
+
+No vendor mark is stored here. The Providers page and the status line show the product name as text with a neutral
+badge that holds its initial (`ProviderLogo.vue`). The terms below, read on 2026-12-21, do not clearly allow a third
+party to show the mark to say that a product works with windkraft.
+
+| Vendor                  | Page read                                                                                                                          | Finding                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Anthropic (Claude Code) | https://www.anthropic.com/brand (404), https://www.anthropic.com/press-kit (redirects to a ZIP of assets, no terms page reachable) | No terms for third-party use were reachable.                                                                                                                                                                                                                                                                                                                                                     |
+| OpenAI (Codex)          | https://openai.com/brand/                                                                                                          | Use "in accordance with our usage terms or with separate permission"; the logo only where it directly relates to OpenAI services; no use that implies sponsorship, affiliation or endorsement; use exactly as provided, no unapproved colors or changes. No SVG is offered, logos are PNG. Permission requests go to partnercomms@openai.com. <!-- wording-ok: quotation of the vendor terms --> |
+| Google (Antigravity)    | https://about.google/brand-resource-center/ → https://partnermarketinghub.withgoogle.com/brands/google/overview/                   | The full guidance is behind a sign-in for co-branding partners. Nothing public on Antigravity marks.                                                                                                                                                                                                                                                                                             |
+
+When a vendor allows the mark, put the unchanged SVG in this folder, add its source URL and terms to the table, and
+let `ProviderLogo.vue` show it.

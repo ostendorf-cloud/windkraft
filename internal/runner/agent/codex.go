@@ -3,7 +3,6 @@
 package agent
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os/exec"
@@ -179,9 +178,6 @@ func (Codex) VerifiedVersion() string { return "0.179.0" }
 
 // ProgramPath is the program of the adapter.
 func (c Codex) ProgramPath() string { return c.Binary }
-
-// Quota is nil: no reading of the quota of Codex is recorded yet.
-func (Codex) Quota(context.Context) *int { return nil }
 
 // TelemetryEnv is nil: Codex has no OTLP export, the usage comes from the event stream.
 func (Codex) TelemetryEnv(string) []string { return nil }
