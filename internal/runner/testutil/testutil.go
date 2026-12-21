@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -20,7 +21,17 @@ var (
 )
 
 // Main is for TestMain: it runs the tests and removes the built programs.
+//
+// An agent of windkraft that works on this repository runs these tests inside
+// its own run. The variables of that run go first: a test that starts the fake
+// agent must never read the real brief or write the real result file, because
+// the runner ends the session of the agent when that file appears.
 func Main(m *testing.M) {
+	for _, kv := range os.Environ() {
+		if name, _, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(name, "WINDKRAFT_") {
+			_ = os.Unsetenv(name)
+		}
+	}
 	code := m.Run()
 	Cleanup()
 	os.Exit(code)

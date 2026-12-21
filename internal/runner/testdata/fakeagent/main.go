@@ -40,6 +40,12 @@ func main() {
 		fmt.Println(list)
 		return
 	}
+	// The sign-in checks of the runner (`auth status`, `login status`, `login --status`, `auth list`)
+	// start no run: they read no brief, commit nothing and write no result.
+	if len(os.Args) > 2 && (os.Args[1] == "auth" || os.Args[1] == "login") {
+		fmt.Println("the fake agent has no sign-in")
+		os.Exit(3)
+	}
 	briefPath := os.Getenv("WINDKRAFT_BRIEF_FILE")
 	resultPath := os.Getenv("WINDKRAFT_RESULT_FILE")
 	brief, err := os.ReadFile(briefPath)
