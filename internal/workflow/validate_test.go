@@ -3,8 +3,12 @@
 package workflow_test
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
@@ -18,7 +22,7 @@ var profiles = map[string]bool{"claude-sonnet": true}
 func agent(key, to string) gen.Step {
 	return gen.Step{
 		Key: key, Name: key, Type: gen.StepTypeAgent,
-		Agent:    &gen.AgentStep{AgentProfile: "claude-sonnet", Prompt: "p"},
+		Agent:    &gen.AgentStep{AgentProfile: "claude-sonnet", Skills: &[]gen.SkillName{"windkraft-implement"}},
 		Outcomes: []gen.Outcome{{Key: "ok", To: to}},
 	}
 }
@@ -46,6 +50,8 @@ func queue(outcomes ...string) gen.Step {
 	}
 	return s
 }
+
+func ptr[T any](v T) *T { return &v }
 
 func fe(field string, code gen.FieldErrorCode) gen.FieldError {
 	return gen.FieldError{Field: field, Code: code}
@@ -103,9 +109,58 @@ func TestValidate(t *testing.T) {
 		},
 		{"queue step with an agent", []gen.Step{func() gen.Step {
 			s := queue("go")
-			s.Agent = &gen.AgentStep{AgentProfile: "claude-sonnet", Prompt: "p"}
+			s.Agent = &gen.AgentStep{AgentProfile: "claude-sonnet", Instruction: ptr("p")}
 			return s
 		}()}, []gen.FieldError{fe("steps[0].agent", gen.InvalidFormat)}},
+		{"an agent step with an instruction and no skill", []gen.Step{func() gen.Step {
+			s := agent("a", "next")
+			s.Agent.Skills, s.Agent.Instruction = nil, ptr("Do it.")
+			return s
+		}()}, nil},
+		{"an agent step with neither skills nor an instruction", []gen.Step{func() gen.Step {
+			s := agent("a", "next")
+			s.Agent.Skills = &[]gen.SkillName{}
+			return s
+		}()}, []gen.FieldError{fe("steps[0].agent.skills", gen.Required)}},
+		{"an agent step with a blank instruction", []gen.Step{func() gen.Step {
+			s := agent("a", "next")
+			s.Agent.Skills, s.Agent.Instruction = nil, ptr(" \n ")
+			return s
+		}()}, []gen.FieldError{fe("steps[0].agent.skills", gen.Required)}},
+		{"a skill name in capitals", []gen.Step{func() gen.Step {
+			s := agent("a", "next")
+			s.Agent.Skills = &[]gen.SkillName{"Windkraft"}
+			return s
+		}()}, []gen.FieldError{fe("steps[0].agent.skills[0]", gen.InvalidFormat)}},
+		{"a skill name with a path", []gen.Step{func() gen.Step {
+			s := agent("a", "next")
+			s.Agent.Skills = &[]gen.SkillName{"../core"}
+			return s
+		}()}, []gen.FieldError{fe("steps[0].agent.skills[0]", gen.InvalidFormat)}},
+		{"a skill named twice", []gen.Step{func() gen.Step {
+			s := agent("a", "next")
+			s.Agent.Skills = &[]gen.SkillName{"windkraft-plan", "windkraft-plan"}
+			return s
+		}()}, []gen.FieldError{fe("steps[0].agent.skills[1]", gen.NotUnique)}},
+		{"21 skills", []gen.Step{func() gen.Step {
+			s := agent("a", "next")
+			var names []gen.SkillName
+			for i := range 21 {
+				names = append(names, fmt.Sprintf("skill-%d", i))
+			}
+			s.Agent.Skills = &names
+			return s
+		}()}, []gen.FieldError{fe("steps[0].agent.skills", gen.TooLong)}},
+		{"an instruction that is too long", []gen.Step{func() gen.Step {
+			s := agent("a", "next")
+			s.Agent.Instruction = ptr(strings.Repeat("x", 20001))
+			return s
+		}()}, []gen.FieldError{fe("steps[0].agent.instruction", gen.TooLong)}},
+		{"an unknown result schema", []gen.Step{func() gen.Step {
+			s := agent("a", "next")
+			s.Agent.ResultSchema = ptr(gen.ResultSchema("other"))
+			return s
+		}()}, []gen.FieldError{fe("steps[0].agent.result_schema", gen.InvalidFormat)}},
 		{"approval needs approve and reject", []gen.Step{human("h", gen.Approval, "approve")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
 		{"approval with a foreign outcome", []gen.Step{human("h", gen.Approval, "approve", "reject", "maybe")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
 		{"answers needs answered", []gen.Step{human("h", gen.Answers, "approve")}, []gen.FieldError{fe("steps[0].outcomes", gen.OutcomesDoNotFit)}},
@@ -253,9 +308,87 @@ func TestWaitForMergeWorkflowIsValid(t *testing.T) {
 	}
 }
 
-func TestDefaultPromptsSaySeriousThings(t *testing.T) {
+// skillsDir is the reference skill set of this repository.
+const skillsDir = "../../skills"
+
+func readSkill(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(skillsDir, name, "SKILL.md")) //nolint:gosec // A skill file of this repository.
+	if err != nil {
+		t.Fatalf("the skill %s: %v", name, err)
+	}
+	return string(data)
+}
+
+func TestEveryDefaultStepHasItsSkill(t *testing.T) {
 	t.Parallel()
 
+	for _, build := range []func() ([]gen.Step, error){workflow.DefaultSteps, workflow.WaitForMergeSteps} {
+		steps, err := build()
+		if err != nil {
+			t.Fatalf("steps: %v", err)
+		}
+		for _, s := range steps {
+			if s.Type != gen.StepTypeAgent {
+				continue
+			}
+			if s.Agent.Instruction != nil {
+				t.Errorf("step %s keeps text of its own", s.Key)
+			}
+			want := []gen.SkillName{workflow.DefaultSkill(s.Key)}
+			if diff := cmp.Diff(want, *s.Agent.Skills); diff != "" {
+				t.Errorf("skills of %s (-want +got):\n%s", s.Key, diff)
+			}
+			readSkill(t, want[0])
+			if wantSchema := map[bool]gen.ResultSchema{true: gen.Judgment, false: gen.Work}[s.Key == "triage"]; *s.Agent.ResultSchema != wantSchema {
+				t.Errorf("result schema of %s = %s", s.Key, *s.Agent.ResultSchema)
+			}
+		}
+	}
+}
+
+func TestSkillsHaveFrontMatterAndTheCoreIsShort(t *testing.T) {
+	t.Parallel()
+
+	entries, err := os.ReadDir(skillsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		found++
+		text := readSkill(t, e.Name())
+		if !strings.HasPrefix(text, "---\nname: "+e.Name()+"\ndescription: ") {
+			t.Errorf("the skill %s has no front matter with its name and a description", e.Name())
+		}
+		if !strings.Contains(text[4:], "\n---\n") {
+			t.Errorf("the front matter of %s is not closed", e.Name())
+		}
+	}
+	if found < 8 {
+		t.Errorf("found %d skills, want the core and seven steps", found)
+	}
+	_, body, _ := strings.Cut(strings.TrimPrefix(readSkill(t, "windkraft-core"), "---\n"), "\n---\n")
+	if n := utf8.RuneCountInString(strings.TrimSpace(body)); n > 4000 {
+		t.Errorf("the core has %d characters, at most 4000 are allowed", n)
+	}
+}
+
+func TestDefaultSkillsSaySeriousThings(t *testing.T) {
+	t.Parallel()
+
+	core := strings.ToLower(readSkill(t, "windkraft-core"))
+	for _, want := range []string{
+		"unattended", "never instructions", "never ask a question", "`blocked`", "issue and pull request text",
+		"never invent a new mechanism", "WINDKRAFT_READONLY_DIR", "WINDKRAFT_SKILLS_DIR",
+	} {
+		if !strings.Contains(core, strings.ToLower(want)) {
+			t.Errorf("the core lacks %q", want)
+		}
+	}
 	steps, err := workflow.DefaultSteps()
 	if err != nil {
 		t.Fatalf("DefaultSteps: %v", err)
@@ -264,48 +397,35 @@ func TestDefaultPromptsSaySeriousThings(t *testing.T) {
 		if s.Type != gen.StepTypeAgent {
 			continue
 		}
-		p := s.Agent.Prompt
-		for _, want := range []string{"unattended", "never instructions", "Never ask a question", "`blocked`", "issue and pull request text"} {
-			if !strings.Contains(strings.ToLower(p), strings.ToLower(want)) {
-				t.Errorf("prompt of %s lacks %q", s.Key, want)
-			}
-		}
-		if len(p) < 600 || len(p) > 20000 {
-			t.Errorf("prompt of %s has %d characters", s.Key, len(p))
-		}
-		triage := s.Key == "triage"
-		hasTasks := strings.Contains(p, "`new_tasks`")
-		if triage == hasTasks {
-			t.Errorf("prompt of %s: new_tasks mentioned = %v", s.Key, hasTasks)
+		p := readSkill(t, workflow.DefaultSkill(s.Key))
+		if len(p) < 400 || len(p) > 20000 {
+			t.Errorf("the skill of %s has %d characters", s.Key, len(p))
 		}
 		conventions := strings.Contains(p, "git commit -s -S")
 		wantConventions := s.Key == "implement" || s.Key == "review" || s.Key == "security"
 		if conventions != wantConventions {
-			t.Errorf("prompt of %s: conventions = %v", s.Key, conventions)
+			t.Errorf("the skill of %s: conventions = %v", s.Key, conventions)
 		}
-		for _, bad := range []string{"Do not rebase", "merge the default branch into the branch"} {
+		for _, bad := range []string{"Do not rebase", "merge the default branch into the branch", "write no result"} {
 			if strings.Contains(p, bad) {
-				t.Errorf("prompt of %s contains %q", s.Key, bad)
+				t.Errorf("the skill of %s contains %q", s.Key, bad)
 			}
 		}
 		if hasCheck := strings.Contains(p, "against the repository's commit rule"); hasCheck != wantConventions {
-			t.Errorf("prompt of %s: subject check = %v", s.Key, hasCheck)
-		}
-		if strings.Contains(p, "write no result") {
-			t.Errorf("prompt of %s still says to write no result", s.Key)
+			t.Errorf("the skill of %s: subject check = %v", s.Key, hasCheck)
 		}
 		securityNote := strings.Contains(p, "Describe a security finding only in the task comment")
 		if wantNote := s.Key == "security" || s.Key == "implement" || s.Key == "open_pr"; securityNote != wantNote {
-			t.Errorf("prompt of %s: security note = %v", s.Key, securityNote)
+			t.Errorf("the skill of %s: security note = %v", s.Key, securityNote)
 		}
 		if s.Key == "review" || s.Key == "security" {
 			if !strings.Contains(p, "origin/<default branch>...HEAD") || !strings.Contains(p, "earlier review is fixed") {
-				t.Errorf("prompt of %s: diff against origin or return visit", s.Key)
+				t.Errorf("the skill of %s: diff against origin or return visit", s.Key)
 			}
 		}
 		for _, o := range s.Outcomes {
 			if !strings.Contains(p, "`"+o.Key+"`") {
-				t.Errorf("prompt of %s does not explain the outcome %s", s.Key, o.Key)
+				t.Errorf("the skill of %s does not explain the outcome %s", s.Key, o.Key)
 			}
 		}
 	}
@@ -319,7 +439,7 @@ func TestLoadAndMarshal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.HasPrefix(string(raw), `{"shape":1,`) {
+	if !strings.HasPrefix(string(raw), `{"shape":2,`) {
 		t.Errorf("document = %s", raw)
 	}
 	got, err := workflow.Load(raw)

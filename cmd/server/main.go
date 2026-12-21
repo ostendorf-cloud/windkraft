@@ -116,6 +116,9 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("build the sign-in: %w", err)
 	}
+	if err := workflow.ConvertStoredWorkflows(ctx, pool, logger); err != nil {
+		return fmt.Errorf("convert the stored workflows: %w", err)
+	}
 	if err := workflow.EnsureDefaults(ctx, pool, logger); err != nil {
 		return fmt.Errorf("create the defaults: %w", err)
 	}

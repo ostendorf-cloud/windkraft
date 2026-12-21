@@ -68,8 +68,8 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 	return r.move(ctx, tx, row, snap, steps, cmd)
 }
 
-// createWork creates the tasks and the suggestions of a result. A step that is
-// skipped for tasks of people creates none.
+// createWork creates the tasks and the suggestions of a result. A step with
+// the result schema judgment creates none.
 func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.Task, step gen.Step, res gen.AgentResult) error {
 	newTasks, suggestions := 0, 0
 	if res.NewTasks != nil {
@@ -82,8 +82,8 @@ func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.
 		return nil
 	}
 	q := tx.Queries()
-	if step.SkipForUserTasks != nil && *step.SkipForUserTasks {
-		return r.note(ctx, tx, parent, step, CodeWorkIgnored, "The result named new tasks or suggestions. A triage step cannot create work, so they were ignored.")
+	if resultSchemaOf(step) == gen.Judgment {
+		return r.note(ctx, tx, parent, step, CodeWorkIgnored, "The result named new tasks or suggestions. A step with the result schema judgment cannot create work, so they were ignored.")
 	}
 
 	if res.NewTasks != nil {

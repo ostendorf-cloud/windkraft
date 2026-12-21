@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -49,6 +50,10 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		}
 		madeBinding = row.RunnerID == nil
 		startedAt := s.now()
+		source, err := skillsSourceOf(ctx, q, row, step)
+		if err != nil {
+			return err
+		}
 		profile, err := q.GetAgentProfileByName(ctx, choice.profile)
 		if db.IsNoRows(err) {
 			return &errProfileMissing{name: choice.profile}
@@ -94,7 +99,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			return fmt.Errorf("next attempt: %w", err)
 		}
 		account, family := choice.account, choice.family
-		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family})
+		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family, SkillsRepositoryUrl: &source.RepositoryURL})
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}
@@ -149,7 +154,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			RunID: runID, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, StepKey: step.Key,
 			Resume: next.Runs > 0, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 			AgentType: agentType, Model: model, Arguments: args, Brief: text, TimeoutSeconds: timeout,
-			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken,
+			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken, Skills: source,
 		}
 		return nil
 	})
@@ -159,6 +164,9 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 	var missing *errProfileMissing
 	if errors.As(err, &missing) {
 		return s.profileMissing(ctx, taskID, missing.name)
+	}
+	if errors.Is(err, errNoSkillsSource) {
+		return s.noSkillsSource(ctx, taskID)
 	}
 	if err != nil {
 		return err
@@ -178,6 +186,45 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 type errProfileMissing struct{ name string }
 
 func (e *errProfileMissing) Error() string { return "agent profile " + e.name + " does not exist" }
+
+// errNoSkillsSource stops the transaction of a start: no skills repository is
+// set, so the run would have no rules.
+var errNoSkillsSource = errors.New("no skills repository is set")
+
+// NoSkillsRepositoryDetail is what a task shows when its run cannot start
+// because the installation has no skills repository.
+const NoSkillsRepositoryDetail = "No skills repository is set. An administrator sets it in Settings."
+
+// skillsSourceOf returns the skills repository and the pin of a run: the
+// installation sets both, and the task may replace the pin.
+func skillsSourceOf(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, step gen.Step) (SkillsSource, error) {
+	settings, err := q.GetSettings(ctx)
+	if err != nil {
+		return SkillsSource{}, fmt.Errorf("load settings: %w", err)
+	}
+	ref := settings.SkillsRef
+	if task.SkillsRef != nil && *task.SkillsRef != "" {
+		ref = *task.SkillsRef
+	}
+	if settings.SkillsRepositoryUrl == "" || ref == "" {
+		return SkillsSource{}, errNoSkillsSource
+	}
+	names := []string{}
+	if step.Agent.Skills != nil {
+		names = append(names, *step.Agent.Skills...)
+	}
+	return SkillsSource{RepositoryURL: settings.SkillsRepositoryUrl, Ref: ref, Names: names}, nil
+}
+
+// noSkillsSource moves a task whose run cannot start for lack of a skills
+// repository to attention.
+func (s *Service) noSkillsSource(ctx context.Context, taskID uuid.UUID) error {
+	_, err := s.Apply(ctx, taskID, Command{Kind: CmdAttention, Reason: ReasonStepMissing, Detail: NoSkillsRepositoryDetail})
+	if err != nil && !isInvalidState(err) {
+		return fmt.Errorf("move task %s: %w", taskID, err)
+	}
+	return nil
+}
 
 // errSkip stops a transaction without an error: there is nothing to do.
 var errSkip = fmt.Errorf("skip")
@@ -235,11 +282,11 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 	}
 
 	in := brief.Input{
-		StepName: step.Name, StepKey: step.Key, Prompt: step.Agent.Prompt, Outcomes: outcomesOf(steps, step),
+		StepName: step.Name, StepKey: step.Key, Instruction: instructionOf(step), Outcomes: outcomesOf(steps, step),
 		TaskNumber: task.Number, Title: task.Title, Description: task.Description, AskLevel: task.AskLevel,
 		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments,
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
-		CanCreateWork: step.SkipForUserTasks == nil || !*step.SkipForUserTasks, Resume: resume,
+		ResultSchema: string(resultSchemaOf(step)), Resume: resume,
 	}
 	for _, r := range readonly {
 		in.ReadonlyRepositories = append(in.ReadonlyRepositories, r.URL)
@@ -289,4 +336,21 @@ func outcomesOf(steps []gen.Step, step gen.Step) []brief.Outcome {
 		out = append(out, brief.Outcome{Key: o.Key, Leads: leads})
 	}
 	return out
+}
+
+// instructionOf returns the own instruction of an agent step, or "".
+func instructionOf(step gen.Step) string {
+	if step.Agent == nil || step.Agent.Instruction == nil {
+		return ""
+	}
+	return strings.TrimSpace(*step.Agent.Instruction)
+}
+
+// resultSchemaOf returns the result schema of an agent step. A step that names
+// none returns work.
+func resultSchemaOf(step gen.Step) gen.ResultSchema {
+	if step.Agent == nil || step.Agent.ResultSchema == nil {
+		return gen.Work
+	}
+	return *step.Agent.ResultSchema
 }

@@ -3,8 +3,9 @@ You are an agent of windkraft and work on one step of a task. You run unattended
 # Step: Implement (implement)
 You continue your earlier session of this step.
 
-# Implement
+The rules of this step are the core rules at the start of this file and the skills listed under "Rules of this step" at the end of it. Read them first.
 
+# Instruction
 Implement the plan in the description.
 
 # Task #42

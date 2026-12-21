@@ -160,6 +160,9 @@ type Prepared struct {
 	RunDir          string
 	BriefFile       string
 	ResultFile      string
+	// SkillsDir is the read-only checkout of the skills repository of the
+	// run. Prepare leaves it empty: the runner sets it after the fetch.
+	SkillsDir string
 }
 
 // Prepare fetches the repository, creates the worktree of the task on its
@@ -625,9 +628,15 @@ func WriteFileAtomic(path string, data []byte) error {
 
 // git runs git with an argument list and drops its output. It never prompts and never uses a shell.
 func git(ctx context.Context, timeout time.Duration, dir string, args ...string) error {
+	_, err := gitOutput(ctx, timeout, dir, args...)
+	return err
+}
+
+// gitOutput is git and returns what git wrote to its standard output.
+func gitOutput(ctx context.Context, timeout time.Duration, dir string, args ...string) (string, error) {
 	for _, a := range args {
 		if !safeGitArg(a) {
-			return fmt.Errorf("git %s: refused an argument that could be read as an option", args[0])
+			return "", fmt.Errorf("git %s: refused an argument that could be read as an option", args[0])
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -639,23 +648,23 @@ func git(ctx context.Context, timeout time.Duration, dir string, args ...string)
 	if _, set := os.LookupEnv("GIT_SSH_COMMAND"); !set {
 		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return fmt.Errorf("git %s: %w: %s", args[0], err, truncate(strings.TrimSpace(stderr.String()), 1000))
+			return "", fmt.Errorf("git %s: %w: %s", args[0], err, truncate(strings.TrimSpace(stderr.String()), 1000))
 		}
-		return fmt.Errorf("git %s: %w", args[0], err)
+		return "", fmt.Errorf("git %s: %w", args[0], err)
 	}
-	return nil
+	return stdout.String(), nil
 }
 
 // gitFlags are the options this package passes to git.
 var gitFlags = map[string]bool{
 	"--bare": true, "--quiet": true, "--prune": true, "--verify": true,
 	"--hard": true, "--is-ancestor": true,
-	"--detach": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
+	"--detach": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 }
 
 // safeGitArg refuses a value that git would read as an option, unless it is one

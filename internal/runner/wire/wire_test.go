@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -167,6 +168,7 @@ func validStart() wire.Start {
 		TaskNumber: 7, StepKey: "implement", RepositoryURL: "git@github.com:example/shop-api.git",
 		DefaultBranch: "main", AgentType: "claude", Model: "sonnet", Arguments: []string{"--effort", "high"},
 		Brief: "do it", TimeoutSecs: 600, Cols: 200, Rows: 50,
+		Skills: wire.Skills{RepositoryURL: "https://github.com/example/skills", Ref: "v1.0.0", Names: []string{"windkraft-implement"}},
 	}
 }
 
@@ -204,6 +206,22 @@ func TestStartValidate(t *testing.T) {
 		{"huge terminal", func(s *wire.Start) { s.Cols = 100000 }, false},
 		{"unknown agent", func(s *wire.Start) { s.AgentType = "other" }, false},
 		{"nil ids", func(s *wire.Start) { s.RunID = uuid.Nil }, false},
+		{"skills at a commit", func(s *wire.Start) { s.Skills.Ref = strings.Repeat("a", 40) }, true},
+		{"skills by ssh", func(s *wire.Start) { s.Skills.RepositoryURL = "git@git.example.com:team/skills.git" }, true},
+		{"skills by ssh url", func(s *wire.Start) { s.Skills.RepositoryURL = "ssh://git@git.example.com/team/skills.git" }, true},
+		{"skills without names", func(s *wire.Start) { s.Skills.Names = []string{} }, true},
+		{"skills file url", func(s *wire.Start) { s.Skills.RepositoryURL = "file:///etc" }, false},
+		{"skills option url", func(s *wire.Start) { s.Skills.RepositoryURL = "--upload-pack=x" }, false},
+		{"skills url with a space", func(s *wire.Start) { s.Skills.RepositoryURL = "https://example.com/a b" }, false},
+		{"skills without a url", func(s *wire.Start) { s.Skills.RepositoryURL = "" }, false},
+		{"skills without a ref", func(s *wire.Start) { s.Skills.Ref = "" }, false},
+		{"skills option ref", func(s *wire.Start) { s.Skills.Ref = "--all" }, false},
+		{"skills name with a slash", func(s *wire.Start) { s.Skills.Names = []string{"../x"} }, false},
+		{"21 skills", func(s *wire.Start) {
+			for i := range 21 {
+				s.Skills.Names = append(s.Skills.Names, fmt.Sprintf("skill-%d", i))
+			}
+		}, false},
 		{"readonly repositories", func(s *wire.Start) {
 			s.ReadonlyRepositories = []wire.ReadonlyRepository{{RepositoryURL: "git@github.com:example/billing.git", DefaultBranch: "main"}}
 		}, true},

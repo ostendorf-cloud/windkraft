@@ -92,7 +92,7 @@ func TestMissingPluginWarnsAndTheAgentStarts(t *testing.T) {
 		t.Fatalf("no warning in the log:\n%s", logs.String())
 	}
 	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
-	if err != nil || string(brief) != "mode=ok\n" {
+	if err != nil || string(brief) != g.expectedBrief() {
 		t.Fatalf("brief %q %v", brief, err)
 	}
 }
@@ -125,7 +125,7 @@ func TestFailedPluginListFailsWhenRequiredAndWarnsOtherwise(t *testing.T) {
 	if !strings.Contains(logs.String(), "cannot be listed") {
 		t.Fatalf("no warning:\n%s", logs.String())
 	}
-	if brief, _ := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md")); string(brief) != "mode=ok\n" {
+	if brief, _ := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md")); string(brief) != g.expectedBrief() {
 		t.Fatalf("brief %q", brief)
 	}
 }
@@ -158,7 +158,7 @@ func TestLoadedPluginIsLoggedAndNamedInTheBrief(t *testing.T) {
 		t.Errorf("unexpected warning:\n%s", logs.String())
 	}
 	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
-	want := "mode=ok\n\n# Skills\n\nPlugins loaded in this session: " + skillsID + ". Their skills hold the conventions of the repository.\n"
+	want := g.expectedBrief() + "\n# Skills\n\nPlugins loaded in this session: " + skillsID + ". Their skills hold the conventions of the repository.\n"
 	if err != nil || string(brief) != want {
 		t.Fatalf("brief %q %v, want %q", brief, err, want)
 	}
@@ -173,7 +173,7 @@ func TestRepositoryWithoutPluginsDoesNotListThem(t *testing.T) {
 	if *calls != 0 {
 		t.Fatalf("plugin list ran %d times", *calls)
 	}
-	if brief, _ := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md")); string(brief) != "mode=ok\n" {
+	if brief, _ := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md")); string(brief) != g.expectedBrief() {
 		t.Fatalf("brief %q", brief)
 	}
 }

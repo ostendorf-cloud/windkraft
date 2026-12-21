@@ -58,7 +58,7 @@ func TestHello(t *testing.T) {
 	g.start()
 	g.srv.waitConns(1)
 	h := g.srv.current().hello
-	if h.Type != "hello" || h.Protocol != 1 || h.Version != "0.0.1-test" {
+	if h.Type != "hello" || h.Protocol != 2 || h.Version != "0.0.1-test" {
 		t.Fatalf("unexpected hello %+v", h)
 	}
 	if !slices.Equal(h.AgentTypes, []gen.AgentType{gen.Claude}) || !slices.Equal(h.Problems, []string{"gh is not logged in"}) {
@@ -103,7 +103,7 @@ func TestRunSuccess(t *testing.T) {
 		t.Error("a token reached the agent")
 	}
 	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
-	if err != nil || string(brief) != "mode=ok\n" {
+	if err != nil || string(brief) != g.expectedBrief() {
 		t.Fatalf("brief %q %v", brief, err)
 	}
 	if got := testutil.Git(t, g.remote, "log", "--format=%s", "-1", "windkraft/7"); strings.TrimSpace(got) != "feat: work of the fake agent" {
@@ -149,7 +149,7 @@ func TestStartWithoutReadonlyRepositoriesHasNoReadonlyDir(t *testing.T) {
 		t.Fatal(*fin.Error)
 	}
 	out := g.srv.output(start.RunID)
-	if !strings.Contains(out, "readonly-dir=none") || strings.Contains(out, "--add-dir") {
+	if !strings.Contains(out, "readonly-dir=none") || strings.Count(out, "--add-dir") != 1 {
 		t.Errorf("the agent sees a read-only directory:\n%s", out)
 	}
 }

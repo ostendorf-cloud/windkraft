@@ -323,6 +323,8 @@ type Run struct {
 	UsageModels              []string
 	Account                  *string
 	Family                   *string
+	SkillsRepositoryUrl      *string
+	SkillsCommit             *string
 }
 
 type RunRecording struct {
@@ -419,6 +421,8 @@ type Setting struct {
 	TaskLimitRuns           *int32
 	TaskLimitRunSeconds     *int32
 	IndependentFamily       bool
+	SkillsRepositoryUrl     string
+	SkillsRef               string
 }
 
 type Task struct {
@@ -456,6 +460,7 @@ type Task struct {
 	LimitCostMicros    *int64
 	LimitRuns          *int32
 	LimitRunSeconds    *int32
+	SkillsRef          *string
 }
 
 type TaskStepCounter struct {

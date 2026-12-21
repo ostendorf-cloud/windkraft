@@ -197,7 +197,7 @@ func (e *schedEnv) startedFrames() {
 	}
 	e.hub.mu.Unlock()
 	for _, id := range runs {
-		if err := e.svc.Reports().RunStarted(e.t.Context(), id); err != nil {
+		if err := e.svc.Reports().RunStarted(e.t.Context(), id, ""); err != nil {
 			e.t.Fatalf("RunStarted: %v", err)
 		}
 	}

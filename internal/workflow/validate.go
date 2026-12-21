@@ -6,7 +6,9 @@ package workflow
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
@@ -30,6 +32,15 @@ var humanOutcomes = map[gen.HumanKind][]string{
 }
 
 var checkOutcomes = []string{"ok", "failed"}
+
+// Limits of the fields of an agent step.
+const (
+	maxSkills            = 20
+	maxInstructionLength = 20000
+)
+
+// skillName is the form of the name of a skill.
+var skillName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 // Default values the contract names. They are written into the stored steps.
 const (
@@ -128,6 +139,10 @@ func validateStep(i int, s gen.Step, keys map[string]bool) []gen.FieldError {
 		}
 	}
 
+	if s.Type == gen.StepTypeAgent && s.Agent != nil {
+		errs = append(errs, validateAgent(prefix+".agent", *s.Agent)...)
+	}
+
 	if s.Human != nil && s.Human.SkipWithoutQuestions != nil && *s.Human.SkipWithoutQuestions && s.Human.Kind != gen.Answers {
 		add(prefix+".human.skip_without_questions", gen.InvalidFormat)
 	}
@@ -153,6 +168,46 @@ func validateStep(i int, s gen.Step, keys map[string]bool) []gen.FieldError {
 		}
 	} else if s.Type == gen.StepTypeQueue && len(s.Outcomes) != 1 {
 		add(prefix+".outcomes", gen.OutcomesDoNotFit)
+	}
+	return errs
+}
+
+// validateAgent checks the skills, the instruction and the result schema of an
+// agent step. A step needs at least one skill or an instruction.
+func validateAgent(prefix string, a gen.AgentStep) []gen.FieldError {
+	var errs []gen.FieldError
+	add := func(field string, code gen.FieldErrorCode) { errs = append(errs, problem.Field(field, code)) }
+
+	skills := 0
+	if a.Skills != nil {
+		skills = len(*a.Skills)
+		if skills > maxSkills {
+			add(prefix+".skills", gen.TooLong)
+		}
+		seen := map[gen.SkillName]bool{}
+		for i, name := range *a.Skills {
+			field := fmt.Sprintf("%s.skills[%d]", prefix, i)
+			switch {
+			case !skillName.MatchString(name):
+				add(field, gen.InvalidFormat)
+			case seen[name]:
+				add(field, gen.NotUnique)
+			}
+			seen[name] = true
+		}
+	}
+	instruction := ""
+	if a.Instruction != nil {
+		instruction = strings.TrimSpace(*a.Instruction)
+		if len(*a.Instruction) > maxInstructionLength {
+			add(prefix+".instruction", gen.TooLong)
+		}
+	}
+	if skills == 0 && instruction == "" {
+		add(prefix+".skills", gen.Required)
+	}
+	if a.ResultSchema != nil && !a.ResultSchema.Valid() {
+		add(prefix+".result_schema", gen.InvalidFormat)
 	}
 	return errs
 }
@@ -208,6 +263,14 @@ func Normalize(steps []gen.Step) []gen.Step {
 			if a.TimeoutSeconds == nil {
 				t := defaultAgentTimeout
 				a.TimeoutSeconds = &t
+			}
+			if a.Skills == nil {
+				none := []gen.SkillName{}
+				a.Skills = &none
+			}
+			if a.ResultSchema == nil {
+				schema := gen.Work
+				a.ResultSchema = &schema
 			}
 			if a.ReadOtherRepositories == nil {
 				f := false

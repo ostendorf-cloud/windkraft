@@ -16,7 +16,8 @@ const getRun = `-- name: GetRun :one
 SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, cols, rows,
        recording_size, started_at, ended_at, created_at,
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
-       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models
+       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models,
+       skills_repository_url, skills_commit
 FROM runs
 WHERE id = $1
 `
@@ -44,6 +45,8 @@ type GetRunRow struct {
 	UsageCacheCreationTokens *int64
 	UsageCostMicros          *int64
 	UsageModels              []string
+	SkillsRepositoryUrl      *string
+	SkillsCommit             *string
 }
 
 func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
@@ -72,6 +75,8 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
 		&i.UsageCacheCreationTokens,
 		&i.UsageCostMicros,
 		&i.UsageModels,
+		&i.SkillsRepositoryUrl,
+		&i.SkillsCommit,
 	)
 	return i, err
 }
@@ -125,7 +130,8 @@ const listRunsOfSessions = `-- name: ListRunsOfSessions :many
 SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, cols, rows,
        recording_size, started_at, ended_at, created_at,
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
-       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models
+       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models,
+       skills_repository_url, skills_commit
 FROM runs
 WHERE session_id = ANY($1::uuid[])
 ORDER BY session_id, attempt
@@ -154,6 +160,8 @@ type ListRunsOfSessionsRow struct {
 	UsageCacheCreationTokens *int64
 	UsageCostMicros          *int64
 	UsageModels              []string
+	SkillsRepositoryUrl      *string
+	SkillsCommit             *string
 }
 
 // Runs of sessions, oldest first.
@@ -189,6 +197,8 @@ func (q *Queries) ListRunsOfSessions(ctx context.Context, sessionIds []uuid.UUID
 			&i.UsageCacheCreationTokens,
 			&i.UsageCostMicros,
 			&i.UsageModels,
+			&i.SkillsRepositoryUrl,
+			&i.SkillsCommit,
 		); err != nil {
 			return nil, err
 		}

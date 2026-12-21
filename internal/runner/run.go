@@ -25,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/skills"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -50,6 +51,9 @@ type run struct {
 	id, taskID, sessionID uuid.UUID
 	taskNumber            int64
 	log                   *slog.Logger
+	// skillsCommit is the commit of the skills repository the run uses. It is
+	// set once, before the agent starts.
+	skillsCommit string
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -582,13 +586,20 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	for _, skipped := range prep.ReadonlySkipped {
 		run.log.Warn("read-only repository skipped", "repository", skipped)
 	}
+	commit, err := r.loadSkills(ctx, run, f, &prep)
+	if err != nil {
+		fail("%v", err)
+		return
+	}
+	run.skillsCommit = commit
 	if err := r.checkPlugins(ctx, run, adapter, prep); err != nil {
 		fail("%v", err)
 		return
 	}
-	var addDirs []string
+	// The agent reads the skills of its step and the read-only repositories.
+	addDirs := []string{prep.SkillsDir}
 	if prep.ReadonlyDir != "" {
-		addDirs = []string{prep.ReadonlyDir}
+		addDirs = append(addDirs, prep.ReadonlyDir)
 	}
 	spec := agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString(), AddDirs: addDirs}
 	// Only an agent that takes the session ID of the runner resumes. The others start fresh with the full prompt.
@@ -647,6 +658,52 @@ func (r *Runner) refuse(run *run, problems []string) {
 	r.emit(wire.Refused{Type: wire.TypeRefused, RunID: run.id, Reason: reason}, uuid.Nil)
 }
 
+// loadSkills fetches the skills repository at the pin of the start frame,
+// finds the skills of the step and writes the rules into the brief: the core
+// rules first and the paths of the skills of the step last. It sets
+// prep.SkillsDir and returns the commit the run uses. A stop during the fetch
+// ends it.
+func (r *Runner) loadSkills(ctx context.Context, run *run, f *wire.Start, prep *workspace.Prepared) (string, error) {
+	fetchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-run.stopCh:
+			cancel()
+		case <-fetchCtx.Done():
+		}
+	}()
+	co, err := skills.Fetch(fetchCtx, r.o.Workspace, f.Skills.RepositoryURL, f.Skills.Ref)
+	if err != nil {
+		return "", fmt.Errorf("load the skills: %w", err)
+	}
+	if co.Warning != "" {
+		run.log.Warn("the skills repository could not be updated", "warning", co.Warning)
+	}
+	rules, err := skills.Resolve(co.Dir, f.Skills.Names)
+	if err != nil {
+		return "", fmt.Errorf("load the skills of repository %s at %s (commit %s): %w", f.Skills.RepositoryURL, f.Skills.Ref, co.Commit, err)
+	}
+	brief, err := os.ReadFile(prep.BriefFile)
+	if err != nil {
+		return "", fmt.Errorf("read the brief: %w", err)
+	}
+	var b strings.Builder
+	b.WriteString("# Core rules\n\n" + rules.Core + "\n\n" + string(brief))
+	if len(rules.Files) > 0 {
+		b.WriteString("\n# Rules of this step\n\nRead these skill files first. Their paths are absolute.\n\n")
+		for _, file := range rules.Files {
+			b.WriteString("- " + file + "\n")
+		}
+	}
+	if err := workspace.WriteFileAtomic(prep.BriefFile, []byte(b.String())); err != nil {
+		return "", fmt.Errorf("write the brief: %w", err)
+	}
+	prep.SkillsDir = co.Dir
+	run.log.Info("skills loaded", "repository", f.Skills.RepositoryURL, "ref", f.Skills.Ref, "commit", co.Commit, "skills", f.Skills.Names)
+	return co.Commit, nil
+}
+
 // pluginLister is implemented by an adapter whose agent loads plugins.
 type pluginLister interface{ PluginBinary() string }
 
@@ -680,12 +737,12 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 		return nil
 	}
 	own := plugins.Enabling(enabled, loaded)
-	versions, skills := make([]string, len(own)), []string{}
+	versions, pluginSkills := make([]string, len(own)), []string{}
 	for i, p := range own {
 		versions[i] = p.ID + "@" + p.Version
-		skills = append(skills, p.Skills...)
+		pluginSkills = append(pluginSkills, p.Skills...)
 	}
-	run.log.Info("plugins of the session", "enabled", enabled, "loaded", versions, "skills", skills)
+	run.log.Info("plugins of the session", "enabled", enabled, "loaded", versions, "skills", pluginSkills)
 	missing := plugins.Missing(enabled, loaded)
 	for _, id := range missing {
 		run.log.Warn("enabled plugin is not loaded", "plugin", id)
@@ -768,7 +825,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 	}
 	run.log.Info("agent started", "pid", cmd.Process.Pid, "step_key", f.StepKey, "resume", spec.Resume)
 	if run.markStartedOnce() {
-		r.emit(wire.Started{Type: wire.TypeStarted, RunID: f.RunID}, uuid.Nil)
+		r.emit(wire.Started{Type: wire.TypeStarted, RunID: f.RunID, SkillsCommit: run.skillsCommit}, uuid.Nil)
 	}
 
 	readerDone := make(chan struct{})
@@ -1053,7 +1110,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken string, telemetry ...string) []string {
 	kept := make([]string, 0, len(base))
 	for _, kv := range base {
-		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, agent.EnvReadonlyDir+"=") || strings.HasPrefix(kv, "TERM=") ||
+		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, agent.EnvReadonlyDir+"=") || strings.HasPrefix(kv, agent.EnvSkillsDir+"=") || strings.HasPrefix(kv, "TERM=") ||
 			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") || strings.HasPrefix(kv, agent.EnvTokenFile+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") {
 			continue
 		}
@@ -1072,6 +1129,9 @@ func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken strin
 	}
 	if prep.ReadonlyDir != "" {
 		extra = append(extra, agent.EnvReadonlyDir+"="+prep.ReadonlyDir)
+	}
+	if prep.SkillsDir != "" {
+		extra = append(extra, agent.EnvSkillsDir+"="+prep.SkillsDir)
 	}
 	return config.ChildEnv(kept, append(extra, telemetry...)...)
 }

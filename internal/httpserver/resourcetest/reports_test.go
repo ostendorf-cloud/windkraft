@@ -329,6 +329,7 @@ func TestTriageStepsCreateNoWork(t *testing.T) {
 	e.profile("claude-sonnet")
 	triage := agentStep("triage", "claude-sonnet")
 	triage["skip_for_user_tasks"] = true
+	triage["agent"].(map[string]any)["result_schema"] = "judgment"
 	steps := []map[string]any{triage, {
 		"key": "approve", "name": "Approve", "type": "human", "skip_for_user_tasks": true,
 		"human":    map[string]any{"kind": "approval"},
@@ -550,10 +551,10 @@ func TestCleanupFinishedAndRunStarted(t *testing.T) {
 	e, project, runner := reportsEnv(t)
 	task, start := e.running(project.Id)
 
-	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID); err != nil {
+	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID, ""); err != nil {
 		t.Fatalf("RunStarted: %v", err)
 	}
-	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID); err != nil {
+	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID, ""); err != nil {
 		t.Fatalf("a repeated started frame: %v", err)
 	}
 	var state string

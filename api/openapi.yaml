@@ -2130,6 +2130,9 @@ components:
         - in_use
         - unknown_project
         - archived_project
+        - invalid_repository_url
+        - invalid_ref
+        - skills_incomplete
       example: unknown_step
 
     User:
@@ -2335,9 +2338,20 @@ components:
           maxLength: 40
           description: The key of a step, `next` for the step after this one, `done` or `canceled`.
           example: implement
+    SkillName:
+      type: string
+      pattern: "^[a-z0-9][a-z0-9-]{0,63}$"
+      example: windkraft-implement
+    ResultSchema:
+      type: string
+      enum: [work, judgment]
+      description: |
+        The result the agent of a step may return. `work` allows a description, questions, a pull request, new
+        tasks and suggestions. `judgment` allows no new tasks and no suggestions.
     AgentStep:
       type: object
-      required: [agent_profile, prompt]
+      required: [agent_profile]
+      description: At least one of `skills` and `instruction` is set.
       properties:
         agent_profile:
           type: string
@@ -2359,10 +2373,24 @@ components:
           description: |
             The step judges the work of others, such as a review. With the setting `independent_family` on, it
             never runs on an account of a model family that wrote on the task in a step that is not independent.
-        prompt:
+        skills:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          description: |
+            The skills that hold the rules of this step. The runner finds each one by name in the skills
+            repository of the installation, at its pin, and the brief lists the files. The core rules are
+            always loaded and are not named here.
+          items: { $ref: "#/components/schemas/SkillName" }
+          example: [windkraft-implement]
+        instruction:
           type: string
           maxLength: 20000
-          description: What the agent does in this step. The server adds the task, the comments and the result contract.
+          description: An own short instruction for this step, shown in the brief after the skills. The server adds the task, the comments and the result contract.
+        result_schema:
+          allOf:
+            - { $ref: "#/components/schemas/ResultSchema" }
+          default: work
         timeout_seconds: { type: integer, minimum: 60, maximum: 86400, default: 3600 }
         read_other_repositories:
           type: boolean
@@ -3232,6 +3260,15 @@ components:
         id: { type: string, format: uuid }
         session_id: { type: string, format: uuid }
         attempt: { type: integer, example: 1 }
+        skills_repository_url:
+          type: string
+          nullable: true
+          description: The skills repository the run took its rules from. `null` for a run that started before the rules came from a skills repository.
+        skills_commit:
+          type: string
+          nullable: true
+          description: The commit of the skills repository the run used, 40 hexadecimal characters. `null` while the run did not start and for older runs.
+          example: 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
         state: { $ref: "#/components/schemas/RunState" }
         outcome:
           type: string
@@ -3764,7 +3801,7 @@ components:
           description: What to change and what was observed that speaks for it.
     Settings:
       type: object
-      required: [suggestion_projects, independent_family]
+      required: [suggestion_projects, independent_family, skills]
       properties:
         task_limits:
           allOf:
@@ -3773,6 +3810,16 @@ components:
         independent_family:
           type: boolean
           description: A step marked independent never runs on a model family that wrote on the task.
+        skills:
+          type: object
+          description: |
+            The skills repository that holds the rules of the agent steps, and the pin: a commit (40 hexadecimal
+            characters) or a tag. A branch is not accepted. Both are empty or both are set. While they are empty no
+            agent run starts.
+          required: [repository_url, ref]
+          properties:
+            repository_url: { type: string, maxLength: 500, example: "https://github.com/ostendorf-cloud/windkraft" }
+            ref: { type: string, maxLength: 200, example: v0.6.0 }
         suggestion_projects:
           type: object
           description: The project that receives the suggestions of a target. `null` keeps them as comments only.
@@ -3905,7 +3952,7 @@ components:
         uptime_seconds: { type: integer, format: int64, minimum: 0, description: "Seconds since the runner process started, not the host uptime." }
     RunnerStart:
       type: object
-      required: [type, run_id, session_id, task_id, task_number, step_key, resume, repository_url, default_branch, agent_type, model, arguments, brief, timeout_seconds, cols, rows]
+      required: [type, run_id, session_id, task_id, task_number, step_key, resume, repository_url, default_branch, agent_type, model, arguments, brief, timeout_seconds, cols, rows, skills]
       properties:
         type: { type: string, enum: [start] }
         run_id: { type: string, format: uuid }
@@ -3929,6 +3976,16 @@ components:
         timeout_seconds: { type: integer }
         cols: { type: integer, example: 200 }
         rows: { type: integer, example: 50 }
+        skills:
+          type: object
+          description: Where the rules of the step are. The runner checks the repository out at the ref and resolves the names.
+          required: [repository_url, ref, names]
+          properties:
+            repository_url: { type: string }
+            ref: { type: string, description: A commit of 40 hexadecimal characters or a tag. }
+            names:
+              type: array
+              items: { $ref: "#/components/schemas/SkillName" }
         readonly_repositories:
           type: array
           maxItems: 100
@@ -3945,6 +4002,9 @@ components:
       properties:
         type: { type: string, enum: [started] }
         run_id: { type: string, format: uuid }
+        skills_commit:
+          type: string
+          description: The commit of the skills repository the runner resolved and the run uses.
     RunnerFinished:
       type: object
       required: [type, run_id, output_size]

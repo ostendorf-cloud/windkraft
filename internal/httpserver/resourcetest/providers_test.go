@@ -93,6 +93,7 @@ func (e *schedEnv) settings(independent bool) {
 	e.t.Helper()
 	decode[gen.Settings](e.t, e.do(http.MethodPut, "/settings", map[string]any{
 		"independent_family": independent, "suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil},
+		"skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef},
 	}), http.StatusOK)
 }
 

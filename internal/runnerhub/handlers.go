@@ -77,6 +77,7 @@ func runToAPI(r sqlcgen.Run) gen.Run {
 		Outcome: r.Outcome, Failure: failure, FailureDetail: r.FailureDetail, ExitCode: exit,
 		Cols: int(r.Cols), Rows: int(r.Rows), RecordingSize: r.RecordingSize,
 		StartedAt: r.StartedAt, EndedAt: r.EndedAt, CreatedAt: r.CreatedAt,
+		SkillsRepositoryUrl: r.SkillsRepositoryUrl, SkillsCommit: r.SkillsCommit,
 		Usage: runUsage(r),
 	}
 }
@@ -147,6 +148,7 @@ func (h *Handlers) runsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][
 			UsageRequests: r.UsageRequests, UsageCostedRequests: r.UsageCostedRequests, UsageInputTokens: r.UsageInputTokens,
 			UsageOutputTokens: r.UsageOutputTokens, UsageCacheReadTokens: r.UsageCacheReadTokens,
 			UsageCacheCreationTokens: r.UsageCacheCreationTokens, UsageCostMicros: r.UsageCostMicros, UsageModels: r.UsageModels,
+			SkillsRepositoryUrl: r.SkillsRepositoryUrl, SkillsCommit: r.SkillsCommit,
 		}))
 	}
 	return out, nil
@@ -233,6 +235,7 @@ func (h *Handlers) getRun(ctx context.Context, id uuid.UUID) (gen.Run, error) {
 		UsageRequests: row.UsageRequests, UsageCostedRequests: row.UsageCostedRequests, UsageInputTokens: row.UsageInputTokens,
 		UsageOutputTokens: row.UsageOutputTokens, UsageCacheReadTokens: row.UsageCacheReadTokens,
 		UsageCacheCreationTokens: row.UsageCacheCreationTokens, UsageCostMicros: row.UsageCostMicros, UsageModels: row.UsageModels,
+		SkillsRepositoryUrl: row.SkillsRepositoryUrl, SkillsCommit: row.SkillsCommit,
 	}), nil
 }
 

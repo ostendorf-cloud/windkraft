@@ -21,8 +21,8 @@ var at = time.Date(2026, 12, 18, 9, 30, 0, 0, time.UTC)
 func input() brief.Input {
 	return brief.Input{
 		StepName: "Implement", StepKey: "implement",
-		Prompt:   "# Implement\n\nImplement the plan in the description.",
-		Outcomes: []brief.Outcome{{Key: "implemented", Leads: "Review"}, {Key: "needs_plan", Leads: "Plan"}},
+		Instruction: "Implement the plan in the description.",
+		Outcomes:    []brief.Outcome{{Key: "implemented", Leads: "Review"}, {Key: "needs_plan", Leads: "Plan"}},
 
 		TaskNumber: 42, Title: "Add cursor pagination", Description: "## Plan\n\n1. Add the cursor.\n2. Test it.",
 		CreatedByAgent: true, ParentNumber: 41, SuggestionTarget: "tool",
@@ -34,7 +34,7 @@ func input() brief.Input {
 			{Kind: "comment", User: "octocat", Body: "Please keep the page size at 50.", At: at.Add(3 * time.Hour)},
 		},
 		DefaultBranch: "main", PullRequestURL: "https://github.com/example/shop/pull/42",
-		CanCreateWork: true,
+		ResultSchema: "work",
 	}
 }
 
@@ -69,12 +69,65 @@ func TestBriefOfATaskOfAPersonOnAReturnVisit(t *testing.T) {
 	in := input()
 	in.CreatedByAgent, in.ParentNumber, in.SuggestionTarget = false, 0, ""
 	in.Resume = true
-	in.CanCreateWork = false
+	in.ResultSchema = "judgment"
 	got, err := brief.Build(in)
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
 	golden(t, "person_task_resume.golden", got)
+}
+
+func TestBriefWithoutAnInstruction(t *testing.T) {
+	t.Parallel()
+	for _, schema := range []string{"work", "judgment"} {
+		in := input()
+		in.Instruction, in.ResultSchema = "", schema
+		got, err := brief.Build(in)
+		if err != nil {
+			t.Fatalf("Build: %v", err)
+		}
+		if strings.Contains(got, "# Instruction") {
+			t.Errorf("schema %s: the brief has an instruction block without an instruction", schema)
+		}
+		golden(t, "no_instruction_"+schema+".golden", got)
+	}
+}
+
+func TestBriefPointsToTheRulesAndShowsTheInstruction(t *testing.T) {
+	t.Parallel()
+	got, err := brief.Build(input())
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	for _, want := range []string{
+		"core rules at the start of this file", `"Rules of this step"`, "# Instruction\nImplement the plan in the description.",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the brief lacks %q", want)
+		}
+	}
+}
+
+func TestOnlyAWorkResultMayCreateTasksAndSuggestions(t *testing.T) {
+	t.Parallel()
+	work, err := brief.Build(input())
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	in := input()
+	in.ResultSchema = "judgment"
+	judgment, err := brief.Build(in)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	for _, want := range []string{"`new_tasks` (a list", "`suggestions` (a list", "## New tasks and suggestions", "An empty list is the normal case."} {
+		if !strings.Contains(work, want) {
+			t.Errorf("the brief of a work step lacks %q", want)
+		}
+		if strings.Contains(judgment, want) {
+			t.Errorf("the brief of a judgment names %q", want)
+		}
+	}
 }
 
 func TestBriefStatesTheRulesAndMarksData(t *testing.T) {

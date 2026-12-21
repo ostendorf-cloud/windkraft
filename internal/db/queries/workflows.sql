@@ -46,3 +46,9 @@ WHERE id = ANY(@ids::uuid[]);
 -- Serializes the creation of the defaults when several servers start at once.
 -- name: LockDefaults :exec
 SELECT pg_advisory_xact_lock(7001);
+
+-- name: ListWorkflowsForUpdate :many
+SELECT id, name, version, document, created_at, updated_at
+FROM workflows
+ORDER BY id
+FOR UPDATE;

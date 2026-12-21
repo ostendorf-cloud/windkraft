@@ -106,8 +106,8 @@ FROM runs
 WHERE session_id = @session_id;
 
 -- name: InsertRun :one
-INSERT INTO runs (session_id, attempt, state, account, family)
-VALUES (@session_id, @attempt, 'starting', @account, @family)
+INSERT INTO runs (session_id, attempt, state, account, family, skills_repository_url)
+VALUES (@session_id, @attempt, 'starting', @account, @family, sqlc.narg('skills_repository_url'))
 RETURNING id;
 
 -- name: GetRunForUpdate :one
@@ -119,7 +119,8 @@ FOR UPDATE OF r;
 
 -- name: MarkRunRunning :exec
 UPDATE runs
-SET state = 'running', started_at = COALESCE(started_at, now()), updated_at = now()
+SET state = 'running', started_at = COALESCE(started_at, now()),
+    skills_commit = COALESCE(sqlc.narg('skills_commit'), skills_commit), updated_at = now()
 WHERE id = @id AND state = 'starting';
 
 -- name: EndRun :one

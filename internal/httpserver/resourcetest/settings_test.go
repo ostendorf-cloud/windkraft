@@ -14,7 +14,16 @@ import (
 )
 
 func settingsBody(tool, prompt, skill any) map[string]any {
-	return map[string]any{"independent_family": false, "suggestion_projects": map[string]any{"tool": tool, "prompt": prompt, "skill": skill}}
+	return settingsWith(map[string]any{"tool": tool, "prompt": prompt, "skill": skill})
+}
+
+// settingsWith is a body of the settings with the skills repository every test environment has.
+func settingsWith(projects map[string]any) map[string]any {
+	return map[string]any{
+		"independent_family":  false,
+		"suggestion_projects": projects,
+		"skills":              map[string]any{"repository_url": skillsRepository, "ref": skillsRef},
+	}
 }
 
 func TestSettings(t *testing.T) {

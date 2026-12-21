@@ -131,7 +131,7 @@ func TestWorkflowExportAndImport(t *testing.T) {
 	steps := []map[string]any{
 		{
 			"key": "triage", "name": "Triage", "type": "agent", "skip_for_user_tasks": true,
-			"agent":    map[string]any{"agent_profile": "claude-sonnet", "prompt": "Line one.\nLine two.\n"},
+			"agent":    map[string]any{"agent_profile": "claude-sonnet", "skills": []string{"windkraft-triage"}, "result_schema": "judgment", "instruction": "Line one.\nLine two.\n"},
 			"outcomes": []map[string]any{{"key": "judged", "to": "next"}},
 		},
 		{
@@ -152,7 +152,7 @@ func TestWorkflowExportAndImport(t *testing.T) {
 		t.Fatalf("export = %d %q", rec.Code, rec.Header().Get("Content-Type"))
 	}
 	yaml := rec.Body.String()
-	if !strings.HasPrefix(yaml, "name: Export me\nsteps:\n") || !strings.Contains(yaml, "prompt: |") {
+	if !strings.HasPrefix(yaml, "name: Export me\nsteps:\n") || !strings.Contains(yaml, "instruction: |") {
 		t.Errorf("export is not readable:\n%s", yaml)
 	}
 	if strings.Index(yaml, "key: triage") > strings.Index(yaml, "name: Triage") {
@@ -166,8 +166,11 @@ func TestWorkflowExportAndImport(t *testing.T) {
 	if diff := cmp.Diff(original.Steps, imported.Steps); diff != "" {
 		t.Errorf("the imported steps differ from the exported ones (-original +imported):\n%s", diff)
 	}
-	if imported.Steps[0].Agent.Prompt != "Line one.\nLine two.\n" {
-		t.Errorf("prompt = %q", imported.Steps[0].Agent.Prompt)
+	if got := imported.Steps[0].Agent; got.Instruction == nil || *got.Instruction != "Line one.\nLine two.\n" || *got.ResultSchema != gen.Judgment {
+		t.Errorf("agent = %+v", got)
+	}
+	if !strings.Contains(yaml, "skills:\n") || strings.Index(yaml, "skills:") > strings.Index(yaml, "instruction:") {
+		t.Errorf("skills do not come before the instruction:\n%s", yaml)
 	}
 
 	expectProblem(t, e.do(http.MethodGet, "/workflows/"+uuid.NewString()+"/export", nil), http.StatusNotFound, gen.NotFound)
@@ -188,7 +191,7 @@ func TestWorkflowImportErrors(t *testing.T) {
 		{"not a mapping", "- just\n- a list\n", "body", gen.InvalidFormat},
 		{"missing steps", "name: x\n", "steps", gen.Required},
 		{"unknown field", "name: x\nbogus: 1\nsteps:\n  - key: a\n    name: A\n    type: queue\n    outcomes:\n      - key: ok\n        to: next\n", "bogus", gen.InvalidFormat},
-		{"unknown profile", "name: x\nsteps:\n  - key: a\n    name: A\n    type: agent\n    agent:\n      agent_profile: nope\n      prompt: p\n    outcomes:\n      - key: ok\n        to: next\n", "steps[0].agent.agent_profile", gen.UnknownAgentProfile},
+		{"unknown profile", "name: x\nsteps:\n  - key: a\n    name: A\n    type: agent\n    agent:\n      agent_profile: nope\n      instruction: p\n    outcomes:\n      - key: ok\n        to: next\n", "steps[0].agent.agent_profile", gen.UnknownAgentProfile},
 		{"bad key", "name: x\nsteps:\n  - key: Bad-Key\n    name: A\n    type: queue\n    outcomes:\n      - key: ok\n        to: next\n", "steps[0].key", gen.InvalidFormat},
 	}
 	for _, tt := range tests {
@@ -249,7 +252,7 @@ func TestUnknownFieldsAreRefusedInJSON(t *testing.T) {
 	expectField(t, p, "unknown_field", gen.InvalidFormat)
 
 	// Nested objects too.
-	p = expectProblem(t, e.do(http.MethodPut, "/settings", map[string]any{"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil, "extra": nil}}), http.StatusBadRequest, gen.ValidationFailed)
+	p = expectProblem(t, e.do(http.MethodPut, "/settings", settingsWith(map[string]any{"tool": nil, "prompt": nil, "skill": nil, "extra": nil})), http.StatusBadRequest, gen.ValidationFailed)
 	expectField(t, p, "suggestion_projects.extra", gen.InvalidFormat)
 }
 

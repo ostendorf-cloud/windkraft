@@ -121,10 +121,15 @@ func (r *ReportsHandler) RunnerDisconnected(ctx context.Context, runnerID uuid.U
 	r.s.logger.DebugContext(ctx, "runner disconnected", "runner_id", runnerID)
 }
 
-// RunStarted marks a run as running. A repeated call changes nothing.
-func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID) error {
+// RunStarted marks a run as running and stores the commit of the skills
+// repository it uses. A repeated call changes nothing.
+func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID, skillsCommit string) error {
+	var commit *string
+	if skillsCommit != "" {
+		commit = &skillsCommit
+	}
 	return r.s.Do(ctx, func(tx *Tx) error {
-		if err := tx.Queries().MarkRunRunning(ctx, runID); err != nil {
+		if err := tx.Queries().MarkRunRunning(ctx, sqlcgen.MarkRunRunningParams{ID: runID, SkillsCommit: commit}); err != nil {
 			return fmt.Errorf("mark run running: %w", err)
 		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID})
