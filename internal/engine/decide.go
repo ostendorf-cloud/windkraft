@@ -127,6 +127,7 @@ const (
 	CmdRetry           CommandKind = "retry"            // run the step again
 	CmdMove            CommandKind = "move"             // put on another step
 	CmdRebind          CommandKind = "rebind"           // another runner
+	CmdReleaseRunner   CommandKind = "release_runner"   // the scheduler frees a waiting task of a gone runner
 	CmdRespond         CommandKind = "respond"          // the answer of a person
 	CmdOutcome         CommandKind = "outcome"          // a step ended with an outcome
 	CmdRunStarting     CommandKind = "run_starting"     // the scheduler starts a run
@@ -270,6 +271,7 @@ type NewComment struct {
 const (
 	CodeAttentionPrefix = "needs_attention."
 	CodeRunRepeated     = "run_repeated"
+	CodeRunnerReleased  = "runner_released"
 	CodeUsageLimit      = "usage_limit"
 	CodeStepChanged     = "step_changed"
 	CodeWorkIgnored     = "work_ignored"
@@ -319,6 +321,8 @@ func (d *decision) run() error {
 		return d.move()
 	case CmdRebind:
 		return d.rebind()
+	case CmdReleaseRunner:
+		return d.releaseRunner()
 	case CmdRespond:
 		return d.respond()
 	case CmdOutcome:
@@ -875,6 +879,28 @@ func (d *decision) rebind() error {
 	return nil
 }
 
+// runnerLostHint tells a person what to do with a task of a gone runner.
+const runnerLostHint = "Move the task to another runner (`windkraft tasks rebind` or Move to another runner). Commits of the last run that were not pushed are lost."
+
+// releaseRunner frees a task that waits on an agent step from its gone runner.
+// The scheduler chooses another runner. The caller has checked that the last
+// run pushed the branch.
+func (d *decision) releaseRunner() error {
+	if err := d.require(StateActive); err != nil {
+		return err
+	}
+	idx, ok := d.currentStep()
+	if !ok || d.steps[idx].Agent == nil || d.t.StepStatus == nil || *d.t.StepStatus != StatusWaiting || d.t.RunnerID == nil {
+		return d.invalid("The task does not wait on an agent step with a runner")
+	}
+	old := *d.t.RunnerID
+	d.fx.EndSessions = true
+	d.fx.Cleanup = &old
+	d.t.RunnerID = nil
+	d.system(CodeRunnerReleased, "The runner of the task is gone. Its last run pushed the branch, so the scheduler chooses another runner.")
+	return nil
+}
+
 func (d *decision) respond() error {
 	if err := d.require(StateActive); err != nil {
 		return err
@@ -1158,7 +1184,7 @@ func (d *decision) runFailed() error {
 	d.t.CurrentRunID = nil
 	switch {
 	case d.c.Lost:
-		return d.attention(ReasonRunnerLost, d.c.Detail)
+		return d.attention(ReasonRunnerLost, strings.TrimSpace(d.c.Detail+" "+runnerLostHint))
 	case d.c.UsageLimit:
 		d.t.StepStatus = str(StatusWaiting)
 		d.system(CodeUsageLimit, "The run stopped at a usage limit. It starts again after the pause.")

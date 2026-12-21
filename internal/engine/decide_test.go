@@ -253,6 +253,10 @@ func TestEveryCommandInEveryState(t *testing.T) {
 		"done":            task("done", "", ""),
 		"canceled":        task("canceled", "", ""),
 	}
+	bound := uuid.New()
+	waiting := states["active waiting"]
+	waiting.RunnerID = &bound
+	states["active waiting"] = waiting
 	person := states["active person"]
 	req := uuid.New()
 	person.OpenRequestID = &req
@@ -266,6 +270,8 @@ func TestEveryCommandInEveryState(t *testing.T) {
 		engine.CmdMove:     {"needs_attention"},
 		engine.CmdRebind:   {"needs_attention"},
 		engine.CmdRespond:  {"active person"},
+
+		engine.CmdReleaseRunner: {"active waiting"},
 	}
 	for kind, ok := range valid {
 		for name, tk := range states {
@@ -804,6 +810,48 @@ func TestRetryMoveRebind(t *testing.T) {
 		ch := decide(t, needs(), flow(), cmd(engine.CmdRebind))
 		if ch.Task.RunnerID != nil {
 			t.Error("the task keeps its runner")
+		}
+	})
+}
+
+func TestReleaseRunner(t *testing.T) {
+	t.Parallel()
+	old := uuid.New()
+	bound := func(step, status string) engine.Task {
+		tk := task("active", step, status)
+		tk.RunnerID = &old
+		return tk
+	}
+
+	t.Run("a waiting agent step is freed from its runner", func(t *testing.T) {
+		ch := decide(t, bound("implement", "waiting"), flow(), cmd(engine.CmdReleaseRunner))
+		at(t, ch, "implement", "waiting")
+		if ch.Task.RunnerID != nil || !ch.Effects.EndSessions || ch.Effects.Cleanup == nil || *ch.Effects.Cleanup != old {
+			t.Errorf("task = %+v, effects = %+v", ch.Task, ch.Effects)
+		}
+		if len(ch.Effects.Comments) != 1 || ch.Effects.Comments[0].Kind != "system" || ch.Effects.Comments[0].Code != engine.CodeRunnerReleased {
+			t.Errorf("comments = %+v", ch.Effects.Comments)
+		}
+	})
+	t.Run("a check, a run, attention and the backlog are refused", func(t *testing.T) {
+		for name, tk := range map[string]engine.Task{
+			"checking":  bound("ci", "checking"),
+			"running":   bound("implement", "running"),
+			"attention": func() engine.Task { tk := task("needs_attention", "implement", ""); tk.RunnerID = &old; return tk }(),
+			"backlog":   func() engine.Task { tk := task("backlog", "", ""); tk.RunnerID = &old; return tk }(),
+			"unbound":   task("active", "implement", "waiting"),
+		} {
+			if _, err := engine.Decide(tk, flow(), cmd(engine.CmdReleaseRunner)); !isInvalidState(err) {
+				t.Errorf("%s: err = %v", name, err)
+			}
+		}
+	})
+	t.Run("a lost run needs attention with the move hint", func(t *testing.T) {
+		c := cmd(engine.CmdRunFailed)
+		c.Lost, c.Detail = true, "The runner was away for too long."
+		ch := decide(t, bound("implement", "running"), flow(), c)
+		if ch.Task.AttentionDetail == nil || !strings.Contains(*ch.Task.AttentionDetail, "windkraft tasks rebind") {
+			t.Errorf("detail = %v", ch.Task.AttentionDetail)
 		}
 	})
 }

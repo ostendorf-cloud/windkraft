@@ -345,18 +345,48 @@ func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
 				errs = append(errs, fmt.Errorf("list bound tasks: %w", err))
 				continue
 			}
-			for _, id := range ids {
-				detail := "The runner of the task is disabled."
-				if gone(r) {
-					detail = "The runner of the task was away for too long."
-				}
-				if _, err := t.s.Apply(ctx, id, Command{Kind: CmdAttention, Reason: ReasonRunnerLost, Detail: detail}); err != nil && !isInvalidState(err) {
-					errs = append(errs, fmt.Errorf("move task %s: %w", id, err))
+			detail := "The runner of the task is disabled."
+			if gone(r) {
+				detail = "The runner of the task was away for too long."
+			}
+			for _, bt := range ids {
+				if err := t.releaseOrLose(ctx, q, r, bt, detail); err != nil {
+					errs = append(errs, err)
 				}
 			}
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// releaseOrLose frees a task of a gone runner when nothing can be lost: it
+// waits and its newest run succeeded (the runner pushes before it reports a
+// valid result) or it has no run. Every other task needs attention.
+func (t *tick) releaseOrLose(ctx context.Context, q *sqlcgen.Queries, r *runnerState, bt sqlcgen.ListBoundTasksOfRunnerRow, detail string) error {
+	// Like every move of a bound task, a release never widens the read access
+	// of its agents: only a runner with read access on can hand a task over.
+	if !r.readAccess {
+		if bt.StepStatus != nil && *bt.StepStatus == StatusWaiting {
+			detail += " The runner gives its agents no read access, so the task does not move by itself."
+		}
+	} else if bt.StepStatus != nil && *bt.StepStatus == StatusWaiting {
+		state, err := q.LastRunStateOfTask(ctx, &bt.ID)
+		switch {
+		case db.IsNoRows(err) || (err == nil && state == "succeeded"):
+			_, err := t.s.Apply(ctx, bt.ID, Command{Kind: CmdReleaseRunner})
+			if err != nil && !isInvalidState(err) {
+				return fmt.Errorf("release task %s: %w", bt.ID, err)
+			}
+			return nil
+		case err != nil:
+			return fmt.Errorf("last run of task %s: %w", bt.ID, err)
+		}
+		detail += " Its last run ended without a valid result."
+	}
+	if _, err := t.s.Apply(ctx, bt.ID, Command{Kind: CmdAttention, Reason: ReasonRunnerLost, Detail: detail + " " + runnerLostHint}); err != nil && !isInvalidState(err) {
+		return fmt.Errorf("move task %s: %w", bt.ID, err)
+	}
+	return nil
 }
 
 // deadlines ends what the runners did not answer in time: a run that stayed in

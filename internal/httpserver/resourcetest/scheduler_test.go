@@ -257,12 +257,162 @@ func TestSchedulerDisabledRunner(t *testing.T) {
 	body := map[string]any{"name": "r1", "account": "a", "enabled": false, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}}}
 	decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+runner.String(), body), http.StatusOK)
 	e.tick()
-	// A disabled runner finishes its running runs, and its waiting tasks need attention.
+	// A disabled runner finishes its running runs. A waiting task with no run
+	// loses nothing and is released.
 	if st, status := e.state(running.Id); st != "active" || status != "running" {
 		t.Errorf("running task = %s/%s", st, status)
 	}
-	if got := e.getTask(waiting.Id); got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("runner_lost") {
-		t.Errorf("waiting task = %+v", got)
+	if st, status := e.state(waiting.Id); st != "active" || status != "waiting" || e.releasedNotes(waiting.Id) != 1 || e.runnerOfTask(waiting.Id) != nil {
+		t.Errorf("waiting task = %s/%s, released %d times, runner %v", st, status, e.releasedNotes(waiting.Id), e.runnerOfTask(waiting.Id))
+	}
+}
+
+// releasedNotes counts the runner_released comments of a task.
+func (e *schedEnv) releasedNotes(task uuid.UUID) int {
+	e.t.Helper()
+	var n int
+	if err := e.pool.QueryRow(e.t.Context(), "SELECT count(*) FROM comments WHERE task_id = $1 AND code = $2", task, engine.CodeRunnerReleased).Scan(&n); err != nil {
+		e.t.Fatalf("count comments: %v", err)
+	}
+	return n
+}
+
+// runnerOfTask returns the runner a task is bound to.
+func (e *schedEnv) runnerOfTask(task uuid.UUID) *uuid.UUID {
+	e.t.Helper()
+	var id *uuid.UUID
+	if err := e.pool.QueryRow(e.t.Context(), "SELECT runner_id FROM tasks WHERE id = $1", task).Scan(&id); err != nil {
+		e.t.Fatalf("read runner: %v", err)
+	}
+	return id
+}
+
+// boundTask starts a task that waits on its step, bound to a runner. When
+// lastRun is not empty, the task has an earlier run that ended in that state.
+func (e *schedEnv) boundTask(project, runner uuid.UUID, lastRun string) gen.Task {
+	e.t.Helper()
+	task := e.started(project)
+	e.exec("UPDATE tasks SET runner_id = $1 WHERE id = $2", runner, task.Id)
+	if lastRun != "" {
+		e.exec(`WITH s AS (
+				INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
+				VALUES ($1, 'build', 'Build', $2, 'claude-sonnet', 'claude', 'sonnet', '{}') RETURNING id)
+			INSERT INTO runs (session_id, attempt, state, started_at, ended_at) SELECT id, 1, $3, now(), now() FROM s`, task.Id, runner, lastRun)
+	}
+	return task
+}
+
+func (e *schedEnv) disableRunner(runner uuid.UUID) {
+	e.t.Helper()
+	body := map[string]any{"name": "r1", "account": "a", "enabled": false, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}}}
+	decode[gen.Runner](e.t, e.do(http.MethodPut, "/runners/"+runner.String(), body), http.StatusOK)
+}
+
+func TestSchedulerReleasesATaskOfAGoneRunner(t *testing.T) {
+	t.Parallel()
+	for name, gone := range map[string]func(e *schedEnv, runner uuid.UUID){
+		"disabled": func(e *schedEnv, runner uuid.UUID) { e.disableRunner(runner) },
+		"away":     func(e *schedEnv, _ uuid.UUID) { e.clock.Advance(engine.RunnerGoneAfter + time.Minute) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newSchedEnv(t)
+			e.profile("claude-sonnet")
+			w := e.workflow("flow", "claude-sonnet", "build")
+			project := e.project("shop", w.Id)
+			first := e.runnerOf("r1", "a", 1, false)
+			task := e.boundTask(project.Id, first, "succeeded")
+
+			gone(e, first)
+			second := e.runnerOf("r2", "b", 1, true)
+			e.tick()
+			// The pass that releases the task also places it: goneRunners runs before the placement.
+			if st, status := e.state(task.Id); st != "active" || status != "running" || e.runnerOfTask(task.Id) == nil || *e.runnerOfTask(task.Id) != second {
+				t.Fatalf("after the tick: %s/%s on %v, want running on %s", st, status, e.runnerOfTask(task.Id), second)
+			}
+			if n := e.releasedNotes(task.Id); n != 1 {
+				t.Errorf("runner_released comments = %d, want 1", n)
+			}
+			if got := e.hub.started(); len(got) != 1 {
+				t.Errorf("starts = %v, want one", got)
+			}
+			// A second tick changes nothing.
+			e.tick()
+			if n := e.releasedNotes(task.Id); n != 1 || len(e.hub.started()) != 1 {
+				t.Errorf("after the second tick: %d comments, starts %v", n, e.hub.started())
+			}
+		})
+	}
+}
+
+func TestSchedulerKeepsATaskWhoseLastRunDidNotSucceed(t *testing.T) {
+	t.Parallel()
+	for _, last := range []string{"failed", "stopped", "lost"} {
+		t.Run(last, func(t *testing.T) {
+			t.Parallel()
+			e := newSchedEnv(t)
+			e.profile("claude-sonnet")
+			w := e.workflow("flow", "claude-sonnet", "build")
+			project := e.project("shop", w.Id)
+			first := e.runnerOf("r1", "a", 1, true)
+			task := e.boundTask(project.Id, first, last)
+
+			e.disableRunner(first)
+			e.runnerOf("r2", "b", 1, true)
+			e.tick()
+			e.tick()
+			got := e.getTask(task.Id)
+			if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("runner_lost") {
+				t.Fatalf("task = %+v", got)
+			}
+			if got.AttentionDetail == nil || !strings.Contains(*got.AttentionDetail, "Its last run ended without a valid result.") || !strings.Contains(*got.AttentionDetail, "windkraft tasks rebind") {
+				t.Errorf("detail = %v", got.AttentionDetail)
+			}
+			if n := e.releasedNotes(task.Id); n != 0 || len(e.hub.started()) != 0 {
+				t.Errorf("released %d times, starts %v", n, e.hub.started())
+			}
+		})
+	}
+}
+
+func TestSchedulerNeverWidensReadAccessOnRelease(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	first := e.runnerOf("r1", "a", 1, false)
+	e.exec("UPDATE runners SET read_access = false WHERE id = $1", first)
+	task := e.boundTask(project.Id, first, "succeeded")
+
+	e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
+	e.runnerOf("r2", "b", 1, true)
+	e.tick()
+	e.tick()
+	got := e.getTask(task.Id)
+	if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("runner_lost") {
+		t.Fatalf("task = %+v", got)
+	}
+	if n := e.releasedNotes(task.Id); n != 0 || len(e.hub.started()) != 0 {
+		t.Errorf("released %d times, starts %v", n, e.hub.started())
+	}
+}
+
+func TestSchedulerKeepsACheckOnItsRunner(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r1", "a", 1, true)
+	task := e.boundTask(project.Id, runner, "succeeded")
+	e.exec("UPDATE tasks SET step_status = 'checking' WHERE id = $1", task.Id)
+
+	e.disableRunner(runner)
+	e.tick()
+	got := e.getTask(task.Id)
+	if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("runner_lost") || e.releasedNotes(task.Id) != 0 {
+		t.Errorf("task = %+v", got)
 	}
 }
 

@@ -140,7 +140,7 @@
       "visit_limit": "The task entered a step too often.",
       "step_missing": "The step of the task no longer exists.",
       "stopped": "A person stopped the run.",
-      "runner_lost": "The runner of the task was lost.",
+      "runner_lost": "The runner of the task is gone. Move the task to another runner or start the runner again.",
       "check_timeout": "A check ran into its timeout.",
       "check_error": "A check could not run.",
       "agent_blocked": "The agent cannot go on. A person must act.",
@@ -254,7 +254,7 @@
     },
     "rebind": {
       "title": "Move to another runner",
-      "description": "Choose the runner that works on this task from now on. The current sessions end, and the new runner continues from the branch that was pushed.",
+      "description": "Choose the runner that works on this task from now on. The current sessions end, and the new runner continues from the branch that was pushed. Commits that were not pushed are lost.",
       "runner": "Runner",
       "automatic": "Choose automatically",
       "submit": "Move"
@@ -270,6 +270,7 @@
     "systemComment": {
       "usage_limit": "The run stopped at a usage limit. It starts again after the pause.",
       "run_repeated": "The run failed and is repeated once.",
+      "runner_released": "The runner of the task is gone. Its last run pushed the branch, so the task continues on another runner.",
       "step_changed": "The step changed while the task was there. The task entered it again.",
       "work_ignored": "The result named new tasks or suggestions. A triage step cannot create work, so they were ignored.",
       "task_created": "The result created a new task.",

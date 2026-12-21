@@ -42,6 +42,13 @@ describe('systemCommentView', () => {
       detail: null,
     })
     expect(systemCommentView({ kind: 'system', code: 'run_repeated', body: '  ' }, known).detail).toBeNull()
+    // A released runner has a sentence of its own: the body of the server is not shown below it.
+    expect(
+      systemCommentView(
+        { kind: 'system', code: 'runner_released', body: 'The runner of the task is gone.' },
+        has('task.systemComment.runner_released'),
+      ),
+    ).toEqual({ key: 'task.systemComment.runner_released', detail: null })
   })
 
   it('takes the sentence of the reason for an attention and the body as its detail', () => {
