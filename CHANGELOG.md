@@ -1,5 +1,32 @@
 # Changelog
 
+## [v0.6.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.5.0...v0.6.0) (2026-12-21)
+
+### Breaking Changes
+
+- several AI providers as accounts with eligibility and failover ([#119](https://github.com/ostendorf-cloud/windkraft/pull/119))
+
+### Features
+
+- **cli:** steer initiatives and serve an MCP server over stdio ([#137](https://github.com/ostendorf-cloud/windkraft/pull/137))
+- **app:** overview page with status line (#626) ([#131](https://github.com/ostendorf-cloud/windkraft/pull/131))
+- **providers:** serve public projects by default ([#135](https://github.com/ostendorf-cloud/windkraft/pull/135))
+- take the rules of agent steps from a pinned skills repository ([#122](https://github.com/ostendorf-cloud/windkraft/pull/122))
+- **hosts:** add hosts with SSH key, host key pin and system check (#607) ([#123](https://github.com/ostendorf-cloud/windkraft/pull/123))
+- **app:** add a chat view per initiative ([#126](https://github.com/ostendorf-cloud/windkraft/pull/126))
+- **notify:** notify through web push and a signed webhook per user ([#120](https://github.com/ostendorf-cloud/windkraft/pull/120))
+- **usage:** usage per task, step and provider, with task limits and daily budgets (#595) ([#121](https://github.com/ostendorf-cloud/windkraft/pull/121))
+- **runner:** refuse a run when a preflight check fails ([#118](https://github.com/ostendorf-cloud/windkraft/pull/118))
+- **initiative:** add initiatives with versioned concepts (#584) ([#116](https://github.com/ostendorf-cloud/windkraft/pull/116))
+- **usage:** usage report, metrics and budgets per account (#31) ([#105](https://github.com/ostendorf-cloud/windkraft/pull/105))
+
+### Bug Fixes
+
+- **engine:** name the rejected outcome and what the step takes ([#125](https://github.com/ostendorf-cloud/windkraft/pull/125))
+- **runner:** tell the agent to use an outcome key of the step ([#127](https://github.com/ostendorf-cloud/windkraft/pull/127))
+- **runner:** wait for every check of the head commit before ok and merge ([#134](https://github.com/ostendorf-cloud/windkraft/pull/134))
+- **runners:** treat a capacity with 0 slots as off for the family ([#133](https://github.com/ostendorf-cloud/windkraft/pull/133))
+
 ## [v0.5.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.4.0...v0.5.0) (2026-12-20)
 
 ### Features
