@@ -270,3 +270,28 @@ type histogramsOnly struct{ d *metrics.Domain }
 
 func (h histogramsOnly) Describe(ch chan<- *prometheus.Desc) { h.d.DescribeHistograms(ch) }
 func (h histogramsOnly) Collect(ch chan<- prometheus.Metric) { h.d.CollectHistograms(ch) }
+
+func TestSortCounters(t *testing.T) {
+	t.Parallel()
+	d := metrics.NewDomain(slog.New(slog.DiscardHandler))
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(histogramsOnly{d})
+	d.SortStarted()
+	d.SortStarted()
+	d.SortStarted()
+	d.SortFinished("task")
+	d.SortFinished("task")
+	d.SortFinished("failed")
+	want := `
+# HELP windkraft_message_sorts_finished_total Messages whose sorting ended, by action: task, chat, continue, blocked or failed. Per process.
+# TYPE windkraft_message_sorts_finished_total counter
+windkraft_message_sorts_finished_total{action="failed"} 1
+windkraft_message_sorts_finished_total{action="task"} 2
+# HELP windkraft_message_sorts_started_total Runs that started to sort a message. A repeat of a failed run counts again. Per process.
+# TYPE windkraft_message_sorts_started_total counter
+windkraft_message_sorts_started_total 3
+`
+	if err := testutil.GatherAndCompare(reg, strings.NewReader(want), "windkraft_message_sorts_started_total", "windkraft_message_sorts_finished_total"); err != nil {
+		t.Error(err)
+	}
+}

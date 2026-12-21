@@ -25,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/initiative"
+	"github.com/ostendorf-cloud/windkraft/internal/message"
 	domainmetrics "github.com/ostendorf-cloud/windkraft/internal/metrics"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
@@ -138,6 +139,7 @@ func New(o Options) (*App, error) {
 	engineService.SetHub(hub)
 	// No source of decision records exists yet: a turn reads none.
 	engineService.SetDecisions(initiative.NoDecisions{})
+	engineService.SetSortActions(message.Applier{})
 	domain.Register(metrics.Registry(), o.Pool, hub.Connected)
 
 	runHandlers := runnerhub.NewHandlers(runnerhub.HandlerOptions{

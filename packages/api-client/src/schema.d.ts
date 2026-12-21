@@ -1317,6 +1317,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the messages of the signed-in person
+         * @description Returns the messages of the signed-in person, newest first, each with
+         *     what the sorting did with it.
+         */
+        get: operations["listMessages"];
+        put?: never;
+        /**
+         * Send a message to be sorted
+         * @description Stores a message of the person in state `pending`. One short agent run
+         *     sorts it: a small, clear change becomes a task that starts at once, a
+         *     new subject opens a chat, and a message that fits an open chat joins
+         *     it. The agent profile for chats runs the sorting. Without it the
+         *     message is refused with `conflict`.
+         */
+        post: operations["postMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/messages/{message_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a message
+         * @description Returns one message of the signed-in person. The message of another person is `not_found`.
+         */
+        get: operations["getMessage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/messages/{message_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sort a message again
+         * @description Valid when the sorting of the message failed. The message waits for a
+         *     new run. Answers `conflict` when the sorting did not fail or when no
+         *     agent profile is set for chats.
+         */
+        post: operations["retryMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/inbox": {
         parameters: {
             query?: never;
@@ -1786,7 +1861,7 @@ export interface paths {
          * Live updates
          * @description A stream of server-sent events. The event name says what changed:
          *     `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-         *     `workflow`, `project`, `initiative`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+         *     `workflow`, `project`, `initiative`, `message`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
          *     the object again. The event `resync` has an empty object as data: the
          *     client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
          *     After a reconnect the client reads everything again. There is no replay.
@@ -2918,6 +2993,91 @@ export interface components {
             questions?: components["schemas"]["Question"][];
             concept?: components["schemas"]["ConceptInput"];
         };
+        /**
+         * @description `pending`: waits for a run of the sorting. `running`: the sorting runs.
+         *     `sorted`: the sorting did one thing with the message. `failed`: it did
+         *     nothing, and the person may try again.
+         * @enum {string}
+         */
+        MessageState: "pending" | "running" | "sorted" | "failed";
+        /**
+         * @description What the sorting did. `task`: it created a task, which starts at once.
+         *     `chat`: it opened a chat. `continue`: it added the message to an open chat.
+         * @enum {string}
+         */
+        MessageAction: "task" | "chat" | "continue";
+        CreateMessage: {
+            /** @description What should happen, in the words of the person. */
+            body: string;
+        };
+        /**
+         * @description A message of a person and what the sorting did with it. `task_id` and
+         *     `task_number` are set after `task`, `initiative_id` and
+         *     `initiative_number` after `chat` and `continue`.
+         */
+        Message: {
+            /** Format: uuid */
+            id: string;
+            body: string;
+            state: components["schemas"]["MessageState"];
+            action: components["schemas"]["MessageAction"] | null;
+            /** Format: uuid */
+            task_id: string | null;
+            /** Format: int64 */
+            task_number: number | null;
+            /** Format: uuid */
+            initiative_id: string | null;
+            /** Format: int64 */
+            initiative_number: number | null;
+            /** @description The comment of the agent of the sorting. Markdown. */
+            comment: string | null;
+            /** @description Why the sorting failed. */
+            failure_detail: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        MessageList: {
+            items: components["schemas"]["Message"][];
+            next_cursor: string | null;
+        };
+        /**
+         * @description One of `task`, `chat`, `continue` or `blocked`.
+         * @enum {string}
+         */
+        MessageSortOutcome: "task" | "chat" | "continue" | "blocked";
+        /**
+         * @description What the agent of the sorting writes at the end. The server checks it
+         *     and performs the one action. The agent cannot approve, cancel, answer
+         *     or change anything else. `task` needs `project_id`, `title` and
+         *     `description`; `chat` needs `title` and `idea`; `continue` needs
+         *     `initiative_number` and `text`. `blocked` needs the comment only.
+         */
+        MessageSortResult: {
+            outcome: components["schemas"]["MessageSortOutcome"];
+            /** @description Markdown. Why the message was sorted this way. For `blocked` it is the reason. */
+            comment: string;
+            /**
+             * Format: uuid
+             * @description The project of a `task`.
+             */
+            project_id?: string;
+            /** @description The title of a `task` or a `chat`. */
+            title?: string;
+            /** @description The description of a `task`. */
+            description?: string;
+            priority?: components["schemas"]["Priority"];
+            /** @description The idea of a `chat`, in the words of the person. */
+            idea?: string;
+            /**
+             * Format: int64
+             * @description The number of the open chat of a `continue`.
+             */
+            initiative_number?: number;
+            /** @description The text added to the chat of a `continue`. */
+            text?: string;
+        };
         InitiativeList: {
             items: components["schemas"]["InitiativeSummary"][];
             next_cursor: string | null;
@@ -3113,7 +3273,7 @@ export interface components {
         };
         /**
          * @description One agent session per task and step. Sessions end when the task is done, canceled or rebound.
-         *     A session of an initiative is one turn of its conversation: it has no task.
+         *     A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
          */
         Session: {
             /** Format: uuid */
@@ -4204,6 +4364,7 @@ export interface components {
         RunnerId: string;
         SignInId: string;
         InitiativeId: string;
+        MessageId: string;
         TaskId: string;
         SessionId: string;
         RunId: string;
@@ -6014,6 +6175,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Initiative"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMessages: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of messages. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MessageList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    postMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The message of the person. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateMessage"];
+            };
+        };
+        responses: {
+            /** @description The message. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The message. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    retryMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The message. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Message"];
                 };
             };
             default: components["responses"]["Problem"];

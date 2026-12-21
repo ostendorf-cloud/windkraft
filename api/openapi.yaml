@@ -178,6 +178,8 @@ tags:
     description: The work items and the actions on them.
   - name: initiatives
     description: An idea that becomes an approved concept and then tasks.
+  - name: messages
+    description: A message of a person that windkraft sorts into a task or a chat.
   - name: inbox
     description: Everything that waits for a person.
   - name: sessions
@@ -1665,6 +1667,81 @@ paths:
               schema: { $ref: "#/components/schemas/Initiative" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /messages:
+    get:
+      tags: [messages]
+      operationId: listMessages
+      summary: List the messages of the signed-in person
+      description: |
+        Returns the messages of the signed-in person, newest first, each with
+        what the sorting did with it.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of messages.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MessageList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [messages]
+      operationId: postMessage
+      summary: Send a message to be sorted
+      description: |
+        Stores a message of the person in state `pending`. One short agent run
+        sorts it: a small, clear change becomes a task that starts at once, a
+        new subject opens a chat, and a message that fits an open chat joins
+        it. The agent profile for chats runs the sorting. Without it the
+        message is refused with `conflict`.
+      requestBody:
+        description: The message of the person.
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateMessage" }
+      responses:
+        "201":
+          description: The message.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        default: { $ref: "#/components/responses/Problem" }
+  /messages/{message_id}:
+    parameters:
+      - { $ref: "#/components/parameters/MessageId" }
+    get:
+      tags: [messages]
+      operationId: getMessage
+      summary: Get a message
+      description: Returns one message of the signed-in person. The message of another person is `not_found`.
+      responses:
+        "200":
+          description: The message.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        default: { $ref: "#/components/responses/Problem" }
+  /messages/{message_id}/retry:
+    parameters:
+      - { $ref: "#/components/parameters/MessageId" }
+    post:
+      tags: [messages]
+      operationId: retryMessage
+      summary: Sort a message again
+      description: |
+        Valid when the sorting of the message failed. The message waits for a
+        new run. Answers `conflict` when the sorting did not fail or when no
+        agent profile is set for chats.
+      responses:
+        "200":
+          description: The message.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Message" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /inbox:
     get:
       tags: [inbox]
@@ -2187,7 +2264,7 @@ paths:
       description: |
         A stream of server-sent events. The event name says what changed:
         `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
-        `workflow`, `project`, `initiative`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
+        `workflow`, `project`, `initiative`, `message`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
         the object again. The event `resync` has an empty object as data: the
         client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
         After a reconnect the client reads everything again. There is no replay.
@@ -2340,6 +2417,11 @@ components:
       schema: { type: string, format: uuid }
     InitiativeId:
       name: initiative_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    MessageId:
+      name: message_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -3615,6 +3697,81 @@ components:
           maxItems: 20
           items: { $ref: "#/components/schemas/Question" }
         concept: { $ref: "#/components/schemas/ConceptInput" }
+    MessageState:
+      type: string
+      description: |
+        `pending`: waits for a run of the sorting. `running`: the sorting runs.
+        `sorted`: the sorting did one thing with the message. `failed`: it did
+        nothing, and the person may try again.
+      enum: [pending, running, sorted, failed]
+    MessageAction:
+      type: string
+      description: |
+        What the sorting did. `task`: it created a task, which starts at once.
+        `chat`: it opened a chat. `continue`: it added the message to an open chat.
+      enum: [task, chat, continue]
+    CreateMessage:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 4000, description: "What should happen, in the words of the person." }
+    Message:
+      type: object
+      description: |
+        A message of a person and what the sorting did with it. `task_id` and
+        `task_number` are set after `task`, `initiative_id` and
+        `initiative_number` after `chat` and `continue`.
+      required: [id, body, state, action, task_id, task_number, initiative_id, initiative_number, comment, failure_detail, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        body: { type: string }
+        state: { $ref: "#/components/schemas/MessageState" }
+        action:
+          allOf:
+            - { $ref: "#/components/schemas/MessageAction" }
+          nullable: true
+        task_id: { type: string, format: uuid, nullable: true }
+        task_number: { type: integer, format: int64, nullable: true }
+        initiative_id: { type: string, format: uuid, nullable: true }
+        initiative_number: { type: integer, format: int64, nullable: true }
+        comment: { type: string, nullable: true, description: The comment of the agent of the sorting. Markdown. }
+        failure_detail: { type: string, nullable: true, description: Why the sorting failed. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    MessageList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Message" }
+        next_cursor: { type: string, nullable: true }
+    MessageSortOutcome:
+      type: string
+      description: One of `task`, `chat`, `continue` or `blocked`.
+      enum: [task, chat, continue, blocked]
+    MessageSortResult:
+      type: object
+      description: |
+        What the agent of the sorting writes at the end. The server checks it
+        and performs the one action. The agent cannot approve, cancel, answer
+        or change anything else. `task` needs `project_id`, `title` and
+        `description`; `chat` needs `title` and `idea`; `continue` needs
+        `initiative_number` and `text`. `blocked` needs the comment only.
+      required: [outcome, comment]
+      properties:
+        outcome: { $ref: "#/components/schemas/MessageSortOutcome" }
+        comment:
+          type: string
+          maxLength: 20000
+          description: Markdown. Why the message was sorted this way. For `blocked` it is the reason.
+        project_id: { type: string, format: uuid, description: "The project of a `task`." }
+        title: { type: string, minLength: 1, maxLength: 200, description: "The title of a `task` or a `chat`." }
+        description: { type: string, maxLength: 20000, description: "The description of a `task`." }
+        priority: { $ref: "#/components/schemas/Priority" }
+        idea: { type: string, minLength: 1, maxLength: 20000, description: "The idea of a `chat`, in the words of the person." }
+        initiative_number: { type: integer, format: int64, minimum: 1, description: "The number of the open chat of a `continue`." }
+        text: { type: string, minLength: 1, maxLength: 4000, description: "The text added to the chat of a `continue`." }
     InitiativeList:
       type: object
       required: [items, next_cursor]
@@ -3806,7 +3963,7 @@ components:
       type: object
       description: |
         One agent session per task and step. Sessions end when the task is done, canceled or rebound.
-        A session of an initiative is one turn of its conversation: it has no task.
+        A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
       required: [id, task_id, task_number, task_title, initiative_id, initiative_number, step_key, step_name, runner_id, agent_profile, agent_type, model, runs, ended, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }

@@ -25,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/message"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
 )
@@ -150,6 +151,7 @@ func newEnvNotify(t *testing.T, hub engine.Hub, clock func() time.Time, pushOpti
 		change(&engineOptions)
 	}
 	svc := engine.NewService(engineOptions)
+	svc.SetSortActions(message.Applier{})
 	api, err := httpserver.NewAPI(pool, nil, logger, svc, append([]httpserver.APIOption{httpserver.WithPush(pushService)}, apiOptions...)...)
 	if err != nil {
 		t.Fatalf("NewAPI: %v", err)

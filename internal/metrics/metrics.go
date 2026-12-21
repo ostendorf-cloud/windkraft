@@ -34,12 +34,15 @@ type Domain struct {
 	personWait  *prometheus.HistogramVec
 	turnBrief   prometheus.Histogram
 	turnTokens  *prometheus.CounterVec
+	sortStarted prometheus.Counter
+	sortEnded   *prometheus.CounterVec
 	logger      *slog.Logger
 }
 
 var (
 	_ engine.Observer     = (*Domain)(nil)
 	_ engine.TurnObserver = (*Domain)(nil)
+	_ engine.SortObserver = (*Domain)(nil)
 )
 
 // NewDomain returns the histograms. Call Register to expose them.
@@ -73,8 +76,22 @@ func NewDomain(logger *slog.Logger) *Domain {
 			Name: "windkraft_initiative_turn_tokens_total",
 			Help: "Tokens of the runs of turns of the conversation about an initiative, by kind: input, output or cache_read. Per process.",
 		}, []string{"kind"}),
+		sortStarted: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "windkraft_message_sorts_started_total",
+			Help: "Runs that started to sort a message. A repeat of a failed run counts again. Per process.",
+		}),
+		sortEnded: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "windkraft_message_sorts_finished_total",
+			Help: "Messages whose sorting ended, by action: task, chat, continue, blocked or failed. Per process.",
+		}, []string{"action"}),
 	}
 }
+
+// SortStarted implements engine.SortObserver.
+func (d *Domain) SortStarted() { d.sortStarted.Inc() }
+
+// SortFinished implements engine.SortObserver.
+func (d *Domain) SortFinished(action string) { d.sortEnded.WithLabelValues(action).Inc() }
 
 // TurnBrief implements engine.TurnObserver.
 func (d *Domain) TurnBrief(bytes int) { d.turnBrief.Observe(float64(bytes)) }
@@ -109,6 +126,8 @@ func (d *Domain) DescribeHistograms(ch chan<- *prometheus.Desc) {
 	d.personWait.Describe(ch)
 	d.turnBrief.Describe(ch)
 	d.turnTokens.Describe(ch)
+	d.sortStarted.Describe(ch)
+	d.sortEnded.Describe(ch)
 }
 
 // CollectHistograms is the other half of DescribeHistograms.
@@ -118,12 +137,14 @@ func (d *Domain) CollectHistograms(ch chan<- prometheus.Metric) {
 	d.personWait.Collect(ch)
 	d.turnBrief.Collect(ch)
 	d.turnTokens.Collect(ch)
+	d.sortStarted.Collect(ch)
+	d.sortEnded.Collect(ch)
 }
 
 // Register adds the histograms and the scrape-time collector to the registry.
 // connected lists the runners with a live connection in this process.
 func (d *Domain) Register(reg prometheus.Registerer, pool *pgxpool.Pool, connected func() []engine.ConnectedRunner) {
-	reg.MustRegister(d.runDuration, d.queueWait, d.personWait, d.turnBrief, d.turnTokens, newCollector(pool, connected, d.logger))
+	reg.MustRegister(d.runDuration, d.queueWait, d.personWait, d.turnBrief, d.turnTokens, d.sortStarted, d.sortEnded, newCollector(pool, connected, d.logger))
 }
 
 var (

@@ -277,7 +277,7 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 	}
 	return h.sendJSON(runnerID, wire.Start{
 		Type: wire.TypeStart, RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber, Branch: s.Branch, BranchPushed: s.BranchPushed,
-		InitiativeID: s.InitiativeID,
+		InitiativeID: scratchKey(s),
 		StepKey:      s.StepKey, Resume: s.Resume, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Arguments: args, Brief: s.Brief,
 		TimeoutSecs: int64(s.TimeoutSeconds), Cols: s.Cols, Rows: s.Rows,
@@ -489,4 +489,15 @@ func (h *Hub) PendingCleanups() int {
 
 func (h *Hub) publish(kind events.Kind, id uuid.UUID, taskID *uuid.UUID) {
 	h.bus.Publish(events.Event{Kind: kind, ID: id, TaskID: taskID})
+}
+
+// scratchKey is the ID the runner names the scratch directory of a run with. A
+// turn of a chat has the ID of its chat. The sorting of a message has the ID of
+// its message, which the runner treats the same way: it holds no task, no
+// repository and no branch.
+func scratchKey(s engine.RunStart) uuid.UUID {
+	if s.MessageID != uuid.Nil {
+		return s.MessageID
+	}
+	return s.InitiativeID
 }

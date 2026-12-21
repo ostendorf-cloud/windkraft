@@ -48,7 +48,10 @@ type RunStart struct {
 	BranchPushed bool
 	// InitiativeID is set instead of TaskID for a turn of the conversation about
 	// an initiative: it has no task, no repository and no branch.
-	InitiativeID   uuid.UUID
+	InitiativeID uuid.UUID
+	// MessageID is set for the sorting of a message. It has no task, no
+	// repository and no branch, and runs in a scratch directory like a turn.
+	MessageID      uuid.UUID
 	StepKey        string
 	Resume         bool
 	RepositoryURL  string

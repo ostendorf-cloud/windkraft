@@ -175,6 +175,9 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 		if run.InitiativeID != nil {
 			return s.refusedTurn(ctx, tx, run, detail)
 		}
+		if run.MessageID != nil {
+			return s.refusedSort(ctx, tx, run, detail)
+		}
 		taskID := *run.TaskID
 		started, err := q.TaskHasStartedRun(ctx, run.TaskID)
 		if err != nil {
@@ -258,6 +261,9 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		}
 		if run.InitiativeID != nil {
 			return r.turnFinished(ctx, tx, run, fin, forced)
+		}
+		if run.MessageID != nil {
+			return r.sortFinished(ctx, tx, run, fin, forced)
 		}
 		if run.TaskID == nil {
 			return nil // A session of neither: nothing to move.

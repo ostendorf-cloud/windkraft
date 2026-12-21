@@ -111,7 +111,7 @@ VALUES (@session_id, @attempt, 'starting', @account, @family, sqlc.narg('skills_
 RETURNING id;
 
 -- name: GetRunForUpdate :one
-SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.runner_id, s.step_key, s.agent_type, s.ended
+SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.runner_id, s.step_key, s.agent_type, s.ended
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = @id

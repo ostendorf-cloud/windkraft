@@ -110,6 +110,8 @@ type Service struct {
 	startedAt time.Time
 	// decisions says which decisions apply to an initiative.
 	decisions initiative.DecisionSource
+	// sortActions performs the result of the sorting of a message.
+	sortActions SortActions
 }
 
 // SetHub sets the hub after the service was built, because the hub needs the
