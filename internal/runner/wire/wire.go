@@ -143,12 +143,15 @@ type Metrics struct {
 	UptimeSeconds    *int64   `json:"uptime_seconds,omitempty"`
 }
 
-// Start asks the runner to start a run.
+// Start asks the runner to start a run. A run belongs to a task or to an
+// initiative, exactly one: a turn of an initiative has no repository, no task
+// number and no default branch.
 type Start struct {
 	Type          string        `json:"type"`
 	RunID         uuid.UUID     `json:"run_id"`
 	SessionID     uuid.UUID     `json:"session_id"`
 	TaskID        uuid.UUID     `json:"task_id"`
+	InitiativeID  uuid.UUID     `json:"initiative_id"`
 	TaskNumber    int64         `json:"task_number"`
 	StepKey       string        `json:"step_key"`
 	Resume        bool          `json:"resume"`
@@ -182,6 +185,31 @@ type Skills struct {
 
 // MaxSkills is how many skills a step may name.
 const MaxSkills = 20
+
+// MarshalJSON leaves out the fields that belong to the other kind of run, so a
+// turn of an initiative carries no task_id and a run of a task no initiative_id.
+func (s Start) MarshalJSON() ([]byte, error) {
+	type plain Start
+	aux := struct {
+		plain
+		TaskID        *uuid.UUID `json:"task_id,omitempty"`
+		InitiativeID  *uuid.UUID `json:"initiative_id,omitempty"`
+		TaskNumber    int64      `json:"task_number,omitempty"`
+		RepositoryURL string     `json:"repository_url,omitempty"`
+		DefaultBranch string     `json:"default_branch,omitempty"`
+	}{plain: plain(s), TaskNumber: s.TaskNumber, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch}
+	if s.TaskID != uuid.Nil {
+		aux.TaskID = &s.TaskID
+	}
+	if s.InitiativeID != uuid.Nil {
+		aux.InitiativeID = &s.InitiativeID
+	}
+	b, err := json.Marshal(aux)
+	if err != nil {
+		return nil, fmt.Errorf("encode start frame: %w", err)
+	}
+	return b, nil
+}
 
 // MaxReadonlyRepositories is how many read-only repositories a start frame may carry.
 const MaxReadonlyRepositories = 100
@@ -424,22 +452,32 @@ func onlyDots(s string) bool { return strings.Trim(s, ".") == "" }
 // Validate checks a start frame. Its values end up in paths and command lines.
 func (s *Start) Validate(policy Policy) error {
 	var errs []error
-	if s.RunID == uuid.Nil || s.SessionID == uuid.Nil || s.TaskID == uuid.Nil {
-		errs = append(errs, errors.New("run_id, session_id and task_id are required"))
+	if s.RunID == uuid.Nil || s.SessionID == uuid.Nil {
+		errs = append(errs, errors.New("run_id and session_id are required"))
 	}
-	if s.TaskNumber < 1 || s.TaskNumber > 1<<40 {
-		errs = append(errs, errors.New("task_number out of range"))
+	if (s.TaskID == uuid.Nil) == (s.InitiativeID == uuid.Nil) {
+		errs = append(errs, errors.New("exactly one of task_id and initiative_id is required"))
 	}
 	if !stepKeyPattern.MatchString(s.StepKey) {
 		errs = append(errs, errors.New("step_key does not match the pattern"))
 	}
-	if repo, err := ParseRepository(s.RepositoryURL); err != nil {
-		errs = append(errs, err)
-	} else if !policy.RepositoryAllowed(repo) {
-		errs = append(errs, fmt.Errorf("repository %s is not on the list of repositories of this runner", repo.Slug()))
-	}
-	if !ValidBranch(s.DefaultBranch) {
-		errs = append(errs, errors.New("default_branch is not a valid branch name"))
+	if s.InitiativeID != uuid.Nil {
+		// A turn of an initiative has no repository: it runs in an empty directory.
+		if s.TaskNumber != 0 || s.RepositoryURL != "" || s.DefaultBranch != "" || len(s.ReadonlyRepositories) > 0 {
+			errs = append(errs, errors.New("a start for an initiative carries no task_number, repository, default_branch or readonly_repositories"))
+		}
+	} else {
+		if s.TaskNumber < 1 || s.TaskNumber > 1<<40 {
+			errs = append(errs, errors.New("task_number out of range"))
+		}
+		if repo, err := ParseRepository(s.RepositoryURL); err != nil {
+			errs = append(errs, err)
+		} else if !policy.RepositoryAllowed(repo) {
+			errs = append(errs, fmt.Errorf("repository %s is not on the list of repositories of this runner", repo.Slug()))
+		}
+		if !ValidBranch(s.DefaultBranch) {
+			errs = append(errs, errors.New("default_branch is not a valid branch name"))
+		}
 	}
 	if !modelPattern.MatchString(s.Model) {
 		errs = append(errs, errors.New("model does not match the pattern"))
