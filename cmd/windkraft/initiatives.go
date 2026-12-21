@@ -377,6 +377,10 @@ func (a *app) initiativesAnswer() *cobra.Command {
 			if err := checkQuestions(in, round, list); err != nil {
 				return err
 			}
+			// The API wants an array, never null.
+			if list == nil {
+				list = []gen.Answer{}
+			}
 			body := gen.AnswerRound{Round: round, Answers: list}
 			if decideAllOpen {
 				body.DecideAllOpen = &decideAllOpen
@@ -534,7 +538,11 @@ func (a *app) status(ctx context.Context) error {
 	for _, i := range s.DoneUnseen.Items {
 		_, _ = fmt.Fprintf(w, "  #%d  %s  %s\n", i.Number, oneLine(i.Project), oneLine(i.Title))
 	}
-	_, _ = fmt.Fprintf(w, "\nInitiatives open: %d\n", len(s.Initiatives))
+	more := ""
+	if len(s.Initiatives) >= 20 {
+		more = " or more"
+	}
+	_, _ = fmt.Fprintf(w, "\nInitiatives open: %d%s\n", len(s.Initiatives), more)
 	for _, i := range s.Initiatives {
 		_, _ = fmt.Fprintf(w, "  #%d  %s  %s  %s\n", i.Number, i.State, versions(i.CurrentVersion, i.ApprovedVersion), oneLine(i.Title))
 	}

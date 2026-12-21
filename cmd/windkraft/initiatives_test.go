@@ -238,6 +238,17 @@ func TestInitiativesAnswer(t *testing.T) {
 	}
 }
 
+func TestInitiativesAnswerDecideAllOpenAloneSendsAnEmptyArray(t *testing.T) {
+	f, srv := initiativeFake(t, 9)
+	r := run(t, envFor(srv), "", "initiatives", "answer", "7", "--round", "2", "--decide-all-open")
+	if r.code != 0 {
+		t.Fatalf("exit %d: %s", r.code, r.errOut)
+	}
+	if body := f.lastBody(); !strings.Contains(body, `"answers":[]`) || !strings.Contains(body, `"decide_all_open":true`) {
+		t.Errorf("body = %s, want an empty answers array", body)
+	}
+}
+
 func TestInitiativesAnswerRefusals(t *testing.T) {
 	f, srv := initiativeFake(t, 9)
 	cases := map[string][]string{
