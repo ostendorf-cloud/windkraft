@@ -36,7 +36,7 @@ const (
 const keyRequest ctxKey = 100
 
 // ErrUnauthenticated is the answer to a request without a valid session.
-var ErrUnauthenticated = &Error{Code: gen.Unauthenticated, Title: "Sign in to use the API"}
+var ErrUnauthenticated = problem.ErrUnauthenticated
 
 // ErrSessionRequired is the answer to a call with an API token to an operation
 // only a session may call.
@@ -101,6 +101,8 @@ var runReadRoutes = map[string]bool{
 	"GET " + apiBasePath + "/sessions":                          true,
 	"GET " + apiBasePath + "/sessions/{session_id}":             true,
 	"GET " + apiBasePath + "/scheduler":                         true,
+	"GET " + apiBasePath + "/initiatives":                       true,
+	"GET " + apiBasePath + "/initiatives/{initiative_id}":       true,
 }
 
 // hasRunReadToken reports whether an Authorization header holds a bearer token

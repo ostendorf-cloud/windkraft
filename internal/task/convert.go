@@ -49,7 +49,7 @@ func summary(t sqlcgen.Task) gen.TaskSummary {
 		Priority: gen.Priority(t.Priority), State: gen.TaskState(t.State), StepKey: t.StepKey,
 		StepStatus: stepStatusOf(t.StepStatus), CurrentRunId: t.CurrentRunID,
 		SuggestionTarget: suggestionOf(t.SuggestionTarget), AttentionReason: reasonOf(t),
-		RunnerId: t.RunnerID, CreatedBy: gen.TaskCreator(t.CreatedBy), UpdatedAt: t.UpdatedAt,
+		RunnerId: t.RunnerID, CreatedBy: gen.TaskCreator(t.CreatedBy), InitiativeId: t.InitiativeID, UpdatedAt: t.UpdatedAt,
 	}
 }
 
@@ -60,7 +60,7 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest) gen.Task {
 		Priority: gen.Priority(t.Priority), State: gen.TaskState(t.State), StepKey: t.StepKey,
 		StepStatus: stepStatusOf(t.StepStatus), CurrentRunId: t.CurrentRunID,
 		SuggestionTarget: suggestionOf(t.SuggestionTarget), AttentionReason: reasonOf(t), RunnerId: t.RunnerID,
-		CreatedBy: gen.TaskCreator(t.CreatedBy), UpdatedAt: t.UpdatedAt, CreatedAt: t.CreatedAt,
+		CreatedBy: gen.TaskCreator(t.CreatedBy), InitiativeId: t.InitiativeID, UpdatedAt: t.UpdatedAt, CreatedAt: t.CreatedAt,
 		EntryStepKey: t.EntryStepKey, StepEnteredAt: t.StepEnteredAt, PullRequestUrl: t.PullRequestUrl,
 		ParentTaskId: t.ParentTaskID, PendingRequest: pending,
 		Actions: engine.Actions(engine.Task{State: t.State, StepStatus: t.StepStatus}),

@@ -97,7 +97,7 @@ func (q *Queries) BoardCounts(ctx context.Context, projectID uuid.UUID) ([]Board
 
 const boardTasks = `-- name: BoardTasks :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
-       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at
+       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at
 FROM (
     SELECT s AS col_state, ''::text AS col_step FROM unnest($1::text[]) AS s
     UNION ALL
@@ -105,7 +105,7 @@ FROM (
 ) cols
 CROSS JOIN LATERAL (
     SELECT id, number, project_id, title, priority, priority_rank, state, step_key, step_status, current_run_id,
-           suggestion_target, attention_reason, runner_id, created_by, updated_at
+           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at
     FROM tasks
     WHERE project_id = $3 AND state = cols.col_state AND (cols.col_step = '' OR step_key = cols.col_step)
     ORDER BY priority_rank, id
@@ -134,6 +134,7 @@ type BoardTasksRow struct {
 	AttentionReason  *string
 	RunnerID         *uuid.UUID
 	CreatedBy        string
+	InitiativeID     *uuid.UUID
 	UpdatedAt        time.Time
 }
 
@@ -162,6 +163,7 @@ func (q *Queries) BoardTasks(ctx context.Context, arg BoardTasksParams) ([]Board
 			&i.AttentionReason,
 			&i.RunnerID,
 			&i.CreatedBy,
+			&i.InitiativeID,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -471,7 +473,7 @@ const getTask = `-- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id
 FROM tasks
 WHERE id = $1
 `
@@ -510,6 +512,7 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 		&i.KeptQuestions,
 		&i.DoneAcknowledgedAt,
 		&i.AskLevel,
+		&i.InitiativeID,
 	)
 	return i, err
 }
@@ -518,7 +521,7 @@ const getTaskForUpdate = `-- name: GetTaskForUpdate :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id
 FROM tasks
 WHERE id = $1
 FOR UPDATE
@@ -558,6 +561,7 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 		&i.KeptQuestions,
 		&i.DoneAcknowledgedAt,
 		&i.AskLevel,
+		&i.InitiativeID,
 	)
 	return i, err
 }
@@ -726,7 +730,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7,
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id
 `
 
 type InsertTaskParams struct {
@@ -790,6 +794,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.KeptQuestions,
 		&i.DoneAcknowledgedAt,
 		&i.AskLevel,
+		&i.InitiativeID,
 	)
 	return i, err
 }
@@ -959,7 +964,7 @@ func (q *Queries) ListCounters(ctx context.Context, taskID uuid.UUID) ([]ListCou
 
 const listInbox = `-- name: ListInbox :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
-       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at, t.priority_rank,
+       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.priority_rank,
        p.name AS project_name,
        COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
        hr.kind AS human_kind
@@ -994,6 +999,7 @@ type ListInboxRow struct {
 	AttentionReason  *string
 	RunnerID         *uuid.UUID
 	CreatedBy        string
+	InitiativeID     *uuid.UUID
 	UpdatedAt        time.Time
 	PriorityRank     *int16
 	ProjectName      string
@@ -1029,6 +1035,7 @@ func (q *Queries) ListInbox(ctx context.Context, arg ListInboxParams) ([]ListInb
 			&i.AttentionReason,
 			&i.RunnerID,
 			&i.CreatedBy,
+			&i.InitiativeID,
 			&i.UpdatedAt,
 			&i.PriorityRank,
 			&i.ProjectName,
@@ -1047,7 +1054,7 @@ func (q *Queries) ListInbox(ctx context.Context, arg ListInboxParams) ([]ListInb
 
 const listInboxDone = `-- name: ListInboxDone :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
-       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at, t.priority_rank,
+       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.priority_rank,
        p.name AS project_name,
        t.state_changed_at AS done_at
 FROM tasks t
@@ -1079,6 +1086,7 @@ type ListInboxDoneRow struct {
 	AttentionReason  *string
 	RunnerID         *uuid.UUID
 	CreatedBy        string
+	InitiativeID     *uuid.UUID
 	UpdatedAt        time.Time
 	PriorityRank     *int16
 	ProjectName      string
@@ -1113,6 +1121,7 @@ func (q *Queries) ListInboxDone(ctx context.Context, arg ListInboxDoneParams) ([
 			&i.AttentionReason,
 			&i.RunnerID,
 			&i.CreatedBy,
+			&i.InitiativeID,
 			&i.UpdatedAt,
 			&i.PriorityRank,
 			&i.ProjectName,
@@ -1218,25 +1227,27 @@ const listTasks = `-- name: ListTasks :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id
 FROM tasks
 WHERE ($1::uuid IS NULL OR project_id = $1)
   AND (cardinality($2::text[]) = 0 OR state = ANY($2::text[]))
   AND ($3::text IS NULL OR step_key = $3)
   AND ($4::text IS NULL OR priority = $4)
-  AND (NOT $5::boolean OR id < $6::uuid)
+  AND ($5::uuid IS NULL OR initiative_id = $5)
+  AND (NOT $6::boolean OR id < $7::uuid)
 ORDER BY id DESC
-LIMIT $7::int
+LIMIT $8::int
 `
 
 type ListTasksParams struct {
-	ProjectID *uuid.UUID
-	States    []string
-	StepKey   *string
-	Priority  *string
-	HasCursor bool
-	AfterID   uuid.UUID
-	PageSize  int32
+	ProjectID    *uuid.UUID
+	States       []string
+	StepKey      *string
+	Priority     *string
+	InitiativeID *uuid.UUID
+	HasCursor    bool
+	AfterID      uuid.UUID
+	PageSize     int32
 }
 
 func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, error) {
@@ -1245,6 +1256,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 		arg.States,
 		arg.StepKey,
 		arg.Priority,
+		arg.InitiativeID,
 		arg.HasCursor,
 		arg.AfterID,
 		arg.PageSize,
@@ -1287,6 +1299,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.KeptQuestions,
 			&i.DoneAcknowledgedAt,
 			&i.AskLevel,
+			&i.InitiativeID,
 		); err != nil {
 			return nil, err
 		}

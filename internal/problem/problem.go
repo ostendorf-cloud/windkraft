@@ -69,6 +69,7 @@ func (e *Error) WithCause(err error) *Error {
 // The errors the edge and the handlers answer with.
 var (
 	ErrNotImplemented   = &Error{Code: gen.Internal, Status: http.StatusNotImplemented, Title: "This operation is not implemented yet"}
+	ErrUnauthenticated  = &Error{Code: gen.Unauthenticated, Title: "Sign in to use the API"}
 	ErrForbidden        = &Error{Code: gen.Forbidden, Title: "This token may not use this route"}
 	ErrNotFound         = &Error{Code: gen.NotFound, Title: "The resource does not exist"}
 	ErrMethodNotAllowed = &Error{Code: gen.NotFound, Status: http.StatusMethodNotAllowed, Title: "The method is not allowed for this resource"}
@@ -80,7 +81,7 @@ var (
 	ErrValidation       = &Error{Code: gen.ValidationFailed, Title: "The request is not valid"}
 	ErrConflict         = &Error{Code: gen.Conflict, Title: "The resource changed in the meantime"}
 	ErrInvalidState     = &Error{Code: gen.InvalidState, Title: "The action is not valid in the current state"}
-	ErrSessionRequired  = &Error{Code: gen.SessionRequired, Title: "Sign in with the web app to manage API tokens"}
+	ErrSessionRequired  = &Error{Code: gen.SessionRequired, Title: "Sign in with the web app to do this"}
 	ErrTokenLimit       = &Error{Code: gen.TokenLimitReached, Title: "The limit of API tokens is reached"}
 )
 

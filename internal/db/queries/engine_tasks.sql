@@ -9,13 +9,13 @@ VALUES (@project_id, @title, @description, @priority, @state, @entry_step_key, @
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level;
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id;
 
 -- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id
 FROM tasks
 WHERE id = @id;
 
@@ -26,7 +26,7 @@ SELECT id, archived FROM projects WHERE id = @id FOR SHARE;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id
 FROM tasks
 WHERE id = @id
 FOR UPDATE;
@@ -59,12 +59,13 @@ WHERE id = @id;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id
 FROM tasks
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
   AND (cardinality(@states::text[]) = 0 OR state = ANY(@states::text[]))
   AND (sqlc.narg('step_key')::text IS NULL OR step_key = sqlc.narg('step_key'))
   AND (sqlc.narg('priority')::text IS NULL OR priority = sqlc.narg('priority'))
+  AND (sqlc.narg('initiative_id')::uuid IS NULL OR initiative_id = sqlc.narg('initiative_id'))
   AND (NOT @has_cursor::boolean OR id < @after_id::uuid)
 ORDER BY id DESC
 LIMIT @page_size::int;
@@ -169,7 +170,7 @@ WHERE r.id = @run_id;
 
 -- name: ListInbox :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
-       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at, t.priority_rank,
+       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.priority_rank,
        p.name AS project_name,
        COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
        hr.kind AS human_kind
@@ -189,7 +190,7 @@ WHERE state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting_
 
 -- name: ListInboxDone :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
-       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at, t.priority_rank,
+       t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.priority_rank,
        p.name AS project_name,
        t.state_changed_at AS done_at
 FROM tasks t
@@ -224,7 +225,7 @@ GROUP BY state, step_key;
 -- board gives each column its first 50 tasks without sorting the rest.
 -- name: BoardTasks :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
-       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.updated_at
+       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at
 FROM (
     SELECT s AS col_state, ''::text AS col_step FROM unnest(@states::text[]) AS s
     UNION ALL
@@ -232,7 +233,7 @@ FROM (
 ) cols
 CROSS JOIN LATERAL (
     SELECT id, number, project_id, title, priority, priority_rank, state, step_key, step_status, current_run_id,
-           suggestion_target, attention_reason, runner_id, created_by, updated_at
+           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at
     FROM tasks
     WHERE project_id = @project_id AND state = cols.col_state AND (cols.col_step = '' OR step_key = cols.col_step)
     ORDER BY priority_rank, id

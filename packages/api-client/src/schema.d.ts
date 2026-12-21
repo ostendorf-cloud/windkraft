@@ -731,6 +731,185 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/initiatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List initiatives
+         * @description Returns initiatives in their short form, newest first.
+         */
+        get: operations["listInitiatives"];
+        put?: never;
+        /**
+         * Create an initiative
+         * @description Creates an initiative in state `asking` with the idea in the words of
+         *     the person. The idea cannot be changed later.
+         */
+        post: operations["createInitiative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/initiatives/{initiative_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get an initiative
+         * @description Returns the initiative with its latest concept, its approval and all its rounds.
+         */
+        get: operations["getInitiative"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/initiatives/{initiative_id}/rounds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save a round of questions or a concept
+         * @description Saves the next round: either bundled questions or a concept, never both.
+         *     Questions leave the state at `asking`, or move `concept_ready` back to
+         *     `asking`. A concept is stored as a new immutable version and moves the
+         *     initiative to `concept_ready`, also after an approval: the approval
+         *     names the old version until a new approval replaces it. A round is
+         *     refused with `invalid_state` while the initiative is `live`, `failed`
+         *     or `canceled`, and when it holds 50 rounds. A newer round
+         *     makes an open round of questions unanswerable: `answers` then gives
+         *     `conflict`.
+         *     Each project of `project_ids` must exist, else the field is
+         *     `unknown_project`.
+         */
+        post: operations["saveInitiativeRound"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/initiatives/{initiative_id}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer the open round of questions
+         * @description Closes the round of questions `round` with the answers. It answers
+         *     `conflict` when `round` is not the latest round, when it holds no
+         *     questions or when it was answered. Every question needs an answer, as
+         *     in `respondToTask`. The state does not change: the client of the agent
+         *     saves the next round.
+         */
+        post: operations["answerInitiativeRound"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/initiatives/{initiative_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a concept version
+         * @description Approves exactly one version of the concept. `version` must be the
+         *     latest version and `sha256` the hash of that version, else the answer is
+         *     `conflict`: a stale tab or a second client cannot approve a newer text.
+         *     The initiative must be `concept_ready`, else the answer is
+         *     `invalid_state`. A refusal of the check of the delivery target is
+         *     answered with `invalid_state` and the message in `detail`. Only a session
+         *     may call it: a call with a token is answered with `session_required`.
+         */
+        post: operations["approveInitiative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/initiatives/{initiative_id}/request-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for changes to the concept
+         * @description Valid in state `concept_ready`. Stores the comment on the round of the
+         *     concept and moves the initiative back to `asking`. `version` must be the
+         *     latest version, else the answer is `conflict`.
+         */
+        post: operations["requestInitiativeChanges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/initiatives/{initiative_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an initiative
+         * @description Valid in every state but `live`, `failed` and `canceled`.
+         */
+        post: operations["cancelInitiative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/inbox": {
         parameters: {
             query?: never;
@@ -1086,7 +1265,7 @@ export interface paths {
          * Live updates
          * @description A stream of server-sent events. The event name says what changed:
          *     `task`, `comment`, `session`, `run`, `runner`, `scheduler`, `inbox`,
-         *     `workflow`, `project`. The data is an `Event`. The web app then reads
+         *     `workflow`, `project`, `initiative`. The data is an `Event`. The web app then reads
          *     the object again. The event `resync` has an empty object as data: the
          *     client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
          *     After a reconnect the client reads everything again. There is no replay.
@@ -1770,6 +1949,11 @@ export interface components {
              */
             runner_id?: string | null;
             created_by: components["schemas"]["TaskCreator"];
+            /**
+             * Format: uuid
+             * @description The initiative the task belongs to, or `null`.
+             */
+            initiative_id: string | null;
             /** Format: date-time */
             updated_at: string;
         };
@@ -1830,6 +2014,145 @@ export interface components {
         };
         TaskList: {
             items: components["schemas"]["TaskSummary"][];
+            next_cursor: string | null;
+        };
+        /**
+         * @description `asking`: the idea is being clarified. `concept_ready`: a concept waits
+         *     for the approval of a person. `approved`: the person approved one version.
+         *     `building`, `waiting_for_owner`, `live` and `failed` are set by the
+         *     system. `canceled` is final.
+         * @enum {string}
+         */
+        InitiativeState: "asking" | "concept_ready" | "approved" | "building" | "waiting_for_owner" | "live" | "failed" | "canceled";
+        CreateInitiative: {
+            title: string;
+            /** @description The idea in the words of the person. It cannot be changed. */
+            idea: string;
+        };
+        CostFrame: {
+            text: string;
+            /**
+             * Format: int64
+             * @description An upper limit in millionths of a US dollar. It is stored and not enforced yet.
+             */
+            max_cost_micros?: number;
+        };
+        /** @description The scope of an initiative. A change of any field is a new version. */
+        ConceptInput: {
+            /** @description Markdown. */
+            concept: string;
+            acceptance_criteria: string[];
+            out_of_scope: string[];
+            cost_frame: components["schemas"]["CostFrame"];
+            /** @description The projects, that is the repositories, the initiative changes. */
+            project_ids: string[];
+        };
+        ConceptVersion: components["schemas"]["ConceptInput"] & {
+            version: number;
+            /**
+             * @description Lowercase hex SHA-256 over the idea, the concept, the acceptance
+             *     criteria, the list of what is left out, the cost frame and the
+             *     project IDs sorted ascending. The server computes it. A client
+             *     sends it back to approve.
+             */
+            sha256: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /**
+         * @description Either `questions` or `concept`.
+         * @example {
+         *       "questions": [
+         *         {
+         *           "id": "q1",
+         *           "title": "Paging",
+         *           "body": "Which kind of paging?"
+         *         }
+         *       ]
+         *     }
+         */
+        SaveRound: {
+            questions?: components["schemas"]["Question"][];
+            concept?: components["schemas"]["ConceptInput"];
+        };
+        InitiativeQuestion: components["schemas"]["Question"] & {
+            answer?: string | null;
+            selected?: string[] | null;
+            decide_yourself?: boolean | null;
+        };
+        Round: {
+            number: number;
+            /** @description Empty for a concept round. */
+            questions: components["schemas"]["InitiativeQuestion"][];
+            /** @description Set for a concept round. */
+            concept_version: number | null;
+            /** @description The comment of `request-changes` on this concept round. */
+            change_request: string | null;
+            /** Format: date-time */
+            answered_at: string | null;
+            /** Format: uuid */
+            answered_by_user_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AnswerRound: {
+            round: number;
+            answers: components["schemas"]["Answer"][];
+            /**
+             * @description Answers each question of the round that has no entry in `answers`
+             *     with "decide yourself".
+             */
+            decide_all_open?: boolean;
+        };
+        ApproveInitiative: {
+            version: number;
+            /** @example 0000000000000000000000000000000000000000000000000000000000000000 */
+            sha256: string;
+        };
+        RequestChanges: {
+            version: number;
+            comment: string;
+        };
+        InitiativeApproval: {
+            version: number;
+            /** @example 0000000000000000000000000000000000000000000000000000000000000000 */
+            sha256: string;
+            /** Format: uuid */
+            approved_by_user_id: string;
+            /** Format: date-time */
+            approved_at: string;
+        };
+        /** @description The short form of an initiative, for lists. */
+        InitiativeSummary: {
+            /** Format: uuid */
+            id: string;
+            /** @description Short number for people, unique in the instance. */
+            number: number;
+            title: string;
+            state: components["schemas"]["InitiativeState"];
+            /** @description The latest concept version. */
+            current_version: number | null;
+            /** @description The version of the approval. */
+            approved_version: number | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            state_changed_at: string;
+        };
+        Initiative: components["schemas"]["InitiativeSummary"] & {
+            idea: string;
+            /** Format: uuid */
+            created_by_user_id: string;
+            /** @description The latest version. */
+            concept: components["schemas"]["ConceptVersion"] | null;
+            approval: components["schemas"]["InitiativeApproval"] | null;
+            /** @description Oldest first. */
+            rounds: components["schemas"]["Round"][];
+        };
+        InitiativeList: {
+            items: components["schemas"]["InitiativeSummary"][];
             next_cursor: string | null;
         };
         /**
@@ -2470,6 +2793,7 @@ export interface components {
         WorkflowId: string;
         AgentProfileId: string;
         RunnerId: string;
+        InitiativeId: string;
         TaskId: string;
         SessionId: string;
         RunId: string;
@@ -3173,6 +3497,8 @@ export interface operations {
                 state?: components["schemas"]["TaskState"][];
                 step_key?: components["schemas"]["StepKey"];
                 priority?: components["schemas"]["Priority"];
+                /** @description Only the tasks of this initiative. */
+                initiative_id?: string;
             };
             header?: never;
             path?: never;
@@ -3511,6 +3837,213 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Comment"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listInitiatives: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description One or more states. Repeat the parameter to list more than one. */
+                state?: components["schemas"]["InitiativeState"][];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of initiatives. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InitiativeList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createInitiative: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInitiative"];
+            };
+        };
+        responses: {
+            /** @description The initiative. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Initiative"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getInitiative: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The initiative. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Initiative"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveInitiativeRound: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveRound"];
+            };
+        };
+        responses: {
+            /** @description The initiative. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Initiative"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    answerInitiativeRound: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerRound"];
+            };
+        };
+        responses: {
+            /** @description The initiative. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Initiative"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    approveInitiative: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveInitiative"];
+            };
+        };
+        responses: {
+            /** @description The initiative in state `approved`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Initiative"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    requestInitiativeChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestChanges"];
+            };
+        };
+        responses: {
+            /** @description The initiative. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Initiative"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    cancelInitiative: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The initiative. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Initiative"];
                 };
             };
             default: components["responses"]["Problem"];

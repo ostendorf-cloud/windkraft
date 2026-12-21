@@ -17,16 +17,17 @@ type Kind string
 // The kinds of events. "resync" tells a subscriber that it lost events and
 // must reload everything it shows.
 const (
-	KindTask      Kind = "task"
-	KindComment   Kind = "comment"
-	KindSession   Kind = "session"
-	KindRun       Kind = "run"
-	KindRunner    Kind = "runner"
-	KindScheduler Kind = "scheduler"
-	KindInbox     Kind = "inbox"
-	KindWorkflow  Kind = "workflow"
-	KindProject   Kind = "project"
-	KindResync    Kind = "resync"
+	KindTask       Kind = "task"
+	KindComment    Kind = "comment"
+	KindSession    Kind = "session"
+	KindRun        Kind = "run"
+	KindRunner     Kind = "runner"
+	KindScheduler  Kind = "scheduler"
+	KindInbox      Kind = "inbox"
+	KindWorkflow   Kind = "workflow"
+	KindProject    Kind = "project"
+	KindInitiative Kind = "initiative"
+	KindResync     Kind = "resync"
 )
 
 // Event says that an object changed.

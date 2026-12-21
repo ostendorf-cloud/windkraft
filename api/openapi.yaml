@@ -172,6 +172,8 @@ tags:
     description: The machines that run agent sessions.
   - name: tasks
     description: The work items and the actions on them.
+  - name: initiatives
+    description: An idea that becomes an approved concept and then tasks.
   - name: inbox
     description: Everything that waits for a person.
   - name: sessions
@@ -766,6 +768,10 @@ paths:
         - name: priority
           in: query
           schema: { $ref: "#/components/schemas/Priority" }
+        - name: initiative_id
+          in: query
+          description: Only the tasks of this initiative.
+          schema: { type: string, format: uuid }
       security:
         - session: []
         - token: []
@@ -1013,6 +1019,197 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Comment" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /initiatives:
+    get:
+      tags: [initiatives]
+      operationId: listInitiatives
+      summary: List initiatives
+      description: Returns initiatives in their short form, newest first.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - name: state
+          in: query
+          description: One or more states. Repeat the parameter to list more than one.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 8
+            items: { $ref: "#/components/schemas/InitiativeState" }
+      security:
+        - session: []
+        - token: []
+        - run: []
+      responses:
+        "200":
+          description: A page of initiatives.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InitiativeList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [initiatives]
+      operationId: createInitiative
+      summary: Create an initiative
+      description: |
+        Creates an initiative in state `asking` with the idea in the words of
+        the person. The idea cannot be changed later.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateInitiative" }
+      responses:
+        "201":
+          description: The initiative.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Initiative" }
+        default: { $ref: "#/components/responses/Problem" }
+  /initiatives/{initiative_id}:
+    parameters:
+      - { $ref: "#/components/parameters/InitiativeId" }
+    get:
+      tags: [initiatives]
+      operationId: getInitiative
+      summary: Get an initiative
+      description: Returns the initiative with its latest concept, its approval and all its rounds.
+      security:
+        - session: []
+        - token: []
+        - run: []
+      responses:
+        "200":
+          description: The initiative.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Initiative" }
+        default: { $ref: "#/components/responses/Problem" }
+  /initiatives/{initiative_id}/rounds:
+    parameters:
+      - { $ref: "#/components/parameters/InitiativeId" }
+    post:
+      tags: [initiatives]
+      operationId: saveInitiativeRound
+      summary: Save a round of questions or a concept
+      description: |
+        Saves the next round: either bundled questions or a concept, never both.
+        Questions leave the state at `asking`, or move `concept_ready` back to
+        `asking`. A concept is stored as a new immutable version and moves the
+        initiative to `concept_ready`, also after an approval: the approval
+        names the old version until a new approval replaces it. A round is
+        refused with `invalid_state` while the initiative is `live`, `failed`
+        or `canceled`, and when it holds 50 rounds. A newer round
+        makes an open round of questions unanswerable: `answers` then gives
+        `conflict`.
+        Each project of `project_ids` must exist, else the field is
+        `unknown_project`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SaveRound" }
+      responses:
+        "200":
+          description: The initiative.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Initiative" }
+        default: { $ref: "#/components/responses/Problem" }
+  /initiatives/{initiative_id}/answers:
+    parameters:
+      - { $ref: "#/components/parameters/InitiativeId" }
+    post:
+      tags: [initiatives]
+      operationId: answerInitiativeRound
+      summary: Answer the open round of questions
+      description: |
+        Closes the round of questions `round` with the answers. It answers
+        `conflict` when `round` is not the latest round, when it holds no
+        questions or when it was answered. Every question needs an answer, as
+        in `respondToTask`. The state does not change: the client of the agent
+        saves the next round.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnswerRound" }
+      responses:
+        "200":
+          description: The initiative.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Initiative" }
+        default: { $ref: "#/components/responses/Problem" }
+  /initiatives/{initiative_id}/approve:
+    parameters:
+      - { $ref: "#/components/parameters/InitiativeId" }
+    post:
+      tags: [initiatives]
+      operationId: approveInitiative
+      summary: Approve a concept version
+      description: |
+        Approves exactly one version of the concept. `version` must be the
+        latest version and `sha256` the hash of that version, else the answer is
+        `conflict`: a stale tab or a second client cannot approve a newer text.
+        The initiative must be `concept_ready`, else the answer is
+        `invalid_state`. A refusal of the check of the delivery target is
+        answered with `invalid_state` and the message in `detail`. Only a session
+        may call it: a call with a token is answered with `session_required`.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApproveInitiative" }
+      responses:
+        "200":
+          description: The initiative in state `approved`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Initiative" }
+        default: { $ref: "#/components/responses/Problem" }
+  /initiatives/{initiative_id}/request-changes:
+    parameters:
+      - { $ref: "#/components/parameters/InitiativeId" }
+    post:
+      tags: [initiatives]
+      operationId: requestInitiativeChanges
+      summary: Ask for changes to the concept
+      description: |
+        Valid in state `concept_ready`. Stores the comment on the round of the
+        concept and moves the initiative back to `asking`. `version` must be the
+        latest version, else the answer is `conflict`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RequestChanges" }
+      responses:
+        "200":
+          description: The initiative.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Initiative" }
+        default: { $ref: "#/components/responses/Problem" }
+  /initiatives/{initiative_id}/cancel:
+    parameters:
+      - { $ref: "#/components/parameters/InitiativeId" }
+    post:
+      tags: [initiatives]
+      operationId: cancelInitiative
+      summary: Cancel an initiative
+      description: Valid in every state but `live`, `failed` and `canceled`.
+      responses:
+        "200":
+          description: The initiative.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Initiative" }
         default: { $ref: "#/components/responses/Problem" }
 
   /inbox:
@@ -1375,7 +1572,7 @@ paths:
       description: |
         A stream of server-sent events. The event name says what changed:
         `task`, `comment`, `session`, `run`, `runner`, `scheduler`, `inbox`,
-        `workflow`, `project`. The data is an `Event`. The web app then reads
+        `workflow`, `project`, `initiative`. The data is an `Event`. The web app then reads
         the object again. The event `resync` has an empty object as data: the
         client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
         After a reconnect the client reads everything again. There is no replay.
@@ -1456,7 +1653,7 @@ components:
     token:
       type: http
       scheme: bearer
-      description: A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens`.
+      description: A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens` and `approveInitiative`.
     runner:
       type: http
       scheme: bearer
@@ -1499,6 +1696,11 @@ components:
       schema: { type: string, format: uuid }
     RunnerId:
       name: runner_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    InitiativeId:
+      name: initiative_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -2184,7 +2386,7 @@ components:
     TaskSummary:
       type: object
       description: The short form of a task, for lists, the inbox and the board.
-      required: [id, number, project_id, title, priority, state, created_by, updated_at]
+      required: [id, number, project_id, title, priority, state, created_by, initiative_id, updated_at]
       properties:
         id: { type: string, format: uuid }
         number:
@@ -2228,6 +2430,11 @@ components:
           nullable: true
           description: The runner the task is bound to.
         created_by: { $ref: "#/components/schemas/TaskCreator" }
+        initiative_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: The initiative the task belongs to, or `null`.
         updated_at: { type: string, format: date-time }
     Task:
       allOf:
@@ -2312,6 +2519,202 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/TaskSummary" }
+        next_cursor: { type: string, nullable: true }
+
+    InitiativeState:
+      type: string
+      description: |
+        `asking`: the idea is being clarified. `concept_ready`: a concept waits
+        for the approval of a person. `approved`: the person approved one version.
+        `building`, `waiting_for_owner`, `live` and `failed` are set by the
+        system. `canceled` is final.
+      enum: [asking, concept_ready, approved, building, waiting_for_owner, live, failed, canceled]
+    CreateInitiative:
+      type: object
+      required: [title, idea]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        idea:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: The idea in the words of the person. It cannot be changed.
+    CostFrame:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, maxLength: 4000 }
+        max_cost_micros:
+          type: integer
+          format: int64
+          minimum: 1
+          description: An upper limit in millionths of a US dollar. It is stored and not enforced yet.
+    ConceptInput:
+      type: object
+      description: The scope of an initiative. A change of any field is a new version.
+      required: [concept, acceptance_criteria, out_of_scope, cost_frame, project_ids]
+      properties:
+        concept: { type: string, minLength: 1, maxLength: 100000, description: Markdown. }
+        acceptance_criteria:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 2000 }
+        out_of_scope:
+          type: array
+          maxItems: 50
+          items: { type: string, minLength: 1, maxLength: 2000 }
+        cost_frame: { $ref: "#/components/schemas/CostFrame" }
+        project_ids:
+          type: array
+          minItems: 1
+          maxItems: 20
+          uniqueItems: true
+          description: The projects, that is the repositories, the initiative changes.
+          items: { type: string, format: uuid }
+    ConceptVersion:
+      allOf:
+        - { $ref: "#/components/schemas/ConceptInput" }
+        - type: object
+          required: [version, sha256, created_at]
+          properties:
+            version: { type: integer, minimum: 1 }
+            sha256:
+              type: string
+              pattern: "^[0-9a-f]{64}$"
+              description: |
+                Lowercase hex SHA-256 over the idea, the concept, the acceptance
+                criteria, the list of what is left out, the cost frame and the
+                project IDs sorted ascending. The server computes it. A client
+                sends it back to approve.
+            created_at: { type: string, format: date-time }
+    SaveRound:
+      type: object
+      description: Either `questions` or `concept`.
+      minProperties: 1
+      maxProperties: 1
+      example:
+        questions:
+          - { id: q1, title: Paging, body: Which kind of paging? }
+      properties:
+        questions:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: "#/components/schemas/Question" }
+        concept: { $ref: "#/components/schemas/ConceptInput" }
+    InitiativeQuestion:
+      allOf:
+        - { $ref: "#/components/schemas/Question" }
+        - type: object
+          description: The answer fields are `null` until the round is answered.
+          properties:
+            answer: { type: string, nullable: true }
+            selected:
+              type: array
+              nullable: true
+              items: { type: string }
+            decide_yourself: { type: boolean, nullable: true }
+    Round:
+      type: object
+      required: [number, questions, concept_version, change_request, answered_at, answered_by_user_id, created_at]
+      properties:
+        number: { type: integer, minimum: 1 }
+        questions:
+          type: array
+          description: Empty for a concept round.
+          items: { $ref: "#/components/schemas/InitiativeQuestion" }
+        concept_version:
+          type: integer
+          nullable: true
+          description: Set for a concept round.
+        change_request:
+          type: string
+          nullable: true
+          description: The comment of `request-changes` on this concept round.
+        answered_at: { type: string, format: date-time, nullable: true }
+        answered_by_user_id: { type: string, format: uuid, nullable: true }
+        created_at: { type: string, format: date-time }
+    AnswerRound:
+      type: object
+      required: [round, answers]
+      properties:
+        round: { type: integer, minimum: 1 }
+        answers:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/Answer" }
+        decide_all_open:
+          type: boolean
+          description: |
+            Answers each question of the round that has no entry in `answers`
+            with "decide yourself".
+    ApproveInitiative:
+      type: object
+      required: [version, sha256]
+      properties:
+        version: { type: integer, minimum: 1 }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$", example: "0000000000000000000000000000000000000000000000000000000000000000" }
+    RequestChanges:
+      type: object
+      required: [version, comment]
+      properties:
+        version: { type: integer, minimum: 1 }
+        comment: { type: string, minLength: 1, maxLength: 20000 }
+    InitiativeApproval:
+      type: object
+      required: [version, sha256, approved_by_user_id, approved_at]
+      properties:
+        version: { type: integer, minimum: 1 }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$", example: "0000000000000000000000000000000000000000000000000000000000000000" }
+        approved_by_user_id: { type: string, format: uuid }
+        approved_at: { type: string, format: date-time }
+    InitiativeSummary:
+      type: object
+      description: The short form of an initiative, for lists.
+      required: [id, number, title, state, current_version, approved_version, created_at, updated_at, state_changed_at]
+      properties:
+        id: { type: string, format: uuid }
+        number:
+          type: integer
+          description: Short number for people, unique in the instance.
+        title: { type: string }
+        state: { $ref: "#/components/schemas/InitiativeState" }
+        current_version: { type: integer, nullable: true, description: The latest concept version. }
+        approved_version: { type: integer, nullable: true, description: The version of the approval. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        state_changed_at: { type: string, format: date-time }
+    Initiative:
+      allOf:
+        - { $ref: "#/components/schemas/InitiativeSummary" }
+        - type: object
+          required: [idea, created_by_user_id, concept, approval, rounds]
+          properties:
+            idea: { type: string }
+            created_by_user_id: { type: string, format: uuid }
+            concept:
+              allOf:
+                - { $ref: "#/components/schemas/ConceptVersion" }
+              type: object
+              nullable: true
+              description: The latest version.
+            approval:
+              allOf:
+                - { $ref: "#/components/schemas/InitiativeApproval" }
+              type: object
+              nullable: true
+            rounds:
+              type: array
+              description: Oldest first.
+              items: { $ref: "#/components/schemas/Round" }
+    InitiativeList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/InitiativeSummary" }
         next_cursor: { type: string, nullable: true }
 
     CommentKind:

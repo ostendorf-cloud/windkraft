@@ -70,6 +70,9 @@ type env struct {
 	svc  *engine.Service
 	bus  events.Bus
 	user auth.User
+	// api and logger let a test build a second handler on the same database.
+	api    *httpserver.API
+	logger *slog.Logger
 }
 
 func newEnv(t *testing.T) *env { return newEnvWith(t, nil, nil) }
@@ -87,7 +90,7 @@ func newEnvFull(t *testing.T, hub engine.Hub, clock func() time.Time, pushOption
 }
 
 // newEnvOptions also lets the test change the options of the engine.
-func newEnvOptions(t *testing.T, hub engine.Hub, clock func() time.Time, pushOptions *push.Options, change func(*engine.Options)) *env {
+func newEnvOptions(t *testing.T, hub engine.Hub, clock func() time.Time, pushOptions *push.Options, change func(*engine.Options), apiOptions ...httpserver.APIOption) *env {
 	t.Helper()
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
@@ -114,7 +117,7 @@ func newEnvOptions(t *testing.T, hub engine.Hub, clock func() time.Time, pushOpt
 		change(&engineOptions)
 	}
 	svc := engine.NewService(engineOptions)
-	api, err := httpserver.NewAPI(pool, nil, logger, svc, httpserver.WithPush(pushService))
+	api, err := httpserver.NewAPI(pool, nil, logger, svc, append([]httpserver.APIOption{httpserver.WithPush(pushService)}, apiOptions...)...)
 	if err != nil {
 		t.Fatalf("NewAPI: %v", err)
 	}
@@ -131,7 +134,7 @@ func newEnvOptions(t *testing.T, hub engine.Hub, clock func() time.Time, pushOpt
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	return &env{t: t, h: h, pool: pool, logs: logs, svc: svc, bus: bus, user: user}
+	return &env{t: t, h: h, pool: pool, logs: logs, svc: svc, bus: bus, user: user, api: api, logger: logger}
 }
 
 // do sends a request. A body that is not a string or nil is sent as JSON.

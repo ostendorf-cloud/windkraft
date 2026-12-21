@@ -158,7 +158,7 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 				Id: r.ID, Number: int(r.Number), ProjectId: r.ProjectID, Title: r.Title, Priority: gen.Priority(r.Priority),
 				State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
 				CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
-				CreatedBy: gen.TaskCreator(r.CreatedBy), UpdatedAt: r.UpdatedAt,
+				CreatedBy: gen.TaskCreator(r.CreatedBy), InitiativeId: r.InitiativeID, UpdatedAt: r.UpdatedAt,
 			},
 		}
 		if r.State == engine.StateNeedsAttention {
@@ -223,7 +223,7 @@ func (h *Handlers) ListInboxDone(ctx context.Context, req gen.ListInboxDoneReque
 				Id: r.ID, Number: int(r.Number), ProjectId: r.ProjectID, Title: r.Title, Priority: gen.Priority(r.Priority),
 				State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
 				CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
-				CreatedBy: gen.TaskCreator(r.CreatedBy), UpdatedAt: r.UpdatedAt,
+				CreatedBy: gen.TaskCreator(r.CreatedBy), InitiativeId: r.InitiativeID, UpdatedAt: r.UpdatedAt,
 			},
 		})
 	}
@@ -323,7 +323,7 @@ func boardSummary(r sqlcgen.BoardTasksRow) gen.TaskSummary {
 		Id: r.ID, Number: int(r.Number), ProjectId: r.ProjectID, Title: r.Title, Priority: gen.Priority(r.Priority),
 		State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
 		CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
-		CreatedBy: gen.TaskCreator(r.CreatedBy), UpdatedAt: r.UpdatedAt,
+		CreatedBy: gen.TaskCreator(r.CreatedBy), InitiativeId: r.InitiativeID, UpdatedAt: r.UpdatedAt,
 	}
 	if r.State == engine.StateNeedsAttention && r.AttentionReason != nil {
 		a := gen.AttentionReason(*r.AttentionReason)

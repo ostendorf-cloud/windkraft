@@ -4,7 +4,6 @@ package task
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -18,6 +17,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/question"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -58,6 +58,7 @@ func (h *Handlers) ListTasks(ctx context.Context, req gen.ListTasksRequestObject
 	if req.Params.StepKey != nil {
 		p.StepKey = req.Params.StepKey
 	}
+	p.InitiativeID = req.Params.InitiativeId
 	if req.Params.Priority != nil {
 		pr := string(*req.Params.Priority)
 		p.Priority = &pr
@@ -393,107 +394,23 @@ func validateResponse(ctx context.Context, q *sqlcgen.Queries, requestID uuid.UU
 		fields = append(fields, problem.Field("comment", gen.Required))
 	}
 	if open.Kind == string(gen.Answers) {
-		questions, err := q.ListRequestQuestions(ctx, requestID)
+		rows, err := q.ListRequestQuestions(ctx, requestID)
 		if err != nil {
 			return fmt.Errorf("load questions: %w", err)
 		}
-		known := map[string]sqlcgen.ListRequestQuestionsRow{}
-		for _, qu := range questions {
-			known[qu.QuestionID] = qu
+		stored := make([]question.Stored, 0, len(rows))
+		for _, row := range rows {
+			stored = append(stored, question.Stored{ID: row.QuestionID, Kind: row.Kind, Options: row.Options})
 		}
-		if decideAll {
-			// Each question without an answer is left to the agent. This comes
-			// before the check that every question has an answer.
-			given := map[string]bool{}
-			for _, a := range r.Answers {
-				given[a.QuestionId] = true
-			}
-			yes := true
-			for _, qu := range questions {
-				if !given[qu.QuestionID] {
-					r.Answers = append(r.Answers, gen.Answer{QuestionId: qu.QuestionID, DecideYourself: &yes})
-				}
-			}
+		answers, fs, err := question.ValidateAnswers(stored, r.Answers, decideAll)
+		if err != nil {
+			return err
 		}
-		answered := map[string]bool{}
-		for i, a := range r.Answers {
-			qu, ok := known[a.QuestionId]
-			switch {
-			case !ok:
-				fields = append(fields, problem.Field(fmt.Sprintf("answers[%d].question_id", i), gen.InvalidFormat))
-			case answered[a.QuestionId]:
-				fields = append(fields, problem.Field(fmt.Sprintf("answers[%d].question_id", i), gen.NotUnique))
-			default:
-				fs, err := validateAnswer(i, qu, a)
-				if err != nil {
-					return err
-				}
-				fields = append(fields, fs...)
-			}
-			answered[a.QuestionId] = true
-		}
-		for _, qu := range questions {
-			if !answered[qu.QuestionID] {
-				fields = append(fields, problem.Field("answers", gen.Required))
-				break
-			}
-		}
+		r.Answers = answers
+		fields = append(fields, fs...)
 	}
 	if len(fields) > 0 {
 		return problem.Invalid(fields...)
 	}
 	return nil
-}
-
-// validateAnswer checks one answer against the kind and the options of its
-// question. It reports the fields at the index of the answer.
-func validateAnswer(i int, qu sqlcgen.ListRequestQuestionsRow, a gen.Answer) ([]gen.FieldError, error) {
-	answer, selected := "", []string{}
-	if a.Answer != nil {
-		answer = *a.Answer
-	}
-	if a.Selected != nil {
-		selected = *a.Selected
-	}
-	answerField := fmt.Sprintf("answers[%d].answer", i)
-	selectedField := fmt.Sprintf("answers[%d].selected", i)
-	if a.DecideYourself != nil && *a.DecideYourself {
-		// The person leaves the decision to the agent: nothing else may come
-		// with it, whatever the kind of the question is.
-		var fields []gen.FieldError
-		if answer != "" {
-			fields = append(fields, problem.Field(answerField, gen.InvalidFormat))
-		}
-		if len(selected) > 0 {
-			fields = append(fields, problem.Field(selectedField, gen.InvalidFormat))
-		}
-		return fields, nil
-	}
-	if qu.Kind == string(gen.Text) {
-		switch {
-		case answer == "":
-			return []gen.FieldError{problem.Field(answerField, gen.TooShort)}, nil
-		case len(selected) > 0:
-			return []gen.FieldError{problem.Field(selectedField, gen.InvalidFormat)}, nil
-		}
-		return nil, nil
-	}
-	var options []gen.QuestionOption
-	if err := json.Unmarshal(qu.Options, &options); err != nil {
-		return nil, fmt.Errorf("read options: %w", err)
-	}
-	labels := make(map[string]bool, len(options))
-	for _, o := range options {
-		labels[o.Label] = true
-	}
-	switch {
-	case len(selected) == 0:
-		return []gen.FieldError{problem.Field(selectedField, gen.Required)}, nil
-	case qu.Kind == string(gen.Single) && len(selected) != 1,
-		slices.ContainsFunc(selected, func(l string) bool { return !labels[l] }):
-		return []gen.FieldError{problem.Field(selectedField, gen.InvalidFormat)}, nil
-	case len(slices.Compact(slices.Sorted(slices.Values(selected)))) != len(selected):
-		return []gen.FieldError{problem.Field(selectedField, gen.NotUnique)}, nil
-	}
-	return nil, nil
 }

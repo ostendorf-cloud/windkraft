@@ -11,20 +11,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
-// sessionUser returns the user of the request when it came with a session. A
-// request with an API token gets ErrSessionRequired: no token mints or revokes
-// tokens.
-func sessionUser(ctx context.Context) (auth.User, error) {
-	if _, ok := auth.APITokenFrom(ctx); ok {
-		return auth.User{}, ErrSessionRequired
-	}
-	u, ok := auth.UserFrom(ctx)
-	if !ok {
-		return auth.User{}, ErrUnauthenticated
-	}
-	return u, nil
-}
-
 func apiTokenToAPI(t auth.APIToken) gen.ApiToken {
 	return gen.ApiToken{Id: t.ID, Name: t.Name, ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, CreatedAt: t.CreatedAt}
 }
@@ -34,7 +20,7 @@ func (s Server) ListAPITokens(ctx context.Context, _ gen.ListAPITokensRequestObj
 	if s.Auth == nil {
 		return nil, ErrNotImplemented
 	}
-	u, err := sessionUser(ctx)
+	u, err := auth.SessionUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +40,7 @@ func (s Server) CreateAPIToken(ctx context.Context, req gen.CreateAPITokenReques
 	if s.Auth == nil {
 		return nil, ErrNotImplemented
 	}
-	u, err := sessionUser(ctx)
+	u, err := auth.SessionUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +68,7 @@ func (s Server) DeleteAPIToken(ctx context.Context, req gen.DeleteAPITokenReques
 	if s.Auth == nil {
 		return nil, ErrNotImplemented
 	}
-	u, err := sessionUser(ctx)
+	u, err := auth.SessionUser(ctx)
 	if err != nil {
 		return nil, err
 	}
