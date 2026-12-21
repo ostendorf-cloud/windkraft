@@ -3310,7 +3310,7 @@ components:
         status:
           type: string
           enum: [pending, delivered, failed]
-          description: "`pending`: a retry is due. `failed`: no more tries."
+          description: "`pending`: not sent yet, or a retry is due after an error (then `error` is set). `delivered`. `failed`: no more tries."
         at: { type: string, format: date-time, description: "When the delivery was made, or tried the last time." }
         error: { type: string, nullable: true, maxLength: 200, description: "A short text such as `status 503`. It never names the URL." }
     WebhookPut:

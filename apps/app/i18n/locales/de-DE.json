@@ -560,7 +560,9 @@
         "copy": "Geheimnis kopieren",
         "copied": "Geheimnis kopiert",
         "copyFailed": "Das Geheimnis ließ sich nicht kopieren. Markiere es und kopiere es von Hand.",
-        "dismiss": "Ich habe es kopiert"
+        "dismiss": "Ich habe es kopiert",
+        "waiting": "wartet auf den Versand.",
+        "gone": "der Webhook wurde ausgeschaltet oder gelöscht"
       }
     }
   },

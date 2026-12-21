@@ -2776,7 +2776,7 @@ export interface components {
         };
         WebhookDelivery: {
             /**
-             * @description `pending`: a retry is due. `failed`: no more tries.
+             * @description `pending`: not sent yet, or a retry is due after an error (then `error` is set). `delivered`. `failed`: no more tries.
              * @enum {string}
              */
             status: "pending" | "delivered" | "failed";

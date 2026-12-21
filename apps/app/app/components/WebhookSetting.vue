@@ -23,8 +23,10 @@ const view = computed(() => webhookView(query.data.value, secret.value))
 // The form follows what the server holds, until the person edits it.
 watch(
   () => query.data.value,
-  (hook) => {
-    if (hook) {
+  (hook, before) => {
+    // A refetch while the person edits keeps what they typed.
+    const untouched = !before || (url.value === before.url && enabled.value === before.enabled)
+    if (hook && untouched) {
       url.value = hook.url
       enabled.value = hook.enabled
     }
@@ -158,9 +160,15 @@ async function copy() {
             time: format.dateTime(query.data.value?.last_delivery?.at ?? ''),
           })
         }}</template>
+        <template v-else-if="view.delivery === 'waiting'">{{
+          t('settings.notifications.webhook.waiting')
+        }}</template>
         <template v-else>{{
           t(`settings.notifications.webhook.${view.delivery}`, {
-            error: view.error ?? t('settings.notifications.webhook.unknown'),
+            error:
+              view.error === 'gone'
+                ? t('settings.notifications.webhook.gone')
+                : (view.error ?? t('settings.notifications.webhook.unknown')),
             time: format.dateTime(query.data.value?.last_delivery?.at ?? ''),
           })
         }}</template>

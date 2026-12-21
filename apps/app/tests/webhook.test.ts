@@ -37,6 +37,14 @@ describe('webhookView', () => {
     )
   })
 
+  it('shows a delivery that was not tried yet as waiting, not as failed', () => {
+    const view = webhookView({
+      ...saved,
+      last_delivery: { status: 'pending', at: '2026-12-21T12:05:00Z', error: null },
+    })
+    expect(view).toMatchObject({ delivery: 'waiting', error: null })
+  })
+
   it('shows a delivery that arrived', () => {
     const view = webhookView({
       ...saved,

@@ -12,8 +12,11 @@ export interface WebhookView {
   state: 'none' | 'saved'
   /** The secret that was just made. It shows once and is not part of any later read. */
   secret: string | null
-  /** The latest delivery: `none` while there was no delivery. */
-  delivery: 'none' | 'delivered' | 'pending' | 'failed'
+  /**
+   * The latest delivery: `none` while there was none, `waiting` while it was not tried yet, `pending` while
+   * a retry is due after an error.
+   */
+  delivery: 'none' | 'delivered' | 'waiting' | 'pending' | 'failed'
   /** The short error of the latest delivery, such as `status 503`. */
   error: string | null
 }
@@ -24,7 +27,7 @@ export function webhookView(webhook: Webhook | null | undefined, secret: string 
   return {
     state: 'saved',
     secret,
-    delivery: last ? last.status : 'none',
+    delivery: last ? (last.status === 'pending' && !last.error ? 'waiting' : last.status) : 'none',
     error: last?.error ?? null,
   }
 }

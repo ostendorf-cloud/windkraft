@@ -560,7 +560,9 @@
         "copy": "Copy secret",
         "copied": "Secret copied",
         "copyFailed": "The secret could not be copied. Select it and copy it by hand.",
-        "dismiss": "I have copied it"
+        "dismiss": "I have copied it",
+        "waiting": "waits to be sent.",
+        "gone": "the webhook was turned off or deleted"
       }
     }
   },
