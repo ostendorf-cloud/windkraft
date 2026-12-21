@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package cli
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+)
+
+// The sizes of the lists in a status. They keep the answer small: a status is
+// the question a cheap session asks often.
+const (
+	statusInbox       = 10
+	statusDone        = 5
+	statusInitiatives = 20
+)
+
+// statusStates are the states of an initiative that still need a look.
+var statusStates = []gen.InitiativeState{
+	gen.InitiativeStateAsking, gen.InitiativeStateConceptReady, gen.InitiativeStateWaitingForOwner, gen.InitiativeStateBuilding,
+}
+
+// Status is the short answer to "what needs me?". It holds counts and short
+// items, never a description or a round.
+type Status struct {
+	NeedsYou    StatusNeedsYou     `json:"needs_you"`
+	DoneUnseen  StatusDone         `json:"done_unseen"`
+	Initiatives []StatusInitiative `json:"initiatives"`
+}
+
+// StatusNeedsYou are the tasks that wait for a person.
+type StatusNeedsYou struct {
+	Total int               `json:"total"`
+	Items []StatusNeedsItem `json:"items"`
+}
+
+// StatusNeedsItem is one task that waits for a person.
+type StatusNeedsItem struct {
+	Number       int       `json:"number"`
+	Title        string    `json:"title"`
+	Project      string    `json:"project"`
+	Reason       string    `json:"reason"`
+	HumanKind    string    `json:"human_kind,omitempty"`
+	WaitingSince time.Time `json:"waiting_since"`
+}
+
+// StatusDone are the finished tasks the person has not seen.
+type StatusDone struct {
+	Total int              `json:"total"`
+	Items []StatusDoneItem `json:"items"`
+}
+
+// StatusDoneItem is one finished task.
+type StatusDoneItem struct {
+	Number  int       `json:"number"`
+	Title   string    `json:"title"`
+	Project string    `json:"project"`
+	DoneAt  time.Time `json:"done_at"`
+}
+
+// StatusInitiative is one initiative in an open state.
+type StatusInitiative struct {
+	Number          int       `json:"number"`
+	Title           string    `json:"title"`
+	State           string    `json:"state"`
+	CurrentVersion  *int      `json:"current_version"`
+	ApprovedVersion *int      `json:"approved_version"`
+	StateChangedAt  time.Time `json:"state_changed_at"`
+}
+
+// Status asks the server three small questions, one after the other: the
+// inbox, the finished tasks and the initiatives in an open state.
+func (c *Client) Status(ctx context.Context) (Status, error) {
+	out := Status{
+		NeedsYou:    StatusNeedsYou{Items: []StatusNeedsItem{}},
+		DoneUnseen:  StatusDone{Items: []StatusDoneItem{}},
+		Initiatives: []StatusInitiative{},
+	}
+	var inbox gen.InboxList
+	if err := c.do(ctx, http.MethodGet, "/inbox", url.Values{"limit": {strconv.Itoa(statusInbox)}}, nil, &inbox); err != nil {
+		return Status{}, err
+	}
+	out.NeedsYou.Total = inbox.Total
+	for _, i := range inbox.Items {
+		item := StatusNeedsItem{
+			Number: i.Task.Number, Title: i.Task.Title, Project: i.ProjectName,
+			Reason: string(i.Reason), WaitingSince: i.WaitingSince,
+		}
+		switch {
+		case i.HumanKind != nil:
+			item.HumanKind = string(*i.HumanKind)
+		case i.Reason == gen.InboxReasonNeedsAttention && i.Task.AttentionReason != nil:
+			item.Reason += "/" + string(*i.Task.AttentionReason)
+		}
+		out.NeedsYou.Items = append(out.NeedsYou.Items, item)
+	}
+	var done gen.InboxDoneList
+	if err := c.do(ctx, http.MethodGet, "/inbox/done", url.Values{"limit": {strconv.Itoa(statusDone)}}, nil, &done); err != nil {
+		return Status{}, err
+	}
+	out.DoneUnseen.Total = done.Total
+	for _, d := range done.Items {
+		out.DoneUnseen.Items = append(out.DoneUnseen.Items, StatusDoneItem{
+			Number: d.Task.Number, Title: d.Task.Title, Project: d.ProjectName, DoneAt: d.DoneAt,
+		})
+	}
+	var inits gen.InitiativeList
+	q := InitiativeFilter{States: statusStates}.query(statusInitiatives, "")
+	if err := c.do(ctx, http.MethodGet, "/initiatives", q, nil, &inits); err != nil {
+		return Status{}, err
+	}
+	for _, i := range inits.Items {
+		out.Initiatives = append(out.Initiatives, StatusInitiative{
+			Number: i.Number, Title: i.Title, State: string(i.State),
+			CurrentVersion: i.CurrentVersion, ApprovedVersion: i.ApprovedVersion, StateChangedAt: i.StateChangedAt,
+		})
+	}
+	return out, nil
+}
