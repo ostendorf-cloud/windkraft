@@ -29,7 +29,7 @@ export async function createProject(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: 'New project' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'New project' })
   await dialog.getByLabel('Name').fill(name)
-  await dialog.getByLabel('Repository').fill(`git@github.com:example/${name}.git`)
+  await dialog.getByLabel('Repository', { exact: true }).fill(`git@github.com:example/${name}.git`)
   await dialog.getByRole('button', { name: 'Create project' }).click()
   await expect(page.getByText('Project created')).toBeVisible()
   await expect(dialog).toBeHidden()

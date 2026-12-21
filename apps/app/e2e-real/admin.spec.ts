@@ -129,7 +129,7 @@ test.describe('runners', () => {
     await page.getByRole('button', { name: 'New runner' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'New runner' })
     await dialog.getByLabel('Name').fill(name)
-    await dialog.getByLabel('Account').fill('work')
+    await dialog.getByLabel('Account', { exact: true }).fill('work')
     await dialog.getByLabel('Slots for claude').fill('2')
     await dialog.getByRole('button', { name: 'Create runner' }).click()
 

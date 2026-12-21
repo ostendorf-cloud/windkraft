@@ -199,6 +199,8 @@ func newWorld(t *testing.T, slots int) *world {
 		"capacity": []map[string]any{{"agent_type": "claude", "slots": slots}},
 	}, http.StatusCreated)
 	w.runner, w.token = created.Runner, created.Token
+	// The scheduler parks an account whose billing is unknown, and a project is public until marked private.
+	w.exec("UPDATE provider_accounts SET billing = 'subscription', public_projects = true WHERE name = 'personal'")
 	w.startRunner(w.token)
 	w.waitConnected(true)
 	return w
