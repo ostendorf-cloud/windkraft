@@ -602,7 +602,9 @@
         "reserve": "Reserve in Prozent",
         "reserveHint": "Der Anteil des Kontingents, der ungenutzt bleibt. Bei oder unter diesem Wert nimmt das Konto keinen neuen Lauf.",
         "publicProjects": "Bedient öffentliche Projekte",
-        "publicProjectsHint": "Standardmäßig aus. Für eine gespeicherte ChatGPT-Anmeldung aus lassen: Sie ist für private Repositories gedacht.",
+        "publicProjectsHint": "Standardmäßig an. Schalte es aus, um das Konto auf private Projekte zu beschränken.",
+        "publicProjectsWarning": "OpenAI schreibt zu einer gespeicherten ChatGPT-Anmeldung in Automatisierung: Nicht für öffentliche oder Open-Source-Repositories verwenden.",
+        "publicProjectsWarningSource": "Quelle: OpenAI",
         "extraUsage": "Zusatznutzung",
         "extraUsageHint": "Windkraft schaltet nie bezahlte Zusatznutzung ein. An einem Nutzungslimit pausiert das Konto, egal was hier steht."
       },

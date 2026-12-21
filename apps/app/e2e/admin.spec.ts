@@ -370,6 +370,26 @@ test.describe('settings', () => {
     await expect(page.getByLabel('Independent review')).toBeChecked()
   })
 
+  test('a new provider account serves public projects and an OpenAI subscription shows the warning', async ({
+    page,
+  }) => {
+    await page.goto('/en-US/settings')
+    await page.getByRole('button', { name: 'Add account' }).click()
+    const account = page.getByTestId('provider-')
+    await expect(account.getByLabel('Serves public projects')).toBeChecked()
+    await expect(page.getByTestId('provider-public-warning')).toHaveCount(0)
+    await account.getByLabel('Family').selectOption('openai')
+    await account.getByLabel('Billing').selectOption('subscription')
+    const warning = page.getByTestId('provider-public-warning')
+    await expect(warning).toBeVisible()
+    await expect(warning.getByRole('link', { name: 'Source: OpenAI' })).toHaveAttribute(
+      'href',
+      'https://learn.chatgpt.com/docs/auth/ci-cd-auth',
+    )
+    await account.getByLabel('Billing').selectOption('api')
+    await expect(warning).toHaveCount(0)
+  })
+
   test('a provider account with a reserve above 90 is refused', async ({ page }) => {
     await page.goto('/en-US/settings')
     const account = page.getByTestId('provider-personal')

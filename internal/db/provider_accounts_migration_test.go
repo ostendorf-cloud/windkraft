@@ -16,7 +16,7 @@ import (
 // TestProviderAccountsMigrationBackfillsTheExistingRunners migrates to the version before
 // the provider accounts, adds runners the way an old installation holds them, and checks
 // what the migration made of them: one account per name with unknown billing, the family
-// from the agent types, the account on each capacity and public projects.
+// from the agent types, the account on each capacity and public projects, which every account serves.
 func TestProviderAccountsMigrationBackfillsTheExistingRunners(t *testing.T) {
 	t.Parallel()
 	conn, err := sql.Open("pgx", dbtest.New(t))
@@ -60,8 +60,8 @@ func TestProviderAccountsMigrationBackfillsTheExistingRunners(t *testing.T) {
 			t.Fatal(err)
 		}
 		got[name] = family
-		if billing != "unknown" || reserve != 20 || public {
-			t.Errorf("account %s: billing %s, reserve %d, public %v; want unknown, 20, false", name, billing, reserve, public)
+		if billing != "unknown" || reserve != 20 || !public {
+			t.Errorf("account %s: billing %s, reserve %d, public %v; want unknown, 20, true", name, billing, reserve, public)
 		}
 	}
 	if err := rows.Err(); err != nil {

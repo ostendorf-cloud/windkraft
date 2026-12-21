@@ -602,7 +602,9 @@
         "reserve": "Reserve in percent",
         "reserveHint": "The share of the quota that stays unused. At or below it the account takes no new run.",
         "publicProjects": "Serves public projects",
-        "publicProjectsHint": "Off by default. Leave it off for a stored ChatGPT sign-in: it is meant for private repositories.",
+        "publicProjectsHint": "On by default. Turn it off to keep the account on private projects.",
+        "publicProjectsWarning": "OpenAI says about a stored ChatGPT sign-in in automation: “Do not use this workflow for public or open-source repositories.”",
+        "publicProjectsWarningSource": "Source: OpenAI",
         "extraUsage": "Extra usage",
         "extraUsageHint": "Windkraft never turns on paid overage. At a usage limit the account pauses, whatever this says."
       },

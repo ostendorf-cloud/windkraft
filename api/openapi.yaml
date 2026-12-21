@@ -3409,7 +3409,7 @@ components:
         reserve_percent: { type: integer, minimum: 0, maximum: 90, description: The share of the quota that stays unused., example: 20 }
         public_projects:
           type: boolean
-          description: Whether the account may serve a public project. A stored ChatGPT sign-in must stay off.
+          description: Whether the account may serve a public project. A new account created by a runner may.
     ProviderAccount:
       type: object
       required: [name, family, billing, extra_usage, reserve_percent, public_projects, quota_left_percent, quota_observed_at, blocked_by]

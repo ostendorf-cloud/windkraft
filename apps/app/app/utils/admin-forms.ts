@@ -265,3 +265,11 @@ export function providerBody(drafts: ProviderDraft[]): {
   })
   return { body, errors }
 }
+
+/** The page where OpenAI says a stored ChatGPT sign-in does not belong in automation on public repositories. */
+export const codexPublicRepoWarningUrl = 'https://learn.chatgpt.com/docs/auth/ci-cd-auth'
+
+/** Whether the account is a stored ChatGPT sign-in, which OpenAI warns against on public repositories. */
+export function storedSignInWarning(draft: Pick<ProviderDraft, 'family' | 'billing'>): boolean {
+  return draft.family === 'openai' && draft.billing === 'subscription'
+}
