@@ -1192,7 +1192,7 @@ func (q *Queries) ListRequestQuestions(ctx context.Context, requestID uuid.UUID)
 }
 
 const listRunnerSlots = `-- name: ListRunnerSlots :many
-SELECT r.id, r.account, r.enabled, c.agent_type, c.slots
+SELECT r.id, c.account, r.enabled, c.agent_type, c.slots
 FROM runners r
 JOIN runner_capacities c ON c.runner_id = r.id
 ORDER BY r.id, c.agent_type

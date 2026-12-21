@@ -545,7 +545,33 @@ func (c *conn) onHeartbeat(f *wire.Heartbeat) bool {
 		return false
 	}
 	c.takeMetrics(f.Metrics)
+	c.takeQuota(f.QuotaLeftPercent)
 	return true
+}
+
+// takeQuota stores the quota readings of the runner on the provider account of
+// each reported agent type. A value outside 0 to 100 and an unknown agent type
+// are dropped. A failure is logged: the quota is not critical for the connection.
+func (c *conn) takeQuota(readings map[string]int) {
+	if len(readings) == 0 {
+		return
+	}
+	h := c.h
+	now := h.clock.Now()
+	for agentType, left := range readings {
+		if left < 0 || left > 100 || !gen.AgentType(agentType).Valid() {
+			continue
+		}
+		account, err := h.q.GetCapacityAccount(c.hctx, sqlcgen.GetCapacityAccountParams{RunnerID: c.runnerID, AgentType: agentType})
+		if err != nil {
+			continue // the runner has no capacity of this type
+		}
+		left32 := int32(left) //nolint:gosec // The value is between 0 and 100.
+		err = h.q.SetProviderQuota(c.hctx, sqlcgen.SetProviderQuotaParams{Name: account, QuotaLeftPercent: &left32, ObservedAt: &now})
+		if err != nil {
+			h.log.WarnContext(c.hctx, "could not store a quota reading", "runner_id", c.runnerID, "error", err)
+		}
+	}
 }
 
 // takeMetrics keeps the latest sample of the host in memory and stores one

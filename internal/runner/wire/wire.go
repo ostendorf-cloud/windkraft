@@ -115,6 +115,10 @@ type Heartbeat struct {
 	// Metrics is a sample of the host of the runner. An older runner does not
 	// send it, an older server ignores it.
 	Metrics *Metrics `json:"metrics,omitempty"`
+	// QuotaLeftPercent is the share of the quota that is left per agent type, in
+	// percent from 0 to 100. An agent type whose program shows no quota is absent.
+	// An older runner does not send it, an older server ignores it.
+	QuotaLeftPercent map[string]int `json:"quota_left_percent,omitempty"`
 }
 
 // Metrics is one sample of the host of a runner. A value the runner could not

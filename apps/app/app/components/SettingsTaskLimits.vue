@@ -34,6 +34,7 @@ async function save() {
   try {
     const saved = await mutations.replaceSettings.mutateAsync({
       suggestion_projects: current.suggestion_projects,
+      independent_family: current.independent_family,
       task_limits: result.body,
     })
     drafts.value = limitDrafts(saved.task_limits)

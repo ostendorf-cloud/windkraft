@@ -373,7 +373,7 @@ func stepByKey(steps []gen.Step, key string) (gen.Step, bool) {
 // pause pauses an agent type for the account of a runner until the reset time,
 // or for an hour when the agent named none.
 func (r *ReportsHandler) pause(ctx context.Context, q *sqlcgen.Queries, runnerID uuid.UUID, agentType string, until *time.Time) error {
-	account, err := q.GetRunnerAccount(ctx, runnerID)
+	account, err := q.GetCapacityAccount(ctx, sqlcgen.GetCapacityAccountParams{RunnerID: runnerID, AgentType: agentType})
 	if err != nil {
 		return fmt.Errorf("load runner account: %w", err)
 	}

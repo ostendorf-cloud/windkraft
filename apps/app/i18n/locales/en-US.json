@@ -258,6 +258,7 @@
       "confirm": "Cancel the task"
     },
     "openTerminal": "Open the terminal",
+    "waitingBlocked": "These accounts take no run now: {accounts}. Open Settings, Provider accounts, to change that.",
     "systemComment": {
       "usage_limit": "The run stopped at a usage limit. It starts again after the pause.",
       "run_repeated": "The run failed and is repeated once.",
@@ -576,6 +577,42 @@
         "waiting": "waits to be sent.",
         "gone": "the webhook was turned off or deleted"
       }
+    },
+    "providers": {
+      "title": "Provider accounts",
+      "text": "A provider account is one login of an agent program, for example a Claude Code subscription. Runners name the account each agent type signs in with. The scheduler starts a run on an account only when its billing is known and its quota is above the reserve.",
+      "none": "No provider accounts yet. A runner that names an account creates it here with unknown billing.",
+      "add": "Add account",
+      "save": "Save accounts",
+      "done": "Provider accounts saved",
+      "remove": "Remove account {account}",
+      "quota": "Quota left: {percent} percent, read {time}",
+      "quotaUnknown": "Quota left: unknown",
+      "blocked": "Takes no run now: {reason}",
+      "field": {
+        "name": "Account name",
+        "nameHint": "The name runners use for this login.",
+        "family": "Model family",
+        "familyHint": "Whose models the login serves. The family rule keeps a review away from the family that wrote the change.",
+        "billing": "Billing",
+        "billingHint": "A subscription has a quota. An API account pays per use and needs a monthly budget. With unknown billing the account takes no run.",
+        "reserve": "Reserve in percent",
+        "reserveHint": "The share of the quota that stays unused. At or below it the account takes no new run.",
+        "publicProjects": "Serves public projects",
+        "publicProjectsHint": "Off by default. Leave it off for a stored ChatGPT sign-in: it is meant for private repositories.",
+        "extraUsage": "Extra usage",
+        "extraUsageHint": "Windkraft never turns on paid overage. At a usage limit the account pauses, whatever this says."
+      },
+      "problem": {
+        "name": "Use lowercase letters, digits, dots, dashes and underscores, from 1 to 60 characters.",
+        "duplicate": "Another account has this name.",
+        "reserve": "Enter a whole number from 0 to 90."
+      },
+      "independent": {
+        "label": "Independent review",
+        "hint": "A step marked independent, such as the review and the security check, never runs on a model family that wrote on the task. When no other family is free, the step waits.",
+        "done": "Setting saved"
+      }
     }
   },
   "a11y": {
@@ -640,7 +677,9 @@
       "runnersHint": "Only the runners you choose work on tasks of this project. If you choose none, any runner may.",
       "everyRunner": "Every runner",
       "askLevel": "How much the agent asks in new tasks",
-      "askLevelHint": "The level a new task of this project starts with. Tasks that exist keep their level."
+      "askLevelHint": "The level a new task of this project starts with. Tasks that exist keep their level.",
+      "private": "Private repository",
+      "privateHint": "Accounts that may not serve public projects, such as a stored ChatGPT sign-in, work only on private ones. When unsure, leave it off: unknown counts as public."
     },
     "runnerCount": "{count} runner | {count} runners",
     "archive": {
@@ -821,13 +860,16 @@
     "field": {
       "name": "Name",
       "account": "Account",
-      "accountHint": "The agent login this runner uses, for example your Claude account. Runners with the same account pause together when that account hits a usage limit.",
+      "accountHint": "The default provider account of this runner, for example your Claude account. Agent types without an account of their own use it. Runners with the same account pause together when it hits a usage limit.",
       "slots": "Slots",
       "slotsHint": "How many runs of this agent the runner works on at the same time.",
       "slotsFor": "Slots for {type}",
       "enabled": "Enabled",
       "readAccess": "Read access for agents",
-      "readAccessHint": "Runs on this runner can read tasks, comments, projects and workflows of windkraft."
+      "readAccessHint": "Runs on this runner can read tasks, comments, projects and workflows of windkraft.",
+      "accounts": "Account per agent type",
+      "accountsHint": "Leave a field empty to use the account of the runner. Each agent type can sign in with its own login.",
+      "accountFor": "Account for {type}"
     },
     "enable": {
       "done": "Runner enabled"
@@ -1184,6 +1226,26 @@
     "notFound": {
       "title": "Initiative not found",
       "text": "It does not exist or you may not read it."
+    }
+  },
+  "provider": {
+    "family": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI",
+      "google": "Google",
+      "other": "Other"
+    },
+    "billing": {
+      "subscription": "Subscription",
+      "api": "API",
+      "unknown": "Unknown"
+    },
+    "blocked": {
+      "billing_unknown": "billing is unknown",
+      "api_without_budget": "an API account needs a budget",
+      "limit_pause": "paused after a usage limit",
+      "budget_spent": "monthly budget spent",
+      "below_reserve": "quota at or below the reserve"
     }
   }
 }

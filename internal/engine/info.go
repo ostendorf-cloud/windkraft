@@ -65,7 +65,7 @@ func (s *Service) SchedulerState(ctx context.Context) (gen.Scheduler, error) {
 		running[l.AgentType] = int(l.Running)
 	}
 	types := []gen.AgentTypeState{}
-	for _, t := range []string{string(gen.Claude), string(gen.Codex), string(gen.Opencode)} {
+	for _, t := range []string{string(gen.Claude), string(gen.Codex), string(gen.Opencode), string(gen.Antigravity)} {
 		types = append(types, gen.AgentTypeState{AgentType: gen.AgentType(t), Slots: perType[t], Running: running[t]})
 	}
 	budgets, err := usagestore.New(s.pool).Budgets(ctx, s.now())

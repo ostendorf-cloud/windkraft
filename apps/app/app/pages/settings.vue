@@ -33,6 +33,7 @@ const tabModel = computed({
         <SettingsSuggestions />
         <SettingsScheduler />
         <SettingsTaskLimits />
+        <SettingsProviders />
         <SettingsBudgets />
         <SettingsNotifications />
         <SettingsTokens />

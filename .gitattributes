@@ -8,3 +8,6 @@
 *.woff2 binary
 *.zip binary
 *.gz binary
+
+# Recordings of the output of a terminal: the bytes stay as they were, line ends included.
+internal/runner/agent/testdata/**/*.bin binary

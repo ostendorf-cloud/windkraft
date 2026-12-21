@@ -52,6 +52,28 @@ export const agentTypes = listOf<Schemas['AgentType']>({
   claude: true,
   codex: true,
   opencode: true,
+  antigravity: true,
+})
+
+export const providerFamilies = listOf<Schemas['ProviderFamily']>({
+  anthropic: true,
+  openai: true,
+  google: true,
+  other: true,
+})
+
+export const providerBlocks = listOf<NonNullable<Schemas['ProviderAccount']['blocked_by']>>({
+  billing_unknown: true,
+  api_without_budget: true,
+  limit_pause: true,
+  budget_spent: true,
+  below_reserve: true,
+})
+
+export const providerBillings = listOf<Schemas['ProviderBilling']>({
+  subscription: true,
+  api: true,
+  unknown: true,
 })
 
 export const taskStates = listOf<Schemas['TaskState']>({

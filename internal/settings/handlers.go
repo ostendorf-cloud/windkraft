@@ -26,7 +26,7 @@ type Handlers struct {
 func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool} }
 
 func toAPI(s sqlcgen.Setting) gen.Settings {
-	var out gen.Settings
+	out := gen.Settings{IndependentFamily: s.IndependentFamily}
 	out.SuggestionProjects.Tool = s.SuggestionProjectTool
 	out.SuggestionProjects.Prompt = s.SuggestionProjectPrompt
 	out.SuggestionProjects.Skill = s.SuggestionProjectSkill
@@ -102,6 +102,7 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 		out, err = q.UpdateSettings(ctx, sqlcgen.UpdateSettingsParams{
 			Tool: sp.Tool, Prompt: sp.Prompt, Skill: sp.Skill,
 			LimitCostMicros: limits.CostMicros, LimitRuns: limits.Runs, LimitRunSeconds: limits.RunSeconds,
+			IndependentFamily: req.Body.IndependentFamily,
 		})
 		if err != nil {
 			return fmt.Errorf("update settings: %w", err)

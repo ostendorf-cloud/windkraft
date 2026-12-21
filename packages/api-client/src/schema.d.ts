@@ -1436,6 +1436,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/provider-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the provider accounts
+         * @description Returns every provider account with its quota reading and the reason that blocks it now, if any.
+         */
+        get: operations["listProviderAccounts"];
+        /**
+         * Replace the provider accounts
+         * @description Replaces the list. A name twice in the list, a reserve outside 0 to 90 or an account that a runner capacity
+         *     names with a family that does not fit its agent type is answered with a problem. `claude` needs the family
+         *     `anthropic`, `codex` needs `openai` and `antigravity` needs `google`. The quota reading is kept for an
+         *     account that stays.
+         */
+        put: operations["replaceProviderAccounts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/push/config": {
         parameters: {
             query?: never;
@@ -1714,6 +1741,8 @@ export interface components {
             /** @description The runners that may work on this project. Empty means every runner. */
             runner_ids: string[];
             archived: boolean;
+            /** @description Whether the repository is private. An account serves a public project only when it has `public_projects`. Unknown counts as public. */
+            private: boolean;
             /** @description The level a new task of the project starts with. Changing it does not change existing tasks. */
             default_ask_level: components["schemas"]["AskLevel"];
             /** Format: date-time */
@@ -1729,6 +1758,8 @@ export interface components {
             /** Format: uuid */
             workflow_id: string;
             runner_ids?: string[];
+            /** @default false */
+            private: boolean;
             /** @description Defaults to `everything`. */
             default_ask_level?: components["schemas"]["AskLevel"];
         };
@@ -1740,6 +1771,7 @@ export interface components {
             workflow_id?: string;
             runner_ids?: string[];
             archived?: boolean;
+            private?: boolean;
             default_ask_level?: components["schemas"]["AskLevel"];
         };
         ProjectList: {
@@ -1808,6 +1840,21 @@ export interface components {
              * @example claude-sonnet
              */
             agent_profile: string;
+            /**
+             * @description The profiles the step may run on, in order of preference. When it is set, its first name is
+             *     `agent_profile`. The scheduler tries the profiles in this order and takes the first one that has
+             *     a runner with a free slot and an eligible account. Without it, the list is `agent_profile`.
+             * @example [
+             *       "claude-opus",
+             *       "codex"
+             *     ]
+             */
+            agent_profiles?: string[];
+            /**
+             * @description The step judges the work of others, such as a review. With the setting `independent_family` on, it
+             *     never runs on an account of a model family that wrote on the task in a step that is not independent.
+             */
+            independent?: boolean;
             /** @description What the agent does in this step. The server adds the task, the comments and the result contract. */
             prompt: string;
             /** @default 3600 */
@@ -1895,7 +1942,7 @@ export interface components {
          * @example claude
          * @enum {string}
          */
-        AgentType: "claude" | "codex" | "opencode";
+        AgentType: "claude" | "codex" | "opencode" | "antigravity";
         AgentProfile: {
             /** Format: uuid */
             id: string;
@@ -1929,6 +1976,11 @@ export interface components {
             agent_type: components["schemas"]["AgentType"];
             /** @example 2 */
             slots: number;
+            /**
+             * @description The provider account this agent type signs in with on the host. Defaults to the account of the runner.
+             * @example claude-a
+             */
+            account?: string;
         };
         Runner: {
             /** Format: uuid */
@@ -2693,6 +2745,54 @@ export interface components {
             /** @description The account spent its daily or its monthly budget, so no new run starts on its runners until the day or the month ends. */
             exceeded: boolean;
         };
+        /**
+         * @description The model family of an account. The family rule keeps a review away from the family that wrote the change.
+         * @enum {string}
+         */
+        ProviderFamily: "anthropic" | "openai" | "google" | "other";
+        /**
+         * @description `subscription`: a flat plan with a quota. `api`: paid per use, so it needs a budget. `unknown`: the scheduler
+         *     parks every run of the account until an admin sets it.
+         * @enum {string}
+         */
+        ProviderBilling: "subscription" | "api" | "unknown";
+        ProviderAccountWrite: {
+            /** @example claude-a */
+            name: string;
+            family: components["schemas"]["ProviderFamily"];
+            billing: components["schemas"]["ProviderBilling"];
+            /** @description Whether the account may continue into paid overage. No adapter does it, a usage limit always pauses the account. */
+            extra_usage: boolean;
+            /**
+             * @description The share of the quota that stays unused.
+             * @example 20
+             */
+            reserve_percent: number;
+            /** @description Whether the account may serve a public project. A stored ChatGPT sign-in must stay off. */
+            public_projects: boolean;
+        };
+        ProviderAccount: {
+            /** @example claude-a */
+            name: string;
+            family: components["schemas"]["ProviderFamily"];
+            billing: components["schemas"]["ProviderBilling"];
+            extra_usage: boolean;
+            /** @example 20 */
+            reserve_percent: number;
+            public_projects: boolean;
+            /** @description The reading a runner reported, null when unknown or older than 6 hours. Read only. */
+            quota_left_percent: number | null;
+            /**
+             * Format: date-time
+             * @description Read only.
+             */
+            quota_observed_at: string | null;
+            /**
+             * @description The first reason that stops the account from taking a run now, null when none. Read only.
+             * @enum {string|null}
+             */
+            blocked_by: "billing_unknown" | "api_without_budget" | "limit_pause" | "budget_spent" | "below_reserve" | null;
+        };
         /** @description No run starts on a runner with this account before `until`. It spent its daily or its monthly budget. */
         BudgetStop: {
             /** @example team-api */
@@ -3097,6 +3197,8 @@ export interface components {
         Settings: {
             /** @description The default limits of every task. A replace without it keeps the current ones. */
             task_limits?: components["schemas"]["TaskLimits"];
+            /** @description A step marked independent never runs on a model family that wrote on the task. */
+            independent_family: boolean;
             /** @description The project that receives the suggestions of a target. `null` keeps them as comments only. */
             suggestion_projects: {
                 /** Format: uuid */
@@ -5336,6 +5438,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Budget"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listProviderAccounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The accounts, sorted by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderAccount"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    replaceProviderAccounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderAccountWrite"][];
+            };
+        };
+        responses: {
+            /** @description The accounts, sorted by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderAccount"][];
                 };
             };
             default: components["responses"]["Problem"];

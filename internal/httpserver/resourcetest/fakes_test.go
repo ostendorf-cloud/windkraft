@@ -38,6 +38,13 @@ func (h *fakeHub) connect(id uuid.UUID) {
 	h.connected[id] = []string{"claude"}
 }
 
+// connectTypes connects a runner that reports these agent types.
+func (h *fakeHub) connectTypes(id uuid.UUID, types ...string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.connected[id] = types
+}
+
 func (h *fakeHub) disconnect(id uuid.UUID) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -164,6 +171,8 @@ func (e *schedEnv) runnerOf(name, account string, slots int, connected bool) uui
 	}
 	id := decode[gen.RunnerWithToken](e.t, e.do(http.MethodPost, "/runners", body), http.StatusCreated).Runner.Id
 	e.exec("UPDATE runners SET last_seen_at = $1 WHERE id = $2", e.clock.Now(), id)
+	// The scheduler parks an account whose billing is unknown.
+	e.exec("UPDATE provider_accounts SET billing = 'subscription' WHERE name = $1", account)
 	if connected {
 		e.hub.connect(id)
 	}

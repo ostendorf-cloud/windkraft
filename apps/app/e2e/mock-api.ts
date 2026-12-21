@@ -36,6 +36,7 @@ const project = {
   archived: false,
   // A task of this project starts at the second level: the form has to preset it.
   default_ask_level: 'owner_decisions',
+  private: false,
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
 } satisfies Schemas['Project']

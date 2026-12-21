@@ -260,6 +260,7 @@ type Project struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	DefaultAskLevel string
+	Private         bool
 }
 
 type ProjectRunner struct {
@@ -267,6 +268,20 @@ type ProjectRunner struct {
 	RunnerID  uuid.UUID
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type ProviderAccount struct {
+	ID               uuid.UUID
+	Name             string
+	Family           string
+	Billing          string
+	ExtraUsage       bool
+	ReservePercent   int32
+	PublicProjects   bool
+	QuotaLeftPercent *int32
+	QuotaObservedAt  *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 type PushSubscription struct {
@@ -306,6 +321,8 @@ type Run struct {
 	UsageCacheCreationTokens *int64
 	UsageCostMicros          *int64
 	UsageModels              []string
+	Account                  *string
+	Family                   *string
 }
 
 type RunRecording struct {
@@ -341,6 +358,7 @@ type RunnerCapacity struct {
 	Slots     int32
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	Account   string
 }
 
 type RunnerSample struct {
@@ -374,18 +392,19 @@ type RunnersPublic struct {
 }
 
 type Session struct {
-	ID           uuid.UUID
-	TaskID       uuid.UUID
-	StepKey      string
-	StepName     string
-	RunnerID     uuid.UUID
-	AgentProfile string
-	AgentType    string
-	Model        string
-	Arguments    []string
-	Ended        bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID             uuid.UUID
+	TaskID         uuid.UUID
+	StepKey        string
+	StepName       string
+	RunnerID       uuid.UUID
+	AgentProfile   string
+	AgentType      string
+	Model          string
+	Arguments      []string
+	Ended          bool
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	AgentSessionID *string
 }
 
 type Setting struct {
@@ -399,6 +418,7 @@ type Setting struct {
 	TaskLimitCostMicros     *int64
 	TaskLimitRuns           *int32
 	TaskLimitRunSeconds     *int32
+	IndependentFamily       bool
 }
 
 type Task struct {

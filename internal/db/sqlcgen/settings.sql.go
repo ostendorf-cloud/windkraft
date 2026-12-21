@@ -13,7 +13,7 @@ import (
 
 const getSettings = `-- name: GetSettings :one
 
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family
 FROM settings
 WHERE singleton
 `
@@ -33,12 +33,13 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 		&i.TaskLimitCostMicros,
 		&i.TaskLimitRuns,
 		&i.TaskLimitRunSeconds,
+		&i.IndependentFamily,
 	)
 	return i, err
 }
 
 const getSettingsForShare = `-- name: GetSettingsForShare :one
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family
 FROM settings
 WHERE singleton
 FOR SHARE
@@ -58,6 +59,7 @@ func (q *Queries) GetSettingsForShare(ctx context.Context) (Setting, error) {
 		&i.TaskLimitCostMicros,
 		&i.TaskLimitRuns,
 		&i.TaskLimitRunSeconds,
+		&i.IndependentFamily,
 	)
 	return i, err
 }
@@ -66,18 +68,20 @@ const updateSettings = `-- name: UpdateSettings :one
 UPDATE settings
 SET suggestion_project_tool = $1, suggestion_project_prompt = $2,
     suggestion_project_skill = $3, task_limit_cost_micros = $4,
-    task_limit_runs = $5, task_limit_run_seconds = $6, updated_at = now()
+    task_limit_runs = $5, task_limit_run_seconds = $6,
+    independent_family = $7, updated_at = now()
 WHERE singleton
-RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds
+RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family
 `
 
 type UpdateSettingsParams struct {
-	Tool            *uuid.UUID
-	Prompt          *uuid.UUID
-	Skill           *uuid.UUID
-	LimitCostMicros *int64
-	LimitRuns       *int32
-	LimitRunSeconds *int32
+	Tool              *uuid.UUID
+	Prompt            *uuid.UUID
+	Skill             *uuid.UUID
+	LimitCostMicros   *int64
+	LimitRuns         *int32
+	LimitRunSeconds   *int32
+	IndependentFamily bool
 }
 
 func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Setting, error) {
@@ -88,6 +92,7 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		arg.LimitCostMicros,
 		arg.LimitRuns,
 		arg.LimitRunSeconds,
+		arg.IndependentFamily,
 	)
 	var i Setting
 	err := row.Scan(
@@ -101,6 +106,7 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.TaskLimitCostMicros,
 		&i.TaskLimitRuns,
 		&i.TaskLimitRunSeconds,
+		&i.IndependentFamily,
 	)
 	return i, err
 }

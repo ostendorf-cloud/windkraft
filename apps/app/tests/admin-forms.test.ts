@@ -3,9 +3,12 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
 import {
+  emptyAccounts,
   emptySlots,
   profileBody,
   projectBody,
+  providerBody,
+  providerDrafts,
   runnerBody,
   runnerValues,
   settingsBody,
@@ -14,6 +17,7 @@ import {
   validateProject,
   validateRunner,
   type ProjectValues,
+  type ProviderDraft,
 } from '../app/utils/admin-forms'
 
 const project: ProjectValues = {
@@ -21,6 +25,7 @@ const project: ProjectValues = {
   repository_url: 'git@github.com:example/shop-api.git',
   default_branch: 'main',
   default_ask_level: 'everything',
+  private: false,
   workflow_id: 'w1',
   runner_ids: [],
 }
@@ -109,7 +114,8 @@ describe('runners', () => {
     account: 'personal',
     enabled: true,
     readAccess: true,
-    slots: { claude: '2', codex: '0', opencode: '0' },
+    slots: { claude: '2', codex: '0', opencode: '0', antigravity: '0' },
+    accounts: emptyAccounts(),
   }
 
   it('accepts a runner and sends the slots as numbers', () => {
@@ -123,8 +129,25 @@ describe('runners', () => {
         { agent_type: 'claude', slots: 2 },
         { agent_type: 'codex', slots: 0 },
         { agent_type: 'opencode', slots: 0 },
+        { agent_type: 'antigravity', slots: 0 },
       ],
     })
+  })
+
+  it('sends an own account only for the agent types that have one', () => {
+    const body = runnerBody({ ...values, accounts: { ...values.accounts, codex: ' codex-a ' } })
+    expect(body.capacity).toEqual([
+      { agent_type: 'claude', slots: 2 },
+      { agent_type: 'codex', slots: 0, account: 'codex-a' },
+      { agent_type: 'opencode', slots: 0 },
+      { agent_type: 'antigravity', slots: 0 },
+    ])
+  })
+
+  it('refuses an own account that does not fit the pattern', () => {
+    expect(
+      validateRunner({ ...values, accounts: { ...values.accounts, codex: 'Codex A' } })['account.codex'],
+    ).toBe('errors.field.invalid_format')
   })
 
   it('sends read access off when the box is cleared', () => {
@@ -147,19 +170,105 @@ describe('runners', () => {
       account: 'b',
       enabled: false,
       read_access: false,
-      capacity: [{ agent_type: 'claude', slots: 3 }],
+      capacity: [
+        { agent_type: 'claude', slots: 3, account: 'b' },
+        { agent_type: 'codex', slots: 1, account: 'codex-a' },
+      ],
     } as Schemas['Runner']
     // A type that is missing from the capacity is off, not one slot.
-    expect(runnerValues(runner).slots).toEqual({ claude: '3', codex: '0', opencode: '0' })
+    expect(runnerValues(runner).slots).toEqual({ claude: '3', codex: '1', opencode: '0', antigravity: '0' })
     expect(runnerValues(runner).readAccess).toBe(false)
-    expect(emptySlots()).toEqual({ claude: '1', codex: '0', opencode: '0' })
+    // The account of the runner is the default, so the form shows it as empty.
+    expect(runnerValues(runner).accounts).toEqual({
+      claude: '',
+      codex: 'codex-a',
+      opencode: '',
+      antigravity: '',
+    })
+    expect(emptySlots()).toEqual({ claude: '1', codex: '0', opencode: '0', antigravity: '0' })
   })
 })
 
 describe('settingsBody', () => {
   it('turns an empty choice into null', () => {
     expect(settingsBody({ tool: 'p1', prompt: '', skill: '' })).toEqual({
+      independent_family: false,
       suggestion_projects: { tool: 'p1', prompt: null, skill: null },
     })
+  })
+
+  it('carries the family rule', () => {
+    expect(settingsBody({ tool: '', prompt: '', skill: '' }, true).independent_family).toBe(true)
+  })
+})
+
+describe('provider accounts', () => {
+  const draft: ProviderDraft = {
+    name: 'claude-a',
+    family: 'anthropic',
+    billing: 'subscription',
+    extra_usage: false,
+    reserve: '20',
+    public_projects: false,
+  }
+
+  it('sends the reserve as a number', () => {
+    expect(providerBody([draft])).toEqual({
+      body: [
+        {
+          name: 'claude-a',
+          family: 'anthropic',
+          billing: 'subscription',
+          extra_usage: false,
+          reserve_percent: 20,
+          public_projects: false,
+        },
+      ],
+      errors: {},
+    })
+  })
+
+  it('reads an account back into the form', () => {
+    const account = {
+      name: 'codex-a',
+      family: 'openai',
+      billing: 'unknown',
+      extra_usage: false,
+      reserve_percent: 30,
+      public_projects: false,
+      quota_left_percent: null,
+      quota_observed_at: null,
+      blocked_by: 'billing_unknown',
+    } as Schemas['ProviderAccount']
+    expect(providerDrafts([account])).toEqual([
+      {
+        name: 'codex-a',
+        family: 'openai',
+        billing: 'unknown',
+        extra_usage: false,
+        reserve: '30',
+        public_projects: false,
+      },
+    ])
+  })
+
+  it.each([
+    ['Claude A', 'name'],
+    ['', 'name'],
+    ['x'.repeat(61), 'name'],
+  ])('refuses the name %j', (name, problem) => {
+    expect(providerBody([{ ...draft, name }]).errors).toEqual({ 0: problem })
+  })
+
+  it.each(['', '-1', '91', '1.5', 'much'])('refuses the reserve %j', (reserve) => {
+    expect(providerBody([{ ...draft, reserve }]).errors).toEqual({ 0: 'reserve' })
+  })
+
+  it.each(['0', '90'])('accepts the reserve %s', (reserve) => {
+    expect(providerBody([{ ...draft, reserve }]).errors).toEqual({})
+  })
+
+  it('refuses a name twice', () => {
+    expect(providerBody([draft, { ...draft }]).errors).toEqual({ 1: 'duplicate' })
   })
 })

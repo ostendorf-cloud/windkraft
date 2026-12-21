@@ -22,6 +22,7 @@ function blank(): ProjectValues {
     workflow_id: props.project?.workflow_id ?? workflows.items.value[0]?.id ?? '',
     runner_ids: [...(props.project?.runner_ids ?? [])],
     default_ask_level: props.project?.default_ask_level ?? 'everything',
+    private: props.project?.private ?? false,
   }
 }
 
@@ -138,6 +139,13 @@ async function submit() {
         :options="askLevelOptions"
         :error="errors.default_ask_level"
       />
+      <UiField orientation="horizontal">
+        <UiCheckbox id="project-private" v-model="values.private" />
+        <UiFieldContent>
+          <UiFieldLabel for="project-private">{{ t('project.field.private') }}</UiFieldLabel>
+          <UiFieldDescription>{{ t('project.field.privateHint') }}</UiFieldDescription>
+        </UiFieldContent>
+      </UiField>
       <UiFieldSet :data-invalid="!!errors.runner_ids">
         <UiFieldLegend variant="label">{{ t('project.field.runners') }}</UiFieldLegend>
         <UiFieldDescription>{{ t('project.field.runnersHint') }}</UiFieldDescription>

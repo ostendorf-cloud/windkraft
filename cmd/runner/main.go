@@ -98,6 +98,7 @@ func (a *app) command() *cobra.Command {
 	f.StringVar(&a.flags.LogLevel, "log-level", "", "debug, info, warn or error (env "+config.Prefix+"LOG_LEVEL)")
 	f.StringVar(&a.flags.ClaudeBinary, "claude-binary", "", "the claude program (env "+config.Prefix+"CLAUDE_BINARY)")
 	f.StringVar(&a.flags.CodexBinary, "codex-binary", "", "the codex program, empty turns the agent type off (env "+config.Prefix+"CODEX_BINARY)")
+	f.StringVar(&a.flags.AntigravityBinary, "antigravity-binary", "", "the antigravity program (agy), empty turns the agent type off (env "+config.Prefix+"ANTIGRAVITY_BINARY)")
 	f.StringVar(&a.flags.OpenCodeBinary, "opencode-binary", "", "the opencode program, empty turns the agent type off (env "+config.Prefix+"OPENCODE_BINARY)")
 
 	f.StringSliceVar(&a.flags.AllowedArguments, "allowed-agent-argument", nil, "agent option a start frame may pass besides the defaults, repeatable (env "+config.Prefix+"ALLOWED_AGENT_ARGUMENTS)")
@@ -173,7 +174,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return a.fail(err)
 	}
-	adapters := adaptersFor(config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary})
+	adapters := adaptersFor(config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary, Antigravity: cfg.AntigravityBinary})
 	exec := checks.OSExec(cfg.WorkDir)
 	pre := preflight{required: cfg.RequiredPlugins, exec: exec, install: checks.OSExecTimeout(cfg.WorkDir, host.MiseTimeout)}
 	r := runner.New(runner.Options{
@@ -217,9 +218,17 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	for _, t := range types {
 		_, _ = fmt.Fprintf(a.stdout, "found agent type %s\n", t)
 	}
-	// Only a host that passed the other checks can have its repositories probed: gh must work.
-	// A signed-out agent never refuses a run, so it is a warning here.
+	// A version that differs from the verified one is a warning: the program may still work.
+	// A signed-out agent never refuses a run, so it is a warning here too.
 	warnings := pre.signInProblems(cmd.Context(), adapters)
+	problems = slices.DeleteFunc(problems, func(p string) bool {
+		if strings.HasPrefix(p, agent.WarningPrefix) {
+			warnings = append(warnings, strings.TrimPrefix(p, agent.WarningPrefix))
+			return true
+		}
+		return false
+	})
+	// Only a host that passed the other checks can have its repositories probed: gh must work.
 	if len(problems) == 0 {
 		warnings = append(warnings, host.RepositoryWarnings(cmd.Context(), checks.OSExec(os.TempDir()), config.AllowedRepositories(a.flags, file, a.lookup))...)
 	}
@@ -304,8 +313,8 @@ func (p preflight) signInProblems(ctx context.Context, adapters []agent.Adapter)
 	return host.SignInProblems(ctx, p.exec, found(adapters))
 }
 
-// adaptersFor builds the adapters of the runner: always claude, and codex and
-// opencode when their program is set.
+// adaptersFor builds the adapters of the runner: always claude, and codex,
+// opencode and antigravity when their program is set.
 func adaptersFor(b config.Binaries) []agent.Adapter {
 	adapters := []agent.Adapter{agent.Claude{Binary: b.Claude}}
 	if b.Codex != "" {
@@ -313,6 +322,9 @@ func adaptersFor(b config.Binaries) []agent.Adapter {
 	}
 	if b.OpenCode != "" {
 		adapters = append(adapters, agent.OpenCode{Binary: b.OpenCode})
+	}
+	if b.Antigravity != "" {
+		adapters = append(adapters, agent.Antigravity{Binary: b.Antigravity})
 	}
 	return adapters
 }

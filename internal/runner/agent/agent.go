@@ -4,6 +4,10 @@
 package agent
 
 import (
+	"context"
+	"fmt"
+	"os/exec"
+	"regexp"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -47,6 +51,9 @@ type Spec struct {
 	Resume bool
 	// AddDirs are directories the agent may read besides its working directory.
 	AddDirs []string
+	// AgentSessionID is the session ID an agent chose itself, as an earlier run
+	// reported it. It is set only for an agent that picks its own ID.
+	AgentSessionID string
 }
 
 // Command is a program and its arguments. Never a shell line.
@@ -82,6 +89,19 @@ type Adapter interface {
 	TelemetryEnv(endpoint string) []string
 	// Startup reads the output since the last answer and tells whether the session works, shows a known dialog or waits at an unknown prompt.
 	Startup(screen []byte) Startup
+	// Quota returns the share of the quota left in percent when the adapter can
+	// read it from its program, and nil otherwise. An adapter returns a value
+	// only when a recorded fixture shows where the number comes from.
+	Quota(ctx context.Context) *int
+}
+
+// Versioned is implemented by an adapter that knows the version of its program
+// its screens and options were verified with.
+type Versioned interface {
+	// VerifiedVersion is the version the adapter was verified with.
+	VerifiedVersion() string
+	// ProgramPath is the program to ask for its version.
+	ProgramPath() string
 }
 
 // KeyStep is a write to the terminal of the agent, then a pause.
@@ -99,4 +119,37 @@ type Startup struct {
 	Keys   []KeyStep
 	// Blocked is the first line of a prompt that waits for input and is not known.
 	Blocked string
+}
+
+// WarningPrefix starts a line of the problems of a runner that is a warning and no failure.
+const WarningPrefix = "warning: "
+
+// versionNumber finds the first dotted number in the output of a program.
+var versionNumber = regexp.MustCompile(`\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?`)
+
+// VersionWarning asks the program of an adapter for its version and returns a
+// warning when it differs from the verified one. It returns the empty text when
+// the versions match, the adapter does not name a version or the program does
+// not answer: a missing answer is not a reason to warn about the version.
+func VersionWarning(ctx context.Context, a Adapter) string {
+	v, ok := a.(Versioned)
+	if !ok {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, v.ProgramPath(), "--version").Output() //nolint:gosec // The program is the one of the adapter.
+	if err != nil {
+		return ""
+	}
+	return versionMessage(string(a.Type()), v.VerifiedVersion(), string(out))
+}
+
+// versionMessage compares the output of `--version` with the verified version.
+func versionMessage(name, verified, output string) string {
+	found := versionNumber.FindString(output)
+	if found == "" || found == verified {
+		return ""
+	}
+	return fmt.Sprintf("%s%s is version %s, windkraft was verified with %s", WarningPrefix, name, found, verified)
 }

@@ -7,6 +7,7 @@ import (
 	"embed"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -110,8 +111,10 @@ func buildSteps(last gen.Step) ([]gen.Step, error) {
 	}
 	review := agent("review", "Review", "claude-opus", work("review", "conventions"), to("approved", "next"), to("changes_requested", "implement"))
 	review.MaxVisits = visits(5)
+	review.Agent.Independent = &yes
 	security := agent("security", "Security", "claude-opus", work("security", "conventions"), to("approved", "next"), to("changes_requested", "implement"))
 	security.MaxVisits = visits(3)
+	security.Agent.Independent = &yes
 
 	// The step opens the pull request of its own branch and reads no other repository.
 	openPR := agent("open_pr", "Open PR", "claude-sonnet", work("open_pr"), to("opened", "next"), to("needs_work", "implement"))
@@ -155,6 +158,36 @@ func buildSteps(last gen.Step) ([]gen.Step, error) {
 
 func ptr[T any](v T) *T { return &v }
 
+// IndependentProfile is the profile the review and the security check list
+// after claude-opus, so another model family can take them.
+const IndependentProfile = "codex"
+
+// listIndependentProfiles gives the independent steps the list
+// [claude-opus, codex], keeping only the profiles that exist. With one profile
+// left the step keeps the single field.
+func listIndependentProfiles(steps []gen.Step, exists func(string) bool) []gen.Step {
+	out := slices.Clone(steps)
+	for i := range out {
+		a := out[i].Agent
+		if out[i].Type != gen.StepTypeAgent || a == nil || a.Independent == nil || !*a.Independent {
+			continue
+		}
+		var list []string
+		for _, name := range []string{a.AgentProfile, IndependentProfile} {
+			if exists(name) {
+				list = append(list, name)
+			}
+		}
+		if len(list) < 2 || list[0] != a.AgentProfile {
+			continue
+		}
+		copied := *a
+		copied.AgentProfiles = &list
+		out[i].Agent = &copied
+	}
+	return out
+}
+
 // EnsureDefaults creates the default agent profiles and the default workflows
 // when no workflow exists. It runs at every start and changes nothing once a
 // workflow exists, so a person can edit or delete the defaults.
@@ -189,7 +222,11 @@ func EnsureDefaults(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger
 			if err != nil {
 				return err
 			}
-			steps := Normalize(defaults)
+			existing, err := q.ExistingAgentProfileNames(ctx, []string{IndependentProfile, "claude-opus"})
+			if err != nil {
+				return fmt.Errorf("look up agent profiles: %w", err)
+			}
+			steps := Normalize(listIndependentProfiles(defaults, func(name string) bool { return slices.Contains(existing, name) }))
 			if err := check(ctx, q, steps); err != nil {
 				return fmt.Errorf("the workflow %s is invalid: %w", w.name, err)
 			}

@@ -44,6 +44,9 @@ const families: Family[] = [
   { prefix: 'human.kind', values: contract.humanKinds },
   { prefix: 'workflows.checkAction', values: contract.checkActions },
   { prefix: 'workflows.stepType', values: contract.stepTypes },
+  { prefix: 'provider.family', values: contract.providerFamilies },
+  { prefix: 'provider.billing', values: contract.providerBillings },
+  { prefix: 'provider.blocked', values: contract.providerBlocks },
 ]
 
 async function walk(dir: string): Promise<string[]> {

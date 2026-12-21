@@ -100,6 +100,7 @@ func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}}, nil
 }
 
+func (fakeAdapter) Quota(context.Context) *int          { return nil }
 func (fakeAdapter) Startup(screen []byte) agent.Startup { return agent.Claude{}.Startup(screen) }
 
 func (fakeAdapter) DetectUsageLimit(tail []byte, now time.Time) agent.UsageLimit {
@@ -198,6 +199,8 @@ func newWorld(t *testing.T, slots int) *world {
 		"capacity": []map[string]any{{"agent_type": "claude", "slots": slots}},
 	}, http.StatusCreated)
 	w.runner, w.token = created.Runner, created.Token
+	// The scheduler parks an account whose billing is unknown, and a project is public until marked private.
+	w.exec("UPDATE provider_accounts SET billing = 'subscription', public_projects = true WHERE name = 'personal'")
 	w.startRunner(w.token)
 	w.waitConnected(true)
 	return w

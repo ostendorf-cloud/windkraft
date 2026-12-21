@@ -1,0 +1,16 @@
+{
+  "agent": "antigravity",
+  "case": "signed-out",
+  "version": "1.6.1",
+  "command": [
+    "agy",
+    "--dangerously-skip-permissions",
+    "--no-server",
+    "-i",
+    "Reply with the word ready and stop."
+  ],
+  "home": "empty",
+  "exit_code": null,
+  "bytes": 872,
+  "recorded_at": "2026-12-21T14:26:16Z"
+}

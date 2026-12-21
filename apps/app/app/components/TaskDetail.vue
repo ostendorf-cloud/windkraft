@@ -51,6 +51,16 @@ const suggestion = computed(() =>
     : null,
 )
 const running = computed(() => task.value?.step_status === 'running')
+// A step that waits may wait for a slot, or because no account may take it. The accounts that
+// take no run name the second cause; only a waiting step asks for them.
+const providers = useProviderAccountsQuery(() => task.value?.step_status === 'waiting')
+const blockedAccounts = computed(() => {
+  if (task.value?.step_status !== 'waiting') return ''
+  return (providers.data.value ?? [])
+    .filter((account) => account.blocked_by)
+    .map((account) => `${account.name} (${label('provider.blocked', account.blocked_by ?? '')})`)
+    .join(', ')
+})
 const stepName = computed(
   () =>
     workflow.data.value?.steps.find((step) => step.key === task.value?.step_key)?.name ??
@@ -179,6 +189,9 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
             >
               {{ t('task.openTerminal') }}
             </NuxtLink>
+          </dd>
+          <dd v-if="blockedAccounts" class="col-start-2 text-sm text-muted-foreground" role="status">
+            {{ t('task.waitingBlocked', { accounts: blockedAccounts }) }}
           </dd>
         </template>
         <dt class="text-muted-foreground">

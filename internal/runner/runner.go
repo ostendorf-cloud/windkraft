@@ -223,6 +223,9 @@ func Probe(ctx context.Context, adapters []agent.Adapter, hostProblems func(cont
 			continue
 		}
 		types = append(types, a.Type())
+		if w := agent.VersionWarning(ctx, a); w != "" {
+			problems = append(problems, w)
+		}
 	}
 	if hostProblems != nil {
 		problems = append(problems, hostProblems(ctx)...)
@@ -466,7 +469,7 @@ func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop co
 		case <-t.C:
 		}
 		// A failed sample never stops the heartbeat: without one it is a plain heartbeat.
-		hb, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: r.sampler.Sample()})
+		hb, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: r.sampler.Sample(), QuotaLeftPercent: r.quotas(ctx)})
 		if err != nil {
 			hb, _ = wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
 		}
@@ -484,6 +487,20 @@ func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop co
 			return
 		}
 	}
+}
+
+// quotas returns the quota readings of the adapters that have one, per agent type.
+func (r *Runner) quotas(ctx context.Context) map[string]int {
+	var out map[string]int
+	for _, a := range r.o.Adapters {
+		if q := a.Quota(ctx); q != nil {
+			if out == nil {
+				out = map[string]int{}
+			}
+			out[string(a.Type())] = max(0, min(100, *q))
+		}
+	}
+	return out
 }
 
 func (r *Runner) buildHello(ctx context.Context) wire.Hello {
