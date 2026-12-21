@@ -125,6 +125,12 @@ func main() {
 			scripted = `{"outcome":"done","comment":"all good"}`
 		}
 		writeResult(resultPath, scripted)
+	case "ok_no_commit":
+		// Ends like "ok" but leaves the branch where it was.
+		if scripted == "" {
+			scripted = `{"outcome":"done","comment":"nothing to change"}`
+		}
+		writeResult(resultPath, scripted)
 	case "gate_ok":
 		// Waits for the file gate in FAKE_AGENT_DIR, then ends like "ok".
 		gateFile := filepath.Join(os.Getenv("FAKE_AGENT_DIR"), "gate")

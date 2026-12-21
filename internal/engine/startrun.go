@@ -266,20 +266,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 	if err != nil {
 		return "", fmt.Errorf("list comments: %w", err)
 	}
-	comments := make([]brief.Comment, 0, len(rows))
-	for _, r := range rows {
-		c := brief.Comment{Kind: r.Kind, Body: r.Body, At: r.CreatedAt}
-		if r.UserLogin != nil {
-			c.User = *r.UserLogin
-		}
-		if r.StepName != nil {
-			c.StepName = *r.StepName
-		}
-		if r.Outcome != nil {
-			c.Outcome = *r.Outcome
-		}
-		comments = append(comments, c)
-	}
+	comments := commentsOf(rows)
 
 	in := brief.Input{
 		StepName: step.Name, StepKey: step.Key, Instruction: instructionOf(step), Outcomes: outcomesOf(steps, step),
@@ -287,6 +274,14 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments,
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
 		ResultSchema: string(resultSchemaOf(step)), Resume: resume,
+	}
+	if ret, ok := returnOf(comments, steps, step.Key); ok {
+		in.Return = &brief.ReturnReason{
+			StepName: ret.From.Name, Outcome: ret.Comment.Outcome, Body: ret.Comment.Body, At: ret.Comment.At, Repeated: ret.Repeated,
+		}
+		if ret.FromType == gen.StepTypeCheck {
+			in.Return.PullRequestURL = in.PullRequestURL
+		}
 	}
 	for _, r := range readonly {
 		in.ReadonlyRepositories = append(in.ReadonlyRepositories, r.URL)
@@ -302,6 +297,31 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		}
 	}
 	return brief.Build(in)
+}
+
+// commentsOf converts the rows of the comments of a task to the comments of a brief.
+func commentsOf(rows []sqlcgen.ListRecentCommentsRow) []brief.Comment {
+	comments := make([]brief.Comment, 0, len(rows))
+	for _, r := range rows {
+		c := brief.Comment{Kind: r.Kind, Body: r.Body, At: r.CreatedAt}
+		if r.Code != nil {
+			c.Code = *r.Code
+		}
+		if r.StepKey != nil {
+			c.StepKey = *r.StepKey
+		}
+		if r.UserLogin != nil {
+			c.User = *r.UserLogin
+		}
+		if r.StepName != nil {
+			c.StepName = *r.StepName
+		}
+		if r.Outcome != nil {
+			c.Outcome = *r.Outcome
+		}
+		comments = append(comments, c)
+	}
+	return comments
 }
 
 // outcomesOf lists the outcomes of a step with the place each one leads to.

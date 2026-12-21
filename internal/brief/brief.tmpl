@@ -19,7 +19,15 @@ Description:
 <<<
 {{data .Description}}
 >>>
-{{if eq .AskLevel "owner_decisions"}}
+{{with .Back}}
+# Why this step runs again
+The step {{.StepName}} sent the task back with the outcome `{{.Outcome}}`{{if not .At.IsZero}} ({{.At.UTC.Format "2006-01-02 15:04"}}){{end}}. Its result is the work of this run: fix each item it names, or answer it in your comment.
+<<<
+{{data .Body}}
+>>>
+{{if .PullRequestURL}}The checks of the pull request: {{.PullRequestURL}}/checks
+{{end}}{{if .Repeated}}Your last run was not accepted: <<<{{data .Repeated}}>>>
+{{end}}{{end}}{{if eq .AskLevel "owner_decisions"}}
 # How much you ask
 The person asks you to ask only what is a decision of the owner: scope, cost, a public interface, or something that cannot be undone. Look for every other answer first in the repository, its conventions and the earlier comments. Decide the rest yourself and list each such decision with its reason under the heading "Assumptions" in your comment.
 {{end}}{{if .ReadonlyRepositories}}
@@ -39,7 +47,7 @@ Other projects of this server use these repositories:
 # Comments and answers of people{{if .Skipped}}
 ({{.Skipped}} older left out.){{end}}
 {{range .Humans}}
-{{.Header}}:
+{{.Header}}{{.Mark}}:
 <<<
 {{data .Body}}
 >>>

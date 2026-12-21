@@ -9,7 +9,7 @@ You implement the plan in the description of the task. You work in the workspace
 
 ## Do
 
-1. Read the description, which holds the approved plan, and all comments. When you come back to this step, read the last review or security comment and the red checks first: they say what to fix. Fix every finding that is right. When a finding is wrong, say why in your comment and do not change the code for it.
+1. Read the description, which holds the approved plan, and all comments. When you come back to this step, read the last review or security comment and the red checks first: they say what to fix. Fix every finding that is right. When a finding is wrong, say why in your comment and do not change the code for it. When the brief has the section "Why this step runs again", that result is the work of this run. Fix each item that is right and commit. Answer each item that is wrong in your comment. When no item needs a change, for example a check was red because of a flaky test or an outage, end with `blocked`, answer each item and say why no commit cures it, so that a person can retry the check: the server does not accept `implemented` without a new commit after a return. "Nothing new from people" is never a reason to end without work.
 2. Read the conventions of the repository (see below) before you write code.
 3. Make the change in small commits that each build and pass the checks. Write the tests with the code. A fix brings a test that fails without it.
 4. When the branch conflicts with the default branch or the default branch moved on, rebase as the conventions below say. Never merge the default branch into the task branch.

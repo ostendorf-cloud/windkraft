@@ -26,6 +26,7 @@ const Prompt = "Read the brief in the file named by the environment variable " +
 const ResumePrompt = "This is a new run of your step. The task came back to you, and there is a new brief with new results and comments. " +
 	"The paths in the environment variables " + EnvBriefFile + " and " + EnvResultFile + " changed, so read both variables again. " +
 	"Read the new brief in full, do what it asks now, and do not repeat your earlier result: an earlier result does not count for this run. " +
+	"When the brief has the section \"Why this step runs again\", that section is what it asks. " +
 	"When you are done, write your result as JSON to the file named by " + EnvResultFile + ". " + outcomeRule
 
 // outcomeRule closes both prompts. Agents wrote the outcome "done" for steps

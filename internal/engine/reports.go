@@ -18,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // ReportsHandler implements Reports on a Service.
@@ -324,6 +325,9 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		if perr == nil {
 			perr = checkResult(result, step, row, q, ctx)
 		}
+		if perr == nil {
+			perr = checkBranchMoved(ctx, q, row.ID, steps, step, result, fin.BranchMoved)
+		}
 		var invalid *errInvalidResult
 		if errors.As(perr, &invalid) {
 			f := &failure{kind: "invalid_result", detail: invalid.detail}
@@ -340,6 +344,27 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		}
 		return r.applyResult(ctx, tx, row, snap, steps, step, runID, result)
 	})
+}
+
+// checkBranchMoved refuses the outcome of an agent step that another agent or
+// check step sent back when the branch tip did not move: the findings stay
+// unanswered. The step ends with blocked to dispute a finding. A runner that
+// did not say, a return from a person and a blocked result are not checked.
+func checkBranchMoved(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID, steps []gen.Step, step gen.Step, res gen.AgentResult, moved *bool) error {
+	if moved == nil || *moved || res.Outcome == workflow.BlockedOutcome || step.Type != gen.StepTypeAgent {
+		return nil
+	}
+	rows, err := q.ListRecentComments(ctx, taskID)
+	if err != nil {
+		return fmt.Errorf("list comments: %w", err)
+	}
+	ret, ok := returnOf(commentsOf(rows), steps, step.Key)
+	if !ok || (ret.FromType != gen.StepTypeAgent && ret.FromType != gen.StepTypeCheck) {
+		return nil
+	}
+	return &errInvalidResult{fmt.Sprintf(
+		"The step %s sent the task back with %s, but this run ended with %s and the branch tip did not move. Commit a fix for each finding, or end with blocked and answer each finding in the comment. When a check failed for a reason no commit cures, such as a flaky test or an outage, end with blocked and say so, so that a person can retry the check.",
+		ret.From.Name, ret.Comment.Outcome, res.Outcome)}
 }
 
 // move runs a command and ignores a task that has moved on.

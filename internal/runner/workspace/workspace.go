@@ -465,6 +465,19 @@ func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, taskNumber int64
 	return err
 }
 
+// Head returns the commit the worktree of a task stands on.
+func (w *Workspace) Head(ctx context.Context, taskID uuid.UUID) (string, error) {
+	worktree, err := w.WorktreeDir(taskID)
+	if err != nil {
+		return "", err
+	}
+	out, err := gitOutput(ctx, gitQuickTimeout, worktree, "rev-parse", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
 // Cleanup removes the worktree, the local branch, the run directories and the
 // spool of a task. It succeeds when there is nothing to remove.
 func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, taskNumber int64) error {

@@ -45,11 +45,26 @@ type Outcome struct {
 // Comment is one comment of the task.
 type Comment struct {
 	Kind     string // comment, result, response or system
+	Code     string // the code of a system note
 	User     string // the login of the person, for comment and response
+	StepKey  string
 	StepName string
 	Outcome  string
 	Body     string
 	At       time.Time
+}
+
+// ReturnReason says why a step runs again: another step sent the task back.
+type ReturnReason struct {
+	StepName string
+	Outcome  string
+	// Body is the result or answer that sent the task back.
+	Body string
+	At   time.Time
+	// PullRequestURL is set when a check step sent the task back.
+	PullRequestURL string
+	// Repeated is why the last run of this step was not accepted, if it was not.
+	Repeated string
 }
 
 // Input is what the brief is built from.
@@ -77,6 +92,10 @@ type Input struct {
 	DefaultBranch string
 	// PullRequestURL is the pull request of the task, when it has one.
 	PullRequestURL string
+
+	// Return is why the step runs again, when another step sent the task back.
+	// It does not depend on Resume: a fresh session needs it too.
+	Return *ReturnReason
 
 	// Comments are the comments of the task, oldest first.
 	Comments []Comment
@@ -109,12 +128,22 @@ type view struct {
 	Humans      []line
 	Skipped     int
 	IsWork      bool
+	Back        *ReturnReason
 }
 
 type line struct {
 	Header string
-	Body   string
+	// Mark says whether a comment of a person is older or newer than the last
+	// result of the step. It is empty when the step has no result yet.
+	Mark string
+	Body string
 }
+
+// Marks of a comment of a person against the last result of the step.
+const (
+	markNewer = " (newer than your last result)"
+	markOlder = " (older than your last result)"
+)
 
 // prepare cuts the history to its bounds.
 func prepare(in Input) view {
@@ -130,6 +159,24 @@ func prepare(in Input) view {
 		v.Origin = fmt.Sprintf("Created by an agent while it worked on task %d.", in.ParentNumber)
 	case in.CreatedByAgent:
 		v.Origin = "Created by an agent."
+	}
+
+	if in.Return != nil {
+		r := *in.Return
+		r.StepName = oneLine(r.StepName)
+		r.Outcome = oneLine(r.Outcome)
+		r.Body = cut(r.Body, MaxCommentChars)
+		r.Repeated = cut(r.Repeated, MaxCommentChars)
+		v.Back = &r
+	}
+
+	// The time of the last result of this step, to mark the comments of people.
+	var lastResult time.Time
+	hasResult := false
+	for _, c := range in.Comments {
+		if c.Kind == "result" && c.StepKey == in.StepKey {
+			lastResult, hasResult = c.At, true
+		}
 	}
 
 	// Results: the newest appear in full, older ones as one line each.
@@ -154,7 +201,14 @@ func prepare(in Input) view {
 	var humans []line
 	for _, c := range in.Comments {
 		if c.Kind == "comment" || c.Kind == "response" {
-			humans = append(humans, line{Header: headerOf(c), Body: cut(c.Body, MaxCommentChars)})
+			l := line{Header: headerOf(c), Body: cut(c.Body, MaxCommentChars)}
+			if hasResult {
+				l.Mark = markOlder
+				if c.At.After(lastResult) {
+					l.Mark = markNewer
+				}
+			}
+			humans = append(humans, l)
 		}
 	}
 	total := 0

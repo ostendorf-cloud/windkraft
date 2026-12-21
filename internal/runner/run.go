@@ -75,6 +75,7 @@ type run struct {
 	limit      int64  // the most output the spool keeps
 	failure    string // why the output could not be stored
 	startedOut bool   // the started frame was emitted
+	startHead  string // the tip of the task branch after the workspace was prepared
 }
 
 func newRun(id, taskID, sessionID uuid.UUID, number int64, limit int64, log *slog.Logger) *run {
@@ -607,6 +608,14 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 			return
 		}
 	}
+	if f.InitiativeID == uuid.Nil {
+		if head, err := r.o.Workspace.Head(ctx, f.TaskID); err != nil {
+			run.log.Warn("read the tip of the task branch", "error", err)
+		} else {
+			run.startHead = head
+		}
+	}
+
 	for _, skipped := range prep.ReadonlySkipped {
 		run.log.Warn("read-only repository skipped", "repository", skipped)
 	}
@@ -1190,6 +1199,14 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	}
 	if out.exitNote != "" && !valid {
 		problems = append(problems, out.exitNote)
+	}
+	if run.startHead != "" {
+		if head, err := r.o.Workspace.Head(ctx, f.TaskID); err != nil {
+			run.log.Warn("read the tip of the task branch", "error", err)
+		} else {
+			moved := head != run.startHead
+			fin.BranchMoved = &moved
+		}
 	}
 	if valid && f.InitiativeID == uuid.Nil {
 		pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
