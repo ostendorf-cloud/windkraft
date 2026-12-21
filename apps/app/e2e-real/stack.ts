@@ -133,6 +133,8 @@ const serverEnv = {
   WINDKRAFT_GITHUB_AUTHORIZE_URL: `${stub}/login/oauth/authorize`,
   WINDKRAFT_GITHUB_TOKEN_URL: `${stub}/login/oauth/access_token`,
   WINDKRAFT_GITHUB_USER_URL: `${stub}/user`,
+  // The master key of the hosts: random for each run, so the keys of a run open in no other.
+  WINDKRAFT_HOSTS_SECRET: randomBytes(32).toString('base64'),
 }
 
 const migrate = spawnSync(join(root, 'bin', 'server'), ['migrate'], {

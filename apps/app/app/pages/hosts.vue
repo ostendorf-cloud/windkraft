@@ -1,0 +1,192 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+import { Plus } from '@lucide/vue'
+import { ApiError, type Schemas } from '@windkraft/api-client'
+
+const { t } = useI18n()
+const notify = useNotify()
+const mutations = useAdminMutations()
+useHead({ title: () => t('nav.hosts') })
+
+const { query, items } = useHostListQuery()
+// The server answers 409 while it has no master key for the keys of the hosts.
+const off = computed(() => query.error.value instanceof ApiError && query.error.value.code === 'conflict')
+const status = useViewState(query, () => items.value.length)
+const frameStatus = computed(() => (off.value ? 'content' : status.value))
+
+type Host = Schemas['Host']
+
+const creating = ref(false)
+const editing = ref<Host | null>(null)
+const editOpen = computed({
+  get: () => editing.value !== null,
+  set: (value: boolean) => {
+    if (!value) editing.value = null
+  },
+})
+const forgetting = ref<Host | null>(null)
+const forgetOpen = computed({
+  get: () => forgetting.value !== null,
+  set: (value: boolean) => {
+    if (!value) forgetting.value = null
+  },
+})
+const removing = ref<Host | null>(null)
+const removeOpen = computed({
+  get: () => removing.value !== null,
+  set: (value: boolean) => {
+    if (!value) removing.value = null
+  },
+})
+
+function running(host: Host): boolean {
+  return host.last_operation?.state === 'running'
+}
+
+async function check(host: Host) {
+  try {
+    await mutations.startHostOperation.mutateAsync({ id: host.id, kind: 'check' })
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+
+async function confirm(host: Host) {
+  if (!host.pending_host_key_fingerprint) return
+  try {
+    await mutations.confirmHostKey.mutateAsync({
+      id: host.id,
+      fingerprint: host.pending_host_key_fingerprint,
+    })
+    notify.success(t('host.hostKey.confirmed'))
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+
+async function forget(host: Host) {
+  try {
+    await mutations.forgetHostKey.mutateAsync(host.id)
+    notify.success(t('host.hostKey.forgotten'))
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+
+async function remove(host: Host) {
+  try {
+    await mutations.deleteHost.mutateAsync(host.id)
+    notify.success(t('host.remove.done'))
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+</script>
+
+<template>
+  <ViewFrame
+    :title="t('nav.hosts')"
+    :status="frameStatus"
+    :error="off ? null : query.error.value"
+    :empty-title="t('hosts.empty.title')"
+    :empty-text="t('hosts.empty.text')"
+    @retry="query.refetch()"
+  >
+    <template #filters>
+      <UiButton :disabled="off" @click="creating = true">
+        <Plus />
+        {{ t('host.create.button') }}
+      </UiButton>
+    </template>
+    <template #empty-action>
+      <UiButton @click="creating = true">
+        <Plus />
+        {{ t('host.create.button') }}
+      </UiButton>
+    </template>
+
+    <UiAlert v-if="off" role="note" data-testid="hosts-off">
+      <UiAlertTitle>{{ t('hosts.off.title') }}</UiAlertTitle>
+      <UiAlertDescription>{{ t('hosts.off.text') }}</UiAlertDescription>
+    </UiAlert>
+
+    <ul class="flex flex-col gap-3">
+      <li v-for="host in items" :key="host.id" :data-testid="`host-${host.name}`">
+        <UiCard>
+          <UiCardHeader>
+            <h2 class="leading-none font-semibold">{{ host.name }}</h2>
+            <UiCardDescription>
+              {{ t('host.summary', { user: host.login_user, address: host.address, port: host.port }) }}
+            </UiCardDescription>
+          </UiCardHeader>
+          <UiCardContent class="flex flex-col gap-4">
+            <UiAlert v-if="host.pending_host_key_fingerprint" role="note">
+              <UiAlertTitle>{{ t('host.hostKey.pendingTitle') }}</UiAlertTitle>
+              <UiAlertDescription>
+                <p>{{ t('host.hostKey.pendingText') }}</p>
+                <p class="mt-2 font-mono break-all" data-testid="host-fingerprint">
+                  {{ host.pending_host_key_fingerprint }}
+                </p>
+                <UiButton size="sm" class="mt-3" @click="confirm(host)">{{
+                  t('host.hostKey.confirm')
+                }}</UiButton>
+              </UiAlertDescription>
+            </UiAlert>
+            <p v-else-if="host.host_key_fingerprint" class="text-sm text-muted-foreground">
+              {{ t('host.hostKey.pinned') }}
+              <span class="font-mono break-all">{{ host.host_key_fingerprint }}</span>
+            </p>
+            <p v-else class="text-sm text-muted-foreground">{{ t('host.hostKey.none') }}</p>
+            <HostOperation v-if="host.last_operation" :operation="host.last_operation" />
+            <p v-else class="text-sm text-muted-foreground">{{ t('host.operation.none') }}</p>
+          </UiCardContent>
+          <UiCardFooter class="flex flex-wrap gap-2">
+            <UiButton size="sm" :disabled="running(host)" @click="check(host)">{{
+              t('host.check.button')
+            }}</UiButton>
+            <UiButton variant="outline" size="sm" @click="editing = host">{{
+              t('host.edit.button')
+            }}</UiButton>
+            <UiButton
+              v-if="host.host_key_fingerprint || host.pending_host_key_fingerprint"
+              variant="outline"
+              size="sm"
+              @click="forgetting = host"
+            >
+              {{ t('host.hostKey.forget') }}
+            </UiButton>
+            <UiButton variant="outline" size="sm" @click="removing = host">{{
+              t('host.remove.button')
+            }}</UiButton>
+          </UiCardFooter>
+        </UiCard>
+      </li>
+    </ul>
+    <LoadMore
+      :visible="query.hasNextPage.value"
+      :loading="query.isLoading.value"
+      @more="query.loadNextPage()"
+    />
+
+    <template #dialogs>
+      <HostDialog v-model:open="creating" />
+      <HostDialog v-if="editing" :key="editing.id" v-model:open="editOpen" :host="editing" />
+      <ConfirmDialog
+        v-model:open="forgetOpen"
+        :title="t('host.hostKey.forgetTitle', { name: forgetting?.name ?? '' })"
+        :description="t('host.hostKey.forgetText')"
+        :confirm-label="t('host.hostKey.forget')"
+        :cancel-label="t('dialog.cancel')"
+        @confirm="forgetting && forget(forgetting)"
+      />
+      <ConfirmDialog
+        v-model:open="removeOpen"
+        :title="t('host.remove.title', { name: removing?.name ?? '' })"
+        :description="t('host.remove.text')"
+        :confirm-label="t('host.remove.confirm')"
+        :cancel-label="t('dialog.cancel')"
+        @confirm="removing && remove(removing)"
+      />
+    </template>
+  </ViewFrame>
+</template>

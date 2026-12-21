@@ -16,7 +16,8 @@
     "inboxCount": "{count} item waits for you | {count} items wait for you",
     "sidebar": "Sidebar",
     "usage": "Usage",
-    "initiatives": "Initiatives"
+    "initiatives": "Initiatives",
+    "hosts": "Hosts"
   },
   "preferences": {
     "language": "Language",
@@ -400,6 +401,16 @@
     "metrics": {
       "line": "CPU {cpu} · RAM {ramUsed} / {ramTotal} · Disk {diskUsed} / {diskTotal} · Uptime {uptime}",
       "unknown": "–"
+    }
+  },
+  "hosts": {
+    "empty": {
+      "title": "No hosts yet",
+      "text": "A host is a Linux computer that windkraft reaches over SSH. Add one to check that it can run a runner."
+    },
+    "off": {
+      "title": "Hosts are off",
+      "text": "The server has no master key for the SSH keys of hosts. Set WINDKRAFT_HOSTS_SECRET (or WINDKRAFT_HOSTS_SECRET_FILE) to 32 random bytes in base64 and restart the server."
     }
   },
   "board": {
@@ -861,6 +872,101 @@
       "chartLabel": "{title}, latest value {latest}",
       "empty": "This runner has not reported metrics in this range.",
       "failed": "The metrics could not be loaded."
+    }
+  },
+  "host": {
+    "summary": "{user}{'@'}{address}:{port}",
+    "create": {
+      "button": "Add host",
+      "title": "Add host",
+      "description": "windkraft connects to the host over SSH with a key it keeps encrypted. After you save, you get the public key to put on the host.",
+      "submit": "Add host"
+    },
+    "edit": {
+      "button": "Edit",
+      "title": "Edit host",
+      "description": "A new address or port forgets the pinned host key.",
+      "submit": "Save",
+      "done": "Host saved"
+    },
+    "field": {
+      "name": "Name",
+      "address": "Address",
+      "addressHint": "A host name or an IP address that the server can reach.",
+      "port": "SSH port",
+      "user": "Login user",
+      "userHint": "root, or an admin user that can use sudo without a password. windkraft creates its own user for the runner.",
+      "key": "SSH key",
+      "keyKeep": "Keep the current key",
+      "keyGenerate": "Generate a new key",
+      "keyPaste": "Paste a private key",
+      "privateKey": "Private key",
+      "privateKeyHint": "In OpenSSH or PEM form, without a passphrase. The server stores it encrypted and never shows it again."
+    },
+    "key": {
+      "title": "Public key of {name}",
+      "description": "Add this key to ~/.ssh/authorized_keys of the user {user} on the host. Then run the check.",
+      "public": "Public key",
+      "publicHint": "This is the public part. It is safe to share.",
+      "command": "Command on the host, as {user}",
+      "copyKey": "Copy key",
+      "copyCommand": "Copy command",
+      "copied": "Copied",
+      "copyFailed": "Could not copy. Select the text and copy it by hand.",
+      "done": "Done"
+    },
+    "check": {
+      "button": "Run check"
+    },
+    "hostKey": {
+      "pendingTitle": "Confirm the host key",
+      "pendingText": "The host showed this key. Compare it with the key on the host, for example with ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub. Confirm it only if it matches.",
+      "confirm": "Confirm the key",
+      "confirmed": "Host key pinned",
+      "pinned": "Pinned host key:",
+      "none": "No host key is pinned yet. Run the check to see it.",
+      "forget": "Forget host key",
+      "forgetTitle": "Forget the host key of {name}?",
+      "forgetText": "The next check shows the key again and you confirm it again. Do this when the host was set up again.",
+      "forgotten": "Host key forgotten"
+    },
+    "remove": {
+      "button": "Remove",
+      "title": "Remove {name}?",
+      "text": "This removes the record and the stored key. Anything installed on the host stays there.",
+      "confirm": "Remove host",
+      "done": "Host removed"
+    },
+    "operation": {
+      "none": "No check ran yet.",
+      "label": "{kind}",
+      "kind": {
+        "check": "Check",
+        "setup": "Setup",
+        "update": "Update",
+        "remove": "Removal"
+      },
+      "state": {
+        "running": "Running",
+        "succeeded": "Succeeded",
+        "failed": "Failed"
+      }
+    },
+    "step": {
+      "connect": "Connect and verify the host key",
+      "privileges": "Rights of the login user",
+      "os": "Operating system",
+      "arch": "Architecture",
+      "systemd": "systemd",
+      "disk": "Free disk space",
+      "duration": "{seconds} s",
+      "state": {
+        "pending": "waiting",
+        "running": "running",
+        "succeeded": "succeeded",
+        "failed": "failed",
+        "skipped": "skipped"
+      }
     }
   },
   "token": {
