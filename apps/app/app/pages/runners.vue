@@ -69,6 +69,60 @@ const rotateOpen = computed({
 })
 const busy = ref(false)
 
+// The sign-in of an agent program on a host: Codex signs in from the app, the others show a command.
+const signingIn = ref<{ runner: Runner; agentType: Schemas['AgentType'] } | null>(null)
+const signInOpen = computed({
+  get: () => signingIn.value !== null,
+  set: (value: boolean) => {
+    if (!value) signingIn.value = null
+  },
+})
+const helping = ref<{ runner: Runner; agentType: Schemas['AgentType'] } | null>(null)
+const helpOpen = computed({
+  get: () => helping.value !== null,
+  set: (value: boolean) => {
+    if (!value) helping.value = null
+  },
+})
+const askingAgain = ref<{ runner: Runner; agentType: Schemas['AgentType'] } | null>(null)
+const askAgainOpen = computed({
+  get: () => askingAgain.value !== null,
+  set: (value: boolean) => {
+    if (!value) askingAgain.value = null
+  },
+})
+
+const badgeKey: Record<SignInBadge, string> = {
+  signedIn: 'runner.signIn.signedIn',
+  signedInKey: 'runner.signIn.signedInKey',
+  signedOut: 'runner.signIn.signedOut',
+  unknown: 'runner.signIn.unknown',
+}
+
+async function check(runner: Runner) {
+  try {
+    await mutations.checkSignIn(runner.id)
+    notify.success(t('runner.signIn.checking'))
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+
+// An agent type with no login of its own shows no badge: there is nothing to sign in to.
+function hasLogin(type: Schemas['AgentType']): boolean {
+  return type !== 'opencode'
+}
+
+function startSignIn(
+  runner: Runner,
+  agentType: Schemas['AgentType'],
+  state: Schemas['RunnerSignIn']['state'],
+) {
+  // Signing in again replaces a login that works: ask first.
+  if (state === 'signed_in') askingAgain.value = { runner, agentType }
+  else signingIn.value = { runner, agentType }
+}
+
 // The token is shown once. It is held here until the dialog closes, then it is gone.
 const token = ref('')
 const tokenTitle = ref('')
@@ -163,6 +217,51 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
                   : t('runner.noCapacity')
               }}
             </p>
+            <ul
+              class="flex flex-col gap-2"
+              :aria-label="t('runner.signIn.list')"
+              data-testid="runner-sign-in"
+            >
+              <template v-for="item in runner.capacity" :key="item.agent_type">
+                <li v-if="hasLogin(item.agent_type)" class="flex flex-wrap items-center gap-2 text-sm">
+                  <span class="font-medium">{{ t(`signIn.agent.${item.agent_type}`) }}</span>
+                  <UiBadge
+                    :variant="signInVariant(signInBadge(item.sign_in))"
+                    :data-testid="`sign-in-${item.agent_type}`"
+                    >{{ t(badgeKey[signInBadge(item.sign_in)]) }}</UiBadge
+                  >
+                  <UiBadge
+                    v-if="signInEnd(item.sign_in)"
+                    :variant="signInEnd(item.sign_in)?.warn ? 'destructive' : 'outline'"
+                    >{{
+                      t('runner.signIn.ends', { date: format.date(signInEnd(item.sign_in)?.at) })
+                    }}</UiBadge
+                  >
+                  <UiButton
+                    v-if="signsInFromApp(item.agent_type)"
+                    variant="outline"
+                    size="sm"
+                    :disabled="!runner.connected"
+                    @click="startSignIn(runner, item.agent_type, item.sign_in.state)"
+                    >{{
+                      item.sign_in.state === 'signed_in'
+                        ? t('runner.signIn.again')
+                        : t('runner.signIn.button')
+                    }}</UiButton
+                  >
+                  <UiButton
+                    v-else-if="hostCommand(item.agent_type)"
+                    variant="outline"
+                    size="sm"
+                    @click="helping = { runner, agentType: item.agent_type }"
+                    >{{ t('runner.signIn.how') }}</UiButton
+                  >
+                  <UiButton variant="ghost" size="sm" :disabled="!runner.connected" @click="check(runner)">{{
+                    t('runner.signIn.check')
+                  }}</UiButton>
+                </li>
+              </template>
+            </ul>
             <p v-if="runner.metrics" class="text-sm text-muted-foreground" data-testid="runner-metrics">
               {{ metricsLine(runner) }}
             </p>
@@ -251,6 +350,34 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
         :cancel-label="t('dialog.cancel')"
         :busy="busy"
         @confirm="rotating && rotate(rotating)"
+      />
+      <SignInDialog
+        v-if="signingIn"
+        :key="`${signingIn.runner.id}-${signingIn.agentType}`"
+        v-model:open="signInOpen"
+        :runner="signingIn.runner"
+        :agent-type="signingIn.agentType"
+      />
+      <SignInHelpDialog
+        v-if="helping"
+        :key="`${helping.runner.id}-${helping.agentType}`"
+        v-model:open="helpOpen"
+        :runner="helping.runner"
+        :agent-type="helping.agentType"
+        @check="check(helping.runner)"
+      />
+      <ConfirmDialog
+        v-model:open="askAgainOpen"
+        :title="
+          t('runner.signIn.againTitle', {
+            agent: askingAgain ? t(`signIn.agent.${askingAgain.agentType}`) : '',
+          })
+        "
+        :description="t('runner.signIn.againText')"
+        :confirm-label="t('runner.signIn.again')"
+        :cancel-label="t('dialog.cancel')"
+        :destructive="false"
+        @confirm="askingAgain && (signingIn = askingAgain)"
       />
       <TokenDialog v-model:open="tokenOpen" :token="token" :title="tokenTitle" />
     </template>

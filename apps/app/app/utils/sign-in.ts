@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+import type { Schemas } from '@windkraft/api-client'
+
+type SignIn = Schemas['RunnerSignIn']
+type AgentType = Schemas['AgentType']
+
+/** The badge of a capacity. `apiKey` is its own kind and never reads as a subscription. */
+export type SignInBadge = 'signedIn' | 'signedInKey' | 'signedOut' | 'unknown'
+
+export function signInBadge(signIn: SignIn | null | undefined): SignInBadge {
+  if (!signIn) return 'unknown'
+  if (signIn.state === 'signed_out') return 'signedOut'
+  if (signIn.state === 'signed_in') return signIn.kind === 'api_key' ? 'signedInKey' : 'signedIn'
+  return 'unknown'
+}
+
+/** The badge variant: green is not part of the palette, so a good state is the neutral one. */
+export function signInVariant(badge: SignInBadge): 'secondary' | 'destructive' | 'outline' {
+  if (badge === 'signedOut') return 'destructive'
+  if (badge === 'unknown') return 'outline'
+  return 'secondary'
+}
+
+/** A sign-in that ends within this many days shows a warning. */
+export const signInWarnDays = 3
+
+export interface SignInEnd {
+  /** The date as an ISO time, for the formatter. */
+  at: string
+  /** True within three days of the end, and after it. */
+  warn: boolean
+}
+
+/** The end of a sign-in, or `null` when the program names none or the host is not signed in. */
+export function signInEnd(signIn: SignIn | null | undefined, now: number = Date.now()): SignInEnd | null {
+  if (!signIn || signIn.state !== 'signed_in' || !signIn.ends_at) return null
+  const left = new Date(signIn.ends_at).getTime() - now
+  return { at: signIn.ends_at, warn: left <= signInWarnDays * 86_400_000 }
+}
+
+/** The agent types that sign in from the app. The others need a command on the host. */
+const appSignIn: readonly AgentType[] = ['codex']
+
+export function signsInFromApp(agentType: AgentType): boolean {
+  return appSignIn.includes(agentType)
+}
+
+/** The command the person runs on the host, as the user of the runner. `null` for a program without a login. */
+export function hostCommand(agentType: AgentType): string | null {
+  if (agentType === 'claude') return 'claude auth login'
+  if (agentType === 'antigravity') return 'agy login --no-browser'
+  return null
+}
+
+/** The state of a sign-in that is over. */
+export function signInEnded(state: Schemas['SignIn']['state']): boolean {
+  return state !== 'starting' && state !== 'waiting'
+}
+
+/** Whole seconds left until `expiresAt`, never below zero. */
+export function secondsLeft(expiresAt: string, now: number = Date.now()): number {
+  return Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now) / 1000))
+}
+
+/** `m:ss` of a number of seconds. */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}

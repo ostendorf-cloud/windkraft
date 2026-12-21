@@ -11,6 +11,15 @@ export function useFormat() {
     )
   }
 
+  function date(value: string | null | undefined): string {
+    if (!value) return ''
+    return new Intl.DateTimeFormat(locale.value, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date(value))
+  }
+
   function relative(value: string | null | undefined, now: number = Date.now()): string {
     if (!value) return ''
     const seconds = Math.round((new Date(value).getTime() - now) / 1000)
@@ -87,5 +96,5 @@ export function useFormat() {
     }).format(value)
   }
 
-  return { dateTime, relative, number, bytes, cost, duration, gigabytes, percent }
+  return { dateTime, date, relative, number, bytes, cost, duration, gigabytes, percent }
 }

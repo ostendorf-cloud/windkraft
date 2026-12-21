@@ -843,6 +843,21 @@
       "chartLabel": "{title}, letzter Wert {latest}",
       "empty": "Dieser Runner hat in diesem Zeitraum keine Metriken gemeldet.",
       "failed": "Die Metriken konnten nicht geladen werden."
+    },
+    "signIn": {
+      "list": "Anmeldung der Agentenprogramme",
+      "signedIn": "Angemeldet",
+      "signedInKey": "Mit API-Schlüssel angemeldet",
+      "signedOut": "Nicht angemeldet",
+      "unknown": "Unbekannt",
+      "ends": "Anmeldung endet {date}",
+      "button": "Anmelden",
+      "again": "Erneut anmelden",
+      "againTitle": "Bei {agent} erneut anmelden?",
+      "againText": "Der Runner ist schon angemeldet. Eine neue Anmeldung ersetzt die jetzige.",
+      "how": "So meldest du dich an",
+      "check": "Erneut prüfen",
+      "checking": "Der Runner liest den Anmeldestatus erneut."
     }
   },
   "host": {
@@ -1250,5 +1265,42 @@
     "done": "{count} fertig",
     "paused": "{provider} pausiert bis {time}",
     "budget": "{provider} {percent} des Budgets"
+  },
+  "signIn": {
+    "agent": {
+      "claude": "Claude Code",
+      "codex": "Codex",
+      "opencode": "OpenCode",
+      "antigravity": "Antigravity"
+    },
+    "title": "Bei {agent} auf {runner} anmelden",
+    "description": "Der Runner startet die Anmeldung von {agent} auf seinem Rechner. Du gibst beim Anbieter einen Einmalcode ein. Kein Passwort und kein Token läuft über windkraft.",
+    "starting": "Warte, bis {agent} den Link und den Code ausgibt.",
+    "step": {
+      "open": "Öffne diesen Link in deinem Browser und melde dich an:",
+      "enter": "Gib den Code unten ein, sobald die Seite danach fragt."
+    },
+    "code": "Einmalcode",
+    "copy": "Kopieren",
+    "copied": "Code kopiert.",
+    "copyFailed": "Der Code ließ sich nicht kopieren. Markiere ihn und kopiere ihn von Hand.",
+    "warning": "Dieser Code gilt nur für die Anmeldung, die du gerade hier gestartet hast. Hat dir eine Website oder eine andere Person einen Code gegeben, gib ihn nicht ein.",
+    "left": "Der Code gilt noch {time} Minuten.",
+    "done": "{agent} ist angemeldet.",
+    "close": "Schließen",
+    "check": "Erneut prüfen",
+    "startFailed": "Die Anmeldung ist nicht gestartet. Prüfe, ob der Runner verbunden ist, und versuche es erneut.",
+    "end": {
+      "failed": "Die Anmeldung ist fehlgeschlagen. Versuche es erneut.",
+      "noPrompt": "{agent} hat innerhalb von 30 Sekunden weder Link noch Code ausgegeben. Vielleicht ist die Geräteanmeldung in den Einstellungen des Kontos beim Anbieter aus. Schalte sie dort ein und versuche es erneut.",
+      "disconnected": "Der Runner hat die Verbindung verloren, die Anmeldung ist beendet. Versuche es erneut, wenn der Runner verbunden ist.",
+      "expired": "Der Code ist nach 15 Minuten abgelaufen. Starte die Anmeldung neu.",
+      "canceled": "Die Anmeldung wurde abgebrochen."
+    },
+    "help": {
+      "title": "Bei {agent} auf {runner} anmelden",
+      "description": "Führe diesen Befehl auf dem Rechner des Runners aus, als der Benutzer, der den Runner betreibt. Wähle danach Erneut prüfen.",
+      "why": "{agent} verlangt, dass du einen Code in das Programm zurückfügst. windkraft leitet keinen Code weiter, darum läuft diese Anmeldung auf dem Rechner selbst."
+    }
   }
 }

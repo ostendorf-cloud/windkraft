@@ -134,6 +134,34 @@ export function useAdminMutations() {
     return result
   }
 
+  // The link and the code of a sign-in live in the dialog and in the query of the sign-in only, so
+  // these calls do not go through the mutation helper of the query library, which would keep the result.
+  async function startSignIn(runnerId: string, agentType: Schemas['AgentType']): Promise<Schemas['SignIn']> {
+    const result = body(
+      await $api.POST('/runners/{runner_id}/sign-ins', {
+        params: { path: { runner_id: runnerId } },
+        body: { agent_type: agentType },
+      }),
+    )
+    await cache.invalidateQueries({ key: ['runners'] })
+    return result
+  }
+
+  async function cancelSignIn(runnerId: string, signInId: string): Promise<Schemas['SignIn']> {
+    const result = body(
+      await $api.DELETE('/runners/{runner_id}/sign-ins/{sign_in_id}', {
+        params: { path: { runner_id: runnerId, sign_in_id: signInId } },
+      }),
+    )
+    await cache.invalidateQueries({ key: ['runners'] })
+    return result
+  }
+
+  /** Asks the runner to read its sign-in state again. The answer arrives with a runner event. */
+  async function checkSignIn(runnerId: string): Promise<void> {
+    await $api.POST('/runners/{runner_id}/sign-in-check', { params: { path: { runner_id: runnerId } } })
+  }
+
   // Like the token of a runner, a new API token does not go through the mutation helper of the
   // query library, which would keep the result. The list is read again by hand.
   async function createApiToken(input: Schemas['ApiTokenCreate']): Promise<Schemas['ApiTokenCreated']> {
@@ -188,6 +216,9 @@ export function useAdminMutations() {
     createRunner,
     replaceRunner,
     rotateToken,
+    startSignIn,
+    cancelSignIn,
+    checkSignIn,
     createHost,
     replaceHost,
     deleteHost,

@@ -1,0 +1,182 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+import { Copy, ExternalLink } from '@lucide/vue'
+import type { Schemas } from '@windkraft/api-client'
+
+// Signs in to an agent program on the host of a runner. The runner starts the sign-in command of the
+// program and the server hands on the link and the one-time code it prints. The person enters the code at
+// the vendor: nothing goes back through windkraft. Link and code live in this dialog and in the query of
+// the sign-in, and the dialog drops them when it closes.
+const props = defineProps<{ runner: Schemas['Runner']; agentType: Schemas['AgentType'] }>()
+const open = defineModel<boolean>('open', { required: true })
+
+const { t } = useI18n()
+const notify = useNotify()
+const mutations = useAdminMutations()
+
+const signInId = ref<string | null>(null)
+const startFailure = ref<unknown>(null)
+const busy = ref(false)
+const now = ref(Date.now())
+let ticker: ReturnType<typeof setInterval> | undefined
+
+const query = useSignInQuery(
+  () => props.runner.id,
+  () => signInId.value,
+)
+const signIn = computed(() => (signInId.value ? (query.data.value ?? null) : null))
+const active = computed(() => !!signIn.value && !signInEnded(signIn.value.state))
+const left = computed(() => (signIn.value ? secondsLeft(signIn.value.expires_at, now.value) : 0))
+const agentName = computed(() => t(`signIn.agent.${props.agentType}`))
+
+async function begin() {
+  signInId.value = null
+  startFailure.value = null
+  busy.value = true
+  try {
+    signInId.value = (await mutations.startSignIn(props.runner.id, props.agentType)).id
+  } catch (error) {
+    startFailure.value = error
+  } finally {
+    busy.value = false
+  }
+}
+
+async function cancel() {
+  const id = signInId.value
+  if (!id) return
+  busy.value = true
+  try {
+    await mutations.cancelSignIn(props.runner.id, id)
+  } catch (error) {
+    notify.failure(error)
+  } finally {
+    busy.value = false
+  }
+}
+
+watch(
+  open,
+  (isOpen) => {
+    clearInterval(ticker)
+    if (isOpen) {
+      now.value = Date.now()
+      ticker = setInterval(() => (now.value = Date.now()), 1000)
+      void begin()
+    } else {
+      // A sign-in that runs ends with the dialog, and the code goes with it.
+      if (active.value) void cancel()
+      signInId.value = null
+    }
+  },
+  { immediate: true },
+)
+onBeforeUnmount(() => clearInterval(ticker))
+
+// A sign-in that worked closes the dialog and asks the runner for its new state.
+watch(
+  () => signIn.value?.state,
+  (state) => {
+    if (state !== 'succeeded') return
+    notify.success(t('signIn.done', { agent: agentName.value }))
+    void mutations.checkSignIn(props.runner.id)
+    open.value = false
+  },
+)
+
+async function copy(code: string) {
+  try {
+    await navigator.clipboard.writeText(code)
+    notify.success(t('signIn.copied'))
+  } catch {
+    notify.error(t('signIn.copyFailed'))
+  }
+}
+
+const endText = computed(() => {
+  const state = signIn.value?.state
+  if (!state || state === 'starting' || state === 'waiting' || state === 'succeeded') return ''
+  const reason = signIn.value?.reason
+  if (state === 'failed' && reason === 'no_prompt')
+    return t('signIn.end.noPrompt', { agent: agentName.value })
+  if (state === 'failed' && reason === 'runner_disconnected') return t('signIn.end.disconnected')
+  return t(`signIn.end.${state}`)
+})
+</script>
+
+<template>
+  <UiDialog v-model:open="open">
+    <UiDialogContent class="sm:max-w-xl">
+      <UiDialogHeader>
+        <UiDialogTitle>{{ t('signIn.title', { agent: agentName, runner: runner.name }) }}</UiDialogTitle>
+        <UiDialogDescription>{{ t('signIn.description', { agent: agentName }) }}</UiDialogDescription>
+      </UiDialogHeader>
+
+      <UiAlert v-if="startFailure" variant="destructive" role="alert">
+        <UiAlertDescription>{{ t('signIn.startFailed') }}</UiAlertDescription>
+      </UiAlert>
+
+      <p v-else-if="busy || !signIn || signIn.state === 'starting'" role="status" class="text-sm">
+        {{ t('signIn.starting', { agent: agentName }) }}
+      </p>
+
+      <div
+        v-else-if="signIn.state === 'waiting' && signIn.url && signIn.user_code"
+        class="flex flex-col gap-4"
+      >
+        <ol class="list-decimal space-y-3 pl-5 text-sm">
+          <li>
+            {{ t('signIn.step.open') }}
+            <a
+              :href="signIn.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 break-all text-primary underline underline-offset-4"
+              data-testid="sign-in-link"
+            >
+              {{ signIn.url }}
+              <ExternalLink class="size-3.5" aria-hidden="true" />
+            </a>
+          </li>
+          <li>{{ t('signIn.step.enter') }}</li>
+        </ol>
+        <UiField>
+          <UiFieldLabel for="sign-in-code">{{ t('signIn.code') }}</UiFieldLabel>
+          <div class="flex gap-2">
+            <UiInput
+              id="sign-in-code"
+              :model-value="signIn.user_code"
+              readonly
+              class="font-mono text-lg tracking-widest"
+              data-testid="sign-in-code"
+              @focus="($event.target as HTMLInputElement).select()"
+            />
+            <UiButton type="button" variant="outline" @click="copy(signIn.user_code)">
+              <Copy />
+              {{ t('signIn.copy') }}
+            </UiButton>
+          </div>
+        </UiField>
+        <UiAlert role="note">
+          <UiAlertDescription>{{ t('signIn.warning') }}</UiAlertDescription>
+        </UiAlert>
+        <p class="text-sm text-muted-foreground" role="timer" data-testid="sign-in-left">
+          {{ t('signIn.left', { time: clock(left) }) }}
+        </p>
+      </div>
+
+      <UiAlert v-else-if="endText" role="status">
+        <UiAlertDescription>{{ endText }}</UiAlertDescription>
+      </UiAlert>
+
+      <UiDialogFooter>
+        <UiButton v-if="active" type="button" variant="outline" :disabled="busy" @click="cancel">
+          {{ t('dialog.cancel') }}
+        </UiButton>
+        <UiButton v-else type="button" variant="outline" @click="open = false">{{
+          t('signIn.close')
+        }}</UiButton>
+      </UiDialogFooter>
+    </UiDialogContent>
+  </UiDialog>
+</template>

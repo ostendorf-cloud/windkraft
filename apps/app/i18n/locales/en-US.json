@@ -843,6 +843,21 @@
       "chartLabel": "{title}, latest value {latest}",
       "empty": "This runner has not reported metrics in this range.",
       "failed": "The metrics could not be loaded."
+    },
+    "signIn": {
+      "list": "Sign-in of the agent programs",
+      "signedIn": "Signed in",
+      "signedInKey": "Signed in with an API key",
+      "signedOut": "Not signed in",
+      "unknown": "Unknown",
+      "ends": "Sign-in ends {date}",
+      "button": "Sign in",
+      "again": "Sign in again",
+      "againTitle": "Sign in to {agent} again?",
+      "againText": "The runner is signed in already. A new sign-in replaces the current one.",
+      "how": "How to sign in",
+      "check": "Check again",
+      "checking": "The runner reads the sign-in state again."
     }
   },
   "host": {
@@ -1250,5 +1265,42 @@
     "done": "{count} done",
     "paused": "{provider} paused until {time}",
     "budget": "{provider} {percent} of the budget"
+  },
+  "signIn": {
+    "agent": {
+      "claude": "Claude Code",
+      "codex": "Codex",
+      "opencode": "OpenCode",
+      "antigravity": "Antigravity"
+    },
+    "title": "Sign in to {agent} on {runner}",
+    "description": "The runner starts the sign-in of {agent} on its computer. You enter a one-time code at the vendor. No password or token passes through windkraft.",
+    "starting": "Waiting for {agent} to print the link and the code.",
+    "step": {
+      "open": "Open this link in your browser and sign in:",
+      "enter": "Enter the code below when the page asks for it."
+    },
+    "code": "One-time code",
+    "copy": "Copy",
+    "copied": "Code copied.",
+    "copyFailed": "The code could not be copied. Select it and copy it by hand.",
+    "warning": "This code is only valid for the login you just started here. If a website or another person gave you a code, do not enter it.",
+    "left": "The code is valid for another {time} minutes.",
+    "done": "{agent} is signed in.",
+    "close": "Close",
+    "check": "Check again",
+    "startFailed": "The sign-in did not start. Check that the runner is connected, then try again.",
+    "end": {
+      "failed": "The sign-in failed. Try again.",
+      "noPrompt": "{agent} printed no link and no code within 30 seconds. Device sign-in may be off in the settings of the account at the vendor. Turn it on there, then try again.",
+      "disconnected": "The runner lost its connection, so the sign-in ended. Try again when the runner is connected.",
+      "expired": "The code expired after 15 minutes. Start the sign-in again.",
+      "canceled": "The sign-in was canceled."
+    },
+    "help": {
+      "title": "Sign in to {agent} on {runner}",
+      "description": "Run this command on the computer of the runner, as the user that runs the runner. Then choose Check again.",
+      "why": "{agent} asks you to paste a code back into the program. windkraft relays no code, so this sign-in happens on the computer itself."
+    }
   }
 }

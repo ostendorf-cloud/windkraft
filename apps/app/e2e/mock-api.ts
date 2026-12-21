@@ -99,7 +99,44 @@ const runner = {
   read_access: true,
   connected: true,
   last_seen_at: '2026-12-17T09:00:00Z',
-  capacity: [],
+  capacity: [
+    {
+      agent_type: 'claude',
+      slots: 2,
+      account: 'personal',
+      sign_in: {
+        state: 'signed_in',
+        kind: 'subscription',
+        ends_at: '2027-03-01T00:00:00Z',
+        reason: null,
+        checked_at: '2026-12-17T09:00:00Z',
+      },
+    },
+    {
+      agent_type: 'codex',
+      slots: 1,
+      account: 'personal',
+      sign_in: {
+        state: 'signed_out',
+        kind: null,
+        ends_at: null,
+        reason: 'not_signed_in',
+        checked_at: '2026-12-17T09:00:00Z',
+      },
+    },
+    {
+      agent_type: 'antigravity',
+      slots: 1,
+      account: 'personal',
+      sign_in: {
+        state: 'signed_in',
+        kind: 'api_key',
+        ends_at: null,
+        reason: null,
+        checked_at: '2026-12-17T09:00:00Z',
+      },
+    },
+  ],
   problems: [],
   metrics: {
     sampled_at: '2026-12-17T09:00:00Z',

@@ -293,6 +293,51 @@ test.describe('runners', () => {
     ).toEqual([])
   })
 
+  test('the sign-in state shows per agent program and an API key is its own state', async ({ page }) => {
+    await page.goto('/en-US/runners')
+    await expect(page.getByTestId('sign-in-claude')).toHaveText('Signed in')
+    await expect(page.getByText('Sign-in ends 03/01/2027')).toBeVisible()
+    await expect(page.getByTestId('sign-in-codex')).toHaveText('Not signed in')
+    await expect(page.getByTestId('sign-in-antigravity')).toHaveText('Signed in with an API key')
+    // Only Codex signs in from the app: the others show the command of the host.
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'How to sign in' })).toHaveCount(2)
+  })
+
+  test('Codex signs in with a link and a one-time code that the dialog drops again', async ({ page }) => {
+    await page.goto('/en-US/runners')
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Sign in to Codex on workstation' })
+    const link = dialog.getByTestId('sign-in-link')
+    await expect(link).toHaveAttribute('href', 'https://auth.openai.com/codex/device')
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    await expect(dialog.getByTestId('sign-in-code')).toHaveValue('WXYZ-12345')
+    await expect(dialog.getByText('only valid for the login you just started here')).toBeVisible()
+    await expect(dialog.getByTestId('sign-in-left')).toContainText('minutes')
+    await page.waitForTimeout(500)
+    const result = await new AxeBuilder({ page }).analyze()
+    expect(
+      result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+    ).toEqual([])
+
+    // Cancel ends the sign-in. Neither the page nor the state of the app keeps the code.
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog.getByText('The sign-in was canceled.')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Close' }).first().click()
+    await expect(dialog).toHaveCount(0)
+    expect(await page.content()).not.toContain('WXYZ-12345')
+    expect(await appState(page)).not.toContain('WXYZ-12345')
+  })
+
+  test('Claude Code and Antigravity show the command of the host', async ({ page }) => {
+    await page.goto('/en-US/runners')
+    await page.getByRole('button', { name: 'How to sign in' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Sign in to Claude Code on workstation' })
+    await expect(dialog.getByTestId('sign-in-command')).toHaveText('claude auth login')
+    await dialog.getByRole('button', { name: 'Check again' }).click()
+    await expect(dialog).toHaveCount(0)
+  })
+
   test('the box tells how to start the runner', async ({ page }) => {
     await page.goto('/en-US/runners')
     await expect(page.getByText('runner run --server http://127.0.0.1:8787')).toBeVisible()
