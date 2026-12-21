@@ -45,3 +45,21 @@ func TestServeRejectsMissingConfiguration(t *testing.T) {
 		t.Errorf("run(serve) = %d, want 1", got)
 	}
 }
+
+func TestDemoDataIsRefusedWithoutTheOptIn(t *testing.T) {
+	// The database cannot be reached: a refusal must come before any connection.
+	t.Setenv("WINDKRAFT_DATABASE_URL", "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
+	t.Setenv("WINDKRAFT_DATABASE_WAIT", "0s")
+	for _, value := range []string{"", "false"} {
+		t.Setenv("WINDKRAFT_DEMO_DATA", value)
+		if got := run([]string{"demo-data"}); got != 1 {
+			t.Errorf("run(demo-data) with WINDKRAFT_DEMO_DATA=%q = %d, want 1", value, got)
+		}
+	}
+}
+
+func TestDemoDataIsACommand(t *testing.T) {
+	if !strings.Contains(usage, "demo-data") {
+		t.Errorf("usage %q does not name demo-data", usage)
+	}
+}

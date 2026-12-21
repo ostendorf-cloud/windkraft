@@ -77,6 +77,9 @@ type Config struct {
 	Alert Alert
 	// Hosts holds the settings of the hosts set up over SSH. They are off without a master key.
 	Hosts Hosts
+	// DemoData lets `server demo-data` fill an empty database with invented data. Only a test
+	// instance sets it.
+	DemoData bool
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -124,6 +127,12 @@ func Load(lookup Lookup) (Config, error) {
 	cfg.Auth.check(&r, cfg.AllowedOrigins)
 	cfg.Recordings = loadRecordings(&r)
 	cfg.Usage = loadUsage(&r)
+
+	demo, err := parseBool(r.value("DEMO_DATA", "false"))
+	if err != nil {
+		r.fail("DEMO_DATA", err)
+	}
+	cfg.DemoData = demo
 
 	drain, err := time.ParseDuration(r.value("SHUTDOWN_DRAIN_DELAY", "0s"))
 	if err != nil || drain < 0 || drain > MaxDrainDelay {

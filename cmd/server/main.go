@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Command server is the windkraft server: `serve`, `migrate`, `healthcheck`
-// and `version`.
+// Command server is the windkraft server: `serve`, `migrate`, `demo-data`,
+// `healthcheck` and `version`.
 package main
 
 import (
@@ -19,6 +19,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/dbwait"
+	"github.com/ostendorf-cloud/windkraft/internal/demodata"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
@@ -33,7 +34,7 @@ var (
 // cleanupInterval is how often expired sessions and sign-ins are deleted.
 const cleanupInterval = 10 * time.Minute
 
-const usage = "usage: server <serve|migrate|healthcheck|version|--version>"
+const usage = "usage: server <serve|migrate|demo-data|healthcheck|version|--version>"
 
 // versionLine is what `version` and `--version` print.
 func versionLine() string { return fmt.Sprintf("windkraft %s (%s)", version, revision) }
@@ -52,7 +53,7 @@ func run(args []string) int {
 		command = "version"
 	}
 	switch command {
-	case "serve", "migrate", "healthcheck", "version":
+	case "serve", "migrate", "demo-data", "healthcheck", "version":
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		return 2
@@ -99,7 +100,40 @@ func execute(ctx context.Context, command string) error {
 	if command == "migrate" {
 		return db.Migrate(ctx, cfg.DatabaseURL.Reveal(), logger, db.WithWait(dbwait.Default(cfg.DatabaseWait, logger)))
 	}
+	if command == "demo-data" {
+		return loadDemoData(ctx, logger, cfg)
+	}
 	return serve(ctx, logger, cfg)
+}
+
+// loadDemoData migrates the database like `migrate`, creates the default workflows like `serve`
+// and fills the empty database with invented data. It refuses before it touches the database
+// unless the instance opted in.
+func loadDemoData(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
+	if err := demodata.Enabled(cfg.DemoData); err != nil {
+		return err
+	}
+	wait := db.WithWait(dbwait.Default(cfg.DatabaseWait, logger))
+	if err := db.Migrate(ctx, cfg.DatabaseURL.Reveal(), logger, wait); err != nil {
+		return err
+	}
+	pool, err := db.Connect(ctx, cfg.DatabaseURL.Reveal(), wait)
+	if err != nil {
+		return fmt.Errorf("connect to database: %w", err)
+	}
+	defer pool.Close()
+	if err := workflow.ConvertStoredWorkflows(ctx, pool, logger); err != nil {
+		return fmt.Errorf("convert the stored workflows: %w", err)
+	}
+	if err := workflow.EnsureDefaults(ctx, pool, logger); err != nil {
+		return fmt.Errorf("create the defaults: %w", err)
+	}
+	summary, err := demodata.Load(ctx, pool, cfg.DemoData)
+	if err != nil {
+		return err
+	}
+	fmt.Println(summary)
+	return nil
 }
 
 func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {

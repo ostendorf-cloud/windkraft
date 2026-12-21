@@ -432,8 +432,20 @@ tasks:
     cmds:
       - python scripts/release.py verify-release
 
+  release:main-version:
+    desc: Print the version and the revision of a main build as version= and revision= lines, and add them to GITHUB_OUTPUT. Refuses unless the checkout is the head of origin/main. Runs only in the release workflow.
+    cmds:
+      - python scripts/release.py main-version
+
+  release:cleanup-main:
+    desc: Delete the main builds of the images api and app and of the chart beyond the newest 5, with their signatures and platform manifests. Never touches a release, a pre-release or latest. Without PUBLISH=true it only prints what it would delete. Needs REPO_OWNER and GH_TOKEN.
+    vars:
+      PUBLISH: '{{.PUBLISH | default "false"}}'
+    cmds:
+      - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}cleanup-main
+
   release:image:
-    desc: Build one release image for amd64 and arm64. With PUBLISH=true push it with its SBOM and sign it. Needs RELEASE_TAG and REPO_OWNER.
+    desc: Build one release image for amd64 and arm64. With PUBLISH=true push it with its SBOM and sign it. Needs RELEASE_TAG, or BUILD_VERSION for a main build, and REPO_OWNER.
     vars:
       IMAGE: '{{.IMAGE | default "api"}}'
       PUBLISH: '{{.PUBLISH | default "false"}}'
@@ -441,7 +453,7 @@ tasks:
       - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}image {{.IMAGE}}
 
   release:runner:
-    desc: Build the runner archives and checksums into dist/. With PUBLISH=true sign them. Needs RELEASE_TAG.
+    desc: Build the runner archives and checksums into dist/. With PUBLISH=true sign them. Needs RELEASE_TAG, or BUILD_VERSION for a main build.
     vars:
       PUBLISH: '{{.PUBLISH | default "false"}}'
     cmds:
@@ -465,7 +477,7 @@ tasks:
       - python scripts/release.py cli-upload
 
   release:chart:
-    desc: Package the chart into dist/. With PUBLISH=true push it as OCI and sign it. Needs RELEASE_TAG and REPO_OWNER.
+    desc: Package the chart into dist/. With PUBLISH=true push it as OCI and sign it. Needs RELEASE_TAG, or BUILD_VERSION for a main build, and REPO_OWNER.
     vars:
       PUBLISH: '{{.PUBLISH | default "false"}}'
     cmds:
