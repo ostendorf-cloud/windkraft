@@ -96,7 +96,7 @@ export function useAdminMutations() {
           body: input.runner,
         }),
       ),
-    onSettled: () => refresh('runners'),
+    onSettled: () => refresh('runners', 'provider-accounts'),
   })
 
   const createHost = useMutation({
@@ -200,6 +200,13 @@ export function useAdminMutations() {
     onSettled: () => refresh('budgets', 'scheduler'),
   })
 
+  const replaceProviderAccounts = useMutation({
+    mutation: async (accounts: Schemas['ProviderAccountWrite'][]) =>
+      body(await $api.PUT('/provider-accounts', { body: accounts })),
+    // A runner may name an account, and an account changes what the scheduler can start.
+    onSettled: () => refresh('provider-accounts', 'scheduler', 'runners'),
+  })
+
   return {
     createProject,
     updateProject,
@@ -224,5 +231,6 @@ export function useAdminMutations() {
     stopRun,
     updateScheduler,
     replaceBudgets,
+    replaceProviderAccounts,
   }
 }

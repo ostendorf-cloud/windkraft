@@ -310,7 +310,7 @@ func TestScheduler(t *testing.T) {
 	_, project := e.taskFlow()
 
 	initial := decode[gen.Scheduler](t, e.do(http.MethodGet, "/scheduler", nil), http.StatusOK)
-	if initial.Paused || len(initial.AgentTypes) != 3 || initial.AgentTypes[0].Slots != 0 || initial.Waiting != 0 || initial.LimitPauses == nil {
+	if initial.Paused || len(initial.AgentTypes) != 4 || initial.AgentTypes[0].Slots != 0 || initial.Waiting != 0 || initial.LimitPauses == nil {
 		t.Errorf("initial = %+v", initial)
 	}
 

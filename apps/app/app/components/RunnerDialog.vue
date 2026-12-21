@@ -16,7 +16,14 @@ const dialog = ref<{ focusInvalid: () => void } | null>(null)
 function blank(): RunnerValues {
   return props.runner
     ? runnerValues(props.runner)
-    : { name: '', account: '', enabled: true, readAccess: true, slots: emptySlots() }
+    : {
+        name: '',
+        account: '',
+        enabled: true,
+        readAccess: true,
+        slots: emptySlots(),
+        accounts: emptyAccounts(),
+      }
 }
 
 const values = ref<RunnerValues>(blank())
@@ -109,6 +116,20 @@ async function submit() {
           :min="0"
           :max="50"
           @update:model-value="values.slots[type] = $event"
+        />
+      </UiFieldSet>
+      <UiFieldSet>
+        <UiFieldLegend variant="label">{{ t('runner.field.accounts') }}</UiFieldLegend>
+        <UiFieldDescription>{{ t('runner.field.accountsHint') }}</UiFieldDescription>
+        <TextField
+          v-for="type in agentTypes"
+          :key="type"
+          :model-value="values.accounts[type] ?? ''"
+          :label="t('runner.field.accountFor', { type })"
+          :error="errors[`account.${type}`]"
+          :maxlength="60"
+          mono
+          @update:model-value="values.accounts[type] = $event"
         />
       </UiFieldSet>
     </UiFieldGroup>

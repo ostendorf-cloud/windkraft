@@ -49,8 +49,19 @@ func Validate(steps []gen.Step, profiles map[string]bool) []gen.FieldError {
 func ValidateProfiles(steps []gen.Step, profiles map[string]bool) []gen.FieldError {
 	var errs []gen.FieldError
 	for i, s := range steps {
-		if s.Type == gen.StepTypeAgent && s.Agent != nil && !profiles[s.Agent.AgentProfile] {
+		if s.Type != gen.StepTypeAgent || s.Agent == nil {
+			continue
+		}
+		if !profiles[s.Agent.AgentProfile] {
 			errs = append(errs, problem.FieldWithDetail(fmt.Sprintf("steps[%d].agent.agent_profile", i), gen.UnknownAgentProfile, s.Agent.AgentProfile))
+		}
+		if s.Agent.AgentProfiles == nil {
+			continue
+		}
+		for j, name := range *s.Agent.AgentProfiles {
+			if !profiles[name] {
+				errs = append(errs, problem.FieldWithDetail(fmt.Sprintf("steps[%d].agent.agent_profiles[%d]", i, j), gen.UnknownAgentProfile, name))
+			}
 		}
 	}
 	return errs
@@ -100,6 +111,20 @@ func validateStep(i int, s gen.Step, keys map[string]bool) []gen.FieldError {
 			add(prefix+"."+part.name, gen.Required)
 		case s.Type != part.want && part.present:
 			add(prefix+"."+part.name, gen.InvalidFormat)
+		}
+	}
+
+	if s.Agent != nil && s.Agent.AgentProfiles != nil {
+		list := *s.Agent.AgentProfiles
+		field := prefix + ".agent.agent_profiles"
+		switch {
+		case len(list) == 0 || len(list) > maxProfilesPerStep:
+			add(field, gen.OutOfRange)
+		case list[0] != s.Agent.AgentProfile:
+			// The single field is the first preference, so a reader that does not know the list stays right.
+			add(field, gen.InvalidFormat)
+		case len(slices.Compact(slices.Sorted(slices.Values(list)))) != len(list):
+			add(field, gen.NotUnique)
 		}
 	}
 
@@ -210,12 +235,32 @@ func Normalize(steps []gen.Step) []gen.Step {
 	return out
 }
 
+// maxProfilesPerStep is how many profiles one agent step may list.
+const maxProfilesPerStep = 3
+
+// Profiles returns the profiles an agent step may run on, in order of
+// preference. The old single field is a list of one.
+func Profiles(a *gen.AgentStep) []string {
+	if a == nil {
+		return nil
+	}
+	if a.AgentProfiles != nil && len(*a.AgentProfiles) > 0 {
+		return slices.Clone(*a.AgentProfiles)
+	}
+	return []string{a.AgentProfile}
+}
+
 // ProfileNames lists the agent profile names the steps use.
 func ProfileNames(steps []gen.Step) []string {
 	var names []string
 	for _, s := range steps {
-		if s.Type == gen.StepTypeAgent && s.Agent != nil && !slices.Contains(names, s.Agent.AgentProfile) {
-			names = append(names, s.Agent.AgentProfile)
+		if s.Type != gen.StepTypeAgent || s.Agent == nil {
+			continue
+		}
+		for _, name := range Profiles(s.Agent) {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
 		}
 	}
 	return names

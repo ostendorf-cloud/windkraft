@@ -33,11 +33,11 @@ RETURNING id;
 DELETE FROM runner_capacities WHERE runner_id = @runner_id;
 
 -- name: InsertRunnerCapacities :exec
-INSERT INTO runner_capacities (runner_id, agent_type, slots)
-SELECT @runner_id::uuid, unnest(@agent_types::text[]), unnest(@slots::int[]);
+INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
+SELECT @runner_id::uuid, unnest(@agent_types::text[]), unnest(@slots::int[]), unnest(@accounts::text[]);
 
 -- name: ListRunnerCapacities :many
-SELECT runner_id, agent_type, slots
+SELECT runner_id, agent_type, slots, account
 FROM runner_capacities
 WHERE runner_id = ANY(@runner_ids::uuid[])
 ORDER BY runner_id, agent_type;

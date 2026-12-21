@@ -20,6 +20,8 @@ export interface ProjectValues {
   /** Empty means every runner. */
   runner_ids: string[]
   default_ask_level: Schemas['AskLevel']
+  /** Whether the repository is private. */
+  private: boolean
 }
 
 export function validateProject(values: ProjectValues): FormErrors {
@@ -47,6 +49,7 @@ export function projectBody(values: ProjectValues): Schemas['ProjectCreate'] {
     workflow_id: values.workflow_id,
     runner_ids: [...values.runner_ids],
     default_ask_level: values.default_ask_level,
+    private: values.private,
   }
 }
 
@@ -91,6 +94,13 @@ export interface RunnerValues {
   readAccess: boolean
   /** Slots per agent type, as typed. */
   slots: Record<string, string>
+  /** The provider account per agent type. Empty means the account of the runner. */
+  accounts: Record<string, string>
+}
+
+/** No agent type has an account of its own: all use the account of the runner. */
+export function emptyAccounts(): Record<string, string> {
+  return Object.fromEntries(agentTypes.map((type) => [type, '']))
 }
 
 /** A new runner gets one slot of `claude`. The other types stay off until a host sets them up. */
@@ -107,6 +117,12 @@ export function validateRunner(values: RunnerValues): FormErrors {
   if (account === '') errors.account = 'errors.field.required'
   else if (account.length > 60) errors.account = 'errors.field.too_long'
   else if (!accountPattern.test(account)) errors.account = 'errors.field.invalid_format'
+  for (const [type, own] of Object.entries(values.accounts)) {
+    const value = own.trim()
+    if (value.length > 60) errors[`account.${type}`] = 'errors.field.too_long'
+    else if (value !== '' && !accountPattern.test(value))
+      errors[`account.${type}`] = 'errors.field.invalid_format'
+  }
   for (const [type, text] of Object.entries(values.slots)) {
     const slots = Number(text)
     if (text.trim() === '' || !Number.isInteger(slots) || slots < 0 || slots > 50) {
@@ -122,20 +138,33 @@ export function runnerBody(values: RunnerValues): Schemas['RunnerWrite'] {
     account: values.account.trim(),
     enabled: values.enabled,
     read_access: values.readAccess,
-    capacity: agentTypes.map((type) => ({ agent_type: type, slots: Number(values.slots[type] ?? 0) })),
+    capacity: agentTypes.map((type) => {
+      const own = (values.accounts[type] ?? '').trim()
+      return {
+        agent_type: type,
+        slots: Number(values.slots[type] ?? 0),
+        ...(own === '' ? {} : { account: own }),
+      }
+    }),
   }
 }
 
 export function runnerValues(runner: Schemas['Runner']): RunnerValues {
   // A type the runner has no capacity for is off, whatever a new runner gets by default.
   const slots = Object.fromEntries(agentTypes.map((type) => [type, '0']))
-  for (const item of runner.capacity) slots[item.agent_type] = String(item.slots)
+  const accounts = emptyAccounts()
+  for (const item of runner.capacity) {
+    slots[item.agent_type] = String(item.slots)
+    // An account that equals the one of the runner is the default: the form shows the field empty.
+    if (item.account && item.account !== runner.account) accounts[item.agent_type] = item.account
+  }
   return {
     name: runner.name,
     account: runner.account,
     enabled: runner.enabled,
     readAccess: runner.read_access,
     slots,
+    accounts,
   }
 }
 
@@ -146,9 +175,70 @@ export function toggleRunner(ids: readonly string[], id: string | null): string[
 }
 
 /** The change a settings form sends. An empty choice is `null`: the suggestions stay comments. */
-export function settingsBody(choice: Record<'tool' | 'prompt' | 'skill', string>): Schemas['Settings'] {
+export function settingsBody(
+  choice: Record<'tool' | 'prompt' | 'skill', string>,
+  independentFamily = false,
+): Schemas['Settings'] {
   const pick = (value: string) => (value === '' ? null : value)
   return {
+    independent_family: independentFamily,
     suggestion_projects: { tool: pick(choice.tool), prompt: pick(choice.prompt), skill: pick(choice.skill) },
   }
+}
+
+/** A provider account as the form holds it: the reserve is text until it is saved. */
+export interface ProviderDraft {
+  name: string
+  family: Schemas['ProviderFamily']
+  billing: Schemas['ProviderBilling']
+  extra_usage: boolean
+  reserve: string
+  public_projects: boolean
+}
+
+export function providerDrafts(accounts: Schemas['ProviderAccount'][]): ProviderDraft[] {
+  return accounts.map((account) => ({
+    name: account.name,
+    family: account.family,
+    billing: account.billing,
+    extra_usage: account.extra_usage,
+    reserve: String(account.reserve_percent),
+    public_projects: account.public_projects,
+  }))
+}
+
+export type ProviderProblem = 'name' | 'duplicate' | 'reserve'
+
+/**
+ * The body of `PUT /provider-accounts`, or the problems of the form: a name that does not fit the pattern or is
+ * twice in the list, a reserve that is not a whole number from 0 to 90.
+ */
+export function providerBody(drafts: ProviderDraft[]): {
+  body: Schemas['ProviderAccountWrite'][]
+  errors: Record<number, ProviderProblem>
+} {
+  const body: Schemas['ProviderAccountWrite'][] = []
+  const errors: Record<number, ProviderProblem> = {}
+  const seen = new Set<string>()
+  drafts.forEach((draft, index) => {
+    const name = draft.name.trim()
+    const text = draft.reserve.trim()
+    const reserve = Number(text)
+    if (!accountPattern.test(name) || name.length > 60) errors[index] = 'name'
+    else if (seen.has(name)) errors[index] = 'duplicate'
+    else if (text === '' || !Number.isInteger(reserve) || reserve < 0 || reserve > 90)
+      errors[index] = 'reserve'
+    else {
+      seen.add(name)
+      body.push({
+        name,
+        family: draft.family,
+        billing: draft.billing,
+        extra_usage: draft.extra_usage,
+        reserve_percent: reserve,
+        public_projects: draft.public_projects,
+      })
+    }
+  })
+  return { body, errors }
 }

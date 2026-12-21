@@ -4,7 +4,7 @@
 SELECT id FROM tasks WHERE state = 'new' ORDER BY id LIMIT @page_size::int;
 
 -- name: ListRunnersForScheduling :many
-SELECT id, account, enabled, last_seen_at, refused_until
+SELECT id, account, enabled, last_seen_at, read_access, refused_until
 FROM runners_public;
 
 -- name: CountLiveRunsByRunner :many
@@ -91,7 +91,7 @@ SET state = 'finished', outcome = @outcome, detail = @detail, finished_at = now(
 WHERE id = @id AND state = 'pending';
 
 -- name: GetAliveSession :one
-SELECT id, task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended
+SELECT id, task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended, agent_session_id
 FROM sessions
 WHERE task_id = @task_id AND step_key = @step_key AND NOT ended;
 
@@ -106,8 +106,8 @@ FROM runs
 WHERE session_id = @session_id;
 
 -- name: InsertRun :one
-INSERT INTO runs (session_id, attempt, state)
-VALUES (@session_id, @attempt, 'starting')
+INSERT INTO runs (session_id, attempt, state, account, family)
+VALUES (@session_id, @attempt, 'starting', @account, @family)
 RETURNING id;
 
 -- name: GetRunForUpdate :one
@@ -162,8 +162,26 @@ SET paused_until = GREATEST(limit_pauses.paused_until, EXCLUDED.paused_until), u
 -- name: DeleteExpiredLimitPauses :exec
 DELETE FROM limit_pauses WHERE paused_until <= @now::timestamptz;
 
--- name: GetRunnerAccount :one
-SELECT account FROM runners WHERE id = @id;
+-- name: GetCapacityAccount :one
+SELECT account FROM runner_capacities WHERE runner_id = @runner_id AND agent_type = @agent_type;
+
+-- name: ListWriterFamilies :many
+-- The families that wrote on a task, with the step of each run. The workflow
+-- says which steps are independent.
+SELECT DISTINCT s.step_key, r.family
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = @task_id AND r.family IS NOT NULL;
+
+-- name: UnbindWaitingTask :execrows
+-- Frees a waiting task of its runner so the scheduler places it again.
+UPDATE tasks SET runner_id = NULL, updated_at = now()
+WHERE tasks.id = @id AND tasks.runner_id = @runner_id AND tasks.state = 'active' AND tasks.step_status = 'waiting'
+  AND NOT EXISTS (SELECT 1 FROM sessions s JOIN runs r ON r.session_id = s.id
+                  WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'));
+
+-- name: GetProjectPrivate :one
+SELECT private FROM projects WHERE id = @id;
 
 -- name: ListTasksOnMissingSteps :many
 SELECT t.id

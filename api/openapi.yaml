@@ -1812,6 +1812,48 @@ paths:
                 items: { $ref: "#/components/schemas/Budget" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /provider-accounts:
+    get:
+      tags: [scheduler]
+      operationId: listProviderAccounts
+      summary: List the provider accounts
+      description: Returns every provider account with its quota reading and the reason that blocks it now, if any.
+      responses:
+        "200":
+          description: The accounts, sorted by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ProviderAccount" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [scheduler]
+      operationId: replaceProviderAccounts
+      summary: Replace the provider accounts
+      description: |
+        Replaces the list. A name twice in the list, a reserve outside 0 to 90 or an account that a runner capacity
+        names with a family that does not fit its agent type is answered with a problem. `claude` needs the family
+        `anthropic`, `codex` needs `openai` and `antigravity` needs `google`. The quota reading is kept for an
+        account that stays.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              maxItems: 200
+              items: { $ref: "#/components/schemas/ProviderAccountWrite" }
+      responses:
+        "200":
+          description: The accounts, sorted by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ProviderAccount" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /push/config:
     get:
       tags: [push]
@@ -2166,7 +2208,7 @@ components:
 
     Project:
       type: object
-      required: [id, name, repository_url, default_branch, workflow_id, runner_ids, archived, default_ask_level, created_at, updated_at]
+      required: [id, name, repository_url, default_branch, workflow_id, runner_ids, archived, private, default_ask_level, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: shop-api }
@@ -2178,6 +2220,9 @@ components:
           description: The runners that may work on this project. Empty means every runner.
           items: { type: string, format: uuid }
         archived: { type: boolean }
+        private:
+          type: boolean
+          description: Whether the repository is private. An account serves a public project only when it has `public_projects`. Unknown counts as public.
         default_ask_level:
           allOf:
             - { $ref: "#/components/schemas/AskLevel" }
@@ -2196,6 +2241,7 @@ components:
           type: array
           maxItems: 50
           items: { type: string, format: uuid }
+        private: { type: boolean, default: false }
         default_ask_level:
           allOf:
             - { $ref: "#/components/schemas/AskLevel" }
@@ -2212,6 +2258,7 @@ components:
           maxItems: 50
           items: { type: string, format: uuid }
         archived: { type: boolean }
+        private: { type: boolean }
         default_ask_level: { $ref: "#/components/schemas/AskLevel" }
     ProjectList:
       type: object
@@ -2297,6 +2344,21 @@ components:
           maxLength: 60
           description: The name of an agent profile.
           example: claude-sonnet
+        agent_profiles:
+          type: array
+          minItems: 1
+          maxItems: 3
+          description: |
+            The profiles the step may run on, in order of preference. When it is set, its first name is
+            `agent_profile`. The scheduler tries the profiles in this order and takes the first one that has
+            a runner with a free slot and an eligible account. Without it, the list is `agent_profile`.
+          items: { type: string, maxLength: 60 }
+          example: [claude-opus, codex]
+        independent:
+          type: boolean
+          description: |
+            The step judges the work of others, such as a review. With the setting `independent_family` on, it
+            never runs on an account of a model family that wrote on the task in a step that is not independent.
         prompt:
           type: string
           maxLength: 20000
@@ -2408,7 +2470,7 @@ components:
     AgentType:
       type: string
       description: The agent program a runner starts.
-      enum: [claude, codex, opencode]
+      enum: [claude, codex, opencode, antigravity]
       example: claude
     AgentProfile:
       type: object
@@ -2451,6 +2513,13 @@ components:
       properties:
         agent_type: { $ref: "#/components/schemas/AgentType" }
         slots: { type: integer, minimum: 0, maximum: 50, example: 2 }
+        account:
+          type: string
+          minLength: 1
+          maxLength: 60
+          pattern: "^[a-z0-9][a-z0-9._-]*$"
+          description: The provider account this agent type signs in with on the host. Defaults to the account of the runner.
+          example: claude-a
     Runner:
       type: object
       required: [id, name, account, enabled, read_access, connected, capacity, problems, created_at, updated_at]
@@ -3280,6 +3349,50 @@ components:
         period_start: { type: string, format: date-time, description: The start of the current UTC month. }
         day_start: { type: string, format: date-time, description: The start of the current UTC day. }
         exceeded: { type: boolean, description: "The account spent its daily or its monthly budget, so no new run starts on its runners until the day or the month ends." }
+    ProviderFamily:
+      type: string
+      description: The model family of an account. The family rule keeps a review away from the family that wrote the change.
+      enum: [anthropic, openai, google, other]
+    ProviderBilling:
+      type: string
+      description: |
+        `subscription`: a flat plan with a quota. `api`: paid per use, so it needs a budget. `unknown`: the scheduler
+        parks every run of the account until an admin sets it.
+      enum: [subscription, api, unknown]
+    ProviderAccountWrite:
+      type: object
+      required: [name, family, billing, extra_usage, reserve_percent, public_projects]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-a }
+        family: { $ref: "#/components/schemas/ProviderFamily" }
+        billing: { $ref: "#/components/schemas/ProviderBilling" }
+        extra_usage:
+          type: boolean
+          description: Whether the account may continue into paid overage. No adapter does it, a usage limit always pauses the account.
+        reserve_percent: { type: integer, minimum: 0, maximum: 90, description: The share of the quota that stays unused., example: 20 }
+        public_projects:
+          type: boolean
+          description: Whether the account may serve a public project. A stored ChatGPT sign-in must stay off.
+    ProviderAccount:
+      type: object
+      required: [name, family, billing, extra_usage, reserve_percent, public_projects, quota_left_percent, quota_observed_at, blocked_by]
+      properties:
+        name: { type: string, example: claude-a }
+        family: { $ref: "#/components/schemas/ProviderFamily" }
+        billing: { $ref: "#/components/schemas/ProviderBilling" }
+        extra_usage: { type: boolean }
+        reserve_percent: { type: integer, example: 20 }
+        public_projects: { type: boolean }
+        quota_left_percent:
+          type: integer
+          nullable: true
+          description: The reading a runner reported, null when unknown or older than 6 hours. Read only.
+        quota_observed_at: { type: string, format: date-time, nullable: true, description: Read only. }
+        blocked_by:
+          type: string
+          nullable: true
+          enum: [billing_unknown, api_without_budget, limit_pause, budget_spent, below_reserve]
+          description: The first reason that stops the account from taking a run now, null when none. Read only.
     BudgetStop:
       type: object
       description: No run starts on a runner with this account before `until`. It spent its daily or its monthly budget.
@@ -3651,12 +3764,15 @@ components:
           description: What to change and what was observed that speaks for it.
     Settings:
       type: object
-      required: [suggestion_projects]
+      required: [suggestion_projects, independent_family]
       properties:
         task_limits:
           allOf:
             - { $ref: "#/components/schemas/TaskLimits" }
           description: The default limits of every task. A replace without it keeps the current ones.
+        independent_family:
+          type: boolean
+          description: A step marked independent never runs on a model family that wrote on the task.
         suggestion_projects:
           type: object
           description: The project that receives the suggestions of a target. `null` keeps them as comments only.

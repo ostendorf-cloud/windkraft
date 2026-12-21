@@ -42,6 +42,14 @@ func (unimplemented) ReplaceAgentProfile(context.Context, gen.ReplaceAgentProfil
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) ListProviderAccounts(context.Context, gen.ListProviderAccountsRequestObject) (gen.ListProviderAccountsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ReplaceProviderAccounts(context.Context, gen.ReplaceProviderAccountsRequestObject) (gen.ReplaceProviderAccountsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ListInboxDone(context.Context, gen.ListInboxDoneRequestObject) (gen.ListInboxDoneResponseObject, error) {
 	return nil, ErrNotImplemented
 }

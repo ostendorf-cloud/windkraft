@@ -402,6 +402,15 @@ export function useBudgetsQuery() {
   })
 }
 
+/** The provider accounts with their quota and the reason that blocks each. */
+export function useProviderAccountsQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['provider-accounts'],
+    query: async ({ signal }) => body(await $api.GET('/provider-accounts', { signal })),
+  })
+}
+
 /** The API tokens of the signed-in person. The list never holds a token itself. */
 export function useApiTokensQuery() {
   const { $api } = useNuxtApp()

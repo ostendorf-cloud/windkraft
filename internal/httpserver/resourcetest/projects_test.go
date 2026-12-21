@@ -140,7 +140,7 @@ func TestProjectUpdateRules(t *testing.T) {
 	})
 	t.Run("a project of the settings cannot be archived", func(t *testing.T) {
 		named := e.project("named", w.Id)
-		decode[gen.Settings](t, e.do(http.MethodPut, "/settings", map[string]any{"suggestion_projects": map[string]any{"tool": named.Id, "prompt": nil, "skill": nil}}), http.StatusOK)
+		decode[gen.Settings](t, e.do(http.MethodPut, "/settings", map[string]any{"independent_family": false, "suggestion_projects": map[string]any{"tool": named.Id, "prompt": nil, "skill": nil}}), http.StatusOK)
 		expectProblem(t, e.do(http.MethodPatch, "/projects/"+named.Id.String(), map[string]any{"archived": true}), http.StatusConflict, gen.InvalidState)
 	})
 }

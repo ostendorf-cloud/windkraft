@@ -246,7 +246,7 @@ ORDER BY t.state, t.step_key, t.priority_rank, t.id;
 UPDATE settings SET scheduler_paused = @paused, updated_at = now() WHERE singleton;
 
 -- name: ListRunnerSlots :many
-SELECT r.id, r.account, r.enabled, c.agent_type, c.slots
+SELECT r.id, c.account, r.enabled, c.agent_type, c.slots
 FROM runners r
 JOIN runner_capacities c ON c.runner_id = r.id
 ORDER BY r.id, c.agent_type;

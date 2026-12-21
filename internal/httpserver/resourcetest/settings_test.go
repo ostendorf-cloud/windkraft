@@ -14,7 +14,7 @@ import (
 )
 
 func settingsBody(tool, prompt, skill any) map[string]any {
-	return map[string]any{"suggestion_projects": map[string]any{"tool": tool, "prompt": prompt, "skill": skill}}
+	return map[string]any{"independent_family": false, "suggestion_projects": map[string]any{"tool": tool, "prompt": prompt, "skill": skill}}
 }
 
 func TestSettings(t *testing.T) {

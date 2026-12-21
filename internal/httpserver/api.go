@@ -16,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/initiative"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
 	"github.com/ostendorf-cloud/windkraft/internal/project"
+	"github.com/ostendorf-cloud/windkraft/internal/provideraccounts"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
@@ -37,6 +38,7 @@ type (
 	settingsHandlers     = settings.Handlers
 	taskHandlers         = task.Handlers
 	usageHandlers        = usagestore.Handlers
+	providerHandlers     = provideraccounts.Handlers
 	pushHandlers         = push.Service
 	notifyHandlers       = notify.Handlers
 )
@@ -55,6 +57,7 @@ type API struct {
 	*settingsHandlers
 	*taskHandlers
 	*usageHandlers
+	*providerHandlers
 	*pushHandlers
 	*notifyHandlers
 	Server
@@ -83,6 +86,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		settingsHandlers:     settings.NewHandlers(pool),
 		taskHandlers:         task.NewHandlers(svc),
 		usageHandlers:        usagestore.NewHandlers(usagestore.New(pool), nil),
+		providerHandlers:     provideraccounts.NewHandlers(pool, nil),
 		pushHandlers:         push.New(push.Options{Pool: pool, Logger: logger}),
 		notifyHandlers:       notify.NewHandlers(pool),
 		Server:               Server{Auth: authService},

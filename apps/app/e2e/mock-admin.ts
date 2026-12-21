@@ -50,7 +50,10 @@ export function createAdmin(seed: Seed) {
   let workflows: Schemas['Workflow'][] = []
   let profiles: Schemas['AgentProfile'][] = []
   let runners: Schemas['Runner'][] = []
-  let settings: Schemas['Settings'] = { suggestion_projects: { tool: null, prompt: null, skill: null } }
+  let settings: Schemas['Settings'] = {
+    independent_family: false,
+    suggestion_projects: { tool: null, prompt: null, skill: null },
+  }
   // The last body of a workflow that the server accepted, so that a test can read what was sent.
   let lastWorkflow: unknown = null
   let apiTokens: Schemas['ApiToken'][] = []
@@ -63,6 +66,7 @@ export function createAdmin(seed: Seed) {
     waiting: 0,
   }
   let budgets: Schemas['Budget'][] = []
+  let providerAccounts: Schemas['ProviderAccount'][] = []
 
   function reset() {
     counter = 7000
@@ -82,7 +86,7 @@ export function createAdmin(seed: Seed) {
     runners = [structuredClone(seed.runner)]
     apiTokens = []
     webhook = null
-    settings = { suggestion_projects: { tool: null, prompt: null, skill: null } }
+    settings = { independent_family: false, suggestion_projects: { tool: null, prompt: null, skill: null } }
     scheduler = {
       paused: false,
       agent_types: [{ agent_type: 'claude', slots: 2, running: 1 }],
@@ -91,6 +95,19 @@ export function createAdmin(seed: Seed) {
       waiting: 0,
     }
     budgets = []
+    providerAccounts = [
+      {
+        name: 'personal',
+        family: 'anthropic',
+        billing: 'unknown',
+        extra_usage: false,
+        reserve_percent: 20,
+        public_projects: false,
+        quota_left_percent: null,
+        quota_observed_at: null,
+        blocked_by: 'billing_unknown',
+      },
+    ]
   }
   reset()
 
@@ -246,6 +263,7 @@ export function createAdmin(seed: Seed) {
         runner_ids: body.runner_ids ?? [],
         archived: false,
         default_ask_level: body.default_ask_level ?? 'everything',
+        private: body.private ?? false,
         created_at: now(),
         updated_at: now(),
       } satisfies Schemas['Project']
@@ -507,6 +525,16 @@ export function createAdmin(seed: Seed) {
         exceeded: false,
       }))
       return { status: 200, body: budgets }
+    }
+    if (path === '/v1/provider-accounts' && method === 'GET') return { status: 200, body: providerAccounts }
+    if (path === '/v1/provider-accounts' && method === 'PUT') {
+      providerAccounts = (input as unknown as Schemas['ProviderAccountWrite'][]).map((account) => ({
+        ...account,
+        quota_left_percent: null,
+        quota_observed_at: null,
+        blocked_by: account.billing === 'unknown' ? 'billing_unknown' : null,
+      }))
+      return { status: 200, body: providerAccounts }
     }
     if (path === '/v1/scheduler' && method === 'GET') return { status: 200, body: scheduler }
     if (path === '/v1/scheduler' && method === 'PATCH') {

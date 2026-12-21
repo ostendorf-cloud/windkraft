@@ -576,6 +576,42 @@
         "waiting": "wartet auf den Versand.",
         "gone": "der Webhook wurde ausgeschaltet oder gelöscht"
       }
+    },
+    "providers": {
+      "title": "Provider-Konten",
+      "text": "Ein Provider-Konto ist ein Login eines Agent-Programms, zum Beispiel ein Claude-Code-Abonnement. Runner nennen das Konto, mit dem sich jeder Agent-Typ anmeldet. Der Scheduler startet einen Lauf auf einem Konto nur, wenn die Abrechnung bekannt ist und das Kontingent über der Reserve liegt.",
+      "none": "Noch keine Provider-Konten. Ein Runner, der ein Konto nennt, legt es hier mit unbekannter Abrechnung an.",
+      "add": "Konto hinzufügen",
+      "save": "Konten speichern",
+      "done": "Provider-Konten gespeichert",
+      "remove": "Konto {account} entfernen",
+      "quota": "Kontingent übrig: {percent} Prozent, gelesen {time}",
+      "quotaUnknown": "Kontingent übrig: unbekannt",
+      "blocked": "Nimmt jetzt keinen Lauf: {reason}",
+      "field": {
+        "name": "Kontoname",
+        "nameHint": "Der Name, den Runner für diesen Login verwenden.",
+        "family": "Modellfamilie",
+        "familyHint": "Wessen Modelle der Login bedient. Die Familienregel hält eine Prüfung von der Familie fern, die die Änderung geschrieben hat.",
+        "billing": "Abrechnung",
+        "billingHint": "Ein Abonnement hat ein Kontingent. Ein API-Konto zahlt pro Nutzung und braucht ein Monatsbudget. Bei unbekannter Abrechnung nimmt das Konto keinen Lauf.",
+        "reserve": "Reserve in Prozent",
+        "reserveHint": "Der Anteil des Kontingents, der ungenutzt bleibt. Bei oder unter diesem Wert nimmt das Konto keinen neuen Lauf.",
+        "publicProjects": "Bedient öffentliche Projekte",
+        "publicProjectsHint": "Standardmäßig aus. Für eine gespeicherte ChatGPT-Anmeldung aus lassen: Sie ist für private Repositories gedacht.",
+        "extraUsage": "Zusatznutzung",
+        "extraUsageHint": "Windkraft schaltet nie bezahlte Zusatznutzung ein. An einem Nutzungslimit pausiert das Konto, egal was hier steht."
+      },
+      "problem": {
+        "name": "Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche, 1 bis 60 Zeichen.",
+        "duplicate": "Ein anderes Konto hat diesen Namen.",
+        "reserve": "Gib eine ganze Zahl von 0 bis 90 ein."
+      },
+      "independent": {
+        "label": "Unabhängige Prüfung",
+        "hint": "Ein Schritt, der als unabhängig markiert ist, etwa die Prüfung und der Sicherheitscheck, läuft nie auf einer Modellfamilie, die an der Aufgabe geschrieben hat. Ist keine andere Familie frei, wartet der Schritt.",
+        "done": "Einstellung gespeichert"
+      }
     }
   },
   "a11y": {
@@ -640,7 +676,9 @@
       "runnersHint": "Nur die Runner, die du wählst, arbeiten an Aufgaben dieses Projekts. Wählst du keinen, darf jeder Runner.",
       "everyRunner": "Jeder Runner",
       "askLevel": "Wie viel der Agent in neuen Aufgaben fragt",
-      "askLevelHint": "Die Stufe, mit der eine neue Aufgabe dieses Projekts beginnt. Bestehende Aufgaben behalten ihre Stufe."
+      "askLevelHint": "Die Stufe, mit der eine neue Aufgabe dieses Projekts beginnt. Bestehende Aufgaben behalten ihre Stufe.",
+      "private": "Privates Repository",
+      "privateHint": "Konten, die keine öffentlichen Projekte bedienen dürfen, etwa eine gespeicherte ChatGPT-Anmeldung, arbeiten nur an privaten. Im Zweifel aus lassen: Unbekannt zählt als öffentlich."
     },
     "runnerCount": "{count} Runner | {count} Runner",
     "archive": {
@@ -821,13 +859,16 @@
     "field": {
       "name": "Name",
       "account": "Konto",
-      "accountHint": "Die Agenten-Anmeldung, die dieser Runner nutzt, zum Beispiel dein Claude-Konto. Runner mit demselben Konto pausieren gemeinsam, wenn das Konto sein Nutzungslimit erreicht.",
+      "accountHint": "Das Standard-Provider-Konto dieses Runners, zum Beispiel dein Claude-Konto. Agent-Typen ohne eigenes Konto nutzen es. Runner mit demselben Konto pausieren zusammen, wenn es ein Nutzungslimit erreicht.",
       "slots": "Plätze",
       "slotsHint": "Wie viele Läufe dieses Agenten der Runner gleichzeitig bearbeitet.",
       "slotsFor": "Plätze für {type}",
       "enabled": "Aktiv",
       "readAccess": "Lesezugriff für Agenten",
-      "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen."
+      "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen.",
+      "accounts": "Konto je Agent-Typ",
+      "accountsHint": "Lass ein Feld leer, um das Konto des Runners zu nutzen. Jeder Agent-Typ kann sich mit einem eigenen Login anmelden.",
+      "accountFor": "Konto für {type}"
     },
     "enable": {
       "done": "Runner aktiviert"
@@ -1184,6 +1225,26 @@
     "notFound": {
       "title": "Vorhaben nicht gefunden",
       "text": "Es existiert nicht oder du darfst es nicht lesen."
+      }
+    },
+  "provider": {
+    "family": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI",
+      "google": "Google",
+      "other": "Andere"
+    },
+    "billing": {
+      "subscription": "Abonnement",
+      "api": "API",
+      "unknown": "Unbekannt"
+    },
+    "blocked": {
+      "billing_unknown": "Abrechnung ist unbekannt",
+      "api_without_budget": "ein API-Konto braucht ein Budget",
+      "limit_pause": "pausiert nach einem Nutzungslimit",
+      "budget_spent": "Monatsbudget aufgebraucht",
+      "below_reserve": "Kontingent bei oder unter der Reserve"
     }
   }
 }

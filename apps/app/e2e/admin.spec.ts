@@ -724,6 +724,33 @@ test.describe('settings', () => {
     await expect(page.getByText('Scheduler resumed')).toBeVisible()
   })
 
+  test('a provider account gets its billing and the family rule is switched on', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const account = page.getByTestId('provider-personal')
+    await expect(account).toContainText('Takes no run now: billing is unknown')
+    await account.getByLabel('Billing').selectOption('subscription')
+    await account.getByLabel('Reserve in percent').fill('30')
+    await page.getByRole('button', { name: 'Save accounts' }).click()
+    await expect(page.getByText('Provider accounts saved')).toBeVisible()
+    await page.reload()
+    await expect(page.getByTestId('provider-personal').getByLabel('Billing')).toHaveValue('subscription')
+    await expect(page.getByTestId('provider-personal').getByLabel('Reserve in percent')).toHaveValue('30')
+    await expect(page.getByTestId('provider-personal')).not.toContainText('Takes no run now')
+
+    await page.getByLabel('Independent review').click()
+    await expect(page.getByText('Setting saved')).toBeVisible()
+    await page.reload()
+    await expect(page.getByLabel('Independent review')).toBeChecked()
+  })
+
+  test('a provider account with a reserve above 90 is refused', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const account = page.getByTestId('provider-personal')
+    await account.getByLabel('Reserve in percent').fill('95')
+    await page.getByRole('button', { name: 'Save accounts' }).click()
+    await expect(account).toContainText('Enter a whole number from 0 to 90.')
+  })
+
   test('the project for suggestions is chosen', async ({ page }) => {
     await page.goto('/en-US/settings')
     await page.getByLabel('Ideas about windkraft itself').selectOption({ label: 'shop-api' })

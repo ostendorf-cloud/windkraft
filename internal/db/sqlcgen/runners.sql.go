@@ -144,23 +144,29 @@ func (q *Queries) GetRunnerByTokenHash(ctx context.Context, tokenHash []byte) (G
 }
 
 const insertRunnerCapacities = `-- name: InsertRunnerCapacities :exec
-INSERT INTO runner_capacities (runner_id, agent_type, slots)
-SELECT $1::uuid, unnest($2::text[]), unnest($3::int[])
+INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
+SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), unnest($4::text[])
 `
 
 type InsertRunnerCapacitiesParams struct {
 	RunnerID   uuid.UUID
 	AgentTypes []string
 	Slots      []int32
+	Accounts   []string
 }
 
 func (q *Queries) InsertRunnerCapacities(ctx context.Context, arg InsertRunnerCapacitiesParams) error {
-	_, err := q.db.Exec(ctx, insertRunnerCapacities, arg.RunnerID, arg.AgentTypes, arg.Slots)
+	_, err := q.db.Exec(ctx, insertRunnerCapacities,
+		arg.RunnerID,
+		arg.AgentTypes,
+		arg.Slots,
+		arg.Accounts,
+	)
 	return err
 }
 
 const listRunnerCapacities = `-- name: ListRunnerCapacities :many
-SELECT runner_id, agent_type, slots
+SELECT runner_id, agent_type, slots, account
 FROM runner_capacities
 WHERE runner_id = ANY($1::uuid[])
 ORDER BY runner_id, agent_type
@@ -170,6 +176,7 @@ type ListRunnerCapacitiesRow struct {
 	RunnerID  uuid.UUID
 	AgentType string
 	Slots     int32
+	Account   string
 }
 
 func (q *Queries) ListRunnerCapacities(ctx context.Context, runnerIds []uuid.UUID) ([]ListRunnerCapacitiesRow, error) {
@@ -181,7 +188,12 @@ func (q *Queries) ListRunnerCapacities(ctx context.Context, runnerIds []uuid.UUI
 	items := []ListRunnerCapacitiesRow{}
 	for rows.Next() {
 		var i ListRunnerCapacitiesRow
-		if err := rows.Scan(&i.RunnerID, &i.AgentType, &i.Slots); err != nil {
+		if err := rows.Scan(
+			&i.RunnerID,
+			&i.AgentType,
+			&i.Slots,
+			&i.Account,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

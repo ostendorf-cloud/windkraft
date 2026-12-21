@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -71,11 +72,13 @@ func (s *Service) RunScheduler(ctx context.Context, interval time.Duration) {
 
 // runnerState is what a tick knows about a runner.
 type runnerState struct {
-	id        uuid.UUID
-	account   string
-	enabled   bool
-	connected bool
-	lastSeen  *time.Time
+	id uuid.UUID
+	// accounts is the provider account per agent type.
+	accounts   map[string]string
+	readAccess bool
+	enabled    bool
+	connected  bool
+	lastSeen   *time.Time
 	// refusedUntil is when the runner may get runs again after it refused one.
 	refusedUntil *time.Time
 	// types are the agent types the runner reported.
@@ -93,7 +96,17 @@ type tick struct {
 	// overBudget holds the accounts that spent their daily or monthly budget.
 	overBudget map[string]usagestore.Stop
 	// limits are the default limits of a task from the settings.
-	limits  usagestore.Limits
+	limits usagestore.Limits
+	// hasBudget holds the accounts that have a daily or a monthly budget.
+	hasBudget map[string]bool
+	// accounts holds the provider accounts by name.
+	accounts map[string]AccountInfo
+	// independentFamily is the setting of the same name.
+	independentFamily bool
+	// private caches whether a project is private.
+	private map[uuid.UUID]bool
+	// writers caches the writer families of a task per step key.
+	writers map[uuid.UUID][]stepFamily
 	steps   map[uuid.UUID][]gen.Step
 	allowed map[uuid.UUID][]uuid.UUID
 	types   map[string]string // agent profile name to agent type
@@ -120,7 +133,10 @@ func (s *Service) Tick(ctx context.Context) error {
 		_, _ = conn.Exec(context.WithoutCancel(ctx), "SELECT pg_advisory_unlock($1)", int64(tickLockKey))
 	}()
 
-	t := &tick{s: s, now: s.now(), steps: map[uuid.UUID][]gen.Step{}, allowed: map[uuid.UUID][]uuid.UUID{}, types: map[string]string{}}
+	t := &tick{
+		s: s, now: s.now(), steps: map[uuid.UUID][]gen.Step{}, allowed: map[uuid.UUID][]uuid.UUID{}, types: map[string]string{},
+		private: map[uuid.UUID]bool{}, writers: map[uuid.UUID][]stepFamily{},
+	}
 	q := sqlcgen.New(s.pool)
 
 	var errs []error
@@ -145,6 +161,7 @@ func (s *Service) Tick(ctx context.Context) error {
 		return errors.Join(errs...)
 	}
 	t.limits = limitsOfSettings(settings)
+	t.independentFamily = settings.IndependentFamily
 	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.placeWaiting, t.openChecks, t.sendChecks, t.alarms} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
@@ -192,8 +209,9 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	t.runners = map[uuid.UUID]*runnerState{}
 	for _, r := range runners {
 		rs := &runnerState{
-			id: r.ID, account: r.Account, enabled: r.Enabled, lastSeen: r.LastSeenAt, refusedUntil: r.RefusedUntil,
-			types: map[string]bool{}, slots: map[string]int{}, busy: map[string]int{},
+			id: r.ID, accounts: map[string]string{}, readAccess: r.ReadAccess, enabled: r.Enabled, lastSeen: r.LastSeenAt,
+			refusedUntil: r.RefusedUntil,
+			types:        map[string]bool{}, slots: map[string]int{}, busy: map[string]int{},
 		}
 		if c, ok := connected[r.ID]; ok {
 			rs.connected = true
@@ -206,6 +224,7 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	for _, sl := range slots {
 		if rs := t.runners[sl.ID]; rs != nil {
 			rs.slots[sl.AgentType] = int(sl.Slots)
+			rs.accounts[sl.AgentType] = sl.Account
 		}
 	}
 	for _, b := range busy {
@@ -217,27 +236,48 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	for _, p := range pauses {
 		t.pauses[p.Account+"/"+p.AgentType] = p.PausedUntil
 	}
-	t.overBudget, err = usagestore.New(t.s.pool).OverBudget(ctx, t.now)
+	budgets, err := usagestore.New(t.s.pool).Budgets(ctx, t.now)
 	if err != nil {
 		return fmt.Errorf("check the budgets: %w", err)
+	}
+	t.overBudget, t.hasBudget = map[string]usagestore.Stop{}, map[string]bool{}
+	for _, b := range budgets {
+		t.hasBudget[b.Account] = b.MonthlyMicros != nil || b.DailyMicros != nil
+		if stop, stopped := b.Stop(t.now); stopped {
+			t.overBudget[b.Account] = stop
+		}
+	}
+	accounts, err := q.ListProviderAccounts(ctx)
+	if err != nil {
+		return fmt.Errorf("list provider accounts: %w", err)
+	}
+	t.accounts = make(map[string]AccountInfo, len(accounts))
+	for _, a := range accounts {
+		t.accounts[a.Name] = accountInfo(a)
 	}
 	return nil
 }
 
-// free reports whether the runner can take a run of the type now.
+func accountInfo(a sqlcgen.ListProviderAccountsRow) AccountInfo {
+	info := AccountInfo{
+		Name: a.Name, Family: a.Family, Billing: a.Billing, ReservePercent: int(a.ReservePercent),
+		PublicProjects: a.PublicProjects, QuotaObservedAt: a.QuotaObservedAt,
+	}
+	if a.QuotaLeftPercent != nil {
+		q := int(*a.QuotaLeftPercent)
+		info.QuotaLeft = &q
+	}
+	return info
+}
+
+// free reports whether the runner has a free slot of the type now. Whether the
+// account behind the slot may take the run is a question of eligibility.
 func (t *tick) free(r *runnerState, agentType string) bool {
 	if r == nil || !r.connected || !r.enabled || !r.types[agentType] {
 		return false
 	}
 	// A runner that refused a run gets none until the hold-off ends.
 	if r.refusedUntil != nil && r.refusedUntil.After(t.now) {
-		return false
-	}
-	if until, paused := t.pauses[r.account+"/"+agentType]; paused && until.After(t.now) {
-		return false
-	}
-	// An account over its budget starts nothing until the day or the month ends.
-	if _, stopped := t.overBudget[r.account]; stopped {
 		return false
 	}
 	return r.slots[agentType]-r.busy[agentType] > 0
@@ -454,34 +494,246 @@ func (t *tick) allowedRunners(ctx context.Context, q *sqlcgen.Queries, project u
 	return ids, nil
 }
 
-// choose picks the runner for a task at an agent step: its bound runner, or
-// the allowed runner with the most free slots. It returns nil when none is
-// free now.
-func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, agentType string) (*runnerState, error) {
-	if w.RunnerID != nil {
-		if r := t.runners[*w.RunnerID]; t.free(r, agentType) {
-			return r, nil
+// stepFamily is the family of a run and the key of the step it ran in.
+type stepFamily struct{ stepKey, family string }
+
+// profileRef is a profile of a step with its agent type.
+type profileRef struct{ name, agentType string }
+
+// option is a place where a run could start: a runner, the profile and the
+// account behind its capacity.
+type option struct {
+	r         *runnerState
+	profile   string
+	rank      int
+	agentType string
+	account   string
+	// quota is the quota left in percent, or -1 when unknown.
+	quota int
+}
+
+// placement is what the choice for one task at one step needs.
+type placement struct {
+	refs        []profileRef
+	private     bool
+	independent bool
+	writers     []string
+}
+
+// refsOf resolves the profiles of a step in order of preference. A profile
+// that does not exist is left out. It returns the name of the first one when
+// none exists.
+func (t *tick) refsOf(ctx context.Context, q *sqlcgen.Queries, step gen.Step) (refs []profileRef, missing string, err error) {
+	for _, name := range workflow.Profiles(step.Agent) {
+		ty, ok, err := t.agentTypeOf(ctx, q, name)
+		if err != nil {
+			return nil, "", err
 		}
-		return nil, nil
+		if !ok {
+			if missing == "" {
+				missing = name
+			}
+			continue
+		}
+		refs = append(refs, profileRef{name: name, agentType: ty})
 	}
-	allowed, err := t.allowedRunners(ctx, q, w.ProjectID)
+	return refs, missing, nil
+}
+
+// newPlacement collects what the eligibility of an account depends on besides
+// the account itself. It answers nil, after it moved the task to needs
+// attention, when the step names no profile that exists.
+func (t *tick) newPlacement(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step, steps []gen.Step) (*placement, error) {
+	refs, missing, err := t.refsOf(ctx, q, step)
 	if err != nil {
 		return nil, err
 	}
-	var best *runnerState
-	for _, r := range t.runners {
-		if len(allowed) > 0 && !slices.Contains(allowed, r.id) {
-			continue
+	if len(refs) == 0 {
+		return nil, t.s.profileMissing(ctx, w.ID, missing)
+	}
+	private, ok := t.private[w.ProjectID]
+	if !ok {
+		if private, err = q.GetProjectPrivate(ctx, w.ProjectID); err != nil {
+			return nil, fmt.Errorf("read the project: %w", err)
 		}
-		if !t.free(r, agentType) {
-			continue
-		}
-		if best == nil || r.slots[agentType]-r.busy[agentType] > best.slots[agentType]-best.busy[agentType] ||
-			(r.slots[agentType]-r.busy[agentType] == best.slots[agentType]-best.busy[agentType] && r.id.String() < best.id.String()) {
-			best = r
+		t.private[w.ProjectID] = private
+	}
+	p := &placement{refs: refs, private: private}
+	p.independent = step.Agent != nil && step.Agent.Independent != nil && *step.Agent.Independent
+	if p.independent && t.independentFamily {
+		if p.writers, err = t.writerFamilies(ctx, q, w.ID, steps); err != nil {
+			return nil, err
 		}
 	}
-	return best, nil
+	return p, nil
+}
+
+// writerFamilies returns the families of the runs of the task in steps that
+// are not independent. A step the workflow lacks counts as not independent.
+func (t *tick) writerFamilies(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID, steps []gen.Step) ([]string, error) {
+	rows, ok := t.writers[taskID]
+	if !ok {
+		list, err := q.ListWriterFamilies(ctx, taskID)
+		if err != nil {
+			return nil, fmt.Errorf("list writer families: %w", err)
+		}
+		for _, r := range list {
+			if r.Family != nil {
+				rows = append(rows, stepFamily{stepKey: r.StepKey, family: *r.Family})
+			}
+		}
+		t.writers[taskID] = rows
+	}
+	var out []string
+	for _, r := range rows {
+		if i := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == r.stepKey }); i >= 0 &&
+			steps[i].Agent != nil && steps[i].Agent.Independent != nil && *steps[i].Agent.Independent {
+			continue
+		}
+		if !slices.Contains(out, r.family) {
+			out = append(out, r.family)
+		}
+	}
+	return out, nil
+}
+
+// reasonFor returns why the account of a runner cannot take a run of the
+// profile now, or the empty reason.
+func (t *tick) reasonFor(p *placement, r *runnerState, ref profileRef) Reason {
+	account := r.accounts[ref.agentType]
+	c := Candidate{
+		HasBudget: t.hasBudget[account], BudgetSpent: t.budgetSpent(account), ProjectPrivate: p.private,
+		Independent: p.independent, FamilyRule: t.independentFamily, WriterFamilies: p.writers, Now: t.now,
+	}
+	if a, ok := t.accounts[account]; ok {
+		c.Account = &a
+	}
+	if until, paused := t.pauses[account+"/"+ref.agentType]; paused && until.After(t.now) {
+		c.Paused = true
+	}
+	return Eligible(c)
+}
+
+// optionsOn lists the places a run could start on the runners: a free slot and
+// an eligible account.
+func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
+	var out []option
+	for _, r := range runners {
+		for rank, ref := range p.refs {
+			if !t.free(r, ref.agentType) || t.reasonFor(p, r, ref) != "" {
+				continue
+			}
+			account := r.accounts[ref.agentType]
+			quota := -1
+			if q := t.accounts[account].Quota(t.now); q != nil {
+				quota = *q
+			}
+			out = append(out, option{r: r, profile: ref.name, rank: rank, agentType: ref.agentType, account: account, quota: quota})
+		}
+	}
+	return out
+}
+
+// best picks the option to use: the profile order of the step, then the most
+// quota left (unknown last), then the most free slots, then the runner ID.
+func (t *tick) best(opts []option) *option {
+	if len(opts) == 0 {
+		return nil
+	}
+	free := func(o option) int { return o.r.slots[o.agentType] - o.r.busy[o.agentType] }
+	slices.SortFunc(opts, func(a, b option) int {
+		return cmp.Or(
+			cmp.Compare(a.rank, b.rank),
+			cmp.Compare(b.quota, a.quota),
+			cmp.Compare(free(b), free(a)),
+			cmp.Compare(a.r.id.String(), b.r.id.String()),
+		)
+	})
+	return &opts[0]
+}
+
+// shouldMove tells whether a waiting task bound to a runner may go to another
+// one: the runner has no eligible account for any profile of the step, and a
+// limit, a reserve or a spent budget is among the reasons.
+func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
+	if bound == nil {
+		return false
+	}
+	moves := false
+	for _, ref := range p.refs {
+		if _, has := bound.slots[ref.agentType]; !has {
+			continue
+		}
+		reason := t.reasonFor(p, bound, ref)
+		if reason == "" {
+			return false // An account can take the run: the task waits for a slot.
+		}
+		moves = moves || reason.movesTask()
+	}
+	return moves
+}
+
+// choose picks where a task at an agent step starts: on its bound runner, or
+// on the allowed runner by the order of bestOption. A waiting task whose bound
+// runner has no eligible account moves to another allowed runner that reads no
+// more than the bound one. It returns nil when nothing can take the run now.
+func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step, steps []gen.Step) (*option, error) {
+	p, err := t.newPlacement(ctx, q, w, step, steps)
+	if err != nil || p == nil {
+		return nil, err
+	}
+	if w.RunnerID != nil {
+		bound := t.runners[*w.RunnerID]
+		if bound == nil {
+			return nil, nil
+		}
+		if opt := t.best(t.optionsOn(p, []*runnerState{bound})); opt != nil {
+			return opt, nil
+		}
+		if !t.shouldMove(p, bound) {
+			return nil, nil
+		}
+		others, err := t.candidates(ctx, q, w.ProjectID, func(r *runnerState) bool {
+			return r.id != bound.id && (!r.readAccess || bound.readAccess)
+		})
+		if err != nil {
+			return nil, err
+		}
+		opt := t.best(t.optionsOn(p, others))
+		if opt == nil {
+			return nil, nil
+		}
+		moved, err := q.UnbindWaitingTask(ctx, sqlcgen.UnbindWaitingTaskParams{ID: w.ID, RunnerID: &bound.id})
+		if err != nil {
+			return nil, fmt.Errorf("unbind task %d: %w", w.Number, err)
+		}
+		if moved == 0 {
+			return nil, nil
+		}
+		t.s.logger.InfoContext(ctx, "task moved to another runner", "task_id", w.ID, "from", bound.id, "to", opt.r.id, "account", opt.account)
+		return opt, nil
+	}
+	cands, err := t.candidates(ctx, q, w.ProjectID, nil)
+	if err != nil {
+		return nil, err
+	}
+	return t.best(t.optionsOn(p, cands)), nil
+}
+
+// candidates lists the runners the project allows that pass the filter.
+func (t *tick) candidates(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, keep func(*runnerState) bool) ([]*runnerState, error) {
+	allowed, err := t.allowedRunners(ctx, q, project)
+	if err != nil {
+		return nil, err
+	}
+	var out []*runnerState
+	for _, r := range t.runners {
+		if (len(allowed) > 0 && !slices.Contains(allowed, r.id)) || (keep != nil && !keep(r)) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out, nil
 }
 
 // agentTypeOf returns the agent type of a profile, cached for the tick.
@@ -519,25 +771,18 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 		if step.Agent == nil {
 			return nil
 		}
-		agentType, ok, err := t.agentTypeOf(ctx, q, step.Agent.AgentProfile)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return t.s.profileMissing(ctx, w.ID, step.Agent.AgentProfile)
-		}
 		// A task that used a limit stops before its next run. This is a step
 		// boundary: only a task that waits for a run is checked, a run in flight is never cut.
 		if stopped, err := t.limitReached(ctx, w); err != nil || stopped {
 			return err
 		}
-		r, err := t.choose(ctx, q, w, agentType)
-		if err != nil || r == nil {
+		opt, err := t.choose(ctx, q, w, step, steps)
+		if err != nil || opt == nil {
 			return err
 		}
-		r.busy[agentType]++
-		if err := t.s.startRun(ctx, w.ID, r.id, step); err != nil {
-			r.busy[agentType]--
+		opt.r.busy[opt.agentType]++
+		if err := t.s.startRun(ctx, w.ID, opt.r.id, step, startChoice{profile: opt.profile, account: opt.account, family: t.accounts[opt.account].Family}); err != nil {
+			opt.r.busy[opt.agentType]--
 			return fmt.Errorf("start run of task %d: %w", w.Number, err)
 		}
 	case gen.StepTypeQueue:
@@ -561,19 +806,12 @@ func (t *tick) release(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWa
 		}
 		return err
 	}
-	agentType, ok, err := t.agentTypeOf(ctx, q, steps[nextIdx].Agent.AgentProfile)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		// The task would enter a step it cannot run: it needs attention now.
-		return t.s.profileMissing(ctx, w.ID, steps[nextIdx].Agent.AgentProfile)
-	}
-	r, err := t.choose(ctx, q, w, agentType)
-	if err != nil || r == nil {
+	opt, err := t.choose(ctx, q, w, steps[nextIdx], steps)
+	if err != nil || opt == nil {
 		return err
 	}
 	// The slot is reserved for the task that leaves the queue.
+	r, agentType := opt.r, opt.agentType
 	r.busy[agentType]++
 	if _, err := t.s.Apply(ctx, w.ID, Command{Kind: CmdOutcome, Outcome: step.Outcomes[0].Key}); err != nil {
 		r.busy[agentType]--
@@ -670,4 +908,10 @@ func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// budgetSpent tells whether the account spent its daily or monthly budget.
+func (t *tick) budgetSpent(account string) bool {
+	_, stopped := t.overBudget[account]
+	return stopped
 }

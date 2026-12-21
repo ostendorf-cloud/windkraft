@@ -20,6 +20,9 @@ export type LabelFamily =
   | 'human.kind'
   | 'workflows.checkAction'
   | 'workflows.stepType'
+  | 'provider.family'
+  | 'provider.billing'
+  | 'provider.blocked'
 
 /** The text of a value of a family. A value the app does not know yet shows as it is. */
 export function useEnumLabel() {

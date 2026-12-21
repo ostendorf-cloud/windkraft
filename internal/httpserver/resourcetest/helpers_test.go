@@ -265,7 +265,7 @@ func (e *env) workflow(name, profile string, keys ...string) gen.Workflow {
 func (e *env) project(name string, workflowID uuid.UUID) gen.Project {
 	e.t.Helper()
 	return decode[gen.Project](e.t, e.do(http.MethodPost, "/projects", map[string]any{
-		"name": name, "repository_url": "https://github.com/example/" + name, "workflow_id": workflowID,
+		"name": name, "repository_url": "https://github.com/example/" + name, "workflow_id": workflowID, "private": true,
 	}), http.StatusCreated)
 }
 

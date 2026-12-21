@@ -47,7 +47,7 @@ func toAPI(p sqlcgen.Project, runnerIDs []uuid.UUID) gen.Project {
 	}
 	return gen.Project{
 		Id: p.ID, Name: p.Name, RepositoryUrl: p.RepositoryUrl, DefaultBranch: p.DefaultBranch,
-		WorkflowId: p.WorkflowID, RunnerIds: runnerIDs, Archived: p.Archived, DefaultAskLevel: gen.AskLevel(p.DefaultAskLevel),
+		WorkflowId: p.WorkflowID, RunnerIds: runnerIDs, Archived: p.Archived, Private: p.Private, DefaultAskLevel: gen.AskLevel(p.DefaultAskLevel),
 		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 }
@@ -174,6 +174,7 @@ func (h *Handlers) CreateProject(ctx context.Context, req gen.CreateProjectReque
 		}
 		row, err := q.CreateProject(ctx, sqlcgen.CreateProjectParams{
 			Name: body.Name, RepositoryUrl: body.RepositoryUrl, DefaultBranch: branch, WorkflowID: body.WorkflowId, DefaultAskLevel: askLevel,
+			Private: body.Private != nil && *body.Private,
 		})
 		if err != nil {
 			return fmt.Errorf("create project: %w", err)
@@ -225,7 +226,10 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 		params := sqlcgen.UpdateProjectParams{
 			ID: current.ID, Name: current.Name, RepositoryUrl: current.RepositoryUrl,
 			DefaultBranch: current.DefaultBranch, WorkflowID: current.WorkflowID, Archived: current.Archived,
-			DefaultAskLevel: current.DefaultAskLevel,
+			DefaultAskLevel: current.DefaultAskLevel, Private: current.Private,
+		}
+		if body.Private != nil {
+			params.Private = *body.Private
 		}
 		if body.DefaultAskLevel != nil {
 			params.DefaultAskLevel = string(*body.DefaultAskLevel)

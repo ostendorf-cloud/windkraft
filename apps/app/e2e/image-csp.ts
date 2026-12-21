@@ -103,6 +103,7 @@ const project = {
   runner_ids: [],
   archived: false,
   default_ask_level: 'everything',
+  private: false,
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
 }

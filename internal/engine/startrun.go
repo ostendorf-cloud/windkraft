@@ -21,12 +21,20 @@ import (
 // defaultAgentTimeout is the timeout of an agent step that names none.
 const defaultAgentTimeout = 3600
 
+// startChoice is what the scheduler chose for a run: the profile of the step,
+// and the account and its model family, which the run records.
+type startChoice struct {
+	profile string
+	account string
+	family  string
+}
+
 // startRun starts a run for a waiting task on a runner: it creates or resumes
 // the session of task and step, inserts the run with the next attempt, binds
 // the task to the runner, writes the brief and, after the commit, sends the
 // start frame. When the runner cannot be reached the task waits again and the
 // failed start counts no failure.
-func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step gen.Step) error {
+func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step gen.Step, choice startChoice) error {
 	var start RunStart
 	var runID uuid.UUID
 	var madeBinding bool
@@ -41,17 +49,18 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		}
 		madeBinding = row.RunnerID == nil
 		startedAt := s.now()
-		profile, err := q.GetAgentProfileByName(ctx, step.Agent.AgentProfile)
+		profile, err := q.GetAgentProfileByName(ctx, choice.profile)
 		if db.IsNoRows(err) {
-			return &errProfileMissing{name: step.Agent.AgentProfile}
+			return &errProfileMissing{name: choice.profile}
 		}
 		if err != nil {
-			return fmt.Errorf("load agent profile %s: %w", step.Agent.AgentProfile, err)
+			return fmt.Errorf("load agent profile %s: %w", choice.profile, err)
 		}
 
 		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: taskID, StepKey: step.Key})
-		if err == nil && session.RunnerID != runnerID {
-			// The session lives on another runner: its workspace is not here.
+		if err == nil && (session.RunnerID != runnerID || session.AgentProfile != profile.Name) {
+			// The session lives on another runner, so its workspace is not here, or it
+			// belongs to another profile, which cannot continue it.
 			if err := q.EndSession(ctx, session.ID); err != nil {
 				return fmt.Errorf("end session: %w", err)
 			}
@@ -84,7 +93,8 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		if err != nil {
 			return fmt.Errorf("next attempt: %w", err)
 		}
-		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt})
+		account, family := choice.account, choice.family
+		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family})
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
 		}

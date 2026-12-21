@@ -195,7 +195,7 @@ func (q *Queries) GetAgentProfileByName(ctx context.Context, name string) (GetAg
 }
 
 const getAliveSession = `-- name: GetAliveSession :one
-SELECT id, task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended
+SELECT id, task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended, agent_session_id
 FROM sessions
 WHERE task_id = $1 AND step_key = $2 AND NOT ended
 `
@@ -206,16 +206,17 @@ type GetAliveSessionParams struct {
 }
 
 type GetAliveSessionRow struct {
-	ID           uuid.UUID
-	TaskID       uuid.UUID
-	StepKey      string
-	StepName     string
-	RunnerID     uuid.UUID
-	AgentProfile string
-	AgentType    string
-	Model        string
-	Arguments    []string
-	Ended        bool
+	ID             uuid.UUID
+	TaskID         uuid.UUID
+	StepKey        string
+	StepName       string
+	RunnerID       uuid.UUID
+	AgentProfile   string
+	AgentType      string
+	Model          string
+	Arguments      []string
+	Ended          bool
+	AgentSessionID *string
 }
 
 func (q *Queries) GetAliveSession(ctx context.Context, arg GetAliveSessionParams) (GetAliveSessionRow, error) {
@@ -232,8 +233,25 @@ func (q *Queries) GetAliveSession(ctx context.Context, arg GetAliveSessionParams
 		&i.Model,
 		&i.Arguments,
 		&i.Ended,
+		&i.AgentSessionID,
 	)
 	return i, err
+}
+
+const getCapacityAccount = `-- name: GetCapacityAccount :one
+SELECT account FROM runner_capacities WHERE runner_id = $1 AND agent_type = $2
+`
+
+type GetCapacityAccountParams struct {
+	RunnerID  uuid.UUID
+	AgentType string
+}
+
+func (q *Queries) GetCapacityAccount(ctx context.Context, arg GetCapacityAccountParams) (string, error) {
+	row := q.db.QueryRow(ctx, getCapacityAccount, arg.RunnerID, arg.AgentType)
+	var account string
+	err := row.Scan(&account)
+	return account, err
 }
 
 const getCheck = `-- name: GetCheck :one
@@ -281,6 +299,17 @@ func (q *Queries) GetLimitPause(ctx context.Context, arg GetLimitPauseParams) (t
 	var paused_until time.Time
 	err := row.Scan(&paused_until)
 	return paused_until, err
+}
+
+const getProjectPrivate = `-- name: GetProjectPrivate :one
+SELECT private FROM projects WHERE id = $1
+`
+
+func (q *Queries) GetProjectPrivate(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getProjectPrivate, id)
+	var private bool
+	err := row.Scan(&private)
+	return private, err
 }
 
 const getPushSubscription = `-- name: GetPushSubscription :one
@@ -347,17 +376,6 @@ func (q *Queries) GetRunForUpdate(ctx context.Context, id uuid.UUID) (GetRunForU
 	return i, err
 }
 
-const getRunnerAccount = `-- name: GetRunnerAccount :one
-SELECT account FROM runners WHERE id = $1
-`
-
-func (q *Queries) GetRunnerAccount(ctx context.Context, id uuid.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, getRunnerAccount, id)
-	var account string
-	err := row.Scan(&account)
-	return account, err
-}
-
 const getRunnerReadAccess = `-- name: GetRunnerReadAccess :one
 SELECT read_access FROM runners WHERE id = $1
 `
@@ -410,18 +428,25 @@ func (q *Queries) GetTaskNumber(ctx context.Context, id uuid.UUID) (GetTaskNumbe
 }
 
 const insertRun = `-- name: InsertRun :one
-INSERT INTO runs (session_id, attempt, state)
-VALUES ($1, $2, 'starting')
+INSERT INTO runs (session_id, attempt, state, account, family)
+VALUES ($1, $2, 'starting', $3, $4)
 RETURNING id
 `
 
 type InsertRunParams struct {
 	SessionID uuid.UUID
 	Attempt   int32
+	Account   *string
+	Family    *string
 }
 
 func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, insertRun, arg.SessionID, arg.Attempt)
+	row := q.db.QueryRow(ctx, insertRun,
+		arg.SessionID,
+		arg.Attempt,
+		arg.Account,
+		arg.Family,
+	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -784,7 +809,7 @@ func (q *Queries) ListRecentComments(ctx context.Context, taskID uuid.UUID) ([]L
 }
 
 const listRunnersForScheduling = `-- name: ListRunnersForScheduling :many
-SELECT id, account, enabled, last_seen_at, refused_until
+SELECT id, account, enabled, last_seen_at, read_access, refused_until
 FROM runners_public
 `
 
@@ -793,6 +818,7 @@ type ListRunnersForSchedulingRow struct {
 	Account      string
 	Enabled      bool
 	LastSeenAt   *time.Time
+	ReadAccess   bool
 	RefusedUntil *time.Time
 }
 
@@ -810,6 +836,7 @@ func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersFo
 			&i.Account,
 			&i.Enabled,
 			&i.LastSeenAt,
+			&i.ReadAccess,
 			&i.RefusedUntil,
 		); err != nil {
 			return nil, err
@@ -1004,6 +1031,40 @@ func (q *Queries) ListWaitingTasks(ctx context.Context, arg ListWaitingTasksPara
 	return items, nil
 }
 
+const listWriterFamilies = `-- name: ListWriterFamilies :many
+SELECT DISTINCT s.step_key, r.family
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = $1 AND r.family IS NOT NULL
+`
+
+type ListWriterFamiliesRow struct {
+	StepKey string
+	Family  *string
+}
+
+// The families that wrote on a task, with the step of each run. The workflow
+// says which steps are independent.
+func (q *Queries) ListWriterFamilies(ctx context.Context, taskID uuid.UUID) ([]ListWriterFamiliesRow, error) {
+	rows, err := q.db.Query(ctx, listWriterFamilies, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWriterFamiliesRow{}
+	for rows.Next() {
+		var i ListWriterFamiliesRow
+		if err := rows.Scan(&i.StepKey, &i.Family); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markCheckSent = `-- name: MarkCheckSent :exec
 UPDATE checks SET sent_at = now(), updated_at = now() WHERE id = $1 AND state = 'pending'
 `
@@ -1056,6 +1117,27 @@ func (q *Queries) TaskHasStartedRun(ctx context.Context, taskID uuid.UUID) (bool
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const unbindWaitingTask = `-- name: UnbindWaitingTask :execrows
+UPDATE tasks SET runner_id = NULL, updated_at = now()
+WHERE tasks.id = $1 AND tasks.runner_id = $2 AND tasks.state = 'active' AND tasks.step_status = 'waiting'
+  AND NOT EXISTS (SELECT 1 FROM sessions s JOIN runs r ON r.session_id = s.id
+                  WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'))
+`
+
+type UnbindWaitingTaskParams struct {
+	ID       uuid.UUID
+	RunnerID *uuid.UUID
+}
+
+// Frees a waiting task of its runner so the scheduler places it again.
+func (q *Queries) UnbindWaitingTask(ctx context.Context, arg UnbindWaitingTaskParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unbindWaitingTask, arg.ID, arg.RunnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertLimitPause = `-- name: UpsertLimitPause :exec
