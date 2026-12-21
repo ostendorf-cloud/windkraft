@@ -167,7 +167,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	}
 	t.limits = limitsOfSettings(settings)
 	t.independentFamily = settings.IndependentFamily
-	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.placeWaiting, t.openChecks, t.sendChecks, t.alarms} {
+	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.placeWaiting, t.placeTurns, t.openChecks, t.sendChecks, t.alarms} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
 		}
@@ -406,12 +406,19 @@ func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, n
 		if run.State != "starting" && run.State != "running" {
 			return nil
 		}
+		if run.InitiativeID != nil {
+			return s.loseTurnRun(ctx, tx, run, detail, noRepeat)
+		}
+		if run.TaskID == nil {
+			return nil
+		}
+		taskID := *run.TaskID
 		d := detail
 		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &d}); err != nil {
 			return err
 		}
-		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &run.TaskID})
-		row, snap, steps, err := tx.Snapshot(ctx, run.TaskID, true)
+		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID})
+		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
 		if err != nil {
 			return err
 		}
@@ -583,7 +590,7 @@ func (t *tick) newPlacement(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.L
 func (t *tick) writerFamilies(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID, steps []gen.Step) ([]string, error) {
 	rows, ok := t.writers[taskID]
 	if !ok {
-		list, err := q.ListWriterFamilies(ctx, taskID)
+		list, err := q.ListWriterFamilies(ctx, &taskID)
 		if err != nil {
 			return nil, fmt.Errorf("list writer families: %w", err)
 		}

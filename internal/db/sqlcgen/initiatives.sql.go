@@ -44,7 +44,7 @@ func (q *Queries) AnswerInitiativeQuestions(ctx context.Context, arg AnswerIniti
 
 const answerInitiativeRound = `-- name: AnswerInitiativeRound :exec
 UPDATE initiative_rounds
-SET decide_all_open = $1, answered_at = now(), answered_by_user_id = $2, updated_at = now()
+SET decide_all_open = $1, answered_at = clock_timestamp(), answered_by_user_id = $2, updated_at = clock_timestamp()
 WHERE id = $3
 `
 
@@ -72,7 +72,7 @@ func (q *Queries) CountExistingProjects(ctx context.Context, ids []uuid.UUID) (i
 
 const getInitiative = `-- name: GetInitiative :one
 SELECT id, number, title, idea, state, current_version, approved_version, approved_sha256, approved_by_user_id,
-       approved_at, created_by_user_id, state_changed_at, created_at, updated_at
+       approved_at, created_by_user_id, state_changed_at, created_at, updated_at, working_state
 FROM initiatives
 WHERE id = $1
 `
@@ -95,13 +95,14 @@ func (q *Queries) GetInitiative(ctx context.Context, id uuid.UUID) (Initiative, 
 		&i.StateChangedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WorkingState,
 	)
 	return i, err
 }
 
 const getInitiativeForUpdate = `-- name: GetInitiativeForUpdate :one
 SELECT id, number, title, idea, state, current_version, approved_version, approved_sha256, approved_by_user_id,
-       approved_at, created_by_user_id, state_changed_at, created_at, updated_at
+       approved_at, created_by_user_id, state_changed_at, created_at, updated_at, working_state
 FROM initiatives
 WHERE id = $1
 FOR UPDATE
@@ -125,6 +126,7 @@ func (q *Queries) GetInitiativeForUpdate(ctx context.Context, id uuid.UUID) (Ini
 		&i.StateChangedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WorkingState,
 	)
 	return i, err
 }
@@ -202,7 +204,7 @@ const insertInitiative = `-- name: InsertInitiative :one
 INSERT INTO initiatives (title, idea, state, created_by_user_id)
 VALUES ($1, $2, 'asking', $3)
 RETURNING id, number, title, idea, state, current_version, approved_version, approved_sha256, approved_by_user_id,
-          approved_at, created_by_user_id, state_changed_at, created_at, updated_at
+          approved_at, created_by_user_id, state_changed_at, created_at, updated_at, working_state
 `
 
 type InsertInitiativeParams struct {
@@ -230,6 +232,7 @@ func (q *Queries) InsertInitiative(ctx context.Context, arg InsertInitiativePara
 		&i.StateChangedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.WorkingState,
 	)
 	return i, err
 }
@@ -498,7 +501,7 @@ func (q *Queries) ListInitiativeVersionProjects(ctx context.Context, versionIds 
 
 const listInitiatives = `-- name: ListInitiatives :many
 SELECT id, number, title, idea, state, current_version, approved_version, approved_sha256, approved_by_user_id,
-       approved_at, created_by_user_id, state_changed_at, created_at, updated_at
+       approved_at, created_by_user_id, state_changed_at, created_at, updated_at, working_state
 FROM initiatives
 WHERE (cardinality($1::text[]) = 0 OR state = ANY($1::text[]))
   AND (NOT $2::boolean OR id < $3::uuid)
@@ -542,6 +545,7 @@ func (q *Queries) ListInitiatives(ctx context.Context, arg ListInitiativesParams
 			&i.StateChangedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.WorkingState,
 		); err != nil {
 			return nil, err
 		}
@@ -612,7 +616,7 @@ func (q *Queries) SetInitiativeApproval(ctx context.Context, arg SetInitiativeAp
 
 const setInitiativeChangeRequest = `-- name: SetInitiativeChangeRequest :exec
 UPDATE initiative_rounds
-SET change_request = $1, updated_at = now()
+SET change_request = $1, change_requested_at = clock_timestamp(), updated_at = clock_timestamp()
 WHERE id = $2
 `
 
@@ -639,6 +643,22 @@ type SetInitiativeVersionParams struct {
 
 func (q *Queries) SetInitiativeVersion(ctx context.Context, arg SetInitiativeVersionParams) error {
 	_, err := q.db.Exec(ctx, setInitiativeVersion, arg.CurrentVersion, arg.ID)
+	return err
+}
+
+const setInitiativeWorkingState = `-- name: SetInitiativeWorkingState :exec
+UPDATE initiatives
+SET working_state = $1, updated_at = now()
+WHERE id = $2
+`
+
+type SetInitiativeWorkingStateParams struct {
+	WorkingState string
+	ID           uuid.UUID
+}
+
+func (q *Queries) SetInitiativeWorkingState(ctx context.Context, arg SetInitiativeWorkingStateParams) error {
+	_, err := q.db.Exec(ctx, setInitiativeWorkingState, arg.WorkingState, arg.ID)
 	return err
 }
 

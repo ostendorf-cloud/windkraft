@@ -37,7 +37,8 @@ type outFrame struct {
 
 // owned is what a connection knows about a run of its runner.
 type owned struct {
-	taskID  uuid.UUID
+	// taskID is nil for a run of a turn of an initiative.
+	taskID  *uuid.UUID
 	checked time.Time
 	// done is set when the engine took the finished frame of the run.
 	done bool
@@ -325,7 +326,7 @@ func (c *conn) admit(hello helloContent) bool {
 }
 
 type runInfo struct {
-	taskID uuid.UUID
+	taskID *uuid.UUID
 	state  string
 	size   int64
 	done   bool
@@ -724,8 +725,7 @@ func (c *conn) flush(ctx context.Context, runID uuid.UUID, size int64, now time.
 	delete(c.dirty, runID)
 	var task *uuid.UUID
 	if o, ok := c.runs[runID]; ok {
-		t := o.taskID
-		task = &t
+		task = o.taskID
 	}
 	h.publish(events.KindRun, runID, task)
 }

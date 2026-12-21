@@ -62,7 +62,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			return fmt.Errorf("load agent profile %s: %w", choice.profile, err)
 		}
 
-		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: taskID, StepKey: step.Key})
+		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: &taskID, StepKey: step.Key})
 		if err == nil && (session.RunnerID != runnerID || session.AgentProfile != profile.Name) {
 			// The session lives on another runner, so its workspace is not here, or it
 			// belongs to another profile, which cannot continue it.
@@ -78,7 +78,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			sessionID, existing = session.ID, true
 		case db.IsNoRows(err):
 			sessionID, err = q.InsertSession(ctx, sqlcgen.InsertSessionParams{
-				TaskID: taskID, StepKey: step.Key, StepName: step.Name, RunnerID: runnerID,
+				TaskID: &taskID, StepKey: step.Key, StepName: step.Name, RunnerID: runnerID,
 				AgentProfile: profile.Name, AgentType: profile.AgentType, Model: profile.Model, Arguments: profile.Arguments,
 			})
 			if err != nil {

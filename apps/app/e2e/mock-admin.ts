@@ -580,8 +580,17 @@ export function createAdmin(seed: Seed) {
       else if (ref !== '' && !/^([0-9a-f]{40}|v[0-9][A-Za-z0-9._-]*)$/.test(ref))
         errors.push({ field: 'skills.ref', code: 'invalid_ref' })
       if (errors.length > 0) return invalid(errors)
-      // A body without task_limits keeps the limits, as the server does.
-      settings = { ...body, task_limits: body.task_limits ?? settings.task_limits }
+      // A body without task_limits keeps the limits, as the server does. A missing profile of the
+      // conversation keeps the value, an empty name turns it off.
+      const profile =
+        body.initiative_agent_profile === undefined
+          ? settings.initiative_agent_profile
+          : body.initiative_agent_profile || null
+      settings = {
+        ...body,
+        task_limits: body.task_limits ?? settings.task_limits,
+        initiative_agent_profile: profile ?? null,
+      }
       return { status: 200, body: settings }
     }
     if (path === '/v1/budgets' && method === 'GET') return { status: 200, body: budgets }

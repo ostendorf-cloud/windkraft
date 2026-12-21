@@ -277,7 +277,8 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 	}
 	return h.sendJSON(runnerID, wire.Start{
 		Type: wire.TypeStart, RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber,
-		StepKey: s.StepKey, Resume: s.Resume, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
+		InitiativeID: s.InitiativeID,
+		StepKey:      s.StepKey, Resume: s.Resume, RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Arguments: args, Brief: s.Brief,
 		TimeoutSecs: int64(s.TimeoutSeconds), Cols: s.Cols, Rows: s.Rows,
 		ReadonlyRepositories: readonly, ReadToken: s.ReadToken,

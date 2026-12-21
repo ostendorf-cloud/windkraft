@@ -43,16 +43,19 @@ type ConnectedRunner struct {
 type RunStart struct {
 	RunID, SessionID, TaskID uuid.UUID
 	TaskNumber               int64
-	StepKey                  string
-	Resume                   bool
-	RepositoryURL            string
-	DefaultBranch            string
-	AgentType                string
-	Model                    string
-	Arguments                []string
-	Brief                    string
-	TimeoutSeconds           int
-	Cols, Rows               int
+	// InitiativeID is set instead of TaskID for a turn of the conversation about
+	// an initiative: it has no task, no repository and no branch.
+	InitiativeID   uuid.UUID
+	StepKey        string
+	Resume         bool
+	RepositoryURL  string
+	DefaultBranch  string
+	AgentType      string
+	Model          string
+	Arguments      []string
+	Brief          string
+	TimeoutSeconds int
+	Cols, Rows     int
 	// ReadonlyRepositories are the repositories of the other projects the
 	// agent may read.
 	ReadonlyRepositories []ReadonlyRepository

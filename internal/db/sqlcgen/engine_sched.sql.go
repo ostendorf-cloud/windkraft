@@ -201,13 +201,13 @@ WHERE task_id = $1 AND step_key = $2 AND NOT ended
 `
 
 type GetAliveSessionParams struct {
-	TaskID  uuid.UUID
+	TaskID  *uuid.UUID
 	StepKey string
 }
 
 type GetAliveSessionRow struct {
 	ID             uuid.UUID
-	TaskID         uuid.UUID
+	TaskID         *uuid.UUID
 	StepKey        string
 	StepName       string
 	RunnerID       uuid.UUID
@@ -340,7 +340,7 @@ func (q *Queries) GetPushSubscription(ctx context.Context, id uuid.UUID) (GetPus
 }
 
 const getRunForUpdate = `-- name: GetRunForUpdate :one
-SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.runner_id, s.step_key, s.agent_type, s.ended
+SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.runner_id, s.step_key, s.agent_type, s.ended
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = $1
@@ -348,15 +348,16 @@ FOR UPDATE OF r
 `
 
 type GetRunForUpdateRow struct {
-	ID        uuid.UUID
-	SessionID uuid.UUID
-	Attempt   int32
-	State     string
-	TaskID    uuid.UUID
-	RunnerID  uuid.UUID
-	StepKey   string
-	AgentType string
-	Ended     bool
+	ID           uuid.UUID
+	SessionID    uuid.UUID
+	Attempt      int32
+	State        string
+	TaskID       *uuid.UUID
+	InitiativeID *uuid.UUID
+	RunnerID     uuid.UUID
+	StepKey      string
+	AgentType    string
+	Ended        bool
 }
 
 func (q *Queries) GetRunForUpdate(ctx context.Context, id uuid.UUID) (GetRunForUpdateRow, error) {
@@ -368,6 +369,7 @@ func (q *Queries) GetRunForUpdate(ctx context.Context, id uuid.UUID) (GetRunForU
 		&i.Attempt,
 		&i.State,
 		&i.TaskID,
+		&i.InitiativeID,
 		&i.RunnerID,
 		&i.StepKey,
 		&i.AgentType,
@@ -461,7 +463,7 @@ RETURNING id
 `
 
 type InsertSessionParams struct {
-	TaskID       uuid.UUID
+	TaskID       *uuid.UUID
 	StepKey      string
 	StepName     string
 	RunnerID     uuid.UUID
@@ -555,7 +557,7 @@ WHERE r.state IN ('starting', 'running')
 
 type ListLiveRunsRow struct {
 	ID       uuid.UUID
-	TaskID   uuid.UUID
+	TaskID   *uuid.UUID
 	RunnerID uuid.UUID
 }
 
@@ -588,7 +590,7 @@ WHERE s.runner_id = $1 AND r.state IN ('starting', 'running')
 
 type ListLiveRunsOfRunnerRow struct {
 	ID     uuid.UUID
-	TaskID uuid.UUID
+	TaskID *uuid.UUID
 }
 
 func (q *Queries) ListLiveRunsOfRunner(ctx context.Context, runnerID uuid.UUID) ([]ListLiveRunsOfRunnerRow, error) {
@@ -1047,7 +1049,7 @@ type ListWriterFamiliesRow struct {
 
 // The families that wrote on a task, with the step of each run. The workflow
 // says which steps are independent.
-func (q *Queries) ListWriterFamilies(ctx context.Context, taskID uuid.UUID) ([]ListWriterFamiliesRow, error) {
+func (q *Queries) ListWriterFamilies(ctx context.Context, taskID *uuid.UUID) ([]ListWriterFamiliesRow, error) {
 	rows, err := q.db.Query(ctx, listWriterFamilies, taskID)
 	if err != nil {
 		return nil, err
@@ -1120,7 +1122,7 @@ SELECT EXISTS (
 
 // Whether any run of the task started: only then a workspace of the task may
 // exist on its runner.
-func (q *Queries) TaskHasStartedRun(ctx context.Context, taskID uuid.UUID) (bool, error) {
+func (q *Queries) TaskHasStartedRun(ctx context.Context, taskID *uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, taskHasStartedRun, taskID)
 	var exists bool
 	err := row.Scan(&exists)

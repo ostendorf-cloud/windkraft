@@ -32,7 +32,7 @@ func (t *Tx) EffectiveLimits(ctx context.Context, row sqlcgen.Task) (usagestore.
 	if err != nil {
 		return usagestore.Limits{}, usagestore.Used{}, fmt.Errorf("read settings: %w", err)
 	}
-	sums, err := t.q.TaskLimitSums(ctx, row.ID)
+	sums, err := t.q.TaskLimitSums(ctx, &row.ID)
 	if err != nil {
 		return usagestore.Limits{}, usagestore.Used{}, fmt.Errorf("sum the usage of the task: %w", err)
 	}

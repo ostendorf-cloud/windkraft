@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -139,6 +140,9 @@ func (h *Handlers) CreateInitiative(ctx context.Context, req gen.CreateInitiativ
 			return fmt.Errorf("insert initiative: %w", err)
 		}
 		id = row.ID
+		if err := enqueueTurn(ctx, q, row, TriggerCreated); err != nil {
+			return err
+		}
 		out, err = load(ctx, q, row)
 		return err
 	})
@@ -172,49 +176,79 @@ func (h *Handlers) SaveInitiativeRound(ctx context.Context, req gen.SaveInitiati
 	if err != nil {
 		return nil, err
 	}
-	body := req.Body
-	switch {
-	case body.Questions != nil && body.Concept != nil:
-		return nil, problem.Invalid(problem.Field("concept", gen.InvalidFormat))
-	case body.Questions == nil && body.Concept == nil:
-		return nil, problem.Invalid(problem.Field("questions", gen.Required))
-	}
-	if body.Questions != nil {
-		if err := checkQuestions(*body.Questions); err != nil {
-			return nil, err
-		}
-	}
-	if body.Concept != nil {
-		if err := checkConcept(*body.Concept); err != nil {
-			return nil, err
-		}
+	body := *req.Body
+	if err := CheckRound(body); err != nil {
+		return nil, err
 	}
 	out, err := h.act(ctx, req.InitiativeId, func(q *sqlcgen.Queries, row sqlcgen.Initiative) error {
-		if body.Questions != nil {
-			if err := transition(ctx, q, row, []State{Asking, ConceptReady}, Asking); err != nil {
-				return err
-			}
-		} else if err := transition(ctx, q, row, conceptFrom, ConceptReady); err != nil {
-			return err
-		}
-		number := int32(1)
-		if last, err := q.GetLastInitiativeRound(ctx, row.ID); err == nil {
-			if last.Number >= MaxRounds {
-				return problem.InvalidState("The initiative holds the most rounds it may hold")
-			}
-			number = last.Number + 1
-		} else if !db.IsNoRows(err) {
-			return fmt.Errorf("load last round: %w", err)
-		}
-		if body.Questions != nil {
-			return saveQuestions(ctx, q, row.ID, number, *body.Questions)
-		}
-		return saveConcept(ctx, q, row, number, user, *body.Concept)
+		return SaveRound(ctx, q, row, &user, body)
 	})
 	if err != nil {
 		return nil, err
 	}
 	return gen.SaveInitiativeRound200JSONResponse(out), nil
+}
+
+// CheckRound applies the rules of a round that need no database: exactly one
+// of questions and concept, and the rules of each.
+func CheckRound(body gen.SaveRound) error {
+	switch {
+	case body.Questions != nil && body.Concept != nil:
+		return problem.Invalid(problem.Field("concept", gen.InvalidFormat))
+	case body.Questions == nil && body.Concept == nil:
+		return problem.Invalid(problem.Field("questions", gen.Required))
+	}
+	if body.Questions != nil {
+		return checkQuestions(*body.Questions)
+	}
+	return checkConcept(*body.Concept)
+}
+
+// Lock loads the initiative with a row lock, for a caller that saves a round
+// in its own transaction.
+func Lock(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (sqlcgen.Initiative, error) {
+	return lock(ctx, q, id)
+}
+
+// SaveRound saves the next round of an initiative: bundled questions or a
+// concept. The caller holds the lock of the row and has run CheckRound. user is
+// the person behind the round, nil for an agent turn. It answers invalid_state
+// for a final initiative and when the initiative holds MaxRounds rounds.
+func SaveRound(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Initiative, user *uuid.UUID, body gen.SaveRound) error {
+	// Every refusal comes before the first write, so a caller that goes on
+	// after a refusal in the same transaction has nothing to undo.
+	from, to := []State{Asking, ConceptReady}, Asking
+	if body.Questions == nil {
+		from, to = conceptFrom, ConceptReady
+	}
+	if !slices.Contains(from, State(row.State)) {
+		return problem.InvalidState("The initiative is " + row.State + ", so this action is not valid")
+	}
+	number := int32(1)
+	if last, err := q.GetLastInitiativeRound(ctx, row.ID); err == nil {
+		if last.Number >= MaxRounds {
+			return problem.InvalidState("The initiative holds the most rounds it may hold")
+		}
+		number = last.Number + 1
+	} else if !db.IsNoRows(err) {
+		return fmt.Errorf("load last round: %w", err)
+	}
+	if body.Concept != nil {
+		count, err := q.CountExistingProjects(ctx, body.Concept.ProjectIds)
+		if err != nil {
+			return fmt.Errorf("check projects: %w", err)
+		}
+		if int(count) != len(body.Concept.ProjectIds) {
+			return problem.Invalid(problem.Field("concept.project_ids", gen.UnknownProject))
+		}
+	}
+	if err := transition(ctx, q, row, from, to); err != nil {
+		return err
+	}
+	if body.Questions != nil {
+		return saveQuestions(ctx, q, row.ID, number, *body.Questions)
+	}
+	return saveConcept(ctx, q, row, number, user, *body.Concept)
 }
 
 // checkQuestions applies the rules of a question list.
@@ -298,14 +332,7 @@ func saveQuestions(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, number
 	return nil
 }
 
-func saveConcept(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Initiative, number int32, user uuid.UUID, c gen.ConceptInput) error {
-	count, err := q.CountExistingProjects(ctx, c.ProjectIds)
-	if err != nil {
-		return fmt.Errorf("check projects: %w", err)
-	}
-	if int(count) != len(c.ProjectIds) {
-		return problem.Invalid(problem.Field("concept.project_ids", gen.UnknownProject))
-	}
+func saveConcept(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Initiative, number int32, user *uuid.UUID, c gen.ConceptInput) error {
 	version := int32(1)
 	if row.CurrentVersion != nil {
 		version = *row.CurrentVersion + 1
@@ -315,7 +342,7 @@ func saveConcept(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Initiative
 		InitiativeID: row.ID, Version: version, Concept: c.Concept,
 		AcceptanceCriteria: c.AcceptanceCriteria, OutOfScope: nonNil(c.OutOfScope),
 		CostText: c.CostFrame.Text, CostMaxMicros: c.CostFrame.MaxCostMicros, Sha256: hash[:],
-		CreatedByUserID: &user,
+		CreatedByUserID: user,
 	})
 	if err != nil {
 		return fmt.Errorf("insert version: %w", err)
@@ -370,7 +397,18 @@ func (h *Handlers) AnswerInitiativeRound(ctx context.Context, req gen.AnswerInit
 		if len(fields) > 0 {
 			return problem.Invalid(fields...)
 		}
-		return storeAnswers(ctx, q, last.ID, user, decideAll, answers)
+		if err := storeAnswers(ctx, q, last.ID, user, decideAll, answers); err != nil {
+			return err
+		}
+		// The round counts as answered once every question has its answer.
+		done, err := q.GetLastInitiativeRound(ctx, row.ID)
+		if err != nil {
+			return fmt.Errorf("reload last round: %w", err)
+		}
+		if done.AnsweredAt == nil {
+			return nil
+		}
+		return enqueueTurn(ctx, q, row, TriggerAnswered)
 	})
 	if err != nil {
 		return nil, err
@@ -481,7 +519,7 @@ func (h *Handlers) RequestInitiativeChanges(ctx context.Context, req gen.Request
 		if err := q.SetInitiativeChangeRequest(ctx, sqlcgen.SetInitiativeChangeRequestParams{ID: last.ID, ChangeRequest: &comment}); err != nil {
 			return fmt.Errorf("store change request: %w", err)
 		}
-		return nil
+		return enqueueTurn(ctx, q, row, TriggerChangesRequested)
 	})
 	if err != nil {
 		return nil, err

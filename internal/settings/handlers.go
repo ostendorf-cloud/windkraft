@@ -27,7 +27,7 @@ type Handlers struct {
 func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool} }
 
 func toAPI(s sqlcgen.Setting) gen.Settings {
-	out := gen.Settings{IndependentFamily: s.IndependentFamily}
+	out := gen.Settings{IndependentFamily: s.IndependentFamily, InitiativeAgentProfile: s.InitiativeAgentProfile}
 	out.SuggestionProjects.Tool = s.SuggestionProjectTool
 	out.SuggestionProjects.Prompt = s.SuggestionProjectPrompt
 	out.SuggestionProjects.Skill = s.SuggestionProjectSkill
@@ -106,12 +106,25 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 			}
 			limits = usagestore.LimitsFromAPI(*req.Body.TaskLimits)
 		}
-		out, err = q.UpdateSettings(ctx, sqlcgen.UpdateSettingsParams{
+		// A missing or null profile keeps the value. An empty one turns the turns off.
+		params := sqlcgen.UpdateSettingsParams{
 			Tool: sp.Tool, Prompt: sp.Prompt, Skill: sp.Skill,
 			LimitCostMicros: limits.CostMicros, LimitRuns: limits.Runs, LimitRunSeconds: limits.RunSeconds,
 			IndependentFamily:   req.Body.IndependentFamily,
 			SkillsRepositoryUrl: skills.RepositoryUrl, SkillsRef: skills.Ref,
-		})
+		}
+		if name := req.Body.InitiativeAgentProfile; name != nil {
+			params.SetInitiativeProfile = true
+			if *name != "" {
+				if _, err := q.GetAgentProfileByName(ctx, *name); db.IsNoRows(err) {
+					return problem.Invalid(problem.Field("initiative_agent_profile", gen.UnknownAgentProfile))
+				} else if err != nil {
+					return fmt.Errorf("look up the agent profile: %w", err)
+				}
+				params.InitiativeAgentProfile = name
+			}
+		}
+		out, err = q.UpdateSettings(ctx, params)
 		if err != nil {
 			return fmt.Errorf("update settings: %w", err)
 		}

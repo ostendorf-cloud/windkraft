@@ -82,27 +82,30 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
 }
 
 const getSessionWithTask = `-- name: GetSessionWithTask :one
-SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.step_key, s.step_name,
-       s.runner_id, s.agent_profile, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
+SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number,
+       s.step_key, s.step_name, s.runner_id, s.agent_profile, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
 FROM sessions s
-JOIN tasks t ON t.id = s.task_id
+LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN initiatives i ON i.id = s.initiative_id
 WHERE s.id = $1
 `
 
 type GetSessionWithTaskRow struct {
-	ID           uuid.UUID
-	TaskID       uuid.UUID
-	TaskNumber   int64
-	TaskTitle    string
-	StepKey      string
-	StepName     string
-	RunnerID     uuid.UUID
-	AgentProfile string
-	AgentType    string
-	Model        string
-	Ended        bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID               uuid.UUID
+	TaskID           *uuid.UUID
+	TaskNumber       *int64
+	TaskTitle        *string
+	InitiativeID     *uuid.UUID
+	InitiativeNumber *int64
+	StepKey          string
+	StepName         string
+	RunnerID         uuid.UUID
+	AgentProfile     string
+	AgentType        string
+	Model            string
+	Ended            bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 func (q *Queries) GetSessionWithTask(ctx context.Context, id uuid.UUID) (GetSessionWithTaskRow, error) {
@@ -113,6 +116,8 @@ func (q *Queries) GetSessionWithTask(ctx context.Context, id uuid.UUID) (GetSess
 		&i.TaskID,
 		&i.TaskNumber,
 		&i.TaskTitle,
+		&i.InitiativeID,
+		&i.InitiativeNumber,
 		&i.StepKey,
 		&i.StepName,
 		&i.RunnerID,
@@ -212,10 +217,11 @@ func (q *Queries) ListRunsOfSessions(ctx context.Context, sessionIds []uuid.UUID
 
 const listSessions = `-- name: ListSessions :many
 
-SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.step_key, s.step_name,
-       s.runner_id, s.agent_profile, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
+SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number,
+       s.step_key, s.step_name, s.runner_id, s.agent_profile, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
 FROM sessions s
-JOIN tasks t ON t.id = s.task_id
+LEFT JOIN tasks t ON t.id = s.task_id
+LEFT JOIN initiatives i ON i.id = s.initiative_id
 WHERE (NOT $1::bool OR (s.updated_at, s.id) < ($2::timestamptz, $3::uuid))
   AND ($4::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR s.task_id = $4::uuid)
   AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR s.runner_id = $5::uuid)
@@ -236,23 +242,25 @@ type ListSessionsParams struct {
 }
 
 type ListSessionsRow struct {
-	ID           uuid.UUID
-	TaskID       uuid.UUID
-	TaskNumber   int64
-	TaskTitle    string
-	StepKey      string
-	StepName     string
-	RunnerID     uuid.UUID
-	AgentProfile string
-	AgentType    string
-	Model        string
-	Ended        bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID               uuid.UUID
+	TaskID           *uuid.UUID
+	TaskNumber       *int64
+	TaskTitle        *string
+	InitiativeID     *uuid.UUID
+	InitiativeNumber *int64
+	StepKey          string
+	StepName         string
+	RunnerID         uuid.UUID
+	AgentProfile     string
+	AgentType        string
+	Model            string
+	Ended            bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // SPDX-License-Identifier: Elastic-2.0
-// A session with the number and title of its task. Most recently active first.
+// A session with the number and title of its task or the number of its initiative. Most recently active first.
 func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]ListSessionsRow, error) {
 	rows, err := q.db.Query(ctx, listSessions,
 		arg.HasCursor,
@@ -275,6 +283,8 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 			&i.TaskID,
 			&i.TaskNumber,
 			&i.TaskTitle,
+			&i.InitiativeID,
+			&i.InitiativeNumber,
 			&i.StepKey,
 			&i.StepName,
 			&i.RunnerID,
