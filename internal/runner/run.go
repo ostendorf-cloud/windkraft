@@ -1108,6 +1108,9 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("push the branch %s: %v", workspace.Branch(f.TaskNumber), err))
 			result = nil
+		} else if problem := r.pullRequestTitleProblem(ctx, f, result); problem != "" {
+			problems = append(problems, problem)
+			result = nil
 		}
 	}
 	fin.Result = result
@@ -1124,6 +1127,33 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	}
 	run.log.Info("run ended", "timed_out", fin.TimedOut, "stopped", fin.Stopped, "valid_result", valid, "usage_limit", fin.UsageLimit)
 	run.finish(fin)
+}
+
+// pullRequestTitleProblem reads the title of the pull request a valid result
+// names and returns what is wrong with it. It returns "" when the result is
+// blocked, names no pull request or names one with a good title. A title that
+// cannot be read is a problem too: no result goes on with a title nobody checked.
+func (r *Runner) pullRequestTitleProblem(ctx context.Context, f *wire.Start, result *string) string {
+	if result == nil || r.o.Checker == nil {
+		return ""
+	}
+	var head struct {
+		Outcome        string `json:"outcome"`
+		PullRequestURL string `json:"pull_request_url"`
+	}
+	if json.Unmarshal([]byte(*result), &head) != nil || head.Outcome == "blocked" || head.PullRequestURL == "" {
+		return ""
+	}
+	titleCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	title, err := r.o.Checker.PullRequestTitle(titleCtx, head.PullRequestURL, f.RepositoryURL)
+	if err != nil {
+		return fmt.Sprintf("the pull request title breaks the rule: it could not be read: %v", err)
+	}
+	if problem := checks.TitleProblem(title); problem != "" {
+		return "the pull request title breaks the rule: " + problem
+	}
+	return ""
 }
 
 // agentEnv is the environment of the agent: the one of the runner without its

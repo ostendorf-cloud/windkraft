@@ -129,7 +129,7 @@ func hasMergeCall(all [][]string) bool {
 }
 
 func view(state, sha, body string) step {
-	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": sha, "body": body})
+	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": sha, "body": body, "title": "feat: x"})
 	return step{Stdout: string(b)}
 }
 
@@ -342,7 +342,7 @@ func TestMergePullRequest(t *testing.T) {
 			t.Fatal("no merge call")
 		}
 		joined := strings.Join(merge, "\x00")
-		for _, want := range []string{prURL, "--squash", "--match-head-commit\x00deadbeef", "Why this.", "Signed-off-by: Test Owner <owner@example.com>"} {
+		for _, want := range []string{prURL, "--squash", "--match-head-commit\x00deadbeef", "--subject=feat: x (#42)", "Why this.", "Signed-off-by: Test Owner <owner@example.com>"} {
 			if !strings.Contains(joined, want) {
 				t.Errorf("merge call lacks %q: %q", want, merge)
 			}
@@ -356,6 +356,19 @@ func TestMergePullRequest(t *testing.T) {
 			if strings.Contains(joined, bad) {
 				t.Errorf("merge call holds %q: %q", bad, merge)
 			}
+		}
+	})
+	t.Run("a title with a task number is refused", func(t *testing.T) {
+		bad := green
+		b, _ := json.Marshal(map[string]string{"state": "OPEN", "headRefOid": "deadbeef", "body": "", "title": "feat: x (#584)"})
+		bad.View = []step{{Stdout: string(b)}}
+		dir := fakeGH(t, bad, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, `never holds "#<digits>"`) {
+			t.Fatalf("got %+v", res)
+		}
+		if hasMergeCall(calls(t, dir)) {
+			t.Fatal("merge called with a bad title")
 		}
 	})
 	t.Run("already merged needs no merge call", func(t *testing.T) {

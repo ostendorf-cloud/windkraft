@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -179,10 +180,11 @@ type prState struct {
 	Mergeable string `json:"mergeable"`
 	// BaseRef is the name of the branch the pull request merges into.
 	BaseRef string `json:"baseRefName"`
+	Title   string `json:"title"`
 }
 
 func (c *Checker) view(ctx context.Context, pr PullRequest) (prState, error) {
-	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable,baseRefName")
+	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable,baseRefName,title")
 	if err != nil {
 		return prState{}, err
 	}
@@ -561,12 +563,15 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 	if len(v.red) > 0 {
 		return Result{Outcome: wire.OutcomeFailed, Detail: c.redFailure(ctx, pr, st, v)}
 	}
+	if problem := TitleProblem(st.Title); problem != "" {
+		return Result{Outcome: wire.OutcomeError, Detail: problem}
+	}
 	signoff, err := c.signoff(ctx)
 	if err != nil {
 		return failure(ctx, err)
 	}
 	body := mergeBody(st.Body, signoff)
-	out, err := c.Exec(ctx, "gh", "pr", "merge", pr.URL(), "--squash", "--match-head-commit", st.HeadSHA, "--delete-branch", "--body="+body)
+	out, err := c.Exec(ctx, "gh", "pr", "merge", pr.URL(), "--squash", "--match-head-commit", st.HeadSHA, "--delete-branch", "--subject="+strings.TrimSpace(st.Title)+" (#"+strconv.Itoa(pr.Number)+")", "--body="+body)
 	if err != nil {
 		return failure(ctx, err)
 	}
