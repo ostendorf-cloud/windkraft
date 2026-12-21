@@ -337,6 +337,34 @@ func TestStoredAgentSessionTakesATokenAndNothingElse(t *testing.T) {
 	}
 }
 
+func TestUsageTotalMapping(t *testing.T) {
+	t.Parallel()
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, session := uuid.New(), uuid.New()
+	if _, ok := ws.StoredUsageTotal(task, session); ok {
+		t.Fatal("a total is stored before any run")
+	}
+	want := workspace.UsageTotal{AgentSession: "thread-1", InputTokens: 5, OutputTokens: 2, CacheReadTokens: 3, CacheCreationTokens: 1}
+	if err := ws.StoreUsageTotal(task, session, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := ws.StoredUsageTotal(task, session); !ok || got != want {
+		t.Fatalf("got %+v %v", got, ok)
+	}
+	if _, ok := ws.StoredAgentSession(task, session); ok {
+		t.Fatal("the total is read as an agent session")
+	}
+	if err := ws.StoreUsageTotal(task, session, workspace.UsageTotal{AgentSession: "--bad id"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ws.StoredUsageTotal(task, session); ok {
+		t.Fatal("a total with a session ID that is no token was read")
+	}
+}
+
 func readonlyRepos(names ...string) []wire.ReadonlyRepository {
 	var out []wire.ReadonlyRepository
 	for _, n := range names {

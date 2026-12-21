@@ -44,6 +44,8 @@ func (fakeHeadless) ReadEvent(line []byte, now time.Time) agent.Event {
 		return agent.Event{Final: true}
 	case "failure":
 		return agent.Event{Failure: e.Reason}
+	case "total":
+		return agent.Event{UsageTotal: true, Usage: []usage.Event{{RequestID: fmt.Sprint(now.UnixNano()), InputTokens: e.In, OutputTokens: e.Out, OccurredAt: now}}}
 	case "usage":
 		return agent.Event{Usage: []usage.Event{{RequestID: fmt.Sprint(now.UnixNano()), InputTokens: e.In, OutputTokens: e.Out, OccurredAt: now}}}
 	}
@@ -213,4 +215,55 @@ func TestHeadlessBrokenResumeStartsFresh(t *testing.T) {
 		t.Fatalf("both attempts expected in the output:\n%s", out)
 	}
 	g.srv.waitFor("one started frame", func() bool { return g.srv.started[second.RunID] == 1 })
+}
+
+// The tokens of a thread that the agent counts as a total are reported as the difference to the
+// totals of the earlier runs of the session.
+func TestHeadlessUsageTotalsAreReportedAsTheDifference(t *testing.T) {
+	g := headlessRig(t)
+	first, fin := runOne(t, g, "mode=ok\nevents=session:thread-5,total:100:20,final\n")
+	if fin.Usage == nil || fin.Usage.InputTokens != 100 || fin.Usage.OutputTokens != 20 {
+		t.Fatalf("first run: %+v", fin.Usage)
+	}
+	resume := func(brief string) wire.Finished {
+		s := newStart(brief, func(s *wire.Start) { s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true })
+		g.srv.send(s)
+		return g.srv.waitFinished(s.RunID, 1)
+	}
+	if fin := resume("mode=ok\nevents=session:thread-5,total:180:35,final\n"); fin.Usage == nil || fin.Usage.InputTokens != 80 || fin.Usage.OutputTokens != 15 {
+		t.Fatalf("resumed run: %+v", fin.Usage)
+	}
+	// A total below the kept one is a new start: it counts in full.
+	if fin := resume("mode=ok\nevents=session:thread-5,total:50:10,final\n"); fin.Usage == nil || fin.Usage.InputTokens != 50 || fin.Usage.OutputTokens != 10 {
+		t.Fatalf("after a reset: %+v", fin.Usage)
+	}
+}
+
+func TestHeadlessResumeWithoutKnownTotalsReportsNoTokens(t *testing.T) {
+	g := headlessRig(t)
+	first, _ := runOne(t, g, "mode=noresult\nevents=session:thread-6\n")
+	s := newStart("mode=ok\nevents=session:thread-6,total:900:90,final\n", func(s *wire.Start) {
+		s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true
+	})
+	g.srv.send(s)
+	fin := g.srv.waitFinished(s.RunID, 1)
+	if fin.Usage != nil {
+		t.Fatalf("the total of unknown earlier runs was reported: %+v", fin.Usage)
+	}
+	// The total is kept, so the next resume reports its own tokens.
+	s2 := newStart("mode=ok\nevents=session:thread-6,total:1000:100,final\n", func(s *wire.Start) {
+		s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true
+	})
+	g.srv.send(s2)
+	if fin := g.srv.waitFinished(s2.RunID, 1); fin.Usage == nil || fin.Usage.InputTokens != 100 || fin.Usage.OutputTokens != 10 {
+		t.Fatalf("next resume: %+v", fin.Usage)
+	}
+}
+
+func TestHeadlessSeveralTurnsOfOneRunAddUp(t *testing.T) {
+	g := headlessRig(t)
+	_, fin := runOne(t, g, "mode=ok\nevents=session:thread-7,total:100:20,total:150:30,final\n")
+	if fin.Usage == nil || fin.Usage.InputTokens != 150 || fin.Usage.OutputTokens != 30 || fin.Usage.Requests != 2 {
+		t.Fatalf("got %+v", fin.Usage)
+	}
 }

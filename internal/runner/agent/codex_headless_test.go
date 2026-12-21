@@ -115,7 +115,13 @@ func TestCodexReadEvent(t *testing.T) {
 			}
 			u := e.Usage[0]
 			// The input tokens of Codex hold the cached tokens, those of the report do not.
-			if u.InputTokens != 200 || u.CacheReadTokens != 1000 || u.OutputTokens != 45 || u.CacheCreationTokens != 0 || u.CostMicros != nil || u.RequestID == "" || !u.OccurredAt.Equal(now) {
+			if !e.UsageTotal || u.InputTokens != 200 || u.CacheReadTokens != 1000 || u.OutputTokens != 45 || u.CacheCreationTokens != 0 || u.CostMicros != nil || u.RequestID == "" || !u.OccurredAt.Equal(now) {
+				t.Fatalf("usage %+v", u)
+			}
+		}},
+		{"cache writes are taken out of the input and reasoning tokens are not added", `{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"cache_write_input_tokens":10,"output_tokens":7,"reasoning_output_tokens":5}}`, func(t *testing.T, e agent.Event) {
+			u := e.Usage[0]
+			if u.InputTokens != 50 || u.CacheReadTokens != 40 || u.CacheCreationTokens != 10 || u.OutputTokens != 7 {
 				t.Fatalf("usage %+v", u)
 			}
 		}},
@@ -212,6 +218,42 @@ func TestCodexHeadlessRunFixture(t *testing.T) {
 	if !(agent.Codex{}).ResumeWith(session) {
 		t.Fatalf("the adapter does not resume with the recorded ID %q", session)
 	}
+}
+
+// The recordings show that turn.completed counts the whole thread: the resumed run reports the
+// tokens of the first run again, on top of its own.
+func TestCodexHeadlessResumeFixtureCountsTheWholeThread(t *testing.T) {
+	t.Parallel()
+	total := func(name string) agent.Event {
+		var got agent.Event
+		for line := range bytes.SplitSeq(fixture(t, "codex", name), []byte("\n")) {
+			if e := (agent.Codex{}).ReadEvent(line, time.Now()); len(e.Usage) > 0 {
+				got = e
+			}
+		}
+		return got
+	}
+	first, resumed := total("headless-run"), total("headless-resume")
+	if !first.UsageTotal || !resumed.UsageTotal {
+		t.Fatal("the usage is not marked as a total")
+	}
+	f, r := first.Usage[0], resumed.Usage[0]
+	if f.InputTokens != 6138 || f.CacheReadTokens != 11264 || f.OutputTokens != 5 || r.InputTokens != 6160 || r.CacheReadTokens != 28663 || r.OutputTokens != 10 {
+		t.Fatalf("first %+v, resumed %+v", f, r)
+	}
+	if got := sessionOf(t, "headless-run"); got == "" || got != sessionOf(t, "headless-resume") {
+		t.Fatalf("the resume has another session ID: %q", got)
+	}
+}
+
+func sessionOf(t *testing.T, name string) string {
+	t.Helper()
+	for line := range bytes.SplitSeq(fixture(t, "codex", name), []byte("\n")) {
+		if e := (agent.Codex{}).ReadEvent(line, time.Now()); e.SessionID != "" {
+			return e.SessionID
+		}
+	}
+	return ""
 }
 
 func TestCodexHeadlessQuotaEndFixture(t *testing.T) {

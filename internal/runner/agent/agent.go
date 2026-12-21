@@ -120,6 +120,10 @@ type Event struct {
 	// Failure is why the run cannot succeed, for example a missing sign-in or a
 	// denied tool. The run fails at once with this text.
 	Failure string
+	// UsageTotal is true when Usage holds the totals of the whole agent session and
+	// not the tokens of one turn. The runner then reports the difference to the totals
+	// it kept from the earlier runs of the session.
+	UsageTotal bool
 	// UsageLimit is set when the line shows that the agent stopped at a usage limit.
 	UsageLimit UsageLimit
 }

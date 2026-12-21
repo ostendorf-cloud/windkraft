@@ -97,6 +97,7 @@ type codexEvent struct {
 	Usage    *struct {
 		InputTokens       int64 `json:"input_tokens"`
 		CachedInputTokens int64 `json:"cached_input_tokens"`
+		CacheWriteTokens  int64 `json:"cache_write_input_tokens"`
 		OutputTokens      int64 `json:"output_tokens"`
 	} `json:"usage"`
 	Error *struct {
@@ -107,9 +108,15 @@ type codexEvent struct {
 // ReadEvent reads one line of the event stream:
 //
 //   - thread.started gives the session ID (thread_id).
-//   - turn.completed ends the turn and reports the tokens of it. The model is
-//     left empty, the runner fills in the model of the start. Codex counts the
-//     cached tokens in its input tokens, the usage of the runner does not.
+//   - turn.completed ends the turn and reports the tokens of the whole thread, not
+//     of the turn (a resume of 17402 input tokens showed 34823, seen with 0.179.0).
+//     The event is marked UsageTotal and the runner reports the difference. The
+//     model is left empty, the runner fills in the model of the start. Codex counts
+//     the cached tokens in its input tokens, the usage of the runner does not.
+//     cache_write_input_tokens is the cache creation, taken out of the input tokens
+//     as well (it was 0 in every recording, so that is unverified).
+//     reasoning_output_tokens is not read: the output tokens count the reasoning,
+//     as OpenAI defines them, and adding it would count it twice.
 //   - turn.failed ends the turn with a failure and its message.
 //
 // An `error` event is no failure: Codex prints one for a connection it retries.
@@ -125,13 +132,15 @@ func (Codex) ReadEvent(line []byte, now time.Time) Event {
 	case "turn.completed":
 		ev := Event{Final: true}
 		if u := e.Usage; u != nil {
-			cached := max(u.CachedInputTokens, 0)
+			cached, written := max(u.CachedInputTokens, 0), max(u.CacheWriteTokens, 0)
+			ev.UsageTotal = true
 			ev.Usage = []usage.Event{{
-				RequestID:       "codex-" + strconv.FormatInt(now.UnixNano(), 10),
-				InputTokens:     max(u.InputTokens-cached, 0),
-				OutputTokens:    max(u.OutputTokens, 0),
-				CacheReadTokens: cached,
-				OccurredAt:      now,
+				RequestID:           "codex-" + strconv.FormatInt(now.UnixNano(), 10),
+				InputTokens:         max(u.InputTokens-cached-written, 0),
+				OutputTokens:        max(u.OutputTokens, 0),
+				CacheReadTokens:     cached,
+				CacheCreationTokens: written,
+				OccurredAt:          now,
 			}}
 		}
 		return ev

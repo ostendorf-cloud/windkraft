@@ -638,12 +638,18 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 			spec.SessionID, spec.Resume = stored, true
 		}
 	}
+	var prior *workspace.UsageTotal
+	if isHeadless && spec.Resume {
+		if t, ok := r.o.Workspace.StoredUsageTotal(f.TaskID, f.SessionID); ok {
+			prior = &t
+		}
+	}
 	began := r.o.Now()
-	out, ps, err := r.launch(ctx, run, f, adapter, prep, spec)
+	out, ps, err := r.launch(ctx, run, f, adapter, prep, spec, prior)
 	if err == nil && spec.Resume && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
 		run.log.Warn("the resumed agent session ended at once without a result, starting a fresh session")
 		spec = agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString(), AddDirs: addDirs}
-		out, ps, err = r.launch(ctx, run, f, adapter, prep, spec)
+		out, ps, err = r.launch(ctx, run, f, adapter, prep, spec, nil)
 	}
 	if err != nil {
 		fail("%v", err)
@@ -657,6 +663,11 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 			id = out.sessionID
 		case !isHeadless && adapter.Resumable():
 			id = spec.SessionID
+		}
+		if out.usageTotal != nil {
+			if err := r.o.Workspace.StoreUsageTotal(f.TaskID, f.SessionID, *out.usageTotal); err != nil {
+				run.log.Warn("store the usage total", "error", err)
+			}
 		}
 		if id != "" {
 			if err := r.o.Workspace.StoreAgentSession(f.TaskID, f.SessionID, id); err != nil {
@@ -836,9 +847,9 @@ func (r *Runner) resumeFailed(run *run, out outcome, ps *os.ProcessState, prep w
 
 // launch starts the agent the way its adapter asks for: without a terminal when
 // the adapter reads an event stream, in a pseudo terminal otherwise.
-func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, spec agent.Spec) (outcome, *os.ProcessState, error) {
+func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, spec agent.Spec, prior *workspace.UsageTotal) (outcome, *os.ProcessState, error) {
 	if h, ok := adapter.(agent.Headless); ok {
-		return r.runHeadless(ctx, run, f, adapter, h, prep, spec)
+		return r.runHeadless(ctx, run, f, adapter, h, prep, spec, prior)
 	}
 	return r.runAgent(ctx, run, f, adapter, prep, spec)
 }
@@ -1043,6 +1054,8 @@ type outcome struct {
 	// The rest is set by a headless run only.
 	// sessionID is the session ID the agent reported in its event stream.
 	sessionID string
+	// usageTotal is the token total of the agent session the agent reported last.
+	usageTotal *workspace.UsageTotal
 	// failure is why the agent reported that the run cannot succeed.
 	failure string
 	// exitNote says that the agent ended without a valid result file,

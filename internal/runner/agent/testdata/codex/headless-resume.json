@@ -1,0 +1,21 @@
+{
+  "agent": "codex",
+  "case": "headless-resume",
+  "version": "codex-cli 0.179.0",
+  "command": [
+    "codex",
+    "exec",
+    "resume",
+    "--json",
+    "--skip-git-repo-check",
+    "<session>",
+    "--",
+    "Reply with the word ready and stop."
+  ],
+  "home": "user",
+  "exit_code": 0,
+  "bytes": 372,
+  "recorded_at": "2026-12-21T21:50:00Z",
+  "recorded_by": "the orchestrator session of task 761, by hand, not with scripts/record_agent_fixtures.py",
+  "note": "Made on macOS, signed in with ChatGPT, in a read-only sandbox and an empty directory, without the bypass option. Standard output only, exit code 0. It does not prove a run on a Linux host with the bypass. headless-resume is the same session as headless-run, resumed."
+}

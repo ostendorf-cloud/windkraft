@@ -217,7 +217,7 @@ func main() {
 }
 
 // emitEvents prints the lines of the event stream of a headless agent that the
-// brief asks for with "events=a,b": session:<id>, usage, final or failure:<text>.
+// brief asks for with "events=a,b": session:<id>, usage, total:<in>:<out>, final or failure:<text>.
 // The fake adapter of the tests reads them.
 func emitEvents(list string) {
 	for _, e := range strings.Split(list, ",") {
@@ -227,6 +227,10 @@ func emitEvents(list string) {
 			fmt.Printf("{\"fake\":\"session\",\"id\":%q}\n", arg)
 		case "usage":
 			fmt.Println(`{"fake":"usage","in":120,"out":30}`)
+		case "total":
+			// total:<in>:<out> reports the tokens of the whole session, as Codex does.
+			in, out, _ := strings.Cut(arg, ":")
+			fmt.Printf("{\"fake\":\"total\",\"in\":%s,\"out\":%s}\n", in, out)
 		case "final":
 			fmt.Println(`{"fake":"final"}`)
 		case "failure":

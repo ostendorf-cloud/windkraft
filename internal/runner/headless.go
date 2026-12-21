@@ -16,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+	usagepkg "github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
 const (
@@ -109,6 +110,40 @@ func (r *Runner) spoolLines(run *run, pipe io.Reader, mu *sync.Mutex, onLine fun
 	}
 }
 
+// usageEvent is a request of the usage report.
+type usageEvent = usagepkg.Event
+
+// usageSince turns the totals of an agent session into the tokens of this run. Agents
+// such as Codex report the tokens of the whole thread with every turn, so a resumed
+// session would count the earlier runs again.
+//
+//   - A session that starts fresh has no earlier tokens.
+//   - A resumed session subtracts the totals kept from the earlier runs of the same
+//     agent session. A total below the kept one is a new start, so nothing is subtracted.
+//   - A resumed session whose earlier totals are unknown (another host, a lost file, a
+//     session of an older runner) reports nothing: the total would count tokens of runs
+//     that were reported before, or never, and no number is the honest answer. It
+//     returns false.
+func usageSince(total usagepkg.Event, thread string, resumed bool, prior *workspace.UsageTotal) (usagepkg.Event, bool) {
+	var base workspace.UsageTotal
+	switch {
+	case prior != nil && prior.AgentSession == thread:
+		base = *prior
+		if total.InputTokens < base.InputTokens || total.OutputTokens < base.OutputTokens ||
+			total.CacheReadTokens < base.CacheReadTokens || total.CacheCreationTokens < base.CacheCreationTokens {
+			base = workspace.UsageTotal{}
+		}
+	case resumed:
+		return usagepkg.Event{}, false
+	}
+	d := total
+	d.InputTokens -= base.InputTokens
+	d.OutputTokens -= base.OutputTokens
+	d.CacheReadTokens -= base.CacheReadTokens
+	d.CacheCreationTokens -= base.CacheCreationTokens
+	return d, true
+}
+
 // runHeadless starts an agent without a terminal. Standard input is closed, the
 // output goes through pipes into the spool line by line, and each line of standard
 // output goes to the adapter as an event. No start-up screen can stop it and no key
@@ -116,7 +151,7 @@ func (r *Runner) spoolLines(run *run, pipe io.Reader, mu *sync.Mutex, onLine fun
 // failure the agent reported, or the end of the turn: after that the agent gets the
 // settle time to finish the result file, then it is terminated, because a program
 // may stay alive after its last event. The first call of a run announces the start.
-func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, h agent.Headless, prep workspace.Prepared, spec agent.Spec) (outcome, *os.ProcessState, error) {
+func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, h agent.Headless, prep workspace.Prepared, spec agent.Spec, prior *workspace.UsageTotal) (outcome, *os.ProcessState, error) {
 	command, err := h.HeadlessCommand(spec)
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("build the agent command: %w", err)
@@ -157,6 +192,9 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 
 	var st stream
 	var spoolMu sync.Mutex
+	// totals is what the agent reported as the tokens of its session so far.
+	var totals *workspace.UsageTotal
+	last := prior
 	var readers sync.WaitGroup
 	readers.Add(2)
 	go func() {
@@ -164,6 +202,28 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 		r.spoolLines(run, outR, &spoolMu, func(line []byte) {
 			now := r.o.Now()
 			e := h.ReadEvent(line, now)
+			st.take(e, now)
+			if e.UsageTotal && len(e.Usage) == 1 {
+				thread := st.snapshot().sessionID
+				if thread == "" {
+					thread = spec.AgentSessionID
+				}
+				delta, ok := usageSince(e.Usage[0], thread, spec.Resume, last)
+				total := workspace.UsageTotal{
+					AgentSession: thread, InputTokens: e.Usage[0].InputTokens, OutputTokens: e.Usage[0].OutputTokens,
+					CacheReadTokens: e.Usage[0].CacheReadTokens, CacheCreationTokens: e.Usage[0].CacheCreationTokens,
+				}
+				if thread != "" && h.ResumeWith(thread) {
+					totals, last = &total, &total
+				}
+				e.Usage = nil
+				switch {
+				case !ok:
+					run.log.Warn("the tokens of the resumed session cannot be told from the tokens of earlier runs, none are reported")
+				case delta.InputTokens != 0 || delta.OutputTokens != 0 || delta.CacheReadTokens != 0 || delta.CacheCreationTokens != 0:
+					e.Usage = []usageEvent{delta}
+				}
+			}
 			if len(e.Usage) > 0 && usage != nil {
 				for i := range e.Usage {
 					if e.Usage[i].Model == "" {
@@ -172,7 +232,6 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 				}
 				usage.add(e.Usage)
 			}
-			st.take(e, now)
 		})
 	}()
 	go func() {
@@ -205,7 +264,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 	<-readersDone
 
 	snap := st.snapshot()
-	out.sessionID, out.failure = snap.sessionID, snap.failure
+	out.sessionID, out.failure, out.usageTotal = snap.sessionID, snap.failure, totals
 	if out.usageLimit.Hit {
 		return out, cmd.ProcessState, nil
 	}
