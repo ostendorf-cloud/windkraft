@@ -21,8 +21,9 @@ SET quota_left_percent = @quota_left_percent, quota_observed_at = @observed_at, 
 WHERE name = @name;
 
 -- name: ListCapacityAccountTypes :many
--- Which agent types use which account, to check the family of an account.
-SELECT DISTINCT account, agent_type FROM runner_capacities;
+-- Which agent types use which account, to check the family of an account. Only
+-- capacities with slots count: one with 0 slots is off.
+SELECT DISTINCT account, agent_type FROM runner_capacities WHERE slots > 0;
 
 -- name: ListAccountNamesInUse :many
 SELECT DISTINCT account FROM runner_capacities;

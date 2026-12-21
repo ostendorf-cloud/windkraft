@@ -70,7 +70,7 @@ func (q *Queries) ListAccountNamesInUse(ctx context.Context) ([]string, error) {
 }
 
 const listCapacityAccountTypes = `-- name: ListCapacityAccountTypes :many
-SELECT DISTINCT account, agent_type FROM runner_capacities
+SELECT DISTINCT account, agent_type FROM runner_capacities WHERE slots > 0
 `
 
 type ListCapacityAccountTypesRow struct {
@@ -78,7 +78,8 @@ type ListCapacityAccountTypesRow struct {
 	AgentType string
 }
 
-// Which agent types use which account, to check the family of an account.
+// Which agent types use which account, to check the family of an account. Only
+// capacities with slots count: one with 0 slots is off.
 func (q *Queries) ListCapacityAccountTypes(ctx context.Context) ([]ListCapacityAccountTypesRow, error) {
 	rows, err := q.db.Query(ctx, listCapacityAccountTypes)
 	if err != nil {

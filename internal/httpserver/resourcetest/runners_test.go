@@ -5,6 +5,7 @@ package resourcetest
 import (
 	"bytes"
 	"crypto/sha256"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -119,6 +120,46 @@ func TestRunnerErrors(t *testing.T) {
 		expectProblem(t, e.do(http.MethodGet, "/runners/"+id, nil), http.StatusNotFound, gen.NotFound)
 		expectProblem(t, e.do(http.MethodPut, "/runners/"+id, runnerBody("x")), http.StatusNotFound, gen.NotFound)
 		expectProblem(t, e.do(http.MethodPost, "/runners/"+id+"/rotate-token", nil), http.StatusNotFound, gen.NotFound)
+	})
+}
+
+// The form sends every agent type with the account of the runner, and 0 slots
+// for the types that are off. Such a type needs no account of its family.
+func TestRunnerCapacitiesWithoutSlotsAreOff(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	capacity := func(codex int) []map[string]any {
+		return []map[string]any{
+			{"agent_type": "claude", "slots": 2, "account": "work"},
+			{"agent_type": "codex", "slots": codex, "account": "work"},
+			{"agent_type": "opencode", "slots": 0, "account": "work"},
+			{"agent_type": "antigravity", "slots": 0, "account": "work"},
+		}
+	}
+
+	t.Run("types with 0 slots are stored and not checked", func(t *testing.T) {
+		body := runnerBody("form")
+		body["account"] = "work"
+		body["capacity"] = capacity(0)
+		created := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", body), http.StatusCreated)
+		if created.Token == "" || len(created.Runner.Capacity) != 4 {
+			t.Fatalf("created = %+v", created)
+		}
+		got := map[gen.AgentType]int{}
+		for _, c := range created.Runner.Capacity {
+			got[c.AgentType] = c.Slots
+		}
+		want := map[gen.AgentType]int{"claude": 2, "codex": 0, "opencode": 0, "antigravity": 0}
+		if !maps.Equal(got, want) {
+			t.Errorf("slots = %v, want %v", got, want)
+		}
+	})
+	t.Run("a type with slots on the wrong family is still refused", func(t *testing.T) {
+		body := runnerBody("form-codex")
+		body["account"] = "work"
+		body["capacity"] = capacity(1)
+		p := expectProblem(t, e.do(http.MethodPost, "/runners", body), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "capacity[1].account", gen.InvalidFormat)
 	})
 }
 
