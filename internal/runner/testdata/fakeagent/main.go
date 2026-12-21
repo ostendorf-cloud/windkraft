@@ -32,6 +32,15 @@ func main() {
 		fmt.Println("fakeagent 1.0.0")
 		return
 	}
+	// The detached child of the modes "detach" and "detach_hang": it sleeps and ignores SIGTERM
+	// when FAKE_LINGER_IGNORE_TERM=1.
+	if len(os.Args) == 2 && os.Args[1] == "linger" {
+		if os.Getenv("FAKE_LINGER_IGNORE_TERM") == "1" {
+			signal.Ignore(syscall.SIGTERM)
+		}
+		time.Sleep(10 * time.Minute)
+		return
+	}
 	// `claude plugin list --json` prints the list in FAKE_PLUGIN_LIST (default none).
 	if len(os.Args) > 2 && os.Args[1] == "plugin" && os.Args[2] == "list" {
 		list := os.Getenv("FAKE_PLUGIN_LIST")
@@ -184,6 +193,18 @@ func main() {
 		writeResult(resultPath, `{"outcome":"done","comment":"`+strings.Repeat("a", 2<<20)+`"}`)
 	case "hang":
 		time.Sleep(time.Hour)
+	case "detach", "detach_hang":
+		// Leaves a child in a session of its own, as a test server does, and writes its PID to
+		// leftover.pid in FAKE_AGENT_DIR. "detach" then ends with a result, "detach_hang" idles.
+		detach()
+		if mode == "detach_hang" {
+			time.Sleep(time.Hour)
+		}
+		commit(cwd)
+		if scripted == "" {
+			scripted = `{"outcome":"done","comment":"left a process behind"}`
+		}
+		writeResult(resultPath, scripted)
 	case "stubborn":
 		signal.Ignore(syscall.SIGTERM)
 		time.Sleep(time.Hour)
@@ -410,4 +431,21 @@ func exportUsage(n int) {
 	}
 	_ = resp.Body.Close()
 	fmt.Printf("export status=%d\n", resp.StatusCode)
+}
+
+// detach starts this program again as "linger" in a new session, so that it leaves the process
+// group of the agent, and writes its PID to leftover.pid. It keeps the environment, with the marker.
+func detach() {
+	cmd := exec.Command(os.Args[0], "linger") //nolint:gosec // the test tool starts itself
+	newSession(cmd)
+	if err := cmd.Start(); err != nil {
+		fmt.Println("cannot start the leftover:", err)
+		os.Exit(5)
+	}
+	path := filepath.Join(os.Getenv("FAKE_AGENT_DIR"), "leftover.pid")
+	if err := os.WriteFile(path, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600); err != nil {
+		fmt.Println("cannot write the PID:", err)
+		os.Exit(5)
+	}
+	_ = cmd.Process.Release()
 }
