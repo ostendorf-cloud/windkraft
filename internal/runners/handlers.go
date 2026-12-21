@@ -142,7 +142,8 @@ func validate(body *gen.RunnerWrite) error {
 // writeCapacities stores the capacities of a runner. A capacity without an
 // account takes the account of the runner. An account that has no row yet gets
 // one with unknown billing, so the scheduler parks it until an admin sets it. An
-// account whose family does not fit the agent type is refused.
+// account whose family does not fit the agent type is refused. A capacity with
+// 0 slots is off: its account is neither made nor checked.
 func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, runnerAccount string, list []gen.RunnerCapacity) error {
 	if err := q.DeleteRunnerCapacities(ctx, id); err != nil {
 		return fmt.Errorf("delete runner capacities: %w", err)
@@ -156,17 +157,19 @@ func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, runn
 		if c.Account != nil && *c.Account != "" {
 			account = *c.Account
 		}
-		family, err := q.GetProviderAccountFamily(ctx, account)
-		switch {
-		case db.IsNoRows(err):
-			if err := q.EnsureProviderAccount(ctx, sqlcgen.EnsureProviderAccountParams{Name: account, Family: provider.DefaultFamily(string(c.AgentType))}); err != nil {
-				return fmt.Errorf("make provider account: %w", err)
+		if c.Slots > 0 {
+			family, err := q.GetProviderAccountFamily(ctx, account)
+			switch {
+			case db.IsNoRows(err):
+				if err := q.EnsureProviderAccount(ctx, sqlcgen.EnsureProviderAccountParams{Name: account, Family: provider.DefaultFamily(string(c.AgentType))}); err != nil {
+					return fmt.Errorf("make provider account: %w", err)
+				}
+			case err != nil:
+				return fmt.Errorf("get provider account: %w", err)
+			case !provider.Fits(string(c.AgentType), family):
+				fields = append(fields, problem.FieldWithDetail(fmt.Sprintf("capacity[%d].account", i), gen.InvalidFormat,
+					fmt.Sprintf("The account %q has the family %s, which does not fit %s.", account, family, c.AgentType)))
 			}
-		case err != nil:
-			return fmt.Errorf("get provider account: %w", err)
-		case !provider.Fits(string(c.AgentType), family):
-			fields = append(fields, problem.FieldWithDetail(fmt.Sprintf("capacity[%d].account", i), gen.InvalidFormat,
-				fmt.Sprintf("The account %q has the family %s, which does not fit %s.", account, family, c.AgentType)))
 		}
 		types = append(types, string(c.AgentType))
 		slots = append(slots, int32(c.Slots)) //nolint:gosec // The schema limits slots to 50.

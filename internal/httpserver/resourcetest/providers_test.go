@@ -415,6 +415,22 @@ func TestReplaceProviderAccountsChecksTheList(t *testing.T) {
 	})
 }
 
+func TestAnOffCapacityDoesNotCountForTheFamilyOfAnAccount(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	body := runnerBody("form")
+	body["account"] = "a"
+	body["capacity"] = []map[string]any{
+		{"agent_type": "claude", "slots": 1, "account": "a"},
+		{"agent_type": "codex", "slots": 0, "account": "a"},
+	}
+	decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", body), http.StatusCreated)
+	got := decode[[]gen.ProviderAccount](t, e.do(http.MethodPut, "/provider-accounts", []map[string]any{providerBody("a", "anthropic", "subscription", 20)}), http.StatusOK)
+	if len(got) != 1 || got[0].Family != gen.Anthropic {
+		t.Errorf("accounts = %+v", got)
+	}
+}
+
 func TestAWorkflowStepTakesAListOfProfiles(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
