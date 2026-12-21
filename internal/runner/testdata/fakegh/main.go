@@ -21,17 +21,20 @@ type step struct {
 }
 
 type state struct {
-	View     []step `json:"view"`
-	Required []step `json:"required"`
-	Checks   []step `json:"checks"`
-	Merge    []step `json:"merge"`
-	Auth     []step `json:"auth"`
-	// Runs, Statuses and Repo answer gh api calls: Runs for a path with
-	// /actions/runs, Statuses for a path that ends in /status, Repo otherwise.
-	Runs     []step `json:"runs"`
-	Statuses []step `json:"statuses"`
-	Repo     []step `json:"repo"`
-	NoBucket bool   `json:"no_bucket"`
+	View   []step `json:"view"`
+	Checks []step `json:"checks"`
+	Merge  []step `json:"merge"`
+	Auth   []step `json:"auth"`
+	// Runs, CheckRuns, Commit, Statuses and Repo answer gh api calls: Runs for
+	// a path with /actions/runs, CheckRuns for a path with /check-runs, Commit
+	// for a path that ends in /commits/<ref>, Statuses for a path that ends in
+	// /status, Repo otherwise.
+	Runs      []step `json:"runs"`
+	CheckRuns []step `json:"check_runs"`
+	Commit    []step `json:"commit"`
+	Statuses  []step `json:"statuses"`
+	Repo      []step `json:"repo"`
+	NoBucket  bool   `json:"no_bucket"`
 }
 
 func main() {
@@ -83,6 +86,10 @@ func main() {
 		switch {
 		case strings.Contains(path, "/actions/runs"):
 			args = []string{"api", "runs"}
+		case strings.Contains(path, "/check-runs"):
+			args = []string{"api", "check_runs"}
+		case isCommitPath(path):
+			args = []string{"api", "commit"}
 		case strings.HasSuffix(path, "/status"):
 			args = []string{"api", "statuses"}
 		default:
@@ -94,6 +101,10 @@ func main() {
 		list = &st.Auth
 	case "runs":
 		list = &st.Runs
+	case "check_runs":
+		list = &st.CheckRuns
+	case "commit":
+		list = &st.Commit
 	case "statuses":
 		list = &st.Statuses
 	case "repo":
@@ -103,11 +114,7 @@ func main() {
 	case "merge":
 		list = &st.Merge
 	case "checks":
-		if strings.Contains(strings.Join(args, " "), "--required") {
-			list = &st.Required
-		} else {
-			list = &st.Checks
-		}
+		list = &st.Checks
 	default:
 		fmt.Fprintln(os.Stderr, "unexpected call")
 		os.Exit(98)
@@ -134,4 +141,10 @@ func main() {
 	fmt.Fprint(os.Stdout, s.Stdout)
 	fmt.Fprint(os.Stderr, s.Stderr)
 	os.Exit(s.Exit)
+}
+
+// isCommitPath tells a path that ends in /commits/<ref> with no further segment.
+func isCommitPath(path string) bool {
+	_, ref, ok := strings.Cut(path, "/commits/")
+	return ok && ref != "" && !strings.Contains(ref, "/")
 }
