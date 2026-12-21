@@ -34,6 +34,7 @@ const tabModel = computed({
         <SettingsScheduler />
         <SettingsTaskLimits />
         <SettingsBudgets />
+        <SettingsNotifications />
         <SettingsTokens />
         <SettingsAppearance />
       </UiTabsContent>

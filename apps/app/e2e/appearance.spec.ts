@@ -14,6 +14,9 @@ const icon = (button: ReturnType<Page['getByRole']>) =>
     .evaluate((el) => el.getAttribute('class') ?? '')
 
 test.describe('the signed-in app', () => {
+  // 404: the settings page asks for a webhook the person does not have yet.
+  test.use({ allowStatuses: [404] })
+
   test.beforeEach(async ({ context }) => {
     await signIn(context)
   })

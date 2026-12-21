@@ -25,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/notify"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
 )
 
@@ -73,6 +74,8 @@ type env struct {
 	// api and logger let a test build a second handler on the same database.
 	api    *httpserver.API
 	logger *slog.Logger
+	// notifier sends the notifications. A test wakes it to run a retry.
+	notifier *notify.Service
 }
 
 func newEnv(t *testing.T) *env { return newEnvWith(t, nil, nil) }
@@ -91,6 +94,16 @@ func newEnvFull(t *testing.T, hub engine.Hub, clock func() time.Time, pushOption
 
 // newEnvOptions also lets the test change the options of the engine.
 func newEnvOptions(t *testing.T, hub engine.Hub, clock func() time.Time, pushOptions *push.Options, change func(*engine.Options), apiOptions ...httpserver.APIOption) *env {
+	t.Helper()
+	return newEnvNotify(t, hub, clock, pushOptions, change, nil, apiOptions...)
+}
+
+// retryBackoff is short, so a test that waits for a retry does not wait long.
+var retryBackoff = []time.Duration{50 * time.Millisecond}
+
+// newEnvNotify also takes the client of the webhook channel. Nil is the client
+// that refuses private addresses, which a test server on loopback is.
+func newEnvNotify(t *testing.T, hub engine.Hub, clock func() time.Time, pushOptions *push.Options, change func(*engine.Options), webhookClient *http.Client, apiOptions ...httpserver.APIOption) *env {
 	t.Helper()
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
@@ -112,7 +125,17 @@ func newEnvOptions(t *testing.T, hub engine.Hub, clock func() time.Time, pushOpt
 	}
 	po.Pool, po.Logger = pool, logger
 	pushService := push.New(po)
-	engineOptions := engine.Options{Pool: pool, Bus: bus, Hub: hub, Now: clock, Notify: pushService, Logger: logger}
+	channels := map[string]notify.Channel{notify.ChannelWebhook: notify.NewWebhook(pool, webhookClient, logger)}
+	if pushService.Enabled() {
+		channels[notify.ChannelPush] = pushService
+	}
+	notifier := notify.New(notify.Options{Pool: pool, Channels: channels, Logger: logger, Interval: time.Hour, Backoff: retryBackoff})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		notifier.Close(ctx)
+	})
+	engineOptions := engine.Options{Pool: pool, Bus: bus, Hub: hub, Now: clock, Notify: notifier, Logger: logger}
 	if change != nil {
 		change(&engineOptions)
 	}
@@ -134,7 +157,7 @@ func newEnvOptions(t *testing.T, hub engine.Hub, clock func() time.Time, pushOpt
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	return &env{t: t, h: h, pool: pool, logs: logs, svc: svc, bus: bus, user: user, api: api, logger: logger}
+	return &env{t: t, h: h, pool: pool, logs: logs, svc: svc, bus: bus, user: user, api: api, logger: logger, notifier: notifier}
 }
 
 // do sends a request. A body that is not a string or nil is sent as JSON.

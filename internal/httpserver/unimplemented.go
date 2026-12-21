@@ -273,3 +273,19 @@ func (unimplemented) RequestInitiativeChanges(context.Context, gen.RequestInitia
 func (unimplemented) CancelInitiative(context.Context, gen.CancelInitiativeRequestObject) (gen.CancelInitiativeResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (unimplemented) GetMyWebhook(context.Context, gen.GetMyWebhookRequestObject) (gen.GetMyWebhookResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) PutMyWebhook(context.Context, gen.PutMyWebhookRequestObject) (gen.PutMyWebhookResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeleteMyWebhook(context.Context, gen.DeleteMyWebhookRequestObject) (gen.DeleteMyWebhookResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) RotateMyWebhookSecret(context.Context, gen.RotateMyWebhookSecretRequestObject) (gen.RotateMyWebhookSecretResponseObject, error) {
+	return nil, ErrNotImplemented
+}

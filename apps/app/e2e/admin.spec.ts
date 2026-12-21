@@ -7,7 +7,8 @@ import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
 const defaultWorkflow = '0192f0a0-0000-7000-8000-000000000020'
 
 // The server answers 409 and 422 on purpose. The browser logs them.
-test.use({ allowStatuses: [409, 422] })
+// 404: the settings page asks for a webhook the person does not have yet.
+test.use({ allowStatuses: [404, 409, 422] })
 
 /** Everything the app holds in Pinia and in the cache of the query library, as text. */
 async function appState(page: Page): Promise<string> {
@@ -676,6 +677,38 @@ test.describe('runners', () => {
 })
 
 test.describe('settings', () => {
+  test('the webhook is created, shows its secret once, gets a new secret and is deleted', async ({
+    page,
+  }) => {
+    await page.goto('/en-US/settings')
+    const card = page.getByRole('heading', { name: 'Notifications', level: 2 })
+    await expect(card).toBeVisible()
+    await page.getByLabel('Address', { exact: true }).fill('http://example.com/hook')
+    await page.getByRole('button', { name: 'Save address' }).click()
+    await expect(page.getByText('Start the address with https://.')).toBeVisible()
+
+    await page.getByLabel('Address', { exact: true }).fill('https://example.com/hook')
+    await page.getByRole('button', { name: 'Save address' }).click()
+    const secret = page.getByTestId('webhook-secret')
+    await expect(secret).toContainText('not shown again')
+    await expect(secret.getByRole('textbox')).toHaveValue(/^mock_secret_/)
+    await expect(page.getByTestId('webhook-delivery')).toContainText('none yet')
+
+    await secret.getByRole('button', { name: 'I have copied it' }).click()
+    await expect(secret).toBeHidden()
+    await page.reload()
+    await expect(page.getByLabel('Address', { exact: true })).toHaveValue('https://example.com/hook')
+    await expect(page.getByTestId('webhook-secret')).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Make a new secret' }).click()
+    await expect(page.getByTestId('webhook-secret').getByRole('textbox')).toHaveValue(/^mock_secret_/)
+
+    await page.getByRole('button', { name: 'Delete webhook' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete webhook' }).click()
+    await expect(page.getByText('Webhook deleted')).toBeVisible()
+    await expect(page.getByLabel('Address', { exact: true })).toHaveValue('')
+  })
+
   test('the scheduler is paused after a question and resumed', async ({ page }) => {
     await page.goto('/en-US/settings')
     await expect(page.getByText('The scheduler is running.')).toBeVisible()

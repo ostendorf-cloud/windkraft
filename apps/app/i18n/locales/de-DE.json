@@ -525,6 +525,45 @@
       "text": "Die Limits jeder Aufgabe. Eine Aufgabe, die eines erreicht, hält vor ihrem nächsten Lauf an und wartet im Posteingang. Die Kosten sind eine Schätzung und zählen nur Agenten, die den Verbrauch melden. Lass ein Feld leer für kein Limit. Eine Aufgabe kann eigene Limits setzen.",
       "save": "Limits speichern",
       "done": "Limits gespeichert"
+    },
+    "notifications": {
+      "title": "Benachrichtigungen",
+      "text": "Wähle, wo windkraft dir meldet, dass eine Aufgabe auf dich wartet oder erledigt ist. Jede Aufgabe erscheint außerdem im Posteingang, egal was du hier wählst.",
+      "webhook": {
+        "title": "Webhook",
+        "text": "windkraft schickt eine signierte JSON-Nachricht an diese Adresse, wenn eine Aufgabe eine Person braucht oder erledigt ist. Die Adresse muss mit https:// beginnen und aus dem Internet erreichbar sein.",
+        "url": "Adresse",
+        "urlHint": "Lass den Schalter aus, um die Adresse zu behalten, ohne dorthin zu senden.",
+        "enabled": "Benachrichtigungen an diese Adresse senden",
+        "secret": "Geheimnis",
+        "secretOnce": "Das ist das Geheimnis, mit dem jede Nachricht signiert wird. Kopiere es jetzt: Es wird nicht wieder angezeigt. Erzeuge ein neues, wenn du es verlierst.",
+        "latest": "Letzte Zustellung:",
+        "none": "noch keine.",
+        "delivered": "zugestellt am {time}.",
+        "pending": "fehlgeschlagen mit {error} am {time}. windkraft versucht es erneut.",
+        "failed": "fehlgeschlagen mit {error} am {time}. windkraft versucht es nicht erneut.",
+        "unknown": "einem unbekannten Fehler",
+        "create": "Adresse speichern",
+        "save": "Änderungen speichern",
+        "rotate": "Neues Geheimnis erzeugen",
+        "delete": "Webhook löschen",
+        "deleteTitle": "Den Webhook löschen?",
+        "deleteLost": "windkraft sendet nicht mehr an diese Adresse. Nachrichten, die darauf warten, entfallen.",
+        "saved": "Webhook gespeichert",
+        "deleted": "Webhook gelöscht",
+        "problem": {
+          "required": "Gib eine Adresse ein.",
+          "https": "Beginne die Adresse mit https://.",
+          "long": "Verwende höchstens 2000 Zeichen.",
+          "refused": "windkraft kann an diese Adresse nicht senden. Verwende eine öffentliche https://-Adresse."
+        },
+        "copy": "Geheimnis kopieren",
+        "copied": "Geheimnis kopiert",
+        "copyFailed": "Das Geheimnis ließ sich nicht kopieren. Markiere es und kopiere es von Hand.",
+        "dismiss": "Ich habe es kopiert",
+        "waiting": "wartet auf den Versand.",
+        "gone": "der Webhook wurde ausgeschaltet oder gelöscht"
+      }
     }
   },
   "a11y": {
@@ -891,6 +930,7 @@
     "reason": {
       "human_step": "Aufgabe {number} wartet auf deine Antwort",
       "needs_attention": "Aufgabe {number} braucht Aufmerksamkeit",
+      "done": "Aufgabe {number} ist erledigt",
       "fallback": "Aufgabe {number} braucht dich"
     }
   },
