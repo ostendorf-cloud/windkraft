@@ -109,6 +109,8 @@ test.describe('hosts', () => {
     await expect(card.getByRole('button', { name: 'Update' })).toHaveCount(0)
     const started: unknown[] = []
     await page.route(/\/hosts(\?.*)?$/, async (route) => {
+      // The page itself lives at /<locale>/hosts: only the call of the API is changed.
+      if (route.request().resourceType() === 'document') return route.continue()
       const response = await route.fetch()
       const list = await response.json()
       for (const item of list.items)
