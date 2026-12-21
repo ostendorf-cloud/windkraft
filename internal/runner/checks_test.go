@@ -26,10 +26,9 @@ type ghStep struct {
 }
 
 type ghScript struct {
-	View     []ghStep `json:"view"`
-	Required []ghStep `json:"required"`
-	Checks   []ghStep `json:"checks"`
-	Merge    []ghStep `json:"merge"`
+	View   []ghStep `json:"view"`
+	Checks []ghStep `json:"checks"`
+	Merge  []ghStep `json:"merge"`
 }
 
 func prState(state string) ghScript {

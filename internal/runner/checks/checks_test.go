@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,12 +85,13 @@ type step struct {
 }
 
 type script struct {
-	View     []step `json:"view"`
-	Required []step `json:"required"`
-	Checks   []step `json:"checks"`
-	Merge    []step `json:"merge"`
-	Runs     []step `json:"runs"`
-	Statuses []step `json:"statuses"`
+	View      []step `json:"view"`
+	Checks    []step `json:"checks"`
+	Merge     []step `json:"merge"`
+	Runs      []step `json:"runs"`
+	CheckRuns []step `json:"check_runs"`
+	Commit    []step `json:"commit"`
+	Statuses  []step `json:"statuses"`
 }
 
 func fakeGH(t *testing.T, s script, identity bool) string {
@@ -131,6 +133,27 @@ func view(state, sha, body string) step {
 	return step{Stdout: string(b)}
 }
 
+const baseSHA = "0123456789abcdef0123456789abcdef01234567"
+
+func viewOnMain(sha string) step {
+	b, _ := json.Marshal(map[string]string{"state": "OPEN", "headRefOid": sha, "body": "", "baseRefName": "main"})
+	return step{Stdout: string(b)}
+}
+
+func commitStep(sha string) step {
+	b, _ := json.Marshal(map[string]string{"sha": sha})
+	return step{Stdout: string(b)}
+}
+
+func checkRunOf(name, status, conclusion string) map[string]string {
+	return map[string]string{"name": name, "status": status, "conclusion": conclusion}
+}
+
+func checkRunsStep(runs ...map[string]string) step {
+	b, _ := json.Marshal(map[string]any{"check_runs": runs})
+	return step{Stdout: string(b)}
+}
+
 func list(items ...string) step {
 	var all []map[string]string
 	for i := 0; i+1 < len(items); i += 2 {
@@ -163,53 +186,82 @@ func TestWaitForCI(t *testing.T) {
 		script      script
 		wantOutcome string
 		wantDetail  string
+		exactDetail bool
 		timeout     time.Duration
 	}{
 		{
 			name:        "pending then green",
-			script:      script{View: []step{open}, Required: []step{list("build", "pending"), list("build", "pass", "lint", "skipping")}},
+			script:      script{View: []step{open}, Checks: []step{list("build", "pending"), list("build", "pass", "lint", "skipping")}},
 			wantOutcome: wire.OutcomeOK,
 		},
 		{
 			name:        "red check named after the others ended",
-			script:      script{View: []step{open}, Required: []step{list("b", "fail", "a", "pending"), list("b", "fail", "a", "fail", "c", "pass")}},
+			script:      script{View: []step{open}, Checks: []step{list("b", "fail", "a", "pending"), list("b", "fail", "a", "fail", "c", "pass")}},
 			wantOutcome: wire.OutcomeFailed,
 			wantDetail:  "Checks failed: a, b",
 		},
 		{
 			name:        "canceled counts as red",
-			script:      script{View: []step{open}, Required: []step{list("e2e", "cancel")}},
+			script:      script{View: []step{open}, Checks: []step{list("e2e", "cancel")}},
 			wantOutcome: wire.OutcomeFailed,
 			wantDetail:  "e2e",
 		},
 		{
-			name: "no required checks falls back to all checks",
-			script: script{
-				View:     []step{open},
-				Required: []step{{Stdout: "[]"}},
-				Checks:   []step{list("x", "pass")},
-			},
+			name:        "gh message without json counts as no checks",
+			script:      script{View: []step{open}, Checks: []step{{Stderr: "no checks reported on the 'a' branch", Exit: 1}}},
+			wantOutcome: wire.OutcomeError,
+			wantDetail:  "allow_merge_without_checks",
+		},
+		{
+			name:        "a red check outside the required ones fails",
+			script:      script{View: []step{open}, Checks: []step{list("build", "pass", "web-e2e-real", "fail")}},
+			wantOutcome: wire.OutcomeFailed,
+			wantDetail:  "web-e2e-real",
+		},
+		{
+			name:        "a pending check outside the required ones keeps waiting",
+			script:      script{View: []step{open}, Checks: []step{list("build", "pass", "web-e2e-real", "pending"), list("build", "pass", "web-e2e-real", "fail")}},
+			wantOutcome: wire.OutcomeFailed,
+			wantDetail:  "web-e2e-real",
+		},
+		{
+			name:        "skipped and neutral count as passed",
+			script:      script{View: []step{open}, Checks: []step{list("build", "pass", "docs", "skipping", "lint", "skipping")}},
 			wantOutcome: wire.OutcomeOK,
 		},
 		{
-			name: "gh message without json counts as no checks",
+			name: "a check also red on the base branch is named",
 			script: script{
-				View:     []step{open},
-				Required: []step{{Stderr: "no required checks reported on the 'a' branch", Exit: 1}},
-				Checks:   []step{list("x", "fail")},
+				View:      []step{viewOnMain("abc123")},
+				Checks:    []step{list("web-e2e-real", "fail", "lint", "fail")},
+				Commit:    []step{commitStep(baseSHA)},
+				CheckRuns: []step{checkRunsStep(checkRunOf("web-e2e-real", "completed", "failure"), checkRunOf("lint", "completed", "success"))},
+				Statuses:  []step{statusesStep()},
 			},
 			wantOutcome: wire.OutcomeFailed,
-			wantDetail:  "x",
+			wantDetail:  "Checks failed: lint, web-e2e-real (also red on main)",
+			exactDetail: true,
+		},
+		{
+			name: "a failed lookup of the base branch keeps the failure",
+			script: script{
+				View:   []step{viewOnMain("abc123")},
+				Checks: []step{list("web-e2e-real", "fail")},
+				Commit: []step{{Stderr: "gh: Forbidden (HTTP 403)", Exit: 1}},
+			},
+			wantOutcome: wire.OutcomeFailed,
+			wantDetail:  "Checks failed: web-e2e-real",
+			exactDetail: true,
 		},
 		{
 			name:        "no checks at all is an error after the grace period",
-			script:      script{View: []step{open}, Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}},
+			script:      script{View: []step{open}, Checks: []step{{Stdout: "[]"}}},
 			wantOutcome: wire.OutcomeError,
 			wantDetail:  "allow_merge_without_checks",
 		},
 		{
 			name:        "a conflict with the base goes back to the agent",
-			script:      script{View: []step{{Stdout: `{"state":"OPEN","headRefOid":"abc","body":"","mergeable":"CONFLICTING"}`}}, Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}},
+			script:      script{View: []step{{Stdout: `{"state":"OPEN","headRefOid":"abc","body":"","mergeable":"CONFLICTING"}`}}, Checks: []step{{Stdout: "[]"}}},
 			wantOutcome: wire.OutcomeFailed,
 			wantDetail:  "Rebase the task branch",
 		},
@@ -226,7 +278,7 @@ func TestWaitForCI(t *testing.T) {
 		},
 		{
 			name:        "checks never end",
-			script:      script{View: []step{open}, Required: []step{list("build", "pending")}},
+			script:      script{View: []step{open}, Checks: []step{list("build", "pending")}},
 			wantOutcome: wire.OutcomeTimeout,
 			timeout:     80 * time.Millisecond,
 		},
@@ -238,20 +290,27 @@ func TestWaitForCI(t *testing.T) {
 		},
 		{
 			name:        "a single failed look is tolerated",
-			script:      script{View: []step{{Stderr: "HTTP 502", Exit: 1}, open}, Required: []step{list("b", "pass")}},
+			script:      script{View: []step{{Stderr: "HTTP 502", Exit: 1}, open}, Checks: []step{list("b", "pass")}},
 			wantOutcome: wire.OutcomeOK,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			fakeGH(t, tt.script, true)
+			dir := fakeGH(t, tt.script, true)
 			timeout := tt.timeout
 			if timeout == 0 {
 				timeout = 5 * time.Second
 			}
 			res := run(t, newChecker(), gen.WaitForCi, timeout)
-			if res.Outcome != tt.wantOutcome || !strings.Contains(res.Detail, tt.wantDetail) {
+			if res.Outcome != tt.wantOutcome || !strings.Contains(res.Detail, tt.wantDetail) || (tt.exactDetail && res.Detail != tt.wantDetail) {
 				t.Fatalf("got %+v, want %s containing %q", res, tt.wantOutcome, tt.wantDetail)
+			}
+			if res.Outcome == wire.OutcomeOK {
+				for _, c := range calls(t, dir) {
+					if strings.Contains(strings.Join(c, " "), "/commits/") {
+						t.Errorf("a green pull request looked at the base branch: %v", c)
+					}
+				}
 			}
 		})
 	}
@@ -263,8 +322,8 @@ func TestMergePullRequest(t *testing.T) {
 			view("OPEN", "deadbeef", "Why this.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nCo-Authored-By: Claude <noreply@anthropic.com>\nCo-authored-by: Alice <alice@example.com>\nSigned-off-by: Old <o@example.com>"),
 			view("MERGED", "deadbeef", ""),
 		},
-		Required: []step{list("check / all", "pass")},
-		Merge:    []step{{}},
+		Checks: []step{list("check / all", "pass")},
+		Merge:  []step{{}},
 	}
 	t.Run("squash merge pinned to the head with a sign-off", func(t *testing.T) {
 		dir := fakeGH(t, green, true)
@@ -315,7 +374,7 @@ func TestMergePullRequest(t *testing.T) {
 		}
 	})
 	t.Run("red check blocks the merge", func(t *testing.T) {
-		dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Required: []step{list("build", "fail")}}, true)
+		dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Checks: []step{list("build", "fail")}}, true)
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
 		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "build") {
 			t.Fatalf("got %+v", res)
@@ -325,9 +384,48 @@ func TestMergePullRequest(t *testing.T) {
 		}
 	})
 	t.Run("pending check blocks the merge", func(t *testing.T) {
-		fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Required: []step{list("build", "pending")}}, true)
-		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeFailed {
+		dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Checks: []step{list("build", "pending")}}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "checks of the head commit have not finished") {
 			t.Fatalf("got %+v", res)
+		}
+		if hasMergeCall(calls(t, dir)) {
+			t.Fatal("merge called with a pending check")
+		}
+	})
+	t.Run("refuses a red check outside the required ones", func(t *testing.T) {
+		dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Checks: []step{list("build", "pass", "web-e2e-real", "fail")}}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "web-e2e-real") {
+			t.Fatalf("got %+v", res)
+		}
+		if hasMergeCall(calls(t, dir)) {
+			t.Fatal("merge called with a red check")
+		}
+	})
+	t.Run("refusal names a check also red on the base branch", func(t *testing.T) {
+		dir := fakeGH(t, script{
+			View:      []step{viewOnMain("abc")},
+			Checks:    []step{list("build", "pass", "web-e2e-real", "fail")},
+			Commit:    []step{commitStep(baseSHA)},
+			CheckRuns: []step{checkRunsStep(checkRunOf("web-e2e-real", "completed", "failure"))},
+			Statuses:  []step{statusesStep()},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || res.Detail != "Checks failed: web-e2e-real (also red on main)" {
+			t.Fatalf("got %+v", res)
+		}
+		if hasMergeCall(calls(t, dir)) {
+			t.Fatal("merge called with a red check")
+		}
+	})
+	t.Run("never asks gh for the required checks only", func(t *testing.T) {
+		dir := fakeGH(t, green, true)
+		run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		for _, c := range calls(t, dir) {
+			if slices.Contains(c, "--"+"required") {
+				t.Errorf("call with the flag for required checks only: %v", c)
+			}
 		}
 	})
 	t.Run("merge fails and somebody merged meanwhile", func(t *testing.T) {
@@ -336,7 +434,7 @@ func TestMergePullRequest(t *testing.T) {
 		s.Merge = []step{{Stderr: "not mergeable", Exit: 1}}
 		fakeGH(t, s, true)
 		// The view steps are consumed in order: open, then merged after the failed merge.
-		s.Required = []step{list("c", "pass")}
+		s.Checks = []step{list("c", "pass")}
 		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeOK {
 			t.Fatalf("got %+v", res)
 		}
@@ -428,7 +526,7 @@ func TestMissingGH(t *testing.T) {
 }
 
 func TestWaitForCIWithoutChecksIsOkWhenAllowed(t *testing.T) {
-	fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}}, true)
+	fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Checks: []step{{Stdout: "[]"}}}, true)
 	c := newChecker()
 	c.Opts.AllowMergeWithoutChecks = true
 	if res := run(t, c, gen.WaitForCi, 5*time.Second); res.Outcome != wire.OutcomeOK {
@@ -437,7 +535,7 @@ func TestWaitForCIWithoutChecksIsOkWhenAllowed(t *testing.T) {
 }
 
 func TestMergeWithoutChecksFailsAfterTheGrace(t *testing.T) {
-	dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}}, true)
+	dir := fakeGH(t, script{View: []step{view("OPEN", "abc", "")}, Checks: []step{{Stdout: "[]"}}}, true)
 	res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
 	if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "no checks reported") || !strings.Contains(res.Detail, "allow_merge_without_checks") {
 		t.Fatalf("got %+v", res)
@@ -450,9 +548,9 @@ func TestMergeWithoutChecksFailsAfterTheGrace(t *testing.T) {
 func TestMergeThatDoesNotMergeIsNotOK(t *testing.T) {
 	// A merge queue accepts the command and merges later: the state stays open.
 	s := script{
-		View:     []step{view("OPEN", "abc", "")},
-		Required: []step{list("check / all", "pass")},
-		Merge:    []step{{}},
+		View:   []step{view("OPEN", "abc", "")},
+		Checks: []step{list("check / all", "pass")},
+		Merge:  []step{{}},
 	}
 	fakeGH(t, s, true)
 	res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
@@ -489,8 +587,8 @@ func TestMergeBody(t *testing.T) {
 
 func TestMergeWithoutChecksWhenAllowed(t *testing.T) {
 	s := script{
-		View:     []step{view("OPEN", "abc", ""), view("MERGED", "abc", "")},
-		Required: []step{{Stdout: "[]"}}, Checks: []step{{Stdout: "[]"}}, Merge: []step{{}},
+		View:   []step{view("OPEN", "abc", ""), view("MERGED", "abc", "")},
+		Checks: []step{{Stdout: "[]"}}, Merge: []step{{}},
 	}
 	dir := fakeGH(t, s, true)
 	c := newChecker()
@@ -543,7 +641,7 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 	}
 	t.Run("green runs and statuses end ok and the REST calls name the head commit", func(t *testing.T) {
 		dir := fakeGH(t, script{
-			View: []step{open}, Required: refused(),
+			View: []step{open}, Checks: refused(),
 			Runs: []step{runsStep(runOf(1, "ci", 3, 1, "completed", "success"), runOf(2, "docs", 1, 1, "completed", "skipped"))}, Statuses: []step{statusesStep("legacy/ci", "success")},
 		}, true)
 		res := run(t, newChecker(), gen.WaitForCi, 5*time.Second)
@@ -565,7 +663,7 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 	})
 	t.Run("a failed workflow run fails and is named", func(t *testing.T) {
 		fakeGH(t, script{
-			View: []step{open}, Required: refused(),
+			View: []step{open}, Checks: refused(),
 			Runs: []step{runsStep(runOf(1, "ci", 1, 1, "completed", "success"), runOf(2, "e2e", 1, 1, "completed", "failure"))}, Statuses: []step{statusesStep()},
 		}, true)
 		res := run(t, newChecker(), gen.WaitForCi, 5*time.Second)
@@ -574,7 +672,7 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 		}
 	})
 	t.Run("a failed commit status fails", func(t *testing.T) {
-		fakeGH(t, script{View: []step{open}, Required: refused(), Runs: []step{runsStep()}, Statuses: []step{statusesStep("ext/lint", "error")}}, true)
+		fakeGH(t, script{View: []step{open}, Checks: refused(), Runs: []step{runsStep()}, Statuses: []step{statusesStep("ext/lint", "error")}}, true)
 		res := run(t, newChecker(), gen.WaitForCi, 5*time.Second)
 		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "ext/lint") {
 			t.Fatalf("got %+v", res)
@@ -582,7 +680,7 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 	})
 	t.Run("a run in progress waits and then ends ok", func(t *testing.T) {
 		fakeGH(t, script{
-			View: []step{open}, Required: refused(),
+			View: []step{open}, Checks: refused(),
 			Runs:     []step{runsStep(runOf(1, "ci", 1, 1, "in_progress", "")), runsStep(runOf(1, "ci", 1, 1, "completed", "success"))},
 			Statuses: []step{statusesStep()},
 		}, true)
@@ -593,7 +691,7 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 	})
 	t.Run("only the newest run of a workflow counts", func(t *testing.T) {
 		fakeGH(t, script{
-			View: []step{open}, Required: refused(),
+			View: []step{open}, Checks: refused(),
 			Runs: []step{runsStep(runOf(1, "ci", 1, 1, "completed", "failure"), runOf(1, "ci", 1, 2, "completed", "success"), runOf(2, "lint", 4, 1, "completed", "success"), runOf(2, "lint", 3, 2, "completed", "failure"))}, Statuses: []step{statusesStep()},
 		}, true)
 		res := run(t, newChecker(), gen.WaitForCi, 5*time.Second)
@@ -602,35 +700,35 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 		}
 	})
 	t.Run("nothing from REST is the no-checks case", func(t *testing.T) {
-		fakeGH(t, script{View: []step{open}, Required: refused(), Runs: []step{runsStep()}, Statuses: []step{statusesStep()}}, true)
+		fakeGH(t, script{View: []step{open}, Checks: refused(), Runs: []step{runsStep()}, Statuses: []step{statusesStep()}}, true)
 		res := run(t, newChecker(), gen.WaitForCi, 5*time.Second)
 		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "no checks reported") {
 			t.Fatalf("got %+v", res)
 		}
 	})
 	t.Run("a refusal of REST ends with the hint", func(t *testing.T) {
-		fakeGH(t, script{View: []step{open}, Required: refused(), Runs: []step{{Stderr: "gh: Resource not accessible by personal access token (HTTP 403)", Exit: 1}}}, true)
+		fakeGH(t, script{View: []step{open}, Checks: refused(), Runs: []step{{Stderr: "gh: Resource not accessible by personal access token (HTTP 403)", Exit: 1}}}, true)
 		res := run(t, newChecker(), gen.WaitForCi, 5*time.Second)
 		if res.Outcome != wire.OutcomeError || !strings.HasSuffix(res.Detail, "give it Actions: read and Commit statuses: read, then run windkraft-runner check.") || !strings.Contains(res.Detail, "HTTP 403") {
 			t.Fatalf("got %+v", res)
 		}
 	})
 	t.Run("another REST error has no hint", func(t *testing.T) {
-		fakeGH(t, script{View: []step{open}, Required: refused(), Runs: []step{{Stderr: "HTTP 502", Exit: 1}}}, true)
+		fakeGH(t, script{View: []step{open}, Checks: refused(), Runs: []step{{Stderr: "HTTP 502", Exit: 1}}}, true)
 		res := run(t, newChecker(), gen.WaitForCi, 5*time.Second)
 		if res.Outcome != wire.OutcomeError || strings.Contains(res.Detail, "windkraft-runner check") {
 			t.Fatalf("got %+v", res)
 		}
 	})
 	t.Run("no head commit is an error", func(t *testing.T) {
-		fakeGH(t, script{View: []step{view("OPEN", "", "")}, Required: refused()}, true)
+		fakeGH(t, script{View: []step{view("OPEN", "", "")}, Checks: refused()}, true)
 		res := run(t, newChecker(), gen.WaitForCi, 5*time.Second)
 		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "did not name the head commit") {
 			t.Fatalf("got %+v", res)
 		}
 	})
 	t.Run("without the GraphQL error no gh api call happens", func(t *testing.T) {
-		dir := fakeGH(t, script{View: []step{open}, Required: []step{list("build", "pass")}}, true)
+		dir := fakeGH(t, script{View: []step{open}, Checks: []step{list("build", "pass")}}, true)
 		if res := run(t, newChecker(), gen.WaitForCi, 5*time.Second); res.Outcome != wire.OutcomeOK {
 			t.Fatalf("got %+v", res)
 		}
@@ -638,9 +736,22 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 			t.Fatalf("%d gh api calls", n)
 		}
 	})
+	t.Run("a red workflow that is also red on the base branch is named", func(t *testing.T) {
+		fakeGH(t, script{
+			View:     []step{viewOnMain(headSHA)},
+			Checks:   refused(),
+			Commit:   []step{commitStep(baseSHA)},
+			Runs:     []step{runsStep(runOf(1, "ci", 1, 1, "completed", "success"), runOf(2, "e2e", 1, 1, "completed", "failure")), runsStep(runOf(2, "e2e", 7, 1, "completed", "failure"))},
+			Statuses: []step{statusesStep(), statusesStep()},
+		}, true)
+		res := run(t, newChecker(), gen.WaitForCi, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || res.Detail != "Checks failed: e2e (also red on main)" {
+			t.Fatalf("got %+v", res)
+		}
+	})
 	t.Run("merge goes through with REST checks", func(t *testing.T) {
 		dir := fakeGH(t, script{
-			View: []step{open, view("MERGED", headSHA, "")}, Required: refused(), Merge: []step{{}},
+			View: []step{open, view("MERGED", headSHA, "")}, Checks: refused(), Merge: []step{{}},
 			Runs: []step{runsStep(runOf(1, "ci", 1, 1, "completed", "success"))}, Statuses: []step{statusesStep()},
 		}, true)
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
@@ -650,7 +761,7 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 	})
 	t.Run("merge stops on a red run", func(t *testing.T) {
 		dir := fakeGH(t, script{
-			View: []step{open}, Required: refused(), Merge: []step{{}},
+			View: []step{open}, Checks: refused(), Merge: []step{{}},
 			Runs: []step{runsStep(runOf(1, "ci", 1, 1, "completed", "timed_out"))}, Statuses: []step{statusesStep()},
 		}, true)
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)

@@ -536,10 +536,9 @@ type ghStep struct {
 }
 
 type ghScriptT struct {
-	View     []ghStep `json:"view"`
-	Required []ghStep `json:"required"`
-	Checks   []ghStep `json:"checks"`
-	Merge    []ghStep `json:"merge"`
+	View   []ghStep `json:"view"`
+	Checks []ghStep `json:"checks"`
+	Merge  []ghStep `json:"merge"`
 }
 
 func prState(state string) ghStep {
@@ -552,7 +551,7 @@ func mergedPR() ghStep { return prState("MERGED") }
 
 func ghScript(view ...ghStep) ghScriptT {
 	green := ghStep{Stdout: `[{"name":"build","bucket":"pass"}]`}
-	return ghScriptT{View: view, Required: []ghStep{green}, Checks: []ghStep{green}, Merge: []ghStep{{}}}
+	return ghScriptT{View: view, Checks: []ghStep{green}, Merge: []ghStep{{}}}
 }
 
 func (w *world) ghCalls() string {

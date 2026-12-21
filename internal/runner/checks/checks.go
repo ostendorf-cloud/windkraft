@@ -177,10 +177,12 @@ type prState struct {
 	Body    string `json:"body"`
 	// Mergeable is MERGEABLE, CONFLICTING or UNKNOWN.
 	Mergeable string `json:"mergeable"`
+	// BaseRef is the name of the branch the pull request merges into.
+	BaseRef string `json:"baseRefName"`
 }
 
 func (c *Checker) view(ctx context.Context, pr PullRequest) (prState, error) {
-	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable")
+	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable,baseRefName")
 	if err != nil {
 		return prState{}, err
 	}
@@ -203,7 +205,14 @@ type verdict struct {
 	pending bool
 	red     []string
 	total   int
+	// source is where the list came from: sourceGH or sourceREST.
+	source string
 }
+
+const (
+	sourceGH   = "gh"
+	sourceREST = "rest"
+)
 
 // tokenCannotReadChecksText is what GitHub answers when a fine-grained personal
 // access token reads check runs through GraphQL.
@@ -217,20 +226,19 @@ const restHint = "The token of gh on the runner cannot read the checks of this p
 
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// verdict reads the checks of the head commit. gh pr checks comes first. When
-// GitHub refuses its token, the checks come through REST instead.
+// verdict reads every check of the head commit, required or not. gh pr checks
+// comes first. When GitHub refuses its token, the checks come through REST instead.
 func (c *Checker) verdict(ctx context.Context, pr PullRequest, headSHA string) (verdict, error) {
-	list, err := c.listChecks(ctx, pr, true)
-	if err == nil && len(list) == 0 {
-		list, err = c.listChecks(ctx, pr, false)
-	}
+	source := sourceGH
+	list, err := c.listChecks(ctx, pr)
 	if errors.Is(err, errTokenCannotReadChecks) {
+		source = sourceREST
 		list, err = c.restChecks(ctx, pr, headSHA)
 	}
 	if err != nil {
 		return verdict{}, err
 	}
-	v := verdict{total: len(list)}
+	v := verdict{total: len(list), source: source}
 	for _, ch := range list {
 		switch ch.Bucket {
 		case "pass", "skipping":
@@ -244,12 +252,8 @@ func (c *Checker) verdict(ctx context.Context, pr PullRequest, headSHA string) (
 	return v, nil
 }
 
-func (c *Checker) listChecks(ctx context.Context, pr PullRequest, requiredOnly bool) ([]check, error) {
-	args := []string{"pr", "checks", pr.URL(), "--json", "name,bucket"}
-	if requiredOnly {
-		args = append(args, "--required")
-	}
-	out, err := c.Exec(ctx, "gh", args...)
+func (c *Checker) listChecks(ctx context.Context, pr PullRequest) ([]check, error) {
+	out, err := c.Exec(ctx, "gh", "pr", "checks", pr.URL(), "--json", "name,bucket")
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +264,7 @@ func (c *Checker) listChecks(ctx context.Context, pr PullRequest, requiredOnly b
 	// gh exits with 1 for a red and 8 for a pending check but still prints the list.
 	if jsonErr := json.Unmarshal([]byte(out.Stdout), &list); jsonErr != nil {
 		stderr := strings.ToLower(out.Stderr)
-		if strings.Contains(stderr, "no checks reported") || strings.Contains(stderr, "no required checks reported") {
+		if strings.Contains(stderr, "no checks reported") {
 			return nil, nil
 		}
 		return nil, ghError("gh pr checks", out)
@@ -280,8 +284,7 @@ type workflowRun struct {
 // restChecks reads the checks of a commit through the REST API: the newest
 // run of every workflow and the commit statuses. It needs Actions: read and
 // Commit statuses: read, which a fine-grained token can have. It cannot see
-// check runs of GitHub Apps other than GitHub Actions, and it cannot tell
-// required checks from the rest.
+// check runs of GitHub Apps other than GitHub Actions.
 func (c *Checker) restChecks(ctx context.Context, pr PullRequest, headSHA string) ([]check, error) {
 	if headSHA == "" {
 		return nil, errors.New("GitHub did not name the head commit")
@@ -320,6 +323,83 @@ func (c *Checker) restChecks(ctx context.Context, pr PullRequest, headSHA string
 		list = append(list, check{Name: s.Context, Bucket: statusBucket(s.State)})
 	}
 	return list, nil
+}
+
+// branchName is a plain branch name: safe to put into a gh api path.
+var branchName = regexp.MustCompile(`^[A-Za-z0-9._/][A-Za-z0-9._/-]*$`)
+
+// redOnBase returns the names of the checks that are red on the head of the
+// base branch. Any error, including a refusal by GitHub, gives an empty set:
+// the failure is then reported without the note.
+func (c *Checker) redOnBase(ctx context.Context, pr PullRequest, baseRef, source string) map[string]bool {
+	red := map[string]bool{}
+	if baseRef == "" || !branchName.MatchString(baseRef) {
+		return red
+	}
+	repo := "repos/" + pr.Owner + "/" + pr.Repo
+	var commit struct {
+		SHA string `json:"sha"`
+	}
+	if err := c.api(ctx, &commit, repo+"/commits/"+baseRef); err != nil || !fullSHA.MatchString(commit.SHA) {
+		return red
+	}
+	var list []check
+	if source == sourceREST {
+		l, err := c.restChecks(ctx, pr, commit.SHA)
+		if err != nil {
+			return red
+		}
+		list = l
+	} else {
+		var runs struct {
+			CheckRuns []struct {
+				Name       string `json:"name"`
+				Status     string `json:"status"`
+				Conclusion string `json:"conclusion"`
+			} `json:"check_runs"`
+		}
+		if err := c.api(ctx, &runs, repo+"/commits/"+commit.SHA+"/check-runs?per_page=100"); err != nil {
+			return red
+		}
+		var statuses struct {
+			Statuses []struct {
+				Context string `json:"context"`
+				State   string `json:"state"`
+			} `json:"statuses"`
+		}
+		if err := c.api(ctx, &statuses, repo+"/commits/"+commit.SHA+"/status"); err != nil {
+			return red
+		}
+		for _, r := range runs.CheckRuns {
+			list = append(list, check{Name: r.Name, Bucket: runBucket(workflowRun{Status: r.Status, Conclusion: r.Conclusion})})
+		}
+		for _, s := range statuses.Statuses {
+			list = append(list, check{Name: s.Context, Bucket: statusBucket(s.State)})
+		}
+	}
+	for _, ch := range list {
+		if ch.Bucket == "fail" || ch.Bucket == "cancel" {
+			red[ch.Name] = true
+		}
+	}
+	return red
+}
+
+// redDetail names the red checks. A check that is also red on the base branch
+// gets a note after its name.
+func redDetail(red []string, onBase map[string]bool, baseRef string) string {
+	names := make([]string, len(red))
+	for i, name := range red {
+		names[i] = name
+		if onBase[name] {
+			names[i] += " (also red on " + baseRef + ")"
+		}
+	}
+	return "Checks failed: " + strings.Join(names, ", ")
+}
+
+func (c *Checker) redFailure(ctx context.Context, pr PullRequest, st prState, v verdict) string {
+	return redDetail(v.red, c.redOnBase(ctx, pr, st.BaseRef, v.source), st.BaseRef)
 }
 
 func runBucket(r workflowRun) string {
@@ -423,7 +503,7 @@ func (c *Checker) ciStep(ctx context.Context, pr PullRequest, waited time.Durati
 	case v.pending:
 		return Result{}, false, nil
 	case len(v.red) > 0:
-		return Result{Outcome: wire.OutcomeFailed, Detail: "Checks failed: " + strings.Join(v.red, ", ")}, true, nil
+		return Result{Outcome: wire.OutcomeFailed, Detail: c.redFailure(ctx, pr, st, v)}, true, nil
 	default:
 		return Result{Outcome: wire.OutcomeOK}, true, nil
 	}
@@ -479,7 +559,7 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest) Result {
 		return Result{Outcome: wire.OutcomeFailed, Detail: "checks of the head commit have not finished"}
 	}
 	if len(v.red) > 0 {
-		return Result{Outcome: wire.OutcomeFailed, Detail: "Checks failed: " + strings.Join(v.red, ", ")}
+		return Result{Outcome: wire.OutcomeFailed, Detail: c.redFailure(ctx, pr, st, v)}
 	}
 	signoff, err := c.signoff(ctx)
 	if err != nil {
