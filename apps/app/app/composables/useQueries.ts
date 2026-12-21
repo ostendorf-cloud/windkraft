@@ -309,6 +309,20 @@ export function useRunnerListQuery() {
   )
 }
 
+export function useHostListQuery() {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['Host'], Schemas['HostList']>(
+    () => ['hosts'],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/hosts', {
+          params: { query: { limit: 200, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+  )
+}
+
 /** The samples of the host of a runner in buckets. Runner events refresh it: the key starts with `runners`. */
 export function useRunnerMetricsQuery(
   id: MaybeRefOrGetter<string | null>,

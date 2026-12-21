@@ -1,0 +1,74 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+import { CircleAlert, CircleCheck, CircleDashed, Loader, SkipForward } from '@lucide/vue'
+import type { Schemas } from '@windkraft/api-client'
+
+// The steps of an operation on a host with the state, the message and the duration of each. The page
+// reads the operation again on every `host` event, so the list changes while the steps run.
+defineProps<{ operation: Schemas['HostOperation'] }>()
+const { t, te } = useI18n()
+const format = useFormat()
+
+function icon(state: Schemas['HostStepState']) {
+  switch (state) {
+    case 'succeeded':
+      return CircleCheck
+    case 'failed':
+      return CircleAlert
+    case 'running':
+      return Loader
+    case 'skipped':
+      return SkipForward
+    default:
+      return CircleDashed
+  }
+}
+
+function label(key: string): string {
+  return te(`host.step.${key}`) ? t(`host.step.${key}`) : key
+}
+
+function seconds(step: Schemas['HostStep']): string {
+  const ms = stepMillis(step)
+  return ms === null ? '' : t('host.step.duration', { seconds: format.number(Math.round(ms / 100) / 10) })
+}
+</script>
+
+<template>
+  <section :aria-label="t('host.operation.label', { kind: t(`host.operation.kind.${operation.kind}`) })">
+    <p class="mb-2 text-sm font-medium" data-testid="host-operation-state">
+      {{ t(`host.operation.state.${operation.state}`) }}
+    </p>
+    <ol class="flex flex-col gap-2">
+      <li
+        v-for="step in operation.steps"
+        :key="step.key"
+        class="flex items-start gap-2 text-sm"
+        :data-testid="`host-step-${step.key}`"
+        :data-state="step.state"
+      >
+        <component
+          :is="icon(step.state)"
+          class="mt-0.5 size-4 shrink-0"
+          :class="[
+            step.state === 'succeeded' && 'text-primary',
+            step.state === 'failed' && 'text-destructive',
+            step.state === 'running' && 'animate-spin',
+            (step.state === 'pending' || step.state === 'skipped') && 'text-muted-foreground',
+          ]"
+          aria-hidden="true"
+        />
+        <div class="min-w-0 flex-1">
+          <p class="font-medium">
+            {{ label(step.key) }}
+            <span class="sr-only">: {{ t(`host.step.state.${step.state}`) }}</span>
+          </p>
+          <p v-if="step.message" class="break-words text-muted-foreground">{{ step.message }}</p>
+        </div>
+        <span v-if="seconds(step)" class="shrink-0 text-muted-foreground tabular-nums">{{
+          seconds(step)
+        }}</span>
+      </li>
+    </ol>
+  </section>
+</template>

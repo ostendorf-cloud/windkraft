@@ -162,6 +162,7 @@ export const eventNames = [
   'session',
   'run',
   'runner',
+  'host',
   'scheduler',
   'inbox',
   'workflow',

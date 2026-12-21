@@ -4,6 +4,7 @@ import {
   ChartColumn,
   Columns3,
   Folder,
+  HardDrive,
   Inbox,
   Lightbulb,
   ListChecks,
@@ -26,6 +27,7 @@ const items = [
   { to: '/projects', icon: Folder, labelKey: 'nav.projects' },
   { to: '/workflows', icon: Workflow, labelKey: 'nav.workflows' },
   { to: '/runners', icon: Server, labelKey: 'nav.runners' },
+  { to: '/hosts', icon: HardDrive, labelKey: 'nav.hosts' },
   { to: '/usage', icon: ChartColumn, labelKey: 'nav.usage' },
 ]
 

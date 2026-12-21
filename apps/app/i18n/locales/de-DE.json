@@ -16,7 +16,8 @@
     "inboxCount": "{count} Eintrag wartet auf dich | {count} Einträge warten auf dich",
     "sidebar": "Seitenleiste",
     "usage": "Verbrauch",
-    "initiatives": "Vorhaben"
+    "initiatives": "Vorhaben",
+    "hosts": "Hosts"
   },
   "preferences": {
     "language": "Sprache",
@@ -400,6 +401,16 @@
     "metrics": {
       "line": "CPU {cpu} · RAM {ramUsed} / {ramTotal} · Datenträger {diskUsed} / {diskTotal} · Laufzeit {uptime}",
       "unknown": "–"
+    }
+  },
+  "hosts": {
+    "empty": {
+      "title": "Noch keine Hosts",
+      "text": "Ein Host ist ein Linux-Rechner, den windkraft über SSH erreicht. Füge einen hinzu, um zu prüfen, ob er einen Runner ausführen kann."
+    },
+    "off": {
+      "title": "Hosts sind aus",
+      "text": "Der Server hat keinen Hauptschlüssel für die SSH-Schlüssel der Hosts. Setze WINDKRAFT_HOSTS_SECRET (oder WINDKRAFT_HOSTS_SECRET_FILE) auf 32 Zufallsbytes in base64 und starte den Server neu."
     }
   },
   "board": {
@@ -861,6 +872,101 @@
       "chartLabel": "{title}, letzter Wert {latest}",
       "empty": "Dieser Runner hat in diesem Zeitraum keine Metriken gemeldet.",
       "failed": "Die Metriken konnten nicht geladen werden."
+    }
+  },
+  "host": {
+    "summary": "{user}{'@'}{address}:{port}",
+    "create": {
+      "button": "Host hinzufügen",
+      "title": "Host hinzufügen",
+      "description": "windkraft verbindet sich über SSH mit dem Host, mit einem Schlüssel, den es verschlüsselt speichert. Nach dem Speichern bekommst du den öffentlichen Schlüssel, den du auf den Host legst.",
+      "submit": "Host hinzufügen"
+    },
+    "edit": {
+      "button": "Bearbeiten",
+      "title": "Host bearbeiten",
+      "description": "Eine neue Adresse oder ein neuer Port vergisst den festgehaltenen Host-Schlüssel.",
+      "submit": "Speichern",
+      "done": "Host gespeichert"
+    },
+    "field": {
+      "name": "Name",
+      "address": "Adresse",
+      "addressHint": "Ein Hostname oder eine IP-Adresse, die der Server erreicht.",
+      "port": "SSH-Port",
+      "user": "Login-Benutzer",
+      "userHint": "root oder ein Admin-Benutzer, der sudo ohne Passwort nutzen darf. windkraft legt für den Runner einen eigenen Benutzer an.",
+      "key": "SSH-Schlüssel",
+      "keyKeep": "Aktuellen Schlüssel behalten",
+      "keyGenerate": "Neuen Schlüssel erzeugen",
+      "keyPaste": "Privaten Schlüssel einfügen",
+      "privateKey": "Privater Schlüssel",
+      "privateKeyHint": "Im OpenSSH- oder PEM-Format, ohne Passphrase. Der Server speichert ihn verschlüsselt und zeigt ihn nie wieder an."
+    },
+    "key": {
+      "title": "Öffentlicher Schlüssel von {name}",
+      "description": "Trage diesen Schlüssel in ~/.ssh/authorized_keys des Benutzers {user} auf dem Host ein. Starte dann die Prüfung.",
+      "public": "Öffentlicher Schlüssel",
+      "publicHint": "Das ist der öffentliche Teil. Du kannst ihn weitergeben.",
+      "command": "Befehl auf dem Host, als {user}",
+      "copyKey": "Schlüssel kopieren",
+      "copyCommand": "Befehl kopieren",
+      "copied": "Kopiert",
+      "copyFailed": "Kopieren war nicht möglich. Markiere den Text und kopiere ihn von Hand.",
+      "done": "Fertig"
+    },
+    "check": {
+      "button": "Prüfung starten"
+    },
+    "hostKey": {
+      "pendingTitle": "Host-Schlüssel bestätigen",
+      "pendingText": "Der Host hat diesen Schlüssel gezeigt. Vergleiche ihn mit dem Schlüssel auf dem Host, zum Beispiel mit ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub. Bestätige ihn nur, wenn er passt.",
+      "confirm": "Schlüssel bestätigen",
+      "confirmed": "Host-Schlüssel festgehalten",
+      "pinned": "Festgehaltener Host-Schlüssel:",
+      "none": "Noch ist kein Host-Schlüssel festgehalten. Starte die Prüfung, um ihn zu sehen.",
+      "forget": "Host-Schlüssel vergessen",
+      "forgetTitle": "Host-Schlüssel von {name} vergessen?",
+      "forgetText": "Die nächste Prüfung zeigt den Schlüssel wieder und du bestätigst ihn neu. Tu das, wenn der Host neu aufgesetzt wurde.",
+      "forgotten": "Host-Schlüssel vergessen"
+    },
+    "remove": {
+      "button": "Entfernen",
+      "title": "{name} entfernen?",
+      "text": "Das entfernt den Eintrag und den gespeicherten Schlüssel. Was auf dem Host installiert ist, bleibt dort.",
+      "confirm": "Host entfernen",
+      "done": "Host entfernt"
+    },
+    "operation": {
+      "none": "Noch keine Prüfung gelaufen.",
+      "label": "{kind}",
+      "kind": {
+        "check": "Prüfung",
+        "setup": "Einrichtung",
+        "update": "Aktualisierung",
+        "remove": "Entfernung"
+      },
+      "state": {
+        "running": "Läuft",
+        "succeeded": "Erfolgreich",
+        "failed": "Fehlgeschlagen"
+      }
+    },
+    "step": {
+      "connect": "Verbinden und Host-Schlüssel prüfen",
+      "privileges": "Rechte des Login-Benutzers",
+      "os": "Betriebssystem",
+      "arch": "Architektur",
+      "systemd": "systemd",
+      "disk": "Freier Speicherplatz",
+      "duration": "{seconds} s",
+      "state": {
+        "pending": "wartet",
+        "running": "läuft",
+        "succeeded": "erfolgreich",
+        "failed": "fehlgeschlagen",
+        "skipped": "übersprungen"
+      }
     }
   },
   "token": {

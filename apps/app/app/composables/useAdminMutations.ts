@@ -99,6 +99,52 @@ export function useAdminMutations() {
     onSettled: () => refresh('runners'),
   })
 
+  const createHost = useMutation({
+    mutation: async (input: Schemas['HostCreate']) => body(await $api.POST('/hosts', { body: input })),
+    onSettled: () => refresh('hosts'),
+  })
+
+  const replaceHost = useMutation({
+    mutation: async (input: { id: string; host: Schemas['HostUpdate'] }) =>
+      body(await $api.PUT('/hosts/{host_id}', { params: { path: { host_id: input.id } }, body: input.host })),
+    onSettled: () => refresh('hosts'),
+  })
+
+  const deleteHost = useMutation({
+    mutation: async (id: string) => {
+      await $api.DELETE('/hosts/{host_id}', { params: { path: { host_id: id } } })
+    },
+    onSettled: () => refresh('hosts'),
+  })
+
+  const confirmHostKey = useMutation({
+    mutation: async (input: { id: string; fingerprint: string }) =>
+      body(
+        await $api.POST('/hosts/{host_id}/host-key', {
+          params: { path: { host_id: input.id } },
+          body: { fingerprint: input.fingerprint },
+        }),
+      ),
+    onSettled: () => refresh('hosts'),
+  })
+
+  const forgetHostKey = useMutation({
+    mutation: async (id: string) =>
+      body(await $api.DELETE('/hosts/{host_id}/host-key', { params: { path: { host_id: id } } })),
+    onSettled: () => refresh('hosts'),
+  })
+
+  const startHostOperation = useMutation({
+    mutation: async (input: { id: string; kind: Schemas['HostOperationKind'] }) =>
+      body(
+        await $api.POST('/hosts/{host_id}/operations', {
+          params: { path: { host_id: input.id } },
+          body: { kind: input.kind },
+        }),
+      ),
+    onSettled: () => refresh('hosts'),
+  })
+
   // The token of a runner is shown once. These two calls are plain calls of the client, outside the
   // query library: the library keeps the result of a mutation, and the token must live nowhere else
   // than in the dialog that shows it. The list of runners is read again by hand.
@@ -166,6 +212,12 @@ export function useAdminMutations() {
     createRunner,
     replaceRunner,
     rotateToken,
+    createHost,
+    replaceHost,
+    deleteHost,
+    confirmHostKey,
+    forgetHostKey,
+    startHostOperation,
     createApiToken,
     deleteApiToken,
     replaceSettings,

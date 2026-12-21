@@ -15,6 +15,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
   session: ['sessions', 'session'],
   run: ['sessions', 'session', 'task', 'tasks', 'inbox', 'board', 'initiative-tasks'],
   runner: ['runners'],
+  host: ['hosts'],
   scheduler: ['scheduler'],
   inbox: ['inbox'],
   workflow: ['workflows'],

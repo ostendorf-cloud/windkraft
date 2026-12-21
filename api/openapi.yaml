@@ -170,6 +170,8 @@ tags:
     description: Which agent and model an agent step runs.
   - name: runners
     description: The machines that run agent sessions.
+  - name: hosts
+    description: Linux hosts windkraft reaches over SSH to check them and, later, to set up a runner on them.
   - name: tasks
     description: The work items and the actions on them.
   - name: initiatives
@@ -818,6 +820,163 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/RunnerWithToken" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /hosts:
+    get:
+      tags: [hosts]
+      operationId: listHosts
+      summary: List hosts
+      description: Returns the hosts ordered by name. The private key is never part of an answer.
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of hosts.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostList" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [hosts]
+      operationId: createHost
+      summary: Add a host
+      description: |
+        Adds a host and its SSH key. With `key_source` `generate` the server makes an ed25519 key and shows the
+        public part in the answer. With `paste` the person sends a private key without a passphrase. The server
+        stores the private key encrypted and never returns it. The answer is `409` with the code `conflict` while
+        the server has no `WINDKRAFT_HOSTS_SECRET`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HostCreate" }
+      responses:
+        "201":
+          description: The host.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Host" }
+        default: { $ref: "#/components/responses/Problem" }
+  /hosts/{host_id}:
+    parameters:
+      - { $ref: "#/components/parameters/HostId" }
+    get:
+      tags: [hosts]
+      operationId: getHost
+      summary: Get a host
+      description: Returns one host.
+      responses:
+        "200":
+          description: The host.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Host" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [hosts]
+      operationId: replaceHost
+      summary: Change a host
+      description: |
+        Changes name, address, port and login user, and optionally the key. A new address or port forgets the
+        pinned host key.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HostUpdate" }
+      responses:
+        "200":
+          description: The host.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Host" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [hosts]
+      operationId: deleteHost
+      summary: Remove a host
+      description: Removes the record of the host and its operations. A runner that was set up on the host stays on it.
+      responses:
+        "204": { description: The host is removed. }
+        default: { $ref: "#/components/responses/Problem" }
+  /hosts/{host_id}/host-key:
+    parameters:
+      - { $ref: "#/components/parameters/HostId" }
+    post:
+      tags: [hosts]
+      operationId: confirmHostKey
+      summary: Confirm the host key
+      description: |
+        Pins the key the host showed on the last connection. The request names its SHA-256 fingerprint. The
+        server pins the key only when the fingerprint is the one it holds. A later connection with another key
+        is refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HostKeyConfirm" }
+      responses:
+        "200":
+          description: The host with the pinned key.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Host" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [hosts]
+      operationId: forgetHostKey
+      summary: Forget the host key
+      description: Removes the pinned and the shown host key. The next connection shows the key again.
+      responses:
+        "200":
+          description: The host.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Host" }
+        default: { $ref: "#/components/responses/Problem" }
+  /hosts/{host_id}/operations:
+    parameters:
+      - { $ref: "#/components/parameters/HostId" }
+    post:
+      tags: [hosts]
+      operationId: startHostOperation
+      summary: Start an operation on a host
+      description: |
+        Starts an operation in the background and returns it with its steps. The operation changes over time:
+        read it again on a `host` event. Only one operation runs on a host at a time. `check` is the only kind
+        so far.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HostOperationStart" }
+      responses:
+        "202":
+          description: The operation, running.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostOperation" }
+        default: { $ref: "#/components/responses/Problem" }
+  /hosts/{host_id}/operations/{operation_id}:
+    parameters:
+      - { $ref: "#/components/parameters/HostId" }
+      - name: operation_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [hosts]
+      operationId: getHostOperation
+      summary: Get an operation of a host
+      description: Returns one operation with the result of each step.
+      responses:
+        "200":
+          description: The operation.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HostOperation" }
         default: { $ref: "#/components/responses/Problem" }
 
   /tasks:
@@ -1708,8 +1867,8 @@ paths:
       summary: Live updates
       description: |
         A stream of server-sent events. The event name says what changed:
-        `task`, `comment`, `session`, `run`, `runner`, `scheduler`, `inbox`,
-        `workflow`, `project`, `initiative`. The data is an `Event`. The web app then reads
+        `task`, `comment`, `session`, `run`, `runner`, `host`, `scheduler`, `inbox`,
+        `workflow`, `project`, `initiative`. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
         the object again. The event `resync` has an empty object as data: the
         client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
         After a reconnect the client reads everything again. There is no replay.
@@ -1829,6 +1988,11 @@ components:
       schema: { type: string, format: uuid }
     AgentProfileId:
       name: agent_profile_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    HostId:
+      name: host_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -3364,6 +3528,102 @@ components:
             project_id: { type: string, format: uuid }
             title: { type: string, maxLength: 200 }
         occurred_at: { type: string, format: date-time }
+    HostCreate:
+      type: object
+      required: [name, address, login_user, key_source]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60, example: build-01 }
+        address: { type: string, minLength: 1, maxLength: 253, example: build-01.example.com }
+        port: { type: integer, minimum: 1, maximum: 65535, default: 22 }
+        login_user: { type: string, description: "`root` or an admin user with passwordless sudo.", example: admin }
+        key_source: { $ref: "#/components/schemas/HostKeySource" }
+        private_key:
+          type: string
+          maxLength: 8000
+          description: The private key in OpenSSH or PEM form, without a passphrase. Only with `key_source` `paste`.
+    HostUpdate:
+      type: object
+      required: [name, address, login_user]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        address: { type: string, minLength: 1, maxLength: 253 }
+        port: { type: integer, minimum: 1, maximum: 65535, default: 22 }
+        login_user: { type: string }
+        key_source: { $ref: "#/components/schemas/HostKeySource" }
+        private_key:
+          type: string
+          maxLength: 8000
+          description: Only with `key_source` `paste`. Without `key_source` the key stays.
+    HostKeySource:
+      type: string
+      description: "`generate`: the server makes an ed25519 key. `paste`: the person sends a private key."
+      enum: [generate, paste]
+    Host:
+      type: object
+      required: [id, name, address, port, login_user, public_key, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        address: { type: string }
+        port: { type: integer }
+        login_user: { type: string }
+        public_key: { type: string, description: "The public key, as a line for `authorized_keys`.", example: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample windkraft" }
+        host_key_fingerprint: { type: string, nullable: true, description: "The SHA-256 fingerprint of the pinned host key.", example: "SHA256:abc" }
+        pending_host_key_fingerprint: { type: string, nullable: true, description: "The fingerprint of a host key that waits for a confirmation." }
+        runner_id: { type: string, format: uuid, nullable: true }
+        last_operation: { allOf: [{ $ref: "#/components/schemas/HostOperation" }], nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    HostList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Host" }
+        next_cursor: { type: string, nullable: true }
+    HostKeyConfirm:
+      type: object
+      required: [fingerprint]
+      properties:
+        fingerprint: { type: string, maxLength: 100, example: "SHA256:abc" }
+    HostOperationKind:
+      type: string
+      enum: [check, setup, update, remove]
+    HostOperationStart:
+      type: object
+      required: [kind]
+      properties:
+        kind: { $ref: "#/components/schemas/HostOperationKind" }
+    HostOperationState:
+      type: string
+      enum: [running, succeeded, failed]
+    HostStepState:
+      type: string
+      enum: [pending, running, succeeded, failed, skipped]
+    HostStep:
+      type: object
+      required: [key, state, message]
+      properties:
+        key: { type: string, description: Stable name of the step., example: connect }
+        state: { $ref: "#/components/schemas/HostStepState" }
+        message: { type: string, description: "What happened and, on a failure, what to do." }
+        started_at: { type: string, format: date-time, nullable: true }
+        ended_at: { type: string, format: date-time, nullable: true }
+    HostOperation:
+      type: object
+      required: [id, host_id, kind, state, steps, started_at]
+      properties:
+        id: { type: string, format: uuid }
+        host_id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/HostOperationKind" }
+        state: { $ref: "#/components/schemas/HostOperationState" }
+        steps:
+          type: array
+          items: { $ref: "#/components/schemas/HostStep" }
+        started_by: { type: string, format: uuid, nullable: true }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time, nullable: true }
 
     Event:
       type: object

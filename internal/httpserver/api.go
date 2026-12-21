@@ -12,6 +12,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/initiative"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
 	"github.com/ostendorf-cloud/windkraft/internal/project"
@@ -31,6 +32,7 @@ type (
 	projectHandlers      = project.Handlers
 	initiativeHandlers   = initiative.Handlers
 	runnerHandlers       = runners.Handlers
+	hostHandlers         = hosts.Handlers
 	runHandlers          = runnerhub.Handlers
 	settingsHandlers     = settings.Handlers
 	taskHandlers         = task.Handlers
@@ -48,6 +50,7 @@ type API struct {
 	*projectHandlers
 	*initiativeHandlers
 	*runnerHandlers
+	*hostHandlers
 	*runHandlers
 	*settingsHandlers
 	*taskHandlers
@@ -76,6 +79,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		initiativeHandlers:   initiative.NewHandlers(pool, svc.Bus()),
 		projectHandlers:      project.NewHandlers(pool, logger, svc.Bus(), svc.ProjectSwitched),
 		runnerHandlers:       runners.NewHandlers(pool, svc.Bus()),
+		hostHandlers:         hosts.NewHandlers(pool, svc.Bus(), logger, nil),
 		settingsHandlers:     settings.NewHandlers(pool),
 		taskHandlers:         task.NewHandlers(svc),
 		usageHandlers:        usagestore.NewHandlers(usagestore.New(pool), nil),
@@ -97,6 +101,15 @@ type APIOption func(*API)
 func WithRunnerHub(h runners.Hub) APIOption {
 	return func(a *API) { a.SetHub(h) }
 }
+
+// WithHostsKey turns the hosts feature on with the master key that
+// encrypts their SSH keys. Without it every host operation answers 409.
+func WithHostsKey(key []byte) APIOption {
+	return func(a *API) { a.SetMasterKey(key) }
+}
+
+// Hosts returns the host handlers, so the wiring can recover and close them.
+func (a *API) Hosts() *hosts.Handlers { return a.hostHandlers }
 
 // WithPush replaces the push handlers, which are off by default, with a
 // service that has the VAPID keys.

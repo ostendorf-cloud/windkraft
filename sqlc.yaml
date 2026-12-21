@@ -30,3 +30,5 @@ sql:
               pointer: true
           - column: workflows.document
             go_type: encoding/json.RawMessage
+          - column: host_operations.steps
+            go_type: encoding/json.RawMessage
