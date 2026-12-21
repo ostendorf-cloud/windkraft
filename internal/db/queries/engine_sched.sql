@@ -20,13 +20,14 @@ GROUP BY s.runner_id, s.agent_type;
 WITH w AS (
     SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
            t.limit_cost_micros, t.limit_runs, t.limit_run_seconds,
+           t.initiative_id, lower(p.repository_url)::text AS repository,
            NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
            p.workflow_id
     FROM tasks t
     JOIN projects p ON p.id = t.project_id
     WHERE t.state = 'active' AND t.step_status = 'waiting'
 )
-SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, workflow_id,
+SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, initiative_id, repository, not_ran, workflow_id,
        limit_cost_micros, limit_runs, limit_run_seconds
 FROM w
 WHERE (priority_rank, not_ran, created_at, id) > (@after_rank::smallint, @after_not_ran::boolean, @after_created::timestamptz, @after_id::uuid)
@@ -96,8 +97,8 @@ FROM sessions
 WHERE task_id = @task_id AND step_key = @step_key AND NOT ended;
 
 -- name: InsertSession :one
-INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-VALUES (@task_id, @step_key, @step_name, @runner_id, @agent_profile, @agent_type, @model, @arguments)
+INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, writes)
+VALUES (@task_id, @step_key, @step_name, @runner_id, @agent_profile, @agent_type, @model, @arguments, @writes)
 RETURNING id;
 
 -- name: NextAttempt :one
@@ -235,3 +236,20 @@ FROM tasks t
 WHERE t.state = 'active' AND t.step_status = 'checking'
   AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending')
 LIMIT @page_size::int;
+
+-- name: CountLiveWritingRunsByRepository :many
+SELECT lower(p.repository_url)::text AS repository, count(*) AS running
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+WHERE r.state IN ('starting', 'running') AND s.writes
+GROUP BY lower(p.repository_url);
+
+-- name: ListRepositoryLastServed :many
+SELECT lower(p.repository_url)::text AS repository, max(s.created_at)::timestamptz AS last_served
+FROM sessions s
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+WHERE s.writes
+GROUP BY lower(p.repository_url);

@@ -176,6 +176,13 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 		}
 		items = append(items, item)
 	}
+	ts := make([]*gen.TaskSummary, 0, len(items))
+	for i := range items {
+		ts = append(ts, &items[i].Task)
+	}
+	if err := fillOpenConditions(ctx, q, ts); err != nil {
+		return nil, err
+	}
 	return gen.ListInbox200JSONResponse{Items: items, NextCursor: next, Total: int(total)}, nil
 }
 
@@ -226,6 +233,13 @@ func (h *Handlers) ListInboxDone(ctx context.Context, req gen.ListInboxDoneReque
 				CreatedBy: gen.TaskCreator(r.CreatedBy), InitiativeId: r.InitiativeID, UpdatedAt: r.UpdatedAt,
 			},
 		})
+	}
+	ts := make([]*gen.TaskSummary, 0, len(items))
+	for i := range items {
+		ts = append(ts, &items[i].Task)
+	}
+	if err := fillOpenConditions(ctx, q, ts); err != nil {
+		return nil, err
 	}
 	return gen.ListInboxDone200JSONResponse{Items: items, NextCursor: next, Total: int(total)}, nil
 }
@@ -296,6 +310,16 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 			step = *r.StepKey
 		}
 		byColumn[key{r.State, step}] = append(byColumn[key{r.State, step}], boardSummary(r))
+	}
+
+	var all []*gen.TaskSummary
+	for k := range byColumn {
+		for i := range byColumn[k] {
+			all = append(all, &byColumn[k][i])
+		}
+	}
+	if err := fillOpenConditions(ctx, q, all); err != nil {
+		return nil, err
 	}
 
 	column := func(kind gen.BoardColumnKind, k key, id string, name *string, stepType *gen.StepType) gen.BoardColumn {

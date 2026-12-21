@@ -43,6 +43,8 @@ const (
 	ReasonAgentBlocked = "agent_blocked"
 	// ReasonLimitReached stops a task that used its cost, run or run time limit.
 	ReasonLimitReached = "limit_reached"
+	// ReasonConditionFailed: a condition of the task passed its deadline or can never hold.
+	ReasonConditionFailed = "condition_failed"
 )
 
 // Who created a task.
@@ -63,6 +65,9 @@ type Task struct {
 	Number    int64
 	Priority  string
 	CreatedBy string
+	// Initiative is true for a task of an initiative: the owner approved the
+	// concept once, so the task needs no approval of its own.
+	Initiative bool
 
 	State        string
 	StepKey      *string
@@ -263,14 +268,15 @@ type NewComment struct {
 // The codes of system comments. A code never changes its meaning. A task that
 // needs attention has the code "needs_attention." and the reason.
 const (
-	CodeAttentionPrefix = "needs_attention."
-	CodeRunRepeated     = "run_repeated"
-	CodeUsageLimit      = "usage_limit"
-	CodeStepChanged     = "step_changed"
-	CodeWorkIgnored     = "work_ignored"
-	CodeTaskCreated     = "task_created"
-	CodeSuggestionTask  = "suggestion_task"
-	CodeSuggestionNote  = "suggestion_note"
+	CodeAttentionPrefix  = "needs_attention."
+	CodeRunRepeated      = "run_repeated"
+	CodeUsageLimit       = "usage_limit"
+	CodeStepChanged      = "step_changed"
+	CodeWorkIgnored      = "work_ignored"
+	CodeTaskCreated      = "task_created"
+	CodeFollowUpProposed = "follow_up_proposed"
+	CodeSuggestionTask   = "suggestion_task"
+	CodeSuggestionNote   = "suggestion_note"
 )
 
 // Decide is the one transition function of a task. It applies the rules of
@@ -466,16 +472,34 @@ func (d *decision) attention(reason, detail string) error {
 	return nil
 }
 
-// skippedFor reports whether a step is skipped for the tasks of a creator.
-func skippedFor(s gen.Step, createdBy string) bool {
-	return s.SkipForUserTasks != nil && *s.SkipForUserTasks && createdBy == CreatorUser
+// taskKind is what decides which steps a task skips: who created it and whether
+// it belongs to an initiative.
+type taskKind struct {
+	createdBy  string
+	initiative bool
+}
+
+func (t Task) kind() taskKind { return taskKind{createdBy: t.CreatedBy, initiative: t.Initiative} }
+
+// skippedFor reports whether a step is skipped for a task of this kind. The tasks
+// of a person skip the steps marked for them. The tasks of an initiative skip
+// those steps too and every approval: one approval of the concept replaces them.
+func skippedFor(s gen.Step, k taskKind) bool {
+	marked := s.SkipForUserTasks != nil && *s.SkipForUserTasks
+	if marked && k.createdBy == CreatorUser {
+		return true
+	}
+	if !k.initiative {
+		return false
+	}
+	return marked || (s.Type == gen.StepTypeHuman && s.Human != nil && s.Human.Kind == gen.Approval)
 }
 
 // EffectiveNext resolves where an outcome of the step at idx leads, looking
 // through the steps that the tasks of this creator skip. The index is -1 for
 // done (also past the last step) and -2 for canceled. ok is false for a step
 // key the workflow lacks.
-func EffectiveNext(steps []gen.Step, idx int, to, createdBy string) (int, bool) {
+func EffectiveNext(steps []gen.Step, idx int, to string, kind taskKind) (int, bool) {
 	next := 0
 	switch to {
 	case "next":
@@ -490,7 +514,7 @@ func EffectiveNext(steps []gen.Step, idx int, to, createdBy string) (int, bool) 
 			return 0, false
 		}
 	}
-	for next < len(steps) && skippedFor(steps[next], createdBy) {
+	for next < len(steps) && skippedFor(steps[next], kind) {
 		next++
 	}
 	if next >= len(steps) {
@@ -510,7 +534,7 @@ func (d *decision) enter(idx int, count bool) {
 			return
 		}
 		s := d.steps[idx]
-		if skippedFor(s, d.t.CreatedBy) {
+		if skippedFor(s, d.t.kind()) {
 			idx++
 			continue
 		}
@@ -536,7 +560,7 @@ func (d *decision) enter(idx int, count bool) {
 			return
 		case gen.StepTypeQueue:
 			to := s.Outcomes[0].To
-			if next, ok := EffectiveNext(d.steps, idx, to, d.t.CreatedBy); ok && next >= 0 && d.steps[next].Type == gen.StepTypeAgent {
+			if next, ok := EffectiveNext(d.steps, idx, to, d.t.kind()); ok && next >= 0 && d.steps[next].Type == gen.StepTypeAgent {
 				d.t.StepStatus = str(StatusWaiting)
 				return
 			}
@@ -573,7 +597,7 @@ func outcomeTo(s gen.Step, key string) string {
 
 // follow goes where the target of an outcome points.
 func (d *decision) follow(idx int, to string) {
-	switch next, ok := EffectiveNext(d.steps, idx, to, d.t.CreatedBy); {
+	switch next, ok := EffectiveNext(d.steps, idx, to, d.t.kind()); {
 	case !ok:
 		_ = d.attention(ReasonStepMissing, "The step "+to+" does not exist.")
 	case next == -1:
@@ -1032,7 +1056,7 @@ func sameID(a, b *uuid.UUID) bool { return a != nil && b != nil && *a == *b }
 // keepQuestions keeps the questions of an agent result for an answers step
 // that follows, and drops them otherwise.
 func (d *decision) keepQuestions(idx int, to string) {
-	next, ok := EffectiveNext(d.steps, idx, to, d.t.CreatedBy)
+	next, ok := EffectiveNext(d.steps, idx, to, d.t.kind())
 	empty := []gen.Question{}
 	if ok && next >= 0 && d.steps[next].Type == gen.StepTypeHuman && d.steps[next].Human != nil &&
 		d.steps[next].Human.Kind == gen.Answers && len(d.c.Questions) > 0 {

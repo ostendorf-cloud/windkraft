@@ -69,7 +69,8 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 }
 
 // createWork creates the tasks and the suggestions of a result. A step that is
-// skipped for tasks of people creates none.
+// skipped for tasks of people creates none. A task of an initiative creates no
+// task: its new tasks become notes that propose follow-up work.
 func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.Task, step gen.Step, res gen.AgentResult) error {
 	newTasks, suggestions := 0, 0
 	if res.NewTasks != nil {
@@ -86,7 +87,18 @@ func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.
 		return r.note(ctx, tx, parent, step, CodeWorkIgnored, "The result named new tasks or suggestions. A triage step cannot create work, so they were ignored.")
 	}
 
-	if res.NewTasks != nil {
+	if res.NewTasks != nil && parent.InitiativeID != nil {
+		// The planner of the initiative creates the tasks. A worker only proposes follow-up work.
+		for _, n := range *res.NewTasks {
+			desc := ""
+			if n.Description != nil {
+				desc = *n.Description
+			}
+			if err := r.note(ctx, tx, parent, step, CodeFollowUpProposed, n.Title+"\n\n"+desc); err != nil {
+				return err
+			}
+		}
+	} else if res.NewTasks != nil {
 		for _, n := range *res.NewTasks {
 			priority := string(gen.Normal)
 			if n.Priority != nil {

@@ -100,7 +100,10 @@ info:
       a slot for the next agent step is free on its runner, or on any allowed
       runner while it is unbound. Order: priority, then tasks that already ran
       before new ones, then age. When the next step is no agent step, the task
-      leaves at once. A task may enter the workflow at a queue step.
+      leaves at once. A task may enter the workflow at a queue step. A task
+      does not leave a queue step while a condition of the task is open: see
+      `conditions` of the task. A workflow without a queue step never waits for
+      a condition.
 
     Every agent step accepts the outcome `blocked` without listing it, and no
     agent step may define an outcome with that key. It is how an agent says
@@ -1226,6 +1229,21 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Task" }
         default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/conditions/{condition_id}:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+      - { $ref: "#/components/parameters/ConditionId" }
+    delete:
+      tags: [tasks]
+      operationId: deleteTaskCondition
+      summary: Remove a condition of a task
+      description: |
+        Removes one condition, also one that failed. A task in `needs_attention`
+        with the reason `condition_failed` can then be retried. Removing the
+        last open condition lets a task on a queue step go on at the next tick.
+      responses:
+        "204": { description: The condition is removed. }
+        default: { $ref: "#/components/responses/Problem" }
   /tasks/{task_id}/acknowledge:
     parameters:
       - { $ref: "#/components/parameters/TaskId" }
@@ -1430,6 +1448,42 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Initiative" }
+        default: { $ref: "#/components/responses/Problem" }
+  /initiatives/{initiative_id}/plan:
+    parameters:
+      - { $ref: "#/components/parameters/InitiativeId" }
+    post:
+      tags: [initiatives]
+      operationId: planInitiative
+      summary: Create the tasks of an approved initiative
+      description: |
+        Creates every task of the plan in one transaction, or none. The
+        initiative must be `approved`, `building` or `waiting_for_owner`, else
+        the answer is `invalid_state`. Each `project_id` must be a project of the
+        approved version, else the answer is `validation_failed`. A `key` is
+        unique within the plan.
+
+        A task is identified by its project and its `key`, the aim key. When
+        the project has an open task with that aim key, the task is reused: its
+        title and description stay, it joins the initiative when it had none,
+        and the new conditions are added. A finished task is never reused. The
+        first plan moves an `approved` initiative to `building`.
+
+        A condition of kind `task_done` names `task_key`, a task of this plan,
+        or `task_number`, a task that exists. A cycle is refused with
+        `validation_failed` and names the tasks. A call with the token of a run
+        is refused with `forbidden`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InitiativePlan" }
+      responses:
+        "200":
+          description: The tasks of the plan, in the order of the request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InitiativePlanResult" }
         default: { $ref: "#/components/responses/Problem" }
   /initiatives/{initiative_id}/request-changes:
     parameters:
@@ -2053,6 +2107,11 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    ConditionId:
+      name: condition_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     SessionId:
       name: session_id
       in: path
@@ -2368,6 +2427,10 @@ components:
           type: boolean
           default: false
           description: The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them.
+        writes:
+          type: boolean
+          default: false
+          description: The step changes the repository or its pull request. At most one live run of a writing step runs per repository, and the repositories take turns. The default workflows set it on Implement, Review, Security and Open PR.
     HumanStep:
       type: object
       required: [kind]
@@ -2659,7 +2722,7 @@ components:
       description: |
         Why a task is in `needs_attention`. `limit_reached`: the task used its cost, run or run time limit, see
         `limits_effective`. Raise the limit of the task or the default in the settings, then retry.
-      enum: [run_failed, visit_limit, step_missing, stopped, runner_lost, check_timeout, check_error, agent_blocked, limit_reached]
+      enum: [run_failed, visit_limit, step_missing, stopped, runner_lost, check_timeout, check_error, agent_blocked, limit_reached, condition_failed]
     TaskCreator:
       type: string
       description: |
@@ -2773,7 +2836,7 @@ components:
     TaskSummary:
       type: object
       description: The short form of a task, for lists, the inbox and the board.
-      required: [id, number, project_id, title, priority, state, created_by, initiative_id, updated_at]
+      required: [id, number, project_id, title, priority, state, created_by, initiative_id, open_conditions, updated_at]
       properties:
         id: { type: string, format: uuid }
         number:
@@ -2782,6 +2845,10 @@ components:
           example: 42
         project_id: { type: string, format: uuid }
         title: { type: string, example: Add cursor pagination to the order list }
+        open_conditions:
+          type: integer
+          minimum: 0
+          description: How many conditions the task still waits for. A failed condition counts until a person removes it.
         priority: { $ref: "#/components/schemas/Priority" }
         state: { $ref: "#/components/schemas/TaskState" }
         step_key:
@@ -2827,8 +2894,17 @@ components:
       allOf:
         - { $ref: "#/components/schemas/TaskSummary" }
         - type: object
-          required: [description, ask_level, actions, created_at]
+          required: [description, ask_level, actions, conditions, created_at]
           properties:
+            aim_key:
+              type: string
+              nullable: true
+              pattern: "^[a-z0-9][a-z0-9-]{0,79}$"
+              description: The stable aim of the task, set by the plan of an initiative. Unique per project among open tasks.
+            conditions:
+              type: array
+              description: What the task waits for before it leaves a queue step, oldest first.
+              items: { $ref: "#/components/schemas/Condition" }
             description:
               type: string
               description: Markdown. A plan step replaces it with the plan.
@@ -3085,7 +3161,7 @@ components:
       allOf:
         - { $ref: "#/components/schemas/InitiativeSummary" }
         - type: object
-          required: [idea, created_by_user_id, concept, approval, rounds]
+          required: [idea, created_by_user_id, concept, approval, rounds, waiting_tasks]
           properties:
             idea: { type: string }
             created_by_user_id: { type: string, format: uuid }
@@ -3104,6 +3180,152 @@ components:
               type: array
               description: Oldest first.
               items: { $ref: "#/components/schemas/Round" }
+            waiting_tasks:
+              type: array
+              description: The tasks of the initiative that need the owner, by number.
+              items: { $ref: "#/components/schemas/WaitingTask" }
+    WaitingTask:
+      type: object
+      description: A task of an initiative that needs the owner.
+      required: [id, number, title, project_id, reason]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer }
+        title: { type: string }
+        project_id: { type: string, format: uuid }
+        reason:
+          type: string
+          enum: [needs_attention, waiting_for_person]
+        attention_reason:
+          allOf:
+            - { $ref: "#/components/schemas/AttentionReason" }
+          type: string
+          nullable: true
+        questions:
+          type: array
+          description: The open questions of an `answers` step of the task. Answer them with `POST /tasks/{task_id}/respond`.
+          items: { $ref: "#/components/schemas/Question" }
+    ConditionKind:
+      type: string
+      description: |
+        `task_done`: another task is `done`. `pull_request_merged`: a pull
+        request is merged. `release_published`: a GitHub release or tag with
+        an exact name exists. `image_published`: an OCI image reference exists,
+        with an exact digest when `expect` names one. `http_version`: an
+        `http` or `https` URL answers 200 and its body, or the value at
+        `json_field`, holds `expect`.
+      enum: [task_done, pull_request_merged, release_published, image_published, http_version]
+    ConditionState:
+      type: string
+      description: |
+        `open`: not satisfied yet. `satisfied`: it held once and stays satisfied.
+        `failed`: the deadline passed, or the task it waits for was canceled.
+      enum: [open, satisfied, failed]
+    TaskRef:
+      type: object
+      required: [id, number, title, project_id, state]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer }
+        title: { type: string }
+        project_id: { type: string, format: uuid }
+        state: { $ref: "#/components/schemas/TaskState" }
+    Condition:
+      type: object
+      required: [id, kind, state, deadline_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/ConditionKind" }
+        state: { $ref: "#/components/schemas/ConditionState" }
+        depends_on:
+          allOf:
+            - { $ref: "#/components/schemas/TaskRef" }
+          type: object
+          nullable: true
+          description: The task of a `task_done` condition.
+        target: { type: string, nullable: true, description: "The pull request URL, the repository URL, the image reference or the URL." }
+        expect: { type: string, nullable: true, description: "The tag, the digest or the expected value." }
+        json_field: { type: string, nullable: true, description: "Dotted path of the value in a JSON body." }
+        deadline_at: { type: string, format: date-time }
+        satisfied_at: { type: string, format: date-time, nullable: true }
+        last_checked_at: { type: string, format: date-time, nullable: true }
+        last_detail: { type: string, nullable: true, description: What the last check found. }
+    ConditionWrite:
+      type: object
+      required: [kind]
+      properties:
+        kind: { $ref: "#/components/schemas/ConditionKind" }
+        task_key:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9-]{0,79}$"
+          description: "For `task_done`: the key of a task of this plan. Give this or `task_number`."
+        task_number:
+          type: integer
+          minimum: 1
+          description: "For `task_done`: the number of a task that exists."
+        target:
+          type: string
+          maxLength: 2000
+          description: |
+            `pull_request_merged`: the pull request URL. `release_published`: the
+            repository URL. `image_published`: `registry/repository:tag`.
+            `http_version`: an `http` or `https` URL.
+        expect:
+          type: string
+          maxLength: 2000
+          description: |
+            `release_published`: the tag or release name. `image_published`: an
+            optional digest `sha256:...`. `http_version`: the expected text or
+            value, required.
+        json_field:
+          type: string
+          maxLength: 200
+          description: "`http_version`: dotted path of the value in a JSON body, for example `build.version`."
+        deadline_hours:
+          type: integer
+          minimum: 1
+          maximum: 720
+          default: 168
+          description: How long the condition may stay open, from the creation of the plan.
+    PlannedTask:
+      type: object
+      required: [key, project_id, title, description]
+      properties:
+        key:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9-]{0,79}$"
+          description: The aim key. Choose it from the aim, never from the wording, so a repeated plan finds the task.
+        project_id: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 100000 }
+        priority: { $ref: "#/components/schemas/Priority" }
+        conditions:
+          type: array
+          maxItems: 20
+          items: { $ref: "#/components/schemas/ConditionWrite" }
+    InitiativePlan:
+      type: object
+      required: [tasks]
+      properties:
+        tasks:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: "#/components/schemas/PlannedTask" }
+    InitiativePlanResult:
+      type: object
+      required: [tasks]
+      properties:
+        tasks:
+          type: array
+          items: { $ref: "#/components/schemas/PlannedTaskResult" }
+    PlannedTaskResult:
+      type: object
+      required: [key, reused, task]
+      properties:
+        key: { type: string }
+        reused: { type: boolean, description: "`true` when an open task with this aim key existed." }
+        task: { $ref: "#/components/schemas/TaskSummary" }
     InitiativeList:
       type: object
       required: [items, next_cursor]

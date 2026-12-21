@@ -63,7 +63,7 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest) gen.Task {
 		SuggestionTarget: suggestionOf(t.SuggestionTarget), AttentionReason: reasonOf(t), RunnerId: t.RunnerID,
 		CreatedBy: gen.TaskCreator(t.CreatedBy), InitiativeId: t.InitiativeID, UpdatedAt: t.UpdatedAt, CreatedAt: t.CreatedAt,
 		EntryStepKey: t.EntryStepKey, StepEnteredAt: t.StepEnteredAt, PullRequestUrl: t.PullRequestUrl,
-		ParentTaskId: t.ParentTaskID, PendingRequest: pending,
+		ParentTaskId: t.ParentTaskID, PendingRequest: pending, AimKey: t.AimKey, Conditions: []gen.Condition{},
 		Actions: engine.Actions(engine.Task{State: t.State, StepStatus: t.StepStatus}),
 	}
 	if t.State == engine.StateNeedsAttention {
@@ -147,5 +147,13 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 	limits := usagestore.LimitsToAPI(own)
 	effective := usagestore.LimitsEffectiveToAPI(usagestore.Effective(own, def), usagestore.Used{Runs: sums.Runs, CostMicros: sums.CostMicros, RunSeconds: sums.RunSeconds})
 	out.Limits, out.LimitsEffective = &limits, &effective
+	if out.Conditions, err = loadConditions(ctx, q, id); err != nil {
+		return gen.Task{}, err
+	}
+	for _, c := range out.Conditions {
+		if c.State != gen.ConditionStateSatisfied {
+			out.OpenConditions++
+		}
+	}
 	return out, nil
 }

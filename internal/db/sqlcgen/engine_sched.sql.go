@@ -46,6 +46,41 @@ func (q *Queries) CountLiveRunsByRunner(ctx context.Context) ([]CountLiveRunsByR
 	return items, nil
 }
 
+const countLiveWritingRunsByRepository = `-- name: CountLiveWritingRunsByRepository :many
+SELECT lower(p.repository_url)::text AS repository, count(*) AS running
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+WHERE r.state IN ('starting', 'running') AND s.writes
+GROUP BY lower(p.repository_url)
+`
+
+type CountLiveWritingRunsByRepositoryRow struct {
+	Repository string
+	Running    int64
+}
+
+func (q *Queries) CountLiveWritingRunsByRepository(ctx context.Context) ([]CountLiveWritingRunsByRepositoryRow, error) {
+	rows, err := q.db.Query(ctx, countLiveWritingRunsByRepository)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountLiveWritingRunsByRepositoryRow{}
+	for rows.Next() {
+		var i CountLiveWritingRunsByRepositoryRow
+		if err := rows.Scan(&i.Repository, &i.Running); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteExpiredLimitPauses = `-- name: DeleteExpiredLimitPauses :exec
 DELETE FROM limit_pauses WHERE paused_until <= $1::timestamptz
 `
@@ -453,8 +488,8 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID
 }
 
 const insertSession = `-- name: InsertSession :one
-INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, writes)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id
 `
 
@@ -467,6 +502,7 @@ type InsertSessionParams struct {
 	AgentType    string
 	Model        string
 	Arguments    []string
+	Writes       bool
 }
 
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (uuid.UUID, error) {
@@ -479,6 +515,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (u
 		arg.AgentType,
 		arg.Model,
 		arg.Arguments,
+		arg.Writes,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -808,6 +845,40 @@ func (q *Queries) ListRecentComments(ctx context.Context, taskID uuid.UUID) ([]L
 	return items, nil
 }
 
+const listRepositoryLastServed = `-- name: ListRepositoryLastServed :many
+SELECT lower(p.repository_url)::text AS repository, max(s.created_at)::timestamptz AS last_served
+FROM sessions s
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+WHERE s.writes
+GROUP BY lower(p.repository_url)
+`
+
+type ListRepositoryLastServedRow struct {
+	Repository string
+	LastServed time.Time
+}
+
+func (q *Queries) ListRepositoryLastServed(ctx context.Context) ([]ListRepositoryLastServedRow, error) {
+	rows, err := q.db.Query(ctx, listRepositoryLastServed)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRepositoryLastServedRow{}
+	for rows.Next() {
+		var i ListRepositoryLastServedRow
+		if err := rows.Scan(&i.Repository, &i.LastServed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunnersForScheduling = `-- name: ListRunnersForScheduling :many
 SELECT id, account, enabled, last_seen_at, read_access, refused_until
 FROM runners_public
@@ -951,13 +1022,14 @@ const listWaitingTasks = `-- name: ListWaitingTasks :many
 WITH w AS (
     SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
            t.limit_cost_micros, t.limit_runs, t.limit_run_seconds,
+           t.initiative_id, lower(p.repository_url)::text AS repository,
            NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
            p.workflow_id
     FROM tasks t
     JOIN projects p ON p.id = t.project_id
     WHERE t.state = 'active' AND t.step_status = 'waiting'
 )
-SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, workflow_id,
+SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, initiative_id, repository, not_ran, workflow_id,
        limit_cost_micros, limit_runs, limit_run_seconds
 FROM w
 WHERE (priority_rank, not_ran, created_at, id) > ($1::smallint, $2::boolean, $3::timestamptz, $4::uuid)
@@ -982,6 +1054,8 @@ type ListWaitingTasksRow struct {
 	PriorityRank    *int16
 	CreatedAt       time.Time
 	CreatedBy       string
+	InitiativeID    *uuid.UUID
+	Repository      string
 	NotRan          bool
 	WorkflowID      uuid.UUID
 	LimitCostMicros *int64
@@ -1015,6 +1089,8 @@ func (q *Queries) ListWaitingTasks(ctx context.Context, arg ListWaitingTasksPara
 			&i.PriorityRank,
 			&i.CreatedAt,
 			&i.CreatedBy,
+			&i.InitiativeID,
+			&i.Repository,
 			&i.NotRan,
 			&i.WorkflowID,
 			&i.LimitCostMicros,

@@ -73,6 +73,9 @@ func (h *Handlers) ListTasks(ctx context.Context, req gen.ListTasksRequestObject
 	for _, r := range rows {
 		items = append(items, summary(r))
 	}
+	if err := fillOpenConditions(ctx, sqlcgen.New(h.svc.Pool()), pointers(items)); err != nil {
+		return nil, err
+	}
 	return gen.ListTasks200JSONResponse{Items: items, NextCursor: next}, nil
 }
 

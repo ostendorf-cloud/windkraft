@@ -273,7 +273,7 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 
 func fromRow(r sqlcgen.Task) Task {
 	t := Task{
-		ID: r.ID, ProjectID: r.ProjectID, Number: r.Number, Priority: r.Priority, CreatedBy: r.CreatedBy,
+		ID: r.ID, ProjectID: r.ProjectID, Number: r.Number, Priority: r.Priority, CreatedBy: r.CreatedBy, Initiative: r.InitiativeID != nil,
 		State: r.State, StepKey: r.StepKey, StepStatus: r.StepStatus, EntryStepKey: r.EntryStepKey,
 		StepEntered: r.StepEnteredAt, RunnerID: r.RunnerID, PullRequestURL: r.PullRequestUrl,
 		CurrentRunID: r.CurrentRunID, AttentionReason: r.AttentionReason, AttentionDetail: r.AttentionDetail,

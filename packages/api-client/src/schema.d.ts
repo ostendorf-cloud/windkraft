@@ -901,6 +901,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task_id}/conditions/{condition_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+                condition_id: components["parameters"]["ConditionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a condition of a task
+         * @description Removes one condition, also one that failed. A task in `needs_attention`
+         *     with the reason `condition_failed` can then be retried. Removing the
+         *     last open condition lets a task on a queue step go on at the next tick.
+         */
+        delete: operations["deleteTaskCondition"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/acknowledge": {
         parameters: {
             query?: never;
@@ -1077,6 +1102,43 @@ export interface paths {
          *     may call it: a call with a token is answered with `session_required`.
          */
         post: operations["approveInitiative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/initiatives/{initiative_id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create the tasks of an approved initiative
+         * @description Creates every task of the plan in one transaction, or none. The
+         *     initiative must be `approved`, `building` or `waiting_for_owner`, else
+         *     the answer is `invalid_state`. Each `project_id` must be a project of the
+         *     approved version, else the answer is `validation_failed`. A `key` is
+         *     unique within the plan.
+         *
+         *     A task is identified by its project and its `key`, the aim key. When
+         *     the project has an open task with that aim key, the task is reused: its
+         *     title and description stay, it joins the initiative when it had none,
+         *     and the new conditions are added. A finished task is never reused. The
+         *     first plan moves an `approved` initiative to `building`.
+         *
+         *     A condition of kind `task_done` names `task_key`, a task of this plan,
+         *     or `task_number`, a task that exists. A cycle is refused with
+         *     `validation_failed` and names the tasks. A call with the token of a run
+         *     is refused with `forbidden`.
+         */
+        post: operations["planInitiative"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1864,6 +1926,11 @@ export interface components {
              * @default false
              */
             read_other_repositories: boolean;
+            /**
+             * @description The step changes the repository or its pull request. At most one live run of a writing step runs per repository, and the repositories take turns. The default workflows set it on Implement, Review, Security and Open PR.
+             * @default false
+             */
+            writes: boolean;
         };
         HumanStep: {
             kind: components["schemas"]["HumanKind"];
@@ -2129,7 +2196,7 @@ export interface components {
          *     `limits_effective`. Raise the limit of the task or the default in the settings, then retry.
          * @enum {string}
          */
-        AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error" | "agent_blocked" | "limit_reached";
+        AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error" | "agent_blocked" | "limit_reached" | "condition_failed";
         /**
          * @description `user`: a person. `agent`: an agent step of another task, through
          *     `new_tasks` or `suggestions`. Connectors to other systems follow.
@@ -2237,6 +2304,8 @@ export interface components {
             project_id: string;
             /** @example Add cursor pagination to the order list */
             title: string;
+            /** @description How many conditions the task still waits for. A failed condition counts until a person removes it. */
+            open_conditions: number;
             priority: components["schemas"]["Priority"];
             state: components["schemas"]["TaskState"];
             /** @description The step the task stands on, or stood on when it left `active`. */
@@ -2265,6 +2334,10 @@ export interface components {
             updated_at: string;
         };
         Task: components["schemas"]["TaskSummary"] & {
+            /** @description The stable aim of the task, set by the plan of an initiative. Unique per project among open tasks. */
+            aim_key?: string | null;
+            /** @description What the task waits for before it leaves a queue step, oldest first. */
+            conditions: components["schemas"]["Condition"][];
             /** @description Markdown. A plan step replaces it with the plan. */
             description: string;
             ask_level: components["schemas"]["AskLevel"];
@@ -2462,6 +2535,117 @@ export interface components {
             approval: components["schemas"]["InitiativeApproval"] | null;
             /** @description Oldest first. */
             rounds: components["schemas"]["Round"][];
+            /** @description The tasks of the initiative that need the owner, by number. */
+            waiting_tasks: components["schemas"]["WaitingTask"][];
+        };
+        /** @description A task of an initiative that needs the owner. */
+        WaitingTask: {
+            /** Format: uuid */
+            id: string;
+            number: number;
+            title: string;
+            /** Format: uuid */
+            project_id: string;
+            /** @enum {string} */
+            reason: "needs_attention" | "waiting_for_person";
+            attention_reason?: (string & components["schemas"]["AttentionReason"]) | null;
+            /** @description The open questions of an `answers` step of the task. Answer them with `POST /tasks/{task_id}/respond`. */
+            questions?: components["schemas"]["Question"][];
+        };
+        /**
+         * @description `task_done`: another task is `done`. `pull_request_merged`: a pull
+         *     request is merged. `release_published`: a GitHub release or tag with
+         *     an exact name exists. `image_published`: an OCI image reference exists,
+         *     with an exact digest when `expect` names one. `http_version`: an
+         *     `http` or `https` URL answers 200 and its body, or the value at
+         *     `json_field`, holds `expect`.
+         * @enum {string}
+         */
+        ConditionKind: "task_done" | "pull_request_merged" | "release_published" | "image_published" | "http_version";
+        /**
+         * @description `open`: not satisfied yet. `satisfied`: it held once and stays satisfied.
+         *     `failed`: the deadline passed, or the task it waits for was canceled.
+         * @enum {string}
+         */
+        ConditionState: "open" | "satisfied" | "failed";
+        TaskRef: {
+            /** Format: uuid */
+            id: string;
+            number: number;
+            title: string;
+            /** Format: uuid */
+            project_id: string;
+            state: components["schemas"]["TaskState"];
+        };
+        Condition: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ConditionKind"];
+            state: components["schemas"]["ConditionState"];
+            /** @description The task of a `task_done` condition. */
+            depends_on?: components["schemas"]["TaskRef"] | null;
+            /** @description The pull request URL, the repository URL, the image reference or the URL. */
+            target?: string | null;
+            /** @description The tag, the digest or the expected value. */
+            expect?: string | null;
+            /** @description Dotted path of the value in a JSON body. */
+            json_field?: string | null;
+            /** Format: date-time */
+            deadline_at: string;
+            /** Format: date-time */
+            satisfied_at?: string | null;
+            /** Format: date-time */
+            last_checked_at?: string | null;
+            /** @description What the last check found. */
+            last_detail?: string | null;
+        };
+        ConditionWrite: {
+            kind: components["schemas"]["ConditionKind"];
+            /** @description For `task_done`: the key of a task of this plan. Give this or `task_number`. */
+            task_key?: string;
+            /** @description For `task_done`: the number of a task that exists. */
+            task_number?: number;
+            /**
+             * @description `pull_request_merged`: the pull request URL. `release_published`: the
+             *     repository URL. `image_published`: `registry/repository:tag`.
+             *     `http_version`: an `http` or `https` URL.
+             */
+            target?: string;
+            /**
+             * @description `release_published`: the tag or release name. `image_published`: an
+             *     optional digest `sha256:...`. `http_version`: the expected text or
+             *     value, required.
+             */
+            expect?: string;
+            /** @description `http_version`: dotted path of the value in a JSON body, for example `build.version`. */
+            json_field?: string;
+            /**
+             * @description How long the condition may stay open, from the creation of the plan.
+             * @default 168
+             */
+            deadline_hours: number;
+        };
+        PlannedTask: {
+            /** @description The aim key. Choose it from the aim, never from the wording, so a repeated plan finds the task. */
+            key: string;
+            /** Format: uuid */
+            project_id: string;
+            title: string;
+            description: string;
+            priority?: components["schemas"]["Priority"];
+            conditions?: components["schemas"]["ConditionWrite"][];
+        };
+        InitiativePlan: {
+            tasks: components["schemas"]["PlannedTask"][];
+        };
+        InitiativePlanResult: {
+            tasks: components["schemas"]["PlannedTaskResult"][];
+        };
+        PlannedTaskResult: {
+            key: string;
+            /** @description `true` when an open task with this aim key existed. */
+            reused: boolean;
+            task: components["schemas"]["TaskSummary"];
         };
         InitiativeList: {
             items: components["schemas"]["InitiativeSummary"][];
@@ -3466,6 +3650,7 @@ export interface components {
         RunnerId: string;
         InitiativeId: string;
         TaskId: string;
+        ConditionId: string;
         SessionId: string;
         RunId: string;
     };
@@ -4769,6 +4954,28 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    deleteTaskCondition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+                condition_id: components["parameters"]["ConditionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The condition is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     acknowledgeTask: {
         parameters: {
             query?: never;
@@ -4997,6 +5204,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Initiative"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    planInitiative: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InitiativePlan"];
+            };
+        };
+        responses: {
+            /** @description The tasks of the plan, in the order of the request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InitiativePlanResult"];
                 };
             };
             default: components["responses"]["Problem"];

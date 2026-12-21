@@ -39,3 +39,19 @@ func transition(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Initiative,
 	}
 	return nil
 }
+
+// Lock loads the initiative with a row lock, for a caller that changes it in
+// its own transaction.
+func Lock(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (sqlcgen.Initiative, error) {
+	return lock(ctx, q, id)
+}
+
+// SystemTransition moves a locked initiative for the system. It answers
+// invalid_state for a move the table of system moves does not list.
+func SystemTransition(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Initiative, to State) error {
+	from := State(row.State)
+	if !SystemMoveAllowed(from, to) {
+		return problem.InvalidState("The system may not move an initiative from " + row.State + " to " + string(to))
+	}
+	return transition(ctx, q, row, []State{from}, to)
+}

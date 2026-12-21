@@ -405,6 +405,7 @@ type Session struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	AgentSessionID *string
+	Writes         bool
 }
 
 type Setting struct {
@@ -456,6 +457,26 @@ type Task struct {
 	LimitCostMicros    *int64
 	LimitRuns          *int32
 	LimitRunSeconds    *int32
+	AimKey             *string
+}
+
+type TaskCondition struct {
+	ID              uuid.UUID
+	TaskID          uuid.UUID
+	Kind            string
+	DependsOnTaskID *uuid.UUID
+	Target          *string
+	Expect          *string
+	JsonField       *string
+	DeadlineAt      time.Time
+	SatisfiedAt     *time.Time
+	FailedAt        *time.Time
+	LastCheckedAt   *time.Time
+	LastDetail      *string
+	ProbeRunnerID   *uuid.UUID
+	ProbeSentAt     *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 type TaskStepCounter struct {

@@ -333,3 +333,11 @@ func (unimplemented) StartHostOperation(context.Context, gen.StartHostOperationR
 func (unimplemented) GetHostOperation(context.Context, gen.GetHostOperationRequestObject) (gen.GetHostOperationResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (unimplemented) PlanInitiative(context.Context, gen.PlanInitiativeRequestObject) (gen.PlanInitiativeResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeleteTaskCondition(context.Context, gen.DeleteTaskConditionRequestObject) (gen.DeleteTaskConditionResponseObject, error) {
+	return nil, ErrNotImplemented
+}

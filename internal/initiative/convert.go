@@ -40,7 +40,7 @@ func load(ctx context.Context, q *sqlcgen.Queries, r sqlcgen.Initiative) (gen.In
 		Id: sum.Id, Number: sum.Number, Title: sum.Title, State: sum.State,
 		CurrentVersion: sum.CurrentVersion, ApprovedVersion: sum.ApprovedVersion,
 		CreatedAt: sum.CreatedAt, UpdatedAt: sum.UpdatedAt, StateChangedAt: sum.StateChangedAt,
-		Idea: r.Idea, CreatedByUserId: r.CreatedByUserID, Rounds: []gen.Round{},
+		Idea: r.Idea, CreatedByUserId: r.CreatedByUserID, Rounds: []gen.Round{}, WaitingTasks: []gen.WaitingTask{},
 	}
 	if r.CurrentVersion != nil {
 		v, err := q.GetLatestInitiativeVersion(ctx, r.ID)
@@ -98,6 +98,77 @@ func load(ctx context.Context, q *sqlcgen.Queries, r sqlcgen.Initiative) (gen.In
 			ChangeRequest: rd.ChangeRequest, AnsweredAt: rd.AnsweredAt, AnsweredByUserId: rd.AnsweredByUserID,
 			CreatedAt: rd.CreatedAt,
 		})
+	}
+	if out.WaitingTasks, err = waitingTasks(ctx, q, r.ID); err != nil {
+		return gen.Initiative{}, err
+	}
+	return out, nil
+}
+
+// waitingTasks lists the tasks of the initiative that need the owner, with the
+// open questions of each. The questions belong to the task, so a new round of
+// the initiative never hides them.
+func waitingTasks(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) ([]gen.WaitingTask, error) {
+	rows, err := q.ListWaitingTasksOfInitiative(ctx, &id)
+	if err != nil {
+		return nil, fmt.Errorf("load waiting tasks: %w", err)
+	}
+	out := make([]gen.WaitingTask, 0, len(rows))
+	if len(rows) == 0 {
+		return out, nil
+	}
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	questions, err := q.ListOpenQuestionsOfTasks(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("load questions of waiting tasks: %w", err)
+	}
+	byTask := map[uuid.UUID][]gen.Question{}
+	for _, qu := range questions {
+		question, err := taskQuestionOf(qu)
+		if err != nil {
+			return nil, err
+		}
+		byTask[qu.TaskID] = append(byTask[qu.TaskID], question)
+	}
+	for _, r := range rows {
+		w := gen.WaitingTask{
+			Id: r.ID, Number: int(r.Number), Title: r.Title, ProjectId: r.ProjectID,
+			Reason: gen.WaitingTaskReasonWaitingForPerson,
+		}
+		if r.State == "needs_attention" {
+			w.Reason = gen.WaitingTaskReasonNeedsAttention
+			if r.AttentionReason != nil {
+				reason := gen.AttentionReason(*r.AttentionReason)
+				w.AttentionReason = &reason
+			}
+		}
+		if qs := byTask[r.ID]; len(qs) > 0 {
+			w.Questions = &qs
+		}
+		out = append(out, w)
+	}
+	return out, nil
+}
+
+// taskQuestionOf builds the question of the API from the stored question of a
+// task. A text question carries no kind, options or recommended options.
+func taskQuestionOf(r sqlcgen.ListOpenQuestionsOfTasksRow) (gen.Question, error) {
+	out := gen.Question{Id: r.QuestionID, Title: r.Title, Body: r.Body, Recommended: r.Recommended}
+	if r.Kind == string(gen.Text) {
+		return out, nil
+	}
+	kind := gen.QuestionKind(r.Kind)
+	out.Kind = &kind
+	var options []gen.QuestionOption
+	if err := json.Unmarshal(r.Options, &options); err != nil {
+		return gen.Question{}, fmt.Errorf("read options: %w", err)
+	}
+	out.Options = &options
+	if len(r.RecommendedOptions) > 0 {
+		out.RecommendedOptions = &r.RecommendedOptions
 	}
 	return out, nil
 }

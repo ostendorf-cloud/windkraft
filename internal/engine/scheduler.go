@@ -797,7 +797,7 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 // is free on its runner, or on any allowed runner while it is unbound.
 func (t *tick) release(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, steps []gen.Step, idx int) error {
 	step := steps[idx]
-	nextIdx, ok := EffectiveNext(steps, idx, step.Outcomes[0].To, w.CreatedBy)
+	nextIdx, ok := EffectiveNext(steps, idx, step.Outcomes[0].To, taskKind{createdBy: w.CreatedBy, initiative: w.InitiativeID != nil})
 	if !ok || nextIdx < 0 || steps[nextIdx].Type != gen.StepTypeAgent || steps[nextIdx].Agent == nil {
 		// The entry of the queue step sends the task on at once in this case.
 		_, err := t.s.Apply(ctx, w.ID, Command{Kind: CmdOutcome, Outcome: step.Outcomes[0].Key})

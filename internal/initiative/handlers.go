@@ -39,11 +39,16 @@ type Initiative struct {
 // error whose text goes to the person.
 type DeliveryCheck func(ctx context.Context, i Initiative, version int) error
 
+// PlanFunc creates the tasks of a plan for an approved initiative. The engine
+// implements it, because it makes the tasks and their conditions.
+type PlanFunc func(ctx context.Context, id uuid.UUID, plan gen.InitiativePlan) (gen.InitiativePlanResult, error)
+
 // Handlers implements the initiative operations of the contract.
 type Handlers struct {
 	pool  *pgxpool.Pool
 	bus   events.Bus
 	check DeliveryCheck
+	plan  PlanFunc
 }
 
 // NewHandlers returns the handlers on a pool and the event bus.
@@ -54,6 +59,27 @@ func NewHandlers(pool *pgxpool.Pool, bus events.Bus) *Handlers {
 // SetDeliveryCheck sets the check of the delivery target that approve runs. Set
 // it before the server starts. Without one approve skips the check.
 func (h *Handlers) SetDeliveryCheck(c DeliveryCheck) { h.check = c }
+
+// SetPlan sets the function that creates the tasks of a plan. Set it before the
+// server starts. Without one the plan route answers that it is not implemented.
+func (h *Handlers) SetPlan(f PlanFunc) { h.plan = f }
+
+// PlanInitiative creates the tasks of an approved initiative in one call. A
+// session or a token may call it, the token of a run may not.
+func (h *Handlers) PlanInitiative(ctx context.Context, req gen.PlanInitiativeRequestObject) (gen.PlanInitiativeResponseObject, error) {
+	if _, err := userOf(ctx); err != nil {
+		return nil, err
+	}
+	if h.plan == nil {
+		return nil, problem.ErrNotImplemented
+	}
+	out, err := h.plan(ctx, req.InitiativeId, *req.Body)
+	if err != nil {
+		return nil, err
+	}
+	h.publish(req.InitiativeId)
+	return gen.PlanInitiative200JSONResponse(out), nil
+}
 
 // publish tells the subscribers that an initiative changed.
 func (h *Handlers) publish(id uuid.UUID) {
@@ -510,11 +536,7 @@ var cancelFrom = []State{Asking, ConceptReady, Approved, Building, WaitingForOwn
 // invalid_state for a move a person makes or that the table does not list.
 func (h *Handlers) Transition(ctx context.Context, id uuid.UUID, to State) error {
 	_, err := h.act(ctx, id, func(q *sqlcgen.Queries, row sqlcgen.Initiative) error {
-		from := State(row.State)
-		if !SystemMoveAllowed(from, to) {
-			return problem.InvalidState("The system may not move an initiative from " + row.State + " to " + string(to))
-		}
-		return transition(ctx, q, row, []State{from}, to)
+		return SystemTransition(ctx, q, row, to)
 	})
 	return err
 }
