@@ -375,6 +375,29 @@ func TestSchedulerKeepsATaskWhoseLastRunDidNotSucceed(t *testing.T) {
 	}
 }
 
+func TestSchedulerNeverWidensReadAccessOnRelease(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	first := e.runnerOf("r1", "a", 1, false)
+	e.exec("UPDATE runners SET read_access = false WHERE id = $1", first)
+	task := e.boundTask(project.Id, first, "succeeded")
+
+	e.clock.Advance(engine.RunnerGoneAfter + time.Minute)
+	e.runnerOf("r2", "b", 1, true)
+	e.tick()
+	e.tick()
+	got := e.getTask(task.Id)
+	if got.State != gen.TaskState("needs_attention") || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReason("runner_lost") {
+		t.Fatalf("task = %+v", got)
+	}
+	if n := e.releasedNotes(task.Id); n != 0 || len(e.hub.started()) != 0 {
+		t.Errorf("released %d times, starts %v", n, e.hub.started())
+	}
+}
+
 func TestSchedulerKeepsACheckOnItsRunner(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
