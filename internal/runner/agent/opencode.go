@@ -64,6 +64,9 @@ func (o OpenCode) Command(spec Spec) (Command, error) {
 // DetectUsageLimit finds no limit: the limit messages of OpenCode are not known.
 func (OpenCode) DetectUsageLimit([]byte, time.Time) UsageLimit { return UsageLimit{} }
 
+// Quota is nil: OpenCode has no quota of its own.
+func (OpenCode) Quota() *int { return nil }
+
 // TelemetryEnv is nil: the runner collects no usage of OpenCode.
 func (OpenCode) TelemetryEnv(string) []string { return nil }
 

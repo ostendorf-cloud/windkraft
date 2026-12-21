@@ -50,6 +50,7 @@ func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	return agent.Command{Path: a.bin, Args: args}, nil
 }
 
+func (fakeAdapter) Quota() *int                         { return nil }
 func (fakeAdapter) Startup(screen []byte) agent.Startup { return agent.Claude{}.Startup(screen) }
 
 func (fakeAdapter) DetectUsageLimit(tail []byte, now time.Time) agent.UsageLimit {

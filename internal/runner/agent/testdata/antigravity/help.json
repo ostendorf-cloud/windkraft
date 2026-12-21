@@ -1,0 +1,13 @@
+{
+  "agent": "antigravity",
+  "case": "help",
+  "version": "1.6.1",
+  "command": [
+    "agy",
+    "--help"
+  ],
+  "home": "empty",
+  "exit_code": 0,
+  "bytes": 4301,
+  "recorded_at": "2026-12-21T14:26:07Z"
+}

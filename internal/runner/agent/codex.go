@@ -61,6 +61,15 @@ func (c Codex) Command(spec Spec) (Command, error) {
 // DetectUsageLimit finds no limit: the limit screens of Codex are not known.
 func (Codex) DetectUsageLimit([]byte, time.Time) UsageLimit { return UsageLimit{} }
 
+// VerifiedVersion is the Codex version the screens and options were observed with.
+func (Codex) VerifiedVersion() string { return "0.179.0" }
+
+// ProgramPath is the program of the adapter.
+func (c Codex) ProgramPath() string { return c.Binary }
+
+// Quota is nil: no reading of the quota of Codex is recorded yet.
+func (Codex) Quota() *int { return nil }
+
 // TelemetryEnv is nil: the runner collects no usage of Codex.
 func (Codex) TelemetryEnv(string) []string { return nil }
 

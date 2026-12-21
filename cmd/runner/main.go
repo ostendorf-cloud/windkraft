@@ -98,6 +98,7 @@ func (a *app) command() *cobra.Command {
 	f.StringVar(&a.flags.LogLevel, "log-level", "", "debug, info, warn or error (env "+config.Prefix+"LOG_LEVEL)")
 	f.StringVar(&a.flags.ClaudeBinary, "claude-binary", "", "the claude program (env "+config.Prefix+"CLAUDE_BINARY)")
 	f.StringVar(&a.flags.CodexBinary, "codex-binary", "", "the codex program, empty turns the agent type off (env "+config.Prefix+"CODEX_BINARY)")
+	f.StringVar(&a.flags.AntigravityBinary, "antigravity-binary", "", "the antigravity program (agy), empty turns the agent type off (env "+config.Prefix+"ANTIGRAVITY_BINARY)")
 	f.StringVar(&a.flags.OpenCodeBinary, "opencode-binary", "", "the opencode program, empty turns the agent type off (env "+config.Prefix+"OPENCODE_BINARY)")
 
 	f.StringSliceVar(&a.flags.AllowedArguments, "allowed-agent-argument", nil, "agent option a start frame may pass besides the defaults, repeatable (env "+config.Prefix+"ALLOWED_AGENT_ARGUMENTS)")
@@ -173,7 +174,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return a.fail(err)
 	}
-	adapters := adaptersFor(config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary})
+	adapters := adaptersFor(config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary, Antigravity: cfg.AntigravityBinary})
 	exec := checks.OSExec(cfg.WorkDir)
 	pre := preflight{required: cfg.RequiredPlugins, exec: exec, install: checks.OSExecTimeout(cfg.WorkDir, host.MiseTimeout)}
 	r := runner.New(runner.Options{
@@ -304,8 +305,8 @@ func (p preflight) signInProblems(ctx context.Context, adapters []agent.Adapter)
 	return host.SignInProblems(ctx, p.exec, found(adapters))
 }
 
-// adaptersFor builds the adapters of the runner: always claude, and codex and
-// opencode when their program is set.
+// adaptersFor builds the adapters of the runner: always claude, and codex,
+// opencode and antigravity when their program is set.
 func adaptersFor(b config.Binaries) []agent.Adapter {
 	adapters := []agent.Adapter{agent.Claude{Binary: b.Claude}}
 	if b.Codex != "" {
@@ -313,6 +314,9 @@ func adaptersFor(b config.Binaries) []agent.Adapter {
 	}
 	if b.OpenCode != "" {
 		adapters = append(adapters, agent.OpenCode{Binary: b.OpenCode})
+	}
+	if b.Antigravity != "" {
+		adapters = append(adapters, agent.Antigravity{Binary: b.Antigravity})
 	}
 	return adapters
 }

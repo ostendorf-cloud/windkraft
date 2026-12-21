@@ -86,6 +86,15 @@ func (Claude) DetectUsageLimit(tail []byte, now time.Time) UsageLimit {
 	return DetectUsageLimit(tail, now)
 }
 
+// VerifiedVersion is the Claude Code version the screens and options were observed with.
+func (Claude) VerifiedVersion() string { return "2.1.345" }
+
+// ProgramPath is the program of the adapter.
+func (c Claude) ProgramPath() string { return c.Binary }
+
+// Quota is nil: no reading of the quota of Claude Code is recorded yet.
+func (Claude) Quota() *int { return nil }
+
 // TelemetryEnv makes Claude Code send one log record per request to the model
 // API to the endpoint. Metrics and traces stay off, and so do the prompts and
 // the details of tools, which Claude Code leaves out unless asked.

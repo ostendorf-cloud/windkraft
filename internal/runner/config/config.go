@@ -57,6 +57,8 @@ type Config struct {
 	CodexBinary string
 	// OpenCodeBinary is the program of the opencode agent type. Empty turns the type off.
 	OpenCodeBinary string
+	// AntigravityBinary is the program of the antigravity agent type. Empty turns the type off.
+	AntigravityBinary string
 	// MaxOutputMiB is the most terminal output a run keeps.
 	MaxOutputMiB int
 	// AllowMergeWithoutChecks is false by default.
@@ -100,13 +102,14 @@ func ParsePluginRequirement(entry string) (PluginRequirement, error) {
 
 // Sources are the raw values of one source, empty when unset.
 type Sources struct {
-	ServerURL      string
-	TokenFile      string
-	WorkDir        string
-	LogLevel       string
-	ClaudeBinary   string
-	CodexBinary    string
-	OpenCodeBinary string
+	ServerURL         string
+	TokenFile         string
+	WorkDir           string
+	LogLevel          string
+	ClaudeBinary      string
+	CodexBinary       string
+	OpenCodeBinary    string
+	AntigravityBinary string
 	// AllowedArguments, AllowedFlags, AllowedRepositories and RequiredPlugins are lists from the command line.
 	AllowedArguments, AllowedFlags, AllowedRepositories, RequiredPlugins []string
 	// AllowMergeWithoutChecks is nil when the flag is not given: a flag wins over the environment, the environment over the file.
@@ -121,13 +124,14 @@ type Sources struct {
 
 // File is the shape of the config file. It holds no token, only the path of a token file.
 type File struct {
-	Server         string `yaml:"server"`
-	TokenFile      string `yaml:"token_file"`
-	WorkDir        string `yaml:"work_dir"`
-	LogLevel       string `yaml:"log_level"`
-	ClaudeBinary   string `yaml:"claude_binary"`
-	CodexBinary    string `yaml:"codex_binary"`
-	OpenCodeBinary string `yaml:"opencode_binary"`
+	Server            string `yaml:"server"`
+	TokenFile         string `yaml:"token_file"`
+	WorkDir           string `yaml:"work_dir"`
+	LogLevel          string `yaml:"log_level"`
+	ClaudeBinary      string `yaml:"claude_binary"`
+	CodexBinary       string `yaml:"codex_binary"`
+	OpenCodeBinary    string `yaml:"opencode_binary"`
+	AntigravityBinary string `yaml:"antigravity_binary"`
 	// AllowedAgentArguments are option names a start frame may pass to the agent besides the defaults.
 	AllowedAgentArguments []string `yaml:"allowed_agent_arguments"`
 	// AllowedAgentFlags are option names without a value a start frame may pass to the agent.
@@ -184,11 +188,12 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	}
 
 	cfg := Config{
-		ServerURL:      pick(flags.ServerURL, env("SERVER"), file.Server),
-		WorkDir:        pick(flags.WorkDir, env("WORK_DIR"), file.WorkDir),
-		ClaudeBinary:   pick(flags.ClaudeBinary, env("CLAUDE_BINARY"), file.ClaudeBinary, "claude"),
-		CodexBinary:    pick(flags.CodexBinary, env("CODEX_BINARY"), file.CodexBinary),
-		OpenCodeBinary: pick(flags.OpenCodeBinary, env("OPENCODE_BINARY"), file.OpenCodeBinary),
+		ServerURL:         pick(flags.ServerURL, env("SERVER"), file.Server),
+		WorkDir:           pick(flags.WorkDir, env("WORK_DIR"), file.WorkDir),
+		ClaudeBinary:      pick(flags.ClaudeBinary, env("CLAUDE_BINARY"), file.ClaudeBinary, "claude"),
+		CodexBinary:       pick(flags.CodexBinary, env("CODEX_BINARY"), file.CodexBinary),
+		OpenCodeBinary:    pick(flags.OpenCodeBinary, env("OPENCODE_BINARY"), file.OpenCodeBinary),
+		AntigravityBinary: pick(flags.AntigravityBinary, env("ANTIGRAVITY_BINARY"), file.AntigravityBinary),
 	}
 
 	cfg.Policy = wire.Policy{
@@ -405,7 +410,7 @@ func (c Config) ConnectURL() (string, error) {
 
 // Binaries are the agent programs of a runner. An empty value turns the type off.
 type Binaries struct {
-	Claude, Codex, OpenCode string
+	Claude, Codex, OpenCode, Antigravity string
 }
 
 // ResolveBinaries returns the agent programs without the rest of the
@@ -424,9 +429,10 @@ func ResolveBinaries(flags Sources, file File, lookup Lookup) Binaries {
 		return fallback
 	}
 	return Binaries{
-		Claude:   pick(flags.ClaudeBinary, "CLAUDE_BINARY", file.ClaudeBinary, "claude"),
-		Codex:    pick(flags.CodexBinary, "CODEX_BINARY", file.CodexBinary, ""),
-		OpenCode: pick(flags.OpenCodeBinary, "OPENCODE_BINARY", file.OpenCodeBinary, ""),
+		Claude:      pick(flags.ClaudeBinary, "CLAUDE_BINARY", file.ClaudeBinary, "claude"),
+		Codex:       pick(flags.CodexBinary, "CODEX_BINARY", file.CodexBinary, ""),
+		OpenCode:    pick(flags.OpenCodeBinary, "OPENCODE_BINARY", file.OpenCodeBinary, ""),
+		Antigravity: pick(flags.AntigravityBinary, "ANTIGRAVITY_BINARY", file.AntigravityBinary, ""),
 	}
 }
 

@@ -1,0 +1,129 @@
+WARNING: proceeding, even though we could not create PATH aliases: Cannot create Codex helper binaries because CODEX_HOME resolves to "/home/user/.codex" under the system temporary directory "/tmp". Set CODEX_HOME to an existing writable directory outside the system temporary directory.
+Codex CLI
+
+If no subcommand is specified, options will be forwarded to the interactive CLI.
+
+[1m[4mUsage:[0m codex [OPTIONS] [PROMPT]
+       codex [OPTIONS] <COMMAND> [ARGS]
+
+[1m[4mCommands:[0m
+  [1magents[0m            Open the agent command center to browse and switch sessions
+  [1mexec[0m              Run Codex non-interactively [aliases: e]
+  [1mreview[0m            Run a code review non-interactively
+  [1mlogin[0m             Manage login
+  [1mlogout[0m            Remove stored authentication credentials
+  [1mmcp[0m               Manage external MCP servers for Codex
+  [1mplugin[0m            Manage Codex plugins
+  [1mapp-server[0m        [experimental] Run the app server or related tooling
+  [1mremote-control[0m    [experimental] Manage the app-server daemon with remote control enabled
+  [1mcompletion[0m        Generate shell completion scripts
+  [1mupdate[0m            Update Codex to the latest version
+  [1mdoctor[0m            Diagnose local Codex installation, config, auth, and runtime health
+  [1msandbox[0m           Run commands within a Codex-provided sandbox
+  [1mdebug[0m             Debugging tools
+  [1mresume[0m            Resume a previous interactive session (picker by default; use --last to continue the most recent)
+  [1mqueue[0m             Queue a message for an existing session
+  [1marchive[0m           Archive a saved session by id or session name
+  [1mdelete[0m            Permanently delete a saved session by id or session name
+  [1mmigrate-rollouts[0m  Inspect or migrate legacy local sessions to paginated thread history
+  [1mmigrate-nfs-db[0m    [experimental] Migrate configured SQLite databases to DELETE mode in place
+  [1munarchive[0m         Unarchive a saved session by id or session name
+  [1mfork[0m              Fork a previous interactive session (picker by default; use --last to fork the most recent)
+  [1mexec-server[0m       [EXPERIMENTAL] Run the standalone exec-server service
+  [1mfeatures[0m          Inspect feature flags
+  [1mhelp[0m              Print this message or the help of the given subcommand(s)
+
+[1m[4mArguments:[0m
+  [PROMPT]
+          Optional user prompt to start the session
+
+[1m[4mOptions:[0m
+  [1m-c[0m, [1m--config[0m <key=value>
+          Deprecated. Override a legacy configuration key.
+          
+          Prefer a dedicated flag or set the key in `config.toml`. Use dotted paths for nested keys. Values are parsed as TOML or, if parsing fails, as literal strings.
+
+      [1m--enable[0m <FEATURE>
+          Enable a feature (repeatable)
+
+      [1m--disable[0m <FEATURE>
+          Disable a feature (repeatable)
+
+      [1m--remote[0m <ADDR>
+          Connect the TUI to a remote app server endpoint.
+          
+          Accepted forms: `ws://host:port`, `wss://host:port`, `unix://`, or `unix://PATH`.
+
+      [1m--remote-auth-token-env[0m <ENV_VAR>
+          Name of the environment variable containing the bearer token to send to a remote app server websocket
+
+      [1m--strict-config[0m
+          Error out when config.toml contains fields that are not recognized by this version of Codex
+
+      [1m--cloud[0m
+          Open the session on Codex Cloud
+
+      [1m--env[0m <ENV_ID>
+          Use this saved Cloud environment when starting a thread with --cloud
+
+  [1m-i[0m, [1m--image[0m <FILE>...
+          Optional image(s) to attach to the initial prompt
+
+  [1m-m[0m, [1m--model[0m <MODEL>
+          Model the agent should use
+
+      [1m--oss[0m
+          Use open-source provider
+
+      [1m--local-provider[0m <OSS_PROVIDER>
+          Specify which local provider to use (lmstudio or ollama). If not specified with --oss, will use config default or show selection
+
+  [1m-p[0m, [1m--profile[0m <CONFIG_PROFILE_V2>
+          Layer $CODEX_HOME/<name>.config.toml on top of the base user config
+
+  [1m-s[0m, [1m--sandbox[0m <SANDBOX_MODE>
+          Select the sandbox policy to use when executing model-generated shell commands
+          
+          [possible values: read-only, workspace-write, danger-full-access]
+
+      [1m--approve-for-me[0m
+          Route approval requests through automatic review using the workspace-write sandbox. Applies to the initial conversation only. With `codex agents`, applies throughout the session.
+
+      [1m--dangerously-bypass-approvals-and-sandbox[0m
+          Skip all confirmation prompts and execute commands without sandboxing. EXTREMELY DANGEROUS. Intended solely for running in environments that are externally sandboxed
+
+      [1m--dangerously-bypass-hook-trust[0m
+          Run enabled hooks without requiring persisted hook trust for this invocation. DANGEROUS. Intended only for automation that already vets hook sources
+
+  [1m-C[0m, [1m--cd[0m <DIR>
+          Tell the agent to use the specified directory as its working root
+
+      [1m--worktree[0m
+          Run the session in a new managed Git worktree
+
+      [1m--add-dir[0m <DIR>
+          Additional directories that should be writable alongside the primary workspace
+
+  [1m-a[0m, [1m--ask-for-approval[0m <APPROVAL_POLICY>
+          Configure when the model requires human approval before executing a command
+
+          Possible values:
+          - [1mon-request[0m: The model decides when to ask the user for approval
+          - [1mnever[0m:      Never ask for user approval Execution failures are immediately returned to the model
+
+      [1m--search[0m
+          Enable live web search. When enabled, the native Responses `web_search` tool is available to the model (no per‑call approval)
+
+      [1m--no-alt-screen[0m
+          Disable alternate screen mode
+          
+          Runs the TUI in inline mode, preserving terminal scrollback history.
+
+      [1m--no-daemon[0m
+          Run without the shared background server, even if it is already running
+
+  [1m-h[0m, [1m--help[0m
+          Print help (see a summary with '-h')
+
+  [1m-V[0m, [1m--version[0m
+          Print version
