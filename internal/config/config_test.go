@@ -381,3 +381,30 @@ func TestShutdownDrainDelay(t *testing.T) {
 		}
 	}
 }
+
+func TestDemoDataIsOffUnlessAskedFor(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range []struct {
+		value   string
+		want    bool
+		wantErr bool
+	}{
+		{"", false, false}, {"false", false, false}, {"true", true, false}, {"maybe", false, true},
+	} {
+		t.Run(c.value, func(t *testing.T) {
+			t.Parallel()
+			env := validEnv()
+			if c.value != "" {
+				env["WINDKRAFT_DEMO_DATA"] = c.value
+			}
+			got, err := config.Load(lookup(env))
+			if (err != nil) != c.wantErr {
+				t.Fatalf("Load error = %v, want error: %v", err, c.wantErr)
+			}
+			if err == nil && got.DemoData != c.want {
+				t.Errorf("DemoData = %v, want %v", got.DemoData, c.want)
+			}
+		})
+	}
+}
