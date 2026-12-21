@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { readFile } from 'node:fs/promises'
+import type { Page } from '@playwright/test'
 import { createProject, createTask, expect, signIn, test, unique } from './fixtures'
 
 // The server answers 400 (a field error), 401 and 409 on purpose. The browser logs them.
@@ -77,48 +78,49 @@ test.describe('workflows', () => {
       '    type: agent',
       '    agent:',
       '      agent_profile: claude-sonnet',
-      '      prompt: Do the work.',
+      '      skills: [windkraft-implement]',
       '    outcomes:',
       '      - key: implemented',
       '        to: done',
     ].join('\n')
 
-  test('a YAML with an error shows the error of the server at its path', async ({ page }) => {
+  // The page sends the YAML, so that the request has the session and the origin of the app.
+  const importYaml = (page: Page, text: string) =>
+    page.evaluate(async (data) => {
+      const response = await fetch('/v1/workflows/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/yaml' },
+        body: data,
+      })
+      return { status: response.status, body: (await response.json()) as { fields?: unknown[] } }
+    }, text)
+
+  test('a YAML with an error is refused by the server at its path', async ({ page }) => {
     await page.goto('/en-US/workflows')
-    await page.getByRole('button', { name: 'Import' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Import a workflow' })
-    await dialog
-      .getByLabel('Or paste the YAML')
-      .fill(yaml(unique('Broken')).replace('to: done', 'to: nowhere'))
-    await dialog.getByRole('button', { name: 'Import workflow' }).click()
-    await expect(dialog.getByText('steps[0].outcomes[0].to')).toBeVisible()
-    await expect(dialog.getByText('The step does not exist.')).toBeVisible()
+    const result = await importYaml(page, yaml(unique('Broken')).replace('to: done', 'to: nowhere'))
+    expect(result.status).toBe(400)
+    expect(result.body.fields).toContainEqual({ field: 'steps[0].outcomes[0].to', code: 'unknown_step' })
   })
 
-  test('a workflow is imported, edited, saved and exported', async ({ page }) => {
+  test('an imported workflow shows read-only with its skills and is exported', async ({ page }) => {
     const name = unique('Imported')
     await page.goto('/en-US/workflows')
-    await page.getByRole('button', { name: 'Import' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Import a workflow' })
-    await dialog.getByLabel('Or paste the YAML').fill(yaml(name))
-    await dialog.getByRole('button', { name: 'Import workflow' }).click()
-    await expect(page.getByText('Workflow imported')).toBeVisible()
-    await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
-
-    const renamed = `${name} changed`
-    await page.getByLabel('Name', { exact: true }).first().fill(renamed)
-    await page.getByRole('button', { name: 'Save workflow' }).click()
-    await expect(page.getByText('Workflow saved')).toBeVisible()
-
+    expect((await importYaml(page, yaml(name))).status).toBe(201)
     await page.reload()
-    await expect(page.getByRole('heading', { name: renamed, level: 1 })).toBeVisible()
-    await expect(page.getByLabel('Name', { exact: true }).first()).toHaveValue(renamed)
+    await page.getByRole('link', { name: new RegExp(name) }).click()
+    await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible()
+    const flow = page.getByRole('region', { name: 'Flow' })
+    await expect(flow).toContainText('windkraft-implement')
+    await expect(flow).toContainText('Work: the agent may add tasks and suggestions')
+    await expect(page.getByRole('button', { name: 'Save workflow' })).toHaveCount(0)
 
     const download = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Export as YAML' }).click()
     const file = await download
     expect(file.suggestedFilename()).toMatch(/\.yaml$/)
-    expect(await readFile(await file.path(), 'utf8')).toContain(renamed)
+    const text = await readFile(await file.path(), 'utf8')
+    expect(text).toContain(name)
+    expect(text).toContain('windkraft-implement')
   })
 })
 

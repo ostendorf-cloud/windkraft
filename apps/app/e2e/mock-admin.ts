@@ -53,6 +53,7 @@ export function createAdmin(seed: Seed) {
   let settings: Schemas['Settings'] = {
     independent_family: false,
     suggestion_projects: { tool: null, prompt: null, skill: null },
+    skills: { repository_url: '', ref: '' },
   }
   // The last body of a workflow that the server accepted, so that a test can read what was sent.
   let lastWorkflow: unknown = null
@@ -86,7 +87,11 @@ export function createAdmin(seed: Seed) {
     runners = [structuredClone(seed.runner)]
     apiTokens = []
     webhook = null
-    settings = { independent_family: false, suggestion_projects: { tool: null, prompt: null, skill: null } }
+    settings = {
+      independent_family: false,
+      suggestion_projects: { tool: null, prompt: null, skill: null },
+      skills: { repository_url: '', ref: '' },
+    }
     scheduler = {
       paused: false,
       agent_types: [{ agent_type: 'claude', slots: 2, running: 1 }],
@@ -164,7 +169,9 @@ export function createAdmin(seed: Seed) {
       if (agent) {
         unknown(`${at}.agent`, agent, [
           'agent_profile',
-          'prompt',
+          'skills',
+          'result_schema',
+          'instruction',
           'timeout_seconds',
           'read_other_repositories',
         ])
@@ -507,6 +514,12 @@ export function createAdmin(seed: Seed) {
         else if (found?.archived)
           errors.push({ field: `suggestion_projects.${target}`, code: 'archived_project' })
       }
+      const { repository_url: url, ref } = body.skills
+      if ((url === '') !== (ref === '')) errors.push({ field: 'skills.ref', code: 'skills_incomplete' })
+      else if (url !== '' && !/^https:\/\//.test(url))
+        errors.push({ field: 'skills.repository_url', code: 'invalid_repository_url' })
+      else if (ref !== '' && !/^([0-9a-f]{40}|v[0-9][A-Za-z0-9._-]*)$/.test(ref))
+        errors.push({ field: 'skills.ref', code: 'invalid_ref' })
       if (errors.length > 0) return invalid(errors)
       // A body without task_limits keeps the limits, as the server does.
       settings = { ...body, task_limits: body.task_limits ?? settings.task_limits }

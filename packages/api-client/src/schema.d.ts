@@ -1651,7 +1651,7 @@ export interface components {
          * @example unknown_step
          * @enum {string}
          */
-        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_agent_profile" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project";
+        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_agent_profile" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "skills_incomplete";
         User: {
             /** Format: uuid */
             id: string;
@@ -1834,6 +1834,15 @@ export interface components {
              */
             to: string;
         };
+        /** @example windkraft-implement */
+        SkillName: string;
+        /**
+         * @description The result the agent of a step may return. `work` allows a description, questions, a pull request, new
+         *     tasks and suggestions. `judgment` allows no new tasks and no suggestions.
+         * @enum {string}
+         */
+        ResultSchema: "work" | "judgment";
+        /** @description At least one of `skills` and `instruction` is set. */
         AgentStep: {
             /**
              * @description The name of an agent profile.
@@ -1855,8 +1864,19 @@ export interface components {
              *     never runs on an account of a model family that wrote on the task in a step that is not independent.
              */
             independent?: boolean;
-            /** @description What the agent does in this step. The server adds the task, the comments and the result contract. */
-            prompt: string;
+            /**
+             * @description The skills that hold the rules of this step. The runner finds each one by name in the skills
+             *     repository of the installation, at its pin, and the brief lists the files. The core rules are
+             *     always loaded and are not named here.
+             * @example [
+             *       "windkraft-implement"
+             *     ]
+             */
+            skills?: components["schemas"]["SkillName"][];
+            /** @description An own short instruction for this step, shown in the brief after the skills. The server adds the task, the comments and the result contract. */
+            instruction?: string;
+            /** @default work */
+            result_schema: components["schemas"]["ResultSchema"];
             /** @default 3600 */
             timeout_seconds: number;
             /**
@@ -2564,6 +2584,13 @@ export interface components {
             session_id: string;
             /** @example 1 */
             attempt: number;
+            /** @description The skills repository the run took its rules from. `null` for a run that started before the rules came from a skills repository. */
+            skills_repository_url?: string | null;
+            /**
+             * @description The commit of the skills repository the run used, 40 hexadecimal characters. `null` while the run did not start and for older runs.
+             * @example 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
+             */
+            skills_commit?: string | null;
             state: components["schemas"]["RunState"];
             /** @description The outcome key the agent returned. */
             outcome?: string | null;
@@ -3199,6 +3226,17 @@ export interface components {
             task_limits?: components["schemas"]["TaskLimits"];
             /** @description A step marked independent never runs on a model family that wrote on the task. */
             independent_family: boolean;
+            /**
+             * @description The skills repository that holds the rules of the agent steps, and the pin: a commit (40 hexadecimal
+             *     characters) or a tag. A branch is not accepted. Both are empty or both are set. While they are empty no
+             *     agent run starts.
+             */
+            skills: {
+                /** @example https://github.com/ostendorf-cloud/windkraft */
+                repository_url: string;
+                /** @example v0.6.0 */
+                ref: string;
+            };
             /** @description The project that receives the suggestions of a target. `null` keeps them as comments only. */
             suggestion_projects: {
                 /** Format: uuid */
@@ -3335,6 +3373,13 @@ export interface components {
             cols: number;
             /** @example 50 */
             rows: number;
+            /** @description Where the rules of the step are. The runner checks the repository out at the ref and resolves the names. */
+            skills: {
+                repository_url: string;
+                /** @description A commit of 40 hexadecimal characters or a tag. */
+                ref: string;
+                names: components["schemas"]["SkillName"][];
+            };
             /** @description Repositories of other projects the agent may read. The runner skips those its allow list does not permit. */
             readonly_repositories?: {
                 repository_url: components["schemas"]["RepositoryUrl"];
@@ -3346,6 +3391,8 @@ export interface components {
             type: "started";
             /** Format: uuid */
             run_id: string;
+            /** @description The commit of the skills repository the runner resolved and the run uses. */
+            skills_commit?: string;
         };
         RunnerFinished: {
             /** @enum {string} */

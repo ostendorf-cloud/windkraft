@@ -55,7 +55,10 @@ async function save() {
   busy.value = true
   try {
     await mutations.replaceSettings.mutateAsync(
-      settingsBody(choice.value, settings.data.value?.independent_family ?? false),
+      settingsBody(choice.value, {
+        independent_family: settings.data.value?.independent_family,
+        skills: settings.data.value?.skills,
+      }),
     )
     touched.value = false
     notify.success(t('settings.suggestions.done'))

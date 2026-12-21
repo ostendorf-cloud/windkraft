@@ -46,6 +46,9 @@ export const fieldErrorCodes = listOf<Schemas['FieldErrorCode']>({
   in_use: true,
   unknown_project: true,
   archived_project: true,
+  invalid_repository_url: true,
+  invalid_ref: true,
+  skills_incomplete: true,
 })
 
 export const agentTypes = listOf<Schemas['AgentType']>({
