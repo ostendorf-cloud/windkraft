@@ -63,6 +63,7 @@ Each check is its own task named `check:<name>`. CI runs one job per check, name
 - Three checks guard this: `commit-subjects` (the subject form), `commit-signoff` (the `Signed-off-by` line) and `commit-signatures` (GitHub reports every commit as verified).
 - One feature per pull request, with its tests and its documentation.
 - Pull requests are squash merged.
+- No `#<n>` and no number in brackets in a commit subject or a pull request title. The squash merge adds the number of the pull request.
 
 ## Releases
 
