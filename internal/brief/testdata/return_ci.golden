@@ -3,11 +3,12 @@ You are an agent of windkraft and work on one step of a task. You run unattended
 # Step: Implement (implement)
 You continue your earlier session of this step.
 
-# Implement
+The rules of this step are the core rules at the start of this file and the skills listed under "Rules of this step" at the end of it. Read them first.
 
+# Instruction
 Implement the plan in the description.
 
-# Task #42
+# Task 42
 Title: <<<Add cursor pagination>>>
 Default branch: main. Task branch: windkraft/42. Pull request: https://github.com/example/shop/pull/42.
 
@@ -63,3 +64,9 @@ Choose exactly one:
 Write a JSON file at the path in $WINDKRAFT_RESULT_FILE when you are done. Nothing else counts.
 Fields: `outcome` (required, one of the outcomes above), `comment` (required, Markdown, at most 20000 characters, for the person who reads the task), and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`), `pull_request_url`, `new_tasks` (a list of `title`, `description`, `priority`, which is one of `low`, `normal`, `high` or `urgent`; at most 10) and `suggestions` (a list of `target`, `title`, `description`; at most 5).
 Example: {"outcome":"implemented","comment":"What I did and found."}
+
+## New tasks and suggestions
+
+- `new_tasks`: when you find work that belongs in this project but not in this task, return it as a new task with a title and a description that a person can understand without this task. Use it sparingly: only for work that is clearly separate and clearly needed. Never split off the work of this task.
+- `suggestions`: when you observed a concrete problem with the tool, with the prompt of a step or with a convention skill that made your work worse or harder, return a suggestion. Choose the target: `tool` for windkraft itself, `prompt` for the prompt of a workflow step, `skill` for a convention skill. Name what to change and what you observed that speaks for it, with the step, the file or the output you saw. Do not make a suggestion without such an observation, and do not suggest what you merely prefer.
+- Return neither when you have nothing worth returning. An empty list is the normal case.
