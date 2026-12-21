@@ -31,13 +31,16 @@ FROM provider_account_limits l
 JOIN provider_accounts a ON a.id = l.account_id
 ORDER BY a.name, l."window";
 
--- name: DeleteProviderLimitsNotIn :exec
--- Drops the windows an account no longer reports.
+-- name: DeleteStaleProviderLimits :exec
+-- Drops the windows an account no longer reports, once their reading is too old to count anyway.
+-- Another runner of the same account may still report a window this runner does not.
 DELETE FROM provider_account_limits
-WHERE account_id = (SELECT id FROM provider_accounts WHERE name = @name) AND NOT ("window" = ANY(@windows::text[]));
+WHERE account_id = (SELECT id FROM provider_accounts WHERE name = @name)
+  AND NOT ("window" = ANY(@windows::text[])) AND observed_at < @older_than::timestamptz;
 
 -- name: UpsertProviderLimits :exec
--- The readings of one account: each heartbeat replaces them.
+-- The readings of one account. An account can sit on several runners, so a reading is not
+-- replaced by one that has no value, nor by an older one. A reading that is too old to count is.
 INSERT INTO provider_account_limits (account_id, "window", left_percent, resets_at, observed_at, unavailable)
 SELECT a.id, l."window", l.left_percent, l.resets_at, l.observed_at, l.unavailable
 FROM provider_accounts a,
@@ -45,7 +48,10 @@ FROM provider_accounts a,
 WHERE a.name = @name
 ON CONFLICT (account_id, "window") DO UPDATE
 SET left_percent = EXCLUDED.left_percent, resets_at = EXCLUDED.resets_at,
-    observed_at = EXCLUDED.observed_at, unavailable = EXCLUDED.unavailable, updated_at = now();
+    observed_at = EXCLUDED.observed_at, unavailable = EXCLUDED.unavailable, updated_at = now()
+WHERE provider_account_limits.left_percent IS NULL
+   OR provider_account_limits.observed_at < EXCLUDED.observed_at - make_interval(secs => @max_age_seconds::int)
+   OR (EXCLUDED.left_percent IS NOT NULL AND EXCLUDED.observed_at >= provider_account_limits.observed_at);
 
 -- name: ListAccountRunners :many
 -- The runners an account is on, with the sign-in state the runner reported.

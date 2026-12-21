@@ -661,11 +661,11 @@ func (c *conn) takeLimits(readings map[string][]wire.Limit) {
 		}
 		// Only a change tells the app to read again: the observation time moves at every heartbeat.
 		changed := limitsChanged(c.lastLimits, agentType, rows)
-		if err := h.q.UpsertProviderLimits(c.hctx, sqlcgen.UpsertProviderLimitsParams{Name: account, Limits: raw}); err != nil {
+		if err := h.q.UpsertProviderLimits(c.hctx, sqlcgen.UpsertProviderLimitsParams{Name: account, Limits: raw, MaxAgeSeconds: int32(engine.QuotaMaxAge.Seconds())}); err != nil {
 			h.log.WarnContext(c.hctx, "could not store the limits", "runner_id", c.runnerID, "error", err)
 			continue
 		}
-		if err := h.q.DeleteProviderLimitsNotIn(c.hctx, sqlcgen.DeleteProviderLimitsNotInParams{Name: account, Windows: windows}); err != nil {
+		if err := h.q.DeleteStaleProviderLimits(c.hctx, sqlcgen.DeleteStaleProviderLimitsParams{Name: account, Windows: windows, OlderThan: now.Add(-engine.QuotaMaxAge)}); err != nil {
 			h.log.WarnContext(c.hctx, "could not drop old limits", "runner_id", c.runnerID, "error", err)
 		}
 		if changed {

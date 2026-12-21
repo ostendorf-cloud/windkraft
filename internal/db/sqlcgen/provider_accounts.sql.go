@@ -104,19 +104,22 @@ func (q *Queries) DeleteProviderAccount(ctx context.Context, name string) error 
 	return err
 }
 
-const deleteProviderLimitsNotIn = `-- name: DeleteProviderLimitsNotIn :exec
+const deleteStaleProviderLimits = `-- name: DeleteStaleProviderLimits :exec
 DELETE FROM provider_account_limits
-WHERE account_id = (SELECT id FROM provider_accounts WHERE name = $1) AND NOT ("window" = ANY($2::text[]))
+WHERE account_id = (SELECT id FROM provider_accounts WHERE name = $1)
+  AND NOT ("window" = ANY($2::text[])) AND observed_at < $3::timestamptz
 `
 
-type DeleteProviderLimitsNotInParams struct {
-	Name    string
-	Windows []string
+type DeleteStaleProviderLimitsParams struct {
+	Name      string
+	Windows   []string
+	OlderThan time.Time
 }
 
-// Drops the windows an account no longer reports.
-func (q *Queries) DeleteProviderLimitsNotIn(ctx context.Context, arg DeleteProviderLimitsNotInParams) error {
-	_, err := q.db.Exec(ctx, deleteProviderLimitsNotIn, arg.Name, arg.Windows)
+// Drops the windows an account no longer reports, once their reading is too old to count anyway.
+// Another runner of the same account may still report a window this runner does not.
+func (q *Queries) DeleteStaleProviderLimits(ctx context.Context, arg DeleteStaleProviderLimitsParams) error {
+	_, err := q.db.Exec(ctx, deleteStaleProviderLimits, arg.Name, arg.Windows, arg.OlderThan)
 	return err
 }
 
@@ -460,15 +463,20 @@ WHERE a.name = $2
 ON CONFLICT (account_id, "window") DO UPDATE
 SET left_percent = EXCLUDED.left_percent, resets_at = EXCLUDED.resets_at,
     observed_at = EXCLUDED.observed_at, unavailable = EXCLUDED.unavailable, updated_at = now()
+WHERE provider_account_limits.left_percent IS NULL
+   OR provider_account_limits.observed_at < EXCLUDED.observed_at - make_interval(secs => $3::int)
+   OR (EXCLUDED.left_percent IS NOT NULL AND EXCLUDED.observed_at >= provider_account_limits.observed_at)
 `
 
 type UpsertProviderLimitsParams struct {
-	Limits []byte
-	Name   string
+	Limits        []byte
+	Name          string
+	MaxAgeSeconds int32
 }
 
-// The readings of one account: each heartbeat replaces them.
+// The readings of one account. An account can sit on several runners, so a reading is not
+// replaced by one that has no value, nor by an older one. A reading that is too old to count is.
 func (q *Queries) UpsertProviderLimits(ctx context.Context, arg UpsertProviderLimitsParams) error {
-	_, err := q.db.Exec(ctx, upsertProviderLimits, arg.Limits, arg.Name)
+	_, err := q.db.Exec(ctx, upsertProviderLimits, arg.Limits, arg.Name, arg.MaxAgeSeconds)
 	return err
 }

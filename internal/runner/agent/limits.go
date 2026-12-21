@@ -25,7 +25,7 @@ func unavailable(reason string) []Limit {
 	return []Limit{{Window: WindowFiveHour, Unavailable: reason}, {Window: WindowWeek, Unavailable: reason}}
 }
 
-// leftFromUsed turns a used share into the share that is left, rounded down to a whole
+// leftFromUsed turns a used share into the share that is left, rounded to a whole
 // percent and kept between 0 and 100.
 func leftFromUsed(used float64) int {
 	left := int(100 - used + 0.5)
