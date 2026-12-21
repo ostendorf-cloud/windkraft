@@ -37,7 +37,7 @@ const families: Family[] = [
   { prefix: 'errors.field', values: contract.fieldErrorCodes, extra: ['unknown'] },
   { prefix: 'inbox.reason', values: contract.inboxReasons },
   // The texts of the push notification. The service worker reads them from public/push-texts.json.
-  { prefix: 'push.reason', values: contract.inboxReasons, extra: ['fallback'] },
+  { prefix: 'push.reason', values: contract.notificationReasons, extra: ['fallback'] },
   { prefix: 'run.state', values: contract.runStates },
   { prefix: 'run.failure', values: contract.runFailures },
   { prefix: 'human.kind', values: contract.humanKinds },

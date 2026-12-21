@@ -3,6 +3,7 @@
     "reasons": {
       "human_step": "Aufgabe {number} wartet auf deine Antwort",
       "needs_attention": "Aufgabe {number} braucht Aufmerksamkeit",
+      "done": "Aufgabe {number} ist erledigt",
       "fallback": "Aufgabe {number} braucht dich"
     }
   },
@@ -10,6 +11,7 @@
     "reasons": {
       "human_step": "Task {number} waits for your answer",
       "needs_attention": "Task {number} needs attention",
+      "done": "Task {number} is done",
       "fallback": "Task {number} needs you"
     }
   }

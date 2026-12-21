@@ -54,6 +54,7 @@ export function createAdmin(seed: Seed) {
   // The last body of a workflow that the server accepted, so that a test can read what was sent.
   let lastWorkflow: unknown = null
   let apiTokens: Schemas['ApiToken'][] = []
+  let webhook: Schemas['Webhook'] | null = null
   let scheduler: Schemas['Scheduler'] = {
     paused: false,
     agent_types: [],
@@ -80,6 +81,7 @@ export function createAdmin(seed: Seed) {
     ]
     runners = [structuredClone(seed.runner)]
     apiTokens = []
+    webhook = null
     settings = { suggestion_projects: { tool: null, prompt: null, skill: null } }
     scheduler = {
       paused: false,
@@ -439,6 +441,40 @@ export function createAdmin(seed: Seed) {
       if (!apiTokens.some((item) => item.id === apiToken[1])) return problem(404, 'not_found')
       apiTokens = apiTokens.filter((item) => item.id !== apiToken[1])
       return { status: 204 }
+    }
+
+    // The webhook of the signed-in person
+    if (path === '/v1/me/webhook') {
+      if (method === 'GET') return webhook ? { status: 200, body: webhook } : problem(404, 'not_found')
+      if (method === 'PUT') {
+        const body = input as unknown as Schemas['WebhookPut']
+        if (!body.url.startsWith('https://')) {
+          return invalid([{ field: 'url', code: 'invalid_format' }])
+        }
+        const created = webhook === null
+        webhook = {
+          url: body.url,
+          enabled: body.enabled,
+          created_at: webhook?.created_at ?? now(),
+          last_delivery: webhook?.last_delivery ?? null,
+        }
+        return {
+          status: 200,
+          body: {
+            ...webhook,
+            secret: created ? `mock_secret_${counter++}` : null,
+          } satisfies Schemas['WebhookSaved'],
+        }
+      }
+      if (method === 'DELETE') {
+        if (!webhook) return problem(404, 'not_found')
+        webhook = null
+        return { status: 204 }
+      }
+    }
+    if (path === '/v1/me/webhook/secret' && method === 'POST') {
+      if (!webhook) return problem(404, 'not_found')
+      return { status: 200, body: { secret: `mock_secret_${counter++}` } satisfies Schemas['WebhookSecret'] }
     }
 
     // Settings and scheduler

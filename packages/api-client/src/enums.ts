@@ -106,6 +106,12 @@ export const inboxReasons = listOf<Schemas['InboxReason']>({
   needs_attention: true,
 })
 
+export const notificationReasons = listOf<Schemas['NotificationReason']>({
+  human_step: true,
+  needs_attention: true,
+  done: true,
+})
+
 export const suggestionTargets = listOf<Schemas['SuggestionTarget']>({
   tool: true,
   prompt: true,

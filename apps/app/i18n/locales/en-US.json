@@ -525,6 +525,43 @@
       "text": "The limits of every task. A task that reaches one stops before its next run and waits in the inbox. The cost is an estimate and counts only agents that report usage. Leave a field empty for no limit. A task can set its own limits.",
       "save": "Save limits",
       "done": "Limits saved"
+    },
+    "notifications": {
+      "title": "Notifications",
+      "text": "Choose where windkraft tells you that a task waits for you or is done. Every task also appears in the inbox, whatever you choose here.",
+      "webhook": {
+        "title": "Webhook",
+        "text": "windkraft posts a signed JSON message to this address when a task needs a person or is done. The address must start with https:// and be reachable from the internet.",
+        "url": "Address",
+        "urlHint": "Leave the switch off to keep the address without sending to it.",
+        "enabled": "Send notifications to this address",
+        "secret": "Secret",
+        "secretOnce": "This is the secret that signs every message. Copy it now: it is not shown again. Make a new one if you lose it.",
+        "latest": "Latest delivery:",
+        "none": "none yet.",
+        "delivered": "delivered on {time}.",
+        "pending": "failed with {error} on {time}. windkraft tries again.",
+        "failed": "failed with {error} on {time}. windkraft does not try again.",
+        "unknown": "an unknown error",
+        "create": "Save address",
+        "save": "Save changes",
+        "rotate": "Make a new secret",
+        "delete": "Delete webhook",
+        "deleteTitle": "Delete the webhook?",
+        "deleteLost": "windkraft stops sending to this address. Messages that wait for it are dropped.",
+        "saved": "Webhook saved",
+        "deleted": "Webhook deleted",
+        "problem": {
+          "required": "Enter an address.",
+          "https": "Start the address with https://.",
+          "long": "Use at most 2000 characters.",
+          "refused": "windkraft cannot send to this address. Use a public https:// address."
+        },
+        "copy": "Copy secret",
+        "copied": "Secret copied",
+        "copyFailed": "The secret could not be copied. Select it and copy it by hand.",
+        "dismiss": "I have copied it"
+      }
     }
   },
   "a11y": {
@@ -891,6 +928,7 @@
     "reason": {
       "human_step": "Task {number} waits for your answer",
       "needs_attention": "Task {number} needs attention",
+      "done": "Task {number} is done",
       "fallback": "Task {number} needs you"
     }
   },
