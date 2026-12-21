@@ -15,7 +15,8 @@
     "settings": "Einstellungen",
     "inboxCount": "{count} Eintrag wartet auf dich | {count} Einträge warten auf dich",
     "sidebar": "Seitenleiste",
-    "usage": "Verbrauch"
+    "usage": "Verbrauch",
+    "initiatives": "Vorhaben"
   },
   "preferences": {
     "language": "Sprache",
@@ -894,6 +895,100 @@
       "title": "Noch kein Verbrauch",
       "text": "Der Verbrauch eines Laufs erscheint hier, nachdem er endete.",
       "range": "In diesem Zeitraum endete kein Lauf mit Verbrauch."
+    }
+  },
+  "initiatives": {
+    "title": "Vorhaben",
+    "number": "Vorhaben #{number}",
+    "state": {
+      "asking": "Fragen",
+      "concept_ready": "Konzept bereit",
+      "approved": "Freigegeben",
+      "building": "Wird gebaut",
+      "waiting_for_owner": "Wartet auf Besitzer",
+      "live": "Live",
+      "failed": "Fehlgeschlagen",
+      "canceled": "Abgebrochen"
+    },
+    "updated": "Aktualisiert {time}",
+    "filter": "Status",
+    "empty": {
+      "title": "Noch keine Vorhaben",
+      "text": "Ein Vorhaben beginnt mit einer Idee. Der Agent stellt Fragen und schreibt ein Konzept, das du einmal freigibst."
+    },
+    "create": {
+      "button": "Neue Idee",
+      "title": "Neue Idee",
+      "description": "Beschreibe in eigenen Worten, was du willst. Der Agent stellt Fragen und schreibt dann ein Konzept zur Freigabe. Die Idee lässt sich danach nicht mehr ändern.",
+      "submit": "Vorhaben starten",
+      "done": "Vorhaben gestartet"
+    },
+    "field": {
+      "title": "Titel",
+      "idea": "Idee"
+    },
+    "back": "Alle Vorhaben",
+    "idea": "Idee",
+    "timeline": "Verlauf",
+    "round": "Runde {number}",
+    "questionsRound": "Fragen",
+    "conceptVersion": "Version {version}",
+    "changeRequest": "Du hast Änderungen verlangt",
+    "leftToAgent": "Dem Agenten überlassen",
+    "noAnswer": "Keine Antwort",
+    "form": {
+      "title": "Der Agent fragt",
+      "description": "Beantworte die Fragen. Was du dem Agenten überlässt, steht im Konzept als Annahme.",
+      "send": "Antworten senden",
+      "decideAll": "Alle offenen selbst entscheiden lassen",
+      "done": "Antworten gesendet"
+    },
+    "waiting": "Der Agent arbeitet an der nächsten Runde. Diese Seite aktualisiert sich, sobald er sie speichert.",
+    "conflict": "Es gibt eine neuere Version, sie wird jetzt angezeigt.",
+    "concept": {
+      "title": "Konzept, Version {version}",
+      "criteria": "Akzeptanzkriterien",
+      "outOfScope": "Nicht enthalten",
+      "cost": "Kostenrahmen",
+      "projects": "Projekte",
+      "costLimit": "Obergrenze: {amount} US-Dollar",
+      "none": "Nichts aufgeführt"
+    },
+    "approve": {
+      "button": "Version {version} freigeben",
+      "done": "Version freigegeben"
+    },
+    "changes": {
+      "button": "Änderungen verlangen",
+      "title": "Änderungen an Version {version} verlangen",
+      "description": "Sag, was sich am Konzept ändern muss. Der Agent fragt dann nach oder schreibt eine neue Version.",
+      "comment": "Was soll sich ändern?",
+      "submit": "Änderungen senden",
+      "done": "Änderungen verlangt"
+    },
+    "actions": "Entscheidung über das Konzept",
+    "approved": {
+      "title": "Freigegebene Version {version}"
+    },
+    "progress": {
+      "title": "Fortschritt",
+      "none": "Noch keine Aufgaben. Aufgaben entstehen später aus dem Konzept.",
+      "done": "Erledigt",
+      "waiting": "Wartend",
+      "running": "Laufend",
+      "empty": "Keine"
+    },
+    "cancel": {
+      "button": "Vorhaben abbrechen",
+      "title": "Vorhaben #{number} abbrechen?",
+      "description": "Das Vorhaben endet ohne Ergebnis. Bestehende Aufgaben behalten ihren Status, und du kannst es nicht wieder öffnen.",
+      "confirm": "Vorhaben abbrechen",
+      "keep": "Vorhaben behalten",
+      "done": "Vorhaben abgebrochen"
+    },
+    "notFound": {
+      "title": "Vorhaben nicht gefunden",
+      "text": "Es existiert nicht oder du darfst es nicht lesen."
     }
   }
 }

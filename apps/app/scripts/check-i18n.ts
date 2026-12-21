@@ -27,6 +27,7 @@ const localeDir = join(root, 'i18n', 'locales')
 // Message families with one text per value of an enum of the contract.
 const families: Family[] = [
   { prefix: 'task.state', values: contract.taskStates },
+  { prefix: 'initiatives.state', values: contract.initiativeStates },
   { prefix: 'task.stepStatus', values: contract.stepStatuses },
   { prefix: 'task.attention', values: contract.attentionReasons },
   { prefix: 'task.priority', values: contract.priorities },

@@ -7,6 +7,7 @@
  */
 export type LabelFamily =
   | 'task.state'
+  | 'initiatives.state'
   | 'task.stepStatus'
   | 'task.attention'
   | 'task.priority'
