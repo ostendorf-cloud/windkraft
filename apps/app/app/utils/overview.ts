@@ -236,65 +236,15 @@ export function budgetPercent(card: Pick<ProviderCard, 'budgetToday' | 'budgetMo
 export interface AgentCounts {
   waiting: number
   working: number
-  done: number
 }
 
-/** The agents of the status line: waiting for the person, working now and finished but not seen. */
+/** The agents of the status line: waiting for the person and working now. */
 export function agentCounts(
   waiting: number | null | undefined,
   scheduler: Pick<Schemas['Scheduler'], 'agent_types'> | null | undefined,
-  done: number | null | undefined,
 ): AgentCounts {
   return {
     waiting: waiting ?? 0,
     working: (scheduler?.agent_types ?? []).reduce((sum, type) => sum + type.running, 0),
-    done: done ?? 0,
   }
-}
-
-/** What the status line shows about a provider: a pause after a usage limit or the share of a budget. */
-export interface StatusItem {
-  key: string
-  kind: 'paused' | 'budget'
-  /** The account and the agent type for a pause, the account for a budget. */
-  provider: string
-  /** The end of the pause, for `paused`. */
-  until: string | null
-  /** The budget spent in percent, the larger of today and this month, for `budget`. */
-  percent: number | null
-}
-
-/** The pauses that are not over and the budgets, each once. A budget without an amount shows nothing. */
-export function statusItems(
-  budgets: Schemas['Budget'][] | null | undefined,
-  scheduler: Pick<Schemas['Scheduler'], 'limit_pauses'> | null | undefined,
-  now: number = Date.now(),
-): StatusItem[] {
-  const items: StatusItem[] = []
-  for (const pause of scheduler?.limit_pauses ?? []) {
-    if (new Date(pause.paused_until).getTime() <= now) continue
-    const provider = `${pause.account}/${pause.agent_type}`
-    items.push({
-      key: `paused:${provider}`,
-      kind: 'paused',
-      provider,
-      until: pause.paused_until,
-      percent: null,
-    })
-  }
-  for (const budget of budgets ?? []) {
-    const percent = budgetPercent({
-      budgetToday: percentOf(budget.spent_today_usd, budget.daily_usd),
-      budgetMonth: percentOf(budget.spent_usd, budget.monthly_usd),
-    })
-    if (percent === null) continue
-    items.push({
-      key: `budget:${budget.account}`,
-      kind: 'budget',
-      provider: budget.account,
-      until: null,
-      percent,
-    })
-  }
-  return items
 }

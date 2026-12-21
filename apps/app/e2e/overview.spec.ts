@@ -27,8 +27,11 @@ test('the status line is on every page', async ({ page }) => {
   await page.goto('/en-US/tasks')
   const line = page.getByTestId('status-line')
   await expect(line).toContainText('2 need you')
-  await expect(line).toContainText('working')
-  await expect(line).toContainText('done')
+  await expect(line.getByRole('img', { name: 'Work in progress' })).toBeVisible()
+  // The tightest limit of the provider and its reset. No count of done work and no budget.
+  await expect(line.getByTestId('status-claude')).toContainText(/62\s?%, 2\s?h/)
+  await expect(line).not.toContainText('done')
+  await expect(line).not.toContainText('budget')
 })
 
 test('the overview shows the runs of a host and the usage of a provider', async ({ page }) => {

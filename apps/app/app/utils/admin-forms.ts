@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { agentTypes, type Schemas } from '@windkraft/api-client'
+import { familyOfProvider } from './providers'
 import type { FormErrors } from './task-forms'
 
 // The rules of the forms for projects, agent profiles and runners.
@@ -94,13 +95,6 @@ export interface RunnerValues {
   readAccess: boolean
   /** Slots per agent type, as typed. */
   slots: Record<string, string>
-  /** The provider account per agent type. Empty means the account of the runner. */
-  accounts: Record<string, string>
-}
-
-/** No agent type has an account of its own: all use the account of the runner. */
-export function emptyAccounts(): Record<string, string> {
-  return Object.fromEntries(agentTypes.map((type) => [type, '']))
 }
 
 /** A new runner gets one slot of `claude`. The other types stay off until a host sets them up. */
@@ -117,12 +111,6 @@ export function validateRunner(values: RunnerValues): FormErrors {
   if (account === '') errors.account = 'errors.field.required'
   else if (account.length > 60) errors.account = 'errors.field.too_long'
   else if (!accountPattern.test(account)) errors.account = 'errors.field.invalid_format'
-  for (const [type, own] of Object.entries(values.accounts)) {
-    const value = own.trim()
-    if (value.length > 60) errors[`account.${type}`] = 'errors.field.too_long'
-    else if (value !== '' && !accountPattern.test(value))
-      errors[`account.${type}`] = 'errors.field.invalid_format'
-  }
   for (const [type, text] of Object.entries(values.slots)) {
     const slots = Number(text)
     if (text.trim() === '' || !Number.isInteger(slots) || slots < 0 || slots > 50) {
@@ -138,33 +126,20 @@ export function runnerBody(values: RunnerValues): Schemas['RunnerWrite'] {
     account: values.account.trim(),
     enabled: values.enabled,
     read_access: values.readAccess,
-    capacity: agentTypes.map((type) => {
-      const own = (values.accounts[type] ?? '').trim()
-      return {
-        agent_type: type,
-        slots: Number(values.slots[type] ?? 0),
-        ...(own === '' ? {} : { account: own }),
-      }
-    }),
+    capacity: agentTypes.map((type) => ({ agent_type: type, slots: Number(values.slots[type] ?? 0) })),
   }
 }
 
 export function runnerValues(runner: Schemas['Runner']): RunnerValues {
   // A type the runner has no capacity for is off, whatever a new runner gets by default.
   const slots = Object.fromEntries(agentTypes.map((type) => [type, '0']))
-  const accounts = emptyAccounts()
-  for (const item of runner.capacity) {
-    slots[item.agent_type] = String(item.slots)
-    // An account that equals the one of the runner is the default: the form shows the field empty.
-    if (item.account && item.account !== runner.account) accounts[item.agent_type] = item.account
-  }
+  for (const item of runner.capacity) slots[item.agent_type] = String(item.slots)
   return {
     name: runner.name,
     account: runner.account,
     enabled: runner.enabled,
     readAccess: runner.read_access,
     slots,
-    accounts,
   }
 }
 
@@ -209,67 +184,81 @@ export function skillsBody(
   }
 }
 
-/** A provider account as the form holds it: the reserve is text until it is saved. */
-export interface ProviderDraft {
+/** A provider account as the dialog holds it: the reserve is text until it is saved. */
+export interface ProviderValues {
   name: string
-  family: Schemas['ProviderFamily']
   billing: Schemas['ProviderBilling']
-  extra_usage: boolean
   reserve: string
-  public_projects: boolean
+  publicProjects: boolean
+  /** The runners the account is on after the save. */
+  runnerIds: string[]
 }
 
-export function providerDrafts(accounts: Schemas['ProviderAccount'][]): ProviderDraft[] {
-  return accounts.map((account) => ({
-    name: account.name,
-    family: account.family,
-    billing: account.billing,
-    extra_usage: account.extra_usage,
-    reserve: String(account.reserve_percent),
-    public_projects: account.public_projects,
-  }))
+export function providerValues(account?: Schemas['ProviderAccount']): ProviderValues {
+  return {
+    name: account?.name ?? '',
+    billing: account?.billing ?? 'subscription',
+    reserve: String(account?.reserve_percent ?? 20),
+    publicProjects: account?.public_projects ?? true,
+    runnerIds: account?.runners.map((runner) => runner.runner_id) ?? [],
+  }
 }
 
-export type ProviderProblem = 'name' | 'duplicate' | 'reserve'
+export function validateProvider(values: ProviderValues, taken: readonly string[] = []): FormErrors {
+  const errors: FormErrors = {}
+  const name = values.name.trim()
+  if (name === '') errors.name = 'errors.field.required'
+  else if (name.length > 60) errors.name = 'errors.field.too_long'
+  else if (!accountPattern.test(name)) errors.name = 'errors.field.invalid_format'
+  else if (taken.includes(name)) errors.name = 'errors.field.not_unique'
+  const text = values.reserve.trim()
+  const reserve = Number(text)
+  if (text === '' || !Number.isInteger(reserve) || reserve < 0 || reserve > 90)
+    errors.reserve = 'errors.field.out_of_range'
+  return errors
+}
 
-/**
- * The body of `PUT /provider-accounts`, or the problems of the form: a name that does not fit the pattern or is
- * twice in the list, a reserve that is not a whole number from 0 to 90.
- */
-export function providerBody(drafts: ProviderDraft[]): {
-  body: Schemas['ProviderAccountWrite'][]
-  errors: Record<number, ProviderProblem>
-} {
-  const body: Schemas['ProviderAccountWrite'][] = []
-  const errors: Record<number, ProviderProblem> = {}
-  const seen = new Set<string>()
-  drafts.forEach((draft, index) => {
-    const name = draft.name.trim()
-    const text = draft.reserve.trim()
-    const reserve = Number(text)
-    if (!accountPattern.test(name) || name.length > 60) errors[index] = 'name'
-    else if (seen.has(name)) errors[index] = 'duplicate'
-    else if (text === '' || !Number.isInteger(reserve) || reserve < 0 || reserve > 90)
-      errors[index] = 'reserve'
-    else {
-      seen.add(name)
-      body.push({
-        name,
-        family: draft.family,
-        billing: draft.billing,
-        extra_usage: draft.extra_usage,
-        reserve_percent: reserve,
-        public_projects: draft.public_projects,
-      })
-    }
-  })
-  return { body, errors }
+/** The body of `POST /provider-accounts`. The family follows from the program. */
+export function providerCreateBody(
+  provider: Schemas['AgentType'],
+  values: ProviderValues,
+): Schemas['ProviderAccountWrite'] {
+  return {
+    name: values.name.trim(),
+    family: familyOfProvider[provider],
+    billing: values.billing,
+    reserve_percent: Number(values.reserve.trim()),
+    public_projects: values.publicProjects,
+  }
+}
+
+/** The body of `PATCH /provider-accounts/{name}`. */
+export function providerPatchBody(values: ProviderValues): Schemas['ProviderAccountPatch'] {
+  return {
+    billing: values.billing,
+    reserve_percent: Number(values.reserve.trim()),
+    public_projects: values.publicProjects,
+  }
+}
+
+/** The runners to put the account on and to take it off, from what it has and what the person chose. */
+export function runnerChanges(
+  current: readonly string[],
+  wanted: readonly string[],
+): { attach: string[]; detach: string[] } {
+  return {
+    attach: wanted.filter((id) => !current.includes(id)),
+    detach: current.filter((id) => !wanted.includes(id)),
+  }
 }
 
 /** The page where OpenAI says a stored ChatGPT sign-in does not belong in automation on public repositories. */
 export const codexPublicRepoWarningUrl = 'https://learn.chatgpt.com/docs/auth/ci-cd-auth'
 
 /** Whether the account is a stored ChatGPT sign-in, which OpenAI warns against on public repositories. */
-export function storedSignInWarning(draft: Pick<ProviderDraft, 'family' | 'billing'>): boolean {
-  return draft.family === 'openai' && draft.billing === 'subscription'
+export function storedSignInWarning(
+  provider: Schemas['AgentType'],
+  billing: Schemas['ProviderBilling'],
+): boolean {
+  return provider === 'codex' && billing === 'subscription'
 }

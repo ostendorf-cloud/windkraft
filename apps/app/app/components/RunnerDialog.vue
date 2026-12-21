@@ -22,7 +22,6 @@ function blank(): RunnerValues {
         enabled: true,
         readAccess: true,
         slots: emptySlots(),
-        accounts: emptyAccounts(),
       }
 }
 
@@ -116,20 +115,6 @@ async function submit() {
           :min="0"
           :max="50"
           @update:model-value="values.slots[type] = $event"
-        />
-      </UiFieldSet>
-      <UiFieldSet>
-        <UiFieldLegend variant="label">{{ t('runner.field.accounts') }}</UiFieldLegend>
-        <UiFieldDescription>{{ t('runner.field.accountsHint') }}</UiFieldDescription>
-        <TextField
-          v-for="type in agentTypes"
-          :key="type"
-          :model-value="values.accounts[type] ?? ''"
-          :label="t('runner.field.accountFor', { type })"
-          :error="errors[`account.${type}`]"
-          :maxlength="60"
-          mono
-          @update:model-value="values.accounts[type] = $event"
         />
       </UiFieldSet>
     </UiFieldGroup>

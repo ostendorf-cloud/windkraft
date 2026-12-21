@@ -485,7 +485,10 @@ export function useBudgetsQuery() {
   })
 }
 
-/** The provider accounts with their quota and the reason that blocks each. */
+/**
+ * The provider accounts with their limits, usage, runners and the reason that blocks each. The limits move
+ * when a run reports, and a reset time passes without an event, so the query reads again every minute.
+ */
 export function useProviderAccountsQuery(enabled: MaybeRefOrGetter<boolean> = true) {
   const { $api } = useNuxtApp()
   return useQuery({

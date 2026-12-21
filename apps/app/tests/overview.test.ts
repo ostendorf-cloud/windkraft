@@ -11,7 +11,6 @@ import {
   runsByRunner,
   seriesWindow,
   splitProviderKey,
-  statusItems,
 } from '../app/utils/overview'
 
 const now = Date.parse('2026-12-21T12:00:30Z')
@@ -280,41 +279,10 @@ describe('agentCounts', () => {
         { agent_type: 'codex', slots: 2, running: 2 },
       ],
     } satisfies Pick<Schemas['Scheduler'], 'agent_types'>
-    expect(agentCounts(3, scheduler, 4)).toEqual({ waiting: 3, working: 3, done: 4 })
+    expect(agentCounts(3, scheduler)).toEqual({ waiting: 3, working: 3 })
   })
 
   it('counts zero for what is not loaded', () => {
-    expect(agentCounts(undefined, undefined, null)).toEqual({ waiting: 0, working: 0, done: 0 })
-  })
-})
-
-describe('statusItems', () => {
-  const pauses = {
-    limit_pauses: [
-      { account: 'personal', agent_type: 'claude', paused_until: '2026-12-21T18:00:00Z' },
-      { account: 'personal', agent_type: 'codex', paused_until: '2026-12-21T11:00:00Z' },
-    ],
-  } satisfies Pick<Schemas['Scheduler'], 'limit_pauses'>
-
-  it('lists a pause that is not over and a budget with its larger percent', () => {
-    const items = statusItems(
-      [budget({ spent_today_usd: 10 }), budget({ account: 'team', daily_usd: null, monthly_usd: null })],
-      pauses,
-      now,
-    )
-    expect(items).toEqual([
-      {
-        key: 'paused:personal/claude',
-        kind: 'paused',
-        provider: 'personal/claude',
-        until: '2026-12-21T18:00:00Z',
-        percent: null,
-      },
-      { key: 'budget:personal', kind: 'budget', provider: 'personal', until: null, percent: 50 },
-    ])
-  })
-
-  it('is empty without data', () => {
-    expect(statusItems(undefined, undefined, now)).toEqual([])
+    expect(agentCounts(undefined, undefined)).toEqual({ waiting: 0, working: 0 })
   })
 })

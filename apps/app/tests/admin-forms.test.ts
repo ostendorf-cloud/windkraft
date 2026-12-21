@@ -3,12 +3,14 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
 import {
-  emptyAccounts,
   emptySlots,
   profileBody,
   projectBody,
-  providerBody,
-  providerDrafts,
+  providerCreateBody,
+  providerPatchBody,
+  providerValues,
+  runnerChanges,
+  validateProvider,
   runnerBody,
   runnerValues,
   settingsBody,
@@ -19,7 +21,6 @@ import {
   validateProject,
   validateRunner,
   type ProjectValues,
-  type ProviderDraft,
 } from '../app/utils/admin-forms'
 
 const project: ProjectValues = {
@@ -117,7 +118,6 @@ describe('runners', () => {
     enabled: true,
     readAccess: true,
     slots: { claude: '2', codex: '0', opencode: '0', antigravity: '0' },
-    accounts: emptyAccounts(),
   }
 
   it('accepts a runner and sends the slots as numbers', () => {
@@ -134,22 +134,6 @@ describe('runners', () => {
         { agent_type: 'antigravity', slots: 0 },
       ],
     })
-  })
-
-  it('sends an own account only for the agent types that have one', () => {
-    const body = runnerBody({ ...values, accounts: { ...values.accounts, codex: ' codex-a ' } })
-    expect(body.capacity).toEqual([
-      { agent_type: 'claude', slots: 2 },
-      { agent_type: 'codex', slots: 0, account: 'codex-a' },
-      { agent_type: 'opencode', slots: 0 },
-      { agent_type: 'antigravity', slots: 0 },
-    ])
-  })
-
-  it('refuses an own account that does not fit the pattern', () => {
-    expect(
-      validateRunner({ ...values, accounts: { ...values.accounts, codex: 'Codex A' } })['account.codex'],
-    ).toBe('errors.field.invalid_format')
   })
 
   it('sends read access off when the box is cleared', () => {
@@ -180,13 +164,6 @@ describe('runners', () => {
     // A type that is missing from the capacity is off, not one slot.
     expect(runnerValues(runner).slots).toEqual({ claude: '3', codex: '1', opencode: '0', antigravity: '0' })
     expect(runnerValues(runner).readAccess).toBe(false)
-    // The account of the runner is the default, so the form shows it as empty.
-    expect(runnerValues(runner).accounts).toEqual({
-      claude: '',
-      codex: 'codex-a',
-      opencode: '',
-      antigravity: '',
-    })
     expect(emptySlots()).toEqual({ claude: '1', codex: '0', opencode: '0', antigravity: '0' })
   })
 })
@@ -229,86 +206,89 @@ describe('skillsBody', () => {
 })
 
 describe('provider accounts', () => {
-  const draft: ProviderDraft = {
+  const values = {
     name: 'claude-a',
-    family: 'anthropic',
     billing: 'subscription',
-    extra_usage: false,
     reserve: '20',
-    public_projects: false,
-  }
+    publicProjects: false,
+    runnerIds: [],
+  } as const
 
-  it('sends the reserve as a number', () => {
-    expect(providerBody([draft])).toEqual({
-      body: [
-        {
-          name: 'claude-a',
-          family: 'anthropic',
-          billing: 'subscription',
-          extra_usage: false,
-          reserve_percent: 20,
-          public_projects: false,
-        },
-      ],
-      errors: {},
+  it('sends the reserve as a number and the family of the program', () => {
+    expect(providerCreateBody('claude', { ...values, runnerIds: [] })).toEqual({
+      name: 'claude-a',
+      family: 'anthropic',
+      billing: 'subscription',
+      reserve_percent: 20,
+      public_projects: false,
+    })
+    expect(providerCreateBody('codex', { ...values, runnerIds: [] }).family).toBe('openai')
+    expect(providerPatchBody({ ...values, runnerIds: [], reserve: ' 35 ' })).toEqual({
+      billing: 'subscription',
+      reserve_percent: 35,
+      public_projects: false,
     })
   })
 
   it('reads an account back into the form', () => {
     const account = {
       name: 'codex-a',
-      family: 'openai',
       billing: 'unknown',
-      extra_usage: false,
       reserve_percent: 30,
       public_projects: false,
-      quota_left_percent: null,
-      quota_observed_at: null,
-      blocked_by: 'billing_unknown',
+      runners: [{ runner_id: 'r1' }],
     } as Schemas['ProviderAccount']
-    expect(providerDrafts([account])).toEqual([
-      {
-        name: 'codex-a',
-        family: 'openai',
-        billing: 'unknown',
-        extra_usage: false,
-        reserve: '30',
-        public_projects: false,
-      },
-    ])
+    expect(providerValues(account)).toEqual({
+      name: 'codex-a',
+      billing: 'unknown',
+      reserve: '30',
+      publicProjects: false,
+      runnerIds: ['r1'],
+    })
+    expect(providerValues()).toEqual({
+      name: '',
+      billing: 'subscription',
+      reserve: '20',
+      publicProjects: true,
+      runnerIds: [],
+    })
   })
 
   it.each([
-    ['Claude A', 'name'],
-    ['', 'name'],
-    ['x'.repeat(61), 'name'],
-  ])('refuses the name %j', (name, problem) => {
-    expect(providerBody([{ ...draft, name }]).errors).toEqual({ 0: problem })
+    ['Claude A', 'errors.field.invalid_format'],
+    ['', 'errors.field.required'],
+    ['x'.repeat(61), 'errors.field.too_long'],
+  ])('refuses the name %j', (name, key) => {
+    expect(validateProvider({ ...values, runnerIds: [], name }).name).toBe(key)
+  })
+
+  it('refuses a name that is taken', () => {
+    expect(validateProvider({ ...values, runnerIds: [] }, ['claude-a']).name).toBe('errors.field.not_unique')
   })
 
   it.each(['', '-1', '91', '1.5', 'much'])('refuses the reserve %j', (reserve) => {
-    expect(providerBody([{ ...draft, reserve }]).errors).toEqual({ 0: 'reserve' })
+    expect(validateProvider({ ...values, runnerIds: [], reserve }).reserve).toBe('errors.field.out_of_range')
   })
 
   it.each(['0', '90'])('accepts the reserve %s', (reserve) => {
-    expect(providerBody([{ ...draft, reserve }]).errors).toEqual({})
+    expect(validateProvider({ ...values, runnerIds: [], reserve })).toEqual({})
   })
 
-  it('refuses a name twice', () => {
-    expect(providerBody([draft, { ...draft }]).errors).toEqual({ 1: 'duplicate' })
+  it('works out which runners to put the account on and take it off', () => {
+    expect(runnerChanges(['a', 'b'], ['b', 'c'])).toEqual({ attach: ['c'], detach: ['a'] })
   })
 })
 
 describe('storedSignInWarning', () => {
-  it('warns for an OpenAI account with a subscription', () => {
-    expect(storedSignInWarning({ family: 'openai', billing: 'subscription' })).toBe(true)
+  it('warns for a Codex account with a subscription', () => {
+    expect(storedSignInWarning('codex', 'subscription')).toBe(true)
   })
 
   it.each([
-    ['openai', 'api'],
-    ['openai', 'unknown'],
-    ['anthropic', 'subscription'],
-  ] as const)('does not warn for %s with %s', (family, billing) => {
-    expect(storedSignInWarning({ family, billing })).toBe(false)
+    ['codex', 'api'],
+    ['codex', 'unknown'],
+    ['claude', 'subscription'],
+  ] as const)('does not warn for %s with %s', (provider, billing) => {
+    expect(storedSignInWarning(provider, billing)).toBe(false)
   })
 })

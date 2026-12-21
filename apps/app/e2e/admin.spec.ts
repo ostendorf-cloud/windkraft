@@ -423,53 +423,6 @@ test.describe('settings', () => {
     await expect(page.getByText('Scheduler resumed')).toBeVisible()
   })
 
-  test('a provider account gets its billing and the family rule is switched on', async ({ page }) => {
-    await page.goto('/en-US/settings')
-    const account = page.getByTestId('provider-personal')
-    await expect(account).toContainText('Takes no run now: billing is unknown')
-    await account.getByLabel('Billing').selectOption('subscription')
-    await account.getByLabel('Reserve in percent').fill('30')
-    await page.getByRole('button', { name: 'Save accounts' }).click()
-    await expect(page.getByText('Provider accounts saved')).toBeVisible()
-    await page.reload()
-    await expect(page.getByTestId('provider-personal').getByLabel('Billing')).toHaveValue('subscription')
-    await expect(page.getByTestId('provider-personal').getByLabel('Reserve in percent')).toHaveValue('30')
-    await expect(page.getByTestId('provider-personal')).not.toContainText('Takes no run now')
-
-    await page.getByLabel('Independent review').click()
-    await expect(page.getByText('Setting saved')).toBeVisible()
-    await page.reload()
-    await expect(page.getByLabel('Independent review')).toBeChecked()
-  })
-
-  test('a new provider account serves public projects and an OpenAI subscription shows the warning', async ({
-    page,
-  }) => {
-    await page.goto('/en-US/settings')
-    await page.getByRole('button', { name: 'Add account' }).click()
-    const account = page.getByTestId('provider-')
-    await expect(account.getByLabel('Serves public projects')).toBeChecked()
-    await expect(page.getByTestId('provider-public-warning')).toHaveCount(0)
-    await account.getByLabel('Family').selectOption('openai')
-    await account.getByLabel('Billing').selectOption('subscription')
-    const warning = page.getByTestId('provider-public-warning')
-    await expect(warning).toBeVisible()
-    await expect(warning.getByRole('link', { name: 'Source: OpenAI' })).toHaveAttribute(
-      'href',
-      'https://learn.chatgpt.com/docs/auth/ci-cd-auth',
-    )
-    await account.getByLabel('Billing').selectOption('api')
-    await expect(warning).toHaveCount(0)
-  })
-
-  test('a provider account with a reserve above 90 is refused', async ({ page }) => {
-    await page.goto('/en-US/settings')
-    const account = page.getByTestId('provider-personal')
-    await account.getByLabel('Reserve in percent').fill('95')
-    await page.getByRole('button', { name: 'Save accounts' }).click()
-    await expect(account).toContainText('Enter a whole number from 0 to 90.')
-  })
-
   test('the skills repository is set and its errors show next to the fields', async ({ page }) => {
     await page.goto('/en-US/settings')
     const address = page.getByLabel('Repository address')

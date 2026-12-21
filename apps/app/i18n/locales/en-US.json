@@ -18,7 +18,8 @@
     "usage": "Usage",
     "initiatives": "Initiatives",
     "hosts": "Hosts",
-    "overview": "Overview"
+    "overview": "Overview",
+    "providers": "Providers"
   },
   "preferences": {
     "language": "Language",
@@ -422,7 +423,8 @@
     "metrics": {
       "line": "CPU {cpu} · RAM {ramUsed} / {ramTotal} · Disk {diskUsed} / {diskTotal} · Uptime {uptime}",
       "unknown": "–"
-    }
+    },
+    "providersLink": "Accounts on Providers"
   },
   "hosts": {
     "empty": {
@@ -597,44 +599,6 @@
         "dismiss": "I have copied it",
         "waiting": "waits to be sent.",
         "gone": "the webhook was turned off or deleted"
-      }
-    },
-    "providers": {
-      "title": "Provider accounts",
-      "text": "A provider account is one login of an agent program, for example a Claude Code subscription. Runners name the account each agent type signs in with. The scheduler starts a run on an account only when its billing is known and its quota is above the reserve.",
-      "none": "No provider accounts yet. A runner that names an account creates it here with unknown billing.",
-      "add": "Add account",
-      "save": "Save accounts",
-      "done": "Provider accounts saved",
-      "remove": "Remove account {account}",
-      "quota": "Quota left: {percent} percent, read {time}",
-      "quotaUnknown": "Quota left: unknown",
-      "blocked": "Takes no run now: {reason}",
-      "field": {
-        "name": "Account name",
-        "nameHint": "The name runners use for this login.",
-        "family": "Model family",
-        "familyHint": "Whose models the login serves. The family rule keeps a review away from the family that wrote the change.",
-        "billing": "Billing",
-        "billingHint": "A subscription has a quota. An API account pays per use and needs a monthly budget. With unknown billing the account takes no run.",
-        "reserve": "Reserve in percent",
-        "reserveHint": "The share of the quota that stays unused. At or below it the account takes no new run.",
-        "publicProjects": "Serves public projects",
-        "publicProjectsHint": "On by default. Turn it off to keep the account on private projects.",
-        "publicProjectsWarning": "OpenAI says about a stored ChatGPT sign-in in automation: “Do not use this workflow for public or open-source repositories.”",
-        "publicProjectsWarningSource": "Source: OpenAI",
-        "extraUsage": "Extra usage",
-        "extraUsageHint": "Windkraft never turns on paid overage. At a usage limit the account pauses, whatever this says."
-      },
-      "problem": {
-        "name": "Use lowercase letters, digits, dots, dashes and underscores, from 1 to 60 characters.",
-        "duplicate": "Another account has this name.",
-        "reserve": "Enter a whole number from 0 to 90."
-      },
-      "independent": {
-        "label": "Independent review",
-        "hint": "A step marked independent, such as the review and the security check, never runs on a model family that wrote on the task. When no other family is free, the step waits.",
-        "done": "Setting saved"
       }
     },
     "skills": {
@@ -812,10 +776,7 @@
       "slotsFor": "Slots for {type}",
       "enabled": "Enabled",
       "readAccess": "Read access for agents",
-      "readAccessHint": "Runs on this runner can read tasks, comments, projects and workflows of windkraft.",
-      "accounts": "Account per agent type",
-      "accountsHint": "Leave a field empty to use the account of the runner. Each agent type can sign in with its own login.",
-      "accountFor": "Account for {type}"
+      "readAccessHint": "Runs on this runner can read tasks, comments, projects and workflows of windkraft."
     },
     "enable": {
       "done": "Runner enabled"
@@ -833,7 +794,7 @@
     "version": "Version {version}",
     "agentTypes": "Agent types: {types}",
     "none": "none",
-    "capacityOf": "{type}: {slots} slots",
+    "capacityOf": "{type}: {slots} slots, account {account}",
     "noCapacity": "no slots",
     "problems": "Problems of the runner",
     "refused": "Refuses runs until {time}: {reason}",
@@ -1397,10 +1358,10 @@
   "statusLine": {
     "label": "Status",
     "needYou": "{count} needs you | {count} need you",
-    "working": "{count} working",
-    "done": "{count} done",
-    "paused": "{provider} paused until {time}",
-    "budget": "{provider} {percent} of the budget"
+    "working": "Work in progress",
+    "paused": "paused until {time}",
+    "limit": "{percent}, {time}",
+    "unavailable": "n/a"
   },
   "signIn": {
     "agent": {
@@ -1437,6 +1398,104 @@
       "title": "Sign in to {agent} on {runner}",
       "description": "Run this command on the computer of the runner, as the user that runs the runner. Then choose Check again.",
       "why": "{agent} asks you to paste a code back into the program. windkraft relays no code, so this sign-in happens on the computer itself."
+    }
+  },
+  "providers": {
+    "intro": "Add the accounts of each agent program, put them on runners and see their limits. A runner holds one login per program, so two accounts of one provider run on two runners.",
+    "name": {
+      "claude": "Claude",
+      "codex": "Codex",
+      "antigravity": "Antigravity",
+      "opencode": "OpenCode"
+    },
+    "vendor": {
+      "claude": "Anthropic",
+      "codex": "OpenAI",
+      "antigravity": "Google",
+      "opencode": "Other providers"
+    },
+    "empty": {
+      "title": "No providers yet",
+      "text": "Providers appear here once the accounts can be read."
+    },
+    "independent": {
+      "label": "Independent review",
+      "hint": "A step marked independent, such as the review and the security check, never runs on a model family that wrote on the task. When no other family is free, the step waits.",
+      "done": "Setting saved"
+    },
+    "card": {
+      "title": "{vendor} · {program}",
+      "add": "Add account",
+      "none": "No account yet. Add one to put it on a runner."
+    },
+    "apiKeys": {
+      "title": "API keys",
+      "soon": "Comes with task #659"
+    },
+    "account": {
+      "paused": "Paused until {time}",
+      "blocked": "Takes no run now: {reason}",
+      "usage": "Today {today} tokens · this week {week} tokens",
+      "runners": "Runners",
+      "noRunner": "Not on a runner yet. Put it on one to use it.",
+      "putOn": "Put on runner",
+      "chooseRunner": "Choose a runner",
+      "put": "Put on runner",
+      "takeOff": "Take the account off {runner}",
+      "takeOffShort": "Take off",
+      "copyCommand": "Copy the sign-in command for {runner}",
+      "edit": "Edit",
+      "remove": "Remove",
+      "attached": "The account is on the runner",
+      "detached": "The account is off the runner",
+      "replaceTitle": "Replace the account on {runner}?",
+      "replaceText": "The runner uses another account of this program. {account} replaces it, and runs that already started finish.",
+      "replace": "Replace account",
+      "removeTitle": "Remove the account {name}?",
+      "removeText": "It leaves {count} runners and its limits are forgotten. Runs that already started finish.",
+      "removed": "The account {name} is removed"
+    },
+    "limit": {
+      "five_hour": "5 hours",
+      "week": "Week",
+      "model": "Model {model}",
+      "barLabel": "{window}: {percent} percent left",
+      "left": "{percent} left",
+      "resets": "resets in {time}",
+      "belowReserve": "below the reserve of {percent}",
+      "observed": "Read {time}",
+      "unavailable": {
+        "not_reported": "not available: no run has reported it yet",
+        "program_has_no_reading": "not available: the program shows no limit",
+        "api_key": "not available: an API key has no plan limit",
+        "read_failed": "not available: the program did not answer"
+      }
+    },
+    "tokens": {
+      "k": "{amount} k",
+      "m": "{amount} M"
+    },
+    "dialog": {
+      "addTitle": "Add an account for {program}",
+      "editTitle": "Change the account {name}",
+      "description": "An account is one login of {program}. Put it on runners below, then sign in on each host.",
+      "name": "Account name",
+      "nameHint": "The name of this login, for example simon-max. Use lowercase letters, digits, dots, dashes and underscores.",
+      "kind": "Kind",
+      "kindHint": "A subscription has limits. An API account pays per use and needs a budget. With unknown billing the account takes no run.",
+      "reserve": "Reserve in percent",
+      "reserveHint": "The share of the limit that stays unused. At or below it the account takes no new run.",
+      "publicProjects": "Serves public projects",
+      "publicProjectsHint": "Turn it off to keep the account on private projects.",
+      "publicProjectsWarning": "OpenAI says about a stored ChatGPT sign-in in automation: “Do not use this workflow for public or open-source repositories.”",
+      "publicProjectsWarningSource": "Source: OpenAI",
+      "runners": "Runners",
+      "runnersHint": "Saving puts the account on the runners you choose and takes it off the others.",
+      "noRunners": "No runner yet. Create one on the Runners page.",
+      "create": "Add account",
+      "save": "Save account",
+      "created": "Account added",
+      "edited": "Account saved"
     }
   }
 }

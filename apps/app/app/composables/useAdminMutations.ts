@@ -213,11 +213,53 @@ export function useAdminMutations() {
     onSettled: () => refresh('budgets', 'scheduler'),
   })
 
-  const replaceProviderAccounts = useMutation({
-    mutation: async (accounts: Schemas['ProviderAccountWrite'][]) =>
-      body(await $api.PUT('/provider-accounts', { body: accounts })),
-    // A runner may name an account, and an account changes what the scheduler can start.
-    onSettled: () => refresh('provider-accounts', 'scheduler', 'runners'),
+  // An account changes what the scheduler can start and what a runner shows.
+  const refreshAccounts = () => refresh('provider-accounts', 'scheduler', 'runners')
+
+  const createProviderAccount = useMutation({
+    mutation: async (input: Schemas['ProviderAccountWrite']) =>
+      body(await $api.POST('/provider-accounts', { body: input })),
+    onSettled: refreshAccounts,
+  })
+
+  const updateProviderAccount = useMutation({
+    mutation: async (input: { name: string; changes: Schemas['ProviderAccountPatch'] }) =>
+      body(
+        await $api.PATCH('/provider-accounts/{name}', {
+          params: { path: { name: input.name } },
+          body: input.changes,
+        }),
+      ),
+    onSettled: refreshAccounts,
+  })
+
+  const deleteProviderAccount = useMutation({
+    mutation: async (name: string) => {
+      await $api.DELETE('/provider-accounts/{name}', { params: { path: { name } } })
+    },
+    onSettled: refreshAccounts,
+  })
+
+  const attachProviderAccount = useMutation({
+    mutation: async (input: { name: string; runnerId: string; replace?: boolean }) =>
+      body(
+        await $api.PUT('/provider-accounts/{name}/runners/{runner_id}', {
+          params: {
+            path: { name: input.name, runner_id: input.runnerId },
+            query: { replace: input.replace ?? false },
+          },
+        }),
+      ),
+    onSettled: refreshAccounts,
+  })
+
+  const detachProviderAccount = useMutation({
+    mutation: async (input: { name: string; runnerId: string }) => {
+      await $api.DELETE('/provider-accounts/{name}/runners/{runner_id}', {
+        params: { path: { name: input.name, runner_id: input.runnerId } },
+      })
+    },
+    onSettled: refreshAccounts,
   })
 
   return {
@@ -245,6 +287,10 @@ export function useAdminMutations() {
     stopRun,
     updateScheduler,
     replaceBudgets,
-    replaceProviderAccounts,
+    createProviderAccount,
+    updateProviderAccount,
+    deleteProviderAccount,
+    attachProviderAccount,
+    detachProviderAccount,
   }
 }

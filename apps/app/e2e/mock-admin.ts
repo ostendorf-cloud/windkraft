@@ -49,7 +49,7 @@ function withSignIn(
 ): Schemas['RunnerCapacityState'][] {
   return items.map((item) => ({
     ...item,
-    account: item.account ?? '',
+    account: 'personal',
     sign_in: known.find((k) => k.agent_type === item.agent_type)?.sign_in ?? {
       state: 'unknown',
       kind: null,
@@ -125,11 +125,35 @@ export function createAdmin(seed: Seed) {
         name: 'personal',
         family: 'anthropic',
         billing: 'unknown',
-        extra_usage: false,
+        provider: 'claude',
         reserve_percent: 20,
         public_projects: true,
-        quota_left_percent: null,
-        quota_observed_at: null,
+        limits: [
+          {
+            window: 'model:opus',
+            left_percent: 70,
+            resets_at: inHours(50),
+            observed_at: inHours(0),
+            unavailable: null,
+          },
+          {
+            window: 'week',
+            left_percent: 90,
+            resets_at: inHours(50),
+            observed_at: inHours(0),
+            unavailable: null,
+          },
+          {
+            window: 'five_hour',
+            left_percent: 62,
+            resets_at: inHours(2.2),
+            observed_at: inHours(0),
+            unavailable: null,
+          },
+        ],
+        usage: { today_tokens: 1_200_000, week_tokens: 9_800_000 },
+        runners: [],
+        paused_until: null,
         blocked_by: 'billing_unknown',
       },
       {
@@ -148,6 +172,9 @@ export function createAdmin(seed: Seed) {
   reset()
 
   const now = () => new Date().toISOString()
+  function inHours(hours: number): string {
+    return new Date(Date.now() + hours * 3_600_000).toISOString()
+  }
   const next = () => id(counter++)
 
   /**
@@ -619,14 +646,82 @@ export function createAdmin(seed: Seed) {
       return { status: 200, body: budgets }
     }
     if (path === '/v1/provider-accounts' && method === 'GET') return { status: 200, body: providerAccounts }
-    if (path === '/v1/provider-accounts' && method === 'PUT') {
-      providerAccounts = (input as unknown as Schemas['ProviderAccountWrite'][]).map((account) => ({
-        ...account,
-        quota_left_percent: null,
-        quota_observed_at: null,
-        blocked_by: account.billing === 'unknown' ? 'billing_unknown' : null,
-      }))
-      return { status: 200, body: providerAccounts }
+    const programOf: Record<string, Schemas['AgentType']> = {
+      anthropic: 'claude',
+      openai: 'codex',
+      google: 'antigravity',
+      other: 'opencode',
+    }
+    const blockOf = (billing: string) => (billing === 'unknown' ? ('billing_unknown' as const) : null)
+    if (path === '/v1/provider-accounts' && method === 'POST') {
+      const body = input as unknown as Schemas['ProviderAccountWrite']
+      if (providerAccounts.some((account) => account.name === body.name))
+        return invalid([{ field: 'name', code: 'not_unique' }])
+      const created: Schemas['ProviderAccount'] = {
+        ...body,
+        provider: programOf[body.family] ?? 'opencode',
+        limits: [],
+        usage: { today_tokens: 0, week_tokens: 0 },
+        runners: [],
+        paused_until: null,
+        blocked_by: blockOf(body.billing),
+      }
+      providerAccounts.push(created)
+      return { status: 201, body: created }
+    }
+    const accountPath = /^\/v1\/provider-accounts\/([^/]+)(?:\/runners\/([^/]+))?$/.exec(path)
+    if (accountPath) {
+      const found = providerAccounts.find((account) => account.name === accountPath[1])
+      if (!found) return problem(404, 'not_found')
+      const runnerId = accountPath[2]
+      if (!runnerId && method === 'PATCH') {
+        Object.assign(found, input as Schemas['ProviderAccountPatch'])
+        found.blocked_by = blockOf(found.billing)
+        return { status: 200, body: found }
+      }
+      if (!runnerId && method === 'DELETE') {
+        if (found.runners.length > 0) return problem(409, 'invalid_state')
+        providerAccounts = providerAccounts.filter((account) => account !== found)
+        return { status: 204, body: null }
+      }
+      if (runnerId && method === 'PUT') {
+        const host = runners.find((item) => item.id === runnerId)
+        if (!host) return problem(404, 'not_found')
+        const other = providerAccounts.find(
+          (account) =>
+            account !== found &&
+            account.provider === found.provider &&
+            account.runners.some((r) => r.runner_id === runnerId),
+        )
+        if (other && !url.searchParams.has('replace')) return problem(409, 'invalid_state')
+        if (other) other.runners = other.runners.filter((r) => r.runner_id !== runnerId)
+        if (!found.runners.some((r) => r.runner_id === runnerId)) {
+          found.runners.push({
+            runner_id: host.id,
+            runner_name: host.name,
+            agent_type: found.provider,
+            slots: 1,
+            sign_in: {
+              state: 'signed_out',
+              kind: null,
+              ends_at: null,
+              reason: 'not_signed_in',
+              checked_at: null,
+            },
+            sign_in_command:
+              found.provider === 'claude'
+                ? 'claude auth login'
+                : found.provider === 'codex'
+                  ? 'codex login --device-auth'
+                  : null,
+          })
+        }
+        return { status: 200, body: found.runners.find((r) => r.runner_id === runnerId) }
+      }
+      if (runnerId && method === 'DELETE') {
+        found.runners = found.runners.filter((r) => r.runner_id !== runnerId)
+        return { status: 204, body: null }
+      }
     }
     if (path === '/v1/scheduler' && method === 'GET') return { status: 200, body: scheduler }
     if (path === '/v1/scheduler' && method === 'PATCH') {
@@ -648,6 +743,7 @@ export function createAdmin(seed: Seed) {
     workflows = []
     profiles = []
     runners = []
+    providerAccounts = []
   }
 
   return { reset, route, bump, empty, lastWorkflow: () => lastWorkflow }
