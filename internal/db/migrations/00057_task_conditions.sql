@@ -9,7 +9,7 @@ ALTER TABLE tasks ADD COLUMN aim_key text CHECK (aim_key ~ '^[a-z0-9][a-z0-9-]{0
 ALTER TABLE tasks DROP CONSTRAINT tasks_attention_reason_check;
 ALTER TABLE tasks ADD CONSTRAINT tasks_attention_reason_check CHECK (attention_reason IN (
     'run_failed', 'visit_limit', 'step_missing', 'stopped', 'runner_lost', 'check_timeout', 'check_error', 'agent_blocked',
-    'condition_failed'));
+    'limit_reached', 'condition_failed'));
 
 -- Two open tasks of one project never share an aim key, also not when two
 -- plans run at the same time. A finished task frees its key.
@@ -76,7 +76,7 @@ WHERE jsonb_typeof(document -> 'steps') = 'array';
 UPDATE tasks SET attention_reason = 'agent_blocked' WHERE attention_reason = 'condition_failed';
 ALTER TABLE tasks DROP CONSTRAINT tasks_attention_reason_check;
 ALTER TABLE tasks ADD CONSTRAINT tasks_attention_reason_check CHECK (attention_reason IN (
-    'run_failed', 'visit_limit', 'step_missing', 'stopped', 'runner_lost', 'check_timeout', 'check_error', 'agent_blocked'));
+    'run_failed', 'visit_limit', 'step_missing', 'stopped', 'runner_lost', 'check_timeout', 'check_error', 'agent_blocked', 'limit_reached'));
 ALTER TABLE sessions DROP COLUMN writes;
 DROP TABLE task_conditions;
 DROP INDEX tasks_open_aim_key_idx;
