@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package main
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/spf13/cobra"
+	"go.yaml.in/yaml/v4"
+)
+
+// The parity test keeps the API and the command line tool in step: every
+// operation of api/openapi.yaml has a command, a task that plans one, or a
+// reason why it has none. A new operation fails the test until it is entered
+// in one of the three lists below.
+
+// commands maps an operation to the command that calls it. The command is a
+// path in the cobra tree. A command may call more than one operation.
+var commands = map[string]string{
+	"listProjects":             "projects list",
+	"listTasks":                "tasks list",
+	"createTask":               "tasks create",
+	"getTask":                  "tasks show",
+	"updateTask":               "tasks update",
+	"respondToTask":            "tasks respond",
+	"deferTask":                "tasks park",
+	"activateTask":             "tasks start",
+	"escalateTask":             "tasks escalate",
+	"retryTask":                "tasks retry",
+	"moveTask":                 "tasks move",
+	"rebindTask":               "tasks rebind",
+	"cancelTask":               "tasks cancel",
+	"listComments":             "tasks show",
+	"createComment":            "tasks comment",
+	"listInbox":                "tasks list",
+	"listInboxDone":            "status",
+	"listInitiatives":          "initiatives list",
+	"createInitiative":         "initiatives create",
+	"getInitiative":            "initiatives show",
+	"saveInitiativeRound":      "initiatives save-round",
+	"answerInitiativeRound":    "initiatives answer",
+	"requestInitiativeChanges": "initiatives request-changes",
+	"cancelInitiative":         "initiatives cancel",
+	"listSessions":             "runs list",
+	"getSession":               "runs recording",
+	"getRunRecording":          "runs recording",
+	"stopRun":                  "runs stop",
+}
+
+// planned maps an operation to the command a task will add and the task. The
+// pull request that adds the command moves the entry to commands. The test
+// fails when a planned command already exists.
+var planned = map[string]struct{ command, task string }{
+	"listRunners":             {"runners list", "#790"},
+	"getRunner":               {"runners show", "#790"},
+	"replaceRunner":           {"runners set", "#790"},
+	"getRunnerMetrics":        {"runners metrics", "#790"},
+	"checkRunnerSignIn":       {"runners check-sign-in", "#790"},
+	"getRunnerSignIn":         {"runners show", "#790"},
+	"createRunner":            {"runners create", "#790"},
+	"rotateRunnerToken":       {"runners rotate-token", "#790"},
+	"acknowledgeTask":         {"tasks acknowledge", "#790"},
+	"acknowledgeAllInboxDone": {"tasks acknowledge", "#790"},
+	"retryInitiativeTurn":     {"initiatives retry-turn", "#790"},
+	"listProviderAccounts":    {"accounts list", "#790"},
+	"replaceProviderAccounts": {"accounts set", "#790"},
+	"getProject":              {"projects show", "#790"},
+	"createProject":           {"projects create", "#790"},
+	"updateProject":           {"projects update", "#790"},
+	"listAgentProfiles":       {"agent-profiles list", "#790"},
+	"getAgentProfile":         {"agent-profiles show", "#790"},
+	"createAgentProfile":      {"agent-profiles create", "#790"},
+	"replaceAgentProfile":     {"agent-profiles update", "#790"},
+	"listHosts":               {"hosts list", "#790"},
+	"getHost":                 {"hosts show", "#790"},
+	"createHost":              {"hosts create", "#790"},
+	"replaceHost":             {"hosts update", "#790"},
+	"deleteHost":              {"hosts delete", "#790"},
+	"confirmHostKey":          {"hosts confirm-key", "#790"},
+	"forgetHostKey":           {"hosts forget-key", "#790"},
+	"startHostOperation":      {"hosts operation", "#790"},
+	"getHostOperation":        {"hosts operation show", "#790"},
+}
+
+// exceptions maps an operation without a command to the reason, or to the
+// task that covers it. The same reasons are in the docs, in the section
+// "Only in the web app".
+var exceptions = map[string]string{
+	"approveInitiative":      "only a person approves a concept (decision 0002)",
+	"startGithubLogin":       "session only: sign-in is a browser flow",
+	"finishGithubLogin":      "session only: sign-in is a browser flow",
+	"logout":                 "session only: ends a browser session",
+	"getMe":                  "no routine step needs it: a token has the rights of its owner and `windkraft status` shows the work",
+	"listAPITokens":          "session only: a token may not mint or list tokens",
+	"createAPIToken":         "session only: a token may not mint tokens",
+	"deleteAPIToken":         "session only: a token may not mint or revoke tokens",
+	"getMyNotifications":     "session only: a token may not change how its owner is reached",
+	"putMyNotifications":     "session only: a token may not change how its owner is reached",
+	"getMyWebhook":           "session only: a token may not change how its owner is reached",
+	"putMyWebhook":           "session only: a token may not change how its owner is reached",
+	"deleteMyWebhook":        "session only: a token may not change how its owner is reached",
+	"rotateMyWebhookSecret":  "session only: a token may not change how its owner is reached",
+	"watchRunTerminal":       "a websocket for the browser that needs the cookie and the origin; `runs recording --follow` replaces it",
+	"getPushConfig":          "browser push: the browser registers itself",
+	"createPushSubscription": "browser push: the browser registers itself",
+	"deletePushSubscription": "browser push: the browser registers itself",
+	"watchEvents":            "the event stream of the browser; the command line polls",
+	"connectRunner":          "the runner protocol, used by windkraft-runner",
+	"startRunnerSignIn":      "shows a vendor link and a one-time code for a browser; the web app does it",
+	"cancelRunnerSignIn":     "shows a vendor link and a one-time code for a browser; the web app does it",
+	"getProjectBoard":        "display only; `tasks list --project` lists the same tasks",
+	"getUsage":               "#738",
+	"getUsageSeries":         "#738",
+	"getTaskUsage":           "#738",
+	"listBudgets":            "#738",
+	"replaceBudgets":         "#738",
+	"getScheduler":           "#738",
+	"updateScheduler":        "#738",
+	"getSettings":            "#738",
+	"replaceSettings":        "#738",
+	"listWorkflows":          "#145",
+	"createWorkflow":         "#145",
+	"importWorkflow":         "#148",
+	"getWorkflow":            "#145",
+	"replaceWorkflow":        "#145",
+	"exportWorkflow":         "#149",
+	"postInitiativeMessage":  "#737",
+}
+
+// operations reads the operation IDs of the API description.
+func operations(t *testing.T) []string {
+	t.Helper()
+	raw, err := os.ReadFile("../../api/openapi.yaml")
+	if err != nil {
+		t.Fatalf("read the API description: %v", err)
+	}
+	var doc struct {
+		Paths map[string]map[string]yaml.Node `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("parse the API description: %v", err)
+	}
+	var ids []string
+	for path, item := range doc.Paths {
+		for method, node := range item {
+			switch method {
+			case "get", "put", "post", "delete", "patch":
+			default:
+				continue
+			}
+			var op struct {
+				ID string `yaml:"operationId"`
+			}
+			if err := node.Decode(&op); err != nil || op.ID == "" {
+				t.Errorf("%s %s has no operationId: %v", method, path, err)
+				continue
+			}
+			ids = append(ids, op.ID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// hasCommand tells whether the cobra tree has the command path.
+func hasCommand(root *cobra.Command, path string) bool {
+	cmd := root
+	for _, name := range strings.Fields(path) {
+		var next *cobra.Command
+		for _, c := range cmd.Commands() {
+			if c.Name() == name {
+				next = c
+			}
+		}
+		if next == nil {
+			return false
+		}
+		cmd = next
+	}
+	return cmd != root
+}
+
+func TestEveryOperationHasACommandOrAReason(t *testing.T) {
+	t.Parallel()
+	ids := operations(t)
+	have := map[string]bool{}
+	for _, id := range ids {
+		if have[id] {
+			t.Errorf("the operation %s appears twice in the API description", id)
+		}
+		have[id] = true
+		var where []string
+		if _, ok := commands[id]; ok {
+			where = append(where, "commands")
+		}
+		if _, ok := planned[id]; ok {
+			where = append(where, "planned")
+		}
+		if _, ok := exceptions[id]; ok {
+			where = append(where, "exceptions")
+		}
+		switch len(where) {
+		case 0:
+			t.Errorf("the operation %s has no command, no task that plans one and no reason: add it to commands, planned or exceptions in parity_test.go", id)
+		case 1:
+		default:
+			t.Errorf("the operation %s is in %s: it belongs in one list", id, strings.Join(where, " and "))
+		}
+	}
+	for id := range commands {
+		if !have[id] {
+			t.Errorf("commands names %s, which is no operation of the API description", id)
+		}
+	}
+	for id := range planned {
+		if !have[id] {
+			t.Errorf("planned names %s, which is no operation of the API description", id)
+		}
+	}
+	for id, reason := range exceptions {
+		if !have[id] {
+			t.Errorf("exceptions names %s, which is no operation of the API description", id)
+		}
+		if strings.TrimSpace(reason) == "" {
+			t.Errorf("the exception %s has no reason", id)
+		}
+	}
+}
+
+func TestCommandsOfTheTableExist(t *testing.T) {
+	t.Parallel()
+	root := (&app{}).command()
+	for id, command := range commands {
+		if !hasCommand(root, command) {
+			t.Errorf("%s: the command %q is not in the command tree", id, command)
+		}
+	}
+	for id, p := range planned {
+		if hasCommand(root, p.command) {
+			t.Errorf("%s: the command %q exists now, so move %s from planned to commands", id, p.command, id)
+		}
+		if !strings.HasPrefix(p.task, "#") {
+			t.Errorf("%s: the task %q is no task number", id, p.task)
+		}
+	}
+}

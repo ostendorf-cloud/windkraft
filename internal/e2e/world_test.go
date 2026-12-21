@@ -122,6 +122,7 @@ type world struct {
 	logs    *syncBuffer
 	logger  *slog.Logger
 	user    auth.User
+	tokens  *auth.Service
 	clock   *clock
 	dataDir string
 	addr    string
@@ -234,8 +235,20 @@ func (w *world) startServer(addr string) {
 		Usage:      config.Usage{Retention: config.DefaultUsageRetention},
 	}
 	lifecycle := httpserver.NewLifecycle()
+	// The sessions are a stub; the service of the sign-in only checks API tokens.
+	tokens, err := auth.New(auth.Options{
+		Config: config.Auth{
+			GitHubClientID: "e2e", GitHubClientSecret: "e2e-secret", PublicURL: "http://localhost:8080",
+			SessionLifetime: config.DefaultSessionLifetime, SessionIdleTimeout: config.DefaultSessionIdleTimeout, InsecureCookies: true,
+		},
+		Origin: origin, DB: w.pool, Logger: w.logger,
+	})
+	if err != nil {
+		w.t.Fatalf("auth.New: %v", err)
+	}
+	w.tokens = tokens
 	a, err := app.New(app.Options{
-		Config: cfg, Pool: w.pool, Logger: w.logger, Sessions: allowAll{user: w.user}, Lifecycle: lifecycle,
+		Config: cfg, Pool: w.pool, Logger: w.logger, Auth: tokens, Sessions: allowAll{user: w.user}, Lifecycle: lifecycle,
 		Now: w.clock.Now, Tick: 50 * time.Millisecond,
 	})
 	if err != nil {
