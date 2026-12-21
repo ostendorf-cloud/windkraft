@@ -30,12 +30,19 @@ func (a *app) sendCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "send <text>",
 		Short: "Send a message that windkraft sorts into a task or a chat",
-		Long: "Sends one message. A short agent run sorts it: a small, clear change or bug becomes a task that starts at once, a new subject opens a chat, and a message that fits an open chat is added to it.\n" +
+		Long: "Sends one message, or the standard input for -. A short agent run sorts it: a small, clear change or bug becomes a task that starts at once, a new subject opens a chat, and a message that fits an open chat is added to it.\n" +
 			"The command waits until the sorting is over and prints what happened. With --no-wait it prints the ID of the message and returns, and `windkraft messages` shows the result later.",
 		Example: "  windkraft send \"Fix the typo in the hint of the login page\"\n  windkraft send --no-wait \"Billing per project\"",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			text := strings.TrimSpace(args[0])
+			text := args[0]
+			if text == "-" {
+				var err error
+				if text, err = a.readText("-", "message", maxMessage); err != nil {
+					return err
+				}
+			}
+			text = strings.TrimSpace(text)
 			if text == "" {
 				return usagef("the message is empty")
 			}
@@ -67,7 +74,7 @@ func (a *app) sendCommand() *cobra.Command {
 			case m.State == gen.MessageStateFailed:
 				return fmt.Errorf("%s", cli.WhatHappened(m))
 			default:
-				_, _ = fmt.Fprintf(a.stdout, "%s  (message %s)\n", cli.WhatHappened(m), m.Id)
+				_, _ = fmt.Fprintf(a.stdout, "%s  (message %s)\n", sorted(m), m.Id)
 			}
 			return nil
 		},
@@ -147,4 +154,18 @@ func shorten(s string, n int) string {
 		return s
 	}
 	return string([]rune(s)[:n]) + "…"
+}
+
+// sorted says in a sentence what the sorting did with a message that is sorted.
+func sorted(m gen.Message) string {
+	switch what := cli.WhatHappened(m); {
+	case strings.HasPrefix(what, "task "):
+		return "Sorted into " + what
+	case strings.HasPrefix(what, "new chat "):
+		return "Opened " + strings.TrimPrefix(what, "new ")
+	case strings.HasPrefix(what, "added to "):
+		return "Added to " + strings.TrimPrefix(what, "added to ")
+	default:
+		return what
+	}
 }

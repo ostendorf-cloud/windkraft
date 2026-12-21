@@ -63,7 +63,7 @@ func TestSendWaitsForTheSorting(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("exit %d: %s", r.code, r.errOut)
 	}
-	if !strings.Contains(r.out, "task #812") || !strings.Contains(r.out, message1.String()) {
+	if !strings.Contains(r.out, "Sorted into task #812") || !strings.Contains(r.out, message1.String()) {
 		t.Errorf("out = %q", r.out)
 	}
 	if len(f.requests) != 4 { // post and three reads
@@ -78,6 +78,35 @@ func TestSendWaitsForTheSorting(t *testing.T) {
 	var m gen.Message
 	if r := run(t, envFor(srv), "", "send", "Again", "-o", "json"); r.code != 0 || json.Unmarshal([]byte(r.out), &m) != nil || m.State != gen.MessageStateSorted {
 		t.Errorf("json: exit %d, state %q, out %q", r.code, m.State, r.out)
+	}
+}
+
+func TestSendSaysWhatHappened(t *testing.T) {
+	chat, n := gen.MessageActionChat, int64(14)
+	cont := gen.MessageActionContinue
+	for name, c := range map[string]struct {
+		m    gen.Message
+		want string
+	}{
+		"a chat":     {gen.Message{State: gen.MessageStateSorted, Action: &chat, InitiativeNumber: &n}, "Opened chat #14"},
+		"a continue": {gen.Message{State: gen.MessageStateSorted, Action: &cont, InitiativeNumber: &n}, "Added to chat #14"},
+	} {
+		sendPoll = time.Millisecond
+		_, srv := messageFake(t, 1, c.m)
+		if r := run(t, envFor(srv), "", "send", "x"); r.code != 0 || !strings.Contains(r.out, c.want) {
+			t.Errorf("%s: exit %d, out %q", name, r.code, r.out)
+		}
+	}
+}
+
+func TestSendReadsTheStandardInput(t *testing.T) {
+	sendPoll = time.Millisecond
+	f, srv := messageFake(t, 1, gen.Message{State: gen.MessageStateFailed})
+	run(t, envFor(srv), "Fix it\nnow\n", "send", "--no-wait", "-")
+	var in gen.CreateMessage
+	_ = json.Unmarshal([]byte(f.bodies[0]), &in)
+	if in.Body != "Fix it\nnow" {
+		t.Errorf("body = %q", in.Body)
 	}
 }
 
