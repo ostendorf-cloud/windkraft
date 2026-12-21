@@ -92,10 +92,21 @@ type script struct {
 	CheckRuns []step `json:"check_runs"`
 	Commit    []step `json:"commit"`
 	Statuses  []step `json:"statuses"`
+	Graphql   []step `json:"graphql"`
+	Compare   []step `json:"compare"`
+	Update    []step `json:"update"`
 }
 
+// fakeGH installs the fake gh. A script without a graphql step has no merge
+// queue, and one without a compare step is not behind its base.
 func fakeGH(t *testing.T, s script, identity bool) string {
 	t.Helper()
+	if s.Graphql == nil {
+		s.Graphql = noQueue()
+	}
+	if s.Compare == nil {
+		s.Compare = upToDate()
+	}
 	return testutil.FakeGH(t, s, identity)
 }
 
@@ -129,7 +140,7 @@ func hasMergeCall(all [][]string) bool {
 }
 
 func view(state, sha, body string) step {
-	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": sha, "body": body, "title": "feat: x"})
+	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": sha, "body": body, "baseRefName": "main", "title": "feat: x"})
 	return step{Stdout: string(b)}
 }
 
@@ -153,6 +164,31 @@ func checkRunsStep(runs ...map[string]string) step {
 	b, _ := json.Marshal(map[string]any{"check_runs": runs})
 	return step{Stdout: string(b)}
 }
+
+// queueStep is the answer of the GraphQL query for the merge queue.
+func queueStep(queue bool, state string, inQueue bool, removals int, reason string) step {
+	pr := map[string]any{
+		"state":           state,
+		"mergeQueueEntry": nil,
+		"timelineItems":   map[string]any{"totalCount": removals, "nodes": []map[string]string{}},
+	}
+	if inQueue {
+		pr["mergeQueueEntry"] = map[string]string{"state": "QUEUED"}
+	}
+	if removals > 0 {
+		pr["timelineItems"] = map[string]any{"totalCount": removals, "nodes": []map[string]string{{"reason": reason}}}
+	}
+	repo := map[string]any{"mergeQueue": nil, "pullRequest": pr}
+	if queue {
+		repo["mergeQueue"] = map[string]string{"id": "MQ_1"}
+	}
+	b, _ := json.Marshal(map[string]any{"data": map[string]any{"repository": repo}})
+	return step{Stdout: string(b)}
+}
+
+func noQueue() []step  { return []step{queueStep(false, "OPEN", false, 0, "")} }
+func upToDate() []step { return []step{{Stdout: "0\n"}} }
+func behind() []step   { return []step{{Stdout: "3\n"}} }
 
 func list(items ...string) step {
 	var all []map[string]string
@@ -559,7 +595,7 @@ func TestMergeWithoutChecksFailsAfterTheGrace(t *testing.T) {
 }
 
 func TestMergeThatDoesNotMergeIsNotOK(t *testing.T) {
-	// A merge queue accepts the command and merges later: the state stays open.
+	// Without a queue the command succeeds but the branch rules keep the pull request open.
 	s := script{
 		View:   []step{view("OPEN", "abc", "")},
 		Checks: []step{list("check / all", "pass")},
@@ -570,6 +606,201 @@ func TestMergeThatDoesNotMergeIsNotOK(t *testing.T) {
 	if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "not merged") {
 		t.Fatalf("got %+v", res)
 	}
+}
+
+func findCall(all [][]string, words ...string) []string {
+	for _, c := range all {
+		joined := strings.Join(c, " ")
+		ok := true
+		for _, w := range words {
+			ok = ok && strings.Contains(joined, w)
+		}
+		if ok {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestMergeWithQueue(t *testing.T) {
+	green := []step{list("check / all", "pass")}
+	t.Run("entry seen, then merged", func(t *testing.T) {
+		dir := fakeGH(t, script{
+			View: []step{view("OPEN", "abc", "Why.")}, Checks: green, Merge: []step{{}},
+			Graphql: []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "OPEN", true, 0, ""), queueStep(true, "MERGED", false, 0, "")},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeOK {
+			t.Fatalf("got %+v", res)
+		}
+		all := calls(t, dir)
+		merge := findCall(all, "pr merge")
+		if merge == nil {
+			t.Fatal("no merge call")
+		}
+		joined := strings.Join(merge, "\x00")
+		if !strings.Contains(joined, "--match-head-commit\x00abc") {
+			t.Errorf("merge call lacks the head: %q", merge)
+		}
+		for _, bad := range []string{"--squash", "--body", "--delete-branch"} {
+			if strings.Contains(joined, bad) {
+				t.Errorf("merge call holds %q: %q", bad, merge)
+			}
+		}
+		if findCall(all, "compare") != nil || findCall(all, "update-branch") != nil {
+			t.Error("a queue pull request was compared or rebased")
+		}
+	})
+	t.Run("removed with a reason", func(t *testing.T) {
+		fakeGH(t, script{
+			View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}},
+			Graphql: []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "OPEN", true, 0, ""), queueStep(true, "OPEN", false, 1, "FAILED_CHECKS")},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "FAILED_CHECKS") {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("an older removal is not the reason", func(t *testing.T) {
+		fakeGH(t, script{
+			View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}},
+			Graphql: []step{queueStep(true, "OPEN", false, 1, "OLD"), queueStep(true, "OPEN", false, 1, "OLD")},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "GitHub named no reason") || strings.Contains(res.Detail, "OLD") {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("removed without a reason", func(t *testing.T) {
+		fakeGH(t, script{
+			View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}},
+			Graphql: []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "OPEN", false, 0, "")},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "GitHub named no reason") {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("closed in the queue", func(t *testing.T) {
+		fakeGH(t, script{
+			View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}},
+			Graphql: []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "OPEN", true, 0, ""), queueStep(true, "CLOSED", false, 0, "")},
+		}, true)
+		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeFailed {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("merge command fails", func(t *testing.T) {
+		fakeGH(t, script{
+			View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{Stderr: "Head branch was modified", Exit: 1}},
+			Graphql: []step{queueStep(true, "OPEN", false, 0, "")},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "Head branch was modified") {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("the query fails", func(t *testing.T) {
+		dir := fakeGH(t, script{
+			View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}},
+			Graphql: []step{{Stderr: "boom", Exit: 1}},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "boom") || hasMergeCall(calls(t, dir)) {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("red checks", func(t *testing.T) {
+		dir := fakeGH(t, script{
+			View: []step{view("OPEN", "abc", "")}, Checks: []step{list("build", "fail")}, Merge: []step{{}},
+			Graphql: []step{queueStep(true, "OPEN", false, 0, "")},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || hasMergeCall(calls(t, dir)) {
+			t.Fatalf("got %+v", res)
+		}
+	})
+}
+
+func TestMergeWithRebase(t *testing.T) {
+	t.Run("behind: rebase, wait for the new head and its checks, squash", func(t *testing.T) {
+		dir := fakeGH(t, script{
+			// merge start, poll (old head), poll (new head), checks of the new head
+			// (pending, then pass), re-read, after merge.
+			View: []step{
+				view("OPEN", "old", ""), view("OPEN", "old", ""), view("OPEN", "new", ""),
+				view("OPEN", "new", ""), view("OPEN", "new", ""), view("OPEN", "new", "Why."), view("MERGED", "new", ""),
+			},
+			Checks: []step{list("c", "pass"), list("c", "pending"), list("c", "pass")},
+			Merge:  []step{{}}, Graphql: noQueue(), Compare: behind(), Update: []step{{}},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeOK {
+			t.Fatalf("got %+v", res)
+		}
+		all := calls(t, dir)
+		if findCall(all, "update-branch", "--rebase", prURL) == nil {
+			t.Fatal("no update-branch --rebase call")
+		}
+		afterUpdate, checkCalls := false, 0
+		for _, c := range all {
+			joined := strings.Join(c, " ")
+			switch {
+			case strings.Contains(joined, "update-branch"):
+				afterUpdate = true
+			case afterUpdate && strings.Contains(joined, "pr checks"):
+				checkCalls++
+			}
+		}
+		if checkCalls != 2 {
+			t.Fatalf("%d pr checks calls after update-branch, want 2", checkCalls)
+		}
+		merge := strings.Join(findCall(all, "pr merge"), "\x00")
+		if !strings.Contains(merge, "--squash") || !strings.Contains(merge, "--match-head-commit\x00new") {
+			t.Fatalf("merge call %q", merge)
+		}
+	})
+	t.Run("update fails with a conflict", func(t *testing.T) {
+		dir := fakeGH(t, script{
+			View: []step{view("OPEN", "old", "")}, Checks: []step{list("c", "pass")}, Merge: []step{{}},
+			Graphql: noQueue(), Compare: behind(), Update: []step{{Stderr: "Merge Conflict while rebasing", Exit: 1}},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "conflicts with its base branch") || hasMergeCall(calls(t, dir)) {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("update fails otherwise", func(t *testing.T) {
+		dir := fakeGH(t, script{
+			View: []step{view("OPEN", "old", "")}, Checks: []step{list("c", "pass")}, Merge: []step{{}},
+			Graphql: noQueue(), Compare: behind(), Update: []step{{Stderr: "HTTP 502", Exit: 1}},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "HTTP 502") || hasMergeCall(calls(t, dir)) {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("the new head turns red", func(t *testing.T) {
+		dir := fakeGH(t, script{
+			View:   []step{view("OPEN", "old", ""), view("OPEN", "new", "")},
+			Checks: []step{list("c", "pass"), list("c", "fail")},
+			Merge:  []step{{}}, Graphql: noQueue(), Compare: behind(), Update: []step{{}},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "Checks failed: c") || hasMergeCall(calls(t, dir)) {
+			t.Fatalf("got %+v", res)
+		}
+	})
+	t.Run("the compare fails", func(t *testing.T) {
+		dir := fakeGH(t, script{
+			View: []step{view("OPEN", "old", "")}, Checks: []step{list("c", "pass")}, Merge: []step{{}},
+			Graphql: noQueue(), Compare: []step{{Stderr: "HTTP 404", Exit: 1}},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		if res.Outcome != wire.OutcomeError || hasMergeCall(calls(t, dir)) {
+			t.Fatalf("got %+v", res)
+		}
+	})
 }
 
 func TestMergeBody(t *testing.T) {
