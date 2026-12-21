@@ -292,3 +292,8 @@ UPDATE tasks SET branch_pushed = true WHERE id = @id AND NOT branch_pushed;
 SELECT EXISTS (
     SELECT 1 FROM tasks WHERE project_id = @project_id AND branch = @branch AND id <> @except_id
 );
+
+-- A person changes the name only while no run uses it.
+-- name: SetTaskBranchIdle :execrows
+UPDATE tasks SET branch = @branch, updated_at = now()
+WHERE id = @id AND NOT branch_pushed AND current_run_id IS NULL;

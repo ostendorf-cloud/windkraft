@@ -215,6 +215,7 @@
       "branchPlaceholder": "feat/kurzer-name",
       "branchHint": "Geschrieben als Typ/Name, zum Beispiel feat/cursor-pagination. Die Typen sind feat, fix, chore, docs, refactor, test, ci, build, perf, style und revert. Bleibt das Feld leer, vergibt der Planungsschritt den Namen. Der Name kann sich ändern, bis der Branch gepusht ist.",
       "branchLockedHint": "Der Branch liegt auf dem Remote. Sein Name lässt sich nicht mehr ändern.",
+      "branchRunHint": "Ein Lauf benutzt den Branch. Der Name lässt sich ändern, wenn der Lauf beendet ist.",
       "branchConflict": "Eine andere Aufgabe des Projekts hat diesen Namen, oder der Branch liegt schon auf dem Remote.",
       "backlog": "Im Backlog beginnen",
       "backlogHint": "Die Aufgabe wird gespeichert, aber nichts startet, bis du sie aktivierst."

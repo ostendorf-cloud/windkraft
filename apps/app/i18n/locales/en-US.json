@@ -215,6 +215,7 @@
       "branchPlaceholder": "feat/short-name",
       "branchHint": "Written as type/name, for example feat/cursor-pagination. The types are feat, fix, chore, docs, refactor, test, ci, build, perf, style and revert. Leave it empty and the Plan step names the branch. The name can change until the branch is pushed.",
       "branchLockedHint": "The branch is on the remote. Its name cannot change any more.",
+      "branchRunHint": "The branch is in use by a run. Its name can change when the run has ended.",
       "branchConflict": "Another task of the project has this name, or the branch is on the remote already.",
       "backlog": "Start in the backlog",
       "backlogHint": "The task is saved, but nothing starts until you activate it."

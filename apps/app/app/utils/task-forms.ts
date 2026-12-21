@@ -64,11 +64,11 @@ export function buildTaskCreate(values: TaskFormValues): Schemas['TaskCreate'] {
  * change it. An empty field keeps the name, a name cannot be taken back.
  */
 export function branchChange(
-  task: Pick<Schemas['Task'], 'branch' | 'branch_pushed'>,
+  task: Pick<Schemas['Task'], 'branch' | 'branch_pushed' | 'current_run_id'>,
   value: string,
 ): string | undefined {
   const branch = value.trim()
-  if (task.branch_pushed || branch === '' || branch === task.branch) return undefined
+  if (task.branch_pushed || task.current_run_id || branch === '' || branch === task.branch) return undefined
   return branch
 }
 

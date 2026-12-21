@@ -124,7 +124,7 @@ async function submit() {
           :show-project="false"
           :show-priority="false"
           :show-backlog="false"
-          :branch-locked="task.branch_pushed"
+          :branch-lock="task.branch_pushed ? 'pushed' : task.current_run_id ? 'run' : undefined"
           :errors="errors"
         />
         <fieldset class="flex flex-col gap-2">

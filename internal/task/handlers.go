@@ -232,6 +232,9 @@ func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObje
 				if row.BranchPushed {
 					return problem.Conflict("The branch is on the remote already and keeps its name")
 				}
+				if row.CurrentRunID != nil {
+					return problem.Conflict("A run uses the branch now. Change the name when the run has ended")
+				}
 				project, err := q.GetProject(ctx, row.ProjectID)
 				if err != nil {
 					return fmt.Errorf("load project: %w", err)
@@ -239,10 +242,10 @@ func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObje
 				if err := checkBranch(ctx, q, project, row.ID, *b.Branch); err != nil {
 					return err
 				}
-				if n, err := q.SetTaskBranch(ctx, sqlcgen.SetTaskBranchParams{ID: row.ID, Branch: *b.Branch}); err != nil {
+				if n, err := q.SetTaskBranchIdle(ctx, sqlcgen.SetTaskBranchIdleParams{ID: row.ID, Branch: *b.Branch}); err != nil {
 					return fmt.Errorf("set the branch: %w", err)
 				} else if n == 0 {
-					return problem.Conflict("The branch is on the remote already and keeps its name")
+					return problem.Conflict("The branch is on the remote already or a run uses it")
 				}
 			}
 			if b.Limits != nil {

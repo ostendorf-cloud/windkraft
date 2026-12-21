@@ -1488,6 +1488,25 @@ func (q *Queries) SetTaskBranch(ctx context.Context, arg SetTaskBranchParams) (i
 	return result.RowsAffected(), nil
 }
 
+const setTaskBranchIdle = `-- name: SetTaskBranchIdle :execrows
+UPDATE tasks SET branch = $1, updated_at = now()
+WHERE id = $2 AND NOT branch_pushed AND current_run_id IS NULL
+`
+
+type SetTaskBranchIdleParams struct {
+	Branch string
+	ID     uuid.UUID
+}
+
+// A person changes the name only while no run uses it.
+func (q *Queries) SetTaskBranchIdle(ctx context.Context, arg SetTaskBranchIdleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setTaskBranchIdle, arg.Branch, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const taskBranchTaken = `-- name: TaskBranchTaken :one
 SELECT EXISTS (
     SELECT 1 FROM tasks WHERE project_id = $1 AND branch = $2 AND id <> $3

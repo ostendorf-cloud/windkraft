@@ -407,6 +407,9 @@ func renameBranch(ctx context.Context, repoDir string, old meta, hadMeta bool, b
 	return git(ctx, gitQuickTimeout, repoDir, "branch", "-m", "--", from, branch)
 }
 
+// A remote branch that is an ancestor of the local one counts as the task's
+// own, also when it points at an old commit of the default branch: the next
+// push moves it forward.
 // refuseForeignBranch fails when a branch of the task's name exists on the
 // remote although the task never pushed one. The local branch of the task may
 // hold the remote one: then an earlier push of this task did not reach the

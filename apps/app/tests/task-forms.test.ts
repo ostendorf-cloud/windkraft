@@ -81,7 +81,7 @@ describe('validateTaskForm', () => {
 })
 
 describe('branchChange', () => {
-  const task = { branch: 'windkraft/7', branch_pushed: false }
+  const task = { branch: 'windkraft/7', branch_pushed: false, current_run_id: null }
 
   it('sends a changed name while the branch is not pushed', () => {
     expect(branchChange(task, ' fix/typo ')).toBe('fix/typo')
@@ -91,6 +91,7 @@ describe('branchChange', () => {
     expect(branchChange(task, 'windkraft/7')).toBeUndefined()
     expect(branchChange(task, '  ')).toBeUndefined()
     expect(branchChange({ ...task, branch_pushed: true }, 'fix/typo')).toBeUndefined()
+    expect(branchChange({ ...task, current_run_id: 'r1' }, 'fix/typo')).toBeUndefined()
   })
 })
 

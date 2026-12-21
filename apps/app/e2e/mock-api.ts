@@ -397,6 +397,8 @@ function fresh(): State {
       suggestion_target: 'skill',
     }),
     task(2, 'Fix login redirect', {
+      branch: 'fix/login-redirect',
+      branch_pushed: true,
       state: 'needs_attention',
       step_key: 'plan',
       attention_reason: 'run_failed',

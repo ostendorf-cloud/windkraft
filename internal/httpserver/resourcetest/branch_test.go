@@ -255,3 +255,20 @@ func TestACleanupNamesTheBranchOfTheTask(t *testing.T) {
 		t.Errorf("the cleanup names the branch %q", got)
 	}
 }
+
+func TestTheBranchDoesNotChangeWhileARunUsesIt(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task, start := e.running(project.Id)
+	path := "/tasks/" + task.Id.String()
+
+	expectProblem(t, e.do(http.MethodPatch, path, map[string]any{"branch": "feat/new-name"}), http.StatusConflict, gen.Conflict)
+	if got := e.getTask(task.Id); got.Branch != start.Branch {
+		t.Fatalf("branch %q, want %q", got.Branch, start.Branch)
+	}
+	// Other fields still go through.
+	got := decode[gen.Task](t, e.do(http.MethodPatch, path, map[string]any{"title": "renamed"}), http.StatusOK)
+	if got.Title != "renamed" || got.Branch != start.Branch {
+		t.Errorf("task %+v", got)
+	}
+}

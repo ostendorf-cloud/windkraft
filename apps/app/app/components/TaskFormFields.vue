@@ -11,8 +11,9 @@ const props = defineProps<{
   showProject: boolean
   showPriority: boolean
   showBacklog: boolean
-  /** The branch is on the remote: its name cannot change any more. */
-  branchLocked?: boolean
+  /** Why the name of the branch cannot change: it is on the remote, or a run uses it. */
+  branchLock?: 'pushed' | 'run'
+
   /** Message key per field path. */
   errors: Record<string, string>
 }>()
@@ -104,14 +105,14 @@ const message = (field: string) => (props.errors[field] ? t(props.errors[field])
       <UiFieldDescription>{{ t('task.form.askLevelHint') }}</UiFieldDescription>
     </UiField>
 
-    <UiField :data-invalid="!!errors.branch" :data-disabled="branchLocked || undefined">
+    <UiField :data-invalid="!!errors.branch" :data-disabled="branchLock ? true : undefined">
       <UiFieldLabel :for="id('branch')">{{ t('task.form.branch') }}</UiFieldLabel>
       <UiInput
         :id="id('branch')"
         v-model="values.branch"
         class="font-mono"
         :maxlength="taskBranchMaxLength"
-        :disabled="branchLocked"
+        :disabled="!!branchLock"
         :placeholder="t('task.form.branchPlaceholder')"
         autocomplete="off"
         autocapitalize="none"
@@ -120,7 +121,13 @@ const message = (field: string) => (props.errors[field] ? t(props.errors[field])
         :aria-describedby="id('branch-hint')"
       />
       <UiFieldDescription :id="id('branch-hint')">
-        {{ branchLocked ? t('task.form.branchLockedHint') : t('task.form.branchHint') }}
+        {{
+          branchLock === 'run'
+            ? t('task.form.branchRunHint')
+            : branchLock
+              ? t('task.form.branchLockedHint')
+              : t('task.form.branchHint')
+        }}
       </UiFieldDescription>
       <UiFieldError :errors="[message('branch')]" />
     </UiField>

@@ -156,6 +156,64 @@ test.describe('with a session', () => {
     await expect(page.getByRole('link', { name: /Export the orders/ })).toBeVisible()
   })
 
+  test('the task detail names the branch and says it is not pushed yet', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    await expect(page.getByText('windkraft/1', { exact: true })).toBeVisible()
+    await expect(page.getByText('(not pushed yet)')).toBeVisible()
+  })
+
+  test('a task is created with a branch name', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    await page.keyboard.press('c')
+    const dialog = page.getByRole('dialog', { name: 'New task' })
+    await dialog.getByLabel('Title').fill('Export the orders')
+    await dialog.getByLabel('Branch').fill('feat/export-orders')
+    await dialog.getByRole('button', { name: 'Create task' }).click()
+    await expect(page.getByText('Task 7 created')).toBeVisible()
+    await page.getByRole('link', { name: /Export the orders/ }).click()
+    await expect(page.getByText('feat/export-orders', { exact: true })).toBeVisible()
+  })
+
+  test('a branch with a bad name is refused next to the field', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    await page.keyboard.press('c')
+    const dialog = page.getByRole('dialog', { name: 'New task' })
+    await dialog.getByLabel('Title').fill('Export the orders')
+    await dialog.getByLabel('Branch').fill('Bad Name')
+    await dialog.getByRole('button', { name: 'Create task' }).click()
+    await expect(dialog.getByText('The format is not valid.')).toBeVisible()
+  })
+
+  test('the edit dialog locks the branch while a run uses it', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(1)}`)
+    await page.getByRole('button', { name: 'Edit the task' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await expect(dialog.getByLabel('Branch')).toBeDisabled()
+    await expect(dialog.getByText('The branch is in use by a run.')).toBeVisible()
+  })
+
+  test('the branch can change in the edit dialog until it is pushed', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(3)}`)
+    await page.getByRole('button', { name: 'Edit the task' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await expect(dialog.getByLabel('Branch')).toBeEnabled()
+    await dialog.getByLabel('Branch').fill('fix/cursor')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('fix/cursor', { exact: true })).toBeVisible()
+  })
+
+  test('the edit dialog locks the branch once it is pushed', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(2)}`)
+    await page.getByRole('button', { name: 'Edit the task' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await expect(dialog.getByLabel('Branch')).toBeDisabled()
+    await expect(
+      dialog.getByText('The branch is on the remote. Its name cannot change any more.'),
+    ).toBeVisible()
+  })
+
   test('the level of a new task starts at the default of its project and can change', async ({ page }) => {
     await page.goto('/en-US/tasks')
     await page.getByRole('button', { name: /New task/ }).click()

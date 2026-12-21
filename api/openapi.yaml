@@ -3246,7 +3246,8 @@ components:
         `chore`, `docs`, `refactor`, `test`, `ci`, `build`, `perf`, `style` and `revert`.
         The slug has lower case letters, digits and single hyphens. It must not be
         the default branch of the project, and no other task of the project has it.
-        A clash is a `409`, and so is a change after the branch was pushed.
+        A clash is a `409`, and so is a change after the branch was pushed or while a
+        run of the task is active.
         Absent keeps the name.
       example: feat/cursor-pagination
     TaskMove:
