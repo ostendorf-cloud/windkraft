@@ -6,6 +6,7 @@ name: check
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
@@ -530,7 +531,8 @@ jobs:
       - run: task check:web-e2e-real
 
   # GitHub reports every commit of the pull request as verified. The job asks the API, so it
-  # needs no history. On a push to the default branch the script passes without a request.
+  # needs no history. On a push to the default branch and for a merge queue run the script passes
+  # without a request: the commits were already checked on the pull request.
   commit-signatures:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -547,7 +549,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
 
   # Every commit of the pull request has a Signed-off-by line. The job reads the range from the
-  # checkout, so it needs the whole history and no token.
+  # checkout, so it needs the whole history and no token. The job is skipped for the merge queue,
+  # because that event has no pull request data. A skipped required check counts as passed.
   commit-signoff:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -564,6 +567,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
 
   # Every commit of the pull request has a Conventional Commit subject. Same checkout as above.
+  # The job is skipped for the merge queue, because that event has no pull request data. A skipped
+  # required check counts as passed.
   commit-subjects:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -579,7 +584,8 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
 
-  # The one job without a task: see the skill code-scanning.
+  # The one job without a task: see the skill code-scanning. The job is skipped for the merge
+  # queue, because that event has no pull request data. A skipped required check counts as passed.
   dependency-review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
