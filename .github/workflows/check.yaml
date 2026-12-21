@@ -566,9 +566,9 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
 
-  # Every commit of the pull request has a Conventional Commit subject. Same checkout as above. The job is skipped
-  # for the merge queue, because that event has no pull request data. A skipped required check
-  # counts as passed.
+  # Every commit of the pull request has a Conventional Commit subject. Same checkout as above.
+  # The job is skipped for the merge queue, because that event has no pull request data. A skipped
+  # required check counts as passed.
   commit-subjects:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
