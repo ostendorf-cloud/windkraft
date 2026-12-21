@@ -41,7 +41,7 @@ func newTurnEnv(t *testing.T, on bool) *turnEnv {
 func (e *turnEnv) setTurns(profile string) gen.Settings {
 	e.t.Helper()
 	return decode[gen.Settings](e.t, e.do(http.MethodPut, "/settings", map[string]any{
-		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "initiative_agent_profile": profile,
+		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "initiative_agent_profile": profile,
 	}), http.StatusOK)
 }
 
@@ -228,7 +228,7 @@ func TestTurnsSettingValidatesTheProfile(t *testing.T) {
 	t.Parallel()
 	e := newTurnEnv(t, false)
 	body := func(profile any) map[string]any {
-		m := map[string]any{"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}}
+		m := map[string]any{"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false}
 		if profile != nil {
 			m["initiative_agent_profile"] = profile
 		}
