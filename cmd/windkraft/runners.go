@@ -1,0 +1,606 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package main
+
+import (
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
+)
+
+// signInPoll is how often `runners check-sign-in` reads the runner while it waits. A test shortens it.
+var signInPoll = time.Second
+
+const raceNote = "The API takes the whole runner, so the command reads it, changes it and writes it back: a change made in the web app at the same moment can be lost."
+
+func (a *app) runnersCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "runners",
+		Short: "List, show and change runners, read their metrics, create one",
+		Long: "A runner is a host that runs agents. These commands list the runners, show one, switch one on or off, set its slots and account, read its metrics, ask it to check its sign-in, create one and make a new token.\n" +
+			"A runner is named by its ID or its name. Starting, following and canceling the sign-in of an agent program in a browser stay in the web app.",
+		Args: cobra.NoArgs,
+		RunE: helpRun,
+	}
+	cmd.AddCommand(a.runnersList(), a.runnersShow(), a.runnersSwitch(true), a.runnersSwitch(false), a.runnersSet(), a.runnersMetrics(),
+		a.runnersCheckSignIn(), a.runnersCreate(), a.runnersRotateToken())
+	return cmd
+}
+
+func (a *app) runnersList() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List the runners with their state, slots, account and problems",
+		Long: "Lists the runners with their ID, name, whether they are enabled, whether they are connected, the slots in use and in all, the account and what they found missing on their host.\n" +
+			"-o json prints the runners as the API returns them.",
+		Example: "  windkraft runners list\n  windkraft runners list -o json",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			runners, err := c.ListRunners(ctx)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				if runners == nil {
+					runners = []gen.Runner{}
+				}
+				return a.json(runners)
+			}
+			sessions, err := c.RunningSessions(ctx, nil)
+			if err != nil {
+				return err
+			}
+			used := cli.RunningSlots(sessions)
+			w := a.table()
+			_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tCONNECTED\tSLOTS\tACCOUNT\tPROBLEMS")
+			for _, r := range runners {
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%d/%d\t%s\t%s\n", r.Id, oneLine(r.Name), enabledText(r.Enabled), yesNo(r.Connected),
+					used[r.Id], cli.TotalSlots(r), oneLine(r.Account), problemsText(r.Problems))
+			}
+			return w.Flush()
+		},
+	}
+}
+
+func enabledText(enabled bool) string {
+	if enabled {
+		return "enabled"
+	}
+	return "disabled"
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return "no"
+}
+
+func problemsText(problems []string) string {
+	if len(problems) == 0 {
+		return "-"
+	}
+	parts := make([]string, len(problems))
+	for i, p := range problems {
+		parts[i] = oneLine(p)
+	}
+	return strings.Join(parts, "; ")
+}
+
+func timeText(t *time.Time) string {
+	if t == nil {
+		return "-"
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func (a *app) runnersShow() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show <id|name>",
+		Short: "Show a runner: state, metrics, capacities, sign-in and running work",
+		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, the latest sample of its host, one row per agent type with its slots, account and sign-in state, and the work that runs on it now.\n" +
+			"The sign-in state is the one the runner reported. A state other than signed_in is fixed on the runner page of the web app.\n" +
+			"-o json prints the runner as the API returns it.",
+		Example: "  windkraft runners show workstation\n  windkraft runners show workstation -o json",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			found, err := c.FindRunnerRecord(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			r, err := c.GetRunner(ctx, found.Id)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(r)
+			}
+			sessions, err := c.RunningSessions(ctx, &r.Id)
+			if err != nil {
+				return err
+			}
+			a.printRunner(r, cli.RunningSlots(sessions)[r.Id])
+			a.printCapacities(r)
+			a.printRunning(sessions)
+			return nil
+		},
+	}
+}
+
+func (a *app) printRunner(r gen.Runner, used int) {
+	w := a.table()
+	row := func(k, v string) { _, _ = fmt.Fprintf(w, "%s\t%s\n", k, v) }
+	row("ID", r.Id.String())
+	row("name", oneLine(r.Name))
+	row("state", enabledText(r.Enabled))
+	row("connected", yesNo(r.Connected))
+	row("slots", fmt.Sprintf("%d/%d", used, cli.TotalSlots(r)))
+	row("account", oneLine(r.Account))
+	row("read access", yesNo(r.ReadAccess))
+	row("problems", problemsText(r.Problems))
+	if r.Version != nil {
+		row("version", oneLine(*r.Version))
+	} else {
+		row("version", "-")
+	}
+	row("last seen", timeText(r.LastSeenAt))
+	if r.Refused != nil {
+		row("refuses work", fmt.Sprintf("%s, until %s", oneLine(r.Refused.Reason), r.Refused.Until.UTC().Format(time.RFC3339)))
+	} else {
+		row("refuses work", "no")
+	}
+	if m := r.Metrics; m != nil {
+		row("metrics", fmt.Sprintf("%s: cpu %s, memory %s, disk %s", m.SampledAt.UTC().Format(time.RFC3339),
+			percent(m.CpuPercent), usage(m.MemoryUsedBytes, m.MemoryTotalBytes), usage(m.DiskUsedBytes, m.DiskTotalBytes)))
+	} else {
+		row("metrics", "-")
+	}
+	_ = w.Flush()
+}
+
+// printCapacities prints one row per agent type with its sign-in state.
+func (a *app) printCapacities(r gen.Runner) {
+	_, _ = fmt.Fprintln(a.stdout)
+	if len(r.Capacity) == 0 {
+		_, _ = fmt.Fprintln(a.stdout, "No agent type has slots on this runner.")
+		return
+	}
+	a.printSignIn(a.stdout, r.Capacity)
+}
+
+func (a *app) printSignIn(out io.Writer, capacity []gen.RunnerCapacityState) {
+	w := tabwriter.NewWriter(out, 0, 8, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "AGENT TYPE\tSLOTS\tACCOUNT\tSIGN-IN\tKIND\tREASON\tENDS AT\tCHECKED AT")
+	for _, c := range capacity {
+		kind := "-"
+		if c.SignIn.Kind != nil {
+			kind = oneLine(string(*c.SignIn.Kind))
+		}
+		_, _ = fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", oneLine(string(c.AgentType)), c.Slots, oneLine(c.Account),
+			oneLine(string(c.SignIn.State)), kind, dash(c.SignIn.Reason), timeText(c.SignIn.EndsAt), timeText(c.SignIn.CheckedAt))
+	}
+	_ = w.Flush()
+}
+
+func (a *app) printRunning(sessions []gen.Session) {
+	_, _ = fmt.Fprintln(a.stdout)
+	rows := runRows(sessions)
+	running := rows[:0:0]
+	for _, r := range rows {
+		if r.run.State == gen.RunStateStarting || r.run.State == gen.RunStateRunning {
+			running = append(running, r)
+		}
+	}
+	if len(running) == 0 {
+		_, _ = fmt.Fprintln(a.stdout, "No work runs on this runner.")
+		return
+	}
+	w := a.table()
+	_, _ = fmt.Fprintln(w, "TASK\tRUN\tSTEP\tSTARTED")
+	for _, r := range running {
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", subject(r.session), r.run.Id, oneLine(r.session.StepKey), started(r.run))
+	}
+	_ = w.Flush()
+}
+
+func percent(p *float64) string {
+	if p == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%.1f%%", *p)
+}
+
+func usage[U, T int64 | float64](used *U, total *T) string {
+	if used == nil && total == nil {
+		return "-"
+	}
+	return bytesText(used) + "/" + bytesText(total)
+}
+
+func bytesText[T int64 | float64](n *T) string {
+	if n == nil {
+		return "-"
+	}
+	v := float64(*n)
+	units := []string{"B", "KiB", "MiB", "GiB", "TiB"}
+	i := 0
+	for v >= 1024 && i < len(units)-1 {
+		v /= 1024
+		i++
+	}
+	if i == 0 {
+		return fmt.Sprintf("%.0f %s", v, units[i])
+	}
+	return fmt.Sprintf("%.1f %s", v, units[i])
+}
+
+// runnersSwitch is enable and disable.
+func (a *app) runnersSwitch(enable bool) *cobra.Command {
+	verb, past, effect := "disable", "disabled", "The runner gets no new work. Work that runs now finishes."
+	if enable {
+		verb, past, effect = "enable", "enabled", "The runner gets work again."
+	}
+	return &cobra.Command{
+		Use:   verb + " <id|name>",
+		Short: strings.ToUpper(verb[:1]) + verb[1:] + " a runner",
+		Long: effect + " The command asks nothing.\n" + raceNote + "\n" +
+			"-o json prints the runner as the API returns it.",
+		Example: "  windkraft runners " + verb + " workstation",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			r, err := c.ChangeRunner(cmd.Context(), args[0], func(w *gen.RunnerWrite) error {
+				w.Enabled = enable
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(r)
+			}
+			_, _ = fmt.Fprintf(a.stdout, "runner %s %s\n", oneLine(r.Name), past)
+			return nil
+		},
+	}
+}
+
+func (a *app) runnersSet() *cobra.Command {
+	var (
+		slots   []string
+		account string
+	)
+	cmd := &cobra.Command{
+		Use:   "set <id|name> [--slots <type>=<n> …] [--account <label>]",
+		Short: "Set the slots of agent types and the account of a runner",
+		Long: "Sets the slots of agent types, the account label of the runner, or both. --slots repeats and takes a comma list. A type the runner has gets its slots changed, a new type is added. The number is 0 to " + fmt.Sprint(cli.MaxSlots) + ". The agent types are " + agentTypesText() + ". The account an agent type signs in with is set with `windkraft providers attach`, not here.\n" +
+			"The name, whether it is enabled, whether its runs read, and every capacity you do not name stay as they are. Give at least one flag.\n" +
+			raceNote + "\n-o json prints the runner as the API returns it.",
+		Example: "  windkraft runners set workstation --slots claude=3\n  windkraft runners set workstation --slots claude=2,codex=1 --account personal",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			f := cmd.Flags()
+			if !f.Changed("slots") && !f.Changed("account") {
+				return usagef("give --slots, --account or both")
+			}
+			set, err := cli.ParseSlots(slots)
+			if err != nil {
+				return usageError{err}
+			}
+			if f.Changed("slots") && len(set) == 0 {
+				return usagef("--slots is empty: use <agent type>=<number>")
+			}
+			if f.Changed("account") && strings.TrimSpace(account) == "" {
+				return usagef("--account is empty")
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			r, err := c.ChangeRunner(cmd.Context(), args[0], func(w *gen.RunnerWrite) error {
+				cli.ApplySlots(w, set)
+				if f.Changed("account") {
+					w.Account = strings.TrimSpace(account)
+				}
+				return nil
+			})
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(r)
+			}
+			_, _ = fmt.Fprintf(a.stdout, "runner %s changed\n", oneLine(r.Name))
+			a.printCapacities(r)
+			return nil
+		},
+	}
+	cmd.Flags().StringArrayVar(&slots, "slots", nil, "slots of an agent type as <type>=<n>; repeat or comma-separate for more")
+	cmd.Flags().StringVar(&account, "account", "", "the account label of the runner")
+	return cmd
+}
+
+func agentTypesText() string {
+	names := make([]string, len(cli.AgentTypes))
+	for i, t := range cli.AgentTypes {
+		names[i] = string(t)
+	}
+	return strings.Join(names, ", ")
+}
+
+func (a *app) runnersMetrics() *cobra.Command {
+	var rng string
+	cmd := &cobra.Command{
+		Use:   "metrics <id|name> [--range 1h|24h|7d|30d|365d]",
+		Short: "Show the CPU, memory and disk of a runner over time",
+		Long: "Shows one row per point: the time, the CPU, the memory and the disk of the host. A value the runner did not send prints as -. The default range is 24h.\n" +
+			"-o json prints the series as the API returns it.",
+		Example: "  windkraft runners metrics workstation\n  windkraft runners metrics workstation --range 7d -o json",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			rng, err := cli.ParseMetricsRange(rng)
+			if err != nil {
+				return usageError{err}
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			r, err := c.FindRunnerRecord(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			series, err := c.RunnerMetrics(ctx, r.Id, rng)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				if series.Points == nil {
+					series.Points = []gen.RunnerMetricsPoint{}
+				}
+				return a.json(series)
+			}
+			w := a.table()
+			_, _ = fmt.Fprintln(w, "TIME\tCPU\tMEMORY\tDISK")
+			for _, p := range series.Points {
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", p.At.UTC().Format(time.RFC3339), percent(p.CpuPercent),
+					usage(p.MemoryUsedBytes, p.MemoryTotalBytes), usage(p.DiskUsedBytes, p.DiskTotalBytes))
+			}
+			return w.Flush()
+		},
+	}
+	cmd.Flags().StringVar(&rng, "range", "", "1h, 24h, 7d, 30d or 365d (default 24h)")
+	return cmd
+}
+
+func (a *app) runnersCheckSignIn() *cobra.Command {
+	var (
+		program string
+		wait    time.Duration
+	)
+	cmd := &cobra.Command{
+		Use:   "check-sign-in <id|name> [--program <agent type>] [--wait 30s]",
+		Short: "Ask a runner to check the sign-in of its agent programs",
+		Long: "Asks a connected runner to read the sign-in state of its agent programs, waits until the runner answers and prints the state.\n" +
+			"The runner checks every program at once. --program only narrows what the command waits for and prints. --wait is how long it waits: after that it prints the state it has, says the runner has not answered and ends with success.\n" +
+			"A program that is not signed in is signed in on the runner page of the web app. The command never starts a sign-in.\n" +
+			"-o json prints the runner as the API returns it.",
+		Example: "  windkraft runners check-sign-in workstation\n  windkraft runners check-sign-in workstation --program claude --wait 1m",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if wait < 0 {
+				return usagef("--wait is %s: use 0 or more", wait)
+			}
+			if program != "" && !gen.AgentType(program).Valid() {
+				return usagef("--program is %q: use %s", program, agentTypesText())
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			found, err := c.FindRunnerRecord(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			r, err := c.GetRunner(ctx, found.Id)
+			if err != nil {
+				return err
+			}
+			var asked []gen.AgentType
+			for _, cp := range r.Capacity {
+				if program == "" || string(cp.AgentType) == program {
+					asked = append(asked, cp.AgentType)
+				}
+			}
+			if len(asked) == 0 {
+				return fmt.Errorf("the runner %s has no capacity for %s", oneLine(r.Name), program)
+			}
+			before := checkedAt(r)
+			if err := c.CheckRunnerSignIn(ctx, r.Id); err != nil {
+				return err
+			}
+			answered := false
+			deadline := time.Now().Add(wait)
+			for {
+				if r, err = c.GetRunner(ctx, r.Id); err != nil {
+					return err
+				}
+				if answeredAll(r, asked, before) {
+					answered = true
+					break
+				}
+				if !time.Now().Add(signInPoll).Before(deadline) {
+					break
+				}
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(signInPoll):
+				}
+			}
+			if a.output == "json" {
+				return a.json(r)
+			}
+			rows := r.Capacity[:0:0]
+			for _, cp := range r.Capacity {
+				if slices.Contains(asked, cp.AgentType) {
+					rows = append(rows, cp)
+				}
+			}
+			a.printSignIn(a.stdout, rows)
+			if !answered {
+				_, _ = fmt.Fprintf(a.stdout, "\nThe runner has not answered within %s. This is the state it reported before.\n", wait)
+			}
+			for _, cp := range rows {
+				if cp.SignIn.State != gen.RunnerSignInStateSignedIn {
+					_, _ = fmt.Fprintf(a.stdout, "\n%s is not signed in. Sign in on the runner page of the web app.\n", oneLine(string(cp.AgentType)))
+				}
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&program, "program", "", "only this agent type")
+	cmd.Flags().DurationVar(&wait, "wait", 30*time.Second, "how long to wait for the answer of the runner")
+	return cmd
+}
+
+func checkedAt(r gen.Runner) map[gen.AgentType]*time.Time {
+	out := map[gen.AgentType]*time.Time{}
+	for _, cp := range r.Capacity {
+		out[cp.AgentType] = cp.SignIn.CheckedAt
+	}
+	return out
+}
+
+// answeredAll tells whether every asked capacity has a check that is newer than before.
+func answeredAll(r gen.Runner, asked []gen.AgentType, before map[gen.AgentType]*time.Time) bool {
+	now := checkedAt(r)
+	for _, t := range asked {
+		n, ok := now[t]
+		if !ok || n == nil {
+			return false
+		}
+		if b := before[t]; b != nil && !n.After(*b) {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *app) runnersCreate() *cobra.Command {
+	var (
+		name, account, tokenFile string
+		slots                    []string
+	)
+	cmd := &cobra.Command{
+		Use:   "create --name <name> --account <label> --runner-token-file <path> [--slots <type>=<n> …]",
+		Short: "Create a runner and write its token to a file",
+		Long: "Creates a runner that is enabled and whose runs get a read-only token, as the web app does. The runner needs the token to connect.\n" +
+			"The token is written only to the file, with mode 0600, and never printed. The file must not exist, and its folder must: an existing file is refused before the request. The file is the runner's token, not the API token that --token-file names.\n" +
+			"-o json prints the runner without the token.",
+		Example: "  windkraft runners create --name workstation --account personal --runner-token-file ~/.config/windkraft-runner/token --slots claude=2,codex=1",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			switch {
+			case strings.TrimSpace(name) == "":
+				return usagef("--name is required")
+			case strings.TrimSpace(account) == "":
+				return usagef("--account is required")
+			case strings.TrimSpace(tokenFile) == "":
+				return usagef("--runner-token-file is required")
+			}
+			set, err := cli.ParseSlots(slots)
+			if err != nil {
+				return usageError{err}
+			}
+			in := gen.RunnerWrite{Name: strings.TrimSpace(name), Account: strings.TrimSpace(account), Enabled: true, ReadAccess: true, Capacity: []gen.RunnerCapacity{}}
+			cli.ApplySlots(&in, set)
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			return a.mintToken(tokenFile, "Created", func() (gen.RunnerWithToken, error) { return c.CreateRunner(cmd.Context(), in) })
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&name, "name", "", "the name of the runner (required)")
+	f.StringVar(&account, "account", "", "the account label of the runner (required)")
+	f.StringVar(&tokenFile, "runner-token-file", "", "the file for the token of the runner, made with mode 0600 (required)")
+	f.StringArrayVar(&slots, "slots", nil, "slots of an agent type as <type>=<n>; repeat or comma-separate for more")
+	return cmd
+}
+
+func (a *app) runnersRotateToken() *cobra.Command {
+	var tokenFile string
+	cmd := &cobra.Command{
+		Use:   "rotate-token <id|name> --runner-token-file <path>",
+		Short: "Make a new token for a runner and write it to a file",
+		Long: "Makes a new token for a runner. The old token stops working at once: the runner needs the new one to connect again.\n" +
+			"The token is written only to the file, with mode 0600, and never printed. The file must not exist: an existing file is refused before the request. The file is the runner's token, not the API token that --token-file names.\n" +
+			"-o json prints the runner without the token.",
+		Example: "  windkraft runners rotate-token workstation --runner-token-file ./workstation.token",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if strings.TrimSpace(tokenFile) == "" {
+				return usagef("--runner-token-file is required")
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			r, err := c.FindRunnerRecord(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			return a.mintToken(tokenFile, "Made a new token for", func() (gen.RunnerWithToken, error) { return c.RotateRunnerToken(ctx, r.Id) })
+		},
+	}
+	cmd.Flags().StringVar(&tokenFile, "runner-token-file", "", "the file for the new token, made with mode 0600 (required)")
+	return cmd
+}
+
+// mintToken opens the file first, so a mistake with the path shows before a token exists, then
+// calls the API and writes the token to the file. The token goes nowhere else.
+func (a *app) mintToken(path, verb string, call func() (gen.RunnerWithToken, error)) error {
+	f, err := cli.OpenTokenFile(path)
+	if err != nil {
+		return usageError{err}
+	}
+	out, err := call()
+	if err != nil {
+		f.Discard()
+		return err
+	}
+	if err := f.Write(out.Token); err != nil {
+		return err
+	}
+	if a.output == "json" {
+		return a.json(out.Runner)
+	}
+	_, _ = fmt.Fprintf(a.stdout, "%s runner %s (%s)\nThe token is in %s\n", verb, oneLine(out.Runner.Name), out.Runner.Id, f.Path())
+	return nil
+}

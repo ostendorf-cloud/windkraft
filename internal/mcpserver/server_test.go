@@ -36,6 +36,7 @@ var wantTools = []string{
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"tasks_list", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
 	"runs_list", "run_show", "run_recording", "run_stop",
+	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable",
 }
 
 type call struct{ method, path, query, body string }
@@ -45,6 +46,8 @@ type fakeAPI struct {
 	calls []call
 	// problem answers every call of the path with a problem.
 	problem map[string]gen.ErrorCode
+	// taskRunner binds the task to the runner.
+	taskRunner bool
 	// recording is the terminal output of the run.
 	recording []byte
 }
@@ -112,9 +115,18 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/v1/tasks/") && strings.HasSuffix(p, "/comments"):
 		reply(201, gen.Comment{Id: uuid.New(), Body: "x"})
 	case strings.HasPrefix(p, "/v1/tasks/"):
+		if f.taskRunner {
+			task.RunnerId = &runnerID
+		}
 		reply(200, task)
 	case p == "/v1/runners":
-		reply(200, gen.RunnerList{Items: []gen.Runner{{Id: runnerID, Name: "workstation"}}})
+		reply(200, gen.RunnerList{Items: []gen.Runner{testRunner()}})
+	case strings.HasPrefix(p, "/v1/runners/"+runnerID.String()+"/metrics"):
+		reply(200, gen.RunnerMetricsSeries{Range: "24h", Points: []gen.RunnerMetricsPoint{}})
+	case p == "/v1/runners/"+runnerID.String()+"/sign-in-check":
+		w.WriteHeader(http.StatusAccepted)
+	case p == "/v1/runners/"+runnerID.String():
+		reply(200, testRunner())
 	case p == "/v1/provider-accounts" && r.Method == http.MethodGet:
 		reply(200, []gen.ProviderAccount{providerAccount()})
 	case p == "/v1/provider-accounts":
@@ -193,11 +205,11 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "task_show", "runs_list", "run_show", "run_recording":
+		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "task_show", "runs_list", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
-		case "task_cancel", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account":
+		case "task_cancel", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account", "runner_disable":
 			if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
 				t.Errorf("%s is not destructive", tool.Name)
 			}
@@ -564,5 +576,132 @@ func TestProviderAccountTools(t *testing.T) {
 	}
 	if res := callTool(t, cs, "attach_provider_account", map[string]any{"name": "simon-max", "runner": "nope"}); !res.IsError {
 		t.Error("an unknown runner is refused")
+	}
+}
+
+func testRunner() gen.Runner {
+	return gen.Runner{
+		Id: runnerID, Name: "workstation", Account: "personal", Enabled: true, ReadAccess: true, Connected: true, Problems: []string{},
+		Capacity: []gen.RunnerCapacityState{
+			{AgentType: gen.Claude, Slots: 2, Account: "claude-a", SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedIn}},
+			{AgentType: gen.Codex, Slots: 1, Account: "codex-b", SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut}},
+		},
+	}
+}
+
+func TestNoToolCreatesARunnerOrStartsASignIn(t *testing.T) {
+	cs := connect(t, &fakeAPI{})
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range res.Tools {
+		name := strings.ToLower(tool.Name)
+		if strings.Contains(name, "runner") && (strings.Contains(name, "create") || strings.Contains(name, "rotate") || strings.Contains(name, "token")) {
+			t.Errorf("tool %s makes a runner or a token", tool.Name)
+		}
+		if strings.Contains(name, "sign_in") && name != "runner_check_sign_in" {
+			t.Errorf("tool %s works with a sign-in", tool.Name)
+		}
+	}
+}
+
+func TestRunnerSetKeepsTheUnnamedFields(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "runner_set", map[string]any{"ref": "workstation", "slots": map[string]any{"claude": 4}})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	c := f.last()
+	if c.method != http.MethodPut || c.path != "/v1/runners/"+runnerID.String() {
+		t.Fatalf("call = %+v", c)
+	}
+	var body gen.RunnerWrite
+	if err := json.Unmarshal([]byte(c.body), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Name != "workstation" || body.Account != "personal" || !body.ReadAccess || !body.Enabled || len(body.Capacity) != 2 {
+		t.Fatalf("body = %s", c.body)
+	}
+	if body.Capacity[0].Slots != 4 || body.Capacity[1].Slots != 1 {
+		t.Errorf("capacity = %s", c.body)
+	}
+	for _, args := range []map[string]any{{"ref": "workstation"}, {"ref": "workstation", "slots": map[string]any{"gpt": 1}}, {"ref": "workstation", "slots": map[string]any{"claude": 99}}} {
+		before := len(f.calls)
+		if res := callTool(t, cs, "runner_set", args); !res.IsError || len(f.calls) != before {
+			t.Errorf("%v: error %v, %d calls", args, res.IsError, len(f.calls)-before)
+		}
+	}
+}
+
+func TestRunnerEnableAndDisableWriteEnabled(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	for tool, want := range map[string]string{"runner_disable": `"enabled":false`, "runner_enable": `"enabled":true`} {
+		if res := callTool(t, cs, tool, map[string]any{"ref": runnerID.String()}); res.IsError {
+			t.Fatal(text(res))
+		}
+		if c := f.last(); c.method != http.MethodPut || !strings.Contains(c.body, want) {
+			t.Errorf("%s: %+v", tool, c)
+		}
+	}
+}
+
+func TestRunnerShowMetricsAndCheck(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "runner_show", map[string]any{"ref": "workstation"})
+	if res.IsError || !strings.Contains(text(res), `"running_sessions"`) || !strings.Contains(text(res), `"signed_out"`) {
+		t.Errorf("show: %v %s", res.IsError, text(res))
+	}
+	if res := callTool(t, cs, "runner_metrics", map[string]any{"ref": "workstation", "range": "7d"}); res.IsError || f.last().query != "range=7d" {
+		t.Errorf("metrics: %v %+v", res.IsError, f.last())
+	}
+	if res := callTool(t, cs, "runner_metrics", map[string]any{"ref": "workstation", "range": "2d"}); !res.IsError {
+		t.Error("an unknown range passed")
+	}
+	f.calls = nil
+	res = callTool(t, cs, "runner_check_sign_in", map[string]any{"ref": "workstation"})
+	if res.IsError || !strings.Contains(text(res), `"workstation"`) {
+		t.Fatalf("check: %v %s", res.IsError, text(res))
+	}
+	posts := 0
+	for _, c := range f.calls {
+		if c.method == http.MethodPost && strings.HasSuffix(c.path, "/sign-in-check") {
+			posts++
+		}
+	}
+	if posts != 1 {
+		t.Errorf("%d posts", posts)
+	}
+	res = callTool(t, cs, "runners_list", map[string]any{})
+	if res.IsError || !strings.Contains(text(res), `"workstation"`) {
+		t.Errorf("list: %s", text(res))
+	}
+}
+
+func TestTaskShowCarriesTheRunner(t *testing.T) {
+	f := &fakeAPI{taskRunner: true}
+	cs := connect(t, f)
+	for _, comments := range []bool{false, true} {
+		res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String(), "comments": comments})
+		if res.IsError {
+			t.Fatal(text(res))
+		}
+		var got struct {
+			Runner *struct {
+				ID        string `json:"id"`
+				Name      string `json:"name"`
+				Connected bool   `json:"connected"`
+			} `json:"runner"`
+		}
+		if err := json.Unmarshal([]byte(text(res)), &got); err != nil || got.Runner == nil || got.Runner.ID != runnerID.String() || got.Runner.Name != "workstation" || !got.Runner.Connected {
+			t.Errorf("comments=%v: %s, %v", comments, text(res), err)
+		}
+	}
+	f.taskRunner = false
+	if res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String()}); strings.Contains(text(res), `"runner"`) {
+		t.Errorf("a runner without a runner: %s", text(res))
 	}
 }
