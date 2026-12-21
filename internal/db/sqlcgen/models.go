@@ -192,6 +192,35 @@ type LoginAttempt struct {
 	UpdatedAt    time.Time
 }
 
+type Notification struct {
+	ID         uuid.UUID
+	Kind       string
+	Reason     *string
+	TaskID     uuid.UUID
+	ProjectID  uuid.UUID
+	TaskNumber int64
+	Title      string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	ExpandedAt *time.Time
+}
+
+type NotificationDelivery struct {
+	ID                 uuid.UUID
+	NotificationID     uuid.UUID
+	UserID             uuid.UUID
+	Channel            string
+	PushSubscriptionID *uuid.UUID
+	Status             string
+	Attempts           int32
+	NextAttemptAt      time.Time
+	LastAttemptAt      *time.Time
+	LastError          *string
+	DeliveredAt        *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
 type Project struct {
 	ID              uuid.UUID
 	Name            string
@@ -415,6 +444,16 @@ type User struct {
 	AvatarUrl   string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+}
+
+type UserWebhook struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Url       string
+	Secret    string
+	Enabled   bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type WebSession struct {

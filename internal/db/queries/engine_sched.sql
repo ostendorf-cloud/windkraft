@@ -195,8 +195,8 @@ ORDER BY c.id;
 -- name: GetTaskNumber :one
 SELECT number, title FROM tasks WHERE id = @id;
 
--- name: ListPushSubscriptions :many
-SELECT id, user_id, endpoint, p256dh, auth, locale FROM push_subscriptions ORDER BY id;
+-- name: GetPushSubscription :one
+SELECT id, user_id, endpoint, p256dh, auth, locale FROM push_subscriptions WHERE id = @id;
 
 -- name: UpsertPushSubscription :one
 INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, locale)

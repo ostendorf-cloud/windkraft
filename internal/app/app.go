@@ -23,6 +23,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	domainmetrics "github.com/ostendorf-cloud/windkraft/internal/metrics"
+	"github.com/ostendorf-cloud/windkraft/internal/notify"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 )
@@ -60,7 +61,7 @@ type App struct {
 	Hub       *runnerhub.Hub
 	Store     *runnerhub.Store
 	Bus       events.Bus
-	push      *push.Service
+	notify    *notify.Service
 	alert     *alert.Sender
 
 	tick   time.Duration
@@ -95,6 +96,11 @@ func New(o Options) (*App, error) {
 	pushService := push.New(push.Options{
 		Pool: o.Pool, PublicKey: cfg.VAPID.PublicKey, PrivateKey: cfg.VAPID.PrivateKey.Reveal(), Subject: cfg.VAPID.Subject, Logger: o.Logger,
 	})
+	channels := map[string]notify.Channel{notify.ChannelWebhook: notify.NewWebhook(o.Pool, nil, o.Logger)}
+	if pushService.Enabled() {
+		channels[notify.ChannelPush] = pushService
+	}
+	notifier := notify.New(notify.Options{Pool: o.Pool, Channels: channels, Logger: o.Logger})
 	// The hub needs the reports of the engine and the engine needs the hub:
 	// the engine is built first and gets the hub right after.
 	metrics := o.Metrics
@@ -111,7 +117,7 @@ func New(o Options) (*App, error) {
 		alerter = alertSender
 	}
 	engineService := engine.NewService(engine.Options{
-		Pool: o.Pool, Bus: bus, Notify: pushService, Observe: domain, Alert: alerter,
+		Pool: o.Pool, Bus: bus, Notify: notifier, Observe: domain, Alert: alerter,
 		AlertWaitThreshold: cfg.Alert.WaitThreshold, Logger: o.Logger, Now: o.Now,
 	})
 	hub, err := runnerhub.New(runnerhub.Options{
@@ -177,7 +183,7 @@ func New(o Options) (*App, error) {
 		return nil, fmt.Errorf("build the handler: %w", err)
 	}
 	return &App{
-		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, push: pushService, alert: alertSender,
+		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, notify: notifier, alert: alertSender,
 		tick: o.Tick, logger: o.Logger, cfg: cfg,
 	}, nil
 }
@@ -191,6 +197,8 @@ func (a *App) Start(ctx context.Context) {
 		return
 	}
 	ctx, a.cancel = context.WithCancel(ctx)
+	// Deliveries that were pending when the server stopped go out now.
+	a.notify.Start(ctx)
 	a.running.Add(2)
 	go func() {
 		defer a.running.Done()
@@ -214,10 +222,10 @@ func (a *App) Stop() {
 	a.running.Wait()
 }
 
-// closeWait is how long Close waits for the connections and the push worker.
+// closeWait is how long Close waits for the connections and the notification worker.
 const closeWait = 10 * time.Second
 
-// Close stops the jobs, waits for the runner connections and the push worker
+// Close stops the jobs, waits for the runner connections and the notification worker
 // to end and closes the recording store. Call it after the servers stopped and
 // before the pool closes.
 func (a *App) Close(ctx context.Context) error {
@@ -225,7 +233,7 @@ func (a *App) Close(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeWait)
 	defer cancel()
 	a.Hub.Wait(ctx)
-	a.push.Close(ctx)
+	a.notify.Close(ctx)
 	a.alert.Close(ctx)
 	return a.Store.Close()
 }

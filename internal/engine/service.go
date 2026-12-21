@@ -20,10 +20,51 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
-// Notifier tells people about a new inbox item, for example by web push.
+// NotificationKind says what happened that a person should hear about.
+//
+// An initiative adds its kinds here and an optional InitiativeID to
+// Notification. The dispatcher sends every kind through every channel, so a
+// new kind needs no change to a channel.
+type NotificationKind string
+
+// The kinds of a notification.
+const (
+	// NotifyNeedsPerson: a task waits for a person. Reason says why.
+	NotifyNeedsPerson NotificationKind = "needs_person"
+	// NotifyDone: a task is done.
+	NotifyDone NotificationKind = "done"
+)
+
+// Reasons a task needs a person.
+const (
+	ReasonHumanStep      = "human_step"
+	ReasonNeedsAttention = "needs_attention"
+)
+
+// Notification is one thing a person is told about.
+type Notification struct {
+	Kind NotificationKind
+	// Reason is ReasonHumanStep or ReasonNeedsAttention for NotifyNeedsPerson
+	// and empty for the other kinds.
+	Reason     string
+	TaskID     uuid.UUID
+	ProjectID  uuid.UUID
+	TaskNumber int64
+	// Title is the title of the task, at most 200 characters.
+	Title      string
+	OccurredAt time.Time
+}
+
+// Notifier tells people about what happens to a task, for example by web push
+// or a webhook.
 type Notifier interface {
-	// InboxItem is called after the transaction that created the item.
-	InboxItem(ctx context.Context, taskID uuid.UUID)
+	// Notify stores the notification in the transaction of the change that
+	// caused it (the outbox pattern): a notification is never lost between the
+	// commit and the send, and a rolled back change sends nothing.
+	Notify(ctx context.Context, tx *sqlcgen.Queries, n Notification) error
+	// Wake asks the sender to look for new notifications. The engine calls it
+	// after the transaction committed. It never waits.
+	Wake()
 }
 
 // Options are the inputs of a Service.
@@ -278,7 +319,9 @@ func (t *Tx) TransitionFrom(ctx context.Context, row sqlcgen.Task, snap Task, st
 	if err := t.save(ctx, row, change); err != nil {
 		return Change{}, err
 	}
-	t.publishChange(snap, change)
+	if err := t.publishChange(ctx, row.Title, snap, change); err != nil {
+		return Change{}, err
+	}
 	return change, nil
 }
 
@@ -488,21 +531,65 @@ func inInbox(t Task) bool {
 		(t.State == StateActive && t.StepStatus != nil && *t.StepStatus == StatusWaitingForPerson)
 }
 
-func (t *Tx) publishChange(before Task, c Change) {
+func (t *Tx) publishChange(ctx context.Context, title string, before Task, c Change) error {
 	pid, tid := c.Task.ProjectID, c.Task.ID
 	t.Publish(events.Event{Kind: events.KindTask, ID: tid, TaskID: &tid, ProjectID: &pid})
-	// A finished task joins the section "Done" of the inbox. That is no push.
-	if inInbox(before) || inInbox(c.Task) || (before.State != StateDone && c.Task.State == StateDone) {
+	done := before.State != StateDone && c.Task.State == StateDone
+	// A finished task joins the section "Done" of the inbox.
+	if inInbox(before) || inInbox(c.Task) || done {
 		t.Publish(events.Event{Kind: events.KindInbox, ID: tid, TaskID: &tid, ProjectID: &pid})
 	}
-	if c.Effects.Inbox && t.s.notify != nil {
-		t.After(func(ctx context.Context) { t.s.notify.InboxItem(ctx, tid) })
+	if err := t.notifyChange(ctx, title, c, done); err != nil {
+		return err
 	}
 	if t.s.alerter != nil && before.State != StateNeedsAttention && c.Task.State == StateNeedsAttention {
 		t.queueAttentionAlert(before, c.Task)
 	}
 	// A transition can free a slot or start a task: the scheduler looks again.
 	t.After(func(context.Context) { t.s.Wake() })
+	return nil
+}
+
+// notifyChange stores the notification of a change in the transaction: a new
+// inbox item needs a person, and a task that is done says so.
+func (t *Tx) notifyChange(ctx context.Context, title string, c Change, done bool) error {
+	if t.s.notify == nil || (!c.Effects.Inbox && !done) {
+		return nil
+	}
+	n := Notification{
+		TaskID: c.Task.ID, ProjectID: c.Task.ProjectID, TaskNumber: c.Task.Number,
+		Title: cutTitle(title), OccurredAt: t.s.now(),
+	}
+	if c.Effects.Inbox {
+		n.Kind, n.Reason = NotifyNeedsPerson, ReasonHumanStep
+		if c.Task.State == StateNeedsAttention {
+			n.Reason = ReasonNeedsAttention
+		}
+		if err := t.s.notify.Notify(ctx, t.q, n); err != nil {
+			return fmt.Errorf("store the notification: %w", err)
+		}
+	}
+	if done {
+		n.Kind, n.Reason = NotifyDone, ""
+		if err := t.s.notify.Notify(ctx, t.q, n); err != nil {
+			return fmt.Errorf("store the notification: %w", err)
+		}
+	}
+	notifier := t.s.notify
+	t.After(func(context.Context) { notifier.Wake() })
+	return nil
+}
+
+// maxTitle is the longest title a notification carries.
+const maxTitle = 200
+
+// cutTitle cuts the title of a task to what a notification holds.
+func cutTitle(t string) string {
+	r := []rune(t)
+	if len(r) > maxTitle {
+		return string(r[:maxTitle])
+	}
+	return t
 }
 
 // queueAttentionAlert queues the alert for a task that entered needs

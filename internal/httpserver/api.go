@@ -13,6 +13,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/initiative"
+	"github.com/ostendorf-cloud/windkraft/internal/notify"
 	"github.com/ostendorf-cloud/windkraft/internal/project"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
@@ -35,6 +36,7 @@ type (
 	taskHandlers         = task.Handlers
 	usageHandlers        = usagestore.Handlers
 	pushHandlers         = push.Service
+	notifyHandlers       = notify.Handlers
 )
 
 // API implements the operations of the contract. The handlers of the domains
@@ -51,6 +53,7 @@ type API struct {
 	*taskHandlers
 	*usageHandlers
 	*pushHandlers
+	*notifyHandlers
 	Server
 }
 
@@ -77,6 +80,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		taskHandlers:         task.NewHandlers(svc),
 		usageHandlers:        usagestore.NewHandlers(usagestore.New(pool), nil),
 		pushHandlers:         push.New(push.Options{Pool: pool, Logger: logger}),
+		notifyHandlers:       notify.NewHandlers(pool),
 		Server:               Server{Auth: authService},
 	}
 	for _, o := range opts {

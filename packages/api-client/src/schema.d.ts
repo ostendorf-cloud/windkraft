@@ -141,6 +141,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The webhook of the signed-in user
+         * @description Returns the webhook that receives the notifications of the user, with
+         *     the result of its latest delivery. The secret is never part of the
+         *     answer. Answers `not_found` when the user has no webhook. Only a
+         *     session may call it: a call with a token is answered with
+         *     `session_required`.
+         */
+        get: operations["getMyWebhook"];
+        /**
+         * Create or change the webhook of the signed-in user
+         * @description Creates the webhook or changes its URL and its switch. The answer to
+         *     the call that creates it holds the `secret` this one time. The URL must
+         *     start with `https://` and must not name a private IP address. A host
+         *     name is checked when the server calls it. Only a session may call it:
+         *     a call with a token is answered with `session_required`.
+         */
+        put: operations["putMyWebhook"];
+        post?: never;
+        /**
+         * Delete the webhook of the signed-in user
+         * @description Deletes the webhook. Deliveries that wait for it are dropped. Only a
+         *     session may call it: a call with a token is answered with
+         *     `session_required`.
+         */
+        delete: operations["deleteMyWebhook"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/webhook/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a new secret for the webhook
+         * @description Replaces the secret of the webhook with a new one and returns it this
+         *     one time. Deliveries after the call are signed with the new secret.
+         *     Answers `not_found` when the user has no webhook. Only a session may
+         *     call it: a call with a token is answered with `session_required`.
+         */
+        post: operations["rotateMyWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects": {
         parameters: {
             query?: never;
@@ -2268,6 +2329,12 @@ export interface components {
          * @enum {string}
          */
         InboxReason: "human_step" | "needs_attention";
+        /**
+         * @description Why a notification was sent. `human_step` and `needs_attention` are
+         *     the reasons of `InboxReason`. `done`: the task is done.
+         * @enum {string}
+         */
+        NotificationReason: "human_step" | "needs_attention" | "done";
         InboxItem: {
             task: components["schemas"]["TaskSummary"];
             project_name: string;
@@ -2694,8 +2761,78 @@ export interface components {
             task_id: string;
             task_number: number;
             title: string;
-            reason: components["schemas"]["InboxReason"];
+            reason: components["schemas"]["NotificationReason"];
             locale: string;
+        };
+        /** @description The webhook of a user, without its secret. */
+        Webhook: {
+            /** @example https://example.com/hooks/windkraft */
+            url: string;
+            enabled: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** @description The latest delivery to this webhook, or `null` while there is none. */
+            last_delivery: components["schemas"]["WebhookDelivery"] | null;
+        };
+        WebhookDelivery: {
+            /**
+             * @description `pending`: a retry is due. `failed`: no more tries.
+             * @enum {string}
+             */
+            status: "pending" | "delivered" | "failed";
+            /**
+             * Format: date-time
+             * @description When the delivery was made, or tried the last time.
+             */
+            at: string;
+            /** @description A short text such as `status 503`. It never names the URL. */
+            error: string | null;
+        };
+        WebhookPut: {
+            /** @example https://example.com/hooks/windkraft */
+            url: string;
+            enabled: boolean;
+        };
+        WebhookSaved: components["schemas"]["Webhook"] & {
+            /** @description The secret, only in the answer to the call that created the webhook. Shown once. */
+            secret?: string | null;
+        };
+        WebhookSecret: {
+            /** @description 32 random bytes, base64url. Shown once. A receiver checks the signature header with it. */
+            secret: string;
+        };
+        /**
+         * @description The JSON body of a call to the webhook of a user. The call is a POST with
+         *     `Content-Type: application/json`, `User-Agent: windkraft-notify`,
+         *     `X-Windkraft-Delivery` (the ID of the delivery, the same for every try)
+         *     and `X-Windkraft-Signature` (`sha256=` and the hex HMAC-SHA256 of the body
+         *     under the secret). A delivery arrives at least once: drop a repeated
+         *     `X-Windkraft-Delivery`.
+         */
+        NotificationWebhookPayload: {
+            /**
+             * Format: uuid
+             * @description The ID of the notification.
+             */
+            id: string;
+            /** @enum {string} */
+            event: "task.needs_person" | "task.done";
+            /**
+             * @description Why the task needs a person. `null` for `task.done`.
+             * @enum {string|null}
+             */
+            reason: "human_step" | "needs_attention" | null;
+            task: {
+                /** Format: uuid */
+                id: string;
+                /** Format: int64 */
+                number: number;
+                /** Format: uuid */
+                project_id: string;
+                title: string;
+            };
+            /** Format: date-time */
+            occurred_at: string;
         };
         Event: {
             /**
@@ -3147,6 +3284,92 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getMyWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The webhook. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Webhook"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putMyWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookPut"];
+            };
+        };
+        responses: {
+            /** @description The webhook, and its secret when this call created it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookSaved"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteMyWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The webhook is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    rotateMyWebhookSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new secret. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookSecret"];
+                };
             };
             default: components["responses"]["Problem"];
         };

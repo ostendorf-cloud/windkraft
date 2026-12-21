@@ -184,6 +184,8 @@ tags:
     description: The tokens and the estimated cost of runs over time.
   - name: push
     description: Web push subscriptions of the browser.
+  - name: notifications
+    description: The channels a user gets notifications through, besides web push.
   - name: events
     description: Live updates for the web app.
   - name: runner
@@ -317,6 +319,83 @@ paths:
         - session: []
       responses:
         "204": { description: The token is revoked. }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /me/webhook:
+    get:
+      tags: [notifications]
+      operationId: getMyWebhook
+      summary: The webhook of the signed-in user
+      description: |
+        Returns the webhook that receives the notifications of the user, with
+        the result of its latest delivery. The secret is never part of the
+        answer. Answers `not_found` when the user has no webhook. Only a
+        session may call it: a call with a token is answered with
+        `session_required`.
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The webhook.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Webhook" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [notifications]
+      operationId: putMyWebhook
+      summary: Create or change the webhook of the signed-in user
+      description: |
+        Creates the webhook or changes its URL and its switch. The answer to
+        the call that creates it holds the `secret` this one time. The URL must
+        start with `https://` and must not name a private IP address. A host
+        name is checked when the server calls it. Only a session may call it:
+        a call with a token is answered with `session_required`.
+      security:
+        - session: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebhookPut" }
+      responses:
+        "200":
+          description: The webhook, and its secret when this call created it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookSaved" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [notifications]
+      operationId: deleteMyWebhook
+      summary: Delete the webhook of the signed-in user
+      description: |
+        Deletes the webhook. Deliveries that wait for it are dropped. Only a
+        session may call it: a call with a token is answered with
+        `session_required`.
+      security:
+        - session: []
+      responses:
+        "204": { description: The webhook is deleted. }
+        default: { $ref: "#/components/responses/Problem" }
+  /me/webhook/secret:
+    post:
+      tags: [notifications]
+      operationId: rotateMyWebhookSecret
+      summary: Make a new secret for the webhook
+      description: |
+        Replaces the secret of the webhook with a new one and returns it this
+        one time. Deliveries after the call are signed with the new secret.
+        Answers `not_found` when the user has no webhook. Only a session may
+        call it: a call with a token is answered with `session_required`.
+      security:
+        - session: []
+      responses:
+        "200":
+          description: The new secret.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookSecret" }
         default: { $ref: "#/components/responses/Problem" }
 
   /projects:
@@ -1712,7 +1791,7 @@ components:
     token:
       type: http
       scheme: bearer
-      description: A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens` and `approveInitiative`.
+      description: A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation a session may call, except the three operations on `/me/tokens`, `approveInitiative` and the four on `/me/webhook`.
     runner:
       type: http
       scheme: bearer
@@ -2859,6 +2938,12 @@ components:
         `human_step`: read the task for its `pending_request`.
         `needs_attention`: see `task.attention_reason`.
       enum: [human_step, needs_attention]
+    NotificationReason:
+      type: string
+      description: |
+        Why a notification was sent. `human_step` and `needs_attention` are
+        the reasons of `InboxReason`. `done`: the task is done.
+      enum: [human_step, needs_attention, done]
     InboxItem:
       type: object
       required: [task, project_name, reason, waiting_since]
@@ -3202,8 +3287,83 @@ components:
         task_id: { type: string, format: uuid }
         task_number: { type: integer }
         title: { type: string, maxLength: 200 }
-        reason: { $ref: "#/components/schemas/InboxReason" }
+        reason: { $ref: "#/components/schemas/NotificationReason" }
         locale: { type: string }
+
+    Webhook:
+      type: object
+      description: The webhook of a user, without its secret.
+      required: [url, enabled, created_at, last_delivery]
+      properties:
+        url: { type: string, maxLength: 2000, example: "https://example.com/hooks/windkraft" }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+        last_delivery:
+          nullable: true
+          description: The latest delivery to this webhook, or `null` while there is none.
+          allOf:
+            - $ref: "#/components/schemas/WebhookDelivery"
+    WebhookDelivery:
+      type: object
+      required: [status, at, error]
+      properties:
+        status:
+          type: string
+          enum: [pending, delivered, failed]
+          description: "`pending`: a retry is due. `failed`: no more tries."
+        at: { type: string, format: date-time, description: "When the delivery was made, or tried the last time." }
+        error: { type: string, nullable: true, maxLength: 200, description: "A short text such as `status 503`. It never names the URL." }
+    WebhookPut:
+      type: object
+      required: [url, enabled]
+      properties:
+        url: { type: string, maxLength: 2000, pattern: "^https://", example: "https://example.com/hooks/windkraft" }
+        enabled: { type: boolean }
+    WebhookSaved:
+      allOf:
+        - $ref: "#/components/schemas/Webhook"
+        - type: object
+          properties:
+            secret:
+              type: string
+              nullable: true
+              description: The secret, only in the answer to the call that created the webhook. Shown once.
+    WebhookSecret:
+      type: object
+      required: [secret]
+      properties:
+        secret:
+          type: string
+          description: "32 random bytes, base64url. Shown once. A receiver checks the signature header with it."
+    NotificationWebhookPayload:
+      type: object
+      description: |
+        The JSON body of a call to the webhook of a user. The call is a POST with
+        `Content-Type: application/json`, `User-Agent: windkraft-notify`,
+        `X-Windkraft-Delivery` (the ID of the delivery, the same for every try)
+        and `X-Windkraft-Signature` (`sha256=` and the hex HMAC-SHA256 of the body
+        under the secret). A delivery arrives at least once: drop a repeated
+        `X-Windkraft-Delivery`.
+      required: [id, event, reason, task, occurred_at]
+      properties:
+        id: { type: string, format: uuid, description: The ID of the notification. }
+        event:
+          type: string
+          enum: [task.needs_person, task.done]
+        reason:
+          type: string
+          nullable: true
+          enum: [human_step, needs_attention, null]
+          description: Why the task needs a person. `null` for `task.done`.
+        task:
+          type: object
+          required: [id, number, project_id, title]
+          properties:
+            id: { type: string, format: uuid }
+            number: { type: integer, format: int64 }
+            project_id: { type: string, format: uuid }
+            title: { type: string, maxLength: 200 }
+        occurred_at: { type: string, format: date-time }
 
     Event:
       type: object

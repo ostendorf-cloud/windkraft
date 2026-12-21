@@ -4,75 +4,199 @@ package push
 
 import (
 	"bytes"
+	"crypto/ecdh"
+	"crypto/rand"
+	"encoding/base64"
 	"log/slog"
-	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
+	"github.com/SherClockHolmes/webpush-go"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/notify"
 )
 
-func TestPublicAddress(t *testing.T) {
+func TestMain(m *testing.M) {
+	os.Exit(dbtest.Run(m))
+}
+
+// pushService is a stand-in for the push service of a browser vendor.
+type pushService struct {
+	mu       sync.Mutex
+	status   int
+	requests int
+	srv      *httptest.Server
+}
+
+func newPushService(t *testing.T, status int) *pushService {
+	t.Helper()
+	p := &pushService{status: status}
+	p.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		p.mu.Lock()
+		p.requests++
+		p.mu.Unlock()
+		w.WriteHeader(p.status)
+	}))
+	t.Cleanup(p.srv.Close)
+	return p
+}
+
+type fixture struct {
+	pool    *pgxpool.Pool
+	service *Service
+	push    *pushService
+	logs    *bytes.Buffer
+	subID   uuid.UUID
+}
+
+func newFixture(t *testing.T, status int) *fixture {
+	t.Helper()
+	pool, err := pgxpool.New(t.Context(), dbtest.NewMigrated(t))
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	private, public, err := webpush.GenerateVAPIDKeys()
+	if err != nil {
+		t.Fatalf("GenerateVAPIDKeys: %v", err)
+	}
+	f := &fixture{pool: pool, push: newPushService(t, status), logs: &bytes.Buffer{}}
+	f.service = New(Options{
+		Pool: pool, PublicKey: public, PrivateKey: private, Subject: "mailto:ops@example.com",
+		Logger: slog.New(slog.NewTextHandler(f.logs, nil)), Client: f.push.srv.Client(),
+	})
+
+	var user uuid.UUID
+	if err := pool.QueryRow(t.Context(), `INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at)
+		VALUES (uuidv7(), 1, 'tester', 'https://example.com/a.png', now(), now()) RETURNING id`).Scan(&user); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	secret := make([]byte, 16)
+	_, _ = rand.Read(secret)
+	if err := pool.QueryRow(t.Context(), `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, locale) VALUES ($1, $2, $3, $4, 'de-DE') RETURNING id`,
+		user, f.push.srv.URL+"/endpoint", base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), base64.RawURLEncoding.EncodeToString(secret)).Scan(&f.subID); err != nil {
+		t.Fatalf("insert subscription: %v", err)
+	}
+	return f
+}
+
+func (f *fixture) delivery() notify.Delivery {
+	id := f.subID
+	return notify.Delivery{ID: uuid.New(), NotificationID: uuid.New(), Channel: notify.ChannelPush, PushSubscriptionID: &id, Attempt: 1}
+}
+
+func (f *fixture) subscriptions(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := f.pool.QueryRow(t.Context(), `SELECT count(*) FROM push_subscriptions`).Scan(&n); err != nil {
+		t.Fatalf("count subscriptions: %v", err)
+	}
+	return n
+}
+
+var task = engine.Notification{Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonHumanStep, TaskID: uuid.New(), TaskNumber: 3, Title: "A task"}
+
+func TestSend(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		ip   string
-		want bool
+		name         string
+		status       int
+		want         notify.Result
+		keepsSub     bool
+		wantRequests int
 	}{
-		{"93.184.216.34", true},
-		{"2606:4700:4700::1111", true},
-		{"127.0.0.1", false},
-		{"::1", false},
-		{"10.1.2.3", false},
-		{"192.168.0.1", false},
-		{"172.16.5.5", false},
-		{"169.254.169.254", false},
-		{"0.0.0.0", false},
-		{"100.64.0.1", false},
-		{"100.127.255.255", false},
-		{"100.128.0.1", true},
-		{"64:ff9b::7f00:1", false},
-		{"64:ff9b::808:808", false},
-		{"fd00::1", false},
-		{"224.0.0.1", false},
+		{"created", http.StatusCreated, notify.Result{OK: true}, true, 1},
+		{"gone", http.StatusGone, notify.Result{Gone: true, Detail: "status 410"}, false, 1},
+		{"not found", http.StatusNotFound, notify.Result{Gone: true, Detail: "status 404"}, false, 1},
+		{"unavailable", http.StatusServiceUnavailable, notify.Result{Retry: true, Detail: "status 503"}, true, 1},
+		{"too many requests", http.StatusTooManyRequests, notify.Result{Retry: true, Detail: "status 429"}, true, 1},
+		{"refused", http.StatusBadRequest, notify.Result{Detail: "status 400"}, true, 1},
 	}
 	for _, tt := range tests {
-		if got := publicAddress(net.ParseIP(tt.ip)); got != tt.want {
-			t.Errorf("publicAddress(%s) = %v, want %v", tt.ip, got, tt.want)
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, tt.status)
+			got := f.service.Send(t.Context(), f.delivery(), task)
+			if got != tt.want {
+				t.Errorf("result = %+v, want %+v", got, tt.want)
+			}
+			if f.push.requests != tt.wantRequests {
+				t.Errorf("requests = %d, want %d", f.push.requests, tt.wantRequests)
+			}
+			if kept := f.subscriptions(t) == 1; kept != tt.keepsSub {
+				t.Errorf("subscription kept = %v, want %v", kept, tt.keepsSub)
+			}
+			if strings.Contains(f.logs.String(), f.push.srv.URL) {
+				t.Errorf("the endpoint is in the log:\n%s", f.logs.String())
+			}
+		})
+	}
+}
+
+func TestSendWithoutASubscriptionIsGone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, http.StatusCreated)
+	d := f.delivery()
+	if _, err := f.pool.Exec(t.Context(), `DELETE FROM push_subscriptions`); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.service.Send(t.Context(), d, task); !got.Gone {
+		t.Errorf("deleted subscription: result = %+v", got)
+	}
+	d.PushSubscriptionID = nil
+	if got := f.service.Send(t.Context(), d, task); !got.Gone {
+		t.Errorf("no subscription ID: result = %+v", got)
+	}
+	if f.push.requests != 0 {
+		t.Errorf("requests = %d", f.push.requests)
+	}
+}
+
+func TestSendWhilePushIsOffIsGone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, http.StatusCreated)
+	off := New(Options{Pool: f.pool, Logger: slog.New(slog.DiscardHandler)})
+	if got := off.Send(t.Context(), f.delivery(), task); !got.Gone || f.push.requests != 0 {
+		t.Errorf("result = %+v, requests = %d", got, f.push.requests)
+	}
+}
+
+func TestReasonOfTheMessage(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		n    engine.Notification
+		want gen.NotificationReason
+	}{
+		{engine.Notification{Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonHumanStep}, gen.NotificationReasonHumanStep},
+		{engine.Notification{Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonNeedsAttention}, gen.NotificationReasonNeedsAttention},
+		{engine.Notification{Kind: engine.NotifyDone}, gen.NotificationReasonDone},
+	}
+	for _, tt := range tests {
+		if got := reasonOf(tt.n); got != tt.want {
+			t.Errorf("reasonOf(%+v) = %s, want %s", tt.n, got, tt.want)
 		}
 	}
 }
 
-func TestAFullQueueDropsAndLogsOnce(t *testing.T) {
+func TestTitleIsCut(t *testing.T) {
 	t.Parallel()
-	var logs bytes.Buffer
-	s := New(Options{PublicKey: "p", PrivateKey: "k", Subject: "mailto:a@example.com", Logger: slog.New(slog.NewTextHandler(&logs, nil))})
-	s.startMu.Do(func() {}) // No worker: the queue fills.
-	for range queueSize + 20 {
-		s.InboxItem(t.Context(), uuid.New())
+	if got := title(strings.Repeat("ä", 300)); len([]rune(got)) != 200 {
+		t.Errorf("title has %d characters", len([]rune(got)))
 	}
-	if len(s.queue) != queueSize {
-		t.Errorf("queued = %d, want %d", len(s.queue), queueSize)
+	if got := title("short"); got != "short" {
+		t.Errorf("title = %q", got)
 	}
-	if n := strings.Count(logs.String(), "the queue is full"); n != 1 {
-		t.Errorf("logged %d times, want once:\n%s", n, logs.String())
-	}
-}
-
-func TestCloseEndsTheWorker(t *testing.T) {
-	t.Parallel()
-	s := New(Options{PublicKey: "p", PrivateKey: "k", Subject: "mailto:a@example.com", Logger: slog.New(slog.DiscardHandler)})
-	s.startMu.Do(func() { go s.work() })
-	done := make(chan struct{})
-	go func() { s.Close(t.Context()); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Close did not return")
-	}
-	s.InboxItem(t.Context(), uuid.New()) // Nothing is queued after Close, and nothing panics.
-	if len(s.queue) != 0 {
-		t.Errorf("queued after Close = %d", len(s.queue))
-	}
-	s.Close(t.Context()) // A second call returns.
 }

@@ -8,9 +8,6 @@ package alert
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,10 +18,11 @@ import (
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/webhook"
 )
 
 // SignatureHeader carries "sha256=" and the hex HMAC-SHA256 of the body.
-const SignatureHeader = "X-Windkraft-Signature"
+const SignatureHeader = webhook.SignatureHeader
 
 // Delivery constants.
 const (
@@ -209,11 +207,7 @@ func Body(a engine.Alert) ([]byte, error) {
 }
 
 // Sign returns the value of the signature header for a body.
-func Sign(secret, body []byte) string {
-	m := hmac.New(sha256.New, secret)
-	m.Write(body)
-	return "sha256=" + hex.EncodeToString(m.Sum(nil))
-}
+func Sign(secret, body []byte) string { return webhook.Sign(secret, body) }
 
 // deliver posts one alert with up to three attempts.
 func (s *Sender) deliver(a engine.Alert) {

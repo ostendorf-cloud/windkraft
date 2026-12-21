@@ -283,6 +283,33 @@ func (q *Queries) GetLimitPause(ctx context.Context, arg GetLimitPauseParams) (t
 	return paused_until, err
 }
 
+const getPushSubscription = `-- name: GetPushSubscription :one
+SELECT id, user_id, endpoint, p256dh, auth, locale FROM push_subscriptions WHERE id = $1
+`
+
+type GetPushSubscriptionRow struct {
+	ID       uuid.UUID
+	UserID   uuid.UUID
+	Endpoint string
+	P256dh   string
+	Auth     string
+	Locale   string
+}
+
+func (q *Queries) GetPushSubscription(ctx context.Context, id uuid.UUID) (GetPushSubscriptionRow, error) {
+	row := q.db.QueryRow(ctx, getPushSubscription, id)
+	var i GetPushSubscriptionRow
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Endpoint,
+		&i.P256dh,
+		&i.Auth,
+		&i.Locale,
+	)
+	return i, err
+}
+
 const getRunForUpdate = `-- name: GetRunForUpdate :one
 SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.runner_id, s.step_key, s.agent_type, s.ended
 FROM runs r
@@ -697,46 +724,6 @@ func (q *Queries) ListPendingChecksToSend(ctx context.Context) ([]ListPendingChe
 			&i.TimeoutSeconds,
 			&i.PullRequestUrl,
 			&i.RepositoryUrl,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPushSubscriptions = `-- name: ListPushSubscriptions :many
-SELECT id, user_id, endpoint, p256dh, auth, locale FROM push_subscriptions ORDER BY id
-`
-
-type ListPushSubscriptionsRow struct {
-	ID       uuid.UUID
-	UserID   uuid.UUID
-	Endpoint string
-	P256dh   string
-	Auth     string
-	Locale   string
-}
-
-func (q *Queries) ListPushSubscriptions(ctx context.Context) ([]ListPushSubscriptionsRow, error) {
-	rows, err := q.db.Query(ctx, listPushSubscriptions)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListPushSubscriptionsRow{}
-	for rows.Next() {
-		var i ListPushSubscriptionsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.Endpoint,
-			&i.P256dh,
-			&i.Auth,
-			&i.Locale,
 		); err != nil {
 			return nil, err
 		}
