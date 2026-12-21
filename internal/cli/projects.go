@@ -104,7 +104,8 @@ func (c *Client) UpdateProject(ctx context.Context, id uuid.UUID, in gen.Project
 }
 
 // FindAnyProject returns the project a person names by ID or by name, among
-// the active and the archived projects. The name is compared as it is first,
+// the active and the archived projects (one list: the API adds the archived
+// projects to the active ones when asked). The name is compared as it is first,
 // then without regard to case. It is an error when the name fits more than
 // one project.
 func (c *Client) FindAnyProject(ctx context.Context, ref string) (gen.Project, error) {
@@ -115,15 +116,12 @@ func (c *Client) FindAnyProject(ctx context.Context, ref string) (gen.Project, e
 	if id, err := uuid.Parse(ref); err == nil {
 		return c.GetProject(ctx, id)
 	}
-	projects, err := c.ListProjects(ctx, false)
+	// The API answers archived=true with the archived projects next to the active ones.
+	projects, err := c.ListProjects(ctx, true)
 	if err != nil {
 		return gen.Project{}, err
 	}
-	archived, err := c.ListProjects(ctx, true)
-	if err != nil {
-		return gen.Project{}, err
-	}
-	return projectByName(append(projects, archived...), ref)
+	return projectByName(projects, ref)
 }
 
 // projectByName picks the one project a name fits.

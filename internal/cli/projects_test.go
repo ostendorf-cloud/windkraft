@@ -24,7 +24,8 @@ func projectsServer(t *testing.T, active, archived []gen.Project) (*Client, *[]s
 		if r.URL.Path == "/v1/projects" {
 			items := active
 			if r.URL.Query().Get("archived") == "true" {
-				items = archived
+				// The API adds the archived projects to the active ones.
+				items = append(append([]gen.Project{}, active...), archived...)
 			}
 			_ = json.NewEncoder(w).Encode(gen.ProjectList{Items: items})
 			return

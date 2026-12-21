@@ -115,7 +115,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/v1/runners":
 		reply(200, gen.RunnerList{Items: []gen.Runner{{Id: runnerID, Name: "workstation"}}})
 	case p == "/v1/projects":
-		items := []gen.Project{}
+		items := []gen.Project{{Id: uuid.New(), Name: "shop", RunnerIds: []uuid.UUID{}}}
 		if r.URL.Query().Get("archived") == "true" {
 			items = append(items, gen.Project{Id: projectID, Name: "old-shop", Archived: true, RepositoryUrl: "git@github.com:example/old-shop.git", DefaultBranch: "main", RunnerIds: []uuid.UUID{}})
 		}

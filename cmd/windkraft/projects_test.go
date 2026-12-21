@@ -24,6 +24,7 @@ var (
 // projectsAPI answers the calls of the projects commands next to the default fake.
 type projectsAPI struct {
 	f        *fakeServer
+	active   []gen.Project
 	archived []gen.Project
 }
 
@@ -35,7 +36,8 @@ func (p *projectsAPI) answer(w http.ResponseWriter, r *http.Request) bool {
 	}
 	switch path := r.URL.Path; {
 	case path == "/v1/projects" && r.Method == http.MethodGet && r.URL.Query().Get("archived") == "true":
-		reply(http.StatusOK, gen.ProjectList{Items: p.archived})
+		// The API adds the archived projects to the active ones.
+		reply(http.StatusOK, gen.ProjectList{Items: append(append([]gen.Project{}, p.active...), p.archived...)})
 	case path == "/v1/projects" && r.Method == http.MethodPost:
 		var in gen.ProjectCreate
 		_ = json.Unmarshal([]byte(p.f.lastBody()), &in)
@@ -68,7 +70,7 @@ func newProjectsFake(t *testing.T) (*fakeServer, map[string]string) {
 	f, srv := newFake(t)
 	old := project(oldID, "old-shop")
 	old.Archived = true
-	f.answer = (&projectsAPI{f: f, archived: []gen.Project{old}}).answer
+	f.answer = (&projectsAPI{f: f, active: f.projects, archived: []gen.Project{old}}).answer
 	return f, envFor(srv)
 }
 
