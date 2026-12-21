@@ -49,11 +49,24 @@ INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, locale) VAL
 
 -- Accounts, budgets and the pause of a limit -------------------------------------------------------
 
-INSERT INTO provider_accounts (name, family, billing, extra_usage, reserve_percent, public_projects, quota_left_percent, quota_observed_at) VALUES
-('team-anthropic', 'anthropic', 'subscription', true, 20, true, 64, pg_temp.ago(15)),
-('team-openai', 'openai', 'api', false, 10, true, NULL, NULL),
-('google-lab', 'google', 'unknown', false, 35, false, 8, pg_temp.ago(60*5)),
-('local-models', 'other', 'unknown', false, 0, true, NULL, NULL);
+INSERT INTO provider_accounts (name, family, billing, extra_usage, reserve_percent, public_projects) VALUES
+('team-anthropic', 'anthropic', 'subscription', true, 20, true),
+('team-openai', 'openai', 'api', false, 10, true),
+('google-lab', 'google', 'unknown', false, 35, false),
+('local-models', 'other', 'unknown', false, 0, true);
+
+-- The limits the runners read: windows with a reset time, one per model, and one that could not be read.
+INSERT INTO provider_account_limits (account_id, "window", left_percent, resets_at, observed_at, unavailable)
+SELECT a.id, l.w, l.left_percent, l.resets_at, l.observed_at, l.unavailable
+FROM (VALUES
+('team-anthropic', 'five_hour', 64, pg_temp.ahead(130), pg_temp.ago(1), NULL),
+('team-anthropic', 'week', 81, pg_temp.ahead(60*50), pg_temp.ago(1), NULL),
+('team-anthropic', 'model:opus', 42, pg_temp.ahead(60*50), pg_temp.ago(1), NULL),
+('team-openai', 'five_hour', NULL, NULL, pg_temp.ago(20), 'api_key'),
+('google-lab', 'five_hour', 8, pg_temp.ahead(95), pg_temp.ago(15), NULL),
+('google-lab', 'week', NULL, NULL, pg_temp.ago(15), 'not_reported')
+) AS l(account, w, left_percent, resets_at, observed_at, unavailable)
+JOIN provider_accounts a ON a.name = l.account;
 
 INSERT INTO account_budgets (account, monthly_cost_micros, daily_cost_micros) VALUES
 ('team-anthropic', 150000000, 12000000),
