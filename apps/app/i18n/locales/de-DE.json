@@ -258,6 +258,7 @@
       "confirm": "Aufgabe abbrechen"
     },
     "openTerminal": "Terminal öffnen",
+    "waitingBlocked": "Diese Konten nehmen jetzt keinen Lauf: {accounts}. Unter Einstellungen, Anbieter-Konten, lässt sich das ändern.",
     "systemComment": {
       "usage_limit": "Der Lauf wurde an einem Nutzungslimit angehalten. Er startet nach der Pause neu.",
       "run_repeated": "Der Lauf ist fehlgeschlagen und wird einmal wiederholt.",

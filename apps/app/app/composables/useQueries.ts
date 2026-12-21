@@ -403,10 +403,11 @@ export function useBudgetsQuery() {
 }
 
 /** The provider accounts with their quota and the reason that blocks each. */
-export function useProviderAccountsQuery() {
+export function useProviderAccountsQuery(enabled: MaybeRefOrGetter<boolean> = true) {
   const { $api } = useNuxtApp()
   return useQuery({
     key: () => ['provider-accounts'],
+    enabled: () => toValue(enabled),
     query: async ({ signal }) => body(await $api.GET('/provider-accounts', { signal })),
   })
 }

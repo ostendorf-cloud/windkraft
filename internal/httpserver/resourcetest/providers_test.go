@@ -4,6 +4,8 @@ package resourcetest
 
 import (
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // capacity is one agent type of a runner with its account.
@@ -352,4 +355,156 @@ func TestAReserveKeepsTheAccountOutOfTheChoice(t *testing.T) {
 	if len(e.hub.started()) != 1 {
 		t.Errorf("after the reading went stale: %v", e.hub.started())
 	}
+}
+
+func providerBody(name, family, billing string, reserve int) map[string]any {
+	return map[string]any{
+		"name": name, "family": family, "billing": billing, "extra_usage": false,
+		"reserve_percent": reserve, "public_projects": false,
+	}
+}
+
+func TestReplaceProviderAccountsChecksTheList(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.runnerWith("r1", true, capacity{"claude", "claude-a", 1}, capacity{"codex", "codex-a", 1})
+	put := func(list ...map[string]any) *httptest.ResponseRecorder {
+		return e.do(http.MethodPut, "/provider-accounts", list)
+	}
+	good := []map[string]any{providerBody("claude-a", "anthropic", "subscription", 20), providerBody("codex-a", "openai", "api", 10)}
+
+	t.Run("a duplicate name", func(t *testing.T) {
+		p := expectProblem(t, put(append(slices.Clone(good), providerBody("claude-a", "anthropic", "api", 20))...), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "[2].name", gen.NotUnique)
+	})
+	t.Run("a reserve out of range", func(t *testing.T) {
+		for _, reserve := range []int{-1, 91} {
+			p := expectProblem(t, put(providerBody("claude-a", "anthropic", "subscription", reserve), good[1]), http.StatusBadRequest, gen.ValidationFailed)
+			expectField(t, p, "[0].reserve_percent", gen.OutOfRange)
+		}
+	})
+	t.Run("a family that does not fit the agent type", func(t *testing.T) {
+		p := expectProblem(t, put(providerBody("claude-a", "openai", "subscription", 20), good[1]), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "[0].family", gen.InvalidFormat)
+	})
+	t.Run("an account in use cannot be removed", func(t *testing.T) {
+		expectProblem(t, put(good[0]), http.StatusConflict, gen.InvalidState)
+	})
+	t.Run("nothing changed after the errors", func(t *testing.T) {
+		accounts := decode[[]gen.ProviderAccount](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK)
+		if len(accounts) != 2 {
+			t.Fatalf("accounts = %+v", accounts)
+		}
+	})
+	t.Run("a valid list is stored and an unused account can go", func(t *testing.T) {
+		extra := providerBody("spare", "google", "api", 0)
+		got := decode[[]gen.ProviderAccount](t, put(append(slices.Clone(good), extra)...), http.StatusOK)
+		if len(got) != 3 {
+			t.Fatalf("stored = %+v", got)
+		}
+		for _, a := range got {
+			if a.Name == "codex-a" && (a.Billing != gen.Api || a.ReservePercent != 10 || a.BlockedBy == nil || *a.BlockedBy != gen.ProviderAccountBlockedByApiWithoutBudget) {
+				t.Errorf("codex-a = %+v, want API billing, reserve 10, blocked without a budget", a)
+			}
+		}
+		got = decode[[]gen.ProviderAccount](t, put(good...), http.StatusOK)
+		if len(got) != 2 {
+			t.Fatalf("after the removal = %+v", got)
+		}
+	})
+}
+
+func TestAWorkflowStepTakesAListOfProfiles(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	e.typedProfile("codex", "codex", "gpt-5")
+	step := func(profile any, list any) map[string]any {
+		s := agentStep("build", "claude-sonnet")
+		agentPart := s["agent"].(map[string]any)
+		agentPart["agent_profile"] = profile
+		if list != nil {
+			agentPart["agent_profiles"] = list
+		}
+		return s
+	}
+	post := func(s map[string]any) *httptest.ResponseRecorder {
+		return e.do(http.MethodPost, "/workflows", map[string]any{"name": uuid.NewString(), "steps": []map[string]any{s}})
+	}
+
+	t.Run("the old single profile still works", func(t *testing.T) {
+		w := decode[gen.Workflow](t, post(step("claude-sonnet", nil)), http.StatusCreated)
+		if w.Steps[0].Agent.AgentProfiles != nil {
+			t.Errorf("agent_profiles = %v, want none", *w.Steps[0].Agent.AgentProfiles)
+		}
+	})
+	t.Run("an ordered list", func(t *testing.T) {
+		w := decode[gen.Workflow](t, post(step("claude-sonnet", []string{"claude-sonnet", "codex"})), http.StatusCreated)
+		if got := w.Steps[0].Agent.AgentProfiles; got == nil || !slices.Equal(*got, []string{"claude-sonnet", "codex"}) {
+			t.Errorf("agent_profiles = %v", got)
+		}
+	})
+	t.Run("the first entry must be the single profile", func(t *testing.T) {
+		p := expectProblem(t, post(step("claude-sonnet", []string{"codex", "claude-sonnet"})), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "steps[0].agent.agent_profiles", gen.InvalidFormat)
+	})
+	t.Run("a profile that does not exist", func(t *testing.T) {
+		p := expectProblem(t, post(step("claude-sonnet", []string{"claude-sonnet", "ghost"})), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "steps[0].agent.agent_profiles[1]", gen.UnknownAgentProfile)
+	})
+	t.Run("not more than three, no repeat", func(t *testing.T) {
+		e.typedProfile("c2", "codex", "m")
+		e.typedProfile("c3", "codex", "m")
+		p := expectProblem(t, post(step("claude-sonnet", []string{"claude-sonnet", "codex", "c2", "c3"})), http.StatusBadRequest, gen.ValidationFailed)
+		// The contract limits the list to three entries before the workflow rules run.
+		expectField(t, p, "steps[0].agent.agent_profiles", gen.TooLong)
+		p = expectProblem(t, post(step("claude-sonnet", []string{"claude-sonnet", "codex", "codex"})), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "steps[0].agent.agent_profiles", gen.NotUnique)
+	})
+}
+
+func TestTheDefaultWorkflowListsAnIndependentProfileOnlyWhenItExists(t *testing.T) {
+	t.Parallel()
+	steps := func(e *env) map[string][]string {
+		list := decode[gen.WorkflowList](e.t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
+		out := map[string][]string{}
+		for _, w := range list.Items {
+			if w.Name != workflow.DefaultWorkflowName {
+				continue
+			}
+			for _, s := range w.Steps {
+				if s.Agent != nil && s.Agent.AgentProfiles != nil {
+					out[s.Key] = *s.Agent.AgentProfiles
+				}
+			}
+		}
+		return out
+	}
+	t.Run("without a codex profile", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		if err := workflow.EnsureDefaults(t.Context(), e.pool, nopLogger()); err != nil {
+			t.Fatal(err)
+		}
+		if got := steps(e); len(got) != 0 {
+			t.Errorf("lists = %v, want none", got)
+		}
+	})
+	t.Run("with a codex profile", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t)
+		e.typedProfile("codex", "codex", "gpt-5")
+		if err := workflow.EnsureDefaults(t.Context(), e.pool, nopLogger()); err != nil {
+			t.Fatal(err)
+		}
+		got := steps(e)
+		for _, key := range []string{"review", "security"} {
+			if !slices.Equal(got[key], []string{"claude-opus", "codex"}) {
+				t.Errorf("%s = %v, want [claude-opus codex]", key, got[key])
+			}
+		}
+		if len(got) != 2 {
+			t.Errorf("lists = %v, want review and security only", got)
+		}
+	})
 }
