@@ -33,6 +33,9 @@ SUBJECT = re.compile(r"^(?:" + "|".join(TYPES) + r")(?:\([a-z0-9._/-]+\))?!?: \S
 # Subjects git writes itself keep their form.
 GENERATED_PREFIXES = ("Merge ", "fixup! ", "squash! ", "amend! ")
 
+# The same rule as TitleProblem in internal/runner/checks/title.go.
+NUMBER = re.compile(r"#\d+|\(\s*#?\d+\s*\)\s*$")
+
 SIGN_OFF = re.compile(r"^Signed-off-by: .+ <.+@.+>$", re.MULTILINE)
 
 ATTRIBUTION = re.compile(
@@ -98,6 +101,11 @@ def check_subject(raw: str) -> list[str]:
             )
         if subject.endswith("."):
             problems.append("the subject ends with a full stop")
+        if NUMBER.search(subject):
+            problems.append(
+                'the subject holds a task or pull request number ("#<digits>" or a number '
+                "in brackets at the end); the merge adds the number of the pull request"
+            )
 
     if ATTRIBUTION.search(message):
         problems.append("the message carries an attribution trailer for an AI tool")
