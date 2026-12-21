@@ -17,7 +17,8 @@
     "sidebar": "Seitenleiste",
     "usage": "Verbrauch",
     "initiatives": "Vorhaben",
-    "hosts": "Hosts"
+    "hosts": "Hosts",
+    "overview": "Übersicht"
   },
   "preferences": {
     "language": "Sprache",
@@ -1247,5 +1248,78 @@
       "budget_spent": "Monatsbudget aufgebraucht",
       "below_reserve": "Kontingent bei oder unter der Reserve"
     }
+  },
+  "overview": {
+    "title": "Übersicht",
+    "rangeLabel": "Zeitraum",
+    "range": {
+      "1h": "Letzte Stunde",
+      "24h": "Letzte 24 Stunden",
+      "7d": "Letzte 7 Tage",
+      "30d": "Letzte 30 Tage"
+    },
+    "compact": "Kompakt",
+    "compactHint": "Zahlen und Listen ohne Diagramme",
+    "needsYou": {
+      "title": "Braucht dich",
+      "titleWithCount": "Braucht dich ({count})",
+      "showAll": "Alle im Posteingang zeigen",
+      "more": "{count} weitere im Posteingang",
+      "empty": {
+        "title": "Nichts wartet auf dich",
+        "text": "Ein Agent, der deine Antwort oder Freigabe braucht, erscheint hier. Im Moment braucht dich nichts."
+      }
+    },
+    "stats": {
+      "title": "Agenten und Verbrauch",
+      "waiting": "Warten auf dich",
+      "working": "Arbeiten",
+      "done": "Fertig, noch nicht gesehen",
+      "runs": "Beendete Läufe",
+      "runsHint": "Im Zeitraum",
+      "tokens": "{tokens} Tokens",
+      "cost": "Kosten {cost}",
+      "budgetToday": "{percent} des Tagesbudgets",
+      "budgetMonth": "{percent} des Monatsbudgets",
+      "paused": "Pausiert bis {time}",
+      "noUsage": "Kein Verbrauch in diesem Zeitraum",
+      "empty": {
+        "title": "Noch kein Verbrauch",
+        "text": "Der Verbrauch eines Laufs erscheint hier, nachdem er beendet wurde."
+      }
+    },
+    "hosts": {
+      "title": "Hosts",
+      "empty": {
+        "title": "Keine Runner gefunden",
+        "text": "Ein Runner ist ein Rechner, auf dem die Agenten für deine Aufgaben laufen. Lege unter Runner einen an.",
+        "action": "Runner öffnen"
+      },
+      "noRuns": "Kein Lauf auf diesem Host",
+      "runs": "Läufe auf diesem Host",
+      "history": "Verlauf von {name}: CPU {cpu}",
+      "cpu": "CPU",
+      "memory": "Speicher",
+      "disk": "Festplatte",
+      "noMetrics": "Noch keine Messung",
+      "runLine": "{step} · {agent} · gestartet {time}"
+    },
+    "usage": {
+      "title": "Verbrauch je Konto",
+      "chartLabel": "{name}: Tokens über die Zeit, letzter Block {latest}",
+      "noPoints": "In diesem Zeitraum ist kein Lauf beendet worden.",
+      "hint": "Tokens je Block. Der Prozentwert eines Budgets setzt die geschätzten Kosten ins Verhältnis zum Budget. Wie viel vom Wochen- und vom Fünf-Stunden-Fenster übrig ist, wird noch nicht gezeigt."
+    },
+    "section": {
+      "failed": "Dieser Teil konnte nicht geladen werden."
+    }
+  },
+  "statusLine": {
+    "label": "Status",
+    "needYou": "{count} braucht dich | {count} brauchen dich",
+    "working": "{count} arbeiten",
+    "done": "{count} fertig",
+    "paused": "{provider} pausiert bis {time}",
+    "budget": "{provider} {percent} des Budgets"
   }
 }

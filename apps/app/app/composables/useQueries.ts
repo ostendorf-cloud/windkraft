@@ -382,6 +382,32 @@ export function useUsageQuery(range: MaybeRefOrGetter<{ from: string; to: string
   })
 }
 
+/** The usage in buckets over a window, split by a dimension. Under `usage`, so the events of a run read it again. */
+export function useUsageSeriesQuery(
+  window: MaybeRefOrGetter<{
+    from: string
+    to: string
+    bucket: Schemas['UsageSeries']['bucket']
+    group: string
+  }>,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['usage', 'series', toValue(window)],
+    query: async ({ signal }) => {
+      const { from, to, bucket, group } = toValue(window)
+      return body(
+        await $api.GET('/usage/series', {
+          params: {
+            query: { from, to, bucket, group_by: group === '' ? undefined : (group as 'provider') },
+          },
+          signal,
+        }),
+      )
+    },
+  })
+}
+
 /** The usage of the runs of one task by step. */
 export function useTaskUsageQuery(id: MaybeRefOrGetter<string>) {
   const { $api } = useNuxtApp()

@@ -81,6 +81,8 @@ describe('queryKeysForEvent', () => {
 
   it('lets a run change the inbox and the board too', () => {
     expect(queryKeysForEvent('run')).toEqual(expect.arrayContaining(['inbox', 'board', 'sessions', 'tasks']))
+    // A run that ended changes the usage, the budgets and the scheduler that the overview shows.
+    expect(queryKeysForEvent('run')).toEqual(expect.arrayContaining(['usage', 'budgets', 'scheduler']))
   })
 
   it('refreshes the initiatives on an initiative event', () => {

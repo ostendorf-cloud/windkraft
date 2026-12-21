@@ -17,7 +17,8 @@
     "sidebar": "Sidebar",
     "usage": "Usage",
     "initiatives": "Initiatives",
-    "hosts": "Hosts"
+    "hosts": "Hosts",
+    "overview": "Overview"
   },
   "preferences": {
     "language": "Language",
@@ -1247,5 +1248,78 @@
       "budget_spent": "monthly budget spent",
       "below_reserve": "quota at or below the reserve"
     }
+  },
+  "overview": {
+    "title": "Overview",
+    "rangeLabel": "Range",
+    "range": {
+      "1h": "Last hour",
+      "24h": "Last 24 hours",
+      "7d": "Last 7 days",
+      "30d": "Last 30 days"
+    },
+    "compact": "Compact",
+    "compactHint": "Numbers and lists without charts",
+    "needsYou": {
+      "title": "Needs you",
+      "titleWithCount": "Needs you ({count})",
+      "showAll": "Show all in the inbox",
+      "more": "{count} more in the inbox",
+      "empty": {
+        "title": "Nothing waits for you",
+        "text": "An agent that needs your answer or approval shows up here. Right now nothing needs you."
+      }
+    },
+    "stats": {
+      "title": "Agents and usage",
+      "waiting": "Waiting for you",
+      "working": "Working",
+      "done": "Done, not yet seen",
+      "runs": "Runs finished",
+      "runsHint": "In the range",
+      "tokens": "{tokens} tokens",
+      "cost": "Cost {cost}",
+      "budgetToday": "{percent} of the daily budget",
+      "budgetMonth": "{percent} of the monthly budget",
+      "paused": "Paused until {time}",
+      "noUsage": "No usage in this range",
+      "empty": {
+        "title": "No usage yet",
+        "text": "The usage of a run appears here after it ended."
+      }
+    },
+    "hosts": {
+      "title": "Hosts",
+      "empty": {
+        "title": "No runners found",
+        "text": "A runner is a computer that runs the agents for your tasks. Register one under Runners.",
+        "action": "Open the runners"
+      },
+      "noRuns": "No run on this host",
+      "runs": "Runs on this host",
+      "history": "History of {name}: CPU {cpu}",
+      "cpu": "CPU",
+      "memory": "Memory",
+      "disk": "Disk",
+      "noMetrics": "No sample yet",
+      "runLine": "{step} · {agent} · started {time}"
+    },
+    "usage": {
+      "title": "Usage per account",
+      "chartLabel": "{name}: tokens over time, latest bucket {latest}",
+      "noPoints": "No run ended in this range.",
+      "hint": "Tokens per bucket. The percent of a budget is the estimated cost against it. How much of the weekly and the five-hour window is left is not shown yet."
+    },
+    "section": {
+      "failed": "This part could not be loaded."
+    }
+  },
+  "statusLine": {
+    "label": "Status",
+    "needYou": "{count} needs you | {count} need you",
+    "working": "{count} working",
+    "done": "{count} done",
+    "paused": "{provider} paused until {time}",
+    "budget": "{provider} {percent} of the budget"
   }
 }

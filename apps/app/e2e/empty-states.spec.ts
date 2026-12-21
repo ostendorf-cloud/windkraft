@@ -54,6 +54,14 @@ test('agent profiles: the empty state creates a profile', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'New agent profile' })).toBeVisible()
 })
 
+test('overview: an installation without runners links to the runners', async ({ page }) => {
+  await page.goto('/en-US')
+  await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible()
+  await expect(page.getByText('No runners found')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open the runners' })).toBeVisible()
+  await expect(main(page)).not.toContainText(/\bAPI\b/)
+})
+
 test('the same pages in German say what to do', async ({ page }) => {
   await page.goto('/de-DE/projects')
   await expect(page.getByText('Keine Projekte gefunden')).toBeVisible()
