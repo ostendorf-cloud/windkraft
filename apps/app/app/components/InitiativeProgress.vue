@@ -39,13 +39,13 @@ const sections = computed(
           <li v-for="task in section.tasks" :key="task.id">
             <UiItem as-child variant="outline" size="sm">
               <NuxtLink :to="localePath(`/tasks/${task.id}`)">
-                <UiItemContent>
-                  <UiItemTitle>
-                    <span class="tabular-nums text-muted-foreground">#{{ task.number }}</span>
-                    <span class="truncate">{{ task.title }}</span>
+                <UiItemContent class="min-w-0">
+                  <UiItemTitle class="w-full min-w-0 items-start">
+                    <span class="shrink-0 tabular-nums text-muted-foreground">#{{ task.number }}</span>
+                    <span class="min-w-0 wrap-anywhere">{{ task.title }}</span>
                   </UiItemTitle>
                 </UiItemContent>
-                <UiItemActions><TaskStateBadge :state="task.state" /></UiItemActions>
+                <UiItemActions class="shrink-0"><TaskStateBadge :state="task.state" /></UiItemActions>
               </NuxtLink>
             </UiItem>
           </li>

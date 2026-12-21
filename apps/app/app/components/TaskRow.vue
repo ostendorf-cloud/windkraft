@@ -31,16 +31,16 @@ const priority = computed(() => enumLabel('task.priority', props.task.priority))
       <UiItemMedia class="w-5">
         <RotorMark v-if="running" turning />
       </UiItemMedia>
-      <UiItemContent>
-        <UiItemTitle>
-          <span class="tabular-nums text-muted-foreground">#{{ task.number }}</span>
-          <span class="truncate">{{ task.title }}</span>
+      <UiItemContent class="min-w-0">
+        <UiItemTitle class="w-full min-w-0 items-start">
+          <span class="shrink-0 tabular-nums text-muted-foreground">#{{ task.number }}</span>
+          <span class="min-w-0 wrap-anywhere">{{ task.title }}</span>
         </UiItemTitle>
         <UiItemDescription v-if="projectName || note">
           {{ [projectName, note].filter(Boolean).join(' · ') }}
         </UiItemDescription>
       </UiItemContent>
-      <UiItemActions>
+      <UiItemActions class="shrink-0">
         <span class="text-sm text-muted-foreground">{{ priority }}</span>
         <UiBadge v-if="suggestion" variant="secondary">{{ suggestion }}</UiBadge>
         <TaskStateBadge :state="task.state" />

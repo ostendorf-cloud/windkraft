@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import AxeBuilder from '@axe-core/playwright'
+import type { Route } from '@playwright/test'
 import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
 test.beforeEach(async ({ page: _page, context }) => {
@@ -84,6 +85,62 @@ test('on a phone needs you comes first and the page does not scroll sideways', a
   )
   expect(overflow).toBeLessThanOrEqual(0)
 })
+
+const longWords = 'A very long title that keeps going and going '.repeat(5).trim()
+const noSpaces = 'x'.repeat(150)
+
+for (const viewport of [
+  { name: 'desktop', width: 1280, height: 900 },
+  { name: 'phone', width: 390, height: 844 },
+]) {
+  test(`long titles stay inside their row on ${viewport.name}`, async ({ page }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height })
+    const replace = (titles: string[], key: string) => async (route: Route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      type Item = Record<string, unknown> & { task?: Record<string, unknown> }
+      body.items.slice(0, titles.length).forEach((item: Item, i: number) => {
+        ;(item.task ?? item)[key] = titles[i]
+      })
+      await route.fulfill({ response, json: body })
+    }
+    await page.route(`${apiOrigin}/v1/inbox?*`, replace([longWords, noSpaces], 'title'))
+    await page.route(`${apiOrigin}/v1/sessions?*`, replace([longWords, noSpaces], 'task_title'))
+    await page.goto('/en-US')
+    await expect(page.getByTestId('overview-host').first()).toContainText('workstation')
+
+    const lists = [page.getByTestId('overview-needs-you'), page.getByTestId('overview-host').first()]
+    for (const list of lists) {
+      const rows = list.locator('[data-slot=item]')
+      expect(await rows.count()).toBeGreaterThan(0)
+      for (const row of await rows.all()) {
+        const box = (await row.boundingBox())!
+        for (const part of [
+          '[data-slot=item-title]',
+          '[data-slot=item-title] > span:last-child',
+          '[data-slot=item-actions]',
+        ]) {
+          const inner = (await row.locator(part).first().boundingBox())!
+          expect(inner.x + inner.width, part).toBeLessThanOrEqual(box.x + box.width + 0.5)
+          expect(inner.x, part).toBeGreaterThanOrEqual(box.x - 0.5)
+        }
+        await expect(row.locator('[data-slot=item-actions] [data-slot=badge]').last()).toBeVisible()
+      }
+    }
+
+    if (viewport.name === 'desktop') {
+      const heading = (await page.getByRole('heading', { name: 'Agents and usage', level: 2 }).boundingBox())!
+      for (const row of await page.getByTestId('overview-needs-you').locator('[data-slot=item]').all()) {
+        const box = (await row.boundingBox())!
+        expect(box.x + box.width).toBeLessThanOrEqual(heading.x)
+      }
+    }
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+}
 
 test.describe('with a failing usage', () => {
   test.use({ allowStatuses: [500] })

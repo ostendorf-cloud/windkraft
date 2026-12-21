@@ -94,16 +94,16 @@ async function submit() {
       <li v-for="initiative in items" :key="initiative.id">
         <UiItem as-child variant="outline" size="sm">
           <NuxtLink :to="localePath(`/initiatives/${initiative.id}`)">
-            <UiItemContent>
-              <UiItemTitle>
-                <span class="tabular-nums text-muted-foreground">#{{ initiative.number }}</span>
-                <span class="truncate">{{ initiative.title }}</span>
+            <UiItemContent class="min-w-0">
+              <UiItemTitle class="w-full min-w-0 items-start">
+                <span class="shrink-0 tabular-nums text-muted-foreground">#{{ initiative.number }}</span>
+                <span class="min-w-0 wrap-anywhere">{{ initiative.title }}</span>
               </UiItemTitle>
               <UiItemDescription>
                 {{ t('initiatives.updated', { time: format.relative(initiative.updated_at) }) }}
               </UiItemDescription>
             </UiItemContent>
-            <UiItemActions>
+            <UiItemActions class="shrink-0">
               <InitiativeStateBadge :state="initiative.state" />
             </UiItemActions>
           </NuxtLink>

@@ -103,10 +103,10 @@ const label = useEnumLabel()
           <li v-for="run in runs" :key="run.sessionId">
             <UiItem as-child variant="outline" size="sm">
               <NuxtLink :to="localePath(`/${run.kind === 'task' ? 'tasks' : 'initiatives'}/${run.targetId}`)">
-                <UiItemContent>
-                  <UiItemTitle>
-                    <span class="tabular-nums text-muted-foreground">#{{ run.number }}</span>
-                    <span class="truncate">{{ run.title }}</span>
+                <UiItemContent class="min-w-0">
+                  <UiItemTitle class="w-full min-w-0 items-start">
+                    <span class="shrink-0 tabular-nums text-muted-foreground">#{{ run.number }}</span>
+                    <span class="min-w-0 wrap-anywhere">{{ run.title }}</span>
                   </UiItemTitle>
                   <UiItemDescription>
                     {{
@@ -118,7 +118,7 @@ const label = useEnumLabel()
                     }}
                   </UiItemDescription>
                 </UiItemContent>
-                <UiItemActions>
+                <UiItemActions class="shrink-0">
                   <UiBadge variant="secondary">{{ label('run.state', run.state) }}</UiBadge>
                 </UiItemActions>
               </NuxtLink>
