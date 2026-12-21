@@ -101,6 +101,77 @@ type HumanRequestQuestion struct {
 	RecommendedOptions []string
 }
 
+type Initiative struct {
+	ID               uuid.UUID
+	Number           int64
+	Title            string
+	Idea             string
+	State            string
+	CurrentVersion   *int32
+	ApprovedVersion  *int32
+	ApprovedSha256   []byte
+	ApprovedByUserID *uuid.UUID
+	ApprovedAt       *time.Time
+	CreatedByUserID  uuid.UUID
+	StateChangedAt   time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+type InitiativeQuestion struct {
+	ID                 uuid.UUID
+	RoundID            uuid.UUID
+	QuestionID         string
+	Position           int32
+	Title              string
+	Body               string
+	Recommended        *string
+	Kind               string
+	Options            []byte
+	RecommendedOptions []string
+	Answer             *string
+	Selected           []string
+	DecideYourself     bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+type InitiativeRound struct {
+	ID               uuid.UUID
+	InitiativeID     uuid.UUID
+	Number           int32
+	VersionID        *uuid.UUID
+	ChangeRequest    *string
+	DecideAllOpen    bool
+	AnsweredAt       *time.Time
+	AnsweredByUserID *uuid.UUID
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+type InitiativeVersion struct {
+	ID                 uuid.UUID
+	InitiativeID       uuid.UUID
+	Version            int32
+	Concept            string
+	AcceptanceCriteria []string
+	OutOfScope         []string
+	CostText           string
+	CostMaxMicros      *int64
+	Sha256             []byte
+	CreatedByUserID    *uuid.UUID
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+type InitiativeVersionProject struct {
+	ID        uuid.UUID
+	VersionID uuid.UUID
+	ProjectID uuid.UUID
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type LimitPause struct {
 	ID          uuid.UUID
 	Account     string
@@ -295,6 +366,7 @@ type Task struct {
 	KeptQuestions      []byte
 	DoneAcknowledgedAt *time.Time
 	AskLevel           string
+	InitiativeID       *uuid.UUID
 }
 
 type TaskStepCounter struct {

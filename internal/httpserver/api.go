@@ -12,6 +12,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/initiative"
 	"github.com/ostendorf-cloud/windkraft/internal/project"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
@@ -27,6 +28,7 @@ type (
 	agentProfileHandlers = agentprofile.Handlers
 	workflowHandlers     = workflow.Handlers
 	projectHandlers      = project.Handlers
+	initiativeHandlers   = initiative.Handlers
 	runnerHandlers       = runners.Handlers
 	runHandlers          = runnerhub.Handlers
 	settingsHandlers     = settings.Handlers
@@ -42,6 +44,7 @@ type API struct {
 	*agentProfileHandlers
 	*workflowHandlers
 	*projectHandlers
+	*initiativeHandlers
 	*runnerHandlers
 	*runHandlers
 	*settingsHandlers
@@ -67,6 +70,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		runHandlers:          runnerhub.NewHandlers(runnerhub.HandlerOptions{Pool: pool}),
 		agentProfileHandlers: agentprofile.NewHandlers(pool),
 		workflowHandlers:     workflows,
+		initiativeHandlers:   initiative.NewHandlers(pool, svc.Bus()),
 		projectHandlers:      project.NewHandlers(pool, logger, svc.Bus(), svc.ProjectSwitched),
 		runnerHandlers:       runners.NewHandlers(pool, svc.Bus()),
 		settingsHandlers:     settings.NewHandlers(pool),
@@ -100,4 +104,10 @@ func WithPush(s *push.Service) APIOption {
 // builds with the recording store and the engine.
 func WithRunHandlers(h *runnerhub.Handlers) APIOption {
 	return func(a *API) { a.runHandlers = h }
+}
+
+// WithDeliveryCheck sets the check of the delivery target that approving an
+// initiative runs before the approval is stored.
+func WithDeliveryCheck(c initiative.DeliveryCheck) APIOption {
+	return func(a *API) { a.SetDeliveryCheck(c) }
 }
