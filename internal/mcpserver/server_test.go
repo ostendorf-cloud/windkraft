@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,7 @@ var wantTools = []string{
 	"status", "projects_list",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"tasks_list", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
+	"runs_list", "run_show", "run_recording", "run_stop",
 }
 
 type call struct{ method, path, query, body string }
@@ -42,6 +44,18 @@ type fakeAPI struct {
 	calls []call
 	// problem answers every call of the path with a problem.
 	problem map[string]gen.ErrorCode
+	// recording is the terminal output of the run.
+	recording []byte
+}
+
+var runID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000e2")
+
+func testSession() gen.Session {
+	number := 42
+	return gen.Session{
+		Id: uuid.New(), TaskNumber: &number, StepKey: "implement", RunnerId: runnerID,
+		Runs: []gen.Run{{Id: runID, State: gen.RunStateRunning, CreatedAt: at, StartedAt: &at}},
+	}
 }
 
 func (f *fakeAPI) last() call {
@@ -100,6 +114,13 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(200, gen.RunnerList{Items: []gen.Runner{{Id: runnerID, Name: "workstation"}}})
 	case p == "/v1/projects":
 		reply(200, gen.ProjectList{Items: []gen.Project{}})
+	case p == "/v1/sessions":
+		reply(200, gen.SessionList{Items: []gen.Session{testSession()}})
+	case p == "/v1/runs/"+runID.String()+"/recording":
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(f.recording)
+	case p == "/v1/runs/"+runID.String()+"/stop":
+		reply(200, gen.Run{Id: runID, State: gen.RunStateStopped})
 	default:
 		w.WriteHeader(404)
 	}
@@ -155,11 +176,11 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "initiatives_list", "initiative_show", "tasks_list", "task_show":
+		case "status", "projects_list", "initiatives_list", "initiative_show", "tasks_list", "task_show", "runs_list", "run_show", "run_recording":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
-		case "task_cancel", "initiative_cancel":
+		case "task_cancel", "initiative_cancel", "run_stop":
 			if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
 				t.Errorf("%s is not destructive", tool.Name)
 			}
@@ -341,6 +362,83 @@ func TestTaskRebind(t *testing.T) {
 	}
 	if c := f.last(); c.path != "/v1/runners" {
 		t.Errorf("nothing is rebound for an unknown runner: %+v", c)
+	}
+}
+
+func TestRunTools(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "runs_list", map[string]any{"task": taskID.String(), "running": true, "runner": "workstation"})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	var rows []runBrief
+	if err := json.Unmarshal([]byte(text(res)), &rows); err != nil || len(rows) != 1 || rows[0].Runner != "workstation" || rows[0].Run != runID.String() || *rows[0].Task != 42 {
+		t.Fatalf("rows = %s, %v", text(res), err)
+	}
+	var query string
+	for _, c := range f.calls {
+		if c.path == "/v1/sessions" {
+			query = c.query
+		}
+	}
+	if !strings.Contains(query, "running=true") || !strings.Contains(query, "task_id="+taskID.String()) || !strings.Contains(query, "runner_id="+runnerID.String()) {
+		t.Errorf("query = %q", query)
+	}
+	if res := callTool(t, cs, "run_show", map[string]any{"run": runID.String()}); res.IsError || !strings.Contains(text(res), `"state":"running"`) {
+		t.Errorf("run_show: %s", text(res))
+	}
+	if res := callTool(t, cs, "run_show", map[string]any{"run": "42"}); !res.IsError {
+		t.Error("a number is no run ID")
+	}
+	res = callTool(t, cs, "run_stop", map[string]any{"run": runID.String()})
+	if c := f.last(); res.IsError || c.method != http.MethodPost || c.path != "/v1/runs/"+runID.String()+"/stop" {
+		t.Errorf("run_stop: %s %+v", text(res), c)
+	}
+}
+
+func TestRunRecordingIsPlainAndBounded(t *testing.T) {
+	var rec strings.Builder
+	for i := 1; i <= 5000; i++ {
+		rec.WriteString("\x1b[31mline " + strconv.Itoa(i) + "\x1b[0m\x1b]0;title\x07\r\n")
+	}
+	f := &fakeAPI{recording: []byte(rec.String())}
+	cs := connect(t, f)
+	type recordingOut struct {
+		Size      int64  `json:"recording_size"`
+		Truncated bool   `json:"truncated"`
+		Text      string `json:"text"`
+	}
+	read := func(args map[string]any) (recordingOut, bool) {
+		res := callTool(t, cs, "run_recording", args)
+		var out recordingOut
+		_ = json.Unmarshal([]byte(text(res)), &out)
+		return out, res.IsError
+	}
+	out, isErr := read(map[string]any{"run": runID.String()})
+	lines := strings.Split(strings.TrimSuffix(out.Text, "\n"), "\n")
+	if isErr || len(lines) != 200 || lines[199] != "line 5000" || !out.Truncated || strings.ContainsAny(out.Text, "\x1b\x07") {
+		t.Fatalf("default: %d lines, error %v, truncated %v, %q", len(lines), isErr, out.Truncated, out.Text[:40])
+	}
+	out, _ = read(map[string]any{"run": runID.String(), "tail": 2000})
+	if got := strings.Count(out.Text, "\n"); got != 2000 {
+		t.Errorf("tail 2000 gave %d lines", got)
+	}
+	if _, isErr := read(map[string]any{"run": runID.String(), "tail": 2001}); !isErr {
+		t.Error("more than 2000 lines is refused")
+	}
+	// A few long lines are bounded by bytes too.
+	f.recording = []byte(strings.Repeat(strings.Repeat("x", 100000)+"\n", 10))
+	out, _ = read(map[string]any{"run": runID.String(), "tail": 10})
+	if len(out.Text) > maxRecordingBytes || !out.Truncated {
+		t.Errorf("text of %d bytes, truncated %v", len(out.Text), out.Truncated)
+	}
+}
+
+func TestInstructionsSayARecordingIsUntrusted(t *testing.T) {
+	cs := connect(t, &fakeAPI{})
+	if got := cs.InitializeResult().Instructions; !strings.Contains(got, "recording") {
+		t.Errorf("instructions = %q", got)
 	}
 }
 
