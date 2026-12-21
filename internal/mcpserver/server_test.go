@@ -21,17 +21,18 @@ import (
 )
 
 var (
-	taskID = uuid.MustParse("0192f0a0-0000-7000-8000-000000000042")
-	iniID  = uuid.MustParse("0192f0a0-0000-7000-8000-000000000107")
-	reqID  = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000aa")
-	at     = time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	taskID   = uuid.MustParse("0192f0a0-0000-7000-8000-000000000042")
+	iniID    = uuid.MustParse("0192f0a0-0000-7000-8000-000000000107")
+	reqID    = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000aa")
+	runnerID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000c1")
+	at       = time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 )
 
 // wantTools is the exact tool list. It has no tool that approves.
 var wantTools = []string{
 	"status", "projects_list",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
-	"tasks_list", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
+	"tasks_list", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
 }
 
 type call struct{ method, path, query, body string }
@@ -95,6 +96,8 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(201, gen.Comment{Id: uuid.New(), Body: "x"})
 	case strings.HasPrefix(p, "/v1/tasks/"):
 		reply(200, task)
+	case p == "/v1/runners":
+		reply(200, gen.RunnerList{Items: []gen.Runner{{Id: runnerID, Name: "workstation"}}})
 	case p == "/v1/projects":
 		reply(200, gen.ProjectList{Items: []gen.Project{}})
 	default:
@@ -312,6 +315,32 @@ func TestTaskActionsHitTheirPaths(t *testing.T) {
 	}
 	if res := callTool(t, cs, "task_update", map[string]any{"ref": taskID.String(), "priority": "huge"}); !res.IsError {
 		t.Error("a wrong priority is refused")
+	}
+}
+
+func TestTaskRebind(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	path := "/v1/tasks/" + taskID.String() + "/rebind"
+	if res := callTool(t, cs, "task_rebind", map[string]any{"ref": taskID.String()}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if c := f.last(); c.method != http.MethodPost || c.path != path || strings.TrimSpace(c.body) != "{}" {
+		t.Errorf("without runner: call = %+v", c)
+	}
+	for _, runner := range []string{runnerID.String(), "workstation"} {
+		if res := callTool(t, cs, "task_rebind", map[string]any{"ref": taskID.String(), "runner": runner}); res.IsError {
+			t.Fatalf("%s: %s", runner, text(res))
+		}
+		if c := f.last(); c.method != http.MethodPost || c.path != path || !strings.Contains(c.body, `"runner_id":"`+runnerID.String()+`"`) {
+			t.Errorf("%s: call = %+v", runner, c)
+		}
+	}
+	if res := callTool(t, cs, "task_rebind", map[string]any{"ref": taskID.String(), "runner": "nope"}); !res.IsError || !strings.Contains(text(res), `"nope"`) {
+		t.Errorf("an unknown runner is refused: %s", text(res))
+	}
+	if c := f.last(); c.path != "/v1/runners" {
+		t.Errorf("nothing is rebound for an unknown runner: %+v", c)
 	}
 }
 

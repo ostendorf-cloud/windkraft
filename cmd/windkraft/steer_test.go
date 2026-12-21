@@ -42,6 +42,11 @@ func (f *fakeServer) steer(w http.ResponseWriter, r *http.Request, body []byte, 
 		reply(http.StatusOK, gen.InboxList{Items: f.inbox[start:end], NextCursor: next, Total: len(f.inbox)})
 		return true
 	}
+	if r.Method == http.MethodGet && r.URL.Path == "/v1/runners" {
+		start, end, next := page(2, len(f.runners))
+		reply(http.StatusOK, gen.RunnerList{Items: f.runners[start:end], NextCursor: next})
+		return true
+	}
 	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/tasks/")
 	if !ok {
 		return false
@@ -93,12 +98,12 @@ func (f *fakeServer) steer(w http.ResponseWriter, r *http.Request, body []byte, 
 		var in gen.CommentCreate
 		_ = json.Unmarshal(body, &in)
 		reply(http.StatusCreated, gen.Comment{Id: commentID, TaskId: id, Body: in.Body, Kind: "comment", CreatedAt: created})
-	case r.Method == http.MethodPost && (action == "respond" || action == "move" || action == "retry" || action == "cancel" || action == "escalate"):
+	case r.Method == http.MethodPost && (action == "respond" || action == "move" || action == "rebind" || action == "retry" || action == "cancel" || action == "escalate"):
 		t := f.full(*found)
 		switch action {
 		case "cancel":
 			t.State = gen.TaskStateCanceled
-		case "retry", "move":
+		case "retry", "move", "rebind":
 			t.State = gen.TaskStateActive
 			step := "implement"
 			t.StepKey = &step
@@ -476,6 +481,70 @@ func TestTasksMove(t *testing.T) {
 		t.Errorf("without --step = %d: %s", r.code, r.errOut)
 	}
 	expectInvalidState(t, f, srv, "move", "--step", "implement")
+}
+
+func runnerNamed(id, name string) gen.Runner {
+	return gen.Runner{Id: uuid.MustParse(id), Name: name}
+}
+
+func TestTasksRebind(t *testing.T) {
+	t.Parallel()
+	const workstation = "0192f0a0-0000-7000-8000-0000000000c1"
+	f, srv := newFake(t)
+	f.runners = []gen.Runner{
+		runnerNamed("0192f0a0-0000-7000-8000-0000000000c0", "laptop"),
+		runnerNamed("0192f0a0-0000-7000-8000-0000000000c2", "twin"),
+		runnerNamed(workstation, "workstation"),
+		runnerNamed("0192f0a0-0000-7000-8000-0000000000c3", "twin"),
+	}
+	rebindPath := "/v1/tasks/" + task42.String() + "/rebind"
+
+	// Without a runner the scheduler chooses: the body has no runner_id.
+	r := run(t, envFor(srv), "", "tasks", "rebind", "42")
+	if r.code != 0 || !strings.Contains(r.out, "Rebound task #42") || !strings.Contains(r.out, "state: active") {
+		t.Fatalf("code = %d, out = %q, err = %q", r.code, r.out, r.errOut)
+	}
+	if m, p := lastRequestOf(t, f); m != http.MethodPost || p != rebindPath {
+		t.Errorf("request = %s %s", m, p)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(f.lastBody()), &raw); err != nil || len(raw) != 0 {
+		t.Errorf("body = %q, want no runner_id", f.lastBody())
+	}
+
+	// A UUID passes through without a lookup.
+	r = run(t, envFor(srv), "", "tasks", "rebind", "42", "--runner", workstation)
+	if r.code != 0 {
+		t.Fatalf("by ID: code = %d: %s", r.code, r.errOut)
+	}
+	if m, p := lastRequestOf(t, f); m != http.MethodPost || p != rebindPath || !strings.Contains(f.lastBody(), `"runner_id":"`+workstation+`"`) {
+		t.Errorf("by ID: request = %s %s %q", m, p, f.lastBody())
+	}
+
+	// A name is resolved through GET /runners, across its pages.
+	r = run(t, envFor(srv), "", "tasks", "rebind", "42", "--runner", "workstation")
+	if r.code != 0 {
+		t.Fatalf("by name: code = %d: %s", r.code, r.errOut)
+	}
+	if m, p := lastRequestOf(t, f); m != http.MethodPost || p != rebindPath || !strings.Contains(f.lastBody(), `"runner_id":"`+workstation+`"`) {
+		t.Errorf("by name: request = %s %s %q", m, p, f.lastBody())
+	}
+	validJSON(t, run(t, envFor(srv), "", "tasks", "rebind", "42", "--runner", "workstation", "-o", "json"))
+
+	// An unknown or an ambiguous name is an error, and nothing is rebound.
+	for name, want := range map[string]string{"nope": `no runner with the name "nope"`, "twin": `2 runners have the name "twin"`} {
+		r = run(t, envFor(srv), "", "tasks", "rebind", "42", "--runner", name)
+		if r.code != exitFailed || !strings.Contains(r.errOut, want) {
+			t.Errorf("%s: code = %d, stderr = %q", name, r.code, r.errOut)
+		}
+		if m, p := lastRequestOf(t, f); m != http.MethodGet || p != "/v1/runners" {
+			t.Errorf("%s: last request = %s %s, want the runner lookup", name, m, p)
+		}
+	}
+	if r := run(t, envFor(srv), "", "tasks", "rebind", "42", "--runner", " "); r.code != exitUsage {
+		t.Errorf("empty --runner = %d: %s", r.code, r.errOut)
+	}
+	expectInvalidState(t, f, srv, "rebind")
 }
 
 func expectInvalidState(t *testing.T, f *fakeServer, srv *httptest.Server, args ...string) {

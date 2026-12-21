@@ -402,6 +402,42 @@ func (a *app) tasksMove() *cobra.Command {
 	return cmd
 }
 
+func (a *app) tasksRebind() *cobra.Command {
+	var runner string
+	cmd := &cobra.Command{
+		Use:   "rebind <id|number> [--runner <id|name>]",
+		Short: "Move a task that needs attention to another runner",
+		Long: "Binds a task in the state needs_attention to another runner, as Move to another runner does in the web app. " +
+			"The runner is an ID or the exact name of a runner. Without --runner the scheduler chooses a runner when the task enters its next step. " +
+			"Commits of the last run that were not pushed are lost. The server refuses a rebind in any other state.",
+		Example: "  windkraft tasks rebind 42\n  windkraft tasks rebind 42 --runner workstation",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			runner = strings.TrimSpace(runner)
+			if cmd.Flags().Changed("runner") && runner == "" {
+				return usagef("--runner is empty")
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			var runnerID *uuid.UUID
+			if runner != "" {
+				id, err := c.FindRunner(cmd.Context(), runner)
+				if err != nil {
+					return err
+				}
+				runnerID = &id
+			}
+			return a.change(cmd.Context(), args[0], "Rebound", func(c *cli.Client, ctx context.Context, id uuid.UUID) (gen.Task, error) {
+				return c.RebindTask(ctx, id, runnerID)
+			})
+		},
+	}
+	cmd.Flags().StringVar(&runner, "runner", "", "the ID or the exact name of the runner; without it the scheduler chooses")
+	return cmd
+}
+
 func (a *app) tasksEscalate() *cobra.Command {
 	var reason string
 	cmd := &cobra.Command{
