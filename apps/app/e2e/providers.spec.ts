@@ -3,6 +3,9 @@
 import AxeBuilder from '@axe-core/playwright'
 import { apiOrigin, expect, signIn, test } from './fixtures'
 
+// Putting an account on a runner that holds another one answers 409 first; the page then asks to replace it.
+test.use({ allowStatuses: [409] })
+
 test.beforeEach(async ({ page: _page, context, request }) => {
   await signIn(context)
   await request.post(`${apiOrigin}/__mock/reset`)
