@@ -123,11 +123,11 @@ func prepare(in Input) view {
 	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), TaskBranch: fmt.Sprintf("windkraft/%d", in.TaskNumber), IsWork: in.ResultSchema != "judgment"}
 	switch {
 	case in.SuggestionTarget != "" && in.ParentNumber > 0:
-		v.Origin = fmt.Sprintf("Created by an agent as a suggestion for the %s, from task #%d.", in.SuggestionTarget, in.ParentNumber)
+		v.Origin = fmt.Sprintf("Created by an agent as a suggestion for the %s, from task %d.", in.SuggestionTarget, in.ParentNumber)
 	case in.SuggestionTarget != "":
 		v.Origin = fmt.Sprintf("Created by an agent as a suggestion for the %s.", in.SuggestionTarget)
 	case in.CreatedByAgent && in.ParentNumber > 0:
-		v.Origin = fmt.Sprintf("Created by an agent while it worked on task #%d.", in.ParentNumber)
+		v.Origin = fmt.Sprintf("Created by an agent while it worked on task %d.", in.ParentNumber)
 	case in.CreatedByAgent:
 		v.Origin = "Created by an agent."
 	}

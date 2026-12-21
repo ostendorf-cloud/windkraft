@@ -8,7 +8,7 @@ The rules of this step are the core rules at the start of this file and the skil
 # Instruction
 {{.Instruction}}
 {{end}}
-# Task #{{.TaskNumber}}
+# Task {{.TaskNumber}}
 Title: <<<{{data .Title}}>>>
 {{if .Origin}}{{.Origin}}
 {{end}}Default branch: {{.DefaultBranch}}. Task branch: {{.TaskBranch}}.{{if .PullRequestURL}} Pull request: {{.PullRequestURL}}.{{end}}
