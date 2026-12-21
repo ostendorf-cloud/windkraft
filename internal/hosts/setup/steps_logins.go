@@ -11,11 +11,18 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 )
 
 // The files of the logins.
 const (
 	gitconfigPath     = homeDir + "/.gitconfig"
+	gitIncludeDir     = homeDir + "/.config/git/windkraft"
+	gitUserName       = gitIncludeDir + "/user-name"
+	gitUserEmail      = gitIncludeDir + "/user-email"
+	gitSigning        = gitIncludeDir + "/signing"
+	gitCredential     = gitIncludeDir + "/credential"
 	signingKeyPath    = homeDir + "/.ssh/signing_key"
 	allowedSignersDir = homeDir + "/.config/git"
 	allowedSigners    = allowedSignersDir + "/allowed_signers"
@@ -42,14 +49,16 @@ func str(p *string) string {
 // loginFile is one file of the logins.
 type loginFile struct {
 	path, mode, owner string
-	// dir is made before the file.
-	dir string
-	// content is nil when the form gives nothing and the file stays as it is.
+	// dirs are made before the file, outermost first.
+	dirs []string
+	// content is what the setup writes.
 	content []byte
+	// given is true when the form carries the login of this file. A given login overwrites the file.
+	given bool
 	// force marks a file the setup cannot compare: it is written whenever the form gives it.
 	force bool
-	// keep marks a file that the setup makes only when it is missing, unless the form gives it.
-	keepIfExists bool
+	// ensureLine is a line the file must hold even when the form gives nothing.
+	ensureLine string
 }
 
 // publicLine is the line of allowed_signers for a private key.
@@ -83,34 +92,41 @@ func keyValueLines(block string, extra ...string) []byte {
 	return []byte(strings.Join(lines, "\n") + "\n")
 }
 
+// gitconfig is ~/.gitconfig of the runner user: only the includes of the parts. Each part is a file
+// of its own, so a repeat that gives one login keeps the parts it does not give.
 func (st *state) gitconfig() []byte {
-	b := st.body
-	if str(b.GitName) == "" && str(b.GitEmail) == "" && str(b.SigningKey) == "" && str(b.GhToken) == "" {
-		return nil
-	}
 	var s strings.Builder
-	if str(b.GitName) != "" || str(b.GitEmail) != "" {
-		s.WriteString("[user]\n")
-		if n := str(b.GitName); n != "" {
-			fmt.Fprintf(&s, "\tname = %s\n", gitQuote(n))
-		}
-		if e := str(b.GitEmail); e != "" {
-			fmt.Fprintf(&s, "\temail = %s\n", gitQuote(e))
-		}
-		if str(b.SigningKey) != "" {
-			fmt.Fprintf(&s, "\tsigningkey = %s\n", signingKeyPath)
-		}
+	s.WriteString("# Written by the setup of windkraft. The parts are in " + gitIncludeDir + ".\n[include]\n")
+	for _, p := range []string{gitUserName, gitUserEmail, gitSigning, gitCredential} {
+		fmt.Fprintf(&s, "\tpath = %s\n", p)
+	}
+	return []byte(s.String())
+}
+
+func (st *state) gitParts() []loginFile {
+	b := st.body
+	part := func(path, text string) loginFile {
+		return loginFile{path: path, mode: "0600", owner: runnerUser, dirs: []string{homeDir + "/.config", homeDir + "/.config/git", gitIncludeDir}, content: []byte(text), given: true}
+	}
+	var out []loginFile
+	if n := str(b.GitName); n != "" {
+		out = append(out, part(gitUserName, "[user]\n\tname = "+gitQuote(n)+"\n"))
+	}
+	if e := str(b.GitEmail); e != "" {
+		out = append(out, part(gitUserEmail, "[user]\n\temail = "+gitQuote(e)+"\n"))
 	}
 	if str(b.SigningKey) != "" {
-		fmt.Fprintf(&s, "[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tallowedSignersFile = %s\n[commit]\n\tgpgsign = true\n", allowedSigners)
+		out = append(out, part(gitSigning, fmt.Sprintf("[user]\n\tsigningkey = %s\n[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tallowedSignersFile = %s\n[commit]\n\tgpgsign = true\n", signingKeyPath, allowedSigners)))
 	}
 	if str(b.GhToken) != "" {
 		// What `gh auth setup-git` writes, so a second run of it changes nothing.
+		var s strings.Builder
 		for _, h := range []string{"https://github.com", "https://gist.github.com"} {
 			fmt.Fprintf(&s, "[credential %q]\n\thelper =\n\thelper = !/usr/bin/gh auth git-credential\n", h)
 		}
+		out = append(out, part(gitCredential, s.String()))
 	}
-	return []byte(s.String())
+	return out
 }
 
 func gitQuote(s string) string {
@@ -180,22 +196,21 @@ func marshalSorted(m map[string]any) ([]byte, error) {
 
 func (st *state) loginFiles() ([]loginFile, error) {
 	b := st.body
-	files := []loginFile{
-		{path: gitconfigPath, mode: "0600", owner: runnerUser, dir: homeDir, content: st.gitconfig()},
-	}
+	files := []loginFile{{path: gitconfigPath, mode: "0600", owner: runnerUser, content: st.gitconfig()}}
+	files = append(files, st.gitParts()...)
 	if key := str(b.SigningKey); key != "" {
 		line, err := publicLine(str(b.GitEmail), key)
 		if err != nil {
 			return nil, err
 		}
 		files = append(files,
-			loginFile{path: signingKeyPath, mode: "0600", owner: runnerUser, dir: homeDir + "/.ssh", content: []byte(key + "\n")},
-			loginFile{path: allowedSigners, mode: "0600", owner: runnerUser, dir: allowedSignersDir, content: []byte(line)})
+			loginFile{path: signingKeyPath, mode: "0600", owner: runnerUser, dirs: []string{homeDir + "/.ssh"}, content: []byte(key + "\n"), given: true},
+			loginFile{path: allowedSigners, mode: "0600", owner: runnerUser, dirs: []string{homeDir + "/.config", allowedSignersDir}, content: []byte(line), given: true})
 	}
 	if t := str(b.GhToken); t != "" {
 		files = append(files, loginFile{
-			path: ghHosts, mode: "0600", owner: runnerUser, dir: ghDir,
-			content: fmt.Appendf(nil, "github.com:\n    oauth_token: %s\n    git_protocol: https\n", t),
+			path: ghHosts, mode: "0600", owner: runnerUser, dirs: []string{homeDir + "/.config", ghDir},
+			content: fmt.Appendf(nil, "github.com:\n    oauth_token: %s\n    git_protocol: https\n", t), given: true,
 		})
 	}
 	settings, err := st.claudeSettingsContent()
@@ -207,25 +222,39 @@ func (st *state) loginFiles() ([]loginFile, error) {
 		return nil, err
 	}
 	files = append(files,
-		loginFile{path: claudeEnvPath, mode: "0600", owner: runnerUser, content: keyValueLines(str(b.ClaudeEnv), noExtraUsage)},
-		loginFile{path: miseEnvPath, mode: "0600", owner: runnerUser, content: keyValueLines(str(b.MiseEnv)), keepIfExists: str(b.MiseEnv) == ""},
-		loginFile{path: claudeSettings, mode: "0600", owner: runnerUser, dir: claudeDir, content: settings},
+		loginFile{path: claudeEnvPath, mode: "0600", owner: runnerUser, content: keyValueLines(str(b.ClaudeEnv), noExtraUsage), given: str(b.ClaudeEnv) != "", ensureLine: noExtraUsage},
+		loginFile{path: miseEnvPath, mode: "0600", owner: runnerUser, content: keyValueLines(str(b.MiseEnv)), given: str(b.MiseEnv) != ""},
+		loginFile{path: claudeSettings, mode: "0600", owner: runnerUser, dirs: []string{claudeDir}, content: settings, given: str(b.ClaudeSettings) != ""},
 		// Claude Code rewrites this file on every start, so its content cannot be compared.
-		loginFile{path: claudeJSON, mode: "0600", owner: runnerUser, dir: homeDir, content: claude, force: str(b.ClaudeJson) != "", keepIfExists: str(b.ClaudeJson) == ""})
+		loginFile{path: claudeJSON, mode: "0600", owner: runnerUser, content: claude, given: str(b.ClaudeJson) != "", force: str(b.ClaudeJson) != ""})
 	return files, nil
 }
 
-// pending lists the files the step has to write: missing, with another mode or owner, or with other content.
-func (st *state) pending(ctx context.Context) ([]loginFile, error) {
+type actionKind int
+
+const (
+	actWrite actionKind = iota
+	actFixMode
+	actAddLine
+)
+
+// loginAction is what the step has to do for one file.
+type loginAction struct {
+	file loginFile
+	kind actionKind
+}
+
+// pending lists what the step has to do. A file whose login the form does not give stays as it is:
+// the setup writes it only when it is missing, and then only with its own defaults. The check never
+// reads a secret: it reads mode and owner, the SHA-256 of a file and whether one line is there.
+func (st *state) pending(ctx context.Context) ([]loginAction, error) {
 	files, err := st.loginFiles()
 	if err != nil {
 		return nil, err
 	}
-	var paths []string
+	paths := make([]string, 0, len(files))
 	for _, f := range files {
-		if f.content != nil {
-			paths = append(paths, f.path)
-		}
+		paths = append(paths, f.path)
 	}
 	states, err := st.h.fileStates(ctx, paths...)
 	if err != nil {
@@ -235,18 +264,27 @@ func (st *state) pending(ctx context.Context) ([]loginFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []loginFile
+	var out []loginAction
 	for _, f := range files {
-		if f.content == nil {
-			continue
-		}
 		got, exists := states[f.path]
+		wantState := strings.TrimPrefix(f.mode, "0") + " " + f.owner + ":" + f.owner
 		switch {
-		case !exists, got != strings.TrimPrefix(f.mode, "0")+" "+f.owner+":"+f.owner:
-			out = append(out, f)
-		case f.keepIfExists:
-		case f.force, sums[f.path] != sum(f.content):
-			out = append(out, f)
+		case !exists:
+			out = append(out, loginAction{f, actWrite})
+		case f.given && ((f.force && !st.forced) || sums[f.path] != sum(f.content)):
+			out = append(out, loginAction{f, actWrite})
+		case f.path == gitconfigPath && sums[f.path] != sum(f.content):
+			out = append(out, loginAction{f, actWrite})
+		case got != wantState:
+			out = append(out, loginAction{f, actFixMode})
+		case f.ensureLine != "" && !f.given:
+			res, err := st.h.sudo(ctx, "grep -q "+hosts.Quote("^"+strings.SplitN(f.ensureLine, "=", 2)[0]+"=")+" "+hosts.Quote(f.path), nil)
+			if err != nil {
+				return nil, err
+			}
+			if res.ExitCode != 0 {
+				out = append(out, loginAction{f, actAddLine})
+			}
 		}
 	}
 	return out, nil
@@ -259,8 +297,8 @@ func (st *state) loginsCheck(ctx context.Context) (bool, string, error) {
 	}
 	if len(pending) > 0 {
 		names := make([]string, len(pending))
-		for i, f := range pending {
-			names[i] = f.path
+		for i, a := range pending {
+			names[i] = a.file.path
 		}
 		sort.Strings(names)
 		return false, "To write: " + strings.Join(names, ", ") + ".", nil
@@ -276,27 +314,31 @@ func (st *state) loginsApply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, f := range pending {
-		for _, d := range ensureParents(f) {
-			if err := st.h.ensureDir(ctx, d, "0700", runnerUser, runnerUser); err != nil {
+	// The check that follows the apply must not ask for the files that cannot be compared again.
+	st.forced = true
+	for _, a := range pending {
+		f := a.file
+		switch a.kind {
+		case actFixMode:
+			if _, err := st.h.run(ctx, "fix "+f.path, fmt.Sprintf("chmod %s %s && chown %s:%s %s", f.mode, hosts.Quote(f.path), f.owner, f.owner, hosts.Quote(f.path))); err != nil {
+				return err
+			}
+		case actAddLine:
+			// The line is a constant of the setup, not a login. A file that ends without a newline gets one first.
+			cmd := fmt.Sprintf(`[ -z "$(tail -c1 %[1]s)" ] || echo >> %[1]s; echo %[2]s >> %[1]s`, hosts.Quote(f.path), hosts.Quote(f.ensureLine))
+			if _, err := st.h.run(ctx, "add a line to "+f.path, cmd); err != nil {
+				return err
+			}
+		case actWrite:
+			for _, d := range f.dirs {
+				if err := st.h.ensureDir(ctx, d, "0700", runnerUser, runnerUser); err != nil {
+					return err
+				}
+			}
+			if err := st.h.writeFile(ctx, f.path, f.mode, f.owner, f.owner, f.content); err != nil {
 				return err
 			}
 		}
-		if err := st.h.writeFile(ctx, f.path, f.mode, f.owner, f.owner, f.content); err != nil {
-			return err
-		}
 	}
 	return nil
-}
-
-// ensureParents lists the directories below the home that a file needs, outermost first.
-func ensureParents(f loginFile) []string {
-	if f.dir == "" || f.dir == homeDir || f.dir == configDir {
-		return nil
-	}
-	dirs := []string{f.dir}
-	if parent := f.dir[:strings.LastIndexByte(f.dir, '/')]; parent != homeDir && strings.HasPrefix(parent, homeDir) {
-		dirs = append([]string{parent}, dirs...)
-	}
-	return dirs
 }

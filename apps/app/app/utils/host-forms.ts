@@ -137,7 +137,6 @@ export function setupValues(options: { codex?: boolean; antigravity?: boolean } 
 }
 
 const envLine = /^[A-Za-z_][A-Za-z0-9_]*=.*$/
-const branchNames = new Set(['main', 'master', 'develop', 'dev', 'trunk', 'head'])
 
 function lines(text: string): string[] {
   return text
@@ -193,7 +192,7 @@ export function validateSetup(values: SetupValues): FormErrors {
   if (!validJson(values.claude_json)) errors.claude_json = 'errors.field.invalid_format'
   const plugins = parsePlugins(values.plugins)
   if (plugins === null) errors.plugins = 'errors.field.invalid_format'
-  else if (plugins.some((p) => branchNames.has(p.ref.toLowerCase()) || p.ref.startsWith('refs/heads/')))
+  else if (plugins.some((p) => !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(p.ref) || p.ref.includes('..')))
     errors.plugins = 'errors.field.invalid_ref'
   return errors
 }

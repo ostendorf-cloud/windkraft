@@ -102,7 +102,7 @@ describe('setup form', () => {
       claude_env: 'not a line',
       claude_settings: '[1]',
       claude_json: '{',
-      plugins: 'acme/skills main skills@market',
+      plugins: 'acme/skills a..b skills@market',
     })
     expect(errors).toEqual({
       runner_name: 'errors.field.required',

@@ -18,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
 )
 
@@ -48,6 +49,9 @@ type Registration struct {
 
 // Registrar makes the runner of a host, or rotates the token of the one it has.
 type Registrar interface {
+	// HasRunner reports whether the host still points to a runner. A runner deleted in the app
+	// leaves the host without one.
+	HasRunner(ctx context.Context, hostID uuid.UUID) (bool, error)
 	Register(ctx context.Context, hostID uuid.UUID, p RegisterParams) (Registration, error)
 }
 
@@ -64,6 +68,15 @@ func (h *Handlers) SetSetup(s SetupSteps) { h.setup = s }
 func (h *Handlers) Registrar() Registrar { return registrar{h} }
 
 type registrar struct{ h *Handlers }
+
+// HasRunner reports whether hosts.runner_id is set.
+func (r registrar) HasRunner(ctx context.Context, hostID uuid.UUID) (bool, error) {
+	id, err := sqlcgen.New(r.h.pool).GetHostRunnerID(ctx, hostID)
+	if err != nil {
+		return false, fmt.Errorf("get host runner: %w", err)
+	}
+	return id != nil, nil
+}
 
 // Register creates the runner of the host, or reuses the one the host has and
 // rotates its token, in one transaction.
@@ -112,40 +125,90 @@ func isNotFound(err error) bool {
 }
 
 var (
-	envLine      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=.*$`)
-	commitOrTag  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
-	branchNames  = map[string]bool{"main": true, "master": true, "develop": true, "dev": true, "trunk": true, "head": true}
-	repositoryID = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$`)
+	envLine       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=.*$`)
+	repositoryID  = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$`)
+	marketplaceID = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+	pluginID      = regexp.MustCompile(`^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+$`)
 )
+
+// The bounds of the contract. The server has no request validator, so they are checked here.
+const (
+	maxRunnerName   = 60
+	maxRepositories = 100
+	maxRepository   = 140
+	maxPlugins      = 20
+	maxShort        = 200
+	maxKey          = 16384
+	maxToken        = 1000
+	maxEnv          = 8192
+	maxJSON         = 65536
+)
+
+// hasControl reports whether a value holds a control character such as a newline.
+func hasControl(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return true
+		}
+	}
+	return false
+}
 
 // ValidateSetup checks the form of a setup. A field error names the field and
 // never holds a value, because the logins in it are secrets.
 func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
 	var out []gen.FieldError
 	bad := func(field string, code gen.FieldErrorCode) { out = append(out, problem.Field("setup."+field, code)) }
-	if strings.TrimSpace(s.RunnerName) == "" {
-		bad("runner_name", gen.Required)
+	// line checks a value that must stay on one line, within its length.
+	line := func(field string, v *string, limit int) {
+		switch {
+		case v == nil:
+		case len(*v) > limit:
+			bad(field, gen.TooLong)
+		case hasControl(*v):
+			bad(field, gen.InvalidFormat)
+		}
 	}
-	if len(s.AllowedRepositories) == 0 {
+	name := strings.TrimSpace(s.RunnerName)
+	switch {
+	case name == "":
+		bad("runner_name", gen.Required)
+	case len(s.RunnerName) > maxRunnerName:
+		bad("runner_name", gen.TooLong)
+	case hasControl(s.RunnerName):
+		bad("runner_name", gen.InvalidFormat)
+	}
+	switch {
+	case len(s.AllowedRepositories) == 0:
 		bad("allowed_repositories", gen.Required)
+	case len(s.AllowedRepositories) > maxRepositories:
+		bad("allowed_repositories", gen.TooLong)
 	}
 	for i, r := range s.AllowedRepositories {
-		if !repositoryID.MatchString(r) {
+		if len(r) > maxRepository || !repositoryID.MatchString(r) {
 			bad(fmt.Sprintf("allowed_repositories[%d]", i), gen.InvalidFormat)
 		}
 	}
 	if s.ClaudeSlots != nil && (*s.ClaudeSlots < 1 || *s.ClaudeSlots > 50) {
 		bad("claude_slots", gen.OutOfRange)
 	}
+	line("git_name", s.GitName, maxShort)
+	line("git_email", s.GitEmail, maxShort)
+	line("gh_token", s.GhToken, maxToken)
 	for _, f := range []struct {
 		name string
 		v    *string
-	}{{"claude_env", s.ClaudeEnv}, {"mise_env", s.MiseEnv}} {
+		max  int
+	}{{"claude_env", s.ClaudeEnv, maxEnv}, {"mise_env", s.MiseEnv, maxEnv}} {
 		if f.v == nil {
 			continue
 		}
-		for line := range strings.SplitSeq(*f.v, "\n") {
-			if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") && !envLine.MatchString(line) {
+		if len(*f.v) > f.max {
+			bad(f.name, gen.TooLong)
+			continue
+		}
+		for l := range strings.SplitSeq(*f.v, "\n") {
+			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") && (!envLine.MatchString(l) || hasControl(l)) {
 				bad(f.name, gen.InvalidFormat)
 				break
 			}
@@ -159,21 +222,33 @@ func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
 			continue
 		}
 		var m map[string]any
-		if json.Unmarshal([]byte(*f.v), &m) != nil || m == nil {
+		switch {
+		case len(*f.v) > maxJSON:
+			bad(f.name, gen.TooLong)
+		case json.Unmarshal([]byte(*f.v), &m) != nil || m == nil:
 			bad(f.name, gen.InvalidFormat)
 		}
 	}
 	if s.SigningKey != nil && strings.TrimSpace(*s.SigningKey) != "" {
-		if _, err := ssh.ParseRawPrivateKey([]byte(*s.SigningKey)); err != nil {
+		if len(*s.SigningKey) > maxKey {
+			bad("signing_key", gen.TooLong)
+		} else if _, err := ssh.ParseRawPrivateKey([]byte(*s.SigningKey)); err != nil {
 			bad("signing_key", gen.InvalidFormat)
 		}
 	}
 	if s.Plugins != nil {
+		if len(*s.Plugins) > maxPlugins {
+			bad("plugins", gen.TooLong)
+		}
 		for i, p := range *s.Plugins {
-			if !commitOrTag.MatchString(p.Ref) || branchNames[strings.ToLower(p.Ref)] || strings.HasPrefix(p.Ref, "refs/heads/") {
+			if len(p.Marketplace) > maxRepository || !marketplaceID.MatchString(p.Marketplace) {
+				bad(fmt.Sprintf("plugins[%d].marketplace", i), gen.InvalidFormat)
+			}
+			// A tag or a full commit, never a branch: the rule of decision 0001.
+			if len(p.Ref) > 100 || !wire.ValidSkillsRef(p.Ref) {
 				bad(fmt.Sprintf("plugins[%d].ref", i), gen.InvalidRef)
 			}
-			if strings.Count(p.Plugin, "@") != 1 {
+			if len(p.Plugin) > maxRepository || !pluginID.MatchString(p.Plugin) {
 				bad(fmt.Sprintf("plugins[%d].plugin", i), gen.InvalidFormat)
 			}
 		}

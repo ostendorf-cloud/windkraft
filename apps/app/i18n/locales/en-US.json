@@ -1001,7 +1001,7 @@
       "claudeJson": "Claude state (.claude.json)",
       "jsonHint": "A JSON object. Optional.",
       "plugins": "Plugins",
-      "pluginsHint": "One plugin on each line: owner/repository, a tag or a full commit, and plugin@marketplace. A branch is refused.",
+      "pluginsHint": "One plugin on each line: owner/repository, a tag or a full commit, and plugin@marketplace. Use a tag or a full commit, not a branch.",
       "signInTitle": "Sign in to each agent on the host, as the user windkraft",
       "copyCommand": "Copy command",
       "signInAfter": "Then raise the slots of Codex and Antigravity on the",

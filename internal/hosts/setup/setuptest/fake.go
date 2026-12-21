@@ -41,6 +41,9 @@ type Host struct {
 	CheckFails             string
 	// Installed is the content of installed_plugins.json.
 	Installed string
+	// Marketplaces maps the name of a marketplace to the ref it is at.
+	Marketplaces map[string]string
+	lastRef      string
 	// applied lists the commands that change the host, in order.
 	applied []string
 }
@@ -48,12 +51,13 @@ type Host struct {
 // File is a file of the host with the checksum of its content.
 type File struct {
 	sum, owner, mode, group string
+	content                 []byte
 }
 
 // New returns a host without a user and without packages.
 func New() *Host {
 	return &Host{
-		Files: map[string]File{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
+		Files: map[string]File{}, Marketplaces: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
 		Groups: "windkraft", Arch: "x86_64",
 		OSRelease: "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\nVERSION_ID=\"13\"\n",
 	}
@@ -83,6 +87,9 @@ var (
 	reLn          = regexp.MustCompile(`ln -sfn '?([^' \n]+)'? '?([^' \n]+)'?\n`)
 	reKeyCheck    = regexp.MustCompile(`echo ([0-9a-f]{64})"  `)
 	reKeyDest     = regexp.MustCompile(`install -m 0644 -o root -g root "\$tmp" '([^']+)'`)
+	reMarketAdd   = regexp.MustCompile(`claude plugin marketplace add '[^#']*#([^']*)'`)
+	reAddLine     = regexp.MustCompile(`echo >> '([^']+)'; echo '([^']+)' >> `)
+	reChmod       = regexp.MustCompile(`^chmod (\d+) '([^']+)' && chown (\S+):\S+ `)
 	rePlugin      = regexp.MustCompile(`claude plugin install '([^']+)' --scope user`)
 )
 
@@ -151,7 +158,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 	case reInstallFile.MatchString(cmd):
 		m := reInstallFile.FindStringSubmatch(cmd)
 		mutate()
-		f.Files[m[4]] = File{sum: hash(stdin), owner: m[2], mode: m[1], group: m[3]}
+		f.Files[m[4]] = File{sum: hash(stdin), owner: m[2], mode: m[1], group: m[3], content: stdin}
 		if strings.HasSuffix(m[4], "installed_plugins.json") {
 			f.Installed = string(stdin)
 		}
@@ -214,15 +221,62 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return hoststest.Answer{Code: 1}
 	case strings.Contains(cmd, "cat /var/lib/windkraft/.claude/plugins/installed_plugins.json"):
 		return hoststest.Answer{Out: f.Installed}
+	case strings.Contains(cmd, "cat /var/lib/windkraft/.claude/plugins/known_marketplaces.json"):
+		var b strings.Builder
+		b.WriteString("{")
+		first := true
+		for name, ref := range f.Marketplaces {
+			if !first {
+				b.WriteString(",")
+			}
+			first = false
+			fmt.Fprintf(&b, `%q:{"source":{"source":"github","ref":%q}}`, name, ref)
+		}
+		b.WriteString("}")
+		return hoststest.Answer{Out: b.String()}
 	case strings.Contains(cmd, "claude plugin marketplace add"):
 		mutate()
+		if m := reMarketAdd.FindStringSubmatch(cmd); m != nil {
+			f.lastRef = m[1]
+		}
+		return ok
+	case strings.Contains(cmd, "claude plugin marketplace remove"):
+		mutate()
+		delete(f.Marketplaces, strings.Trim(fields(cmd[strings.Index(cmd, "remove")+6:])[0], "'"))
+		return ok
+	case strings.Contains(cmd, "claude plugin uninstall"):
+		mutate()
+		f.Installed = ""
 		return ok
 	case rePlugin.MatchString(cmd):
 		mutate()
 		id := rePlugin.FindStringSubmatch(cmd)[1]
+		f.Marketplaces[id[strings.IndexByte(id, '@')+1:]] = f.lastRef
 		if f.Installed == "" {
 			f.Installed = fmt.Sprintf(`{"version":2,"plugins":{%q:[{"scope":"user","gitCommitSha":"abc"}]}}`, id)
 		}
+		return ok
+	case strings.HasPrefix(cmd, "grep -q "):
+		a := fields(cmd[len("grep -q "):])
+		fl, in := f.Files[a[1]]
+		if in && strings.Contains(string(fl.content), strings.TrimPrefix(a[0], "^")) {
+			return ok
+		}
+		return hoststest.Answer{Code: 1}
+	case strings.HasPrefix(cmd, "[ -z "):
+		m := reAddLine.FindStringSubmatch(cmd)
+		mutate()
+		fl := f.Files[m[1]]
+		fl.content = append(append([]byte(nil), fl.content...), []byte(m[2]+"\n")...)
+		fl.sum = hash(fl.content)
+		f.Files[m[1]] = fl
+		return ok
+	case strings.HasPrefix(cmd, "chmod "):
+		m := reChmod.FindStringSubmatch(cmd)
+		mutate()
+		fl := f.Files[m[2]]
+		fl.mode, fl.owner, fl.group = m[1], m[3], m[3]
+		f.Files[m[2]] = fl
 		return ok
 	case strings.Contains(cmd, "windkraft-runner check"):
 		if f.CheckFails != "" {
@@ -268,4 +322,21 @@ func (f *Host) Applied() []string {
 	out := append([]string(nil), f.applied...)
 	sort.Strings(out)
 	return out
+}
+
+// Sum is the SHA-256 of the content of the file.
+func (fl File) Sum() string { return fl.sum }
+
+// SetContent puts a file on the host as a person would, owned by windkraft with mode 0600.
+func (f *Host) SetContent(path, content string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Files[path] = File{sum: hash([]byte(content)), owner: "windkraft", mode: "0600", group: "windkraft", content: []byte(content)}
+}
+
+// Content is the content of a file on the host.
+func (f *Host) Content(path string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return string(f.Files[path].content)
 }

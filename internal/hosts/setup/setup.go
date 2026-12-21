@@ -52,6 +52,8 @@ type state struct {
 	version string
 	// token is the token of the runner for the step that writes it. It is never in a message.
 	token string
+	// forced is set once the logins step wrote the files that cannot be compared.
+	forced bool
 }
 
 // Steps returns the steps of a setup: the system check, then the setup itself.

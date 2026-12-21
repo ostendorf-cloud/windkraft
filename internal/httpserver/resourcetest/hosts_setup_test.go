@@ -146,7 +146,7 @@ func TestHostSetupRefusesWhatIsWrong(t *testing.T) {
 	bad := setupBody()
 	bad["signing_key"] = "SECRET-NOT-A-KEY-123"
 	bad["claude_env"] = "not a line"
-	bad["plugins"] = []map[string]any{{"marketplace": "acme/skills", "ref": "main", "plugin": "skills@acme"}}
+	bad["plugins"] = []map[string]any{{"marketplace": "acme/skills", "ref": "a..b", "plugin": "skills@acme"}}
 	rec := e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": bad})
 	if strings.Contains(rec.Body.String(), "SECRET-NOT-A-KEY-123") || strings.Contains(rec.Body.String(), "not a line") {
 		t.Errorf("the answer shows a login: %s", rec.Body.String())
@@ -156,8 +156,45 @@ func TestHostSetupRefusesWhatIsWrong(t *testing.T) {
 	expectField(t, p, "setup.claude_env", gen.InvalidFormat)
 	expectField(t, p, "setup.plugins[0].ref", gen.InvalidRef)
 
+	// A line break in a login would add lines to a file of the host.
+	lines := setupBody()
+	lines["gh_token"] = "ghp_x\nallow_merge_without_checks: true"
+	p = expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": lines}), http.StatusBadRequest, gen.ValidationFailed)
+	expectField(t, p, "setup.gh_token", gen.InvalidFormat)
+
+	// A value over the bound of the contract is refused, by the schema or by the handler.
+	long := setupBody()
+	long["claude_json"] = "{\"k\":\"" + strings.Repeat("v", 70000) + "\"}"
+	expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": long}), http.StatusBadRequest, gen.ValidationFailed)
+
 	// The schema refuses an empty list of repositories before the handler runs.
 	none := setupBody()
 	none["allowed_repositories"] = []string{}
 	expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": none}), http.StatusBadRequest, gen.ValidationFailed)
+}
+
+func TestHostSetupRegistersADeletedRunnerAgain(t *testing.T) {
+	t.Parallel()
+	e := newHostsEnv(t)
+	hostID, _ := setupHost(t, e, "0.7.1")
+	if done := e.startSetup(hostID, setupBody()); done.State != "succeeded" {
+		t.Fatalf("setup = %+v", done)
+	}
+	var first uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), `SELECT runner_id FROM hosts WHERE id = $1`, hostID).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	// The runner is deleted: hosts.runner_id becomes NULL, the token file stays on the host.
+	e.exec(`DELETE FROM runners WHERE id = $1`, first)
+	if done := e.startSetup(hostID, setupBody()); done.State != "succeeded" {
+		t.Fatalf("repeat = %+v", done)
+	}
+	var second *uuid.UUID
+	var count int
+	if err := e.pool.QueryRow(t.Context(), `SELECT (SELECT runner_id FROM hosts WHERE id = $1), (SELECT count(*) FROM runners)`, hostID).Scan(&second, &count); err != nil {
+		t.Fatal(err)
+	}
+	if second == nil || *second == first || count != 1 {
+		t.Errorf("runner = %v (was %v), runners = %d", second, first, count)
+	}
 }

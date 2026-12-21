@@ -28,10 +28,19 @@ type memStore struct{}
 
 func (memStore) Offer(context.Context, string) error { return nil }
 
-type fakeRegistrar struct{ calls int }
+type fakeRegistrar struct {
+	calls int
+	// gone makes the registrar report that the runner of the host was deleted.
+	gone bool
+}
+
+func (r *fakeRegistrar) HasRunner(context.Context, uuid.UUID) (bool, error) {
+	return r.calls > 0 && !r.gone, nil
+}
 
 func (r *fakeRegistrar) Register(context.Context, uuid.UUID, hosts.RegisterParams) (hosts.Registration, error) {
 	r.calls++
+	r.gone = false
 	return hosts.Registration{RunnerID: uuid.New(), Token: canaryToken, Created: true}, nil
 }
 
@@ -289,14 +298,14 @@ func TestLoginsNeverInACommandLine(t *testing.T) {
 	}
 	// Each secret arrived on the standard input of install -m 0600 -o windkraft.
 	want := map[string]string{
-		"/var/lib/windkraft/.config/gh/hosts.yml":        "ghp_CANARY_GH_TOKEN_55",
-		"/var/lib/windkraft/.ssh/signing_key":            strings.TrimSpace(key),
-		"/etc/windkraft-runner/claude.env":               "claude-canary-value-77",
-		"/etc/windkraft-runner/mise.env":                 "mise-canary-value-99",
-		"/var/lib/windkraft/.claude/settings.json":       "settings-canary-value-11",
-		"/var/lib/windkraft/.gitconfig":                  "canary-mail@example.com",
-		"/etc/windkraft-runner/token":                    canaryToken,
-		"/var/lib/windkraft/.config/git/allowed_signers": "canary-mail@example.com ssh-ed25519",
+		"/var/lib/windkraft/.config/gh/hosts.yml":             "ghp_CANARY_GH_TOKEN_55",
+		"/var/lib/windkraft/.ssh/signing_key":                 strings.TrimSpace(key),
+		"/etc/windkraft-runner/claude.env":                    "claude-canary-value-77",
+		"/etc/windkraft-runner/mise.env":                      "mise-canary-value-99",
+		"/var/lib/windkraft/.claude/settings.json":            "settings-canary-value-11",
+		"/var/lib/windkraft/.config/git/windkraft/user-email": "canary-mail@example.com",
+		"/etc/windkraft-runner/token":                         canaryToken,
+		"/var/lib/windkraft/.config/git/allowed_signers":      "canary-mail@example.com ssh-ed25519",
 	}
 	for path, secret := range want {
 		found := false
@@ -323,5 +332,122 @@ func TestFailureMessageHidesLogins(t *testing.T) {
 	}
 	if strings.Contains(f.Message, "ghp_CANARY_GH_TOKEN_55") || strings.Contains(f.Message, canaryToken) || !strings.Contains(f.Message, "[hidden]") {
 		t.Errorf("message = %q", f.Message)
+	}
+}
+
+func fileSums(f *setuptest.Host) map[string]string {
+	out := map[string]string{}
+	for path, file := range f.Files {
+		out[path] = file.Sum()
+	}
+	return out
+}
+
+func TestRepeatWithoutLoginsKeepsTheFiles(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	key := privateKey(t)
+	body := baseBody()
+	body.GitName, body.GitEmail = ptr("Some Person"), ptr("person@example.com")
+	body.SigningKey = ptr(key)
+	body.GhToken = ptr("ghp_keep_me_123456")
+	body.ClaudeEnv = ptr("CLAUDE_CODE_OAUTH_TOKEN=keep-this-oauth-token")
+	body.MiseEnv = ptr("GITHUB_TOKEN=keep-this-mise-token")
+	body.ClaudeSettings = ptr(`{"theme":"dark"}`)
+	body.ClaudeJson = ptr(`{"x":1}`)
+	if steps, ok := r.run(body); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	before := fileSums(r.fake)
+
+	// The same host, the form without any login.
+	empty := baseBody()
+	steps, ok := r.run(empty)
+	if !ok {
+		t.Fatalf("repeat failed: %+v", failedStep(steps))
+	}
+	after := fileSums(r.fake)
+	for path, sum := range before {
+		if after[path] != sum {
+			t.Errorf("%s changed on a repeat without logins", path)
+		}
+	}
+	if len(after) != len(before) {
+		t.Errorf("files: %d before, %d after", len(before), len(after))
+	}
+
+	// A repeat that gives one login keeps the others, the git identity and the signing included.
+	only := baseBody()
+	only.GhToken = ptr("ghp_new_token_654321")
+	if steps, ok := r.run(only); !ok {
+		t.Fatalf("repeat with one login failed: %+v", failedStep(steps))
+	}
+	changed := after
+	after = fileSums(r.fake)
+	for path, sum := range changed {
+		want := sum
+		if path == "/var/lib/windkraft/.config/gh/hosts.yml" {
+			if after[path] == sum {
+				t.Error("the new token was not written")
+			}
+			continue
+		}
+		if after[path] != want {
+			t.Errorf("%s changed although its login was not given", path)
+		}
+	}
+}
+
+func TestEnvKeepsTheLoginsAndAddsTheUsageLine(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	// A person put a token into the file by hand, and the line of the setup is gone.
+	r.fake.SetContent("/etc/windkraft-runner/claude.env", "CLAUDE_CODE_OAUTH_TOKEN=by-hand\n")
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatalf("repeat failed: %+v", failedStep(steps))
+	}
+	got := r.fake.Content("/etc/windkraft-runner/claude.env")
+	if !strings.Contains(got, "CLAUDE_CODE_OAUTH_TOKEN=by-hand") || !strings.Contains(got, "DISABLE_EXTRA_USAGE_COMMAND=1") {
+		t.Errorf("claude.env = %q", got)
+	}
+}
+
+func pluginBody(ref string) gen.HostSetup {
+	b := baseBody()
+	b.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "acme/skills", Ref: ref, Plugin: "skills@market"}}
+	return b
+}
+
+func TestAnotherPluginRefMovesThePin(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	if steps, ok := r.run(pluginBody("v1.0.0")); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	if got := r.fake.Marketplaces["market"]; got != "v1.0.0" {
+		t.Fatalf("pin = %q", got)
+	}
+	// The same pin changes nothing.
+	n := len(r.fake.Applied())
+	if steps, ok := r.run(pluginBody("v1.0.0")); !ok || len(r.fake.Applied()) != n {
+		t.Fatalf("repeat changed the host or failed: %+v", failedStep(steps))
+	}
+	if steps, ok := r.run(pluginBody("v2.0.0")); !ok {
+		t.Fatalf("new pin failed: %+v", failedStep(steps))
+	}
+	if got := r.fake.Marketplaces["market"]; got != "v2.0.0" {
+		t.Errorf("pin = %q, want v2.0.0", got)
+	}
+}
+
+func TestRunnerDeletedInTheAppIsRegisteredAgain(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	r.reg.gone = true
+	steps, ok := r.run(baseBody())
+	if !ok || r.reg.calls != 2 {
+		t.Fatalf("ok = %v, registrations = %d, step = %+v", ok, r.reg.calls, step(steps, "register"))
 	}
 }

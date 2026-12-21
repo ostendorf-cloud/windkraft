@@ -75,6 +75,14 @@ func (st *state) config() []byte {
 }
 
 func (st *state) registerCheck(ctx context.Context) (bool, string, error) {
+	// A runner deleted in the app leaves its token on the host: the service could not sign in.
+	has, err := st.s.opt.Registrar.HasRunner(ctx, st.hostID)
+	if err != nil {
+		return false, "", err
+	}
+	if !has {
+		return false, "This host has no runner in windkraft (yet, or it was deleted). The setup registers one.", nil
+	}
 	states, err := st.h.fileStates(ctx, tokenPath, configPath)
 	if err != nil {
 		return false, "", err

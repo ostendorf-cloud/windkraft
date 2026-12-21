@@ -12,7 +12,10 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 )
 
-const installedPlugins = claudeDir + "/plugins/installed_plugins.json"
+const (
+	installedPlugins  = claudeDir + "/plugins/installed_plugins.json"
+	knownMarketplaces = claudeDir + "/plugins/known_marketplaces.json"
+)
 
 var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
@@ -42,14 +45,45 @@ func (st *state) readInstalled(ctx context.Context) (installedFile, error) {
 	return f, nil
 }
 
+// readMarketplaceRefs reads the ref each marketplace of the user is at. A missing file is an empty map.
+func (st *state) readMarketplaceRefs(ctx context.Context) (map[string]string, error) {
+	res, err := st.h.user(ctx, "cat "+knownMarketplaces+" 2>/dev/null; true")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	if strings.TrimSpace(res.Stdout) == "" {
+		return out, nil
+	}
+	var known map[string]struct {
+		Source struct {
+			Ref string `json:"ref"`
+		} `json:"source"`
+	}
+	if err := json.Unmarshal([]byte(res.Stdout), &known); err != nil {
+		return nil, fmt.Errorf("read known_marketplaces.json: %w", err)
+	}
+	for name, m := range known {
+		out[name] = m.Source.Ref
+	}
+	return out, nil
+}
+
+// marketplaceName is the part of a plugin id after the @.
+func marketplaceName(plugin string) string { return plugin[strings.IndexByte(plugin, '@')+1:] }
+
 // problems lists what is wrong with the installs of the wanted plugins.
-func (st *state) pluginProblems(f installedFile) []string {
+func (st *state) pluginProblems(f installedFile, refs map[string]string) []string {
 	var out []string
 	if st.body.Plugins == nil {
 		return nil
 	}
 	for _, p := range *st.body.Plugins {
 		list := f.Plugins[p.Plugin]
+		if ref, ok := refs[marketplaceName(p.Plugin)]; ok && ref != p.Ref {
+			out = append(out, fmt.Sprintf("the marketplace %s is at %q, not at the pinned %q", marketplaceName(p.Plugin), ref, p.Ref))
+			continue
+		}
 		if len(list) == 0 {
 			out = append(out, p.Plugin+" is not installed")
 			continue
@@ -82,14 +116,28 @@ func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
 	if err != nil {
 		return false, "", err
 	}
-	if problems := st.pluginProblems(f); len(problems) > 0 {
+	refs, err := st.readMarketplaceRefs(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	if problems := st.pluginProblems(f, refs); len(problems) > 0 {
 		return false, strings.Join(problems, "; ") + ".", nil
 	}
 	return true, "Each plugin is installed once for the user windkraft, at its pinned ref (already done).", nil
 }
 
 func (st *state) pluginsApply(ctx context.Context) error {
+	refs, err := st.readMarketplaceRefs(ctx)
+	if err != nil {
+		return err
+	}
 	for _, p := range *st.body.Plugins {
+		if ref, ok := refs[marketplaceName(p.Plugin)]; ok && ref != p.Ref {
+			// A new pin: take the marketplace and the plugin away, then add them at the new ref.
+			// A failure here is not final: the add and the install below say what is wrong.
+			_, _ = st.h.user(ctx, "claude plugin uninstall "+hosts.Quote(p.Plugin)+" --scope user")
+			_, _ = st.h.user(ctx, "claude plugin marketplace remove "+hosts.Quote(marketplaceName(p.Plugin)))
+		}
 		res, err := st.h.user(ctx, "claude plugin marketplace add "+hosts.Quote(p.Marketplace+"#"+p.Ref)+" --scope user")
 		if err != nil {
 			return err

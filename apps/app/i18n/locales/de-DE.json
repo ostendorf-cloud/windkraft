@@ -1001,7 +1001,7 @@
       "claudeJson": "Claude-Zustand (.claude.json)",
       "jsonHint": "Ein JSON-Objekt. Optional.",
       "plugins": "Plugins",
-      "pluginsHint": "Je Zeile ein Plugin: owner/repository, ein Tag oder ein voller Commit und plugin@marketplace. Ein Branch wird abgelehnt.",
+      "pluginsHint": "Je Zeile ein Plugin: owner/repository, ein Tag oder ein voller Commit und plugin@marketplace. Nimm einen Tag oder einen vollen Commit, keinen Branch.",
       "signInTitle": "Melde dich auf dem Host bei jedem Agent an, als Benutzer windkraft",
       "copyCommand": "Befehl kopieren",
       "signInAfter": "Erhöhe danach die Slots von Codex und Antigravity auf der Seite",
