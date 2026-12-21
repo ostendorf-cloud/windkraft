@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -626,7 +627,8 @@ func (w *Workspace) sessionFile(taskID, sessionID uuid.UUID) (dir, file string, 
 }
 
 // StoredAgentSession returns the session ID the agent program uses for a
-// session of windkraft, when an earlier run stored one.
+// session of windkraft, when an earlier run stored one. The ID is a token of up
+// to 128 letters, digits, dashes and underscores.
 func (w *Workspace) StoredAgentSession(taskID, sessionID uuid.UUID) (string, bool) {
 	_, file, err := w.sessionFile(taskID, sessionID)
 	if err != nil {
@@ -636,12 +638,17 @@ func (w *Workspace) StoredAgentSession(taskID, sessionID uuid.UUID) (string, boo
 	if err != nil {
 		return "", false
 	}
-	id, err := uuid.Parse(strings.TrimSpace(string(data)))
-	if err != nil {
+	id := strings.TrimSpace(string(data))
+	if !agentSessionPattern.MatchString(id) {
 		return "", false
 	}
-	return id.String(), true
+	return id, true
 }
+
+// agentSessionPattern is what a stored agent session ID looks like: a UUID of
+// Claude Code or the token an agent such as Codex chose itself. The ID ends up
+// in the arguments of a command, so it is a bounded token that does not start with a dash and never a path.
+var agentSessionPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$`)
 
 // StoreAgentSession remembers the agent session ID of a session of windkraft.
 // Call it only after a run that produced output: the agent program has a

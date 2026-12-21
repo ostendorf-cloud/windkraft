@@ -307,6 +307,36 @@ func TestAgentSessionMapping(t *testing.T) {
 	}
 }
 
+func TestStoredAgentSessionTakesATokenAndNothingElse(t *testing.T) {
+	t.Parallel()
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		id   string
+		want bool
+	}{
+		{uuid.NewString(), true},
+		{"thread_01-abc", true},
+		{strings.Repeat("a", 128), true},
+		{strings.Repeat("a", 129), false},
+		{"--last", false},
+		{"a b", false},
+		{"../../etc/passwd", false},
+		{"a;rm", false},
+	}
+	for _, tt := range tests {
+		task, session := uuid.New(), uuid.New()
+		if err := ws.StoreAgentSession(task, session, tt.id); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := ws.StoredAgentSession(task, session); ok != tt.want || (ok && got != tt.id) {
+			t.Errorf("%q: got %q %v, want stored %v", tt.id, got, ok, tt.want)
+		}
+	}
+}
+
 func readonlyRepos(names ...string) []wire.ReadonlyRepository {
 	var out []wire.ReadonlyRepository
 	for _, n := range names {

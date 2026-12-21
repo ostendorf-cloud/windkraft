@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -53,13 +54,16 @@ func main() {
 		fmt.Println("cannot read the brief:", err)
 		os.Exit(3)
 	}
-	mode, gate, dialogs, export := "ok", "", "", 0
+	mode, gate, dialogs, export, events := "ok", "", "", 0, ""
 	for _, line := range strings.Split(string(brief), "\n") {
 		if v, ok := strings.CutPrefix(line, "mode="); ok {
 			mode = strings.TrimSpace(v)
 		}
 		if v, ok := strings.CutPrefix(line, "dialogs="); ok {
 			dialogs = strings.TrimSpace(v)
+		}
+		if v, ok := strings.CutPrefix(line, "events="); ok {
+			events = strings.TrimSpace(v)
 		}
 		if v, ok := strings.CutPrefix(line, "export="); ok {
 			export, _ = strconv.Atoi(strings.TrimSpace(v))
@@ -112,6 +116,7 @@ func main() {
 	if export > 0 {
 		exportUsage(export)
 	}
+	emitEvents(events)
 
 	switch mode {
 	case "ok":
@@ -131,6 +136,18 @@ func main() {
 		}
 		commit(cwd)
 		writeResult(resultPath, scripted)
+	case "stdin_eof":
+		// A headless agent has no terminal: standard input must be at its end already.
+		data, err := io.ReadAll(os.Stdin)
+		if err != nil || len(data) != 0 {
+			fmt.Println("stdin is not closed:", err, len(data))
+			os.Exit(6)
+		}
+		commit(cwd)
+		writeResult(resultPath, `{"outcome":"done","comment":"stdin was closed"}`)
+	case "stderr_exit1":
+		fmt.Fprintln(os.Stderr, "Error: Not logged in.")
+		os.Exit(1)
 	case "exit1":
 		fmt.Println("something broke")
 		os.Exit(1)
@@ -196,6 +213,25 @@ func main() {
 	default:
 		fmt.Println("unknown mode")
 		os.Exit(4)
+	}
+}
+
+// emitEvents prints the lines of the event stream of a headless agent that the
+// brief asks for with "events=a,b": session:<id>, usage, final or failure:<text>.
+// The fake adapter of the tests reads them.
+func emitEvents(list string) {
+	for _, e := range strings.Split(list, ",") {
+		kind, arg, _ := strings.Cut(strings.TrimSpace(e), ":")
+		switch kind {
+		case "session":
+			fmt.Printf("{\"fake\":\"session\",\"id\":%q}\n", arg)
+		case "usage":
+			fmt.Println(`{"fake":"usage","in":120,"out":30}`)
+		case "final":
+			fmt.Println(`{"fake":"final"}`)
+		case "failure":
+			fmt.Printf("{\"fake\":\"failure\",\"reason\":%q}\n", arg)
+		}
 	}
 }
 

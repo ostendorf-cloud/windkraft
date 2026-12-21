@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+//go:build !windows
+
+package runner_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
+)
+
+// fakeHeadless is the fake agent as an adapter that runs without a terminal. It
+// reads the event lines the fake agent prints for the "events=" line of the brief.
+type fakeHeadless struct{ fakeAdapter }
+
+func (fakeHeadless) ResumeWith(id string) bool { return id != "" && !strings.ContainsAny(id, " /") }
+
+func (a fakeHeadless) HeadlessCommand(spec agent.Spec) (agent.Command, error) {
+	args := []string{"--model", spec.Model, "--agent-session", spec.AgentSessionID, fmt.Sprintf("--resume=%v", spec.Resume)}
+	return agent.Command{Path: a.bin, Args: args}, nil
+}
+
+func (fakeHeadless) ReadEvent(line []byte, now time.Time) agent.Event {
+	var e struct {
+		Fake, ID, Reason string
+		In, Out          int64
+	}
+	if json.Unmarshal(line, &e) != nil {
+		return agent.Event{}
+	}
+	switch e.Fake {
+	case "session":
+		return agent.Event{SessionID: e.ID}
+	case "final":
+		return agent.Event{Final: true}
+	case "failure":
+		return agent.Event{Failure: e.Reason}
+	case "usage":
+		return agent.Event{Usage: []usage.Event{{RequestID: fmt.Sprint(now.UnixNano()), InputTokens: e.In, OutputTokens: e.Out, OccurredAt: now}}}
+	}
+	return agent.Event{}
+}
+
+func headlessRig(t *testing.T) *rig {
+	t.Helper()
+	return newRig(t, func(o *runner.Options) {
+		o.Adapters = []agent.Adapter{fakeHeadless{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}}}
+		o.Usage = true
+	})
+}
+
+func TestHeadlessRunWithAValidResultIsDone(t *testing.T) {
+	g := headlessRig(t)
+	start, fin := runOne(t, g, "mode=ok\nevents=session:thread-1,usage,final\n")
+	if fin.Error != nil || fin.Result == nil || !strings.Contains(*fin.Result, "all good") {
+		t.Fatalf("got %+v", fin)
+	}
+	if fin.ExitCode == nil || *fin.ExitCode != 0 {
+		t.Fatalf("exit code %v", fin.ExitCode)
+	}
+	// The output of the program is in the spool, line by line.
+	if out := g.srv.output(start.RunID); !strings.Contains(out, "agent start mode=ok\r\n") || !strings.Contains(out, `"fake":"session"`) {
+		t.Fatalf("output:\n%s", out)
+	}
+	if fin.Usage == nil || fin.Usage.Requests != 1 || fin.Usage.InputTokens != 120 || fin.Usage.OutputTokens != 30 {
+		t.Fatalf("usage %+v", fin.Usage)
+	}
+	if len(fin.Usage.Events) != 1 || fin.Usage.Events[0].Model != "sonnet" {
+		t.Fatalf("the model of the start is missing in %+v", fin.Usage.Events)
+	}
+	if id, ok := g.ws.StoredAgentSession(start.TaskID, start.SessionID); !ok || id != "thread-1" {
+		t.Fatalf("stored session %q %v", id, ok)
+	}
+}
+
+func TestHeadlessStandardInputIsClosed(t *testing.T) {
+	g := headlessRig(t)
+	_, fin := runOne(t, g, "mode=stdin_eof\n")
+	if fin.Error != nil || fin.Result == nil || !strings.Contains(*fin.Result, "stdin was closed") {
+		t.Fatalf("got %+v error %v", fin, fin.Error)
+	}
+}
+
+func TestHeadlessExitZeroWithoutAResultFails(t *testing.T) {
+	g := headlessRig(t)
+	_, fin := runOne(t, g, "mode=noresult\nevents=final\n")
+	if fin.Result != nil || fin.Error == nil || fin.TimedOut {
+		t.Fatalf("got %+v", fin)
+	}
+	if fin.ExitCode == nil || *fin.ExitCode != 0 {
+		t.Fatalf("exit code %v", fin.ExitCode)
+	}
+}
+
+func TestHeadlessExitWithAnErrorNamesTheReason(t *testing.T) {
+	g := headlessRig(t)
+	_, fin := runOne(t, g, "mode=stderr_exit1\n")
+	if fin.Result != nil || fin.Error == nil || !strings.Contains(*fin.Error, "exit code 1") || !strings.Contains(*fin.Error, "Not logged in") {
+		t.Fatalf("got %+v error %v", fin, fin.Error)
+	}
+}
+
+func TestHeadlessFinalEventWithoutExitEndsTheProgramAfterTheSettleTime(t *testing.T) {
+	g := headlessRig(t)
+	began := time.Now()
+	_, fin := runOne(t, g, "mode=hang\nevents=final\n")
+	if fin.TimedOut || fin.Stopped || fin.Result != nil || fin.Error == nil {
+		t.Fatalf("got %+v", fin)
+	}
+	if fin.ExitCode == nil || *fin.ExitCode != 143 {
+		t.Fatalf("exit code %v", fin.ExitCode)
+	}
+	if time.Since(began) > 30*time.Second {
+		t.Fatal("the program ended by the timeout and not after the final event")
+	}
+}
+
+func TestHeadlessFinalEventWaitsForTheResultFile(t *testing.T) {
+	g := headlessRig(t)
+	_, fin := runOne(t, g, "mode=result_hang\nevents=final\n")
+	if fin.Error != nil || fin.Result == nil || !strings.Contains(*fin.Result, "written, then idle") {
+		t.Fatalf("got %+v error %v", fin, fin.Error)
+	}
+}
+
+func TestHeadlessFailureEventFailsTheRunAtOnce(t *testing.T) {
+	g := headlessRig(t)
+	began := time.Now()
+	_, fin := runOne(t, g, "mode=hang\nevents=failure:tool bash was denied\n")
+	if fin.Result != nil || fin.TimedOut || fin.Error == nil || !strings.Contains(*fin.Error, "tool bash was denied") {
+		t.Fatalf("got %+v error %v", fin, fin.Error)
+	}
+	if time.Since(began) > 30*time.Second {
+		t.Fatal("the run waited for the timeout")
+	}
+}
+
+func TestHeadlessHangEndsWithTheTimeout(t *testing.T) {
+	g := headlessRig(t)
+	_, fin := runOne(t, g, "mode=hang\n", func(s *wire.Start) { s.TimeoutSecs = 1 })
+	if !fin.TimedOut || fin.Result != nil || fin.ExitCode == nil || *fin.ExitCode != 143 {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestHeadlessStopEndsTheProgram(t *testing.T) {
+	g := headlessRig(t)
+	g.start()
+	start := newStart("mode=hang\n")
+	g.srv.send(start)
+	g.srv.waitFor("started and output", func() bool {
+		return g.srv.started[start.RunID] == 1 && strings.Contains(string(g.srv.received[start.RunID]), "cwd=")
+	})
+	g.srv.send(wire.Stop{Type: wire.TypeStop, RunID: start.RunID})
+	fin := g.srv.waitFinished(start.RunID, 1)
+	if !fin.Stopped || fin.TimedOut || fin.Result != nil || fin.ExitCode == nil || *fin.ExitCode != 143 {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestHeadlessStoredSessionResumes(t *testing.T) {
+	g := headlessRig(t)
+	first, fin := runOne(t, g, "mode=noresult\nevents=session:thread-9\n")
+	if fin.Error == nil {
+		t.Fatal("the run without a result must fail")
+	}
+	second := newStart("mode=noresult\n", func(s *wire.Start) {
+		s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true
+	})
+	g.srv.send(second)
+	g.srv.waitFinished(second.RunID, 1)
+	if out := g.srv.output(first.RunID); !strings.Contains(out, "--agent-session  --resume=false") {
+		t.Fatalf("the first run is no fresh start:\n%s", out)
+	}
+	if out := g.srv.output(second.RunID); !strings.Contains(out, "--agent-session thread-9 --resume=true") {
+		t.Fatalf("the second run did not resume:\n%s", out)
+	}
+}
+
+func TestHeadlessRunWithoutAResumeFlagStartsFresh(t *testing.T) {
+	g := headlessRig(t)
+	first, _ := runOne(t, g, "mode=noresult\nevents=session:thread-9\n")
+	second := newStart("mode=noresult\n", func(s *wire.Start) { s.TaskID, s.SessionID = first.TaskID, first.SessionID })
+	g.srv.send(second)
+	g.srv.waitFinished(second.RunID, 1)
+	if out := g.srv.output(second.RunID); !strings.Contains(out, "--resume=false") {
+		t.Fatalf("got:\n%s", out)
+	}
+}
+
+func TestHeadlessBrokenResumeStartsFresh(t *testing.T) {
+	g := headlessRig(t)
+	first, _ := runOne(t, g, "mode=noresult\nevents=session:thread-9\n")
+	second := newStart("mode=resume_fail\n", func(s *wire.Start) {
+		s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true
+	})
+	g.srv.send(second)
+	fin := g.srv.waitFinished(second.RunID, 1)
+	if fin.Result == nil || !strings.Contains(*fin.Result, "fresh session") || fin.Error != nil {
+		t.Fatalf("got %+v error %v", fin, fin.Error)
+	}
+	out := g.srv.output(second.RunID)
+	if !strings.Contains(out, "--resume=true") || !strings.Contains(out, "--resume=false") || !strings.Contains(out, "No conversation found") {
+		t.Fatalf("both attempts expected in the output:\n%s", out)
+	}
+	g.srv.waitFor("one started frame", func() bool { return g.srv.started[second.RunID] == 1 })
+}

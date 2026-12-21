@@ -6,6 +6,7 @@ package runner
 
 import (
 	"os"
+	"os/exec"
 	"syscall"
 )
 
@@ -15,6 +16,11 @@ const resultOpenFlags = os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
 
 // PlatformProblem is nil where the runner can run an agent.
 func PlatformProblem() error { return nil }
+
+// ownProcessGroup starts the command in a process group of its own, so that
+// terminateGroup and killGroup reach it and its children and nothing else. A
+// command in a pseudo terminal has one through its session.
+func ownProcessGroup(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
 
 // terminateGroup asks the process group of the agent to end.
 func terminateGroup(pid int) { _ = syscall.Kill(-pid, syscall.SIGTERM) }

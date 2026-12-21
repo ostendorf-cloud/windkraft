@@ -626,26 +626,42 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		addDirs = append(addDirs, prep.ReadonlyDir)
 	}
 	spec := agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString(), AddDirs: addDirs}
-	// Only an agent that takes the session ID of the runner resumes. The others start fresh with the full prompt.
+	headless, isHeadless := adapter.(agent.Headless)
+	// A headless agent resumes with the ID it reported itself. Another agent resumes only when it takes the
+	// session ID of the runner, the others start fresh with the full prompt.
 	// A turn of an initiative never resumes: its input is built again each time.
-	if stored, ok := r.o.Workspace.StoredAgentSession(f.TaskID, f.SessionID); ok && f.Resume && adapter.Resumable() && f.InitiativeID == uuid.Nil {
-		spec.SessionID, spec.Resume = stored, true
+	if stored, ok := r.o.Workspace.StoredAgentSession(f.TaskID, f.SessionID); ok && f.Resume && f.InitiativeID == uuid.Nil {
+		switch {
+		case isHeadless && headless.ResumeWith(stored):
+			spec.AgentSessionID, spec.Resume = stored, true
+		case !isHeadless && adapter.Resumable() && uuid.Validate(stored) == nil:
+			spec.SessionID, spec.Resume = stored, true
+		}
 	}
 	began := r.o.Now()
-	out, ps, err := r.runAgent(ctx, run, f, adapter, prep, spec)
+	out, ps, err := r.launch(ctx, run, f, adapter, prep, spec)
 	if err == nil && spec.Resume && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
 		run.log.Warn("the resumed agent session ended at once without a result, starting a fresh session")
 		spec = agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString(), AddDirs: addDirs}
-		out, ps, err = r.runAgent(ctx, run, f, adapter, prep, spec)
+		out, ps, err = r.launch(ctx, run, f, adapter, prep, spec)
 	}
 	if err != nil {
 		fail("%v", err)
 		return
 	}
-	if adapter.Resumable() && run.outputSize() > 0 && f.InitiativeID == uuid.Nil {
-		// The agent has a session to resume only after a run that produced output.
-		if err := r.o.Workspace.StoreAgentSession(f.TaskID, f.SessionID, spec.SessionID); err != nil {
-			run.log.Warn("store the agent session", "error", err)
+	// The agent has a session to resume only after a run that produced output.
+	if run.outputSize() > 0 && f.InitiativeID == uuid.Nil {
+		id := ""
+		switch {
+		case isHeadless && out.sessionID != "" && headless.ResumeWith(out.sessionID):
+			id = out.sessionID
+		case !isHeadless && adapter.Resumable():
+			id = spec.SessionID
+		}
+		if id != "" {
+			if err := r.o.Workspace.StoreAgentSession(f.TaskID, f.SessionID, id); err != nil {
+				run.log.Warn("store the agent session", "error", err)
+			}
 		}
 	}
 	r.report(ctx, run, f, ps, out, prep)
@@ -818,6 +834,50 @@ func (r *Runner) resumeFailed(run *run, out outcome, ps *os.ProcessState, prep w
 	return !run.stopRequested()
 }
 
+// launch starts the agent the way its adapter asks for: without a terminal when
+// the adapter reads an event stream, in a pseudo terminal otherwise.
+func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, spec agent.Spec) (outcome, *os.ProcessState, error) {
+	if h, ok := adapter.(agent.Headless); ok {
+		return r.runHeadless(ctx, run, f, adapter, h, prep, spec)
+	}
+	return r.runAgent(ctx, run, f, adapter, prep, spec)
+}
+
+// agentCommand builds the process of a start for both ways: it removes the result
+// file of an earlier attempt, sets the directory and the environment, and starts
+// the receiver of the usage export when the runner collects usage. The returned
+// function ends the receiver.
+func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, command agent.Command) (*exec.Cmd, func()) {
+	// A result file of an earlier attempt of this run must not count for the next.
+	_ = os.Remove(prep.ResultFile)
+
+	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
+	cmd.Dir = prep.Worktree
+	cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken)
+	done := func() {}
+	if r.o.Usage {
+		sink, err := startUsageSink(ctx, run.runDir(), run.log)
+		if err != nil {
+			// The run goes on without the numbers.
+			run.log.Warn("the agent runs without usage collection", "error", err.Error())
+		} else {
+			done = func() { sink.Close(ctx, r.o.UsageGrace) }
+			if env := adapter.TelemetryEnv(sink.Endpoint()); len(env) > 0 {
+				cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken, env...)
+			}
+		}
+	}
+	return cmd, done
+}
+
+// announceStart logs the start and sends the started frame once per run.
+func (r *Runner) announceStart(run *run, f *wire.Start, cmd *exec.Cmd, spec agent.Spec) {
+	run.log.Info("agent started", "pid", cmd.Process.Pid, "step_key", f.StepKey, "resume", spec.Resume)
+	if run.markStartedOnce() {
+		r.emit(wire.Started{Type: wire.TypeStarted, RunID: f.RunID, SkillsCommit: run.skillsCommit}, uuid.Nil)
+	}
+}
+
 // runAgent starts the agent in a pseudo terminal, copies its output to the spool
 // and waits for its end. The first call of a run announces the start. The
 // context ends only after the runs ended, so the monitor stops the agent first.
@@ -826,32 +886,13 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("build the agent command: %w", err)
 	}
-	// A result file of an earlier attempt of this run must not count for the next.
-	_ = os.Remove(prep.ResultFile)
-
-	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
-	cmd.Dir = prep.Worktree
-	cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken)
-	if r.o.Usage {
-		sink, err := startUsageSink(ctx, run.runDir(), run.log)
-		if err != nil {
-			// The run goes on without the numbers.
-			run.log.Warn("the agent runs without usage collection", "error", err.Error())
-		} else {
-			defer sink.Close(ctx, r.o.UsageGrace)
-			if env := adapter.TelemetryEnv(sink.Endpoint()); len(env) > 0 {
-				cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken, env...)
-			}
-		}
-	}
+	cmd, endUsage := r.agentCommand(ctx, run, f, adapter, prep, command)
+	defer endUsage()
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: uint16(f.Rows), Cols: uint16(f.Cols)}) //nolint:gosec // validated to 1..1000
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
 	}
-	run.log.Info("agent started", "pid", cmd.Process.Pid, "step_key", f.StepKey, "resume", spec.Resume)
-	if run.markStartedOnce() {
-		r.emit(wire.Started{Type: wire.TypeStarted, RunID: f.RunID, SkillsCommit: run.skillsCommit}, uuid.Nil)
-	}
+	r.announceStart(run, f, cmd, spec)
 
 	readerDone := make(chan struct{})
 	go func() {
@@ -999,6 +1040,14 @@ type outcome struct {
 	stopped    bool
 	shutdown   bool
 	usageLimit agent.UsageLimit
+	// The rest is set by a headless run only.
+	// sessionID is the session ID the agent reported in its event stream.
+	sessionID string
+	// failure is why the agent reported that the run cannot succeed.
+	failure string
+	// exitNote says that the agent ended without a valid result file,
+	// with the last line of its error output. A valid result file outweighs it.
+	exitNote string
 }
 
 // monitor waits for the end of the agent and ends it when it must.
@@ -1010,12 +1059,7 @@ func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *ex
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 
-	type fileKey struct {
-		size int64
-		mod  time.Time
-	}
-	var last fileKey
-	var stable time.Time
+	watch := resultWatch{path: prep.ResultFile}
 
 	for {
 		select {
@@ -1037,21 +1081,14 @@ func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *ex
 				r.terminate(cmd, exitCh)
 				return out
 			}
-			st, err := os.Lstat(prep.ResultFile)
-			if err == nil {
-				if !st.Mode().IsRegular() {
-					continue // refused when the result is read
-				}
-				key := fileKey{st.Size(), st.ModTime()}
-				if key != last {
-					last, stable = key, now
-				}
-				if st.Size() > 0 && now.Sub(stable) >= r.o.Settle {
-					run.log.Info("result file is stable, ending the agent")
-					r.terminate(cmd, exitCh)
-					return out
-				}
+			switch watch.check(now, r.o.Settle) {
+			case resultSettled:
+				run.log.Info("result file is stable, ending the agent")
+				r.terminate(cmd, exitCh)
+				return out
+			case resultPresent:
 				continue
+			case resultAbsent:
 			}
 			tail, lastOutput := run.tailBytes()
 			if len(tail) > 0 && now.Sub(lastOutput) >= r.o.QuietLimit {
@@ -1067,6 +1104,40 @@ func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *ex
 		r.terminate(cmd, exitCh)
 		return out
 	}
+}
+
+// resultWatch watches the result file of a run until it stops changing.
+type resultWatch struct {
+	path   string
+	size   int64
+	mod    time.Time
+	stable time.Time
+}
+
+type resultState int
+
+const (
+	resultAbsent  resultState = iota // no file yet
+	resultPresent                    // a file that is not done, or that is refused when the result is read
+	resultSettled                    // a file that did not change for the settle time
+)
+
+// check looks at the file once. A file that is not a regular file is present and never settles.
+func (w *resultWatch) check(now time.Time, settle time.Duration) resultState {
+	st, err := os.Lstat(w.path)
+	if err != nil {
+		return resultAbsent
+	}
+	if !st.Mode().IsRegular() {
+		return resultPresent
+	}
+	if st.Size() != w.size || !st.ModTime().Equal(w.mod) {
+		w.size, w.mod, w.stable = st.Size(), st.ModTime(), now
+	}
+	if st.Size() > 0 && now.Sub(w.stable) >= settle {
+		return resultSettled
+	}
+	return resultPresent
 }
 
 // terminate ends the agent gracefully: SIGTERM to its process group, SIGKILL after the grace period.
@@ -1100,6 +1171,12 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	}
 	if why := run.outputFailure(); why != "" {
 		problems = append(problems, why)
+	}
+	if out.failure != "" {
+		problems = append(problems, out.failure)
+	}
+	if out.exitNote != "" && !valid {
+		problems = append(problems, out.exitNote)
 	}
 	if valid && f.InitiativeID == uuid.Nil {
 		pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)

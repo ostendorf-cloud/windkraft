@@ -6,6 +6,8 @@ package agent_test
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -119,5 +121,90 @@ func TestRealAntigravityStartup(t *testing.T) {
 	got := a.Startup(screen)
 	if got.Blocked == "" || got.Working {
 		t.Fatalf("Startup = %+v, want a start blocked at the sign-in; the screen:\n%s", got, screen)
+	}
+}
+
+// runRealHeadless starts the headless command of an adapter the way the runner does:
+// standard input closed, pipes for the output. It returns what the program printed and
+// its exit code, and kills it after the window.
+func runRealHeadless(t *testing.T, a agent.Headless, path string, spec agent.Spec, env []string, window time.Duration) (stdout, stderr string, code int) {
+	t.Helper()
+	command, err := a.HeadlessCommand(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), window)
+	defer cancel()
+	c := exec.CommandContext(ctx, path, command.Args...) //nolint:gosec // the program of the test
+	c.Dir = t.TempDir()
+	c.Env = env
+	var out, errOut bytes.Buffer
+	c.Stdout, c.Stderr = &out, &errOut
+	err = c.Run()
+	if ctx.Err() != nil {
+		t.Fatalf("the program did not end within %s:\nstdout:\n%s\nstderr:\n%s", window, out.String(), errOut.String())
+	}
+	code = 0
+	if exit := (&exec.ExitError{}); errors.As(err, &exit) {
+		code = exit.ExitCode()
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	return out.String(), errOut.String(), code
+}
+
+// TestRealCodexHeadlessSignedOut starts the real Codex without a terminal and without a sign-in:
+// it must end by itself with an error and print no event, so a missing sign-in never hangs a run.
+func TestRealCodexHeadlessSignedOut(t *testing.T) {
+	path := realProgram(t, "codex")
+	a := agent.Codex{Binary: path}
+	realVersion(t, path, a)
+	home := t.TempDir()
+	codexHome := filepath.Join(home, ".codex")
+	if err := os.MkdirAll(codexHome, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CODEX_HOME=" + codexHome}
+	stdout, stderr, code := runRealHeadless(t, a, path, agent.Spec{Model: "test-model"}, env, 60*time.Second)
+	if code == 0 || !strings.Contains(stderr, "Not logged in") {
+		t.Fatalf("exit code %d, want an error that says Codex is not logged in:\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	for line := range strings.SplitSeq(stdout, "\n") {
+		if e := a.ReadEvent([]byte(line), time.Now()); e.Final || e.SessionID != "" {
+			t.Fatalf("a signed-out run printed the event %q", line)
+		}
+	}
+}
+
+// TestRealCodexHeadlessRun runs one tiny turn of the real Codex on a host that is signed in
+// and reads the session ID, the usage and the end of the turn from its stream. It skips on a host
+// that is not signed in. It calls a model once.
+func TestRealCodexHeadlessRun(t *testing.T) {
+	path := realProgram(t, "codex")
+	a := agent.Codex{Binary: path}
+	realVersion(t, path, a)
+	if err := exec.CommandContext(t.Context(), path, "login", "status").Run(); err != nil { //nolint:gosec // the program of the test
+		t.Skip("codex is not signed in on this host")
+	}
+	model := os.Getenv("WINDKRAFT_REAL_CODEX_MODEL")
+	if model == "" {
+		t.Skip("set WINDKRAFT_REAL_CODEX_MODEL to a model of the subscription")
+	}
+	stdout, stderr, code := runRealHeadless(t, a, path, agent.Spec{Model: model}, os.Environ(), 5*time.Minute)
+	if code != 0 {
+		t.Fatalf("exit code %d:\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	var session string
+	var final, usage bool
+	for line := range strings.SplitSeq(stdout, "\n") {
+		e := a.ReadEvent([]byte(line), time.Now())
+		if e.SessionID != "" {
+			session = e.SessionID
+		}
+		final = final || e.Final
+		usage = usage || len(e.Usage) > 0
+	}
+	if session == "" || !final || !usage || !a.ResumeWith(session) {
+		t.Fatalf("session %q, final %v, usage %v in:\n%s", session, final, usage, stdout)
 	}
 }
