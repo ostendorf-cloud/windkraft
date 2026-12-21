@@ -249,7 +249,7 @@ describe('provider accounts', () => {
       name: '',
       billing: 'subscription',
       reserve: '20',
-      publicProjects: true,
+      publicProjects: false,
       runnerIds: [],
     })
   })

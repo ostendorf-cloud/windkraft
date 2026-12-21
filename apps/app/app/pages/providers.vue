@@ -132,7 +132,13 @@ async function setIndependent(value: boolean) {
       <ConfirmDialog
         v-model:open="removeOpen"
         :title="t('providers.account.removeTitle', { name: removing?.name ?? '' })"
-        :description="t('providers.account.removeText', { count: removing?.runners.length ?? 0 })"
+        :description="
+          t(
+            'providers.account.removeText',
+            { count: removing?.runners.length ?? 0 },
+            removing?.runners.length ?? 0,
+          )
+        "
         :confirm-label="t('providers.account.remove')"
         :cancel-label="t('dialog.cancel')"
         @confirm="removing && remove(removing)"

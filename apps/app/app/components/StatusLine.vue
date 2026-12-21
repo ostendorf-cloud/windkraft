@@ -22,7 +22,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => clearInterval(timer))
 
-const counts = computed(() => agentCounts(waiting.data.value, scheduler.data.value))
+const left = computed(() => statusLineLeft(agentCounts(waiting.data.value, scheduler.data.value)))
 const statuses = computed(() => providerStatuses(accounts.data.value, now.value))
 
 function text(status: ProviderStatus): string {
@@ -44,14 +44,14 @@ function text(status: ProviderStatus): string {
   >
     <div class="flex items-center gap-4">
       <NuxtLink
-        v-if="counts.waiting > 0"
+        v-if="left.needYou !== null"
         :to="localePath('/inbox')"
         class="font-medium underline-offset-4 hover:underline"
       >
-        {{ t('statusLine.needYou', { count: counts.waiting }, counts.waiting) }}
+        {{ t('statusLine.needYou', { count: left.needYou ?? 0 }, left.needYou ?? 0) }}
       </NuxtLink>
       <span
-        v-if="counts.working > 0"
+        v-if="left.working"
         class="inline-block size-2 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
         role="img"
         :aria-label="t('statusLine.working')"

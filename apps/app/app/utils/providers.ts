@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import type { Schemas } from '@windkraft/api-client'
+import { ApiError, type Schemas } from '@windkraft/api-client'
 
 type Account = Schemas['ProviderAccount']
 type Limit = Schemas['ProviderLimit']
@@ -133,4 +133,9 @@ export function shortTokens(value: number): { unit: '' | 'k' | 'm'; amount: numb
   if (value >= 1_000_000) return { unit: 'm', amount: Math.round(value / 100_000) / 10 }
   if (value >= 1_000) return { unit: 'k', amount: Math.round(value / 100) / 10 }
   return { unit: '', amount: value }
+}
+
+/** The server refuses to put an account on a runner whose capacity holds another account of the program. */
+export function isReplaceConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'invalid_state'
 }

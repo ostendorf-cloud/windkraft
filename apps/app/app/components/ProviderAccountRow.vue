@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ApiError, type Schemas } from '@windkraft/api-client'
+import type { Schemas } from '@windkraft/api-client'
 import { Copy } from '@lucide/vue'
 
 // One account of a provider: its kind, its limits as bars, what it used, and the runners it is on with the
@@ -58,7 +58,7 @@ async function attach(runnerId: string, replace = false) {
     chosen.value = ''
   } catch (error) {
     // The runner holds another account of this program: ask before it is replaced.
-    if (!replace && error instanceof ApiError && error.code === 'invalid_state') replacing.value = runnerId
+    if (!replace && isReplaceConflict(error)) replacing.value = runnerId
     else notify.failure(error)
   } finally {
     busy.value = false

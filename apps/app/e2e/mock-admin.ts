@@ -693,8 +693,12 @@ export function createAdmin(seed: Seed) {
             account.provider === found.provider &&
             account.runners.some((r) => r.runner_id === runnerId),
         )
-        if (other && !url.searchParams.has('replace')) return problem(409, 'invalid_state')
+        // The capacity of the runner holds an account already: another provider account or the label of the runner.
+        const held = host.capacity.find((capacity) => capacity.agent_type === found.provider)
+        const holdsOther = other !== undefined || (held !== undefined && held.account !== found.name)
+        if (holdsOther && url.searchParams.get('replace') !== 'true') return problem(409, 'invalid_state')
         if (other) other.runners = other.runners.filter((r) => r.runner_id !== runnerId)
+        if (held) held.account = found.name
         if (!found.runners.some((r) => r.runner_id === runnerId)) {
           found.runners.push({
             runner_id: host.id,

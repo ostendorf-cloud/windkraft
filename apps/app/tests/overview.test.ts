@@ -11,6 +11,7 @@ import {
   runsByRunner,
   seriesWindow,
   splitProviderKey,
+  statusLineLeft,
 } from '../app/utils/overview'
 
 const now = Date.parse('2026-12-21T12:00:30Z')
@@ -284,5 +285,17 @@ describe('agentCounts', () => {
 
   it('counts zero for what is not loaded', () => {
     expect(agentCounts(undefined, undefined)).toEqual({ waiting: 0, working: 0 })
+  })
+})
+
+describe('statusLineLeft', () => {
+  it('shows what needs the person only when there is something', () => {
+    expect(statusLineLeft({ waiting: 0, working: 0 })).toEqual({ needYou: null, working: false })
+    expect(statusLineLeft({ waiting: 2, working: 0 })).toEqual({ needYou: 2, working: false })
+  })
+
+  it('shows the dot while any run is running, whatever the count of the person', () => {
+    expect(statusLineLeft({ waiting: 0, working: 1 })).toEqual({ needYou: null, working: true })
+    expect(statusLineLeft({ waiting: 3, working: 4 })).toEqual({ needYou: 3, working: true })
   })
 })

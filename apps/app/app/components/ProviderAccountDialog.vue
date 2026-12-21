@@ -50,38 +50,95 @@ function toggle(id: string, on: boolean) {
     : values.value.runnerIds.filter((item) => item !== id)
 }
 
+// The account exists once it was created, also when a runner could not take it: saving again changes it.
+const createdName = ref<string | null>(null)
+// The runners that hold another account of this program. They are replaced only after a confirm.
+const conflicts = ref<string[]>([])
+const replaceOpen = computed({
+  get: () => conflicts.value.length > 0,
+  set: (value: boolean) => {
+    if (!value) conflicts.value = []
+  },
+})
+const runnerNames = (ids: readonly string[]) =>
+  ids.map((id) => props.runners.find((runner) => runner.id === id)?.name ?? id).join(', ')
+
+watch(open, (isOpen) => {
+  if (isOpen) createdName.value = null
+})
+
+async function attachAll(name: string, ids: readonly string[], replace: boolean): Promise<string[]> {
+  const asked: string[] = []
+  const failed: { id: string; error: unknown }[] = []
+  for (const runnerId of ids) {
+    try {
+      await mutations.attachProviderAccount.mutateAsync({ name, runnerId, replace })
+    } catch (error) {
+      if (!replace && isReplaceConflict(error)) asked.push(runnerId)
+      else failed.push({ id: runnerId, error })
+    }
+  }
+  if (failed.length > 0) {
+    failure.value = t('providers.dialog.attachFailed', {
+      runners: runnerNames(failed.map((item) => item.id)),
+      reason: failureText(failed[0]?.error, t),
+    })
+  }
+  conflicts.value = asked
+  return failed.map((item) => item.id)
+}
+
+function finish() {
+  notify.success(props.account ? t('providers.dialog.edited') : t('providers.dialog.created'))
+  open.value = false
+  createdName.value = null
+}
+
 async function submit() {
   failure.value = null
-  errors.value = validateProvider(values.value, props.account ? [] : props.names)
+  const existing = props.account?.name ?? createdName.value
+  errors.value = validateProvider(values.value, existing ? [] : props.names)
   if (Object.keys(errors.value).length > 0) {
     dialog.value?.focusInvalid()
     return
   }
   busy.value = true
   try {
-    const name = props.account?.name ?? values.value.name.trim()
-    if (props.account) {
+    const name = existing ?? values.value.name.trim()
+    if (existing) {
       await mutations.updateProviderAccount.mutateAsync({ name, changes: providerPatchBody(values.value) })
     } else {
       await mutations.createProviderAccount.mutateAsync(providerCreateBody(props.provider, values.value))
+      createdName.value = name
     }
     const change = runnerChanges(
       props.account?.runners.map((runner) => runner.runner_id) ?? [],
       values.value.runnerIds,
     )
-    for (const runnerId of change.attach) {
-      await mutations.attachProviderAccount.mutateAsync({ name, runnerId })
-    }
+    const failed = await attachAll(name, change.attach, false)
     for (const runnerId of change.detach) {
       await mutations.detachProviderAccount.mutateAsync({ name, runnerId })
     }
-    notify.success(props.account ? t('providers.dialog.edited') : t('providers.dialog.created'))
-    open.value = false
+    // A runner that failed or waits for a confirm keeps the dialog open: the account is saved already.
+    if (failed.length === 0 && conflicts.value.length === 0) finish()
   } catch (error) {
     const result = describeFailure(error)
     errors.value = Object.fromEntries(Object.entries(result.fields).map(([field, key]) => [field, key]))
     failure.value = failureText(error, t)
     if (error instanceof ApiError) dialog.value?.focusInvalid()
+  } finally {
+    busy.value = false
+  }
+}
+
+async function replaceConfirmed() {
+  const name = props.account?.name ?? createdName.value
+  if (!name) return
+  const ids = [...conflicts.value]
+  busy.value = true
+  try {
+    const failed = await attachAll(name, ids, true)
+    if (failed.length === 0) finish()
   } finally {
     busy.value = false
   }
@@ -163,4 +220,17 @@ async function submit() {
       </UiFieldSet>
     </UiFieldGroup>
   </FormDialog>
+  <ConfirmDialog
+    v-model:open="replaceOpen"
+    :title="t('providers.dialog.replaceTitle', { runners: runnerNames(conflicts) })"
+    :description="
+      t('providers.dialog.replaceText', {
+        runners: runnerNames(conflicts),
+        account: account?.name ?? createdName ?? values.name.trim(),
+      })
+    "
+    :confirm-label="t('providers.account.replace')"
+    :cancel-label="t('dialog.cancel')"
+    @confirm="replaceConfirmed"
+  />
 </template>

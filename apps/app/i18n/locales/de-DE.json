@@ -1452,7 +1452,7 @@
       "replaceText": "Der Runner nutzt ein anderes Konto dieses Programms. {account} ersetzt es, bereits gestartete Läufe enden normal.",
       "replace": "Konto ersetzen",
       "removeTitle": "Konto {name} entfernen?",
-      "removeText": "Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal.",
+      "removeText": "Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal. | Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal.",
       "removed": "Das Konto {name} ist entfernt"
     },
     "limit": {
@@ -1489,6 +1489,9 @@
       "publicProjectsHint": "Schalte es aus, um das Konto auf private Projekte zu beschränken.",
       "publicProjectsWarning": "OpenAI schreibt zu einer gespeicherten ChatGPT-Anmeldung in der Automatisierung: „Do not use this workflow for public or open-source repositories.“",
       "publicProjectsWarningSource": "Quelle: OpenAI",
+      "replaceTitle": "Konto auf {runners} ersetzen?",
+      "replaceText": "Das Konto ist gespeichert. {runners} nutzen ein anderes Konto dieses Programms. {account} ersetzt es, bereits gestartete Läufe enden normal.",
+      "attachFailed": "Das Konto ist gespeichert, aber nicht auf {runners}: {reason}",
       "runners": "Runner",
       "runnersHint": "Beim Speichern kommt das Konto auf die gewählten Runner und von den anderen herunter.",
       "noRunners": "Noch kein Runner. Lege einen auf der Seite Runner an.",

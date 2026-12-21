@@ -199,7 +199,7 @@ export function providerValues(account?: Schemas['ProviderAccount']): ProviderVa
     name: account?.name ?? '',
     billing: account?.billing ?? 'subscription',
     reserve: String(account?.reserve_percent ?? 20),
-    publicProjects: account?.public_projects ?? true,
+    publicProjects: account?.public_projects ?? false,
     runnerIds: account?.runners.map((runner) => runner.runner_id) ?? [],
   }
 }

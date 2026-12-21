@@ -20,6 +20,10 @@ test('an account is added, put on a runner and shows its sign-in command', async
   await dialog.getByLabel('Account name').fill('simon-max')
   await dialog.getByRole('checkbox', { name: 'workstation' }).check()
   await dialog.getByRole('button', { name: 'Add account' }).click()
+  // The runner uses another account of Claude Code: the account is saved and replacing asks first.
+  const replace = page.getByRole('alertdialog', { name: 'Replace the account on workstation?' })
+  await expect(replace).toContainText('simon-max replaces it')
+  await replace.getByRole('button', { name: 'Replace account' }).click()
   await expect(page.getByText('Account added')).toBeVisible()
 
   const account = card.getByTestId('provider-account-simon-max')
@@ -33,7 +37,7 @@ test('an account is added, put on a runner and shows its sign-in command', async
   // Taking it off and removing it asks first and names what is lost.
   await account.getByRole('button', { name: 'Remove', exact: true }).click()
   const confirm = page.getByRole('alertdialog', { name: 'Remove the account simon-max?' })
-  await expect(confirm).toContainText('It leaves 1 runners')
+  await expect(confirm).toContainText('It leaves 1 runner and')
   await confirm.getByRole('button', { name: 'Remove' }).click()
   await expect(page.getByTestId('provider-account-simon-max')).toHaveCount(0)
 })

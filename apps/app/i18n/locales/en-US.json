@@ -1452,7 +1452,7 @@
       "replaceText": "The runner uses another account of this program. {account} replaces it, and runs that already started finish.",
       "replace": "Replace account",
       "removeTitle": "Remove the account {name}?",
-      "removeText": "It leaves {count} runners and its limits are forgotten. Runs that already started finish.",
+      "removeText": "It leaves {count} runner and its limits are forgotten. Runs that already started finish. | It leaves {count} runners and its limits are forgotten. Runs that already started finish.",
       "removed": "The account {name} is removed"
     },
     "limit": {
@@ -1489,6 +1489,9 @@
       "publicProjectsHint": "Turn it off to keep the account on private projects.",
       "publicProjectsWarning": "OpenAI says about a stored ChatGPT sign-in in automation: “Do not use this workflow for public or open-source repositories.”",
       "publicProjectsWarningSource": "Source: OpenAI",
+      "replaceTitle": "Replace the account on {runners}?",
+      "replaceText": "The account is saved. {runners} hold another account of this program. {account} replaces it, and runs that already started finish.",
+      "attachFailed": "The account is saved, but it is not on {runners}: {reason}",
       "runners": "Runners",
       "runnersHint": "Saving puts the account on the runners you choose and takes it off the others.",
       "noRunners": "No runner yet. Create one on the Runners page.",
