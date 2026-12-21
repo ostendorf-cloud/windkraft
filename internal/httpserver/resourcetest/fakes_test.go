@@ -22,6 +22,8 @@ type fakeHub struct {
 	connected map[uuid.UUID][]string
 	// failStart makes StartRun fail with this error.
 	failStart error
+	// onStart runs first in StartRun, without the lock.
+	onStart func()
 
 	starts   []engine.RunStart
 	stops    []uuid.UUID
@@ -62,6 +64,9 @@ func (h *fakeHub) Connected() []engine.ConnectedRunner {
 }
 
 func (h *fakeHub) StartRun(_ context.Context, runner uuid.UUID, start engine.RunStart) error {
+	if h.onStart != nil {
+		h.onStart()
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.failStart != nil {

@@ -269,7 +269,7 @@ func TestSessionsAndRuns(t *testing.T) {
 	if got := list("?task_id=" + b.TaskID.String()); len(got.Items) != 1 || got.Items[0].Id != b.SessionID {
 		t.Errorf("task filter = %v", ids(got))
 	} else if len(got.Items[0].Runs) != 2 || got.Items[0].Runs[0].Attempt != 1 || got.Items[0].Runs[1].Attempt != 2 ||
-		got.Items[0].TaskTitle != "A task" || got.Items[0].TaskNumber != int(b.Number) || got.Items[0].StepKey != "implement" {
+		got.Items[0].TaskTitle == nil || *got.Items[0].TaskTitle != "A task" || got.Items[0].TaskNumber == nil || *got.Items[0].TaskNumber != int(b.Number) || got.Items[0].StepKey != "implement" {
 		t.Errorf("session = %+v", got.Items[0])
 	}
 	if got := list("?runner_id=" + other.String()); len(got.Items) != 1 || got.Items[0].Id != c.SessionID ||

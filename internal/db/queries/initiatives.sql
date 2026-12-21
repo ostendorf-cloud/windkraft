@@ -4,24 +4,24 @@
 INSERT INTO initiatives (title, idea, state, created_by_user_id)
 VALUES (@title, @idea, 'asking', @created_by_user_id)
 RETURNING id, number, title, idea, state, current_version, approved_version, approved_sha256, approved_by_user_id,
-          approved_at, created_by_user_id, state_changed_at, created_at, updated_at;
+          approved_at, created_by_user_id, state_changed_at, created_at, updated_at, working_state;
 
 -- name: GetInitiative :one
 SELECT id, number, title, idea, state, current_version, approved_version, approved_sha256, approved_by_user_id,
-       approved_at, created_by_user_id, state_changed_at, created_at, updated_at
+       approved_at, created_by_user_id, state_changed_at, created_at, updated_at, working_state
 FROM initiatives
 WHERE id = @id;
 
 -- name: GetInitiativeForUpdate :one
 SELECT id, number, title, idea, state, current_version, approved_version, approved_sha256, approved_by_user_id,
-       approved_at, created_by_user_id, state_changed_at, created_at, updated_at
+       approved_at, created_by_user_id, state_changed_at, created_at, updated_at, working_state
 FROM initiatives
 WHERE id = @id
 FOR UPDATE;
 
 -- name: ListInitiatives :many
 SELECT id, number, title, idea, state, current_version, approved_version, approved_sha256, approved_by_user_id,
-       approved_at, created_by_user_id, state_changed_at, created_at, updated_at
+       approved_at, created_by_user_id, state_changed_at, created_at, updated_at, working_state
 FROM initiatives
 WHERE (cardinality(@states::text[]) = 0 OR state = ANY(@states::text[]))
   AND (NOT @has_cursor::boolean OR id < @after_id::uuid)
@@ -132,10 +132,15 @@ WHERE q.round_id = @round_id AND q.question_id = t.question_id;
 
 -- name: AnswerInitiativeRound :exec
 UPDATE initiative_rounds
-SET decide_all_open = @decide_all_open, answered_at = now(), answered_by_user_id = @answered_by_user_id, updated_at = now()
+SET decide_all_open = @decide_all_open, answered_at = clock_timestamp(), answered_by_user_id = @answered_by_user_id, updated_at = clock_timestamp()
 WHERE id = @id;
 
 -- name: SetInitiativeChangeRequest :exec
 UPDATE initiative_rounds
-SET change_request = @change_request, updated_at = now()
+SET change_request = @change_request, change_requested_at = clock_timestamp(), updated_at = clock_timestamp()
+WHERE id = @id;
+
+-- name: SetInitiativeWorkingState :exec
+UPDATE initiatives
+SET working_state = @working_state, updated_at = now()
 WHERE id = @id;

@@ -49,8 +49,10 @@ const (
 // run is one run of an agent: its output, its state and its final frame.
 type run struct {
 	id, taskID, sessionID uuid.UUID
-	taskNumber            int64
-	log                   *slog.Logger
+	// initiativeID is set instead of taskID for a turn of an initiative.
+	initiativeID uuid.UUID
+	taskNumber   int64
+	log          *slog.Logger
 	// skillsCommit is the commit of the skills repository the run uses. It is
 	// set once, before the agent starts.
 	skillsCommit string
@@ -354,6 +356,7 @@ func (u *run) ack() error {
 func (r *Runner) recoverRuns(ctx context.Context) {
 	for _, ref := range r.o.Workspace.Runs() {
 		run := newRun(ref.RunID, ref.TaskID, uuid.Nil, 0, r.o.SpoolLimit, r.log)
+		run.initiativeID = ref.InitiativeID
 		run.dir = ref.Dir
 		if st, err := os.Stat(filepath.Join(ref.Dir, spoolName)); err == nil {
 			run.size = st.Size()
@@ -386,6 +389,12 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	result, valid, rerr := readResult(filepath.Join(ref.Dir, workspace.ResultFile))
 	if rerr != nil {
 		msg += "; " + rerr.Error()
+	}
+	if valid && ref.InitiativeID != uuid.Nil {
+		// A turn of an initiative has no branch to push.
+		r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
+		run.finish(wire.Finished{Result: result})
+		return
 	}
 	if valid {
 		number, known := r.o.Workspace.TaskNumber(ref.TaskID)
@@ -479,8 +488,8 @@ func (r *Runner) pump(s *session, run *run, offset int64) {
 // handleStart starts a run. The run belongs to the runner, not to the connection:
 // it uses workCtx, so a lost connection does not end it.
 func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
-	if f.RunID == uuid.Nil || f.TaskID == uuid.Nil {
-		r.log.Warn("refused a start without run_id or task_id")
+	if f.RunID == uuid.Nil || (f.TaskID == uuid.Nil) == (f.InitiativeID == uuid.Nil) {
+		r.log.Warn("refused a start without run_id or without exactly one of task_id and initiative_id")
 		return
 	}
 	r.mu.Lock()
@@ -494,7 +503,7 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 		r.log.Info("ignored a start with a known run_id", "run_id", f.RunID)
 		return
 	}
-	if r.cleaning[f.TaskID] {
+	if f.TaskID != uuid.Nil && r.cleaning[f.TaskID] {
 		// The run is not kept: the answer is a frame that waits for a connection when needed.
 		r.mu.Unlock()
 		msg := "the task is being cleaned up"
@@ -503,6 +512,10 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 		return
 	}
 	run := newRun(f.RunID, f.TaskID, f.SessionID, f.TaskNumber, r.o.SpoolLimit, r.log)
+	run.initiativeID = f.InitiativeID
+	if f.InitiativeID != uuid.Nil {
+		run.log = run.log.With("initiative_id", f.InitiativeID)
+	}
 	r.runs[f.RunID] = run
 	r.jobs.Add(1)
 	if s := r.cur; s != nil {
@@ -523,7 +536,13 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		run.log.Error("run failed before the agent ran", "error", msg)
 		run.finish(wire.Finished{Error: &msg})
 	}
-	dir, err := r.o.Workspace.RunDir(f.TaskID, f.RunID)
+	var dir string
+	var err error
+	if f.InitiativeID != uuid.Nil {
+		dir, err = r.o.Workspace.InitiativeRunDir(f.InitiativeID, f.RunID)
+	} else {
+		dir, err = r.o.Workspace.RunDir(f.TaskID, f.RunID)
+	}
 	if err == nil {
 		err = run.setDir(dir)
 	}
@@ -560,11 +579,16 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 			return
 		}
 	}
-	prep, err := r.o.Workspace.Prepare(prepCtx, workspace.PrepareInput{
-		TaskID: f.TaskID, RunID: f.RunID, TaskNumber: f.TaskNumber,
-		RepositoryURL: f.RepositoryURL, DefaultBranch: f.DefaultBranch, Brief: f.Brief,
-		Readonly: r.allowedReadonly(run, f),
-	})
+	var prep workspace.Prepared
+	if f.InitiativeID != uuid.Nil {
+		prep, err = r.o.Workspace.PrepareScratch(f.InitiativeID, f.RunID, f.Brief)
+	} else {
+		prep, err = r.o.Workspace.Prepare(prepCtx, workspace.PrepareInput{
+			TaskID: f.TaskID, RunID: f.RunID, TaskNumber: f.TaskNumber,
+			RepositoryURL: f.RepositoryURL, DefaultBranch: f.DefaultBranch, Brief: f.Brief,
+			Readonly: r.allowedReadonly(run, f),
+		})
+	}
 	if r.finishStopped(run) {
 		return
 	}
@@ -573,7 +597,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		return
 	}
 
-	if r.o.RepositoryPreflight != nil {
+	if r.o.RepositoryPreflight != nil && f.InitiativeID == uuid.Nil { // A scratch directory has no repository.
 		problems := r.o.RepositoryPreflight(prepCtx, prep.Worktree, f.RunID)
 		if r.finishStopped(run) {
 			return
@@ -603,7 +627,8 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	}
 	spec := agent.Spec{Model: f.Model, Arguments: f.Arguments, SessionID: uuid.NewString(), AddDirs: addDirs}
 	// Only an agent that takes the session ID of the runner resumes. The others start fresh with the full prompt.
-	if stored, ok := r.o.Workspace.StoredAgentSession(f.TaskID, f.SessionID); ok && f.Resume && adapter.Resumable() {
+	// A turn of an initiative never resumes: its input is built again each time.
+	if stored, ok := r.o.Workspace.StoredAgentSession(f.TaskID, f.SessionID); ok && f.Resume && adapter.Resumable() && f.InitiativeID == uuid.Nil {
 		spec.SessionID, spec.Resume = stored, true
 	}
 	began := r.o.Now()
@@ -617,7 +642,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		fail("%v", err)
 		return
 	}
-	if adapter.Resumable() && run.outputSize() > 0 {
+	if adapter.Resumable() && run.outputSize() > 0 && f.InitiativeID == uuid.Nil {
 		// The agent has a session to resume only after a run that produced output.
 		if err := r.o.Workspace.StoreAgentSession(f.TaskID, f.SessionID, spec.SessionID); err != nil {
 			run.log.Warn("store the agent session", "error", err)
@@ -1076,7 +1101,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	if why := run.outputFailure(); why != "" {
 		problems = append(problems, why)
 	}
-	if valid {
+	if valid && f.InitiativeID == uuid.Nil {
 		pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		err := r.o.Workspace.Push(pushCtx, f.TaskID, f.TaskNumber)
 		cancel()

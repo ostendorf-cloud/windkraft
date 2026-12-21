@@ -48,6 +48,8 @@ const session = {
   task_id: id(101),
   task_number: 1,
   task_title: 'Check the policy',
+  initiative_id: null,
+  initiative_number: null,
   step_key: 'implement',
   step_name: 'Implement',
   runner_id: id(30),

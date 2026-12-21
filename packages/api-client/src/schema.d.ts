@@ -1189,6 +1189,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/initiatives/{initiative_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a free message to an initiative
+         * @description Stores a message of the person. With `initiative_agent_profile` set, it
+         *     starts a turn of the conversation: a short agent session that reads
+         *     the stored state and the messages since the last turn. Messages that
+         *     arrive while a turn is pending join that turn. The message is refused
+         *     with `invalid_state` while the initiative is `live`, `failed` or
+         *     `canceled`.
+         */
+        post: operations["postInitiativeMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/initiatives/{initiative_id}/retry-turn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Repeat the turn that failed
+         * @description Valid when the newest turn failed and the initiative is not `live`,
+         *     `failed` or `canceled`: it queues a new turn that reads the input
+         *     again. Answers `conflict` when the newest turn did not fail or when
+         *     turns are off, and `invalid_state` for a final initiative.
+         */
+        post: operations["retryInitiativeTurn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/initiatives/{initiative_id}/cancel": {
         parameters: {
             query?: never;
@@ -2630,6 +2682,12 @@ export interface components {
         };
         Initiative: components["schemas"]["InitiativeSummary"] & {
             idea: string;
+            /**
+             * @description The structured state the agent rewrites in every turn: aim,
+             *     decisions taken with a reason, open questions, exclusions. At
+             *     most 6000 characters. Empty before the first turn.
+             */
+            working_state: string;
             /** Format: uuid */
             created_by_user_id: string;
             /** @description The latest version. */
@@ -2637,6 +2695,81 @@ export interface components {
             approval: components["schemas"]["InitiativeApproval"] | null;
             /** @description Oldest first. */
             rounds: components["schemas"]["Round"][];
+            /** @description The newest 200 free messages, oldest first. */
+            messages: components["schemas"]["InitiativeMessage"][];
+            /** @description The newest 20 turns of the conversation, newest first. */
+            turns: components["schemas"]["InitiativeTurn"][];
+        };
+        InitiativeMessageCreate: {
+            body: string;
+        };
+        InitiativeMessage: {
+            /** Format: uuid */
+            id: string;
+            body: string;
+            /** Format: uuid */
+            created_by_user_id: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /**
+         * @description What started the turn. `created`: a new initiative. `answered`: the
+         *     person answered a round of questions. `changes_requested`: the person
+         *     asked for changes to the concept. `message`: a free message. `retry`:
+         *     the person repeated a failed turn.
+         * @example answered
+         */
+        InitiativeTurnTrigger: string;
+        /**
+         * @description One of `pending`, `running`, `succeeded` or `failed`.
+         * @example running
+         */
+        InitiativeTurnState: string;
+        /**
+         * @description One of `questions`, `concept` or `blocked`.
+         * @example questions
+         */
+        InitiativeTurnOutcome: string;
+        /**
+         * @description One turn of the conversation: a fresh agent session with a bounded input.
+         *     The tokens are those of the runs of the turn and `null` until a run
+         *     reported them. `brief_bytes` is the size of the input of the newest run.
+         */
+        InitiativeTurn: {
+            /** Format: uuid */
+            id: string;
+            trigger: components["schemas"]["InitiativeTurnTrigger"];
+            state: components["schemas"]["InitiativeTurnState"];
+            /** Format: uuid */
+            run_id: string | null;
+            brief_bytes: number | null;
+            /** Format: int64 */
+            input_tokens: number | null;
+            /** Format: int64 */
+            output_tokens: number | null;
+            /** Format: int64 */
+            cache_read_tokens: number | null;
+            /** Format: int64 */
+            cost_micros: number | null;
+            failure_detail: string | null;
+            /** @description The comment of the agent of a turn that succeeded. Markdown. */
+            comment: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /**
+         * @description What the agent of a turn writes at the end. The server validates it
+         *     like a `SaveRound` and stores it. The agent cannot approve, cancel or
+         *     answer.
+         */
+        InitiativeTurnResult: {
+            outcome: components["schemas"]["InitiativeTurnOutcome"];
+            /** @description Markdown. For `blocked` it is the reason. */
+            comment: string;
+            /** @description The whole working state of the initiative after this turn. */
+            working_state: string;
+            questions?: components["schemas"]["Question"][];
+            concept?: components["schemas"]["ConceptInput"];
         };
         InitiativeList: {
             items: components["schemas"]["InitiativeSummary"][];
@@ -2830,14 +2963,26 @@ export interface components {
              */
             approximate: boolean;
         };
-        /** @description One agent session per task and step. Sessions end when the task is done, canceled or rebound. */
+        /**
+         * @description One agent session per task and step. Sessions end when the task is done, canceled or rebound.
+         *     A session of an initiative is one turn of its conversation: it has no task.
+         */
         Session: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            task_id: string;
-            task_number: number;
-            task_title: string;
+            /**
+             * Format: uuid
+             * @description The task of the session. `null` for a turn of an initiative.
+             */
+            task_id: string | null;
+            task_number: number | null;
+            task_title: string | null;
+            /**
+             * Format: uuid
+             * @description The initiative of a turn. `null` for a session of a task.
+             */
+            initiative_id: string | null;
+            initiative_number: number | null;
             step_key: components["schemas"]["StepKey"];
             step_name: string;
             /** Format: uuid */
@@ -3401,6 +3546,14 @@ export interface components {
                 /** Format: uuid */
                 skill: string | null;
             };
+            /**
+             * @description The agent profile that runs the turns of the conversation about an
+             *     initiative. `null` turns the conversation off: initiatives are then
+             *     handled by the client of an agent. Replacing the settings keeps the
+             *     value when the field is missing or `null`, sets it to a profile name
+             *     and turns it off with an empty string.
+             */
+            initiative_agent_profile?: string | null;
         };
         NewTask: {
             title: string;
@@ -3503,6 +3656,12 @@ export interface components {
              */
             uptime_seconds?: number;
         };
+        /**
+         * @description Exactly one of `task_id` and `initiative_id` is set. A run of a task
+         *     carries `task_id`, `task_number`, `repository_url` and `default_branch`.
+         *     A turn of an initiative carries `initiative_id` and none of them: the
+         *     runner prepares an empty scratch directory without a repository.
+         */
         RunnerStart: {
             /** @enum {string} */
             type: "start";
@@ -3511,13 +3670,15 @@ export interface components {
             /** Format: uuid */
             session_id: string;
             /** Format: uuid */
-            task_id: string;
-            task_number: number;
+            task_id?: string;
+            task_number?: number;
+            /** Format: uuid */
+            initiative_id?: string;
             step_key: components["schemas"]["StepKey"];
             /** @description The session ran before on this runner. The agent continues it. */
             resume: boolean;
-            repository_url: components["schemas"]["RepositoryUrl"];
-            default_branch: string;
+            repository_url?: components["schemas"]["RepositoryUrl"];
+            default_branch?: string;
             agent_type: components["schemas"]["AgentType"];
             model: string;
             arguments: string[];
@@ -5374,6 +5535,57 @@ export interface operations {
                 "application/json": components["schemas"]["RequestChanges"];
             };
         };
+        responses: {
+            /** @description The initiative. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Initiative"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    postInitiativeMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        /** @description The message of the person. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InitiativeMessageCreate"];
+            };
+        };
+        responses: {
+            /** @description The initiative. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Initiative"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    retryInitiativeTurn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                initiative_id: components["parameters"]["InitiativeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description The initiative. */
             200: {

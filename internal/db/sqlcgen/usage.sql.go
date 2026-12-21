@@ -535,7 +535,7 @@ type TaskLimitSumsRow struct {
 
 // What a task used against its limits: the runs that were sent (any state), and
 // the cost and the run time of the runs that ended.
-func (q *Queries) TaskLimitSums(ctx context.Context, taskID uuid.UUID) (TaskLimitSumsRow, error) {
+func (q *Queries) TaskLimitSums(ctx context.Context, taskID *uuid.UUID) (TaskLimitSumsRow, error) {
 	row := q.db.QueryRow(ctx, taskLimitSums, taskID)
 	var i TaskLimitSumsRow
 	err := row.Scan(&i.Runs, &i.CostMicros, &i.RunSeconds)
@@ -581,7 +581,7 @@ type TaskUsageByStepRow struct {
 // The sums of all ended runs of one task by the step of the session, with the
 // runs that are live now. A run without usage counts as a run and adds no
 // tokens.
-func (q *Queries) TaskUsageByStep(ctx context.Context, taskID uuid.UUID) ([]TaskUsageByStepRow, error) {
+func (q *Queries) TaskUsageByStep(ctx context.Context, taskID *uuid.UUID) ([]TaskUsageByStepRow, error) {
 	rows, err := q.db.Query(ctx, taskUsageByStep, taskID)
 	if err != nil {
 		return nil, err

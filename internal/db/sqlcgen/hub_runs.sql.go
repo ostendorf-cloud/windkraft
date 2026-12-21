@@ -94,7 +94,7 @@ WHERE r.read_token_hash = $1
 type GetRunByReadTokenRow struct {
 	ID       uuid.UUID
 	RunnerID uuid.UUID
-	TaskID   uuid.UUID
+	TaskID   *uuid.UUID
 }
 
 // The run a read token belongs to, only while the run lives and its runner is
@@ -123,7 +123,7 @@ type GetRunOwnerRow struct {
 	EndedAt            *time.Time
 	FinishedReceivedAt *time.Time
 	RunnerID           uuid.UUID
-	TaskID             uuid.UUID
+	TaskID             *uuid.UUID
 }
 
 // SPDX-License-Identifier: Elastic-2.0

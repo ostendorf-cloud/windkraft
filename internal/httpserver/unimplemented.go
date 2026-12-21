@@ -294,6 +294,14 @@ func (unimplemented) RequestInitiativeChanges(context.Context, gen.RequestInitia
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) PostInitiativeMessage(context.Context, gen.PostInitiativeMessageRequestObject) (gen.PostInitiativeMessageResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) RetryInitiativeTurn(context.Context, gen.RetryInitiativeTurnRequestObject) (gen.RetryInitiativeTurnResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) CancelInitiative(context.Context, gen.CancelInitiativeRequestObject) (gen.CancelInitiativeResponseObject, error) {
 	return nil, ErrNotImplemented
 }

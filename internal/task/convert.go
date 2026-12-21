@@ -138,7 +138,7 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 	if err != nil {
 		return gen.Task{}, fmt.Errorf("read settings: %w", err)
 	}
-	sums, err := q.TaskLimitSums(ctx, t.ID)
+	sums, err := q.TaskLimitSums(ctx, &t.ID)
 	if err != nil {
 		return gen.Task{}, fmt.Errorf("sum the usage: %w", err)
 	}

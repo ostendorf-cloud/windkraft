@@ -102,11 +102,11 @@ const label = useEnumLabel()
         <ul v-else class="flex flex-col gap-2">
           <li v-for="run in runs" :key="run.sessionId">
             <UiItem as-child variant="outline" size="sm">
-              <NuxtLink :to="localePath(`/tasks/${run.taskId}`)">
+              <NuxtLink :to="localePath(`/${run.kind === 'task' ? 'tasks' : 'initiatives'}/${run.targetId}`)">
                 <UiItemContent>
                   <UiItemTitle>
-                    <span class="tabular-nums text-muted-foreground">#{{ run.taskNumber }}</span>
-                    <span class="truncate">{{ run.taskTitle }}</span>
+                    <span class="tabular-nums text-muted-foreground">#{{ run.number }}</span>
+                    <span class="truncate">{{ run.title }}</span>
                   </UiItemTitle>
                   <UiItemDescription>
                     {{

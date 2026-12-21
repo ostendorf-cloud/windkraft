@@ -1540,6 +1540,52 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Initiative" }
         default: { $ref: "#/components/responses/Problem" }
+  /initiatives/{initiative_id}/messages:
+    parameters:
+      - { $ref: "#/components/parameters/InitiativeId" }
+    post:
+      tags: [initiatives]
+      operationId: postInitiativeMessage
+      summary: Send a free message to an initiative
+      description: |
+        Stores a message of the person. With `initiative_agent_profile` set, it
+        starts a turn of the conversation: a short agent session that reads
+        the stored state and the messages since the last turn. Messages that
+        arrive while a turn is pending join that turn. The message is refused
+        with `invalid_state` while the initiative is `live`, `failed` or
+        `canceled`.
+      requestBody:
+        description: The message of the person.
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InitiativeMessageCreate" }
+      responses:
+        "201":
+          description: The initiative.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Initiative" }
+        default: { $ref: "#/components/responses/Problem" }
+  /initiatives/{initiative_id}/retry-turn:
+    parameters:
+      - { $ref: "#/components/parameters/InitiativeId" }
+    post:
+      tags: [initiatives]
+      operationId: retryInitiativeTurn
+      summary: Repeat the turn that failed
+      description: |
+        Valid when the newest turn failed and the initiative is not `live`,
+        `failed` or `canceled`: it queues a new turn that reads the input
+        again. Answers `conflict` when the newest turn did not fail or when
+        turns are off, and `invalid_state` for a final initiative.
+      responses:
+        "200":
+          description: The initiative.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Initiative" }
+        default: { $ref: "#/components/responses/Problem" }
   /initiatives/{initiative_id}/cancel:
     parameters:
       - { $ref: "#/components/parameters/InitiativeId" }
@@ -3275,9 +3321,15 @@ components:
       allOf:
         - { $ref: "#/components/schemas/InitiativeSummary" }
         - type: object
-          required: [idea, created_by_user_id, concept, approval, rounds]
+          required: [idea, created_by_user_id, concept, approval, rounds, working_state, messages, turns]
           properties:
             idea: { type: string }
+            working_state:
+              type: string
+              description: |
+                The structured state the agent rewrites in every turn: aim,
+                decisions taken with a reason, open questions, exclusions. At
+                most 6000 characters. Empty before the first turn.
             created_by_user_id: { type: string, format: uuid }
             concept:
               allOf:
@@ -3294,6 +3346,87 @@ components:
               type: array
               description: Oldest first.
               items: { $ref: "#/components/schemas/Round" }
+            messages:
+              type: array
+              description: The newest 200 free messages, oldest first.
+              items: { $ref: "#/components/schemas/InitiativeMessage" }
+            turns:
+              type: array
+              description: The newest 20 turns of the conversation, newest first.
+              items: { $ref: "#/components/schemas/InitiativeTurn" }
+    InitiativeMessageCreate:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, minLength: 1, maxLength: 4000 }
+    InitiativeMessage:
+      type: object
+      required: [id, body, created_by_user_id, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        body: { type: string }
+        created_by_user_id: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+    InitiativeTurnTrigger:
+      type: string
+      description: |
+        What started the turn. `created`: a new initiative. `answered`: the
+        person answered a round of questions. `changes_requested`: the person
+        asked for changes to the concept. `message`: a free message. `retry`:
+        the person repeated a failed turn.
+      example: answered
+      x-values: [created, answered, changes_requested, message, retry]
+    InitiativeTurnState:
+      type: string
+      description: One of `pending`, `running`, `succeeded` or `failed`.
+      example: running
+    InitiativeTurnOutcome:
+      type: string
+      description: One of `questions`, `concept` or `blocked`.
+      example: questions
+    InitiativeTurn:
+      type: object
+      description: |
+        One turn of the conversation: a fresh agent session with a bounded input.
+        The tokens are those of the runs of the turn and `null` until a run
+        reported them. `brief_bytes` is the size of the input of the newest run.
+      required: [id, trigger, state, run_id, brief_bytes, input_tokens, output_tokens, cache_read_tokens, cost_micros, failure_detail, comment, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        trigger: { $ref: "#/components/schemas/InitiativeTurnTrigger" }
+        state: { $ref: "#/components/schemas/InitiativeTurnState" }
+        run_id: { type: string, format: uuid, nullable: true }
+        brief_bytes: { type: integer, nullable: true }
+        input_tokens: { type: integer, format: int64, nullable: true }
+        output_tokens: { type: integer, format: int64, nullable: true }
+        cache_read_tokens: { type: integer, format: int64, nullable: true }
+        cost_micros: { type: integer, format: int64, nullable: true }
+        failure_detail: { type: string, nullable: true }
+        comment: { type: string, nullable: true, description: The comment of the agent of a turn that succeeded. Markdown. }
+        created_at: { type: string, format: date-time }
+    InitiativeTurnResult:
+      type: object
+      description: |
+        What the agent of a turn writes at the end. The server validates it
+        like a `SaveRound` and stores it. The agent cannot approve, cancel or
+        answer.
+      required: [outcome, comment, working_state]
+      properties:
+        outcome: { $ref: "#/components/schemas/InitiativeTurnOutcome" }
+        comment:
+          type: string
+          maxLength: 20000
+          description: Markdown. For `blocked` it is the reason.
+        working_state:
+          type: string
+          maxLength: 6000
+          description: The whole working state of the initiative after this turn.
+        questions:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: "#/components/schemas/Question" }
+        concept: { $ref: "#/components/schemas/ConceptInput" }
     InitiativeList:
       type: object
       required: [items, next_cursor]
@@ -3482,13 +3615,17 @@ components:
             requests.
     Session:
       type: object
-      description: One agent session per task and step. Sessions end when the task is done, canceled or rebound.
-      required: [id, task_id, task_number, task_title, step_key, step_name, runner_id, agent_profile, agent_type, model, runs, ended, created_at, updated_at]
+      description: |
+        One agent session per task and step. Sessions end when the task is done, canceled or rebound.
+        A session of an initiative is one turn of its conversation: it has no task.
+      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, step_key, step_name, runner_id, agent_profile, agent_type, model, runs, ended, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
-        task_id: { type: string, format: uuid }
-        task_number: { type: integer }
-        task_title: { type: string }
+        task_id: { type: string, format: uuid, nullable: true, description: The task of the session. `null` for a turn of an initiative. }
+        task_number: { type: integer, nullable: true }
+        task_title: { type: string, nullable: true }
+        initiative_id: { type: string, format: uuid, nullable: true, description: The initiative of a turn. `null` for a session of a task. }
+        initiative_number: { type: integer, nullable: true }
         step_key: { $ref: "#/components/schemas/StepKey" }
         step_name: { type: string }
         runner_id: { type: string, format: uuid }
@@ -3990,6 +4127,16 @@ components:
             tool: { type: string, format: uuid, nullable: true }
             prompt: { type: string, format: uuid, nullable: true }
             skill: { type: string, format: uuid, nullable: true }
+        initiative_agent_profile:
+          type: string
+          nullable: true
+          maxLength: 60
+          description: |
+            The agent profile that runs the turns of the conversation about an
+            initiative. `null` turns the conversation off: initiatives are then
+            handled by the client of an agent. Replacing the settings keeps the
+            value when the field is missing or `null`, sets it to a profile name
+            and turns it off with an empty string.
     NewTask:
       type: object
       required: [title]
@@ -4114,13 +4261,19 @@ components:
         uptime_seconds: { type: integer, format: int64, minimum: 0, description: "Seconds since the runner process started, not the host uptime." }
     RunnerStart:
       type: object
-      required: [type, run_id, session_id, task_id, task_number, step_key, resume, repository_url, default_branch, agent_type, model, arguments, brief, timeout_seconds, cols, rows, skills]
+      description: |
+        Exactly one of `task_id` and `initiative_id` is set. A run of a task
+        carries `task_id`, `task_number`, `repository_url` and `default_branch`.
+        A turn of an initiative carries `initiative_id` and none of them: the
+        runner prepares an empty scratch directory without a repository.
+      required: [type, run_id, session_id, step_key, resume, agent_type, model, arguments, brief, timeout_seconds, cols, rows, skills]
       properties:
         type: { type: string, enum: [start] }
         run_id: { type: string, format: uuid }
         session_id: { type: string, format: uuid }
         task_id: { type: string, format: uuid }
         task_number: { type: integer }
+        initiative_id: { type: string, format: uuid }
         step_key: { $ref: "#/components/schemas/StepKey" }
         resume:
           type: boolean

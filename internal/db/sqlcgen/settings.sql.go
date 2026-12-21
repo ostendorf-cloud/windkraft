@@ -13,7 +13,7 @@ import (
 
 const getSettings = `-- name: GetSettings :one
 
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, skills_repository_url, skills_ref
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, skills_repository_url, skills_ref, initiative_agent_profile
 FROM settings
 WHERE singleton
 `
@@ -36,12 +36,13 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 		&i.IndependentFamily,
 		&i.SkillsRepositoryUrl,
 		&i.SkillsRef,
+		&i.InitiativeAgentProfile,
 	)
 	return i, err
 }
 
 const getSettingsForShare = `-- name: GetSettingsForShare :one
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, skills_repository_url, skills_ref
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, skills_repository_url, skills_ref, initiative_agent_profile
 FROM settings
 WHERE singleton
 FOR SHARE
@@ -64,6 +65,7 @@ func (q *Queries) GetSettingsForShare(ctx context.Context) (Setting, error) {
 		&i.IndependentFamily,
 		&i.SkillsRepositoryUrl,
 		&i.SkillsRef,
+		&i.InitiativeAgentProfile,
 	)
 	return i, err
 }
@@ -74,21 +76,25 @@ SET suggestion_project_tool = $1, suggestion_project_prompt = $2,
     suggestion_project_skill = $3, task_limit_cost_micros = $4,
     task_limit_runs = $5, task_limit_run_seconds = $6,
     independent_family = $7, skills_repository_url = $8,
-    skills_ref = $9, updated_at = now()
+    skills_ref = $9,
+    initiative_agent_profile = CASE WHEN $10::boolean THEN $11 ELSE initiative_agent_profile END,
+    updated_at = now()
 WHERE singleton
-RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, skills_repository_url, skills_ref
+RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, skills_repository_url, skills_ref, initiative_agent_profile
 `
 
 type UpdateSettingsParams struct {
-	Tool                *uuid.UUID
-	Prompt              *uuid.UUID
-	Skill               *uuid.UUID
-	LimitCostMicros     *int64
-	LimitRuns           *int32
-	LimitRunSeconds     *int32
-	IndependentFamily   bool
-	SkillsRepositoryUrl string
-	SkillsRef           string
+	Tool                   *uuid.UUID
+	Prompt                 *uuid.UUID
+	Skill                  *uuid.UUID
+	LimitCostMicros        *int64
+	LimitRuns              *int32
+	LimitRunSeconds        *int32
+	IndependentFamily      bool
+	SkillsRepositoryUrl    string
+	SkillsRef              string
+	SetInitiativeProfile   bool
+	InitiativeAgentProfile *string
 }
 
 func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Setting, error) {
@@ -102,6 +108,8 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		arg.IndependentFamily,
 		arg.SkillsRepositoryUrl,
 		arg.SkillsRef,
+		arg.SetInitiativeProfile,
+		arg.InitiativeAgentProfile,
 	)
 	var i Setting
 	err := row.Scan(
@@ -118,6 +126,7 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.IndependentFamily,
 		&i.SkillsRepositoryUrl,
 		&i.SkillsRef,
+		&i.InitiativeAgentProfile,
 	)
 	return i, err
 }

@@ -124,6 +124,49 @@ func (w *Workspace) RunDir(taskID, runID uuid.UUID) (string, error) {
 	return SafeJoin(w.root, "tasks", taskID.String(), "runs", runID.String())
 }
 
+// InitiativeRunDir returns the directory of a turn of an initiative. It holds
+// the brief, the result and the empty directory the agent works in.
+func (w *Workspace) InitiativeRunDir(initiativeID, runID uuid.UUID) (string, error) {
+	return SafeJoin(w.root, "initiatives", initiativeID.String(), "runs", runID.String())
+}
+
+// PrepareScratch prepares a turn of an initiative: an empty directory to work
+// in and the brief in the run directory. There is no clone, no branch and no
+// push. The directory is removed with RemoveInitiativeRun.
+func (w *Workspace) PrepareScratch(initiativeID, runID uuid.UUID, brief string) (Prepared, error) {
+	runDir, err := w.InitiativeRunDir(initiativeID, runID)
+	if err != nil {
+		return Prepared{}, err
+	}
+	work := filepath.Join(runDir, "work")
+	if err := os.MkdirAll(work, 0o700); err != nil {
+		return Prepared{}, fmt.Errorf("create scratch directory: %w", err)
+	}
+	briefFile := filepath.Join(runDir, BriefFile)
+	if err := os.WriteFile(briefFile, []byte(brief), 0o600); err != nil {
+		return Prepared{}, fmt.Errorf("write brief: %w", err)
+	}
+	return Prepared{Worktree: work, RunDir: runDir, BriefFile: briefFile, ResultFile: filepath.Join(runDir, ResultFile)}, nil
+}
+
+// RemoveInitiativeRun removes the directory of a turn, and the directory of the
+// initiative when no other turn is left in it.
+func (w *Workspace) RemoveInitiativeRun(initiativeID, runID uuid.UUID) error {
+	runDir, err := w.InitiativeRunDir(initiativeID, runID)
+	if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(runDir); err != nil {
+		return fmt.Errorf("remove the directory of the turn: %w", err)
+	}
+	runs := filepath.Dir(runDir)
+	if entries, err := os.ReadDir(runs); err == nil && len(entries) == 0 {
+		_ = os.Remove(runs)
+		_ = os.Remove(filepath.Dir(runs))
+	}
+	return nil
+}
+
 // Branch is the name of the branch of a task.
 func Branch(taskNumber int64) string { return fmt.Sprintf("windkraft/%d", taskNumber) }
 
@@ -520,11 +563,13 @@ func (w *Workspace) Tasks() []uuid.UUID {
 	return ids
 }
 
-// RunRef names a run directory found on disk.
+// RunRef names a run directory found on disk. A run of a turn of an initiative
+// has an InitiativeID and no TaskID.
 type RunRef struct {
-	TaskID uuid.UUID
-	RunID  uuid.UUID
-	Dir    string
+	TaskID       uuid.UUID
+	InitiativeID uuid.UUID
+	RunID        uuid.UUID
+	Dir          string
 }
 
 // Runs lists the run directories on disk.
@@ -542,6 +587,29 @@ func (w *Workspace) Runs() []RunRef {
 		for _, e := range entries {
 			if id, err := uuid.Parse(e.Name()); err == nil && e.IsDir() {
 				refs = append(refs, RunRef{TaskID: taskID, RunID: id, Dir: filepath.Join(dir, e.Name())})
+			}
+		}
+	}
+	inits, err := os.ReadDir(filepath.Join(w.root, "initiatives"))
+	if err != nil {
+		return refs
+	}
+	for _, in := range inits {
+		initiativeID, err := uuid.Parse(in.Name())
+		if err != nil || !in.IsDir() {
+			continue
+		}
+		dir, err := SafeJoin(w.root, "initiatives", initiativeID.String(), "runs")
+		if err != nil {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if id, err := uuid.Parse(e.Name()); err == nil && e.IsDir() {
+				refs = append(refs, RunRef{InitiativeID: initiativeID, RunID: id, Dir: filepath.Join(dir, e.Name())})
 			}
 		}
 	}

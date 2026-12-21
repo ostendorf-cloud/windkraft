@@ -310,7 +310,7 @@ SET ended = true, updated_at = now()
 WHERE task_id = $1 AND NOT ended
 `
 
-func (q *Queries) EndSessionsOfTask(ctx context.Context, taskID uuid.UUID) error {
+func (q *Queries) EndSessionsOfTask(ctx context.Context, taskID *uuid.UUID) error {
 	_, err := q.db.Exec(ctx, endSessionsOfTask, taskID)
 	return err
 }

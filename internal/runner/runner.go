@@ -674,6 +674,12 @@ func (r *Runner) handleAck(f *wire.FinishedAck) {
 	if err := run.ack(); err != nil {
 		r.log.Warn("clean up after the acknowledgment", "run_id", f.RunID, "error", err)
 	}
+	if run.initiativeID != uuid.Nil {
+		// The server has the result: the scratch directory of the turn is not needed any more.
+		if err := r.o.Workspace.RemoveInitiativeRun(run.initiativeID, run.id); err != nil {
+			r.log.Warn("remove the directory of a turn", "run_id", f.RunID, "error", err)
+		}
+	}
 }
 
 func (r *Runner) handleCleanup(f *wire.Cleanup) {

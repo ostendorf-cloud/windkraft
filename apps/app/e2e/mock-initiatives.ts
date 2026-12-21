@@ -63,6 +63,9 @@ function seed(): Schemas['Initiative'][] {
     created_at: '2026-12-20T09:00:00Z',
     updated_at: '2026-12-21T09:00:00Z',
     state_changed_at: '2026-12-21T09:00:00Z',
+    working_state: '',
+    messages: [],
+    turns: [],
   }
   const round = (number: number, extra: Partial<Schemas['Round']>): Schemas['Round'] => ({
     number,
@@ -224,6 +227,9 @@ export function createInitiatives() {
           concept: null,
           approval: null,
           rounds: [],
+          working_state: '',
+          messages: [],
+          turns: [],
         }
         next += 1
         initiatives.unshift(created)

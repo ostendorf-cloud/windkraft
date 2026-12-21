@@ -106,19 +106,21 @@ func runUsage(r sqlcgen.Run) *gen.RunUsage {
 }
 
 type sessionRow struct {
-	ID           uuid.UUID
-	TaskID       uuid.UUID
-	TaskNumber   int64
-	TaskTitle    string
-	StepKey      string
-	StepName     string
-	RunnerID     uuid.UUID
-	AgentProfile string
-	AgentType    string
-	Model        string
-	Ended        bool
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID               uuid.UUID
+	TaskID           *uuid.UUID
+	TaskNumber       *int64
+	TaskTitle        *string
+	InitiativeID     *uuid.UUID
+	InitiativeNumber *int64
+	StepKey          string
+	StepName         string
+	RunnerID         uuid.UUID
+	AgentProfile     string
+	AgentType        string
+	Model            string
+	Ended            bool
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 func sessionToAPI(s sessionRow, runs []gen.Run) gen.Session {
@@ -126,11 +128,20 @@ func sessionToAPI(s sessionRow, runs []gen.Run) gen.Session {
 		runs = []gen.Run{}
 	}
 	return gen.Session{
-		Id: s.ID, TaskId: s.TaskID, TaskNumber: int(s.TaskNumber), TaskTitle: s.TaskTitle,
+		Id: s.ID, TaskId: s.TaskID, TaskNumber: intOf(s.TaskNumber), TaskTitle: s.TaskTitle,
+		InitiativeId: s.InitiativeID, InitiativeNumber: intOf(s.InitiativeNumber),
 		StepKey: s.StepKey, StepName: s.StepName, RunnerId: s.RunnerID, AgentProfile: s.AgentProfile,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Runs: runs, Ended: s.Ended,
 		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
 	}
+}
+
+func intOf(p *int64) *int {
+	if p == nil {
+		return nil
+	}
+	n := int(*p)
+	return &n
 }
 
 // runsOf loads the runs of sessions, grouped by session, oldest first.

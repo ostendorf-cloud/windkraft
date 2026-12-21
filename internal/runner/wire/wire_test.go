@@ -172,6 +172,14 @@ func validStart() wire.Start {
 	}
 }
 
+func validTurnStart() wire.Start {
+	return wire.Start{
+		Type: wire.TypeStart, RunID: uuid.New(), SessionID: uuid.New(), InitiativeID: uuid.New(),
+		StepKey: "converse", AgentType: "claude", Model: "sonnet", Brief: "talk", TimeoutSecs: 600, Cols: 200, Rows: 50,
+		Skills: wire.Skills{RepositoryURL: "https://github.com/example/skills", Ref: "v1.0.0", Names: []string{}},
+	}
+}
+
 func manyReadonly(n int) []wire.ReadonlyRepository {
 	out := make([]wire.ReadonlyRepository, n)
 	for i := range out {
@@ -412,4 +420,71 @@ func TestHeartbeatMetrics(t *testing.T) {
 			t.Errorf("metrics differ (-want +got):\n%s", diff)
 		}
 	})
+}
+
+func TestStartValidateTakesExactlyOneOfTaskAndInitiative(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		start  func() wire.Start
+		mutate func(*wire.Start)
+		ok     bool
+	}{
+		{"a task", validStart, func(*wire.Start) {}, true},
+		{"an initiative", validTurnStart, func(*wire.Start) {}, true},
+		{"both ids", validStart, func(s *wire.Start) { s.InitiativeID = uuid.New() }, false},
+		{"neither id", validStart, func(s *wire.Start) { s.TaskID = uuid.Nil }, false},
+		{"neither id of a turn", validTurnStart, func(s *wire.Start) { s.InitiativeID = uuid.Nil }, false},
+		{"a turn with a task too", validTurnStart, func(s *wire.Start) { s.TaskID = uuid.New() }, false},
+		{"a turn with a repository", validTurnStart, func(s *wire.Start) { s.RepositoryURL = "https://github.com/example/shop" }, false},
+		{"a turn with a task number", validTurnStart, func(s *wire.Start) { s.TaskNumber = 3 }, false},
+		{"a turn with a branch", validTurnStart, func(s *wire.Start) { s.DefaultBranch = "main" }, false},
+		{"a turn without a session", validTurnStart, func(s *wire.Start) { s.SessionID = uuid.Nil }, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := tt.start()
+			tt.mutate(&s)
+			err := s.Validate(wire.Policy{})
+			if (err == nil) != tt.ok {
+				t.Errorf("Validate = %v, want ok = %v", err, tt.ok)
+			}
+		})
+	}
+}
+
+func TestStartOfAnInitiativeCarriesNoTaskFields(t *testing.T) {
+	t.Parallel()
+	turn, err := wire.Marshal(validTurnStart())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(turn, &top); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"task_id", "task_number", "repository_url", "default_branch"} {
+		if _, ok := top[field]; ok {
+			t.Errorf("a turn carries %s: %s", field, turn)
+		}
+	}
+	if !strings.Contains(string(turn), `"initiative_id"`) {
+		t.Errorf("a turn lacks initiative_id: %s", turn)
+	}
+	task, err := wire.Marshal(validStart())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(task), `"initiative_id"`) || !strings.Contains(string(task), `"task_id"`) {
+		t.Errorf("a task frame: %s", task)
+	}
+	// The frame reads back the same.
+	frame, err := wire.Parse(turn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := frame.(*wire.Start); !ok || got.InitiativeID == uuid.Nil || got.TaskID != uuid.Nil {
+		t.Errorf("parsed = %#v", frame)
+	}
 }

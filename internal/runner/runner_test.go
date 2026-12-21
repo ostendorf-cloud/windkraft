@@ -905,3 +905,50 @@ func TestStartedComesBeforeFinishedAfterAReconnect(t *testing.T) {
 		t.Fatalf("order of the frames: %v", order)
 	}
 }
+
+func TestInitiativeRunUsesAScratchDirectoryAndPushesNothing(t *testing.T) {
+	g := newRig(t)
+	start := newStart("mode=ok\n", func(s *wire.Start) {
+		s.TaskID, s.TaskNumber, s.RepositoryURL, s.DefaultBranch = uuid.Nil, 0, "", ""
+		s.InitiativeID, s.StepKey = uuid.New(), "converse"
+	})
+	g.start()
+	g.srv.send(start)
+	fin := g.srv.waitFinished(start.RunID, 1)
+	if fin.ExitCode == nil || *fin.ExitCode != 0 || fin.Error != nil {
+		t.Fatalf("finished = %+v", fin)
+	}
+	out := g.srv.output(start.RunID)
+	if !strings.Contains(out, "--resume=false") || strings.Contains(out, "runner-env-leak=true") {
+		t.Errorf("output:\n%s", out)
+	}
+	if got := remoteBranches(t, g.remote); strings.TrimSpace(got) != "" {
+		t.Errorf("a turn pushed a branch: %q", got)
+	}
+	if refs := g.ws.Runs(); len(refs) != 1 || refs[0].InitiativeID != start.InitiativeID {
+		t.Fatalf("Runs = %+v", refs)
+	}
+	g.srv.ack(start.RunID)
+	g.srv.waitFor("the scratch directory to go", func() bool { return len(g.ws.Runs()) == 0 })
+}
+
+func TestRecoveredInitiativeRunReportsItsResultWithoutAPush(t *testing.T) {
+	g := newRig(t)
+	initiativeID, runID := uuid.New(), uuid.New()
+	p, err := g.ws.PrepareScratch(initiativeID, runID, "brief")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := `{"outcome":"questions","comment":"c","working_state":"s"}`
+	if err := os.WriteFile(p.ResultFile, []byte(result), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g.start()
+	fin := g.srv.waitFinished(runID, 1)
+	if fin.Error != nil || fin.Result == nil || *fin.Result != result {
+		t.Fatalf("finished = %+v, want the result of the turn", fin)
+	}
+	if got := remoteBranches(t, g.remote); strings.TrimSpace(got) != "" {
+		t.Errorf("a recovered turn pushed a branch: %q", got)
+	}
+}

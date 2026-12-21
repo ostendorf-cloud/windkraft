@@ -530,3 +530,78 @@ func write(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestPrepareScratchMakesAnEmptyDirectoryWithoutGit(t *testing.T) {
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	initiativeID, runID := uuid.New(), uuid.New()
+	p, err := ws.PrepareScratch(initiativeID, runID, "# turn\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(p.Worktree)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("scratch directory = %v, %v: want it empty", entries, err)
+	}
+	want := filepath.Join(ws.Root(), "initiatives", initiativeID.String(), "runs", runID.String())
+	if p.RunDir != want || p.Worktree != filepath.Join(want, "work") {
+		t.Errorf("paths = %q and %q, want the run directory %q", p.RunDir, p.Worktree, want)
+	}
+	for _, name := range []string{".git", "repos", "tasks"} {
+		if _, err := os.Stat(filepath.Join(p.Worktree, name)); err == nil {
+			t.Errorf("the scratch directory has %s", name)
+		}
+	}
+	if entries, _ := os.ReadDir(filepath.Join(ws.Root(), "repos")); len(entries) != 0 {
+		t.Errorf("a turn made a clone: %v", entries)
+	}
+	if len(ws.Tasks()) != 0 {
+		t.Errorf("a turn is listed as a task: %v", ws.Tasks())
+	}
+	if got, err := os.ReadFile(p.BriefFile); err != nil || string(got) != "# turn\n" {
+		t.Errorf("brief = %q, %v", got, err)
+	}
+	if p.ResultFile != filepath.Join(want, workspace.ResultFile) {
+		t.Errorf("result file = %q", p.ResultFile)
+	}
+}
+
+func TestRunsFindsTheRunsOfInitiativesAndRemoveTakesThemAway(t *testing.T) {
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	initiativeID, first, second := uuid.New(), uuid.New(), uuid.New()
+	for _, run := range []uuid.UUID{first, second} {
+		if _, err := ws.PrepareScratch(initiativeID, run, "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refs := ws.Runs()
+	if len(refs) != 2 {
+		t.Fatalf("Runs = %+v, want the two runs of the initiative", refs)
+	}
+	for _, ref := range refs {
+		if ref.InitiativeID != initiativeID || ref.TaskID != uuid.Nil || (ref.RunID != first && ref.RunID != second) {
+			t.Errorf("ref = %+v", ref)
+		}
+	}
+	if err := ws.RemoveInitiativeRun(initiativeID, first); err != nil {
+		t.Fatal(err)
+	}
+	if refs := ws.Runs(); len(refs) != 1 || refs[0].RunID != second {
+		t.Errorf("Runs = %+v after the first was removed", refs)
+	}
+	if err := ws.RemoveInitiativeRun(initiativeID, second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(ws.Root(), "initiatives", initiativeID.String())); err == nil {
+		t.Error("the directory of the initiative stays when no turn is left")
+	}
+	// Removing what is gone is no error.
+	if err := ws.RemoveInitiativeRun(initiativeID, second); err != nil {
+		t.Errorf("remove twice: %v", err)
+	}
+}

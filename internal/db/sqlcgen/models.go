@@ -146,6 +146,16 @@ type Initiative struct {
 	StateChangedAt   time.Time
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	WorkingState     string
+}
+
+type InitiativeMessage struct {
+	ID              uuid.UUID
+	InitiativeID    uuid.UUID
+	Body            string
+	CreatedByUserID uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 type InitiativeQuestion struct {
@@ -167,16 +177,32 @@ type InitiativeQuestion struct {
 }
 
 type InitiativeRound struct {
-	ID               uuid.UUID
-	InitiativeID     uuid.UUID
-	Number           int32
-	VersionID        *uuid.UUID
-	ChangeRequest    *string
-	DecideAllOpen    bool
-	AnsweredAt       *time.Time
-	AnsweredByUserID *uuid.UUID
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID                uuid.UUID
+	InitiativeID      uuid.UUID
+	Number            int32
+	VersionID         *uuid.UUID
+	ChangeRequest     *string
+	DecideAllOpen     bool
+	AnsweredAt        *time.Time
+	AnsweredByUserID  *uuid.UUID
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	ChangeRequestedAt *time.Time
+}
+
+type InitiativeTurn struct {
+	ID            uuid.UUID
+	InitiativeID  uuid.UUID
+	Trigger       string
+	State         string
+	RunID         *uuid.UUID
+	InputUntil    *time.Time
+	BriefBytes    *int32
+	FailureDetail *string
+	Comment       *string
+	Attempts      int32
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 type InitiativeVersion struct {
@@ -400,7 +426,7 @@ type RunnersPublic struct {
 
 type Session struct {
 	ID             uuid.UUID
-	TaskID         uuid.UUID
+	TaskID         *uuid.UUID
 	StepKey        string
 	StepName       string
 	RunnerID       uuid.UUID
@@ -412,6 +438,7 @@ type Session struct {
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	AgentSessionID *string
+	InitiativeID   *uuid.UUID
 }
 
 type Setting struct {
@@ -428,6 +455,7 @@ type Setting struct {
 	IndependentFamily       bool
 	SkillsRepositoryUrl     string
 	SkillsRef               string
+	InitiativeAgentProfile  *string
 }
 
 type Task struct {

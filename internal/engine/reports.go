@@ -163,10 +163,6 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 		if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", FailureDetail: &detail}); err != nil {
 			return err
 		}
-		started, err := q.TaskHasStartedRun(ctx, run.TaskID)
-		if err != nil {
-			return fmt.Errorf("look up started runs: %w", err)
-		}
 		if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
 			return fmt.Errorf("end session: %w", err)
 		}
@@ -174,9 +170,17 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 		if err := q.SetRunnerRefused(ctx, sqlcgen.SetRunnerRefusedParams{ID: runnerID, Reason: &reason, Until: until}); err != nil {
 			return fmt.Errorf("mark runner refused: %w", err)
 		}
-		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &run.TaskID})
 		tx.Publish(events.Event{Kind: events.KindRunner, ID: runnerID})
-		row, snap, steps, err := tx.Snapshot(ctx, run.TaskID, true)
+		if run.InitiativeID != nil {
+			return s.refusedTurn(ctx, tx, run, detail)
+		}
+		taskID := *run.TaskID
+		started, err := q.TaskHasStartedRun(ctx, run.TaskID)
+		if err != nil {
+			return fmt.Errorf("look up started runs: %w", err)
+		}
+		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID})
+		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
 		if err != nil {
 			return err
 		}
@@ -251,12 +255,19 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		if run.State != "starting" && run.State != "running" {
 			return nil // Already handled: the runner repeats the frame until it is confirmed.
 		}
-		row, snap, steps, err := tx.Snapshot(ctx, run.TaskID, true)
+		if run.InitiativeID != nil {
+			return r.turnFinished(ctx, tx, run, fin, forced)
+		}
+		if run.TaskID == nil {
+			return nil // A session of neither: nothing to move.
+		}
+		taskID := *run.TaskID
+		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
 		if err != nil {
 			return err
 		}
 		current := snap.State == StateActive && snap.CurrentRunID != nil && *snap.CurrentRunID == runID
-		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &run.TaskID, ProjectID: &row.ProjectID})
+		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID, ProjectID: &row.ProjectID})
 		exit := toInt32(fin.ExitCode)
 
 		end := func(state string, outcome *string, f *failure) error {

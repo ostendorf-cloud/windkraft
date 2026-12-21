@@ -16,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/initiative"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -106,6 +107,8 @@ type Service struct {
 	alarms alarmState
 	// startedAt is when this process built the service.
 	startedAt time.Time
+	// decisions says which decisions apply to an initiative.
+	decisions initiative.DecisionSource
 }
 
 // SetHub sets the hub after the service was built, because the hub needs the
@@ -118,7 +121,7 @@ func NewService(o Options) *Service {
 	s := &Service{
 		pool: o.Pool, bus: o.Bus, hub: o.Hub, notify: o.Notify, logger: o.Logger,
 		now: o.Now, newID: o.NewID, wake: make(chan struct{}, 1),
-		observer: o.Observe, alerter: o.Alert, waitThreshold: o.AlertWaitThreshold,
+		observer: o.Observe, alerter: o.Alert, waitThreshold: o.AlertWaitThreshold, decisions: initiative.NoDecisions{},
 	}
 	if s.waitThreshold <= 0 {
 		s.waitThreshold = DefaultAlertWaitThreshold
@@ -384,7 +387,7 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		t.s.Wake()
 	}
 	if fx.EndSessions {
-		if err := t.q.EndSessionsOfTask(ctx, task.ID); err != nil {
+		if err := t.q.EndSessionsOfTask(ctx, &task.ID); err != nil {
 			return fmt.Errorf("end sessions: %w", err)
 		}
 	}

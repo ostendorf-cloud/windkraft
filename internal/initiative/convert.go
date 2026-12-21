@@ -40,8 +40,18 @@ func load(ctx context.Context, q *sqlcgen.Queries, r sqlcgen.Initiative) (gen.In
 		Id: sum.Id, Number: sum.Number, Title: sum.Title, State: sum.State,
 		CurrentVersion: sum.CurrentVersion, ApprovedVersion: sum.ApprovedVersion,
 		CreatedAt: sum.CreatedAt, UpdatedAt: sum.UpdatedAt, StateChangedAt: sum.StateChangedAt,
-		Idea: r.Idea, CreatedByUserId: r.CreatedByUserID, Rounds: []gen.Round{},
+		Idea: r.Idea, CreatedByUserId: r.CreatedByUserID, Rounds: []gen.Round{}, WorkingState: r.WorkingState,
 	}
+	messages, err := q.ListInitiativeMessages(ctx, r.ID)
+	if err != nil {
+		return gen.Initiative{}, fmt.Errorf("load messages: %w", err)
+	}
+	out.Messages = messagesOf(messages)
+	turns, err := q.ListInitiativeTurns(ctx, r.ID)
+	if err != nil {
+		return gen.Initiative{}, fmt.Errorf("load turns: %w", err)
+	}
+	out.Turns = turnsOf(turns)
 	if r.CurrentVersion != nil {
 		v, err := q.GetLatestInitiativeVersion(ctx, r.ID)
 		if err != nil {
