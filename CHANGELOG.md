@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.7.1](https://github.com/ostendorf-cloud/windkraft/compare/v0.7.0...v0.7.1) (2026-12-21)
+
+### Bug Fixes
+
+- **runner:** start Claude Code without --add-dir ([#142](https://github.com/ostendorf-cloud/windkraft/pull/142))
+
 ## [v0.7.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.6.0...v0.7.0) (2026-12-21)
 
 ### Features
