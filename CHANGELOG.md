@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.7.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.6.0...v0.7.0) (2026-12-21)
+
+### Features
+
+- **initiative:** talk the idea through in short turns ([#130](https://github.com/ostendorf-cloud/windkraft/pull/130))
+- sign in to agent programs from the runners page ([#139](https://github.com/ostendorf-cloud/windkraft/pull/139))
+
+### Bug Fixes
+
+- **runner:** answer the add directory dialog of Claude Code ([#141](https://github.com/ostendorf-cloud/windkraft/pull/141))
+
 ## [v0.6.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.5.0...v0.6.0) (2026-12-21)
 
 ### Breaking Changes
