@@ -131,6 +131,25 @@ func TestFinishedSaysWhetherTheBranchMoved(t *testing.T) {
 	}
 }
 
+func TestFinishedCountsUnpushedCommitsOfAnEarlierRunAsMoved(t *testing.T) {
+	g := newRig(t)
+	first, fin := runOne(t, g, "mode=ok_no_commit\n")
+	if fin.BranchMoved == nil || *fin.BranchMoved {
+		t.Fatalf("first run: branch_moved = %v, want false", fin.BranchMoved)
+	}
+	worktree, err := g.ws.WorktreeDir(first.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.Git(t, worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work that was never pushed")
+	second := newStart("mode=ok_no_commit\n", func(s *wire.Start) { s.TaskID = first.TaskID })
+	g.srv.send(second)
+	fin = g.srv.waitFinished(second.RunID, 1)
+	if fin.BranchMoved == nil || !*fin.BranchMoved {
+		t.Fatalf("second run: branch_moved = %v, want true", fin.BranchMoved)
+	}
+}
+
 func TestStartWithReadonlyRepositoriesSkipsThoseThePolicyDoesNotAllow(t *testing.T) {
 	g := newRig(t, func(o *runner.Options) {
 		o.Policy = wire.Policy{Repositories: []string{"example/shop", "example/billing"}}

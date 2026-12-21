@@ -99,6 +99,52 @@ func TestHeadIsTheTipOfTheWorktree(t *testing.T) {
 	}
 }
 
+func TestUnpushedSeesCommitsThatTheRemoteBranchLacks(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, ws *workspace.Workspace, taskID uuid.UUID, worktree string)
+		want  bool
+	}{
+		{"a fresh branch", func(*testing.T, *workspace.Workspace, uuid.UUID, string) {}, false},
+		{"a commit on a branch the remote lacks", func(t *testing.T, _ *workspace.Workspace, _ uuid.UUID, wt string) {
+			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+		}, true},
+		{"a pushed branch", func(t *testing.T, ws *workspace.Workspace, id uuid.UUID, wt string) {
+			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+			if err := ws.Push(context.Background(), id, 3); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"a pushed branch and one more commit", func(t *testing.T, ws *workspace.Workspace, id uuid.UUID, wt string) {
+			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+			if err := ws.Push(context.Background(), id, 3); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: more")
+		}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testutil.GitRemote(t, "example", "shop")
+			ws, err := workspace.New(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			taskID := uuid.New()
+			p, err := ws.Prepare(ctx, input(taskID, 3))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt.setup(t, ws, taskID, p.Worktree)
+			got, err := ws.Unpushed(ctx, taskID, 3, "main")
+			if err != nil || got != tt.want {
+				t.Fatalf("Unpushed = %v, %v, want %v", got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestPushAndFetchExistingBranch(t *testing.T) {
 	remote := testutil.GitRemote(t, "example", "shop")
 	ws, err := workspace.New(t.TempDir())

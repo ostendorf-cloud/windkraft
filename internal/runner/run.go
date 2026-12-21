@@ -1205,6 +1205,12 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 			run.log.Warn("read the tip of the task branch", "error", err)
 		} else {
 			moved := head != run.startHead
+			// Commits of an earlier run that were never pushed count as moved.
+			if unpushed, err := r.o.Workspace.Unpushed(ctx, f.TaskID, f.TaskNumber, f.DefaultBranch); err != nil {
+				run.log.Warn("look for unpushed commits of the task branch", "error", err)
+			} else if unpushed {
+				moved = true
+			}
 			fin.BranchMoved = &moved
 		}
 	}

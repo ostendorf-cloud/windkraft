@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -478,6 +479,37 @@ func (w *Workspace) Head(ctx context.Context, taskID uuid.UUID) (string, error) 
 	return strings.TrimSpace(out), nil
 }
 
+// Unpushed reports whether the worktree holds commits that are not on the
+// remote branch of the task, as the last fetch saw it. A branch the remote
+// does not have yet holds such commits when it is ahead of the default branch.
+func (w *Workspace) Unpushed(ctx context.Context, taskID uuid.UUID, taskNumber int64, defaultBranch string) (bool, error) {
+	worktree, err := w.WorktreeDir(taskID)
+	if err != nil {
+		return false, err
+	}
+	head, err := w.Head(ctx, taskID)
+	if err != nil {
+		return false, err
+	}
+	remote := "refs/remotes/origin/" + Branch(taskNumber)
+	if refExists(ctx, worktree, remote) {
+		tip, err := gitOutput(ctx, gitQuickTimeout, worktree, "rev-parse", remote)
+		if err != nil {
+			return false, err
+		}
+		return head != strings.TrimSpace(tip), nil
+	}
+	out, err := gitOutput(ctx, gitQuickTimeout, worktree, "rev-list", "--count", "refs/remotes/origin/"+defaultBranch+"..HEAD")
+	if err != nil {
+		return false, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // Cleanup removes the worktree, the local branch, the run directories and the
 // spool of a task. It succeeds when there is nothing to remove.
 func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, taskNumber int64) error {
@@ -801,7 +833,7 @@ func gitOutput(ctx context.Context, timeout time.Duration, dir string, args ...s
 // gitFlags are the options this package passes to git.
 var gitFlags = map[string]bool{
 	"--bare": true, "--quiet": true, "--prune": true, "--verify": true,
-	"--hard": true, "--is-ancestor": true,
+	"--hard": true, "--count": true, "--is-ancestor": true,
 	"--detach": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 }
 
