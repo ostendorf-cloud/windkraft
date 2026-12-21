@@ -254,6 +254,10 @@ type Finished struct {
 	// Usage is what the agent used, filtered on the host. An older runner does
 	// not send it, an older server ignores it.
 	Usage *Usage `json:"usage,omitempty"`
+	// BranchMoved tells whether the tip of the task branch in the worktree
+	// differs from the tip when the run started. An older runner does not send
+	// it, an older server ignores it, and a recovered run leaves it out.
+	BranchMoved *bool `json:"branch_moved,omitempty"`
 }
 
 // Usage is the usage of one run: the sums and the single requests. It holds

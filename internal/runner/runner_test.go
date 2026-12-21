@@ -111,6 +111,26 @@ func TestRunSuccess(t *testing.T) {
 	}
 }
 
+func TestFinishedSaysWhetherTheBranchMoved(t *testing.T) {
+	tests := []struct {
+		name  string
+		brief string
+		want  bool
+	}{
+		{"an agent that commits", "mode=ok\n", true},
+		{"an agent that makes no commit", "mode=ok_no_commit\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newRig(t)
+			_, fin := runOne(t, g, tt.brief)
+			if fin.BranchMoved == nil || *fin.BranchMoved != tt.want {
+				t.Fatalf("branch_moved = %v, want %v", fin.BranchMoved, tt.want)
+			}
+		})
+	}
+}
+
 func TestStartWithReadonlyRepositoriesSkipsThoseThePolicyDoesNotAllow(t *testing.T) {
 	g := newRig(t, func(o *runner.Options) {
 		o.Policy = wire.Policy{Repositories: []string{"example/shop", "example/billing"}}

@@ -73,6 +73,32 @@ func TestPrepareCreatesBranchFromDefault(t *testing.T) {
 	}
 }
 
+func TestHeadIsTheTipOfTheWorktree(t *testing.T) {
+	testutil.GitRemote(t, "example", "shop")
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	taskID := uuid.New()
+	p, err := ws.Prepare(ctx, input(taskID, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := ws.Head(ctx, taskID)
+	if err != nil || len(before) != 40 {
+		t.Fatalf("Head = %q, %v", before, err)
+	}
+	if again, err := ws.Head(ctx, taskID); err != nil || again != before {
+		t.Fatalf("Head without a commit = %q, %v, want %q", again, err, before)
+	}
+	testutil.Git(t, p.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+	after, err := ws.Head(ctx, taskID)
+	if err != nil || after == before || after != strings.TrimSpace(testutil.Git(t, p.Worktree, "rev-parse", "HEAD")) {
+		t.Fatalf("Head after a commit = %q, %v, before %q", after, err, before)
+	}
+}
+
 func TestPushAndFetchExistingBranch(t *testing.T) {
 	remote := testutil.GitRemote(t, "example", "shop")
 	ws, err := workspace.New(t.TempDir())

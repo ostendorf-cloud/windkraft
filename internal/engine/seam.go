@@ -149,6 +149,8 @@ type RunFinished struct {
 	UsageLimitUntil *time.Time
 	Result          *string // raw content of the result file
 	Error           *string
+	// BranchMoved is nil when the runner did not say.
+	BranchMoved *bool
 }
 
 // RefusalHoldOff is how long the scheduler gives a runner no run after it

@@ -277,3 +277,97 @@ func TestBriefWithoutALevelOrAtEverythingHasNoAskBlock(t *testing.T) {
 		}
 	}
 }
+
+func returnInput(r brief.ReturnReason) brief.Input {
+	in := input()
+	in.CreatedByAgent, in.ParentNumber, in.SuggestionTarget = false, 0, ""
+	in.Resume = true
+	in.Return = &r
+	return in
+}
+
+func TestBriefOfAStepSentBack(t *testing.T) {
+	t.Parallel()
+	review := brief.ReturnReason{
+		StepName: "Review", Outcome: "changes_requested", At: at.Add(4 * time.Hour),
+		Body: "One finding:\n\n1. The test in `list_test.go` misses the empty page.",
+	}
+	ci := brief.ReturnReason{
+		StepName: "CI", Outcome: "failed", At: at.Add(4 * time.Hour),
+		Body: "Checks failed: go-e2e, wording", PullRequestURL: "https://github.com/example/shop/pull/42",
+	}
+	security := brief.ReturnReason{
+		StepName: "Security", Outcome: "changes_requested", At: at.Add(4 * time.Hour),
+		Body: "The cursor is not checked against the account.",
+	}
+	repeated := review
+	repeated.Repeated = "The step Review sent the task back with changes_requested, but this run ended with implemented and the branch tip did not move."
+	tests := []struct {
+		file string
+		in   brief.ReturnReason
+	}{
+		{"return_review.golden", review},
+		{"return_ci.golden", ci},
+		{"return_security.golden", security},
+		{"return_repeated.golden", repeated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.file, func(t *testing.T) {
+			t.Parallel()
+			got, err := brief.Build(returnInput(tt.in))
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			if !strings.Contains(got, "# Why this step runs again") {
+				t.Errorf("the brief has no section on the return:\n%s", got)
+			}
+			if strings.Index(got, "# Why this step runs again") > strings.Index(got, "# Earlier results") {
+				t.Errorf("the section stands after the earlier results")
+			}
+			golden(t, tt.file, got)
+		})
+	}
+}
+
+func TestBriefHasNoReturnSectionWithoutAReturn(t *testing.T) {
+	t.Parallel()
+	got, err := brief.Build(input())
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if strings.Contains(got, "Why this step runs again") {
+		t.Errorf("the brief has a section on a return that did not happen:\n%s", got)
+	}
+}
+
+func TestBriefMarksCommentsAgainstTheLastResult(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.Comments = []brief.Comment{
+		{Kind: "comment", User: "octocat", Body: "Before.", At: at},
+		{Kind: "result", StepKey: "implement", StepName: "Implement", Outcome: "implemented", Body: "Done.", At: at.Add(time.Hour)},
+		{Kind: "result", StepKey: "review", StepName: "Review", Outcome: "changes_requested", Body: "Fix it.", At: at.Add(2 * time.Hour)},
+		{Kind: "comment", User: "octocat", Body: "After.", At: at.Add(3 * time.Hour)},
+	}
+	got, err := brief.Build(in)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	for _, want := range []string{
+		"Comment of octocat, 2026-12-18 09:30 (older than your last result):",
+		"Comment of octocat, 2026-12-18 12:30 (newer than your last result):",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the brief lacks %q:\n%s", want, got)
+		}
+	}
+
+	in.Comments = in.Comments[:1]
+	got, err = brief.Build(in)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if strings.Contains(got, "your last result") {
+		t.Errorf("a step without a result marks its comments:\n%s", got)
+	}
+}
