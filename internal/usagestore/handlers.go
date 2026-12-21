@@ -12,6 +12,8 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
@@ -41,7 +43,77 @@ func toSums(s Sums) gen.UsageSums {
 		Runs: s.Runs, Requests: s.Requests, CostedRequests: s.CostedRequests,
 		InputTokens: s.InputTokens, OutputTokens: s.OutputTokens,
 		CacheReadTokens: s.CacheReadTokens, CacheCreationTokens: s.CacheCreationTokens,
-		CostUsd: usd(s.CostMicros),
+		CostUsd: usd(s.CostMicros), RunSeconds: s.RunSeconds,
+	}
+}
+
+func optUSD(micros *int64) *float64 {
+	if micros == nil {
+		return nil
+	}
+	v := usd(*micros)
+	return &v
+}
+
+func optMicros(v *float64) *int64 {
+	if v == nil {
+		return nil
+	}
+	m := toMicros(*v)
+	return &m
+}
+
+// LimitsToAPI converts limits to the contract.
+func LimitsToAPI(l Limits) gen.TaskLimits {
+	out := gen.TaskLimits{CostUsd: optUSD(l.CostMicros)}
+	if l.Runs != nil {
+		v := int(*l.Runs)
+		out.Runs = &v
+	}
+	if l.RunSeconds != nil {
+		v := int(*l.RunSeconds)
+		out.RunSeconds = &v
+	}
+	return out
+}
+
+// LimitsFromAPI converts limits of the contract.
+func LimitsFromAPI(l gen.TaskLimits) Limits {
+	out := Limits{CostMicros: optMicros(l.CostUsd)}
+	if l.Runs != nil {
+		v := int32(*l.Runs) //nolint:gosec // The contract bounds it to 100000.
+		out.Runs = &v
+	}
+	if l.RunSeconds != nil {
+		v := int32(*l.RunSeconds) //nolint:gosec // The contract bounds it to 31536000.
+		out.RunSeconds = &v
+	}
+	return out
+}
+
+// ValidateLimits returns a field error for each limit that is set but cannot
+// be stored: a cost below one millionth of a dollar. The other bounds are in the
+// contract. The field is the prefix of the three fields.
+func ValidateLimits(prefix string, l gen.TaskLimits) []gen.FieldError {
+	var out []gen.FieldError
+	if l.CostUsd != nil && toMicros(*l.CostUsd) <= 0 {
+		out = append(out, problem.Field(prefix+".cost_usd", gen.OutOfRange))
+	}
+	if l.Runs != nil && *l.Runs <= 0 {
+		out = append(out, problem.Field(prefix+".runs", gen.OutOfRange))
+	}
+	if l.RunSeconds != nil && *l.RunSeconds <= 0 {
+		out = append(out, problem.Field(prefix+".run_seconds", gen.OutOfRange))
+	}
+	return out
+}
+
+// LimitsEffectiveToAPI converts the limits that apply with what a task used.
+func LimitsEffectiveToAPI(l Limits, used Used) gen.TaskLimitsEffective {
+	base := LimitsToAPI(l)
+	return gen.TaskLimitsEffective{
+		CostUsd: base.CostUsd, Runs: base.Runs, RunSeconds: base.RunSeconds,
+		UsedCostUsd: usd(used.CostMicros), UsedRuns: used.Runs, UsedRunSeconds: int64(used.RunSeconds),
 	}
 }
 
@@ -73,7 +145,7 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 		Approximate: true, Rows: make([]gen.UsageReportRow, 0, len(rep.Rows)), Totals: toSums(rep.Totals),
 	}
 	if group != GroupNone {
-		g := gen.UsageReportGroupBy(group)
+		g := gen.UsageGroupBy(group)
 		out.GroupBy = &g
 	}
 	for _, r := range rep.Rows {
@@ -81,7 +153,7 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 			Day: openapi_types.Date{Time: r.Day}, Runs: r.Runs, Requests: r.Requests,
 			CostedRequests: r.CostedRequests, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 			CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
-			CostUsd: usd(r.CostMicros),
+			CostUsd: usd(r.CostMicros), RunSeconds: r.RunSeconds,
 		}
 		if group != GroupNone {
 			key, label := r.Key, r.Label
@@ -90,6 +162,65 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 		out.Rows = append(out.Rows, row)
 	}
 	return gen.GetUsage200JSONResponse(out), nil
+}
+
+// GetUsageSeries reports the usage of the runs over time.
+func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesRequestObject) (gen.GetUsageSeriesResponseObject, error) {
+	bucket := Bucket1h
+	if req.Params.Bucket != nil {
+		bucket = Bucket(*req.Params.Bucket)
+	}
+	var group Group
+	if req.Params.GroupBy != nil {
+		group = Group(*req.Params.GroupBy)
+	}
+	ser, err := h.store.Series(ctx, req.Params.From, req.Params.To, bucket, group)
+	if errors.Is(err, ErrInvalid) {
+		return nil, problem.Invalid(problem.FieldWithDetail("from", gen.OutOfRange, err.Error()))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("report the usage over time: %w", err)
+	}
+	out := gen.UsageSeries{
+		From: ser.From, To: ser.To, Bucket: gen.UsageSeriesBucket(bucket),
+		Points: make([]gen.UsageSeriesPoint, 0, len(ser.Points)), Totals: toSums(ser.Totals),
+	}
+	if group != GroupNone {
+		g := gen.UsageGroupBy(group)
+		out.GroupBy = &g
+	}
+	for _, p := range ser.Points {
+		sums := toSums(p.Sums)
+		pt := gen.UsageSeriesPoint{
+			Start: p.Start, Runs: sums.Runs, Requests: sums.Requests, CostedRequests: sums.CostedRequests,
+			InputTokens: sums.InputTokens, OutputTokens: sums.OutputTokens, CacheReadTokens: sums.CacheReadTokens,
+			CacheCreationTokens: sums.CacheCreationTokens, CostUsd: sums.CostUsd, RunSeconds: sums.RunSeconds,
+		}
+		if group != GroupNone {
+			key, label := p.Key, p.Label
+			pt.Key, pt.Label = &key, &label
+		}
+		out.Points = append(out.Points, pt)
+	}
+	return gen.GetUsageSeries200JSONResponse(out), nil
+}
+
+// GetTaskUsage reports the usage of one task by step.
+func (h *Handlers) GetTaskUsage(ctx context.Context, req gen.GetTaskUsageRequestObject) (gen.GetTaskUsageResponseObject, error) {
+	if _, err := sqlcgen.New(h.store.pool).GetTask(ctx, req.TaskId); db.IsNoRows(err) {
+		return nil, problem.ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("get the task: %w", err)
+	}
+	u, err := h.store.TaskUsage(ctx, req.TaskId)
+	if err != nil {
+		return nil, err
+	}
+	out := gen.TaskUsage{Total: toSums(u.Total), Steps: make([]gen.StepUsage, 0, len(u.Steps))}
+	for _, st := range u.Steps {
+		out.Steps = append(out.Steps, gen.StepUsage{StepKey: st.StepKey, StepName: st.StepName, LiveRuns: st.LiveRuns, Sums: toSums(st.Sums)})
+	}
+	return gen.GetTaskUsage200JSONResponse(out), nil
 }
 
 func (h *Handlers) budgets(ctx context.Context) ([]gen.Budget, error) {
@@ -101,8 +232,9 @@ func (h *Handlers) budgets(ctx context.Context) ([]gen.Budget, error) {
 	out := make([]gen.Budget, 0, len(bs))
 	for _, b := range bs {
 		out = append(out, gen.Budget{
-			Account: b.Account, MonthlyUsd: usd(b.MonthlyMicros), SpentUsd: usd(b.SpentMicros),
-			PeriodStart: MonthStart(now), Exceeded: b.Exceeded(),
+			Account: b.Account, MonthlyUsd: optUSD(b.MonthlyMicros), DailyUsd: optUSD(b.DailyMicros),
+			SpentUsd: usd(b.SpentMicros), SpentTodayUsd: usd(b.SpentTodayMicros),
+			PeriodStart: MonthStart(now), DayStart: DayStart(now), Exceeded: b.Exceeded(now),
 		})
 	}
 	return out, nil
@@ -121,7 +253,7 @@ func (h *Handlers) ListBudgets(ctx context.Context, _ gen.ListBudgetsRequestObje
 func (h *Handlers) ReplaceBudgets(ctx context.Context, req gen.ReplaceBudgetsRequestObject) (gen.ReplaceBudgetsResponseObject, error) {
 	var list []Budget
 	for _, b := range *req.Body {
-		list = append(list, Budget{Account: b.Account, MonthlyMicros: toMicros(b.MonthlyUsd)})
+		list = append(list, Budget{Account: b.Account, MonthlyMicros: optMicros(b.MonthlyUsd), DailyMicros: optMicros(b.DailyUsd)})
 	}
 	if err := h.store.ReplaceBudgets(ctx, list); err != nil {
 		if errors.Is(err, ErrInvalid) {

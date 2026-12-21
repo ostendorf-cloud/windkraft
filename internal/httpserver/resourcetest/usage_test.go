@@ -68,7 +68,7 @@ func TestSchedulerBudgetBlocksTheAccountUntilTheNextMonth(t *testing.T) {
 	sched := decode[gen.Scheduler](t, e.do(http.MethodGet, "/scheduler", nil), http.StatusOK)
 	next := usagestore.NextMonthStart(now)
 	if len(sched.BudgetStops) != 1 || sched.BudgetStops[0].Account != "api-account" || sched.BudgetStops[0].SpentUsd != 5 ||
-		sched.BudgetStops[0].MonthlyUsd != 5 || !sched.BudgetStops[0].Until.Equal(next) {
+		sched.BudgetStops[0].BudgetUsd != 5 || sched.BudgetStops[0].Period != gen.Month || !sched.BudgetStops[0].Until.Equal(next) {
 		t.Errorf("budget_stops = %+v, want api-account until %s", sched.BudgetStops, next)
 	}
 
@@ -116,7 +116,7 @@ func TestBudgetsRoundTrip(t *testing.T) {
 	}
 	put := []map[string]any{{"account": "b-account", "monthly_usd": 12.5}, {"account": "a-account", "monthly_usd": 100}}
 	got := decode[[]gen.Budget](t, e.do(http.MethodPut, "/budgets", put), http.StatusOK)
-	if len(got) != 2 || got[0].Account != "a-account" || got[1].MonthlyUsd != 12.5 || got[0].SpentUsd != 0 || got[0].Exceeded {
+	if len(got) != 2 || got[0].Account != "a-account" || *got[1].MonthlyUsd != 12.5 || got[0].SpentUsd != 0 || got[0].Exceeded {
 		t.Errorf("PUT = %+v", got)
 	}
 	if again := decode[[]gen.Budget](t, e.do(http.MethodGet, "/budgets", nil), http.StatusOK); len(again) != 2 || again[0].PeriodStart.IsZero() {
@@ -128,9 +128,17 @@ func TestBudgetsRoundTrip(t *testing.T) {
 		t.Errorf("a duplicate account names no field: %+v", p)
 	}
 	expectProblem(t, e.do(http.MethodPut, "/budgets", []map[string]any{{"account": "x", "monthly_usd": 0}}), http.StatusBadRequest, gen.ValidationFailed)
+	expectProblem(t, e.do(http.MethodPut, "/budgets", []map[string]any{{"account": "x", "daily_usd": 0}}), http.StatusBadRequest, gen.ValidationFailed)
+	// A budget needs a daily or a monthly value.
+	expectProblem(t, e.do(http.MethodPut, "/budgets", []map[string]any{{"account": "x"}}), http.StatusBadRequest, gen.ValidationFailed)
+	expectProblem(t, e.do(http.MethodPut, "/budgets", []map[string]any{{"account": "x", "monthly_usd": nil, "daily_usd": nil}}), http.StatusBadRequest, gen.ValidationFailed)
 	expectProblem(t, e.do(http.MethodPut, "/budgets", []map[string]any{{"account": "X Y", "monthly_usd": 1}}), http.StatusBadRequest, gen.ValidationFailed)
 	if kept := decode[[]gen.Budget](t, e.do(http.MethodGet, "/budgets", nil), http.StatusOK); len(kept) != 2 {
 		t.Errorf("a refused list changed the budgets: %+v", kept)
+	}
+	daily := decode[[]gen.Budget](t, e.do(http.MethodPut, "/budgets", []map[string]any{{"account": "d-account", "daily_usd": 2.5}}), http.StatusOK)
+	if len(daily) != 1 || daily[0].MonthlyUsd != nil || daily[0].DailyUsd == nil || *daily[0].DailyUsd != 2.5 || daily[0].DayStart.IsZero() {
+		t.Errorf("a daily budget = %+v", daily)
 	}
 	if empty := decode[[]gen.Budget](t, e.do(http.MethodPut, "/budgets", []map[string]any{}), http.StatusOK); len(empty) != 0 {
 		t.Errorf("PUT [] = %+v", empty)
@@ -160,7 +168,7 @@ func TestGetUsage(t *testing.T) {
 	}
 
 	rep = decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage?group_by=project", nil), http.StatusOK)
-	if rep.GroupBy == nil || *rep.GroupBy != gen.UsageReportGroupBy("project") || len(rep.Rows) != 1 ||
+	if rep.GroupBy == nil || *rep.GroupBy != gen.UsageGroupBy("project") || len(rep.Rows) != 1 ||
 		rep.Rows[0].Key == nil || *rep.Rows[0].Key != project.Id.String() || *rep.Rows[0].Label != "shop" {
 		t.Errorf("by project = %+v", rep)
 	}
@@ -177,4 +185,121 @@ func TestGetUsage(t *testing.T) {
 			t.Errorf("%s: the problem names no field", q)
 		}
 	}
+}
+
+func TestSchedulerDailyBudgetBlocksTheAccountUntilMidnight(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("api", "api-account", 2, true)
+
+	// 3 dollars today, 4 earlier this month: a daily budget of 3 is spent, the
+	// monthly budget of 100 is not.
+	now := e.clock.Now()
+	old := e.doneTask(project.Id)
+	e.endedRunWithCost(runner, old, usagestore.DayStart(now), 3_000_000)
+	e.endedRunWithCost(runner, old, usagestore.DayStart(now).Add(-time.Hour), 4_000_000)
+	budgets := []map[string]any{{"account": "api-account", "daily_usd": 3, "monthly_usd": 100}}
+	got := decode[[]gen.Budget](t, e.do(http.MethodPut, "/budgets", budgets), http.StatusOK)
+	if len(got) != 1 || !got[0].Exceeded || got[0].SpentTodayUsd != 3 {
+		t.Fatalf("budgets = %+v, want a spent daily budget", got)
+	}
+
+	e.apply(e.newTask(project.Id, "waits").Id, engine.Command{Kind: engine.CmdStart})
+	e.tick()
+	if len(e.hub.starts) != 0 {
+		t.Fatalf("starts = %d, want none while the daily budget is spent", len(e.hub.starts))
+	}
+	sched := decode[gen.Scheduler](t, e.do(http.MethodGet, "/scheduler", nil), http.StatusOK)
+	next := usagestore.NextDayStart(now)
+	if len(sched.BudgetStops) != 1 || sched.BudgetStops[0].Period != gen.Day || sched.BudgetStops[0].SpentUsd != 3 ||
+		sched.BudgetStops[0].BudgetUsd != 3 || !sched.BudgetStops[0].Until.Equal(next) {
+		t.Errorf("budget_stops = %+v, want a day stop until %s", sched.BudgetStops, next)
+	}
+
+	// At the next UTC midnight the account starts again by itself.
+	e.clock.Advance(next.Sub(now))
+	e.tick()
+	if len(e.hub.starts) != 1 {
+		t.Errorf("on the next day: %d starts, want 1", len(e.hub.starts))
+	}
+	if stops := decode[gen.Scheduler](t, e.do(http.MethodGet, "/scheduler", nil), http.StatusOK).BudgetStops; len(stops) != 0 {
+		t.Errorf("budget_stops = %+v, want none on the next day", stops)
+	}
+}
+
+func TestGetUsageNewGroupsAndRunSeconds(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r", "personal", 1, false)
+	task := e.doneTask(project.Id)
+	end := time.Now().UTC().Add(-time.Hour)
+	e.endedRunWithCost(runner, task, end, 1_000_000)
+
+	for group, key := range map[string]string{"task": task.String(), "step": "old", "provider": "personal/claude"} {
+		rep := decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage?group_by="+group, nil), http.StatusOK)
+		if len(rep.Rows) != 1 || rep.Rows[0].Key == nil || *rep.Rows[0].Key != key || rep.Rows[0].Runs != 1 {
+			t.Errorf("by %s = %+v, want key %q", group, rep.Rows, key)
+		}
+	}
+	// The seeded run started and ended at the same time.
+	rep := decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage?group_by=step", nil), http.StatusOK)
+	if *rep.Rows[0].Label != "Old" || rep.Rows[0].RunSeconds != 0 || rep.Totals.RunSeconds != 0 {
+		t.Errorf("by step = %+v", rep.Rows)
+	}
+}
+
+func TestGetUsageSeries(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r", "personal", 1, false)
+	task := e.doneTask(project.Id)
+	end := time.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour).Add(10 * time.Minute)
+	e.endedRunWithCost(runner, task, end, 2_000_000)
+
+	from, to := end.Truncate(time.Hour), end.Truncate(time.Hour).Add(3*time.Hour)
+	q := "/usage/series?bucket=1h&group_by=provider&from=" + from.Format(time.RFC3339) + "&to=" + to.Format(time.RFC3339)
+	ser := decode[gen.UsageSeries](t, e.do(http.MethodGet, q, nil), http.StatusOK)
+	if len(ser.Points) != 1 || !ser.Points[0].Start.Equal(from) || ser.Points[0].CostUsd != 2 || *ser.Points[0].Key != "personal/claude" ||
+		ser.Totals.CostUsd != 2 || ser.Bucket != gen.UsageSeriesBucket("1h") {
+		t.Errorf("series = %+v", ser)
+	}
+	for _, bad := range []string{
+		"bucket=2h&from=" + from.Format(time.RFC3339) + "&to=" + to.Format(time.RFC3339),
+		"from=" + to.Format(time.RFC3339) + "&to=" + from.Format(time.RFC3339),
+		"bucket=1m&from=" + from.Format(time.RFC3339) + "&to=" + from.AddDate(0, 0, 30).Format(time.RFC3339),
+	} {
+		expectProblem(t, e.do(http.MethodGet, "/usage/series?"+bad, nil), http.StatusBadRequest, gen.ValidationFailed)
+	}
+	expectProblem(t, e.do(http.MethodGet, "/usage/series", nil), http.StatusBadRequest, gen.ValidationFailed)
+}
+
+func TestGetTaskUsage(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r", "personal", 1, false)
+	task := e.doneTask(project.Id)
+	e.endedRunWithCost(runner, task, time.Now().UTC().Add(-time.Hour), 2_000_000)
+
+	got := decode[gen.TaskUsage](t, e.do(http.MethodGet, "/tasks/"+task.String()+"/usage", nil), http.StatusOK)
+	if len(got.Steps) != 1 || got.Steps[0].StepKey != "old" || got.Steps[0].StepName != "Old" || got.Steps[0].Sums.InputTokens != 100 ||
+		got.Steps[0].Sums.CacheCreationTokens != 20 || got.Total.CostUsd != 2 || got.Total.Runs != 1 {
+		t.Errorf("task usage = %+v", got)
+	}
+	empty := decode[gen.TaskUsage](t, e.do(http.MethodGet, "/tasks/"+e.doneTask(project.Id).String()+"/usage", nil), http.StatusOK)
+	if len(empty.Steps) != 0 || empty.Total.Runs != 0 {
+		t.Errorf("task without runs = %+v", empty)
+	}
+	expectProblem(t, e.do(http.MethodGet, "/tasks/"+uuid.NewString()+"/usage", nil), http.StatusNotFound, gen.NotFound)
 }

@@ -473,7 +473,7 @@ const getTask = `-- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds
 FROM tasks
 WHERE id = $1
 `
@@ -513,6 +513,9 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 		&i.DoneAcknowledgedAt,
 		&i.AskLevel,
 		&i.InitiativeID,
+		&i.LimitCostMicros,
+		&i.LimitRuns,
+		&i.LimitRunSeconds,
 	)
 	return i, err
 }
@@ -521,7 +524,7 @@ const getTaskForUpdate = `-- name: GetTaskForUpdate :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds
 FROM tasks
 WHERE id = $1
 FOR UPDATE
@@ -562,6 +565,9 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 		&i.DoneAcknowledgedAt,
 		&i.AskLevel,
 		&i.InitiativeID,
+		&i.LimitCostMicros,
+		&i.LimitRuns,
+		&i.LimitRunSeconds,
 	)
 	return i, err
 }
@@ -730,7 +736,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7,
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds
 `
 
 type InsertTaskParams struct {
@@ -795,6 +801,9 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.DoneAcknowledgedAt,
 		&i.AskLevel,
 		&i.InitiativeID,
+		&i.LimitCostMicros,
+		&i.LimitRuns,
+		&i.LimitRunSeconds,
 	)
 	return i, err
 }
@@ -1227,7 +1236,7 @@ const listTasks = `-- name: ListTasks :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds
 FROM tasks
 WHERE ($1::uuid IS NULL OR project_id = $1)
   AND (cardinality($2::text[]) = 0 OR state = ANY($2::text[]))
@@ -1300,6 +1309,9 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.DoneAcknowledgedAt,
 			&i.AskLevel,
 			&i.InitiativeID,
+			&i.LimitCostMicros,
+			&i.LimitRuns,
+			&i.LimitRunSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -1406,16 +1418,20 @@ func (q *Queries) SetSchedulerPaused(ctx context.Context, paused bool) error {
 
 const updateTaskFields = `-- name: UpdateTaskFields :exec
 UPDATE tasks
-SET title = $1, description = $2, priority = $3, ask_level = $4, updated_at = now()
-WHERE id = $5
+SET title = $1, description = $2, priority = $3, ask_level = $4,
+    limit_cost_micros = $5, limit_runs = $6, limit_run_seconds = $7, updated_at = now()
+WHERE id = $8
 `
 
 type UpdateTaskFieldsParams struct {
-	Title       string
-	Description string
-	Priority    string
-	AskLevel    string
-	ID          uuid.UUID
+	Title           string
+	Description     string
+	Priority        string
+	AskLevel        string
+	LimitCostMicros *int64
+	LimitRuns       *int32
+	LimitRunSeconds *int32
+	ID              uuid.UUID
 }
 
 func (q *Queries) UpdateTaskFields(ctx context.Context, arg UpdateTaskFieldsParams) error {
@@ -1424,6 +1440,9 @@ func (q *Queries) UpdateTaskFields(ctx context.Context, arg UpdateTaskFieldsPara
 		arg.Description,
 		arg.Priority,
 		arg.AskLevel,
+		arg.LimitCostMicros,
+		arg.LimitRuns,
+		arg.LimitRunSeconds,
 		arg.ID,
 	)
 	return err

@@ -17,17 +17,21 @@ import (
 const scrapeTimeout = 5 * time.Second
 
 var (
-	labels                           = []string{"project", "account", "agent_type", "model"}
-	tokensDesc                       = prometheus.NewDesc("windkraft_run_tokens_total", "Tokens of the ended runs by type. The runner reports them with the end of a run. The values come from the database.", append(append([]string{}, labels...), "type"), nil)
-	costDesc                         = prometheus.NewDesc("windkraft_run_cost_usd_total", "Estimated cost in US dollars at list price of the ended runs. A run may report only part of its cost. The values come from the database.", labels, nil)
-	runsDesc                         = prometheus.NewDesc("windkraft_runs_total", "Runs that ended by final state: succeeded, failed, stopped or lost.", append(append([]string{}, labels...), "state"), nil)
-	liveDesc                         = prometheus.NewDesc("windkraft_runs_live", "Runs that are starting or running now.", labels, nil)
-	errorDesc                        = prometheus.NewDesc("windkraft_usage_metrics_scrape_error", "1 when the usage metrics could not be read from the database for this scrape, otherwise 0.", nil, nil)
-	budgetDesc                       = prometheus.NewDesc("windkraft_account_budget_usd", "Monthly budget of an account in estimated US dollars.", []string{"account"}, nil)
-	budgetSpent                      = prometheus.NewDesc("windkraft_account_budget_spent_usd", "Estimated cost in US dollars an account with a budget spent in the current UTC month.", []string{"account"}, nil)
-	tokenTypes                       = []string{"input", "output", "cache_read", "cache_creation"}
-	liveStates                       = map[string]bool{"starting": true, "running": true}
-	_           prometheus.Collector = (*Collector)(nil)
+	labels                                = []string{"project", "account", "agent_type", "model"}
+	tokensDesc                            = prometheus.NewDesc("windkraft_run_tokens_total", "Tokens of the ended runs by type. The runner reports them with the end of a run. The values come from the database.", append(append([]string{}, labels...), "type"), nil)
+	costDesc                              = prometheus.NewDesc("windkraft_run_cost_usd_total", "Estimated cost in US dollars at list price of the ended runs. A run may report only part of its cost. The values come from the database.", labels, nil)
+	runsDesc                              = prometheus.NewDesc("windkraft_runs_total", "Runs that ended by final state: succeeded, failed, stopped or lost.", append(append([]string{}, labels...), "state"), nil)
+	liveDesc                              = prometheus.NewDesc("windkraft_runs_live", "Runs that are starting or running now.", labels, nil)
+	errorDesc                             = prometheus.NewDesc("windkraft_usage_metrics_scrape_error", "1 when the usage metrics could not be read from the database for this scrape, otherwise 0.", nil, nil)
+	runSecondsDesc                        = prometheus.NewDesc("windkraft_run_seconds_total", "Seconds between start and end of the ended runs that started. The values come from the database.", labels, nil)
+	budgetDesc                            = prometheus.NewDesc("windkraft_account_budget_usd", "Monthly budget of an account in estimated US dollars. Accounts without a monthly budget have no series.", []string{"account"}, nil)
+	budgetDaily                           = prometheus.NewDesc("windkraft_account_budget_daily_usd", "Daily budget of an account in estimated US dollars. Accounts without a daily budget have no series.", []string{"account"}, nil)
+	budgetSpentToday                      = prometheus.NewDesc("windkraft_account_budget_spent_today_usd", "Estimated cost in US dollars an account with a budget spent in the current UTC day.", []string{"account"}, nil)
+	limitReachedDesc                      = prometheus.NewDesc("windkraft_tasks_limit_reached", "Tasks that stopped at their cost, run or run time limit and wait for a person.", []string{"project"}, nil)
+	budgetSpent                           = prometheus.NewDesc("windkraft_account_budget_spent_usd", "Estimated cost in US dollars an account with a budget spent in the current UTC month.", []string{"account"}, nil)
+	tokenTypes                            = []string{"input", "output", "cache_read", "cache_creation"}
+	liveStates                            = map[string]bool{"starting": true, "running": true}
+	_                prometheus.Collector = (*Collector)(nil)
 )
 
 // Collector reads the usage metrics from the database on each scrape, so they
@@ -50,7 +54,7 @@ func NewCollector(pool *pgxpool.Pool, logger *slog.Logger) *Collector {
 
 // Describe sends the descriptions of the metrics.
 func (c *Collector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{tokensDesc, costDesc, runsDesc, liveDesc, budgetDesc, budgetSpent, errorDesc} {
+	for _, d := range []*prometheus.Desc{tokensDesc, costDesc, runSecondsDesc, runsDesc, liveDesc, budgetDesc, budgetSpent, budgetDaily, budgetSpentToday, limitReachedDesc, errorDesc} {
 		ch <- d
 	}
 }
@@ -83,6 +87,10 @@ func (c *Collector) collect(ctx context.Context) ([]prometheus.Metric, error) {
 	if err != nil {
 		return nil, err
 	}
+	limitRows, err := q.LimitReachedTasksByProject(ctx)
+	if err != nil {
+		return nil, err
+	}
 	budgets, err := c.store.Budgets(ctx, time.Now())
 	if err != nil {
 		return nil, err
@@ -98,6 +106,7 @@ func (c *Collector) collect(ctx context.Context) ([]prometheus.Metric, error) {
 			add(tokensDesc, prometheus.CounterValue, float64(values[i]), append(append([]string{}, l...), ty)...)
 		}
 		add(costDesc, prometheus.CounterValue, usd(r.CostMicros), l...)
+		add(runSecondsDesc, prometheus.CounterValue, r.RunSeconds, l...)
 	}
 	type key struct{ project, account, agentType, model string }
 	live := map[key]int64{}
@@ -118,8 +127,17 @@ func (c *Collector) collect(ctx context.Context) ([]prometheus.Metric, error) {
 		add(liveDesc, prometheus.GaugeValue, float64(live[k]), k.project, k.account, k.agentType, k.model)
 	}
 	for _, b := range budgets {
-		add(budgetDesc, prometheus.GaugeValue, usd(b.MonthlyMicros), b.Account)
-		add(budgetSpent, prometheus.GaugeValue, usd(b.SpentMicros), b.Account)
+		if b.MonthlyMicros != nil {
+			add(budgetDesc, prometheus.GaugeValue, usd(*b.MonthlyMicros), b.Account)
+			add(budgetSpent, prometheus.GaugeValue, usd(b.SpentMicros), b.Account)
+		}
+		if b.DailyMicros != nil {
+			add(budgetDaily, prometheus.GaugeValue, usd(*b.DailyMicros), b.Account)
+			add(budgetSpentToday, prometheus.GaugeValue, usd(b.SpentTodayMicros), b.Account)
+		}
+	}
+	for _, r := range limitRows {
+		add(limitReachedDesc, prometheus.GaugeValue, float64(r.Tasks), r.Project)
 	}
 	return out, nil
 }

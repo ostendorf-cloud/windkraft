@@ -77,10 +77,10 @@ func (s *Service) SchedulerState(ctx context.Context) (gen.Scheduler, error) {
 		BudgetStops: []gen.BudgetStop{}, Waiting: int(waiting),
 	}
 	for _, b := range budgets {
-		if b.Exceeded() {
+		if stop, stopped := b.Stop(s.now()); stopped {
 			out.BudgetStops = append(out.BudgetStops, gen.BudgetStop{
-				Account: b.Account, SpentUsd: float64(b.SpentMicros) / 1e6, MonthlyUsd: float64(b.MonthlyMicros) / 1e6,
-				Until: usagestore.NextMonthStart(s.now()),
+				Account: stop.Account, Period: gen.BudgetStopPeriod(stop.Period),
+				SpentUsd: float64(stop.SpentMicros) / 1e6, BudgetUsd: float64(stop.BudgetMicros) / 1e6, Until: stop.Until,
 			})
 		}
 	}

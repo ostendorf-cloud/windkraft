@@ -15,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
 // reasonOf returns the attention reason the API shows: only in needs_attention.
@@ -132,5 +133,19 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 	if err != nil {
 		return gen.Task{}, err
 	}
-	return full(t, pending), nil
+	out := full(t, pending)
+	settings, err := q.GetSettings(ctx)
+	if err != nil {
+		return gen.Task{}, fmt.Errorf("read settings: %w", err)
+	}
+	sums, err := q.TaskLimitSums(ctx, t.ID)
+	if err != nil {
+		return gen.Task{}, fmt.Errorf("sum the usage: %w", err)
+	}
+	own := usagestore.Limits{CostMicros: t.LimitCostMicros, Runs: t.LimitRuns, RunSeconds: t.LimitRunSeconds}
+	def := usagestore.Limits{CostMicros: settings.TaskLimitCostMicros, Runs: settings.TaskLimitRuns, RunSeconds: settings.TaskLimitRunSeconds}
+	limits := usagestore.LimitsToAPI(own)
+	effective := usagestore.LimitsEffectiveToAPI(usagestore.Effective(own, def), usagestore.Used{Runs: sums.Runs, CostMicros: sums.CostMicros, RunSeconds: sums.RunSeconds})
+	out.Limits, out.LimitsEffective = &limits, &effective
+	return out, nil
 }

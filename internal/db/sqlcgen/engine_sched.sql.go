@@ -936,13 +936,15 @@ func (q *Queries) ListTasksWithWorkspaceOnRunner(ctx context.Context, ids []uuid
 const listWaitingTasks = `-- name: ListWaitingTasks :many
 WITH w AS (
     SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
+           t.limit_cost_micros, t.limit_runs, t.limit_run_seconds,
            NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
            p.workflow_id
     FROM tasks t
     JOIN projects p ON p.id = t.project_id
     WHERE t.state = 'active' AND t.step_status = 'waiting'
 )
-SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, workflow_id
+SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, workflow_id,
+       limit_cost_micros, limit_runs, limit_run_seconds
 FROM w
 WHERE (priority_rank, not_ran, created_at, id) > ($1::smallint, $2::boolean, $3::timestamptz, $4::uuid)
 ORDER BY priority_rank, not_ran, created_at, id
@@ -958,16 +960,19 @@ type ListWaitingTasksParams struct {
 }
 
 type ListWaitingTasksRow struct {
-	ID           uuid.UUID
-	Number       int64
-	ProjectID    uuid.UUID
-	RunnerID     *uuid.UUID
-	StepKey      *string
-	PriorityRank *int16
-	CreatedAt    time.Time
-	CreatedBy    string
-	NotRan       bool
-	WorkflowID   uuid.UUID
+	ID              uuid.UUID
+	Number          int64
+	ProjectID       uuid.UUID
+	RunnerID        *uuid.UUID
+	StepKey         *string
+	PriorityRank    *int16
+	CreatedAt       time.Time
+	CreatedBy       string
+	NotRan          bool
+	WorkflowID      uuid.UUID
+	LimitCostMicros *int64
+	LimitRuns       *int32
+	LimitRunSeconds *int32
 }
 
 // A page of the waiting tasks in the order of the contract, after the task the
@@ -998,6 +1003,9 @@ func (q *Queries) ListWaitingTasks(ctx context.Context, arg ListWaitingTasksPara
 			&i.CreatedBy,
 			&i.NotRan,
 			&i.WorkflowID,
+			&i.LimitCostMicros,
+			&i.LimitRuns,
+			&i.LimitRunSeconds,
 		); err != nil {
 			return nil, err
 		}

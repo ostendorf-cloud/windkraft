@@ -90,11 +90,13 @@ type tick struct {
 	now     time.Time
 	runners map[uuid.UUID]*runnerState
 	pauses  map[string]time.Time // account + "/" + agent type
-	// overBudget holds the accounts that spent their budget in this UTC month.
-	overBudget map[string]bool
-	steps      map[uuid.UUID][]gen.Step
-	allowed    map[uuid.UUID][]uuid.UUID
-	types      map[string]string // agent profile name to agent type
+	// overBudget holds the accounts that spent their daily or monthly budget.
+	overBudget map[string]usagestore.Stop
+	// limits are the default limits of a task from the settings.
+	limits  usagestore.Limits
+	steps   map[uuid.UUID][]gen.Step
+	allowed map[uuid.UUID][]uuid.UUID
+	types   map[string]string // agent profile name to agent type
 }
 
 // Tick makes one pass: it repairs tasks on removed steps, deals with runners
@@ -142,6 +144,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	if settings.SchedulerPaused {
 		return errors.Join(errs...)
 	}
+	t.limits = limitsOfSettings(settings)
 	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.placeWaiting, t.openChecks, t.sendChecks, t.alarms} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
@@ -233,8 +236,8 @@ func (t *tick) free(r *runnerState, agentType string) bool {
 	if until, paused := t.pauses[r.account+"/"+agentType]; paused && until.After(t.now) {
 		return false
 	}
-	// An account over its budget starts nothing until the next month.
-	if t.overBudget[r.account] {
+	// An account over its budget starts nothing until the day or the month ends.
+	if _, stopped := t.overBudget[r.account]; stopped {
 		return false
 	}
 	return r.slots[agentType]-r.busy[agentType] > 0
@@ -522,6 +525,11 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 		}
 		if !ok {
 			return t.s.profileMissing(ctx, w.ID, step.Agent.AgentProfile)
+		}
+		// A task that used a limit stops before its next run. This is a step
+		// boundary: only a task that waits for a run is checked, a run in flight is never cut.
+		if stopped, err := t.limitReached(ctx, w); err != nil || stopped {
+			return err
 		}
 		r, err := t.choose(ctx, q, w, agentType)
 		if err != nil || r == nil {
