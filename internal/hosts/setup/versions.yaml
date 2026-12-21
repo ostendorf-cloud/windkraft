@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Elastic-2.0
+
 # The sources the setup of a host installs from, pinned. Every checksum here
 # was checked against the download. Renovate moves the versions; it cannot
 # recompute a checksum, so the pull request of an update changes the SHA values
