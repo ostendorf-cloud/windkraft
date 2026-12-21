@@ -76,30 +76,75 @@ export function questionKind(question: Schemas['Question']): Schemas['QuestionKi
 }
 
 /**
- * A rejection needs a comment. Every text question needs a text, a single choice exactly one
- * option and a multiple choice at least one, unless the person leaves it to the agent, for that
- * question or for all that are open. Nothing else is checked: the server decides the rest.
+ * Every text question needs a text, a single choice exactly one option and a multiple choice at
+ * least one, unless the person leaves it to the agent, for that question or for all that are
+ * open. Returns the message key per question id. Nothing else is checked: the server decides
+ * the rest. Human requests and rounds of an initiative share it.
+ */
+export function validateAnswers(
+  questions: readonly Schemas['Question'][],
+  answers: Record<string, AnswerValue | undefined>,
+  decideAll = false,
+): Record<string, string> {
+  const errors: Record<string, string> = {}
+  if (decideAll) return errors
+  for (const question of questions) {
+    const value = answers[question.id]
+    if (value?.decide) continue
+    if (questionKind(question) === 'text') {
+      if ((value?.text ?? '').trim() === '') errors[question.id] = 'errors.field.required'
+    } else if ((value?.selected.length ?? 0) === 0) {
+      errors[question.id] = 'respond.choose'
+    }
+  }
+  return errors
+}
+
+/**
+ * A rejection needs a comment. The answers follow `validateAnswers`.
  */
 export function validateRespond(input: RespondInput): RespondErrors {
   const errors: RespondErrors = { answers: {} }
   if (input.outcome === 'reject' && input.comment.trim() === '') errors.comment = 'errors.field.required'
-  if (input.request.kind === 'answers' && !input.decideAll) {
-    for (const question of input.request.questions ?? []) {
-      const value = input.answers[question.id]
-      if (value?.decide) continue
-      const kind = questionKind(question)
-      if (kind === 'text') {
-        if ((value?.text ?? '').trim() === '') errors.answers[question.id] = 'errors.field.required'
-      } else if ((value?.selected.length ?? 0) === 0) {
-        errors.answers[question.id] = 'respond.choose'
-      }
-    }
+  if (input.request.kind === 'answers') {
+    errors.answers = validateAnswers(input.request.questions ?? [], input.answers, input.decideAll)
   }
   return errors
 }
 
 export function hasRespondErrors(errors: RespondErrors): boolean {
   return errors.comment !== undefined || Object.keys(errors.answers).length > 0
+}
+
+/** The answers of a person to a list of questions, in the order of the questions. */
+export function buildAnswers(
+  questions: readonly Schemas['Question'][],
+  answers: Record<string, AnswerValue | undefined>,
+  decideAll = false,
+): Schemas['Answer'][] {
+  const result: Schemas['Answer'][] = []
+  for (const question of questions) {
+    const value = answers[question.id]
+    const text = (value?.text ?? '').trim()
+    const answer: Schemas['Answer'] = { question_id: question.id }
+    if (value?.decide) {
+      answer.decide_yourself = true
+    } else if (questionKind(question) === 'text') {
+      // With "decide all", a question without a text is left to the server to fill in.
+      if (decideAll && text === '') continue
+      answer.answer = text
+    } else {
+      // Keep the order of the options, not the order of the clicks.
+      const chosen = value?.selected ?? []
+      answer.selected = (question.options ?? [])
+        .map((option) => option.label)
+        .filter((label) => chosen.includes(label))
+      if (decideAll && answer.selected.length === 0) continue
+      if (text !== '') answer.answer = text
+    }
+    result.push(answer)
+  }
+  return result
 }
 
 /** The body of `POST /tasks/{id}/respond`. It names the request it answers. */
@@ -109,30 +154,22 @@ export function buildRespond(input: RespondInput): Schemas['HumanResponse'] {
   if (comment !== '') body.comment = comment
   if (input.request.kind === 'answers') {
     if (input.decideAll) body.decide_all_open = true
-    const answers: Schemas['Answer'][] = []
-    for (const question of input.request.questions ?? []) {
-      const value = input.answers[question.id]
-      const text = (value?.text ?? '').trim()
-      const answer: Schemas['Answer'] = { question_id: question.id }
-      if (value?.decide) {
-        answer.decide_yourself = true
-      } else if (questionKind(question) === 'text') {
-        // With "decide all", a question without a text is left to the server to fill in.
-        if (input.decideAll && text === '') continue
-        answer.answer = text
-      } else {
-        // Keep the order of the options, not the order of the clicks.
-        const chosen = value?.selected ?? []
-        answer.selected = (question.options ?? [])
-          .map((option) => option.label)
-          .filter((label) => chosen.includes(label))
-        if (input.decideAll && answer.selected.length === 0) continue
-        if (text !== '') answer.answer = text
-      }
-      answers.push(answer)
-    }
-    body.answers = answers
+    body.answers = buildAnswers(input.request.questions ?? [], input.answers, input.decideAll)
   }
+  return body
+}
+
+/** The body of `POST /initiatives/{id}/answers`. It names the round it answers. */
+export function buildAnswerRound(
+  round: Pick<Schemas['Round'], 'number' | 'questions'>,
+  answers: Record<string, AnswerValue | undefined>,
+  decideAll = false,
+): Schemas['AnswerRound'] {
+  const body: Schemas['AnswerRound'] = {
+    round: round.number,
+    answers: buildAnswers(round.questions, answers, decideAll),
+  }
+  if (decideAll) body.decide_all_open = true
   return body
 }
 

@@ -1,0 +1,200 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+import type { Schemas } from '@windkraft/api-client'
+
+// The fields of bundled questions: a text, one option, several options, each with a note, a
+// recommendation and "decide yourself". Human requests of tasks and the rounds of an initiative
+// use it. The parent owns the answers and the errors (a message key per question id), validates
+// and sends them.
+const props = defineProps<{ questions: readonly Schemas['Question'][] }>()
+const answers = defineModel<Record<string, AnswerValue>>({ required: true })
+const errors = defineModel<Record<string, string>>('errors', { default: () => ({}) })
+
+const { t } = useI18n()
+
+const recommended = computed(() => recommendedAnswers(props.questions))
+const hasRecommendations = computed(() => Object.keys(recommended.value).length > 0)
+
+function valueOf(id: string): AnswerValue {
+  return answers.value[id] ?? { text: '', selected: [] }
+}
+
+const decided = (id: string) => answers.value[id]?.decide === true
+
+// "Decide yourself" leaves the question to the agent. The inputs of the question are cleared
+// while it is on, and the question no longer needs an answer.
+function setDecide(id: string, on: boolean | 'indeterminate') {
+  answers.value = {
+    ...answers.value,
+    [id]: { text: '', selected: [], ...(on === true ? { decide: true } : {}) },
+  }
+  errors.value = Object.fromEntries(Object.entries(errors.value).filter(([question]) => question !== id))
+}
+
+function setText(id: string, text: string) {
+  answers.value = { ...answers.value, [id]: { ...valueOf(id), text } }
+}
+
+function setSingle(id: string, label: string) {
+  answers.value = { ...answers.value, [id]: { ...valueOf(id), selected: [label] } }
+}
+
+function toggle(id: string, label: string, on: boolean | 'indeterminate') {
+  const rest = valueOf(id).selected.filter((item) => item !== label)
+  answers.value = {
+    ...answers.value,
+    [id]: { ...valueOf(id), selected: on === true ? [...rest, label] : rest },
+  }
+}
+
+// A recommendation sets what the question needs, and keeps the note of a choice question.
+function useRecommendation(id: string) {
+  const value = recommended.value[id]
+  if (value !== undefined) {
+    answers.value = { ...answers.value, [id]: { ...value, text: value.text || valueOf(id).text } }
+  }
+}
+
+function useAllRecommendations() {
+  answers.value = { ...answers.value, ...recommended.value }
+}
+</script>
+
+<template>
+  <div v-if="hasRecommendations">
+    <UiButton type="button" variant="outline" size="sm" @click="useAllRecommendations">
+      {{ t('respond.useAll') }}
+    </UiButton>
+  </div>
+  <UiFieldGroup>
+    <template v-for="question in questions" :key="question.id">
+      <UiField v-if="questionKind(question) === 'text'" :data-invalid="!!errors[question.id]">
+        <UiFieldLabel :for="`answer-${question.id}`">{{ question.title }}</UiFieldLabel>
+        <MarkdownText :source="question.body" />
+        <QuestionRecommendation
+          v-if="question.recommended"
+          :text="question.recommended"
+          @use="useRecommendation(question.id)"
+        />
+        <UiTextarea
+          :id="`answer-${question.id}`"
+          :model-value="valueOf(question.id).text"
+          rows="3"
+          :maxlength="answerMaxLength"
+          :disabled="decided(question.id)"
+          aria-required="true"
+          :aria-invalid="!!errors[question.id]"
+          :aria-describedby="errors[question.id] ? `answer-${question.id}-error` : undefined"
+          @update:model-value="setText(question.id, String($event ?? ''))"
+        />
+        <UiFieldError
+          :id="`answer-${question.id}-error`"
+          :errors="errors[question.id] ? [t(errors[question.id] ?? '')] : []"
+        />
+        <UiField orientation="horizontal">
+          <UiCheckbox
+            :id="`answer-${question.id}-decide`"
+            :model-value="decided(question.id)"
+            @update:model-value="setDecide(question.id, $event)"
+          />
+          <UiFieldContent>
+            <UiFieldLabel :for="`answer-${question.id}-decide`">{{
+              t('respond.decideYourself')
+            }}</UiFieldLabel>
+            <UiFieldDescription>{{ t('respond.decideYourselfHint') }}</UiFieldDescription>
+          </UiFieldContent>
+        </UiField>
+      </UiField>
+      <UiFieldSet v-else :data-invalid="!!errors[question.id]">
+        <UiFieldLegend variant="label">{{ question.title }}</UiFieldLegend>
+        <MarkdownText :source="question.body" />
+        <QuestionRecommendation
+          v-if="question.recommended || question.recommended_options?.length"
+          :text="question.recommended ?? (question.recommended_options ?? []).join(', ')"
+          @use="useRecommendation(question.id)"
+        />
+        <UiRadioGroup
+          v-if="questionKind(question) === 'single'"
+          :model-value="valueOf(question.id).selected[0] ?? ''"
+          :disabled="decided(question.id)"
+          :aria-describedby="errors[question.id] ? `answer-${question.id}-error` : undefined"
+          @update:model-value="setSingle(question.id, String($event))"
+        >
+          <UiField
+            v-for="(option, index) in question.options ?? []"
+            :key="option.label"
+            orientation="horizontal"
+          >
+            <UiRadioGroupItem
+              :id="`answer-${question.id}-${index}`"
+              :value="option.label"
+              :aria-invalid="!!errors[question.id]"
+            />
+            <UiFieldContent>
+              <UiFieldLabel :for="`answer-${question.id}-${index}`">
+                {{ option.label }}
+                <UiBadge v-if="question.recommended_options?.includes(option.label)" variant="secondary">
+                  {{ t('respond.recommendedBadge') }}
+                </UiBadge>
+              </UiFieldLabel>
+              <UiFieldDescription v-if="option.description">{{ option.description }}</UiFieldDescription>
+            </UiFieldContent>
+          </UiField>
+        </UiRadioGroup>
+        <div v-else class="grid gap-3">
+          <UiField
+            v-for="(option, index) in question.options ?? []"
+            :key="option.label"
+            orientation="horizontal"
+          >
+            <UiCheckbox
+              :id="`answer-${question.id}-${index}`"
+              :model-value="valueOf(question.id).selected.includes(option.label)"
+              :disabled="decided(question.id)"
+              :aria-invalid="!!errors[question.id]"
+              :aria-describedby="errors[question.id] ? `answer-${question.id}-error` : undefined"
+              @update:model-value="toggle(question.id, option.label, $event)"
+            />
+            <UiFieldContent>
+              <UiFieldLabel :for="`answer-${question.id}-${index}`">
+                {{ option.label }}
+                <UiBadge v-if="question.recommended_options?.includes(option.label)" variant="secondary">
+                  {{ t('respond.recommendedBadge') }}
+                </UiBadge>
+              </UiFieldLabel>
+              <UiFieldDescription v-if="option.description">{{ option.description }}</UiFieldDescription>
+            </UiFieldContent>
+          </UiField>
+        </div>
+        <UiFieldError
+          :id="`answer-${question.id}-error`"
+          :errors="errors[question.id] ? [t(errors[question.id] ?? '')] : []"
+        />
+        <UiField>
+          <UiFieldLabel :for="`answer-${question.id}-note`">{{ t('respond.note') }}</UiFieldLabel>
+          <UiTextarea
+            :id="`answer-${question.id}-note`"
+            :model-value="valueOf(question.id).text"
+            rows="2"
+            :maxlength="answerMaxLength"
+            :disabled="decided(question.id)"
+            @update:model-value="setText(question.id, String($event ?? ''))"
+          />
+        </UiField>
+        <UiField orientation="horizontal">
+          <UiCheckbox
+            :id="`answer-${question.id}-decide`"
+            :model-value="decided(question.id)"
+            @update:model-value="setDecide(question.id, $event)"
+          />
+          <UiFieldContent>
+            <UiFieldLabel :for="`answer-${question.id}-decide`">{{
+              t('respond.decideYourself')
+            }}</UiFieldLabel>
+            <UiFieldDescription>{{ t('respond.decideYourselfHint') }}</UiFieldDescription>
+          </UiFieldContent>
+        </UiField>
+      </UiFieldSet>
+    </template>
+  </UiFieldGroup>
+</template>

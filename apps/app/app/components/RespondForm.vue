@@ -25,8 +25,6 @@ const busy = ref(false)
 const form = ref<HTMLElement | null>(null)
 
 const questions = computed(() => props.request.questions ?? [])
-const recommended = computed(() => recommendedAnswers(questions.value))
-const hasRecommendations = computed(() => Object.keys(recommended.value).length > 0)
 const can = (outcome: string) => pickOutcome(props.request, outcome) !== null
 
 // A new request starts with an empty form. After a conflict the person keeps what they typed:
@@ -40,44 +38,6 @@ watch(
     answers.value = {}
   },
 )
-
-function valueOf(id: string): AnswerValue {
-  return answers.value[id] ?? { text: '', selected: [] }
-}
-
-const decided = (id: string) => answers.value[id]?.decide === true
-
-// "Decide yourself" leaves the question to the agent. The inputs of the question are cleared
-// while it is on, and the question no longer needs an answer.
-function setDecide(id: string, on: boolean | 'indeterminate') {
-  answers.value[id] = { text: '', selected: [], ...(on === true ? { decide: true } : {}) }
-  errors.value.answers = Object.fromEntries(
-    Object.entries(errors.value.answers).filter(([question]) => question !== id),
-  )
-}
-
-function setText(id: string, text: string) {
-  answers.value[id] = { ...valueOf(id), text }
-}
-
-function setSingle(id: string, label: string) {
-  answers.value[id] = { ...valueOf(id), selected: [label] }
-}
-
-function toggle(id: string, label: string, on: boolean | 'indeterminate') {
-  const rest = valueOf(id).selected.filter((item) => item !== label)
-  answers.value[id] = { ...valueOf(id), selected: on === true ? [...rest, label] : rest }
-}
-
-// A recommendation sets what the question needs, and keeps the note of a choice question.
-function useRecommendation(id: string) {
-  const value = recommended.value[id]
-  if (value !== undefined) answers.value[id] = { ...value, text: value.text || valueOf(id).text }
-}
-
-function useAllRecommendations() {
-  answers.value = { ...answers.value, ...recommended.value }
-}
 
 // With `decideAll` every question without an answer is left to the agent. The answers given so
 // far stay as they are.
@@ -133,154 +93,7 @@ async function send(outcome: string, decideAll = false) {
         </UiAlert>
 
         <template v-if="request.kind === 'answers'">
-          <div v-if="hasRecommendations">
-            <UiButton type="button" variant="outline" size="sm" @click="useAllRecommendations">
-              {{ t('respond.useAll') }}
-            </UiButton>
-          </div>
-          <UiFieldGroup>
-            <template v-for="question in questions" :key="question.id">
-              <UiField v-if="questionKind(question) === 'text'" :data-invalid="!!errors.answers[question.id]">
-                <UiFieldLabel :for="`answer-${question.id}`">{{ question.title }}</UiFieldLabel>
-                <MarkdownText :source="question.body" />
-                <QuestionRecommendation
-                  v-if="question.recommended"
-                  :text="question.recommended"
-                  @use="useRecommendation(question.id)"
-                />
-                <UiTextarea
-                  :id="`answer-${question.id}`"
-                  :model-value="valueOf(question.id).text"
-                  rows="3"
-                  :maxlength="answerMaxLength"
-                  :disabled="decided(question.id)"
-                  aria-required="true"
-                  :aria-invalid="!!errors.answers[question.id]"
-                  :aria-describedby="errors.answers[question.id] ? `answer-${question.id}-error` : undefined"
-                  @update:model-value="setText(question.id, String($event ?? ''))"
-                />
-                <UiFieldError
-                  :id="`answer-${question.id}-error`"
-                  :errors="errors.answers[question.id] ? [t(errors.answers[question.id] ?? '')] : []"
-                />
-                <UiField orientation="horizontal">
-                  <UiCheckbox
-                    :id="`answer-${question.id}-decide`"
-                    :model-value="decided(question.id)"
-                    @update:model-value="setDecide(question.id, $event)"
-                  />
-                  <UiFieldContent>
-                    <UiFieldLabel :for="`answer-${question.id}-decide`">{{
-                      t('respond.decideYourself')
-                    }}</UiFieldLabel>
-                    <UiFieldDescription>{{ t('respond.decideYourselfHint') }}</UiFieldDescription>
-                  </UiFieldContent>
-                </UiField>
-              </UiField>
-              <UiFieldSet v-else :data-invalid="!!errors.answers[question.id]">
-                <UiFieldLegend variant="label">{{ question.title }}</UiFieldLegend>
-                <MarkdownText :source="question.body" />
-                <QuestionRecommendation
-                  v-if="question.recommended || question.recommended_options?.length"
-                  :text="question.recommended ?? (question.recommended_options ?? []).join(', ')"
-                  @use="useRecommendation(question.id)"
-                />
-                <UiRadioGroup
-                  v-if="questionKind(question) === 'single'"
-                  :model-value="valueOf(question.id).selected[0] ?? ''"
-                  :disabled="decided(question.id)"
-                  :aria-describedby="errors.answers[question.id] ? `answer-${question.id}-error` : undefined"
-                  @update:model-value="setSingle(question.id, String($event))"
-                >
-                  <UiField
-                    v-for="(option, index) in question.options ?? []"
-                    :key="option.label"
-                    orientation="horizontal"
-                  >
-                    <UiRadioGroupItem
-                      :id="`answer-${question.id}-${index}`"
-                      :value="option.label"
-                      :aria-invalid="!!errors.answers[question.id]"
-                    />
-                    <UiFieldContent>
-                      <UiFieldLabel :for="`answer-${question.id}-${index}`">
-                        {{ option.label }}
-                        <UiBadge
-                          v-if="question.recommended_options?.includes(option.label)"
-                          variant="secondary"
-                        >
-                          {{ t('respond.recommendedBadge') }}
-                        </UiBadge>
-                      </UiFieldLabel>
-                      <UiFieldDescription v-if="option.description">{{
-                        option.description
-                      }}</UiFieldDescription>
-                    </UiFieldContent>
-                  </UiField>
-                </UiRadioGroup>
-                <div v-else class="grid gap-3">
-                  <UiField
-                    v-for="(option, index) in question.options ?? []"
-                    :key="option.label"
-                    orientation="horizontal"
-                  >
-                    <UiCheckbox
-                      :id="`answer-${question.id}-${index}`"
-                      :model-value="valueOf(question.id).selected.includes(option.label)"
-                      :disabled="decided(question.id)"
-                      :aria-invalid="!!errors.answers[question.id]"
-                      :aria-describedby="
-                        errors.answers[question.id] ? `answer-${question.id}-error` : undefined
-                      "
-                      @update:model-value="toggle(question.id, option.label, $event)"
-                    />
-                    <UiFieldContent>
-                      <UiFieldLabel :for="`answer-${question.id}-${index}`">
-                        {{ option.label }}
-                        <UiBadge
-                          v-if="question.recommended_options?.includes(option.label)"
-                          variant="secondary"
-                        >
-                          {{ t('respond.recommendedBadge') }}
-                        </UiBadge>
-                      </UiFieldLabel>
-                      <UiFieldDescription v-if="option.description">{{
-                        option.description
-                      }}</UiFieldDescription>
-                    </UiFieldContent>
-                  </UiField>
-                </div>
-                <UiFieldError
-                  :id="`answer-${question.id}-error`"
-                  :errors="errors.answers[question.id] ? [t(errors.answers[question.id] ?? '')] : []"
-                />
-                <UiField>
-                  <UiFieldLabel :for="`answer-${question.id}-note`">{{ t('respond.note') }}</UiFieldLabel>
-                  <UiTextarea
-                    :id="`answer-${question.id}-note`"
-                    :model-value="valueOf(question.id).text"
-                    rows="2"
-                    :maxlength="answerMaxLength"
-                    :disabled="decided(question.id)"
-                    @update:model-value="setText(question.id, String($event ?? ''))"
-                  />
-                </UiField>
-                <UiField orientation="horizontal">
-                  <UiCheckbox
-                    :id="`answer-${question.id}-decide`"
-                    :model-value="decided(question.id)"
-                    @update:model-value="setDecide(question.id, $event)"
-                  />
-                  <UiFieldContent>
-                    <UiFieldLabel :for="`answer-${question.id}-decide`">{{
-                      t('respond.decideYourself')
-                    }}</UiFieldLabel>
-                    <UiFieldDescription>{{ t('respond.decideYourselfHint') }}</UiFieldDescription>
-                  </UiFieldContent>
-                </UiField>
-              </UiFieldSet>
-            </template>
-          </UiFieldGroup>
+          <QuestionFields v-model="answers" v-model:errors="errors.answers" :questions="questions" />
         </template>
 
         <UiField v-if="request.kind !== 'action'" :data-invalid="!!errors.comment">
