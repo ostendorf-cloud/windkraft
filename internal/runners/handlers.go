@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -141,41 +142,38 @@ func validate(body *gen.RunnerWrite) error {
 	return nil
 }
 
-// writeCapacities stores the capacities of a runner. A capacity without an
-// account takes the account of the runner. An account that has no row yet gets
-// one with unknown billing, so the scheduler parks it until an admin sets it. An
-// account whose family does not fit the agent type is refused. A capacity with
-// 0 slots is off: its account is neither made nor checked.
+// writeCapacities stores the capacities of a runner. A capacity that stays keeps its account:
+// the account is set on the Providers page, not here. A new capacity takes the account of the
+// runner, or when that account is of another family, the account of the runner with the agent type
+// appended. An account that has no row yet gets one with unknown billing, so the scheduler parks
+// it until an admin sets it. A capacity with 0 slots is off: its account is neither made nor checked.
 func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, runnerAccount string, list []gen.RunnerCapacity) error {
 	types := make([]string, 0, len(list))
 	slots := make([]int32, 0, len(list))
 	accounts := make([]string, 0, len(list))
-	var fields []gen.FieldError
-	for i, c := range list {
-		account := runnerAccount
-		if c.Account != nil && *c.Account != "" {
-			account = *c.Account
-		}
-		if c.Slots > 0 {
-			family, err := q.GetProviderAccountFamily(ctx, account)
-			switch {
-			case db.IsNoRows(err):
-				if err := q.EnsureProviderAccount(ctx, sqlcgen.EnsureProviderAccountParams{Name: account, Family: provider.DefaultFamily(string(c.AgentType))}); err != nil {
-					return fmt.Errorf("make provider account: %w", err)
+	existing, err := q.ListRunnerCapacities(ctx, []uuid.UUID{id})
+	if err != nil {
+		return fmt.Errorf("list runner capacities: %w", err)
+	}
+	have := make(map[string]string, len(existing))
+	for _, e := range existing {
+		have[e.AgentType] = e.Account
+	}
+	for _, c := range list {
+		agentType := string(c.AgentType)
+		account, kept := have[agentType]
+		if !kept {
+			account = runnerAccount
+			if c.Slots > 0 {
+				var err error
+				if account, err = newCapacityAccount(ctx, q, runnerAccount, agentType); err != nil {
+					return err
 				}
-			case err != nil:
-				return fmt.Errorf("get provider account: %w", err)
-			case !provider.Fits(string(c.AgentType), family):
-				fields = append(fields, problem.FieldWithDetail(fmt.Sprintf("capacity[%d].account", i), gen.InvalidFormat,
-					fmt.Sprintf("The account %q has the family %s, which does not fit %s.", account, family, c.AgentType)))
 			}
 		}
-		types = append(types, string(c.AgentType))
+		types = append(types, agentType)
 		slots = append(slots, int32(c.Slots)) //nolint:gosec // The schema limits slots to 50.
 		accounts = append(accounts, account)
-	}
-	if len(fields) > 0 {
-		return problem.Invalid(fields...)
 	}
 	// A capacity that stays is updated in place, so it keeps the sign-in state the runner reported.
 	if err := q.DeleteRunnerCapacities(ctx, sqlcgen.DeleteRunnerCapacitiesParams{RunnerID: id, Keep: types}); err != nil {
@@ -185,6 +183,27 @@ func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, runn
 		return fmt.Errorf("insert runner capacities: %w", err)
 	}
 	return nil
+}
+
+// newCapacityAccount returns the account of a new capacity and makes its row when there is none.
+func newCapacityAccount(ctx context.Context, q *sqlcgen.Queries, runnerAccount, agentType string) (string, error) {
+	account := runnerAccount
+	family, err := q.GetProviderAccountFamily(ctx, account)
+	switch {
+	case db.IsNoRows(err):
+	case err != nil:
+		return "", fmt.Errorf("get provider account: %w", err)
+	case !provider.Fits(agentType, family):
+		account = strings.TrimRight(runnerAccount[:min(len(runnerAccount), 60-len(agentType)-1)], "-._") + "-" + agentType
+		if family, err = q.GetProviderAccountFamily(ctx, account); err == nil && !provider.Fits(agentType, family) {
+			return "", problem.Invalid(problem.FieldWithDetail("account", gen.InvalidFormat,
+				fmt.Sprintf("The account %q has the family %s, which does not fit %s.", account, family, agentType)))
+		}
+	}
+	if err := q.EnsureProviderAccount(ctx, sqlcgen.EnsureProviderAccountParams{Name: account, Family: provider.DefaultFamily(agentType)}); err != nil {
+		return "", fmt.Errorf("make provider account: %w", err)
+	}
+	return account, nil
 }
 
 // noStore marks an answer that carries a token: no cache may keep it.

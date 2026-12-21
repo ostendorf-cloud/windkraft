@@ -11,7 +11,13 @@ func TestEligible(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 	ptr := func(v int) *int { return &v }
-	at := func(d time.Duration) *time.Time { v := now.Add(-d); return &v }
+	ago := func(d time.Duration) time.Time { return now.Add(-d) }
+	// reading is one limit with a value, read d ago.
+	reading := func(window string, left int, d time.Duration) LimitReading {
+		return LimitReading{Window: window, LeftPercent: ptr(left), ObservedAt: ago(d)}
+	}
+	// unreadable is a limit the program showed no value for.
+	unreadable := func(window string) LimitReading { return LimitReading{Window: window, ObservedAt: ago(time.Minute)} }
 
 	// ready is an account that passes every rule on a private project.
 	ready := func() *AccountInfo {
@@ -48,12 +54,36 @@ func TestEligible(t *testing.T) {
 		{"billing before the sign-in", with(func(c *Candidate) { c.Account.Billing, c.SignInState = BillingUnknown, SignedOut }), ReasonBillingUnknown},
 		{"limit pause", with(func(c *Candidate) { c.Paused = true }), ReasonLimitPause},
 		{"budget spent", with(func(c *Candidate) { c.BudgetSpent = true }), ReasonBudgetSpent},
-		{"quota at the reserve", with(func(c *Candidate) { c.Account.QuotaLeft, c.Account.QuotaObservedAt = ptr(20), at(time.Hour) }), ReasonBelowReserve},
-		{"quota above the reserve", with(func(c *Candidate) { c.Account.QuotaLeft, c.Account.QuotaObservedAt = ptr(21), at(time.Hour) }), ""},
-		{"quota unknown", with(func(c *Candidate) { c.Account.QuotaLeft = ptr(0) }), ""},
+		{"quota at the reserve", with(func(c *Candidate) { c.Account.Limits = []LimitReading{reading("five_hour", 20, time.Hour)} }), ReasonBelowReserve},
+		{"quota above the reserve", with(func(c *Candidate) { c.Account.Limits = []LimitReading{reading("five_hour", 21, time.Hour)} }), ""},
+		{"quota unknown", with(func(c *Candidate) { c.Account.Limits = []LimitReading{unreadable("five_hour")} }), ""},
 		{"an old reading counts as unknown", with(func(c *Candidate) {
-			c.Account.QuotaLeft, c.Account.QuotaObservedAt = ptr(0), at(QuotaMaxAge+time.Minute)
+			c.Account.Limits = []LimitReading{reading("five_hour", 0, QuotaMaxAge+time.Minute)}
 		}), ""},
+		{"the lowest window decides", with(func(c *Candidate) {
+			c.Account.Limits = []LimitReading{reading("five_hour", 80, time.Minute), reading("week", 10, time.Minute)}
+		}), ReasonBelowReserve},
+		{"a model window below the reserve blocks", with(func(c *Candidate) {
+			c.Account.Limits = []LimitReading{reading("five_hour", 80, time.Minute), reading("week", 70, time.Minute), reading("model:opus", 5, time.Minute)}
+		}), ReasonBelowReserve},
+		{"an unavailable window is not zero", with(func(c *Candidate) {
+			c.Account.Limits = []LimitReading{unreadable("five_hour"), reading("week", 70, time.Minute)}
+		}), ""},
+		{"an unavailable window does not hide a low one", with(func(c *Candidate) {
+			c.Account.Limits = []LimitReading{unreadable("five_hour"), reading("week", 10, time.Minute)}
+		}), ReasonBelowReserve},
+		{"a window that reset since the reading counts as unknown", with(func(c *Candidate) {
+			reset := ago(time.Minute)
+			l := reading("week", 0, time.Hour)
+			l.ResetsAt = &reset
+			c.Account.Limits = []LimitReading{l}
+		}), ""},
+		{"a window that resets later still counts", with(func(c *Candidate) {
+			reset := now.Add(time.Hour)
+			l := reading("week", 0, time.Minute)
+			l.ResetsAt = &reset
+			c.Account.Limits = []LimitReading{l}
+		}), ReasonBelowReserve},
 		{"public project without the right", with(func(c *Candidate) { c.ProjectPrivate = false }), ReasonPublicProject},
 		{"public project with the right", with(func(c *Candidate) { c.ProjectPrivate = false; c.Account.PublicProjects = true }), ""},
 		{"same family on an independent step", with(func(c *Candidate) {
@@ -78,10 +108,10 @@ func TestEligible(t *testing.T) {
 		{"api budget before the pause", with(func(c *Candidate) { c.Account.Billing, c.Paused = BillingAPI, true }), ReasonAPIWithoutBudget},
 		{"pause before the spent budget", with(func(c *Candidate) { c.Paused, c.BudgetSpent = true, true }), ReasonLimitPause},
 		{"spent budget before the reserve", with(func(c *Candidate) {
-			c.BudgetSpent, c.Account.QuotaLeft, c.Account.QuotaObservedAt = true, ptr(1), at(time.Minute)
+			c.BudgetSpent, c.Account.Limits = true, []LimitReading{reading("five_hour", 1, time.Minute)}
 		}), ReasonBudgetSpent},
 		{"reserve before the project", with(func(c *Candidate) {
-			c.ProjectPrivate, c.Account.QuotaLeft, c.Account.QuotaObservedAt = false, ptr(1), at(time.Minute)
+			c.ProjectPrivate, c.Account.Limits = false, []LimitReading{reading("five_hour", 1, time.Minute)}
 		}), ReasonBelowReserve},
 		{"project before the family", with(func(c *Candidate) {
 			c.ProjectPrivate, c.Independent, c.FamilyRule, c.WriterFamilies = false, true, true, []string{"anthropic"}

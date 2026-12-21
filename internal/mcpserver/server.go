@@ -179,6 +179,33 @@ type (
 		Run  string `json:"run" jsonschema:"the ID of the run"`
 		Tail int    `json:"tail,omitempty" jsonschema:"the last N lines, default 200, at most 2000"`
 	}
+	providerAddIn struct {
+		Name           string   `json:"name" jsonschema:"the name of the account, such as simon-max: lowercase letters, digits, dots, dashes and underscores"`
+		Provider       string   `json:"provider" jsonschema:"the agent program: claude, codex, antigravity or opencode"`
+		Kind           string   `json:"kind,omitempty" jsonschema:"subscription (default) or api"`
+		Reserve        *int     `json:"reserve,omitempty" jsonschema:"the share of the limit that stays unused, 0 to 90, default 20"`
+		PublicProjects bool     `json:"public_projects,omitempty" jsonschema:"let the account serve public projects"`
+		Runners        []string `json:"runners,omitempty" jsonschema:"runners to put the account on, by name or ID"`
+	}
+	providerUpdateIn struct {
+		Name           string  `json:"name" jsonschema:"the name of the account"`
+		Provider       *string `json:"provider,omitempty" jsonschema:"the agent program: claude, codex, antigravity or opencode"`
+		Kind           *string `json:"kind,omitempty" jsonschema:"subscription or api"`
+		Reserve        *int    `json:"reserve,omitempty" jsonschema:"the share of the limit that stays unused, 0 to 90"`
+		PublicProjects *bool   `json:"public_projects,omitempty"`
+	}
+	providerNameIn struct {
+		Name string `json:"name" jsonschema:"the name of the account"`
+	}
+	providerAttachIn struct {
+		Name    string `json:"name" jsonschema:"the name of the account"`
+		Runner  string `json:"runner" jsonschema:"the name or the ID of the runner"`
+		Replace bool   `json:"replace,omitempty" jsonschema:"replace the account the runner holds for this program"`
+	}
+	providerDetachIn struct {
+		Name   string `json:"name" jsonschema:"the name of the account"`
+		Runner string `json:"runner" jsonschema:"the name or the ID of the runner"`
+	}
 	taskUpdateIn struct {
 		Ref         string  `json:"ref" jsonschema:"the ID or the number of the task"`
 		Title       *string `json:"title,omitempty"`
@@ -209,6 +236,13 @@ func (s *Server) addTools() {
 	add(s, "initiative_answer", "Answer the open round of questions of an initiative.", writes, s.initiativeAnswer)
 	add(s, "initiative_request_changes", "Ask for changes of the latest concept of an initiative.", writes, s.initiativeRequestChanges)
 	add(s, "initiative_cancel", "Cancel an initiative.", destructive, s.initiativeCancel)
+
+	add(s, "list_provider_accounts", "List the provider accounts with their limits, tokens used and runners. A runner that is not signed in shows the command to run on its host.", readOnly, s.providersList)
+	add(s, "add_provider_account", "Add a provider account, and put it on runners. No login passes through windkraft: a host that is not signed in needs its sign-in command, which the result names.", writes, s.providerAdd)
+	add(s, "update_provider_account", "Change the program, the kind, the reserve or the public projects of a provider account.", writes, s.providerUpdate)
+	add(s, "remove_provider_account", "Remove a provider account that no runner uses.", destructive, s.providerRemove)
+	add(s, "attach_provider_account", "Put a provider account on a runner. A runner holds one account per program.", writes, s.providerAttach)
+	add(s, "detach_provider_account", "Take a provider account off a runner.", destructive, s.providerDetach)
 
 	add(s, "tasks_list", "List tasks, newest first, or with attention the tasks that wait for a person.", readOnly, s.tasksList)
 	add(s, "task_show", "Show a task with its request, actions and, on demand, comments.", readOnly, s.taskShow)
@@ -835,4 +869,107 @@ func (s *Server) runStop(ctx context.Context, in runIn) (any, error) {
 		return nil, err
 	}
 	return s.c.StopRun(ctx, id)
+}
+
+// --- provider accounts ---
+
+func (s *Server) providersList(ctx context.Context, _ noInput) (any, error) {
+	list, err := s.c.ListProviderAccounts(ctx)
+	if list == nil {
+		list = []gen.ProviderAccount{}
+	}
+	return list, err
+}
+
+// signInHints names the command each host that is not signed in needs.
+func signInHints(runners []gen.ProviderAccountRunner) []string {
+	hints := []string{}
+	for _, r := range runners {
+		if c := cli.SignInHint(r); c != "" {
+			hints = append(hints, fmt.Sprintf("on the host of %s run: %s", r.RunnerName, c))
+		}
+	}
+	return hints
+}
+
+func (s *Server) providerAdd(ctx context.Context, in providerAddIn) (any, error) {
+	family, err := cli.FamilyOf(in.Provider)
+	if err != nil {
+		return nil, err
+	}
+	kind := in.Kind
+	if kind == "" {
+		kind = "subscription"
+	}
+	billing, err := cli.BillingOf(kind)
+	if err != nil {
+		return nil, err
+	}
+	reserve := 20
+	if in.Reserve != nil {
+		reserve = *in.Reserve
+	}
+	added, err := s.c.AddProviderAccount(ctx, gen.ProviderAccountWrite{Name: in.Name, Family: family, Billing: billing, ReservePercent: reserve, PublicProjects: in.PublicProjects}, in.Runners)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		cli.AddedProviderAccount
+		SignIn []string `json:"sign_in"`
+	}{added, signInHints(added.Runners)}, nil
+}
+
+func (s *Server) providerUpdate(ctx context.Context, in providerUpdateIn) (any, error) {
+	patch := gen.ProviderAccountPatch{ReservePercent: in.Reserve, PublicProjects: in.PublicProjects}
+	if in.Provider != nil {
+		family, err := cli.FamilyOf(*in.Provider)
+		if err != nil {
+			return nil, err
+		}
+		patch.Family = &family
+	}
+	if in.Kind != nil {
+		billing, err := cli.BillingOf(*in.Kind)
+		if err != nil {
+			return nil, err
+		}
+		patch.Billing = &billing
+	}
+	if patch == (gen.ProviderAccountPatch{}) {
+		return nil, errors.New("give at least one of provider, kind, reserve and public_projects")
+	}
+	return s.c.UpdateProviderAccount(ctx, in.Name, patch)
+}
+
+func (s *Server) providerRemove(ctx context.Context, in providerNameIn) (any, error) {
+	if err := s.c.DeleteProviderAccount(ctx, in.Name); err != nil {
+		return nil, err
+	}
+	return map[string]string{"removed": in.Name}, nil
+}
+
+func (s *Server) providerAttach(ctx context.Context, in providerAttachIn) (any, error) {
+	r, err := s.c.FindRunnerRecord(ctx, in.Runner)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.c.AttachProviderAccount(ctx, in.Name, r.Id, in.Replace)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		gen.ProviderAccountRunner
+		SignIn []string `json:"sign_in"`
+	}{out, signInHints([]gen.ProviderAccountRunner{out})}, nil
+}
+
+func (s *Server) providerDetach(ctx context.Context, in providerDetachIn) (any, error) {
+	r, err := s.c.FindRunnerRecord(ctx, in.Runner)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.c.DetachProviderAccount(ctx, in.Name, r.Id); err != nil {
+		return nil, err
+	}
+	return map[string]string{"detached": in.Name, "runner": r.Name}, nil
 }

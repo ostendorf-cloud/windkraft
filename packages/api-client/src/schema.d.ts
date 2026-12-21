@@ -1627,19 +1627,77 @@ export interface paths {
         };
         /**
          * List the provider accounts
-         * @description Returns every provider account with its quota reading and the reason that blocks it now, if any.
+         * @description Returns every provider account with its limits as the program of the account reported them, the tokens
+         *     it used today and this week, the runners it is on with the sign-in state of each, and the reason that
+         *     blocks it now, if any.
          */
         get: operations["listProviderAccounts"];
+        put?: never;
         /**
-         * Replace the provider accounts
-         * @description Replaces the list. A name twice in the list, a reserve outside 0 to 90 or an account that a runner capacity
-         *     names with a family that does not fit its agent type is answered with a problem. `claude` needs the family
-         *     `anthropic`, `codex` needs `openai` and `antigravity` needs `google`. The quota reading is kept for an
-         *     account that stays.
+         * Add a provider account
+         * @description Adds an account. The name must be new. The family decides the program the account signs in: `anthropic`
+         *     is Claude Code, `openai` is Codex, `google` is Antigravity and `other` is OpenCode. Put the account on
+         *     runners with `PUT /provider-accounts/{name}/runners/{runner_id}`.
          */
-        put: operations["replaceProviderAccounts"];
-        post?: never;
+        post: operations["createProviderAccount"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/provider-accounts/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["ProviderAccountName"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a provider account
+         * @description Removes the account with its limits. It is refused with a conflict while a runner capacity uses it. Take it off the runners first.
+         */
+        delete: operations["deleteProviderAccount"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a provider account
+         * @description Changes the fields that are sent. The name never changes. The family must still fit every agent type of
+         *     a runner that uses the account.
+         */
+        patch: operations["updateProviderAccount"];
+        trace?: never;
+    };
+    "/provider-accounts/{name}/runners/{runner_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["ProviderAccountName"];
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put an account on a runner
+         * @description Sets the account of the capacity of the runner for the agent type of the account, and creates that
+         *     capacity with 1 slot when the runner has none. A capacity that holds another account is refused with a
+         *     conflict unless `replace` is true, because a host keeps one login per agent type. The answer holds the
+         *     sign-in state and the command to sign in on the host.
+         */
+        put: operations["attachProviderAccount"];
+        post?: never;
+        /**
+         * Take an account off a runner
+         * @description Removes the capacity of the runner that holds the account. A running run of it finishes.
+         */
+        delete: operations["detachProviderAccount"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2182,16 +2240,15 @@ export interface components {
             items: components["schemas"]["AgentProfile"][];
             next_cursor: string | null;
         };
-        /** @description How many runs of one agent type the runner runs at once. */
+        /**
+         * @description How many runs of one agent type the runner runs at once. The account of a capacity is not part of it: a
+         *     new capacity takes the account label of the runner and a capacity that stays keeps its account. Set the
+         *     account on the Providers page or with `PUT /provider-accounts/{name}/runners/{runner_id}`.
+         */
         RunnerCapacity: {
             agent_type: components["schemas"]["AgentType"];
             /** @example 2 */
             slots: number;
-            /**
-             * @description The provider account this agent type signs in with on the host. Defaults to the account of the runner.
-             * @example claude-a
-             */
-            account?: string;
         };
         /** @enum {string} */
         RunnerSignInState: "signed_in" | "signed_out" | "unknown";
@@ -3171,32 +3228,92 @@ export interface components {
             name: string;
             family: components["schemas"]["ProviderFamily"];
             billing: components["schemas"]["ProviderBilling"];
-            /** @description Whether the account may continue into paid overage. No adapter does it, a usage limit always pauses the account. */
-            extra_usage: boolean;
             /**
-             * @description The share of the quota that stays unused.
+             * @description The share of the limit that stays unused.
              * @example 20
              */
             reserve_percent: number;
-            /** @description Whether the account may serve a public project. A new account created by a runner may. */
+            /** @description Whether the account may serve a public project. */
             public_projects: boolean;
+        };
+        /** @description The fields to change. A field that is absent stays. */
+        ProviderAccountPatch: {
+            family?: components["schemas"]["ProviderFamily"];
+            billing?: components["schemas"]["ProviderBilling"];
+            reserve_percent?: number;
+            public_projects?: boolean;
+        };
+        /**
+         * @description Why a limit has no value. `not_reported`: no run has reported it yet. `program_has_no_reading`: the program
+         *     has no way to show it. `api_key`: the host signs in with an API key, which has no plan limit. `read_failed`:
+         *     the program did not answer.
+         * @enum {string}
+         */
+        ProviderLimitUnavailable: "not_reported" | "program_has_no_reading" | "api_key" | "read_failed";
+        /** @description One limit of an account as its program reported it. Nothing is guessed. */
+        ProviderLimit: {
+            /**
+             * @description `five_hour`, `week` or `model:<name>` for the limit of one model.
+             * @example five_hour
+             */
+            window: string;
+            /** @description The share that is left. `null` when `unavailable` is set. */
+            left_percent: number | null;
+            /** Format: date-time */
+            resets_at: string | null;
+            /**
+             * Format: date-time
+             * @description When a runner read it.
+             */
+            observed_at: string;
+            unavailable: components["schemas"]["ProviderLimitUnavailable"] | null;
+        };
+        /** @description The tokens the runs of the account used, input and output. */
+        ProviderAccountUsage: {
+            /**
+             * Format: int64
+             * @description Since the start of the UTC day.
+             */
+            today_tokens: number;
+            /**
+             * Format: int64
+             * @description Since the start of the UTC week, which starts on Monday.
+             */
+            week_tokens: number;
+        };
+        /** @description One runner an account is on, with the sign-in state of the host. No credential is part of it. */
+        ProviderAccountRunner: {
+            /** Format: uuid */
+            runner_id: string;
+            runner_name: string;
+            agent_type: components["schemas"]["AgentType"];
+            slots: number;
+            sign_in: components["schemas"]["RunnerSignIn"];
+            /**
+             * @description The command to run on the host to sign in. `null` for a program that has none.
+             * @example claude /login
+             */
+            sign_in_command: string | null;
         };
         ProviderAccount: {
             /** @example claude-a */
             name: string;
             family: components["schemas"]["ProviderFamily"];
+            /** @description The agent program the account signs in with. It follows from the family. Read only. */
+            provider: components["schemas"]["AgentType"];
             billing: components["schemas"]["ProviderBilling"];
-            extra_usage: boolean;
             /** @example 20 */
             reserve_percent: number;
             public_projects: boolean;
-            /** @description The reading a runner reported, null when unknown or older than 6 hours. Read only. */
-            quota_left_percent: number | null;
+            /** @description The limits the programs of the account reported, tightest first. Read only. */
+            limits: components["schemas"]["ProviderLimit"][];
+            usage: components["schemas"]["ProviderAccountUsage"];
+            runners: components["schemas"]["ProviderAccountRunner"][];
             /**
              * Format: date-time
-             * @description Read only.
+             * @description Set while a usage limit pause applies to the account. Read only.
              */
-            quota_observed_at: string | null;
+            paused_until?: string | null;
             /**
              * @description The first reason that stops the account from taking a run now, null when none. Read only.
              * @enum {string|null}
@@ -4073,6 +4190,7 @@ export interface components {
         ApiTokenId: string;
         ProjectId: string;
         WorkflowId: string;
+        ProviderAccountName: string;
         AgentProfileId: string;
         HostId: string;
         RunnerId: string;
@@ -6314,7 +6432,7 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    replaceProviderAccounts: {
+    createProviderAccount: {
         parameters: {
             query?: never;
             header?: never;
@@ -6323,18 +6441,115 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProviderAccountWrite"][];
+                "application/json": components["schemas"]["ProviderAccountWrite"];
             };
         };
         responses: {
-            /** @description The accounts, sorted by name. */
+            /** @description The account. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderAccount"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteProviderAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["ProviderAccountName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateProviderAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["ProviderAccountName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderAccountPatch"];
+            };
+        };
+        responses: {
+            /** @description The account. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProviderAccount"][];
+                    "application/json": components["schemas"]["ProviderAccount"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    attachProviderAccount: {
+        parameters: {
+            query?: {
+                /** @description Replace the account the capacity holds now. */
+                replace?: boolean;
+            };
+            header?: never;
+            path: {
+                name: components["parameters"]["ProviderAccountName"];
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account on the runner. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderAccountRunner"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    detachProviderAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["ProviderAccountName"];
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account is off the runner. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

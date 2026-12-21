@@ -1,24 +1,82 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: ListProviderAccounts :many
-SELECT name, family, billing, extra_usage, reserve_percent, public_projects, quota_left_percent, quota_observed_at
+SELECT id, name, family, billing, extra_usage, reserve_percent, public_projects
 FROM provider_accounts
 ORDER BY name;
 
--- name: DeleteProviderAccountsNotIn :exec
-DELETE FROM provider_accounts WHERE NOT (name = ANY(@names::text[]));
-
--- name: UpsertProviderAccount :exec
-INSERT INTO provider_accounts (name, family, billing, extra_usage, reserve_percent, public_projects)
-VALUES (@name, @family, @billing, @extra_usage, @reserve_percent, @public_projects)
-ON CONFLICT (name) DO UPDATE
-SET family = EXCLUDED.family, billing = EXCLUDED.billing, extra_usage = EXCLUDED.extra_usage,
-    reserve_percent = EXCLUDED.reserve_percent, public_projects = EXCLUDED.public_projects, updated_at = now();
-
--- name: SetProviderQuota :exec
-UPDATE provider_accounts
-SET quota_left_percent = @quota_left_percent, quota_observed_at = @observed_at, updated_at = now()
+-- name: GetProviderAccount :one
+SELECT id, name, family, billing, extra_usage, reserve_percent, public_projects
+FROM provider_accounts
 WHERE name = @name;
+
+-- name: CreateProviderAccount :exec
+INSERT INTO provider_accounts (name, family, billing, reserve_percent, public_projects)
+VALUES (@name, @family, @billing, @reserve_percent, @public_projects);
+
+-- name: UpdateProviderAccount :exec
+UPDATE provider_accounts
+SET family = @family, billing = @billing, reserve_percent = @reserve_percent, public_projects = @public_projects, updated_at = now()
+WHERE name = @name;
+
+-- name: DeleteProviderAccount :exec
+DELETE FROM provider_accounts WHERE name = @name;
+
+-- name: CountCapacitiesOfAccount :one
+SELECT count(*)::bigint FROM runner_capacities WHERE account = @name;
+
+-- name: ListProviderLimits :many
+SELECT a.name AS account, l."window", l.left_percent, l.resets_at, l.observed_at, l.unavailable
+FROM provider_account_limits l
+JOIN provider_accounts a ON a.id = l.account_id
+ORDER BY a.name, l."window";
+
+-- name: DeleteProviderLimitsNotIn :exec
+-- Drops the windows an account no longer reports.
+DELETE FROM provider_account_limits
+WHERE account_id = (SELECT id FROM provider_accounts WHERE name = @name) AND NOT ("window" = ANY(@windows::text[]));
+
+-- name: UpsertProviderLimits :exec
+-- The readings of one account: each heartbeat replaces them.
+INSERT INTO provider_account_limits (account_id, "window", left_percent, resets_at, observed_at, unavailable)
+SELECT a.id, l."window", l.left_percent, l.resets_at, l.observed_at, l.unavailable
+FROM provider_accounts a,
+     jsonb_to_recordset(@limits::jsonb) AS l("window" text, left_percent int, resets_at timestamptz, observed_at timestamptz, unavailable text)
+WHERE a.name = @name
+ON CONFLICT (account_id, "window") DO UPDATE
+SET left_percent = EXCLUDED.left_percent, resets_at = EXCLUDED.resets_at,
+    observed_at = EXCLUDED.observed_at, unavailable = EXCLUDED.unavailable, updated_at = now();
+
+-- name: ListAccountRunners :many
+-- The runners an account is on, with the sign-in state the runner reported.
+SELECT c.account, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
+       c.sign_in_state, c.sign_in_kind, c.sign_in_ends_at, c.sign_in_reason, c.sign_in_checked_at
+FROM runner_capacities c
+JOIN runners r ON r.id = c.runner_id
+ORDER BY c.account, r.name, c.agent_type;
+
+-- name: AccountTokensSince :many
+-- Input and output tokens per account of the runs that ended since a time.
+SELECT account::text AS account,
+       COALESCE(sum(COALESCE(usage_input_tokens, 0) + COALESCE(usage_output_tokens, 0)), 0)::bigint AS tokens
+FROM runs
+WHERE ended_at >= @since::timestamptz AND account IS NOT NULL
+GROUP BY account;
+
+-- name: GetCapacity :one
+SELECT agent_type, slots, account FROM runner_capacities WHERE runner_id = @runner_id AND agent_type = @agent_type;
+
+-- name: SetCapacityAccount :exec
+INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
+VALUES (@runner_id, @agent_type, 1, @account)
+ON CONFLICT (runner_id, agent_type) DO UPDATE
+SET account = EXCLUDED.account,
+    slots = GREATEST(runner_capacities.slots, 1),
+    sign_in_state = CASE WHEN runner_capacities.account = EXCLUDED.account THEN runner_capacities.sign_in_state ELSE 'unknown' END,
+    updated_at = now();
+
+-- name: DeleteCapacity :exec
+DELETE FROM runner_capacities WHERE runner_id = @runner_id AND agent_type = @agent_type;
 
 -- name: ListCapacityAccountTypes :many
 -- Which agent types use which account, to check the family of an account. Only

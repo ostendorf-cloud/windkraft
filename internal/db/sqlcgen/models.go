@@ -298,17 +298,27 @@ type ProjectRunner struct {
 }
 
 type ProviderAccount struct {
-	ID               uuid.UUID
-	Name             string
-	Family           string
-	Billing          string
-	ExtraUsage       bool
-	ReservePercent   int32
-	PublicProjects   bool
-	QuotaLeftPercent *int32
-	QuotaObservedAt  *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
+	ID             uuid.UUID
+	Name           string
+	Family         string
+	Billing        string
+	ExtraUsage     bool
+	ReservePercent int32
+	PublicProjects bool
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type ProviderAccountLimit struct {
+	ID          uuid.UUID
+	AccountID   uuid.UUID
+	Window      string
+	LeftPercent *int32
+	ResetsAt    *time.Time
+	ObservedAt  time.Time
+	Unavailable *string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 type PushSubscription struct {

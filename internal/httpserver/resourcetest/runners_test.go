@@ -130,10 +130,10 @@ func TestRunnerCapacitiesWithoutSlotsAreOff(t *testing.T) {
 	e := newEnv(t)
 	capacity := func(codex int) []map[string]any {
 		return []map[string]any{
-			{"agent_type": "claude", "slots": 2, "account": "work"},
-			{"agent_type": "codex", "slots": codex, "account": "work"},
-			{"agent_type": "opencode", "slots": 0, "account": "work"},
-			{"agent_type": "antigravity", "slots": 0, "account": "work"},
+			{"agent_type": "claude", "slots": 2},
+			{"agent_type": "codex", "slots": codex},
+			{"agent_type": "opencode", "slots": 0},
+			{"agent_type": "antigravity", "slots": 0},
 		}
 	}
 
@@ -154,12 +154,18 @@ func TestRunnerCapacitiesWithoutSlotsAreOff(t *testing.T) {
 			t.Errorf("slots = %v, want %v", got, want)
 		}
 	})
-	t.Run("a type with slots on the wrong family is still refused", func(t *testing.T) {
+	t.Run("a type with slots of another family than the account of the runner gets an account of its own", func(t *testing.T) {
 		body := runnerBody("form-codex")
 		body["account"] = "work"
 		body["capacity"] = capacity(1)
-		p := expectProblem(t, e.do(http.MethodPost, "/runners", body), http.StatusBadRequest, gen.ValidationFailed)
-		expectField(t, p, "capacity[1].account", gen.InvalidFormat)
+		created := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", body), http.StatusCreated)
+		got := map[gen.AgentType]string{}
+		for _, c := range created.Runner.Capacity {
+			got[c.AgentType] = c.Account
+		}
+		if got[gen.Claude] != "work" || got[gen.Codex] != "work-codex" {
+			t.Errorf("accounts = %v, want work for Claude Code and work-codex for Codex", got)
+		}
 	})
 }
 

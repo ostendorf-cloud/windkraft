@@ -3,7 +3,6 @@
 package agent
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -38,6 +37,11 @@ const outcomeRule = "The outcome in the result must be exactly one of the outcom
 type Claude struct {
 	// Binary is the program name or path.
 	Binary string
+	// StatusLineCommand is the shell line Claude Code runs as its status line command. It
+	// makes the program hand its limits to the runner. Empty sets none.
+	StatusLineCommand string
+	// StatusLineFile is the file that command writes the JSON to, and Limits reads.
+	StatusLineFile string
 }
 
 // Type returns the agent type.
@@ -80,6 +84,13 @@ func (c Claude) Command(spec Spec) (Command, error) {
 	} else {
 		args = append(args, "--session-id", spec.SessionID)
 	}
+	if c.StatusLineCommand != "" {
+		settings, err := StatusLineSettings(c.StatusLineCommand)
+		if err != nil {
+			return Command{}, fmt.Errorf("status line settings: %w", err)
+		}
+		args = append(args, "--settings", settings)
+	}
 	args = append(args, spec.Arguments...)
 	prompt := Prompt
 	if spec.Resume {
@@ -99,9 +110,6 @@ func (Claude) VerifiedVersion() string { return "2.1.345" }
 
 // ProgramPath is the program of the adapter.
 func (c Claude) ProgramPath() string { return c.Binary }
-
-// Quota is nil: no reading of the quota of Claude Code is recorded yet.
-func (Claude) Quota(context.Context) *int { return nil }
 
 // TelemetryEnv makes Claude Code send one log record per request to the model
 // API to the endpoint. Metrics and traces stay off, and so do the prompts and

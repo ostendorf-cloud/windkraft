@@ -51,6 +51,12 @@ var commands = map[string]string{
 	"getSession":               "runs recording",
 	"getRunRecording":          "runs recording",
 	"stopRun":                  "runs stop",
+	"listProviderAccounts":     "providers list",
+	"createProviderAccount":    "providers add",
+	"updateProviderAccount":    "providers edit",
+	"deleteProviderAccount":    "providers remove",
+	"attachProviderAccount":    "providers attach",
+	"detachProviderAccount":    "providers detach",
 }
 
 // planned maps an operation to the command a task will add and the task. The
@@ -68,8 +74,6 @@ var planned = map[string]struct{ command, task string }{
 	"acknowledgeTask":         {"tasks acknowledge", "#800"},
 	"acknowledgeAllInboxDone": {"tasks acknowledge", "#800"},
 	"retryInitiativeTurn":     {"initiatives retry-turn", "#800"},
-	"listProviderAccounts":    {"accounts list", "#806"},
-	"replaceProviderAccounts": {"accounts set", "#806"},
 	"listAgentProfiles":       {"agent-profiles list", "#806"},
 	"getAgentProfile":         {"agent-profiles show", "#806"},
 	"createAgentProfile":      {"agent-profiles create", "#806"},

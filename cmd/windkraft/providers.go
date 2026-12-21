@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
+)
+
+func (a *app) providersCommand() *cobra.Command {
+	providers := &cobra.Command{
+		Use:   "providers",
+		Short: "Work with the provider accounts of the agent programs",
+		Long:  "Lists, adds, changes and removes provider accounts and puts them on runners. An account is a login of one agent program: claude, codex, antigravity or opencode. One runner holds one account per program.\nA subscription login is made on the host of the runner: the commands print the command to run there. No code or token passes through windkraft.",
+		Args:  cobra.NoArgs,
+		RunE:  helpRun,
+	}
+	providers.AddCommand(a.providersList(), a.providersAdd(), a.providersEdit(), a.providersRemove(), a.providersAttach(), a.providersDetach())
+	return providers
+}
+
+func (a *app) providersList() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List the accounts with their limits, usage and runners",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			list, err := c.ListProviderAccounts(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				if list == nil {
+					list = []gen.ProviderAccount{}
+				}
+				return a.json(list)
+			}
+			w := a.table()
+			_, _ = fmt.Fprintln(w, "ACCOUNT\tPROVIDER\tKIND\tRESERVE\tBLOCKED\tTODAY\tWEEK\tLIMITS\tRUNNERS")
+			for _, p := range list {
+				blocked := "-"
+				if p.BlockedBy != nil {
+					blocked = string(*p.BlockedBy)
+				}
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%d%%\t%s\t%s\t%s\t%s\t%s\n", oneLine(p.Name), p.Provider, p.Billing, p.ReservePercent, blocked,
+					tokens(p.Usage.TodayTokens), tokens(p.Usage.WeekTokens), limitsText(p.Limits), runnersText(p.Runners))
+			}
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			for _, p := range list {
+				for _, r := range p.Runners {
+					a.printHint(p.Name, r)
+				}
+			}
+			return nil
+		},
+	}
+}
+
+// tokens writes a count of tokens short: 1.2M, 9.8k.
+func tokens(n int64) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1e6)
+	case n >= 1000:
+		return fmt.Sprintf("%.1fk", float64(n)/1e3)
+	}
+	return fmt.Sprint(n)
+}
+
+// limitsText writes the limits on one line: the window, the share left and the reset time, or why it is not known.
+func limitsText(limits []gen.ProviderLimit) string {
+	if len(limits) == 0 {
+		return "-"
+	}
+	parts := make([]string, 0, len(limits))
+	for _, l := range limits {
+		window := oneLine(l.Window)
+		switch {
+		case l.LeftPercent == nil && l.Unavailable != nil:
+			parts = append(parts, fmt.Sprintf("%s n/a (%s)", window, *l.Unavailable))
+		case l.LeftPercent == nil:
+			parts = append(parts, window+" n/a")
+		case l.ResetsAt != nil:
+			parts = append(parts, fmt.Sprintf("%s %d%% (resets %s)", window, *l.LeftPercent, l.ResetsAt.UTC().Format(time.RFC3339)))
+		default:
+			parts = append(parts, fmt.Sprintf("%s %d%%", window, *l.LeftPercent))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func runnersText(runners []gen.ProviderAccountRunner) string {
+	if len(runners) == 0 {
+		return "-"
+	}
+	parts := make([]string, len(runners))
+	for i, r := range runners {
+		parts[i] = fmt.Sprintf("%s (%s)", oneLine(r.RunnerName), r.SignIn.State)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// printHint names the command to run on the host while the program there is not signed in.
+func (a *app) printHint(account string, r gen.ProviderAccountRunner) {
+	if cmd := cli.SignInHint(r); cmd != "" {
+		_, _ = fmt.Fprintf(a.stdout, "sign in %s on %s: run %q on that host\n", oneLine(account), oneLine(r.RunnerName), cmd)
+	}
+}
+
+func (a *app) providersAdd() *cobra.Command {
+	var (
+		program, kind string
+		reserve       int
+		public        bool
+		runners       []string
+	)
+	cmd := &cobra.Command{
+		Use:   "add <name>",
+		Short: "Add an account and put it on runners",
+		Long: "Adds an account of one agent program. --runner puts it on a runner, by name or ID, and may be given more than once.\n" +
+			"A runner that is not signed in needs the sign-in command on its host: it is printed.",
+		Example: "  windkraft providers add simon-max --provider claude --kind subscription --runner hetzner-1",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			family, err := cli.FamilyOf(program)
+			if err != nil {
+				return usagef("--provider: %v", err)
+			}
+			billing, err := cli.BillingOf(kind)
+			if err != nil {
+				return usagef("--kind: %v", err)
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			added, err := c.AddProviderAccount(cmd.Context(), gen.ProviderAccountWrite{
+				Name: args[0], Family: family, Billing: billing, ReservePercent: reserve, PublicProjects: public,
+			}, runners)
+			if err != nil {
+				return err
+			}
+			return a.printAdded("added", added)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&program, "provider", "", "the agent program: "+strings.Join(cli.Programs, ", "))
+	f.StringVar(&kind, "kind", "subscription", "subscription or api")
+	f.IntVar(&reserve, "reserve", 20, "the share of the limit that stays unused, 0 to 90")
+	f.BoolVar(&public, "public-projects", false, "let the account serve public projects")
+	f.StringArrayVar(&runners, "runner", nil, "a runner to put the account on, by name or ID, repeatable")
+	return cmd
+}
+
+func (a *app) printAdded(verb string, added cli.AddedProviderAccount) error {
+	if a.output == "json" {
+		return a.json(added)
+	}
+	_, _ = fmt.Fprintf(a.stdout, "%s account %s\n", verb, oneLine(added.Account.Name))
+	for _, r := range added.Runners {
+		_, _ = fmt.Fprintf(a.stdout, "on runner %s: %s\n", oneLine(r.RunnerName), r.SignIn.State)
+		a.printHint(added.Account.Name, r)
+	}
+	return nil
+}
+
+func (a *app) providersEdit() *cobra.Command {
+	var (
+		program, kind string
+		reserve       int
+		public        bool
+	)
+	cmd := &cobra.Command{
+		Use:   "edit <name>",
+		Short: "Change an account",
+		Long:  "Changes the fields that are given. The name never changes.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var patch gen.ProviderAccountPatch
+			set := false
+			f := cmd.Flags()
+			if f.Changed("provider") {
+				family, err := cli.FamilyOf(program)
+				if err != nil {
+					return usagef("--provider: %v", err)
+				}
+				patch.Family, set = &family, true
+			}
+			if f.Changed("kind") {
+				billing, err := cli.BillingOf(kind)
+				if err != nil {
+					return usagef("--kind: %v", err)
+				}
+				patch.Billing, set = &billing, true
+			}
+			if f.Changed("reserve") {
+				patch.ReservePercent, set = &reserve, true
+			}
+			if f.Changed("public-projects") {
+				patch.PublicProjects, set = &public, true
+			}
+			if !set {
+				return usagef("give at least one of --provider, --kind, --reserve and --public-projects")
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			out, err := c.UpdateProviderAccount(cmd.Context(), args[0], patch)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(out)
+			}
+			_, _ = fmt.Fprintf(a.stdout, "changed account %s\n", oneLine(out.Name))
+			return nil
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&program, "provider", "", "the agent program: "+strings.Join(cli.Programs, ", "))
+	f.StringVar(&kind, "kind", "", "subscription or api")
+	f.IntVar(&reserve, "reserve", 0, "the share of the limit that stays unused, 0 to 90")
+	f.BoolVar(&public, "public-projects", false, "let the account serve public projects (--public-projects=false to stop)")
+	return cmd
+}
+
+func (a *app) providersRemove() *cobra.Command {
+	return &cobra.Command{
+		Use:   "remove <name>",
+		Short: "Remove an account",
+		Long:  "Removes an account. The server refuses it while a runner uses it: detach it first.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			if err := c.DeleteProviderAccount(cmd.Context(), args[0]); err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(map[string]string{"removed": args[0]})
+			}
+			_, _ = fmt.Fprintf(a.stdout, "removed account %s\n", oneLine(args[0]))
+			return nil
+		},
+	}
+}
+
+func (a *app) providersAttach() *cobra.Command {
+	var replace bool
+	cmd := &cobra.Command{
+		Use:   "attach <name> <runner>",
+		Short: "Put an account on a runner",
+		Long: "Puts an account on a runner, by name or ID. A runner without a capacity for the program gets one with 1 slot.\n" +
+			"A runner holds one account per program: --replace takes the place of the one it holds.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return a.providerAttach(cmd.Context(), args[0], args[1], replace)
+		},
+	}
+	cmd.Flags().BoolVar(&replace, "replace", false, "replace the account the runner holds for this program")
+	return cmd
+}
+
+func (a *app) providerAttach(ctx context.Context, name, runner string, replace bool) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	r, err := c.FindRunnerRecord(ctx, runner)
+	if err != nil {
+		return err
+	}
+	out, err := c.AttachProviderAccount(ctx, name, r.Id, replace)
+	if err != nil {
+		return err
+	}
+	if a.output == "json" {
+		return a.json(out)
+	}
+	_, _ = fmt.Fprintf(a.stdout, "account %s is on runner %s: %s\n", oneLine(name), oneLine(out.RunnerName), out.SignIn.State)
+	a.printHint(name, out)
+	return nil
+}
+
+func (a *app) providersDetach() *cobra.Command {
+	return &cobra.Command{
+		Use:   "detach <name> <runner>",
+		Short: "Take an account off a runner",
+		Long:  "Takes an account off a runner, by name or ID. The capacity of the runner for the program goes with it.",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			r, err := c.FindRunnerRecord(cmd.Context(), args[1])
+			if err != nil {
+				return err
+			}
+			if err := c.DetachProviderAccount(cmd.Context(), args[0], r.Id); err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(map[string]string{"detached": args[0], "runner": r.Id.String()})
+			}
+			_, _ = fmt.Fprintf(a.stdout, "account %s is off runner %s\n", oneLine(args[0]), oneLine(r.Name))
+			return nil
+		},
+	}
+}

@@ -124,7 +124,7 @@ func (a *app) command() *cobra.Command {
 		Short: "Connect to the server and run work (the default)",
 		Args:  cobra.NoArgs,
 		RunE:  a.run,
-	}, checkCmd, &cobra.Command{
+	}, checkCmd, a.statusLineCommand(), &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the revision",
 		Args:  cobra.NoArgs,
@@ -175,6 +175,12 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 		return a.fail(err)
 	}
 	adapters := adaptersFor(config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary, Antigravity: cfg.AntigravityBinary})
+	if len(adapters) > 0 {
+		if claude, ok := adapters[0].(agent.Claude); ok {
+			claude.StatusLineCommand, claude.StatusLineFile = statusLineFor(cfg.WorkDir)
+			adapters[0] = claude
+		}
+	}
 	exec := checks.OSExec(cfg.WorkDir)
 	pre := preflight{required: cfg.RequiredPlugins, exec: exec, install: checks.OSExecTimeout(cfg.WorkDir, host.MiseTimeout)}
 	r := runner.New(runner.Options{

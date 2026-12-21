@@ -98,10 +98,10 @@ type Adapter interface {
 	TelemetryEnv(endpoint string) []string
 	// Startup reads the output since the last answer and tells whether the session works, shows a known dialog or waits at an unknown prompt.
 	Startup(screen []byte) Startup
-	// Quota returns the share of the quota left in percent when the adapter can
-	// read it from its program, and nil otherwise. An adapter returns a value
-	// only when a recorded fixture shows where the number comes from.
-	Quota(ctx context.Context) *int
+	// Limits returns the limits of the account the program is signed in with: the five hour
+	// window, the week and the limit of a model. It reads them from the program itself and
+	// guesses none. A limit the program does not show has a reason instead of a value.
+	Limits(ctx context.Context) []Limit
 }
 
 // Versioned is implemented by an adapter that knows the version of its program

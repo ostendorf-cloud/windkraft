@@ -1,0 +1,3 @@
+{"id":1,"result":{"userAgent":"windkraft/0.179.0 (Debian 13.0.0; x86_64) xterm-256color (windkraft; 0)","codexHome":"/home/runner/.codex","platformFamily":"unix","platformOs":"linux"}}
+{"method":"configWarning","params":{"summary":"Codex could not find bubblewrap on PATH.","details":null},"emittedAtMs":1797886964860}
+{"error":{"code":-32600,"message":"codex account authentication required to read rate limits"},"id":2}

@@ -50,17 +50,37 @@ type AccountInfo struct {
 	Billing        string
 	ReservePercent int
 	PublicProjects bool
-	// QuotaLeft is the last reading in percent, nil when unknown.
-	QuotaLeft       *int
-	QuotaObservedAt *time.Time
+	// Limits are the last readings of the limits of the account: the five hour window, the week
+	// and the limits of models.
+	Limits []LimitReading
 }
 
-// Quota returns the reading of the account when it is recent enough, else nil.
+// LimitReading is one limit of an account as a runner reported it.
+type LimitReading struct {
+	Window string
+	// LeftPercent is nil when the program showed no value. That counts as unknown, never as 0.
+	LeftPercent *int
+	// ResetsAt is when the window starts over, nil when the program did not say.
+	ResetsAt   *time.Time
+	ObservedAt time.Time
+}
+
+// Quota returns the lowest share left among the limits of the account that count, else nil. A
+// limit counts when it has a value, is not older than QuotaMaxAge and has not reset since it was
+// read. Every window limits a run, so the lowest one decides. A window without a value is
+// unknown and does not count as zero.
 func (a AccountInfo) Quota(now time.Time) *int {
-	if a.QuotaLeft == nil || a.QuotaObservedAt == nil || now.Sub(*a.QuotaObservedAt) > QuotaMaxAge {
-		return nil
+	var lowest *int
+	for _, l := range a.Limits {
+		if l.LeftPercent == nil || now.Sub(l.ObservedAt) > QuotaMaxAge || (l.ResetsAt != nil && !l.ResetsAt.After(now)) {
+			continue
+		}
+		if lowest == nil || *l.LeftPercent < *lowest {
+			v := *l.LeftPercent
+			lowest = &v
+		}
 	}
-	return a.QuotaLeft
+	return lowest
 }
 
 // Candidate describes one run the scheduler would give to an account.

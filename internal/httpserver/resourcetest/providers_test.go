@@ -13,6 +13,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/provider"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -36,13 +37,16 @@ func (e *schedEnv) runnerWith(name string, readAccess bool, caps ...capacity) uu
 	list := make([]map[string]any, 0, len(caps))
 	types := make([]string, 0, len(caps))
 	for _, c := range caps {
-		list = append(list, map[string]any{"agent_type": c.agentType, "slots": c.slots, "account": c.account})
+		list = append(list, map[string]any{"agent_type": c.agentType, "slots": c.slots})
 		types = append(types, c.agentType)
 	}
 	body := map[string]any{"name": name, "account": caps[0].account, "enabled": true, "read_access": readAccess, "capacity": list}
 	id := decode[gen.RunnerWithToken](e.t, e.do(http.MethodPost, "/runners", body), http.StatusCreated).Runner.Id
 	e.exec("UPDATE runners SET last_seen_at = $1 WHERE id = $2", e.clock.Now(), id)
 	for _, c := range caps {
+		// The account of a capacity is set on the Providers page, not by the runner write.
+		e.exec("INSERT INTO provider_accounts (name, family) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING", c.account, provider.DefaultFamily(c.agentType))
+		e.exec("UPDATE runner_capacities SET account = $3 WHERE runner_id = $1 AND agent_type = $2", id, c.agentType, c.account)
 		e.ready(c.account)
 	}
 	e.hub.connectTypes(id, types...)
@@ -55,10 +59,18 @@ func (e *schedEnv) ready(account string) {
 	e.exec("UPDATE provider_accounts SET billing = 'subscription' WHERE name = $1", account)
 }
 
-// quota stores a reading of the quota of an account, taken now.
+// quota stores a reading of the lowest limit of an account, taken now.
 func (e *schedEnv) quota(account string, percent int) {
+	e.limit(account, "five_hour", percent)
+}
+
+// limit stores the reading of one window of an account, taken now.
+func (e *schedEnv) limit(account, window string, percent int) {
 	e.t.Helper()
-	e.exec("UPDATE provider_accounts SET quota_left_percent = $2, quota_observed_at = $3 WHERE name = $1", account, percent, e.clock.Now())
+	e.exec(`INSERT INTO provider_account_limits (account_id, "window", left_percent, observed_at)
+		SELECT id, $2, $3, $4 FROM provider_accounts WHERE name = $1
+		ON CONFLICT (account_id, "window") DO UPDATE SET left_percent = EXCLUDED.left_percent, observed_at = EXCLUDED.observed_at`,
+		account, window, percent, e.clock.Now())
 }
 
 // reviewFlow creates the workflow implement, then an independent review that may run on claude-opus or codex.
@@ -378,74 +390,227 @@ func TestAReserveKeepsTheAccountOutOfTheChoice(t *testing.T) {
 
 func providerBody(name, family, billing string, reserve int) map[string]any {
 	return map[string]any{
-		"name": name, "family": family, "billing": billing, "extra_usage": false,
+		"name": name, "family": family, "billing": billing,
 		"reserve_percent": reserve, "public_projects": false,
 	}
 }
 
-func TestReplaceProviderAccountsChecksTheList(t *testing.T) {
+// account reads one account of the list, or fails.
+func (e *schedEnv) account(name string) gen.ProviderAccount {
+	e.t.Helper()
+	for _, a := range decode[[]gen.ProviderAccount](e.t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK) {
+		if a.Name == name {
+			return a
+		}
+	}
+	e.t.Fatalf("no account %s", name)
+	return gen.ProviderAccount{}
+}
+
+func TestCreateProviderAccountChecksTheBody(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.runnerWith("r1", true, capacity{"claude", "claude-a", 1}, capacity{"codex", "codex-a", 1})
-	put := func(list ...map[string]any) *httptest.ResponseRecorder {
-		return e.do(http.MethodPut, "/provider-accounts", list)
+	post := func(body map[string]any) *httptest.ResponseRecorder {
+		return e.do(http.MethodPost, "/provider-accounts", body)
 	}
-	good := []map[string]any{providerBody("claude-a", "anthropic", "subscription", 20), providerBody("codex-a", "openai", "api", 10)}
 
-	t.Run("a duplicate name", func(t *testing.T) {
-		p := expectProblem(t, put(append(slices.Clone(good), providerBody("claude-a", "anthropic", "api", 20))...), http.StatusBadRequest, gen.ValidationFailed)
-		expectField(t, p, "[2].name", gen.NotUnique)
+	got := decode[gen.ProviderAccount](t, post(providerBody("claude-a", "anthropic", "subscription", 20)), http.StatusCreated)
+	if got.Name != "claude-a" || got.Provider != gen.Claude || got.Billing != gen.ProviderBillingSubscription || got.ReservePercent != 20 ||
+		len(got.Limits) != 0 || len(got.Runners) != 0 || got.Usage.TodayTokens != 0 {
+		t.Fatalf("created = %+v", got)
+	}
+	for family, want := range map[string]gen.AgentType{"openai": gen.Codex, "google": gen.Antigravity, "other": gen.Opencode} {
+		if p := decode[gen.ProviderAccount](t, post(providerBody("a-"+family, family, "api", 0)), http.StatusCreated).Provider; p != want {
+			t.Errorf("provider of %s = %s, want %s", family, p, want)
+		}
+	}
+	t.Run("a name twice", func(t *testing.T) {
+		p := expectProblem(t, post(providerBody("claude-a", "anthropic", "api", 20)), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "name", gen.NotUnique)
 	})
 	t.Run("a reserve out of range", func(t *testing.T) {
 		for _, reserve := range []int{-1, 91} {
-			p := expectProblem(t, put(providerBody("claude-a", "anthropic", "subscription", reserve), good[1]), http.StatusBadRequest, gen.ValidationFailed)
-			expectField(t, p, "[0].reserve_percent", gen.OutOfRange)
+			expectProblem(t, post(providerBody("other-a", "anthropic", "subscription", reserve)), http.StatusBadRequest, gen.ValidationFailed)
 		}
 	})
-	t.Run("a family that does not fit the agent type", func(t *testing.T) {
-		p := expectProblem(t, put(providerBody("claude-a", "openai", "subscription", 20), good[1]), http.StatusBadRequest, gen.ValidationFailed)
-		expectField(t, p, "[0].family", gen.InvalidFormat)
+	t.Run("a name that is not valid", func(t *testing.T) {
+		expectProblem(t, post(providerBody("Not Valid", "anthropic", "subscription", 20)), http.StatusBadRequest, gen.ValidationFailed)
 	})
-	t.Run("an account in use cannot be removed", func(t *testing.T) {
-		expectProblem(t, put(good[0]), http.StatusConflict, gen.InvalidState)
+	t.Run("a family that does not exist", func(t *testing.T) {
+		expectProblem(t, post(providerBody("x", "mistral", "subscription", 20)), http.StatusBadRequest, gen.ValidationFailed)
 	})
-	t.Run("nothing changed after the errors", func(t *testing.T) {
-		accounts := decode[[]gen.ProviderAccount](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK)
-		if len(accounts) != 2 {
-			t.Fatalf("accounts = %+v", accounts)
-		}
-	})
-	t.Run("a valid list is stored and an unused account can go", func(t *testing.T) {
-		extra := providerBody("spare", "google", "api", 0)
-		got := decode[[]gen.ProviderAccount](t, put(append(slices.Clone(good), extra)...), http.StatusOK)
-		if len(got) != 3 {
-			t.Fatalf("stored = %+v", got)
-		}
-		for _, a := range got {
-			if a.Name == "codex-a" && (a.Billing != gen.ProviderBillingApi || a.ReservePercent != 10 || a.BlockedBy == nil || *a.BlockedBy != gen.ProviderAccountBlockedByApiWithoutBudget) {
-				t.Errorf("codex-a = %+v, want API billing, reserve 10, blocked without a budget", a)
-			}
-		}
-		got = decode[[]gen.ProviderAccount](t, put(good...), http.StatusOK)
-		if len(got) != 2 {
-			t.Fatalf("after the removal = %+v", got)
+	t.Run("nothing was made by the errors", func(t *testing.T) {
+		if n := len(decode[[]gen.ProviderAccount](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK)); n != 4 {
+			t.Fatalf("accounts = %d, want 4", n)
 		}
 	})
 }
 
-func TestAnOffCapacityDoesNotCountForTheFamilyOfAnAccount(t *testing.T) {
+func TestUpdateProviderAccountChangesOnlyWhatIsSent(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	body := runnerBody("form")
-	body["account"] = "a"
-	body["capacity"] = []map[string]any{
-		{"agent_type": "claude", "slots": 1, "account": "a"},
-		{"agent_type": "codex", "slots": 0, "account": "a"},
+	e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
+	patch := func(name string, body map[string]any) *httptest.ResponseRecorder {
+		return e.do(http.MethodPatch, "/provider-accounts/"+name, body)
 	}
-	decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", body), http.StatusCreated)
-	got := decode[[]gen.ProviderAccount](t, e.do(http.MethodPut, "/provider-accounts", []map[string]any{providerBody("a", "anthropic", "subscription", 20)}), http.StatusOK)
-	if len(got) != 1 || got[0].Family != gen.Anthropic {
-		t.Errorf("accounts = %+v", got)
+
+	got := decode[gen.ProviderAccount](t, patch("claude-a", map[string]any{"reserve_percent": 35}), http.StatusOK)
+	if got.ReservePercent != 35 || got.Billing != gen.ProviderBillingSubscription || got.Family != gen.Anthropic {
+		t.Fatalf("patched = %+v, want the reserve changed and the rest kept", got)
+	}
+	got = decode[gen.ProviderAccount](t, patch("claude-a", map[string]any{"billing": "api", "public_projects": true}), http.StatusOK)
+	if got.Billing != gen.ProviderBillingApi || !got.PublicProjects || got.ReservePercent != 35 {
+		t.Fatalf("patched = %+v", got)
+	}
+	t.Run("a family that does not fit the agent type of a runner", func(t *testing.T) {
+		p := expectProblem(t, patch("claude-a", map[string]any{"family": "openai"}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "family", gen.InvalidFormat)
+	})
+	t.Run("a reserve out of range", func(t *testing.T) {
+		expectProblem(t, patch("claude-a", map[string]any{"reserve_percent": 95}), http.StatusBadRequest, gen.ValidationFailed)
+	})
+	t.Run("an account that does not exist", func(t *testing.T) {
+		expectProblem(t, patch("nobody", map[string]any{"reserve_percent": 5}), http.StatusNotFound, gen.NotFound)
+	})
+}
+
+func TestDeleteProviderAccountRefusesAnAccountOnARunner(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
+	decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("spare", "google", "api", 0)), http.StatusCreated)
+
+	expectProblem(t, e.do(http.MethodDelete, "/provider-accounts/claude-a", nil), http.StatusConflict, gen.InvalidState)
+	expectProblem(t, e.do(http.MethodDelete, "/provider-accounts/nobody", nil), http.StatusNotFound, gen.NotFound)
+	if rec := e.do(http.MethodDelete, "/provider-accounts/spare", nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d %s", rec.Code, rec.Body)
+	}
+	if n := len(decode[[]gen.ProviderAccount](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK)); n != 1 {
+		t.Fatalf("accounts = %d, want only the one on the runner", n)
+	}
+}
+
+func TestAttachAndDetachPutAnAccountOnARunner(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	runner := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", map[string]any{
+		"name": "r1", "account": "host", "enabled": true, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 2}},
+	}), http.StatusCreated).Runner
+	for _, n := range []string{"claude-a", "claude-b"} {
+		decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody(n, "anthropic", "subscription", 20)), http.StatusCreated)
+	}
+	decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("codex-a", "openai", "subscription", 20)), http.StatusCreated)
+	url := func(name string) string { return "/provider-accounts/" + name + "/runners/" + runner.Id.String() }
+
+	// The runner has a Claude capacity with the account label of the runner: the first account replaces it on purpose.
+	expectProblem(t, e.do(http.MethodPut, url("claude-a"), nil), http.StatusConflict, gen.InvalidState)
+	got := decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url("claude-a")+"?replace=true", nil), http.StatusOK)
+	if got.RunnerId != runner.Id || got.RunnerName != "r1" || got.AgentType != gen.Claude || got.Slots != 2 ||
+		got.SignInCommand == nil || *got.SignInCommand != "claude auth login" || got.SignIn.State != gen.RunnerSignInStateUnknown {
+		t.Fatalf("attached = %+v, want the capacity with 2 slots, the command and an unknown sign-in", got)
+	}
+	// The same account again changes nothing and needs no replace.
+	decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url("claude-a"), nil), http.StatusOK)
+	// Another account of the same agent type needs a replace.
+	expectProblem(t, e.do(http.MethodPut, url("claude-b"), nil), http.StatusConflict, gen.InvalidState)
+
+	// An account of another agent type creates the capacity with one slot.
+	got = decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, url("codex-a"), nil), http.StatusOK)
+	if got.AgentType != gen.Codex || got.Slots != 1 {
+		t.Fatalf("attached = %+v, want a new Codex capacity with 1 slot", got)
+	}
+	if a := e.account("codex-a"); len(a.Runners) != 1 || a.Runners[0].RunnerName != "r1" {
+		t.Fatalf("runners of the account = %+v", a.Runners)
+	}
+	// The runner shows the account of each capacity.
+	r := decode[gen.Runner](t, e.do(http.MethodGet, "/runners/"+runner.Id.String(), nil), http.StatusOK)
+	accounts := map[gen.AgentType]string{}
+	for _, c := range r.Capacity {
+		accounts[c.AgentType] = c.Account
+	}
+	if accounts[gen.Claude] != "claude-a" || accounts[gen.Codex] != "codex-a" {
+		t.Fatalf("capacity accounts = %v", accounts)
+	}
+	// A write of the runner keeps the accounts of the capacities that stay.
+	decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+runner.Id.String(), map[string]any{
+		"name": "r1", "account": "host", "enabled": true, "read_access": true,
+		"capacity": []map[string]any{{"agent_type": "claude", "slots": 3}, {"agent_type": "codex", "slots": 1}},
+	}), http.StatusOK)
+	if a := e.account("claude-a"); len(a.Runners) != 1 || a.Runners[0].Slots != 3 {
+		t.Fatalf("after the write of the runner: %+v", a.Runners)
+	}
+
+	t.Run("the runner or the account is not there", func(t *testing.T) {
+		expectProblem(t, e.do(http.MethodPut, "/provider-accounts/nobody/runners/"+runner.Id.String(), nil), http.StatusNotFound, gen.NotFound)
+		expectProblem(t, e.do(http.MethodPut, "/provider-accounts/claude-a/runners/"+uuid.NewString(), nil), http.StatusNotFound, gen.NotFound)
+	})
+	t.Run("detach", func(t *testing.T) {
+		// The account that is not on the runner is not found.
+		expectProblem(t, e.do(http.MethodDelete, url("claude-b"), nil), http.StatusNotFound, gen.NotFound)
+		if rec := e.do(http.MethodDelete, url("codex-a"), nil); rec.Code != http.StatusNoContent {
+			t.Fatalf("detach = %d %s", rec.Code, rec.Body)
+		}
+		if a := e.account("codex-a"); len(a.Runners) != 0 {
+			t.Fatalf("runners after the detach = %+v", a.Runners)
+		}
+		// With the capacity gone, the account can be removed.
+		if rec := e.do(http.MethodDelete, "/provider-accounts/codex-a", nil); rec.Code != http.StatusNoContent {
+			t.Fatalf("delete = %d %s", rec.Code, rec.Body)
+		}
+	})
+}
+
+func TestTheAccountListShowsLimitsUsageAndTheSignInOfEachRunner(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	id := e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
+	e.exec("UPDATE runner_capacities SET sign_in_state = 'signed_out', sign_in_reason = 'not_signed_in', sign_in_checked_at = $2 WHERE runner_id = $1", id, e.clock.Now())
+	reset := e.clock.Now().Add(2 * time.Hour).UTC().Truncate(time.Second)
+	e.exec(`INSERT INTO provider_account_limits (account_id, "window", left_percent, resets_at, observed_at, unavailable)
+		SELECT id, w."window", w.left_percent, w.resets_at, $1, w.unavailable FROM provider_accounts,
+		(VALUES ('week', 41, $2::timestamptz, NULL::text), ('five_hour', 62, $2::timestamptz, NULL), ('model:opus', NULL::int, NULL::timestamptz, 'not_reported')) AS w("window", left_percent, resets_at, unavailable)
+		WHERE name = 'claude-a'`, e.clock.Now(), reset)
+
+	a := e.account("claude-a")
+	if len(a.Limits) != 3 {
+		t.Fatalf("limits = %+v", a.Limits)
+	}
+	// The tightest first, then the one without a value.
+	if a.Limits[0].Window != "week" || *a.Limits[0].LeftPercent != 41 || a.Limits[1].Window != "five_hour" || a.Limits[2].Window != "model:opus" ||
+		a.Limits[2].LeftPercent != nil || a.Limits[2].Unavailable == nil || *a.Limits[2].Unavailable != gen.ProviderLimitUnavailableNotReported {
+		t.Fatalf("limits = %+v, want week 41, five_hour 62 and model:opus without a value", a.Limits)
+	}
+	if a.Limits[1].ResetsAt == nil || !a.Limits[1].ResetsAt.Equal(reset) {
+		t.Fatalf("the reset time of the five hour window = %v, want %v", a.Limits[1].ResetsAt, reset)
+	}
+	if len(a.Runners) != 1 || a.Runners[0].SignIn.State != gen.RunnerSignInStateSignedOut || a.Runners[0].SignIn.Reason == nil || *a.Runners[0].SignIn.Reason != "not_signed_in" {
+		t.Fatalf("runners = %+v", a.Runners)
+	}
+}
+
+func TestSeveralWindowsLimitAnAccountAndAnUnavailableOneDoesNot(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.profile("claude-sonnet")
+	w := e.workflow("flow", "claude-sonnet", "build")
+	project := e.project("shop", w.Id)
+	e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
+	e.limit("claude-a", "five_hour", 90)
+	e.limit("claude-a", "week", 10) // The reserve is 20 percent by default.
+
+	e.started(project.Id)
+	e.tick()
+	if len(e.hub.started()) != 0 {
+		t.Fatalf("an account with a week below its reserve started %v", e.hub.started())
+	}
+	if a := e.account("claude-a"); a.BlockedBy == nil || *a.BlockedBy != gen.ProviderAccountBlockedByBelowReserve {
+		t.Fatalf("blocked by = %v, want below_reserve", a.BlockedBy)
+	}
+	// The week is not readable now: it counts as unknown, not as zero.
+	e.exec(`UPDATE provider_account_limits SET left_percent = NULL, unavailable = 'read_failed' WHERE "window" = 'week'`)
+	e.tick()
+	if len(e.hub.started()) != 1 {
+		t.Errorf("with the week unreadable: %v", e.hub.started())
 	}
 }
 
@@ -625,7 +790,7 @@ func TestEditingARunnerKeepsItsSignInState(t *testing.T) {
 	// More slots for claude and no capacity for codex any more.
 	body := map[string]any{
 		"name": "r1", "account": "claude-a", "enabled": true, "read_access": true,
-		"capacity": []map[string]any{{"agent_type": "claude", "slots": 3, "account": "claude-a"}},
+		"capacity": []map[string]any{{"agent_type": "claude", "slots": 3}},
 	}
 	got := decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+r1.String(), body), http.StatusOK)
 	if len(got.Capacity) != 1 || got.Capacity[0].Slots != 3 {
@@ -637,8 +802,8 @@ func TestEditingARunnerKeepsItsSignInState(t *testing.T) {
 
 	// A capacity that comes back starts unknown, because the old state is gone.
 	body["capacity"] = []map[string]any{
-		{"agent_type": "claude", "slots": 3, "account": "claude-a"},
-		{"agent_type": "codex", "slots": 1, "account": "codex-a"},
+		{"agent_type": "claude", "slots": 3},
+		{"agent_type": "codex", "slots": 1},
 	}
 	got = decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+r1.String(), body), http.StatusOK)
 	for _, c := range got.Capacity {

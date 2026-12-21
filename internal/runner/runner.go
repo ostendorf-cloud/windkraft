@@ -494,7 +494,7 @@ func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop co
 		case <-t.C:
 		}
 		// A failed sample never stops the heartbeat: without one it is a plain heartbeat.
-		hb, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: r.sampler.Sample(), QuotaLeftPercent: r.quotas(ctx)})
+		hb, err := wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat, Metrics: r.sampler.Sample(), Limits: r.limits(ctx)})
 		if err != nil {
 			hb, _ = wire.Marshal(wire.Heartbeat{Type: wire.TypeHeartbeat})
 		}
@@ -514,15 +514,16 @@ func (r *Runner) heartbeat(ctx context.Context, s *session, seconds int, stop co
 	}
 }
 
-// quotas returns the quota readings of the adapters that have one, per agent type.
-func (r *Runner) quotas(ctx context.Context) map[string]int {
-	var out map[string]int
+// limits returns the limits the adapters read from their programs, per agent type. An adapter
+// that reads none is absent.
+func (r *Runner) limits(ctx context.Context) map[string][]wire.Limit {
+	var out map[string][]wire.Limit
 	for _, a := range r.o.Adapters {
-		if q := a.Quota(ctx); q != nil {
+		if l := a.Limits(ctx); len(l) > 0 {
 			if out == nil {
-				out = map[string]int{}
+				out = map[string][]wire.Limit{}
 			}
-			out[string(a.Type())] = max(0, min(100, *q))
+			out[string(a.Type())] = l
 		}
 	}
 	return out

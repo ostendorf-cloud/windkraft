@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // OpenCode starts the OpenCode CLI with `opencode run`.
@@ -65,8 +66,8 @@ func (o OpenCode) Command(spec Spec) (Command, error) {
 // DetectUsageLimit finds no limit: the limit messages of OpenCode are not known.
 func (OpenCode) DetectUsageLimit([]byte, time.Time) UsageLimit { return UsageLimit{} }
 
-// Quota is nil: OpenCode has no quota of its own.
-func (OpenCode) Quota(context.Context) *int { return nil }
+// Limits reports that OpenCode has no limit of its own to read.
+func (OpenCode) Limits(context.Context) []Limit { return unavailable(wire.LimitProgramHasNoReading) }
 
 // TelemetryEnv is nil: the runner collects no usage of OpenCode.
 func (OpenCode) TelemetryEnv(string) []string { return nil }

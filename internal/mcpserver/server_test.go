@@ -32,6 +32,7 @@ var (
 // wantTools is the exact tool list. It has no tool that approves.
 var wantTools = []string{
 	"status", "projects_list", "project_show",
+	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"tasks_list", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
 	"runs_list", "run_show", "run_recording", "run_stop",
@@ -114,6 +115,16 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(200, task)
 	case p == "/v1/runners":
 		reply(200, gen.RunnerList{Items: []gen.Runner{{Id: runnerID, Name: "workstation"}}})
+	case p == "/v1/provider-accounts" && r.Method == http.MethodGet:
+		reply(200, []gen.ProviderAccount{providerAccount()})
+	case p == "/v1/provider-accounts":
+		reply(201, providerAccount())
+	case strings.Contains(p, "/runners/") && r.Method == http.MethodPut:
+		reply(200, providerAccount().Runners[0])
+	case strings.HasPrefix(p, "/v1/provider-accounts/") && r.Method == http.MethodDelete:
+		w.WriteHeader(204)
+	case strings.HasPrefix(p, "/v1/provider-accounts/") && r.Method == http.MethodPatch:
+		reply(200, providerAccount())
 	case p == "/v1/projects":
 		items := []gen.Project{{Id: uuid.New(), Name: "shop", RunnerIds: []uuid.UUID{}}}
 		if r.URL.Query().Get("archived") == "true" {
@@ -182,11 +193,11 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "initiatives_list", "initiative_show", "tasks_list", "task_show", "runs_list", "run_show", "run_recording":
+		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "task_show", "runs_list", "run_show", "run_recording":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
-		case "task_cancel", "initiative_cancel", "run_stop":
+		case "task_cancel", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account":
 			if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
 				t.Errorf("%s is not destructive", tool.Name)
 			}
@@ -473,5 +484,85 @@ func TestProblemBecomesAToolError(t *testing.T) {
 	}
 	if got := text(res); !strings.Contains(got, string(gen.Conflict)) || !strings.Contains(got, "The step changed") {
 		t.Errorf("error text = %q", got)
+	}
+}
+
+func providerAccount() gen.ProviderAccount {
+	cmd := "claude auth login"
+	return gen.ProviderAccount{
+		Name: "simon-max", Family: gen.Anthropic, Provider: gen.Claude, Billing: gen.ProviderBillingSubscription, ReservePercent: 20,
+		Limits: []gen.ProviderLimit{}, Usage: gen.ProviderAccountUsage{},
+		Runners: []gen.ProviderAccountRunner{{
+			RunnerId: runnerID, RunnerName: "workstation", AgentType: gen.Claude, Slots: 1, SignInCommand: &cmd,
+			SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut},
+		}},
+	}
+}
+
+func TestProviderAccountTools(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	if res := callTool(t, cs, "list_provider_accounts", map[string]any{}); res.IsError || !strings.Contains(text(res), `"simon-max"`) {
+		t.Fatalf("list: %s", text(res))
+	}
+
+	res := callTool(t, cs, "add_provider_account", map[string]any{"name": "simon-max", "provider": "claude", "reserve": 30, "runners": []string{"workstation"}})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	var posted, attached bool
+	for _, c := range f.calls {
+		if c.method == http.MethodPost && c.path == "/v1/provider-accounts" {
+			posted = true
+			var in gen.ProviderAccountWrite
+			_ = json.Unmarshal([]byte(c.body), &in)
+			if in.Family != gen.Anthropic || in.Billing != gen.ProviderBillingSubscription || in.ReservePercent != 30 {
+				t.Errorf("body = %s", c.body)
+			}
+		}
+		if c.method == http.MethodPut && c.path == "/v1/provider-accounts/simon-max/runners/"+runnerID.String() {
+			attached = true
+		}
+	}
+	if !posted || !attached {
+		t.Errorf("posted %v, attached %v", posted, attached)
+	}
+	if !strings.Contains(text(res), "claude auth login") {
+		t.Errorf("the result lacks the sign-in command: %s", text(res))
+	}
+
+	if res := callTool(t, cs, "update_provider_account", map[string]any{"name": "simon-max", "reserve": 0}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if c := f.last(); c.method != http.MethodPatch || c.body != `{"reserve_percent":0}` {
+		t.Errorf("update call = %+v", c)
+	}
+	if res := callTool(t, cs, "update_provider_account", map[string]any{"name": "simon-max"}); !res.IsError {
+		t.Error("an update without a field is refused")
+	}
+	if res := callTool(t, cs, "add_provider_account", map[string]any{"name": "x", "provider": "gpt"}); !res.IsError {
+		t.Error("an unknown provider is refused")
+	}
+
+	if res := callTool(t, cs, "attach_provider_account", map[string]any{"name": "simon-max", "runner": "workstation", "replace": true}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if c := f.last(); c.method != http.MethodPut || c.query != "replace=true" {
+		t.Errorf("attach call = %+v", c)
+	}
+	if res := callTool(t, cs, "detach_provider_account", map[string]any{"name": "simon-max", "runner": runnerID.String()}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if c := f.last(); c.method != http.MethodDelete || c.path != "/v1/provider-accounts/simon-max/runners/"+runnerID.String() {
+		t.Errorf("detach call = %+v", c)
+	}
+	if res := callTool(t, cs, "remove_provider_account", map[string]any{"name": "simon-max"}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if c := f.last(); c.method != http.MethodDelete || c.path != "/v1/provider-accounts/simon-max" {
+		t.Errorf("remove call = %+v", c)
+	}
+	if res := callTool(t, cs, "attach_provider_account", map[string]any{"name": "simon-max", "runner": "nope"}); !res.IsError {
+		t.Error("an unknown runner is refused")
 	}
 }

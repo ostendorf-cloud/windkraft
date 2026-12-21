@@ -5,9 +5,11 @@ package runnerhub
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -73,6 +75,8 @@ type conn struct {
 	wdStop    func() bool
 	// sampledAt is when the handler last stored a sample of the host.
 	sampledAt time.Time
+	// lastLimits is the values of the limits last reported per agent type, as JSON.
+	lastLimits map[string]string
 }
 
 // ServeConnect answers the websocket of a runner. The router mounts it for
@@ -115,7 +119,7 @@ func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	c := &conn{
 		h: h, runnerID: id.ID, name: id.Name, tokenHash: id.TokenHash, ws: ws, ctx: ctx, hctx: ctx, cancel: cancel, out: make(chan outFrame, sendQueue),
-		runs: map[uuid.UUID]owned{}, flushedAt: map[uuid.UUID]time.Time{}, dirty: map[uuid.UUID]bool{},
+		runs: map[uuid.UUID]owned{}, flushedAt: map[uuid.UUID]time.Time{}, dirty: map[uuid.UUID]bool{}, lastLimits: map[string]string{},
 	}
 	c.serve(ctx)
 }
@@ -556,31 +560,116 @@ func (c *conn) onHeartbeat(f *wire.Heartbeat) bool {
 		return false
 	}
 	c.takeMetrics(f.Metrics)
-	c.takeQuota(f.QuotaLeftPercent)
+	c.takeLimits(f.Limits)
 	return true
 }
 
-// takeQuota stores the quota readings of the runner on the provider account of
-// each reported agent type. A value outside 0 to 100 and an unknown agent type
-// are dropped. A failure is logged: the quota is not critical for the connection.
-func (c *conn) takeQuota(readings map[string]int) {
+// maxLimits is the most limits the server keeps of one agent type of a runner.
+const maxLimits = 24
+
+var limitWindowPattern = regexp.MustCompile(`^(five_hour|week|model:[A-Za-z0-9][A-Za-z0-9._ :/+-]{0,79})$`)
+
+// limitRow is one limit as the query takes it.
+type limitRow struct {
+	Window      string     `json:"window"`
+	LeftPercent *int       `json:"left_percent"`
+	ResetsAt    *time.Time `json:"resets_at"`
+	ObservedAt  time.Time  `json:"observed_at"`
+	Unavailable *string    `json:"unavailable"`
+}
+
+// cleanLimits drops what the server does not take: a window that is not valid, one that is twice in
+// the list and a value outside 0 to 100. A limit with no value keeps a reason, and one with a value has
+// none. The reading time of the runner counts when it is not in the future and not older than a day,
+// else the time of the heartbeat does.
+func cleanLimits(in []wire.Limit, now time.Time) []limitRow {
+	out := make([]limitRow, 0, len(in))
+	seen := map[string]bool{}
+	for _, l := range in {
+		if len(out) >= maxLimits || !limitWindowPattern.MatchString(l.Window) || seen[l.Window] {
+			continue
+		}
+		row := limitRow{Window: l.Window, ResetsAt: l.ResetsAt, ObservedAt: now}
+		if l.ObservedAt != nil && !l.ObservedAt.After(now) && now.Sub(*l.ObservedAt) <= 24*time.Hour {
+			row.ObservedAt = *l.ObservedAt
+		}
+		switch {
+		case l.LeftPercent != nil && *l.LeftPercent >= 0 && *l.LeftPercent <= 100:
+			row.LeftPercent = l.LeftPercent
+		case l.LeftPercent != nil:
+			continue
+		default:
+			reason := l.Unavailable
+			switch reason {
+			case wire.LimitNotReported, wire.LimitProgramHasNoReading, wire.LimitAPIKey, wire.LimitReadFailed:
+			default:
+				reason = wire.LimitReadFailed
+			}
+			row.Unavailable = &reason
+			row.ResetsAt = nil
+		}
+		seen[l.Window] = true
+		out = append(out, row)
+	}
+	return out
+}
+
+// limitsChanged tells whether the values of the limits of an agent type differ from the ones the connection
+// reported before, and remembers them. The reading time is not part of the comparison.
+func limitsChanged(last map[string]string, agentType string, rows []limitRow) bool {
+	view := make([]limitRow, len(rows))
+	for i, r := range rows {
+		r.ObservedAt = time.Time{}
+		view[i] = r
+	}
+	raw, err := json.Marshal(view)
+	if err != nil || last[agentType] == string(raw) {
+		return false
+	}
+	last[agentType] = string(raw)
+	return true
+}
+
+// takeLimits stores the limits of the runner on the provider account of each reported agent type. An
+// unknown agent type and a type without a capacity are dropped. The readings of an account replace the
+// ones before. A failure is logged: the limits are not critical for the connection.
+func (c *conn) takeLimits(readings map[string][]wire.Limit) {
 	if len(readings) == 0 {
 		return
 	}
 	h := c.h
 	now := h.clock.Now()
-	for agentType, left := range readings {
-		if left < 0 || left > 100 || !gen.AgentType(agentType).Valid() {
+	for agentType, list := range readings {
+		if !gen.AgentType(agentType).Valid() {
+			continue
+		}
+		rows := cleanLimits(list, now)
+		if len(rows) == 0 {
 			continue
 		}
 		account, err := h.q.GetCapacityAccount(c.hctx, sqlcgen.GetCapacityAccountParams{RunnerID: c.runnerID, AgentType: agentType})
 		if err != nil {
 			continue // the runner has no capacity of this type
 		}
-		left32 := int32(left) //nolint:gosec // The value is between 0 and 100.
-		err = h.q.SetProviderQuota(c.hctx, sqlcgen.SetProviderQuotaParams{Name: account, QuotaLeftPercent: &left32, ObservedAt: &now})
+		raw, err := json.Marshal(rows)
 		if err != nil {
-			h.log.WarnContext(c.hctx, "could not store a quota reading", "runner_id", c.runnerID, "error", err)
+			continue
+		}
+		windows := make([]string, 0, len(rows))
+		for _, r := range rows {
+			windows = append(windows, r.Window)
+		}
+		// Only a change tells the app to read again: the observation time moves at every heartbeat.
+		changed := limitsChanged(c.lastLimits, agentType, rows)
+		if err := h.q.UpsertProviderLimits(c.hctx, sqlcgen.UpsertProviderLimitsParams{Name: account, Limits: raw}); err != nil {
+			h.log.WarnContext(c.hctx, "could not store the limits", "runner_id", c.runnerID, "error", err)
+			continue
+		}
+		if err := h.q.DeleteProviderLimitsNotIn(c.hctx, sqlcgen.DeleteProviderLimitsNotInParams{Name: account, Windows: windows}); err != nil {
+			h.log.WarnContext(c.hctx, "could not drop old limits", "runner_id", c.runnerID, "error", err)
+		}
+		if changed {
+			h.publish(events.KindRunner, c.runnerID, nil)
 		}
 	}
 }
