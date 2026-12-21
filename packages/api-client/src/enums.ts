@@ -91,6 +91,7 @@ export const attentionReasons = listOf<Schemas['AttentionReason']>({
   check_timeout: true,
   check_error: true,
   agent_blocked: true,
+  limit_reached: true,
 })
 
 export const commentKinds = listOf<Schemas['CommentKind']>({

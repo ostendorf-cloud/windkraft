@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { Pause, Play } from '@lucide/vue'
+import type { Schemas } from '@windkraft/api-client'
 
 // The scheduler: paused or running, the slots and the running runs per agent type, the
 // pauses after a usage limit and the accounts that spent their budget. Pausing asks first. Running runs finish.
@@ -23,6 +24,19 @@ async function set(paused: boolean) {
   } finally {
     busy.value = false
   }
+}
+
+/** The sentence of an account that a budget stops: a daily stop ends at midnight UTC, a monthly one with the month. */
+function stopText(stop: Schemas['BudgetStop']): string {
+  const values = {
+    account: stop.account,
+    spent: format.cost(stop.spent_usd),
+    budget: format.cost(stop.budget_usd),
+    time: format.dateTime(stop.until),
+  }
+  return stop.period === 'day'
+    ? t('settings.scheduler.budgetUntilDay', values)
+    : t('settings.scheduler.budgetUntil', values)
 }
 </script>
 
@@ -124,14 +138,7 @@ async function set(paused: boolean) {
           </p>
           <ul v-else class="flex flex-col gap-1 text-sm">
             <li v-for="stop in scheduler.data.value.budget_stops" :key="stop.account">
-              {{
-                t('settings.scheduler.budgetUntil', {
-                  account: stop.account,
-                  spent: format.cost(stop.spent_usd),
-                  budget: format.cost(stop.monthly_usd),
-                  time: format.dateTime(stop.until),
-                })
-              }}
+              {{ stopText(stop) }}
             </li>
           </ul>
         </section>

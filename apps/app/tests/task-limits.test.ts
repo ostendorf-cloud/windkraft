@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+import { describe, expect, it } from 'vitest'
+import { emptyLimitDrafts, limitDrafts, limitReached, limitsBody } from '../app/utils/task-limits'
+
+describe('limits of the form', () => {
+  it('shows the values as text and a missing one as empty', () => {
+    expect(limitDrafts({ cost_usd: 5.5, runs: 12, run_seconds: 5400 })).toEqual({
+      cost: '5.5',
+      runs: '12',
+      minutes: '90',
+    })
+    expect(limitDrafts({ cost_usd: null, runs: null, run_seconds: 90 })).toEqual({
+      cost: '',
+      runs: '',
+      minutes: '1.5',
+    })
+    expect(limitDrafts(undefined)).toEqual(emptyLimitDrafts())
+  })
+
+  it('builds the body: empty is null, minutes become seconds, a comma is a decimal sign', () => {
+    expect(limitsBody({ cost: '', runs: '', minutes: '' })).toEqual({
+      body: { cost_usd: null, runs: null, run_seconds: null },
+      errors: {},
+    })
+    expect(limitsBody({ cost: ' 5,50 ', runs: '12', minutes: '1.5' })).toEqual({
+      body: { cost_usd: 5.5, runs: 12, run_seconds: 90 },
+      errors: {},
+    })
+  })
+
+  it('names the field that is not valid', () => {
+    const result = limitsBody({ cost: '0', runs: '1.5', minutes: '-3' })
+    expect(Object.keys(result.errors).sort()).toEqual(['cost', 'minutes', 'runs'])
+    expect(limitsBody({ cost: 'abc', runs: '0', minutes: '0' }).errors).toEqual({
+      cost: 'limits.problem.cost',
+      runs: 'limits.problem.runs',
+      minutes: 'limits.problem.minutes',
+    })
+    expect(limitsBody({ cost: '', runs: '100001', minutes: '' }).errors.runs).toBe('limits.problem.runs')
+  })
+
+  it('says when a limit is reached', () => {
+    const base = {
+      cost_usd: null,
+      runs: null,
+      run_seconds: null,
+      used_cost_usd: 5,
+      used_runs: 3,
+      used_run_seconds: 100,
+    }
+    expect(limitReached(base)).toBe(false)
+    expect(limitReached({ ...base, runs: 3 })).toBe(true)
+    expect(limitReached({ ...base, runs: 4 })).toBe(false)
+    expect(limitReached({ ...base, cost_usd: 5 })).toBe(true)
+    expect(limitReached({ ...base, run_seconds: 101 })).toBe(false)
+    expect(limitReached({ ...base, run_seconds: 100 })).toBe(true)
+  })
+})

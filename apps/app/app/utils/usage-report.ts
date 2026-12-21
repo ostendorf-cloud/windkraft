@@ -7,7 +7,7 @@ type Sums = Schemas['UsageSums']
 type Budget = Schemas['Budget']
 
 /** The dimensions the report can split a day by. The empty value is "none". */
-export const usageGroups = ['', 'project', 'account', 'model'] as const
+export const usageGroups = ['', 'project', 'account', 'model', 'task', 'step', 'provider'] as const
 export type UsageGroup = (typeof usageGroups)[number]
 
 /** The longest range the server answers. */
@@ -71,38 +71,56 @@ export function usageLines(report: Report): UsageLine[] {
   }))
 }
 
-/** A budget as the form holds it: the amount is text until it is saved. */
+/** A budget as the form holds it: the amounts are text until they are saved. */
 export interface BudgetDraft {
   account: string
   monthly: string
+  daily: string
 }
 
+export type BudgetProblem = 'account' | 'monthly' | 'daily' | 'none' | 'duplicate'
+
 export function budgetDrafts(budgets: Budget[]): BudgetDraft[] {
-  return budgets.map((budget) => ({ account: budget.account, monthly: String(budget.monthly_usd) }))
+  return budgets.map((budget) => ({
+    account: budget.account,
+    monthly: budget.monthly_usd === null ? '' : String(budget.monthly_usd),
+    daily: budget.daily_usd === null ? '' : String(budget.daily_usd),
+  }))
+}
+
+/** An amount in text: `null` when empty, `NaN` when it is not an amount above zero. */
+function amountOf(text: string): number | null {
+  const value = text.trim().replace(',', '.')
+  if (value === '') return null
+  const amount = Number(value)
+  return Number.isFinite(amount) && amount > 0 ? amount : Number.NaN
 }
 
 /**
  * The body of `PUT /budgets`, or the problems of the form: an account that is empty or twice in the list, an
- * amount that is not above zero. A row without both values is a row the person did not fill in and is dropped.
+ * amount that is not above zero, a row with neither a daily nor a monthly amount. A row without any value is a
+ * row the person did not fill in and is dropped.
  */
 export function budgetBody(drafts: BudgetDraft[]): {
   body: Schemas['BudgetUpdate'][]
-  errors: Record<number, 'account' | 'monthly' | 'duplicate'>
+  errors: Record<number, BudgetProblem>
 } {
   const body: Schemas['BudgetUpdate'][] = []
-  const errors: Record<number, 'account' | 'monthly' | 'duplicate'> = {}
+  const errors: Record<number, BudgetProblem> = {}
   const seen = new Set<string>()
   drafts.forEach((draft, index) => {
     const account = draft.account.trim()
-    const text = draft.monthly.trim().replace(',', '.')
-    if (account === '' && text === '') return
-    const monthly = Number(text)
+    if (account === '' && draft.monthly.trim() === '' && draft.daily.trim() === '') return
+    const monthly = amountOf(draft.monthly)
+    const daily = amountOf(draft.daily)
     if (!/^[a-z0-9][a-z0-9._-]*$/.test(account) || account.length > 60) errors[index] = 'account'
-    else if (text === '' || !Number.isFinite(monthly) || monthly <= 0) errors[index] = 'monthly'
+    else if (Number.isNaN(monthly)) errors[index] = 'monthly'
+    else if (Number.isNaN(daily)) errors[index] = 'daily'
+    else if (monthly === null && daily === null) errors[index] = 'none'
     else if (seen.has(account)) errors[index] = 'duplicate'
     else {
       seen.add(account)
-      body.push({ account, monthly_usd: monthly })
+      body.push({ account, monthly_usd: monthly, daily_usd: daily })
     }
   })
   return { body, errors }

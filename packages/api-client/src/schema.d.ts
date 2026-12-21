@@ -522,6 +522,29 @@ export interface paths {
         patch: operations["updateTask"];
         trace?: never;
     };
+    "/tasks/{task_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get the usage of a task
+         * @description Returns the usage of the runs of a task that ended, in total and by step. A run counts under the step of
+         *     its session. A run that reported no usage adds a run and its run time, but no tokens.
+         */
+        get: operations["getTaskUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/respond": {
         parameters: {
             query?: never;
@@ -604,7 +627,9 @@ export interface paths {
         put?: never;
         /**
          * Run the current step again
-         * @description Valid in `needs_attention`. Resets the failure count and the visit count of the step and puts the task on it. The run waits for the bound runner.
+         * @description Valid in `needs_attention`. Resets the failure count and the visit count of the step and puts the task on it.
+         *     The run waits for the bound runner. A task with the reason `limit_reached` is refused while it is still over
+         *     a limit: raise the limit of the task or the default in the settings first.
          */
         post: operations["retryTask"];
         delete?: never;
@@ -1151,12 +1176,37 @@ export interface paths {
          * Report the usage of runs by day
          * @description Sums the tokens and the estimated cost of the runs that ended in the range, by UTC day of the end of
          *     the run, alone or with one more dimension. The report reads the sums stored at the runs, so it still
-         *     works after the single requests expired. A run that reported no usage and a run that did not end add
-         *     nothing. The model is the model the session was started with: the sums of a run cannot be split by the
+         *     works after the single requests expired. A run that ended without a usage report counts as a run with its
+         *     run time and no tokens or cost. A run that did not end adds nothing. The model is the model the session was started with: the sums of a run cannot be split by the
          *     models that answered. The cost is an estimate at list price and may be partial, see `costed_requests`.
-         *     A range that is empty, longer than 366 days or malformed is answered with a problem.
+         *     `run_seconds` sums the time between start and end of the runs that started. The groups are `project`,
+         *     `account`, `model`, `task`, `step` and `provider`, which is the account and the agent type of the
+         *     runner. A range that is empty, longer than 366
+         *     days or malformed is answered with a problem.
          */
         get: operations["getUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/usage/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report the usage of runs over time
+         * @description Sums the usage of the runs that ended in the range in buckets of a fixed size, alone or with one more
+         *     dimension, for a chart over time such as a burn-down line. The buckets start at `from`. A bucket
+         *     without a run has no point. The range may be from a minute to 31 days, with at most 1000 buckets.
+         */
+        get: operations["getUsageSeries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1173,15 +1223,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List the monthly budgets of the accounts
-         * @description Returns the budget of every account that has one, with what it spent in the current UTC month.
+         * List the budgets of the accounts
+         * @description Returns the budget of every account that has one, with what it spent in the current UTC day and month.
          */
         get: operations["listBudgets"];
         /**
-         * Replace the monthly budgets of the accounts
+         * Replace the budgets of the accounts
          * @description Replaces the list. An account that is not in it has no budget afterwards. The scheduler starts no new
-         *     run on a runner of an account that spent its budget in the current UTC month. A run that is running
-         *     finishes. An account twice in the list or an amount that is not above zero is answered with a problem.
+         *     run on a runner of an account that spent its daily budget in the current UTC day or its monthly budget
+         *     in the current UTC month. A run that is running finishes. An account twice in the list, an account with
+         *     neither a daily nor a monthly value or an amount that is not above zero is answered with a problem.
          */
         put: operations["replaceBudgets"];
         post?: never;
@@ -1828,10 +1879,11 @@ export interface components {
         /** @enum {string} */
         TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel";
         /**
-         * @description Why a task is in `needs_attention`.
+         * @description Why a task is in `needs_attention`. `limit_reached`: the task used its cost, run or run time limit, see
+         *     `limits_effective`. Raise the limit of the task or the default in the settings, then retry.
          * @enum {string}
          */
-        AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error" | "agent_blocked";
+        AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error" | "agent_blocked" | "limit_reached";
         /**
          * @description `user`: a person. `agent`: an agent step of another task, through
          *     `new_tasks` or `suggestions`. Connectors to other systems follow.
@@ -1985,6 +2037,9 @@ export interface components {
              * @description The task whose agent step created this one.
              */
             parent_task_id?: string | null;
+            /** @description The limits of this task. `null` values use the default of the settings. */
+            limits?: components["schemas"]["TaskLimits"];
+            limits_effective?: components["schemas"]["TaskLimitsEffective"];
             /** Format: date-time */
             created_at: string;
         };
@@ -2010,6 +2065,8 @@ export interface components {
             description?: string;
             priority?: components["schemas"]["Priority"];
             ask_level?: components["schemas"]["AskLevel"];
+            /** @description Replaces the limits of the task. Absent keeps them. */
+            limits?: components["schemas"]["TaskLimits"];
         };
         TaskMove: {
             step_key: components["schemas"]["StepKey"];
@@ -2380,6 +2437,7 @@ export interface components {
             /** Format: date-time */
             paused_until: string;
         };
+        /** @description The budgets of one account. At least one of the two values must be set. */
         BudgetUpdate: {
             /** @example team-api */
             account: string;
@@ -2387,17 +2445,29 @@ export interface components {
              * Format: double
              * @example 200
              */
-            monthly_usd: number;
+            monthly_usd?: number | null;
+            /**
+             * Format: double
+             * @example 20
+             */
+            daily_usd?: number | null;
         };
-        /** @description The monthly budget of an account in estimated US dollars at list price, and what it spent this month. */
+        /** @description The budgets of an account in estimated US dollars at list price, and what it spent today and this month. */
         Budget: {
             /** @example team-api */
             account: string;
             /**
              * Format: double
+             * @description `null` without a monthly budget.
              * @example 200
              */
-            monthly_usd: number;
+            monthly_usd: number | null;
+            /**
+             * Format: double
+             * @description `null` without a daily budget.
+             * @example 20
+             */
+            daily_usd: number | null;
             /**
              * Format: double
              * @description The estimated cost of the runs that ended in the current UTC month.
@@ -2405,31 +2475,59 @@ export interface components {
              */
             spent_usd: number;
             /**
+             * Format: double
+             * @description The estimated cost of the runs that ended in the current UTC day.
+             * @example 3.2
+             */
+            spent_today_usd: number;
+            /**
              * Format: date-time
              * @description The start of the current UTC month.
              */
             period_start: string;
-            /** @description The account spent its budget, so no new run starts on its runners until the next month. */
+            /**
+             * Format: date-time
+             * @description The start of the current UTC day.
+             */
+            day_start: string;
+            /** @description The account spent its daily or its monthly budget, so no new run starts on its runners until the day or the month ends. */
             exceeded: boolean;
         };
-        /** @description No run starts on a runner with this account before `until`. It spent its budget. */
+        /** @description No run starts on a runner with this account before `until`. It spent its daily or its monthly budget. */
         BudgetStop: {
             /** @example team-api */
             account: string;
-            /** Format: double */
+            /**
+             * @description Which budget the account spent. If both are spent, the one that ends later.
+             * @enum {string}
+             */
+            period: "day" | "month";
+            /**
+             * Format: double
+             * @description What the account spent in the period.
+             */
             spent_usd: number;
-            /** Format: double */
-            monthly_usd: number;
+            /**
+             * Format: double
+             * @description The budget of the period.
+             */
+            budget_usd: number;
             /**
              * Format: date-time
-             * @description The start of the next UTC month.
+             * @description The start of the next UTC day or month.
              */
             until: string;
         };
+        /**
+         * @description The dimension a report splits by. `provider` is the account and the agent type of the runner of the
+         *     session, such as `personal/claude`.
+         * @enum {string}
+         */
+        UsageGroupBy: "project" | "account" | "model" | "task" | "step" | "provider";
         UsageSums: {
             /**
              * Format: int64
-             * @description The runs that ended and reported usage.
+             * @description The runs that ended, with or without a usage report.
              */
             runs: number;
             /** Format: int64 */
@@ -2452,6 +2550,11 @@ export interface components {
              * @description The estimated cost in US dollars at list price.
              */
             cost_usd: number;
+            /**
+             * Format: double
+             * @description The time between start and end of the runs that started.
+             */
+            run_seconds: number;
         };
         UsageReportRow: components["schemas"]["UsageSums"] & {
             /**
@@ -2459,9 +2562,9 @@ export interface components {
              * @description The UTC day the runs ended.
              */
             day: string;
-            /** @description The project id, the account or the model. `null` without a group. */
+            /** @description The project id, the account, the model, the task id, the step key or the provider. `null` without a group. */
             key: string | null;
-            /** @description The name of the project, otherwise the same as `key`. */
+            /** @description The name of the project, `#number title` of a task, the name of a step, otherwise the same as `key`. */
             label: string | null;
         };
         UsageReport: {
@@ -2472,12 +2575,83 @@ export interface components {
              * @description The last day, inclusive.
              */
             to: string;
-            /** @enum {string|null} */
-            group_by?: "project" | "account" | "model" | null;
+            group_by?: components["schemas"]["UsageGroupBy"] | null;
             /** @description The cost is an estimate at list price. Always true. */
             approximate: boolean;
             rows: components["schemas"]["UsageReportRow"][];
             totals: components["schemas"]["UsageSums"];
+        };
+        UsageSeriesPoint: components["schemas"]["UsageSums"] & {
+            /**
+             * Format: date-time
+             * @description The start of the bucket.
+             */
+            start: string;
+            /** @description As in the report. `null` without a group. */
+            key: string | null;
+            label: string | null;
+        };
+        UsageSeries: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** @enum {string} */
+            bucket: "1m" | "5m" | "15m" | "1h" | "6h" | "1d";
+            group_by?: components["schemas"]["UsageGroupBy"] | null;
+            points: components["schemas"]["UsageSeriesPoint"][];
+            totals: components["schemas"]["UsageSums"];
+        };
+        StepUsage: {
+            step_key: string;
+            step_name: string;
+            /**
+             * Format: int64
+             * @description The runs of the step that are alive now. They add nothing to the sums yet.
+             */
+            live_runs: number;
+            sums: components["schemas"]["UsageSums"];
+        };
+        /** @description The usage of the runs of one task that ended. `runs` counts every run that ended, with or without usage. */
+        TaskUsage: {
+            total: components["schemas"]["UsageSums"];
+            /** @description In the order of the first run. */
+            steps: components["schemas"]["StepUsage"][];
+        };
+        /**
+         * @description The limits of a task. A task that reaches one stops at the next step boundary with the attention reason
+         *     `limit_reached`. The cost is the estimate at list price and counts only runs that report usage.
+         *     On a task, `null` means "use the default of the settings". In the settings, `null` means no limit.
+         */
+        TaskLimits: {
+            /**
+             * Format: double
+             * @example 5
+             */
+            cost_usd: number | null;
+            /**
+             * @description The agent runs of the task, failed ones included.
+             * @example 12
+             */
+            runs: number | null;
+            /**
+             * @description The time between start and end of the runs of the task.
+             * @example 7200
+             */
+            run_seconds: number | null;
+        };
+        /** @description The limits that apply to a task now, with what the task used. */
+        TaskLimitsEffective: {
+            /** Format: double */
+            cost_usd: number | null;
+            runs: number | null;
+            run_seconds: number | null;
+            /** Format: double */
+            used_cost_usd: number;
+            /** Format: int64 */
+            used_runs: number;
+            /** Format: int64 */
+            used_run_seconds: number;
         };
         Scheduler: {
             paused: boolean;
@@ -2547,6 +2721,8 @@ export interface components {
             description: string;
         };
         Settings: {
+            /** @description The default limits of every task. A replace without it keeps the current ones. */
+            task_limits?: components["schemas"]["TaskLimits"];
             /** @description The project that receives the suggestions of a target. `null` keeps them as comments only. */
             suggestion_projects: {
                 /** Format: uuid */
@@ -3611,6 +3787,29 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getTaskUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The usage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskUsage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     respondToTask: {
         parameters: {
             query?: never;
@@ -4363,7 +4562,7 @@ export interface operations {
                 /** @description The last day, UTC, inclusive. Default is today. */
                 to?: string;
                 /** @description Split each day by this dimension. */
-                group_by?: "project" | "account" | "model";
+                group_by?: components["schemas"]["UsageGroupBy"];
             };
             header?: never;
             path?: never;
@@ -4378,6 +4577,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageReport"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getUsageSeries: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description The end of the range, exclusive. */
+                to: string;
+                /** @description The size of a bucket. Default is `1h`. */
+                bucket?: "1m" | "5m" | "15m" | "1h" | "6h" | "1d";
+                /** @description Split each bucket by this dimension. */
+                group_by?: components["schemas"]["UsageGroupBy"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The series. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageSeries"];
                 };
             };
             default: components["responses"]["Problem"];

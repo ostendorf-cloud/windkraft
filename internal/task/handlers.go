@@ -18,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/question"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -184,7 +185,10 @@ func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObje
 		if row.State == engine.StateDone || row.State == engine.StateCanceled {
 			return problem.InvalidState("A finished task cannot change")
 		}
-		p := sqlcgen.UpdateTaskFieldsParams{ID: row.ID, Title: row.Title, Description: row.Description, Priority: row.Priority, AskLevel: row.AskLevel}
+		p := sqlcgen.UpdateTaskFieldsParams{
+			ID: row.ID, Title: row.Title, Description: row.Description, Priority: row.Priority, AskLevel: row.AskLevel,
+			LimitCostMicros: row.LimitCostMicros, LimitRuns: row.LimitRuns, LimitRunSeconds: row.LimitRunSeconds,
+		}
 		if b := req.Body; b != nil {
 			if b.Title != nil {
 				p.Title = *b.Title
@@ -197,6 +201,13 @@ func (h *Handlers) UpdateTask(ctx context.Context, req gen.UpdateTaskRequestObje
 			}
 			if b.AskLevel != nil {
 				p.AskLevel = string(*b.AskLevel)
+			}
+			if b.Limits != nil {
+				if fields := usagestore.ValidateLimits("limits", *b.Limits); len(fields) > 0 {
+					return problem.Invalid(fields...)
+				}
+				l := usagestore.LimitsFromAPI(*b.Limits)
+				p.LimitCostMicros, p.LimitRuns, p.LimitRunSeconds = l.CostMicros, l.Runs, l.RunSeconds
 			}
 		}
 		if err := q.UpdateTaskFields(ctx, p); err != nil {
@@ -261,7 +272,9 @@ func (h *Handlers) ActivateTask(ctx context.Context, req gen.ActivateTaskRequest
 
 // RetryTask runs the current step again.
 func (h *Handlers) RetryTask(ctx context.Context, req gen.RetryTaskRequestObject) (gen.RetryTaskResponseObject, error) {
-	t, err := h.act(ctx, req.TaskId, simple(engine.CmdRetry))
+	t, err := h.act(ctx, req.TaskId, func(tx *engine.Tx, row sqlcgen.Task, _ engine.Task, _ []gen.Step) (engine.Command, error) {
+		return engine.Command{Kind: engine.CmdRetry}, tx.CheckRetryLimit(ctx, row)
+	})
 	if err != nil {
 		return nil, err
 	}

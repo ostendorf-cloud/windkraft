@@ -238,6 +238,13 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
       </section>
 
       <UiSeparator />
+      <TaskUsage
+        :task-id="task.id"
+        :limits="task.limits_effective"
+        :level="variant === 'page' ? 'h2' : 'h3'"
+      />
+
+      <UiSeparator />
       <TaskComments :task-id="task.id" :level="variant === 'page' ? 'h2' : 'h3'" />
 
       <EditTaskDialog v-model:open="editing" :task="task" />

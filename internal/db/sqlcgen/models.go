@@ -14,9 +14,10 @@ import (
 type AccountBudget struct {
 	ID                uuid.UUID
 	Account           string
-	MonthlyCostMicros int64
+	MonthlyCostMicros *int64
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	DailyCostMicros   *int64
 }
 
 type AgentProfile struct {
@@ -337,6 +338,9 @@ type Setting struct {
 	SuggestionProjectSkill  *uuid.UUID
 	CreatedAt               time.Time
 	UpdatedAt               time.Time
+	TaskLimitCostMicros     *int64
+	TaskLimitRuns           *int32
+	TaskLimitRunSeconds     *int32
 }
 
 type Task struct {
@@ -371,6 +375,9 @@ type Task struct {
 	DoneAcknowledgedAt *time.Time
 	AskLevel           string
 	InitiativeID       *uuid.UUID
+	LimitCostMicros    *int64
+	LimitRuns          *int32
+	LimitRunSeconds    *int32
 }
 
 type TaskStepCounter struct {

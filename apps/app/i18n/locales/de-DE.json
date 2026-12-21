@@ -137,7 +137,8 @@
       "runner_lost": "Der Runner der Aufgabe ist verloren gegangen.",
       "check_timeout": "Eine Prüfung hat ihr Zeitlimit erreicht.",
       "check_error": "Eine Prüfung konnte nicht ausgeführt werden.",
-      "agent_blocked": "Der Agent kommt nicht weiter. Eine Person muss handeln."
+      "agent_blocked": "Der Agent kommt nicht weiter. Eine Person muss handeln.",
+      "limit_reached": "Die Aufgabe hat ein Limit erreicht. Erhöhe das Limit und starte dann neu."
     },
     "comment": {
       "title": "Kommentare",
@@ -263,6 +264,25 @@
       "task_created": "Das Ergebnis hat eine neue Aufgabe angelegt.",
       "suggestion_task": "Ein Vorschlag wurde zu einer Aufgabe.",
       "suggestion_note": "Ein Vorschlag bleibt als Notiz."
+    },
+    "usage": {
+      "title": "Verbrauch",
+      "noLimits": "Diese Aufgabe hat kein Limit.",
+      "none": "Noch kein Lauf dieser Aufgabe ist beendet.",
+      "caption": "Verbrauch der Aufgabe nach Schritt",
+      "column": {
+        "step": "Schritt",
+        "runs": "Läufe",
+        "runTime": "Laufzeit",
+        "tokens": "Tokens",
+        "cost": "Kosten"
+      },
+      "tokens": "{input} Eingabe · {output} Ausgabe · {cacheWrite} Cache geschrieben · {cacheRead} Cache gelesen",
+      "limit": {
+        "runs": "Läufe: {used} von {allowed}",
+        "cost": "Kosten: {used} von {allowed}",
+        "time": "Laufzeit: {used} von {allowed}"
+      }
     }
   },
   "inbox": {
@@ -410,7 +430,8 @@
       "limitUntil": "{type} auf {account} ist bis {time} pausiert",
       "budgetsTitle": "Durch ein Budget gestoppt",
       "noBudgetStops": "Kein Konto hat sein Budget aufgebraucht.",
-      "budgetUntil": "{account} hat {spent} von {budget} ausgegeben und startet bis {time} keinen neuen Lauf"
+      "budgetUntil": "{account} hat {spent} von {budget} ausgegeben und startet bis {time} keinen neuen Lauf",
+      "budgetUntilDay": "{account} hat {spent} von seinem Tagesbudget {budget} ausgegeben und startet bis {time} keinen neuen Lauf"
     },
     "tab": {
       "general": "Allgemein",
@@ -480,20 +501,30 @@
     },
     "budgets": {
       "title": "Budgets",
-      "text": "Lege für ein Konto, das pro Token zahlt, ein Monatsbudget fest. Erreichen die geschätzten Kosten seiner Läufe im laufenden UTC-Monat das Budget, startet auf seinen Runnern bis zum nächsten Monat kein neuer Lauf. Laufende Läufe werden beendet. Ein Konto mit Abo braucht kein Budget.",
+      "text": "Lege für ein Konto, das pro Token zahlt, ein Tages- oder ein Monatsbudget fest, oder beide. Erreichen die geschätzten Kosten seiner Läufe im laufenden UTC-Tag oder -Monat ein Budget, startet auf seinen Runnern kein neuer Lauf, bis der Tag oder der Monat endet. Laufende Läufe werden beendet. Ein Konto mit Abo braucht kein Budget.",
       "none": "Kein Konto hat ein Budget.",
       "account": "Konto",
       "monthly": "Monatsbudget (USD)",
+      "daily": "Tagesbudget (USD)",
       "add": "Budget hinzufügen",
       "save": "Budgets speichern",
       "done": "Budgets gespeichert",
       "remove": "Budget von {account} entfernen",
       "spent": "Diesen Monat ausgegeben: {spent} von {budget}",
+      "spentToday": "Heute ausgegeben: {spent} von {budget}",
       "problem": {
         "account": "Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche, höchstens 60.",
         "duplicate": "Dieses Konto steht zweimal in der Liste.",
-        "monthly": "Gib einen Betrag über null ein."
+        "monthly": "Gib einen Betrag über null ein.",
+        "none": "Gib einen Tages- oder einen Monatsbetrag ein.",
+        "daily": "Gib einen Betrag über null ein."
       }
+    },
+    "limits": {
+      "title": "Aufgabenlimits",
+      "text": "Die Limits jeder Aufgabe. Eine Aufgabe, die eines erreicht, hält vor ihrem nächsten Lauf an und wartet im Posteingang. Die Kosten sind eine Schätzung und zählen nur Agenten, die den Verbrauch melden. Lass ein Feld leer für kein Limit. Eine Aufgabe kann eigene Limits setzen.",
+      "save": "Limits speichern",
+      "done": "Limits gespeichert"
     }
   },
   "a11y": {
@@ -864,7 +895,7 @@
     }
   },
   "usage": {
-    "text": "Die Tokens und die geschätzten Kosten der Läufe, die an jedem Tag (UTC) endeten. Teile jeden Tag nach Projekt, Konto oder Modell.",
+    "text": "Die Tokens, die geschätzten Kosten und die Laufzeit der Läufe, die an jedem Tag (UTC) endeten. Teile jeden Tag nach Projekt, Konto, Modell, Aufgabe, Schritt oder Anbieter (Konto und Agent).",
     "from": "Von",
     "to": "Bis (eingeschlossen)",
     "groupBy": "Aufteilen nach",
@@ -872,7 +903,10 @@
       "none": "Nichts",
       "project": "Projekt",
       "account": "Konto",
-      "model": "Modell"
+      "model": "Modell",
+      "task": "Aufgabe",
+      "step": "Schritt",
+      "provider": "Anbieter"
     },
     "caption": "Verbrauch der Läufe nach Tag",
     "column": {
@@ -883,7 +917,8 @@
       "output": "Ausgabe",
       "cacheRead": "Cache gelesen",
       "cacheWrite": "Cache geschrieben",
-      "cost": "Kosten"
+      "cost": "Kosten",
+      "runTime": "Laufzeit"
     },
     "totals": "Summe",
     "approx": "ca. {cost}",
@@ -893,7 +928,21 @@
     "empty": {
       "title": "Noch kein Verbrauch",
       "text": "Der Verbrauch eines Laufs erscheint hier, nachdem er endete.",
-      "range": "In diesem Zeitraum endete kein Lauf mit Verbrauch."
+      "range": "In diesem Zeitraum endete kein Lauf."
+    }
+  },
+  "limits": {
+    "title": "Limits",
+    "taskText": "Die Aufgabe hält vor ihrem nächsten Lauf an, sobald sie ein Limit erreicht. Ein leeres Feld nutzt den Standard aus den Einstellungen.",
+    "cost": "Kosten (USD)",
+    "runs": "Läufe",
+    "minutes": "Laufzeit (Minuten)",
+    "defaultNone": "Standard: kein Limit",
+    "defaultValue": "Standard: {value}",
+    "problem": {
+      "cost": "Gib einen Betrag über null ein.",
+      "runs": "Gib eine ganze Zahl über null ein.",
+      "minutes": "Gib eine Zeit über null ein."
     }
   }
 }

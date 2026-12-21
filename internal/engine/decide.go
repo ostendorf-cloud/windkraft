@@ -41,6 +41,8 @@ const (
 	ReasonCheckTimeout = "check_timeout"
 	ReasonCheckError   = "check_error"
 	ReasonAgentBlocked = "agent_blocked"
+	// ReasonLimitReached stops a task that used its cost, run or run time limit.
+	ReasonLimitReached = "limit_reached"
 )
 
 // Who created a task.

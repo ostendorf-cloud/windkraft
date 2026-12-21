@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package usagestore
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+)
+
+// Limits are the limits of a task. A nil value is no limit.
+type Limits struct {
+	// CostMicros is the estimated cost at list price in millionths of a US dollar.
+	CostMicros *int64
+	// Runs is the number of agent runs of the task, failed ones included.
+	Runs *int32
+	// RunSeconds is the time between start and end of the runs of the task.
+	RunSeconds *int32
+}
+
+// Effective returns the limits that apply: each value of the task, else the
+// one of the default.
+func Effective(task, def Limits) Limits {
+	out := def
+	if task.CostMicros != nil {
+		out.CostMicros = task.CostMicros
+	}
+	if task.Runs != nil {
+		out.Runs = task.Runs
+	}
+	if task.RunSeconds != nil {
+		out.RunSeconds = task.RunSeconds
+	}
+	return out
+}
+
+// Used is what a task used so far.
+type Used struct {
+	Runs       int64
+	CostMicros int64
+	RunSeconds float64
+}
+
+// LimitKind names a limit.
+type LimitKind string
+
+// The limits of a task.
+const (
+	LimitRuns       LimitKind = "runs"
+	LimitCost       LimitKind = "cost"
+	LimitRunSeconds LimitKind = "run_seconds"
+)
+
+// LimitState says whether a task reached a limit.
+type LimitState struct {
+	Used Used
+	// Reached is true when the task used at least as much as a limit allows.
+	Reached bool
+	// Kind is the first limit reached: runs, cost, then run time.
+	Kind LimitKind
+	// Detail is a sentence for a person that names the limit and the numbers.
+	Detail string
+}
+
+// TaskLimitState reads what a task used and compares it with its limits.
+func (s *Store) TaskLimitState(ctx context.Context, taskID uuid.UUID, limits Limits) (LimitState, error) {
+	row, err := s.q.TaskLimitSums(ctx, taskID)
+	if err != nil {
+		return LimitState{}, fmt.Errorf("sum the usage of the task: %w", err)
+	}
+	return CheckLimits(Used{Runs: row.Runs, CostMicros: row.CostMicros, RunSeconds: row.RunSeconds}, limits), nil
+}
+
+// CheckLimits compares what a task used with its limits.
+func CheckLimits(used Used, limits Limits) LimitState {
+	st := LimitState{Used: used}
+	switch {
+	case limits.Runs != nil && used.Runs >= int64(*limits.Runs):
+		st.Reached, st.Kind = true, LimitRuns
+		st.Detail = fmt.Sprintf("The task used %d of %d runs.", used.Runs, *limits.Runs)
+	case limits.CostMicros != nil && used.CostMicros >= *limits.CostMicros:
+		st.Reached, st.Kind = true, LimitCost
+		st.Detail = fmt.Sprintf("The task cost an estimated $%.2f of $%.2f.", float64(used.CostMicros)/1e6, float64(*limits.CostMicros)/1e6)
+	case limits.RunSeconds != nil && used.RunSeconds >= float64(*limits.RunSeconds):
+		st.Reached, st.Kind = true, LimitRunSeconds
+		st.Detail = fmt.Sprintf("The task ran for %s of %s.", formatSeconds(int64(used.RunSeconds)), formatSeconds(int64(*limits.RunSeconds)))
+	}
+	return st
+}
+
+// formatSeconds writes a duration as "1h 05m 09s" without leading zero units.
+func formatSeconds(sec int64) string {
+	d := time.Duration(sec) * time.Second
+	h, m, s := int64(d/time.Hour), int64(d%time.Hour/time.Minute), int64(d%time.Minute/time.Second)
+	switch {
+	case h > 0:
+		return fmt.Sprintf("%dh %02dm %02ds", h, m, s)
+	case m > 0:
+		return fmt.Sprintf("%dm %02ds", m, s)
+	}
+	return fmt.Sprintf("%ds", s)
+}
+
+// StepUsage is the usage of the runs of one step of a task.
+type StepUsage struct {
+	StepKey  string
+	StepName string
+	// LiveRuns are the runs that are alive now. They add nothing to Sums yet.
+	LiveRuns int64
+	Sums
+}
+
+// TaskUsage is the usage of the runs of one task that ended.
+type TaskUsage struct {
+	Total Sums
+	Steps []StepUsage
+}
+
+// TaskUsage sums the runs of a task that ended, by the step of their session
+// in the order of the first run.
+func (s *Store) TaskUsage(ctx context.Context, taskID uuid.UUID) (TaskUsage, error) {
+	rows, err := s.q.TaskUsageByStep(ctx, taskID)
+	if err != nil {
+		return TaskUsage{}, fmt.Errorf("sum the usage of the task by step: %w", err)
+	}
+	out := TaskUsage{Steps: make([]StepUsage, 0, len(rows))}
+	for _, r := range rows {
+		st := StepUsage{
+			StepKey: r.StepKey, StepName: r.StepName, LiveRuns: r.LiveRuns,
+			Sums: Sums{
+				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests,
+				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
+				CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
+				CostMicros: r.CostMicros, RunSeconds: r.RunSeconds,
+			},
+		}
+		out.Steps = append(out.Steps, st)
+		out.Total.add(st.Sums)
+	}
+	return out, nil
+}
+
+// Bucket is the size of a bucket of a series.
+type Bucket string
+
+// The sizes of a bucket.
+const (
+	Bucket1m  Bucket = "1m"
+	Bucket5m  Bucket = "5m"
+	Bucket15m Bucket = "15m"
+	Bucket1h  Bucket = "1h"
+	Bucket6h  Bucket = "6h"
+	Bucket1d  Bucket = "1d"
+)
+
+var bucketSizes = map[Bucket]time.Duration{
+	Bucket1m: time.Minute, Bucket5m: 5 * time.Minute, Bucket15m: 15 * time.Minute,
+	Bucket1h: time.Hour, Bucket6h: 6 * time.Hour, Bucket1d: 24 * time.Hour,
+}
+
+// Duration returns the size of the bucket, or 0 for an unknown one.
+func (b Bucket) Duration() time.Duration { return bucketSizes[b] }
+
+// Series limits.
+const (
+	// MaxSeriesRange is the longest range of a series.
+	MaxSeriesRange = 31 * 24 * time.Hour
+	// MaxSeriesBuckets is the most buckets a series has.
+	MaxSeriesBuckets = 1000
+)
+
+// SeriesPoint is the usage of one bucket, and of one key when the series is grouped.
+type SeriesPoint struct {
+	Start      time.Time
+	Key, Label string
+	Sums
+}
+
+// Series is the usage of the runs that ended in a range, by bucket.
+type Series struct {
+	From, To time.Time
+	Bucket   Bucket
+	Group    Group
+	Points   []SeriesPoint
+	Totals   Sums
+}
+
+// Series sums the usage of the runs that ended in [from, to) in buckets that
+// start at from, alone or by one more dimension. A range that is empty or
+// longer than MaxSeriesRange, more than MaxSeriesBuckets buckets, an unknown
+// bucket and an unknown group give ErrInvalid.
+func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, group Group) (Series, error) {
+	size := bucket.Duration()
+	if size == 0 {
+		return Series{}, invalid("unknown bucket %q", bucket)
+	}
+	if !group.valid() {
+		return Series{}, invalid("unknown group %q", group)
+	}
+	from, to = from.UTC(), to.UTC()
+	if !from.Before(to) {
+		return Series{}, invalid("from is not before to")
+	}
+	if to.Sub(from) > MaxSeriesRange {
+		return Series{}, invalid("the range is longer than %d days", int(MaxSeriesRange/(24*time.Hour)))
+	}
+	if to.Sub(from)/size > MaxSeriesBuckets {
+		return Series{}, invalid("the range has more than %d buckets: use a larger bucket", MaxSeriesBuckets)
+	}
+	rows, err := s.q.UsageSeries(ctx, sqlcgen.UsageSeriesParams{
+		Bucket: pgtype.Interval{Microseconds: size.Microseconds(), Valid: true}, GroupBy: string(group), RangeStart: from, RangeEnd: to,
+	})
+	if err != nil {
+		return Series{}, fmt.Errorf("sum the usage over time: %w", err)
+	}
+	out := Series{From: from, To: to, Bucket: bucket, Group: group, Points: make([]SeriesPoint, 0, len(rows))}
+	for _, r := range rows {
+		p := SeriesPoint{
+			Start: r.BucketStart.UTC(), Key: r.Key, Label: r.Label,
+			Sums: Sums{
+				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests,
+				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
+				CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
+				CostMicros: r.CostMicros, RunSeconds: r.RunSeconds,
+			},
+		}
+		out.Points = append(out.Points, p)
+		out.Totals.add(p.Sums)
+	}
+	return out, nil
+}

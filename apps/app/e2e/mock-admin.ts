@@ -454,16 +454,20 @@ export function createAdmin(seed: Seed) {
           errors.push({ field: `suggestion_projects.${target}`, code: 'archived_project' })
       }
       if (errors.length > 0) return invalid(errors)
-      settings = body
+      // A body without task_limits keeps the limits, as the server does.
+      settings = { ...body, task_limits: body.task_limits ?? settings.task_limits }
       return { status: 200, body: settings }
     }
     if (path === '/v1/budgets' && method === 'GET') return { status: 200, body: budgets }
     if (path === '/v1/budgets' && method === 'PUT') {
       budgets = (input as unknown as Schemas['BudgetUpdate'][]).map((budget) => ({
         account: budget.account,
-        monthly_usd: budget.monthly_usd,
+        monthly_usd: budget.monthly_usd ?? null,
+        daily_usd: budget.daily_usd ?? null,
         spent_usd: 0,
+        spent_today_usd: 0,
         period_start: '2026-12-01T00:00:00Z',
+        day_start: '2026-12-21T00:00:00Z',
         exceeded: false,
       }))
       return { status: 200, body: budgets }

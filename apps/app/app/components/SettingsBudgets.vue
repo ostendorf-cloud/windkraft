@@ -2,8 +2,9 @@
 <script setup lang="ts">
 import { Plus, Trash2 } from '@lucide/vue'
 
-// The monthly budget of each account that pays per token. The scheduler starts no new run on an account that
-// spent its budget in the current UTC month. The cost is an estimate, and a running run is never stopped.
+// The daily and the monthly budget of each account that pays per token. The scheduler starts no new run on an
+// account that spent its daily budget in the current UTC day or its monthly budget in the current UTC month.
+// The cost is an estimate, and a running run is never stopped.
 const { t } = useI18n()
 const format = useFormat()
 const notify = useNotify()
@@ -11,7 +12,7 @@ const mutations = useAdminMutations()
 const budgets = useBudgetsQuery()
 
 const drafts = ref<BudgetDraft[]>([])
-const problems = ref<Record<number, 'account' | 'monthly' | 'duplicate'>>({})
+const problems = ref<Record<number, BudgetProblem>>({})
 const failure = ref<string | null>(null)
 const busy = ref(false)
 
@@ -28,12 +29,38 @@ watch(
 
 const spent = computed(() => new Map((budgets.data.value ?? []).map((b) => [b.account, b])))
 
+/** The lines under a row: what the account spent against each budget it has. */
+function spentLines(account: string): { key: string; text: string; over: boolean }[] {
+  const row = spent.value.get(account)
+  if (!row) return []
+  const lines: { key: string; text: string; over: boolean }[] = []
+  if (row.daily_usd !== null)
+    lines.push({
+      key: 'day',
+      text: t('settings.budgets.spentToday', {
+        spent: format.cost(row.spent_today_usd),
+        budget: format.cost(row.daily_usd),
+      }),
+      over: row.spent_today_usd >= row.daily_usd,
+    })
+  if (row.monthly_usd !== null)
+    lines.push({
+      key: 'month',
+      text: t('settings.budgets.spent', {
+        spent: format.cost(row.spent_usd),
+        budget: format.cost(row.monthly_usd),
+      }),
+      over: row.spent_usd >= row.monthly_usd,
+    })
+  return lines
+}
+
 function edit() {
   touched.value = true
 }
 
 function add() {
-  drafts.value.push({ account: '', monthly: '' })
+  drafts.value.push({ account: '', monthly: '', daily: '' })
   edit()
 }
 
@@ -110,6 +137,19 @@ async function save() {
             </div>
             <div class="w-40">
               <TextField
+                v-model="draft.daily"
+                :label="t('settings.budgets.daily')"
+                type="text"
+                :error="
+                  problems[index] === 'daily' || problems[index] === 'none'
+                    ? `settings.budgets.problem.${problems[index]}`
+                    : undefined
+                "
+                @update:model-value="edit"
+              />
+            </div>
+            <div class="w-40">
+              <TextField
                 v-model="draft.monthly"
                 :label="t('settings.budgets.monthly')"
                 type="text"
@@ -129,16 +169,12 @@ async function save() {
               </UiButton>
             </div>
             <p
-              v-if="spent.get(draft.account)"
-              class="basis-full text-sm text-muted-foreground"
-              :class="{ 'text-destructive': spent.get(draft.account)?.exceeded }"
+              v-for="line in spentLines(draft.account)"
+              :key="line.key"
+              class="basis-full text-sm"
+              :class="line.over ? 'text-destructive' : 'text-muted-foreground'"
             >
-              {{
-                t('settings.budgets.spent', {
-                  spent: format.cost(spent.get(draft.account)?.spent_usd ?? 0),
-                  budget: format.cost(spent.get(draft.account)?.monthly_usd ?? 0),
-                })
-              }}
+              {{ line.text }}
             </p>
           </li>
         </ul>

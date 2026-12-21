@@ -40,6 +40,9 @@ const groupOptions = computed(() => [
   { value: 'project', label: t('usage.group.project') },
   { value: 'account', label: t('usage.group.account') },
   { value: 'model', label: t('usage.group.model') },
+  { value: 'task', label: t('usage.group.task') },
+  { value: 'step', label: t('usage.group.step') },
+  { value: 'provider', label: t('usage.group.provider') },
 ])
 
 const status = computed<ViewStatus>(() => {
@@ -90,6 +93,7 @@ function cost(sums: { cost_usd: number }, partial: boolean): string {
             <UiTableHead>{{ t('usage.column.day') }}</UiTableHead>
             <UiTableHead v-if="group">{{ keyHeader }}</UiTableHead>
             <UiTableHead class="text-right">{{ t('usage.column.runs') }}</UiTableHead>
+            <UiTableHead class="text-right">{{ t('usage.column.runTime') }}</UiTableHead>
             <UiTableHead class="text-right">{{ t('usage.column.requests') }}</UiTableHead>
             <UiTableHead class="text-right">{{ t('usage.column.input') }}</UiTableHead>
             <UiTableHead class="text-right">{{ t('usage.column.output') }}</UiTableHead>
@@ -103,6 +107,9 @@ function cost(sums: { cost_usd: number }, partial: boolean): string {
             <UiTableCell class="tabular-nums">{{ line.day }}</UiTableCell>
             <UiTableCell v-if="group">{{ line.label }}</UiTableCell>
             <UiTableCell class="text-right tabular-nums">{{ format.number(line.sums.runs) }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">{{
+              format.duration(line.sums.run_seconds)
+            }}</UiTableCell>
             <UiTableCell class="text-right tabular-nums">{{ format.number(line.sums.requests) }}</UiTableCell>
             <UiTableCell class="text-right tabular-nums">{{
               format.number(line.sums.input_tokens)
@@ -129,6 +136,9 @@ function cost(sums: { cost_usd: number }, partial: boolean): string {
           <UiTableRow>
             <UiTableCell :colspan="group ? 2 : 1" class="font-semibold">{{ t('usage.totals') }}</UiTableCell>
             <UiTableCell class="text-right tabular-nums">{{ format.number(report.totals.runs) }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">{{
+              format.duration(report.totals.run_seconds)
+            }}</UiTableCell>
             <UiTableCell class="text-right tabular-nums">{{
               format.number(report.totals.requests)
             }}</UiTableCell>

@@ -35,7 +35,20 @@ const (
 	GroupProject Group = "project"
 	GroupAccount Group = "account"
 	GroupModel   Group = "model"
+	// GroupTask splits by task, GroupStep by the step key of the session and
+	// GroupProvider by account and agent type of the runner.
+	GroupTask     Group = "task"
+	GroupStep     Group = "step"
+	GroupProvider Group = "provider"
 )
+
+func (g Group) valid() bool {
+	switch g {
+	case GroupNone, GroupProject, GroupAccount, GroupModel, GroupTask, GroupStep, GroupProvider:
+		return true
+	}
+	return false
+}
 
 // Sums are the sums of the runs of one row. The cost is a list price estimate
 // and incomplete when CostedRequests is less than Requests.
@@ -48,6 +61,8 @@ type Sums struct {
 	CacheReadTokens     int64
 	CacheCreationTokens int64
 	CostMicros          int64
+	// RunSeconds is the time between start and end of the runs that started.
+	RunSeconds float64
 }
 
 func (s *Sums) add(o Sums) {
@@ -59,15 +74,18 @@ func (s *Sums) add(o Sums) {
 	s.CacheReadTokens += o.CacheReadTokens
 	s.CacheCreationTokens += o.CacheCreationTokens
 	s.CostMicros += o.CostMicros
+	s.RunSeconds += o.RunSeconds
 }
 
 // Row is the usage of one UTC day, and of one key when the report is grouped.
 type Row struct {
 	// Day is midnight UTC.
 	Day time.Time
-	// Key is the project id, the account or the model, empty without a group.
+	// Key is the project id, the account, the model, the task id, the step key
+	// or the provider, empty without a group.
 	Key string
-	// Label is the name of the project, otherwise the same as Key.
+	// Label is the name of the project, "#number title" of a task, the name of
+	// a step, otherwise the same as Key.
 	Label string
 	Sums
 }
@@ -86,9 +104,7 @@ type Report struct {
 // with. A range that is empty or longer than MaxReportDays and an unknown group
 // give ErrInvalid.
 func (s *Store) Report(ctx context.Context, from, to time.Time, group Group) (Report, error) {
-	switch group {
-	case GroupNone, GroupProject, GroupAccount, GroupModel:
-	default:
+	if !group.valid() {
 		return Report{}, invalid("unknown group %q", group)
 	}
 	from, to = from.UTC(), to.UTC()
@@ -110,7 +126,7 @@ func (s *Store) Report(ctx context.Context, from, to time.Time, group Group) (Re
 				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests,
 				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 				CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
-				CostMicros: r.CostMicros,
+				CostMicros: r.CostMicros, RunSeconds: r.RunSeconds,
 			},
 		}
 		out.Rows = append(out.Rows, row)
@@ -125,17 +141,56 @@ var accountPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 // maxAccountLen is the longest account name.
 const maxAccountLen = 60
 
-// Budget is the monthly budget of an account in millionths of a US dollar.
+// Budget is the daily and the monthly budget of an account in millionths of a
+// US dollar. At least one of them is set.
 type Budget struct {
 	Account       string
-	MonthlyMicros int64
+	MonthlyMicros *int64
+	DailyMicros   *int64
 	// SpentMicros is the estimated cost of the runs that ended in the current
-	// UTC month. Budgets sets it, ReplaceBudgets ignores it.
-	SpentMicros int64
+	// UTC month, SpentTodayMicros of those that ended in the current UTC day.
+	// Budgets sets them, ReplaceBudgets ignores them.
+	SpentMicros      int64
+	SpentTodayMicros int64
 }
 
-// Exceeded says the account spent its whole budget.
-func (b Budget) Exceeded() bool { return b.SpentMicros >= b.MonthlyMicros }
+// Stop says whether the account spent a budget at a time. It returns the time
+// the stop ends, which is the next UTC midnight or the start of the next UTC
+// month, and which budget it is. When both are spent, the month decides, as it
+// ends later. The budget is the amount that was spent.
+func (b Budget) Stop(now time.Time) (Stop, bool) {
+	if b.MonthlyMicros != nil && b.SpentMicros >= *b.MonthlyMicros {
+		return Stop{Account: b.Account, Period: PeriodMonth, SpentMicros: b.SpentMicros, BudgetMicros: *b.MonthlyMicros, Until: NextMonthStart(now)}, true
+	}
+	if b.DailyMicros != nil && b.SpentTodayMicros >= *b.DailyMicros {
+		return Stop{Account: b.Account, Period: PeriodDay, SpentMicros: b.SpentTodayMicros, BudgetMicros: *b.DailyMicros, Until: NextDayStart(now)}, true
+	}
+	return Stop{}, false
+}
+
+// Exceeded says the account spent its daily or its monthly budget at a time.
+func (b Budget) Exceeded(now time.Time) bool {
+	_, stopped := b.Stop(now)
+	return stopped
+}
+
+// Period is the span a budget covers.
+type Period string
+
+// The periods of a budget.
+const (
+	PeriodDay   Period = "day"
+	PeriodMonth Period = "month"
+)
+
+// Stop is an account that starts no run until a time because it spent a budget.
+type Stop struct {
+	Account      string
+	Period       Period
+	SpentMicros  int64
+	BudgetMicros int64
+	Until        time.Time
+}
 
 // MonthStart returns the first instant of the UTC month of a time.
 func MonthStart(t time.Time) time.Time {
@@ -146,28 +201,44 @@ func MonthStart(t time.Time) time.Time {
 // NextMonthStart returns the first instant of the UTC month after the one of a time.
 func NextMonthStart(t time.Time) time.Time { return MonthStart(t).AddDate(0, 1, 0) }
 
-// Budgets returns the budgets with what each account spent in the UTC month of
-// now, sorted by account.
+// DayStart returns midnight UTC of the day of a time.
+func DayStart(t time.Time) time.Time {
+	t = t.UTC()
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// NextDayStart returns the next midnight UTC after a time.
+func NextDayStart(t time.Time) time.Time { return DayStart(t).AddDate(0, 0, 1) }
+
+// Budgets returns the budgets with what each account spent in the UTC day and
+// month of now, sorted by account.
 func (s *Store) Budgets(ctx context.Context, now time.Time) ([]Budget, error) {
 	rows, err := s.q.ListAccountBudgets(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list the budgets: %w", err)
 	}
-	spent, err := s.spent(ctx, now)
+	month, err := s.spent(ctx, MonthStart(now))
+	if err != nil {
+		return nil, err
+	}
+	day, err := s.spent(ctx, DayStart(now))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]Budget, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Budget{Account: r.Account, MonthlyMicros: r.MonthlyCostMicros, SpentMicros: spent[r.Account]})
+		out = append(out, Budget{
+			Account: r.Account, MonthlyMicros: r.MonthlyCostMicros, DailyMicros: r.DailyCostMicros,
+			SpentMicros: month[r.Account], SpentTodayMicros: day[r.Account],
+		})
 	}
 	return out, nil
 }
 
-func (s *Store) spent(ctx context.Context, now time.Time) (map[string]int64, error) {
-	rows, err := s.q.AccountCostSince(ctx, MonthStart(now))
+func (s *Store) spent(ctx context.Context, since time.Time) (map[string]int64, error) {
+	rows, err := s.q.AccountCostSince(ctx, since)
 	if err != nil {
-		return nil, fmt.Errorf("sum the cost of the month: %w", err)
+		return nil, fmt.Errorf("sum the cost since %s: %w", since.Format(time.RFC3339), err)
 	}
 	out := make(map[string]int64, len(rows))
 	for _, r := range rows {
@@ -182,21 +253,25 @@ func (s *Store) ReplaceBudgets(ctx context.Context, budgets []Budget) error {
 	seen := make(map[string]bool, len(budgets))
 	type entry struct {
 		Account string `json:"account"`
-		Micros  int64  `json:"monthly_cost_micros"`
+		Monthly *int64 `json:"monthly_cost_micros"`
+		Daily   *int64 `json:"daily_cost_micros"`
 	}
 	entries := make([]entry, 0, len(budgets))
 	for _, b := range budgets {
 		if !accountPattern.MatchString(b.Account) || len(b.Account) > maxAccountLen {
 			return invalid("the account %q is not valid", b.Account)
 		}
-		if b.MonthlyMicros <= 0 {
+		if b.MonthlyMicros == nil && b.DailyMicros == nil {
+			return invalid("the account %q has neither a daily nor a monthly budget", b.Account)
+		}
+		if (b.MonthlyMicros != nil && *b.MonthlyMicros <= 0) || (b.DailyMicros != nil && *b.DailyMicros <= 0) {
 			return invalid("the budget of %q is not positive", b.Account)
 		}
 		if seen[b.Account] {
 			return invalid("the account %q is twice in the list", b.Account)
 		}
 		seen[b.Account] = true
-		entries = append(entries, entry{b.Account, b.MonthlyMicros})
+		entries = append(entries, entry{b.Account, b.MonthlyMicros, b.DailyMicros})
 	}
 	data, err := json.Marshal(entries)
 	if err != nil {
@@ -213,17 +288,18 @@ func (s *Store) ReplaceBudgets(ctx context.Context, budgets []Budget) error {
 	})
 }
 
-// OverBudget returns the accounts that spent their whole budget in the UTC
-// month of now. Accounts without a budget are not in the map.
-func (s *Store) OverBudget(ctx context.Context, now time.Time) (map[string]bool, error) {
+// OverBudget returns the accounts that spent their daily budget in the UTC day
+// of now or their monthly budget in the UTC month of now, with the stop each
+// one is in. Accounts without a budget or under it are not in the map.
+func (s *Store) OverBudget(ctx context.Context, now time.Time) (map[string]Stop, error) {
 	budgets, err := s.Budgets(ctx, now)
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]bool{}
+	out := map[string]Stop{}
 	for _, b := range budgets {
-		if b.Exceeded() {
-			out[b.Account] = true
+		if stop, stopped := b.Stop(now); stopped {
+			out[b.Account] = stop
 		}
 	}
 	return out, nil

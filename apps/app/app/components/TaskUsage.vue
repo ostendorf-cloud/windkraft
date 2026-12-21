@@ -1,0 +1,139 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+import type { Schemas } from '@windkraft/api-client'
+
+// What a task used so far: the estimated cost, the tokens and the run time in total and per step, and the
+// limits of the task with what it used against each. The limits come with the task, the sums with their own read.
+const props = defineProps<{
+  taskId: string
+  limits: Schemas['TaskLimitsEffective'] | null | undefined
+  level: 'h2' | 'h3'
+}>()
+
+const { t } = useI18n()
+const format = useFormat()
+const id = computed(() => props.taskId)
+const usage = useTaskUsageQuery(id)
+
+const rows = computed(() =>
+  (usage.data.value?.steps ?? []).filter((step) => step.sums.runs > 0 || step.live_runs > 0),
+)
+const total = computed(() => usage.data.value?.total)
+
+const limitLines = computed(() => {
+  const limits = props.limits
+  if (!limits) return []
+  const lines: { key: string; text: string; reached: boolean }[] = []
+  if (limits.runs !== null)
+    lines.push({
+      key: 'runs',
+      text: t('task.usage.limit.runs', {
+        used: format.number(limits.used_runs),
+        allowed: format.number(limits.runs),
+      }),
+      reached: limits.used_runs >= limits.runs,
+    })
+  if (limits.cost_usd !== null)
+    lines.push({
+      key: 'cost',
+      text: t('task.usage.limit.cost', {
+        used: format.cost(limits.used_cost_usd),
+        allowed: format.cost(limits.cost_usd),
+      }),
+      reached: limits.used_cost_usd >= limits.cost_usd,
+    })
+  if (limits.run_seconds !== null)
+    lines.push({
+      key: 'time',
+      text: t('task.usage.limit.time', {
+        used: format.duration(limits.used_run_seconds),
+        allowed: format.duration(limits.run_seconds),
+      }),
+      reached: limits.used_run_seconds >= limits.run_seconds,
+    })
+  return lines
+})
+
+function tokens(sums: Schemas['UsageSums']): string {
+  return t('task.usage.tokens', {
+    input: format.number(sums.input_tokens),
+    output: format.number(sums.output_tokens),
+    cacheWrite: format.number(sums.cache_creation_tokens),
+    cacheRead: format.number(sums.cache_read_tokens),
+  })
+}
+
+function cost(sums: Schemas['UsageSums']): string {
+  const text = format.cost(sums.cost_usd)
+  return sums.costed_requests < sums.requests
+    ? t('usage.approxPartial', { cost: text })
+    : t('usage.approx', { cost: text })
+}
+</script>
+
+<template>
+  <section class="flex flex-col gap-3" :aria-label="t('task.usage.title')" data-testid="task-usage">
+    <component :is="level" class="text-sm font-semibold">{{ t('task.usage.title') }}</component>
+    <ul v-if="limitLines.length > 0" class="flex flex-col gap-1 text-sm" data-testid="task-limits">
+      <li
+        v-for="line in limitLines"
+        :key="line.key"
+        class="tabular-nums"
+        :class="line.reached ? 'text-destructive' : 'text-muted-foreground'"
+      >
+        {{ line.text }}
+      </li>
+    </ul>
+    <p v-else class="text-sm text-muted-foreground">{{ t('task.usage.noLimits') }}</p>
+
+    <div v-if="usage.status.value === 'pending'" role="status">
+      <span class="sr-only">{{ t('states.loading') }}</span>
+      <UiSkeleton class="h-16" />
+    </div>
+    <UiAlert
+      v-else-if="usage.status.value === 'error' && !usage.data.value"
+      variant="destructive"
+      role="alert"
+    >
+      <UiAlertDescription>
+        <p>{{ t(describeFailure(usage.error.value).messageKey) }}</p>
+        <UiButton variant="outline" size="sm" class="mt-3" @click="usage.refetch()">{{
+          t('states.error.retry')
+        }}</UiButton>
+      </UiAlertDescription>
+    </UiAlert>
+    <p v-else-if="rows.length === 0" class="text-sm text-muted-foreground">{{ t('task.usage.none') }}</p>
+    <UiTable v-else>
+      <UiTableCaption>{{ t('task.usage.caption') }}</UiTableCaption>
+      <UiTableHeader>
+        <UiTableRow>
+          <UiTableHead>{{ t('task.usage.column.step') }}</UiTableHead>
+          <UiTableHead class="text-right">{{ t('task.usage.column.runs') }}</UiTableHead>
+          <UiTableHead class="text-right">{{ t('task.usage.column.runTime') }}</UiTableHead>
+          <UiTableHead>{{ t('task.usage.column.tokens') }}</UiTableHead>
+          <UiTableHead class="text-right">{{ t('task.usage.column.cost') }}</UiTableHead>
+        </UiTableRow>
+      </UiTableHeader>
+      <UiTableBody>
+        <UiTableRow v-for="step in rows" :key="step.step_key">
+          <UiTableCell>{{ step.step_name }}</UiTableCell>
+          <UiTableCell class="text-right tabular-nums">{{ format.number(step.sums.runs) }}</UiTableCell>
+          <UiTableCell class="text-right tabular-nums">{{
+            format.duration(step.sums.run_seconds)
+          }}</UiTableCell>
+          <UiTableCell class="tabular-nums">{{ tokens(step.sums) }}</UiTableCell>
+          <UiTableCell class="text-right tabular-nums">{{ cost(step.sums) }}</UiTableCell>
+        </UiTableRow>
+      </UiTableBody>
+      <UiTableFooter v-if="total">
+        <UiTableRow>
+          <UiTableCell class="font-semibold">{{ t('usage.totals') }}</UiTableCell>
+          <UiTableCell class="text-right tabular-nums">{{ format.number(total.runs) }}</UiTableCell>
+          <UiTableCell class="text-right tabular-nums">{{ format.duration(total.run_seconds) }}</UiTableCell>
+          <UiTableCell class="tabular-nums">{{ tokens(total) }}</UiTableCell>
+          <UiTableCell class="text-right tabular-nums">{{ cost(total) }}</UiTableCell>
+        </UiTableRow>
+      </UiTableFooter>
+    </UiTable>
+  </section>
+</template>

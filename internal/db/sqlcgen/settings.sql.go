@@ -13,7 +13,7 @@ import (
 
 const getSettings = `-- name: GetSettings :one
 
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds
 FROM settings
 WHERE singleton
 `
@@ -30,12 +30,15 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 		&i.SuggestionProjectSkill,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskLimitCostMicros,
+		&i.TaskLimitRuns,
+		&i.TaskLimitRunSeconds,
 	)
 	return i, err
 }
 
 const getSettingsForShare = `-- name: GetSettingsForShare :one
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds
 FROM settings
 WHERE singleton
 FOR SHARE
@@ -52,6 +55,9 @@ func (q *Queries) GetSettingsForShare(ctx context.Context) (Setting, error) {
 		&i.SuggestionProjectSkill,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskLimitCostMicros,
+		&i.TaskLimitRuns,
+		&i.TaskLimitRunSeconds,
 	)
 	return i, err
 }
@@ -59,19 +65,30 @@ func (q *Queries) GetSettingsForShare(ctx context.Context) (Setting, error) {
 const updateSettings = `-- name: UpdateSettings :one
 UPDATE settings
 SET suggestion_project_tool = $1, suggestion_project_prompt = $2,
-    suggestion_project_skill = $3, updated_at = now()
+    suggestion_project_skill = $3, task_limit_cost_micros = $4,
+    task_limit_runs = $5, task_limit_run_seconds = $6, updated_at = now()
 WHERE singleton
-RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at
+RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds
 `
 
 type UpdateSettingsParams struct {
-	Tool   *uuid.UUID
-	Prompt *uuid.UUID
-	Skill  *uuid.UUID
+	Tool            *uuid.UUID
+	Prompt          *uuid.UUID
+	Skill           *uuid.UUID
+	LimitCostMicros *int64
+	LimitRuns       *int32
+	LimitRunSeconds *int32
 }
 
 func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Setting, error) {
-	row := q.db.QueryRow(ctx, updateSettings, arg.Tool, arg.Prompt, arg.Skill)
+	row := q.db.QueryRow(ctx, updateSettings,
+		arg.Tool,
+		arg.Prompt,
+		arg.Skill,
+		arg.LimitCostMicros,
+		arg.LimitRuns,
+		arg.LimitRunSeconds,
+	)
 	var i Setting
 	err := row.Scan(
 		&i.Singleton,
@@ -81,6 +98,9 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.SuggestionProjectSkill,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.TaskLimitCostMicros,
+		&i.TaskLimitRuns,
+		&i.TaskLimitRunSeconds,
 	)
 	return i, err
 }

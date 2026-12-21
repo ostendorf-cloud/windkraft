@@ -9,6 +9,7 @@ import {
   lastDays,
   rangeDays,
   rangeIsValid,
+  usageGroups,
   usageLines,
 } from '../app/utils/usage-report'
 
@@ -21,6 +22,7 @@ const sums = {
   cache_read_tokens: 2,
   cache_creation_tokens: 1,
   cost_usd: 1,
+  run_seconds: 60,
 }
 
 describe('the range of a report', () => {
@@ -92,31 +94,37 @@ describe('usageLines', () => {
 })
 
 describe('budgets of the form', () => {
-  it('shows the amounts as text', () => {
-    expect(
-      budgetDrafts([
-        {
-          account: 'team-api',
-          monthly_usd: 12.5,
-          spent_usd: 1,
-          period_start: '2026-12-01T00:00:00Z',
-          exceeded: false,
-        },
-      ]),
-    ).toEqual([{ account: 'team-api', monthly: '12.5' }])
+  const budget = {
+    account: 'team-api',
+    monthly_usd: 12.5,
+    daily_usd: null,
+    spent_usd: 1,
+    spent_today_usd: 0,
+    period_start: '2026-12-01T00:00:00Z',
+    day_start: '2026-12-21T00:00:00Z',
+    exceeded: false,
+  }
+
+  it('shows the amounts as text and a missing one as empty', () => {
+    expect(budgetDrafts([budget, { ...budget, account: 'b', monthly_usd: null, daily_usd: 3 }])).toEqual([
+      { account: 'team-api', monthly: '12.5', daily: '' },
+      { account: 'b', monthly: '', daily: '3' },
+    ])
   })
 
   it('builds the body and takes a comma as the decimal sign', () => {
     expect(
       budgetBody([
-        { account: ' team-api ', monthly: '12,5' },
-        { account: 'other', monthly: '100' },
-        { account: '', monthly: '' },
+        { account: ' team-api ', monthly: '12,5', daily: '' },
+        { account: 'other', monthly: '100', daily: '2' },
+        { account: 'daily-only', monthly: '', daily: '0,5' },
+        { account: '', monthly: '', daily: '' },
       ]),
     ).toEqual({
       body: [
-        { account: 'team-api', monthly_usd: 12.5 },
-        { account: 'other', monthly_usd: 100 },
+        { account: 'team-api', monthly_usd: 12.5, daily_usd: null },
+        { account: 'other', monthly_usd: 100, daily_usd: 2 },
+        { account: 'daily-only', monthly_usd: null, daily_usd: 0.5 },
       ],
       errors: {},
     })
@@ -124,14 +132,52 @@ describe('budgets of the form', () => {
 
   it('names the row that is not valid', () => {
     const result = budgetBody([
-      { account: 'a', monthly: '1' },
-      { account: 'a', monthly: '2' },
-      { account: 'Bad Name', monthly: '2' },
-      { account: 'b', monthly: '0' },
-      { account: 'c', monthly: 'abc' },
-      { account: 'd', monthly: '' },
+      { account: 'a', monthly: '1', daily: '' },
+      { account: 'a', monthly: '2', daily: '' },
+      { account: 'Bad Name', monthly: '2', daily: '' },
+      { account: 'b', monthly: '0', daily: '' },
+      { account: 'c', monthly: 'abc', daily: '' },
+      { account: 'd', monthly: '', daily: '' },
+      { account: 'e', monthly: '1', daily: '-1' },
     ])
-    expect(result.errors).toEqual({ 1: 'duplicate', 2: 'account', 3: 'monthly', 4: 'monthly', 5: 'monthly' })
-    expect(result.body).toEqual([{ account: 'a', monthly_usd: 1 }])
+    expect(result.errors).toEqual({
+      1: 'duplicate',
+      2: 'account',
+      3: 'monthly',
+      4: 'monthly',
+      5: 'none',
+      6: 'daily',
+    })
+    expect(result.body).toEqual([{ account: 'a', monthly_usd: 1, daily_usd: null }])
+  })
+})
+
+describe('usage groups', () => {
+  it('has the groups of the server', () => {
+    expect(usageGroups).toEqual(['', 'project', 'account', 'model', 'task', 'step', 'provider'])
+  })
+
+  it('carries the run time of a row into its line', () => {
+    const sums = {
+      runs: 1,
+      requests: 1,
+      costed_requests: 1,
+      input_tokens: 1,
+      output_tokens: 1,
+      cache_read_tokens: 0,
+      cache_creation_tokens: 0,
+      cost_usd: 1,
+      run_seconds: 90,
+    }
+    const lines = usageLines({
+      from: '2026-12-01',
+      to: '2026-12-01',
+      group_by: 'provider',
+      approximate: true,
+      rows: [{ ...sums, day: '2026-12-01', key: 'a/claude', label: 'a/claude' }],
+      totals: sums,
+    })
+    expect(lines[0]?.sums.run_seconds).toBe(90)
+    expect(lines[0]?.label).toBe('a/claude')
   })
 })

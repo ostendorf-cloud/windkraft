@@ -53,8 +53,8 @@ const deleteAccountBudgets = `-- name: DeleteAccountBudgets :exec
 DELETE FROM account_budgets
 `
 
-// Replaces the budgets by a JSON array of {account, monthly_cost_micros}. Run
-// both statements in one transaction.
+// Replaces the budgets by a JSON array of {account, monthly_cost_micros,
+// daily_cost_micros}. Run both statements in one transaction.
 func (q *Queries) DeleteAccountBudgets(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteAccountBudgets)
 	return err
@@ -109,9 +109,9 @@ func (q *Queries) ExpireUsageEvents(ctx context.Context, arg ExpireUsageEventsPa
 }
 
 const insertAccountBudgets = `-- name: InsertAccountBudgets :execrows
-INSERT INTO account_budgets (account, monthly_cost_micros)
-SELECT b.account, b.monthly_cost_micros
-FROM jsonb_to_recordset($1::jsonb) AS b(account text, monthly_cost_micros bigint)
+INSERT INTO account_budgets (account, monthly_cost_micros, daily_cost_micros)
+SELECT b.account, b.monthly_cost_micros, b.daily_cost_micros
+FROM jsonb_to_recordset($1::jsonb) AS b(account text, monthly_cost_micros bigint, daily_cost_micros bigint)
 `
 
 func (q *Queries) InsertAccountBudgets(ctx context.Context, budgets []byte) (int64, error) {
@@ -192,15 +192,51 @@ func (q *Queries) InsertUsageEvents(ctx context.Context, arg InsertUsageEventsPa
 	return result.RowsAffected(), nil
 }
 
+const limitReachedTasksByProject = `-- name: LimitReachedTasksByProject :many
+SELECT p.name AS project, count(*)::bigint AS tasks
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+WHERE t.state = 'needs_attention' AND t.attention_reason = 'limit_reached'
+GROUP BY p.name
+ORDER BY p.name
+`
+
+type LimitReachedTasksByProjectRow struct {
+	Project string
+	Tasks   int64
+}
+
+// The number of tasks that stopped at a limit, by project, for the metrics.
+func (q *Queries) LimitReachedTasksByProject(ctx context.Context) ([]LimitReachedTasksByProjectRow, error) {
+	rows, err := q.db.Query(ctx, limitReachedTasksByProject)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LimitReachedTasksByProjectRow{}
+	for rows.Next() {
+		var i LimitReachedTasksByProjectRow
+		if err := rows.Scan(&i.Project, &i.Tasks); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAccountBudgets = `-- name: ListAccountBudgets :many
-SELECT account, monthly_cost_micros, created_at, updated_at
+SELECT account, monthly_cost_micros, daily_cost_micros, created_at, updated_at
 FROM account_budgets
 ORDER BY account
 `
 
 type ListAccountBudgetsRow struct {
 	Account           string
-	MonthlyCostMicros int64
+	MonthlyCostMicros *int64
+	DailyCostMicros   *int64
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }
@@ -217,6 +253,7 @@ func (q *Queries) ListAccountBudgets(ctx context.Context) ([]ListAccountBudgetsR
 		if err := rows.Scan(
 			&i.Account,
 			&i.MonthlyCostMicros,
+			&i.DailyCostMicros,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
@@ -480,6 +517,103 @@ func (q *Queries) SumUsageByRun(ctx context.Context, runID uuid.UUID) (SumUsageB
 	return i, err
 }
 
+const taskLimitSums = `-- name: TaskLimitSums :one
+SELECT
+    count(*)::bigint AS runs,
+    COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
+    COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = $1
+`
+
+type TaskLimitSumsRow struct {
+	Runs       int64
+	CostMicros int64
+	RunSeconds float64
+}
+
+// What a task used against its limits: the runs that were sent (any state), and
+// the cost and the run time of the runs that ended.
+func (q *Queries) TaskLimitSums(ctx context.Context, taskID uuid.UUID) (TaskLimitSumsRow, error) {
+	row := q.db.QueryRow(ctx, taskLimitSums, taskID)
+	var i TaskLimitSumsRow
+	err := row.Scan(&i.Runs, &i.CostMicros, &i.RunSeconds)
+	return i, err
+}
+
+const taskUsageByStep = `-- name: TaskUsageByStep :many
+SELECT
+    COALESCE(s.step_key, '')::text AS step_key,
+    COALESCE(s.step_name, s.step_key, '')::text AS step_name,
+    count(*) FILTER (WHERE r.ended_at IS NOT NULL)::bigint AS runs,
+    count(*) FILTER (WHERE r.ended_at IS NULL AND r.state IN ('starting', 'running'))::bigint AS live_runs,
+    COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
+    COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
+    COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
+    COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
+    COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
+    COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = $1
+GROUP BY s.step_key, s.step_name
+ORDER BY min(r.created_at), 1
+`
+
+type TaskUsageByStepRow struct {
+	StepKey             string
+	StepName            string
+	Runs                int64
+	LiveRuns            int64
+	Requests            int64
+	CostedRequests      int64
+	InputTokens         int64
+	OutputTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+	CostMicros          int64
+	RunSeconds          float64
+}
+
+// The sums of all ended runs of one task by the step of the session, with the
+// runs that are live now. A run without usage counts as a run and adds no
+// tokens.
+func (q *Queries) TaskUsageByStep(ctx context.Context, taskID uuid.UUID) ([]TaskUsageByStepRow, error) {
+	rows, err := q.db.Query(ctx, taskUsageByStep, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TaskUsageByStepRow{}
+	for rows.Next() {
+		var i TaskUsageByStepRow
+		if err := rows.Scan(
+			&i.StepKey,
+			&i.StepName,
+			&i.Runs,
+			&i.LiveRuns,
+			&i.Requests,
+			&i.CostedRequests,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheCreationTokens,
+			&i.CostMicros,
+			&i.RunSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const usageMetrics = `-- name: UsageMetrics :many
 SELECT
     p.name AS project,
@@ -490,13 +624,14 @@ SELECT
     COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
     COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
-    COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+    COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
+    COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 JOIN tasks t ON t.id = s.task_id
 JOIN projects p ON p.id = t.project_id
 JOIN runners rn ON rn.id = s.runner_id
-WHERE r.ended_at IS NOT NULL AND r.usage_requests IS NOT NULL
+WHERE r.ended_at IS NOT NULL
 GROUP BY p.name, rn.account, s.agent_type, s.model
 ORDER BY p.name, rn.account, s.agent_type, s.model
 `
@@ -511,6 +646,7 @@ type UsageMetricsRow struct {
 	CacheReadTokens     int64
 	CacheCreationTokens int64
 	CostMicros          int64
+	RunSeconds          float64
 }
 
 // The sums of all ended runs with usage, for the metrics. The labels are
@@ -535,6 +671,7 @@ func (q *Queries) UsageMetrics(ctx context.Context) ([]UsageMetricsRow, error) {
 			&i.CacheReadTokens,
 			&i.CacheCreationTokens,
 			&i.CostMicros,
+			&i.RunSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -553,12 +690,18 @@ SELECT
         WHEN 'project' THEN t.project_id::text
         WHEN 'account' THEN rn.account
         WHEN 'model' THEN s.model
+        WHEN 'task' THEN t.id::text
+        WHEN 'step' THEN COALESCE(s.step_key, '')
+        WHEN 'provider' THEN rn.account || '/' || s.agent_type
         ELSE ''
     END::text AS key,
     CASE $1::text
         WHEN 'project' THEN p.name
         WHEN 'account' THEN rn.account
         WHEN 'model' THEN s.model
+        WHEN 'task' THEN '#' || t.number || ' ' || t.title
+        WHEN 'step' THEN COALESCE(s.step_name, s.step_key, '')
+        WHEN 'provider' THEN rn.account || '/' || s.agent_type
         ELSE ''
     END::text AS label,
     count(*)::bigint AS runs,
@@ -568,14 +711,14 @@ SELECT
     COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
     COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
-    COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+    COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
+    COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 JOIN tasks t ON t.id = s.task_id
 JOIN projects p ON p.id = t.project_id
 JOIN runners rn ON rn.id = s.runner_id
 WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $3::timestamptz
-  AND r.usage_requests IS NOT NULL
 GROUP BY 1, 2, 3
 ORDER BY 1, 3, 2
 `
@@ -598,12 +741,17 @@ type UsageReportRow struct {
 	CacheReadTokens     int64
 	CacheCreationTokens int64
 	CostMicros          int64
+	RunSeconds          float64
 }
 
 // The usage of the runs that ended in a half open range, by UTC day and one key.
-// group_by is ”, 'project', 'account' or 'model'. A run without usage adds
-// nothing, a live run has no day. The key of a project is its id, with the
-// current name as label.
+// group_by is ”, 'project', 'account', 'model', 'task', 'step' or 'provider'.
+// A run that ended without usage counts as a run with its run time and no
+// tokens or cost, a live run has no day. The key of a project
+// is its id, with the current name as label. The key of a task is its id, with
+// '#number title' as label. The key of a step is the step key, with the name of
+// the step of the session as label. A provider is an account and an agent type.
+// run_seconds sums the time of the runs that started and ended.
 func (q *Queries) UsageReport(ctx context.Context, arg UsageReportParams) ([]UsageReportRow, error) {
 	rows, err := q.db.Query(ctx, usageReport, arg.GroupBy, arg.RangeStart, arg.RangeEnd)
 	if err != nil {
@@ -625,6 +773,110 @@ func (q *Queries) UsageReport(ctx context.Context, arg UsageReportParams) ([]Usa
 			&i.CacheReadTokens,
 			&i.CacheCreationTokens,
 			&i.CostMicros,
+			&i.RunSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const usageSeries = `-- name: UsageSeries :many
+SELECT
+    date_bin($1::interval, r.ended_at, $2::timestamptz)::timestamptz AS bucket_start,
+    CASE $3::text
+        WHEN 'project' THEN t.project_id::text
+        WHEN 'account' THEN rn.account
+        WHEN 'model' THEN s.model
+        WHEN 'task' THEN t.id::text
+        WHEN 'step' THEN COALESCE(s.step_key, '')
+        WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        ELSE ''
+    END::text AS key,
+    CASE $3::text
+        WHEN 'project' THEN p.name
+        WHEN 'account' THEN rn.account
+        WHEN 'model' THEN s.model
+        WHEN 'task' THEN '#' || t.number || ' ' || t.title
+        WHEN 'step' THEN COALESCE(s.step_name, s.step_key, '')
+        WHEN 'provider' THEN rn.account || '/' || s.agent_type
+        ELSE ''
+    END::text AS label,
+    count(*)::bigint AS runs,
+    COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
+    COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
+    COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
+    COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
+    COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
+    COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+JOIN tasks t ON t.id = s.task_id
+JOIN projects p ON p.id = t.project_id
+JOIN runners rn ON rn.id = s.runner_id
+WHERE r.ended_at >= $2::timestamptz AND r.ended_at < $4::timestamptz
+GROUP BY 1, 2, 3
+ORDER BY 1, 3, 2
+`
+
+type UsageSeriesParams struct {
+	Bucket     pgtype.Interval
+	RangeStart time.Time
+	GroupBy    string
+	RangeEnd   time.Time
+}
+
+type UsageSeriesRow struct {
+	BucketStart         time.Time
+	Key                 string
+	Label               string
+	Runs                int64
+	Requests            int64
+	CostedRequests      int64
+	InputTokens         int64
+	OutputTokens        int64
+	CacheReadTokens     int64
+	CacheCreationTokens int64
+	CostMicros          int64
+	RunSeconds          float64
+}
+
+// The usage of the runs that ended in a half open range in fixed buckets that
+// start at @range_start, for a chart over time. group_by is as at UsageReport.
+// A bucket without a run has no row.
+func (q *Queries) UsageSeries(ctx context.Context, arg UsageSeriesParams) ([]UsageSeriesRow, error) {
+	rows, err := q.db.Query(ctx, usageSeries,
+		arg.Bucket,
+		arg.RangeStart,
+		arg.GroupBy,
+		arg.RangeEnd,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UsageSeriesRow{}
+	for rows.Next() {
+		var i UsageSeriesRow
+		if err := rows.Scan(
+			&i.BucketStart,
+			&i.Key,
+			&i.Label,
+			&i.Runs,
+			&i.Requests,
+			&i.CostedRequests,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CacheReadTokens,
+			&i.CacheCreationTokens,
+			&i.CostMicros,
+			&i.RunSeconds,
 		); err != nil {
 			return nil, err
 		}

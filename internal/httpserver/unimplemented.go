@@ -58,6 +58,14 @@ func (unimplemented) GetUsage(context.Context, gen.GetUsageRequestObject) (gen.G
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) GetUsageSeries(context.Context, gen.GetUsageSeriesRequestObject) (gen.GetUsageSeriesResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetTaskUsage(context.Context, gen.GetTaskUsageRequestObject) (gen.GetTaskUsageResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ListBudgets(context.Context, gen.ListBudgetsRequestObject) (gen.ListBudgetsResponseObject, error) {
 	return nil, ErrNotImplemented
 }

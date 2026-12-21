@@ -14,6 +14,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
 // Handlers implements the settings operations of the contract.
@@ -29,6 +30,8 @@ func toAPI(s sqlcgen.Setting) gen.Settings {
 	out.SuggestionProjects.Tool = s.SuggestionProjectTool
 	out.SuggestionProjects.Prompt = s.SuggestionProjectPrompt
 	out.SuggestionProjects.Skill = s.SuggestionProjectSkill
+	limits := usagestore.LimitsToAPI(usagestore.Limits{CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds})
+	out.TaskLimits = &limits
 	return out
 }
 
@@ -61,6 +64,10 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 				ids = append(ids, *n.id)
 			}
 		}
+		current, err := q.GetSettingsForShare(ctx)
+		if err != nil {
+			return fmt.Errorf("read settings: %w", err)
+		}
 		states, err := q.ListProjectStates(ctx, ids)
 		if err != nil {
 			return fmt.Errorf("look up projects: %w", err)
@@ -84,7 +91,18 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 		if len(fields) > 0 {
 			return problem.Invalid(fields...)
 		}
-		out, err = q.UpdateSettings(ctx, sqlcgen.UpdateSettingsParams{Tool: sp.Tool, Prompt: sp.Prompt, Skill: sp.Skill})
+		// A body without task_limits keeps the current limits.
+		limits := usagestore.Limits{CostMicros: current.TaskLimitCostMicros, Runs: current.TaskLimitRuns, RunSeconds: current.TaskLimitRunSeconds}
+		if req.Body.TaskLimits != nil {
+			if fields := usagestore.ValidateLimits("task_limits", *req.Body.TaskLimits); len(fields) > 0 {
+				return problem.Invalid(fields...)
+			}
+			limits = usagestore.LimitsFromAPI(*req.Body.TaskLimits)
+		}
+		out, err = q.UpdateSettings(ctx, sqlcgen.UpdateSettingsParams{
+			Tool: sp.Tool, Prompt: sp.Prompt, Skill: sp.Skill,
+			LimitCostMicros: limits.CostMicros, LimitRuns: limits.Runs, LimitRunSeconds: limits.RunSeconds,
+		})
 		if err != nil {
 			return fmt.Errorf("update settings: %w", err)
 		}
