@@ -39,32 +39,41 @@ func (st *state) wantDirs() []wantDir {
 // userProblem says what is wrong with an existing user that the setup must not repair.
 // It returns "" when the user is missing or fine.
 func (st *state) userProblem(ctx context.Context) (exists bool, problem string, err error) {
+	exists, fact, advice, err := st.userFact(ctx)
+	if fact == "" || err != nil {
+		return exists, "", err
+	}
+	return exists, fact + " " + advice, nil
+}
+
+// userFact is userProblem in two parts: what is wrong, and what a person does about it before a setup.
+func (st *state) userFact(ctx context.Context) (exists bool, fact, advice string, err error) {
 	res, err := st.h.sudo(ctx, "getent passwd "+runnerUser, nil)
 	if err != nil {
-		return false, "", err
+		return false, "", "", err
 	}
 	if res.ExitCode != 0 {
-		return false, "", nil
+		return false, "", "", nil
 	}
 	f := strings.Split(strings.TrimSpace(res.Stdout), ":")
 	if len(f) < 7 || f[5] != homeDir || f[6] != "/bin/bash" {
-		return true, fmt.Sprintf("The user %s exists with another home or shell. Remove the user or give it the home %s and the shell /bin/bash, then run the setup again.", runnerUser, homeDir), nil
+		return true, fmt.Sprintf("The user %s exists with another home or shell.", runnerUser), fmt.Sprintf("Remove the user or give it the home %s and the shell /bin/bash, then run the setup again.", homeDir), nil
 	}
 	res, err = st.h.sudo(ctx, "id -nG "+runnerUser, nil)
 	if err != nil {
-		return true, "", err
+		return true, "", "", err
 	}
 	if groups := strings.Fields(res.Stdout); !slices.Equal(groups, []string{runnerUser}) {
-		return true, fmt.Sprintf("The user %s is in the groups %s. It must be in its own group only: remove the other groups, then run the setup again.", runnerUser, strings.Join(groups, ", ")), nil
+		return true, fmt.Sprintf("The user %s is in the groups %s.", runnerUser, strings.Join(groups, ", ")), "It must be in its own group only: remove the other groups, then run the setup again.", nil
 	}
 	res, err = st.h.sudo(ctx, `grep -rlsE '^[[:space:]]*(%?)`+runnerUser+`[[:space:]]' /etc/sudoers /etc/sudoers.d; true`, nil)
 	if err != nil {
-		return true, "", err
+		return true, "", "", err
 	}
 	if strings.TrimSpace(res.Stdout) != "" {
-		return true, fmt.Sprintf("The user %s has sudo rights (%s). Remove them: the agents run as this user, so it must have none. Then run the setup again.", runnerUser, strings.Fields(res.Stdout)[0]), nil
+		return true, fmt.Sprintf("The user %s has sudo rights (%s).", runnerUser, strings.Fields(res.Stdout)[0]), "Remove them: the agents run as this user, so it must have none. Then run the setup again.", nil
 	}
-	return true, "", nil
+	return true, "", "", nil
 }
 
 func (st *state) userCheck(ctx context.Context) (bool, string, error) {

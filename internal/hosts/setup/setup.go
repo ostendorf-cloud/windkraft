@@ -24,10 +24,12 @@ type Options struct {
 	Registrar hosts.Registrar
 }
 
-// Setup builds the steps of a setup.
+// Setup builds the steps of a setup, an update and a remove.
 type Setup struct {
 	opt Options
 	v   Versions
+	// drain is how an update waits for the runs of the runner to end.
+	drain drainConfig
 }
 
 // New returns a Setup. It fails when versions.yaml is broken.
@@ -36,7 +38,7 @@ func New(opt Options) (*Setup, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Setup{opt: opt, v: v}, nil
+	return &Setup{opt: opt, v: v, drain: defaultDrain}, nil
 }
 
 // state is what the steps of one operation share. It lives in memory and ends with the operation.
@@ -54,6 +56,10 @@ type state struct {
 	token string
 	// forced is set once the logins step wrote the files that cannot be compared.
 	forced bool
+	// The facts of an update, read or done by its steps.
+	disabledByDrain, drained, reenabled bool
+	// Remove: set once the registration was cut off.
+	cutOff bool
 }
 
 // Steps returns the steps of a setup: the system check, then the setup itself.
@@ -115,17 +121,21 @@ type (
 // step adapts a check and an apply to the steps of the hosts package. The step
 // that ends the system check sets the remote, so these steps read it from the session.
 func (st *state) step(key string, check checkFn, apply applyFn) hosts.Step {
-	return hosts.Step{
+	out := hosts.Step{
 		Key: key,
 		Check: func(ctx context.Context, s *hosts.Session) (bool, string, error) {
 			st.h.r = s.Remote
 			return check(ctx)
 		},
-		Apply: func(ctx context.Context, s *hosts.Session) error {
+	}
+	// A step without an apply only reports: when it does not hold, it fails.
+	if apply != nil {
+		out.Apply = func(ctx context.Context, s *hosts.Session) error {
 			st.h.r = s.Remote
 			return apply(ctx)
-		},
+		}
 	}
+	return out
 }
 
 var osReleaseKey = regexp.MustCompile(`^([A-Z_]+)=(.*)$`)

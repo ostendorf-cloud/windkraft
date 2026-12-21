@@ -44,6 +44,8 @@ type Handlers struct {
 	wg     sync.WaitGroup
 	// setup builds the steps of a setup. It is nil while the setup is off.
 	setup SetupSteps
+	// hub ends the connection of a runner that was cut off. It may be nil.
+	hub Dropper
 }
 
 // NewHandlers returns the handlers. A nil masterKey turns the feature off: every operation answers 409.
@@ -76,7 +78,7 @@ func (h *Handlers) Recover(ctx context.Context) error {
 		return fmt.Errorf("list running host operations: %w", err)
 	}
 	for _, r := range rows {
-		steps, err := interruptedSteps(r.Steps)
+		steps, err := interruptedSteps(r.Steps, r.Kind)
 		if err != nil {
 			return err
 		}
@@ -94,27 +96,51 @@ func (h *Handlers) Recover(ctx context.Context) error {
 }
 
 // interruptedSteps fails the running step, or the first waiting one when none
-// runs, and skips the steps after it.
-func interruptedSteps(raw []byte) ([]gen.HostStep, error) {
+// runs, and skips the steps after it. An update that had disabled the runner says so.
+func interruptedSteps(raw []byte, kind string) ([]gen.HostStep, error) {
 	steps := []gen.HostStep{}
 	if err := json.Unmarshal(raw, &steps); err != nil {
 		return nil, fmt.Errorf("read steps: %w", err)
 	}
 	failed := false
+	note := ""
+	if kind == "update" && runnerMayBeDisabled(steps) {
+		note = " " + RunnerStaysDisabled
+	}
 	for i := range steps {
 		switch steps[i].State {
 		case gen.HostStepStateRunning:
-			steps[i].State, steps[i].Message, failed = gen.HostStepStateFailed, "The server stopped during this step. Run the operation again.", true
+			steps[i].State, steps[i].Message, failed = gen.HostStepStateFailed, "The server stopped during this step. Run the operation again."+note, true
 		case gen.HostStepStatePending:
 			if failed {
 				steps[i].State = gen.HostStepStateSkipped
 				continue
 			}
-			steps[i].State, steps[i].Message, failed = gen.HostStepStateFailed, "The server stopped before this step. Run the operation again.", true
+			steps[i].State, steps[i].Message, failed = gen.HostStepStateFailed, "The server stopped before this step. Run the operation again."+note, true
 		case gen.HostStepStateSucceeded, gen.HostStepStateFailed, gen.HostStepStateSkipped:
 		}
 	}
 	return steps, nil
+}
+
+// RunnerStaysDisabled ends the message of a step of an update that failed after the runner was disabled.
+const RunnerStaysDisabled = "The runner stays disabled. Enable it on the Runners page once the host works."
+
+// runnerMayBeDisabled reports whether an update was interrupted after its drain began and before
+// it enabled the runner again: the runner may be disabled, and nobody else knows.
+func runnerMayBeDisabled(steps []gen.HostStep) bool {
+	drained := false
+	for _, st := range steps {
+		switch st.Key {
+		case "drain":
+			drained = st.State == gen.HostStepStateRunning || st.State == gen.HostStepStateSucceeded
+		case "enable":
+			if st.State == gen.HostStepStateSucceeded {
+				return false
+			}
+		}
+	}
+	return drained
 }
 
 func (h *Handlers) enabled() error {
@@ -490,20 +516,27 @@ func (h *Handlers) GetHostOperation(ctx context.Context, req gen.GetHostOperatio
 	return gen.GetHostOperation200JSONResponse(out), nil
 }
 
-// StartHostOperation starts a check or a setup in the background.
+// Messages of the refusals of update and remove.
+const (
+	msgNotSetUpHere = "This host was not set up from windkraft, so windkraft does not update or remove anything on it."
+	// MsgRunActive is the refusal while a run is active. The step idle of a remove uses it too.
+	MsgRunActive = "A run is active on the runner of this host. Disable the runner on the Runners page, wait until its runs have ended, then remove it."
+)
+
+// StartHostOperation starts a check, a setup, an update or a remove in the background.
 func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOperationRequestObject) (gen.StartHostOperationResponseObject, error) {
 	if err := h.enabled(); err != nil {
 		return nil, err
 	}
 	kind := req.Body.Kind
 	switch {
-	case kind != "check" && kind != "setup":
+	case kind != "check" && kind != "setup" && kind != "update" && kind != "remove":
 		return nil, problem.Invalid(problem.Field("kind", gen.InvalidFormat))
 	case kind == "setup" && req.Body.Setup == nil:
 		return nil, problem.Invalid(problem.Field("setup", gen.Required))
-	case kind == "check" && req.Body.Setup != nil:
+	case kind != "setup" && req.Body.Setup != nil:
 		return nil, problem.Invalid(problem.Field("setup", gen.InvalidFormat))
-	case kind == "setup" && h.setup == nil:
+	case kind != "check" && h.setup == nil:
 		return nil, problem.Conflict("The setup of hosts is off in this build")
 	}
 	if kind == "setup" {
@@ -537,15 +570,28 @@ func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOper
 		Dial:  DialConfig{Address: secret.Address, Port: int(secret.Port), User: secret.LoginUser, Signer: signer, Pinned: deref(secret.HostKey)},
 		Store: offerStore{pool: h.pool, hostID: req.HostId},
 	}
+	if kind == "update" || kind == "remove" {
+		if err := h.checkSetUpHere(ctx, q, req.HostId, kind == "remove"); err != nil {
+			return nil, err
+		}
+	}
 	steps := CheckSteps(target)
 	timeout := operationTimeout
-	if kind == "setup" {
+	switch kind {
+	case gen.HostOperationKindCheck:
+	case gen.HostOperationKindSetup:
 		// The form with the logins lives in the closures of the steps and nowhere else.
 		steps, err = h.setup.Steps(target, req.HostId, *req.Body.Setup)
-		if err != nil {
-			return nil, fmt.Errorf("build setup steps: %w", err)
-		}
 		timeout = setupTimeout
+	case gen.HostOperationKindUpdate:
+		steps, err = h.setup.UpdateSteps(target, req.HostId)
+		timeout = setupTimeout
+	case gen.HostOperationKindRemove:
+		steps, err = h.setup.RemoveSteps(target, req.HostId)
+		timeout = setupTimeout
+	}
+	if err != nil {
+		return nil, fmt.Errorf("build %s steps: %w", kind, err)
 	}
 	initial, err := json.Marshal(Pending(steps))
 	if err != nil {
@@ -570,6 +616,30 @@ func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOper
 	h.wg.Add(1)
 	go h.execute(opID, req.HostId, steps, timeout) //nolint:contextcheck // The operation outlives the request and ends with h.ctx.
 	return gen.StartHostOperation202JSONResponse(out), nil
+}
+
+// checkSetUpHere refuses an update or a remove on a host that this server did not set up. A
+// runner_id alone is not enough: a host that Ansible or a person set up has the same paths. A
+// remove is also refused while a run is active on the runner.
+func (h *Handlers) checkSetUpHere(ctx context.Context, q *sqlcgen.Queries, hostID uuid.UUID, remove bool) error {
+	done, err := q.HasSucceededHostSetup(ctx, hostID)
+	if err != nil {
+		return fmt.Errorf("check host setup: %w", err)
+	}
+	if !done {
+		return problem.Conflict(msgNotSetUpHere)
+	}
+	if !remove {
+		return nil
+	}
+	live, err := h.liveRuns(ctx, q, hostID)
+	if err != nil {
+		return err
+	}
+	if live > 0 {
+		return problem.Conflict(MsgRunActive)
+	}
+	return nil
 }
 
 func deref(s *string) string {

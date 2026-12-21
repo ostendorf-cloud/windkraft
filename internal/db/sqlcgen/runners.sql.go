@@ -149,6 +149,17 @@ func (q *Queries) GetRunnerByTokenHash(ctx context.Context, tokenHash []byte) (G
 	return i, err
 }
 
+const getRunnerEnabled = `-- name: GetRunnerEnabled :one
+SELECT enabled FROM runners WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) GetRunnerEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, getRunnerEnabled, id)
+	var enabled bool
+	err := row.Scan(&enabled)
+	return enabled, err
+}
+
 const insertRunnerCapacities = `-- name: InsertRunnerCapacities :exec
 INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
 SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), unnest($4::text[])
@@ -270,6 +281,35 @@ func (q *Queries) ListRunners(ctx context.Context, arg ListRunnersParams) ([]Run
 	return items, nil
 }
 
+const listTaskNumbers = `-- name: ListTaskNumbers :many
+SELECT id, number FROM tasks WHERE id = ANY($1::uuid[])
+`
+
+type ListTaskNumbersRow struct {
+	ID     uuid.UUID
+	Number int64
+}
+
+func (q *Queries) ListTaskNumbers(ctx context.Context, ids []uuid.UUID) ([]ListTaskNumbersRow, error) {
+	rows, err := q.db.Query(ctx, listTaskNumbers, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTaskNumbersRow{}
+	for rows.Next() {
+		var i ListTaskNumbersRow
+		if err := rows.Scan(&i.ID, &i.Number); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const resetCapacitySignIn = `-- name: ResetCapacitySignIn :exec
 UPDATE runner_capacities
 SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = NULL, sign_in_checked_at = NULL
@@ -315,6 +355,22 @@ func (q *Queries) SetCapacitySignIn(ctx context.Context, arg SetCapacitySignInPa
 		arg.AgentType,
 	)
 	return err
+}
+
+const setRunnerEnabled = `-- name: SetRunnerEnabled :one
+UPDATE runners SET enabled = $1, updated_at = now() WHERE id = $2 RETURNING id
+`
+
+type SetRunnerEnabledParams struct {
+	Enabled bool
+	ID      uuid.UUID
+}
+
+func (q *Queries) SetRunnerEnabled(ctx context.Context, arg SetRunnerEnabledParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, setRunnerEnabled, arg.Enabled, arg.ID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const setRunnerTokenHash = `-- name: SetRunnerTokenHash :one

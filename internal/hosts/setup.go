@@ -47,18 +47,43 @@ type Registration struct {
 	Created bool
 }
 
-// Registrar makes the runner of a host, or rotates the token of the one it has.
+// Registrar makes the runner of a host, or rotates the token of the one it has, and controls it.
 type Registrar interface {
 	// HasRunner reports whether the host still points to a runner. A runner deleted in the app
 	// leaves the host without one.
 	HasRunner(ctx context.Context, hostID uuid.UUID) (bool, error)
 	Register(ctx context.Context, hostID uuid.UUID, p RegisterParams) (Registration, error)
+	// Enabled reports whether the runner of the host is enabled. It is false without a runner.
+	Enabled(ctx context.Context, hostID uuid.UUID) (bool, error)
+	// SetEnabled enables or disables the runner of the host and returns what it was. A host
+	// without a runner changes nothing and returns false.
+	SetEnabled(ctx context.Context, hostID uuid.UUID, enabled bool) (was bool, err error)
+	// LiveRuns counts the runs that are starting or running on the runner of the host.
+	LiveRuns(ctx context.Context, hostID uuid.UUID) (int, error)
+	// CutOff disables the runner of the host, makes its token useless, ends its connection and
+	// takes it from the host. The runner row stays as history. Without a runner it does nothing.
+	CutOff(ctx context.Context, hostID uuid.UUID) error
+	// RunnerOwnsToken reports whether the hash is the token hash of the runner of the host.
+	RunnerOwnsToken(ctx context.Context, hostID uuid.UUID, tokenHash []byte) (bool, error)
+	// TaskNumbers returns the number of each task that exists.
+	TaskNumbers(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int64, error)
 }
 
-// SetupSteps builds the steps of a setup. The package setup implements it: it
+// Dropper ends the live connection of a runner. The runner hub is one.
+type Dropper interface{ Drop(runnerID uuid.UUID) }
+
+// SetHub sets the hub that ends the connection of a runner that was cut off. Call it before the
+// handlers serve. Without a hub nothing is dropped.
+func (h *Handlers) SetHub(d Dropper) { h.hub = d }
+
+// SetupSteps builds the steps of the operations on a host. The package setup implements it: it
 // imports this package, so the handlers get it by a setter.
 type SetupSteps interface {
 	Steps(t Target, hostID uuid.UUID, body gen.HostSetup) ([]Step, error)
+	// UpdateSteps builds the steps that bring a host that was set up from here to the current versions.
+	UpdateSteps(t Target, hostID uuid.UUID) ([]Step, error)
+	// RemoveSteps builds the steps that take the runner from a host that was set up from here.
+	RemoveSteps(t Target, hostID uuid.UUID) ([]Step, error)
 }
 
 // SetSetup turns the setup on. Call it before the handlers serve. Without it a setup answers 409.
@@ -116,6 +141,155 @@ func (r registrar) Register(ctx context.Context, hostID uuid.UUID, p RegisterPar
 	}
 	r.h.bus.Publish(events.Event{Kind: events.KindRunner, ID: out.RunnerID})
 	r.h.bus.Publish(events.Event{Kind: events.KindHost, ID: hostID})
+	return out, nil
+}
+
+// Enabled reports whether the runner of the host is enabled.
+func (r registrar) Enabled(ctx context.Context, hostID uuid.UUID) (bool, error) {
+	q := sqlcgen.New(r.h.pool)
+	id, err := q.GetHostRunnerIDNoLock(ctx, hostID)
+	if err != nil {
+		return false, fmt.Errorf("get host runner: %w", err)
+	}
+	if id == nil {
+		return false, nil
+	}
+	on, err := q.GetRunnerEnabled(ctx, *id)
+	if db.IsNoRows(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get runner: %w", err)
+	}
+	return on, nil
+}
+
+// SetEnabled sets runners.enabled of the runner of the host, in one transaction.
+func (r registrar) SetEnabled(ctx context.Context, hostID uuid.UUID, enabled bool) (bool, error) {
+	var was bool
+	var runnerID *uuid.UUID
+	err := db.InTx(ctx, r.h.pool, func(q *sqlcgen.Queries) error {
+		id, err := q.GetHostRunnerID(ctx, hostID)
+		if err != nil {
+			return fmt.Errorf("get host runner: %w", err)
+		}
+		if id == nil {
+			return nil
+		}
+		was, err = q.GetRunnerEnabled(ctx, *id)
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("get runner: %w", err)
+		}
+		if _, err := q.SetRunnerEnabled(ctx, sqlcgen.SetRunnerEnabledParams{ID: *id, Enabled: enabled}); err != nil {
+			return fmt.Errorf("set runner enabled: %w", err)
+		}
+		runnerID = id
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if runnerID != nil {
+		r.h.bus.Publish(events.Event{Kind: events.KindRunner, ID: *runnerID})
+		r.h.bus.Publish(events.Event{Kind: events.KindHost, ID: hostID})
+	}
+	return was, nil
+}
+
+// LiveRuns counts the live runs of the runner of the host.
+func (r registrar) LiveRuns(ctx context.Context, hostID uuid.UUID) (int, error) {
+	return r.h.liveRuns(ctx, sqlcgen.New(r.h.pool), hostID)
+}
+
+// liveRuns counts the live runs of the runner of a host. A host without a runner has none.
+func (h *Handlers) liveRuns(ctx context.Context, q *sqlcgen.Queries, hostID uuid.UUID) (int, error) {
+	id, err := q.GetHostRunnerIDNoLock(ctx, hostID)
+	if err != nil {
+		return 0, fmt.Errorf("get host runner: %w", err)
+	}
+	if id == nil {
+		return 0, nil
+	}
+	runs, err := q.ListLiveRunsOfRunner(ctx, *id)
+	if err != nil {
+		return 0, fmt.Errorf("list live runs: %w", err)
+	}
+	return len(runs), nil
+}
+
+// CutOff ends the registration of the host in one transaction: the runner is disabled, its token is
+// replaced by one nobody knows, and the host forgets it. The hub then ends the connection, so the
+// old token stops working at once. The runner row stays, because runs and tasks refer to it.
+func (r registrar) CutOff(ctx context.Context, hostID uuid.UUID) error {
+	var runnerID *uuid.UUID
+	err := db.InTx(ctx, r.h.pool, func(q *sqlcgen.Queries) error {
+		id, err := q.GetHostRunnerID(ctx, hostID)
+		if err != nil {
+			return fmt.Errorf("get host runner: %w", err)
+		}
+		if id == nil {
+			return nil
+		}
+		if _, err := q.SetRunnerEnabled(ctx, sqlcgen.SetRunnerEnabledParams{ID: *id, Enabled: false}); err != nil {
+			return fmt.Errorf("disable runner: %w", err)
+		}
+		// The new token is dropped: nobody learns it.
+		if _, err := runners.RotateToken(ctx, q, *id, nil); err != nil && !isNotFound(err) {
+			return err
+		}
+		if err := q.SetHostRunner(ctx, sqlcgen.SetHostRunnerParams{ID: hostID, RunnerID: nil}); err != nil {
+			return fmt.Errorf("clear host runner: %w", err)
+		}
+		runnerID = id
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if runnerID == nil {
+		return nil
+	}
+	if r.h.hub != nil {
+		r.h.hub.Drop(*runnerID)
+	}
+	r.h.bus.Publish(events.Event{Kind: events.KindRunner, ID: *runnerID})
+	r.h.bus.Publish(events.Event{Kind: events.KindHost, ID: hostID})
+	return nil
+}
+
+// RunnerOwnsToken reports whether the runner that has this token hash is the runner of the host.
+func (r registrar) RunnerOwnsToken(ctx context.Context, hostID uuid.UUID, tokenHash []byte) (bool, error) {
+	q := sqlcgen.New(r.h.pool)
+	id, err := q.GetHostRunnerIDNoLock(ctx, hostID)
+	if err != nil {
+		return false, fmt.Errorf("get host runner: %w", err)
+	}
+	if id == nil {
+		return false, nil
+	}
+	owner, err := q.GetRunnerByTokenHash(ctx, tokenHash)
+	if db.IsNoRows(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get runner by token: %w", err)
+	}
+	return owner.ID == *id, nil
+}
+
+// TaskNumbers returns the numbers of the tasks of the ids that exist.
+func (r registrar) TaskNumbers(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int64, error) {
+	rows, err := sqlcgen.New(r.h.pool).ListTaskNumbers(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list task numbers: %w", err)
+	}
+	out := make(map[uuid.UUID]int64, len(rows))
+	for _, row := range rows {
+		out[row.ID] = row.Number
+	}
 	return out, nil
 }
 

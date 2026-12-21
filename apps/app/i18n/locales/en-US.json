@@ -941,7 +941,27 @@
       "plugins": "Install the plugins",
       "service": "Set up the services",
       "runner-check": "Check the runner and start it",
-      "sign-in": "Sign in to the agents"
+      "sign-in": "Sign in to the agents",
+      "guard": "Check that windkraft set this host up",
+      "installed": "Read what is installed",
+      "drain": "Wait for the runs to end",
+      "restart": "Restart the runner",
+      "enable": "Enable the runner again",
+      "update": {
+        "packages": "Update the packages",
+        "agents": "Update the agents",
+        "runner-binary": "Update the runner"
+      },
+      "remove": {
+        "idle": "Disable the runner (no run may be active)",
+        "unpushed-work": "Report work that was never pushed",
+        "units": "Stop and delete the services",
+        "user": "Delete the user windkraft with its home",
+        "config": "Delete /etc/windkraft-runner",
+        "files": "Delete /opt/windkraft-runner and the agent links",
+        "registration": "Cut off the registration of the runner",
+        "packages-stay": "What stays on the host"
+      }
     },
     "setup": {
       "button": "Set up",
@@ -978,6 +998,15 @@
       "copyCommand": "Copy command",
       "signInAfter": "Then raise the slots of Codex and Antigravity on the",
       "runnersLink": "Runners page"
+    },
+    "update": {
+      "button": "Update"
+    },
+    "removeRunner": {
+      "button": "Remove runner",
+      "title": "Remove the runner from {name}?",
+      "text": "This stops the runner on {address} and deletes from the host: the user windkraft with its home /var/lib/windkraft (logins of the agents, tool caches, the work directory of every task), /etc/windkraft-runner, /opt/windkraft-runner and the systemd units windkraft-*. The runner is disabled and its token stops working. windkraft cannot know before the removal how many tasks have work on this host that was never pushed: that work is deleted too. The step list names these tasks afterwards. Packages and apt repositories stay installed. This cannot be undone.",
+      "confirm": "Remove runner"
     }
   },
   "token": {

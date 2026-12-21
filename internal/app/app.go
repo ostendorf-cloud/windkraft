@@ -155,6 +155,7 @@ func New(o Options) (*App, error) {
 		return nil, fmt.Errorf("build the host setup: %w", err)
 	}
 	resources.Hosts().SetSetup(setupSteps)
+	resources.Hosts().SetHub(hub)
 	sessions := o.Sessions
 	if sessions == nil {
 		if o.Auth == nil {

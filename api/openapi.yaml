@@ -1065,8 +1065,16 @@ paths:
       summary: Start an operation on a host
       description: |
         Starts an operation in the background and returns it with its steps. The operation changes over time:
-        read it again on a `host` event. Only one operation runs on a host at a time. `check` is the only kind
-        so far.
+        read it again on a `host` event. Only one operation runs on a host at a time. The kinds:
+
+        - `check` reads the host and changes nothing. It takes no `setup` body.
+        - `setup` makes the host a runner host. It needs the `setup` body.
+        - `update` brings the packages, the agents and the runner binary to the versions of this server. It takes
+          no `setup` body: a body is refused with `setup: invalid_format`. It answers 409 when this server did
+          not set the host up (no succeeded `setup` operation).
+        - `remove` deletes the runner from the host and cuts its registration off. It takes no `setup` body:
+          a body is refused with `setup: invalid_format`. It answers 409 when this server did not set the host
+          up, and while a run is active on the runner of the host.
       requestBody:
         required: true
         content:

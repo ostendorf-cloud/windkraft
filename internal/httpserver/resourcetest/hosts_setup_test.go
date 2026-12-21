@@ -3,28 +3,38 @@
 package resourcetest
 
 import (
+	"bytes"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
 )
 
 // setupHost makes a host entry that points to a fake Debian host, with its host key pinned.
-func setupHost(t *testing.T, e *env, version string) (uuid.UUID, *setuptest.Host) {
+func setupHost(t *testing.T, e *env) (uuid.UUID, *setuptest.Host) {
+	t.Helper()
+	return setupHostNamed(t, e, "0.7.1", "vm")
+}
+
+// setupHostNamed is setupHost for a test that needs a second host.
+func setupHostNamed(t *testing.T, e *env, version, name string) (uuid.UUID, *setuptest.Host) {
 	t.Helper()
 	s, err := setup.New(setup.Options{Version: version, ServerURL: "https://windkraft.example.com", Registrar: e.api.Hosts().Registrar()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	e.api.Hosts().SetSetup(s)
-	created := decode[gen.Host](t, e.do(http.MethodPost, "/hosts", hostBody("vm", "127.0.0.1", 22)), http.StatusCreated)
+	created := decode[gen.Host](t, e.do(http.MethodPost, "/hosts", hostBody(name, "127.0.0.1", 22)), http.StatusCreated)
 	pub, _, _, _, err := ssh.ParseAuthorizedKey([]byte(created.PublicKey))
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +42,7 @@ func setupHost(t *testing.T, e *env, version string) (uuid.UUID, *setuptest.Host
 	fake := setuptest.New()
 	vm := hoststest.Start(t, pub, nil)
 	vm.Handle(fake.Answer)
-	upd := map[string]any{"name": "vm", "address": vm.Addr, "port": vm.Port, "login_user": "root"}
+	upd := map[string]any{"name": name, "address": vm.Addr, "port": vm.Port, "login_user": "root"}
 	decode[gen.Host](t, e.do(http.MethodPut, "/hosts/"+created.Id.String(), upd), http.StatusOK)
 	e.exec(`UPDATE hosts SET host_key = $2 WHERE id = $1`, created.Id, vm.HostKeyLine())
 	return created.Id, fake
@@ -61,7 +71,7 @@ func (e *env) startSetup(hostID uuid.UUID, body map[string]any) gen.HostOperatio
 func TestHostSetupKeepsNoLogin(t *testing.T) {
 	t.Parallel()
 	e := newHostsEnv(t)
-	hostID, fake := setupHost(t, e, "0.7.1")
+	hostID, fake := setupHost(t, e)
 
 	done := e.startSetup(hostID, setupBody())
 	if done.State != "succeeded" {
@@ -134,13 +144,15 @@ func TestHostSetupKeepsNoLogin(t *testing.T) {
 func TestHostSetupRefusesWhatIsWrong(t *testing.T) {
 	t.Parallel()
 	e := newHostsEnv(t)
-	hostID, _ := setupHost(t, e, "0.7.1")
+	hostID, _ := setupHost(t, e)
 	path := "/hosts/" + hostID.String() + "/operations"
 
 	// A setup without a form, and a check with one.
 	expectField(t, expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup"}), http.StatusBadRequest, gen.ValidationFailed), "setup", gen.Required)
 	expectField(t, expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "check", "setup": setupBody()}), http.StatusBadRequest, gen.ValidationFailed), "setup", gen.InvalidFormat)
-	expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "update"}), http.StatusBadRequest, gen.ValidationFailed)
+	for _, kind := range []string{"update", "remove"} {
+		expectField(t, expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": kind, "setup": setupBody()}), http.StatusBadRequest, gen.ValidationFailed), "setup", gen.InvalidFormat)
+	}
 
 	// Field errors name the field and never show the value.
 	bad := setupBody()
@@ -176,7 +188,7 @@ func TestHostSetupRefusesWhatIsWrong(t *testing.T) {
 func TestHostSetupRegistersADeletedRunnerAgain(t *testing.T) {
 	t.Parallel()
 	e := newHostsEnv(t)
-	hostID, _ := setupHost(t, e, "0.7.1")
+	hostID, _ := setupHost(t, e)
 	if done := e.startSetup(hostID, setupBody()); done.State != "succeeded" {
 		t.Fatalf("setup = %+v", done)
 	}
@@ -196,5 +208,265 @@ func TestHostSetupRegistersADeletedRunnerAgain(t *testing.T) {
 	}
 	if second == nil || *second == first || count != 1 {
 		t.Errorf("runner = %v (was %v), runners = %d", second, first, count)
+	}
+}
+
+// setUpHost makes a host with a succeeded setup, and so with a runner.
+func setUpHost(t *testing.T, e *env) (uuid.UUID, uuid.UUID, *setuptest.Host) {
+	t.Helper()
+	hostID, fake := setupHost(t, e)
+	if done := e.startSetup(hostID, setupBody()); done.State != "succeeded" {
+		t.Fatalf("setup = %+v", done)
+	}
+	var runnerID uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), `SELECT runner_id FROM hosts WHERE id = $1`, hostID).Scan(&runnerID); err != nil {
+		t.Fatal(err)
+	}
+	return hostID, runnerID, fake
+}
+
+// liveRun puts a run that is running on the runner.
+func (e *env) liveRun(runnerID uuid.UUID) {
+	e.t.Helper()
+	e.profile("claude-live")
+	w := e.workflow("flow-live", "claude-live", "build")
+	task := e.task(e.project("live", w.Id).Id, "active", "build")
+	e.exec(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
+	        VALUES ($1, 'build', 'Build', $2, 'claude-live', 'claude', 'sonnet', '{}')`, task, runnerID)
+	e.exec(`INSERT INTO runs (session_id, attempt, state, started_at) SELECT id, 1, 'running', now() FROM sessions WHERE runner_id = $1`, runnerID)
+}
+
+func (e *env) startOperation(hostID uuid.UUID, kind string) *httptest.ResponseRecorder {
+	return e.do(http.MethodPost, "/hosts/"+hostID.String()+"/operations", map[string]any{"kind": kind})
+}
+
+func TestUpdateAndRemoveNeedASucceededSetup(t *testing.T) {
+	t.Parallel()
+	e := newHostsEnv(t)
+	hostID, _ := setupHost(t, e)
+	for _, kind := range []string{"update", "remove"} {
+		// A host that no setup of this server succeeded on, with no runner.
+		p := expectProblem(t, e.startOperation(hostID, kind), http.StatusConflict, gen.Conflict)
+		if !strings.Contains(p.Title, "was not set up from windkraft") {
+			t.Errorf("%s: %+v", kind, p)
+		}
+		// A runner_id alone is not enough: Ansible or a person may have set the host up.
+		runner := e.runner("ansible-" + kind)
+		e.exec(`UPDATE hosts SET runner_id = $2 WHERE id = $1`, hostID, runner)
+		expectProblem(t, e.startOperation(hostID, kind), http.StatusConflict, gen.Conflict)
+		// A setup that failed does not count either.
+		e.exec(`INSERT INTO host_operations (host_id, kind, state, steps, ended_at) VALUES ($1, 'setup', 'failed', '[]', now())`, hostID)
+	}
+	if n := e.count(`SELECT count(*) FROM host_operations WHERE kind IN ('update', 'remove')`); n != 0 {
+		t.Errorf("%d operations were created", n)
+	}
+}
+
+func TestRemoveRefusesWhileARunIsActive(t *testing.T) {
+	t.Parallel()
+	e := newHostsEnv(t)
+	hostID, runnerID, fake := setUpHost(t, e)
+	e.liveRun(runnerID)
+	before := len(fake.Applied())
+	p := expectProblem(t, e.startOperation(hostID, "remove"), http.StatusConflict, gen.Conflict)
+	if !strings.Contains(p.Title, "A run is active on the runner of this host. Disable the runner on the Runners page, wait until its runs have ended, then remove it.") {
+		t.Errorf("the refusal does not say what to do: %+v", p)
+	}
+	if len(fake.Applied()) != before || e.count(`SELECT count(*) FROM host_operations WHERE kind = 'remove'`) != 0 {
+		t.Error("the refusal changed something")
+	}
+}
+
+func TestRemoveAndUpdateOfASetUpHost(t *testing.T) {
+	t.Parallel()
+	e := newHostsEnv(t)
+	hostID, runnerID, fake := setUpHost(t, e)
+
+	// An update runs on the host: the runner is disabled while it runs and enabled at the end.
+	up := decode[gen.HostOperation](t, e.startOperation(hostID, "update"), http.StatusAccepted)
+	if done := e.waitOperation(hostID, up.Id); done.State != "succeeded" {
+		for _, s := range done.Steps {
+			t.Logf("%s %s %s", s.Key, s.State, s.Message)
+		}
+		t.Fatal("the update failed")
+	}
+	var enabled bool
+	if err := e.pool.QueryRow(t.Context(), `SELECT enabled FROM runners WHERE id = $1`, runnerID).Scan(&enabled); err != nil || !enabled {
+		t.Fatalf("enabled = %v, %v", enabled, err)
+	}
+
+	// A remove cuts the runner off: it is disabled, its token is another one, the host forgets it, the row stays.
+	var tokenBefore []byte
+	if err := e.pool.QueryRow(t.Context(), `SELECT token_hash FROM runners WHERE id = $1`, runnerID).Scan(&tokenBefore); err != nil {
+		t.Fatal(err)
+	}
+	rm := decode[gen.HostOperation](t, e.startOperation(hostID, "remove"), http.StatusAccepted)
+	if done := e.waitOperation(hostID, rm.Id); done.State != "succeeded" {
+		for _, s := range done.Steps {
+			t.Logf("%s %s %s", s.Key, s.State, s.Message)
+		}
+		t.Fatal("the remove failed")
+	}
+	var tokenAfter []byte
+	var hostRunner *uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), `SELECT (SELECT enabled FROM runners WHERE id = $1), (SELECT token_hash FROM runners WHERE id = $1), (SELECT runner_id FROM hosts WHERE id = $2)`, runnerID, hostID).Scan(&enabled, &tokenAfter, &hostRunner); err != nil {
+		t.Fatal(err)
+	}
+	if enabled || hostRunner != nil || bytes.Equal(tokenBefore, tokenAfter) || len(tokenAfter) == 0 {
+		t.Errorf("enabled = %v, host runner = %v, token changed = %v", enabled, hostRunner, !bytes.Equal(tokenBefore, tokenAfter))
+	}
+	if fake.UserExists {
+		t.Error("the user is still on the host")
+	}
+	// The host record stays, and a later setup makes a new runner.
+	if again := e.startSetup(hostID, setupBody()); again.State != "succeeded" {
+		t.Fatalf("setup again = %+v", again)
+	}
+	var second uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), `SELECT runner_id FROM hosts WHERE id = $1`, hostID).Scan(&second); err != nil || second == runnerID {
+		t.Errorf("runner = %v, was %v, %v", second, runnerID, err)
+	}
+}
+
+type dropRecorder struct {
+	mu      sync.Mutex
+	dropped []uuid.UUID
+}
+
+func (d *dropRecorder) Drop(id uuid.UUID) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.dropped = append(d.dropped, id)
+}
+
+func TestRegistrarControlsTheRunnerOfAHost(t *testing.T) {
+	t.Parallel()
+	e := newHostsEnv(t)
+	hub := &dropRecorder{}
+	e.api.Hosts().SetHub(hub)
+	hostID, runnerID, _ := setUpHost(t, e)
+	reg := e.api.Hosts().Registrar()
+	ctx := t.Context()
+
+	// Without a runner nothing changes.
+	bare, _ := setupHostNamed(t, e, "0.7.1", "bare")
+	if was, err := reg.SetEnabled(ctx, bare, false); err != nil || was {
+		t.Errorf("SetEnabled without a runner = %v, %v", was, err)
+	}
+	if n, err := reg.LiveRuns(ctx, bare); err != nil || n != 0 {
+		t.Errorf("LiveRuns without a runner = %d, %v", n, err)
+	}
+	if err := reg.CutOff(ctx, bare); err != nil || len(hub.dropped) != 0 {
+		t.Errorf("CutOff without a runner = %v, dropped %v", err, hub.dropped)
+	}
+
+	// SetEnabled returns what the runner was.
+	if on, err := reg.Enabled(ctx, hostID); err != nil || !on {
+		t.Errorf("Enabled = %v, %v", on, err)
+	}
+	if was, err := reg.SetEnabled(ctx, hostID, false); err != nil || !was {
+		t.Errorf("SetEnabled(false) was %v, %v", was, err)
+	}
+	if was, err := reg.SetEnabled(ctx, hostID, false); err != nil || was {
+		t.Errorf("SetEnabled(false) again was %v, %v", was, err)
+	}
+	if was, err := reg.SetEnabled(ctx, hostID, true); err != nil || was {
+		t.Errorf("SetEnabled(true) was %v, %v", was, err)
+	}
+
+	// LiveRuns counts the runs that run.
+	e.liveRun(runnerID)
+	if n, err := reg.LiveRuns(ctx, hostID); err != nil || n != 1 {
+		t.Errorf("LiveRuns = %d, %v", n, err)
+	}
+
+	// RunnerOwnsToken: the hash of the runner, and no other.
+	var hash []byte
+	if err := e.pool.QueryRow(ctx, `SELECT token_hash FROM runners WHERE id = $1`, runnerID).Scan(&hash); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := reg.RunnerOwnsToken(ctx, hostID, hash); err != nil || !ok {
+		t.Errorf("RunnerOwnsToken = %v, %v", ok, err)
+	}
+	other := e.runner("other")
+	var otherHash []byte
+	if err := e.pool.QueryRow(ctx, `SELECT token_hash FROM runners WHERE id = $1`, other).Scan(&otherHash); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := reg.RunnerOwnsToken(ctx, hostID, otherHash); err != nil || ok {
+		t.Errorf("RunnerOwnsToken of another runner = %v, %v", ok, err)
+	}
+	if ok, err := reg.RunnerOwnsToken(ctx, hostID, bytes.Repeat([]byte{1}, 32)); err != nil || ok {
+		t.Errorf("RunnerOwnsToken of no runner = %v, %v", ok, err)
+	}
+
+	// CutOff: disabled, another token, dropped, forgotten by the host, the row kept.
+	if err := reg.CutOff(ctx, hostID); err != nil {
+		t.Fatal(err)
+	}
+	var enabled bool
+	var after []byte
+	var hostRunner *uuid.UUID
+	if err := e.pool.QueryRow(ctx, `SELECT (SELECT enabled FROM runners WHERE id = $1), (SELECT token_hash FROM runners WHERE id = $1), (SELECT runner_id FROM hosts WHERE id = $2)`, runnerID, hostID).Scan(&enabled, &after, &hostRunner); err != nil {
+		t.Fatal(err)
+	}
+	if enabled || hostRunner != nil || bytes.Equal(hash, after) || len(after) == 0 {
+		t.Errorf("enabled = %v, host runner = %v, token changed = %v", enabled, hostRunner, !bytes.Equal(hash, after))
+	}
+	if len(hub.dropped) != 1 || hub.dropped[0] != runnerID {
+		t.Errorf("dropped = %v", hub.dropped)
+	}
+	if ok, err := reg.RunnerOwnsToken(ctx, hostID, hash); err != nil || ok {
+		t.Errorf("the old token still belongs to the host: %v, %v", ok, err)
+	}
+	if has, err := reg.HasRunner(ctx, hostID); err != nil || has {
+		t.Errorf("HasRunner = %v, %v", has, err)
+	}
+	// Again: nothing to cut, nothing dropped.
+	if err := reg.CutOff(ctx, hostID); err != nil || len(hub.dropped) != 1 {
+		t.Errorf("CutOff again = %v, dropped %v", err, hub.dropped)
+	}
+	if n := e.count(`SELECT count(*) FROM runners WHERE id = $1`, runnerID); n != 1 {
+		t.Errorf("the runner row is gone")
+	}
+}
+
+func TestRegistrarReadsTaskNumbers(t *testing.T) {
+	t.Parallel()
+	e := newHostsEnv(t)
+	e.profile("claude-numbers")
+	w := e.workflow("flow-numbers", "claude-numbers", "build")
+	task := e.task(e.project("numbers", w.Id).Id, "active", "build")
+	got, err := e.api.Hosts().Registrar().TaskNumbers(t.Context(), []uuid.UUID{task, uuid.New()})
+	if err != nil || len(got) != 1 || got[task] == 0 {
+		t.Errorf("TaskNumbers = %v, %v", got, err)
+	}
+}
+
+// The server stops while an update has disabled the runner: the operation says so when it starts again.
+func TestARestartDuringAnUpdateLeavesTheNote(t *testing.T) {
+	t.Parallel()
+	e := newHostsEnv(t)
+	hostID, _ := setupHost(t, e)
+	steps := `[{"key":"connect","state":"succeeded"},{"key":"drain","state":"succeeded"},{"key":"packages","state":"running"},{"key":"enable","state":"pending"}]`
+	e.exec(`INSERT INTO host_operations (host_id, kind, state, steps) VALUES ($1, 'update', 'running', $2::jsonb)`, hostID, steps)
+	// A remove has no runner to enable again.
+	other, _ := setupHostNamed(t, e, "0.7.1", "other")
+	e.exec(`INSERT INTO host_operations (host_id, kind, state, steps) VALUES ($1, 'remove', 'running', $2::jsonb)`, other, steps)
+	if err := e.api.Hosts().Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var msg, removeMsg string
+	if err := e.pool.QueryRow(t.Context(), `SELECT steps->2->>'message' FROM host_operations WHERE host_id = $1`, hostID).Scan(&msg); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(t.Context(), `SELECT steps->2->>'message' FROM host_operations WHERE host_id = $1`, other).Scan(&removeMsg); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(msg, hosts.RunnerStaysDisabled) {
+		t.Errorf("the message of the interrupted update = %q", msg)
+	}
+	if strings.Contains(removeMsg, "disabled") {
+		t.Errorf("the message of the interrupted remove = %q", removeMsg)
 	}
 }

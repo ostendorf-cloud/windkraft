@@ -103,7 +103,7 @@ type APIOption func(*API)
 // WithRunnerHub gives the runner handlers the hub: it tells which runners are
 // connected and ends the connection of a runner whose token was rotated.
 func WithRunnerHub(h runners.Hub) APIOption {
-	return func(a *API) { a.SetHub(h) }
+	return func(a *API) { a.runnerHandlers.SetHub(h) }
 }
 
 // WithHostsKey turns the hosts feature on with the master key that

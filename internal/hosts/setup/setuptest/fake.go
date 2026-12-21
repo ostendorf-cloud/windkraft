@@ -5,6 +5,7 @@
 package setuptest
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -50,6 +51,18 @@ type Host struct {
 	lastRef      string
 	// applied lists the commands that change the host, in order.
 	applied []string
+	// Hook is called with every command before the host answers it.
+	Hook func(command string)
+	// FailUserdel is how many calls of userdel fail before one works.
+	FailUserdel int
+	// Unpushed maps the ID of a task to the number of its commits that no remote has.
+	Unpushed map[string]int
+	// Home overrides the home that passwd names for the user.
+	Home string
+	// FailRunuser makes the read of the work directories fail as runuser does.
+	FailRunuser string
+	// running is the directory of the release the service runs.
+	running string
 }
 
 // File is a file of the host with the checksum of its content.
@@ -110,6 +123,9 @@ func fields(s string) []string {
 
 // Answer is the handler of the fake SSH host: pass it to hoststest.Host.Handle.
 func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
+	if f.Hook != nil {
+		f.Hook(command)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	cmd := unwrap(command)
@@ -156,7 +172,11 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		if !f.UserExists {
 			return hoststest.Answer{Code: 2}
 		}
-		return hoststest.Answer{Out: "windkraft:x:998:998::/var/lib/windkraft:/bin/bash\n"}
+		home := f.Home
+		if home == "" {
+			home = "/var/lib/windkraft"
+		}
+		return hoststest.Answer{Out: "windkraft:x:998:998::" + home + ":/bin/bash\n"}
 	case strings.HasPrefix(cmd, "id -nG"):
 		return hoststest.Answer{Out: f.Groups + "\n"}
 	case strings.HasPrefix(cmd, "grep -rlsE"):
@@ -188,6 +208,8 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		for _, p := range fields(reStat.FindStringSubmatch(cmd)[1]) {
 			if _, in := f.Symlinks[p]; in {
 				fmt.Fprintf(&b, "%s|777|windkraft|windkraft|symbolic link\n", p)
+			} else if _, in := f.links[p]; in {
+				fmt.Fprintf(&b, "%s|777|root|root|symbolic link\n", p)
 			} else if d, in := f.dirs[p]; in {
 				fmt.Fprintf(&b, "%s|%s|directory\n", p, strings.ReplaceAll(strings.Replace(d, " ", "|", 1), ":", "|"))
 			} else if fl, in := f.Files[p]; in {
@@ -336,6 +358,71 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		fl.mode, fl.owner, fl.group = m[1], m[3], m[3]
 		f.Files[m[2]] = fl
 		return ok
+	case strings.HasPrefix(cmd, "for d in /var/lib/windkraft/work/tasks/*/worktree;") && f.FailRunuser != "":
+		return hoststest.Answer{Code: 1, Out: f.FailRunuser}
+	case strings.HasPrefix(cmd, "for d in /var/lib/windkraft/work/tasks/*/worktree;"):
+		var b strings.Builder
+		for id, n := range f.Unpushed {
+			fmt.Fprintf(&b, "%d /var/lib/windkraft/work/tasks/%s/worktree\n", n, id)
+		}
+		return hoststest.Answer{Out: b.String()}
+	case strings.HasPrefix(cmd, "tr -d '\\n' < "):
+		fl, in := f.Files[fields(cmd[len("tr -d '\\n' < "):])[0]]
+		if !in {
+			return hoststest.Answer{Code: 1}
+		}
+		return hoststest.Answer{Out: hash(bytes.TrimRight(fl.content, "\n")) + "  -\n"}
+	case strings.HasPrefix(cmd, "cat '/etc/windkraft-runner/config.yaml'"):
+		fl, in := f.Files["/etc/windkraft-runner/config.yaml"]
+		if !in {
+			return hoststest.Answer{Code: 1}
+		}
+		return hoststest.Answer{Out: string(fl.content)}
+	case strings.HasPrefix(cmd, "readlink '/proc/"), strings.HasPrefix(cmd, "readlink /proc/"):
+		if f.Active && f.running != "" {
+			return hoststest.Answer{Out: f.running + "/windkraft-runner\n"}
+		}
+		return hoststest.Answer{Code: 1}
+	case strings.HasPrefix(cmd, "readlink "):
+		if target, in := f.links[fields(cmd[len("readlink "):])[0]]; in {
+			return hoststest.Answer{Out: target + "\n"}
+		}
+		return hoststest.Answer{Code: 1}
+	case strings.HasPrefix(cmd, "systemctl disable --now"):
+		mutate()
+		f.Enabled, f.Active = false, false
+		return ok
+	case strings.HasPrefix(cmd, "systemctl is-active windkraft-runner.service"):
+		if f.Active {
+			return hoststest.Answer{Out: "active\ninactive\ninactive\n"}
+		}
+		return hoststest.Answer{Out: "inactive\ninactive\ninactive\n"}
+	case cmd == "systemctl restart windkraft-runner.service":
+		mutate()
+		f.Active, f.running = true, f.links["/opt/windkraft-runner/current"]
+		return ok
+	case strings.HasPrefix(cmd, "pkill -u windkraft;"):
+		mutate()
+		return ok
+	case cmd == "userdel -r windkraft":
+		mutate()
+		if f.FailUserdel > 0 {
+			f.FailUserdel--
+			return hoststest.Answer{Code: 1, Out: "userdel: user windkraft is currently used by process 1"}
+		}
+		f.UserExists = false
+		f.remove("/var/lib/windkraft")
+		return ok
+	case strings.HasPrefix(cmd, "rm -rf --one-file-system -- "):
+		mutate()
+		f.remove(fields(cmd[len("rm -rf --one-file-system -- "):])[0])
+		return ok
+	case strings.HasPrefix(cmd, "rm -f -- "):
+		mutate()
+		for _, p := range fields(cmd[len("rm -f -- "):]) {
+			f.remove(p)
+		}
+		return ok
 	case strings.Contains(cmd, "windkraft-runner check"):
 		if f.CheckFails != "" {
 			return hoststest.Answer{Code: 1, Out: f.CheckFails}
@@ -356,7 +443,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return ok
 	case strings.HasPrefix(cmd, "systemctl enable --now windkraft-runner"):
 		mutate()
-		f.Active = true
+		f.Active, f.running = true, f.links["/opt/windkraft-runner/current"]
 		return ok
 	case strings.HasPrefix(cmd, "systemctl enable windkraft-runner.service"):
 		mutate()
@@ -364,6 +451,36 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return ok
 	}
 	return hoststest.Answer{Code: 127, Out: "unknown command: " + cmd}
+}
+
+// remove deletes a path and everything below it, as rm -rf does. A link in it is deleted, never followed.
+func (f *Host) remove(path string) {
+	under := func(p string) bool { return p == path || strings.HasPrefix(p, path+"/") }
+	for p := range f.Files {
+		if under(p) {
+			delete(f.Files, p)
+		}
+	}
+	for p := range f.dirs {
+		if under(p) {
+			delete(f.dirs, p)
+		}
+	}
+	for p := range f.links {
+		if under(p) {
+			delete(f.links, p)
+		}
+	}
+	for p := range f.targets {
+		if under(p) {
+			delete(f.targets, p)
+		}
+	}
+	for p := range f.Symlinks {
+		if under(p) {
+			delete(f.Symlinks, p)
+		}
+	}
 }
 
 func (fl File) groupOf() string {
@@ -397,4 +514,37 @@ func (f *Host) Content(path string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return string(f.Files[path].content)
+}
+
+// Exists reports whether a file, a folder or a link is at the path.
+func (f *Host) Exists(path string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, file := f.Files[path]
+	_, dir := f.dirs[path]
+	_, link := f.links[path]
+	_, sym := f.Symlinks[path]
+	return file || dir || link || sym
+}
+
+// Link makes a link, as a person or an installer would.
+func (f *Host) Link(path, target string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.links[path] = target
+}
+
+// Remove deletes a path and what is below it, without a command.
+func (f *Host) Remove(path string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.remove(path)
+}
+
+// HasPackage reports whether a package is installed.
+func (f *Host) HasPackage(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, in := f.pkgs[name]
+	return in
 }

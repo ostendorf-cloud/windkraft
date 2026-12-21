@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package setup
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+)
+
+// drainConfig is how long an update waits for the runs of the runner to end. The wait leaves
+// the rest of the time of the operation to the steps after it.
+type drainConfig struct {
+	// poll is the time between two looks at the live runs.
+	poll time.Duration
+	// max is the longest wait.
+	max time.Duration
+	// reserve is what the steps after the wait need of the time limit of the operation.
+	reserve time.Duration
+}
+
+var defaultDrain = drainConfig{poll: 15 * time.Second, max: 20 * time.Minute, reserve: 15 * time.Minute}
+
+// budget is how long the wait may last: the longest wait, but never so long that less than
+// reserve is left of the time limit of ctx.
+func (d drainConfig) budget(ctx context.Context) time.Duration {
+	b := d.max
+	if dl, ok := ctx.Deadline(); ok {
+		if left := time.Until(dl) - d.reserve; left < b {
+			b = left
+		}
+	}
+	return max(b, 0)
+}
+
+// msgRunStillActive is what a person does when an update could not wait long enough.
+const msgRunStillActive = "A run is still active on the runner. Disable the runner on the Runners page, wait until its runs have ended, run Update, then enable it again."
+
+// UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
+// server: the system check, the guard, then the packages, the agents and the runner binary.
+// It changes neither the configuration, nor the units, nor the logins.
+func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, error) {
+	st := &state{s: s, hostID: hostID, version: strings.TrimPrefix(s.opt.Version, "v")}
+	steps := hosts.CheckSteps(t)
+	steps = append(steps,
+		st.guardStep(true),
+		st.step("installed", st.installedCheck, nil),
+		st.step("drain", st.drainCheck, st.drainApply),
+	)
+	// From here on the runner is disabled: a step that fails says so.
+	after := []hosts.Step{
+		st.step("packages", st.packagesCheck, st.updatePackagesApply),
+		st.step("agents", st.agentsCheck, st.agentsApply),
+		st.step("runner-binary", st.binaryCheck, st.binaryApply),
+		st.step("restart", st.restartCheck, st.restartApply),
+		st.step("runner-check", st.runnerCheckCheck, st.runnerCheckApply),
+		st.step("enable", st.enableCheck, st.enableApply),
+	}
+	for _, a := range after {
+		steps = append(steps, runnerStaysDisabled(a))
+	}
+	return steps, nil
+}
+
+// runnerStaysDisabled adds the note to every way a step can fail.
+func runnerStaysDisabled(s hosts.Step) hosts.Step {
+	note := " " + hosts.RunnerStaysDisabled
+	check, apply := s.Check, s.Apply
+	s.Check = func(ctx context.Context, sess *hosts.Session) (bool, string, error) {
+		ok, msg, err := check(ctx, sess)
+		switch {
+		case err != nil:
+			// A check that fails stays a failure, so the apply does not run on a state nobody read.
+			return false, "", fmt.Errorf("%w.%s", err, note)
+		case !ok:
+			return false, msg + note, nil
+		}
+		return ok, msg, nil
+	}
+	if apply != nil {
+		s.Apply = func(ctx context.Context, sess *hosts.Session) error {
+			if err := apply(ctx, sess); err != nil {
+				return errors.New(err.Error() + note)
+			}
+			return nil
+		}
+	}
+	return s
+}
+
+// --- installed ---
+
+// installedCheck reads what the setup installed, so the update needs no form: the agents, from the
+// links in /usr/local/bin that point into the folder of the runner, and the release of the runner.
+func (st *state) installedCheck(ctx context.Context) (bool, string, error) {
+	v, err := st.releaseVersion()
+	if err != nil {
+		// Better to stop here than after the runner was disabled.
+		return false, err.Error(), nil
+	}
+	links, err := st.agentLinksIntoOpt(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	var names []string
+	for _, name := range slices.Sorted(maps.Keys(st.s.v.Agents)) {
+		a := st.s.v.Agents[name]
+		if !slicesContains(links, binDir+"/"+a.Binary) {
+			continue
+		}
+		names = append(names, name)
+		switch name {
+		case "codex":
+			st.body.Agents.Codex = new(true)
+		case "antigravity":
+			st.body.Agents.Antigravity = new(true)
+		}
+	}
+	res, err := st.h.sudo(ctx, "readlink "+hosts.Quote(currentLink), nil)
+	if err != nil {
+		return false, "", err
+	}
+	installed := strings.TrimPrefix(strings.TrimSpace(res.Stdout), optDir+"/")
+	agents := "No agent besides Claude Code is installed."
+	if len(names) > 0 {
+		agents = "Agents besides Claude Code: " + strings.Join(names, ", ") + "."
+	}
+	return true, fmt.Sprintf("The runner %s is installed and this server has %s. %s", installed, v, agents), nil
+}
+
+// --- drain ---
+
+func (st *state) drainCheck(context.Context) (bool, string, error) {
+	if st.drained {
+		return true, "The runner is disabled and no run is active.", nil
+	}
+	return false, "The runner is still enabled or a run is active.", nil
+}
+
+// drainApply disables the runner and waits until its runs have ended. It enables the runner again
+// when it disabled it and has to give up.
+func (st *state) drainApply(ctx context.Context) error {
+	reg := st.s.opt.Registrar
+	was, err := reg.SetEnabled(ctx, st.hostID, false)
+	if err != nil {
+		return fmt.Errorf("disable the runner: %w", err)
+	}
+	// Only a runner that this step disabled is enabled again by it.
+	st.disabledByDrain = was
+	deadline := time.Now().Add(st.s.drain.budget(ctx))
+	for {
+		live, err := reg.LiveRuns(ctx, st.hostID)
+		if err != nil {
+			return st.giveUp(ctx, fmt.Errorf("read the runs of the runner: %w", err))
+		}
+		if live == 0 {
+			st.drained = true
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			return st.giveUp(ctx, fmt.Errorf("%s", msgRunStillActive))
+		}
+		select {
+		case <-ctx.Done():
+			return st.giveUp(ctx, fmt.Errorf("the update stopped while it waited for the runs to end: %w", ctx.Err()))
+		case <-time.After(st.s.drain.poll):
+		}
+	}
+}
+
+// giveUp enables the runner again, when the drain disabled it, and returns the error. The write
+// survives the end of ctx. When it fails, the error says the runner stays disabled.
+func (st *state) giveUp(parent context.Context, cause error) error {
+	if !st.disabledByDrain {
+		return cause
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(parent), 10*time.Second)
+	defer cancel()
+	if _, err := st.s.opt.Registrar.SetEnabled(ctx, st.hostID, true); err != nil {
+		return fmt.Errorf("%w. The runner could not be enabled again (%w). %s", cause, err, hosts.RunnerStaysDisabled)
+	}
+	st.disabledByDrain = false
+	return cause
+}
+
+// --- packages, restart, enable ---
+
+// updatePackagesApply reads the new versions from the apt repositories first: the setup did it
+// only when it wrote a repository.
+func (st *state) updatePackagesApply(ctx context.Context) error {
+	if _, err := st.h.run(ctx, "apt-get update", aptEnv+"apt-get update -qq"); err != nil {
+		return err
+	}
+	return st.packagesApply(ctx)
+}
+
+// restartCheck compares the binary of the running service with the release of this server.
+func (st *state) restartCheck(ctx context.Context) (bool, string, error) {
+	v, err := st.releaseVersion()
+	if err != nil {
+		return false, err.Error(), nil
+	}
+	want := optDir + "/" + v + "/windkraft-runner"
+	res, err := st.h.sudo(ctx, "readlink /proc/$(systemctl show --property MainPID --value windkraft-runner.service)/exe", nil)
+	if err != nil {
+		return false, "", err
+	}
+	if res.ExitCode == 0 && strings.TrimSpace(res.Stdout) == want {
+		return true, "The service runs the runner " + v + " (already done).", nil
+	}
+	return false, "The service does not run the runner " + v + " yet.", nil
+}
+
+func (st *state) restartApply(ctx context.Context) error {
+	_, err := st.h.run(ctx, "restart the runner", "systemctl restart windkraft-runner.service")
+	return err
+}
+
+func (st *state) enableCheck(context.Context) (bool, string, error) {
+	switch {
+	case st.reenabled:
+		return true, "The runner is enabled again.", nil
+	case !st.disabledByDrain:
+		return true, "The update did not disable the runner (already done).", nil
+	}
+	return false, "The runner is still disabled.", nil
+}
+
+func (st *state) enableApply(ctx context.Context) error {
+	if _, err := st.s.opt.Registrar.SetEnabled(ctx, st.hostID, true); err != nil {
+		return fmt.Errorf("enable the runner: %w", err)
+	}
+	st.disabledByDrain, st.reenabled = false, true
+	return nil
+}

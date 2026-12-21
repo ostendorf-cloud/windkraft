@@ -46,6 +46,20 @@ const removeOpen = computed({
   },
 })
 
+const removingRunner = ref<Host | null>(null)
+const removeRunnerOpen = computed({
+  get: () => removingRunner.value !== null,
+  set: (value: boolean) => {
+    if (!value) removingRunner.value = null
+  },
+})
+
+// Update and Remove runner need a host that a setup from here made: the server refuses any other.
+function managed(host: Host): boolean {
+  const last = host.last_operation
+  return host.runner_id != null || (last?.kind === 'setup' && last.state === 'succeeded')
+}
+
 function running(host: Host): boolean {
   return host.last_operation?.state === 'running'
 }
@@ -53,6 +67,22 @@ function running(host: Host): boolean {
 async function check(host: Host) {
   try {
     await mutations.startHostOperation.mutateAsync({ id: host.id, kind: 'check' })
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+
+async function update(host: Host) {
+  try {
+    await mutations.startHostOperation.mutateAsync({ id: host.id, kind: 'update' })
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+
+async function removeRunner(host: Host) {
+  try {
+    await mutations.startHostOperation.mutateAsync({ id: host.id, kind: 'remove' })
   } catch (error) {
     notify.failure(error)
   }
@@ -158,6 +188,22 @@ async function remove(host: Host) {
               @click="settingUp = host"
               >{{ t('host.setup.button') }}</UiButton
             >
+            <UiButton
+              v-if="managed(host)"
+              size="sm"
+              variant="secondary"
+              :disabled="running(host)"
+              @click="update(host)"
+              >{{ t('host.update.button') }}</UiButton
+            >
+            <UiButton
+              v-if="managed(host)"
+              size="sm"
+              variant="outline"
+              :disabled="running(host)"
+              @click="removingRunner = host"
+              >{{ t('host.removeRunner.button') }}</UiButton
+            >
             <UiButton variant="outline" size="sm" @click="editing = host">{{
               t('host.edit.button')
             }}</UiButton>
@@ -193,6 +239,14 @@ async function remove(host: Host) {
         :confirm-label="t('host.hostKey.forget')"
         :cancel-label="t('dialog.cancel')"
         @confirm="forgetting && forget(forgetting)"
+      />
+      <ConfirmDialog
+        v-model:open="removeRunnerOpen"
+        :title="t('host.removeRunner.title', { name: removingRunner?.name ?? '' })"
+        :description="t('host.removeRunner.text', { address: removingRunner?.address ?? '' })"
+        :confirm-label="t('host.removeRunner.confirm')"
+        :cancel-label="t('dialog.cancel')"
+        @confirm="removingRunner && removeRunner(removingRunner)"
       />
       <ConfirmDialog
         v-model:open="removeOpen"
