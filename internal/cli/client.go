@@ -341,6 +341,67 @@ func (c *Client) MoveTask(ctx context.Context, id uuid.UUID, stepKey string) (ge
 	return out, err
 }
 
+// RebindTask moves a task in needs_attention to another runner. A nil runner
+// lets the scheduler choose, so the body leaves out runner_id.
+func (c *Client) RebindTask(ctx context.Context, id uuid.UUID, runnerID *uuid.UUID) (gen.Task, error) {
+	body := map[string]any{}
+	if runnerID != nil {
+		body["runner_id"] = runnerID.String()
+	}
+	var out gen.Task
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/rebind", nil, body, &out)
+	return out, err
+}
+
+// ListRunners returns all runners, following the cursor.
+func (c *Client) ListRunners(ctx context.Context) ([]gen.Runner, error) {
+	var out []gen.Runner
+	cursor := ""
+	for {
+		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var page gen.RunnerList
+		if err := c.do(ctx, http.MethodGet, "/runners", q, nil, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Items...)
+		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
+			return out, nil
+		}
+		cursor = *page.NextCursor
+	}
+}
+
+// FindRunner returns the ID of the runner a person names by ID or by exact
+// name. An ID passes through without a lookup. A name must match exactly one
+// runner.
+func (c *Client) FindRunner(ctx context.Context, ref string) (uuid.UUID, error) {
+	ref = strings.TrimSpace(ref)
+	if id, err := uuid.Parse(ref); err == nil {
+		return id, nil
+	}
+	runners, err := c.ListRunners(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var found []uuid.UUID
+	for _, r := range runners {
+		if r.Name == ref {
+			found = append(found, r.Id)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return uuid.Nil, fmt.Errorf("no runner with the name %q", ref)
+	case 1:
+		return found[0], nil
+	default:
+		return uuid.Nil, fmt.Errorf("%d runners have the name %q: use the ID", len(found), ref)
+	}
+}
+
 // EscalateTask sends the current operator wait to the owner.
 func (c *Client) EscalateTask(ctx context.Context, id uuid.UUID, reason string) (gen.Task, error) {
 	var out gen.Task

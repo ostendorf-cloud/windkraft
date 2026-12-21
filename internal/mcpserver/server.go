@@ -157,6 +157,10 @@ type (
 		Ref  string `json:"ref" jsonschema:"the ID or the number of the task"`
 		Step string `json:"step" jsonschema:"the key of the step"`
 	}
+	taskRebindIn struct {
+		Ref    string `json:"ref" jsonschema:"the ID or the number of the task"`
+		Runner string `json:"runner,omitempty" jsonschema:"the ID or the exact name of the runner; leave it out to let the scheduler choose"`
+	}
 	taskUpdateIn struct {
 		Ref         string  `json:"ref" jsonschema:"the ID or the number of the task"`
 		Title       *string `json:"title,omitempty"`
@@ -193,6 +197,7 @@ func (s *Server) addTools() {
 	add(s, "task_respond", "Answer the human step a task waits on: approve or reject a plan, or answer questions.", writes, s.taskRespond)
 	add(s, "task_comment", "Write a comment on a task.", writes, s.taskComment)
 	add(s, "task_move", "Move a task that needs attention to a step.", writes, s.taskMove)
+	add(s, "task_rebind", "Move a task that needs attention to another runner. Commits of the last run that were not pushed are lost.", writes, s.taskRebind)
 	add(s, "task_escalate", "Send an operator inbox item to the owner.", writes, s.taskEscalate)
 	add(s, "task_retry", "Run the step of a task that needs attention again.", writes, s.taskRetry)
 	add(s, "task_cancel", "Cancel a task.", destructive, s.taskCancel)
@@ -606,6 +611,20 @@ func (s *Server) taskMove(ctx context.Context, in taskMoveIn) (any, error) {
 		return nil, errors.New("step is required")
 	}
 	return s.change(ctx, in.Ref, func(ctx context.Context, id uuid.UUID) (gen.Task, error) { return s.c.MoveTask(ctx, id, step) })
+}
+
+func (s *Server) taskRebind(ctx context.Context, in taskRebindIn) (any, error) {
+	var runnerID *uuid.UUID
+	if ref := strings.TrimSpace(in.Runner); ref != "" {
+		id, err := s.c.FindRunner(ctx, ref)
+		if err != nil {
+			return nil, err
+		}
+		runnerID = &id
+	}
+	return s.change(ctx, in.Ref, func(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+		return s.c.RebindTask(ctx, id, runnerID)
+	})
 }
 
 func (s *Server) taskEscalate(ctx context.Context, in taskEscalateIn) (any, error) {

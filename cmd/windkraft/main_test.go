@@ -48,6 +48,8 @@ type fakeServer struct {
 	// comments and inbox are paged by 2.
 	comments []gen.Comment
 	inbox    []gen.InboxItem
+	// runners is paged by 2.
+	runners []gen.Runner
 }
 
 func project(id uuid.UUID, name string) gen.Project {
