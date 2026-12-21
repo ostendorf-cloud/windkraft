@@ -941,7 +941,27 @@
       "plugins": "Plugins installieren",
       "service": "Dienste einrichten",
       "runner-check": "Runner prüfen und starten",
-      "sign-in": "Bei den Agents anmelden"
+      "sign-in": "Bei den Agents anmelden",
+      "guard": "Prüfen, dass windkraft den Host eingerichtet hat",
+      "installed": "Installierten Stand lesen",
+      "drain": "Auf das Ende der Runs warten",
+      "restart": "Runner neu starten",
+      "enable": "Runner wieder aktivieren",
+      "update": {
+        "packages": "Pakete aktualisieren",
+        "agents": "Codex und Antigravity aktualisieren",
+        "runner-binary": "Runner aktualisieren"
+      },
+      "remove": {
+        "idle": "Runner deaktivieren (kein Run darf laufen)",
+        "unpushed-work": "Nie gepushte Arbeit melden",
+        "units": "Dienste stoppen und löschen",
+        "user": "Benutzer windkraft mit Home löschen",
+        "config": "/etc/windkraft-runner löschen",
+        "files": "/opt/windkraft-runner und Agent-Links löschen",
+        "registration": "Registrierung des Runners abschneiden",
+        "packages-stay": "Was auf dem Host bleibt"
+      }
     },
     "setup": {
       "button": "Einrichten",
@@ -978,6 +998,15 @@
       "copyCommand": "Befehl kopieren",
       "signInAfter": "Erhöhe danach die Slots von Codex und Antigravity auf der Seite",
       "runnersLink": "Runner"
+    },
+    "update": {
+      "button": "Aktualisieren"
+    },
+    "removeRunner": {
+      "button": "Runner entfernen",
+      "title": "Runner von {name} entfernen?",
+      "text": "Das stoppt den Runner auf {address} und löscht auf dem Host: den Benutzer windkraft mit seinem Home /var/lib/windkraft (Zugangsdaten der Agents, Tool-Caches, das Arbeitsverzeichnis jeder Aufgabe), /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Der Runner wird deaktiviert und sein Token funktioniert nicht mehr. windkraft kann vor dem Entfernen nicht wissen, bei wie vielen Aufgaben auf diesem Host Arbeit liegt, die nie gepusht wurde: Auch diese Arbeit wird gelöscht. Die Schrittliste nennt diese Aufgaben danach. Pakete und apt-Repositories bleiben installiert. Das lässt sich nicht rückgängig machen.",
+      "confirm": "Runner entfernen"
     }
   },
   "token": {

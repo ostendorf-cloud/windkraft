@@ -3,6 +3,8 @@
 package setup_test
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -19,6 +21,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
+	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
 //nolint:gosec // A canary the tests look for, not a credential.
@@ -32,16 +35,73 @@ type fakeRegistrar struct {
 	calls int
 	// gone makes the registrar report that the runner of the host was deleted.
 	gone bool
+	// cut is set by CutOff: the host has no runner then.
+	cut bool
+	// enabled is the flag of the runner.
+	enabled bool
+	// live is the number of live runs. After each call of LiveRuns it takes the next of liveAfter, when there is one.
+	live      int
+	liveAfter []int
+	// owner is the token hash the runner of the host owns.
+	owner        []byte
+	setEnabled   []bool
+	cutOffCalls  int
+	failSetState error
+	// tasks maps the ID of a task to its number.
+	tasks map[uuid.UUID]int64
 }
 
 func (r *fakeRegistrar) HasRunner(context.Context, uuid.UUID) (bool, error) {
-	return r.calls > 0 && !r.gone, nil
+	return r.calls > 0 && !r.gone && !r.cut, nil
 }
 
 func (r *fakeRegistrar) Register(context.Context, uuid.UUID, hosts.RegisterParams) (hosts.Registration, error) {
 	r.calls++
-	r.gone = false
+	r.gone, r.cut, r.enabled = false, false, true
+	r.owner = token.Hash(canaryToken)
 	return hosts.Registration{RunnerID: uuid.New(), Token: canaryToken, Created: true}, nil
+}
+
+func (r *fakeRegistrar) Enabled(context.Context, uuid.UUID) (bool, error) {
+	return r.enabled && r.calls > 0 && !r.cut, nil
+}
+
+func (r *fakeRegistrar) SetEnabled(_ context.Context, _ uuid.UUID, on bool) (bool, error) {
+	if r.failSetState != nil && !on {
+		return false, r.failSetState
+	}
+	was := r.enabled
+	r.enabled = on
+	r.setEnabled = append(r.setEnabled, on)
+	return was, nil
+}
+
+func (r *fakeRegistrar) LiveRuns(context.Context, uuid.UUID) (int, error) {
+	n := r.live
+	if len(r.liveAfter) > 0 {
+		r.live, r.liveAfter = r.liveAfter[0], r.liveAfter[1:]
+	}
+	return n, nil
+}
+
+func (r *fakeRegistrar) CutOff(context.Context, uuid.UUID) error {
+	r.cutOffCalls++
+	r.cut, r.enabled = true, false
+	return nil
+}
+
+func (r *fakeRegistrar) RunnerOwnsToken(_ context.Context, _ uuid.UUID, hash []byte) (bool, error) {
+	return !r.cut && r.owner != nil && bytes.Equal(hash, r.owner), nil
+}
+
+func (r *fakeRegistrar) TaskNumbers(_ context.Context, ids []uuid.UUID) (map[uuid.UUID]int64, error) {
+	out := map[uuid.UUID]int64{}
+	for _, id := range ids {
+		if n, ok := r.tasks[id]; ok {
+			out[id] = n
+		}
+	}
+	return out, nil
 }
 
 type rig struct {
@@ -51,6 +111,9 @@ type rig struct {
 	client ssh.Signer
 	reg    *fakeRegistrar
 	setup  *setup.Setup
+	hostID uuid.UUID
+	// port overrides the port of the host: a closed one makes it unreachable.
+	port int
 }
 
 func newRig(t *testing.T, version string) *rig {
@@ -64,23 +127,41 @@ func newRig(t *testing.T, version string) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &rig{t: t, fake: fake, host: host, client: client, reg: reg, setup: s}
+	return &rig{t: t, fake: fake, host: host, client: client, reg: reg, setup: s, hostID: uuid.New()}
 }
 
 // run runs a setup and returns its steps.
 func (r *rig) run(body gen.HostSetup) ([]gen.HostStep, bool) {
 	r.t.Helper()
+	return r.runOp(r.t.Context(), func(t hosts.Target, id uuid.UUID) ([]hosts.Step, error) { return r.setup.Steps(t, id, body) })
+}
+
+// update runs an update.
+func (r *rig) update(ctx context.Context) ([]gen.HostStep, bool) {
+	r.t.Helper()
+	return r.runOp(ctx, r.setup.UpdateSteps)
+}
+
+// remove runs a remove.
+func (r *rig) remove() ([]gen.HostStep, bool) {
+	r.t.Helper()
+	return r.runOp(r.t.Context(), r.setup.RemoveSteps)
+}
+
+// hostID is the host of the rig: the same one in every operation.
+func (r *rig) runOp(ctx context.Context, build func(hosts.Target, uuid.UUID) ([]hosts.Step, error)) ([]gen.HostStep, bool) {
+	r.t.Helper()
 	target := hosts.Target{
-		Dial:  hosts.DialConfig{Address: r.host.Addr, Port: r.host.Port, User: "root", Signer: r.client, Pinned: r.host.HostKeyLine()},
+		Dial:  hosts.DialConfig{Address: r.host.Addr, Port: cmp.Or(r.port, r.host.Port), User: "root", Signer: r.client, Pinned: r.host.HostKeyLine()},
 		Store: memStore{},
 	}
-	steps, err := r.setup.Steps(target, uuid.New(), body)
+	steps, err := build(target, r.hostID)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	var last []gen.HostStep
 	sess := &hosts.Session{}
-	ok := hosts.Run(r.t.Context(), steps, sess, time.Now, func(l []gen.HostStep) { last = append([]gen.HostStep(nil), l...) })
+	ok := hosts.Run(ctx, steps, sess, time.Now, func(l []gen.HostStep) { last = append([]gen.HostStep(nil), l...) })
 	if sess.Remote != nil {
 		_ = sess.Remote.Close()
 	}

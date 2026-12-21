@@ -67,3 +67,12 @@ WHERE runner_id = @runner_id AND agent_type = @agent_type;
 UPDATE runner_capacities
 SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = NULL, sign_in_checked_at = NULL
 WHERE runner_id = @runner_id AND NOT (agent_type = ANY(@reported::text[]));
+
+-- name: GetRunnerEnabled :one
+SELECT enabled FROM runners WHERE id = @id FOR UPDATE;
+
+-- name: SetRunnerEnabled :one
+UPDATE runners SET enabled = @enabled, updated_at = now() WHERE id = @id RETURNING id;
+
+-- name: ListTaskNumbers :many
+SELECT id, number FROM tasks WHERE id = ANY(@ids::uuid[]);

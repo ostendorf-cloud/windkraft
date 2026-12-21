@@ -87,3 +87,10 @@ UPDATE hosts SET runner_id = @runner_id, updated_at = now() WHERE id = @id;
 
 -- name: GetHostRunnerID :one
 SELECT runner_id FROM hosts WHERE id = @id FOR UPDATE;
+
+-- name: HasSucceededHostSetup :one
+-- Whether windkraft set this host up: a setup operation that succeeded. A runner_id alone does not say it.
+SELECT EXISTS (SELECT 1 FROM host_operations WHERE host_id = @host_id AND kind = 'setup' AND state = 'succeeded');
+
+-- name: GetHostRunnerIDNoLock :one
+SELECT runner_id FROM hosts WHERE id = @id;

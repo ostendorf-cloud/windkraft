@@ -31,6 +31,15 @@ func (st *state) chosenAgents() []chosenAgent {
 	return out
 }
 
+// agentInstalled reports whether the agent is installed at its pinned version and linked.
+func (st *state) agentInstalled(ctx context.Context, a chosenAgent) (bool, error) {
+	res, err := st.h.sudo(ctx, fmt.Sprintf(`test -x %s && [ "$(readlink %s)" = %s ]`, hosts.Quote(a.target()), hosts.Quote(a.link()), hosts.Quote(a.target())), nil)
+	if err != nil {
+		return false, err
+	}
+	return res.ExitCode == 0, nil
+}
+
 func (st *state) agentsCheck(ctx context.Context) (bool, string, error) {
 	agents := st.chosenAgents()
 	if len(agents) == 0 {
@@ -38,11 +47,11 @@ func (st *state) agentsCheck(ctx context.Context) (bool, string, error) {
 	}
 	var names []string
 	for _, a := range agents {
-		res, err := st.h.sudo(ctx, fmt.Sprintf(`test -x %s && [ "$(readlink %s)" = %s ]`, hosts.Quote(a.target()), hosts.Quote(a.link()), hosts.Quote(a.target())), nil)
+		in, err := st.agentInstalled(ctx, a)
 		if err != nil {
 			return false, "", err
 		}
-		if res.ExitCode != 0 {
+		if !in {
 			return false, a.name + " " + a.Version + " is not installed yet.", nil
 		}
 		names = append(names, a.name+" "+a.Version)
@@ -55,6 +64,12 @@ func (st *state) agentsApply(ctx context.Context) error {
 		return err
 	}
 	for _, a := range st.chosenAgents() {
+		// An update brings one agent to a new version and leaves the others as they are.
+		if in, err := st.agentInstalled(ctx, a); err != nil {
+			return err
+		} else if in {
+			continue
+		}
 		ar, ok := a.Archives[st.arch]
 		if !ok {
 			return fmt.Errorf("there is no pinned download of %s for the architecture %s", a.name, st.arch)

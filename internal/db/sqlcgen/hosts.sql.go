@@ -177,6 +177,17 @@ func (q *Queries) GetHostRunnerID(ctx context.Context, id uuid.UUID) (*uuid.UUID
 	return runner_id, err
 }
 
+const getHostRunnerIDNoLock = `-- name: GetHostRunnerIDNoLock :one
+SELECT runner_id FROM hosts WHERE id = $1
+`
+
+func (q *Queries) GetHostRunnerIDNoLock(ctx context.Context, id uuid.UUID) (*uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getHostRunnerIDNoLock, id)
+	var runner_id *uuid.UUID
+	err := row.Scan(&runner_id)
+	return runner_id, err
+}
+
 const getHostSecret = `-- name: GetHostSecret :one
 SELECT address, port, login_user, private_key_ciphertext, key_version, host_key
 FROM hosts
@@ -204,6 +215,18 @@ func (q *Queries) GetHostSecret(ctx context.Context, id uuid.UUID) (GetHostSecre
 		&i.HostKey,
 	)
 	return i, err
+}
+
+const hasSucceededHostSetup = `-- name: HasSucceededHostSetup :one
+SELECT EXISTS (SELECT 1 FROM host_operations WHERE host_id = $1 AND kind = 'setup' AND state = 'succeeded')
+`
+
+// Whether windkraft set this host up: a setup operation that succeeded. A runner_id alone does not say it.
+func (q *Queries) HasSucceededHostSetup(ctx context.Context, hostID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSucceededHostSetup, hostID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const lastHostOperation = `-- name: LastHostOperation :one
