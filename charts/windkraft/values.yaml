@@ -52,6 +52,22 @@ api:
   githubClientSecretName: ""
   # -- Key in that Secret.
   githubClientSecretKey: "client-secret"
+  # -- ID of the GitHub App that reads issues (`WINDKRAFT_GITHUB_APP_ID`). It is not the OAuth App of the sign-in. Empty switches GitHub issues off. Set `githubAppSecretName` with it.
+  githubAppId: ""
+  # -- Name of the existing Secret that holds the private key of the GitHub App and the secret of its webhook.
+  githubAppSecretName: ""
+  # -- Key in that Secret for the PEM private key (`WINDKRAFT_GITHUB_APP_PRIVATE_KEY`).
+  githubAppPrivateKeyKey: "private-key"
+  # -- Key in that Secret for the webhook secret (`WINDKRAFT_GITHUB_WEBHOOK_SECRET`).
+  githubAppWebhookSecretKey: "webhook-secret"
+  # -- Base URL of the GitHub API, for GitHub Enterprise Server (`WINDKRAFT_GITHUB_API_URL`). Empty means `https://api.github.com`.
+  githubApiUrl: ""
+  # -- Name of the existing Secret that holds the Linear API key and the secret of the Linear webhook. Empty switches Linear issues off.
+  linearSecretName: ""
+  # -- Key in that Secret for the API key (`WINDKRAFT_LINEAR_API_KEY`).
+  linearApiKeyKey: "api-key"
+  # -- Key in that Secret for the webhook secret (`WINDKRAFT_LINEAR_WEBHOOK_SECRET`).
+  linearWebhookSecretKey: "webhook-secret"
   # -- Name of the existing Secret that holds the PostgreSQL connection string (`WINDKRAFT_DATABASE_URL`).
   databaseUrlSecretName: ""
   # -- Key in that Secret.

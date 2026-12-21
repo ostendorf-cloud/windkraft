@@ -122,6 +122,34 @@
           "type": "string",
           "minLength": 1
         },
+        "githubAppId": {
+          "type": "string"
+        },
+        "githubAppSecretName": {
+          "type": "string"
+        },
+        "githubAppPrivateKeyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "githubAppWebhookSecretKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "githubApiUrl": {
+          "type": "string"
+        },
+        "linearSecretName": {
+          "type": "string"
+        },
+        "linearApiKeyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "linearWebhookSecretKey": {
+          "type": "string",
+          "minLength": 1
+        },
         "databaseUrlSecretName": {
           "type": "string"
         },

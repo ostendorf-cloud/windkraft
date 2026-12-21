@@ -83,6 +83,36 @@ spec:
                   name: {{ . }}
                   key: {{ $.Values.api.hostsSecretKey }}
             {{- end }}
+            {{- if .Values.api.githubAppId }}
+            - name: WINDKRAFT_GITHUB_APP_ID
+              value: {{ .Values.api.githubAppId | quote }}
+            - name: WINDKRAFT_GITHUB_APP_PRIVATE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ required "set api.githubAppSecretName" .Values.api.githubAppSecretName }}
+                  key: {{ .Values.api.githubAppPrivateKeyKey }}
+            - name: WINDKRAFT_GITHUB_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.githubAppSecretName }}
+                  key: {{ .Values.api.githubAppWebhookSecretKey }}
+            {{- end }}
+            {{- with .Values.api.githubApiUrl }}
+            - name: WINDKRAFT_GITHUB_API_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.api.linearSecretName }}
+            - name: WINDKRAFT_LINEAR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.api.linearApiKeyKey }}
+            - name: WINDKRAFT_LINEAR_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.api.linearWebhookSecretKey }}
+            {{- end }}
             {{- with .Values.api.allowedLogins }}
             - name: WINDKRAFT_ALLOWED_LOGINS
               value: {{ join "," . | quote }}

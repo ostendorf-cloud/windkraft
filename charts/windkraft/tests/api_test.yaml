@@ -145,6 +145,46 @@ tests:
             name: WINDKRAFT_GITHUB_CLIENT_SECRET
             valueFrom: { secretKeyRef: { name: windkraft-github, key: client-secret } }
 
+  - it: sets no variable of the sources by default
+    asserts:
+      - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_GITHUB_APP_ID, value: "" } }
+      - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_GITHUB_API_URL, value: "" } }
+
+  - it: reads the GitHub App and the Linear key from existing Secrets
+    set:
+      api.githubAppId: "123456"
+      api.githubAppSecretName: windkraft-github-app
+      api.githubApiUrl: https://ghes.example.com/api/v3
+      api.linearSecretName: windkraft-linear
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_GITHUB_APP_ID, value: "123456" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_GITHUB_API_URL, value: "https://ghes.example.com/api/v3" } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WINDKRAFT_GITHUB_APP_PRIVATE_KEY
+            valueFrom: { secretKeyRef: { name: windkraft-github-app, key: private-key } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WINDKRAFT_GITHUB_WEBHOOK_SECRET
+            valueFrom: { secretKeyRef: { name: windkraft-github-app, key: webhook-secret } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WINDKRAFT_LINEAR_API_KEY
+            valueFrom: { secretKeyRef: { name: windkraft-linear, key: api-key } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: WINDKRAFT_LINEAR_WEBHOOK_SECRET
+            valueFrom: { secretKeyRef: { name: windkraft-linear, key: webhook-secret } }
+
+  - it: needs the Secret of the GitHub App when an App ID is set
+    set: { api.githubAppId: "123456" }
+    asserts:
+      - failedTemplate: { errorMessage: "set api.githubAppSecretName" }
+
   - it: sets no optional variable by default
     asserts:
       - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_CLIENT_IP_HEADER, value: "" } }
