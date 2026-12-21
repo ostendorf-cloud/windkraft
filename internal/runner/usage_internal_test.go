@@ -150,7 +150,12 @@ func TestUsageSinkCountsARepeatedRequestOnce(t *testing.T) {
 func TestUsageSinkRefusesWhatIsNotTheExport(t *testing.T) {
 	t.Parallel()
 	s, dir := newTestSink(t)
-	wrongToken := strings.Replace(s.Endpoint(), s.token, "x"+s.token[1:], 1)
+	// Change the first character to another one: a token that starts with the new one would stay the same.
+	first := "x"
+	if strings.HasPrefix(s.token, first) {
+		first = "y"
+	}
+	wrongToken := strings.Replace(s.Endpoint(), s.token, first+s.token[1:], 1)
 	if resp, _ := post(t, wrongToken, "application/json", exportJSON("req_a")); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("wrong token: %d", resp.StatusCode)
 	}
