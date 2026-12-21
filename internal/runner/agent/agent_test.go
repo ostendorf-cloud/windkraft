@@ -121,7 +121,14 @@ const (
 	trustScreen = "\x1b[38;2;255;193;7m\x1b[1mAccessing\x1b[12Gworkspace:\x1b[22m\x1b[39m\r\r\n\r\r\n\x1b[2G/tmp/x\r\r\n\r\r\n" +
 		"\x1b[2GQuick\x1b[8Gsafety\x1b[15Gcheck:\x1b[22GIs\x1b[25Gthis\x1b[30Ga\x1b[32Gproject\x1b[40Gyou\x1b[44Gcreated\x1b[52Gor\x1b[55Gone\x1b[59Gyou\x1b[63Gtrust?\r\r\n" +
 		"\x1b[2G\x1b[36m❯\x1b[39m No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10GI\x1b[12Gtrust\x1b[18Gthis\x1b[23Gfolder\r\r\n\r\r\n\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
-	bypassScreen = "\x1b[2GWARNING:\x1b[10GClaude\x1b[17GCode\x1b[22Grunning\x1b[30Gin\x1b[33GBypass\x1b[40GPermissions\x1b[52Gmode\r\r\n" +
+	// The words of the dialog as Claude Code 2.1 drew them on 2026-12-21. The confirm hint below
+	// it was not captured, so one screen carries the usual hint and one another wording.
+	addDirBody = "\x1b[2GAdding\x1b[9Ga\x1b[11Gnew\x1b[15Gdirectory:\r\r\n\r\r\n\x1b[2G/var/lib/runner/skills/abc\r\r\n\r\r\n" +
+		"\x1b[2GThis\x1b[7Gsession\x1b[15Ghasn't\x1b[22Gworked\x1b[29Ghere\x1b[34Gbefore.\r\r\n" +
+		"\x1b[2G\x1b[36m❯\x1b[39m No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10Gadd\x1b[14Git\r\r\n\r\r\n"
+	addDirScreen    = addDirBody + "\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
+	addDirOtherHint = addDirBody + "\x1b[2Gpress\x1b[8Genter\x1b[14Gto\x1b[17Gconfirm\x1b[25Gor\x1b[28Gesc\x1b[32Gto\x1b[35Gcancel\x1b[42Gthe\x1b[46Gstart"
+	bypassScreen    = "\x1b[2GWARNING:\x1b[10GClaude\x1b[17GCode\x1b[22Grunning\x1b[30Gin\x1b[33GBypass\x1b[40GPermissions\x1b[52Gmode\r\r\n" +
 		"\x1b[2G❯ No,\x1b[8Gexit\r\r\n\x1b[5GYes,\x1b[10GI\x1b[12Gaccept\r\r\n\x1b[2Genter\x1b[8Gto\x1b[11Gconfirm\x1b[19G·\x1b[21Gesc\x1b[25Gto\x1b[28Gcancel"
 	// The welcome line and the theme picker of a fresh config.
 	welcomeBanner = "\x1b[2GWelcome\x1b[10Gto\x1b[13GClaude\x1b[20GCode\x1b[25Gv2.1.345\r\r\n"
@@ -156,6 +163,10 @@ func TestClaudeStartup(t *testing.T) {
 		{"nothing yet", "\x1b[?25l\x1b[?2004h", "", false, ""},
 		{"trust dialog", trustScreen, "workspace trust", false, ""},
 		{"bypass dialog", bypassScreen, "bypass permissions", false, ""},
+		{"add directory dialog", addDirScreen, "add directory /var/lib/runner/skills/abc", false, ""},
+		{"add directory dialog with another hint", addDirOtherHint, "add directory /var/lib/runner/skills/abc", false, ""},
+		{"add directory dialog after the trust dialog", trustScreen + "\x1b[2J" + addDirScreen, "add directory /var/lib/runner/skills/abc", false, ""},
+		{"working after the add directory dialog", addDirScreen + workingScreen, "", true, ""},
 		{"working session", workingScreen, "", true, ""},
 		{"working after a dialog", trustScreen + workingScreen, "", true, ""},
 		{"unknown prompt", "\x1b[2GDo you want to proceed?\r\n\x1b[2G❯ 1. Yes\r\n\x1b[2Genter to confirm · esc to cancel", "", false, "Do you want to proceed?"},

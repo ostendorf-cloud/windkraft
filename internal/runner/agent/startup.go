@@ -14,6 +14,11 @@ var (
 	trustDialog = regexp.MustCompile(`quick safety check.*yes, i trust this folder(?: enter to confirm . esc to cancel)?`)
 	// "WARNING: Claude Code running in Bypass Permissions mode" with "No, exit" (selected) and "Yes, I accept".
 	bypassDialog = regexp.MustCompile(`bypass permissions mode.*yes, i accept(?: enter to confirm . esc to cancel)?`)
+	// "Adding a new directory: <path> This session hasn't worked here before. ..." with the
+	// options "No, exit" (selected) and "Yes, add it". Claude Code asks once for every
+	// directory of --add-dir it does not know, in every session. The path is the first group:
+	// a long path wraps, so it runs up to the sentence that follows it.
+	addDirDialog = regexp.MustCompile(`adding a new directory: (.+?) this session hasn't worked here before.*?yes, add it(?: enter to confirm . esc to cancel)?`)
 	// The first-start theme picker: "Let's get started. Choose the text style that looks best
 	// with your terminal". "Auto (match terminal)" is preselected. It has no confirm hint.
 	themeDialog = regexp.MustCompile(`let's get started.*choose the text style`)
@@ -30,8 +35,8 @@ var (
 	keyEnter = []byte("\r")
 )
 
-// Startup reads the screen of a starting Claude Code session. It knows four screens. In the
-// trust and the bypass dialog the selected option is "No, exit", so the answer moves down once
+// Startup reads the screen of a starting Claude Code session. It knows five screens. In the
+// trust, the bypass and the add directory dialog the selected option is "No, exit", so the answer moves down once
 // and confirms with Enter. The theme picker of the first start is answered with Enter: "Auto"
 // is preselected. The login screens are blocked: a login is never automated. The screens were
 // observed with Claude Code 2.1.345.
@@ -48,6 +53,13 @@ func (Claude) Startup(screen []byte) Startup {
 		return -1
 	}
 	trust, bypass, login, wait := end(trustDialog), end(bypassDialog), end(loginPrompt), end(waiting)
+	// The dialog of a second directory looks like the one of the first, so its name carries
+	// the path: the watch answers each dialog name once.
+	addDir, addDirPath := -1, ""
+	if m := addDirDialog.FindAllStringSubmatchIndex(flat, -1); len(m) > 0 {
+		last := m[len(m)-1]
+		addDir, addDirPath = last[1], flat[last[2]:last[3]]
+	}
 	// The theme picker is taller than the other screens: its question stands above the list of
 	// themes and the preview of the syntax colors.
 	theme := -1
@@ -57,7 +69,7 @@ func (Claude) Startup(screen []byte) Startup {
 		theme = max(m[len(m)-1][1]-(len(tall)-len(flat)), 0)
 	}
 	work := endWorking(flat)
-	newest := max(trust, bypass, theme, login, work, wait)
+	newest := max(trust, bypass, addDir, theme, login, work, wait)
 	switch {
 	case newest < 0:
 	case newest == work:
@@ -70,6 +82,10 @@ func (Claude) Startup(screen []byte) Startup {
 		return Startup{Dialog: "workspace trust", Keys: dialogKeys()}
 	case newest == bypass:
 		return Startup{Dialog: "bypass permissions", Keys: dialogKeys()}
+	// The hint below this dialog was not observed in full, so a confirm hint that ends after
+	// the match does not turn the known dialog into an unknown prompt.
+	case addDir >= 0 && addDir >= max(trust, bypass, theme, login, work):
+		return Startup{Dialog: "add directory " + addDirPath, Keys: dialogKeys()}
 	default:
 		return Startup{Blocked: firstPromptLine(rows)}
 	}
