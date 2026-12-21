@@ -15,13 +15,14 @@ var sortSource string
 
 var sortTmpl = template.Must(template.New("sort").Funcs(template.FuncMap{"data": data}).Parse(sortSource))
 
-// The hard cuts of the sections of a sorting, in bytes. The sum of the cuts and
-// of the fixed text stays below MaxSortBytes.
+// The hard cuts of the sections of a sorting, in bytes. The cut of the message
+// holds the largest message of the API: 4000 characters of 4 bytes each. The sum
+// of the cuts and of the fixed text stays below MaxSortBytes.
 const (
-	MaxSortMessageBytes  = 4000
+	MaxSortMessageBytes  = 16000
 	MaxSortProjectsBytes = 8000
 	MaxSortChatsBytes    = 20000
-	MaxSortBytes         = 40000
+	MaxSortBytes         = 50000
 	maxSortProjects      = 50
 	maxSortChats         = 50
 	maxSortIdeaBytes     = 300

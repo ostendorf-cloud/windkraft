@@ -96,3 +96,26 @@ func TestSortBriefRefusesAnInputOverTheBound(t *testing.T) {
 		t.Errorf("err = %v, want ErrOverBound", err)
 	}
 }
+
+func TestSortBriefKeepsAMessageOfTheLargestSize(t *testing.T) {
+	t.Parallel()
+	// 4000 characters is the limit of the API. Every one of them takes 2 bytes here.
+	in := sortInput()
+	in.Message = strings.Repeat("ä", 3999) + "Ende"
+	got, err := brief.BuildSort(in)
+	if err != nil {
+		t.Fatalf("BuildSort: %v", err)
+	}
+	if strings.Contains(got, "[cut]") || !strings.Contains(got, "Ende") {
+		t.Errorf("a message of 4000 characters was cut")
+	}
+	// The largest message in bytes: 4000 characters of 4 bytes.
+	in.Message = strings.Repeat("😀", 3999) + "Ende"
+	got, err = brief.BuildSort(in)
+	if err != nil {
+		t.Fatalf("BuildSort: %v", err)
+	}
+	if strings.Contains(got, "[cut]") || !strings.Contains(got, "Ende") {
+		t.Errorf("a message of 4000 characters of 4 bytes was cut")
+	}
+}
