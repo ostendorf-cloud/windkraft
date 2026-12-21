@@ -63,6 +63,9 @@ export const test = base.extend<Options>({
     const problems: string[] = []
     page.on('console', (message) => {
       if (message.type() !== 'error') return
+      // The API answers 404 while a person has no webhook, and the settings page asks on every
+      // visit. The app handles that answer, the browser still logs it.
+      if (message.location().url.endsWith('/me/webhook') && message.text().includes('status of 404')) return
       if (allowStatuses.some((status) => message.text().includes(`status of ${status}`))) return
       problems.push(message.text())
     })
