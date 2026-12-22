@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -22,7 +23,7 @@ func (a *app) providersCommand() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE:  helpRun,
 	}
-	providers.AddCommand(a.providersList(), a.providersAdd(), a.providersEdit(), a.providersRemove(), a.providersAttach(), a.providersDetach())
+	providers.AddCommand(a.providersList(), a.providersAdd(), a.providersEdit(), a.providersRemove(), a.providersAttach(), a.providersDetach(), a.providersDefault())
 	return providers
 }
 
@@ -323,4 +324,110 @@ func (a *app) providersDetach() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// runText writes a run choice of the settings, or what a missing one means.
+func runText(raw json.RawMessage, none string) (string, error) {
+	r, err := cli.RunOf(raw)
+	if err != nil {
+		return "", err
+	}
+	if r == nil {
+		return none, nil
+	}
+	return cli.FormatRunChoice(*r), nil
+}
+
+func (a *app) providersDefault() *cobra.Command {
+	var (
+		set, clearIt, initiative           bool
+		provider, account, model, thinking string
+	)
+	cmd := &cobra.Command{
+		Use:   "default",
+		Short: "Show or change what runs a step without a run choice of its own",
+		Long: "Shows default_run, initiative_run and whether an agent of the installation runs the turns of initiatives.\n" +
+			"--set sets default_run from --provider and, optionally, --account, --model and --thinking. --clear removes it, so a step without a run choice takes any signed-in account. --initiative makes --set and --clear act on initiative_run instead, which runs the turns of the conversation about an initiative; without it they take default_run.\n" +
+			"The other choice and the switch for the turns of initiatives stay as they are.",
+		Example: "  windkraft providers default --set --provider claude --thinking high",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			f := cmd.Flags()
+			given := f.Changed("provider") || f.Changed("account") || f.Changed("model") || f.Changed("thinking")
+			switch {
+			case set && clearIt:
+				return usagef("--set and --clear exclude each other")
+			case (given || initiative) && !set && !clearIt:
+				return usagef("--provider, --account, --model, --thinking and --initiative need --set or --clear")
+			case clearIt && given:
+				return usagef("--clear takes no --provider, --account, --model or --thinking")
+			}
+			var change cli.RunChange
+			if set {
+				if provider == "" {
+					return usagef("--set needs --provider: %s", strings.Join(cli.Programs, ", "))
+				}
+				run, err := cli.RunChoiceOf(provider, account, model, thinking)
+				if err != nil {
+					return usagef("--provider: %v", err)
+				}
+				change.Set = &run
+			}
+			change.Clear = clearIt
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			var s gen.Settings
+			if set || clearIt {
+				var def, ini cli.RunChange
+				if initiative {
+					ini = change
+				} else {
+					def = change
+				}
+				s, err = c.SetRuns(cmd.Context(), def, ini)
+			} else {
+				s, err = c.GetSettings(cmd.Context())
+			}
+			if err != nil {
+				return err
+			}
+			return a.printDefaults(s)
+		},
+	}
+	f := cmd.Flags()
+	f.BoolVar(&set, "set", false, "set the choice from --provider, --account, --model and --thinking")
+	f.BoolVar(&clearIt, "clear", false, "remove the choice")
+	f.BoolVar(&initiative, "initiative", false, "act on initiative_run, the run of the turns of initiatives, instead of default_run")
+	runFlags(cmd, &provider, &account, &model, &thinking)
+	return cmd
+}
+
+func (a *app) printDefaults(s gen.Settings) error {
+	def, err := runText(s.DefaultRun, "none: any signed-in account")
+	if err != nil {
+		return err
+	}
+	ini, err := runText(s.InitiativeRun, "default_run")
+	if err != nil {
+		return err
+	}
+	turns := s.InitiativeTurns != nil && *s.InitiativeTurns
+	if a.output == "json" {
+		return a.json(map[string]any{"default_run": orNull(s.DefaultRun), "initiative_run": orNull(s.InitiativeRun), "initiative_turns": turns})
+	}
+	onOff := "off"
+	if turns {
+		onOff = "on"
+	}
+	_, _ = fmt.Fprintf(a.stdout, "default_run:      %s\ninitiative_run:   %s\ninitiative_turns: %s\n", def, ini, onOff)
+	return nil
+}
+
+func orNull(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return json.RawMessage("null")
+	}
+	return raw
 }

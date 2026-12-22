@@ -79,6 +79,11 @@ var commands = map[string]string{
 	"forgetHostKey":            "hosts forget-key",
 	"startHostOperation":       "hosts operation",
 	"getHostOperation":         "hosts operation show",
+	"listWorkflows":            "workflows list",
+	"getWorkflow":              "workflows show",
+	"replaceWorkflow":          "workflows set-run",
+	"getSettings":              "providers default",
+	"replaceSettings":          "providers default",
 }
 
 // planned maps an operation to the command a task will add and the task. The
@@ -121,13 +126,8 @@ var exceptions = map[string]string{
 	"replaceBudgets":         "#738",
 	"getScheduler":           "#738",
 	"updateScheduler":        "#738",
-	"getSettings":            "#738",
-	"replaceSettings":        "#738",
-	"listWorkflows":          "#145",
 	"createWorkflow":         "#145",
 	"importWorkflow":         "#148",
-	"getWorkflow":            "#145",
-	"replaceWorkflow":        "#145",
 	"exportWorkflow":         "#149",
 	"postInitiativeMessage":  "#737",
 	"retryMessage":           "`windkraft send` posts the text of a failed message again",
