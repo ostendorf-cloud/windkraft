@@ -78,7 +78,8 @@ tasks:
     desc: Fails when the README of a chart is not the one helm-docs writes
     vars:
       TMP:
-        sh: mktemp -d
+        # Task runs an identical `sh` command once per call, so each task needs its own command.
+        sh: mktemp -d -t chart-docs.XXXXXX
     cmds:
       - defer: rm -rf "{{.TMP}}"
       - for: [windkraft, windkraft-runner]
@@ -151,7 +152,7 @@ tasks:
     desc: Fails when the generated code is stale
     vars:
       TMP:
-        sh: mktemp -d
+        sh: mktemp -d -t generate.XXXXXX
     cmds:
       - defer: rm -rf "{{.TMP}}"
       - oapi-codegen -config api/oapi-codegen.yaml -o "{{.TMP}}/api.gen.go" api/openapi.yaml
