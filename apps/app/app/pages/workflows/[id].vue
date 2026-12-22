@@ -17,6 +17,14 @@ const errorText = computed(() =>
   query.error.value instanceof ApiError ? t(errorMessageKey(query.error.value.code)) : t('errors.network'),
 )
 
+const runStep = ref<string | null>(null)
+const runOpen = computed({
+  get: () => runStep.value !== null,
+  set: (value: boolean) => {
+    if (!value) runStep.value = null
+  },
+})
+
 const notify = useNotify()
 const mutations = useAdminMutations()
 async function exportYaml() {
@@ -76,7 +84,14 @@ async function exportYaml() {
           {{ t('workflow.export') }}
         </UiButton>
       </div>
-      <WorkflowFlow :steps="workflow.steps" />
+      <WorkflowFlow :steps="workflow.steps" @change-run="runStep = $event" />
+      <StepRunDialog
+        v-if="runStep"
+        :key="runStep"
+        v-model:open="runOpen"
+        :workflow="workflow"
+        :step-key="runStep"
+      />
     </template>
   </div>
 </template>

@@ -36,6 +36,7 @@ async function save() {
       suggestion_projects: current.suggestion_projects,
       skills: current.skills,
       independent_family: current.independent_family,
+      ...keepRuns(current),
       task_limits: result.body,
     })
     drafts.value = limitDrafts(saved.task_limits)

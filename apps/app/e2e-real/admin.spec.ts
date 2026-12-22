@@ -80,7 +80,9 @@ test.describe('workflows', () => {
       '    name: Implement',
       '    type: agent',
       '    agent:',
-      '      agent_profile: claude-sonnet',
+      '      run:',
+      '        provider: claude',
+      '        model: sonnet',
       '      skills: [windkraft-implement]',
       '    outcomes:',
       '      - key: implemented',
@@ -185,14 +187,15 @@ test.describe('settings', () => {
     await expect(page.getByLabel('Ideas about windkraft itself').locator('option:checked')).toHaveText(name)
   })
 
-  test('an agent profile name that exists is refused next to its field', async ({ page }) => {
-    await page.goto('/en-US/settings?tab=profiles')
-    await page.getByRole('button', { name: 'New profile' }).click()
-    const dialog = page.getByRole('dialog', { name: 'New agent profile' })
-    await dialog.getByLabel('Name').fill('claude-sonnet')
-    await dialog.getByLabel('Model').fill('sonnet')
-    await dialog.getByRole('button', { name: 'Create profile' }).click()
-    await expect(dialog.getByText('This value is already in use.')).toBeVisible()
-    await expect(dialog.getByLabel('Name')).toBeFocused()
+  test('the default of the installation stays after a reload', async ({ page }) => {
+    await page.goto('/en-US/providers')
+    const card = page.getByTestId('default-run')
+    await card.getByRole('switch', { name: 'No default' }).click()
+    await card.getByLabel('Provider').selectOption({ label: 'Codex' })
+    await card.getByLabel('Model').fill('gpt-5.5')
+    await card.getByRole('button', { name: 'Save the default' }).click()
+    await expect(page.getByText('Default saved')).toBeVisible()
+    await page.reload()
+    await expect(page.getByTestId('default-run').getByLabel('Model')).toHaveValue('gpt-5.5')
   })
 })

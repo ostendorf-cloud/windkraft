@@ -94,9 +94,7 @@ function runState(session: Session): string {
                   session.message_id ? t('session.sorting') : (session.task_title ?? session.step_name)
                 }}</span>
               </UiItemTitle>
-              <UiItemDescription>
-                {{ session.step_name }} · {{ session.agent_profile }} · {{ session.model }}
-              </UiItemDescription>
+              <UiItemDescription> {{ session.step_name }} · {{ sessionAgent(session) }} </UiItemDescription>
             </UiItemContent>
             <UiItemActions class="shrink-0">
               <span class="text-sm text-muted-foreground">{{ format.relative(session.updated_at) }}</span>

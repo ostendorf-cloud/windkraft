@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
 import {
   emptySlots,
-  profileBody,
   projectBody,
   providerCreateBody,
   providerPatchBody,
@@ -13,11 +12,11 @@ import {
   validateProvider,
   runnerBody,
   runnerValues,
+  keepRuns,
   settingsBody,
   skillsBody,
   storedSignInWarning,
   toggleRunner,
-  validateProfile,
   validateProject,
   validateRunner,
   type ProjectValues,
@@ -80,34 +79,6 @@ describe('toggleRunner', () => {
   it('adds and removes a runner', () => {
     expect(toggleRunner([], 'a')).toEqual(['a'])
     expect(toggleRunner(['a', 'b'], 'a')).toEqual(['b'])
-  })
-})
-
-describe('profiles', () => {
-  const values = {
-    name: 'claude-opus',
-    agent_type: 'claude' as const,
-    model: 'opus',
-    arguments: ['--max-turns', ''],
-  }
-
-  it('accepts a profile and drops empty arguments', () => {
-    expect(validateProfile(values)).toEqual({})
-    expect(profileBody(values).arguments).toEqual(['--max-turns'])
-  })
-
-  it('refuses a name the contract does not allow', () => {
-    expect(validateProfile({ ...values, name: 'Claude Opus' }).name).toBe('errors.field.invalid_format')
-    expect(validateProfile({ ...values, name: '' }).name).toBe('errors.field.required')
-  })
-
-  it('limits the arguments', () => {
-    expect(validateProfile({ ...values, arguments: Array(21).fill('x') }).arguments).toBe(
-      'errors.field.too_long',
-    )
-    expect(validateProfile({ ...values, arguments: ['x'.repeat(201)] })['arguments[0]']).toBe(
-      'errors.field.too_long',
-    )
   })
 })
 
@@ -175,6 +146,8 @@ describe('settingsBody', () => {
       independent_family: false,
       suggestion_projects: { tool: 'p1', prompt: null, skill: null },
       skills,
+      default_run: null,
+      initiative_run: null,
     })
   })
 
@@ -195,6 +168,8 @@ describe('skillsBody', () => {
       independent_family: true,
       suggestion_projects: projects,
       skills: { repository_url: 'https://github.com/example/skills', ref: 'v1' },
+      default_run: null,
+      initiative_run: null,
     })
   })
 
@@ -290,5 +265,36 @@ describe('storedSignInWarning', () => {
     ['claude', 'subscription'],
   ] as const)('does not warn for %s with %s', (provider, billing) => {
     expect(storedSignInWarning(provider, billing)).toBe(false)
+  })
+})
+
+describe('keepRuns', () => {
+  const run = { provider: 'codex', model: 'gpt-5.5' } as const
+
+  it('passes the default and the conversation on, so that another form does not clear them', () => {
+    expect(keepRuns({ default_run: run, initiative_turns: true, initiative_run: null })).toEqual({
+      default_run: run,
+      initiative_turns: true,
+      initiative_run: null,
+    })
+  })
+
+  it('sends null for a choice that is not set', () => {
+    expect(keepRuns({ initiative_turns: false }).default_run).toBeNull()
+  })
+
+  it('is part of the body of the suggestions form and the skills form', () => {
+    const rest = { default_run: run, initiative_turns: true }
+    expect(settingsBody({ tool: '', prompt: '', skill: '' }, rest).default_run).toEqual(run)
+    expect(
+      skillsBody(
+        { repository_url: '', ref: '' },
+        {
+          independent_family: false,
+          suggestion_projects: { tool: null, prompt: null, skill: null },
+          ...rest,
+        },
+      ).default_run,
+    ).toEqual(run)
   })
 })

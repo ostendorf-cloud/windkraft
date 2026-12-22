@@ -74,7 +74,7 @@ const projectOptions = computed(() => [
 ])
 const accountOptions = computed(() => [
   { value: '', label: t('usage.allAccounts') },
-  ...(accounts.data.value ?? []).map((a) => ({ value: a.name, label: a.name })),
+  ...(accounts.data.value?.items ?? []).map((a) => ({ value: a.name, label: a.name })),
 ])
 
 const status = computed<ViewStatus>(() => {
@@ -162,7 +162,7 @@ function retry() {
       </UiCard>
 
       <UsageAccounts
-        :accounts="accounts.data.value ?? null"
+        :accounts="accounts.data.value?.items ?? null"
         :usage="accountLines"
         :accounts-failed="accounts.status.value === 'error'"
         :only="accountParam"

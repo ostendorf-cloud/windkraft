@@ -94,7 +94,6 @@
       "out_of_range": "Der Wert liegt außerhalb des erlaubten Bereichs.",
       "not_unique": "Dieser Wert wird schon verwendet.",
       "unknown_step": "Der Schritt existiert nicht.",
-      "unknown_agent_profile": "Das Agentenprofil existiert nicht.",
       "unknown_runner": "Der Runner existiert nicht.",
       "unknown_workflow": "Der Workflow existiert nicht.",
       "reserved_key": "Dieser Schlüssel ist reserviert.",
@@ -107,7 +106,10 @@
       "archived_project": "Das Projekt ist archiviert.",
       "invalid_repository_url": "Das ist keine gültige Adresse eines Repositorys.",
       "invalid_ref": "Nutze einen Tag oder die vollständige Commit-ID.",
-      "skills_incomplete": "Lege Adresse und Version fest, oder lasse beide leer."
+      "skills_incomplete": "Lege Adresse und Version fest, oder lasse beide leer.",
+      "unknown_provider_account": "Das Konto existiert nicht.",
+      "provider_account_mismatch": "Das Konto gehört nicht zu diesem Anbieter.",
+      "invalid_model": "Der Modellname ist nicht gültig."
     }
   },
   "filters": {
@@ -468,10 +470,6 @@
       "budgetUntil": "{account} hat {spent} von {budget} ausgegeben und startet bis {time} keinen neuen Lauf",
       "budgetUntilDay": "{account} hat {spent} von seinem Tagesbudget {budget} ausgegeben und startet bis {time} keinen neuen Lauf"
     },
-    "tab": {
-      "general": "Allgemein",
-      "profiles": "Agentenprofile"
-    },
     "suggestions": {
       "title": "Vorschläge",
       "text": "Wenn ein Agent bei der Arbeit etwas findet, das sich verbessern ließe, kann er es vorschlagen. Wähle für jede Art von Idee das Projekt, in dem daraus eine neue Aufgabe entsteht.",
@@ -614,6 +612,16 @@
       },
       "save": "Repository speichern",
       "done": "Skills-Repository gespeichert"
+    },
+    "conversation": {
+      "title": "Gespräch über Initiativen",
+      "text": "Ein Agent dieser Installation kann die Nachrichten eines Gesprächs über eine Initiative beantworten.",
+      "turns": "Mit einem Agenten der Installation antworten",
+      "turnsHint": "Ist es aus, antwortet der Client deines eigenen Agenten.",
+      "own": "Eigene Wahl für das Gespräch",
+      "ownHint": "Ohne sie läuft das Gespräch auf dem Standard der Installation.",
+      "save": "Gespräch speichern",
+      "done": "Gespräch gespeichert"
     }
   },
   "a11y": {
@@ -698,7 +706,7 @@
   },
   "workflow": {
     "export": "Als YAML exportieren",
-    "readOnly": "Die Schritte eines Workflows kommen aus einer YAML-Datei. Exportiere sie, ändere sie und importiere sie dann über die API oder das Kommandozeilenwerkzeug. Agent-Schritte holen ihre Regeln aus dem Skills-Repository, das du in den Einstellungen festlegst.",
+    "readOnly": "Die Reihenfolge und die Regeln der Schritte kommen aus einer YAML-Datei. Exportiere sie, ändere sie und importiere sie dann über die API oder das Kommandozeilenwerkzeug. Was einen Agent-Schritt ausführt, änderst du hier. Agent-Schritte holen ihre Regeln aus dem Skills-Repository, das du in den Einstellungen festlegst.",
     "agent": {
       "skills": "Skills",
       "noSkills": "Keine",
@@ -707,7 +715,10 @@
       "schema": {
         "work": "Arbeit: Der Agent darf Aufgaben und Vorschläge anlegen",
         "judgment": "Urteil: Der Agent entscheidet nur"
-      }
+      },
+      "runs": "Läuft auf",
+      "default": "Der Standard der Installation",
+      "then": "dann"
     },
     "target": {
       "next": "Der nächste Schritt",
@@ -718,38 +729,22 @@
       "title": "Ablauf",
       "leadsTo": "führt zu",
       "back": "springt zurück"
-    }
-  },
-  "profile": {
-    "title": "Agentenprofile",
-    "empty": {
-      "title": "Keine Agentenprofile",
-      "text": "Ein Agentenschritt braucht ein Profil, das Agent und Modell nennt. Lege eins an und wähle es dann in einem Workflow-Schritt."
     },
-    "create": {
-      "button": "Neues Profil",
-      "title": "Neues Agentenprofil",
-      "description": "Ein Profil nennt den Agenten und das Modell, die ein Agentenschritt verwendet. Wähle das Profil in den Schritten deiner Workflows.",
-      "submit": "Profil anlegen",
-      "done": "Profil angelegt"
-    },
-    "edit": {
-      "button": "Bearbeiten",
-      "title": "Agentenprofil bearbeiten",
-      "description": "Eine Änderung gilt für Sitzungen, die ab jetzt starten. Eine laufende Sitzung behält ihr Modell. Der Name bleibt, solange ein Workflow das Profil verwendet.",
+    "run": {
+      "change": "Ändern, was läuft",
+      "title": "Was {step} ausführt",
+      "description": "Wähle Anbieter, Konto und Modell dieses Schritts. Geht es dort nicht, übernimmt die nächste Wahl.",
       "submit": "Speichern",
-      "done": "Profil gespeichert"
-    },
-    "field": {
-      "name": "Name",
-      "nameHint": "Workflow-Schritte verweisen mit diesem Namen auf das Profil. Nimm Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
-      "type": "Agententyp",
-      "model": "Modell",
-      "arguments": "Argumente",
-      "argumentsHint": "Zusätzliche Optionen für den Agentenbefehl, ein Wert pro Zeile. Ein Runner nimmt nur Optionen von seiner Positivliste an. Bei jeder anderen Option schlägt der Lauf fehl.",
-      "argument": "Argument {number}",
-      "addArgument": "Argument hinzufügen",
-      "removeArgument": "Argument {number} entfernen"
+      "done": "Gespeichert",
+      "useDefault": "Standard der Installation verwenden",
+      "useDefaultHint": "Der Schritt läuft dort, wo der Standard der Installation es sagt. Du legst ihn auf der Seite Anbieter fest.",
+      "run": "Läuft auf",
+      "fallbacks": "Wenn das nicht geht",
+      "fallbacksHint": "Bis zu {max} Wahlen, in dieser Reihenfolge versucht.",
+      "addFallback": "Wahl hinzufügen",
+      "removeFallback": "Entfernen",
+      "moveUp": "Nach oben",
+      "moveDown": "Nach unten"
     }
   },
   "runner": {
@@ -1304,7 +1299,7 @@
     "hint": "Strg+Eingabe sendet. windkraft sortiert die Nachricht in eine Aufgabe oder einen Chat ein.",
     "send": "Senden",
     "sending": "Wird gesendet",
-    "off": "Lege in den Einstellungen ein Agentenprofil für Chats fest.",
+    "off": "Schalte in den Einstellungen das Gespräch ein.",
     "offLink": "Einstellungen öffnen",
     "results": "Deine letzten Nachrichten",
     "sorting": "wird sortiert ...",
@@ -1549,6 +1544,21 @@
       "save": "Konto speichern",
       "created": "Konto hinzugefügt",
       "edited": "Konto gespeichert"
+    },
+    "default": {
+      "title": "Standard der Installation",
+      "text": "Schritte ohne eigene Wahl nehmen diese. Ohne Standard nehmen sie ein beliebiges angemeldetes Konto eines beliebigen Anbieters.",
+      "none": "Kein Standard",
+      "noneHint": "Ein Schritt nimmt dann das Konto mit dem meisten Kontingent, bei jedem Anbieter.",
+      "save": "Standard speichern",
+      "done": "Standard gespeichert"
     }
+  },
+  "runChoice": {
+    "provider": "Anbieter",
+    "account": "Konto",
+    "anyAccount": "Beliebiges Konto dieses Anbieters",
+    "model": "Modell",
+    "defaultModel": "Standardmodell des Programms"
   }
 }

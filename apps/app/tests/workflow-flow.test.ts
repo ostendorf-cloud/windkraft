@@ -11,7 +11,6 @@ const agent = (key: string, name: string, to: string, extra: Partial<Schemas['Ag
     type: 'agent',
     skip_for_user_tasks: false,
     agent: {
-      agent_profile: 'p',
       skills: ['windkraft-core'],
       result_schema: 'work',
       timeout_seconds: 60,
@@ -44,7 +43,17 @@ describe('describeFlow', () => {
       skills: ['windkraft-core'],
       resultSchema: 'judgment',
       instruction: 'Be brief.',
+      run: null,
+      fallbacks: [],
     })
+  })
+
+  it('carries the run and the fallbacks of an agent step, in order', () => {
+    const run = { provider: 'claude', model: 'opus' } as const
+    const fallbacks = [{ provider: 'codex' }, { provider: 'claude', account: 'work' }] as const
+    const rows = describeFlow([agent('a', 'Review', 'next', { run, fallbacks: [...fallbacks] })])
+    expect(rows[0]?.agent?.run).toEqual(run)
+    expect(rows[0]?.agent?.fallbacks).toEqual(fallbacks)
   })
 
   it('has no agent part for another step type', () => {

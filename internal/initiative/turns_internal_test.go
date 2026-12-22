@@ -18,7 +18,7 @@ func TestMain(m *testing.M) {
 	os.Exit(dbtest.Run(m))
 }
 
-// turnWorld is a migrated database with a user and an agent profile.
+// turnWorld is a migrated database with a user.
 type turnWorld struct {
 	t    *testing.T
 	pool *pgxpool.Pool

@@ -58,7 +58,7 @@ const workflow = {
       type: 'agent',
       skip_for_user_tasks: false,
       agent: {
-        agent_profile: 'claude-sonnet',
+        run: { provider: 'claude', model: 'sonnet' },
         skills: ['windkraft-plan'],
         result_schema: 'work',
         instruction: 'Plan it.',
@@ -84,7 +84,7 @@ const workflow = {
       type: 'agent',
       skip_for_user_tasks: false,
       agent: {
-        agent_profile: 'claude-sonnet',
+        run: { provider: 'claude', model: 'sonnet' },
         skills: ['windkraft-implement'],
         result_schema: 'work',
         timeout_seconds: 3600,
@@ -486,7 +486,7 @@ function fresh(): State {
       system(7, '#7: Split the importer', 'task_created'),
       system(8, 'skill: #8 in shop-api: Add a lint rule', 'suggestion_task'),
       system(9, 'A hint about naming.', 'suggestion_note'),
-      system(10, 'The agent profile "claude-opus" does not exist.', 'needs_attention.step_missing'),
+      system(10, 'The provider account "claude-opus" does not exist.', 'needs_attention.step_missing'),
     ],
   }
   // Four tasks belong to the initiative that is being built: one runs, two wait (one on a

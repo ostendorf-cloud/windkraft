@@ -9,7 +9,7 @@ function body<T>(result: { data?: T }): T {
   return result.data
 }
 
-/** The changes of projects, workflows, agent profiles, runners, settings and the scheduler. */
+/** The changes of projects, workflows, runners, settings and the scheduler. */
 export function useAdminMutations() {
   const { $api } = useNuxtApp()
   const cache = useQueryCache()
@@ -43,21 +43,15 @@ export function useAdminMutations() {
     return body(result) as string
   }
 
-  const createProfile = useMutation({
-    mutation: async (input: Schemas['AgentProfileWrite']) =>
-      body(await $api.POST('/agent-profiles', { body: input })),
-    onSettled: () => refresh('profiles'),
-  })
-
-  const replaceProfile = useMutation({
-    mutation: async (input: { id: string; profile: Schemas['AgentProfileWrite'] }) =>
+  const replaceWorkflow = useMutation({
+    mutation: async (input: { id: string; workflow: Schemas['WorkflowReplace'] }) =>
       body(
-        await $api.PUT('/agent-profiles/{agent_profile_id}', {
-          params: { path: { agent_profile_id: input.id } },
-          body: input.profile,
+        await $api.PUT('/workflows/{workflow_id}', {
+          params: { path: { workflow_id: input.id } },
+          body: input.workflow,
         }),
       ),
-    onSettled: () => refresh('profiles', 'workflows'),
+    onSettled: () => refresh('workflows'),
   })
 
   const replaceRunner = useMutation({
@@ -266,8 +260,6 @@ export function useAdminMutations() {
     createProject,
     updateProject,
     exportWorkflow,
-    createProfile,
-    replaceProfile,
     createRunner,
     replaceRunner,
     rotateToken,
@@ -284,6 +276,7 @@ export function useAdminMutations() {
     createApiToken,
     deleteApiToken,
     replaceSettings,
+    replaceWorkflow,
     stopRun,
     updateScheduler,
     replaceBudgets,

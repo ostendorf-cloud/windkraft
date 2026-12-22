@@ -471,13 +471,13 @@ INSERT INTO messages (id, body, created_by_user_id, state, attempts, action, tas
 (pg_temp.u(1206), 'Mach die Karte schneller: Straßennamen, Öffnungszeiten, Überschriften.', pg_temp.u(103), 'failed', 2, NULL, NULL, NULL, NULL, 'The agent ended without a result file.', pg_temp.ago(60*5), pg_temp.ago(60*5 - 10)),
 (pg_temp.u(1207), 'Do something about it.', pg_temp.u(104), 'failed', 1, NULL, NULL, NULL, 'I cannot tell what "it" is. Please say which page or task you mean.', 'The agent could not sort the message.', pg_temp.ago(60*6), pg_temp.ago(60*6 - 5));
 
-INSERT INTO sessions (id, message_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended, agent_session_id, created_at) VALUES
-(pg_temp.u(530), pg_temp.u(1202), 'sort', 'Sort', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', false, NULL, pg_temp.ago(2)),
-(pg_temp.u(531), pg_temp.u(1203), 'sort', 'Sort', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', true, NULL, pg_temp.ago(40)),
-(pg_temp.u(532), pg_temp.u(1204), 'sort', 'Sort', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', true, NULL, pg_temp.ago(60*3 + 1)),
-(pg_temp.u(533), pg_temp.u(1205), 'sort', 'Sort', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', true, NULL, pg_temp.ago(60*22 + 1)),
-(pg_temp.u(534), pg_temp.u(1206), 'sort', 'Sort', pg_temp.u(404), 'claude-sonnet', 'claude', 'sonnet', '{}', true, NULL, pg_temp.ago(60*5)),
-(pg_temp.u(535), pg_temp.u(1207), 'sort', 'Sort', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', true, NULL, pg_temp.ago(60*6));
+INSERT INTO sessions (id, message_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id, created_at) VALUES
+(pg_temp.u(530), pg_temp.u(1202), 'sort', 'Sort', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(2)),
+(pg_temp.u(531), pg_temp.u(1203), 'sort', 'Sort', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, NULL, pg_temp.ago(40)),
+(pg_temp.u(532), pg_temp.u(1204), 'sort', 'Sort', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, NULL, pg_temp.ago(60*3 + 1)),
+(pg_temp.u(533), pg_temp.u(1205), 'sort', 'Sort', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, NULL, pg_temp.ago(60*22 + 1)),
+(pg_temp.u(534), pg_temp.u(1206), 'sort', 'Sort', pg_temp.u(404), 'team-anthropic', 'claude', 'sonnet', true, NULL, pg_temp.ago(60*5)),
+(pg_temp.u(535), pg_temp.u(1207), 'sort', 'Sort', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, NULL, pg_temp.ago(60*6));
 
 INSERT INTO runs (id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, started_at, ended_at, created_at, finished_received_at,
   usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models, account, family, skills_repository_url, skills_commit) VALUES
