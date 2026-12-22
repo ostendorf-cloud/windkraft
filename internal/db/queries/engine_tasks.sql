@@ -10,13 +10,13 @@ VALUES (@project_id, @title, @description, @priority, @state, @entry_step_key, @
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id;
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason;
 
 -- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason
 FROM tasks
 WHERE id = @id;
 
@@ -27,7 +27,7 @@ SELECT id, archived FROM projects WHERE id = @id FOR SHARE;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason
 FROM tasks
 WHERE id = @id
 -- NO KEY: a new dependency takes a key share lock on the other task.
@@ -50,6 +50,7 @@ SET state = @state,
     deferred_step_status = @deferred_step_status,
     current_run_id = @current_run_id,
     kept_questions = @kept_questions,
+    cancel_reason = @cancel_reason,
     state_changed_at = CASE WHEN state IS DISTINCT FROM @state THEN now() ELSE state_changed_at END,
     updated_at = now()
 WHERE id = @id;
@@ -64,7 +65,7 @@ WHERE id = @id;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason
 FROM tasks
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
   AND (cardinality(@states::text[]) = 0 OR state = ANY(@states::text[]))
@@ -249,9 +250,9 @@ FROM checks
 WHERE task_id = @task_id AND state = 'pending';
 
 -- name: InsertComment :one
-INSERT INTO comments (task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body)
-VALUES (@task_id, @kind, @code, @user_id, @step_key, @step_name, @outcome, @run_id, @body)
-RETURNING id, task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, created_at, updated_at;
+INSERT INTO comments (task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, return_reason)
+VALUES (@task_id, @kind, @code, @user_id, @step_key, @step_name, @outcome, @run_id, @body, sqlc.narg('return_reason'))
+RETURNING id, task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body, created_at, updated_at, return_reason;
 
 -- name: ListComments :many
 SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,

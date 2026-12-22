@@ -99,13 +99,15 @@ func inboxReason(i gen.InboxItem) string {
 
 // respondFlags are the flags of tasks respond, with the files already read.
 type respondFlags struct {
-	Outcome    string
-	Approve    bool
-	Reject     bool
-	Comment    string
-	CommentSet bool // --comment or --comment-file was given
-	Answers    []string
-	Selects    []string
+	// CancelReason is why a reject that cancels the task does so.
+	CancelReason string
+	Outcome      string
+	Approve      bool
+	Reject       bool
+	Comment      string
+	CommentSet   bool // --comment or --comment-file was given
+	Answers      []string
+	Selects      []string
 	// FileAnswers holds the answers of --answers-file, when it was given.
 	FileAnswers []gen.Answer
 	HaveFile    bool
@@ -155,6 +157,11 @@ func buildResponse(f respondFlags, req gen.HumanRequest) (gen.HumanResponse, err
 		return gen.HumanResponse{}, usagef("the outcome %q is not valid for this request: the valid outcomes are %s", oneLine(outcome), strings.Join(req.Outcomes, ", "))
 	}
 	out := gen.HumanResponse{RequestId: req.Id, Outcome: outcome}
+	reason, err := cli.ParseCancelReason(f.CancelReason)
+	if err != nil {
+		return gen.HumanResponse{}, usageError{err}
+	}
+	out.CancelReason = reason
 	if f.CommentSet && f.Comment != "" {
 		comment := f.Comment
 		out.Comment = &comment
@@ -263,6 +270,9 @@ func (a *app) tasksRespond() *cobra.Command {
 			if err := f.check(); err != nil {
 				return err
 			}
+			if _, err := cli.ParseCancelReason(f.CancelReason); err != nil {
+				return usageError{err}
+			}
 			if f.HaveFile {
 				raw, err := a.readText(answersFile, "answers", maxDescription)
 				if err != nil {
@@ -307,6 +317,7 @@ func (a *app) tasksRespond() *cobra.Command {
 	fl.StringVar(&f.Outcome, "outcome", "", "the outcome, one of the outcomes of the request")
 	fl.BoolVar(&f.Approve, "approve", false, "short for --outcome approve")
 	fl.BoolVar(&f.Reject, "reject", false, "short for --outcome reject (the server requires a comment)")
+	fl.StringVar(&f.CancelReason, "cancel-reason", "", "why the task is not needed, for an outcome that cancels it: duplicate or not-wanted")
 	fl.StringVar(&comment, "comment", "", "the comment, up to 20000 characters")
 	fl.StringVar(&commentFile, "comment-file", "", "file with the comment, or - for the standard input")
 	fl.StringArrayVar(&f.Answers, "answer", nil, "a text answer or a note: <question id>=<text>, repeatable")
@@ -472,16 +483,26 @@ func (a *app) tasksRetry() *cobra.Command {
 }
 
 func (a *app) tasksCancel() *cobra.Command {
-	return &cobra.Command{
-		Use:     "cancel <id|number>",
-		Short:   "Cancel a task",
-		Long:    "Cancels a task. The command asks no question, because it runs unattended: name the right task.",
-		Example: "  windkraft tasks cancel 42",
+	var why string
+	cmd := &cobra.Command{
+		Use:   "cancel <id|number>",
+		Short: "Cancel a task",
+		Long: "Cancels a task. The command asks no question, because it runs unattended: name the right task. " +
+			"--reason says why the task is not needed. `runs statistics` counts the reasons of tasks that agents filed.",
+		Example: "  windkraft tasks cancel 42\n  windkraft tasks cancel 43 --reason duplicate",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return a.change(cmd.Context(), args[0], "Canceled", (*cli.Client).CancelTask)
+			reason, err := cli.ParseCancelReason(why)
+			if err != nil {
+				return usageError{err}
+			}
+			return a.change(cmd.Context(), args[0], "Canceled", func(c *cli.Client, ctx context.Context, id uuid.UUID) (gen.Task, error) {
+				return c.CancelTaskWithReason(ctx, id, reason)
+			})
 		},
 	}
+	cmd.Flags().StringVar(&why, "reason", "", "why the task is not needed: duplicate or not-wanted")
+	return cmd
 }
 
 func (a *app) tasksReopen() *cobra.Command {

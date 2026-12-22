@@ -36,8 +36,8 @@ var wantTools = []string{
 	"list_provider_accounts", "add_provider_account", "update_provider_account", "remove_provider_account", "attach_provider_account", "detach_provider_account",
 	"initiatives_list", "initiative_show", "initiative_create", "initiative_save_round", "initiative_answer", "initiative_request_changes", "initiative_cancel",
 	"send_message", "list_messages",
-	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start", "task_start_anyway", "task_reopen",
-	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings",
+	"tasks_list", "tasks_done", "task_show", "tasks_similar", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_rounds", "task_update", "task_park", "task_start", "task_start_anyway", "task_reopen",
+	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings", "runs_statistics", "runs_statistics_tasks",
 	"activity_today", "activity_tasks", "activity_resources", "activity_reading",
 	"releases_list", "release_show", "task_set_target_release", "release_publish",
 	"sources_list", "incoming_list",
@@ -290,7 +290,7 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_reading", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show":
+		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_reading", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show", "runs_statistics", "runs_statistics_tasks", "task_rounds":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
@@ -1284,5 +1284,33 @@ func TestTaskAnswersNameTheCountAndTheOriginal(t *testing.T) {
 	got := briefTask(gen.Task{Number: 1, ReportCount: 3, DuplicateOf: &gen.TaskReference{Number: 12}})
 	if got.ReportCount != 3 || got.DuplicateOf == nil || got.DuplicateOf.Number != 12 {
 		t.Errorf("a reported duplicate = %+v", got)
+	}
+}
+
+func TestStatisticsAndCancelReasons(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	callTool(t, cs, "task_cancel", map[string]any{"ref": taskID.String(), "reason": "duplicate"})
+	if c := f.last(); !strings.HasSuffix(c.path, "/cancel") || !strings.Contains(c.body, `"reason":"duplicate"`) {
+		t.Errorf("cancel call = %+v", c)
+	}
+	callTool(t, cs, "task_cancel", map[string]any{"ref": taskID.String()})
+	if c := f.last(); c.body != "" {
+		t.Errorf("a cancel without a reason has a body: %+v", c)
+	}
+	if res := callTool(t, cs, "task_cancel", map[string]any{"ref": taskID.String(), "reason": "boring"}); !res.IsError {
+		t.Error("an unknown reason is refused")
+	}
+	callTool(t, cs, "runs_statistics", map[string]any{"range": "7d", "by": "model"})
+	if c := f.last(); c.path != "/v1/runs/statistics" || !strings.Contains(c.query, "group_by=model") || strings.Contains(c.query, "bucket") {
+		t.Errorf("statistics call = %+v", c)
+	}
+	callTool(t, cs, "runs_statistics_tasks", map[string]any{"metric": "returned", "reason": "conflict"})
+	if c := f.last(); c.path != "/v1/runs/statistics/tasks" || !strings.Contains(c.query, "metric=returned") || !strings.Contains(c.query, "reason=conflict") {
+		t.Errorf("list call = %+v", c)
+	}
+	callTool(t, cs, "task_rounds", map[string]any{"ref": taskID.String()})
+	if c := f.last(); c.method != http.MethodGet || c.path != "/v1/tasks/"+taskID.String()+"/rounds" {
+		t.Errorf("rounds call = %+v", c)
 	}
 }

@@ -254,6 +254,9 @@ func TestTriageClosesADuplicateWithoutAPerson(t *testing.T) {
 	if !slices.Equal(got.Actions, []gen.TaskAction{gen.Reopen}) {
 		t.Errorf("actions = %v", got.Actions)
 	}
+	if got.CancelReason == nil || *got.CancelReason != gen.CancelReasonDuplicate {
+		t.Errorf("cancel reason = %v, want duplicate", got.CancelReason)
+	}
 	var requests int
 	if err := r.pool.QueryRow(t.Context(), "SELECT count(*) FROM human_requests").Scan(&requests); err != nil || requests != 0 {
 		t.Errorf("requests = %d, %v", requests, err)

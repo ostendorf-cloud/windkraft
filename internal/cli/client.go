@@ -462,8 +462,17 @@ func (c *Client) AcknowledgeAllInboxDone(ctx context.Context) error {
 
 // CancelTask cancels a task.
 func (c *Client) CancelTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
+	return c.CancelTaskWithReason(ctx, id, nil)
+}
+
+// CancelTaskWithReason cancels a task and says why. A nil reason sends no body.
+func (c *Client) CancelTaskWithReason(ctx context.Context, id uuid.UUID, reason *gen.CancelReason) (gen.Task, error) {
+	var body any
+	if reason != nil {
+		body = gen.TaskCancel{Reason: reason}
+	}
 	var out gen.Task
-	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/cancel", nil, nil, &out)
+	err := c.do(ctx, http.MethodPost, "/tasks/"+id.String()+"/cancel", nil, body, &out)
 	return out, err
 }
 

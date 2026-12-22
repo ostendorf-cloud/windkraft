@@ -94,10 +94,12 @@ func ParseResult(raw string) (gen.AgentResult, error) {
 		}
 		raw = string(b)
 	}
+	// Dropped before every check: a run never fails because of this field.
+	dropped := dropUnknownReturnReason(generic)
 	if hasNUL(generic) {
 		return gen.AgentResult{}, &errInvalidResult{"The result holds a NUL character, which no text may hold."}
 	}
-	if normalizeOptions(generic) {
+	if normalizeOptions(generic) || dropped {
 		b, err := json.Marshal(generic)
 		if err != nil {
 			return gen.AgentResult{}, &errInvalidResult{"The result file cannot be read."}
@@ -173,6 +175,25 @@ func normalizeOptions(v any) bool {
 		}
 	}
 	return changed
+}
+
+// dropUnknownReturnReason removes a return_reason that is not one of the
+// contract. It is a note for the statistics, so it is left out and not refused.
+// It reports whether it changed anything.
+func dropUnknownReturnReason(v any) bool {
+	root, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	reason, ok := root["return_reason"]
+	if !ok {
+		return false
+	}
+	if text, ok := reason.(string); ok && gen.AgentResultReturnReason(text).Valid() {
+		return false
+	}
+	delete(root, "return_reason")
+	return true
 }
 
 // hasNUL reports whether a decoded JSON value holds a NUL character in a text

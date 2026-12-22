@@ -992,3 +992,21 @@ func TestBriefNamesDuplicateOfOnlyWhereTheOutcomeExists(t *testing.T) {
 		}
 	}
 }
+
+// The reason of a return is asked of a step that can send back, and of no other.
+func TestOnlyAStepThatCanSendBackNamesTheReturnReason(t *testing.T) {
+	t.Parallel()
+	for _, schema := range []string{"work", "judgment"} {
+		for _, canReturn := range []bool{false, true} {
+			in := input()
+			in.ResultSchema, in.CanReturn = schema, canReturn
+			got, err := brief.Build(in)
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			if has := strings.Contains(got, "`return_reason`: `conflict` when"); has != canReturn {
+				t.Errorf("%s, can return %v: named %v", schema, canReturn, has)
+			}
+		}
+	}
+}

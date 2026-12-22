@@ -105,6 +105,18 @@ func (unimplemented) GetRunEndings(context.Context, gen.GetRunEndingsRequestObje
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) GetRunStatistics(context.Context, gen.GetRunStatisticsRequestObject) (gen.GetRunStatisticsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ListStatisticsTasks(context.Context, gen.ListStatisticsTasksRequestObject) (gen.ListStatisticsTasksResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetTaskRounds(context.Context, gen.GetTaskRoundsRequestObject) (gen.GetTaskRoundsResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetTaskUsage(context.Context, gen.GetTaskUsageRequestObject) (gen.GetTaskUsageResponseObject, error) {
 	return nil, ErrNotImplemented
 }

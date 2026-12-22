@@ -51,18 +51,19 @@ type Check struct {
 }
 
 type Comment struct {
-	ID        uuid.UUID
-	TaskID    uuid.UUID
-	Kind      string
-	UserID    *uuid.UUID
-	StepKey   *string
-	StepName  *string
-	Outcome   *string
-	RunID     *uuid.UUID
-	Body      string
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Code      *string
+	ID           uuid.UUID
+	TaskID       uuid.UUID
+	Kind         string
+	UserID       *uuid.UUID
+	StepKey      *string
+	StepName     *string
+	Outcome      *string
+	RunID        *uuid.UUID
+	Body         string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	Code         *string
+	ReturnReason *string
 }
 
 type HeldTask struct {
@@ -651,6 +652,7 @@ type Task struct {
 	ReleasedIn         *string
 	WorkflowRevisionID *uuid.UUID
 	WorkflowID         *uuid.UUID
+	CancelReason       *string
 }
 
 type TaskDependency struct {

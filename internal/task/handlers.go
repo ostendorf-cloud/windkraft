@@ -524,7 +524,16 @@ func (h *Handlers) ReopenTask(ctx context.Context, req gen.ReopenTaskRequestObje
 
 // CancelTask ends a task as canceled.
 func (h *Handlers) CancelTask(ctx context.Context, req gen.CancelTaskRequestObject) (gen.CancelTaskResponseObject, error) {
-	t, err := h.act(ctx, req.TaskId, simple(engine.CmdCancel))
+	cmd := engine.Command{Kind: engine.CmdCancel}
+	if req.Body != nil && req.Body.Reason != nil {
+		if !req.Body.Reason.Valid() {
+			return nil, problem.Invalid(problem.Field("reason", gen.InvalidFormat))
+		}
+		cmd.CancelReason = string(*req.Body.Reason)
+	}
+	t, err := h.act(ctx, req.TaskId, func(*engine.Tx, sqlcgen.Task, engine.Task, []gen.Step) (engine.Command, error) {
+		return cmd, nil
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -633,6 +642,12 @@ func (h *Handlers) RespondToTask(ctx context.Context, req gen.RespondToTaskReque
 		}
 		if resp.Answers != nil {
 			r.Answers = *resp.Answers
+		}
+		if resp.CancelReason != nil {
+			if !resp.CancelReason.Valid() {
+				return engine.Command{}, problem.Invalid(problem.Field("cancel_reason", gen.InvalidFormat))
+			}
+			r.CancelReason = string(*resp.CancelReason)
 		}
 		// A wrong state or request ID is answered by the transition. The checks
 		// below need the matching request.

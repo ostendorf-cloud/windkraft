@@ -278,6 +278,10 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		ResultSchema: string(resultSchemaOf(step)), Resume: resume, ProjectID: task.ProjectID.String(),
 		TimeoutSeconds: timeout,
 		Duplicate:      closesAsDuplicate(step, workflow.DuplicateOutcome),
+		CanReturn: slices.ContainsFunc(step.Outcomes, func(o gen.Outcome) bool {
+			_, back := EarlierTarget(steps, step.Key, o.Key)
+			return back
+		}),
 	}
 	// By task and step: the run that was cut off may belong to an ended session.
 	last, err := q.LastFinishedRunOfStep(ctx, sqlcgen.LastFinishedRunOfStepParams{TaskID: &task.ID, StepKey: step.Key})
