@@ -59,6 +59,15 @@ func TestStartAnywayIsValidOnlyForAHeldTaskAndACanceledDependency(t *testing.T) 
 		}
 	}
 
+	// The canceled dependency was removed: there is nothing to name.
+	removed := task("needs_attention", "ready", "")
+	removed.AttentionReason = sp(engine.ReasonDependencyCanceled)
+	ch := decide(t, removed, flow(), cmd(engine.CmdStartAnyway))
+	at(t, ch, "ready", "waiting")
+	if len(ch.Effects.Comments) != 0 {
+		t.Errorf("a note without a dependency: %+v", ch.Effects.Comments)
+	}
+
 	notHeld := task("active", "ready", "waiting")
 	elsewhere := task("active", "plan", "waiting")
 	elsewhere.Dependencies = openDependency()

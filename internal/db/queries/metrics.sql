@@ -34,7 +34,7 @@ SELECT t.step_status::text AS step_status,
                                            ELSE greatest(t.step_entered_at,
                                                 (SELECT max(coalesce(d.waived_at, b.state_changed_at))
                                                  FROM task_dependencies d JOIN tasks b ON b.id = d.blocked_by_id
-                                                 WHERE d.task_id = t.id)) END))::float8 AS age_seconds
+                                                 WHERE d.task_id = t.id AND (d.waived_at IS NOT NULL OR b.state = 'done'))) END))::float8 AS age_seconds
 FROM tasks t
 LEFT JOIN human_requests r ON r.task_id = t.id AND r.closed_at IS NULL
 WHERE t.state = 'active' AND t.step_status IN ('waiting', 'waiting_for_person')
@@ -49,7 +49,7 @@ FROM (
            greatest(t.step_entered_at,
                     (SELECT max(coalesce(d.waived_at, b.state_changed_at))
                      FROM task_dependencies d JOIN tasks b ON b.id = d.blocked_by_id
-                     WHERE d.task_id = t.id)) AS waiting_since
+                     WHERE d.task_id = t.id AND (d.waived_at IS NOT NULL OR b.state = 'done'))) AS waiting_since
     FROM tasks t
     WHERE t.state = 'active' AND t.step_status = 'waiting'
       AND NOT EXISTS (SELECT 1 FROM held_tasks h WHERE h.task_id = t.id)

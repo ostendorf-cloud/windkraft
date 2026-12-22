@@ -987,12 +987,16 @@ func (d *decision) startAnyway() error {
 		numbers = append(numbers, fmt.Sprintf("#%d", dep.Number))
 	}
 	d.fx.WaiveDependencies = true
-	// A system note names no user, so the person is part of its text.
-	body := strings.Join(numbers, ", ")
-	if d.c.Person != "" {
-		body += " (" + d.c.Person + ")"
+	// No note when no dependency is open: a person may have removed the
+	// canceled one before. A system note names no user, so the person is part
+	// of its text.
+	if len(numbers) > 0 {
+		body := strings.Join(numbers, ", ")
+		if d.c.Person != "" {
+			body += " (" + d.c.Person + ")"
+		}
+		d.system(CodeStartedAnyway, body)
 	}
-	d.system(CodeStartedAnyway, body)
 	d.t.Dependencies = nil
 	d.unboundCheck = true
 	if canceled {

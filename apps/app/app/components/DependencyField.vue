@@ -17,7 +17,15 @@ const { t } = useI18n()
 
 const search = ref('')
 const open = ref(false)
-const results = useTaskSearchQuery(search, open)
+// The search asks when the typing pauses, not on every key press.
+const term = ref('')
+let pause: ReturnType<typeof setTimeout> | undefined
+watch(search, (text) => {
+  clearTimeout(pause)
+  pause = setTimeout(() => (term.value = text), 250)
+})
+onScopeDispose(() => clearTimeout(pause))
+const results = useTaskSearchQuery(term, open)
 const projects = useProjectListQuery(false)
 const projectName = (id: string) => projects.items.value.find((item) => item.id === id)?.name
 

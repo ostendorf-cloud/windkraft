@@ -296,6 +296,28 @@ func TestAHeldTaskNamesNoRunnerThatIsNotReady(t *testing.T) {
 	}
 }
 
+// A task that is not held waits for a runner while a dependency is open. A
+// change of that dependency does not restart its wait.
+func TestAnOpenDependencyDoesNotRestartTheWait(t *testing.T) {
+	t.Parallel()
+	a := newAlarmEnv(t, time.Hour)
+	g := gatedOn(t, a.schedEnv)
+	g.runnerOf("r1", "a", 0, true)
+	dep := g.dependency("open")
+	task := g.started(g.project.Id)
+	g.link(task.Id, dep.Id)
+	g.exec("UPDATE tasks SET step_entered_at = $2 WHERE id = $1", task.Id, g.clock.Now())
+	g.clock.Advance(2 * time.Hour)
+	g.tick()
+	a.expect("task_waiting_too_long/firing")
+
+	g.exec("UPDATE tasks SET state_changed_at = $2 WHERE id = $1", dep.Id, g.clock.Now())
+	g.tick()
+	g.clock.Advance(2 * time.Hour)
+	g.tick()
+	a.expect("task_waiting_too_long/firing")
+}
+
 func TestDependencyLinks(t *testing.T) {
 	t.Parallel()
 	g := newGated(t)
@@ -486,6 +508,29 @@ func TestAgentResultDependencies(t *testing.T) {
 			g.ticks()
 			g.onQueue(task)
 		})
+	}
+}
+
+func TestAgentResultKeepsTheLimitOfDependencies(t *testing.T) {
+	t.Parallel()
+	g := newGated(t)
+	g.runnerOf("r1", "a", 1, true)
+	first, second := g.dependency("first"), g.dependency("second")
+	task := g.started(g.project.Id)
+	// 49 links are there already.
+	for i := range 49 {
+		g.link(task.Id, g.dependency("open "+strconv.Itoa(i)).Id)
+	}
+	g.tick()
+	g.finishRun(g.hub.lastStart(t).RunID, `{"outcome":"ok","comment":"Done.","blocked_by":[`+
+		strconv.Itoa(first.Number)+`,`+strconv.Itoa(second.Number)+`]}`)
+	if got := g.getTask(task.Id).BlockedBy; len(got) != 50 {
+		t.Errorf("%d links, want 50", len(got))
+	}
+	var note string
+	if err := g.pool.QueryRow(t.Context(), "SELECT body FROM comments WHERE code = $1", engine.CodeDependencyIgnored).Scan(&note); err != nil ||
+		!strings.Contains(note, "#"+strconv.Itoa(second.Number)) || !strings.Contains(note, "50") {
+		t.Errorf("note = %q, %v", note, err)
 	}
 }
 

@@ -18,6 +18,9 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 )
 
+// maxDependencies is the most links a task has, as blocked_by in the API.
+const maxDependencies = 50
+
 // Dependency is a link of a task that is not waived to a task that is not done.
 type Dependency struct {
 	ID     uuid.UUID
@@ -36,7 +39,8 @@ type RefusedLink struct {
 // ChangeDependencies removes and then adds tasks that a task depends on. It is
 // the one place that changes links, for the handlers and for agent results. A
 // link that cannot be added is returned and changes nothing: the task must
-// exist, must not be canceled and must close no cycle. A link that exists
+// exist, must not be canceled, must close no cycle and must stay within the
+// limit of links. A link that exists
 // already keeps its author and its waiver. The caller holds the lock of the
 // task row. added holds the tasks the call linked.
 func (t *Tx) ChangeDependencies(ctx context.Context, task sqlcgen.Task, add, remove []uuid.UUID, createdBy string) (added []uuid.UUID, refused []RefusedLink, err error) {
@@ -66,6 +70,11 @@ func (t *Tx) ChangeDependencies(ctx context.Context, task sqlcgen.Task, add, rem
 			targets[r.ID] = r
 		}
 	}
+	linked, err := q.ListDependencyIDs(ctx, task.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list the dependencies: %w", err)
+	}
+	count := len(linked)
 	for _, id := range add {
 		target, ok := targets[id]
 		switch {
@@ -84,12 +93,17 @@ func (t *Tx) ChangeDependencies(ctx context.Context, task sqlcgen.Task, add, rem
 			refused = append(refused, RefusedLink{ID: id, Code: gen.DependencyCycle, Detail: path})
 			continue
 		}
+		if count >= maxDependencies && !slices.Contains(linked, id) {
+			refused = append(refused, RefusedLink{ID: id, Code: gen.TooLong})
+			continue
+		}
 		n, err := q.AddDependency(ctx, sqlcgen.AddDependencyParams{TaskID: task.ID, BlockedByID: id, CreatedBy: createdBy})
 		if err != nil {
 			return nil, nil, fmt.Errorf("add a dependency: %w", err)
 		}
 		if n > 0 {
 			added = append(added, id)
+			count++
 		}
 	}
 	if wasHeld {
@@ -277,7 +291,9 @@ func (r *ReportsHandler) linkOfAgent(ctx context.Context, tx *Tx, task sqlcgen.T
 	}
 	for _, f := range refused {
 		reason := "the task does not exist."
-		switch f.Code { //nolint:exhaustive // ChangeDependencies refuses with three codes.
+		switch f.Code { //nolint:exhaustive // ChangeDependencies refuses with four codes.
+		case gen.TooLong:
+			reason = "the task already waits for " + strconv.Itoa(maxDependencies) + " tasks."
 		case gen.TaskCanceled:
 			reason = "the task is canceled."
 		case gen.DependencyCycle:
