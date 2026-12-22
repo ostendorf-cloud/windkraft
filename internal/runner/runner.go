@@ -63,11 +63,11 @@ type Options struct {
 	Checker *checks.Checker
 	// HostProblems lists problems of the host for the hello. It may be nil.
 	HostProblems func(ctx context.Context) []string
-	// HostPreflight is called before the workspace of a run is prepared. It returns one sentence per
-	// problem of the host. A problem makes the runner refuse the run. It may be nil: nothing is checked.
-	HostPreflight func(ctx context.Context, adapter agent.Adapter, runDir string) []string
-	// RepositoryPreflight is called after the workspace is prepared, with its worktree. It works like
-	// HostPreflight, and names the cause when the error is one of the host. It may be nil.
+	// HostPreflight is called before the workspace of a run is prepared. A problem makes the runner
+	// refuse the run, and a problem of the host makes it not ready. It may be nil: nothing is checked.
+	HostPreflight func(ctx context.Context, adapter agent.Adapter, runDir string) host.Result
+	// RepositoryPreflight is called after the workspace is prepared, with its worktree. A problem
+	// makes the runner refuse the run, with a cause when the error is one of the host. It may be nil.
 	RepositoryPreflight func(ctx context.Context, worktree string, runID uuid.UUID) host.RepositoryResult
 	// ReadyInterval is how often a runner that is not ready checks its host. Default DefaultReadyInterval.
 	ReadyInterval time.Duration

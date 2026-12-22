@@ -51,14 +51,28 @@ type Input struct {
 	Dir string
 }
 
-// Preflight checks the host before a run: every agent program runs, every
-// required plugin is loaded and git can sign a commit. It returns one sentence
-// per problem. An empty list means the run may start.
-func Preflight(ctx context.Context, run checks.Exec, in Input) []string {
+// Result is what Preflight found, one text per problem.
+type Result struct {
+	// Problems are those of the host: while one stays, the runner cannot
+	// prepare runs and is not ready.
+	Problems []string
+	// AgentOnly are problems that stop only the runs of the agent program they
+	// name. They must not make the runner not ready, which would stop every run.
+	AgentOnly []string
+}
+
+// All lists every problem, those of the host first. An empty list means the run
+// may start.
+func (r Result) All() []string { return slices.Concat(r.Problems, r.AgentOnly) }
+
+// Preflight checks the host before a run: every agent program runs, Codex has
+// the program it needs for shell commands, every required plugin is loaded and
+// git can sign a commit.
+func Preflight(ctx context.Context, run checks.Exec, in Input) Result {
 	ctx, cancel := context.WithTimeout(ctx, HostTimeout)
 	defer cancel()
 
-	var problems []string
+	var problems, agentOnly []string
 	for _, a := range in.Agents {
 		out, err := run(ctx, a.Program, "--version")
 		switch {
@@ -66,13 +80,17 @@ func Preflight(ctx context.Context, run checks.Exec, in Input) []string {
 			problems = append(problems, fmt.Sprintf("the agent program %s does not run: %v", a.Program, err))
 		case out.ExitCode != 0:
 			problems = append(problems, fmt.Sprintf("the agent program %s does not run: --version exited with code %d%s", a.Program, out.ExitCode, tail(out.Stderr)))
+		case a.Type == "codex":
+			if p := codeModeHostProblem(a.Program, out.Stdout); p != "" {
+				agentOnly = append(agentOnly, p)
+			}
 		}
 	}
 	problems = append(problems, requiredPlugins(ctx, run, in)...)
 	if p := signingProblem(ctx, run, in.Dir); p != "" {
 		problems = append(problems, p)
 	}
-	return problems
+	return Result{Problems: problems, AgentOnly: agentOnly}
 }
 
 // requiredPlugins checks the plugins of the setting against the first agent

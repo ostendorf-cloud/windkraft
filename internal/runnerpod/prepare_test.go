@@ -16,6 +16,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -68,16 +69,20 @@ func (a *fakeApt) run(_ context.Context, dir, name string, args ...string) ([]by
 	return nil, errors.New("unexpected program " + name)
 }
 
-func tarGz(t *testing.T, member, content string) []byte {
+// tarGz builds an archive of files, a map from the path in it to the content.
+func tarGz(t *testing.T, members map[string]string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	z := gzip.NewWriter(&buf)
 	w := tar.NewWriter(z)
-	if err := w.WriteHeader(&tar.Header{Name: member, Mode: 0o755, Size: int64(len(content))}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write([]byte(content)); err != nil {
-		t.Fatal(err)
+	for _, member := range slices.Sorted(maps.Keys(members)) {
+		content := members[member]
+		if err := w.WriteHeader(&tar.Header{Name: member, Mode: 0o755, Size: int64(len(content))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(content)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := errors.Join(w.Close(), z.Close()); err != nil {
 		t.Fatal(err)
@@ -109,7 +114,7 @@ func signingKey(t *testing.T) string {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{apt: &fakeApt{}, log: &bytes.Buffer{}}
-	archive := tarGz(t, "codex-linux", "codex program")
+	archive := tarGz(t, map[string]string{"bin/codex": "codex program", "bin/codex-code-mode-host": "host program", "bin/unused": "not wanted"})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		f.hits++
 		if f.broken > 0 {
@@ -137,7 +142,8 @@ func newFixture(t *testing.T) *fixture {
 			Packages: []setup.Package{{Name: "claude-code", Version: "1.0.0-1"}},
 			Agents: map[string]setup.Agent{"codex": {
 				Version: "rust-v1", Binary: "codex", Hash: "sha256",
-				Archives: map[string]setup.Archive{"amd64": {URL: srv.URL + "/codex.tar.gz", Sum: hex.EncodeToString(sum[:]), Member: "codex-linux"}},
+				Files:    map[string]string{"codex": "bin/codex", "codex-code-mode-host": "bin/codex-code-mode-host"},
+				Archives: map[string]setup.Archive{"amd64": {URL: srv.URL + "/codex.tar.gz", Sum: hex.EncodeToString(sum[:])}},
 			}},
 		},
 		Volume: filepath.Join(dir, "volume"), Home: "/var/lib/windkraft-runner", LoginDir: login, RunDir: filepath.Join(dir, "run"),
@@ -187,6 +193,13 @@ func TestPrepareFirstStart(t *testing.T) {
 		if err != nil || filepath.IsAbs(target) {
 			t.Errorf("%s must be a relative link: %q %v", link, target, err)
 		}
+	}
+	codex := filepath.Join(o.Volume, "agents", "codex", "rust-v1")
+	if got := read(t, codex, "codex-code-mode-host"); got != "host program" || mode(t, codex, "codex-code-mode-host") != 0o755 {
+		t.Errorf("codex-code-mode-host = %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(codex, "unused")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a file that is not listed was installed: %v", err)
 	}
 	for _, path := range []string{"gitconfig", "gh/hosts.yml", "signing_key", "allowed_signers"} {
 		if got := mode(t, o.RunDir, path); got != 0o600 {
@@ -250,6 +263,20 @@ func TestPrepareSecondStartDownloadsNothingAndKeepsClaudeFiles(t *testing.T) {
 	}
 }
 
+func TestPrepareRepairsAVersionWithoutOneOfItsFiles(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.prepare(t)
+	second := filepath.Join(f.options.Volume, "agents", "codex", "rust-v1", "codex-code-mode-host")
+	if err := os.Remove(second); err != nil {
+		t.Fatal(err)
+	}
+	f.prepare(t)
+	if got := read(t, second); got != "host program" || f.hits != 2 {
+		t.Errorf("codex-code-mode-host = %q after %d downloads", got, f.hits)
+	}
+}
+
 func TestPrepareRemovesAProgramThatIsSwitchedOff(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -299,6 +326,9 @@ func TestPrepareDownloads(t *testing.T) {
 			a.Sum = "00"
 			f.options.Versions.Agents["codex"].Archives["amd64"] = a
 			f.options.RetryFor = time.Minute
+		}},
+		{name: "an archive without one of the files leaves nothing", wantErr: "the archive has no file bin/absent", hits: 1, change: func(f *fixture) {
+			f.options.Versions.Agents["codex"].Files["absent"] = "bin/absent"
 		}},
 		{name: "a broken download leaves nothing", wantErr: "unexpected EOF", hits: 1, change: func(f *fixture) { f.broken = 1 }},
 		{name: "a broken download is repeated", hits: 2, change: func(f *fixture) { f.broken, f.options.RetryFor = 1, time.Minute }},

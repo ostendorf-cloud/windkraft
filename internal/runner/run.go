@@ -599,12 +599,16 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		}
 	}()
 	if r.o.HostPreflight != nil {
-		problems := r.o.HostPreflight(prepCtx, adapter, dir)
+		found := r.o.HostPreflight(prepCtx, adapter, dir)
 		if r.finishStopped(run) {
 			return
 		}
-		if len(problems) > 0 {
-			r.refuse(run, problems, failure{cause: gen.Preflight, agent: f.AgentType})
+		if problems := found.All(); len(problems) > 0 {
+			var why failure // Without a cause the runner stays ready.
+			if len(found.Problems) > 0 {
+				why = failure{cause: gen.Preflight, agent: f.AgentType}
+			}
+			r.refuse(run, problems, why)
 			return
 		}
 	}

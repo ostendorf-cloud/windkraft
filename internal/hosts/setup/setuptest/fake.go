@@ -154,7 +154,8 @@ var (
 	reInstallDir = regexp.MustCompile(`^install -d -m (\d+) -o (\S+) -g (\S+) (.*)$`)
 	reStat       = regexp.MustCompile(`^stat -c '%n\|%a\|%U\|%G\|%F' (.*) 2>/dev/null; true$`)
 	reSums       = regexp.MustCompile(`^sha256sum (.*) 2>/dev/null; true$`)
-	reTest       = regexp.MustCompile(`^test -x '?([^' ]+)'? && \[ "\$\(readlink '?([^' )]+)'?\)" = '?([^' ]+)'? \]$`)
+	reTest       = regexp.MustCompile(`^((?:test -x '?[^' ]+'? && )+)\[ "\$\(readlink '?([^' )]+)'?\)" = '?([^' ]+)'? \]$`)
+	reTestX      = regexp.MustCompile(`test -x '?([^' ]+)'? && `)
 	reLn         = regexp.MustCompile(`ln -sfn '?([^' \n]+)'? '?([^' \n]+)'?\n`)
 	reKeyCheck   = regexp.MustCompile(`echo ([0-9a-f]{64})"  `)
 	reKeyDest    = regexp.MustCompile(`install -m 0644 -o root -g root "\$tmp" '([^']+)'`)
@@ -365,10 +366,15 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return ok
 	case reTest.MatchString(cmd):
 		m := reTest.FindStringSubmatch(cmd)
-		if f.targets[m[1]] && f.links[m[2]] == m[3] {
-			return ok
+		for _, x := range reTestX.FindAllStringSubmatch(m[1], -1) {
+			if !f.targets[x[1]] {
+				return hoststest.Answer{Code: 1}
+			}
 		}
-		return hoststest.Answer{Code: 1}
+		if f.links[m[2]] != m[3] {
+			return hoststest.Answer{Code: 1}
+		}
+		return ok
 	case strings.Contains(cmd, "cat /var/lib/windkraft/.claude/plugins/installed_plugins.json"):
 		return hoststest.Answer{Out: f.Installed}
 	case strings.Contains(cmd, "cat /var/lib/windkraft/.claude/plugins/known_marketplaces.json"):
@@ -785,7 +791,7 @@ func (f *Host) Content(path string) string {
 	return string(f.Files[path].content)
 }
 
-// Exists reports whether a file, a folder or a link is at the path.
+// Exists reports whether a file, a program, a folder or a link is at the path.
 func (f *Host) Exists(path string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -793,7 +799,7 @@ func (f *Host) Exists(path string) bool {
 	_, dir := f.dirs[path]
 	_, link := f.links[path]
 	_, sym := f.Symlinks[path]
-	return file || dir || link || sym
+	return file || dir || link || sym || f.targets[path]
 }
 
 // Link makes a link, as a person or an installer would.

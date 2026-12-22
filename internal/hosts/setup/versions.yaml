@@ -103,29 +103,31 @@ agents:
     # renovate: datasource=github-releases depName=openai/codex
     version: "rust-v0.179.0"
     binary: codex
+    # Codex runs no shell command without codex-code-mode-host beside it.
+    files:
+      codex: bin/codex
+      codex-code-mode-host: bin/codex-code-mode-host
     hash: sha256
     archives:
       amd64:
-        url: https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-x86_64-unknown-linux-musl.tar.gz
-        sum: 8b465d21c85547983e2b4c789f5c05075b746fcff7cd67455b65481c78c93e74
-        member: codex-x86_64-unknown-linux-musl
+        url: https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-package-x86_64-unknown-linux-musl.tar.gz
+        sum: 415bdd1152999b6d54c36986fb8f0b6fcf0ed6dfd1fdeab6f3137273cf1eb3cf
       arm64:
-        url: https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-aarch64-unknown-linux-musl.tar.gz
-        sum: 822d7addc8c196cb61a6e34a6f5f95bbd8a60932c348784e70d6535582097a04
-        member: codex-aarch64-unknown-linux-musl
+        url: https://github.com/openai/codex/releases/download/rust-v0.179.0/codex-package-aarch64-unknown-linux-musl.tar.gz
+        sum: 2e03124a73bd05e332fca1d82beccdcdc05890ec3629fba919aa4044bec7d179
   antigravity:
     # Moves by hand: Google publishes no feed Renovate reads. The manifests are
     # https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_{amd64,arm64}.json
     # 1.6.1 is the version the adapter of the runner is verified with.
     version: "1.6.1"
     binary: agy
+    files:
+      agy: antigravity
     hash: sha512
     archives:
       amd64:
         url: https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-x64/cli_linux_x64.tar.gz
         sum: 30b9f46b8d3574f6b264ea4599d98ef026e32b46e0bcb1605221d8e2796968adf7ab5e5fafefde73719bca5fc3cc481fdc2716061d0463c76961533e3ebcf2c0
-        member: antigravity
       arm64:
         url: https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.1-5833254750781440/linux-arm/cli_linux_arm64.tar.gz
         sum: 285b61051acd1d6ff45caf837e7ec8c967fd19ebaae3f9f497f1e1518d90c7eed0cff59a5d210d59f52488655868e405f4fef4cd3d9c9908cd7288edf75cd474
-        member: antigravity
