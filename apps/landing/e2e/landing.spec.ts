@@ -369,7 +369,9 @@ test('robots.txt and the sitemap are there', async ({ request }) => {
 })
 
 test('works with the keyboard: the first stop skips to the content', async ({ page }) => {
-  await page.goto('/en-US')
+  // The application writes the address it was loaded with while it starts, so an earlier key
+  // press loses the fragment.
+  await openHydrated(page, '/en-US')
   await page.keyboard.press('Tab')
   const skip = page.getByRole('link', { name: 'Skip to the content' })
   await expect(skip).toBeFocused()
