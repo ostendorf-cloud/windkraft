@@ -17,7 +17,7 @@ import (
 func emptyConfigEnv(t *testing.T) []string {
 	t.Helper()
 	home := t.TempDir()
-	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + home + "/.config", "CODEX_HOME=" + home + "/.codex", "CLAUDE_CONFIG_DIR=" + home + "/.claude", agyNoUpdateName + "=" + agyNoUpdateValue}
+	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + home + "/.config", "CODEX_HOME=" + home + "/.codex", "CLAUDE_CONFIG_DIR=" + home + "/.claude", agent.EnvAgyNoUpdate + "=" + agent.AgyNoUpdateValue}
 }
 
 // TestRealSignInStatusWithAnEmptyConfig runs the real status commands of the installed

@@ -21,15 +21,9 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 )
 
-// agy replaces its own file with a newer release unless this variable is exactly "true": "1"
-// does not work. Every start of the real agy sets it, so the program stays at the pinned version.
-const (
-	agyNoUpdateName  = "AGY_CLI_DISABLE_AUTO_UPDATE"
-	agyNoUpdateValue = "true"
-)
-
 // realProgram looks for a program on the PATH and skips the test when it is not there or in short mode.
-// It turns the self-update of agy off for the rest of the test, so the test cannot run in parallel.
+// It turns the self-update of agy off for the rest of the test, so the program stays at the pinned
+// version and the test cannot run in parallel.
 func realProgram(t *testing.T, name string) string {
 	t.Helper()
 	if testing.Short() {
@@ -39,7 +33,7 @@ func realProgram(t *testing.T, name string) string {
 	if err != nil {
 		t.Skipf("%s is not on PATH", name)
 	}
-	t.Setenv(agyNoUpdateName, agyNoUpdateValue)
+	t.Setenv(agent.EnvAgyNoUpdate, agent.AgyNoUpdateValue)
 	return path
 }
 
@@ -58,7 +52,7 @@ func realVersion(t *testing.T, path string, a agent.Versioned) {
 
 // startEnv is the environment of startReal: an empty HOME and no API key.
 func startEnv(home string) []string {
-	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CODEX_HOME=" + filepath.Join(home, ".codex"), "TERM=xterm-256color", agyNoUpdateName + "=" + agyNoUpdateValue}
+	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "CODEX_HOME=" + filepath.Join(home, ".codex"), "TERM=xterm-256color", agent.EnvAgyNoUpdate + "=" + agent.AgyNoUpdateValue}
 }
 
 // startReal starts the command of an adapter in a pseudo terminal with an empty HOME and no

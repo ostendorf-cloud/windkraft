@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 )
 
@@ -22,6 +23,9 @@ func run(t *testing.T, env map[string]string, args ...string) (code int, stdout,
 		v, ok := env[name]
 		return v, ok
 	}
+	// The commands set this in the process: restore it after the test. It starts empty, because
+	// mise.toml already sets it for the tests.
+	t.Setenv(agent.EnvAgyNoUpdate, "")
 	code = execute(context.Background(), args, &out, &errOut, lookup)
 	return code, out.String(), errOut.String()
 }

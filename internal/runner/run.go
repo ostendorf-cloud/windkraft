@@ -1294,9 +1294,10 @@ func (r *Runner) pullRequestTitleProblem(ctx context.Context, f *wire.Start, res
 
 // agentEnv is the environment of the agent: the one of the runner without its
 // own settings, plus the two files of the run, the marker of the run (endLeftovers
-// finds the processes of the run by it) and a terminal type. A run with a
-// read token also gets the server URL and the token. Values of the same names
-// in the environment of the runner never reach the agent.
+// finds the processes of the run by it), a terminal type and the switch that
+// keeps agy from updating itself. A run with a read token also gets the server
+// URL and the token. Values of the same names in the environment of the runner
+// never reach the agent.
 //
 // With telemetry, the variables of the adapter come last and the telemetry
 // variables the runner inherited are removed first, so the agent exports to
@@ -1305,7 +1306,7 @@ func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken strin
 	kept := make([]string, 0, len(base))
 	for _, kv := range base {
 		if strings.HasPrefix(kv, agent.EnvBriefFile+"=") || strings.HasPrefix(kv, agent.EnvResultFile+"=") || strings.HasPrefix(kv, agent.EnvReadonlyDir+"=") || strings.HasPrefix(kv, agent.EnvSkillsDir+"=") || strings.HasPrefix(kv, "TERM=") ||
-			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") || strings.HasPrefix(kv, agent.EnvTokenFile+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") || strings.HasPrefix(kv, agent.EnvRunMarker+"=") {
+			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") || strings.HasPrefix(kv, agent.EnvTokenFile+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") || strings.HasPrefix(kv, agent.EnvRunMarker+"=") || strings.HasPrefix(kv, agent.EnvAgyNoUpdate+"=") {
 			continue
 		}
 		if len(telemetry) > 0 && isTelemetryVar(kv) {
@@ -1318,6 +1319,8 @@ func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken strin
 		agent.EnvBriefFile + "=" + prep.BriefFile,
 		agent.EnvResultFile + "=" + prep.ResultFile,
 		agent.EnvRunMarker + "=" + runID.String(),
+		// For every agent type: a session of any agent may start agy.
+		agent.EnvAgyNoUpdate + "=" + agent.AgyNoUpdateValue,
 	}
 	if readToken != "" {
 		extra = append(extra, agent.EnvServerURL+"="+serverURL, agent.EnvServer+"="+serverURL, agent.EnvToken+"="+readToken)

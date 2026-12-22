@@ -41,6 +41,12 @@ const (
 	// WINDKRAFT_, which test helpers such as testutil.Main clear in their own process, so the
 	// children of a test suite would lose it. The value is no secret.
 	EnvRunMarker = "WK_RUN_ID"
+	// EnvAgyNoUpdate keeps agy at its installed version: without it the program replaces its
+	// own file with a newer release in the background. The runner sets it to AgyNoUpdateValue
+	// for every agent session and for its own calls of agy.
+	EnvAgyNoUpdate = "AGY_CLI_DISABLE_AUTO_UPDATE"
+	// AgyNoUpdateValue is the only value agy accepts for EnvAgyNoUpdate: "1" does not work.
+	AgyNoUpdateValue = "true"
 )
 
 // EnvTelemetryPrefixes name the variables of the agent that carry telemetry
