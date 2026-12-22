@@ -120,7 +120,7 @@ func TestOnlyAWorkResultMayCreateTasksAndSuggestions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	for _, want := range []string{"`new_tasks` (a list", "`suggestions` (a list", "## New tasks and suggestions", "An empty list is the normal case."} {
+	for _, want := range []string{"`new_tasks` (a list", "`suggestions` (a list", "## New tasks and suggestions", "An empty list is the normal case.", "unless the rules of your step say so"} {
 		if !strings.Contains(work, want) {
 			t.Errorf("the brief of a work step lacks %q", want)
 		}
