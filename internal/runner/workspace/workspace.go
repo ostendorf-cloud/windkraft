@@ -502,6 +502,9 @@ func refExists(ctx context.Context, dir, ref string) bool {
 //     same work, and the worktree takes it. Unsigned commits are signed again.
 //   - Any other difference: nobody can tell which side to keep, so the run
 //     fails and names both.
+//
+// The worktree never moves over changes that are not committed, or over an
+// untracked file at a path the new commit writes.
 func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktree, branch, defaultBranch string) error {
 	local, remote := "refs/heads/"+branch, "refs/remotes/origin/"+branch
 	if !refExists(ctx, worktree, remote) || !refExists(ctx, worktree, local) {
@@ -529,6 +532,9 @@ func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktr
 	}
 	if err := git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", "HEAD"); err != nil {
 		return fmt.Errorf("the branch %s changed on the remote, and the worktree of the task holds changes that are not committed", branch)
+	}
+	if err := refuseOverwrite(ctx, worktree, target); err != nil {
+		return err
 	}
 	return git(ctx, gitQuickTimeout, worktree, "reset", "--hard", "--quiet", target)
 }
@@ -939,6 +945,7 @@ var gitFlags = map[string]bool{
 	"--hard": true, "--is-ancestor": true, "--count": true, "-m": true,
 	"--detach": true, "--heads": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 	"--signoff": true, "--gpg-sign": true, "--no-gpg-sign": true, "--force-rebase": true, "--unmerged": true,
+	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "-z": true,
 }
 
 // leasePattern is the lease of a push that names the commit the remote branch

@@ -239,17 +239,22 @@ func TestRebaseBranchWithoutWorktree(t *testing.T) {
 }
 
 func TestRebaseBranchRunsNoHook(t *testing.T) {
-	r := newRebaseRig(t)
-	r.moveBase("base.txt", "base\n")
-	hook := filepath.Join(r.ws.Root(), "repos", "example__shop", "hooks", "pre-rebase")
-	if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil { //nolint:gosec // a hook of the test
-		t.Fatal(err)
-	}
-	if _, err := r.rebase(); err != nil {
-		t.Fatal(err)
+	// post-checkout runs when the temporary checkout is made, pre-rebase when it is rebased.
+	for _, name := range []string{"post-checkout", "pre-rebase"} {
+		t.Run(name, func(t *testing.T) {
+			r := newRebaseRig(t)
+			r.moveBase("base.txt", "base\n")
+			hook := filepath.Join(r.ws.Root(), "repos", "example__shop", "hooks", name)
+			if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil { //nolint:gosec // a hook of the test
+				t.Fatal(err)
+			}
+			if _, err := r.rebase(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
@@ -314,4 +319,115 @@ func TestPrepareLeavesForeignWorkToAPerson(t *testing.T) {
 		t.Fatalf("the worktree moved to %s", got)
 	}
 	r.noCheckout()
+}
+
+// writeUntracked writes a file into the worktree that git does not track, also
+// an ignored one.
+func (r *rebaseRig) writeUntracked(name string, ignored bool) string {
+	r.t.Helper()
+	path := filepath.Join(r.worktree, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		r.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("agent work\n"), 0o600); err != nil {
+		r.t.Fatal(err)
+	}
+	if ignored {
+		exclude := filepath.Join(r.ws.Root(), "repos", "example__shop", "info", "exclude")
+		if err := os.MkdirAll(filepath.Dir(exclude), 0o700); err != nil {
+			r.t.Fatal(err)
+		}
+		if err := os.WriteFile(exclude, []byte(name+"\n"), 0o600); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	return path
+}
+
+// untrackedCases are an untracked file and a file of the new base that cannot
+// both be there.
+var untrackedCases = []struct {
+	name      string
+	untracked string
+	base      string
+	ignored   bool
+}{
+	{"the same path", "new.txt", "new.txt", false},
+	{"an ignored file", "new.txt", "new.txt", true},
+	{"a file where the base needs a directory", "new", "new/file.txt", false},
+	{"a directory where the base needs a file", "new/agent.txt", "new", false},
+}
+
+func (r *rebaseRig) moveBaseTo(path string) {
+	r.t.Helper()
+	testutil.Git(r.t, r.other, "checkout", "--quiet", "main")
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(r.other, path)), 0o700); err != nil {
+		r.t.Fatal(err)
+	}
+	r.commit(r.other, path, "main\n")
+	testutil.Git(r.t, r.other, "push", "--quiet", "origin", "main")
+}
+
+func (r *rebaseRig) wantUntouched(path, head string) {
+	r.t.Helper()
+	if data, err := os.ReadFile(path); err != nil || string(data) != "agent work\n" { //nolint:gosec // a path of the test
+		r.t.Errorf("the untracked file holds %q, %v", data, err)
+	}
+	if got := r.rev(r.worktree, "HEAD"); got != head {
+		r.t.Errorf("the worktree moved from %s to %s", head, got)
+	}
+}
+
+func TestRebaseBranchKeepsUntrackedFiles(t *testing.T) {
+	for _, tt := range untrackedCases {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRebaseRig(t)
+			r.moveBaseTo(tt.base)
+			path := r.writeUntracked(tt.untracked, tt.ignored)
+			_, err := r.rebase()
+			if err == nil || !strings.Contains(err.Error(), "untracked") {
+				t.Fatalf("got %v", err)
+			}
+			if got := r.rev(r.remote, branchOf(7)); got != r.head {
+				t.Errorf("the remote moved to %s", got)
+			}
+			r.wantUntouched(path, r.head)
+			r.noCheckout()
+		})
+	}
+}
+
+func TestPrepareTakeoverKeepsUntrackedFiles(t *testing.T) {
+	for _, tt := range untrackedCases {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRebaseRig(t)
+			r.moveBaseTo(tt.base)
+			r.rebaseElsewhere("--no-gpg-sign")
+			path := r.writeUntracked(tt.untracked, tt.ignored)
+			_, err := r.ws.Prepare(t.Context(), input(r.taskID, 7))
+			if err == nil || !strings.Contains(err.Error(), "untracked") {
+				t.Fatalf("got %v", err)
+			}
+			r.wantUntouched(path, r.head)
+		})
+	}
+}
+
+// Untracked files that the new base does not write survive the rebase.
+func TestRebaseBranchIgnoresOtherUntrackedFiles(t *testing.T) {
+	r := newRebaseRig(t)
+	r.moveBaseTo("dir/base.txt")
+	paths := []string{
+		r.writeUntracked("notes.txt", false),
+		r.writeUntracked("dir/agent.txt", false),
+		r.writeUntracked("cache.bin", true),
+	}
+	if _, err := r.rebase(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if data, err := os.ReadFile(path); err != nil || string(data) != "agent work\n" { //nolint:gosec // a path of the test
+			t.Errorf("%s holds %q, %v", path, data, err)
+		}
+	}
 }

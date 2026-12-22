@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -46,7 +47,7 @@ func (w *Workspace) rebase(ctx context.Context, repoDir, taskDir, head, base str
 	if err := os.MkdirAll(taskDir, 0o700); err != nil {
 		return "", fmt.Errorf("create task directory: %w", err)
 	}
-	if err := git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--detach", "--quiet", "--", checkout, head); err != nil {
+	if err := hooklessGit(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--detach", "--quiet", "--", checkout, head); err != nil {
 		return "", err
 	}
 	args := []string{"rebase", "--quiet", "--no-gpg-sign", "--force-rebase", base}
@@ -61,6 +62,50 @@ func (w *Workspace) rebase(ctx context.Context, repoDir, taskDir, head, base str
 		return "", err
 	}
 	return revParse(ctx, checkout, "HEAD")
+}
+
+// refuseOverwrite fails when a reset of the worktree to target would replace or
+// remove an untracked file, ignored or not. git reset --hard does that without a
+// word, and git diff does not show such a file.
+func refuseOverwrite(ctx context.Context, worktree, target string) error {
+	added, err := gitOutput(ctx, gitQuickTimeout, worktree, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", target)
+	if err != nil || added == "" {
+		return err
+	}
+	untracked, err := gitOutput(ctx, gitQuickTimeout, worktree, "ls-files", "--others", "-z")
+	if err != nil {
+		return err
+	}
+	// git sets core.ignorecase on a file system that does not tell case apart.
+	// The call fails when it is not set.
+	ignoreCase, _ := gitOutput(ctx, gitQuickTimeout, worktree, "config", "--get", "core.ignorecase")
+	fold := func(p string) string {
+		if strings.TrimSpace(ignoreCase) == "true" {
+			return strings.ToLower(p)
+		}
+		return p
+	}
+	// The files target adds, and the directories they need.
+	files, dirs := map[string]bool{}, map[string]bool{}
+	for _, p := range strings.Split(strings.TrimSuffix(added, "\x00"), "\x00") {
+		p = fold(p)
+		files[p] = true
+		for d := path.Dir(p); d != "."; d = path.Dir(d) {
+			dirs[d] = true
+		}
+	}
+	for _, name := range strings.Split(strings.TrimSuffix(untracked, "\x00"), "\x00") {
+		// A repository inside the worktree is listed with a slash at its end.
+		p := fold(strings.TrimSuffix(name, "/"))
+		inTheWay := files[p] || dirs[p]
+		for d := path.Dir(p); d != "."; d = path.Dir(d) {
+			inTheWay = inTheWay || files[d]
+		}
+		if inTheWay {
+			return fmt.Errorf("the worktree of the task holds the untracked file %q, which the new commits of the branch would overwrite", name)
+		}
+	}
+	return nil
 }
 
 // hooklessGit runs a git command with rebaseOptions in front of it.
@@ -232,6 +277,12 @@ func (w *Workspace) RebaseBranch(ctx context.Context, in RebaseInput) (string, e
 		return "", err
 	} else if strings.TrimSpace(left) == "0" {
 		return "", fmt.Errorf("no commit of the branch %s is left after the rebase onto %s", in.Branch, in.Base)
+	}
+	// Before the push: a worktree that cannot follow leaves the remote as it is.
+	if hasWorktree {
+		if err := refuseOverwrite(ctx, worktree, head); err != nil {
+			return "", err
+		}
 	}
 	ref := "refs/heads/" + in.Branch
 	if err := git(ctx, gitPushTimeout, repoDir, "push", "--quiet", "--force-with-lease="+ref+":"+in.Head, "--", "origin", head+":"+ref); err != nil {
