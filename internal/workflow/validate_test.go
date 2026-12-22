@@ -399,6 +399,27 @@ func TestTheBuiltinTextsSaySeriousThings(t *testing.T) {
 	}
 }
 
+func TestTheBuiltinReviewChecksThatTheBranchMerges(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		var p string
+		for _, s := range builtin(t, key).Steps {
+			if s.Key == "review" {
+				p = s.Agent.Instruction
+			}
+		}
+		for _, want := range []string{"git merge-tree --write-tree", "Do not resolve a conflict yourself"} {
+			if !strings.Contains(p, want) {
+				t.Errorf("the review instruction of %s lacks %q", key, want)
+			}
+		}
+		if bad := "onto it and resolve the conflicts"; strings.Contains(p, bad) {
+			t.Errorf("the review instruction of %s contains %q", key, bad)
+		}
+	}
+}
+
 func TestNoBuiltinTextNamesASkillsDirectory(t *testing.T) {
 	t.Parallel()
 
