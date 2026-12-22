@@ -205,7 +205,8 @@
     "compose.yaml",
     "compose.cache.yaml",
     ".dockerignore",
-    "scripts/image_run.py"
+    "scripts/image_run.py",
+    "scripts/run_with_limit.py"
   ],
   "landing-build": [
     "package.json",
@@ -223,7 +224,8 @@
     ".npmrc",
     "apps/landing/**",
     "apps/app/e2e/**",
-    "apps/app/scripts/**"
+    "apps/app/scripts/**",
+    "scripts/run_with_limit.py"
   ],
   "landing-i18n": [
     "package.json",
@@ -325,7 +327,8 @@
     "docs/**",
     "api/openapi.yaml",
     "build/**",
-    "scripts/seo_*.py"
+    "scripts/seo_*.py",
+    "scripts/run_with_limit.py"
   ],
   "spelling": [
     "**"
@@ -344,7 +347,8 @@
     "pnpm-workspace.yaml",
     ".npmrc",
     "apps/app/**",
-    "packages/**"
+    "packages/**",
+    "scripts/run_with_limit.py"
   ],
   "web-e2e-real": [
     "package.json",
@@ -357,7 +361,8 @@
     "internal/**",
     "go.mod",
     "go.sum",
-    "compose.yaml"
+    "compose.yaml",
+    "scripts/run_with_limit.py"
   ],
   "web-format": [
     "package.json",

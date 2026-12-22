@@ -268,6 +268,13 @@ class Repository(unittest.TestCase):
             ],
             "skills/README.md": ["go-test", "go-e2e"],
             "api/openapi.yaml": ["go-test", "generate", "web-generate", "docs-build"],
+            "scripts/run_with_limit.py": [
+                "web-e2e",
+                "web-e2e-real",
+                "landing-e2e",
+                "seo",
+                "image-run",
+            ],
         }
         for path, expected in samples.items():
             with self.subTest(path=path):
