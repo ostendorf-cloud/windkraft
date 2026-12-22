@@ -124,7 +124,7 @@ func (w *world) run(r run) uuid.UUID {
 }
 
 func (w *world) handlers(now time.Time) *activity.Handlers {
-	return activity.NewHandlers(activity.New(w.pool), func() time.Time { return now })
+	return activity.NewHandlers(activity.New(w.pool, 0), func() time.Time { return now })
 }
 
 func (w *world) activity(now time.Time, p gen.GetRunActivityParams) gen.RunActivity {

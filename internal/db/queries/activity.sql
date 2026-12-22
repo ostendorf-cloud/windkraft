@@ -87,3 +87,138 @@ WHERE r.failure = 'timeout'
   AND (sqlc.narg('runner_id')::uuid IS NULL OR s.runner_id = sqlc.narg('runner_id'))
 ORDER BY r.ended_at DESC, r.id DESC
 LIMIT @page_size::int;
+
+-- The open and backlog tasks as they are now, counted by what decides their
+-- kind. reason is the one of the open stay.
+-- name: CountOpenTasks :many
+SELECT t.state, COALESCE(t.step_status, '')::text AS step_status, t.attention_audience AS audience,
+       COALESCE(s.reason, '')::text AS reason, count(*)::bigint AS tasks
+FROM tasks t
+LEFT JOIN task_stays s ON s.task_id = t.id AND s.ended_at IS NULL
+WHERE t.state NOT IN ('done', 'canceled')
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+GROUP BY 1, 2, 3, 4;
+
+-- name: TimeZoneExists :one
+SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = @name::text)::boolean;
+
+-- The day of a moment in a time zone, and the moments the day begins and ends.
+-- name: DayOf :one
+WITH wanted AS (
+    SELECT sqlc.arg('moment')::timestamptz AS moment, sqlc.arg('time_zone')::text AS zone
+), local AS (
+    SELECT (moment AT TIME ZONE zone)::date AS day, zone FROM wanted
+)
+SELECT day::date AS day,
+       (day::timestamp AT TIME ZONE zone)::timestamptz AS day_start,
+       ((day + 1)::timestamp AT TIME ZONE zone)::timestamptz AS day_end
+FROM local;
+
+-- Every day from first_day to last_day in a time zone with the tasks opened,
+-- done and canceled on it.
+-- name: CountTasksByDay :many
+WITH wanted AS (
+    SELECT sqlc.arg('first_day')::date AS first_day, sqlc.arg('last_day')::date AS last_day,
+           sqlc.arg('time_zone')::text AS zone
+), bounds AS (
+    SELECT first_day, last_day, zone,
+           (first_day::timestamp AT TIME ZONE zone) AS lo, ((last_day + 1)::timestamp AT TIME ZONE zone) AS hi
+    FROM wanted
+), days AS (
+    SELECT g::date AS day
+    FROM bounds b, generate_series(b.first_day::timestamp, b.last_day::timestamp, interval '1 day') g
+), opened AS (
+    SELECT (t.created_at AT TIME ZONE b.zone)::date AS day, count(*) AS tasks
+    FROM tasks t, bounds b
+    WHERE t.created_at >= b.lo AND t.created_at < b.hi
+      AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+    GROUP BY 1
+), closed AS (
+    SELECT (t.state_changed_at AT TIME ZONE b.zone)::date AS day,
+           count(*) FILTER (WHERE t.state = 'done') AS done,
+           count(*) FILTER (WHERE t.state = 'canceled') AS canceled
+    FROM tasks t, bounds b
+    WHERE t.state IN ('done', 'canceled') AND t.state_changed_at >= b.lo AND t.state_changed_at < b.hi
+      AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+    GROUP BY 1
+)
+SELECT d.day::date AS day, COALESCE(o.tasks, 0)::bigint AS opened,
+       COALESCE(c.done, 0)::bigint AS done, COALESCE(c.canceled, 0)::bigint AS canceled
+FROM days d
+LEFT JOIN opened o ON o.day = d.day
+LEFT JOIN closed c ON c.day = d.day
+ORDER BY 1;
+
+-- The oldest stay: the history begins with it.
+-- name: OldestStay :one
+SELECT created_at FROM task_stays ORDER BY id LIMIT 1;
+
+-- Every stay of the tasks that have an open stay or one that ended after
+-- range_start, so that a visit that began before the range is read whole.
+-- name: ListStaysSince :many
+SELECT s.task_id, s.state, COALESCE(s.step_status, '')::text AS step_status, s.audience, s.reason,
+       s.started_at, s.ended_at
+FROM task_stays s
+JOIN tasks t ON t.id = s.task_id
+WHERE s.task_id IN (
+        SELECT w.task_id FROM task_stays w WHERE w.ended_at IS NULL
+        UNION
+        SELECT w.task_id FROM task_stays w WHERE w.ended_at > @range_start::timestamptz
+    )
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+ORDER BY s.task_id, s.started_at, s.id;
+
+-- The tasks done in a half open range with the start of their first run. A
+-- task without a run is left out.
+-- name: ListStartToDone :many
+SELECT t.state_changed_at AS done_at, min(r.created_at)::timestamptz AS started_at
+FROM tasks t
+JOIN sessions s ON s.task_id = t.id
+JOIN runs r ON r.session_id = s.id
+WHERE t.state = 'done'
+  AND t.state_changed_at >= @range_start::timestamptz AND t.state_changed_at < @range_end::timestamptz
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+GROUP BY t.id;
+
+-- The averages of the samples of each runner in fixed buckets that start at
+-- range_start, -1 where no sample had the value.
+-- name: AverageRunnerSamples :many
+SELECT runner_id,
+       date_bin(@bucket::interval, sampled_at, @range_start::timestamptz)::timestamptz AS bucket_start,
+       COALESCE(avg(cpu_percent), -1)::float8 AS cpu_percent,
+       COALESCE(avg(memory_used_bytes::float8 / NULLIF(memory_total_bytes, 0) * 100), -1)::float8 AS memory_percent
+FROM runner_samples
+WHERE sampled_at >= @range_start::timestamptz AND sampled_at < @range_end::timestamptz
+  AND (sqlc.narg('runner_id')::uuid IS NULL OR runner_id = sqlc.narg('runner_id'))
+GROUP BY 1, 2
+ORDER BY 1, 2;
+
+-- The averages of the samples of each runner within the stretches of time that
+-- starts and ends give by position, -1 where no sample had the value.
+-- name: AverageRunnerSamplesWithin :many
+SELECT s.runner_id,
+       COALESCE(avg(s.cpu_percent), -1)::float8 AS cpu_percent,
+       COALESCE(avg(s.memory_used_bytes::float8 / NULLIF(s.memory_total_bytes, 0) * 100), -1)::float8 AS memory_percent
+FROM (SELECT unnest(@starts::timestamptz[]) AS lo, unnest(@ends::timestamptz[]) AS hi) f
+JOIN runner_samples s ON s.sampled_at >= f.lo AND s.sampled_at < f.hi
+GROUP BY s.runner_id;
+
+-- name: ListRunnersForActivity :many
+SELECT id, name, deleted_at FROM runners ORDER BY name, id;
+
+-- name: ListSlotChanges :many
+SELECT runner_id, agent_type, slots, enabled, changed_at
+FROM runner_slot_changes
+WHERE changed_at < @range_end::timestamptz
+ORDER BY changed_at, id;
+
+-- The quota readings that can hold in a range, each window of an account in
+-- the order of time.
+-- name: ListLimitReadings :many
+SELECT a.name AS account, r."window", r.left_percent, r.resets_at, r.first_observed_at, r.last_observed_at
+FROM provider_limit_readings r
+JOIN provider_accounts a ON a.id = r.account_id
+WHERE r.first_observed_at < @range_end::timestamptz
+  AND r.last_observed_at > @observed_after::timestamptz
+  AND (sqlc.narg('account')::text IS NULL OR a.name = sqlc.narg('account'))
+ORDER BY a.name, r."window", r.first_observed_at, r.id;

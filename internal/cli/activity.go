@@ -128,3 +128,164 @@ func WorkName(key, label string) string {
 	}
 	return label
 }
+
+// ActivityToday counts the open tasks and the ones closed today. An empty
+// project does not narrow and an empty time zone is UTC.
+func (c *Client) ActivityToday(ctx context.Context, project, timeZone string) (gen.ActivityToday, error) {
+	var out gen.ActivityToday
+	q := url.Values{"time_zone": {zoneName(timeZone)}}
+	if strings.TrimSpace(project) != "" {
+		p, err := c.FindAnyProject(ctx, project)
+		if err != nil {
+			return out, err
+		}
+		q.Set("project", p.Id.String())
+	}
+	err := c.do(ctx, http.MethodGet, "/activity/today", q, nil, &out)
+	return out, err
+}
+
+// TaskActivity reports the open tasks by state and the waiting times. The
+// report takes the range and the project.
+func (c *Client) TaskActivity(ctx context.Context, r RunReport, timeZone string, now time.Time) (gen.TaskActivity, error) {
+	var out gen.TaskActivity
+	q, err := c.runQuery(ctx, RunReport{Range: r.Range, Project: r.Project}, now)
+	if err != nil {
+		return out, err
+	}
+	q.Set("time_zone", zoneName(timeZone))
+	err = c.do(ctx, http.MethodGet, "/activity/tasks", q, nil, &out)
+	return out, err
+}
+
+// ResourceActivity reports the load of the hosts, the slots and the quota. The
+// report takes the range, the runner and the account.
+func (c *Client) ResourceActivity(ctx context.Context, r RunReport, now time.Time) (gen.ResourceActivity, error) {
+	var out gen.ResourceActivity
+	q, err := c.runQuery(ctx, RunReport{Range: r.Range, Runner: r.Runner, Account: r.Account}, now)
+	if err != nil {
+		return out, err
+	}
+	err = c.do(ctx, http.MethodGet, "/activity/resources", q, nil, &out)
+	return out, err
+}
+
+// ActivityReading says what holds the work up in the range.
+func (c *Client) ActivityReading(ctx context.Context, rangeName string, now time.Time) (gen.ActivityReading, error) {
+	var out gen.ActivityReading
+	q, err := c.runQuery(ctx, RunReport{Range: rangeName}, now)
+	if err != nil {
+		return out, err
+	}
+	q.Del("bucket")
+	err = c.do(ctx, http.MethodGet, "/activity/reading", q, nil, &out)
+	return out, err
+}
+
+func zoneName(zone string) string {
+	if strings.TrimSpace(zone) == "" {
+		return "UTC"
+	}
+	return zone
+}
+
+// FindingSentences are the findings of a reading in English. A key this build
+// does not know is left out.
+func FindingSentences(findings []gen.ActivityFinding) []string {
+	out := []string{}
+	for _, f := range findings {
+		if s := findingSentence(f); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func findingSentence(f gen.ActivityFinding) string {
+	held := Duration(f.HeldSeconds)
+	share := Percent(f.Share)
+	full := fmt.Sprintf("All slots were taken %s of the time and tasks waited %s for a runner.", Percent(f.FullShare), Duration(f.MedianSeconds))
+	person := func(who string) string {
+		s := fmt.Sprintf("Tasks waited %s for %s (%s of the held time).", held, who, share)
+		if f.MedianSeconds == nil {
+			return s + " No such wait has ended in this range."
+		}
+		return s + fmt.Sprintf(" The median wait was %s and the slowest tenth %s.", Duration(f.MedianSeconds), Duration(f.SlowestTenthSeconds))
+	}
+	switch f.Key {
+	case gen.ActivityFindingKeyTooLittleHistory:
+		return fmt.Sprintf("Only %s of this range is recorded: too little for a reading.", Duration(f.RecordedSeconds))
+	case gen.ActivityFindingKeyMoreSlots:
+		return full + " The hosts have room: more slots help."
+	case gen.ActivityFindingKeySlotsFullHostBusy:
+		return full + fmt.Sprintf(" Runner %s was busy meanwhile: CPU %s, memory %s.", deref(f.RunnerName), points(f.CpuPercent), points(f.MemoryPercent))
+	case gen.ActivityFindingKeySlotsFullHostUnknown:
+		return full + " The load of the hosts is not known."
+	case gen.ActivityFindingKeyRunnerMissing:
+		why := map[string]string{
+			"no_runner": "no runner could take the run", "runner_not_ready": "the runner was not ready",
+			"runner_refused": "the runner refused the run",
+		}[deref(f.Reason)]
+		return fmt.Sprintf("Tasks waited %s without a usable runner (%s of the held time), mostly because %s.", held, share, why)
+	case gen.ActivityFindingKeyLimit:
+		s := fmt.Sprintf("Tasks waited %s at a limit (%s of the held time).", held, share)
+		if f.Account != nil && f.LeftPercent != nil {
+			s += fmt.Sprintf(" The lowest quota was %d%% left on the account %s.", *f.LeftPercent, *f.Account)
+		}
+		return s
+	case gen.ActivityFindingKeyOwner:
+		return person("the owner")
+	case gen.ActivityFindingKeyOperator:
+		return person("the operator")
+	case gen.ActivityFindingKeyDependency:
+		return fmt.Sprintf("Tasks waited %s for other tasks (%s of the held time).", held, share)
+	case gen.ActivityFindingKeyPaused:
+		return fmt.Sprintf("Tasks waited %s while the scheduler was paused (%s of the held time).", held, share)
+	case gen.ActivityFindingKeyLittleWork:
+		return fmt.Sprintf("Slot use was %s and the median wait for a runner %s. There was room for more work.", Percent(f.UseShare), Duration(f.MedianSeconds))
+	case gen.ActivityFindingKeyNotRecorded:
+		return fmt.Sprintf("%s of the held time has no recorded reason, so this reading can miss a cause.", share)
+	case gen.ActivityFindingKeyNothingStandsOut:
+		return fmt.Sprintf("Nothing stands out. Slot use was %s and the median wait for a runner %s.", Percent(f.UseShare), Duration(f.MedianSeconds))
+	}
+	return ""
+}
+
+// Duration writes a number of seconds as seconds, minutes or hours, and "not
+// known" for none.
+func Duration(seconds *float64) string {
+	if seconds == nil {
+		return "not known"
+	}
+	switch v := *seconds; {
+	case v < 60:
+		return fmt.Sprintf("%.0f s", v)
+	case v < 3600:
+		return fmt.Sprintf("%.0f min", v/60)
+	default:
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", v/3600), ".0") + " h"
+	}
+}
+
+// Percent writes a share between 0 and 1, and "not known" for none.
+func Percent(share *float64) string {
+	if share == nil {
+		return "not known"
+	}
+	return fmt.Sprintf("%.0f%%", *share*100)
+}
+
+// points writes a value that is in percent already.
+func points(v *float64) string {
+	if v == nil {
+		return "not known"
+	}
+	return fmt.Sprintf("%.0f%%", *v)
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
