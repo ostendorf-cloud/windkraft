@@ -1,5 +1,44 @@
 # Changelog
 
+## [v0.8.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.7.1...v0.8.0) (2026-12-22)
+
+### Features
+
+- **cli:** run choices and the default in the command line and MCP ([#178](https://github.com/ostendorf-cloud/windkraft/pull/178))
+- **runs:** a thinking level per run choice ([#177](https://github.com/ostendorf-cloud/windkraft/pull/177))
+- **cli:** add the hosts group and read-only host MCP tools ([#176](https://github.com/ostendorf-cloud/windkraft/pull/176))
+- **runs:** a step names provider, account and model, not a profile ([#174](https://github.com/ostendorf-cloud/windkraft/pull/174))
+- **cli:** acknowledge finished tasks, retry an initiative turn ([#173](https://github.com/ostendorf-cloud/windkraft/pull/173))
+- sort a message from one field into a task or a chat ([#162](https://github.com/ostendorf-cloud/windkraft/pull/162))
+- **providers:** limits from recordings, accounts without five hours ([#171](https://github.com/ostendorf-cloud/windkraft/pull/171))
+- **cli:** show and change runners from the terminal and MCP ([#170](https://github.com/ostendorf-cloud/windkraft/pull/170))
+- **hosts:** repeat, update and remove a runner on a host ([#169](https://github.com/ostendorf-cloud/windkraft/pull/169))
+- **providers:** Providers page, limits per account and a status line with them ([#168](https://github.com/ostendorf-cloud/windkraft/pull/168))
+- name the branch of a task like a normal branch ([#167](https://github.com/ostendorf-cloud/windkraft/pull/167))
+- **cli:** show, create and change projects from the terminal ([#166](https://github.com/ostendorf-cloud/windkraft/pull/166))
+- **runner:** end all processes of a run, also outside its group ([#163](https://github.com/ostendorf-cloud/windkraft/pull/163))
+- **engine:** move a waiting task off a gone runner by itself ([#164](https://github.com/ostendorf-cloud/windkraft/pull/164))
+- **hosts:** set up a runner on a host over SSH ([#157](https://github.com/ostendorf-cloud/windkraft/pull/157))
+- **runner:** run Antigravity headless with agy -p stream-json ([#161](https://github.com/ostendorf-cloud/windkraft/pull/161))
+- **app:** rebuild the usage page with charts split by agent, model and account ([#158](https://github.com/ostendorf-cloud/windkraft/pull/158))
+- **cli:** look at the runs of agents and stop one ([#156](https://github.com/ostendorf-cloud/windkraft/pull/156))
+- **cli:** rebind a task to another runner from the command line and MCP ([#155](https://github.com/ostendorf-cloud/windkraft/pull/155))
+- **release:** build a main build and load demo data ([#154](https://github.com/ostendorf-cloud/windkraft/pull/154))
+- **engine:** say why a step runs again, refuse an unchanged branch ([#153](https://github.com/ostendorf-cloud/windkraft/pull/153))
+- **runner:** run Codex headless and read its event stream ([#148](https://github.com/ostendorf-cloud/windkraft/pull/148))
+- **runner:** merge through the merge queue or rebase and wait ([#150](https://github.com/ostendorf-cloud/windkraft/pull/150))
+- **inbox:** split what needs the owner from what needs the operator ([#144](https://github.com/ostendorf-cloud/windkraft/pull/144))
+- keep task numbers out of commit subjects and pull request titles ([#146](https://github.com/ostendorf-cloud/windkraft/pull/146))
+
+### Bug Fixes
+
+- **ci:** repeat the image-run browser load after a network change ([#175](https://github.com/ostendorf-cloud/windkraft/pull/175))
+- **ci:** retry the download of the helm-unittest plugin ([#172](https://github.com/ostendorf-cloud/windkraft/pull/172))
+- **runner:** count unpushed commits as a moved branch tip ([#159](https://github.com/ostendorf-cloud/windkraft/pull/159))
+- **app:** keep long task titles inside their row ([#152](https://github.com/ostendorf-cloud/windkraft/pull/152))
+- **runner:** know the trust dialogs of Claude Code since 2.1.353 ([#145](https://github.com/ostendorf-cloud/windkraft/pull/145))
+- **runner:** keep the tests from ending the run around them ([#147](https://github.com/ostendorf-cloud/windkraft/pull/147))
+
 ## [v0.7.1](https://github.com/ostendorf-cloud/windkraft/compare/v0.7.0...v0.7.1) (2026-12-21)
 
 ### Bug Fixes
