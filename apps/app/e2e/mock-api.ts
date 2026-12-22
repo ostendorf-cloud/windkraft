@@ -567,6 +567,8 @@ function fresh(): State {
       branch_pushed: true,
       state: 'needs_attention',
       step_key: 'plan',
+      // An agent filed it: a cancel may say why.
+      created_by: 'agent',
       attention_reason: 'run_failed',
       attention_detail: 'The agent exited with code 2.',
       actions: ['retry', 'move', 'rebind', 'defer', 'cancel', 'escalate'],
@@ -942,6 +944,101 @@ function respond(t: Schemas['Task'], input: Schemas['HumanResponse']): Answer {
   return { status: 200, body: t }
 }
 
+/**
+ * The body of `/v1/runs/statistics`: a step with enough cases for percentages, and one with too few. A
+ * filter on an account or a runner leaves the findings out.
+ */
+function statisticsBody(url: URL): Schemas['RunStatistics'] {
+  const by = (url.searchParams.get('group_by') ?? 'step') as Schemas['StatisticsGroupBy']
+  const none = noUsage
+  const zero = (n: number) => (none ? 0 : n)
+  const cost = (runs: number, seconds: number, usd: number, share: number | null): Schemas['RepeatCost'] => ({
+    runs: zero(runs),
+    run_seconds: zero(seconds),
+    run_seconds_share: share,
+    runs_with_usage: zero(runs),
+    cost_usd: zero(usd),
+    cost_share: share,
+  })
+  const numbers = (cases: number, passed: number): Schemas['StatisticsNumbers'] => {
+    const share = !none && cases >= 10 ? passed / cases : null
+    return {
+      returns: {
+        total: zero(3),
+        finding: zero(1),
+        red_check: 0,
+        conflict: zero(2),
+        other: 0,
+        not_recorded: 0,
+      },
+      first_pass: { cases: zero(cases), passed: zero(passed), share },
+      rounds: null,
+      runs: zero(cases),
+      runs_with_usage: zero(cases),
+      failed_runs: zero(1),
+      failed_share: share === null ? null : 1 / cases,
+      repeated: {
+        total: cost(3, 5400, 4.5, share === null ? null : 0.25),
+        another_round: cost(2, 3600, 3, null),
+        after_failure: cost(1, 1800, 1.5, null),
+      },
+    }
+  }
+  const rounds: Schemas['TaskRoundSummary'] = {
+    tasks: zero(4),
+    first_pass: zero(2),
+    first_pass_share: null,
+    median: null,
+    slowest_tenth: null,
+  }
+  const keys: Record<Schemas['StatisticsGroupBy'], [string, string][]> = {
+    step: [
+      ['implement', 'Implement'],
+      ['review', 'Review'],
+    ],
+    project: [
+      [project.id, project.name],
+      ['0192f0a0-0000-7000-8000-0000000009fe', 'docs'],
+    ],
+    agent_type: [
+      ['claude', 'claude'],
+      ['codex', 'codex'],
+    ],
+    model: [
+      ['opus', 'opus'],
+      ['@none', ''],
+    ],
+  }
+  const groups = keys[by].map(([key, label], i) => ({
+    key,
+    label,
+    ...(i === 0 ? numbers(12, 9) : numbers(3, 2)),
+    rounds: by === 'step' ? null : rounds,
+  }))
+  const filtered = url.searchParams.has('account') || url.searchParams.has('runner')
+  return {
+    from: url.searchParams.get('from')!,
+    to: url.searchParams.get('to')!,
+    group_by: by,
+    totals: { ...numbers(15, 11), rounds },
+    groups: none ? [] : groups,
+    failures: {
+      by_reason: none ? [] : [{ reason: 'timeout', runs: 1 }],
+      by_runner: none ? [] : [{ runner_id: runner.id, name: runner.name, runs: 1 }],
+    },
+    checks: none ? [] : [{ name: 'build', failed: 2, passed_on_repeat: 1 }],
+    findings: filtered
+      ? null
+      : {
+          filed: zero(5),
+          open: zero(2),
+          done: zero(1),
+          rejected: { total: zero(2), duplicate: zero(1), not_wanted: zero(1), not_recorded: 0 },
+          rejected_share: null,
+        },
+  }
+}
+
 function act(t: Schemas['Task'], action: string, input: Record<string, unknown>): Answer {
   if (!t.actions.includes(action.replace('-', '_') as Schemas['TaskAction'])) {
     return problem(409, 'invalid_state')
@@ -969,6 +1066,7 @@ function act(t: Schemas['Task'], action: string, input: Record<string, unknown>)
       break
     }
     case 'cancel':
+      t.cancel_reason = (input.reason as Schemas['CancelReason'] | undefined) ?? null
       t.state = 'canceled'
       t.actions = ['reopen']
       t.pending_request = null
@@ -1093,6 +1191,43 @@ function route(
   }
   if (/^\/v1\/activity\/(today|tasks|resources|reading)$/.test(path) && method === 'GET') {
     return { status: 200, body: activityBody(url) }
+  }
+  if (path === '/v1/runs/statistics' && method === 'GET') return { status: 200, body: statisticsBody(url) }
+  if (path === '/v1/runs/statistics/tasks' && method === 'GET') {
+    const items = state.tasks.slice(0, 2).map((t, i) => ({
+      id: t.id,
+      number: t.number,
+      title: t.title,
+      state: t.state,
+      project_id: t.project_id,
+      project_name: project.name,
+      count: 2 - i,
+      last_at: '2026-12-17T09:00:00Z',
+    }))
+    return { status: 200, body: { total: 3, tasks: 2, items } satisfies Schemas['StatisticsTaskList'] }
+  }
+  // Only the running task was sent back.
+  const rounds = /^\/v1\/tasks\/([^/]+)\/rounds$/.exec(path)
+  if (rounds && method === 'GET') {
+    const found = findTask(rounds[1] ?? '')
+    if (!found) return problem(404, 'not_found')
+    const result = (state.comments[found.id] ?? []).find((c) => c.kind === 'result')
+    const returns: Schemas['TaskReturn'][] =
+      found.number === 1
+        ? [
+            {
+              at: '2026-12-17T08:00:00Z',
+              step_key: 'review',
+              step_name: 'Review',
+              target_step_key: 'implement',
+              target_step_name: 'Implement',
+              reason: 'red_check',
+              red_checks: ['build'],
+              comment_id: result?.id ?? id(4999),
+            },
+          ]
+        : []
+    return { status: 200, body: { rounds: 1 + returns.length, returns } satisfies Schemas['TaskRounds'] }
   }
   if ((path === '/v1/runs/activity' || path === '/v1/runs/endings') && method === 'GET') {
     return { status: 200, body: runReportBody(url) }

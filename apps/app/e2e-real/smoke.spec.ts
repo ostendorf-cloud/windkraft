@@ -147,6 +147,15 @@ test.describe('with a session', () => {
     await expect(page.getByTestId('today-open')).toBeVisible()
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
+
+  test('the view "Results" reads the statistics and lists tasks', async ({ page }) => {
+    await page.goto('/en-US/activity?view=results')
+    await expect(page.getByTestId('results-returns')).toContainText('All returns')
+    await expect(page.getByTestId('results-findings')).toContainText('Filed')
+    await page.goto('/en-US/activity/tasks?metric=returned')
+    await expect(page.getByRole('heading', { name: 'Tasks behind the number', level: 1 })).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
 })
 
 test.describe('a concept task', () => {

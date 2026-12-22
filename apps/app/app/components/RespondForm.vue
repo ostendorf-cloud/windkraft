@@ -7,8 +7,14 @@ import type { Schemas } from '@windkraft/api-client'
 // a form with questions, or an action to confirm. The request ID goes with the answer. When
 // the task moved on in the meantime, the server answers `conflict`: the task is read again.
 const props = withDefaults(
-  defineProps<{ taskId: string; request: Schemas['HumanRequest']; level?: 'h2' | 'h3' }>(),
-  { level: 'h3' },
+  defineProps<{
+    taskId: string
+    request: Schemas['HumanRequest']
+    level?: 'h2' | 'h3'
+    /** The outcomes that cancel a task an agent filed: with one of them the person may say why. */
+    cancelingOutcomes?: readonly string[]
+  }>(),
+  { level: 'h3', cancelingOutcomes: () => [] },
 )
 const emit = defineEmits<{ responded: [] }>()
 
@@ -20,6 +26,7 @@ const comment = ref('')
 const answers = ref<Record<string, AnswerValue>>({})
 const errors = ref<RespondErrors>({ answers: {} })
 const failure = ref<string | null>(null)
+const cancelReason = ref<Schemas['CancelReason'] | ''>('')
 const conflict = ref(false)
 const busy = ref(false)
 const form = ref<HTMLElement | null>(null)
@@ -36,6 +43,7 @@ watch(
     if (conflict.value) return
     comment.value = ''
     answers.value = {}
+    cancelReason.value = ''
   },
 )
 
@@ -44,7 +52,14 @@ watch(
 async function send(outcome: string, decideAll = false) {
   failure.value = null
   conflict.value = false
-  const input = { request: props.request, outcome, comment: comment.value, answers: answers.value, decideAll }
+  const input = {
+    request: props.request,
+    outcome,
+    comment: comment.value,
+    answers: answers.value,
+    decideAll,
+    cancelReason: props.cancelingOutcomes.includes(outcome) ? cancelReason.value : ('' as const),
+  }
   errors.value = validateRespond(input)
   if (hasRespondErrors(errors.value)) {
     await nextTick()
@@ -110,6 +125,12 @@ async function send(outcome: string, decideAll = false) {
           />
           <UiFieldError id="respond-comment-error" :errors="errors.comment ? [t(errors.comment)] : []" />
         </UiField>
+
+        <CancelReasonField
+          v-if="cancelingOutcomes.length > 0"
+          v-model="cancelReason"
+          :label="t('respond.cancelReason')"
+        />
 
         <div class="flex flex-wrap gap-3">
           <UiButton

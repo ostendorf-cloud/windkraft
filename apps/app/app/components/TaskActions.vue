@@ -30,12 +30,14 @@ const step = ref('')
 const runner = ref('')
 const failure = ref<string | null>(null)
 const busy = ref(false)
+const cancelReason = ref<Schemas['CancelReason'] | ''>('')
 
 watch(dialog, (next) => {
   failure.value = null
   if (next === 'move') step.value = props.task.step_key ?? props.workflow?.steps[0]?.key ?? ''
   if (next === 'rebind') runner.value = ''
   if (next === 'escalate') reason.value = ''
+  if (next === 'cancel') cancelReason.value = ''
 })
 
 async function run(action: () => Promise<unknown>, done: string, closeDialog: boolean) {
@@ -79,7 +81,14 @@ const startAnyway = () =>
 // Nothing is lost, so it asks no question.
 const reopen = () => run(() => mutations.reopen.mutateAsync(id.value), t('task.action.reopened'), false)
 // The dialog closes by itself. A failure shows as a toast, there is no input to keep.
-const cancel = () => run(() => mutations.cancel.mutateAsync(id.value), t('task.action.canceled'), false)
+const cancel = () => {
+  const why = cancelReason.value || undefined
+  return run(
+    () => mutations.cancel.mutateAsync({ id: id.value, reason: why }),
+    t('task.action.canceled'),
+    false,
+  )
+}
 </script>
 
 <template>
@@ -182,6 +191,11 @@ const cancel = () => run(() => mutations.cancel.mutateAsync(id.value), t('task.a
           <UiAlertDialogTitle>{{ t('task.cancel.title', { number: task.number }) }}</UiAlertDialogTitle>
           <UiAlertDialogDescription>{{ t('task.cancel.lost') }}</UiAlertDialogDescription>
         </UiAlertDialogHeader>
+        <CancelReasonField
+          v-if="task.created_by === 'agent'"
+          v-model="cancelReason"
+          :label="t('task.cancel.reason')"
+        />
         <UiAlertDialogFooter>
           <UiAlertDialogCancel>{{ t('task.cancel.keep') }}</UiAlertDialogCancel>
           <UiAlertDialogAction as-child>

@@ -99,6 +99,8 @@ export interface AnswerValue {
 }
 
 export interface RespondInput {
+  /** Why the task is not needed, for an outcome that cancels it. */
+  cancelReason?: Schemas['CancelReason'] | ''
   request: Schemas['HumanRequest']
   outcome: string
   comment: string
@@ -196,6 +198,7 @@ export function buildRespond(input: RespondInput): Schemas['HumanResponse'] {
   const body: Schemas['HumanResponse'] = { request_id: input.request.id, outcome: input.outcome }
   const comment = input.comment.trim()
   if (comment !== '') body.comment = comment
+  if (input.cancelReason) body.cancel_reason = input.cancelReason
   if (input.request.kind === 'answers') {
     if (input.decideAll) body.decide_all_open = true
     body.answers = buildAnswers(input.request.questions ?? [], input.answers, input.decideAll)

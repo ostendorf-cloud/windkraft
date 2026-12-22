@@ -181,6 +181,31 @@ export const runFailures = listOf<Schemas['RunFailure']>({
   runner_error: true,
 })
 
+export const cancelReasons = listOf<Schemas['CancelReason']>({
+  duplicate: true,
+  not_wanted: true,
+})
+
+export const returnReasons = listOf<Schemas['ReturnReason']>({
+  finding: true,
+  red_check: true,
+  conflict: true,
+  other: true,
+  not_recorded: true,
+})
+
+export const failureReasons = listOf<Schemas['FailureReason']>({
+  exit_code: true,
+  no_result: true,
+  invalid_result: true,
+  timeout: true,
+  usage_limit: true,
+  runner_error: true,
+  stopped: true,
+  lost: true,
+  unknown: true,
+})
+
 export const humanKinds = listOf<Schemas['HumanKind']>({
   approval: true,
   answers: true,

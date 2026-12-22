@@ -23,6 +23,9 @@ export type LabelFamily =
   | 'provider.family'
   | 'provider.billing'
   | 'provider.blocked'
+  | 'task.cancelReason'
+  | 'activity.results.returnReason'
+  | 'activity.results.failureReason'
 
 /** The text of a value of a family. A value the app does not know yet shows as it is. */
 export function useEnumLabel() {

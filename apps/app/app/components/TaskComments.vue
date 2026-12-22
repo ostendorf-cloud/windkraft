@@ -2,7 +2,15 @@
 <script setup lang="ts">
 // The comments of a task with their kind, step and outcome, and a form for a new one.
 // The text of a comment is untrusted Markdown: MarkdownText shows it safely.
-const props = withDefaults(defineProps<{ taskId: string; level?: 'h2' | 'h3' }>(), { level: 'h3' })
+const props = withDefaults(
+  defineProps<{
+    taskId: string
+    level?: 'h2' | 'h3'
+    /** A comment to move to. A new object moves to it again. */
+    reveal?: { id: string } | null
+  }>(),
+  { level: 'h3', reveal: null },
+)
 
 const { t, te } = useI18n()
 const format = useFormat()
@@ -13,6 +21,22 @@ const mutations = useTaskMutations()
 const id = computed(() => props.taskId)
 const comments = useCommentsQuery(id)
 const status = useViewState(comments.query, () => comments.items.value.length)
+
+// The list is read in pages, so the comment may be on one that is not there yet.
+watch(
+  () => props.reveal,
+  async (wanted) => {
+    if (!wanted) return
+    const loaded = () => comments.items.value.some((comment) => comment.id === wanted.id)
+    while (!loaded() && comments.query.hasNextPage.value && !comments.query.error.value) {
+      await comments.query.loadNextPage()
+    }
+    await nextTick()
+    const element = document.getElementById(`comment-${wanted.id}`)
+    element?.scrollIntoView({ block: 'start' })
+    element?.focus({ preventScroll: true })
+  },
+)
 
 const body = ref('')
 const fieldError = ref<string | null>(null)
@@ -78,8 +102,10 @@ async function submit() {
       <ul class="flex flex-col gap-4">
         <li
           v-for="comment in comments.items.value"
+          :id="`comment-${comment.id}`"
           :key="comment.id"
-          class="flex flex-col gap-1 border-t pt-4"
+          tabindex="-1"
+          class="flex scroll-mt-4 flex-col gap-1 border-t pt-4"
         >
           <p class="text-xs text-muted-foreground">
             {{ heading(comment) }} · {{ comment.user?.github_login ?? '' }}

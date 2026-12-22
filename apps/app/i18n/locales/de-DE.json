@@ -300,7 +300,8 @@
       "title": "Aufgabe {number} abbrechen?",
       "lost": "Ein aktiver Lauf wird gestoppt und der Arbeitsbereich auf dem Runner wird entfernt. Eine abgebrochene Aufgabe kannst du wieder öffnen.",
       "keep": "Aufgabe behalten",
-      "confirm": "Aufgabe abbrechen"
+      "confirm": "Aufgabe abbrechen",
+      "reason": "Grund (freiwillig)"
     },
     "openTerminal": "Terminal öffnen",
     "repeatingChecks": "Fehlgeschlagene Checks laufen noch einmal: {checks}",
@@ -359,6 +360,18 @@
     "runnerNotReady": {
       "title": "Runner {name} ist nicht bereit",
       "link": "Runner öffnen"
+    },
+    "cancelReason": {
+      "duplicate": "Duplikat",
+      "not_wanted": "Nicht gewollt"
+    },
+    "cancelReasonNone": "Nicht angegeben",
+    "rounds": {
+      "title": "Runden",
+      "summary": "Die Aufgabe ist in Runde {count}.",
+      "entry": "Runde {round}: {from} hat sie an {to} zurückgeschickt",
+      "redChecks": "Rote Prüfungen: {checks}",
+      "comment": "Kommentar anzeigen"
     }
   },
   "inbox": {
@@ -810,7 +823,8 @@
     "reject": "Ablehnen",
     "send": "Antworten senden",
     "actionDone": "Erledigt",
-    "done": "Antwort gesendet"
+    "done": "Antwort gesendet",
+    "cancelReason": "Grund der Ablehnung (freiwillig)"
   },
   "field": {
     "count": "{count} von {max} Zeichen"
@@ -2131,7 +2145,136 @@
     "viewLabel": "Ansicht",
     "view": {
       "runs": "Läufe",
+      "results": "Ergebnisse",
       "hold-ups": "Engpässe"
+    },
+    "results": {
+      "text": "Wie oft Arbeit zurückgeht, was fehlschlägt und was die Wiederholungen kosten. Nur Läufe von Aufgaben zählen, keine Chatbeiträge und kein Sortieren von Nachrichten. Zeiten sind in UTC. Ein Prozentwert, ein Median und das langsamste Zehntel brauchen mindestens 10 Fälle.",
+      "by": {
+        "step": "Schritt",
+        "project": "Projekt",
+        "agent_type": "Programm",
+        "model": "Modell"
+      },
+      "total": "Gesamt",
+      "unknown": "Unbekannt",
+      "defaultModel": "Standardmodell",
+      "fewCases": "Zu wenige für Prozent",
+      "tooFew": "Zu wenige Fälle",
+      "showTasks": "{value}, {column}, {row}: Aufgaben anzeigen",
+      "returns": {
+        "title": "Rücksendungen",
+        "text": "Wie oft ein Agent- oder Prüfschritt eine Aufgabe zu einem früheren Schritt zurückgeschickt hat, und warum. Konflikt heißt, dass nur ein Rebase verlangt war.",
+        "caption": "Rücksendungen nach Grund"
+      },
+      "allReturns": "Alle Rücksendungen",
+      "returnReason": {
+        "finding": "Befund",
+        "red_check": "Rote Prüfung",
+        "conflict": "Konflikt",
+        "other": "Sonstiges",
+        "not_recorded": "Nicht erfasst"
+      },
+      "rounds": {
+        "title": "Erster Versuch und Runden",
+        "text": "Der erste Versuch ist das erste Ergebnis jedes Schritts jeder Aufgabe. Er ist bestanden, wenn er die Aufgabe nicht zurückgeschickt hat. Eine fertige Aufgabe hat eine Runde und eine weitere je Rücksendung.",
+        "passCaption": "Erste Ergebnisse der Schritte",
+        "roundsCaption": "Runden fertiger Aufgaben"
+      },
+      "firstResults": "Erste Ergebnisse",
+      "sentBackFirst": "Zuerst zurückgeschickt",
+      "firstPass": "Zuerst bestanden",
+      "doneTasks": "Fertige Aufgaben",
+      "oneRound": "In einer Runde",
+      "median": "Runden im Median",
+      "slowestTenth": "Langsamstes Zehntel ab",
+      "failures": {
+        "title": "Fehlschläge",
+        "text": "Läufe, die ohne Ergebnis endeten, weil sie fehlschlugen, gestoppt wurden oder verloren gingen, und die fehlgeschlagenen Prüfungen.",
+        "caption": "Fehlgeschlagene Läufe",
+        "reasonCaption": "Fehlgeschlagene Läufe nach Grund",
+        "runnerCaption": "Fehlgeschlagene Läufe nach Runner",
+        "none": "In diesem Zeitraum ist kein Lauf fehlgeschlagen."
+      },
+      "failureReason": {
+        "exit_code": "Mit Fehlercode beendet",
+        "no_result": "Kein Ergebnis",
+        "invalid_result": "Ungültiges Ergebnis",
+        "timeout": "Zeitlimit",
+        "usage_limit": "Nutzungslimit erreicht",
+        "runner_error": "Fehler des Runners",
+        "stopped": "Gestoppt",
+        "lost": "Verloren",
+        "unknown": "Unbekannt"
+      },
+      "reason": "Grund",
+      "runs": "Läufe",
+      "failedRuns": "Fehlgeschlagen",
+      "checks": {
+        "name": "Prüfung",
+        "failed": "Fehlgeschlagen",
+        "passedOnRepeat": "Wiederholt bestanden",
+        "caption": "Prüfungen, die am häufigsten fehlschlugen oder wiederholt bestanden",
+        "none": "In diesem Zeitraum ist keine Prüfung fehlgeschlagen."
+      },
+      "repeats": {
+        "title": "Kosten der Wiederholungen",
+        "text": "Läufe eines Schritts, der für dieselbe Aufgabe schon gelaufen war, nach einem Fehlschlag oder für eine weitere Runde. Die Anteile beziehen sich auf alle Läufe. Beim Verbrauch zählen nur Läufe, die ihn gemeldet haben.",
+        "caption": "Wiederholte Läufe mit Laufzeit und Verbrauch"
+      },
+      "repeatedRuns": "Wiederholte Läufe",
+      "afterFailure": "Nach Fehlschlag",
+      "anotherRound": "Für weitere Runde",
+      "runTime": "Laufzeit",
+      "usage": "Verbrauch",
+      "noUsage": "Nicht gemeldet",
+      "findings": {
+        "title": "Befunde der Agenten",
+        "text": "Aufgaben, die Agenten in diesem Zeitraum angelegt haben. Abgelehnt heißt abgebrochen. Der Anteil bezieht sich auf die fertigen und abgebrochenen Aufgaben.",
+        "caption": "Befunde nach ihrem Verbleib",
+        "what": "Verbleib",
+        "filed": "Angelegt",
+        "open": "Offen",
+        "done": "Fertig",
+        "rejected": "Abgelehnt",
+        "duplicate": "Als Duplikat abgelehnt",
+        "notWanted": "Als nicht gewollt abgelehnt",
+        "notRecorded": "Ohne Grund abgelehnt",
+        "unfiltered": "Befunde lassen sich nicht nach Konto oder Runner filtern. Stelle beide Filter auf alle, um sie zu sehen."
+      },
+      "tasks": "Aufgaben"
+    },
+    "behind": {
+      "title": "Aufgaben hinter der Zahl",
+      "back": "Zurück zu den Ergebnissen",
+      "count": "Aufgaben: {tasks}. Aufgelistet: {listed}.",
+      "times": "Einmal gezählt|{count}-mal gezählt",
+      "rounds": "{count} Runde|{count} Runden",
+      "empty": {
+        "title": "Keine Aufgabe hinter dieser Zahl",
+        "text": "Zeitraum oder Filter können sich geändert haben. Gehe zurück zu den Ergebnissen und wähle eine Zahl."
+      },
+      "metric": {
+        "returned": "Rücksendungen",
+        "not_first_pass": "Zuerst zurückgeschickt",
+        "rounds": "Fertige Aufgaben",
+        "failed": "Fehlgeschlagene Läufe",
+        "repeated": "Wiederholte Läufe",
+        "check_failed": "Fehlgeschlagene Prüfungen",
+        "check_repeated": "Wiederholt bestandene Prüfungen",
+        "finding": "Befunde der Agenten"
+      },
+      "reason": {
+        "after_failure": "Nach Fehlschlag",
+        "another_round": "Für weitere Runde",
+        "first_pass": "In einer Runde",
+        "open": "Offen",
+        "done": "Fertig",
+        "rejected": "Abgelehnt",
+        "duplicate": "Als Duplikat abgelehnt",
+        "not_wanted": "Als nicht gewollt abgelehnt",
+        "not_recorded": "Ohne Grund abgelehnt"
+      }
     },
     "unknown": "nicht bekannt",
     "follows": {

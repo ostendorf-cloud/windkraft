@@ -91,13 +91,12 @@ export function useTaskMutations() {
     onSettled: refresh,
   })
 
-  type Plain = 'defer' | 'activate' | 'retry' | 'cancel' | 'startAnyway' | 'reopen'
+  type Plain = 'defer' | 'activate' | 'retry' | 'startAnyway' | 'reopen'
   function plain(action: Plain) {
     const paths = {
       defer: '/tasks/{task_id}/defer',
       activate: '/tasks/{task_id}/activate',
       retry: '/tasks/{task_id}/retry',
-      cancel: '/tasks/{task_id}/cancel',
       startAnyway: '/tasks/{task_id}/start-anyway',
       reopen: '/tasks/{task_id}/reopen',
     } as const
@@ -107,6 +106,18 @@ export function useTaskMutations() {
       onSettled: refresh,
     })
   }
+
+  // A cancel may say why the task is not needed. Without a reason it sends no body.
+  const cancel = useMutation({
+    mutation: async (input: { id: string; reason?: Schemas['CancelReason'] }) =>
+      body(
+        await $api.POST('/tasks/{task_id}/cancel', {
+          params: { path: { task_id: input.id } },
+          ...(input.reason ? { body: { reason: input.reason } } : {}),
+        }),
+      ),
+    onSettled: refresh,
+  })
 
   // A finished task leaves the section "Done" of the inbox. The answer has no body.
   const acknowledge = useMutation({
@@ -189,7 +200,7 @@ export function useTaskMutations() {
     defer: plain('defer'),
     activate: plain('activate'),
     retry: plain('retry'),
-    cancel: plain('cancel'),
+    cancel,
     startAnyway: plain('startAnyway'),
     reopen: plain('reopen'),
     acknowledge,
