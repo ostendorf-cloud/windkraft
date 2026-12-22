@@ -2095,7 +2095,7 @@ paths:
       summary: Change a provider account
       description: |
         Changes the fields that are sent. The name never changes. The family must still fit every agent type of
-        a runner that uses the account.
+        a runner that uses the account, also one with 0 slots.
       requestBody:
         required: true
         content:
@@ -2873,8 +2873,10 @@ components:
       type: object
       description: |
         How many runs of one agent type the runner runs at once. The account of a capacity is not part of it: a
-        new capacity takes the account label of the runner and a capacity that stays keeps its account. Set the
-        account on the Providers page or with `PUT /provider-accounts/{name}/runners/{runner_id}`.
+        capacity that stays keeps its account, and a new capacity takes the account label of the runner, or an
+        account of its own, `<label>-<agent_type>`, when the label belongs to another program. A new capacity
+        with 0 slots is not stored. Set the account on the Providers page or with
+        `PUT /provider-accounts/{name}/runners/{runner_id}`.
       required: [agent_type, slots]
       properties:
         agent_type: { $ref: "#/components/schemas/AgentType" }

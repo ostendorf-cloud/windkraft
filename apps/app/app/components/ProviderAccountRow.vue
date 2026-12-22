@@ -141,7 +141,7 @@ const badgeKey: Record<SignInBadge, string> = {
       <ul v-else class="flex flex-col gap-3">
         <li
           v-for="item in account.runners"
-          :key="item.runner_id"
+          :key="`${item.runner_id}-${item.agent_type}`"
           class="flex flex-col gap-2 text-sm"
           :data-testid="`account-runner-${item.runner_name}`"
         >

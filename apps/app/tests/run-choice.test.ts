@@ -82,13 +82,13 @@ describe('validateStepRun', () => {
     expect(errors['fallbacks[0].account']).toBe('errors.field.provider_account_mismatch')
   })
 
-  it('lets opencode take an account of any family', () => {
+  it('refuses an account of another program for opencode', () => {
     expect(
       validateStepRun(
         { run: { provider: 'opencode', account: 'work', model: '', thinking: '' }, fallbacks: [] },
         accounts,
       ),
-    ).toEqual({})
+    ).toEqual({ 'run.account': 'errors.field.provider_account_mismatch' })
   })
 
   it('allows three fallbacks and no more', () => {
@@ -110,9 +110,9 @@ describe('moveEntry', () => {
 })
 
 describe('accountsFor', () => {
-  it('lists the accounts of the same family, and all for opencode', () => {
+  it('lists the accounts of the same family only', () => {
     expect(accountsFor('claude', accounts).map((a) => a.name)).toEqual(['work'])
-    expect(accountsFor('opencode', accounts).map((a) => a.name)).toEqual(['work', 'team'])
+    expect(accountsFor('opencode', accounts)).toEqual([])
   })
 })
 

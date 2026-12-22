@@ -124,49 +124,73 @@ func TestRunnerErrors(t *testing.T) {
 }
 
 // The form sends every agent type with the account of the runner, and 0 slots
-// for the types that are off. Such a type needs no account of its family.
-func TestRunnerCapacitiesWithoutSlotsAreOff(t *testing.T) {
+// for the types that are off. Such a type is not stored, so no account lists it.
+func TestRunnerCapacitiesWithoutSlotsAreNotStored(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	capacity := func(codex int) []map[string]any {
-		return []map[string]any{
+	body := func(name string, codex, opencode int) map[string]any {
+		b := runnerBody(name)
+		b["account"] = "work"
+		b["capacity"] = []map[string]any{
 			{"agent_type": "claude", "slots": 2},
 			{"agent_type": "codex", "slots": codex},
-			{"agent_type": "opencode", "slots": 0},
+			{"agent_type": "opencode", "slots": opencode},
 			{"agent_type": "antigravity", "slots": 0},
 		}
+		return b
 	}
-
-	t.Run("types with 0 slots are stored and not checked", func(t *testing.T) {
-		body := runnerBody("form")
-		body["account"] = "work"
-		body["capacity"] = capacity(0)
-		created := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", body), http.StatusCreated)
-		if created.Token == "" || len(created.Runner.Capacity) != 4 {
-			t.Fatalf("created = %+v", created)
-		}
-		got := map[gen.AgentType]int{}
-		for _, c := range created.Runner.Capacity {
-			got[c.AgentType] = c.Slots
-		}
-		want := map[gen.AgentType]int{"claude": 2, "codex": 0, "opencode": 0, "antigravity": 0}
-		if !maps.Equal(got, want) {
-			t.Errorf("slots = %v, want %v", got, want)
-		}
-	})
-	t.Run("a type with slots of another family than the account of the runner gets an account of its own", func(t *testing.T) {
-		body := runnerBody("form-codex")
-		body["account"] = "work"
-		body["capacity"] = capacity(1)
-		created := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", body), http.StatusCreated)
+	accounts := func(r gen.Runner) map[gen.AgentType]string {
 		got := map[gen.AgentType]string{}
-		for _, c := range created.Runner.Capacity {
+		for _, c := range r.Capacity {
 			got[c.AgentType] = c.Account
 		}
-		if got[gen.Claude] != "work" || got[gen.Codex] != "work-codex" {
-			t.Errorf("accounts = %v, want work for Claude Code and work-codex for Codex", got)
+		return got
+	}
+	// listed are the "account program" pairs under which the accounts list the runner.
+	listed := func(id uuid.UUID) []string {
+		var out []string
+		for _, a := range decode[gen.ProviderAccountList](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK).Items {
+			for _, r := range a.Runners {
+				if r.RunnerId == id {
+					out = append(out, a.Name+" "+string(r.AgentType))
+				}
+			}
 		}
-	})
+		return out
+	}
+	put := func(id uuid.UUID, b map[string]any) gen.Runner {
+		return decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+id.String(), b), http.StatusOK)
+	}
+
+	created := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", body("form", 0, 0)), http.StatusCreated).Runner
+	if got := accounts(created); !maps.Equal(got, map[gen.AgentType]string{gen.Claude: "work"}) {
+		t.Fatalf("capacities = %v, want only Claude Code", got)
+	}
+	if got := listed(created.Id); !slices.Equal(got, []string{"work claude"}) {
+		t.Errorf("listed = %v", got)
+	}
+
+	raised := put(created.Id, body("form", 1, 1))
+	want := map[gen.AgentType]string{gen.Claude: "work", gen.Codex: "work-codex", gen.Opencode: "work-opencode"}
+	if got := accounts(raised); !maps.Equal(got, want) {
+		t.Errorf("accounts = %v, want %v", got, want)
+	}
+	// A capacity that is there stays with 0 slots and keeps its account.
+	if got := accounts(put(created.Id, body("form", 0, 0))); !maps.Equal(got, want) {
+		t.Errorf("accounts with 0 slots = %v, want %v", got, want)
+	}
+
+	// A row from before, under the account of another program or without a row, is repaired by the next write.
+	e.exec("UPDATE runner_capacities SET account = 'work' WHERE runner_id = $1 AND agent_type = 'codex'", created.Id)
+	e.exec("UPDATE runner_capacities SET account = 'gone' WHERE runner_id = $1 AND agent_type = 'opencode'", created.Id)
+	repaired := put(created.Id, body("form", 1, 0))
+	want = map[gen.AgentType]string{gen.Claude: "work", gen.Codex: "work-codex"}
+	if got := accounts(repaired); !maps.Equal(got, want) {
+		t.Errorf("accounts after the repair = %v, want %v", got, want)
+	}
+	if got := listed(created.Id); !slices.Equal(got, []string{"work claude", "work-codex codex"}) {
+		t.Errorf("listed = %v", got)
+	}
 }
 
 func TestRunnerPagination(t *testing.T) {

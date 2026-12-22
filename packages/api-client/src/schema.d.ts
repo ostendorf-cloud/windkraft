@@ -1713,7 +1713,7 @@ export interface paths {
         /**
          * Change a provider account
          * @description Changes the fields that are sent. The name never changes. The family must still fit every agent type of
-         *     a runner that uses the account.
+         *     a runner that uses the account, also one with 0 slots.
          */
         patch: operations["updateProviderAccount"];
         trace?: never;
@@ -2301,8 +2301,10 @@ export interface components {
         AgentType: "claude" | "codex" | "opencode" | "antigravity";
         /**
          * @description How many runs of one agent type the runner runs at once. The account of a capacity is not part of it: a
-         *     new capacity takes the account label of the runner and a capacity that stays keeps its account. Set the
-         *     account on the Providers page or with `PUT /provider-accounts/{name}/runners/{runner_id}`.
+         *     capacity that stays keeps its account, and a new capacity takes the account label of the runner, or an
+         *     account of its own, `<label>-<agent_type>`, when the label belongs to another program. A new capacity
+         *     with 0 slots is not stored. Set the account on the Providers page or with
+         *     `PUT /provider-accounts/{name}/runners/{runner_id}`.
          */
         RunnerCapacity: {
             agent_type: components["schemas"]["AgentType"];

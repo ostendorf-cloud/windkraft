@@ -216,7 +216,7 @@ func checkFamily(uses []sqlcgen.ListCapacityAccountTypesRow, name, family string
 	for _, u := range uses {
 		if u.Account == name && !provider.Fits(u.AgentType, family) {
 			fields = append(fields, problem.FieldWithDetail("family", gen.InvalidFormat,
-				fmt.Sprintf("The agent type %s signs in with this account and needs the family %s.", u.AgentType, provider.DefaultFamily(u.AgentType))))
+				fmt.Sprintf("The agent type %s is on a runner with this account and needs the family %s.", u.AgentType, provider.DefaultFamily(u.AgentType))))
 			break
 		}
 	}

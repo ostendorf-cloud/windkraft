@@ -296,7 +296,7 @@ func (a *app) runnersSet() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "set <id|name> [--slots <type>=<n> …] [--account <label>]",
 		Short: "Set the slots of agent types and the account of a runner",
-		Long: "Sets the slots of agent types, the account label of the runner, or both. --slots repeats and takes a comma list. A type the runner has gets its slots changed, a new type is added. The number is 0 to " + fmt.Sprint(cli.MaxSlots) + ". The agent types are " + agentTypesText() + ". The account an agent type signs in with is set with `windkraft providers attach`, not here.\n" +
+		Long: "Sets the slots of agent types, the account label of the runner, or both. --slots repeats and takes a comma list. A type the runner has gets its slots changed, a new type is added unless its number is 0. The number is 0 to " + fmt.Sprint(cli.MaxSlots) + ". The agent types are " + agentTypesText() + ". The account an agent type signs in with is set with `windkraft providers attach`, not here.\n" +
 			"The name, whether it is enabled, whether its runs read, and every capacity you do not name stay as they are. Give at least one flag.\n" +
 			raceNote + "\n-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners set workstation --slots claude=3\n  windkraft runners set workstation --slots claude=2,codex=1 --account personal",
@@ -338,7 +338,7 @@ func (a *app) runnersSet() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringArrayVar(&slots, "slots", nil, "slots of an agent type as <type>=<n>; repeat or comma-separate for more")
+	cmd.Flags().StringArrayVar(&slots, "slots", nil, "slots of an agent type as <type>=<n>; repeat or comma-separate for more; a new type with 0 is not added")
 	cmd.Flags().StringVar(&account, "account", "", "the account label of the runner")
 	return cmd
 }
@@ -599,7 +599,7 @@ func (a *app) runnersCreate() *cobra.Command {
 	f.StringVar(&name, "name", "", "the name of the runner (required)")
 	f.StringVar(&account, "account", "", "the account label of the runner (required)")
 	f.StringVar(&tokenFile, "runner-token-file", "", "the file for the token of the runner, made with mode 0600 (required)")
-	f.StringArrayVar(&slots, "slots", nil, "slots of an agent type as <type>=<n>; repeat or comma-separate for more")
+	f.StringArrayVar(&slots, "slots", nil, "slots of an agent type as <type>=<n>; repeat or comma-separate for more; a new type with 0 is not added")
 	return cmd
 }
 

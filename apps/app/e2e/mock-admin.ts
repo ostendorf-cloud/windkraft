@@ -42,12 +42,16 @@ interface Seed {
   openTasks: () => boolean
 }
 
-/** A capacity as the server returns it: a new one has not been checked yet, an old one keeps its sign-in. */
+/**
+ * A capacity as the server returns it: a new one has not been checked yet, an old one keeps its sign-in,
+ * and a new one with 0 slots is not stored.
+ */
 function withSignIn(
   items: Schemas['RunnerCapacity'][],
   known: Schemas['RunnerCapacityState'][] = [],
 ): Schemas['RunnerCapacityState'][] {
-  return items.map((item) => ({
+  const stored = items.filter((item) => item.slots > 0 || known.some((k) => k.agent_type === item.agent_type))
+  return stored.map((item) => ({
     ...item,
     account: 'personal',
     sign_in: known.find((k) => k.agent_type === item.agent_type)?.sign_in ?? {
@@ -272,8 +276,7 @@ export function createAdmin(seed: Seed) {
           if (choice.account) {
             const found = providerAccounts.find((account) => account.name === choice.account)
             if (!found) bad(`${field}.account`, 'unknown_provider_account')
-            else if (choice.provider !== 'opencode' && found.provider !== choice.provider)
-              bad(`${field}.account`, 'provider_account_mismatch')
+            else if (found.provider !== choice.provider) bad(`${field}.account`, 'provider_account_mismatch')
           }
         }
       }
@@ -470,6 +473,18 @@ export function createAdmin(seed: Seed) {
         updated_at: now(),
       } satisfies Schemas['Runner']
       runners.push(created)
+      // The account `personal` belongs to Claude Code and lists the runner for that program.
+      const personal = providerAccounts.find((account) => account.name === 'personal')
+      for (const capacity of created.capacity.filter((item) => item.agent_type === personal?.provider)) {
+        personal?.runners.push({
+          runner_id: created.id,
+          runner_name: created.name,
+          agent_type: capacity.agent_type,
+          slots: capacity.slots,
+          sign_in: capacity.sign_in,
+          sign_in_command: 'claude auth login',
+        })
+      }
       return {
         status: 201,
         body: { runner: created, token: `wkr_mock_token_${counter}` } satisfies Schemas['RunnerWithToken'],
