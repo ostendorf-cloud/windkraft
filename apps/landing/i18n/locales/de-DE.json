@@ -53,7 +53,7 @@
   "workflow": {
     "eyebrow": "Der Standard-Workflow",
     "title": "Von der Aufgabe zum gemergten Pull Request",
-    "intro": "Dieser Workflow kommt mit jedem Release. Exportiere ihn als YAML, ändere ihn und importiere ihn als eigenen.",
+    "intro": "Dieser Workflow kommt mit jedem Release. Passe ihn in der Web-App an und mache daraus deinen eigenen.",
     "research": "Recherche",
     "answers": "Antworten",
     "plan": "Plan",
@@ -82,7 +82,7 @@
     "intro": "Ein kleiner Kern. Alles andere sind Schritte in deinem Workflow.",
     "workflows": {
       "title": "Eigene Schritte",
-      "text": "Ein Workflow ist eine geordnete Liste aus Agenten-, Personen-, Prüf- und Warteschlangenschritten. Der Standard-Workflow kommt mit jedem Release. Exportiere ihn als YAML, ändere ihn und importiere ihn als eigenen."
+      "text": "Ein Workflow ist eine geordnete Liste aus Agenten-, Personen-, Prüf- und Warteschlangenschritten. Der Standard-Workflow kommt mit jedem Release. Passe ihn in der Web-App an und mache daraus deinen eigenen."
     },
     "runners": {
       "title": "Agenten laufen auf deinen Hosts",
