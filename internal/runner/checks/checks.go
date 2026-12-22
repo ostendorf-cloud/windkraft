@@ -647,6 +647,7 @@ type queue struct {
 	// InQueue tells that the pull request has an entry in the queue.
 	InQueue bool
 	// Removals is the number of times a queue removed the pull request.
+	// It is filteredCount: totalCount also counts every other event.
 	Removals int
 	// Reason is the reason of the last removal, empty when GitHub names none.
 	Reason string
@@ -662,7 +663,7 @@ const queueQuery = `query($owner:String!,$name:String!,$number:Int!,$branch:Stri
       state
       mergeQueueEntry{ state }
       timelineItems(itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT], last:1){
-        totalCount
+        filteredCount
         nodes{ ... on RemovedFromMergeQueueEvent{ reason beforeCommit{ oid } } }
       }
     }
@@ -688,8 +689,8 @@ func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (
 					State           string    `json:"state"`
 					MergeQueueEntry *struct{} `json:"mergeQueueEntry"`
 					TimelineItems   struct {
-						TotalCount int `json:"totalCount"`
-						Nodes      []struct {
+						FilteredCount int `json:"filteredCount"`
+						Nodes         []struct {
 							Reason       string `json:"reason"`
 							BeforeCommit *struct {
 								OID string `json:"oid"`
@@ -711,7 +712,7 @@ func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (
 		Exists:   repo.MergeQueue != nil,
 		State:    repo.PullRequest.State,
 		InQueue:  repo.PullRequest.MergeQueueEntry != nil,
-		Removals: repo.PullRequest.TimelineItems.TotalCount,
+		Removals: repo.PullRequest.TimelineItems.FilteredCount,
 	}
 	if nodes := repo.PullRequest.TimelineItems.Nodes; len(nodes) > 0 {
 		last := nodes[len(nodes)-1]

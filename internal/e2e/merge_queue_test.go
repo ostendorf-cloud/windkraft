@@ -18,8 +18,8 @@ func TestAnInterruptedMergeQueueCheckIsTriedAgain(t *testing.T) {
 	queue := func(state string, removals string) ghStep {
 		return ghStep{Stdout: `{"data":{"repository":{"mergeQueue":{"id":"MQ_1"},"pullRequest":{"state":"` + state + `","mergeQueueEntry":null,"timelineItems":` + removals + `}}}}`}
 	}
-	const none = `{"totalCount":0,"nodes":[]}`
-	const removed = `{"totalCount":1,"nodes":[{"reason":"failed_checks","beforeCommit":{"oid":"0123456789abcdef0123456789abcdef01234567"}}]}`
+	const none = `{"filteredCount":0,"nodes":[]}`
+	const removed = `{"filteredCount":1,"nodes":[{"reason":"failed_checks","beforeCommit":{"oid":"0123456789abcdef0123456789abcdef01234567"}}]}`
 	script := ghScript(openPR())
 	script.Repo = []ghStep{{Stdout: "COMMIT_MESSAGES\n"}}
 	script.Graphql = []ghStep{queue("OPEN", none), queue("OPEN", removed), queue("OPEN", removed), queue("MERGED", removed)}

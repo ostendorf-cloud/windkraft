@@ -590,7 +590,7 @@ func mergedPR() ghStep { return prState("MERGED") }
 func ghScript(view ...ghStep) ghScriptT {
 	green := ghStep{Stdout: `[{"name":"build","bucket":"pass"}]`}
 	// No merge queue on the base branch, and the head is not behind it.
-	noQueue := ghStep{Stdout: `{"data":{"repository":{"mergeQueue":null,"pullRequest":{"state":"OPEN","mergeQueueEntry":null,"timelineItems":{"totalCount":0,"nodes":[]}}}}}`}
+	noQueue := ghStep{Stdout: `{"data":{"repository":{"mergeQueue":null,"pullRequest":{"state":"OPEN","mergeQueueEntry":null,"timelineItems":{"filteredCount":0,"nodes":[]}}}}}`}
 	return ghScriptT{View: view, Checks: []ghStep{green}, Merge: []ghStep{{}}, Graphql: []ghStep{noQueue}, Compare: []ghStep{{Stdout: "0\n"}}}
 }
 

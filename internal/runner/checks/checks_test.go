@@ -179,18 +179,27 @@ func checkRunsStep(runs ...map[string]string) step {
 	return step{Stdout: string(b)}
 }
 
+// otherEvents are the events of a timeline that are no removal. GitHub counts
+// them in totalCount and leaves them out of filteredCount.
+const otherEvents = 6
+
+// removals is the timeline of a pull request with the given number of removals.
+func removals(n, total int, nodes any) map[string]any {
+	return map[string]any{"filteredCount": n, "totalCount": total, "nodes": nodes}
+}
+
 // queueStep is the answer of the GraphQL query for the merge queue.
-func queueStep(queue bool, state string, inQueue bool, removals int, reason string) step {
+func queueStep(queue bool, state string, inQueue bool, removed int, reason string) step {
 	pr := map[string]any{
 		"state":           state,
 		"mergeQueueEntry": nil,
-		"timelineItems":   map[string]any{"totalCount": removals, "nodes": []map[string]string{}},
+		"timelineItems":   removals(removed, removed+otherEvents, []map[string]string{}),
 	}
 	if inQueue {
 		pr["mergeQueueEntry"] = map[string]string{"state": "QUEUED"}
 	}
-	if removals > 0 {
-		pr["timelineItems"] = map[string]any{"totalCount": removals, "nodes": []map[string]string{{"reason": reason}}}
+	if removed > 0 {
+		pr["timelineItems"] = removals(removed, removed+otherEvents, []map[string]string{{"reason": reason}})
 	}
 	repo := map[string]any{"mergeQueue": nil, "pullRequest": pr}
 	if queue {
@@ -201,7 +210,12 @@ func queueStep(queue bool, state string, inQueue bool, removals int, reason stri
 }
 
 // removedStep is a removal the queue tested the commit beforeCommit for.
-func removedStep(removals int, reason, beforeCommit string) step {
+func removedStep(removed int, reason, beforeCommit string) step {
+	return removedStepOf(removed, removed+otherEvents, reason, beforeCommit)
+}
+
+// removedStepOf is removedStep on a timeline with total events of any kind.
+func removedStepOf(removed, total int, reason, beforeCommit string) step {
 	node := map[string]any{"reason": reason}
 	if beforeCommit != "" {
 		node["beforeCommit"] = map[string]string{"oid": beforeCommit}
@@ -210,7 +224,7 @@ func removedStep(removals int, reason, beforeCommit string) step {
 		"mergeQueue": map[string]string{"id": "MQ_1"},
 		"pullRequest": map[string]any{
 			"state": "OPEN", "mergeQueueEntry": nil,
-			"timelineItems": map[string]any{"totalCount": removals, "nodes": []any{node}},
+			"timelineItems": removals(removed, total, []any{node}),
 		},
 	}}})
 	return step{Stdout: string(b)}
@@ -810,6 +824,22 @@ func TestMergeWithQueue(t *testing.T) {
 	})
 	t.Run("the jobs lag behind the removal", func(t *testing.T) {
 		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, done}, Runs: []step{queueRuns()}, Jobs: []step{jobs(), interrupted}}, 5*time.Second)
+		if res.Outcome != wire.OutcomeOK || merges != 2 {
+			t.Fatalf("%d merge calls, got %+v", merges, res)
+		}
+	})
+	t.Run("queueing again adds an event, not a removal", func(t *testing.T) {
+		// GitHub shows no entry for a moment after the second queueing.
+		noEntry := removedStepOf(1, 2+otherEvents, "failed_checks", baseSHA)
+		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, noEntry}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || merges != 2 || strings.Count(res.Detail, jobLink) != 1 ||
+			!strings.HasSuffix(res.Detail, "GitHub named no reason.") {
+			t.Fatalf("%d merge calls, got %+v", merges, res)
+		}
+	})
+	t.Run("no entry for one look after the second queueing", func(t *testing.T) {
+		noEntry := removedStepOf(1, 2+otherEvents, "failed_checks", baseSHA)
+		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, noEntry, done}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
 		if res.Outcome != wire.OutcomeOK || merges != 2 {
 			t.Fatalf("%d merge calls, got %+v", merges, res)
 		}
