@@ -31,6 +31,8 @@ const cases = [
   {
     locale: 'en-US',
     state: 'Not ready',
+    line: 'Not ready: Git cannot sign in',
+    details: 'Show details',
     since: 'Not ready since',
     advice: 'Git cannot sign in.',
     title: `Runner ${name} is not ready`,
@@ -39,6 +41,8 @@ const cases = [
   {
     locale: 'de-DE',
     state: 'Nicht bereit',
+    line: 'Nicht bereit: Git kann sich nicht anmelden',
+    details: 'Details zeigen',
     since: 'Nicht bereit seit',
     advice: 'Git kann sich nicht anmelden.',
     title: `Runner ${name} ist nicht bereit`,
@@ -63,11 +67,15 @@ for (const text of cases) {
 
     await notice.getByRole('link', { name: text.link }).click()
     await expect(page).toHaveURL(new RegExp(`/${text.locale}/runners$`))
-    const state = page.getByTestId('runner-not-ready')
+    await expect(page.getByTestId('runner-not-ready')).toHaveText(text.line)
+    await expect(page.getByText(text.state, { exact: true })).toBeVisible()
+    await fits(page)
+
+    await page.getByRole('button', { name: text.details }).click()
+    const state = page.getByTestId('runner-details')
     await expect(state).toContainText(text.since)
     await expect(state).toContainText(reason)
     await expect(state).toContainText(text.advice)
-    await expect(page.getByText(text.state, { exact: true })).toBeVisible()
     await fits(page)
   })
 }

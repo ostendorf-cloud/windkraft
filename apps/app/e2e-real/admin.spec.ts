@@ -189,7 +189,7 @@ test.describe('runners', () => {
 
     await page.reload()
     const row = page.getByRole('listitem').filter({ hasText: name }).first()
-    await expect(row).toContainText(/Claude Code:.*2 slots/)
+    await expect(row.getByTestId('runner-program-claude')).toContainText('0 of 2 slots')
     // The token is shown once. The server does not give it again.
     await expect(page.locator('input[value^="wkr_"]')).toHaveCount(0)
 
@@ -211,7 +211,8 @@ test.describe('runners', () => {
     // A disabled runner can be deleted. Its entry is gone, also after a reload.
     const entry = page.getByRole('listitem').filter({ hasText: name }).first()
     await entry.getByRole('switch', { name: 'Enabled' }).click()
-    await entry.getByRole('button', { name: 'Delete', exact: true }).click()
+    await entry.getByRole('button', { name: `Actions for ${name}` }).click()
+    await page.getByRole('menuitem', { name: 'Delete' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete runner' }).click()
     await expect(page.getByText('Runner deleted')).toBeVisible()
     await page.reload()

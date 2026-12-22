@@ -261,7 +261,8 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string) {
   // The charts of the metrics of a runner are drawn as SVG: a chart library would write a <style> element.
   await check(page, 'the metrics charts', async () => {
     await page.goto(at('/en-US/runners'), { waitUntil: 'networkidle' })
-    await page.getByRole('button', { name: 'Metrics' }).click()
+    await page.getByRole('button', { name: 'Actions for workstation' }).click()
+    await page.getByRole('menuitem', { name: 'Metrics' }).click()
     await page.getByTestId('runner-metrics-charts').waitFor({ timeout: 5000 })
   })
   // The service worker of web push is allowed by the policy.

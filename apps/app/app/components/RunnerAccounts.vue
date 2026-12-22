@@ -4,11 +4,7 @@ import type { Schemas } from '@windkraft/api-client'
 
 // The account each agent program of a runner is signed in to, one line each. A program without an account
 // starts no run, and the line links to where one is put on.
-defineProps<{
-  capacity: Schemas['RunnerCapacityState'][]
-  /** Shows the slots of each program too. */
-  slots?: boolean
-}>()
+defineProps<{ capacity: Schemas['RunnerCapacityState'][] }>()
 
 const { t } = useI18n()
 const localePath = useLocalePath()
@@ -31,7 +27,6 @@ const localePath = useLocalePath()
           t('runner.accounts.put')
         }}</NuxtLink>
       </template>
-      <span v-if="slots" class="text-muted-foreground"> · {{ t('runner.accounts.slots', item.slots) }}</span>
     </li>
   </ul>
 </template>

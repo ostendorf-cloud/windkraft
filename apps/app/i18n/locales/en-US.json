@@ -472,10 +472,44 @@
       "text": "A runner is a computer that runs the agents for your tasks. Register one here, then start it on that computer with the token you get."
     },
     "metrics": {
-      "line": "CPU {cpu} · RAM {ramUsed} / {ramTotal} · Disk {diskUsed} / {diskTotal} · Uptime {uptime}",
-      "unknown": "–"
+      "unknown": "–",
+      "label": "Metrics of the host"
     },
-    "providersLink": "Accounts on Providers"
+    "status": {
+      "notReady": "Not ready: {cause}",
+      "refused": "Refuses runs until {time}"
+    },
+    "slots": "{used} of {n} slots | {used} of {n} slot | {used} of {n} slots",
+    "slotsLabel": "Slots in use of {program}",
+    "programs": "Agent programs",
+    "menu": {
+      "actions": "Actions for {name}",
+      "check": "Check sign-in again"
+    },
+    "cause": {
+      "login": "Git cannot sign in",
+      "host_key": "Git does not trust the SSH host key",
+      "network": "the Git host cannot be reached",
+      "disk": "the host cannot write",
+      "preflight": "the check of the host failed"
+    },
+    "message": {
+      "versionMismatch": "{program} {version} is not the verified version {verified}",
+      "programUnavailable": "{program} is missing or does not run",
+      "notSignedIn": "{program} is not signed in",
+      "pluginMissing": "The required plugin {plugin} is missing",
+      "pluginVersion": "The required plugin {plugin} is not at version {version}",
+      "gitMissing": "git is missing or does not run",
+      "ghMissing": "gh is missing",
+      "ghLogin": "gh is not logged in",
+      "gitSign": "git cannot sign a commit",
+      "problem": "The runner reports a problem",
+      "hint": "The runner has a hint",
+      "count": "{text} ({count} times)"
+    },
+    "details": {
+      "uptime": "Uptime {time}"
+    }
   },
   "hosts": {
     "empty": {
@@ -939,8 +973,6 @@
       "tokenTitle": "New token of {name}"
     },
     "version": "Version {version}",
-    "agentTypes": "Agent types: {types}",
-    "none": "none",
     "noCapacity": "no slots",
     "problems": "Problems of the runner",
     "refused": "Refuses runs until {time}: {reason}",
@@ -997,8 +1029,7 @@
     "accounts": {
       "list": "Accounts of the agent programs",
       "none": "no account, starts no run",
-      "put": "Put one on in Providers",
-      "slots": "{n} slot | {n} slots"
+      "put": "Put one on in Providers"
     },
     "notReady": {
       "since": "Not ready since {time}: {reason}",

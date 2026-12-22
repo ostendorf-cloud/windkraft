@@ -1,0 +1,97 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+import type { Schemas } from '@windkraft/api-client'
+
+// One agent program of a runner with one account: the slots in use and the sign-in. An action shows only
+// when there is something to do. It reflows by the width of the card, not of the window.
+const props = defineProps<{ row: ProgramRow; connected: boolean }>()
+const emit = defineEmits<{
+  signIn: [agentType: Schemas['AgentType'], state: Schemas['RunnerSignIn']['state']]
+  help: [agentType: Schemas['AgentType']]
+  check: []
+}>()
+
+const { t } = useI18n()
+const format = useFormat()
+const localePath = useLocalePath()
+
+const program = computed(() => t(`signIn.agent.${props.row.agentType}`))
+const badge = computed(() => signInBadge(props.row.signIn))
+const end = computed(() => signInEnd(props.row.signIn))
+const toDo = computed(() => needsSignIn(props.row))
+const slots = computed(() =>
+  t(
+    'runners.slots',
+    { used: props.row.used ?? t('runners.metrics.unknown'), n: props.row.slots },
+    props.row.slots,
+  ),
+)
+
+const badgeKey: Record<SignInBadge, string> = {
+  signedIn: 'runner.signIn.signedIn',
+  signedInKey: 'runner.signIn.signedInKey',
+  signedOut: 'runner.signIn.signedOut',
+  unknown: 'runner.signIn.unknown',
+  checking: 'runner.signIn.badgeChecking',
+}
+</script>
+
+<template>
+  <li
+    class="grid gap-x-4 gap-y-2 text-sm @md:grid-cols-2 @md:items-center @2xl:grid-cols-[9rem_minmax(0,1fr)_9rem_minmax(0,1.4fr)]"
+    :data-testid="`runner-program-${row.agentType}`"
+  >
+    <span class="flex min-w-0 items-center gap-2 font-medium">
+      <span aria-hidden="true"><ProviderLogo :provider="row.agentType" /></span>
+      {{ program }}
+    </span>
+    <span class="min-w-0 wrap-anywhere">
+      <span v-if="row.account !== null">{{ row.account }}</span>
+      <template v-else>
+        <span class="text-destructive">{{ t('runner.accounts.none') }}</span>
+        {{ ' · ' }}
+        <NuxtLink :to="localePath('/providers')" class="underline underline-offset-4">{{
+          t('runner.accounts.put')
+        }}</NuxtLink>
+      </template>
+    </span>
+    <span class="flex flex-col gap-1">
+      <UiProgress
+        v-if="row.percent !== null"
+        :model-value="row.percent"
+        :aria-label="t('runners.slotsLabel', { program })"
+      />
+      <span class="tabular-nums">{{ slots }}</span>
+    </span>
+    <span v-if="hasLogin(row.agentType)" class="flex min-w-0 flex-wrap items-center gap-2">
+      <UiBadge :variant="signInVariant(badge)" :data-testid="`sign-in-${row.agentType}`">{{
+        t(badgeKey[badge])
+      }}</UiBadge>
+      <UiBadge v-if="end?.warn" variant="destructive">{{
+        t('runner.signIn.ends', { date: format.date(end.at) })
+      }}</UiBadge>
+      <template v-if="toDo">
+        <UiButton
+          v-if="signsInFromApp(row.agentType)"
+          variant="outline"
+          size="sm"
+          :disabled="!connected"
+          @click="emit('signIn', row.agentType, row.signIn.state)"
+          >{{
+            row.signIn.state === 'signed_in' ? t('runner.signIn.again') : t('runner.signIn.button')
+          }}</UiButton
+        >
+        <UiButton
+          v-else-if="hostCommand(row.agentType)"
+          variant="outline"
+          size="sm"
+          @click="emit('help', row.agentType)"
+          >{{ t('runner.signIn.how') }}</UiButton
+        >
+        <UiButton variant="ghost" size="sm" :disabled="!connected" @click="emit('check')">{{
+          t('runner.signIn.check')
+        }}</UiButton>
+      </template>
+    </span>
+  </li>
+</template>
