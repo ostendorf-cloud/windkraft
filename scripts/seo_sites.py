@@ -6,6 +6,10 @@ Containerfiles set, and keeps the result in `.task/seo-sites/<name>`. The placeh
 from the Containerfiles, so a check never tests a build that differs from an image. `fill`
 writes the values of a layout into a page the way the file server does at start.
 
+Each site is built in a copy of its app below `.task/seo-build`, and nothing below `apps/` is
+written or deleted. So the other checks, which build, type check and test the same apps, can
+run at the same time.
+
 Usage:
     python scripts/seo_sites.py build
 """
@@ -21,6 +25,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SITES_DIR = ROOT / ".task" / "seo-sites"
+# The copies stay below the repository root: the documentation layer searches upwards for .git.
+BUILD_DIR = ROOT / ".task" / "seo-build"
+# What an install, a build or a test writes into the folder of an app.
+NOT_COPIED = frozenset(
+    {"node_modules", ".nuxt", ".output", ".data", "dist", "test-results", "playwright-report"}
+)
 APPS = {"app": "app", "docs": "docs", "landing": "landing"}
 
 BASE_TOKEN = "/__ss_base__"
@@ -55,21 +65,38 @@ def fill(text: str, origin: str, base: str) -> str:
     return text.replace(BASE_TOKEN, base)
 
 
+def copy_app(app_dir: Path, copy: Path) -> None:
+    """Copies the sources of an app and links its installed packages, without their caches."""
+    shutil.rmtree(copy, ignore_errors=True)
+
+    def skip(folder: str, entries: list[str]) -> set[str]:
+        return set(NOT_COPIED.intersection(entries)) if Path(folder) == app_dir else set()
+
+    shutil.copytree(app_dir, copy, ignore=skip)
+    modules = copy / "node_modules"
+    modules.mkdir()
+    # One link for each entry: a link to the whole folder would share .cache again.
+    for entry in (app_dir / "node_modules").iterdir():
+        if entry.name != ".cache":
+            (modules / entry.name).symlink_to(entry)
+
+
 def build(names: list[str] | None = None) -> int:
     """Builds the sites and copies their static files below SITES_DIR."""
     SITES_DIR.mkdir(parents=True, exist_ok=True)
     for name in names or list(APPS):
         env = {**os.environ, **build_environment(ROOT / "build" / name / "Containerfile")}
-        app_dir = ROOT / "apps" / APPS[name]
-        output = app_dir / ".output" / "public"
-        shutil.rmtree(app_dir / ".output", ignore_errors=True)
-        command = ["pnpm", "--filter", f"@windkraft/{APPS[name]}", "exec", "nuxt", "generate"]
-        if subprocess.run(command, check=False, env=env, cwd=ROOT).returncode != 0:  # noqa: S603
+        copy = BUILD_DIR / name
+        copy_app(ROOT / "apps" / APPS[name], copy)
+        # Not through pnpm: the copy is no package of the workspace.
+        command = [str(copy / "node_modules" / ".bin" / "nuxt"), "generate"]
+        if subprocess.run(command, check=False, env=env, cwd=copy).returncode != 0:  # noqa: S603
             print(f"seo_sites: the build of {name} failed", file=sys.stderr)
             return 1
         target = SITES_DIR / name
         shutil.rmtree(target, ignore_errors=True)
-        shutil.copytree(output, target)
+        shutil.copytree(copy / ".output" / "public", target)
+        shutil.rmtree(copy)
         if name == "app":
             # static-server generates config.json and never serves the one of the build.
             (target / "config.json").unlink(missing_ok=True)
