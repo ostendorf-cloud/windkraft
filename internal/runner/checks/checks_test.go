@@ -681,6 +681,29 @@ func TestMergeWithQueue(t *testing.T) {
 			t.Fatalf("got %+v", res)
 		}
 	})
+	queued := queueStep(true, "OPEN", true, 0, "")
+	outside := queueStep(true, "OPEN", false, 0, "")
+	removedByMerge := queueStep(true, "OPEN", false, 1, "merged")
+	merged := queueStep(true, "MERGED", false, 1, "merged")
+	for _, tc := range []struct {
+		name  string
+		looks []step // the looks after the merge command
+	}{
+		{"removed by the merge", []step{queued, removedByMerge, merged}},
+		{"the merge shows late", []step{queued, removedByMerge, removedByMerge, removedByMerge, merged}},
+		{"entry gone, no removal event yet", []step{queued, outside, merged}},
+		{"back in the queue", []step{outside, queued, outside, merged}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeGH(t, script{
+				View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}},
+				Graphql: append([]step{outside}, tc.looks...),
+			}, true)
+			if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeOK {
+				t.Fatalf("got %+v", res)
+			}
+		})
+	}
 	t.Run("closed in the queue", func(t *testing.T) {
 		fakeGH(t, script{
 			View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}},
