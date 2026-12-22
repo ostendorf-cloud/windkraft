@@ -26,7 +26,7 @@ You create a task with a description. windkraft moves it through a workflow of s
 
 The default workflow researches the task, asks you questions, writes a plan and waits for your approval. Then it implements, reviews, checks security, opens the pull request, waits for CI and merges. You answer questions and approve the plan. The rest runs without you.
 
-- A runner is one binary on a machine of yours. It uses the `git`, `gh` and agent logins of that machine, and windkraft stores no credentials of your repositories.
+- A runner is one binary on a machine or in a cluster of yours. It uses the `git`, `gh` and agent logins found there, and windkraft stores no credentials of your repositories.
 - The steps, what runs each of them and their prompts live in the database. You edit them in the web app and export them as YAML.
 - Each runner has slots per agent type. The scheduler orders tasks by four priorities and pauses the runners of one agent account when it hits a usage limit.
 - You host the API server, PostgreSQL 18 or newer and the web app yourself, with a Helm chart. The code is source available under the Elastic License 2.0, not open source.
@@ -44,7 +44,7 @@ windkraft adds a workflow with human steps, one queue across your runners and ch
 - A Kubernetes cluster, version 1.30 or newer, and Helm 3.14 or newer, for the server and the web app.
 - PostgreSQL 18 or newer, reachable from the cluster.
 - A GitHub OAuth App for the sign-in. windkraft has no passwords.
-- A host for each runner, running Linux or macOS, with `git`, the GitHub CLI `gh` and the Claude Code CLI, each logged in as the user who runs the runner. On Windows the runner starts only inside WSL 2, see [Run a runner on Windows](https://docs.windkraft.dev/guides/run-a-runner-on-windows).
+- A host or a Kubernetes pod for each runner. A host runs Linux or macOS, with `git`, the GitHub CLI `gh` and the Claude Code CLI, each logged in as the user who runs the runner. On Windows the runner starts only inside WSL 2, see [Run a runner on Windows](https://docs.windkraft.dev/guides/run-a-runner-on-windows).
 
 The agent runs without permission prompts and with the rights of the runner user. Read the [security model](https://docs.windkraft.dev/concepts/security-model) before you give a runner access to real repositories.
 
@@ -68,6 +68,13 @@ Or download the runner archive for your host from the [releases page](https://gi
 ```sh
 windkraft-runner check
 windkraft-runner run --server https://api.example.com --token-file ./token
+```
+
+In a Kubernetes cluster, install the runner with its chart instead, see [Run a runner in Kubernetes](https://docs.windkraft.dev/guides/run-a-runner-in-kubernetes):
+
+```sh
+helm install windkraft-runner oci://ghcr.io/ostendorf-cloud/charts/windkraft-runner \
+  --version <version> --namespace windkraft-runner --values values.yaml
 ```
 
 Create a project with your repository and a task. The [quick start](https://docs.windkraft.dev/getting-started/quick-start) walks through each step.

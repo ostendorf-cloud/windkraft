@@ -11,7 +11,7 @@ How to install it: [Run a runner in Kubernetes](https://github.com/ostendorf-clo
 Three values are required: `serverUrl`, `tokenSecretName` and `loginSecretName`. The chart takes the names of existing Secrets, never a value.
 
 ```sh
-helm install runner oci://ghcr.io/ostendorf-cloud/charts/windkraft-runner \
+helm install windkraft-runner oci://ghcr.io/ostendorf-cloud/charts/windkraft-runner \
   --namespace windkraft-runner \
   --set serverUrl=https://api.example.com \
   --set tokenSecretName=runner-token \

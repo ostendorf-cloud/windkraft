@@ -86,7 +86,7 @@
     },
     "runners": {
       "title": "Agenten laufen auf deinen Hosts",
-      "text": "Ein Runner verbindet sich nach außen zum Server und nutzt die Logins seines Hosts für git, gh und den Agenten. Der Server speichert keinen davon."
+      "text": "Ein Runner verbindet sich von einem Host oder einem Kubernetes-Pod nach außen zum Server und nutzt die dortigen Logins für git, gh und den Agenten. Der Server speichert keinen davon."
     },
     "inbox": {
       "title": "Ein Posteingang für alles, was dich braucht",
@@ -112,7 +112,7 @@
     "variantLabel": "Aufteilung der Hosts",
     "variantHosts": "Ein Host je Komponente",
     "variantPaths": "Ein Host mit Pfaden",
-    "helmNeeds": "Du brauchst Kubernetes 1.30 oder neuer, Helm 3.14 oder neuer, einen Ingress-Controller mit TLS und eine GitHub OAuth App. Das Chart installiert den Server und die Web-App. Eine Datenbank und einen Runner installiert es nicht.",
+    "helmNeeds": "Du brauchst Kubernetes 1.30 oder neuer, Helm 3.14 oder neuer, einen Ingress-Controller mit TLS und eine GitHub OAuth App. Das Chart installiert den Server und die Web-App. Eine Datenbank und einen Runner installiert es nicht. Ein zweites Chart, windkraft-runner, installiert einen Runner in einen Cluster.",
     "helmSecrets": "Lege die Secrets an. Das Chart hält nie einen geheimen Wert.",
     "helmValues": "Schreibe die Values-Datei.",
     "helmInstall": "Installiere eine veröffentlichte Version aus der OCI-Registry.",

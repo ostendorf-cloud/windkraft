@@ -86,7 +86,7 @@
     },
     "runners": {
       "title": "Agents run on your hosts",
-      "text": "A runner connects out to the server and uses the git, gh and agent logins of its host. The server stores none of them."
+      "text": "A runner connects out to the server from a host or a Kubernetes pod and uses the git, gh and agent logins found there. The server stores none of them."
     },
     "inbox": {
       "title": "One inbox for what needs you",
@@ -112,7 +112,7 @@
     "variantLabel": "Layout of the hosts",
     "variantHosts": "One host per component",
     "variantPaths": "One host with paths",
-    "helmNeeds": "You need Kubernetes 1.30 or newer, Helm 3.14 or newer, an Ingress controller with TLS and a GitHub OAuth App. The chart installs the server and the web app. It installs no database and no runner.",
+    "helmNeeds": "You need Kubernetes 1.30 or newer, Helm 3.14 or newer, an Ingress controller with TLS and a GitHub OAuth App. The chart installs the server and the web app. It installs no database and no runner. A second chart, windkraft-runner, installs a runner into a cluster.",
     "helmSecrets": "Create the Secrets. The chart never holds a secret value.",
     "helmValues": "Write the values file.",
     "helmInstall": "Install a released version from the OCI registry.",
