@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Package dbtest starts a real PostgreSQL for tests through Compose.
+// Package dbtest gives tests a real PostgreSQL. It comes from the first of
+// these that is there:
+//
+//   - the server at WINDKRAFT_TEST_DATABASE_URL, whose user needs CREATEDB,
+//   - Compose, when the program named first in COMPOSE (default podman) is on
+//     the PATH,
+//   - a private server, started with initdb and pg_ctl from the PATH in a
+//     temporary directory and removed afterwards.
 //
 // A package with many database tests calls Run from TestMain: it starts one
 // PostgreSQL for the whole test binary, migrates a template database once and
@@ -15,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,17 +41,30 @@ const (
 	startTimeout = 90 * time.Second
 	stopTimeout  = 60 * time.Second
 
-	projectPrefix = "windkraft-test-"
-	template      = "windkraft_template"
+	projectPrefix  = "windkraft-test-"
+	templatePrefix = "windkraft_template_"
+
+	// urlVariable names a server from outside.
+	urlVariable = "WINDKRAFT_TEST_DATABASE_URL"
 )
 
-// instance is a running PostgreSQL started through Compose.
+// source says where the PostgreSQL of the tests comes from.
+type source int
+
+const (
+	sourceOutside source = iota
+	sourceCompose
+	sourcePrivate
+)
+
+// instance is a PostgreSQL the tests can create databases on.
 type instance struct {
-	compose []string
-	root    string
-	project string
-	// port is the host port Compose chose for PostgreSQL.
-	port int
+	// admin is the URL of the database to connect to for creating others.
+	admin *url.URL
+	// template is the name of the template database, empty until
+	// createTemplate made it.
+	template string
+	stopper  func(context.Context)
 }
 
 // shared is the PostgreSQL of Run. It is set before the tests start and read
@@ -83,8 +104,9 @@ func New(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("start postgres: %v", err)
 	}
+	// Registered first, so it runs after the database is dropped.
 	t.Cleanup(func() { inst.stop(t.Context()) })
-	return inst.url("windkraft")
+	return inst.newDatabase(t, "")
 }
 
 // NewMigrated returns the URL of a database with every migration applied. It
@@ -94,81 +116,192 @@ func NewMigrated(t *testing.T) string {
 	if shared == nil {
 		t.Fatal("NewMigrated needs TestMain to call dbtest.Run")
 	}
-	return shared.newDatabase(t, template)
+	return shared.newDatabase(t, shared.template)
 }
 
-func start(ctx context.Context) (*instance, error) {
-	compose := strings.Fields(os.Getenv("COMPOSE"))
+// chooseSource picks where PostgreSQL comes from and returns the Compose
+// command. COMPOSE alone says nothing, because the Taskfile always sets it.
+func chooseSource(getenv func(string) string, lookPath func(string) (string, error)) (source, []string) {
+	compose := strings.Fields(getenv("COMPOSE"))
 	if len(compose) == 0 {
 		compose = []string{"podman", "compose"}
 	}
+	if getenv(urlVariable) != "" {
+		return sourceOutside, compose
+	}
+	if _, err := lookPath(compose[0]); err == nil {
+		return sourceCompose, compose
+	}
+	return sourcePrivate, compose
+}
+
+func start(ctx context.Context) (*instance, error) {
+	from, compose := chooseSource(os.Getenv, exec.LookPath)
+	switch from {
+	case sourceOutside:
+		return startOutside(os.Getenv(urlVariable))
+	case sourceCompose:
+		return startCompose(ctx, compose)
+	case sourcePrivate:
+		return startPrivate(ctx, compose[0])
+	}
+	return nil, fmt.Errorf("unknown source %d", from)
+}
+
+// startOutside uses a running server. Stopping it removes the template this
+// test binary created, never the server.
+func startOutside(raw string) (*instance, error) {
+	// The errors of the parsers are dropped: they can hold the password.
+	admin, err := url.Parse(raw)
+	if err != nil || (admin.Scheme != "postgres" && admin.Scheme != "postgresql") {
+		return nil, errors.New(urlVariable + " is not a postgres:// or postgresql:// URL")
+	}
+	if _, err := pgx.ParseConfig(raw); err != nil {
+		return nil, errors.New(urlVariable + " is not a valid PostgreSQL URL")
+	}
+	inst := &instance{admin: admin}
+	inst.stopper = inst.dropTemplate
+	return inst, nil
+}
+
+// composeProject is a PostgreSQL started through Compose.
+type composeProject struct {
+	compose []string
+	root    string
+	project string
+}
+
+func startCompose(ctx context.Context, compose []string) (*instance, error) {
 	root, err := repoRoot()
 	if err != nil {
 		return nil, err
 	}
-	suffix := make([]byte, 4)
-	if _, err := rand.Read(suffix); err != nil {
+	suffix, err := randomHex(4)
+	if err != nil {
 		return nil, fmt.Errorf("make project name: %w", err)
 	}
-	inst := &instance{compose: compose, root: root, project: projectPrefix + hex.EncodeToString(suffix)}
-	removeStale(ctx, inst)
+	p := &composeProject{compose: compose, root: root, project: projectPrefix + suffix}
+	removeStale(ctx, p)
 
-	if out, err := inst.run(ctx, "up", "--detach", "postgres"); err != nil {
-		inst.stop(ctx)
+	if out, err := p.run(ctx, "up", "--detach", "postgres"); err != nil {
+		p.down(ctx)
 		return nil, fmt.Errorf("start postgres with %q: %w\n%s", strings.Join(compose, " "), err, out)
 	}
 	// Compose picks a free port, so two test binaries cannot race for one.
-	out, err := inst.run(ctx, "port", "postgres", "5432")
+	out, err := p.run(ctx, "port", "postgres", "5432")
 	if err != nil {
-		inst.stop(ctx)
+		p.down(ctx)
 		return nil, fmt.Errorf("read the port of postgres: %w\n%s", err, out)
 	}
-	if inst.port, err = parsePort(string(out)); err != nil {
-		inst.stop(ctx)
+	port, err := parsePort(string(out))
+	if err != nil {
+		p.down(ctx)
 		return nil, err
 	}
-	if err := waitReady(ctx, inst.url("windkraft")); err != nil {
-		inst.stop(ctx)
+	inst := &instance{
+		admin: &url.URL{
+			Scheme:   "postgres",
+			User:     url.UserPassword("windkraft", "windkraft"),
+			Host:     "127.0.0.1:" + strconv.Itoa(port),
+			Path:     "/windkraft",
+			RawQuery: "sslmode=disable",
+		},
+		stopper: p.down,
+	}
+	if err := waitReady(ctx, inst.admin.String()); err != nil {
+		p.down(ctx)
 		return nil, err
 	}
 	return inst, nil
 }
 
-func (i *instance) run(ctx context.Context, args ...string) ([]byte, error) {
-	full := append([]string{}, i.compose[1:]...)
-	full = append(full, "--project-name", i.project, "--file", filepath.Join(i.root, "compose.yaml"))
+func (p *composeProject) run(ctx context.Context, args ...string) ([]byte, error) {
+	full := append([]string{}, p.compose[1:]...)
+	full = append(full, "--project-name", p.project, "--file", filepath.Join(p.root, "compose.yaml"))
 	full = append(full, args...)
-	cmd := exec.CommandContext(ctx, i.compose[0], full...) //nolint:gosec // The command is the developer's own COMPOSE setting.
-	cmd.Dir = i.root
+	cmd := exec.CommandContext(ctx, p.compose[0], full...) //nolint:gosec // The command is the developer's own COMPOSE setting.
+	cmd.Dir = p.root
 	// An empty POSTGRES_PORT publishes the port on a free host port.
 	cmd.Env = append(os.Environ(), "POSTGRES_PORT=")
 	return cmd.CombinedOutput()
 }
 
-func (i *instance) stop(ctx context.Context) {
+func (p *composeProject) down(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
 	defer cancel()
-	if out, err := i.run(ctx, "down", "--volumes"); err != nil {
+	if out, err := p.run(ctx, "down", "--volumes"); err != nil {
 		fmt.Fprintf(os.Stderr, "dbtest: stop postgres: %v\n%s", err, out)
 	}
 }
 
-func (i *instance) url(database string) string {
-	return "postgres://windkraft:windkraft@127.0.0.1:" + strconv.Itoa(i.port) + "/" + database + "?sslmode=disable"
+func (i *instance) stop(ctx context.Context) {
+	i.stopper(ctx)
 }
 
-// createTemplate migrates a database that later tests copy.
+// url returns the URL of another database on the same server.
+func (i *instance) url(database string) string {
+	u := *i.admin
+	u.Path, u.RawPath = "/"+database, ""
+	u.RawQuery = withoutDatabase(u.RawQuery)
+	return u.String()
+}
+
+// withoutDatabase removes a database named in a query, which would win over the
+// one in the path. The other parameters stay as they are written, because
+// net/url and pgx do not read "+" the same way.
+func withoutDatabase(query string) string {
+	var kept []string
+	for part := range strings.SplitSeq(query, "&") {
+		name, _, _ := strings.Cut(part, "=")
+		if name, err := url.QueryUnescape(name); err == nil && (name == "dbname" || name == "database") {
+			continue
+		}
+		kept = append(kept, part)
+	}
+	return strings.Join(kept, "&")
+}
+
+func (i *instance) dropTemplate(ctx context.Context) {
+	if i.template == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+	defer cancel()
+	if err := i.drop(ctx, i.template); err != nil {
+		fmt.Fprintf(os.Stderr, "dbtest: drop %s: %v\n", i.template, err)
+	}
+}
+
+func (i *instance) drop(ctx context.Context, name string) error {
+	conn, err := pgx.Connect(ctx, i.admin.String())
+	if err != nil {
+		return fmt.Errorf("connect: %w", err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	_, err = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)")
+	return err
+}
+
+// createTemplate migrates a database that later tests copy. Its name is random,
+// because test binaries share a server from outside.
 func (i *instance) createTemplate(ctx context.Context) error {
-	admin, err := pgx.Connect(ctx, i.url("windkraft"))
+	suffix, err := randomHex(6)
+	if err != nil {
+		return fmt.Errorf("make template name: %w", err)
+	}
+	name := templatePrefix + suffix
+
+	admin, err := pgx.Connect(ctx, i.admin.String())
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
 	defer func() { _ = admin.Close(ctx) }()
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+template); err != nil {
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
 		return fmt.Errorf("create template database: %w", err)
 	}
+	i.template = name
 	logger := slog.New(slog.DiscardHandler)
-	if err := db.Migrate(ctx, i.url(template), logger); err != nil {
+	if err := db.Migrate(ctx, i.url(name), logger); err != nil {
 		return fmt.Errorf("migrate template database: %w", err)
 	}
 	return nil
@@ -179,13 +312,13 @@ func (i *instance) createTemplate(ctx context.Context) error {
 func (i *instance) newDatabase(t *testing.T, from string) string {
 	t.Helper()
 	ctx := t.Context()
-	suffix := make([]byte, 6)
-	if _, err := rand.Read(suffix); err != nil {
+	suffix, err := randomHex(6)
+	if err != nil {
 		t.Fatalf("make database name: %v", err)
 	}
-	name := "t_" + hex.EncodeToString(suffix)
+	name := "t_" + suffix
 
-	admin, err := pgx.Connect(ctx, i.url("windkraft"))
+	admin, err := pgx.Connect(ctx, i.admin.String())
 	if err != nil {
 		t.Fatalf("connect to postgres: %v", err)
 	}
@@ -200,17 +333,19 @@ func (i *instance) newDatabase(t *testing.T, from string) string {
 	t.Cleanup(func() {
 		cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
 		defer cancel()
-		conn, err := pgx.Connect(cleanCtx, i.url("windkraft"))
-		if err != nil {
-			t.Logf("connect to drop %s: %v", name, err)
-			return
-		}
-		defer func() { _ = conn.Close(cleanCtx) }()
-		if _, err := conn.Exec(cleanCtx, "DROP DATABASE IF EXISTS "+name+" WITH (FORCE)"); err != nil {
+		if err := i.drop(cleanCtx, name); err != nil {
 			t.Logf("drop %s: %v", name, err)
 		}
 	})
 	return i.url(name)
+}
+
+func randomHex(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 func waitReady(ctx context.Context, url string) error {
@@ -255,7 +390,7 @@ var projectOfContainer = regexp.MustCompile(`^(` + projectPrefix + `[0-9a-f]{8})
 
 // removeStale stops the test projects an interrupted run left behind. It is
 // best effort: a failure is not a failure of the test.
-func removeStale(ctx context.Context, self *instance) {
+func removeStale(ctx context.Context, self *composeProject) {
 	engine := self.compose[0]
 	out, err := exec.CommandContext(ctx, engine, "ps", "-a", "--filter", "name="+projectPrefix, "--format", "{{.Names}}").Output() //nolint:gosec // The engine is the developer's own COMPOSE setting.
 	if err != nil {
@@ -275,7 +410,7 @@ func removeStale(ctx context.Context, self *instance) {
 			done[m[1]] = true
 			old := *self
 			old.project = m[1]
-			old.stop(ctx)
+			old.down(ctx)
 		}
 	}
 }

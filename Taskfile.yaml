@@ -175,7 +175,7 @@ tasks:
       - python scripts/check_license_spdx.py
 
   check:go-e2e:
-    desc: One run of the real server, runner and fake agent from a new task to done, and the cases around it. Needs PostgreSQL through Compose and git.
+    desc: One run of the real server, runner and fake agent from a new task to done, and the cases around it. Needs git and PostgreSQL, through Compose, or from the PATH without a container engine.
     env:
       COMPOSE: "{{.COMPOSE}}"
     cmds:
@@ -205,7 +205,7 @@ tasks:
       - golangci-lint fmt --diff ./...
 
   check:go-test:
-    desc: Go tests with the race detector. Tests that need PostgreSQL start it through Compose.
+    desc: Go tests with the race detector. Tests that need PostgreSQL start it through Compose, or from the PATH without a container engine.
     env:
       COMPOSE: "{{.COMPOSE}}"
     cmds:
