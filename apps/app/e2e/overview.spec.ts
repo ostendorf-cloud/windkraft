@@ -227,7 +227,10 @@ for (const viewport of [
 ]) {
   test(`long titles stay inside their row on ${viewport.name}`, async ({ page }) => {
     await page.setViewportSize({ width: viewport.width, height: viewport.height })
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
     const replace = (titles: string[], key: string) => async (route: Route) => {
+      await held
       const response = await route.fetch()
       const body = await response.json()
       type Item = Record<string, unknown> & { task?: Record<string, unknown> }
@@ -240,11 +243,12 @@ for (const viewport of [
     await page.route(`${apiOrigin}/v1/sessions?*`, replace([longWords, noSpaces], 'task_title'))
     await page.goto('/en-US')
     await expect(page.getByTestId('overview-host').first()).toContainText('workstation')
+    release()
 
     const lists = [page.getByTestId('overview-needs-you'), page.getByTestId('overview-host').first()]
     for (const list of lists) {
       const rows = list.locator('[data-slot=item]')
-      expect(await rows.count()).toBeGreaterThan(0)
+      await expect(rows.first()).toBeVisible()
       for (const row of await rows.all()) {
         const box = (await row.boundingBox())!
         for (const part of [
