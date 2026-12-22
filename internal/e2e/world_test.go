@@ -571,8 +571,12 @@ type ghScriptT struct {
 	// Graphql answers the merge queue query, Compare the behind_by of the head.
 	Graphql []ghStep `json:"graphql"`
 	Compare []ghStep `json:"compare"`
-	Runs    []ghStep `json:"runs,omitempty"`
-	Rerun   []ghStep `json:"rerun,omitempty"`
+	// Runs and Jobs also answer the reads after a removal from the merge queue.
+	Runs  []ghStep `json:"runs,omitempty"`
+	Rerun []ghStep `json:"rerun,omitempty"`
+	Jobs  []ghStep `json:"jobs,omitempty"`
+	// Repo answers the read of the merge settings before a pull request is queued.
+	Repo []ghStep `json:"repo,omitempty"`
 }
 
 func prState(state string) ghStep {

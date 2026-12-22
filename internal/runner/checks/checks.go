@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"regexp"
@@ -183,7 +184,12 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 		return Result{}, ctx.Err()
 	}
 	if runCtx.Err() != nil && res.Outcome == "" {
-		return Result{Outcome: wire.OutcomeTimeout, Detail: fmt.Sprintf("no result after %s", req.Timeout)}, nil
+		// A result without an outcome holds what happened until then.
+		detail := fmt.Sprintf("no result after %s", req.Timeout)
+		if res.Detail != "" {
+			detail = res.Detail + "\n" + detail
+		}
+		return Result{Outcome: wire.OutcomeTimeout, Detail: detail}, nil
 	}
 	return res, nil
 }
@@ -306,6 +312,7 @@ func (c *Checker) listChecks(ctx context.Context, pr PullRequest) ([]check, erro
 
 type workflowRun struct {
 	ID         int64  `json:"id"`
+	Event      string `json:"event"`
 	WorkflowID int64  `json:"workflow_id"`
 	Name       string `json:"name"`
 	RunNumber  int64  `json:"run_number"`
@@ -342,20 +349,25 @@ func (c *Checker) restChecks(ctx context.Context, pr PullRequest, headSHA string
 		return nil, err
 	}
 
-	newest := map[int64]workflowRun{}
-	for _, r := range runs.WorkflowRuns {
-		if old, ok := newest[r.WorkflowID]; !ok || r.RunNumber > old.RunNumber || (r.RunNumber == old.RunNumber && r.RunAttempt > old.RunAttempt) {
-			newest[r.WorkflowID] = r
-		}
-	}
 	var list []check
-	for _, r := range newest {
+	for _, r := range newestRuns(runs.WorkflowRuns) {
 		list = append(list, check{Name: r.Name, Bucket: runBucket(r), run: r.ID})
 	}
 	for _, s := range statuses.Statuses {
 		list = append(list, check{Name: s.Context, Bucket: statusBucket(s.State)})
 	}
 	return list, nil
+}
+
+// newestRuns returns the newest run of every workflow.
+func newestRuns(runs []workflowRun) []workflowRun {
+	newest := map[int64]workflowRun{}
+	for _, r := range runs {
+		if old, ok := newest[r.WorkflowID]; !ok || r.RunNumber > old.RunNumber || (r.RunNumber == old.RunNumber && r.RunAttempt > old.RunAttempt) {
+			newest[r.WorkflowID] = r
+		}
+	}
+	return slices.Collect(maps.Values(newest))
 }
 
 // branchName is a plain branch name: safe to put into a gh api path.
@@ -638,6 +650,9 @@ type queue struct {
 	Removals int
 	// Reason is the reason of the last removal, empty when GitHub names none.
 	Reason string
+	// BeforeCommit is the commit the queue tested before the last removal,
+	// empty when GitHub names none.
+	BeforeCommit string
 }
 
 const queueQuery = `query($owner:String!,$name:String!,$number:Int!,$branch:String!){
@@ -648,7 +663,7 @@ const queueQuery = `query($owner:String!,$name:String!,$number:Int!,$branch:Stri
       mergeQueueEntry{ state }
       timelineItems(itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT], last:1){
         totalCount
-        nodes{ ... on RemovedFromMergeQueueEvent{ reason } }
+        nodes{ ... on RemovedFromMergeQueueEvent{ reason beforeCommit{ oid } } }
       }
     }
   }
@@ -675,7 +690,10 @@ func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (
 					TimelineItems   struct {
 						TotalCount int `json:"totalCount"`
 						Nodes      []struct {
-							Reason string `json:"reason"`
+							Reason       string `json:"reason"`
+							BeforeCommit *struct {
+								OID string `json:"oid"`
+							} `json:"beforeCommit"`
 						} `json:"nodes"`
 					} `json:"timelineItems"`
 				} `json:"pullRequest"`
@@ -696,41 +714,102 @@ func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (
 		Removals: repo.PullRequest.TimelineItems.TotalCount,
 	}
 	if nodes := repo.PullRequest.TimelineItems.Nodes; len(nodes) > 0 {
-		q.Reason = nodes[len(nodes)-1].Reason
+		last := nodes[len(nodes)-1]
+		q.Reason = last.Reason
+		if last.BeforeCommit != nil {
+			q.BeforeCommit = last.BeforeCommit.OID
+		}
 	}
 	return q, nil
 }
 
-// mergeByQueue adds the pull request to the merge queue of its base branch and
-// waits until the queue merged it or removed it. The queue picks the method and
-// the message, and the repository setting deletes the branch. The host cannot
-// pass a message, so it edits the text of the pull request before it queues it.
+// mergeByQueue merges through the merge queue of the base branch. When the
+// queue removes the pull request although no step failed, the same head goes
+// into the queue once more. The detail then tells what happened, one line per
+// event.
+func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, before queue, onRepeat func([]string)) Result {
+	var history []string
+	second := false
+	for {
+		res, removed := c.queueOnce(ctx, pr, st, before, onRepeat, func() {
+			if second {
+				history = append(history, "The same head went into the queue a second time.")
+			}
+		})
+		if removed == nil {
+			if len(history) == 0 {
+				return res
+			}
+			if res.Detail != "" {
+				history = append(history, res.Detail)
+			}
+			if res.Outcome == wire.OutcomeOK && res.Detail != alreadyMergedDetail {
+				history = append(history, "The merge queue merged it.")
+			}
+			res.Detail = strings.Join(history, "\n")
+			return res
+		}
+
+		line := "The merge queue removed the pull request; GitHub named no reason."
+		class, job := removalUnknown, ""
+		if removed.Removals > before.Removals {
+			line = "The merge queue removed the pull request: " + removed.Reason + "."
+			class, job = c.classifyRemoval(ctx, pr, *removed)
+		}
+		if job != "" {
+			line += " " + job
+		}
+		history = append(history, line)
+		detail := strings.Join(history, "\n")
+		switch {
+		case ctx.Err() != nil:
+			return Result{Detail: detail}
+		case class != removalInterrupted:
+			return Result{Outcome: wire.OutcomeFailed, Detail: detail}
+		case second:
+			// No test failed twice: an agent has nothing to fix.
+			return Result{Outcome: wire.OutcomeError, Detail: detail}
+		}
+		second = true
+		// The first removal must not count for the second try.
+		before = *removed
+	}
+}
+
+// queueOnce adds the pull request to the merge queue, calls queued, and waits
+// until the queue merged or removed it. The queue picks the method and the
+// message, and the repository setting deletes the branch. The host cannot pass
+// a message, so it edits the text of the pull request before it queues it.
+// After a removal it returns what GitHub says about it and no result. A result
+// without an outcome means that ctx ended.
 //
 // One look without a merge and without a queue entry does not show a failure:
 // the merge itself removes the entry, and GitHub can say so before the pull
 // request reads as merged. A new removal with the reason "merged" is therefore
 // waited out, and any other one is reported only when a second look agrees.
-func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, before queue, onRepeat func([]string)) Result {
+// Only removals after those of before are new.
+func (c *Checker) queueOnce(ctx context.Context, pr PullRequest, st prState, before queue, onRepeat func([]string), queued func()) (Result, *queue) {
 	// repeated is the text of a repeat during the wait after an edit.
 	repeated := ""
 	if !before.InQueue {
 		res, done := c.signOffText(ctx, pr, onRepeat)
 		if done {
-			return res
+			return res, nil
 		}
 		repeated = res.Detail
 	}
 	out, err := c.Exec(ctx, "gh", "pr", "merge", pr.URL(), "--match-head-commit", st.HeadSHA)
 	if err != nil {
-		return failure(ctx, err)
+		return failure(ctx, err), nil
 	}
 	if out.ExitCode != 0 {
 		// Somebody may have merged in the meantime: that is the wanted state.
 		if again, viewErr := c.view(ctx, pr); viewErr == nil && again.State == "MERGED" {
-			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}
+			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, nil
 		}
-		return Result{Outcome: wire.OutcomeError, Detail: ghError("gh pr merge", out).Error()}
+		return Result{Outcome: wire.OutcomeError, Detail: ghError("gh pr merge", out).Error()}, nil
 	}
+	queued()
 	failures := 0
 	// outside tells that the last look found the open pull request without an entry.
 	outside := false
@@ -738,16 +817,16 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 		q, err := c.queueState(ctx, pr, st.BaseRef)
 		switch {
 		case ctx.Err() != nil:
-			return Result{}
+			return Result{}, nil
 		case err != nil:
 			failures++
 			if failures >= c.maxErrors() {
-				return Result{Outcome: wire.OutcomeError, Detail: err.Error()}
+				return Result{Outcome: wire.OutcomeError, Detail: err.Error()}, nil
 			}
 		case q.State == "MERGED":
-			return Result{Outcome: wire.OutcomeOK, Detail: repeated}
+			return Result{Outcome: wire.OutcomeOK, Detail: repeated}, nil
 		case q.State == "CLOSED":
-			return Result{Outcome: wire.OutcomeFailed, Detail: "pull request was closed without a merge"}
+			return Result{Outcome: wire.OutcomeFailed, Detail: "pull request was closed without a merge"}, nil
 		case q.InQueue:
 			failures, outside = 0, false
 		case q.Removals > before.Removals && strings.EqualFold(q.Reason, "merged"):
@@ -755,13 +834,10 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 		case !outside:
 			failures, outside = 0, true
 		default:
-			if q.Removals > before.Removals {
-				return Result{Outcome: wire.OutcomeFailed, Detail: "the merge queue removed the pull request: " + q.Reason}
-			}
-			return Result{Outcome: wire.OutcomeFailed, Detail: "the merge queue removed the pull request; GitHub named no reason"}
+			return Result{}, &q
 		}
 		if !sleep(ctx, c.Opts.Poll) {
-			return Result{}
+			return Result{}, nil
 		}
 	}
 }
