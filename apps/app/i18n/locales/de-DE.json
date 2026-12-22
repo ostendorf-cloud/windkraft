@@ -19,7 +19,8 @@
     "initiatives": "Chat",
     "hosts": "Hosts",
     "overview": "Übersicht",
-    "providers": "Anbieter"
+    "providers": "Anbieter",
+    "releases": "Releases"
   },
   "preferences": {
     "language": "Sprache",
@@ -119,7 +120,8 @@
     "open": "Alle außer abgebrochen/erledigt",
     "state": "Status",
     "priority": "Priorität",
-    "project": "Projekt"
+    "project": "Projekt",
+    "release": "Release"
   },
   "task": {
     "state": {
@@ -197,7 +199,8 @@
       "branchNotPushed": "noch nicht gepusht",
       "updated": "Geändert",
       "pullRequest": "Pull Request",
-      "description": "Beschreibung"
+      "description": "Beschreibung",
+      "release": "Release"
     },
     "priorityChanged": "Priorität geändert",
     "progress": {
@@ -223,7 +226,8 @@
       "branchRunHint": "Ein Lauf benutzt den Branch. Der Name lässt sich ändern, wenn der Lauf beendet ist.",
       "branchConflict": "Eine andere Aufgabe des Projekts hat diesen Namen, oder der Branch liegt schon auf dem Remote.",
       "backlog": "Im Backlog beginnen",
-      "backlogHint": "Die Aufgabe wird gespeichert, aber nichts startet, bis du sie aktivierst."
+      "backlogHint": "Die Aufgabe wird gespeichert, aber nichts startet, bis du sie aktivierst.",
+      "release": "Release"
     },
     "create": {
       "title": "Neue Aufgabe",
@@ -1584,6 +1588,69 @@
       "medium": "Mittel",
       "high": "Hoch",
       "line": "Denken: {level}"
+    }
+  },
+  "releases": {
+    "next": "Nächstes",
+    "version": "Release {version}",
+    "all": "Alle Releases",
+    "note": "Nach Merge-Zeit zugeordnet, nicht gegen den Tag geprüft.",
+    "publishedAt": "Veröffentlicht {time}",
+    "releasedIn": "Veröffentlicht in {version}",
+    "openRelease": "Release öffnen",
+    "progress": "{done} von {total} fertig",
+    "noTasks": "Zu diesem Release gehört keine Aufgabe.",
+    "decide": "Braucht eine Entscheidung",
+    "shown": "{shown} von {count} Aufgaben angezeigt.",
+    "more": "In der Aufgabenliste öffnen",
+    "select": "Auswählen",
+    "choose": "Aufgabe {number} auswählen",
+    "changed": "Release geändert",
+    "empty": {
+      "title": "Noch keine Releases",
+      "text": "Releases zeigen, was für eine Version geplant ist. Wähle in den Details einer Aufgabe ein Release oder markiere mehrere Aufgaben in der Aufgabenliste.",
+      "action": "Aufgaben öffnen"
+    },
+    "group": {
+      "done": "Fertig",
+      "late": "Fertig, nicht enthalten",
+      "running": "Läuft",
+      "waiting": "Wartet",
+      "not_started": "Nicht begonnen"
+    },
+    "field": {
+      "none": "Keines",
+      "other": "Andere Version…",
+      "version": "Version",
+      "placeholder": "0.9.0",
+      "apply": "Übernehmen",
+      "planned": "Geplantes Release",
+      "invalid": "Schreibe die Version als drei Zahlen, zum Beispiel 0.9.0."
+    },
+    "bar": {
+      "label": "Release der ausgewählten Aufgaben",
+      "selected": "{count} Aufgabe ausgewählt | {count} Aufgaben ausgewählt",
+      "limit": "Höchstens {count} auf einmal.",
+      "release": "Release",
+      "set": "Release setzen",
+      "takeOut": "Herausnehmen",
+      "toNext": "Ins nächste verschieben",
+      "toVersion": "In andere Version verschieben",
+      "done": "Release von {count} Aufgabe geändert | Release von {count} Aufgaben geändert"
+    },
+    "publish": {
+      "open": "Als veröffentlicht markieren",
+      "title": "Version als veröffentlicht markieren",
+      "description": "Halte fest, dass eine Version erschienen ist.",
+      "submit": "Als veröffentlicht markieren",
+      "time": "Veröffentlicht am",
+      "timeHint": "Leer lassen für jetzt.",
+      "future": "Wähle eine Zeit, die nicht in der Zukunft liegt.",
+      "otherTime": "Diese Version ist schon mit einer anderen Zeit erfasst. Lass die Zeit leer, um ihre fertigen Aufgaben erneut zuzuordnen.",
+      "next": "Ist es die höchste Version, wird jede für das nächste geplante Aufgabe für sie geplant.",
+      "finished": "Fertige Aufgaben halten sie als ihr Release fest. Unfertige warten auf deine Entscheidung.",
+      "undo": "Das lässt sich nicht rückgängig machen.",
+      "done": "Version {version} als veröffentlicht markiert"
     }
   }
 }

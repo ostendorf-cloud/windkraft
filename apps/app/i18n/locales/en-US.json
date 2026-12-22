@@ -19,7 +19,8 @@
     "initiatives": "Chat",
     "hosts": "Hosts",
     "overview": "Overview",
-    "providers": "Providers"
+    "providers": "Providers",
+    "releases": "Releases"
   },
   "preferences": {
     "language": "Language",
@@ -119,7 +120,8 @@
     "open": "All except canceled/done",
     "state": "State",
     "priority": "Priority",
-    "project": "Project"
+    "project": "Project",
+    "release": "Release"
   },
   "task": {
     "state": {
@@ -197,7 +199,8 @@
       "branchNotPushed": "not pushed yet",
       "updated": "Updated",
       "pullRequest": "Pull request",
-      "description": "Description"
+      "description": "Description",
+      "release": "Release"
     },
     "priorityChanged": "Priority changed",
     "progress": {
@@ -223,7 +226,8 @@
       "branchRunHint": "The branch is in use by a run. Its name can change when the run has ended.",
       "branchConflict": "Another task of the project has this name, or the branch is on the remote already.",
       "backlog": "Start in the backlog",
-      "backlogHint": "The task is saved, but nothing starts until you activate it."
+      "backlogHint": "The task is saved, but nothing starts until you activate it.",
+      "release": "Release"
     },
     "create": {
       "title": "New task",
@@ -1584,6 +1588,69 @@
       "medium": "Medium",
       "high": "High",
       "line": "{level} thinking"
+    }
+  },
+  "releases": {
+    "next": "Next",
+    "version": "Release {version}",
+    "all": "All releases",
+    "note": "Assigned by merge time, not checked against the tag.",
+    "publishedAt": "Published {time}",
+    "releasedIn": "Released in {version}",
+    "openRelease": "Open the release",
+    "progress": "{done} of {total} done",
+    "noTasks": "No task belongs to this release.",
+    "decide": "Needs a decision",
+    "shown": "Showing {shown} of {count} tasks.",
+    "more": "Open them in the task list",
+    "select": "Select",
+    "choose": "Choose task {number}",
+    "changed": "Release changed",
+    "empty": {
+      "title": "No releases yet",
+      "text": "Releases show what is planned for a version. Choose a release in the details of a task, or select several tasks in the task list.",
+      "action": "Open the tasks"
+    },
+    "group": {
+      "done": "Done",
+      "late": "Finished, not contained",
+      "running": "Running",
+      "waiting": "Waiting",
+      "not_started": "Not started"
+    },
+    "field": {
+      "none": "None",
+      "other": "Another version…",
+      "version": "Version",
+      "placeholder": "0.9.0",
+      "apply": "Apply",
+      "planned": "Planned release",
+      "invalid": "Write the version as three numbers, for example 0.9.0."
+    },
+    "bar": {
+      "label": "Release of the chosen tasks",
+      "selected": "{count} task chosen | {count} tasks chosen",
+      "limit": "At most {count} at once.",
+      "release": "Release",
+      "set": "Set release",
+      "takeOut": "Take out",
+      "toNext": "Move to next",
+      "toVersion": "Move to another version",
+      "done": "Release of {count} task changed | Release of {count} tasks changed"
+    },
+    "publish": {
+      "open": "Mark as published",
+      "title": "Mark a version as published",
+      "description": "Record that a version has been released.",
+      "submit": "Mark as published",
+      "time": "Published at",
+      "timeHint": "Leave it empty for now.",
+      "future": "Choose a time that is not in the future.",
+      "otherTime": "This version is already recorded with another time. Leave the time empty to assign its finished tasks again.",
+      "next": "If it is the highest version, every task planned for Next is planned for it instead.",
+      "finished": "Finished tasks record it as their release. Unfinished ones wait for your decision.",
+      "undo": "This cannot be undone.",
+      "done": "Version {version} marked as published"
     }
   }
 }

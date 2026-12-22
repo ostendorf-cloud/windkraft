@@ -51,6 +51,7 @@ function fromTask(): TaskFormValues {
     ask_level: props.task.ask_level,
     branch: props.task.branch,
     backlog: false,
+    target_release: '',
   }
 }
 

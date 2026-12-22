@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { Schemas } from '@windkraft/api-client'
+import { parseRelease } from './releases'
 
 // The rules of the task forms. Components show the result and send the request.
 
@@ -24,13 +25,19 @@ export interface TaskFormValues {
   /** Empty keeps the name the Plan step gives. */
   branch: string
   backlog: boolean
+  /** Empty plans no release. */
+  target_release: string
 }
 
 /** Field path to message key. Empty when the form is valid. */
 export type FormErrors = Record<string, string>
 
 export function validateTaskForm(
-  values: Pick<TaskFormValues, 'title' | 'description'> & { project_id?: string; branch?: string },
+  values: Pick<TaskFormValues, 'title' | 'description'> & {
+    project_id?: string
+    branch?: string
+    target_release?: string
+  },
   needProject: boolean,
 ): FormErrors {
   const errors: FormErrors = {}
@@ -42,6 +49,8 @@ export function validateTaskForm(
   const branch = values.branch?.trim() ?? ''
   if (branch.length > taskBranchMaxLength) errors.branch = 'errors.field.too_long'
   else if (branch !== '' && !taskBranchPattern.test(branch)) errors.branch = 'errors.field.invalid_format'
+  const release = values.target_release?.trim() ?? ''
+  if (release !== '' && !parseRelease(release)) errors.target_release = 'errors.field.invalid_format'
   return errors
 }
 
@@ -56,6 +65,8 @@ export function buildTaskCreate(values: TaskFormValues): Schemas['TaskCreate'] {
   }
   const branch = values.branch.trim()
   if (branch !== '') body.branch = branch
+  const release = parseRelease(values.target_release)
+  if (release) body.target_release = release
   return body
 }
 

@@ -11,6 +11,10 @@ const props = defineProps<{
   showProject: boolean
   showPriority: boolean
   showBacklog: boolean
+  /** The release is chosen only when a task is created. */
+  showRelease?: boolean
+  /** The versions of the chosen project. */
+  versions?: string[]
   /** Why the name of the branch cannot change: it is on the remote, or a run uses it. */
   branchLock?: 'pushed' | 'run'
 
@@ -94,6 +98,14 @@ const message = (field: string) => (props.errors[field] ? t(props.errors[field])
         </UiNativeSelectOption>
       </UiNativeSelect>
     </UiField>
+
+    <ReleaseField
+      v-if="showRelease"
+      v-model="values.target_release"
+      :label="t('task.form.release')"
+      :versions="versions ?? []"
+      :error="errors.target_release"
+    />
 
     <UiField>
       <UiFieldLabel :for="id('ask-level')">{{ t('task.form.askLevel') }}</UiFieldLabel>

@@ -27,6 +27,7 @@ const values: TaskFormValues = {
   ask_level: 'owner_decisions',
   branch: '',
   backlog: false,
+  target_release: '',
 }
 
 describe('validateTaskForm', () => {
