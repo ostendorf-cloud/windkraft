@@ -130,6 +130,20 @@ func TestStaysNameWhyATaskWaits(t *testing.T) {
 	e.wantStays(second.Id, "new//", "active/waiting/no_slot", "active/waiting/scheduler_paused*")
 }
 
+// A runner without an account for the program lacks the account. The billing of no account is unknown.
+func TestStaysNameNoRunnerWhenTheRunnerHasNoAccount(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r1", "a", 1, true)
+	e.exec("UPDATE runner_capacities SET account = NULL WHERE runner_id = $1", runner)
+
+	task := e.started(project.Id)
+	e.tick()
+	e.wantStays(task.Id, "new//", "active/waiting/no_runner*")
+}
+
 func TestStayOfATaskWhoseRunnerRefused(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
