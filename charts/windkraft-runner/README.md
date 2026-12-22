@@ -55,7 +55,7 @@ Kubernetes: `>=1.30.0-0`
 | podAnnotations | object | `{}` | Annotations of the pod. |
 | podLabels | object | `{}` | Labels of the pod. |
 | podSecurityContext | object | `{}` | Security context of the pod. Used only with `hardeningEnabled: false`. |
-| resources | object | `{"limits":{"cpu":"4","ephemeral-storage":"10Gi","memory":"8Gi"},"requests":{"cpu":"1","memory":"4Gi"}}` | Resources of the runner and of the container that prepares the pod. The limits count for all runs together. Set them to fit the slots of the runner. |
+| resources | object | `{"limits":{"cpu":"4","ephemeral-storage":"10Gi","memory":"8Gi"},"requests":{"cpu":"1","ephemeral-storage":"1Gi","memory":"4Gi"}}` | Resources of the runner and of the container that prepares the pod. The limits count for all runs together. Set them to fit the slots of the runner. |
 | runtimeClassName | string | `""` | RuntimeClass of the pod, for example one with a stronger wall around it. Empty uses the default of the cluster. |
 | securityContext | object | `{}` | Security context of both containers. Used only with `hardeningEnabled: false`. |
 | serverUrl | string | `""` | Required. Address of the windkraft API, for example `https://api.example.com` (`WINDKRAFT_RUNNER_SERVER`). It must use https. |

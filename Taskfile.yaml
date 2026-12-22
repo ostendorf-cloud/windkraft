@@ -21,6 +21,7 @@ tasks:
       - check:commit-signoff
       - check:commit-subjects
       - check:scripts-lint
+      - check:runner-chart-install
       - check:runner-cross
       - check:runner-smoke
       - check:scripts-test
@@ -92,6 +93,12 @@ tasks:
       - task: image:docs
       - task: image:landing
       - python scripts/chart_install.py "{{.COMPOSE}}"
+
+  check:runner-chart-install:
+    desc: Installs the chart of the runner into a throwaway k3s cluster with the image built from this tree, downloads the real agent programs and looks inside the pod. Needs a container engine that may run a privileged container.
+    cmds:
+      - task: image:runner
+      - python scripts/runner_chart_install.py "{{.COMPOSE}}"
 
   check:chart-kubeconform:
     desc: The rendered charts are valid Kubernetes, with the minimal values, with every option on, the server with one host and paths and both with the hardening off

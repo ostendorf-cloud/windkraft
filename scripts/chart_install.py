@@ -74,8 +74,9 @@ Writer = Callable[[str, str], None]
 @dataclass(frozen=True)
 class Step:
     """One command. With expect the output of the command must equal it, with contains it must
-    hold it. With retries a failing command runs again after a pause. With write_to the output
-    goes to that file, after the text of replace (old, new) is swapped."""
+    hold it, and with lacks it must not hold that. With retries a failing command runs again after
+    a pause. With write_to the output goes to that file, after the text of replace (old, new) is
+    swapped. With show the output of a captured command is printed."""
 
     label: str
     command: list[str]
@@ -84,6 +85,8 @@ class Step:
     retries: int = 0
     write_to: str | None = None
     replace: tuple[str, str] | None = None
+    lacks: str | None = None
+    show: bool = False
 
 
 # The install runs in the layout with one host and paths. The cluster has no ingress controller, so
@@ -354,6 +357,64 @@ def diagnose_commands(engine: str, name: str, archive_dir: str) -> list[list[str
     ]  # fmt: skip
 
 
+def run_steps(
+    check: str,
+    plan: Sequence[Step],
+    diagnosis: Sequence[list[str]],
+    run: Runner,
+    capture: Capture,
+    write: Writer,
+    pause: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Runs a plan until a step fails, and then the commands of the diagnosis."""
+    for step in plan:
+        attempts = step.retries + 1
+        ok = False
+        for attempt in range(attempts):
+            if attempt:
+                pause(2)
+            last = attempt == attempts - 1
+            if step.write_to is not None:
+                code, output = capture(step.command)
+                ok = code == 0 and output != ""
+                if ok:
+                    text = output
+                    if step.replace is not None:
+                        text = text.replace(*step.replace)
+                    write(step.write_to, text)
+            elif step.contains is None and step.expect is None and step.lacks is None:
+                ok = run(step.command) == 0
+            else:
+                code, output = capture(step.command)
+                if step.show:
+                    print(f"{step.label}: {output.strip()}", flush=True)
+                ok = code == 0
+                if step.contains is not None and step.contains not in output:
+                    ok = False
+                    if last:
+                        print(f"{check}: {step.contains!r} is not in the answer", file=sys.stderr)
+                if step.lacks is not None and step.lacks in output:
+                    ok = False
+                    if last:
+                        print(f"{check}: {step.lacks!r} is in the answer", file=sys.stderr)
+                if step.expect is not None and output.strip() != step.expect:
+                    ok = False
+                    if last:
+                        print(
+                            f"{check}: expected {step.expect!r}, got {output.strip()!r}",
+                            file=sys.stderr,
+                        )
+            if ok:
+                break
+        if not ok:
+            print(f"{check}: failed to {step.label}", file=sys.stderr)
+            for diagnose in diagnosis:
+                print("== diagnosis:", " ".join(diagnose), flush=True)
+                run(diagnose)
+            return False
+    return True
+
+
 def run_install(
     engine: str,
     name: str,
@@ -366,50 +427,28 @@ def run_install(
 ) -> int:
     """Runs the plan and always deletes the cluster. Returns the exit code."""
     try:
-        for step in steps(engine, name, archive_dir, port):
-            attempts = step.retries + 1
-            ok = False
-            for attempt in range(attempts):
-                if attempt:
-                    pause(2)
-                if step.write_to is not None:
-                    code, output = capture(step.command)
-                    ok = code == 0 and output != ""
-                    if ok:
-                        text = output
-                        if step.replace is not None:
-                            text = text.replace(*step.replace)
-                        write(step.write_to, text)
-                elif step.contains is not None:
-                    code, output = capture(step.command)
-                    ok = code == 0 and step.contains in output
-                    if not ok and attempt == attempts - 1:
-                        print(
-                            f"chart_install: {step.contains!r} is not in the answer",
-                            file=sys.stderr,
-                        )
-                elif step.expect is None:
-                    ok = run(step.command) == 0
-                else:
-                    code, output = capture(step.command)
-                    ok = code == 0 and output.strip() == step.expect
-                    if not ok and attempt == attempts - 1:
-                        print(
-                            f"chart_install: expected {step.expect!r}, got {output.strip()!r}",
-                            file=sys.stderr,
-                        )
-                if ok:
-                    break
-            if not ok:
-                print(f"chart_install: failed to {step.label}", file=sys.stderr)
-                for diagnose in diagnose_commands(engine, name, archive_dir):
-                    print("== diagnosis:", " ".join(diagnose), flush=True)
-                    run(diagnose)
-                return 1
+        plan = steps(engine, name, archive_dir, port)
+        diagnosis = diagnose_commands(engine, name, archive_dir)
+        if not run_steps("chart_install", plan, diagnosis, run, capture, write, pause):
+            return 1
         print("chart_install: the chart installed, upgraded three times and its tests passed")
         return 0
     finally:
         run([engine, "rm", "--force", "--volumes", name])
+
+
+def shell_runner(command: Sequence[str]) -> int:
+    print("+", " ".join(command), flush=True)
+    return subprocess.run(list(command), check=False).returncode  # noqa: S603
+
+
+def shell_capture(command: Sequence[str]) -> tuple[int, str]:
+    result = subprocess.run(list(command), check=False, capture_output=True, text=True)  # noqa: S603
+    return result.returncode, result.stdout
+
+
+def write_text(path: str, text: str) -> None:
+    Path(path).write_text(text, encoding="utf-8")
 
 
 def main(argv: list[str]) -> int:
@@ -418,22 +457,15 @@ def main(argv: list[str]) -> int:
         return 2
     engine = engine_of(argv[1])
 
-    def run(command: Sequence[str]) -> int:
-        print("+", " ".join(command), flush=True)
-        return subprocess.run(list(command), check=False).returncode  # noqa: S603
-
-    def capture(command: Sequence[str]) -> tuple[int, str]:
-        result = subprocess.run(  # noqa: S603
-            list(command), check=False, capture_output=True, text=True
-        )
-        return result.returncode, result.stdout
-
-    def write(path: str, text: str) -> None:
-        Path(path).write_text(text, encoding="utf-8")
-
     with tempfile.TemporaryDirectory() as archive_dir:
         return run_install(
-            engine, cluster_name(os.getpid()), archive_dir, free_port(), run, capture, write
+            engine,
+            cluster_name(os.getpid()),
+            archive_dir,
+            free_port(),
+            shell_runner,
+            shell_capture,
+            write_text,
         )
 
 
