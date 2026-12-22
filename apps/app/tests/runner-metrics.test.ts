@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
 import { chartBox, chartGeometry } from '../app/utils/chart'
-import { isMetricsRange, metricsChartView, metricsLineView } from '../app/utils/runner-metrics'
+import { isMetricsRange, metricBars, metricsChartView, metricsLineView } from '../app/utils/runner-metrics'
 import { useFormat } from '../app/composables/useFormat'
 
 const GIB = 1024 ** 3
@@ -51,6 +51,23 @@ describe('metricsLineView', () => {
     expect(metricsLineView({ ...latest, disk_used_bytes: null, disk_total_bytes: null })).toMatchObject({
       diskUsedGb: null,
       diskTotalGb: null,
+    })
+  })
+})
+
+describe('metricBars', () => {
+  it('gives the percentages of the bars', () => {
+    expect(metricBars(latest)).toEqual({ cpu: 12.5, memory: 18.75, disk: 20 })
+    expect(metricBars(null)).toBeNull()
+  })
+
+  it('gives no bar for a value that is missing and for a total of 0', () => {
+    expect(
+      metricBars({ ...latest, cpu_percent: null, memory_total_bytes: 0, disk_used_bytes: null }),
+    ).toEqual({
+      cpu: null,
+      memory: null,
+      disk: null,
     })
   })
 })

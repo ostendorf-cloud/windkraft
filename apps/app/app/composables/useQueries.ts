@@ -243,7 +243,10 @@ export interface SessionFilters {
   project_id?: string
 }
 
-export function useSessionListQuery(filters: MaybeRefOrGetter<SessionFilters>) {
+export function useSessionListQuery(
+  filters: MaybeRefOrGetter<SessionFilters>,
+  options: { all?: boolean } = {},
+) {
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['Session'], Schemas['SessionList']>(
     () => ['sessions', toValue(filters)],
@@ -265,6 +268,7 @@ export function useSessionListQuery(filters: MaybeRefOrGetter<SessionFilters>) {
         }),
       )
     },
+    options,
   )
 }
 
