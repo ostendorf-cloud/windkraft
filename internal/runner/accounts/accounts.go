@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+// Package accounts holds the login directories of the further accounts of an
+// agent program on a host. The default login of a program stays where the
+// program keeps it. Every other account has a directory of its own, which the
+// program takes from CLAUDE_CONFIG_DIR or CODEX_HOME.
+package accounts
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+)
+
+// Dir is the directory in the home of the runner user that holds the login
+// directories.
+const Dir = ".windkraft-accounts"
+
+// layout is what one program keeps in its default directory that every account
+// shares, and where that directory is.
+type layout struct {
+	// dir is the folder of the program below Dir.
+	dir    string
+	home   string
+	shared []string
+}
+
+var layouts = map[gen.AgentType]layout{
+	gen.Claude: {dir: "claude", home: ".claude", shared: []string{"plugins", "settings.json", "CLAUDE.md", "skills", "agents", "commands"}},
+	gen.Codex:  {dir: "codex", home: ".codex", shared: []string{"config.toml", "AGENTS.md", "skills", "prompts"}},
+}
+
+// Supported tells whether a program can use a login directory of its own.
+func Supported(agentType gen.AgentType) bool {
+	_, ok := layouts[agentType]
+	return ok
+}
+
+// Path is the login directory of an account.
+func Path(home string, agentType gen.AgentType, login string) (string, error) {
+	l, ok := layouts[agentType]
+	if !ok {
+		return "", fmt.Errorf("%s keeps one login for each user: it has no further accounts", agentType)
+	}
+	if !wire.ValidLogin(login) {
+		return "", fmt.Errorf("%q is not an account name", login)
+	}
+	// Both parts of the path are one plain folder: the program's comes from the table, and a valid
+	// name is what cleaning it below a root leaves. CodeQL follows this, not the pattern of another
+	// package.
+	name := filepath.Clean("/" + login)[1:]
+	return filepath.Join(home, Dir, l.dir, name), nil
+}
+
+// mu serializes Prepare: two runs of one account may start at the same time.
+var mu sync.Mutex
+
+// Prepare makes the login directory of an account ready and returns it. The
+// directory is readable by the runner user alone. It links what the accounts
+// share with the default directory of the program, and for Claude Code marks
+// the onboarding as done and the work directory as trusted, so no dialog stops
+// a run. A warning names something of the host that was left as it is.
+func Prepare(home string, agentType gen.AgentType, login, workDir string) (dir string, warnings []string, err error) {
+	dir, err = Path(home, agentType, login)
+	if err != nil {
+		return "", nil, err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	root := filepath.Join(home, Dir)
+	for _, d := range []string{root, filepath.Dir(dir), dir} {
+		if err := privateDir(d); err != nil {
+			return "", nil, err
+		}
+	}
+	l := layouts[agentType]
+	for _, name := range l.shared {
+		warning, err := link(filepath.Join(home, l.home, name), filepath.Join(dir, name))
+		if err != nil {
+			return "", nil, err
+		}
+		if warning != "" {
+			warnings = append(warnings, warning)
+		}
+	}
+	if agentType == gen.Claude {
+		warning, err := trust(filepath.Join(dir, ".claude.json"), workDir)
+		if err != nil {
+			return "", nil, err
+		}
+		if warning != "" {
+			warnings = append(warnings, warning)
+		}
+	}
+	return dir, warnings, nil
+}
+
+// privateDir makes a directory of mode 0700. A link or a file in its place is
+// refused, so a login never lands outside the home of the runner user.
+func privateDir(path string) error {
+	if err := os.Mkdir(path, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("make the login directory: %w", err)
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return fmt.Errorf("make the login directory: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory: remove it", path)
+	}
+	if err := os.Chmod(path, 0o700); err != nil { //nolint:gosec // A directory needs the execute bit.
+		return fmt.Errorf("protect the login directory: %w", err)
+	}
+	return nil
+}
+
+// link points name at target when target exists. A file or directory that is
+// already at name stays.
+func link(target, name string) (warning string, err error) {
+	if _, err := os.Stat(target); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		return "", fmt.Errorf("look for %s: %w", target, err)
+	}
+	info, err := os.Lstat(name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return "", fmt.Errorf("look for %s: %w", name, err)
+	case info.Mode()&fs.ModeSymlink == 0:
+		return fmt.Sprintf("%s is not a link to %s: the account uses its own", name, target), nil
+	default:
+		if have, err := os.Readlink(name); err == nil && have == target {
+			return "", nil
+		}
+		if err := os.Remove(name); err != nil {
+			return "", fmt.Errorf("replace the link %s: %w", name, err)
+		}
+	}
+	if err := os.Symlink(target, name); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", fmt.Errorf("link %s: %w", name, err)
+	}
+	return "", nil
+}
+
+// trust adds to the file of Claude Code what the host setup writes into the one
+// of the default login: the onboarding is done and the work directory trusted.
+// The file is written only when one of the two is missing.
+func trust(path, workDir string) (warning string, err error) {
+	doc := map[string]any{}
+	data, err := os.ReadFile(path) //nolint:gosec // A fixed name in the login directory.
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return "", fmt.Errorf("read %s: %w", path, err)
+	default:
+		if err := json.Unmarshal(data, &doc); err != nil || doc == nil {
+			return path + " is not a JSON object: it stays as it is", nil
+		}
+	}
+	changed := false
+	if done, _ := doc["hasCompletedOnboarding"].(bool); !done {
+		doc["hasCompletedOnboarding"], changed = true, true
+	}
+	if workDir != "" {
+		projects, _ := doc["projects"].(map[string]any)
+		if projects == nil {
+			projects = map[string]any{}
+		}
+		project, _ := projects[workDir].(map[string]any)
+		if project == nil {
+			project = map[string]any{}
+		}
+		if ok, _ := project["hasTrustDialogAccepted"].(bool); !ok {
+			project["hasTrustDialogAccepted"], changed = true, true
+			projects[workDir], doc["projects"] = project, projects
+		}
+	}
+	if !changed {
+		return "", nil
+	}
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("encode %s: %w", path, err)
+	}
+	tmp := path + ".windkraft"
+	if err := os.WriteFile(tmp, append(out, '\n'), 0o600); err != nil {
+		return "", fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return "", fmt.Errorf("write %s: %w", path, err)
+	}
+	return "", nil
+}

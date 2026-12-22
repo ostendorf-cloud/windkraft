@@ -191,7 +191,6 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 
 	cfg := Config{
 		ServerURL:         pick(flags.ServerURL, env("SERVER"), file.Server),
-		WorkDir:           pick(flags.WorkDir, env("WORK_DIR"), file.WorkDir),
 		ClaudeBinary:      pick(flags.ClaudeBinary, env("CLAUDE_BINARY"), claudeFromFile(file)),
 		CodexBinary:       pick(flags.CodexBinary, env("CODEX_BINARY"), file.CodexBinary),
 		OpenCodeBinary:    pick(flags.OpenCodeBinary, env("OPENCODE_BINARY"), file.OpenCodeBinary),
@@ -287,20 +286,8 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 		errs = append(errs, err)
 	}
 
-	if cfg.WorkDir == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			errs = append(errs, errors.New("work directory is required: flag --work-dir or "+Prefix+"WORK_DIR"))
-		} else {
-			cfg.WorkDir = filepath.Join(home, ".windkraft-runner")
-		}
-	}
-	if cfg.WorkDir != "" {
-		abs, err := filepath.Abs(cfg.WorkDir)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("work directory: %w", err))
-		}
-		cfg.WorkDir = abs
+	if cfg.WorkDir, err = ResolveWorkDir(flags, file, lookup); err != nil {
+		errs = append(errs, err)
 	}
 
 	token, err := loadToken(env("TOKEN"), pick(flags.TokenFile, env("TOKEN_FILE"), file.TokenFile))
@@ -433,6 +420,30 @@ func (c Config) ConnectURL() (string, error) {
 // Binaries are the agent programs of a runner. An empty value turns the type off.
 type Binaries struct {
 	Claude, Codex, OpenCode, Antigravity string
+}
+
+// ResolveWorkDir returns the absolute work directory: the one set, or
+// .windkraft-runner in the home directory.
+func ResolveWorkDir(flags Sources, file File, lookup Lookup) (string, error) {
+	dir := flags.WorkDir
+	if dir == "" {
+		dir, _ = lookup(Prefix + "WORK_DIR")
+	}
+	if dir == "" {
+		dir = file.WorkDir
+	}
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", errors.New("work directory is required: flag --work-dir or " + Prefix + "WORK_DIR")
+		}
+		dir = filepath.Join(home, ".windkraft-runner")
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("work directory: %w", err)
+	}
+	return abs, nil
 }
 
 // ResolveBinaries returns the agent programs without the rest of the

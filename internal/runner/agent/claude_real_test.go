@@ -63,7 +63,7 @@ func TestRealClaudeStartup(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			dialogs, end, screen := startRealClaude(t, path, home)
+			dialogs, end, screen := startRealClaude(t, path, home, home)
 			t.Logf("dialogs seen: %v, end: %s", dialogs, end)
 			// Only a machine whose CLI finds a login (the keychain of macOS) ends in a session that holds.
 			if !slices.Equal(dialogs, tt.dialogs) || (end != "blocked: not logged in" && end != "working") {
@@ -76,7 +76,7 @@ func TestRealClaudeStartup(t *testing.T) {
 // startRealClaude starts Claude Code in a pseudo terminal the way the runner does: it answers
 // each known dialog once after a quiet moment and stops on a working session or on a blocked
 // screen that stays. It returns the dialogs seen, how the start ended and the last screen.
-func startRealClaude(t *testing.T, binary, home string) (dialogs []string, end, screen string) {
+func startRealClaude(t *testing.T, binary, home, config string) (dialogs []string, end, screen string) {
 	t.Helper()
 	cmdline, err := agent.Claude{Binary: binary}.Command(agent.Spec{Model: "sonnet", SessionID: uuid.NewString()})
 	if err != nil {
@@ -92,7 +92,7 @@ func startRealClaude(t *testing.T, binary, home string) (dialogs []string, end, 
 		"PATH=" + os.Getenv("PATH"),
 		"TERM=xterm-256color",
 		"HOME=" + home,
-		"CLAUDE_CONFIG_DIR=" + home,
+		"CLAUDE_CONFIG_DIR=" + config,
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
 	}
 	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 50, Cols: 200})

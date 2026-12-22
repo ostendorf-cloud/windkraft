@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"os/exec"
 	"sort"
 	"sync"
@@ -23,24 +24,41 @@ type codexEntry struct {
 	limits []Limit
 }
 
+// codexSlot keeps the answer for one login. Its lock is held while the program is asked, so one
+// login never starts it twice and a slow one does not hold up another.
+type codexSlot struct {
+	mu    sync.Mutex
+	entry codexEntry
+}
+
 var (
 	codexMu    sync.Mutex
-	codexCache = map[string]codexEntry{}
+	codexCache = map[string]*codexSlot{}
 )
+
+func (c Codex) slot() *codexSlot {
+	codexMu.Lock()
+	defer codexMu.Unlock()
+	key := c.Binary + "\x00" + c.Dir
+	if codexCache[key] == nil {
+		codexCache[key] = &codexSlot{}
+	}
+	return codexCache[key]
+}
 
 // Limits asks the official app server of Codex for the rate limits of the account the program
 // is signed in with. The server starts for this one exchange, at most once in five minutes, and
 // stops again. It calls no model and costs nothing. The answer is kept for the five minutes, also
 // when it is an error, so a host that is signed out does not start the program at every heartbeat.
 func (c Codex) Limits(ctx context.Context) []Limit {
-	codexMu.Lock()
-	defer codexMu.Unlock()
-	if e, ok := codexCache[c.Binary]; ok && time.Since(e.at) < codexRefresh {
-		return e.limits
+	s := c.slot()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.entry.at.IsZero() && time.Since(s.entry.at) < codexRefresh {
+		return s.entry.limits
 	}
-	limits := c.readLimits(ctx)
-	codexCache[c.Binary] = codexEntry{at: time.Now(), limits: limits}
-	return limits
+	s.entry = codexEntry{limits: c.readLimits(ctx), at: time.Now()}
+	return s.entry.limits
 }
 
 // codexRequests are the three lines the runner sends: the handshake and the read.
@@ -52,6 +70,9 @@ func (c Codex) readLimits(ctx context.Context) []Limit {
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, c.Binary, "app-server") //nolint:gosec // The program is the one of the adapter.
+	if c.Dir != "" {
+		cmd.Env = c.LoginEnv(os.Environ())
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return unavailable(wire.LimitReadFailed)

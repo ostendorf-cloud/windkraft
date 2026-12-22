@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+//go:build !windows
+
+package agent_test
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/accounts"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+)
+
+// hostEnv is the environment of a host with an empty home and nothing else.
+func hostEnv(home string) []string {
+	return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + home + "/.config", "TERM=xterm-256color", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
+}
+
+// run runs a real program and returns its output.
+func run(t *testing.T, env []string, path string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), path, args...) //nolint:gosec // the program of the test
+	cmd.Env, cmd.Dir = env, t.TempDir()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s %s: %v\n%s", filepath.Base(path), strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+// A new login directory is signed out for the real programs, so a further account never uses
+// the login of another one.
+func TestRealSignInStatusOfANewLoginDirectory(t *testing.T) {
+	for _, tt := range []struct {
+		program string
+		adapter func(path string) agent.Adapter
+		kind    gen.AgentType
+	}{
+		{"claude", func(p string) agent.Adapter { return agent.Claude{Binary: p} }, gen.Claude},
+		{"codex", func(p string) agent.Adapter { return agent.Codex{Binary: p} }, gen.Codex},
+	} {
+		t.Run(tt.program, func(t *testing.T) {
+			path := realProgram(t, tt.program)
+			if err := exec.CommandContext(t.Context(), path, "--version").Run(); err != nil { //nolint:gosec // the program of the test
+				t.Skipf("%s does not run: %v", tt.program, err)
+			}
+			home := t.TempDir()
+			dir, _, err := accounts.Prepare(home, tt.kind, "work-2", t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := tt.adapter(path).(agent.MultiAccount).ForLogin(dir)
+			env := a.(agent.LoginEnv).LoginEnv(append(hostEnv(home), "ANTHROPIC_API_KEY=of-the-host", "OPENAI_API_KEY=of-the-host"))
+			if got := a.(agent.SignInReporter).SignInStatus(context.Background(), env); got.State != agent.StateSignedOut {
+				t.Fatalf("state = %q (reason %q), want %q", got.State, got.Reason, agent.StateSignedOut)
+			}
+		})
+	}
+}
+
+// The plugins of the host are installed once, in the default directory, and every account of
+// Claude Code loads them through the links.
+func TestRealClaudeAccountSharesThePluginsOfTheHost(t *testing.T) {
+	if testing.Short() {
+		t.Skip("short mode")
+	}
+	path := realProgram(t, "claude")
+	if err := exec.CommandContext(t.Context(), path, "--version").Run(); err != nil { //nolint:gosec // the program of the test
+		t.Skipf("claude does not run: %v", err)
+	}
+	market := t.TempDir()
+	for name, content := range map[string]string{
+		".claude-plugin/marketplace.json":   `{"name":"local","owner":{"name":"test"},"plugins":[{"name":"shared","source":"./shared"}]}`,
+		"shared/.claude-plugin/plugin.json": `{"name":"shared","version":"1.0.0"}`,
+	} {
+		file := filepath.Join(market, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	home := t.TempDir()
+	run(t, hostEnv(home), path, "plugin", "marketplace", "add", market)
+	run(t, hostEnv(home), path, "plugin", "install", "shared@local")
+
+	dir, warnings, err := accounts.Prepare(home, gen.Claude, "work-2", t.TempDir())
+	if err != nil || len(warnings) > 0 {
+		t.Fatal(err, warnings)
+	}
+	out := run(t, agent.Claude{Dir: dir}.LoginEnv(hostEnv(home)), path, "plugin", "list")
+	if !strings.Contains(out, "shared@local") || !strings.Contains(out, "enabled") || strings.Contains(out, "disabled") {
+		t.Fatalf("plugin list of the account:\n%s", out)
+	}
+}
+
+// A first start of a further account shows no dialog a person would have to answer: the
+// onboarding is done and the work directory trusted.
+func TestRealClaudeFirstStartOfAnAccount(t *testing.T) {
+	if testing.Short() {
+		t.Skip("short mode")
+	}
+	path := realProgram(t, "claude")
+	if err := exec.CommandContext(t.Context(), path, "--version").Run(); err != nil { //nolint:gosec // the program of the test
+		t.Skipf("claude does not run: %v", err)
+	}
+	home := t.TempDir()
+	// startRealClaude works in home/work and reads the login directory given to it.
+	dir, _, err := accounts.Prepare(home, gen.Claude, "work-2", filepath.Join(home, "work"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dialogs, end, screen := startRealClaude(t, path, home, dir)
+	t.Logf("dialogs seen: %v, end: %s", dialogs, end)
+	if slices.Contains(dialogs, "theme") || slices.Contains(dialogs, "workspace trust") || (end != "blocked: not logged in" && end != "working") {
+		t.Fatalf("dialogs %v, end %q; the last screen:\n%s", dialogs, end, screen)
+	}
+}

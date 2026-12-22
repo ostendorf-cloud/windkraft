@@ -41,12 +41,18 @@ func statusEnv(base []string, allow envAllow) []string {
 // signInState is what the runner keeps about sign-ins and their status checks.
 type signInState struct {
 	mu       sync.Mutex
-	sessions map[gen.AgentType]*signInSession
+	sessions map[signInKey]*signInSession
 	checking bool
 	again    bool
 }
 
-// signInSession is one sign-in command of an agent type.
+// signInKey names one login of a program.
+type signInKey struct {
+	agentType gen.AgentType
+	login     string
+}
+
+// signInSession is one sign-in command of a login.
 type signInSession struct {
 	id     uuid.UUID
 	cancel context.CancelFunc
@@ -56,28 +62,47 @@ type signInSession struct {
 
 func (r *Runner) signInEnv(a agent.Adapter) []string {
 	if r.o.SignInEnv != nil {
-		return r.o.SignInEnv()
+		return loginEnv(a, r.o.SignInEnv())
 	}
-	return statusEnv(os.Environ(), r.envAllow(a))
+	return loginEnv(a, statusEnv(os.Environ(), r.envAllow(a)))
 }
 
-// collectSignIn runs the status command of every agent type of the host.
+// collectSignIn runs the status command of every agent type of the host, once
+// for the default login and once for every further account.
 func (r *Runner) collectSignIn(ctx context.Context) wire.SignInStatus {
 	frame := wire.SignInStatus{Type: wire.TypeSignInStatus, Statuses: []wire.SignInStatusEntry{}}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	for _, a := range r.o.Adapters {
-		rep, ok := a.(agent.SignInReporter)
-		if !ok || a.Probe() != nil {
-			continue
+	add := func(entry wire.SignInStatusEntry) {
+		mu.Lock()
+		defer mu.Unlock()
+		frame.Statuses = append(frame.Statuses, entry)
+	}
+	check := func(agentType gen.AgentType, login string) {
+		base, ok := r.adapters[agentType]
+		if !ok || base.Probe() != nil {
+			return
+		}
+		if _, ok := base.(agent.SignInReporter); !ok {
+			return
 		}
 		wg.Go(func() {
-			st := rep.SignInStatus(ctx, r.signInEnv(a))
-			entry := wire.SignInStatusEntry{AgentType: a.Type(), State: st.State, Kind: st.Kind, EndsAt: st.EndsAt, Reason: st.Reason}
-			mu.Lock()
-			frame.Statuses = append(frame.Statuses, entry)
-			mu.Unlock()
+			entry := wire.SignInStatusEntry{AgentType: agentType, Login: login, State: agent.StateUnknown, Reason: agent.ReasonStatusFailed}
+			a, err := r.adapterFor(agentType, login)
+			if err != nil {
+				r.log.Warn("cannot read a sign-in state", "agent_type", agentType, "account", login, "error", err)
+			} else if rep, ok := a.(agent.SignInReporter); ok {
+				st := rep.SignInStatus(ctx, r.signInEnv(a))
+				entry.State, entry.Kind, entry.EndsAt, entry.Reason = st.State, st.Kind, st.EndsAt, st.Reason
+			}
+			add(entry)
 		})
+	}
+	for _, a := range r.o.Adapters {
+		check(a.Type(), "")
+	}
+	for _, ref := range r.further.all() {
+		check(ref.AgentType, ref.Login)
 	}
 	wg.Wait()
 	return frame
@@ -146,20 +171,26 @@ func (r *Runner) emitLive(frame any) {
 	_ = s.conn.Write(s.ctx, websocket.MessageText, data)
 }
 
-// handleSignInStart starts the sign-in of an agent type, at most one for each type.
+// handleSignInStart starts the sign-in of a login, at most one for each login.
 func (r *Runner) handleSignInStart(f *wire.SignInStart) { //nolint:contextcheck // a sign-in belongs to the runner and ends with it
-	finish := func(reason string) {
-		r.emitLive(wire.SignInFinished{Type: wire.TypeSignInFinished, SignInID: f.SignInID, Outcome: wire.SignInFailed, Reason: reason})
+	finish := func() {
+		r.emitLive(wire.SignInFinished{Type: wire.TypeSignInFinished, SignInID: f.SignInID, Outcome: wire.SignInFailed, Reason: "start_failed"})
 	}
 	if err := f.Validate(); err != nil {
 		r.log.Warn("refused a sign-in", "error", err.Error())
-		finish("start_failed")
+		finish()
 		return
 	}
-	starter, ok := r.adapters[f.AgentType].(agent.SignInStarter)
+	adapter, err := r.adapterFor(f.AgentType, f.Login)
+	if err != nil {
+		r.log.Warn("refused a sign-in", "error", err.Error())
+		finish()
+		return
+	}
+	starter, ok := adapter.(agent.SignInStarter)
 	if !ok {
 		r.log.Warn("refused a sign-in: the agent type has none on this host", "agent_type", f.AgentType)
-		finish("start_failed")
+		finish()
 		return
 	}
 	r.mu.Lock()
@@ -168,23 +199,24 @@ func (r *Runner) handleSignInStart(f *wire.SignInStart) { //nolint:contextcheck 
 	ctx, cancel := context.WithTimeout(r.workCtx, r.o.SignInLimit)
 	sess := &signInSession{id: f.SignInID, cancel: cancel}
 	r.signIn.mu.Lock()
-	if _, busy := r.signIn.sessions[f.AgentType]; busy || !accepting {
+	key := signInKey{agentType: f.AgentType, login: f.Login}
+	if _, busy := r.signIn.sessions[key]; busy || !accepting {
 		r.signIn.mu.Unlock()
 		cancel()
-		finish("start_failed")
+		finish()
 		return
 	}
-	r.signIn.sessions[f.AgentType] = sess
+	r.signIn.sessions[key] = sess
 	r.signIn.mu.Unlock()
 	r.jobs.Add(1)
 	go func() {
 		defer r.jobs.Done()
 		defer cancel()
-		outcome, reason := r.runSignIn(ctx, sess, r.adapters[f.AgentType], starter)
+		outcome, reason := r.runSignIn(ctx, sess, adapter, starter)
 		r.signIn.mu.Lock()
-		delete(r.signIn.sessions, f.AgentType)
+		delete(r.signIn.sessions, key)
 		r.signIn.mu.Unlock()
-		r.log.Info("sign-in ended", "agent_type", f.AgentType, "outcome", outcome, "reason", reason)
+		r.log.Info("sign-in ended", "agent_type", f.AgentType, "account", f.Login, "outcome", outcome, "reason", reason)
 		r.emitLive(wire.SignInFinished{Type: wire.TypeSignInFinished, SignInID: f.SignInID, Outcome: outcome, Reason: reason})
 		r.checkSignIn()
 	}()

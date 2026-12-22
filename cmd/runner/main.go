@@ -124,7 +124,7 @@ func (a *app) command() *cobra.Command {
 		Short: "Connect to the server and run work (the default)",
 		Args:  cobra.NoArgs,
 		RunE:  a.run,
-	}, checkCmd, a.statusLineCommand(), &cobra.Command{
+	}, checkCmd, a.signInCommand(), a.statusLineCommand(), &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the revision",
 		Args:  cobra.NoArgs,
@@ -181,6 +181,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 	for i, ad := range adapters {
 		if claude, ok := ad.(agent.Claude); ok {
 			claude.StatusLineCommand, claude.StatusLineFile = statusLineFor(cfg.WorkDir)
+			claude.StatusLineFor = statusLineFor
 			adapters[i] = claude
 		}
 	}
