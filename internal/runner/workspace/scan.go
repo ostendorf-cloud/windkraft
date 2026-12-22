@@ -68,9 +68,11 @@ func (e *SecretError) Error() string {
 // message. Without a known default branch it reads the commits that are on no
 // remote branch.
 func (w *Workspace) scanPush(ctx context.Context, worktree, ref, defaultBranch string, set *secrets.Set) error {
-	exclude := []string{"--not", "--remotes"}
+	// The branches are read from the standard input of git, so no name that came
+	// from the server is an argument of the command.
+	revisions, exclude := ref+"\n", []string{"--not", "--remotes"}
 	if base := "refs/remotes/origin/" + defaultBranch; defaultBranch != "" && w.refExists(ctx, worktree, base) {
-		exclude = []string{"--not", base}
+		revisions, exclude = revisions+"^"+base+"\n", nil
 	}
 	// Nothing here may depend on the configuration of the user or the files of
 	// the repository: no external diff, no text conversion, fixed prefixes, and
@@ -80,13 +82,14 @@ func (w *Workspace) scanPush(ctx context.Context, worktree, ref, defaultBranch s
 		"log", "--no-color", "--no-decorate", "--no-notes", "--no-show-signature", "--encoding=UTF-8",
 		"--format=%x00%H%x00%B%x00", "--patch", "--text", "--no-ext-diff", "--no-textconv", "--no-relative",
 		"--find-renames", "--unified=0", "--inter-hunk-context=0", "--submodule=short", "--diff-merges=remerge",
-		"--src-prefix=a/", "--dst-prefix=b/", ref,
+		"--src-prefix=a/", "--dst-prefix=b/", "--stdin",
 	}
 	args = append(args, exclude...)
 	ctx, cancel := context.WithTimeout(ctx, gitPushTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append(args, "--")...) //nolint:gosec // fixed program, the refs are validated by the caller
+	cmd := exec.CommandContext(ctx, "git", append(args, "--")...) //nolint:gosec // fixed program and arguments
 	cmd.Dir = worktree
+	cmd.Stdin = strings.NewReader(revisions)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = config.ChildEnv(w.BaseEnv(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	var stderr bytes.Buffer

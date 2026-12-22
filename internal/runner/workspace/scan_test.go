@@ -216,3 +216,19 @@ func TestPushReadsARootCommitWithAnySettingOfGit(t *testing.T) {
 	testutil.Git(t, b.worktree, "branch", "--quiet", "-M", branchOf(8))
 	one(t, b.push(), "a.txt", secrets.Pattern)
 }
+
+func TestPushWithoutAKnownDefaultBranchReadsWhatIsOnNoRemoteBranch(t *testing.T) {
+	b := newBranch(t)
+	// A fixture that a remote branch holds already is not read again.
+	b.commit("test: old fixture", map[string]string{"old.txt": fakeToken + "\n"})
+	testutil.Git(t, b.worktree, "push", "--quiet", "origin", "HEAD:refs/heads/elsewhere")
+	b.commit("feat: add", map[string]string{"new.txt": knownValue + "\n"})
+
+	set := secrets.NewSet([]secrets.Known{{Value: knownValue, Source: secrets.GitHubLogin}})
+	_, err := b.ws.Push(context.Background(), b.id, branchOf(8), "", set)
+	var refused *workspace.SecretError
+	if !errors.As(err, &refused) {
+		t.Fatalf("push = %v, want a refusal", err)
+	}
+	one(t, refused.Findings, "new.txt", secrets.GitHubLogin)
+}
