@@ -238,6 +238,8 @@ class Queue(unittest.TestCase):
             "no gh": fails(FileNotFoundError("gh")),
             "error": fails(subprocess.CalledProcessError(1, "gh", stderr="HTTP 403\n")),
             "timeout": fails(subprocess.TimeoutExpired("gh", 30)),
+            # subprocess gives the output of a timed out call as bytes, also with text=True.
+            "timeout after output": fails(subprocess.TimeoutExpired("gh", 30, stderr=b"wait\n")),
             "broken JSON": lambda arguments: "{",
             "other JSON": lambda arguments: '{"message": "Not Found"}',
             "other type": lambda arguments: "[1]",

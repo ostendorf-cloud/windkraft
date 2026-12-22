@@ -169,7 +169,9 @@ def without_queue_successes(
         LookupError,
         TypeError,
     ) as error:
-        detail = getattr(error, "stderr", None) or str(error)
+        # The stderr of a timeout is bytes. The text of that error names the timeout.
+        stderr = getattr(error, "stderr", None)
+        detail = stderr if isinstance(stderr, str) and stderr.strip() else str(error)
         reason = " ".join(detail.split())
         print(f"affected checks: every check runs: {reason}", file=sys.stderr)
         return names
