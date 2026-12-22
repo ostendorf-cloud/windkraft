@@ -5068,9 +5068,9 @@ components:
           maxItems: 100
           items: { type: string, minLength: 1, maxLength: 140 }
         agents: { $ref: "#/components/schemas/HostSetupAgents" }
-        claude_slots: { type: integer, minimum: 1, maximum: 50, default: 1 }
-        codex_slots: { type: integer, minimum: 1, maximum: 50, default: 1 }
-        antigravity_slots: { type: integer, minimum: 1, maximum: 50, default: 1 }
+        claude_slots: { type: integer, minimum: 1, maximum: 50, description: "1 when missing." }
+        codex_slots: { type: integer, minimum: 1, maximum: 50, description: "1 when missing." }
+        antigravity_slots: { type: integer, minimum: 1, maximum: 50, description: "1 when missing." }
         git_name: { type: string, maxLength: 200, writeOnly: true }
         git_email: { type: string, maxLength: 200, writeOnly: true }
         signing_key:

@@ -96,9 +96,33 @@ export function createAdmin(seed: Seed) {
   }
   let budgets: Schemas['Budget'][] = []
   let providerAccounts: Schemas['ProviderAccount'][] = []
+  let hosts: Schemas['Host'][] = []
+
+  /** A host as added, and one that was set up: it has a pinned key and the seeded runner. */
+  function seedHosts(): Schemas['Host'][] {
+    const base = {
+      port: 22,
+      login_user: 'root',
+      public_key: 'ssh-ed25519 AAAA windkraft',
+      created_at: '2026-12-20T10:00:00Z',
+      updated_at: '2026-12-20T10:00:00Z',
+    }
+    return [
+      { ...base, id: id(900), name: 'vm-new', address: 'new.example.com' },
+      {
+        ...base,
+        id: id(901),
+        name: 'vm-managed',
+        address: 'managed.example.com',
+        host_key_fingerprint: 'SHA256:pinned',
+        runner_id: seed.runner.id,
+      },
+    ]
+  }
 
   function reset() {
     counter = 7000
+    hosts = seedHosts()
     projects = [structuredClone(seed.project)]
     workflows = [structuredClone(seed.workflow)]
     runners = [structuredClone(seed.runner)]
@@ -484,6 +508,32 @@ export function createAdmin(seed: Seed) {
       }
     }
 
+    // Hosts
+    if (path === '/v1/hosts' && method === 'GET') return { status: 200, body: page(hosts) }
+    const hostAction = /^\/v1\/hosts\/([^/]+)\/(operations|host-key)$/.exec(path)
+    if (hostAction && method === 'POST') {
+      const host = hosts.find((h) => h.id === hostAction[1])
+      if (!host) return problem(404, 'not_found')
+      if (hostAction[2] === 'host-key') {
+        host.host_key_fingerprint = host.pending_host_key_fingerprint
+        delete host.pending_host_key_fingerprint
+        return { status: 200, body: host }
+      }
+      const kind = input.kind as Schemas['HostOperationKind']
+      // A check of a host without a pinned key stops at the key it showed.
+      const stopped = !host.host_key_fingerprint
+      if (stopped) host.pending_host_key_fingerprint = 'SHA256:offered'
+      host.last_operation = {
+        id: next(),
+        host_id: host.id,
+        kind,
+        state: stopped ? 'failed' : 'running',
+        steps: [{ key: 'connect', state: stopped ? 'failed' : 'running', message: '' }],
+        started_at: now(),
+      }
+      return { status: 202, body: host.last_operation }
+    }
+
     // Runners
     if (path === '/v1/runners' && method === 'GET') return { status: 200, body: page(runners) }
     if (path === '/v1/runners' && method === 'POST') {
@@ -828,6 +878,7 @@ export function createAdmin(seed: Seed) {
     workflows = []
     runners = []
     providerAccounts = []
+    hosts = []
   }
 
   return { reset, route, bump, empty, lastWorkflow: () => lastWorkflow }

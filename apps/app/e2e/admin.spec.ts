@@ -793,3 +793,78 @@ test.describe('accessibility of the admin views', () => {
     ).toEqual([])
   })
 })
+
+test.describe('hosts', () => {
+  /** The bodies of the operations the page starts. */
+  function started(page: Page): unknown[] {
+    const bodies: unknown[] = []
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/operations'))
+        bodies.push(request.postDataJSON())
+    })
+    return bodies
+  }
+
+  test('Set up checks a new host, and the form opens after the key is confirmed', async ({ page }) => {
+    const bodies = started(page)
+    await page.goto('/en-US/hosts')
+    const card = page.getByTestId('host-vm-new')
+    await card.getByRole('button', { name: 'Set up' }).click()
+    await expect(card.getByTestId('host-fingerprint')).toHaveText('SHA256:offered')
+    expect(bodies).toEqual([{ kind: 'check' }])
+    await card.getByRole('button', { name: 'Confirm the key' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Set up vm-new as a runner' })
+    for (const name of ['Claude Code', 'Codex', 'Antigravity'])
+      await expect(dialog.getByRole('checkbox', { name })).not.toBeChecked()
+    for (const gone of ['Runner name', 'Allowed repositories', 'Plugins', 'Environment of mise'])
+      await expect(dialog.getByLabel(gone)).toHaveCount(0)
+    await dialog.getByRole('checkbox', { name: 'Codex' }).check()
+    await dialog.getByLabel('Slots for Codex').fill('3')
+    await dialog.getByRole('button', { name: 'Start setup' }).click()
+    await expect(dialog).toBeHidden()
+    expect(bodies[1]).toEqual({
+      kind: 'setup',
+      setup: { agents: { claude: false, codex: true, antigravity: false }, codex_slots: 3 },
+    })
+  })
+
+  test('a repeat selects the programs of the runner and asks no slots for them', async ({ page }) => {
+    const bodies = started(page)
+    await page.goto('/en-US/hosts')
+    await page.getByTestId('host-vm-managed').getByRole('button', { name: 'Set up' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Set up vm-managed as a runner' })
+    await expect(dialog.getByRole('checkbox', { name: 'Claude Code' })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: 'Codex' })).toBeChecked()
+    await expect(dialog.getByRole('checkbox', { name: 'Antigravity' })).toBeChecked()
+    await expect(dialog.getByLabel(/^Slots for/)).toHaveCount(0)
+    await dialog.getByRole('checkbox', { name: 'Codex' }).uncheck()
+    await dialog.getByRole('button', { name: 'Start setup' }).click()
+    await expect(dialog).toBeHidden()
+    expect(bodies).toEqual([
+      { kind: 'setup', setup: { agents: { claude: true, codex: false, antigravity: true } } },
+    ])
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`the setup form in German at phone width, ${scheme}, is accessible and does not scroll sideways`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.setViewportSize({ width: 375, height: 800 })
+      await page.goto('/de-DE/hosts')
+      const card = page.getByTestId('host-vm-new')
+      await card.getByRole('button', { name: 'Einrichten' }).click()
+      await card.getByRole('button', { name: 'Schlüssel bestätigen' }).click()
+      const dialog = page.getByRole('dialog', { name: 'vm-new als Runner einrichten' })
+      await dialog.getByRole('checkbox', { name: 'Codex' }).check()
+      await expect(dialog.getByLabel('Slots für Codex')).toBeVisible()
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
+      const scan = await new AxeBuilder({ page }).include('[role="dialog"]').analyze()
+      expect(scan.violations).toEqual([])
+    })
+  }
+})

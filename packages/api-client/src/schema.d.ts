@@ -4372,12 +4372,12 @@ export interface components {
             /** @description The repositories the runner serves. Missing or empty means every repository. */
             allowed_repositories?: string[];
             agents: components["schemas"]["HostSetupAgents"];
-            /** @default 1 */
-            claude_slots: number;
-            /** @default 1 */
-            codex_slots: number;
-            /** @default 1 */
-            antigravity_slots: number;
+            /** @description 1 when missing. */
+            claude_slots?: number;
+            /** @description 1 when missing. */
+            codex_slots?: number;
+            /** @description 1 when missing. */
+            antigravity_slots?: number;
             git_name?: string;
             git_email?: string;
             /** @description OpenSSH private key for git SSH signing. */

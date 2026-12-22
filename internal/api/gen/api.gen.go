@@ -2394,7 +2394,9 @@ type HostSetup struct {
 
 	// AllowedRepositories The repositories the runner serves. Missing or empty means every repository.
 	AllowedRepositories *[]string `json:"allowed_repositories,omitempty"`
-	AntigravitySlots    *int      `json:"antigravity_slots,omitempty"`
+
+	// AntigravitySlots 1 when missing.
+	AntigravitySlots *int `json:"antigravity_slots,omitempty"`
 
 	// ClaudeEnv Lines `KEY=value` for the environment of the runner service.
 	ClaudeEnv *string `json:"claude_env,omitempty"`
@@ -2404,11 +2406,15 @@ type HostSetup struct {
 
 	// ClaudeSettings JSON for ~/.claude/settings.json.
 	ClaudeSettings *string `json:"claude_settings,omitempty"`
-	ClaudeSlots    *int    `json:"claude_slots,omitempty"`
-	CodexSlots     *int    `json:"codex_slots,omitempty"`
-	GhToken        *string `json:"gh_token,omitempty"`
-	GitEmail       *string `json:"git_email,omitempty"`
-	GitName        *string `json:"git_name,omitempty"`
+
+	// ClaudeSlots 1 when missing.
+	ClaudeSlots *int `json:"claude_slots,omitempty"`
+
+	// CodexSlots 1 when missing.
+	CodexSlots *int    `json:"codex_slots,omitempty"`
+	GhToken    *string `json:"gh_token,omitempty"`
+	GitEmail   *string `json:"git_email,omitempty"`
+	GitName    *string `json:"git_name,omitempty"`
 
 	// MiseEnv Lines `KEY=value` for mise, for example `GITHUB_TOKEN`.
 	MiseEnv *string `json:"mise_env,omitempty"`

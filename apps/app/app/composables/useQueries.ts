@@ -359,6 +359,17 @@ export function useRunnerListQuery() {
   )
 }
 
+/** One runner, or nothing while there is no ID. Runner events refresh it: the key starts with `runners`. */
+export function useRunnerQuery(id: MaybeRefOrGetter<string | null>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['runners', toValue(id) ?? ''],
+    enabled: () => !!toValue(id),
+    query: async ({ signal }) =>
+      body(await $api.GET('/runners/{runner_id}', { params: { path: { runner_id: toValue(id)! } }, signal })),
+  })
+}
+
 export function useHostListQuery() {
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['Host'], Schemas['HostList']>(

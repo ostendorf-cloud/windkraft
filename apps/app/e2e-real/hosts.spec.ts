@@ -37,24 +37,33 @@ test.describe('hosts', () => {
     await expect(card.getByTestId('host-operation-state')).toHaveText('Failed')
   })
 
-  test('a host is changed and removed', async ({ page }) => {
+  test('Set up on a new host starts with the check, and the host is changed and removed', async ({
+    page,
+  }) => {
     const name = unique('edit')
     await page.goto('/en-US/hosts')
     await page.getByRole('button', { name: 'Add host' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Add host' })
     await dialog.getByLabel('Name').fill(name)
-    await dialog.getByLabel('Address').fill('host.example.com')
+    // Nothing listens on port 1, so the connection is refused.
+    await dialog.getByLabel('Address').fill('127.0.0.1')
+    await dialog.getByLabel('SSH port').fill('1')
     await dialog.getByRole('button', { name: 'Add host' }).click()
     await page.getByRole('button', { name: 'Done' }).click()
 
     const card = page.getByTestId(`host-${name}`)
-    await expect(card).toContainText('root@host.example.com:22')
+    await expect(card).toContainText('root@127.0.0.1:1')
+    // No host key is confirmed yet: Set up runs the check first and opens no form.
+    await card.getByRole('button', { name: 'Set up' }).click()
+    await expect(card.getByTestId('host-step-connect')).toHaveAttribute('data-state', 'failed')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+
     await card.getByRole('button', { name: 'Edit' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit host' })
     await edit.getByLabel('SSH port').fill('2222')
     await edit.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Host saved')).toBeVisible()
-    await expect(card).toContainText('root@host.example.com:2222')
+    await expect(card).toContainText('root@127.0.0.1:2222')
 
     // A new key is shown after saving, so it can be put on the host.
     const before = await (async () => {

@@ -17,28 +17,50 @@ const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
 const busy = ref(false)
 
+// A host with a runner is set up again: its programs are preselected and keep their slots.
+const runner = useRunnerQuery(() => (open.value ? (props.host.runner_id ?? null) : null))
+const onRunner = computed<string[]>(() => runner.data.value?.capacity.map((c) => c.agent_type) ?? [])
+// Before the runner is read, a submit would turn its programs off.
+const waiting = computed(() => !!props.host.runner_id && !runner.data.value)
+
+let preselected = false
 watch(
   open,
-  (isOpen) => {
+  () => {
     // Whatever the person typed, a login or not, does not stay after the dialog closes.
     values.value = setupValues()
-    if (isOpen) values.value.runner_name = props.host.name
     errors.value = {}
     failure.value = null
+    preselected = false
   },
   { immediate: true },
+)
+watch(
+  [() => runner.data.value, open],
+  () => {
+    if (!open.value || preselected || !runner.data.value) return
+    preselected = true
+    for (const agent of setupAgents) values.value[agent] = onRunner.value.includes(agent)
+  },
+  { immediate: true },
+)
+watch(
+  () => runner.error.value,
+  (error) => {
+    if (error) failure.value = t(describeFailure(error).messageKey)
+  },
 )
 
 async function submit() {
   failure.value = null
-  errors.value = validateSetup(values.value)
+  errors.value = validateSetup(values.value, onRunner.value)
   if (Object.keys(errors.value).length > 0) {
     dialog.value?.focusInvalid()
     return
   }
   busy.value = true
   try {
-    await mutations.startHostSetup(props.host.id, setupBody(values.value))
+    await mutations.startHostSetup(props.host.id, setupBody(values.value, onRunner.value))
     notify.success(t('host.setup.started'))
     open.value = false
   } catch (error) {
@@ -59,46 +81,32 @@ async function submit() {
     :title="t('host.setup.title', { name: host.name })"
     :description="t('host.setup.description')"
     :submit-label="t('host.setup.submit')"
-    :busy="busy"
+    :busy="busy || waiting"
     :failure="failure"
     @submit="submit"
   >
     <UiFieldGroup>
-      <TextField
-        v-model="values.runner_name"
-        :label="t('host.setup.runnerName')"
-        :error="errors.runner_name"
-        :maxlength="60"
-        required
-      />
-      <TextAreaField
-        v-model="values.repositories"
-        :label="t('host.setup.repositories')"
-        :hint="t('host.setup.repositoriesHint')"
-        :error="errors.repositories"
-        :rows="3"
-        mono
-        required
-      />
-      <TextField
-        v-model="values.claude_slots"
-        type="number"
-        :label="t('host.setup.claudeSlots')"
-        :hint="t('host.setup.claudeSlotsHint')"
-        :error="errors.claude_slots"
-        :min="1"
-        :max="50"
-        required
-      />
-      <UiField orientation="horizontal">
-        <UiCheckbox id="setup-codex" v-model="values.codex" />
-        <UiFieldLabel for="setup-codex">{{ t('host.setup.codex') }}</UiFieldLabel>
-      </UiField>
-      <UiField orientation="horizontal">
-        <UiCheckbox id="setup-antigravity" v-model="values.antigravity" />
-        <UiFieldLabel for="setup-antigravity">{{ t('host.setup.antigravity') }}</UiFieldLabel>
-      </UiField>
-      <p class="text-sm text-muted-foreground">{{ t('host.setup.agentsHint') }}</p>
+      <p class="text-sm font-medium">{{ t('host.setup.agentsTitle') }}</p>
+      <p class="text-sm text-muted-foreground">
+        {{ host.runner_id ? t('host.setup.agentsHintAgain') : t('host.setup.agentsHint') }}
+      </p>
+      <template v-for="agent in setupAgents" :key="agent">
+        <UiField orientation="horizontal">
+          <UiCheckbox :id="`setup-${agent}`" v-model="values[agent]" />
+          <UiFieldLabel :for="`setup-${agent}`">{{ t(`host.setup.agent.${agent}`) }}</UiFieldLabel>
+        </UiField>
+        <TextField
+          v-if="slotsAsked(values, onRunner).includes(agent)"
+          v-model="values[`${agent}_slots`]"
+          type="number"
+          :label="t('host.setup.slots', { agent: t(`host.setup.agent.${agent}`) })"
+          :hint="t('host.setup.slotsHint')"
+          :error="errors[`${agent}_slots`]"
+          :min="1"
+          :max="50"
+          required
+        />
+      </template>
 
       <p class="text-sm font-medium">{{ t('host.setup.loginsTitle') }}</p>
       <p class="text-sm text-muted-foreground" data-testid="setup-logins-notice">
@@ -121,50 +129,6 @@ async function submit() {
         :label="t('host.setup.ghToken')"
         :hint="t('host.setup.ghTokenHint')"
         :maxlength="1000"
-      />
-      <TextAreaField
-        v-model="values.claude_env"
-        :label="t('host.setup.claudeEnv')"
-        :hint="t('host.setup.envHint')"
-        :error="errors.claude_env"
-        :maxlength="8192"
-        :rows="3"
-        mono
-      />
-      <TextAreaField
-        v-model="values.mise_env"
-        :label="t('host.setup.miseEnv')"
-        :hint="t('host.setup.miseEnvHint')"
-        :error="errors.mise_env"
-        :maxlength="8192"
-        :rows="3"
-        mono
-      />
-      <TextAreaField
-        v-model="values.claude_settings"
-        :label="t('host.setup.claudeSettings')"
-        :hint="t('host.setup.jsonHint')"
-        :error="errors.claude_settings"
-        :maxlength="65536"
-        :rows="3"
-        mono
-      />
-      <TextAreaField
-        v-model="values.claude_json"
-        :label="t('host.setup.claudeJson')"
-        :hint="t('host.setup.jsonHint')"
-        :error="errors.claude_json"
-        :maxlength="65536"
-        :rows="3"
-        mono
-      />
-      <TextAreaField
-        v-model="values.plugins"
-        :label="t('host.setup.plugins')"
-        :hint="t('host.setup.pluginsHint')"
-        :error="errors.plugins"
-        :rows="3"
-        mono
       />
     </UiFieldGroup>
   </FormDialog>

@@ -72,6 +72,18 @@ async function check(host: Host) {
   }
 }
 
+// Set up is one button. A host without a pinned key is checked first: the setup opens after the
+// person confirmed the key the check showed.
+const setupAfterKey = ref<string | null>(null)
+async function setUp(host: Host) {
+  if (host.host_key_fingerprint) {
+    settingUp.value = host
+    return
+  }
+  setupAfterKey.value = host.id
+  await check(host)
+}
+
 async function update(host: Host) {
   try {
     await mutations.startHostOperation.mutateAsync({ id: host.id, kind: 'update' })
@@ -91,11 +103,15 @@ async function removeRunner(host: Host) {
 async function confirm(host: Host) {
   if (!host.pending_host_key_fingerprint) return
   try {
-    await mutations.confirmHostKey.mutateAsync({
+    const confirmed = await mutations.confirmHostKey.mutateAsync({
       id: host.id,
       fingerprint: host.pending_host_key_fingerprint,
     })
     notify.success(t('host.hostKey.confirmed'))
+    if (setupAfterKey.value === host.id) {
+      setupAfterKey.value = null
+      settingUp.value = confirmed
+    }
   } catch (error) {
     notify.failure(error)
   }
@@ -178,16 +194,12 @@ async function remove(host: Host) {
             <p v-else class="text-sm text-muted-foreground">{{ t('host.operation.none') }}</p>
           </UiCardContent>
           <UiCardFooter class="flex flex-wrap gap-2">
-            <UiButton size="sm" :disabled="running(host)" @click="check(host)">{{
+            <UiButton size="sm" :disabled="running(host)" @click="setUp(host)">{{
+              t('host.setup.button')
+            }}</UiButton>
+            <UiButton size="sm" variant="secondary" :disabled="running(host)" @click="check(host)">{{
               t('host.check.button')
             }}</UiButton>
-            <UiButton
-              size="sm"
-              variant="secondary"
-              :disabled="running(host) || !host.host_key_fingerprint"
-              @click="settingUp = host"
-              >{{ t('host.setup.button') }}</UiButton
-            >
             <UiButton
               v-if="managed(host)"
               size="sm"
