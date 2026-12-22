@@ -2131,9 +2131,12 @@ export interface paths {
          *     also a repeated one and one for a run it already marked `lost`. The
          *     result of such a run is ignored. A run of the hello the server does not
          *     want any more gets `RunnerStop`. A run the server believed running and
-         *     the hello does not list is `lost`. A lost run counts as a failed run:
-         *     it is repeated once, a second loss or failure moves the task to
-         *     `needs_attention`. When the runner finds a secret in a run it sends
+         *     the hello does not list is `lost`. For a task this is an interruption
+         *     and no failed run: the task waits again, and the third interruption in
+         *     a row at one step moves it to `needs_attention`. A turn of an
+         *     initiative and the sorting of a message repeat such a run once. The
+         *     server sends no `RunnerStart` on a connection before it has compared
+         *     the hello. When the runner finds a secret in a run it sends
          *     `RunnerSecretCaught` at once, before the frame that ends the run.
          *
          *     The runner sends `finished` after the last output frame. When the
@@ -4961,6 +4964,8 @@ export interface components {
             timed_out?: boolean;
             /** @description The run ended because of a stop frame. */
             stopped?: boolean;
+            /** @description The run ended because the runner shut down or restarted, and it left no valid result. The server ends the run as `lost` and counts an interruption instead of a failure. */
+            interrupted?: boolean;
             /** @description The agent stopped at a usage limit. */
             usage_limit?: boolean;
             /**

@@ -457,7 +457,7 @@ func TestTurnsALostRunnerFailsTheTurn(t *testing.T) {
 	e := newTurnEnv(t, true)
 	i := e.create("Invoices")
 	start := e.next(i.Id)
-	if err := e.svc.LoseRun(t.Context(), start.RunID, "The runner was away for too long.", true); err != nil {
+	if err := e.svc.LoseRun(t.Context(), start.RunID, "The runner was away for too long.", engine.LossRunnerAway); err != nil {
 		t.Fatalf("LoseRun: %v", err)
 	}
 	got := e.get(i.Id)

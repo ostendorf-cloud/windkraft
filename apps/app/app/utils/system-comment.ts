@@ -10,6 +10,7 @@
 /** The codes whose body is a detail, not a sentence of its own. */
 export const codesWithDetail: readonly string[] = [
   'run_repeated',
+  'run_interrupted',
   'task_created',
   'suggestion_task',
   'suggestion_note',

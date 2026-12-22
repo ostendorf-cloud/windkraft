@@ -173,6 +173,7 @@ func TestDisconnectNeverFollowsAFasterReconnect(t *testing.T) {
 	if got := e.reports.orderNow(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("order = %v, want %v", got, want)
 	}
+	e.waitReady()
 	if len(e.hub.Connected()) != 1 {
 		t.Error("the new connection is not listed")
 	}
@@ -296,6 +297,7 @@ func TestStartFrameThatCannotBeEncodedIsNotAGoneRunner(t *testing.T) {
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
 	err := e.hub.StartRun(t.Context(), e.runnerID, engine.RunStart{
 		RunID: uuid.New(), AgentType: "claude", Brief: strings.Repeat("b", wire.MaxTextFrame+1),
 	})

@@ -838,7 +838,7 @@ func TestRunsEndedWithTheProcessAreReportedAfterARestart(t *testing.T) {
 	}
 	g.start()
 	fin := g.srv.waitFinished(runID, 1)
-	if fin.Error == nil || !strings.Contains(*fin.Error, "restarted") || fin.ExitCode != nil || fin.OutputSize != 18 {
+	if !fin.Interrupted || fin.Error == nil || !strings.Contains(*fin.Error, "restarted") || fin.ExitCode != nil || fin.OutputSize != 18 {
 		t.Fatalf("got %+v", fin)
 	}
 	if got := g.srv.output(runID); got != "half of the output" {

@@ -59,6 +59,10 @@ const (
 // failure repeats the run, the second moves the task to needs attention.
 const maxFailures = 2
 
+// maxInterruptions is how many interruptions of one step in a row end the
+// repeat: then a person looks.
+const maxInterruptions = 3
+
 // Task is the part of a task the decision needs. The decision never touches
 // the database: it reads this snapshot and returns the new one.
 type Task struct {
@@ -90,9 +94,12 @@ type Task struct {
 	DeferredState      *string
 	DeferredStepStatus *string
 
-	// Visits and Failures count per step key.
+	// Visits, Failures and Interruptions count per step key.
 	Visits   map[string]int
 	Failures map[string]int
+	// Interruptions counts the runs of a step in a row that ended because the
+	// runner shut down, restarted or was lost.
+	Interruptions map[string]int
 	// Approvals are the approvals of judging steps per step key, each with the
 	// identity of the diff it saw.
 	Approvals map[string]Approval
@@ -124,6 +131,7 @@ type Approval struct {
 func (t Task) Clone() Task {
 	t.Visits = copyCounts(t.Visits)
 	t.Failures = copyCounts(t.Failures)
+	t.Interruptions = copyCounts(t.Interruptions)
 	approvals := make(map[string]Approval, len(t.Approvals)+1)
 	maps.Copy(approvals, t.Approvals)
 	t.Approvals = approvals
@@ -160,6 +168,7 @@ const (
 	CmdRunNotStarted   CommandKind = "run_not_started"  // the runner could not be reached: wait again
 	CmdRunFailed       CommandKind = "run_failed"       // a run failed
 	CmdRunStopped      CommandKind = "run_stopped"      // a person stopped a run
+	CmdRunnerReturned  CommandKind = "runner_returned"  // the lost runner of a task is back
 	CmdOpenCheck       CommandKind = "open_check"       // the scheduler opens the check of a step
 	CmdAttention       CommandKind = "attention"        // needs attention for a given reason
 	CmdEscalate        CommandKind = "escalate"         // Send an operator item to the owner.
@@ -213,9 +222,12 @@ type Command struct {
 	UsageLimit bool
 	// Unbind undoes the binding of a run that was never sent (run_not_started).
 	Unbind bool
-	// Lost marks a run lost without a repeat, for example after the runner
-	// stayed away.
+	// Lost marks a run lost because the runner stayed away: the task needs
+	// attention until the runner is back.
 	Lost bool
+	// Interrupted marks a run that ended because the runner shut down or
+	// restarted: the task waits again.
+	Interrupted bool
 }
 
 // Response is what a person answers on a human step.
@@ -310,6 +322,8 @@ type NewComment struct {
 const (
 	CodeAttentionPrefix = "needs_attention."
 	CodeRunRepeated     = "run_repeated"
+	CodeRunInterrupted  = "run_interrupted"
+	CodeRunnerReturned  = "runner_returned"
 	CodeRunnerReleased  = "runner_released"
 	CodeRunnerDeleted   = "runner_deleted"
 	CodeUsageLimit      = "usage_limit"
@@ -388,6 +402,8 @@ func (d *decision) run() error {
 		return d.runFailed()
 	case CmdRunStopped:
 		return d.runStopped()
+	case CmdRunnerReturned:
+		return d.runnerReturned()
 	case CmdOpenCheck:
 		return d.openCheckCommand()
 	case CmdAttention:
@@ -513,6 +529,7 @@ func (d *decision) leaveStep() {
 		id := *d.t.CurrentRunID
 		d.fx.StopRun = &id
 		d.t.CurrentRunID = nil
+		d.clearInterruptions() // The run ends because a person or a repair stopped it.
 	}
 	if d.t.PendingCheckID != nil {
 		id := *d.t.PendingCheckID
@@ -527,6 +544,13 @@ func (d *decision) leaveStep() {
 }
 
 func (d *decision) setState(state string) { d.t.State = state }
+
+// clearInterruptions ends the row of interruptions of the current step.
+func (d *decision) clearInterruptions() {
+	if d.t.StepKey != nil {
+		delete(d.t.Interruptions, *d.t.StepKey)
+	}
+}
 
 // finish ends the task as done or canceled.
 func (d *decision) finish(state string) {
@@ -629,6 +653,7 @@ func (d *decision) enterStep(idx int, count, byOutcome bool) {
 
 		d.t.StepKey = str(s.Key)
 		delete(d.t.Failures, s.Key)
+		delete(d.t.Interruptions, s.Key)
 		if byOutcome && d.keepApproval(idx) {
 			return
 		}
@@ -903,10 +928,11 @@ func (d *decision) cancel() error {
 	return nil
 }
 
-// resetCounters drops the failure and visit count of a step.
+// resetCounters drops the failure, interruption and visit count of a step.
 func (d *decision) resetCounters(key string) {
 	delete(d.t.Visits, key)
 	delete(d.t.Failures, key)
+	delete(d.t.Interruptions, key)
 	delete(d.t.Approvals, key)
 }
 
@@ -1010,7 +1036,7 @@ func (d *decision) startAnyway() error {
 }
 
 // runnerLostHint tells a person what to do with a task of a gone runner.
-const runnerLostHint = "Move the task to another runner (`windkraft tasks rebind` or Move to another runner). Commits of the last run that were not pushed are lost."
+const runnerLostHint = "The task continues by itself when the runner is back. Or move the task to another runner (`windkraft tasks rebind` or Move to another runner): commits that were not pushed are then lost."
 
 // releaseRunner frees a task that waits on an agent or queue step from its gone runner.
 // The scheduler chooses another runner. The caller has checked that the last
@@ -1223,6 +1249,7 @@ func (d *decision) outcome() error {
 		}
 		// The run that produced the outcome has ended.
 		d.t.CurrentRunID = nil
+		delete(d.t.Interruptions, s.Key)
 	case gen.StepTypeCheck:
 		if status != StatusChecking || !sameID(d.t.PendingCheckID, d.c.CheckID) {
 			return nil
@@ -1334,10 +1361,12 @@ func (d *decision) runNotStarted() error {
 	return nil
 }
 
-// runFailed handles a run that ended without a valid result. A usage limit
-// repeats the run without counting. A lost run (the runner stayed away) is not
-// repeated. Otherwise the first failure repeats the run and the second moves
-// the task to needs attention.
+// runFailed handles a run that ended without a valid result. An interrupted
+// run (the runner shut down or restarted) and a lost one (the runner stayed
+// away) count as interruptions, and the third in a row moves the task to needs
+// attention. Below that an interrupted run repeats, and a lost one waits for the
+// runner. A usage limit repeats the run without counting. Otherwise the first
+// failure repeats the run and the second moves the task to needs attention.
 func (d *decision) runFailed() error {
 	if !d.currentRun() {
 		return nil
@@ -1349,10 +1378,11 @@ func (d *decision) runFailed() error {
 	}
 	key := d.steps[idx].Key
 	d.t.CurrentRunID = nil
-	switch {
-	case d.c.Lost:
-		return d.attention(ReasonRunnerLost, strings.TrimSpace(d.c.Detail+" "+runnerLostHint))
-	case d.c.UsageLimit:
+	if d.c.Interrupted || d.c.Lost {
+		return d.interrupted(key)
+	}
+	delete(d.t.Interruptions, key)
+	if d.c.UsageLimit {
 		d.t.StepStatus = str(StatusWaiting)
 		d.system(CodeUsageLimit, "The run stopped at a usage limit. It starts again after the pause.")
 		return nil
@@ -1366,12 +1396,60 @@ func (d *decision) runFailed() error {
 	return nil
 }
 
+// interrupted counts a run of the step that the runner did not finish.
+func (d *decision) interrupted(key string) error {
+	d.t.Interruptions[key]++
+	// The third one needs a reason that does not continue by itself.
+	if n := d.t.Interruptions[key]; n >= maxInterruptions {
+		return d.attention(ReasonRunFailed, fmt.Sprintf(
+			"The runner interrupted the run of this step %d times in a row. The last time: %s", n, d.c.Detail))
+	}
+	if d.c.Lost {
+		return d.attention(ReasonRunnerLost, strings.TrimSpace(d.c.Detail+" "+runnerLostHint))
+	}
+	d.t.StepStatus = str(StatusWaiting)
+	d.system(CodeRunInterrupted, d.c.Detail)
+	return nil
+}
+
+// runnerReturned puts a task that waited for its lost runner back on its step.
+// Visits, failures and interruptions stay.
+func (d *decision) runnerReturned() error {
+	if err := d.require(StateNeedsAttention); err != nil {
+		return err
+	}
+	if deref(d.t.AttentionReason) != ReasonRunnerLost || !sameID(d.t.RunnerID, d.c.RunnerID) {
+		return d.invalid("The task does not wait for this runner")
+	}
+	d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
+	d.t.EscalationReason = nil
+	d.fx.Inbox = true
+	d.system(CodeRunnerReturned, "The runner of the task is back. The task continues.")
+	idx, ok := d.currentStep()
+	if !ok {
+		d.setState(StateActive)
+		return d.attention(ReasonStepMissing, "The step the task stood on does not exist any more.")
+	}
+	switch d.steps[idx].Type {
+	case gen.StepTypeAgent, gen.StepTypeQueue:
+		d.restoreActive(idx, str(StatusWaiting))
+	case gen.StepTypeCheck:
+		d.restoreActive(idx, str(StatusChecking))
+	case gen.StepTypeHuman:
+		fallthrough
+	default:
+		d.enter(idx, false)
+	}
+	return nil
+}
+
 // runStopped handles a run a person stopped.
 func (d *decision) runStopped() error {
 	if !d.currentRun() {
 		return nil
 	}
 	d.t.CurrentRunID = nil
+	d.clearInterruptions()
 	return d.attention(ReasonStopped, "A person stopped the run.")
 }
 

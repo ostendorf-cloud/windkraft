@@ -469,6 +469,7 @@ INSERT INTO comments (task_id, kind, user_id, step_key, step_name, outcome, run_
 (pg_temp.u(321), 'result', NULL, 'implement', 'Implement', 'implemented', pg_temp.u(605), 'Done. The migration adds the column without a default. The tests cover the list and the change of state.', NULL, pg_temp.ago(60*24*7 - 55)),
 (pg_temp.u(321), 'result', NULL, 'review', 'Review', 'changes_requested', pg_temp.u(606), 'The state change writes the time twice. Write it once.', NULL, pg_temp.ago(60*24*6 - 9)),
 (pg_temp.u(321), 'system', NULL, 'implement', 'Implement', NULL, NULL, 'The step Implement runs again: the review asked for a change.', 'run_repeated', pg_temp.ago(60*24*6 - 10)),
+(pg_temp.u(321), 'system', NULL, 'review', 'Review', NULL, NULL, 'the runner shut down', 'run_interrupted', pg_temp.ago(60*24*5 + 420)),
 (pg_temp.u(321), 'comment', pg_temp.u(101), NULL, NULL, NULL, NULL, 'Thanks. The second pull request is the clean one.', NULL, pg_temp.ago(60*24*5 + 400)),
 (pg_temp.u(321), 'result', NULL, 'review', 'Review', 'approved', pg_temp.u(607), 'The time is written once. Approved.', NULL, pg_temp.ago(60*24*5 + 291)),
 (pg_temp.u(321), 'system', NULL, 'merge', 'Merge', NULL, NULL, 'The pull request https://github.com/example-org/demo-api/pull/412 was merged.', NULL, pg_temp.ago(60*24*5)),

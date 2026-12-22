@@ -164,6 +164,9 @@ func (s *Service) Tick(ctx context.Context) error {
 	if err := t.goneRunners(ctx, q); err != nil {
 		errs = append(errs, err)
 	}
+	if err := t.returnedRunners(ctx, q); err != nil {
+		errs = append(errs, err)
+	}
 	if err := t.deadlines(ctx, q); err != nil {
 		errs = append(errs, err)
 	}
@@ -371,7 +374,7 @@ func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
 	}
 	for _, run := range live {
 		if r := t.runners[run.RunnerID]; r != nil && gone(r) {
-			if err := t.s.LoseRun(ctx, run.ID, "The runner was away for too long.", true); err != nil {
+			if err := t.s.LoseRun(ctx, run.ID, "The runner was away for too long.", LossRunnerAway); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -395,6 +398,48 @@ func (t *tick) goneRunners(ctx context.Context, q *sqlcgen.Queries) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// returnedRunners puts the tasks that wait for a lost runner back on their step
+// once that runner is connected and enabled. It looks at the stored tasks, so it
+// also finds them after a crash of the server.
+func (t *tick) returnedRunners(ctx context.Context, q *sqlcgen.Queries) error {
+	var back []uuid.UUID
+	for id, r := range t.runners {
+		if r.connected && r.enabled {
+			back = append(back, id)
+		}
+	}
+	if len(back) == 0 {
+		return nil
+	}
+	rows, err := q.ListRunnerLostTasks(ctx, sqlcgen.ListRunnerLostTasksParams{RunnerIds: back, PageSize: batch})
+	if err != nil {
+		return fmt.Errorf("list tasks of returned runners: %w", err)
+	}
+	var errs []error
+	for _, row := range rows {
+		if err := t.s.returnRunner(ctx, row.ID, *row.RunnerID); err != nil && !isInvalidState(err) {
+			errs = append(errs, fmt.Errorf("continue task %s: %w", row.ID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// returnRunner tells a task that its runner is back. Holding the runner keeps a
+// delete away while a check of it opens.
+func (s *Service) returnRunner(ctx context.Context, taskID, runnerID uuid.UUID) error {
+	err := s.Do(ctx, func(tx *Tx) error {
+		if err := holdRunner(ctx, tx.q, runnerID); err != nil {
+			return err
+		}
+		_, err := tx.Transition(ctx, taskID, Command{Kind: CmdRunnerReturned, RunnerID: &runnerID})
+		return err
+	})
+	if errors.Is(err, errSkip) {
+		return nil
+	}
+	return err
 }
 
 // releaseOrLose frees a task of a gone runner when nothing can be lost: it
@@ -437,7 +482,7 @@ func (t *tick) deadlines(ctx context.Context, q *sqlcgen.Queries) error {
 		return fmt.Errorf("list stale runs: %w", err)
 	}
 	for _, id := range runs {
-		if err := t.s.LoseRun(ctx, id, "The runner did not start the run in time.", false); err != nil {
+		if err := t.s.LoseRun(ctx, id, "The runner did not start the run in time.", LossNotStarted); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -458,10 +503,26 @@ func isInvalidState(err error) bool {
 	return errors.As(err, &pe) && pe.Code == gen.InvalidState
 }
 
-// LoseRun marks a live run as lost. When noRepeat is true the task needs
-// attention with the reason runner_lost. Otherwise the loss counts as a failed
-// run, which repeats once.
-func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, noRepeat bool) error {
+// Loss says why a live run is lost.
+type Loss int
+
+// The kinds of a lost run.
+const (
+	// LossNotReported is a run the runner did not list when it connected.
+	LossNotReported Loss = iota
+	// LossRunnerAway is a run of a runner that stayed away too long.
+	LossRunnerAway
+	// LossNotStarted is a run that stayed in starting too long.
+	LossNotStarted
+)
+
+// LoseRun marks a live run as lost. For a task, a run the runner does not list
+// is an interruption and repeats, a run of a runner that stayed away waits for
+// it with the reason runner_lost, and a run that never started counts as a
+// failed run. A turn of an initiative and the sorting of a message fail when the
+// runner stayed away and otherwise repeat once.
+func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, loss Loss) error {
+	noRepeat := loss == LossRunnerAway
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		run, err := q.GetRunForUpdate(ctx, runID)
@@ -496,7 +557,7 @@ func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, n
 		if snap.CurrentRunID == nil || *snap.CurrentRunID != runID {
 			return nil
 		}
-		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunFailed, RunID: &runID, Detail: detail, Lost: noRepeat})
+		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunFailed, RunID: &runID, Detail: detail, Lost: loss == LossRunnerAway, Interrupted: loss == LossNotReported})
 		if isInvalidState(err) {
 			return nil
 		}

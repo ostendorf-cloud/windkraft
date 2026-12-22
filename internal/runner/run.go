@@ -61,7 +61,9 @@ type run struct {
 	// initiativeID is set instead of taskID for a turn of an initiative.
 	initiativeID uuid.UUID
 	taskNumber   int64
-	log          *slog.Logger
+	// branch is the branch of the task, empty for a turn.
+	branch string
+	log    *slog.Logger
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
@@ -407,6 +409,9 @@ func (r *Runner) recoverRuns(ctx context.Context) {
 		run := newRun(ref.RunID, ref.TaskID, uuid.Nil, 0, r.o.SpoolLimit, r.log)
 		run.initiativeID = ref.InitiativeID
 		r.reportCatches(run)
+		if ref.InitiativeID == uuid.Nil {
+			run.branch, _, _ = r.o.Workspace.TaskBranch(ref.TaskID)
+		}
 		run.dir = ref.Dir
 		if st, err := os.Stat(filepath.Join(ref.Dir, spoolName)); err == nil {
 			run.size = st.Size()
@@ -470,7 +475,8 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 		}
 	}
 	msg = run.redact(wire.PlaceError, msg)
-	run.finish(wire.Finished{Error: &msg})
+	// A valid result whose push failed is a failure of the run, not an interruption.
+	r.finishWithoutResult(ctx, run, wire.Finished{Error: &msg, Interrupted: !valid})
 	r.log.Warn("run ended with the runner", "run_id", ref.RunID)
 }
 
@@ -559,6 +565,10 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 	if !r.accepting {
 		r.mu.Unlock()
 		r.log.Warn("refused a start during the shutdown", "run_id", f.RunID)
+		if !running {
+			// Without an answer the server would count the run as lost.
+			r.emit(wire.Refused{Type: wire.TypeRefused, RunID: f.RunID, Reason: "the runner is shutting down"}, uuid.Nil)
+		}
 		return
 	}
 	if _, known := r.runs[f.RunID]; known {
@@ -577,8 +587,16 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 	run := newRun(f.RunID, f.TaskID, f.SessionID, f.TaskNumber, r.o.SpoolLimit, r.log)
 	run.initiativeID = f.InitiativeID
 	r.reportCatches(run)
+	var earlier []<-chan struct{}
 	if f.InitiativeID != uuid.Nil {
 		run.log = run.log.With("initiative_id", f.InitiativeID)
+	} else {
+		run.branch = f.Branch
+		for _, other := range r.runs {
+			if other.taskID == f.TaskID {
+				earlier = append(earlier, other.wait())
+			}
+		}
 	}
 	r.runs[f.RunID] = run
 	r.jobs.Add(1)
@@ -589,16 +607,16 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 
 	go func() {
 		defer r.jobs.Done()
-		r.execute(r.workCtx, run, f)
+		r.execute(r.workCtx, run, f, earlier)
 	}()
 }
 
 // execute prepares, runs and reports one run.
-func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
+func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier []<-chan struct{}) {
 	fail := func(format string, args ...any) {
 		msg := clip(run.redact(wire.PlaceError, fmt.Sprintf(format, args...)), 4000)
 		run.log.Error("run failed before the agent ran", "error", msg)
-		run.finish(wire.Finished{Error: &msg})
+		r.finishWithoutResult(ctx, run, wire.Finished{Error: &msg})
 	}
 	run.useSecrets(r.secretSet(ctx, f.ReadToken))
 	var dir string
@@ -622,6 +640,18 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	adapter, ok := r.adapters[f.AgentType]
 	if !ok {
 		fail("agent type %s is not available on this runner", f.AgentType)
+		return
+	}
+	// An earlier run of the task may still be ending, for example one the server
+	// gave up after a long absence: two runs never share the worktree.
+	for _, done := range earlier {
+		select {
+		case <-done:
+		case <-run.stopCh:
+		case <-ctx.Done():
+		}
+	}
+	if r.finishStopped(run) {
 		return
 	}
 	// A stop during the preflight and the preparation ends them.
@@ -762,9 +792,9 @@ func (r *Runner) finishStopped(run *run) bool {
 	fin := wire.Finished{Stopped: run.stopReason() == stopServer}
 	if !fin.Stopped {
 		msg := "the runner shut down"
-		fin.Error = &msg
+		fin.Error, fin.Interrupted = &msg, true
 	}
-	run.finish(fin)
+	r.finishWithoutResult(r.workCtx, run, fin)
 	return true
 }
 
@@ -777,7 +807,18 @@ func (r *Runner) failPreparation(run *run, f failure, msg string) {
 	}
 	msg = clip(run.redact(wire.PlaceError, msg), 4000)
 	run.log.Error("run failed before the agent ran", "error", msg)
-	run.finish(wire.Finished{Error: &msg})
+	r.finishWithoutResult(r.workCtx, run, wire.Finished{Error: &msg})
+}
+
+// finishWithoutResult ends a run that has no result for the server. It still
+// says when the branch of the task is on the remote, because the agent may have
+// pushed it.
+func (r *Runner) finishWithoutResult(ctx context.Context, run *run, fin wire.Finished) {
+	if run.branch != "" && r.o.Workspace.OwnsRemoteBranch(context.WithoutCancel(ctx), run.taskID, run.branch) {
+		pushed := true
+		fin.Pushed = &pushed
+	}
+	run.finish(fin)
 }
 
 // refuse ends a run before the agent started because the preflight found
@@ -1250,7 +1291,9 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		result = &redacted
 	}
 	var problems []string
-	if out.shutdown {
+	// The agent may end by the signal of the shutdown before the monitor sees the stop.
+	shutdown := out.shutdown || (run.stopReason() == stopShutdown && !out.timedOut)
+	if shutdown {
 		problems = append(problems, "the runner shut down")
 	}
 	if rerr != nil {
@@ -1317,7 +1360,12 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		msg := clip(run.redact(wire.PlaceError, strings.Join(problems, "; ")), 4000)
 		fin.Error = &msg
 	}
+	fin.Interrupted = shutdown && !valid
 	run.log.Info("run ended", "timed_out", fin.TimedOut, "stopped", fin.Stopped, "valid_result", valid, "usage_limit", fin.UsageLimit)
+	if fin.Result == nil {
+		r.finishWithoutResult(ctx, run, fin)
+		return
+	}
 	run.finish(fin)
 }
 

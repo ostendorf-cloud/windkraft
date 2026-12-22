@@ -197,6 +197,13 @@ LIMIT @page_size::int;
 SELECT id, step_status FROM tasks
 WHERE runner_id = @runner_id AND state = 'active' AND step_status IN ('waiting', 'checking');
 
+-- The tasks that wait for one of these runners to come back.
+-- name: ListRunnerLostTasks :many
+SELECT id, runner_id FROM tasks
+WHERE state = 'needs_attention' AND attention_reason = 'runner_lost' AND runner_id = ANY (@runner_ids::uuid[])
+ORDER BY id
+LIMIT @page_size::int;
+
 -- name: LastRunStateOfTask :one
 SELECT r.state FROM runs r
 JOIN sessions s ON s.id = r.session_id

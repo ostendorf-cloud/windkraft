@@ -153,7 +153,7 @@
       "visit_limit": "The task entered a step too often.",
       "step_missing": "The step of the task no longer exists.",
       "stopped": "A person stopped the run.",
-      "runner_lost": "The runner of the task is gone. Move the task to another runner or start the runner again.",
+      "runner_lost": "The runner of the task is gone. A runner that comes back continues the task by itself. You can also move it to another runner.",
       "check_timeout": "A check ran into its timeout.",
       "check_error": "A check could not run.",
       "agent_blocked": "The agent cannot go on. A person must act.",
@@ -297,6 +297,8 @@
     "systemComment": {
       "usage_limit": "The run stopped at a usage limit. It starts again after the pause.",
       "run_repeated": "The run failed and is repeated once.",
+      "run_interrupted": "The run was interrupted and starts again.",
+      "runner_returned": "The runner of the task is back. The task continues.",
       "runner_released": "The runner of the task is gone. Its last run pushed the branch, so the task continues on another runner.",
       "step_changed": "The step changed while the task was there. The task entered it again.",
       "work_ignored": "The result named new tasks or suggestions. A triage step cannot create work, so they were ignored.",

@@ -558,6 +558,42 @@ func TestARunnerRestartInTheMiddleOfARunKeepsTheResult(t *testing.T) {
 	}
 }
 
+func TestATaskContinuesByItselfAfterItsRunnerRestarted(t *testing.T) {
+	w := newWorld(t, 1)
+	w.script(agentEntry{Mode: "hang"}, agentEntry{Mode: "gate_ok", Result: questionsResult})
+	task := w.newTask("Restart during a run")
+	var first uuid.UUID
+	w.eventually("a running run", func() bool {
+		got := w.task(task.Id)
+		if got.CurrentRunId != nil && statusOf(got) == "running" {
+			first = *got.CurrentRunId
+		}
+		return first != uuid.Nil
+	})
+	w.eventually("the agent", func() bool {
+		var state string
+		err := w.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", first).Scan(&state)
+		return err == nil && state == "running"
+	})
+
+	w.stopRunner()
+	w.startRunner(w.token)
+	w.waitConnected(true)
+	w.eventually("the repeated run", func() bool {
+		got := w.task(task.Id)
+		return statusOf(got) == "running" && got.CurrentRunId != nil && *got.CurrentRunId != first
+	})
+	var failures, interruptions int
+	count := "SELECT coalesce(sum(failures), 0), coalesce(sum(interruptions), 0) FROM task_step_counters WHERE task_id = $1"
+	if err := w.pool.QueryRow(t.Context(), count, task.Id).Scan(&failures, &interruptions); err != nil || failures != 0 || interruptions != 1 {
+		t.Errorf("failures = %d, interruptions = %d, %v, want 0 and 1", failures, interruptions, err)
+	}
+	if err := os.WriteFile(filepath.Join(w.agentDir, "gate"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.waitAt(task.Id, "answers", "waiting_for_person")
+}
+
 func TestAServerRestartInTheMiddleOfARunIsRecoveredFromTheDatabase(t *testing.T) {
 	w := newWorld(t, 1)
 	w.script(agentEntry{Mode: "gate_ok", Result: questionsResult}, ok(questionsResult))

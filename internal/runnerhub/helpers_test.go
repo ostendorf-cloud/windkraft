@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -149,6 +150,8 @@ type fakeReports struct {
 	disconnectGate chan struct{}
 	// finishGate, when set, blocks RunFinished until it is closed.
 	finishGate chan struct{}
+	// connectGate, when set, blocks RunnerConnected until it is closed.
+	connectGate chan struct{}
 	// connectWaitsForContext makes RunnerConnected wait until its context ends.
 	connectWaitsForContext bool
 	// finishWaitsForContext makes RunFinished wait until its context ends.
@@ -192,15 +195,20 @@ func (f *fakeReports) RunnerConnected(ctx context.Context, _ uuid.UUID, h engine
 	f.mu.Lock()
 	f.order = append(f.order, "connected "+h.Version)
 	r := f.reconcile
-	waits := f.connectWaitsForContext
+	waits, gate := f.connectWaitsForContext, f.connectGate
 	f.mu.Unlock()
 	f.hellos <- h
+	if gate != nil {
+		<-gate
+	}
 	if waits {
 		<-ctx.Done()
 		return engine.Reconcile{}, ctx.Err()
 	}
 	return r, nil
 }
+
+func (f *fakeReports) Wake() {}
 
 func (f *fakeReports) RunnerDisconnected(_ context.Context, id uuid.UUID) {
 	f.mu.Lock()
@@ -583,6 +591,19 @@ func (e *env) connect(hello wire.Hello) (*client, wire.Welcome) {
 	c.sendJSON(hello)
 	w := expect[*wire.Welcome](c)
 	return c, *w
+}
+
+// waitReady waits until the runner of the env counts as connected. That is after
+// the engine took its hello, so a little after the test sees the hello.
+func (e *env) waitReady() {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !slices.ContainsFunc(e.hub.Connected(), func(r engine.ConnectedRunner) bool { return r.ID == e.runnerID }) {
+		if time.Now().After(deadline) {
+			e.t.Fatal("the runner never counted as connected")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func (c *client) sendJSON(v any) {

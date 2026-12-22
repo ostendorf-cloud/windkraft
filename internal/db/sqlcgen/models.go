@@ -605,6 +605,7 @@ type TaskStepCounter struct {
 	UpdatedAt        time.Time
 	ApprovalIdentity *string
 	ApprovalOutcome  *string
+	Interruptions    int32
 }
 
 type UsageEvent struct {

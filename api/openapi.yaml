@@ -123,11 +123,20 @@ info:
     on the list of the project, or the list is empty. The server stores no
     credentials. Git, GitHub and the agent use the logins of the runner host.
 
+    A run that ended because its runner shut down or restarted, without a
+    valid result, is `lost`, and so is a run the runner does not list when it
+    connects. Both are interruptions: the task waits again and no failure is
+    counted. Three interruptions in a row at one step move the task to
+    `needs_attention` with the reason `run_failed`. A run that ends in any
+    other way, `retry`, `move` and entering the step again set the count back
+    to zero. A refused run changes nothing.
+
     A runner without a heartbeat for 45 seconds is disconnected. After 15
-    minutes its runs are `lost` without a repeat and their tasks move to
-    `needs_attention` with the reason `runner_lost`. The same happens to a
-    bound task without a live run when its runner is disabled or was
-    disconnected for 15 minutes. `retry` waits for the bound runner.
+    minutes its runs are `lost` and their tasks move to `needs_attention` with
+    the reason `runner_lost`. The same happens to a bound task without a live
+    run when its runner is disabled or was disconnected for 15 minutes. A task
+    with `runner_lost` continues by itself on its step once its runner is
+    connected and enabled. `retry` waits for the bound runner.
 
     After every run that ended with a valid result the runner pushes the
     branch of the task, unless the branch has no commit beyond the default
@@ -2587,9 +2596,12 @@ paths:
         also a repeated one and one for a run it already marked `lost`. The
         result of such a run is ignored. A run of the hello the server does not
         want any more gets `RunnerStop`. A run the server believed running and
-        the hello does not list is `lost`. A lost run counts as a failed run:
-        it is repeated once, a second loss or failure moves the task to
-        `needs_attention`. When the runner finds a secret in a run it sends
+        the hello does not list is `lost`. For a task this is an interruption
+        and no failed run: the task waits again, and the third interruption in
+        a row at one step moves it to `needs_attention`. A turn of an
+        initiative and the sorting of a message repeat such a run once. The
+        server sends no `RunnerStart` on a connection before it has compared
+        the hello. When the runner finds a secret in a run it sends
         `RunnerSecretCaught` at once, before the frame that ends the run.
 
         The runner sends `finished` after the last output frame. When the
@@ -5764,6 +5776,11 @@ components:
           description: The total size of the terminal output.
         timed_out: { type: boolean }
         stopped: { type: boolean, description: The run ended because of a stop frame. }
+        interrupted:
+          type: boolean
+          description: >-
+            The run ended because the runner shut down or restarted, and it left no valid result. The
+            server ends the run as `lost` and counts an interruption instead of a failure.
         usage_limit:
           type: boolean
           description: The agent stopped at a usage limit.

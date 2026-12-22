@@ -283,7 +283,7 @@ func (w *Workspace) RebaseBranch(ctx context.Context, in RebaseInput) (string, e
 		if err != nil || strings.TrimSpace(on) != local {
 			return "", fmt.Errorf("the worktree of the task is not on the branch %s", in.Branch)
 		}
-		if err := w.syncWithRemote(ctx, repoDir, taskDir, worktree, in.Branch, defaultBranch); err != nil {
+		if err := w.syncWithRemote(ctx, repoDir, taskDir, worktree, in.Branch, defaultBranch, false); err != nil {
 			return "", err
 		}
 		if err := w.git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", "HEAD"); err != nil {

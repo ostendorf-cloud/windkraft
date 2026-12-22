@@ -46,8 +46,8 @@ func bound(s string) string {
 }
 
 // RunnerConnected reconciles the hello of a runner with what the server
-// believes: a live run the runner does not list is lost and counts as a failed
-// run, a run the runner lists and the server no longer wants is stopped, a
+// believes: a live run the runner does not list is lost (an interruption of a
+// task), a run the runner lists and the server no longer wants is stopped, a
 // pending check the runner does not list is sent again and the workspace of a
 // finished, canceled or rebound task is cleaned up.
 func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID, hello Hello) (Reconcile, error) {
@@ -63,9 +63,10 @@ func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID
 	known := append(slices.Clone(hello.LiveRuns), hello.FinishedRuns...)
 	for _, run := range live {
 		if !slices.Contains(known, run.ID) {
-			if err := s.LoseRun(ctx, run.ID, "The runner did not report the run after it connected.", false); err != nil {
+			if err := s.LoseRun(ctx, run.ID, "The runner did not report the run after it connected.", LossNotReported); err != nil {
 				return out, err
 			}
+			out.LostRuns = append(out.LostRuns, run.ID)
 		}
 	}
 
@@ -322,6 +323,17 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			}
 		}
 
+		if forced == nil && interrupted(fin) {
+			detail := "The runner shut down or restarted during the run."
+			if fin.Error != nil && *fin.Error != "" {
+				detail = bound(*fin.Error)
+			}
+			if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", ExitCode: exit, FailureDetail: &detail}); err != nil {
+				return err
+			}
+			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunFailed, RunID: &runID, Detail: detail, Interrupted: true})
+		}
+
 		f := classify(fin)
 		if forced != nil {
 			f = forced
@@ -423,6 +435,15 @@ func diffIdentity(fin RunFinished) *string {
 	}
 	return fin.DiffIdentity
 }
+
+// interrupted reports whether the run ended only because its runner did. A
+// result the runner read counts as usual.
+func interrupted(fin RunFinished) bool {
+	return fin.Interrupted && (fin.Result == nil || strings.TrimSpace(*fin.Result) == "")
+}
+
+// Wake makes the scheduler look at once.
+func (r *ReportsHandler) Wake() { r.s.Wake() }
 
 // classify says why a finished run has no usable result, or nil when it has one.
 func classify(fin RunFinished) *failure {

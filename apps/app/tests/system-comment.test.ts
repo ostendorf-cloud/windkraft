@@ -9,6 +9,14 @@ const has =
     keys.includes(key)
 
 describe('systemCommentView', () => {
+  it('shows why a run was interrupted', () => {
+    const view = systemCommentView(
+      { kind: 'system', code: 'run_interrupted', body: 'the runner shut down' },
+      (key) => key === 'task.systemComment.run_interrupted',
+    )
+    expect(view).toEqual({ key: 'task.systemComment.run_interrupted', detail: 'the runner shut down' })
+  })
+
   it('shows the body for a comment that is not a system comment, and for no code', () => {
     expect(systemCommentView({ kind: 'comment', code: 'run_repeated', body: 'x' }, () => true)).toEqual({
       key: null,

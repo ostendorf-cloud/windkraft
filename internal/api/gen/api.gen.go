@@ -4020,6 +4020,9 @@ type RunnerFinished struct {
 	// ExitCode `null` when the agent never started.
 	ExitCode *int `json:"exit_code"`
 
+	// Interrupted The run ended because the runner shut down or restarted, and it left no valid result. The server ends the run as `lost` and counts an interruption instead of a failure.
+	Interrupted *bool `json:"interrupted,omitempty"`
+
 	// OutputSize The total size of the terminal output.
 	OutputSize int64 `json:"output_size"`
 

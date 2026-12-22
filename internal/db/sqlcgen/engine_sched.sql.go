@@ -946,6 +946,44 @@ func (q *Queries) ListRecentComments(ctx context.Context, taskID uuid.UUID) ([]L
 	return items, nil
 }
 
+const listRunnerLostTasks = `-- name: ListRunnerLostTasks :many
+SELECT id, runner_id FROM tasks
+WHERE state = 'needs_attention' AND attention_reason = 'runner_lost' AND runner_id = ANY ($1::uuid[])
+ORDER BY id
+LIMIT $2::int
+`
+
+type ListRunnerLostTasksParams struct {
+	RunnerIds []uuid.UUID
+	PageSize  int32
+}
+
+type ListRunnerLostTasksRow struct {
+	ID       uuid.UUID
+	RunnerID *uuid.UUID
+}
+
+// The tasks that wait for one of these runners to come back.
+func (q *Queries) ListRunnerLostTasks(ctx context.Context, arg ListRunnerLostTasksParams) ([]ListRunnerLostTasksRow, error) {
+	rows, err := q.db.Query(ctx, listRunnerLostTasks, arg.RunnerIds, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunnerLostTasksRow{}
+	for rows.Next() {
+		var i ListRunnerLostTasksRow
+		if err := rows.Scan(&i.ID, &i.RunnerID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunnersForScheduling = `-- name: ListRunnersForScheduling :many
 SELECT id, enabled, last_seen_at, read_access, refused_until, not_ready_since
 FROM runners_public
