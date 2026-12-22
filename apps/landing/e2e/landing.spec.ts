@@ -183,6 +183,13 @@ async function holdScripts(page: Page, url: string) {
   }
 }
 
+// Opens a page and waits until the application runs, so a click on a prerendered control reaches
+// its listener. The theme button names the current choice only after mount.
+async function openHydrated(page: Page, url: string) {
+  await page.goto(url)
+  await expect(page.getByRole('banner').getByRole('button', { name: /^Theme: / })).toBeVisible()
+}
+
 const shownThemeIcons = (page: Page) =>
   page
     .locator('[data-theme-icon]:visible')
@@ -216,7 +223,7 @@ test('the language control is the flag named for the current locale and switchin
 test('the language list marks the current language and names each language in its own words', async ({
   page,
 }) => {
-  await page.goto('/en-US')
+  await openHydrated(page, '/en-US')
   await page.getByRole('banner').getByRole('button', { name: 'Language: English' }).click()
   await expect(page.getByRole('menuitemradio', { name: 'English' })).toBeChecked()
   await expect(page.getByRole('menuitemradio', { name: 'Deutsch' })).not.toBeChecked()
@@ -245,7 +252,7 @@ test('the color mode control updates at once, changes the page and the picture, 
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto('/en-US')
+  await openHydrated(page, '/en-US')
   const html = page.locator('html')
   const visiblePictures = () =>
     page.locator('img:visible').evaluateAll((images) => images.map((i) => (i as HTMLImageElement).currentSrc))
@@ -285,7 +292,7 @@ test('the color mode control updates at once, changes the page and the picture, 
 })
 
 test('the color mode menu lists light, dark and system and marks the current one', async ({ page }) => {
-  await page.goto('/en-US')
+  await openHydrated(page, '/en-US')
   await page
     .getByRole('banner')
     .getByRole('button', { name: /^Theme/ })
@@ -387,8 +394,44 @@ test('the install switch changes the command and the setup section, and the choi
   await expect(hero.locator('pre')).toContainText('runner run --server')
 })
 
+// The choice is stored once, on a page without the application, so a later load does not write it
+// again.
+async function storeWay(page: Page, way: string) {
+  await page.goto('/robots.txt')
+  await page.evaluate((value) => localStorage.setItem('windkraft_install_way', value), way)
+}
+
+const storedWay = (page: Page) => page.evaluate(() => localStorage.getItem('windkraft_install_way'))
+
+for (const stored of [undefined, 'brew']) {
+  test(`a choice made before the application runs takes effect with ${stored ?? 'nothing'} stored`, async ({
+    page,
+  }) => {
+    if (stored) await storeWay(page, stored)
+    const run = await holdScripts(page, '/en-US')
+    const hero = page.locator('section.hero')
+    const select = hero.getByRole('combobox', { name: 'Way to run windkraft' })
+    await select.selectOption('runner')
+    await run()
+    await expect(select).toHaveValue('runner')
+    await expect(hero.locator('pre')).toContainText('runner check')
+    await expect(page.getByRole('tab', { name: 'Runner binary' })).toHaveAttribute('data-state', 'active')
+    expect(await storedWay(page)).toBe('runner')
+  })
+}
+
+test('a switch nobody touched before the application runs keeps the stored choice', async ({ page }) => {
+  await storeWay(page, 'brew')
+  const run = await holdScripts(page, '/en-US')
+  await run()
+  await expect(
+    page.locator('section.hero').getByRole('combobox', { name: 'Way to run windkraft' }),
+  ).toHaveValue('brew')
+  expect(await storedWay(page)).toBe('brew')
+})
+
 test('the values file has a variant with a host for each component and one with paths', async ({ page }) => {
-  await page.goto('/en-US')
+  await openHydrated(page, '/en-US')
   const setup = page.locator('section[aria-labelledby="setup"]')
   await expect(setup.locator('pre').filter({ hasText: 'ingressHost: api.example.com' })).toBeVisible()
   await setup.getByRole('tab', { name: 'One host with paths' }).click()
