@@ -120,20 +120,24 @@ func (r registrar) Register(ctx context.Context, hostID uuid.UUID, p RegisterPar
 			return fmt.Errorf("get host runner: %w", err)
 		}
 		if existing != nil {
+			// Before the runner row is written, as in runners.Register: AddCapacities needs this lock.
+			if err := q.LockProviderAccounts(ctx); err != nil {
+				return fmt.Errorf("lock provider accounts: %w", err)
+			}
 			tok, err := runners.RotateToken(ctx, q, *existing, nil)
 			switch {
 			case err == nil:
+				// A newly chosen program gets its capacity. Slots and accounts that exist stay.
+				if err := runners.AddCapacities(ctx, q, *existing, capacityOf(p.Capacity)); err != nil {
+					return err
+				}
 				out = Registration{RunnerID: *existing, Token: tok}
 				return nil
 			case !isNotFound(err):
 				return err
 			}
 		}
-		caps := make([]gen.RunnerCapacity, len(p.Capacity))
-		for i, c := range p.Capacity {
-			caps[i] = gen.RunnerCapacity{AgentType: c.AgentType, Slots: c.Slots}
-		}
-		id, tok, err := runners.Register(ctx, q, runners.RegisterParams{Name: p.Name, Enabled: true, ReadAccess: true, Capacity: caps, StoreOff: true})
+		id, tok, err := runners.Register(ctx, q, runners.RegisterParams{Name: p.Name, Enabled: true, ReadAccess: true, Capacity: capacityOf(p.Capacity), StoreOff: true})
 		if err != nil {
 			return err
 		}
@@ -149,6 +153,14 @@ func (r registrar) Register(ctx context.Context, hostID uuid.UUID, p RegisterPar
 	r.h.bus.Publish(events.Event{Kind: events.KindRunner, ID: out.RunnerID})
 	r.h.bus.Publish(events.Event{Kind: events.KindHost, ID: hostID})
 	return out, nil
+}
+
+func capacityOf(list []Capacity) []gen.RunnerCapacity {
+	out := make([]gen.RunnerCapacity, len(list))
+	for i, c := range list {
+		out[i] = gen.RunnerCapacity{AgentType: c.AgentType, Slots: c.Slots}
+	}
+	return out
 }
 
 // Enabled reports whether the runner of the host is enabled.
@@ -323,28 +335,34 @@ func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
 			bad(field, gen.InvalidFormat)
 		}
 	}
-	name := strings.TrimSpace(s.RunnerName)
-	switch {
-	case name == "":
-		bad("runner_name", gen.Required)
-	case len(s.RunnerName) > maxRunnerName:
-		bad("runner_name", gen.TooLong)
-	case hasControl(s.RunnerName):
-		bad("runner_name", gen.InvalidFormat)
-	}
-	switch {
-	case len(s.AllowedRepositories) == 0:
-		bad("allowed_repositories", gen.Required)
-	case len(s.AllowedRepositories) > maxRepositories:
-		bad("allowed_repositories", gen.TooLong)
-	}
-	for i, r := range s.AllowedRepositories {
-		if len(r) > maxRepository || !repositoryID.MatchString(r) {
-			bad(fmt.Sprintf("allowed_repositories[%d]", i), gen.InvalidFormat)
+	// A missing name means the name of the host. A given one must be a name.
+	if n := s.RunnerName; n != nil {
+		switch {
+		case strings.TrimSpace(*n) == "":
+			bad("runner_name", gen.Required)
+		case len(*n) > maxRunnerName:
+			bad("runner_name", gen.TooLong)
+		case hasControl(*n):
+			bad("runner_name", gen.InvalidFormat)
 		}
 	}
-	if s.ClaudeSlots != nil && (*s.ClaudeSlots < 1 || *s.ClaudeSlots > 50) {
-		bad("claude_slots", gen.OutOfRange)
+	if list := s.AllowedRepositories; list != nil {
+		if len(*list) > maxRepositories {
+			bad("allowed_repositories", gen.TooLong)
+		}
+		for i, r := range *list {
+			if len(r) > maxRepository || !repositoryID.MatchString(r) {
+				bad(fmt.Sprintf("allowed_repositories[%d]", i), gen.InvalidFormat)
+			}
+		}
+	}
+	for _, f := range []struct {
+		name  string
+		slots *int
+	}{{"claude_slots", s.ClaudeSlots}, {"codex_slots", s.CodexSlots}, {"antigravity_slots", s.AntigravitySlots}} {
+		if f.slots != nil && (*f.slots < 1 || *f.slots > 50) {
+			bad(f.name, gen.OutOfRange)
+		}
 	}
 	line("git_name", s.GitName, maxShort)
 	line("git_email", s.GitEmail, maxShort)
@@ -398,8 +416,8 @@ func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
 			if len(p.Marketplace) > maxRepository || !marketplaceID.MatchString(p.Marketplace) {
 				bad(fmt.Sprintf("plugins[%d].marketplace", i), gen.InvalidFormat)
 			}
-			// A tag or a full commit, never a branch: the rule of decision 0001.
-			if len(p.Ref) > 100 || !wire.ValidPinnedRef(p.Ref) {
+			// A pin is a tag or a full commit. Without one the plugin follows the default branch.
+			if p.Ref != nil && (len(*p.Ref) > 100 || !wire.ValidPinnedRef(*p.Ref)) {
 				bad(fmt.Sprintf("plugins[%d].ref", i), gen.InvalidRef)
 			}
 			if len(p.Plugin) > maxRepository || !pluginID.MatchString(p.Plugin) {
@@ -415,8 +433,11 @@ const signInSeparator = ": "
 
 // SignInMessage is the message of the sign-in step: one command per agent.
 func SignInMessage(list []gen.HostSignIn) string {
+	if len(list) == 0 {
+		return "No agent program was chosen, so there is nothing to sign in to."
+	}
 	var b strings.Builder
-	b.WriteString("Sign in to each agent on the host, as the user windkraft. Then raise the slots of Codex and Antigravity on the Runners page.\n")
+	b.WriteString("Sign in to each agent on the host, as the user windkraft. A signed-out agent gets no run.\n")
 	for _, s := range list {
 		fmt.Fprintf(&b, "%s%s%s\n", s.AgentType, signInSeparator, s.Command)
 	}

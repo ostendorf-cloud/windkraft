@@ -39,6 +39,15 @@ type Host struct {
 	stdin [][]byte
 	// handler answers a command that is not in the table, when set.
 	handler func(command string, stdin []byte) Answer
+	// refuse makes the server refuse every new login.
+	refuse bool
+}
+
+// RefuseLogins makes the server refuse new logins, or accept them again. Open connections stay.
+func (f *Host) RefuseLogins(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refuse = on
 }
 
 // Handle sets a function that answers the commands that are not in the table.
@@ -69,7 +78,10 @@ func Start(t *testing.T, authorized ssh.PublicKey, answers map[string]Answer) *H
 	f := &Host{t: t, hostKey: NewSigner(t), answers: answers}
 	conf := &ssh.ServerConfig{
 		PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-			if string(key.Marshal()) == string(authorized.Marshal()) {
+			f.mu.Lock()
+			refuse := f.refuse
+			f.mu.Unlock()
+			if !refuse && string(key.Marshal()) == string(authorized.Marshal()) {
 				return nil, nil
 			}
 			return nil, errUnknownKey

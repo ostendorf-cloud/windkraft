@@ -72,6 +72,28 @@ type Host struct {
 	FailRunuser string
 	// running is the directory of the release the service runs.
 	running string
+
+	// SSHConnection is what SSH_CONNECTION holds for the login user.
+	SSHConnection string
+	// Sshd are the effective settings of sshd before the file of windkraft: one line per value.
+	Sshd map[string][]string
+	// SshdWins are keywords that another setting keeps against the file of windkraft.
+	SshdWins map[string]bool
+	// SshdTestFails makes sshd -t fail.
+	SshdTestFails bool
+	// Passwd is what getent passwd prints. Keys maps an authorized_keys file to its content.
+	Passwd string
+	Keys   map[string]string
+	// SudoUsers are the accounts that can use sudo.
+	SudoUsers map[string]bool
+	// RebootRequired says that an update waits for a reboot.
+	RebootRequired bool
+	// TableLoaded says that the table of windkraft is loaded.
+	TableLoaded bool
+	// Undo maps a timer that is running to the command it runs.
+	Undo    map[string]string
+	backups map[string]File
+	units   map[string]bool
 }
 
 // File is a file of the host with the checksum of its content.
@@ -81,10 +103,20 @@ type File struct {
 }
 
 // New returns a host without a user and without packages.
+//
+//nolint:gosec // The keys are sshd settings and file names, not credentials.
 func New() *Host {
 	return &Host{
 		Files: map[string]File{}, Marketplaces: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
 		Groups: "windkraft", Arch: "x86_64",
+		SSHConnection: "203.0.113.5 50000 10.0.0.2 22",
+		Sshd: map[string][]string{
+			"port": {"22"}, "listenaddress": {"0.0.0.0:22", "[::]:22"}, "passwordauthentication": {"yes"}, "kbdinteractiveauthentication": {"no"},
+			"permitrootlogin": {"without-password"}, "authorizedkeysfile": {".ssh/authorized_keys .ssh/authorized_keys2"},
+			"authenticationmethods": {"any"}, "authorizedkeyscommand": {"none"}, "trustedusercakeys": {"none"}, "pubkeyauthentication": {"yes"},
+		},
+		SshdWins: map[string]bool{}, Passwd: "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n",
+		Keys: map[string]string{}, SudoUsers: map[string]bool{}, Undo: map[string]string{}, backups: map[string]File{}, units: map[string]bool{},
 		OSRelease: "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\nVERSION_ID=\"13\"\n",
 	}
 }
@@ -96,7 +128,7 @@ func hash(b []byte) string {
 
 // unwrap returns the shell command inside "sh -c '...'".
 func unwrap(cmd string) string {
-	for _, prefix := range []string{"sh -c '", "runuser -u windkraft -- env -C /var/lib/windkraft HOME=/var/lib/windkraft sh -c '"} {
+	for _, prefix := range []string{"sudo -n sh -c '", "sh -c '", "runuser -u windkraft -- env -C /var/lib/windkraft HOME=/var/lib/windkraft sh -c '"} {
 		if rest, ok := strings.CutPrefix(cmd, prefix); ok && strings.HasSuffix(rest, "'") {
 			return unwrap(strings.ReplaceAll(strings.TrimSuffix(rest, "'"), `'\''`, `'`))
 		}
@@ -130,6 +162,9 @@ var (
 	reUserDir    = regexp.MustCompile(`^if \[ -L '([^']+)' \]; then rm -f '[^']+'; fi; install -d -m (\d+) '[^']+'$`)
 	reUserChmod  = regexp.MustCompile(`^chmod (\d+) '([^']+)'$`)
 	rePlugin     = regexp.MustCompile(`claude plugin install '([^']+)' --scope user`)
+	reBackup     = regexp.MustCompile(`^install -d -m 0700 \S+ && rm -f (\S+) && if \[ -e (\S+) \]; then cp -p `)
+	reTimer      = regexp.MustCompile(`systemd-run .*--unit=(\S+) .* /bin/sh -c '(.*)'$`)
+	reRestore    = regexp.MustCompile(`^if \[ -e (\S+) \]; then cp -p \S+ (\S+);`)
 )
 
 func fields(s string) []string {
@@ -149,7 +184,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 	defer f.mu.Unlock()
 	cmd := unwrap(command)
 	ok := hoststest.Answer{}
-	asRoot := !strings.HasPrefix(strings.TrimPrefix(command, "sh -c '"), "runuser ")
+	asRoot := !strings.HasPrefix(strings.TrimPrefix(strings.TrimPrefix(command, "sudo -n "), "sh -c '"), "runuser ")
 	// behindLink reports whether a path is a link or lies below one.
 	behindLink := func(p string) bool {
 		for l := range f.Symlinks {
@@ -174,6 +209,9 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		}
 	}
 	mutate := func() { f.applied = append(f.applied, cmd) }
+	if answer, known := f.hardening(cmd, mutate); known {
+		return answer
+	}
 	switch {
 	case strings.Contains(cmd, "apt-get indextargets"):
 		if len(f.SourceConflicts) == 0 {
@@ -278,10 +316,10 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		dest := reKeyDest.FindStringSubmatch(cmd)[1]
 		f.Files[dest] = File{sum: reKeyCheck.FindStringSubmatch(cmd)[1], owner: "root", mode: "0644", group: "root"}
 		return ok
-	case strings.HasPrefix(cmd, "DEBIAN_FRONTEND=noninteractive apt-get install"):
+	case strings.HasPrefix(cmd, "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install"):
 		mutate()
 		for _, a := range fields(cmd) {
-			if strings.HasPrefix(a, "-") || strings.Contains(a, "=") && strings.HasPrefix(a, "DEBIAN") || a == "apt-get" || a == "install" {
+			if strings.HasPrefix(a, "-") || strings.HasPrefix(a, "DPkg::") || strings.HasPrefix(a, "DEBIAN") || a == "apt-get" || a == "install" {
 				continue
 			}
 			name, ver, _ := strings.Cut(a, "=")
@@ -291,7 +329,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			f.pkgs[name] = ver
 		}
 		return ok
-	case strings.Contains(cmd, "apt-get update"):
+	case strings.Contains(cmd, "Timeout=300 update"):
 		mutate()
 		return ok
 	case strings.HasPrefix(cmd, "dpkg-query -W"):
@@ -340,6 +378,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return hoststest.Answer{Out: b.String()}
 	case strings.Contains(cmd, "claude plugin marketplace add"):
 		mutate()
+		f.lastRef = ""
 		if m := reMarketAdd.FindStringSubmatch(cmd); m != nil {
 			f.lastRef = m[1]
 		}
@@ -458,10 +497,18 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		}
 		return hoststest.Answer{Out: "inactive\n", Code: 3}
 	case strings.HasPrefix(cmd, "systemctl is-enabled"):
-		if f.Enabled {
-			return hoststest.Answer{Out: "enabled\nenabled\nenabled\n"}
+		var out strings.Builder
+		code := 0
+		for _, u := range strings.Fields(strings.TrimSuffix(strings.TrimPrefix(cmd, "systemctl is-enabled "), " 2>&1; true")) {
+			on := f.units[u] || (f.Enabled && (u == "windkraft-runner.service" || u == "windkraft-plugins-update.timer" || u == "windkraft-mise-prune.timer"))
+			if on {
+				out.WriteString("enabled\n")
+			} else {
+				out.WriteString("disabled\n")
+				code = 1
+			}
 		}
-		return hoststest.Answer{Out: "disabled\ndisabled\ndisabled\n", Code: 1}
+		return hoststest.Answer{Out: out.String(), Code: code}
 	case strings.HasPrefix(cmd, "systemctl show --property NeedDaemonReload"):
 		if f.NeedReload {
 			return hoststest.Answer{Out: "yes\n"}
@@ -483,6 +530,144 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return ok
 	}
 	return hoststest.Answer{Code: 127, Out: "unknown command: " + cmd}
+}
+
+// sshd are the effective settings: the file of windkraft wins, unless another setting does.
+func (f *Host) sshd() string {
+	got := map[string][]string{}
+	for k, v := range f.Sshd {
+		got[k] = v
+	}
+	if ours, in := f.Files[sshdFile]; in {
+		for line := range strings.SplitSeq(string(ours.content), "\n") {
+			k, v, ok := strings.Cut(line, " ")
+			k = strings.ToLower(k)
+			if !ok || strings.HasPrefix(k, "#") || f.SshdWins[k] {
+				continue
+			}
+			if v == "prohibit-password" {
+				v = "without-password"
+			}
+			got[k] = []string{v}
+		}
+	}
+	keys := make([]string, 0, len(got))
+	for k := range got {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		for _, v := range got[k] {
+			fmt.Fprintf(&b, "%s %s\n", k, v)
+		}
+	}
+	return b.String()
+}
+
+const sshdFile = "/etc/ssh/sshd_config.d/00-windkraft.conf"
+
+// hardening answers the commands of the hardening steps.
+func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
+	ok := hoststest.Answer{}
+	switch {
+	case cmd == "true", cmd == "sudo -n true", cmd == "mkdir -p /etc/ssh/sshd_config.d", strings.HasPrefix(cmd, "/usr/sbin/nft -c -f "):
+		return ok, true
+	case cmd == `echo "$SSH_CONNECTION"`:
+		return hoststest.Answer{Out: f.SSHConnection + "\n"}, true
+	case cmd == "mkdir -p /run/sshd && /usr/sbin/sshd -T":
+		return hoststest.Answer{Out: f.sshd()}, true
+	case cmd == "mkdir -p /run/sshd && /usr/sbin/sshd -t":
+		if f.SshdTestFails {
+			return hoststest.Answer{Code: 255, Out: "bad configuration"}, true
+		}
+		return ok, true
+	case cmd == "getent passwd":
+		return hoststest.Answer{Out: f.Passwd}, true
+	case strings.HasPrefix(cmd, "for f in "):
+		var b strings.Builder
+		for _, p := range fields(cmd[len("for f in "):strings.Index(cmd, "; do ")]) {
+			if c, in := f.Keys[p]; in {
+				b.WriteString(c + "\n")
+			}
+		}
+		return hoststest.Answer{Out: b.String()}, true
+	case strings.HasPrefix(cmd, "LC_ALL=C sudo -n -l -U "):
+		name := strings.Trim(cmd[len("LC_ALL=C sudo -n -l -U "):], "'")
+		if f.SudoUsers[name] {
+			return hoststest.Answer{Out: "User " + name + " may run the following commands on host:\n    (ALL : ALL) ALL\n"}, true
+		}
+		return hoststest.Answer{Out: "User " + name + " is not allowed to run sudo on host.\n"}, true
+	case strings.HasPrefix(cmd, "grep -rniE "):
+		return hoststest.Answer{Out: "/etc/ssh/sshd_config:12:PasswordAuthentication yes\n"}, true
+	case reBackup.MatchString(cmd):
+		m := reBackup.FindStringSubmatch(cmd)
+		delete(f.backups, m[1])
+		if fl, in := f.Files[m[2]]; in {
+			f.backups[m[1]] = fl
+		}
+		return ok, true
+	case reTimer.MatchString(cmd):
+		m := reTimer.FindStringSubmatch(cmd)
+		mutate()
+		f.Undo[m[1]] = strings.ReplaceAll(m[2], `'\''`, `'`)
+		return ok, true
+	case strings.HasPrefix(cmd, "systemctl stop windkraft-undo-"):
+		mutate()
+		delete(f.Undo, strings.TrimSuffix(strings.TrimPrefix(cmd, "systemctl stop "), ".timer"))
+		return ok, true
+	case reRestore.MatchString(cmd):
+		m := reRestore.FindStringSubmatch(cmd)
+		mutate()
+		if fl, in := f.backups[m[1]]; in {
+			f.Files[m[2]] = fl
+		} else {
+			delete(f.Files, m[2])
+			if strings.HasSuffix(m[2], ".nft") {
+				f.TableLoaded = false
+			}
+		}
+		return ok, true
+	case cmd == "/usr/sbin/nft list table inet windkraft >/dev/null 2>&1":
+		if f.TableLoaded {
+			return ok, true
+		}
+		return hoststest.Answer{Code: 1}, true
+	case strings.HasPrefix(cmd, "/usr/sbin/nft -f "):
+		mutate()
+		f.TableLoaded = true
+		return ok, true
+	case cmd == "systemctl reload-or-try-restart ssh":
+		mutate()
+		return ok, true
+	case strings.HasPrefix(cmd, "systemctl daemon-reload && systemctl enable windkraft-firewall.service"):
+		mutate()
+		f.units["windkraft-firewall.service"] = true
+		f.TableLoaded = true
+		return ok, true
+	case strings.HasPrefix(cmd, "systemctl enable --now apt-daily"):
+		mutate()
+		f.units["apt-daily.timer"], f.units["apt-daily-upgrade.timer"] = true, true
+		return ok, true
+	case cmd == "test -e /var/run/reboot-required":
+		if f.RebootRequired {
+			return ok, true
+		}
+		return hoststest.Answer{Code: 1}, true
+	case strings.HasPrefix(cmd, "dpkg-query -W -f='${db:Status-Abbrev}' "):
+		if _, in := f.pkgs[strings.Fields(cmd[len("dpkg-query -W -f='${db:Status-Abbrev}' "):])[0]]; in {
+			return hoststest.Answer{Out: "ii "}, true
+		}
+		return ok, true
+	}
+	return ok, false
+}
+
+// History lists the commands that changed the host, in the order they ran.
+func (f *Host) History() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.applied...)
 }
 
 // remove deletes a path and everything below it, as rm -rf does. A link in it is deleted, never followed.

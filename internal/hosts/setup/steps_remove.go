@@ -245,6 +245,9 @@ func (st *state) unpushedCheck(ctx context.Context) (bool, string, error) {
 
 // --- units ---
 
+// removedUnits are the units a removal stops.
+var removedUnits = []string{"windkraft-runner.service", "windkraft-plugins-update.timer", "windkraft-mise-prune.timer"}
+
 // unitPaths are the unit files the setup wrote.
 func (st *state) unitPaths() []string {
 	units := st.units()
@@ -263,7 +266,7 @@ func (st *state) unitsCheck(ctx context.Context) (bool, string, error) {
 	if len(states) > 0 {
 		return false, "Unit files of windkraft are still on the host.", nil
 	}
-	res, err := st.h.sudo(ctx, "systemctl is-active "+strings.Join(enabledUnits, " ")+" 2>&1; true", nil)
+	res, err := st.h.sudo(ctx, "systemctl is-active "+strings.Join(removedUnits, " ")+" 2>&1; true", nil)
 	if err != nil {
 		return false, "", err
 	}
@@ -284,7 +287,7 @@ func slicesContains(list []string, v string) bool {
 
 func (st *state) unitsApply(ctx context.Context) error {
 	// A unit that is gone makes disable fail for it. The check after this apply decides.
-	if _, err := st.h.sudo(ctx, "systemctl disable --now "+strings.Join(enabledUnits, " "), nil); err != nil {
+	if _, err := st.h.sudo(ctx, "systemctl disable --now "+strings.Join(removedUnits, " "), nil); err != nil {
 		return err
 	}
 	quoted := make([]string, 0, 5)
@@ -471,7 +474,12 @@ func (st *state) packagesStayCheck(context.Context) (bool, string, error) {
 		fmt.Fprintf(&b, " %s", p.Name)
 	}
 	b.WriteString(", the packages of the distribution and the libraries of Chromium that the setup installed.\n")
-	b.WriteString("Remove the packages with apt-get remove, then the files above. ")
+	b.WriteString("Remove the packages with apt-get remove, then the files above.\n")
+	// The hardening stays: a removal must not open a machine again without being asked.
+	b.WriteString("The hardening stays too. To undo it:\n")
+	fmt.Fprintf(&b, "- security updates: rm %s\n", aptSecurityPath)
+	fmt.Fprintf(&b, "- firewall: systemctl disable --now windkraft-firewall.service, then rm %s %s\n", firewallPath, firewallUnitPath)
+	fmt.Fprintf(&b, "- SSH: rm %s, then systemctl reload ssh\n", sshdPath)
 	b.WriteString("The host record with its key and its pinned host key stays in windkraft: delete it in the list of hosts, or set the host up again.")
 	return true, b.String(), nil
 }

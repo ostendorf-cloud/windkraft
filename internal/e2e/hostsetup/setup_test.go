@@ -234,10 +234,10 @@ func setupForm(t *testing.T, token string) gen.HostSetup {
 		repository = "octocat/Hello-World"
 	}
 	_, signingKey := newKey(t)
-	name, email, yes := "Host Setup Test", "host-setup@example.com", true
+	runner, name, email, yes := runnerName, "Host Setup Test", "host-setup@example.com", true
 	form := gen.HostSetup{
-		RunnerName: runnerName, Agents: gen.HostSetupAgents{Codex: &yes, Antigravity: &yes},
-		AllowedRepositories: []string{repository}, GitName: &name, GitEmail: &email, SigningKey: &signingKey,
+		RunnerName: &runner, Agents: gen.HostSetupAgents{Codex: &yes, Antigravity: &yes},
+		AllowedRepositories: &[]string{repository}, GitName: &name, GitEmail: &email, SigningKey: &signingKey,
 		Plugins: &[]gen.HostSetupPlugin{},
 	}
 	if token != "" {

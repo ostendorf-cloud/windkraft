@@ -16,20 +16,47 @@ const (
 	configPath = configDir + "/config.yaml"
 )
 
-func (st *state) claudeSlots() int {
-	if st.body.ClaudeSlots != nil {
-		return *st.body.ClaudeSlots
+// slotsOf are the slots of a chosen program: 1 when the form gives none.
+func (st *state) slotsOf(agent gen.AgentType) int {
+	p := st.body.ClaudeSlots
+	switch agent {
+	case gen.Codex:
+		p = st.body.CodexSlots
+	case gen.Antigravity:
+		p = st.body.AntigravitySlots
+	case gen.Claude, gen.Opencode:
+		// The form has no OpenCode, so what is left are the slots of Claude Code.
+	}
+	if p != nil {
+		return *p
 	}
 	return 1
+}
+
+// runnerName is the name of the runner. The handler sets it to the name of the host when the form gives none.
+func (st *state) runnerName() string { return str(st.body.RunnerName) }
+
+// repositoryList is the list of the form. An empty one means every repository.
+func (st *state) repositoryList() []string {
+	if st.body.AllowedRepositories == nil {
+		return nil
+	}
+	return *st.body.AllowedRepositories
+}
+
+// plugins are the plugins the setup installs. They are plugins of Claude Code.
+func (st *state) plugins() []gen.HostSetupPlugin {
+	if st.body.Plugins == nil || !claudeChosen(st.body.Agents) {
+		return nil
+	}
+	return *st.body.Plugins
 }
 
 // pluginIDs are the plugin ids the runner requires.
 func (st *state) pluginIDs() []string {
 	var out []string
-	if st.body.Plugins != nil {
-		for _, p := range *st.body.Plugins {
-			out = append(out, p.Plugin)
-		}
+	for _, p := range st.plugins() {
+		out = append(out, p.Plugin)
 	}
 	return out
 }
@@ -38,15 +65,20 @@ func (st *state) pluginIDs() []string {
 func (st *state) config() []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "server: %s\ntoken_file: %s\nwork_dir: %s\n", st.s.opt.ServerURL, tokenPath, workDir)
-	b.WriteString("allowed_repositories:\n")
-	for _, r := range st.body.AllowedRepositories {
-		fmt.Fprintf(&b, "  - %s\n", r)
-	}
-	b.WriteString("claude_binary: claude\n")
-	if len(st.chosenAgents()) > 0 {
-		for _, a := range st.chosenAgents() {
-			fmt.Fprintf(&b, "%s_binary: %s\n", a.name, a.Binary)
+	if list := st.repositoryList(); len(list) > 0 {
+		b.WriteString("allowed_repositories:\n")
+		for _, r := range list {
+			fmt.Fprintf(&b, "  - %s\n", r)
 		}
+	}
+	// An empty value turns Claude Code off: without the key the runner looks for claude.
+	if claudeChosen(st.body.Agents) {
+		b.WriteString("claude_binary: claude\n")
+	} else {
+		b.WriteString("claude_binary: \"\"\n")
+	}
+	for _, a := range st.chosenAgents() {
+		fmt.Fprintf(&b, "%s_binary: %s\n", a.name, a.Binary)
 	}
 	if ids := st.pluginIDs(); len(ids) > 0 {
 		b.WriteString("required_plugins:\n")
@@ -84,13 +116,16 @@ func (st *state) registerCheck(ctx context.Context) (bool, string, error) {
 }
 
 func (st *state) registerApply(ctx context.Context) error {
-	capacity := []hosts.Capacity{{AgentType: gen.Claude, Slots: st.claudeSlots()}}
+	var capacity []hosts.Capacity
+	if claudeChosen(st.body.Agents) {
+		capacity = append(capacity, hosts.Capacity{AgentType: gen.Claude, Slots: st.slotsOf(gen.Claude)})
+	}
+	// The scheduler starts nothing on a program that is signed out.
 	for _, a := range st.chosenAgents() {
-		// The slots stay 0 until the person signed in on the host and raises them.
-		capacity = append(capacity, hosts.Capacity{AgentType: gen.AgentType(a.name), Slots: 0})
+		capacity = append(capacity, hosts.Capacity{AgentType: gen.AgentType(a.name), Slots: st.slotsOf(gen.AgentType(a.name))})
 	}
 	res, err := st.s.opt.Registrar.Register(ctx, st.hostID, hosts.RegisterParams{
-		Name: st.body.RunnerName, Capacity: capacity,
+		Name: st.runnerName(), Capacity: capacity,
 	})
 	if err != nil {
 		return fmt.Errorf("register the runner: %w", err)
@@ -98,11 +133,11 @@ func (st *state) registerApply(ctx context.Context) error {
 	st.token = res.Token
 	// The runner stays registered when a later step fails, and a repeat reuses it.
 	if err := st.h.writeFile(ctx, tokenPath, "0600", runnerUser, runnerUser, []byte(st.token+"\n")); err != nil {
-		return fmt.Errorf("the runner %s is registered, but its token could not be written: %w", st.body.RunnerName, err)
+		return fmt.Errorf("the runner %s is registered, but its token could not be written: %w", st.runnerName(), err)
 	}
 	st.h.secrets = append(st.h.secrets, st.token)
 	if err := st.h.writeFile(ctx, configPath, "0640", "root", runnerUser, st.config()); err != nil {
-		return fmt.Errorf("the runner %s is registered, but its configuration could not be written: %w", st.body.RunnerName, err)
+		return fmt.Errorf("the runner %s is registered, but its configuration could not be written: %w", st.runnerName(), err)
 	}
 	// A running service holds the old token after a rotation. A unit that does not exist yet needs no restart.
 	_, err = st.h.sudo(ctx, "systemctl try-restart windkraft-runner; true", nil)

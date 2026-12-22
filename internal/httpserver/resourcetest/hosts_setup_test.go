@@ -87,7 +87,7 @@ func TestHostSetupKeepsNoLogin(t *testing.T) {
 		t.Errorf("sign_in = %+v", done.SignIn)
 	}
 
-	// The runner exists once, the host points to it, and Codex and Antigravity have no slots yet.
+	// The runner exists once, the host points to it, and each chosen program has one slot.
 	var runnerID *uuid.UUID
 	if err := e.pool.QueryRow(t.Context(), `SELECT runner_id FROM hosts WHERE id = $1`, hostID).Scan(&runnerID); err != nil || runnerID == nil {
 		t.Fatalf("hosts.runner_id = %v, %v", runnerID, err)
@@ -118,7 +118,7 @@ func TestHostSetupKeepsNoLogin(t *testing.T) {
 	if n := e.count("SELECT count(*) FROM provider_accounts"); n != 0 {
 		t.Errorf("provider accounts = %d, want none made", n)
 	}
-	if slots["claude"] != 1 || slots["codex"] != 0 || slots["antigravity"] != 0 || len(slots) != 3 {
+	if slots["claude"] != 1 || slots["codex"] != 1 || slots["antigravity"] != 1 || len(slots) != 3 {
 		t.Errorf("slots = %v", slots)
 	}
 
@@ -194,10 +194,49 @@ func TestHostSetupRefusesWhatIsWrong(t *testing.T) {
 	long["claude_json"] = "{\"k\":\"" + strings.Repeat("v", 70000) + "\"}"
 	expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": long}), http.StatusBadRequest, gen.ValidationFailed)
 
-	// The schema refuses an empty list of repositories before the handler runs.
-	none := setupBody()
-	none["allowed_repositories"] = []string{}
-	expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": none}), http.StatusBadRequest, gen.ValidationFailed)
+	// The schema refuses slots out of their bounds.
+	wrong := setupBody()
+	wrong["codex_slots"] = 0
+	expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": wrong}), http.StatusBadRequest, gen.ValidationFailed)
+
+	// A name that is given must be a name.
+	blank := setupBody()
+	blank["runner_name"] = " "
+	p = expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": blank}), http.StatusBadRequest, gen.ValidationFailed)
+	expectField(t, p, "setup.runner_name", gen.Required)
+}
+
+func TestHostSetupNeedsOnlyTheChoiceOfPrograms(t *testing.T) {
+	t.Parallel()
+	e := newHostsEnv(t)
+	hostID, fake := setupHost(t, e)
+	if done := e.startSetup(hostID, map[string]any{"agents": map[string]any{}, "git_name": "Person", "git_email": "person@example.com"}); done.State != "succeeded" {
+		t.Fatalf("setup = %+v", done)
+	}
+	var runnerID uuid.UUID
+	var name string
+	if err := e.pool.QueryRow(t.Context(), `SELECT r.id, r.name FROM hosts h JOIN runners r ON r.id = h.runner_id WHERE h.id = $1`, hostID).Scan(&runnerID, &name); err != nil {
+		t.Fatal(err)
+	}
+	if name != "vm" {
+		t.Errorf("runner name = %q, want the name of the host", name)
+	}
+	if config := fake.Content("/etc/windkraft-runner/config.yaml"); strings.Contains(config, "allowed_repositories") {
+		t.Errorf("config = %s", config)
+	}
+
+	// A program that is added gets its capacity. The slots of the one that exists stay.
+	e.exec(`UPDATE runner_capacities SET slots = 4 WHERE runner_id = $1`, runnerID)
+	if done := e.startSetup(hostID, map[string]any{"agents": map[string]any{"codex": true}, "codex_slots": 2}); done.State != "succeeded" {
+		t.Fatalf("repeat = %+v", done)
+	}
+	var claude, codex int
+	if err := e.pool.QueryRow(t.Context(), `SELECT (SELECT slots FROM runner_capacities WHERE runner_id = $1 AND agent_type = 'claude'), (SELECT slots FROM runner_capacities WHERE runner_id = $1 AND agent_type = 'codex')`, runnerID).Scan(&claude, &codex); err != nil {
+		t.Fatal(err)
+	}
+	if claude != 4 || codex != 2 {
+		t.Errorf("slots: claude = %d, codex = %d", claude, codex)
+	}
 }
 
 func TestHostSetupRegistersADeletedRunnerAgain(t *testing.T) {

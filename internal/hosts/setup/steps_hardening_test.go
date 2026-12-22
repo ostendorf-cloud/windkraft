@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package setup_test
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"golang.org/x/crypto/ssh"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
+)
+
+const (
+	sshdFile     = "/etc/ssh/sshd_config.d/00-windkraft.conf"
+	firewallFile = "/etc/windkraft-firewall.nft"
+)
+
+// publicKeyLine is a line of authorized_keys with a key that is not the one of windkraft.
+func publicKeyLine(t *testing.T) string {
+	t.Helper()
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(hoststest.NewSigner(t).PublicKey())))
+}
+
+// accounts puts an admin with sudo and a user without it next to root.
+func accounts(f *setuptest.Host) {
+	f.Passwd += "admin:x:1000:1000::/home/admin:/bin/bash\nplain:x:1001:1001::/home/plain:/bin/sh\nwindkraft:x:998:998::/var/lib/windkraft:/bin/bash\n"
+	f.SudoUsers["admin"] = true
+}
+
+const (
+	rootKeys  = "/root/.ssh/authorized_keys"
+	adminKeys = "/home/admin/.ssh/authorized_keys"
+	plainKeys = "/home/plain/.ssh/authorized_keys"
+)
+
+func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
+	tests := []struct {
+		name    string
+		login   string
+		prepare func(t *testing.T, r *rig)
+		// root is the PermitRootLogin of the file, or "" when nothing is written.
+		root string
+		want string
+	}{
+		{
+			name: "another key on an account with sudo", login: "admin", root: "no", want: "Root login is off",
+			prepare: func(t *testing.T, r *rig) { r.fake.Keys[adminKeys] = publicKeyLine(t) },
+		},
+		{
+			name: "another key on root only", login: "admin", root: "prohibit-password", want: "key only",
+			prepare: func(t *testing.T, r *rig) { r.fake.Keys[rootKeys] = publicKeyLine(t) },
+		},
+		{
+			name: "only the key of windkraft", login: "admin", want: "stay as they are",
+			prepare: func(_ *testing.T, r *rig) {
+				own := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(r.client.PublicKey())))
+				r.fake.Keys[adminKeys], r.fake.Keys[rootKeys] = own, own+" comment"
+			},
+		},
+		{
+			name: "a key on an account without sudo", login: "admin", want: "stay as they are",
+			prepare: func(t *testing.T, r *rig) { r.fake.Keys[plainKeys] = publicKeyLine(t) },
+		},
+		{
+			name: "a key of the runner user", login: "admin", want: "stay as they are",
+			prepare: func(t *testing.T, r *rig) {
+				r.fake.Keys["/var/lib/windkraft/.ssh/authorized_keys"] = publicKeyLine(t)
+			},
+		},
+		{
+			name: "a key bound to a command, as cloud images put on root", login: "admin", want: "stay as they are",
+			prepare: func(t *testing.T, r *rig) {
+				r.fake.Keys[rootKeys] = `no-port-forwarding,command="echo Please login as admin;exit 142" ` + publicKeyLine(t)
+			},
+		},
+		{
+			name: "a root key while root may not log in", login: "admin", want: "PermitRootLogin is no",
+			prepare: func(t *testing.T, r *rig) {
+				r.fake.Keys[rootKeys] = publicKeyLine(t)
+				r.fake.Sshd["permitrootlogin"] = []string{"no"}
+			},
+		},
+		{
+			name: "an authorized keys command", login: "admin", want: "authorizedkeyscommand",
+			prepare: func(t *testing.T, r *rig) {
+				r.fake.Keys[adminKeys] = publicKeyLine(t)
+				r.fake.Sshd["authorizedkeyscommand"] = []string{"/usr/bin/fetch"}
+			},
+		},
+		{
+			name: "authentication methods", login: "admin", want: "authenticationmethods",
+			prepare: func(t *testing.T, r *rig) {
+				r.fake.Keys[adminKeys] = publicKeyLine(t)
+				r.fake.Sshd["authenticationmethods"] = []string{"publickey,password"}
+			},
+		},
+		{
+			name: "a trusted certificate authority", login: "admin", want: "certificate authority",
+			prepare: func(t *testing.T, r *rig) { r.fake.Keys[adminKeys] = "cert-authority " + publicKeyLine(t) },
+		},
+		{
+			name: "root logs in and a person has a key", login: "root", root: "prohibit-password", want: "key only",
+			prepare: func(t *testing.T, r *rig) { r.fake.Keys[plainKeys] = publicKeyLine(t) },
+		},
+		{name: "root logs in with the only key", login: "root", want: "stay as they are"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRig(t, "0.7.1")
+			r.user = tt.login
+			accounts(r.fake)
+			if tt.prepare != nil {
+				tt.prepare(t, r)
+			}
+			steps, ok := r.run(baseBody())
+			if !ok {
+				t.Fatalf("setup failed: %+v", failedStep(steps))
+			}
+			got := r.fake.Content(sshdFile)
+			if tt.root == "" {
+				if got != "" {
+					t.Errorf("a file was written: %q", got)
+				}
+			} else if !strings.Contains(got, "PasswordAuthentication no\n") || !strings.Contains(got, "KbdInteractiveAuthentication no\n") || !strings.Contains(got, "PermitRootLogin "+tt.root+"\n") {
+				t.Errorf("file = %q, want PermitRootLogin %s", got, tt.root)
+			}
+			if m := step(steps, "ssh").Message; !strings.Contains(m, tt.want) {
+				t.Errorf("message = %q, want %q", m, tt.want)
+			}
+			// A repeat decides the same and changes nothing.
+			n := len(r.fake.Applied())
+			if steps, ok := r.run(baseBody()); !ok || len(r.fake.Applied()) != n {
+				t.Errorf("repeat changed the host or failed: %v %+v", r.fake.Applied(), failedStep(steps))
+			}
+		})
+	}
+}
+
+func TestFirewallLeavesEveryPortOfSSHOpen(t *testing.T) {
+	for name, tc := range map[string]struct {
+		connection string
+		ports      []string
+		listen     []string
+		want       string
+	}{
+		"behind NAT":           {"203.0.113.5 5000 10.0.0.2 22022", []string{"22"}, nil, "tcp dport { 22, 22022 } accept"},
+		"ssh.socket":           {"203.0.113.5 5000 10.0.0.2 2222", []string{"22"}, []string{"0.0.0.0:22", "[::]:22"}, "tcp dport { 22, 2222 } accept"},
+		"a listen address":     {"", []string{"22"}, []string{"10.0.0.2:2200"}, "tcp dport { 22, 2200 } accept"},
+		"the ports of sshd -T": {"203.0.113.5 5000 10.0.0.2 22", []string{"22", "8022"}, nil, "tcp dport { 22, 8022 } accept"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, "0.7.1")
+			r.fake.SSHConnection, r.fake.Sshd["port"], r.fake.Sshd["listenaddress"] = tc.connection, tc.ports, tc.listen
+			if steps, ok := r.run(baseBody()); !ok {
+				t.Fatalf("setup failed: %+v", failedStep(steps))
+			}
+			got := r.fake.Content(firewallFile)
+			if !strings.Contains(got, tc.want) || !strings.Contains(got, "policy drop;") {
+				t.Errorf("rules = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// index is the place of the first command that holds s.
+func index(list []string, s string) int {
+	return slices.IndexFunc(list, func(c string) bool { return strings.Contains(c, s) })
+}
+
+func TestTheUndoTimerRunsAroundTheChange(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.fake.Keys[rootKeys] = publicKeyLine(t)
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	h := r.fake.History()
+	for _, c := range []struct{ name, change string }{{"firewall", "/usr/sbin/nft -f " + firewallFile}, {"ssh", "systemctl reload-or-try-restart ssh"}} {
+		// The command that starts the timer holds the text of the undo, so look after it.
+		start := index(h, "--unit=windkraft-undo-"+c.name)
+		if start < 0 {
+			t.Fatalf("%s: no timer in %v", c.name, h)
+		}
+		change, stop := index(h[start+1:], c.change), slices.Index(h[start+1:], "systemctl stop windkraft-undo-"+c.name+".timer")
+		if change < 0 || stop <= change {
+			t.Errorf("%s: timer at %d, change at %d, stop at %d in %v", c.name, start, change, stop, h)
+		}
+	}
+	if len(r.fake.Undo) != 0 {
+		t.Errorf("a timer is still running: %v", r.fake.Undo)
+	}
+}
+
+func TestHardeningUndoesWhatDoesNotWork(t *testing.T) {
+	tests := []struct {
+		name    string
+		prepare func(r *rig)
+		step    string
+		want    []string
+		gone    string
+	}{
+		{
+			name: "no second connection after the firewall", step: "firewall", gone: firewallFile,
+			want: []string{"a new SSH connection to the host does not work", "The change was undone"},
+			prepare: func(r *rig) {
+				r.fake.Hook = func(c string) {
+					if strings.Contains(c, "nft -c -f") {
+						r.host.RefuseLogins(true)
+					}
+				}
+			},
+		},
+		{
+			name: "no second connection after sshd", step: "ssh", gone: sshdFile,
+			want: []string{"a new SSH connection to the host does not work", "The change was undone"},
+			prepare: func(r *rig) {
+				r.fake.Hook = func(c string) {
+					if strings.Contains(c, "sshd -t") {
+						r.host.RefuseLogins(true)
+					}
+				}
+			},
+		},
+		{
+			name: "sshd -t fails", step: "ssh", gone: sshdFile, want: []string{"check the settings of sshd failed", "The change was undone"},
+			prepare: func(r *rig) { r.fake.SshdTestFails = true },
+		},
+		{
+			name: "another setting wins", step: "ssh", gone: sshdFile,
+			want:    []string{"another setting of sshd wins for PasswordAuthentication", "/etc/ssh/sshd_config:12:", "The change was undone"},
+			prepare: func(r *rig) { r.fake.SshdWins["passwordauthentication"] = true },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := newRig(t, "0.7.1")
+			r.fake.Keys[rootKeys] = publicKeyLine(t)
+			tt.prepare(r)
+			steps, ok := r.run(baseBody())
+			f := failedStep(steps)
+			if ok || f.Key != tt.step {
+				t.Fatalf("ok = %v, failed step = %+v", ok, f)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(f.Message, w) {
+					t.Errorf("message = %q, want %q", f.Message, w)
+				}
+			}
+			if r.fake.Exists(tt.gone) {
+				t.Errorf("%s is still there", tt.gone)
+			}
+			if tt.step == "firewall" && r.fake.TableLoaded {
+				t.Error("the table is still loaded")
+			}
+			// No login and no token reached the host.
+			if r.reg.calls != 0 {
+				t.Error("the runner was registered")
+			}
+		})
+	}
+}
+
+func TestUpdatesReportAPendingReboot(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.fake.RebootRequired = true
+	steps, ok := r.run(baseBody())
+	if !ok || !strings.Contains(step(steps, "security-updates").Message, "A reboot is pending") {
+		t.Fatalf("ok = %v, message = %q", ok, step(steps, "security-updates").Message)
+	}
+	got := r.fake.Content("/etc/apt/apt.conf.d/52windkraft-unattended-upgrades")
+	for _, w := range []string{"#clear Unattended-Upgrade::Origins-Pattern;", "label=Debian-Security", `Automatic-Reboot "false"`} {
+		if !strings.Contains(got, w) {
+			t.Errorf("apt file lacks %q: %s", w, got)
+		}
+	}
+}
+
+func TestSetupWithEachChoiceOfPrograms(t *testing.T) {
+	for name, tc := range map[string]gen.HostSetupAgents{
+		"none":        {Claude: ptr(false)},
+		"claude":      {},
+		"codex":       {Claude: ptr(false), Codex: ptr(true)},
+		"antigravity": {Claude: ptr(false), Antigravity: ptr(true)},
+		"all":         {Claude: ptr(true), Codex: ptr(true), Antigravity: ptr(true)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			claude, codex, agy := tc.Claude == nil || *tc.Claude, tc.Codex != nil && *tc.Codex, tc.Antigravity != nil && *tc.Antigravity
+			r := newRig(t, "0.7.1")
+			body := baseBody()
+			body.Agents, body.AllowedRepositories = tc, nil
+			body.CodexSlots = ptr(3)
+			steps, ok := r.run(body)
+			if !ok {
+				t.Fatalf("setup failed: %+v", failedStep(steps))
+			}
+			config := r.fake.Content("/etc/windkraft-runner/config.yaml")
+			binary := "claude_binary: claude\n"
+			if !claude {
+				binary = "claude_binary: \"\"\n"
+			}
+			if !strings.Contains(config, binary) || strings.Contains(config, "allowed_repositories") ||
+				strings.Contains(config, "codex_binary") != codex || strings.Contains(config, "antigravity_binary") != agy {
+				t.Errorf("config = %s", config)
+			}
+			for what, got := range map[string]bool{
+				"package":        r.fake.HasPackage("claude-code"),
+				"apt source":     r.fake.Exists("/etc/apt/sources.list.d/windkraft-claude-code.sources"),
+				"settings.json":  r.fake.Exists("/var/lib/windkraft/.claude/settings.json"),
+				".claude.json":   r.fake.Exists("/var/lib/windkraft/.claude.json"),
+				"plugin timer":   r.fake.Exists("/etc/systemd/system/windkraft-plugins-update.timer"),
+				"plugins script": r.fake.Exists("/opt/windkraft-runner/plugins-update"),
+			} {
+				if got != claude {
+					t.Errorf("%s = %v, want %v", what, got, claude)
+				}
+			}
+			for _, p := range []string{"/etc/windkraft-runner/claude.env", "/etc/windkraft-runner/mise.env"} {
+				if !r.fake.Exists(p) {
+					t.Errorf("%s is missing", p)
+				}
+			}
+			var want []string
+			for _, a := range []struct {
+				name  string
+				is    bool
+				slots int
+			}{{"claude", claude, 1}, {"codex", codex, 3}, {"antigravity", agy, 1}} {
+				if a.is {
+					want = append(want, a.name+":"+strconv.Itoa(a.slots))
+				}
+			}
+			var got []string
+			for _, c := range r.reg.capacity {
+				got = append(got, string(c.AgentType)+":"+strconv.Itoa(c.Slots))
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("capacity = %v, want %v", got, want)
+			}
+			message := step(steps, "sign-in").Message
+			if strings.Contains(message, "claude auth login") != claude || strings.Contains(message, "codex login") != codex || strings.Contains(message, "agy login") != agy {
+				t.Errorf("sign-in = %q", message)
+			}
+			n := len(r.fake.Applied())
+			if steps, ok := r.run(body); !ok || len(r.fake.Applied()) != n {
+				t.Errorf("repeat changed the host or failed: %+v", failedStep(steps))
+			}
+			// An update does not install what the setup left out.
+			if steps, ok := r.update(t.Context()); !ok {
+				t.Fatalf("update failed: %+v", failedStep(steps))
+			}
+			if r.fake.HasPackage("claude-code") != claude {
+				t.Errorf("the update changed Claude Code: %v", !claude)
+			}
+		})
+	}
+}
+
+func TestAnAddedProgramIsRegisteredAgain(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	body := baseBody()
+	body.Agents.Codex = ptr(true)
+	if steps, ok := r.run(body); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	if r.reg.calls != 2 || !slices.ContainsFunc(r.reg.capacity, func(c capacity) bool { return c.AgentType == gen.Codex && c.Slots == 1 }) {
+		t.Errorf("calls = %d, capacity = %+v", r.reg.calls, r.reg.capacity)
+	}
+}
+
+func TestSetupAgainOnAPinnedHostKeepsTheLogins(t *testing.T) {
+	r := newRig(t, "0.8.0")
+	old := pluginBody("v1.0.0")
+	old.GhToken, old.GitName = ptr("ghp_old_token"), ptr("Build Bot")
+	if steps, ok := r.run(old); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	before := fileSums(r.fake)
+	// The form of today sends neither a repository list nor logins, and names the plugin without a ref.
+	body := pluginBody("")
+	body.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "acme/skills", Plugin: "skills@market"}}
+	body.AllowedRepositories = nil
+	steps, ok := r.run(body)
+	if !ok {
+		t.Fatalf("repeat failed: %+v", failedStep(steps))
+	}
+	if got := r.fake.Marketplaces["market"]; got != "" {
+		t.Errorf("the plugin is still pinned to %q", got)
+	}
+	after := fileSums(r.fake)
+	for path, sum := range before {
+		if strings.HasPrefix(path, "/var/lib/windkraft/.config") && cmp.Compare(after[path], sum) != 0 {
+			t.Errorf("%s changed", path)
+		}
+	}
+}
+
+func TestTwoPluginsOfOneMarketplaceStayInstalled(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	two := func(ref string) gen.HostSetup {
+		b := baseBody()
+		b.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "acme/skills", Ref: ptr(ref), Plugin: "a@market"}, {Marketplace: "acme/skills", Ref: ptr(ref), Plugin: "b@market"}}
+		return b
+	}
+	r.fake.Marketplaces["market"] = "v1.0.0"
+	_, _ = r.run(two("v2.0.0"))
+	removed := 0
+	for _, c := range r.fake.History() {
+		if strings.Contains(c, "claude plugin marketplace remove") {
+			removed++
+		}
+	}
+	if removed != 1 {
+		t.Errorf("the marketplace was removed %d times", removed)
+	}
+}
+
+func TestPluginsAreNamedOrNone(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	steps, ok := r.run(baseBody())
+	if !ok || !strings.Contains(step(steps, "plugins").Message, "No plugins were named") {
+		t.Fatalf("ok = %v, message = %q", ok, step(steps, "plugins").Message)
+	}
+	script := r.fake.Content("/opt/windkraft-runner/plugins-update")
+	for _, w := range []string{"claude plugin marketplace update", "claude plugin list --json", `claude plugin update "$plugin" --scope user`, "@builtin"} {
+		if !strings.Contains(script, w) {
+			t.Errorf("the script lacks %q: %s", w, script)
+		}
+	}
+}

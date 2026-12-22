@@ -128,14 +128,24 @@ func (st *state) installedCheck(ctx context.Context) (bool, string, error) {
 			st.body.Agents.Antigravity = new(true)
 		}
 	}
-	res, err := st.h.sudo(ctx, "readlink "+hosts.Quote(currentLink), nil)
+	// Claude Code comes as a package: an update must not install it on a host without it.
+	res, err := st.h.sudo(ctx, "dpkg-query -W -f='${db:Status-Abbrev}' "+claudePackage+" 2>/dev/null; true", nil)
+	if err != nil {
+		return false, "", err
+	}
+	claude := strings.HasPrefix(res.Stdout, "ii")
+	st.body.Agents.Claude = &claude
+	if claude {
+		names = append([]string{"claude"}, names...)
+	}
+	res, err = st.h.sudo(ctx, "readlink "+hosts.Quote(currentLink), nil)
 	if err != nil {
 		return false, "", err
 	}
 	installed := strings.TrimPrefix(strings.TrimSpace(res.Stdout), optDir+"/")
-	agents := "No agent besides Claude Code is installed."
+	agents := "No agent program is installed."
 	if len(names) > 0 {
-		agents = "Agents besides Claude Code: " + strings.Join(names, ", ") + "."
+		agents = "Agent programs: " + strings.Join(names, ", ") + "."
 	}
 	return true, fmt.Sprintf("The runner %s is installed and this server has %s. %s", installed, v, agents), nil
 }
@@ -286,7 +296,7 @@ func (st *state) runnerUnitApply(ctx context.Context) error {
 // updatePackagesApply reads the new versions from the apt repositories first: the setup did it
 // only when it wrote a repository.
 func (st *state) updatePackagesApply(ctx context.Context) error {
-	if _, err := st.h.run(ctx, "apt-get update", aptEnv+"apt-get update -qq"); err != nil {
+	if _, err := st.h.run(ctx, "apt-get update", aptGet+"update -qq"); err != nil {
 		return err
 	}
 	return st.packagesApply(ctx)

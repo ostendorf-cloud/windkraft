@@ -20,7 +20,14 @@ const (
 	exitSourceConflict = 12
 )
 
-const aptEnv = "DEBIAN_FRONTEND=noninteractive "
+// aptGet waits for the lock: unattended upgrades hold it at times.
+const aptGet = "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 "
+
+// claudePackage is the package and claudeRepository the apt repository of Claude Code.
+const (
+	claudePackage    = "claude-code"
+	claudeRepository = "claude-code"
+)
 
 // --- user ---
 
@@ -126,6 +133,17 @@ func (st *state) userApply(ctx context.Context) error {
 
 // --- apt repositories ---
 
+// repositories are the apt repositories the chosen programs need.
+func (st *state) repositories() []Repository {
+	var out []Repository
+	for _, r := range st.s.v.Repositories {
+		if r.Name != claudeRepository || claudeChosen(st.body.Agents) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 func (r Repository) sourcesPath() string {
 	return "/etc/apt/sources.list.d/windkraft-" + r.Name + ".sources"
 }
@@ -144,7 +162,7 @@ const aptConflict = "Conflicting values set for option Signed-By"
 // `apt-get update`.
 func (st *state) sourcesProblem(ctx context.Context) (string, error) {
 	var write, uris strings.Builder
-	for _, r := range st.s.v.Repositories {
+	for _, r := range st.repositories() {
 		fmt.Fprintf(&write, "printf '%%s' %s >\"$tmp\"/%s\n", hosts.Quote(string(r.sources())), hosts.Quote(path.Base(r.sourcesPath())))
 		uris.WriteString(" -e " + hosts.Quote(r.URI))
 	}
@@ -192,14 +210,16 @@ exit %d
 
 func (st *state) reposCheck(ctx context.Context) (bool, string, error) {
 	var paths []string
-	for _, r := range st.s.v.Repositories {
+	for _, r := range st.repositories() {
 		paths = append(paths, r.KeyPath, r.sourcesPath())
 	}
 	got, err := st.h.fileSums(ctx, paths...)
 	if err != nil {
 		return false, "", err
 	}
-	for _, r := range st.s.v.Repositories {
+	var names []string
+	for _, r := range st.repositories() {
+		names = append(names, r.Name)
 		if got[r.KeyPath] != r.KeySHA256 {
 			return false, "The key of the repository " + r.Name + " is missing or not the pinned one.", nil
 		}
@@ -210,7 +230,7 @@ func (st *state) reposCheck(ctx context.Context) (bool, string, error) {
 	if problem, err := st.sourcesProblem(ctx); err != nil || problem != "" {
 		return false, problem, err
 	}
-	return true, "The apt repositories of Claude Code, the GitHub CLI and mise are set up with their pinned keys (already done).", nil
+	return true, "The apt repositories " + strings.Join(names, ", ") + " are set up with their pinned keys (already done).", nil
 }
 
 func (st *state) reposApply(ctx context.Context) error {
@@ -219,13 +239,13 @@ func (st *state) reposApply(ctx context.Context) error {
 	} else if problem != "" {
 		return fmt.Errorf("%s", problem)
 	}
-	if _, err := st.h.run(ctx, "install the tools to fetch keys", aptEnv+"apt-get update -qq && "+aptEnv+"apt-get install -y -qq --no-install-recommends ca-certificates curl gpg"); err != nil {
+	if _, err := st.h.run(ctx, "install the tools to fetch keys", aptGet+"update -qq && "+aptGet+"install -y -qq --no-install-recommends ca-certificates curl gpg"); err != nil {
 		return err
 	}
 	if err := st.h.ensureDir(ctx, "/etc/apt/keyrings", "0755", "root", "root"); err != nil {
 		return err
 	}
-	for _, r := range st.s.v.Repositories {
+	for _, r := range st.repositories() {
 		script := fmt.Sprintf(`set -eu
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
@@ -251,7 +271,7 @@ install -m 0644 -o root -g root "$tmp" %s
 			return err
 		}
 	}
-	_, err := st.h.run(ctx, "apt-get update", aptEnv+"apt-get update -qq")
+	_, err := st.h.run(ctx, "apt-get update", aptGet+"update -qq")
 	return err
 }
 
@@ -263,7 +283,9 @@ type wanted struct{ name, version string }
 func (st *state) wantedPackages() []wanted {
 	var out []wanted
 	for _, p := range st.s.v.Packages {
-		out = append(out, wanted{p.Name, p.Version})
+		if p.Name != claudePackage || claudeChosen(st.body.Agents) {
+			out = append(out, wanted{p.Name, p.Version})
+		}
 	}
 	for _, n := range st.s.v.Distribution {
 		out = append(out, wanted{n, ""})
@@ -317,6 +339,6 @@ func (st *state) packagesApply(ctx context.Context) error {
 		}
 		args = append(args, hosts.Quote(a))
 	}
-	_, err := st.h.run(ctx, "install the packages", aptEnv+"apt-get install -y --no-install-recommends --allow-downgrades "+strings.Join(args, " "))
+	_, err := st.h.run(ctx, "install the packages", aptGet+"install -y --no-install-recommends --allow-downgrades "+strings.Join(args, " "))
 	return err
 }
