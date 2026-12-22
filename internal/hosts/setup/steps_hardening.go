@@ -646,11 +646,11 @@ func (st *state) sshCheck(ctx context.Context) (bool, string, error) {
 	if !plan.passwordsOff {
 		return true, openSSH(plan, settings), nil
 	}
-	sums, err := st.h.fileSums(ctx, sshdPath)
+	written, err := st.h.holds(ctx, sshdPath, plan.content())
 	if err != nil {
 		return false, "", err
 	}
-	if sums[sshdPath] != sum(plan.content()) || len(plan.overridden(settings)) > 0 {
+	if !written || len(plan.overridden(settings)) > 0 {
 		return false, "Password login is not turned off yet.", nil
 	}
 	root := "Root login is off"

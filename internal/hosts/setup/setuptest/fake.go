@@ -237,6 +237,12 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			f.Installed = string(stdin)
 		}
 		return ok
+	case strings.HasPrefix(cmd, "cmp -s - "):
+		file, in := f.Files[strings.Trim(strings.TrimPrefix(cmd, "cmp -s - "), "'")]
+		if !in || !bytes.Equal(file.content, stdin) {
+			return hoststest.Answer{Code: 1}
+		}
+		return ok
 	case cmd == "uname -m":
 		return hoststest.Answer{Out: f.Arch + "\n"}
 	case cmd == "cat /etc/os-release":

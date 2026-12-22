@@ -549,6 +549,32 @@ func TestARepeatStopsAtAListItCannotKeep(t *testing.T) {
 	}
 }
 
+// The host compares the settings of sshd itself: a repeat writes them only when they differ.
+func TestARepeatRestoresChangedSettingsOfSSHD(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.fake.Keys[rootKeys] = publicKeyLine(t) // Another way in, so password login is turned off.
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	want := r.fake.Content(sshdFile)
+	if want == "" {
+		t.Fatal("the setup wrote no settings of sshd")
+	}
+	// The added line changes nothing sshd reports, so only the comparison of the file sees it.
+	for _, content := range []string{want, want + "X11Forwarding yes\n"} {
+		r.fake.SetContent(sshdFile, content)
+		n := len(r.fake.Applied())
+		steps, ok := r.run(baseBody())
+		if !ok {
+			t.Fatalf("repeat failed: %+v", failedStep(steps))
+		}
+		wrote := len(r.fake.Applied()) > n
+		if wrote != (content != want) || r.fake.Content(sshdFile) != want {
+			t.Errorf("with %q: wrote = %v %v, file = %q", content, wrote, r.fake.Applied()[n:], r.fake.Content(sshdFile))
+		}
+	}
+}
+
 func TestTwoPluginsOfOneMarketplaceStayInstalled(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	two := func(ref string) gen.HostSetup {

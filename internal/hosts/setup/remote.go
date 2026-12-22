@@ -155,6 +155,16 @@ func sum(content []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
+// holds reports whether a file has exactly this content. The content goes over the standard input
+// and the host compares it, so it is not hashed. A missing file holds nothing.
+func (h host) holds(ctx context.Context, path string, content []byte) (bool, error) {
+	res, err := h.sudo(ctx, "cmp -s - "+hosts.Quote(path), content)
+	if err != nil {
+		return false, err
+	}
+	return res.ExitCode == 0, nil
+}
+
 // fileStates reads mode, owner and group of files without reading their content.
 // A missing file has no entry.
 func (h host) fileStates(ctx context.Context, paths ...string) (map[string]string, error) {
