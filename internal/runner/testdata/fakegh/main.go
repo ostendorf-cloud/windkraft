@@ -31,7 +31,7 @@ type state struct {
 	Merge  []step `json:"merge"`
 	Auth   []step `json:"auth"`
 	// Runs, CheckRuns, Commit, Statuses and Repo answer gh api calls: Runs for
-	// a path with /actions/runs, CheckRuns for a path with /check-runs, Commit
+	// a path that ends in /actions/runs, CheckRuns for a path with /check-runs, Commit
 	// for a path that ends in /commits/<ref>, Statuses for a path that ends in
 	// /status, Repo otherwise. Edit answers a gh api call with PATCH.
 	Runs      []step `json:"runs"`

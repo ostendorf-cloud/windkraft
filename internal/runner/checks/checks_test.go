@@ -179,24 +179,73 @@ func checkRunsStep(runs ...map[string]string) step {
 	return step{Stdout: string(b)}
 }
 
+// otherEvents are the events of a timeline that are no removal. GitHub counts
+// them in totalCount and leaves them out of filteredCount.
+const otherEvents = 6
+
+// removals is the timeline of a pull request with the given number of removals.
+func removals(n, total int, nodes any) map[string]any {
+	return map[string]any{"filteredCount": n, "totalCount": total, "nodes": nodes}
+}
+
 // queueStep is the answer of the GraphQL query for the merge queue.
-func queueStep(queue bool, state string, inQueue bool, removals int, reason string) step {
+func queueStep(queue bool, state string, inQueue bool, removed int, reason string) step {
 	pr := map[string]any{
 		"state":           state,
 		"mergeQueueEntry": nil,
-		"timelineItems":   map[string]any{"totalCount": removals, "nodes": []map[string]string{}},
+		"timelineItems":   removals(removed, removed+otherEvents, []map[string]string{}),
 	}
 	if inQueue {
 		pr["mergeQueueEntry"] = map[string]string{"state": "QUEUED"}
 	}
-	if removals > 0 {
-		pr["timelineItems"] = map[string]any{"totalCount": removals, "nodes": []map[string]string{{"reason": reason}}}
+	if removed > 0 {
+		pr["timelineItems"] = removals(removed, removed+otherEvents, []map[string]string{{"reason": reason}})
 	}
 	repo := map[string]any{"mergeQueue": nil, "pullRequest": pr}
 	if queue {
 		repo["mergeQueue"] = map[string]string{"id": "MQ_1"}
 	}
 	b, _ := json.Marshal(map[string]any{"data": map[string]any{"repository": repo}})
+	return step{Stdout: string(b)}
+}
+
+// removedStep is a removal the queue tested the commit beforeCommit for.
+func removedStep(removed int, reason, beforeCommit string) step {
+	return removedStepOf(removed, removed+otherEvents, reason, beforeCommit)
+}
+
+// removedStepOf is removedStep on a timeline with total events of any kind.
+func removedStepOf(removed, total int, reason, beforeCommit string) step {
+	node := map[string]any{"reason": reason}
+	if beforeCommit != "" {
+		node["beforeCommit"] = map[string]string{"oid": beforeCommit}
+	}
+	b, _ := json.Marshal(map[string]any{"data": map[string]any{"repository": map[string]any{
+		"mergeQueue": map[string]string{"id": "MQ_1"},
+		"pullRequest": map[string]any{
+			"state": "OPEN", "mergeQueueEntry": nil,
+			"timelineItems": removals(removed, total, []any{node}),
+		},
+	}}})
+	return step{Stdout: string(b)}
+}
+
+// queueRuns is the run of one workflow in the merge queue.
+func queueRuns() step {
+	return step{Stdout: `{"workflow_runs":[{"id":11,"workflow_id":1,"event":"merge_group","run_number":1,"status":"completed","conclusion":"failure"}]}`}
+}
+
+// jobs is a page of jobs. Every job is completed and given as its conclusion
+// and the conclusion of its only step.
+func jobs(conclusions ...string) step {
+	var all []map[string]any
+	for i := 0; i+1 < len(conclusions); i += 2 {
+		all = append(all, map[string]any{
+			"id": 100 + i/2, "name": "e2e", "status": "completed", "conclusion": conclusions[i],
+			"steps": []map[string]string{{"conclusion": conclusions[i+1]}},
+		})
+	}
+	b, _ := json.Marshal(map[string]any{"total_count": len(all), "jobs": all})
 	return step{Stdout: string(b)}
 }
 
@@ -689,6 +738,147 @@ func TestMergeWithQueue(t *testing.T) {
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
 		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "FAILED_CHECKS") {
 			t.Fatalf("got %+v", res)
+		}
+	})
+	const jobLink = "https://github.com/example/shop/actions/runs/11/job/100"
+	interrupted := jobs("cancelled", "cancelled") // spelling-ok: the value GitHub sends
+	testFailed := jobs("failure", "failure")
+	notQueued := queueStep(true, "OPEN", false, 0, "")
+	entry := queueStep(true, "OPEN", true, 0, "")
+	done := queueStep(true, "MERGED", false, 0, "")
+	first := removedStep(1, "FAILED_CHECKS", baseSHA)
+	secondRemoval := removedStep(2, "failed_checks", baseSHA)
+	mergeRun := func(t *testing.T, s script, timeout time.Duration) (checks.Result, int) {
+		t.Helper()
+		s.View, s.Checks = []step{view("OPEN", "abc", "")}, green
+		if s.Merge == nil {
+			s.Merge = []step{{}}
+		}
+		dir := fakeGH(t, s, true)
+		res := run(t, newChecker(), gen.MergePullRequest, timeout)
+		merges := 0
+		for _, c := range calls(t, dir) {
+			if joined := strings.Join(c, " "); strings.HasPrefix(joined, "pr merge") {
+				merges++
+				if !strings.Contains(joined, "--match-head-commit abc") {
+					t.Errorf("merge call lacks the head: %q", c)
+				}
+			}
+		}
+		return res, merges
+	}
+
+	t.Run("interrupted, then merged", func(t *testing.T) {
+		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, entry, done}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
+		want := "The merge queue removed the pull request: FAILED_CHECKS. The job e2e was interrupted before a test failed: " + jobLink + "\n" +
+			"The same head went into the queue a second time.\nThe merge queue merged it."
+		if res.Outcome != wire.OutcomeOK || res.Detail != want || merges != 2 {
+			t.Fatalf("%d merge calls, got %+v", merges, res)
+		}
+	})
+	t.Run("interrupted twice", func(t *testing.T) {
+		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, entry, secondRemoval}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
+		if res.Outcome != wire.OutcomeError || merges != 2 || strings.Count(res.Detail, "removed the pull request") != 2 {
+			t.Fatalf("%d merge calls, got %+v", merges, res)
+		}
+	})
+	// The text loses the sign-off between the tries, so the second try edits it.
+	for _, tt := range []struct {
+		name    string
+		edit    step
+		outcome string
+		merges  int
+		detail  string
+	}{
+		{"the second try signs off the text again", step{}, wire.OutcomeOK, 2, "a second time."},
+		{"the edit before the second try fails", step{Stderr: "HTTP 422", Exit: 1}, wire.OutcomeError, 1, "HTTP 422"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			signed := view("OPEN", "abc", "Why.\n\n"+ownSignoff)
+			dir := fakeGH(t, script{
+				View: []step{signed, signed, view("OPEN", "abc", "Why.")}, Checks: green, Merge: []step{{}},
+				Repo: []step{{Stdout: "PR_BODY\n"}}, Edit: []step{tt.edit},
+				Graphql: []step{notQueued, first, first, done}, Runs: []step{queueRuns()}, Jobs: []step{interrupted},
+			}, true)
+			res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+			var order []string
+			for _, c := range calls(t, dir) {
+				switch {
+				case slices.Contains(c, "PATCH"):
+					order = append(order, "edit")
+				case hasMergeCall([][]string{c}):
+					order = append(order, "merge")
+				}
+			}
+			want := []string{"merge", "edit", "merge"}[:tt.merges+1]
+			if res.Outcome != tt.outcome || !strings.Contains(res.Detail, jobLink) || !strings.Contains(res.Detail, tt.detail) || !slices.Equal(order, want) {
+				t.Fatalf("calls %q, got %+v", order, res)
+			}
+		})
+	}
+	t.Run("interrupted, then a test failed", func(t *testing.T) {
+		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, secondRemoval}, Runs: []step{queueRuns()}, Jobs: []step{interrupted, testFailed}}, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || merges != 2 || !strings.Contains(res.Detail, "has a failed step: "+jobLink) {
+			t.Fatalf("%d merge calls, got %+v", merges, res)
+		}
+	})
+	t.Run("the jobs lag behind the removal", func(t *testing.T) {
+		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, done}, Runs: []step{queueRuns()}, Jobs: []step{jobs(), interrupted}}, 5*time.Second)
+		if res.Outcome != wire.OutcomeOK || merges != 2 {
+			t.Fatalf("%d merge calls, got %+v", merges, res)
+		}
+	})
+	t.Run("queueing again adds an event, not a removal", func(t *testing.T) {
+		// GitHub shows no entry for a moment after the second queueing.
+		noEntry := removedStepOf(1, 2+otherEvents, "failed_checks", baseSHA)
+		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, noEntry}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
+		if res.Outcome != wire.OutcomeFailed || merges != 2 || strings.Count(res.Detail, jobLink) != 1 ||
+			!strings.HasSuffix(res.Detail, "GitHub named no reason.") {
+			t.Fatalf("%d merge calls, got %+v", merges, res)
+		}
+	})
+	t.Run("no entry for one look after the second queueing", func(t *testing.T) {
+		noEntry := removedStepOf(1, 2+otherEvents, "failed_checks", baseSHA)
+		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, noEntry, done}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
+		if res.Outcome != wire.OutcomeOK || merges != 2 {
+			t.Fatalf("%d merge calls, got %+v", merges, res)
+		}
+	})
+	t.Run("the head changed before the second try", func(t *testing.T) {
+		res, merges := mergeRun(t, script{Merge: []step{{}, {Stderr: "Head branch was modified", Exit: 1}}, Graphql: []step{notQueued, first}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
+		if res.Outcome != wire.OutcomeError || merges != 2 || !strings.Contains(res.Detail, jobLink) ||
+			!strings.Contains(res.Detail, "Head branch was modified") || strings.Contains(res.Detail, "a second time") {
+			t.Fatalf("%d merge calls, got %+v", merges, res)
+		}
+	})
+	for _, tt := range []struct {
+		name    string
+		removal step
+		runs    step
+		jobs    step
+	}{
+		{"a failed test next to canceled jobs", first, queueRuns(), jobs("cancelled", "cancelled", "failure", "failure")}, // spelling-ok: the value GitHub sends
+		{"merge conflict", removedStep(1, "merge_conflict", baseSHA), queueRuns(), interrupted},
+		{"no commit", removedStep(1, "failed_checks", ""), queueRuns(), interrupted},
+		{"a commit that is no SHA", removedStep(1, "failed_checks", "main/../x"), queueRuns(), interrupted},
+		{"refused read", first, step{Stderr: "HTTP 403", Exit: 1}, interrupted},
+		{"refused jobs", first, queueRuns(), step{Stderr: "HTTP 403", Exit: 1}},
+		{"no job with a class", first, queueRuns(), jobs("success", "success", "skipped", "skipped")},
+		{"more than 100 jobs", first, queueRuns(), step{Stdout: `{"total_count":101,"jobs":[{"id":100,"status":"completed","conclusion":"timed_out"}]}`}},
+		{"no run of the queue", first, step{Stdout: `{"workflow_runs":[{"id":11,"event":"pull_request"}]}`}, interrupted},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			res, merges := mergeRun(t, script{Graphql: []step{notQueued, tt.removal}, Runs: []step{tt.runs}, Jobs: []step{tt.jobs}}, 5*time.Second)
+			if res.Outcome != wire.OutcomeFailed || merges != 1 || !strings.HasPrefix(res.Detail, "The merge queue removed the pull request: ") {
+				t.Fatalf("%d merge calls, got %+v", merges, res)
+			}
+		})
+	}
+	t.Run("timeout during the second wait", func(t *testing.T) {
+		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, entry}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 3*time.Second)
+		if res.Outcome != wire.OutcomeTimeout || merges != 2 || !strings.Contains(res.Detail, jobLink) ||
+			!strings.HasSuffix(res.Detail, "a second time.\nno result after 3s") {
+			t.Fatalf("%d merge calls, got %+v", merges, res)
 		}
 	})
 	t.Run("an older removal is not the reason", func(t *testing.T) {

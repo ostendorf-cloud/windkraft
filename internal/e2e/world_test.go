@@ -571,8 +571,12 @@ type ghScriptT struct {
 	// Graphql answers the merge queue query, Compare the behind_by of the head.
 	Graphql []ghStep `json:"graphql"`
 	Compare []ghStep `json:"compare"`
-	Runs    []ghStep `json:"runs,omitempty"`
-	Rerun   []ghStep `json:"rerun,omitempty"`
+	// Runs and Jobs also answer the reads after a removal from the merge queue.
+	Runs  []ghStep `json:"runs,omitempty"`
+	Rerun []ghStep `json:"rerun,omitempty"`
+	Jobs  []ghStep `json:"jobs,omitempty"`
+	// Repo answers the read of the merge settings before a pull request is queued.
+	Repo []ghStep `json:"repo,omitempty"`
 }
 
 func prState(state string) ghStep {
@@ -586,7 +590,7 @@ func mergedPR() ghStep { return prState("MERGED") }
 func ghScript(view ...ghStep) ghScriptT {
 	green := ghStep{Stdout: `[{"name":"build","bucket":"pass"}]`}
 	// No merge queue on the base branch, and the head is not behind it.
-	noQueue := ghStep{Stdout: `{"data":{"repository":{"mergeQueue":null,"pullRequest":{"state":"OPEN","mergeQueueEntry":null,"timelineItems":{"totalCount":0,"nodes":[]}}}}}`}
+	noQueue := ghStep{Stdout: `{"data":{"repository":{"mergeQueue":null,"pullRequest":{"state":"OPEN","mergeQueueEntry":null,"timelineItems":{"filteredCount":0,"nodes":[]}}}}}`}
 	return ghScriptT{View: view, Checks: []ghStep{green}, Merge: []ghStep{{}}, Graphql: []ghStep{noQueue}, Compare: []ghStep{{Stdout: "0\n"}}}
 }
 
