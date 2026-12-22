@@ -145,6 +145,28 @@ INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at
 INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
 (pg_temp.u(1001), 'check', 'failed', '[
  {"key":"connect","state":"failed","message":"The connection timed out after 10 seconds.","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(101), pg_temp.ago(60*24*20), pg_temp.ago(60*24*20 - 1));
+INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
+(pg_temp.u(1001), 'setup', 'succeeded', '[
+ {"key":"connect","state":"succeeded","message":"Connected to build-01.example.com:22 as windkraft. The host key matches the pinned one.","started_at":null,"ended_at":null},
+ {"key":"privileges","state":"succeeded","message":"The user may use sudo without a password.","started_at":null,"ended_at":null},
+ {"key":"os","state":"succeeded","message":"Debian GNU/Linux 13.","started_at":null,"ended_at":null},
+ {"key":"arch","state":"succeeded","message":"x86_64.","started_at":null,"ended_at":null},
+ {"key":"systemd","state":"succeeded","message":"systemd is running.","started_at":null,"ended_at":null},
+ {"key":"disk","state":"succeeded","message":"182 GiB are free.","started_at":null,"ended_at":null},
+ {"key":"user","state":"succeeded","message":"The user windkraft and its directories are in place (already done).","started_at":null,"ended_at":null},
+ {"key":"apt-repositories","state":"succeeded","message":"The apt repositories github-cli, claude-code are set up with their pinned keys (already done).","started_at":null,"ended_at":null},
+ {"key":"packages","state":"succeeded","message":"The packages are installed.","started_at":null,"ended_at":null},
+ {"key":"security-updates","state":"succeeded","message":"Security updates are installed every day, without an automatic reboot (already done). A reboot is pending: restart the host when no run is active.","started_at":null,"ended_at":null},
+ {"key":"firewall","state":"succeeded","message":"Incoming traffic is dropped except SSH on port 22, ICMP, DHCP and answers to own connections (already done).","started_at":null,"ended_at":null},
+ {"key":"ssh","state":"succeeded","message":"Password login and root login stay as they are: windkraft found no SSH key besides its own that gives you a way in. Password login is on and PermitRootLogin is yes. To close them, add your key to ~/.ssh/authorized_keys of root or of an account that can use sudo, then run Set up again.","started_at":null,"ended_at":null},
+ {"key":"agents","state":"succeeded","message":"Codex and Antigravity were not chosen.","started_at":null,"ended_at":null},
+ {"key":"runner-binary","state":"succeeded","message":"The runner is installed.","started_at":null,"ended_at":null},
+ {"key":"register","state":"succeeded","message":"The runner is registered and configured (already done).","started_at":null,"ended_at":null},
+ {"key":"logins","state":"succeeded","message":"The logins are written.","started_at":null,"ended_at":null},
+ {"key":"plugins","state":"succeeded","message":"No plugins were named, so none are installed.","started_at":null,"ended_at":null},
+ {"key":"service","state":"succeeded","message":"The services are set up.","started_at":null,"ended_at":null},
+ {"key":"runner-check","state":"succeeded","message":"The runner service is running (already done).","started_at":null,"ended_at":null},
+ {"key":"sign-in","state":"succeeded","message":"Sign in to each agent on the host, as the user windkraft. A signed-out agent gets no run.\nclaude: sudo -u windkraft -i claude auth login","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(101), pg_temp.ago(60*24*1), pg_temp.ago(60*24*1 - 6));
 
 -- Projects -----------------------------------------------------------------------------------------------
 
