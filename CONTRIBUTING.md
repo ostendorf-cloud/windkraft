@@ -72,7 +72,7 @@ Set `WINDKRAFT_TEST_DATABASE_URL` to a `postgres://` URL to use a server from ou
 
 An outage of an apt repository or of a download fails the job `host-setup` without a fault in the pull request. A real server downloads the runner of its own release from GitHub, which the job does not do: a unit test in `internal/hosts/setup` holds that address and the file names, and `tests/test_release.py` the names and checksum files a release builds.
 
-In CI, `chart-install`, `image-run` and `image-build` read the layers of the app, documentation and landing images from the cache of GitHub Actions through `compose.cache.yaml`. Only `image-build` writes it, through `compose.cache-write.yaml`. A pull request reads the cache of `main` and its own. Every push to `main` has a run of its own.
+In CI, `chart-install`, `image-run` and `image-build` read the layers of the app, documentation and landing images from the cache of GitHub Actions through `compose.cache.yaml`. Only `image-build` writes it, and only on `main`, through `compose.cache-write.yaml`. Pull requests and the merge queue read the cache of `main`. Every push to `main` has a run of its own.
 
 In CI, `go-test`, `go-e2e`, `go-lint` and `runner-cross` each restore their own Go build and module cache, `go-lint` also the cache of `golangci-lint`. Only a push to `main` saves it. The key changes with `mise.toml` and `go.sum`. Without an entry for the new key, a job starts from an older one. The tests run in every case, because their tasks use `-count=1`.
 
