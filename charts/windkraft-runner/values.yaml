@@ -38,7 +38,7 @@ antigravityEnabled: false
 allowedRepositories: []
 # -- Log level of the runner: `debug`, `info`, `warn` or `error`.
 logLevel: "info"
-# -- More environment variables of the runner, in the form of a container `env` list. An entry may use `valueFrom`. Agents see them too, except the ones that start with `WINDKRAFT_`.
+# -- More environment variables of the runner, in the form of a container `env` list. An entry may use `valueFrom`. An agent gets only the variables on the list of the runner: name any other one in an entry `WINDKRAFT_RUNNER_AGENT_ENV`, comma separated.
 extraEnv: []
 
 # -- Size of the claim the chart creates. It holds the home of the runner (work directory with the temporary folders of the runs, mise tools, sign-ins) and the agent programs.
