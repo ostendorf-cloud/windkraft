@@ -430,3 +430,59 @@ func TestMergeAfterALimitKeepsTheRepeatOfTheWait(t *testing.T) {
 		})
 	}
 }
+
+// Turning auto-merge off runs after the check has ended. It is made also after
+// a wait in the pass, and it never waits for the limit itself.
+func TestTurningAutoMergeOffAtTheLimit(t *testing.T) {
+	const (
+		off   = "Auto-merge was on and is now off."
+		maybe = "Auto-merge may still be on because of the API limit of GitHub."
+	)
+	on := mergeStateStep("OPEN", "MERGEABLE", "BLOCKED", true)
+	red := list("c", "fail")
+	for name, tt := range map[string]struct {
+		script  script
+		timeout time.Duration
+		outcome string
+		want    string
+		waits   int
+		calls   int
+	}{
+		"off after a wait in the pass": {
+			script{Checks: []step{limitReached, red}, MergeState: []step{on}},
+			0, wire.OutcomeFailed, off, 1, 1,
+		},
+		"the read is refused": {
+			script{Checks: []step{red}, MergeState: []step{limitReached}},
+			0, wire.OutcomeFailed, maybe, 0, 0,
+		},
+		"turning it off is refused": {
+			script{Checks: []step{red}, MergeState: []step{on}, DisableAuto: []step{limitReached}},
+			0, wire.OutcomeFailed, maybe, 0, 1,
+		},
+		"refused after the timeout of the check": {
+			script{
+				Checks: []step{list("c", "pass")}, MergeState: []step{limitReached},
+				Repo:    []step{{Stdout: "PR_TITLE\n"}},
+				Graphql: []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "OPEN", true, 0, "")},
+			},
+			2 * time.Second, wire.OutcomeTimeout, maybe + "\nno result after 2s", 0, 0,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tt.script.View, tt.script.Merge = []step{view("OPEN", "a", "")}, []step{{}}
+			dir := limitGH(t, limitScript{script: tt.script, RateLimit: usedUp()})
+			res, waits := limited(t, limitChecker(), checks.Request{Action: gen.MergePullRequest, Timeout: tt.timeout})
+			if res.Outcome != tt.outcome || !strings.Contains(res.Detail, tt.want) || len(waits) != tt.waits {
+				t.Fatalf("got %+v, waits %s", res, waits)
+			}
+			all := calls(t, dir)
+			if n := countCalls(all, "--disable-auto"); n != tt.calls {
+				t.Errorf("%d calls turn auto-merge off, want %d", n, tt.calls)
+			}
+			if n := countCalls(all, "api rate_limit"); n != tt.waits {
+				t.Errorf("%d calls ask for the reset of the limit, want %d", n, tt.waits)
+			}
+		})
+	}
+}

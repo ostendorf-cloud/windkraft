@@ -298,12 +298,17 @@ func (c *Checker) mergeState(ctx context.Context, pr PullRequest) (mergeState, e
 
 // disableAutoMerge turns auto-merge off after a merge that did not end ok, so
 // GitHub does not merge the pull request later on its own. It adds what it did
-// to the detail and keeps the outcome. ctx may have ended already.
+// to the detail and keeps the outcome. ctx may have ended already, and a wait for
+// the API limit of GitHub does not fit in the time it has: it waits for none.
 func (c *Checker) disableAutoMerge(ctx context.Context, pr PullRequest, res Result) Result {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), disableTimeout)
 	defer cancel()
+	c.limit.ended = true
+	const atLimit = "Auto-merge may still be on because of the API limit of GitHub."
 	line := ""
 	switch st, err := c.mergeState(ctx, pr); {
+	case errors.Is(err, errAtLimit):
+		line = atLimit
 	case err != nil:
 		line = "Auto-merge may still be on: " + err.Error()
 	case st.State != "OPEN" || st.AutoMerge == nil:
@@ -314,7 +319,10 @@ func (c *Checker) disableAutoMerge(ctx context.Context, pr PullRequest, res Resu
 			err = ghError("gh pr merge --disable-auto", out)
 		}
 		line = "Auto-merge was on and is now off."
-		if err != nil {
+		switch {
+		case errors.Is(err, errAtLimit):
+			line = atLimit
+		case err != nil:
 			line = "Auto-merge is still on: " + err.Error()
 		}
 	}

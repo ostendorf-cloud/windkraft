@@ -16,6 +16,9 @@ import (
 // made it wait, so what it read before may no longer hold.
 var errStalePass = errors.New("the API limit of GitHub delayed the merge")
 
+// errAtLimit tells that GitHub refused a call that is not waited for.
+var errAtLimit = errors.New("the API limit of GitHub refused the call")
+
 // limitTexts are what gh writes to stderr when GitHub refuses a call for one of
 // its API limits, in lower case.
 var limitTexts = []string{"api rate limit exceeded", "api rate limit already exceeded", "secondary rate limit"}
@@ -46,6 +49,8 @@ type limiter struct {
 	// restart tells that a merge or an edit was not made, so the merge has to
 	// start again from the top.
 	restart bool
+	// ended tells that the check has ended: nothing is waited for anymore.
+	ended bool
 }
 
 // startTimeout calls end when the timeout of the check has passed.
@@ -71,6 +76,13 @@ func (l *limiter) maxWait() time.Duration {
 
 // run is the Exec of the check.
 func (l *limiter) run(ctx context.Context, name string, args ...string) (Output, error) {
+	if l.ended {
+		out, err := l.exec(ctx, name, args...)
+		if err == nil && limited(name, out) {
+			return Output{}, errAtLimit
+		}
+		return out, err
+	}
 	// A merge and an edit of the text of a pull request rest on what was read
 	// before them. After a wait that may no longer hold, so neither is made or
 	// repeated: the merge starts again from the top.
@@ -106,12 +118,14 @@ func (l *limiter) run(ctx context.Context, name string, args ...string) (Output,
 }
 
 // madeOnce tells a call that is never repeated in place: gh pr merge, and the
-// PATCH that replaces the text of a pull request.
+// PATCH that replaces the text of a pull request. gh pr merge --disable-auto
+// merges nothing and is not one of them.
 func madeOnce(name string, args []string) bool {
 	if name != "gh" || len(args) < 2 {
 		return false
 	}
-	return args[0] == "pr" && args[1] == "merge" || args[0] == "api" && slices.Contains(args, "PATCH")
+	merge := args[0] == "pr" && args[1] == "merge" && !slices.Contains(args, "--disable-auto")
+	return merge || args[0] == "api" && slices.Contains(args, "PATCH")
 }
 
 // limited reads stderr only: stdout can hold the text of a pull request or the
