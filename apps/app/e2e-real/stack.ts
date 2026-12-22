@@ -125,6 +125,8 @@ const app = `http://localhost:${appPort}`
 const api = `http://localhost:${apiPort}`
 const stub = `http://localhost:${stubPort}`
 const serverEnv = {
+  WINDKRAFT_INSTANCE_LABEL: 'e2e',
+  WINDKRAFT_INSTANCE_COLOR: 'orange',
   WINDKRAFT_DATABASE_URL: `postgres://windkraft:windkraft@127.0.0.1:${postgresPort}/windkraft?sslmode=disable`,
   WINDKRAFT_LISTEN_ADDR: `127.0.0.1:${apiPort}`,
   WINDKRAFT_METRICS_ADDR: `127.0.0.1:${metricsPort}`,

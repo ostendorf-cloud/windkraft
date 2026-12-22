@@ -29,8 +29,10 @@ export default defineNuxtPlugin({
     let leaving = false
     const api = createApiClient(settings.api_url, {
       onUnauthenticated(url) {
-        // The session call handles its own answer. Any other call ends the session here.
-        if (pathOf(url).endsWith('/me')) return
+        // The session call handles its own answer. The label of the instance needs no session, and an
+        // older server answers it with 401: that must not send the login page to itself. Any other
+        // call ends the session here.
+        if (['/me', '/instance'].some((path) => pathOf(url).endsWith(path))) return
         // Several calls fail at once. One of them takes the person to the login page.
         if (leaving) return
         leaving = true

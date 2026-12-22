@@ -4,6 +4,7 @@
 // web app with fixed data and keeps the tasks in memory. It is not a server. `POST /__mock/reset`
 // puts the data back. `POST /__mock/new-request/<task id>` gives the task a new pending request,
 // so that a test can provoke a conflict.
+// `POST /__mock/instance?label=&color=` gives the server a label, `?status=401` an older server.
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
@@ -189,6 +190,10 @@ interface UsageFact {
   uncosted: number
   merged: number
 }
+
+/** The answer to `/v1/instance`: no label until `/__mock/instance` sets one or a failure. */
+const noInstance = { status: 200, label: null as string | null, color: null as string | null }
+let instance = { ...noInstance }
 
 /** True after `/__mock/empty`: no run ended yet. */
 let noUsage = false
@@ -835,6 +840,11 @@ function route(
   signedIn: boolean,
 ): Answer | null {
   if (path === '/v1/auth/logout' && method === 'POST') return { status: 204 }
+  if (path === '/v1/instance') {
+    // An older server knows no such path and answers 401 to a person without a session.
+    if (instance.status !== 200) return problem(instance.status, 'unauthenticated')
+    return { status: 200, body: { label: instance.label, color: instance.color } }
+  }
   if (!signedIn) return problem(401, 'unauthenticated')
   if (path === '/v1/me')
     return {
@@ -1078,6 +1088,7 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     initiatives.reset()
     otherUser = false
     sessions.reset()
+    instance = { ...noInstance }
     response.writeHead(204).end()
     return
   }
@@ -1109,6 +1120,15 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/__mock/last-workflow') {
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(admin.lastWorkflow()))
+    return
+  }
+  if (url.pathname === '/__mock/instance' && method === 'POST') {
+    instance = {
+      status: Number(url.searchParams.get('status') ?? 200),
+      label: url.searchParams.get('label'),
+      color: url.searchParams.get('color'),
+    }
+    response.writeHead(204).end()
     return
   }
   if (url.pathname === '/__mock/empty' && method === 'POST') {

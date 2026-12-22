@@ -25,6 +25,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
       <header class="flex h-14 items-center gap-2 border-b px-4 md:hidden">
         <CustomSidebarTrigger :label="t('nav.toggle')" />
         <span class="font-semibold">{{ t('app.name') }}</span>
+        <InstanceBadge />
       </header>
       <StatusLine />
       <div class="flex-1 p-4 md:p-8">

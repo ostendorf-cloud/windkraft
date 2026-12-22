@@ -62,6 +62,19 @@
   --terminal-ink-light: #ffffff;
   --terminal-ink-dark: #000000;
 
+  /* The badge that names an installation, such as "stage". The values are the same under light and dark,
+     so that an instance always looks the same. Each color takes the ink that is readable on it, see
+     `app/utils/instance.ts`. `tests/instance.test.ts` checks the contrast. */
+  --instance-gray: #4b5563;
+  --instance-blue: #1d4ed8;
+  --instance-green: #15803d;
+  --instance-yellow: #facc15;
+  --instance-orange: #f97316;
+  --instance-red: #b91c1c;
+  --instance-purple: #7e22ce;
+  --instance-ink-light: #ffffff;
+  --instance-ink-dark: #000000;
+
   /* The data colors of the usage page. One token per kind of token and one per model family. They are
      told apart by hue and by lightness, and every chart has a legend and a table next to the colors. */
   --usage-input: oklch(0.5 0.15 255);
