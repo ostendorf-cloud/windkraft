@@ -6,7 +6,7 @@ It connects to {{ .Values.serverUrl }}. The first start downloads the agent prog
   kubectl --namespace {{ .Release.Namespace }} logs deployment/{{ include "windkraft-runner.fullname" . }} --container runner
 
 The page Runners of the web app then shows the runner as connected.
-{{- if not .Values.claudeTokenSecretName }}
+{{- if and .Values.claudeEnabled (not .Values.claudeTokenSecretName) }}
 
 Sign in to Claude Code inside the pod:
   kubectl --namespace {{ .Release.Namespace }} exec -it deployment/{{ include "windkraft-runner.fullname" . }} --container runner -- claude auth login

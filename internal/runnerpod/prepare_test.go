@@ -147,7 +147,7 @@ func newFixture(t *testing.T) *fixture {
 			}},
 		},
 		Volume: filepath.Join(dir, "volume"), Home: "/var/lib/windkraft-runner", LoginDir: login, RunDir: filepath.Join(dir, "run"),
-		Codex: true, Arch: "amd64", Client: srv.Client(), Run: f.apt.run,
+		Claude: true, Codex: true, Arch: "amd64", Client: srv.Client(), Run: f.apt.run,
 		Log: slog.New(slog.NewJSONHandler(f.log, nil)),
 	}
 	return f
@@ -291,6 +291,60 @@ func TestPrepareRemovesAProgramThatIsSwitchedOff(t *testing.T) {
 	}
 	if got := read(t, agents, "bin/claude"); got != "claude-code=1.0.0-1" {
 		t.Errorf("claude = %q", got)
+	}
+}
+
+func absent(t *testing.T, dir string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if _, err := os.Lstat(filepath.Join(dir, name)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s is there: %v", name, err)
+		}
+	}
+}
+
+func TestPrepareFirstStartWithClaudeOff(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.options.Claude = false
+	// Off needs no pinned package either.
+	f.options.Versions.Packages = nil
+	f.prepare(t)
+	if f.apt.downloads != 0 {
+		t.Errorf("packages downloaded: %d", f.apt.downloads)
+	}
+	absent(t, f.options.Volume, "agents/claude", "agents/bin/claude", "home/.claude.json", "home/.claude/settings.json")
+	if got := read(t, f.options.Volume, "agents/bin/codex"); got != "codex program" {
+		t.Errorf("codex = %q", got)
+	}
+}
+
+func TestPrepareRemovesClaudeThatIsSwitchedOff(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.prepare(t)
+	own := filepath.Join(f.options.Volume, "home", ".claude.json")
+	if err := os.WriteFile(own, []byte("signed in"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.options.Claude = false
+	f.prepare(t)
+	absent(t, f.options.Volume, "agents/claude", "agents/bin/claude")
+	if got := read(t, own); got != "signed in" {
+		t.Errorf(".claude.json = %q", got)
+	}
+	if got := read(t, f.options.Volume, "agents/bin/codex"); got != "codex program" {
+		t.Errorf("codex = %q", got)
+	}
+}
+
+func TestPrepareWithEveryProgramOff(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.options.Claude, f.options.Codex = false, false
+	f.prepare(t)
+	if f.hits+f.apt.downloads != 0 {
+		t.Errorf("downloads: %d archives, %d packages", f.hits, f.apt.downloads)
 	}
 }
 

@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: Elastic-2.0
+suite: the notes after an install
+templates:
+  - templates/NOTES.txt
+values:
+  - ../ci/minimal-values.yaml
+tests:
+  - it: says how to sign in to Claude Code
+    asserts:
+      - matchRegexRaw: { pattern: claude auth login }
+
+  - it: says nothing about it with Claude Code off
+    set:
+      claudeEnabled: false
+    asserts:
+      - notMatchRegexRaw: { pattern: claude auth login }

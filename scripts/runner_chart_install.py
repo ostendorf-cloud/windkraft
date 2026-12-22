@@ -10,8 +10,9 @@ Inside the pod it then sees that every program starts and a commit is signed, th
 and a pod of another namespace do not answer while https://github.com does, that there is no token
 of a service account, that neither the root file system nor the agent programs can be written, and
 that no login is on the volume. A control pod without a policy reaches both blocked addresses, so a
-block is the work of the policy. Last it deletes the pod: the new one still has a file of the home
-and downloads nothing.
+block is the work of the policy. Then it deletes the pod: the new one still has a file of the home
+and downloads nothing. Last it upgrades the release with Claude Code off: the program is gone from
+the volume and `windkraft-runner check` finds Codex and no Claude Code.
 
 The connection to a server needs https and is not part of this check.
 
@@ -92,6 +93,49 @@ def install_arguments() -> list[str]:
     for key, value in values.items():
         arguments += ["--set", f"{key}={value}"]
     return arguments
+
+
+def upgrade_steps(work: str) -> list[Step]:
+    """The upgrade with Claude Code off, and what the pod then holds and offers."""
+    kubeconfig = str(Path(work) / "kubeconfig")
+    mine = ["kubectl", "--kubeconfig", kubeconfig, "--namespace", NAMESPACE]
+    inside = [*mine, "exec", DEPLOYMENT, "--container", "runner", "--", "bash", "-c"]
+    upgrade = [
+        "helm",
+        "upgrade",
+        RELEASE,
+        str(CHART),
+        "--kubeconfig",
+        kubeconfig,
+        "--namespace",
+        NAMESPACE,
+        "--wait",
+        "--timeout",
+        "10m",
+        *install_arguments(),
+        "--set",
+        "claudeEnabled=false",
+    ]
+    return [
+        Step("upgrade with Claude Code off", upgrade),
+        Step("wait for the upgraded pod", [*mine, "rollout", "status", DEPLOYMENT, "--timeout=5m"]),
+        # The old pod can answer for a moment.
+        Step(
+            "see that Claude Code is gone",
+            [*inside, "test ! -e /opt/windkraft-runner/agents/bin/claude && echo gone"],
+            expect="gone",
+            retries=30,
+            show=True,
+        ),
+        # The command fails on the made up GitHub token, so its output counts, not its exit code.
+        Step(
+            "see which agent types the runner has",
+            [*inside, "windkraft-runner check 2>&1 || true"],
+            contains="found agent type codex",
+            lacks="claude",
+            show=True,
+        ),
+    ]
 
 
 def setup_steps(engine: str, name: str, work: str, port: int) -> list[Step]:
@@ -333,7 +377,7 @@ def pod_steps(work: str) -> list[Step]:
 
 
 def steps(engine: str, name: str, work: str, port: int) -> list[Step]:
-    return [*setup_steps(engine, name, work, port), *pod_steps(work)]
+    return [*setup_steps(engine, name, work, port), *pod_steps(work), *upgrade_steps(work)]
 
 
 def diagnose_commands(engine: str, name: str, work: str) -> list[list[str]]:

@@ -98,7 +98,24 @@ tests:
       - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: CLAUDE_CODE_OAUTH_TOKEN }, any: true }
       - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_CODEX_BINARY }, any: true }
       - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES }, any: true }
-      - equal: { path: 'spec.template.spec.initContainers[0].args', value: ["--codex=false", "--antigravity=false"] }
+      - equal: { path: 'spec.template.spec.initContainers[0].args', value: ["--claude=true", "--codex=false", "--antigravity=false"] }
+
+  - it: mounts no config file by default
+    asserts:
+      - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_CONFIG }, any: true }
+      - notContains: { path: 'spec.template.spec.containers[0].volumeMounts', content: { name: config }, any: true }
+      - notContains: { path: spec.template.spec.volumes, content: { name: config }, any: true }
+
+  - it: installs no Claude Code, gives it no token and turns the type off
+    set:
+      claudeEnabled: false
+      claudeTokenSecretName: claude
+    asserts:
+      - equal: { path: 'spec.template.spec.initContainers[0].args', value: ["--claude=false", "--codex=false", "--antigravity=false"] }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_CONFIG, value: /etc/windkraft-runner/config/config.yaml } }
+      - contains: { path: 'spec.template.spec.containers[0].volumeMounts', content: { name: config, mountPath: /etc/windkraft-runner/config, readOnly: true } }
+      - contains: { path: spec.template.spec.volumes, content: { name: config, configMap: { name: wk-windkraft-runner } } }
+      - notContains: { path: 'spec.template.spec.containers[0].env', content: { name: CLAUDE_CODE_OAUTH_TOKEN }, any: true }
 
   - it: installs and offers the chosen agents and limits the repositories
     set:
@@ -106,7 +123,7 @@ tests:
       antigravityEnabled: true
       allowedRepositories: ["octocat", "octocat/hello-world"]
     asserts:
-      - equal: { path: 'spec.template.spec.initContainers[0].args', value: ["--codex=true", "--antigravity=true"] }
+      - equal: { path: 'spec.template.spec.initContainers[0].args', value: ["--claude=true", "--codex=true", "--antigravity=true"] }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_CODEX_BINARY, value: codex } }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_ANTIGRAVITY_BINARY, value: agy } }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES, value: "octocat,octocat/hello-world" } }

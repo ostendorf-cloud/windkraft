@@ -37,8 +37,8 @@ type PrepareOptions struct {
 	LoginDir string
 	// RunDir is in memory. The login files of git and gh go there.
 	RunDir string
-	// Codex and Antigravity choose the programs beside Claude Code.
-	Codex, Antigravity bool
+	// Claude, Codex and Antigravity choose the programs. None is required.
+	Claude, Codex, Antigravity bool
 	// Arch is amd64 or arm64.
 	Arch string
 	// Root is the root of the file system that holds the apt sources. Empty is "/".
@@ -185,6 +185,9 @@ func Prepare(ctx context.Context, o PrepareOptions) error {
 		if err := o.install(ctx, agents, p); err != nil {
 			return err
 		}
+	}
+	if !o.Claude {
+		return nil
 	}
 	return writeClaudeFiles(home, o.Home)
 }
