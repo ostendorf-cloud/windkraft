@@ -7,11 +7,16 @@ changelog-source: squash
 signoff: Simon Ostendorf <github@simon-ostendorf.de>
 # A release stays a draft until the workflow has attached every asset and published every package.
 github-release-draft-until-assets-attach: true
-# The only file that holds the version. The images take it from the tag and the runner
-# from the build, so the chart is the one place a release rewrites.
+# The only files that hold the version. The images take it from the tag and the runner
+# from the build, so the charts are the only places a release rewrites.
 files:
   - path: charts/windkraft/Chart.yaml
     updater: helm
   - path: charts/windkraft/Chart.yaml
+    updater: yaml
+    key: appVersion
+  - path: charts/windkraft-runner/Chart.yaml
+    updater: helm
+  - path: charts/windkraft-runner/Chart.yaml
     updater: yaml
     key: appVersion

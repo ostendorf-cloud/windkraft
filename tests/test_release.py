@@ -276,7 +276,7 @@ class BuildCommandTest(unittest.TestCase):
         self.assertEqual(command[-1], ".")
 
     def test_every_image_has_a_containerfile(self) -> None:
-        self.assertEqual(release.IMAGES, ("api", "app", "docs", "landing"))
+        self.assertEqual(release.IMAGES, ("api", "app", "docs", "landing", "runner"))
         for name in release.IMAGES:
             self.assertTrue((release.ROOT / "build" / name / "Containerfile").is_file(), name)
 
@@ -727,8 +727,51 @@ class ChartVersionTest(unittest.TestCase):
             release.chart_versions("name: x\n")
 
 
+class RunnerChartTest(unittest.TestCase):
+    def test_the_runner_chart_has_a_package_and_a_path_of_its_own(self) -> None:
+        run = Recorder({"helm push": f"Digest: {DIGEST}\n"}, ABSENT)
+        with tempfile.TemporaryDirectory() as tmp:
+            chart = Path(tmp) / "Chart.yaml"
+            chart.write_text("version: 1.0.0\nappVersion: 1.0.0\n")
+            release.release_chart(
+                run,
+                "1.0.0",
+                "Owner",
+                REPO,
+                True,
+                Path(tmp) / "dist",
+                chart,
+                name="windkraft-runner",
+            )
+        lines = run.lines()
+        push = next(line for line in lines if line.startswith("helm push"))
+        self.assertIn("windkraft-runner-1.0.0.tgz", push)
+        self.assertEqual(
+            lines[-1], f"cosign sign --yes ghcr.io/owner/charts/windkraft-runner@{DIGEST}"
+        )
+
+    def test_every_chart_and_its_image_are_in_the_repository_and_cleaned_up(self) -> None:
+        for name in release.CHARTS:
+            self.assertTrue((release.ROOT / "charts" / name / "Chart.yaml").is_file())
+            self.assertIn(f"charts/{name}", release.MAIN_BUILD_PACKAGES)
+        self.assertIn("windkraft-runner", release.MAIN_BUILD_PACKAGES)
+        self.assertTrue((release.ROOT / "build" / "runner" / "Containerfile").is_file())
+
+
 class VerifyTagTest(unittest.TestCase):
     CHART = 'version: 1.0.0\nappVersion: "1.0.0"\n'
+
+    def test_the_runner_chart_must_match_the_tag_when_the_tag_has_it(self) -> None:
+        answers = {
+            "git ls-tree": "charts/windkraft\ncharts/windkraft-runner\n",
+            "git show refs/tags/v1.0.0:charts/windkraft-runner": "version: 0.9\nappVersion: 0.9\n",
+            "git show": self.CHART,
+        }
+        with self.assertRaises(ValueError):
+            release.verify_tag(Recorder(answers), "v1.0.0")
+        run = Recorder({"git ls-tree": "charts/windkraft\n", "git show": self.CHART})
+        release.verify_tag(run, "v1.0.0")
+        self.assertFalse(any("windkraft-runner" in line for line in run.lines()))
 
     def test_a_good_tag_passes_without_looking_for_the_release(self) -> None:
         run = Recorder({"git show": self.CHART})
@@ -1129,9 +1172,16 @@ class CleanupMainTest(unittest.TestCase):
             [v.created for v in versions], sorted((v.created for v in versions), reverse=True)
         )
 
-    def test_the_packages_are_the_two_images_and_the_chart(self) -> None:
+    def test_the_packages_are_the_three_images_and_the_two_charts(self) -> None:
         self.assertEqual(
-            release.MAIN_BUILD_PACKAGES, ("windkraft-api", "windkraft-app", "charts/windkraft")
+            release.MAIN_BUILD_PACKAGES,
+            (
+                "windkraft-api",
+                "windkraft-app",
+                "windkraft-runner",
+                "charts/windkraft",
+                "charts/windkraft-runner",
+            ),
         )
         self.assertEqual(release.MAIN_BUILDS_KEPT, 5)
 

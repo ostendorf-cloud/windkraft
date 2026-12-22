@@ -438,7 +438,7 @@ tasks:
       - release-me changelog
 
   release:verify:
-    desc: Check that RELEASE_TAG is on main and matches the version of the chart. Runs only in the release workflow.
+    desc: Check that RELEASE_TAG is on main and matches the version of the charts. Runs only in the release workflow.
     cmds:
       - python scripts/release.py verify
 
@@ -453,7 +453,7 @@ tasks:
       - python scripts/release.py main-version
 
   release:cleanup-main:
-    desc: Delete the main builds of the images api and app and of the chart beyond the newest 5, with their signatures and platform manifests. Never touches a release, a pre-release or latest. Without PUBLISH=true it only prints what it would delete. Needs REPO_OWNER and GH_TOKEN.
+    desc: Delete the main builds of the images api, app and runner and of the charts beyond the newest 5, with their signatures and platform manifests. Never touches a release, a pre-release or latest. Without PUBLISH=true it only prints what it would delete. Needs REPO_OWNER and GH_TOKEN.
     vars:
       PUBLISH: '{{.PUBLISH | default "false"}}'
     cmds:
@@ -492,11 +492,12 @@ tasks:
       - python scripts/release.py cli-upload
 
   release:chart:
-    desc: Package the chart into dist/. With PUBLISH=true push it as OCI and sign it. Needs RELEASE_TAG, or BUILD_VERSION for a main build, and REPO_OWNER.
+    desc: Package one chart into dist/, CHART is windkraft or windkraft-runner. With PUBLISH=true push it as OCI and sign it. Needs RELEASE_TAG, or BUILD_VERSION for a main build, and REPO_OWNER.
     vars:
+      CHART: '{{.CHART | default "windkraft"}}'
       PUBLISH: '{{.PUBLISH | default "false"}}'
     cmds:
-      - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}chart
+      - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}chart {{.CHART}}
 
   release:publish:
     desc: Make the draft release public once its assets are attached. Runs only in the release workflow.

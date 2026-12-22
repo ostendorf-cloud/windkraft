@@ -3,7 +3,7 @@
 # release-me opens and updates the release pull request. The merge of that pull request is the
 # approval: this workflow then tags the commit and creates the release as a draft. It builds,
 # signs and publishes the images, the runner binaries, the binaries of the command line tool
-# windkraft and the chart. Only when all of them
+# windkraft and the charts. Only when all of them
 # are there does it make the release public. Nobody runs a release by hand.
 #
 # A manual run with a tag repeats the publish for that existing tag, for example after a failure.
@@ -12,7 +12,7 @@
 # signed if it has no signature, and an asset that is on the release is not uploaded again. A
 # version in the registry is never overwritten.
 #
-# A manual run without a tag is a main build: it builds and signs the images api and app, the chart and
+# A manual run without a tag is a main build: it builds and signs the images api, app and runner, the charts and
 # the runner archives from the head of main, under the version X.Y.(Z+1)-main.<run>.g<commit>, and
 # releases nothing. It makes no tag, no GitHub release, no `latest` and no formula. The runner
 # archives are a workflow artifact for 14 days. The job cleanup-main lists the main builds of the
@@ -21,8 +21,9 @@
 # Needs the variable GH_APP_RELEASE_CLIENT_ID and the secret GH_APP_RELEASE_PRIVATE_KEY of a GitHub App that is
 # installed on this repository with write access to contents, pull requests and issues.
 #
-# After the first release the packages windkraft-api, windkraft-app, windkraft-docs, windkraft-landing and
-# charts/windkraft must be made public in the settings of GitHub, because the chart pulls without a pull secret.
+# After the first release the packages windkraft-api, windkraft-app, windkraft-docs, windkraft-landing,
+# windkraft-runner, charts/windkraft and charts/windkraft-runner must be made public in the settings of
+# GitHub, because the charts pull without a pull secret.
 name: release
 
 on:
@@ -181,7 +182,7 @@ jobs:
 
   # The jobs images, runner and chart run on the release path (preflight and release-exists) or on
   # the path of a main build (main-build). Only one of the two paths runs. A main build builds the
-  # commit that main-build fixed, with the version it made, and only the images api and app.
+  # commit that main-build fixed, with the version it made, and only the images api, app and runner.
   images:
     needs: [release, main-build, preflight, release-exists]
     if: >-
@@ -198,7 +199,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ${{ fromJSON(needs.main-build.result == 'success' && '["api", "app"]' || '["api", "app", "docs", "landing"]') }}
+        image: ${{ fromJSON(needs.main-build.result == 'success' && '["api", "app", "runner"]' || '["api", "app", "docs", "landing", "runner"]') }}
     env:
       RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
       BUILD_VERSION: ${{ needs.main-build.outputs.version }}
@@ -219,7 +220,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # The token asks the GitHub API whether the package exists, for a registry answer of denied.
+      # A repeat for an older tag has no Containerfile for an image that came later.
       - run: task release:image IMAGE=${{ matrix.image }} PUBLISH=true
+        if: hashFiles(format('build/{0}/Containerfile', matrix.image)) != ''
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -297,7 +300,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
 
   chart:
-    # The chart comes after the images it points at.
+    # A chart comes after the images it points at.
     needs: [release, main-build, images]
     if: >-
       !cancelled() && github.event_name != 'pull_request' && needs.images.result == 'success'
@@ -307,6 +310,10 @@ jobs:
       contents: read
       packages: write
       id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        chart: [windkraft, windkraft-runner]
     env:
       RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
       BUILD_VERSION: ${{ needs.main-build.outputs.version }}
@@ -325,7 +332,8 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - run: task release:chart PUBLISH=true
+      - run: task release:chart CHART=${{ matrix.chart }} PUBLISH=true
+        if: hashFiles(format('charts/{0}/Chart.yaml', matrix.chart)) != ''
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -366,7 +374,8 @@ jobs:
         if: failure()
         run: >-
           echo "::warning::The cleanup of main builds failed. Open the settings of each package
-          windkraft-api, windkraft-app and charts/windkraft, and under Manage Actions access add
+          windkraft-api, windkraft-app, windkraft-runner, charts/windkraft and
+          charts/windkraft-runner, and under Manage Actions access add
           this repository with the role Admin. The build itself is published."
 
   # The release becomes public only when the images, the binaries and the chart are there.
