@@ -788,7 +788,7 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase, onRe
 type mergeMemory struct {
 	// repeated is the text of the newest repeat.
 	repeated string
-	// history holds one line per event of the merge queue.
+	// history holds one paragraph per event of the merge queue.
 	history []string
 	// second tells that the second try in the queue started.
 	second bool
@@ -809,7 +809,7 @@ func (m *mergeMemory) report(res Result) Result {
 	if res.Outcome == wire.OutcomeOK && res.Detail != alreadyMergedDetail {
 		lines = append(lines, "The merge queue merged it.")
 	}
-	res.Detail = strings.Join(lines, "\n")
+	res.Detail = strings.Join(lines, "\n\n")
 	return res
 }
 
@@ -1023,8 +1023,8 @@ func (c *Checker) outsideQueue(ctx context.Context, pr PullRequest, line string)
 
 // mergeByQueue merges through the merge queue of the base branch. When the
 // queue removes the pull request although no step failed, the same head goes
-// into the queue once more. The detail then tells what happened, one line per
-// event.
+// into the queue once more. The detail then tells what happened, one paragraph
+// per event, with the jobs of a removal in a list below it.
 func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, before queue, onRepeat func([]string)) Result {
 	for {
 		res, removed := c.queueOnce(ctx, pr, st, before, onRepeat, func() {
@@ -1043,9 +1043,9 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 			return c.kept.report(c.outsideQueue(ctx, pr, "The merge queue removed the pull request; GitHub named no reason."))
 		}
 		line := "The merge queue removed the pull request: " + removed.Reason + "."
-		class, job := c.classifyRemoval(ctx, pr, *removed)
-		if job != "" {
-			line += " " + job
+		class, jobs := c.classifyRemoval(ctx, pr, *removed)
+		if jobs != "" {
+			line += "\n\n" + jobs
 		}
 		c.kept.history = append(c.kept.history, line)
 		switch {

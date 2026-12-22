@@ -812,6 +812,7 @@ func TestMergeWithQueue(t *testing.T) {
 		}
 	})
 	const jobLink = "https://github.com/example/shop/actions/runs/11/job/100"
+	const runLine = "\n- Merge queue run: https://github.com/example/shop/actions/runs/11"
 	interrupted := jobs("cancelled", "cancelled") // spelling-ok: the value GitHub sends
 	testFailed := jobs("failure", "failure")
 	notQueued := queueStep(true, "OPEN", false, 0, "")
@@ -841,8 +842,8 @@ func TestMergeWithQueue(t *testing.T) {
 
 	t.Run("interrupted, then merged", func(t *testing.T) {
 		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, entry, done}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
-		want := "The merge queue removed the pull request: FAILED_CHECKS. The job e2e was interrupted before a test failed: " + jobLink + "\n" +
-			"The same head went into the queue a second time.\nThe merge queue merged it."
+		want := "The merge queue removed the pull request: FAILED_CHECKS.\n\n- The job e2e was interrupted before a test failed: " + jobLink + runLine + "\n\n" +
+			"The same head went into the queue a second time.\n\nThe merge queue merged it."
 		if res.Outcome != wire.OutcomeOK || res.Detail != want || merges != 2 {
 			t.Fatalf("%d merge calls, got %+v", merges, res)
 		}
@@ -893,6 +894,30 @@ func TestMergeWithQueue(t *testing.T) {
 			t.Fatalf("%d merge calls, got %+v", merges, res)
 		}
 	})
+	t.Run("several failed jobs in two runs", func(t *testing.T) {
+		runs := step{Stdout: `{"workflow_runs":[` +
+			`{"id":12,"workflow_id":2,"event":"merge_group","run_number":1,"status":"completed","conclusion":"failure"},` +
+			`{"id":11,"workflow_id":1,"event":"merge_group","run_number":1,"status":"completed","conclusion":"failure"}]}`}
+		ci := step{Stdout: `{"total_count":3,"jobs":[` +
+			`{"id":100,"name":"go-lint","status":"completed","conclusion":"failure","steps":[{"conclusion":"failure"}]},` +
+			`{"id":101,"name":"go-test","status":"completed","conclusion":"failure","steps":[{"conclusion":"failure"}]},` +
+			`{"id":103,"name":"go-build","status":"completed","conclusion":"success"}]}`}
+		e2e := step{Stdout: `{"total_count":2,"jobs":[` +
+			`{"id":102,"name":"e2e","status":"completed","conclusion":"timed_out"},` +
+			`{"id":104,"name":"go-test-macos","status":"completed","conclusion":"failure","steps":[{"conclusion":"failure"}]}]}`}
+		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first}, Runs: []step{runs}, Jobs: []step{ci, e2e}}, 5*time.Second)
+		const base = "https://github.com/example/shop/actions/runs/"
+		want := "The merge queue removed the pull request: FAILED_CHECKS.\n\n" +
+			"- The job go-lint has a failed step: " + base + "11/job/100\n" +
+			"- The job go-test has a failed step: " + base + "11/job/101\n" +
+			"- The job go-test-macos has a failed step: " + base + "12/job/104\n" +
+			"- The job e2e was interrupted before a test failed: " + base + "12/job/102\n" +
+			"- Merge queue run: " + base + "11\n" +
+			"- Merge queue run: " + base + "12"
+		if res.Outcome != wire.OutcomeFailed || res.Detail != want || merges != 1 {
+			t.Fatalf("%d merge calls, got %+v", merges, res)
+		}
+	})
 	t.Run("the jobs lag behind the removal", func(t *testing.T) {
 		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, done}, Runs: []step{queueRuns()}, Jobs: []step{jobs(), interrupted}}, 5*time.Second)
 		if res.Outcome != wire.OutcomeOK || merges != 2 {
@@ -904,7 +929,7 @@ func TestMergeWithQueue(t *testing.T) {
 		noEntry := removedStepOf(1, 2+otherEvents, "failed_checks", baseSHA)
 		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, noEntry}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
 		if res.Outcome != wire.OutcomeFailed || merges != 2 || strings.Count(res.Detail, jobLink) != 1 ||
-			!strings.Contains(res.Detail, "\n"+notQueuedLine+" ") {
+			!strings.Contains(res.Detail, "\n\n"+notQueuedLine+" ") {
 			t.Fatalf("%d merge calls, got %+v", merges, res)
 		}
 	})
@@ -1605,9 +1630,11 @@ func TestMergeOutsideTheQueue(t *testing.T) {
 			MergeState: []step{conflicting},
 		}, true)
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-		lines := strings.Split(res.Detail, "\n")
-		if res.Outcome != wire.OutcomeFailed || len(lines) != 3 || !strings.Contains(lines[0], "failed_checks") ||
-			!strings.Contains(lines[1], "a second time") || !strings.HasPrefix(lines[2], notQueuedLine+" "+conflict) {
+		// The removal, its list and the two later events.
+		parts := strings.Split(res.Detail, "\n\n")
+		if res.Outcome != wire.OutcomeFailed || len(parts) != 4 || !strings.Contains(parts[0], "failed_checks") ||
+			!strings.HasPrefix(parts[1], "- The job e2e ") || !strings.Contains(parts[2], "a second time") ||
+			!strings.HasPrefix(parts[3], notQueuedLine+" "+conflict) {
 			t.Fatalf("got %+v", res)
 		}
 	})

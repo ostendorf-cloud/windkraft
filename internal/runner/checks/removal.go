@@ -28,6 +28,9 @@ const (
 
 const maxJobNameRunes = 100
 
+// maxNamedJobs is the number of jobs a removal names before it only counts them.
+const maxNamedJobs = 10
+
 type workflowJob struct {
 	ID         int64  `json:"id"`
 	RunID      int64  `json:"run_id"`
@@ -57,16 +60,21 @@ func classifyJob(j workflowJob) removalClass {
 	return removalInterrupted
 }
 
-// classifyJobs returns the class of a removal and the job that decides it: the
-// first one of the highest class.
-func classifyJobs(jobs []workflowJob) (removalClass, workflowJob) {
-	class, decisive := removalUnknown, workflowJob{}
+// classifyJobs returns the class of a removal and all jobs with a class, the
+// highest class first and otherwise in the given order. The class of the
+// removal is that of the first job.
+func classifyJobs(jobs []workflowJob) (removalClass, []workflowJob) {
+	var classed []workflowJob
 	for _, j := range jobs {
-		if c := classifyJob(j); c > class {
-			class, decisive = c, j
+		if classifyJob(j) != removalUnknown {
+			classed = append(classed, j)
 		}
 	}
-	return class, decisive
+	if len(classed) == 0 {
+		return removalUnknown, nil
+	}
+	slices.SortStableFunc(classed, func(a, b workflowJob) int { return cmp.Compare(classifyJob(b), classifyJob(a)) })
+	return classifyJob(classed[0]), classed
 }
 
 // errTooManyJobs tells that a run has more jobs than one page holds. Looking
@@ -111,8 +119,8 @@ func (c *Checker) queueJobs(ctx context.Context, pr PullRequest, sha string) ([]
 }
 
 // classifyRemoval reads why the merge queue removed the pull request and
-// returns the class with the line that names the job and links to it. The jobs
-// can lag behind the removal, so it looks again when they explain nothing yet.
+// returns the class with the list that names the jobs and links to them and to
+// their runs. The jobs can lag behind the removal, so it looks again when they explain nothing yet.
 // Every doubt ends as removalUnknown.
 func (c *Checker) classifyRemoval(ctx context.Context, pr PullRequest, q queue) (removalClass, string) {
 	// The commit goes into a path, so only a SHA is accepted.
@@ -125,8 +133,8 @@ func (c *Checker) classifyRemoval(ctx context.Context, pr PullRequest, q queue) 
 			break
 		}
 		if err == nil {
-			if class, job := classifyJobs(jobs); class != removalUnknown {
-				return class, jobLine(pr, class, job)
+			if class, classed := classifyJobs(jobs); class != removalUnknown {
+				return class, jobList(pr, classed)
 			}
 		}
 		if look >= c.maxErrors() || !sleep(ctx, c.Opts.Poll) {
@@ -134,6 +142,29 @@ func (c *Checker) classifyRemoval(ctx context.Context, pr PullRequest, q queue) 
 		}
 	}
 	return removalUnknown, ""
+}
+
+// jobList is a Markdown list of at most maxNamedJobs of the jobs, the number of
+// the others, and a link to every run that has one of the jobs.
+func jobList(pr PullRequest, jobs []workflowJob) string {
+	var items []string
+	for _, j := range jobs[:min(len(jobs), maxNamedJobs)] {
+		items = append(items, jobLine(pr, classifyJob(j), j))
+	}
+	switch more := len(jobs) - maxNamedJobs; {
+	case more == 1:
+		items = append(items, "1 more job failed or was interrupted.")
+	case more > 1:
+		items = append(items, fmt.Sprintf("%d more jobs failed or were interrupted.", more))
+	}
+	var runs []int64
+	for _, j := range jobs {
+		if !slices.Contains(runs, j.RunID) {
+			runs = append(runs, j.RunID)
+			items = append(items, fmt.Sprintf("Merge queue run: https://github.com/%s/%s/actions/runs/%d", pr.Owner, pr.Repo, j.RunID))
+		}
+	}
+	return "- " + strings.Join(items, "\n- ")
 }
 
 // jobLine builds the link from the checked pull request and the numeric ids,
