@@ -449,8 +449,11 @@ func (r *Runner) serve(ctx context.Context) (welcomed bool, err error) {
 	welcome.HeartbeatSeconds = min(max(welcome.HeartbeatSeconds, 1), 300)
 	r.log.Info("connected", "heartbeat_seconds", welcome.HeartbeatSeconds, "runs", len(welcome.Runs))
 
-	r.attach(s, welcome)
+	// The state of the welcome comes first: it is older than any check that
+	// passes once the connection takes frames.
 	r.adopt(welcome.NotReady)
+	r.attach(s, welcome)
+	r.wakeCheck()
 	defer r.detach(s)
 	// A prompt cannot reach the person after the connection is gone: its sign-ins end with it.
 	defer r.cancelSignIns()
@@ -618,6 +621,20 @@ func (r *Runner) detach(s *session) {
 // frame. The caller holds r.mu or owns the session.
 func (r *Runner) startPump(s *session, run *run, offset int64) {
 	s.wg.Go(func() { r.pump(s, run, offset) })
+}
+
+// sendNow sends a frame on the current connection and reports whether it went
+// out. It keeps nothing for later.
+func (r *Runner) sendNow(frame any) bool {
+	data, err := wire.Marshal(frame)
+	if err != nil {
+		r.log.Error("encode frame", "error", err)
+		return false
+	}
+	r.mu.Lock()
+	s := r.cur
+	r.mu.Unlock()
+	return s != nil && s.conn.Write(s.ctx, websocket.MessageText, data) == nil
 }
 
 // emit sends a frame now, or keeps it until the next connection.

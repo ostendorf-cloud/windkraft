@@ -70,8 +70,8 @@ func (n *readiness) addLocked(f failure, reason string) {
 	n.version++
 }
 
-// adopt takes over the state the server holds, after a connect. A runner that
-// is not ready checks at once.
+// adopt takes over the state the server holds. It runs before the connection
+// takes frames, so no check can end the state while the welcome is applied.
 func (r *Runner) adopt(check *wire.NotReadyCheck) {
 	n := r.ready
 	n.mu.Lock()
@@ -83,11 +83,19 @@ func (r *Runner) adopt(check *wire.NotReadyCheck) {
 		}
 		n.addLocked(f, "the check of the runner did not pass yet")
 	}
-	if n.cause != "" {
-		select {
-		case n.wake <- struct{}{}:
-		default:
-		}
+}
+
+// wakeCheck asks a runner that is not ready to check now.
+func (r *Runner) wakeCheck() {
+	n := r.ready
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.cause == "" {
+		return
+	}
+	select {
+	case n.wake <- struct{}{}:
+	default:
 	}
 }
 
@@ -140,12 +148,15 @@ func (r *Runner) checkReady(ctx context.Context) {
 	passed := problem == ""
 	if passed {
 		n.mu.Lock()
-		if n.version == version {
+		// The state ends only when the server hears it. A ready frame never
+		// waits for a connection: the welcome of the next one could say "not
+		// ready" again after the server had started runs for it. The check
+		// after that connect sends it.
+		if n.version == version && r.sendNow(wire.Ready{Type: wire.TypeReady}) {
 			n.cause, n.reason = "", ""
 			clear(n.repositories)
 			clear(n.agents)
 			r.log.Info("the runner is ready again")
-			r.emit(wire.Ready{Type: wire.TypeReady}, uuid.Nil)
 		} else {
 			passed = false
 		}

@@ -205,6 +205,86 @@ func TestAProblemOfTheHostPreflightMakesTheRunnerNotReady(t *testing.T) {
 	awaitResult(t, results, true)
 }
 
+// The network of a host fails and comes back: the check passes while the runner
+// has no connection, and the welcome still says not ready. The server must not
+// hear "ready" and then get a refusal, which would be a second message.
+func TestARunnerThatPassedItsCheckOfflineRefusesNothingAfterItSaidReady(t *testing.T) {
+	var broken, hold, passed atomic.Bool
+	broken.Store(true)
+	release := make(chan struct{})
+	// done is told when a check ended that found the host repaired.
+	done := make(chan struct{}, 1)
+	g := newRig(t, func(o *runner.Options) {
+		o.ReadyInterval = 50 * time.Millisecond
+		o.ReadyChecked = func(bool) {
+			if passed.Load() {
+				select {
+				case done <- struct{}{}:
+				default:
+				}
+			}
+		}
+		o.HostPreflight = func(ctx context.Context, _ agent.Adapter, _ string) []string {
+			if hold.Load() {
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+			}
+			if broken.Load() {
+				return []string{"git cannot sign a commit"}
+			}
+			passed.Store(true)
+			return nil
+		}
+	})
+	g.start()
+	first := newStart("mode=ok\n")
+	g.srv.send(first)
+	g.refusal(first)
+
+	g.srv.mu.Lock()
+	g.srv.offline = true
+	g.srv.notReady = &wire.NotReadyCheck{}
+	g.srv.mu.Unlock()
+	g.srv.dropCurrent()
+	g.srv.waitFor("a try to connect again", func() bool { return g.srv.rejected > 0 })
+	broken.Store(false)
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("no check while offline")
+	}
+
+	// The check after the connect takes its time.
+	hold.Store(true)
+	var beats int
+	g.srv.mu.Lock()
+	g.srv.offline, beats = false, g.srv.heartbeats
+	g.srv.mu.Unlock()
+	g.srv.waitConns(2)
+	// The frames that waited go out before a heartbeat.
+	g.srv.waitFor("a heartbeat", func() bool { return g.srv.heartbeats > beats })
+	g.srv.mu.Lock()
+	early := g.srv.ready > 0
+	g.srv.mu.Unlock()
+	if !early {
+		hold.Store(false)
+		close(release)
+		g.srv.waitFor("a ready frame", func() bool { return g.srv.ready == 1 })
+	}
+
+	// A server starts runs as soon as it hears "ready".
+	next := newStart("mode=ok\n")
+	g.srv.send(next)
+	g.srv.waitFor("the end of the run", func() bool { return len(g.srv.finished[next.RunID])+len(g.srv.refused[next.RunID]) > 0 })
+	g.srv.mu.Lock()
+	defer g.srv.mu.Unlock()
+	if got := g.srv.refused[next.RunID]; len(got) != 0 {
+		t.Errorf("refused after ready: %+v", got[0])
+	}
+}
+
 // An error of the repository check without a cause keeps the hold-off of the
 // server: the runner stays ready.
 func TestARepositoryProblemWithACauseNamesThePush(t *testing.T) {

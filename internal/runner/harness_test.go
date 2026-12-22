@@ -80,6 +80,9 @@ type server struct {
 	started  map[uuid.UUID]int
 	refused  map[uuid.UUID][]wire.Refused
 	ready    int
+	// offline refuses every connection, rejected counts them.
+	offline  bool
+	rejected int
 	// notReady is what the welcome says the server holds of the runner.
 	notReady        *wire.NotReadyCheck
 	startedCommit   map[uuid.UUID]string // the skills commit of the started frame
@@ -125,6 +128,17 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 		s.broadcast()
 		s.mu.Unlock()
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	s.mu.Lock()
+	offline := s.offline
+	if offline {
+		s.rejected++
+		s.broadcast()
+	}
+	s.mu.Unlock()
+	if offline {
+		http.Error(w, "offline", http.StatusServiceUnavailable)
 		return
 	}
 	ws, err := websocket.Accept(w, r, nil)
