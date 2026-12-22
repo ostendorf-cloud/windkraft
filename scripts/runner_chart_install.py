@@ -10,10 +10,9 @@ Inside the pod it then sees that every program starts and a commit is signed, th
 and a pod of another namespace do not answer while https://github.com does, that there is no token
 of a service account, that neither the root file system nor the agent programs can be written, and
 that no login is on the volume. A control pod without a policy reaches both blocked addresses, so a
-block is the work of the policy. Last it deletes the pod: the new one still has a file of the home
-and downloads nothing. Then it
-upgrades the release with Claude Code off: the program is gone from the volume and
-`windkraft-runner check` finds Codex and no Claude Code.
+block is the work of the policy. Then it deletes the pod: the new one still has a file of the home
+and downloads nothing. Last it upgrades the release with Claude Code off: the program is gone from
+the volume and `windkraft-runner check` finds Codex and no Claude Code.
 
 The connection to a server needs https and is not part of this check.
 
