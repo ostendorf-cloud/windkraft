@@ -623,10 +623,11 @@ func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktr
 // the local branch nor the one on the remote, if there is one, has a commit of
 // its own, and the worktree stands on the branch. What the server knows about a
 // push does not count: it may name a branch as pushed that never was. The
-// remote branch follows with the push after the run. A detached HEAD or a rebase in progress may hold commits the branch does not
-// show, so such a worktree stays. The move keeps uncommitted changes. When a
-// file is in the way, ignored or not, the worktree stays on the old commit and
-// the returned reason says why.
+// remote branch follows with the push after the run. A detached HEAD or a
+// rebase in progress may hold commits the branch does not show, so such a
+// worktree stays. The move keeps uncommitted changes. When a file is in the
+// way, ignored or not, the worktree stays on the old commit and the returned
+// reason says why.
 func (w *Workspace) startFromDefault(ctx context.Context, worktree string, in PrepareInput) string {
 	ref, base := "refs/heads/"+in.Branch, "refs/remotes/origin/"+in.DefaultBranch
 	if !w.refExists(ctx, worktree, base) {
