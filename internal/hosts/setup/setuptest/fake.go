@@ -54,6 +54,8 @@ type Host struct {
 	Installed string
 	// Marketplaces maps the name of a marketplace to the ref it is at.
 	Marketplaces map[string]string
+	// MarketRepos maps the name of a marketplace to the repository it comes from.
+	MarketRepos map[string]string
 	// Catalogs maps the repository of a marketplace, as owner/name, to what an add of it brings.
 	Catalogs map[string]Catalog
 	// InstallSha is the commit an install records, "abc" when empty.
@@ -129,7 +131,7 @@ type File struct {
 //nolint:gosec // The keys are sshd settings and file names, not credentials.
 func New() *Host {
 	return &Host{
-		Files: map[string]File{}, Marketplaces: map[string]string{}, catalogFiles: map[string]string{}, marketSources: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
+		Files: map[string]File{}, Marketplaces: map[string]string{}, MarketRepos: map[string]string{}, catalogFiles: map[string]string{}, marketSources: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
 		Groups: "windkraft", Arch: "x86_64",
 		SSHConnection: "203.0.113.5 50000 10.0.0.2 22",
 		Sshd: map[string][]string{
@@ -407,7 +409,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 				b.WriteString(",")
 			}
 			first = false
-			fmt.Fprintf(&b, `%q:{"source":{"source":"github","ref":%q},"installLocation":%q}`, name, ref, "/var/lib/windkraft/.claude/plugins/marketplaces/"+name)
+			fmt.Fprintf(&b, `%q:{"source":{"source":"github","repo":%q,"ref":%q},"installLocation":%q}`, name, f.MarketRepos[name], ref, "/var/lib/windkraft/.claude/plugins/marketplaces/"+name)
 		}
 		b.WriteString("}")
 		return hoststest.Answer{Out: b.String()}
@@ -422,14 +424,18 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		if m := reMarketAdd.FindStringSubmatch(cmd); m != nil {
 			source, ref = m[1], m[2]
 		}
-		name := f.marketSources[source]
-		if have, known := f.Marketplaces[name]; known && have != ref {
+		name := cmp.Or(f.marketSources[source], f.Catalogs[source].Name)
+		if name == "" {
+			// The real program reads the name from the repository. The tests name both alike.
+			name = strings.ToLower(source[strings.LastIndexByte(source, '/')+1:])
+		}
+		if have, known := f.Marketplaces[name]; known && (have != ref || !strings.EqualFold(f.MarketRepos[name], source)) {
 			return hoststest.Answer{Code: 1, Out: fmt.Sprintf("Failed to add marketplace: Cannot add marketplace %q: its source doesn't match its extraKnownMarketplaces entry", name)}
 		}
 		mutate()
 		f.lastSource, f.lastRef = source, ref
 		if c, known := f.Catalogs[source]; known {
-			f.Marketplaces[c.Name], f.catalogFiles[c.Name] = ref, c.JSON
+			f.Marketplaces[c.Name], f.MarketRepos[c.Name], f.catalogFiles[c.Name] = ref, source, c.JSON
 		}
 		return ok
 	case strings.Contains(cmd, "claude plugin marketplace remove"):
@@ -465,6 +471,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		// The add before it worked, also when the install fails.
 		name := id[strings.IndexByte(id, '@')+1:]
 		f.Marketplaces[name], f.marketSources[f.lastSource] = f.lastRef, name
+		f.MarketRepos[name] = f.lastSource
 		if f.FailPlugin != "" {
 			return hoststest.Answer{Code: 1, Out: f.FailPlugin}
 		}

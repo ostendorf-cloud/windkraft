@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 )
 
@@ -46,12 +47,37 @@ func (st *state) readInstalled(ctx context.Context) (installedFile, error) {
 	return f, nil
 }
 
+// marketSource is where a marketplace of the user comes from. A source that is no repository of
+// GitHub has no repo, so it differs from every one that a list or a form names.
+type marketSource struct {
+	Repo string `json:"repo"`
+	Ref  string `json:"ref"`
+}
+
+func sourceOf(p gen.HostSetupPlugin) marketSource {
+	return marketSource{Repo: p.Marketplace, Ref: str(p.Ref)}
+}
+
+// is reports whether both name one source. GitHub ignores the case of a repository.
+func (m marketSource) is(o marketSource) bool {
+	return strings.EqualFold(m.Repo, o.Repo) && m.Ref == o.Ref
+}
+
+// where says for a message how m differs from other: by the ref, or by the repository too.
+func (m marketSource) where(other marketSource) string {
+	switch {
+	case strings.EqualFold(m.Repo, other.Repo):
+		return "at " + refName(m.Ref)
+	case m.Repo == "":
+		return "from another source"
+	}
+	return "from " + m.Repo + " at " + refName(m.Ref)
+}
+
 // marketplace is what known_marketplaces.json says about one marketplace.
 type marketplace struct {
-	Source struct {
-		Ref string `json:"ref"`
-	} `json:"source"`
-	InstallLocation string `json:"installLocation"`
+	Source          marketSource `json:"source"`
+	InstallLocation string       `json:"installLocation"`
 }
 
 // readMarketplaces reads the marketplaces of the user by name. A missing file is an empty map.
@@ -136,8 +162,9 @@ func (st *state) pluginProblems(ctx context.Context, f installedFile, markets ma
 	var out []string
 	for _, p := range st.plugins() {
 		list := f.Plugins[p.Plugin]
-		if m, ok := markets[marketplaceName(p.Plugin)]; ok && m.Source.Ref != str(p.Ref) {
-			out = append(out, fmt.Sprintf("the marketplace %s is at %s, not at %s", marketplaceName(p.Plugin), refName(m.Source.Ref), refName(str(p.Ref))))
+		want := sourceOf(p)
+		if m, ok := markets[marketplaceName(p.Plugin)]; ok && !m.Source.is(want) {
+			out = append(out, fmt.Sprintf("the marketplace %s is %s, not %s", marketplaceName(p.Plugin), m.Source.where(want), want.where(m.Source)))
 			continue
 		}
 		if len(list) == 0 {
@@ -209,15 +236,15 @@ func (st *state) pluginsApply(ctx context.Context) error {
 		return err
 	}
 	for _, p := range st.plugins() {
-		if m, ok := markets[marketplaceName(p.Plugin)]; ok && m.Source.Ref != str(p.Ref) {
-			// A new pin: take the marketplace and the plugin away, then add them at the new ref.
+		if m, ok := markets[marketplaceName(p.Plugin)]; ok && !m.Source.is(sourceOf(p)) {
+			// A new pin or repository: take the marketplace and the plugin away, then add them again.
 			// A failure here is not final: the add and the install below say what is wrong.
 			_, _ = st.h.user(ctx, "claude plugin uninstall "+hosts.Quote(p.Plugin)+" --scope user")
 			_, _ = st.h.user(ctx, "claude plugin marketplace remove "+hosts.Quote(marketplaceName(p.Plugin)))
 		}
 		// The next plugin of the same marketplace must not remove it again.
 		added := markets[marketplaceName(p.Plugin)]
-		added.Source.Ref = str(p.Ref)
+		added.Source = sourceOf(p)
 		markets[marketplaceName(p.Plugin)] = added
 		source := p.Marketplace
 		if ref := str(p.Ref); ref != "" {

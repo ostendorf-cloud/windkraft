@@ -498,3 +498,81 @@ func TestTwoRefsOfOneMarketplace(t *testing.T) {
 		t.Errorf("message: %s", msg)
 	}
 }
+
+// from moves the marketplace of the plugins to the repository of another owner.
+func from(owner string, list []gen.HostSetupPlugin) []gen.HostSetupPlugin {
+	for i := range list {
+		list[i].Marketplace = owner + list[i].Marketplace[strings.IndexByte(list[i].Marketplace, '/'):]
+	}
+	return list
+}
+
+func (r *rig) wantRepo(want string) {
+	r.t.Helper()
+	if got := r.fake.MarketRepos["skills"]; got != want {
+		r.t.Errorf("marketplace from %q, want %q", got, want)
+	}
+}
+
+func TestANewRepositoryOfTheList(t *testing.T) {
+	t.Parallel()
+	for name, id := range map[string]string{"an installed plugin": "one@skills", "a plugin that is not installed": "two@skills"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := listRig(t, listOf("one@skills"))
+			r.toList(from("fork", listOf(id)))
+			r.wantPlugins([]string{id}, id)
+			r.wantRepo("fork/skills")
+		})
+	}
+}
+
+func TestAnotherCaseOfTheRepositoryIsTheSame(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, listOf("one@skills"))
+	r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = from("ACME", listOf("one@skills")) })
+	for _, cmd := range r.changedBy(func() { r.mustLogin() }) {
+		if strings.Contains(cmd, "claude plugin") {
+			t.Errorf("the plugin was touched: %s", cmd)
+		}
+	}
+}
+
+func TestAForeignPluginKeepsItsRepository(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, listOf("one@skills"))
+	r.fake.Installed = strings.Replace(r.fake.Installed, `"plugins":{`, `"plugins":{"hand@skills":[{"scope":"user"}],`, 1)
+	steps := r.toList(from("fork", listOf("one@skills", "two@skills")))
+	r.wantPlugins([]string{"one@skills", "hand@skills"}, "one@skills")
+	r.wantRepo("acme/skills")
+	msg := step(steps, "plugins").Message
+	for _, want := range []string{"one@skills stays from acme/skills", "two@skills is not installed", "another plugin uses its marketplace"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the message lacks %q: %s", want, msg)
+		}
+	}
+}
+
+func TestTwoRepositoriesOfOneMarketplace(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, listOf("one@skills"))
+	steps := r.toList(append(listOf("one@skills"), from("fork", listOf("two@skills"))...))
+	r.wantPlugins([]string{"one@skills"}, "one@skills")
+	r.wantRepo("acme/skills")
+	if msg := step(steps, "plugins").Message; !strings.Contains(msg, "two@skills is not installed") {
+		t.Errorf("message: %s", msg)
+	}
+}
+
+func TestANewRepositoryOfASetupFile(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	for _, owner := range []string{"acme", "fork"} {
+		body := baseBody()
+		list := from(owner, listOf("one@skills"))
+		body.Plugins = &list
+		r.mustSetUp(body)
+		r.wantRepo(owner + "/skills")
+		r.wantPlugins([]string{"one@skills"})
+	}
+}

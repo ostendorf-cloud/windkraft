@@ -113,7 +113,7 @@ func (st *state) listPlugins() []gen.HostSetupPlugin {
 
 // listWork is what the list still needs on the host.
 type listWork struct {
-	// repin are plugins whose marketplace is at another ref and can be removed.
+	// repin are plugins whose marketplace has another repository or ref and can be removed.
 	install, repin []gen.HostSetupPlugin
 	// uninstall are plugins the list brought, no longer has and the host still has.
 	uninstall []string
@@ -148,25 +148,25 @@ func (st *state) listPending(ctx context.Context) (listWork, error) {
 		return out, err
 	}
 	names := map[string]bool{}
-	// A marketplace is at one ref: the first plugin of the list that names it decides.
-	first := map[string]string{}
+	// A marketplace has one repository and ref: the first plugin of the list that names it decides.
+	first := map[string]marketSource{}
 	for _, p := range wanted {
 		names[p.Plugin] = true
-		market, want := marketplaceName(p.Plugin), str(p.Ref)
+		market, want := marketplaceName(p.Plugin), sourceOf(p)
 		if _, seen := first[market]; !seen {
 			first[market] = want
 		}
 		m, known := markets[market]
-		have := m.Source.Ref
+		have := m.Source
 		installed := userInstalled(f, p.Plugin)
 		if installed && !slices.Contains(st.sync.installed, p.Plugin) {
 			continue
 		}
-		moves := known && have != want
+		moves := known && !have.is(want)
 		var reason string
 		switch {
-		case first[market] != want:
-			reason = "the list names its marketplace at another ref first"
+		case !first[market].is(want):
+			reason = "the list names its marketplace from another repository or ref first"
 		case moves && st.foreignUser(f, market):
 			reason = "another plugin uses its marketplace"
 		case moves:
@@ -179,7 +179,7 @@ func (st *state) listPending(ctx context.Context) (listWork, error) {
 		case !installed:
 			out.kept = append(out.kept, fmt.Sprintf("%s is not installed: %s", p.Plugin, reason))
 		case moves:
-			out.kept = append(out.kept, fmt.Sprintf("%s stays at %s: %s", p.Plugin, refName(have), reason))
+			out.kept = append(out.kept, fmt.Sprintf("%s stays %s: %s", p.Plugin, have.where(want), reason))
 		}
 	}
 	// What the host no longer has needs no uninstall: sent forgets it.
@@ -234,7 +234,7 @@ func (st *state) listCheck(ctx context.Context) (bool, string, error) {
 		problems = append(problems, p.Plugin+" is not installed")
 	}
 	for _, p := range work.repin {
-		problems = append(problems, p.Plugin+" is not at "+refName(str(p.Ref)))
+		problems = append(problems, p.Plugin+" is not from "+p.Marketplace+" at "+refName(str(p.Ref)))
 	}
 	for _, id := range work.uninstall {
 		problems = append(problems, id+" is no longer on the list")
@@ -286,7 +286,7 @@ func (st *state) listApply(ctx context.Context) error {
 			return err
 		}
 	}
-	// A new ref: take the marketplace away, which uninstalls its plugins, then add them again.
+	// A new source: take the marketplace away, which uninstalls its plugins, then add them again.
 	removed := map[string]bool{}
 	for _, p := range work.repin {
 		market := marketplaceName(p.Plugin)
