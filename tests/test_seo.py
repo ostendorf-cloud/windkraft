@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: Elastic-2.0
 """Tests of the search engine checks, on small sites in a temporary directory."""
 
+import contextlib
+import io
+import json
 import sys
 import tempfile
 import threading
@@ -59,6 +62,84 @@ class BuildEnvironmentTest(unittest.TestCase):
         )
         docs = seo_sites.build_environment(ROOT / "build" / "docs" / "Containerfile")
         self.assertEqual(docs["WINDKRAFT_DOCS_URL"], "https://__ss_origin__.invalid/__ss_base__")
+
+
+# Stands in for node_modules/.bin/nuxt. It records where and how it ran and writes what a build
+# writes: a cache entry and the static files.
+FAKE_NUXT = """#!{python}
+import json, os, sys
+from pathlib import Path
+
+environment = {{k: v for k, v in os.environ.items() if k.startswith("NUXT_")}}
+record = {{"cwd": os.getcwd(), "args": sys.argv[1:], "env": environment}}
+record["sources"] = sorted(p.name for p in Path().iterdir())
+Path({record!r}).write_text(json.dumps(record))
+Path("node_modules/.cache").mkdir()
+Path("node_modules/.cache/built").write_text("x")
+if Path("fail").exists():
+    sys.exit(3)
+Path(".output/public").mkdir(parents=True)
+Path(".output/public/index.html").write_text(Path("page.txt").read_text())
+"""
+
+
+class BuildTest(unittest.TestCase):
+    KEPT = (".output/public/old.html", ".nuxt/state", ".data/db", "node_modules/.cache/entry")
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.app = self.root / "apps" / "docs"
+        self.copy = self.root / ".task" / "seo-build" / "docs"
+        self.record = self.root / "record.json"
+        write(self.root, "build/docs/Containerfile", "ENV NUXT_APP_BASE_URL=/__ss_base__/\n")
+        write(self.app, "page.txt", "new")
+        for path in self.KEPT:
+            write(self.app, path, "kept")
+        write(
+            self.app,
+            "node_modules/.bin/nuxt",
+            FAKE_NUXT.format(python=sys.executable, record=str(self.record)),
+        )
+        (self.app / "node_modules" / ".bin" / "nuxt").chmod(0o755)
+        for name, value in (
+            ("ROOT", self.root),
+            ("SITES_DIR", self.root / ".task" / "seo-sites"),
+            ("BUILD_DIR", self.root / ".task" / "seo-build"),
+        ):
+            patch = mock.patch.object(seo_sites, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def site(self, name: str) -> str:
+        return (self.root / ".task" / "seo-sites" / "docs" / name).read_text(encoding="utf-8")
+
+    def test_leaves_the_folder_of_the_app_alone(self) -> None:
+        result = seo_sites.build(["docs"])
+        for path in self.KEPT:
+            self.assertEqual((self.app / path).read_text(encoding="utf-8"), "kept", path)
+        self.assertEqual(result, 0)
+        self.assertEqual(self.site("index.html"), "new")
+        self.assertFalse(self.copy.exists())
+
+    def test_builds_in_a_copy_with_the_placeholders_of_the_image(self) -> None:
+        self.assertEqual(seo_sites.build(["docs"]), 0)
+        record = json.loads(self.record.read_text(encoding="utf-8"))
+        self.assertEqual(record["cwd"], str(self.copy))
+        self.assertEqual(record["args"], ["generate"])
+        self.assertEqual(record["env"]["NUXT_APP_BASE_URL"], "/__ss_base__/")
+        self.assertEqual(record["sources"], ["node_modules", "page.txt"])
+        self.assertFalse((self.app / "node_modules" / ".cache" / "built").exists())
+
+    def test_drops_a_leftover_copy_and_keeps_the_copy_of_a_failed_build(self) -> None:
+        write(self.copy, "fail", "left by an earlier run")
+        self.assertEqual(seo_sites.build(["docs"]), 0)
+        write(self.app, "fail", "")
+        with contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(seo_sites.build(["docs"]), 1)
+        self.assertIn("the build of docs failed", errors.getvalue())
+        self.assertTrue(self.copy.is_dir())
 
 
 class FillTest(unittest.TestCase):

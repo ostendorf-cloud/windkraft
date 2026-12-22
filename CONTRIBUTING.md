@@ -54,6 +54,8 @@ A pull request runs only the checks its changed files can affect, and the other 
 
 A new check needs its job, the `if` of the other jobs with its own name and its entry in `.github/affected-checks.json`. A check that starts to read another path needs that path in the map. When in doubt, add the path: an extra run costs minutes, a missed one removes the pull request from the merge queue. `check:scripts-test` fails when a job and the map do not agree, when a path of the map matches no file and when an image copies a file the map misses.
 
+`check:seo` builds each site in a copy of its app below `.task/seo-build`, so it runs next to the other checks. A new check that needs another build of an app must not build in the app folder.
+
 `check:gitignore` fails when the `.gitignore` differs from the stacks in its managed region. `task gitignore:sync` renders the region again after a tool update. Add own lines below the region, with a comment that says why.
 
 `check:runner-chart-install` builds the runner image, installs `charts/windkraft-runner` into k3s and looks inside the pod. It needs a container engine that may run a privileged container and downloads the agent programs from their vendors.
