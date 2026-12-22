@@ -29,11 +29,20 @@ function buildNotification(payload, texts, base = '/') {
   const locale = pickLocale(payload.locale, texts || {})
   const of = (group) => (texts && texts[locale] && texts[locale][group]) || {}
   const reasons = of('reasons')
-  // A message about a runner never falls back to a text about a task.
-  const text = reasons[payload.reason] || (payload.task_id ? reasons.fallback : '') || ''
+  const secret = payload.secret
+  // A caught secret says which login to replace, so its source picks the text. A message about a runner
+  // never falls back to a text about a task.
+  const text = secret
+    ? reasons['secret_' + secret.source] || reasons.secret_caught || ''
+    : reasons[payload.reason] || (payload.task_id ? reasons.fallback : '') || ''
   if (!text) return fallbackNotification(payload, base)
   return {
-    title: fill(text, { number: payload.task_number, cause: of('causes')[payload.cause] || payload.cause }),
+    title: fill(
+      text,
+      secret
+        ? { name: secret.name, runner: secret.runner }
+        : { number: payload.task_number, cause: of('causes')[payload.cause] || payload.cause },
+    ),
     options: {
       body: String(payload.title || ''),
       // One notification per task or runner: a newer one replaces an older one.
@@ -44,10 +53,17 @@ function buildNotification(payload, texts, base = '/') {
   }
 }
 
-/** What a payload is about: its task or its runner, or null. */
+/**
+ * What a payload is about: a caught secret, a task or a runner, or null. A caught secret has a tag of its
+ * own per login, so nothing about the task hides it. A run of a chat or of the sorting has no task, and the
+ * click then opens the start page.
+ */
 function targetOf(payload) {
   if (!payload) return null
-  if (payload.task_id) return { tag: 'task-' + payload.task_id, path: '/tasks/' + payload.task_id }
+  const task = payload.task_id ? '/tasks/' + payload.task_id : ''
+  const secret = payload.secret
+  if (secret) return { tag: ['secret', secret.runner, secret.source, secret.name].join('-'), path: task }
+  if (payload.task_id) return { tag: 'task-' + payload.task_id, path: task }
   if (payload.runner_id) return { tag: 'runner-' + payload.runner_id, path: '/runners' }
   return null
 }
@@ -119,8 +135,8 @@ if (
       payload = null
     }
     const show = (note) => self.registration.showNotification(note.title, note.options)
-    // Without a task or runner there is nothing to translate, and a failed load of the texts must not
-    // hide the push.
+    // Without a task, a runner or a secret there is nothing to translate, and a failed load of the texts
+    // must not hide the push.
     if (!targetOf(payload)) {
       event.waitUntil(show(fallbackNotification(payload, base)))
       return

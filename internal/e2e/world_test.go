@@ -126,6 +126,9 @@ type server struct {
 	done   chan error
 }
 
+// ghLogin is what the runner takes for the login of gh of its host.
+const ghLogin = "value-of-the-gh-login-of-the-test"
+
 // world is the whole system of one test.
 type world struct {
 	t       *testing.T
@@ -154,6 +157,9 @@ type world struct {
 	settle time.Duration
 
 	run *runnerProc
+
+	// webhook receives the webhooks of the person.
+	webhook *receiver
 }
 
 // runnerProc is one start of the real runner.
@@ -194,6 +200,9 @@ func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
 	w.fakeBin = testutil.BuildTool(t, "fakeagent")
 	w.workDir = t.TempDir()
 	w.dataDir = t.TempDir()
+
+	w.webhook = newReceiver(t)
+	w.exec(`INSERT INTO user_webhooks (user_id, url, secret, enabled) VALUES ($1, $2, 's', true)`, w.user.ID, w.webhook.srv.URL)
 
 	w.startServer("127.0.0.1:0")
 
@@ -266,7 +275,7 @@ func (w *world) startServer(addr string) {
 	w.tokens = tokens
 	a, err := app.New(app.Options{
 		Config: cfg, Pool: w.pool, Logger: w.logger, Auth: tokens, Sessions: allowAll{user: w.user}, Lifecycle: lifecycle,
-		Now: w.clock.Now, Tick: 50 * time.Millisecond,
+		Now: w.clock.Now, Tick: 50 * time.Millisecond, WebhookClient: w.webhook.srv.Client(),
 	})
 	if err != nil {
 		w.t.Fatalf("app.New: %v", err)

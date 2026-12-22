@@ -310,7 +310,8 @@
       "runner_deleted": "Der Runner der Aufgabe wurde gelöscht. Die Aufgabe läuft auf einem anderen Runner weiter.",
       "dependency_added": "Der Agent hat eine Abhängigkeit von dieser Aufgabe vorgeschlagen:",
       "dependency_ignored": "Eine vorgeschlagene Abhängigkeit wurde nicht übernommen:",
-      "started_anyway": "Trotzdem gestartet, obwohl diese Aufgaben nicht erledigt waren:"
+      "started_anyway": "Trotzdem gestartet, obwohl diese Aufgaben nicht erledigt waren:",
+      "secret_caught": "Der Runner hat in diesem Lauf ein Geheimnis gefunden und zurückgehalten."
     },
     "usage": {
       "title": "Verbrauch",
@@ -1114,7 +1115,12 @@
       "needs_attention": "Aufgabe {number} braucht Aufmerksamkeit",
       "done": "Aufgabe {number} ist erledigt",
       "fallback": "Aufgabe {number} braucht dich",
-      "runner_not_ready": "Runner nicht bereit: {cause}"
+      "runner_not_ready": "Runner nicht bereit: {cause}",
+      "secret_caught": "Geheimnis auf {runner} abgefangen",
+      "secret_github_login": "Geheimnis abgefangen: ersetze den GitHub-Login von {runner}",
+      "secret_runner_token": "Geheimnis abgefangen: ersetze das Runner-Token von {runner}",
+      "secret_variable": "Geheimnis abgefangen: ersetze {name} auf {runner}",
+      "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt"
     },
     "cause": {
       "login": "Git-Anmeldung fehlgeschlagen",

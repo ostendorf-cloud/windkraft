@@ -273,6 +273,7 @@ type Notification struct {
 	ExpandedAt *time.Time
 	Audience   string
 	RunnerID   *uuid.UUID
+	Secret     []byte
 }
 
 type NotificationDelivery struct {

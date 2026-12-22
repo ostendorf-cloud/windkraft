@@ -11,6 +11,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -156,11 +157,22 @@ func (s *Service) Notify(ctx context.Context, tx *sqlcgen.Queries, n engine.Noti
 		}
 		return nil
 	}
-	if _, err := tx.InsertNotification(ctx, sqlcgen.InsertNotificationParams{
+	p := sqlcgen.InsertNotificationParams{
 		Audience: string(n.Audience),
-		Kind:     string(n.Kind), Reason: reason, TaskID: &n.TaskID, ProjectID: &n.ProjectID, TaskNumber: &n.TaskNumber,
+		Kind:     string(n.Kind), Reason: reason,
 		Title: n.Title, CreatedAt: n.OccurredAt,
-	}); err != nil {
+	}
+	if n.TaskID != uuid.Nil {
+		p.TaskID, p.ProjectID, p.TaskNumber = &n.TaskID, &n.ProjectID, &n.TaskNumber
+	}
+	if n.Secret != nil {
+		secret, err := json.Marshal(n.Secret)
+		if err != nil {
+			return fmt.Errorf("encode the caught secret: %w", err)
+		}
+		p.Secret = secret
+	}
+	if _, err := tx.InsertNotification(ctx, p); err != nil {
 		return fmt.Errorf("insert notification: %w", err)
 	}
 	return nil
@@ -329,6 +341,11 @@ func (s *Service) deliver(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.C
 	n := engine.Notification{
 		Kind: engine.NotificationKind(row.Kind), TaskID: deref(row.TaskID), ProjectID: deref(row.ProjectID), TaskNumber: deref(row.TaskNumber),
 		RunnerID: deref(row.RunnerID), Title: row.Title, OccurredAt: row.OccurredAt,
+	}
+	if row.Secret != nil {
+		if err := json.Unmarshal(row.Secret, &n.Secret); err != nil {
+			s.logger.ErrorContext(ctx, "notify: read the caught secret", "notification_id", row.NotificationID, "error", err)
+		}
 	}
 	if row.Reason != nil {
 		n.Reason = *row.Reason

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/secrets"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
@@ -537,6 +539,8 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return c.onRefused(f)
 	case *wire.Ready:
 		return c.onReady()
+	case *wire.SecretCaught:
+		return c.onSecretCaught(f)
 	case *wire.Finished:
 		return c.onFinished(ctx, f)
 	case *wire.CheckFinished:
@@ -809,6 +813,37 @@ func hostFailure(f *wire.HostFailure) *engine.HostFailure {
 func (c *conn) onReady() bool {
 	if err := c.h.reports.RunnerReady(c.hctx, c.runnerID); err != nil {
 		c.h.log.ErrorContext(c.hctx, "the engine could not take a ready runner", "runner_id", c.runnerID, "error", err)
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	return true
+}
+
+// secretName is what the name of a caught secret may look like: a variable or
+// a kind of token. Anything else could be the value itself.
+var secretName = regexp.MustCompile(`^[A-Za-z0-9_ ]{0,100}$`)
+
+// onSecretCaught hands a secret_caught frame to the engine. The frame of a run
+// of another runner and one with an unknown value change nothing.
+func (c *conn) onSecretCaught(f *wire.SecretCaught) bool {
+	places := []string{wire.PlaceOutput, wire.PlaceResult, wire.PlaceError, wire.PlaceCommit}
+	sources := []string{string(secrets.GitHubLogin), string(secrets.RunnerToken), string(secrets.RunToken), string(secrets.Variable), string(secrets.Pattern)}
+	if f.RunID == uuid.Nil || !slices.Contains(places, f.Place) || !slices.Contains(sources, f.Source) || !secretName.MatchString(f.Name) {
+		c.h.log.WarnContext(c.hctx, "secret_caught frame that is not valid", "runner_id", c.runnerID)
+		return true
+	}
+	o, err := c.ownedRun(f.RunID)
+	if err != nil {
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	if o == nil {
+		c.h.log.WarnContext(c.hctx, "secret_caught frame for a run of no one", "runner_id", c.runnerID)
+		return true
+	}
+	caught := engine.SecretCatch{Place: f.Place, Source: f.Source, Name: f.Name}
+	if err := c.h.reports.SecretCaught(c.hctx, c.runnerID, f.RunID, caught); err != nil {
+		c.h.log.ErrorContext(c.hctx, "the engine could not take a caught secret", "run_id", f.RunID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
 	}

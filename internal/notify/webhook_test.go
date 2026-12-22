@@ -132,7 +132,10 @@ func TestWebhookSendsASignedJSONBody(t *testing.T) {
 	if task["id"] != w.task.String() || task["number"] != float64(12) || task["project_id"] != w.project.String() || task["title"] != "Add a login" {
 		t.Errorf("task = %v", task)
 	}
-	if len(body) != len(want)+1 {
+	if secret, ok := body["secret"]; !ok || secret != nil {
+		t.Errorf("secret = %v, want null", secret)
+	}
+	if len(body) != len(want)+2 {
 		t.Errorf("body has other keys: %s", got.body)
 	}
 }

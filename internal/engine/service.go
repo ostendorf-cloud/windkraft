@@ -43,13 +43,26 @@ const (
 const (
 	ReasonHumanStep      = "human_step"
 	ReasonNeedsAttention = "needs_attention"
+	// ReasonSecretCaught: a runner caught a secret. The person replaces a login.
+	// The notification may have no task.
+	ReasonSecretCaught = "secret_caught"
 )
+
+// CaughtSecret names a secret a runner caught. It never holds the value.
+type CaughtSecret struct {
+	Source string `json:"source"`
+	// Name is the variable or the kind of token, or empty.
+	Name   string `json:"name"`
+	Runner string `json:"runner"`
+	// RunID is kept to tell a repeated report apart. It is not sent.
+	RunID uuid.UUID `json:"run_id"`
+}
 
 // Notification is one thing a person is told about.
 type Notification struct {
 	Kind NotificationKind
-	// Reason is ReasonHumanStep or ReasonNeedsAttention for NotifyNeedsPerson
-	// and empty for the other kinds.
+	// Reason is ReasonHumanStep, ReasonNeedsAttention or ReasonSecretCaught for
+	// NotifyNeedsPerson and empty for the other kinds.
 	Reason   string
 	Audience gen.AttentionAudience
 	// RunnerID is set for NotifyRunnerNotReady only, which has no task and no project.
@@ -60,6 +73,9 @@ type Notification struct {
 	// Title is the title of the task, at most 200 characters.
 	Title      string
 	OccurredAt time.Time
+	// Secret is set for ReasonSecretCaught. TaskID, ProjectID and TaskNumber are
+	// then zero when the run had no task.
+	Secret *CaughtSecret
 }
 
 // Notifier tells people about what happens to a task, for example by web push

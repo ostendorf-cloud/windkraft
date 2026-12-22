@@ -488,6 +488,25 @@ test.describe('system comments with a code', () => {
     await expect(item('changed after it was approved. It is reviewed again.')).toHaveCount(1)
   })
 
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const [locale, text] of [
+      ['en-US', 'The runner found a secret in this run and kept it back.'],
+      ['de-DE', 'Der Runner hat in diesem Lauf ein Geheimnis gefunden und zurückgehalten.'],
+    ] as const) {
+      test(`a caught secret stays inside a phone, ${scheme} ${locale}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width: 360, height: 800 })
+        await page.goto(`/${locale}/tasks/${taskId(1)}`)
+        const item = page.getByRole('listitem').filter({ hasText: text })
+        await expect(item).toContainText('A_VARIABLE_WITH_A_VERY_LONG_NAME')
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )
+        expect(overflow).toBeLessThanOrEqual(0)
+      })
+    }
+  }
+
   test('the same texts exist in German', async ({ page }) => {
     await page.goto(`/de-DE/tasks/${taskId(1)}`)
     await expect(page.getByText('Der Lauf ist fehlgeschlagen und wird einmal wiederholt.')).toBeVisible()

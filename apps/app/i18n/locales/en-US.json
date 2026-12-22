@@ -310,7 +310,8 @@
       "runner_deleted": "The runner of the task was deleted. The task continues on another runner.",
       "dependency_added": "The agent proposed a dependency on this task:",
       "dependency_ignored": "A proposed dependency was not added:",
-      "started_anyway": "Started anyway, although these tasks were not done:"
+      "started_anyway": "Started anyway, although these tasks were not done:",
+      "secret_caught": "The runner found a secret in this run and kept it back."
     },
     "usage": {
       "title": "Usage",
@@ -1114,7 +1115,12 @@
       "needs_attention": "Task {number} needs attention",
       "done": "Task {number} is done",
       "fallback": "Task {number} needs you",
-      "runner_not_ready": "Runner not ready: {cause}"
+      "runner_not_ready": "Runner not ready: {cause}",
+      "secret_caught": "Secret caught on {runner}",
+      "secret_github_login": "Secret caught: replace the GitHub login of {runner}",
+      "secret_runner_token": "Secret caught: replace the runner token of {runner}",
+      "secret_variable": "Secret caught: replace {name} on {runner}",
+      "secret_pattern": "Secret caught on {runner}: {name}, from a login windkraft does not know"
     },
     "cause": {
       "login": "git sign-in failed",

@@ -120,14 +120,15 @@ func title(t string) string {
 // payloadOf is the body of a push. A message about a runner has no task: its
 // title is the name of the runner.
 func payloadOf(n engine.Notification, locale string) gen.PushPayload {
-	p := gen.PushPayload{Title: title(n.Title), Reason: reasonOf(n), Locale: locale}
-	if n.Kind == engine.NotifyRunnerNotReady {
+	p := gen.PushPayload{Title: title(n.Title), Reason: reasonOf(n), Locale: locale, Secret: notify.Secret(n)}
+	switch {
+	case n.Kind == engine.NotifyRunnerNotReady:
 		cause := gen.RunnerNotReadyCause(n.Reason)
 		p.RunnerId, p.Cause = &n.RunnerID, &cause
-		return p
+	case n.TaskID != uuid.Nil:
+		number := int(n.TaskNumber)
+		p.TaskId, p.TaskNumber = &n.TaskID, &number
 	}
-	number := int(n.TaskNumber)
-	p.TaskId, p.TaskNumber = &n.TaskID, &number
 	return p
 }
 
@@ -138,6 +139,8 @@ func reasonOf(n engine.Notification) gen.NotificationReason {
 		return gen.NotificationReasonRunnerNotReady
 	case n.Kind == engine.NotifyDone:
 		return gen.NotificationReasonDone
+	case n.Reason == engine.ReasonSecretCaught:
+		return gen.NotificationReasonSecretCaught
 	case n.Reason == engine.ReasonNeedsAttention:
 		return gen.NotificationReasonNeedsAttention
 	default:

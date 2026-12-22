@@ -196,6 +196,29 @@ describe('the service worker', () => {
     expect(worker.taskPath('/en-US/tasks/abc')).toBe('abc')
   })
 
+  it.each([
+    ['github_login', '', 'replace the GitHub login of build-01', 'ersetze den GitHub-Login von build-01'],
+    ['runner_token', '', 'replace the runner token of build-01', 'ersetze das Runner-Token von build-01'],
+    ['variable', 'DB_PASSWORD', 'replace DB_PASSWORD on build-01', 'ersetze DB_PASSWORD auf build-01'],
+    ['pattern', 'npm token', 'build-01: npm token, from a login', 'build-01 abgefangen: npm token'],
+  ])('names the login of a caught secret from %s, with and without a task', (source, name, en, de) => {
+    const secret = { source, name, runner: 'build-01' }
+    const caught = { ...payload, reason: 'secret_caught', secret }
+    const without = { ...caught, task_id: null, task_number: null, title: '' }
+    for (const [locale, want] of [
+      ['en-US', en],
+      ['de-DE', de],
+    ]) {
+      const note = worker.buildNotification({ ...caught, locale }, texts)
+      expect(note.title).toContain(want)
+      expect(note.options.tag).toBe(`secret-build-01-${source}-${name}`)
+      expect(note.options.data.url).toBe(`/${locale}/tasks/t1`)
+      const alone = worker.buildNotification({ ...without, locale }, texts, '/app/')
+      expect(alone.title).toContain(want)
+      expect(alone.options.data.url).toBe(`/app/${locale}`)
+    }
+  })
+
   it('fills named placeholders and leaves unknown ones', () => {
     expect(worker.fill('Task {number} {other}', { number: 3 })).toBe('Task 3 {other}')
   })

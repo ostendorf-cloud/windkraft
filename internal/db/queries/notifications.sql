@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: InsertNotification :one
-INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience)
-VALUES (@kind, sqlc.narg('reason'), @task_id, @project_id, @task_number, @title, @created_at, @audience)
+INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience, secret)
+VALUES (@kind, sqlc.narg('reason'), sqlc.narg('task_id'), sqlc.narg('project_id'), sqlc.narg('task_number'), @title, @created_at, @audience, sqlc.narg('secret'))
 RETURNING id;
 
 -- A message about a runner, for operators. Its title is the name of the runner
@@ -71,7 +71,7 @@ WITH due AS (
     RETURNING d.id, d.notification_id, d.user_id, d.channel, d.push_subscription_id, d.attempts
 )
 SELECT c.id, c.notification_id, c.user_id, c.channel, c.push_subscription_id, c.attempts,
-       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.created_at AS occurred_at
+       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.created_at AS occurred_at
 FROM claimed c
 JOIN notifications n ON n.id = c.notification_id
 ORDER BY c.id;

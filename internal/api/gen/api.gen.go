@@ -607,6 +607,7 @@ const (
 	NotificationReasonHumanStep      NotificationReason = "human_step"
 	NotificationReasonNeedsAttention NotificationReason = "needs_attention"
 	NotificationReasonRunnerNotReady NotificationReason = "runner_not_ready"
+	NotificationReasonSecretCaught   NotificationReason = "secret_caught"
 )
 
 // Valid indicates whether the value is a known member of the NotificationReason enum.
@@ -619,6 +620,32 @@ func (e NotificationReason) Valid() bool {
 	case NotificationReasonNeedsAttention:
 		return true
 	case NotificationReasonRunnerNotReady:
+		return true
+	case NotificationReasonSecretCaught:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for NotificationSecretSource.
+const (
+	NotificationSecretSourceGithubLogin NotificationSecretSource = "github_login"
+	NotificationSecretSourcePattern     NotificationSecretSource = "pattern"
+	NotificationSecretSourceRunnerToken NotificationSecretSource = "runner_token"
+	NotificationSecretSourceVariable    NotificationSecretSource = "variable"
+)
+
+// Valid indicates whether the value is a known member of the NotificationSecretSource enum.
+func (e NotificationSecretSource) Valid() bool {
+	switch e {
+	case NotificationSecretSourceGithubLogin:
+		return true
+	case NotificationSecretSourcePattern:
+		return true
+	case NotificationSecretSourceRunnerToken:
+		return true
+	case NotificationSecretSourceVariable:
 		return true
 	default:
 		return false
@@ -648,6 +675,7 @@ const (
 	NotificationWebhookPayloadReasonHumanStep      NotificationWebhookPayloadReason = "human_step"
 	NotificationWebhookPayloadReasonLessThannil    NotificationWebhookPayloadReason = "<nil>"
 	NotificationWebhookPayloadReasonNeedsAttention NotificationWebhookPayloadReason = "needs_attention"
+	NotificationWebhookPayloadReasonSecretCaught   NotificationWebhookPayloadReason = "secret_caught"
 )
 
 // Valid indicates whether the value is a known member of the NotificationWebhookPayloadReason enum.
@@ -658,6 +686,8 @@ func (e NotificationWebhookPayloadReason) Valid() bool {
 	case NotificationWebhookPayloadReasonLessThannil:
 		return true
 	case NotificationWebhookPayloadReasonNeedsAttention:
+		return true
+	case NotificationWebhookPayloadReasonSecretCaught:
 		return true
 	default:
 		return false
@@ -1228,6 +1258,72 @@ func (e RunnerRunReportState) Valid() bool {
 	case RunnerRunReportStateFinished:
 		return true
 	case RunnerRunReportStateRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerSecretCaughtPlace.
+const (
+	RunnerSecretCaughtPlaceCommit RunnerSecretCaughtPlace = "commit"
+	RunnerSecretCaughtPlaceError  RunnerSecretCaughtPlace = "error"
+	RunnerSecretCaughtPlaceOutput RunnerSecretCaughtPlace = "output"
+	RunnerSecretCaughtPlaceResult RunnerSecretCaughtPlace = "result"
+)
+
+// Valid indicates whether the value is a known member of the RunnerSecretCaughtPlace enum.
+func (e RunnerSecretCaughtPlace) Valid() bool {
+	switch e {
+	case RunnerSecretCaughtPlaceCommit:
+		return true
+	case RunnerSecretCaughtPlaceError:
+		return true
+	case RunnerSecretCaughtPlaceOutput:
+		return true
+	case RunnerSecretCaughtPlaceResult:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerSecretCaughtSource.
+const (
+	RunnerSecretCaughtSourceGithubLogin RunnerSecretCaughtSource = "github_login"
+	RunnerSecretCaughtSourcePattern     RunnerSecretCaughtSource = "pattern"
+	RunnerSecretCaughtSourceRunToken    RunnerSecretCaughtSource = "run_token"
+	RunnerSecretCaughtSourceRunnerToken RunnerSecretCaughtSource = "runner_token"
+	RunnerSecretCaughtSourceVariable    RunnerSecretCaughtSource = "variable"
+)
+
+// Valid indicates whether the value is a known member of the RunnerSecretCaughtSource enum.
+func (e RunnerSecretCaughtSource) Valid() bool {
+	switch e {
+	case RunnerSecretCaughtSourceGithubLogin:
+		return true
+	case RunnerSecretCaughtSourcePattern:
+		return true
+	case RunnerSecretCaughtSourceRunToken:
+		return true
+	case RunnerSecretCaughtSourceRunnerToken:
+		return true
+	case RunnerSecretCaughtSourceVariable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerSecretCaughtType.
+const (
+	RunnerSecretCaughtTypeSecretCaught RunnerSecretCaughtType = "secret_caught"
+)
+
+// Valid indicates whether the value is a known member of the RunnerSecretCaughtType enum.
+func (e RunnerSecretCaughtType) Valid() bool {
+	switch e {
+	case RunnerSecretCaughtTypeSecretCaught:
 		return true
 	default:
 		return false
@@ -2191,7 +2287,7 @@ type Comment struct {
 	Body string `json:"body"`
 
 	// Code The stable code of a `system` comment, for example `run_repeated` or
-	// `needs_attention.run_failed`. The web app translates it and shows `body`
+	// `needs_attention.run_failed` or `secret_caught`. The web app translates it and shows `body`
 	// as the detail. `null` for every other kind.
 	Code      *string            `json:"code"`
 	CreatedAt time.Time          `json:"created_at"`
@@ -2929,7 +3025,27 @@ type NotificationPreferences struct {
 // NotificationReason Why a notification was sent. `human_step` and `needs_attention` are
 // the reasons of `InboxReason`. `done`: the task is done.
 // `runner_not_ready`: a runner cannot prepare runs. It is about no task.
+// `secret_caught`: a runner found a secret in a run; see `secret`.
 type NotificationReason string
+
+// NotificationSecret The secret a runner caught. It names the login to replace and never holds the value.
+type NotificationSecret struct {
+	// Name The name of the variable, or the kind of token of a `pattern`. Empty for the other sources.
+	//
+	// Example: DB_PASSWORD
+	Name string `json:"name"`
+
+	// Runner The name of the runner.
+	//
+	// Example: build-01
+	Runner string `json:"runner"`
+
+	// Source `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
+	Source NotificationSecretSource `json:"source"`
+}
+
+// NotificationSecretSource `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
+type NotificationSecretSource string
 
 // NotificationWebhookPayload The JSON body of a call to the webhook of a user. The call is a POST with
 // `Content-Type: application/json`, `User-Agent: windkraft-notify`,
@@ -2944,9 +3060,14 @@ type NotificationWebhookPayload struct {
 	Id         openapi_types.UUID `json:"id"`
 	OccurredAt time.Time          `json:"occurred_at"`
 
-	// Reason Why the task needs a person. `null` for `task.done`.
+	// Reason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task.
 	Reason *NotificationWebhookPayloadReason `json:"reason"`
-	Task   struct {
+
+	// Secret Set for `secret_caught`, `null` otherwise.
+	Secret *NotificationSecret `json:"secret"`
+
+	// Task `null` for `secret_caught` of a run without a task, such as a turn of a chat.
+	Task *struct {
 		Id        openapi_types.UUID `json:"id"`
 		Number    int64              `json:"number"`
 		ProjectId openapi_types.UUID `json:"project_id"`
@@ -2957,7 +3078,7 @@ type NotificationWebhookPayload struct {
 // NotificationWebhookPayloadEvent defines model for NotificationWebhookPayload.Event.
 type NotificationWebhookPayloadEvent string
 
-// NotificationWebhookPayloadReason Why the task needs a person. `null` for `task.done`.
+// NotificationWebhookPayloadReason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task.
 type NotificationWebhookPayloadReason string
 
 // Outcome Where a task goes when a step ends with this outcome.
@@ -3263,18 +3384,22 @@ type PushPayload struct {
 	// Reason Why a notification was sent. `human_step` and `needs_attention` are
 	// the reasons of `InboxReason`. `done`: the task is done.
 	// `runner_not_ready`: a runner cannot prepare runs. It is about no task.
+	// `secret_caught`: a runner found a secret in a run; see `secret`.
 	Reason NotificationReason `json:"reason"`
 
 	// RunnerId Present only for `runner_not_ready`.
 	RunnerId *openapi_types.UUID `json:"runner_id,omitempty"`
 
-	// TaskId Absent for `runner_not_ready`.
+	// Secret The secret a runner caught. It names the login to replace and never holds the value.
+	Secret *NotificationSecret `json:"secret,omitempty"`
+
+	// TaskId Absent for `runner_not_ready`, and for `secret_caught` of a run without a task.
 	TaskId *openapi_types.UUID `json:"task_id,omitempty"`
 
-	// TaskNumber Absent for `runner_not_ready`.
+	// TaskNumber Absent when `task_id` is.
 	TaskNumber *int `json:"task_number,omitempty"`
 
-	// Title The title of the task, or for `runner_not_ready` the name of the runner.
+	// Title The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught` of a run without a task.
 	Title string `json:"title"`
 }
 
@@ -4077,6 +4202,25 @@ type RunnerRunReport struct {
 
 // RunnerRunReportState `finished`: the runner holds a finished frame the server did not confirm yet.
 type RunnerRunReportState string
+
+// RunnerSecretCaught The runner found a secret in a text of a run and removed it, or refused to push it. It never holds the value. It is sent once per run and login. The server writes a comment on the task and, except for the token of a run, notifies the owner. A server that does not know the frame ignores it.
+type RunnerSecretCaught struct {
+	// Name The variable or the kind of token, or empty.
+	Name   string                   `json:"name"`
+	Place  RunnerSecretCaughtPlace  `json:"place"`
+	RunId  openapi_types.UUID       `json:"run_id"`
+	Source RunnerSecretCaughtSource `json:"source"`
+	Type   RunnerSecretCaughtType   `json:"type"`
+}
+
+// RunnerSecretCaughtPlace defines model for RunnerSecretCaught.Place.
+type RunnerSecretCaughtPlace string
+
+// RunnerSecretCaughtSource defines model for RunnerSecretCaught.Source.
+type RunnerSecretCaughtSource string
+
+// RunnerSecretCaughtType defines model for RunnerSecretCaught.Type.
+type RunnerSecretCaughtType string
 
 // RunnerSignIn What the runner reported about the login of the agent program on its host. `unknown` while the runner
 // reports nothing, for an older runner and for a program without a login of its own. No credential is part

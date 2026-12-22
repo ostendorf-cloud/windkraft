@@ -559,6 +559,11 @@ function fresh(): State {
         'The hand-written change of the branch changed after it was approved. It is reviewed again, starting at Review.',
         'approval_outdated',
       ),
+      system(
+        14,
+        'The value of the variable A_VARIABLE_WITH_A_VERY_LONG_NAME_THAT_HAS_NO_PLACE_TO_BREAK_AT_ALL_ANYWHERE of the runner build-01 was in the terminal output. Replace it.',
+        'secret_caught',
+      ),
     ],
   }
   // Four tasks belong to the initiative that is being built: one runs, two wait (one on a

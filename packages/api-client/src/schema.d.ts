@@ -2051,7 +2051,8 @@ export interface paths {
          *     want any more gets `RunnerStop`. A run the server believed running and
          *     the hello does not list is `lost`. A lost run counts as a failed run:
          *     it is repeated once, a second loss or failure moves the task to
-         *     `needs_attention`.
+         *     `needs_attention`. When the runner finds a secret in a run it sends
+         *     `RunnerSecretCaught` at once, before the frame that ends the run.
          *
          *     The runner sends `finished` after the last output frame. When the
          *     server received fewer bytes than `output_size`, it closes the
@@ -3440,7 +3441,7 @@ export interface components {
             run_id?: string | null;
             /**
              * @description The stable code of a `system` comment, for example `run_repeated` or
-             *     `needs_attention.run_failed`. The web app translates it and shows `body`
+             *     `needs_attention.run_failed` or `secret_caught`. The web app translates it and shows `body`
              *     as the detail. `null` for every other kind.
              */
             code?: string | null;
@@ -3466,9 +3467,28 @@ export interface components {
          * @description Why a notification was sent. `human_step` and `needs_attention` are
          *     the reasons of `InboxReason`. `done`: the task is done.
          *     `runner_not_ready`: a runner cannot prepare runs. It is about no task.
+         *     `secret_caught`: a runner found a secret in a run; see `secret`.
          * @enum {string}
          */
-        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready";
+        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught";
+        /** @description The secret a runner caught. It names the login to replace and never holds the value. */
+        NotificationSecret: {
+            /**
+             * @description `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
+             * @enum {string}
+             */
+            source: "github_login" | "runner_token" | "variable" | "pattern";
+            /**
+             * @description The name of the variable, or the kind of token of a `pattern`. Empty for the other sources.
+             * @example DB_PASSWORD
+             */
+            name: string;
+            /**
+             * @description The name of the runner.
+             * @example build-01
+             */
+            runner: string;
+        };
         InboxItem: {
             audience: components["schemas"]["AttentionAudience"];
             task: components["schemas"]["TaskSummary"];
@@ -4266,12 +4286,12 @@ export interface components {
         PushPayload: {
             /**
              * Format: uuid
-             * @description Absent for `runner_not_ready`.
+             * @description Absent for `runner_not_ready`, and for `secret_caught` of a run without a task.
              */
             task_id?: string;
-            /** @description Absent for `runner_not_ready`. */
+            /** @description Absent when `task_id` is. */
             task_number?: number;
-            /** @description The title of the task, or for `runner_not_ready` the name of the runner. */
+            /** @description The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught` of a run without a task. */
             title: string;
             reason: components["schemas"]["NotificationReason"];
             /**
@@ -4281,6 +4301,7 @@ export interface components {
             runner_id?: string;
             cause?: components["schemas"]["RunnerNotReadyCause"];
             locale: string;
+            secret?: components["schemas"]["NotificationSecret"];
         };
         /** @description The webhook of a user, without its secret. */
         Webhook: {
@@ -4336,10 +4357,13 @@ export interface components {
             /** @enum {string} */
             event: "task.needs_person" | "task.done";
             /**
-             * @description Why the task needs a person. `null` for `task.done`.
+             * @description Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task.
              * @enum {string|null}
              */
-            reason: "human_step" | "needs_attention" | null;
+            reason: "human_step" | "needs_attention" | "secret_caught" | null;
+            /** @description Set for `secret_caught`, `null` otherwise. */
+            secret: components["schemas"]["NotificationSecret"] | null;
+            /** @description `null` for `secret_caught` of a run without a task, such as a turn of a chat. */
             task: {
                 /** Format: uuid */
                 id: string;
@@ -4348,7 +4372,7 @@ export interface components {
                 /** Format: uuid */
                 project_id: string;
                 title: string;
-            };
+            } | null;
             /** Format: date-time */
             occurred_at: string;
         };
@@ -4817,6 +4841,19 @@ export interface components {
         RunnerReady: {
             /** @enum {string} */
             type: "ready";
+        };
+        /** @description The runner found a secret in a text of a run and removed it, or refused to push it. It never holds the value. It is sent once per run and login. The server writes a comment on the task and, except for the token of a run, notifies the owner. A server that does not know the frame ignores it. */
+        RunnerSecretCaught: {
+            /** @enum {string} */
+            type: "secret_caught";
+            /** Format: uuid */
+            run_id: string;
+            /** @enum {string} */
+            place: "output" | "result" | "error" | "commit";
+            /** @enum {string} */
+            source: "github_login" | "runner_token" | "run_token" | "variable" | "pattern";
+            /** @description The variable or the kind of token, or empty. */
+            name: string;
         };
         RunnerFinishedAck: {
             /** @enum {string} */
