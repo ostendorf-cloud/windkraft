@@ -132,6 +132,12 @@ def setup_steps(engine: str, name: str, work: str, port: int) -> list[Step]:
         ]  # fmt: skip
     plan += [
         Step("create the other namespace", [*kubectl, "create", "namespace", OTHER_NAMESPACE]),
+        # Kubernetes refuses a pod while the service account of a new namespace is missing.
+        Step(
+            "wait for its service account",
+            [*other, "get", "serviceaccount", "default"],
+            retries=30,
+        ),
         Step(
             "start a pod in the other namespace",
             [
@@ -303,8 +309,8 @@ def pod_steps(work: str) -> list[Step]:
         ),
         shell(
             "see no login on the volume",
-            f'if grep -rqs -e {GH_TOKEN} -e \'PRIVATE KEY\' "$HOME/.config" "$HOME/.ssh" '
-            '"$HOME/.gitconfig"; then echo found; else echo none; fi',
+            f"if grep -rqs -e {GH_TOKEN} -e 'PRIVATE KEY-----' \"$HOME\"; "
+            "then echo found; else echo none; fi",
             expect="none",
         ),
         shell("write a file into the home", 'echo kept > "$HOME/marker"'),
