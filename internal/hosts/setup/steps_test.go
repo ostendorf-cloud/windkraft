@@ -377,7 +377,7 @@ func TestLoginsNeverInACommandLine(t *testing.T) {
 			}
 		}
 	}
-	// Each secret arrived on the standard input of install -m 0600 -o windkraft.
+	// Each secret arrived on the input of the command that writes its file.
 	want := map[string]string{
 		"/var/lib/windkraft/.config/gh/hosts.yml":             "ghp_CANARY_GH_TOKEN_55",
 		"/var/lib/windkraft/.ssh/signing_key":                 strings.TrimSpace(key),
@@ -391,12 +391,12 @@ func TestLoginsNeverInACommandLine(t *testing.T) {
 	for path, secret := range want {
 		found := false
 		for _, run := range runs {
-			if (strings.Contains(run.Command, "install -m 0600 -o windkraft -g windkraft \"$tmp\"") || strings.Contains(run.Command, "runuser -u windkraft")) && strings.Contains(run.Command, path) && strings.Contains(string(run.Stdin), secret) {
+			if strings.Contains(run.Command, "mv -fT") && strings.Contains(run.Command, path) && strings.Contains(string(run.Stdin), secret) {
 				found = true
 			}
 		}
 		if !found {
-			t.Errorf("%s did not arrive on stdin of install", path)
+			t.Errorf("%s did not arrive on the input of its write command", path)
 		}
 	}
 }

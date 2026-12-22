@@ -32,3 +32,9 @@ func (s *Setup) BumpVersions() {
 
 // Options is what the server brings to a setup, for a test that builds a second Setup.
 func (s *Setup) Options() Options { return s.opt }
+
+// WriteScript and AsUserIn are the commands of the setup, for the test with a real shell.
+var (
+	WriteScript = writeScript
+	AsUserIn    = asUserIn
+)

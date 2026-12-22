@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -90,7 +91,7 @@ func hash(b []byte) string {
 
 // unwrap returns the shell command inside "sh -c '...'".
 func unwrap(cmd string) string {
-	for _, prefix := range []string{"sh -c '", "runuser -u windkraft -- env HOME=/var/lib/windkraft sh -c '"} {
+	for _, prefix := range []string{"sh -c '", "runuser -u windkraft -- env -C /var/lib/windkraft HOME=/var/lib/windkraft sh -c '"} {
 		if rest, ok := strings.CutPrefix(cmd, prefix); ok && strings.HasSuffix(rest, "'") {
 			return unwrap(strings.ReplaceAll(strings.TrimSuffix(rest, "'"), `'\''`, `'`))
 		}
@@ -98,25 +99,32 @@ func unwrap(cmd string) string {
 	return cmd
 }
 
-// reWriteStart matches what writeFile runs before install: stdin goes into a temporary file.
-const reWriteStart = `set -eu\ntmp=\$\(mktemp\)\ntrap 'rm -f "\$tmp"' EXIT\ncat >"\$tmp"\n`
+// reWrite is the script that writes a file. Its groups are the size, the owner and the group
+// (both empty as the runner user), the mode and the path.
+var reWrite = regexp.MustCompile(`^set -e
+t=\$\(mktemp '[^']*/\.windkraft\.XXXXXX'\)
+trap 'rm -f "\$t"' EXIT
+trap 'exit 1' HUP INT TERM
+cat > "\$t"
+\[ "\$\(wc -c < "\$t"\)" -eq (\d+) \] \|\| \{ echo 'the content did not arrive completely' >&2; exit 1; \}
+(?:chown ([^\s:]+):(\S+) "\$t"
+)?chmod (\d+) "\$t"
+mv -fT "\$t" '(.*)'$`)
 
 var (
-	reInstallFile = regexp.MustCompile(`^` + reWriteStart + `install -m (\d+) -o (\S+) -g (\S+) "\$tmp" '(.*)'$`)
-	reInstallDir  = regexp.MustCompile(`^install -d -m (\d+) -o (\S+) -g (\S+) (.*)$`)
-	reStat        = regexp.MustCompile(`^stat -c '%n\|%a\|%U\|%G\|%F' (.*) 2>/dev/null; true$`)
-	reSums        = regexp.MustCompile(`^sha256sum (.*) 2>/dev/null; true$`)
-	reTest        = regexp.MustCompile(`^test -x '?([^' ]+)'? && \[ "\$\(readlink '?([^' )]+)'?\)" = '?([^' ]+)'? \]$`)
-	reLn          = regexp.MustCompile(`ln -sfn '?([^' \n]+)'? '?([^' \n]+)'?\n`)
-	reKeyCheck    = regexp.MustCompile(`echo ([0-9a-f]{64})"  `)
-	reKeyDest     = regexp.MustCompile(`install -m 0644 -o root -g root "\$tmp" '([^']+)'`)
-	reMarketAdd   = regexp.MustCompile(`claude plugin marketplace add '[^#']*#([^']*)'`)
-	reAddLine     = regexp.MustCompile(`echo >> '([^']+)'; echo '([^']+)' >> `)
-	reChmod       = regexp.MustCompile(`^chmod (\d+) '([^']+)' && chown (\S+):\S+ `)
-	reUserFile    = regexp.MustCompile(`^` + reWriteStart + `install -m (\d+) "\$tmp" '(.*)'$`)
-	reUserDir     = regexp.MustCompile(`^if \[ -L '([^']+)' \]; then rm -f '[^']+'; fi; install -d -m (\d+) '[^']+'$`)
-	reUserChmod   = regexp.MustCompile(`^chmod (\d+) '([^']+)'$`)
-	rePlugin      = regexp.MustCompile(`claude plugin install '([^']+)' --scope user`)
+	reInstallDir = regexp.MustCompile(`^install -d -m (\d+) -o (\S+) -g (\S+) (.*)$`)
+	reStat       = regexp.MustCompile(`^stat -c '%n\|%a\|%U\|%G\|%F' (.*) 2>/dev/null; true$`)
+	reSums       = regexp.MustCompile(`^sha256sum (.*) 2>/dev/null; true$`)
+	reTest       = regexp.MustCompile(`^test -x '?([^' ]+)'? && \[ "\$\(readlink '?([^' )]+)'?\)" = '?([^' ]+)'? \]$`)
+	reLn         = regexp.MustCompile(`ln -sfn '?([^' \n]+)'? '?([^' \n]+)'?\n`)
+	reKeyCheck   = regexp.MustCompile(`echo ([0-9a-f]{64})"  `)
+	reKeyDest    = regexp.MustCompile(`install -m 0644 -o root -g root "\$tmp" '([^']+)'`)
+	reMarketAdd  = regexp.MustCompile(`claude plugin marketplace add '[^#']*#([^']*)'`)
+	reAddLine    = regexp.MustCompile(`echo >> '([^']+)'; echo '([^']+)' >> `)
+	reChmod      = regexp.MustCompile(`^chmod (\d+) '([^']+)' && chown (\S+):\S+ `)
+	reUserDir    = regexp.MustCompile(`^if \[ -L '([^']+)' \]; then rm -f '[^']+'; fi; install -d -m (\d+) '[^']+'$`)
+	reUserChmod  = regexp.MustCompile(`^chmod (\d+) '([^']+)'$`)
+	rePlugin     = regexp.MustCompile(`claude plugin install '([^']+)' --scope user`)
 )
 
 func fields(s string) []string {
@@ -136,7 +144,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 	defer f.mu.Unlock()
 	cmd := unwrap(command)
 	ok := hoststest.Answer{}
-	asRoot := !strings.HasPrefix(command, "runuser ")
+	asRoot := !strings.HasPrefix(strings.TrimPrefix(command, "sh -c '"), "runuser ")
 	// behindLink reports whether a path is a link or lies below one.
 	behindLink := func(p string) bool {
 		for l := range f.Symlinks {
@@ -147,7 +155,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return false
 	}
 	if asRoot {
-		for _, m := range [][]string{reInstallFile.FindStringSubmatch(cmd), reChmod.FindStringSubmatch(cmd)} {
+		for _, m := range [][]string{reWrite.FindStringSubmatch(cmd), reChmod.FindStringSubmatch(cmd)} {
 			if len(m) > 0 && behindLink(m[len(m)-1]) {
 				f.ThroughLinks = append(f.ThroughLinks, m[len(m)-1])
 			}
@@ -167,6 +175,23 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			return ok
 		}
 		return hoststest.Answer{Code: 12, Out: "E: Conflicting values set for option Signed-By regarding source https://cli.github.com/packages/ stable\n" + strings.Join(f.SourceConflicts, "\n") + "\n"}
+	case reWrite.MatchString(cmd):
+		m := reWrite.FindStringSubmatch(cmd)
+		size, mode, path := m[1], m[4], m[5]
+		if size != strconv.Itoa(len(stdin)) {
+			return hoststest.Answer{Code: 1, Out: "the content did not arrive completely"}
+		}
+		mutate()
+		owner, group := m[2], m[3]
+		if !asRoot {
+			owner, group = "windkraft", "windkraft"
+			delete(f.Symlinks, path) // mv replaces a link and does not follow it
+		}
+		f.Files[path] = File{sum: hash(stdin), owner: owner, mode: mode, group: group, content: stdin}
+		if strings.HasSuffix(path, "installed_plugins.json") {
+			f.Installed = string(stdin)
+		}
+		return ok
 	case cmd == "uname -m":
 		return hoststest.Answer{Out: f.Arch + "\n"}
 	case cmd == "cat /etc/os-release":
@@ -192,15 +217,6 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return hoststest.Answer{Out: f.Groups + "\n"}
 	case strings.HasPrefix(cmd, "grep -rlsE"):
 		return hoststest.Answer{Out: f.Sudoers}
-	case reUserFile.MatchString(cmd):
-		m := reUserFile.FindStringSubmatch(cmd)
-		mutate()
-		delete(f.Symlinks, m[2]) // install replaces a link and does not follow it
-		f.Files[m[2]] = File{sum: hash(stdin), owner: "windkraft", mode: m[1], group: "windkraft", content: stdin}
-		if strings.HasSuffix(m[2], "installed_plugins.json") {
-			f.Installed = string(stdin)
-		}
-		return ok
 	case reUserDir.MatchString(cmd):
 		m := reUserDir.FindStringSubmatch(cmd)
 		mutate()
@@ -244,14 +260,6 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		mutate()
 		for _, p := range fields(m[4]) {
 			f.dirs[p] = strings.TrimPrefix(m[1], "0") + " " + m[2] + ":" + m[3]
-		}
-		return ok
-	case reInstallFile.MatchString(cmd):
-		m := reInstallFile.FindStringSubmatch(cmd)
-		mutate()
-		f.Files[m[4]] = File{sum: hash(stdin), owner: m[2], mode: m[1], group: m[3], content: stdin}
-		if strings.HasSuffix(m[4], "installed_plugins.json") {
-			f.Installed = string(stdin)
 		}
 		return ok
 	case strings.Contains(cmd, "gpg --show-keys"):

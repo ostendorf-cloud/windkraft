@@ -42,15 +42,15 @@ func (s *shellRemote) Sudo(ctx context.Context, command string, stdin []byte) (h
 	return hosts.Result{ExitCode: cmd.ProcessState.ExitCode(), Stdout: stdout.String(), Stderr: stderr.String()}, nil
 }
 
-// The install of uutils (Ubuntu 26.04) fails on /dev/stdin when the destination exists. The one of
-// GNU, which the tests run with, does not, so the command itself is checked.
-func TestWriteFileNeverInstallsFromStdin(t *testing.T) {
+// The install of uutils (Ubuntu 26.04) fails on /dev/stdin when the destination exists, and no
+// user but the login user can open the pipe by that name. The command reads the input it has.
+func TestWriteFileNeverOpensStdinByName(t *testing.T) {
 	for _, path := range []string{"/etc/windkraft-runner/token", homeDir + "/.gitconfig"} {
 		r := &shellRemote{}
 		if err := (host{r: r}).writeFile(t.Context(), path, "0600", runnerUser, runnerUser, []byte("x")); err != nil {
 			t.Fatal(err)
 		}
-		if len(r.commands) != 1 || strings.Contains(r.commands[0], "/dev/stdin") || !strings.Contains(r.commands[0], "install -m 0600") {
+		if len(r.commands) != 1 || strings.Contains(r.commands[0], "/dev/stdin") || !strings.Contains(r.commands[0], "mv -fT") {
 			t.Errorf("%s: commands = %q", path, r.commands)
 		}
 	}
@@ -83,13 +83,13 @@ func TestWriteFileInShell(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir, tmp := t.TempDir(), t.TempDir()
+			dir := t.TempDir()
 			path, target := filepath.Join(dir, "it's a file"), filepath.Join(dir, "target")
 			if err := os.WriteFile(target, []byte("untouched"), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			tt.prepare(t, path, target)
-			r := &shellRemote{run: true, env: []string{"TMPDIR=" + tmp}}
+			r := &shellRemote{run: true}
 			if err := (host{r: r}).writeFile(t.Context(), path, "0640", me.Username, group.Name, []byte("new\n")); err != nil {
 				t.Fatal(err)
 			}
@@ -105,8 +105,8 @@ func TestWriteFileInShell(t *testing.T) {
 					t.Errorf("%s = %q (%v), want %q", p, got, err, want)
 				}
 			}
-			if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
-				t.Errorf("temporary files stay: %v (%v)", left, err)
+			if left, err := os.ReadDir(dir); err != nil || len(left) != 2 {
+				t.Errorf("files = %v (%v), want only the file and the target", left, err)
 			}
 		})
 	}
