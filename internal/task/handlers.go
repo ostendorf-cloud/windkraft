@@ -49,12 +49,17 @@ func (h *Handlers) ListTasks(ctx context.Context, req gen.ListTasksRequestObject
 	}
 	size := page.Size(req.Params.Limit)
 	p := sqlcgen.ListTasksParams{
-		ProjectID: req.Params.ProjectId, States: []string{}, PageSize: page.Fetch(size),
+		ProjectID: req.Params.ProjectId, States: []string{}, StepStatuses: []string{}, PageSize: page.Fetch(size),
 		HasCursor: cursor.ID != uuid.Nil, AfterID: cursor.ID,
 	}
 	if req.Params.State != nil {
 		for _, s := range *req.Params.State {
 			p.States = append(p.States, string(s))
+		}
+	}
+	if req.Params.StepStatus != nil {
+		for _, s := range *req.Params.StepStatus {
+			p.StepStatuses = append(p.StepStatuses, string(s))
 		}
 	}
 	if req.Params.StepKey != nil {

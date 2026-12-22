@@ -761,6 +761,16 @@ function route(
   const initiativeAnswer = initiatives.route(method, path, input, url.searchParams)
   if (initiativeAnswer) return initiativeAnswer
   const adminAnswer = admin.route(method, path, url, input, raw)
+  // The counts of tasks come from the tasks of this mock, everything else of the scheduler from the admin part.
+  if (adminAnswer && path === '/v1/scheduler' && adminAnswer.status === 200) {
+    const count = (...statuses: Schemas['StepStatus'][]) =>
+      state.tasks.filter((t) => t.step_status && statuses.includes(t.step_status)).length
+    const scheduler = adminAnswer.body as Schemas['Scheduler']
+    return {
+      status: 200,
+      body: { ...scheduler, waiting: count('waiting'), running_tasks: count('running', 'checking') },
+    }
+  }
   if (adminAnswer) return adminAnswer
   const sessionAnswer = sessions.route(method, path, url, input)
   if (sessionAnswer) return sessionAnswer
@@ -786,18 +796,6 @@ function route(
   }
   if ((path === '/v1/runs/activity' || path === '/v1/runs/endings') && method === 'GET') {
     return { status: 200, body: runReportBody(url) }
-  }
-  if (path === '/v1/scheduler') {
-    return {
-      status: 200,
-      body: {
-        paused: false,
-        agent_types: [],
-        limit_pauses: [],
-        budget_stops: [],
-        waiting: 0,
-      } satisfies Schemas['Scheduler'],
-    }
   }
   const releases = new RegExp(`^/v1/projects/${project.id}/releases(?:/([^/]+))?(/publish)?$`).exec(path)
   if (releases) {
@@ -853,7 +851,9 @@ function route(
     const wanted = url.searchParams.get('state')?.split(',')
     const initiative = url.searchParams.get('initiative_id')
     const release = url.searchParams.get('release')
+    const steps = url.searchParams.get('step_status')?.split(',')
     const items = state.tasks
+      .filter((t) => !steps || steps.includes(t.step_status ?? ''))
       .filter((t) => !release || inRelease(t, state.published, release))
       .filter((t) => !wanted || wanted.includes(t.state))
       .filter((t) => !initiative || t.initiative_id === initiative)
@@ -1033,6 +1033,14 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   if (rotate && method === 'POST') {
     const found = findTask(rotate[1] ?? '')
     if (found?.pending_request) found.pending_request = { ...found.pending_request, id: id(state.nextId++) }
+    response.writeHead(204).end()
+    return
+  }
+  // Sets the step status of a task without an event: the test sends the event when it wants one.
+  const stepStatus = /^\/__mock\/step-status\/([^/]+)\/([a-z_]+)$/.exec(url.pathname)
+  if (stepStatus && method === 'POST') {
+    const found = findTask(stepStatus[1] ?? '')
+    if (found) found.step_status = stepStatus[2] as Schemas['StepStatus']
     response.writeHead(204).end()
     return
   }

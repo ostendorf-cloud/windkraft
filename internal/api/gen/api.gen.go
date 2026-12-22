@@ -4266,6 +4266,9 @@ type Scheduler struct {
 	LimitPauses []LimitPause     `json:"limit_pauses"`
 	Paused      bool             `json:"paused"`
 
+	// RunningTasks Active tasks with a running run or check. Runs of initiatives and messages do not count.
+	RunningTasks int `json:"running_tasks"`
+
 	// Waiting Tasks that wait for a free slot.
 	Waiting int `json:"waiting"`
 }
@@ -5360,9 +5363,12 @@ type ListTasksParams struct {
 	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
 
 	// State One or more states, comma separated.
-	State    *[]TaskState `form:"state,omitempty" json:"state,omitempty"`
-	StepKey  *StepKey     `form:"step_key,omitempty" json:"step_key,omitempty"`
-	Priority *Priority    `form:"priority,omitempty" json:"priority,omitempty"`
+	State *[]TaskState `form:"state,omitempty" json:"state,omitempty"`
+
+	// StepStatus One or more step statuses, comma separated.
+	StepStatus *[]StepStatus `form:"step_status,omitempty" json:"step_status,omitempty"`
+	StepKey    *StepKey      `form:"step_key,omitempty" json:"step_key,omitempty"`
+	Priority   *Priority     `form:"priority,omitempty" json:"priority,omitempty"`
 
 	// InitiativeId Only the tasks of this initiative.
 	InitiativeId *openapi_types.UUID `form:"initiative_id,omitempty" json:"initiative_id,omitempty"`
@@ -8271,6 +8277,19 @@ func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Requ
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "step_status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "step_status", r.URL.Query(), &params.StepStatus, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "step_status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "step_status", Err: err})
 		}
 		return
 	}

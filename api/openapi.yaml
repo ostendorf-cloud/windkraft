@@ -1174,6 +1174,15 @@ paths:
             type: array
             maxItems: 6
             items: { $ref: "#/components/schemas/TaskState" }
+        - name: step_status
+          in: query
+          description: One or more step statuses, comma separated.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 4
+            items: { $ref: "#/components/schemas/StepStatus" }
         - name: step_key
           in: query
           schema: { $ref: "#/components/schemas/StepKey" }
@@ -2106,7 +2115,9 @@ paths:
       tags: [scheduler]
       operationId: getScheduler
       summary: State of the scheduler
-      description: Returns whether the scheduler is paused, the slots per agent type and the pauses after a usage limit.
+      description: |
+        Returns whether the scheduler is paused, the slots per agent type and the pauses after a usage limit,
+        and the number of tasks that run (`running_tasks`) and that wait for a slot (`waiting`).
       security:
         - session: []
         - token: []
@@ -4771,7 +4782,7 @@ components:
         used_run_seconds: { type: integer, format: int64 }
     Scheduler:
       type: object
-      required: [paused, agent_types, limit_pauses, budget_stops, waiting]
+      required: [paused, agent_types, limit_pauses, budget_stops, waiting, running_tasks]
       properties:
         paused: { type: boolean }
         agent_types:
@@ -4786,6 +4797,9 @@ components:
         waiting:
           type: integer
           description: Tasks that wait for a free slot.
+        running_tasks:
+          type: integer
+          description: Active tasks with a running run or check. Runs of initiatives and messages do not count.
     SchedulerUpdate:
       type: object
       required: [paused]

@@ -310,6 +310,17 @@ func (q *Queries) CountLiveRunsByAgentType(ctx context.Context) ([]CountLiveRuns
 	return items, nil
 }
 
+const countRunningTasks = `-- name: CountRunningTasks :one
+SELECT count(*) FROM tasks WHERE state = 'active' AND step_status IN ('running', 'checking')
+`
+
+func (q *Queries) CountRunningTasks(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countRunningTasks)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countWaitingTasks = `-- name: CountWaitingTasks :one
 SELECT count(*) FROM tasks WHERE state = 'active' AND step_status = 'waiting'
 `
@@ -1339,23 +1350,25 @@ SELECT id, number, project_id, title, description, priority, state, step_key, st
 FROM tasks
 WHERE ($1::uuid IS NULL OR project_id = $1)
   AND (cardinality($2::text[]) = 0 OR state = ANY($2::text[]))
-  AND ($3::text IS NULL OR step_key = $3)
-  AND ($4::text IS NULL OR priority = $4)
-  AND ($5::uuid IS NULL OR initiative_id = $5)
-  AND ($6::text IS NULL
-       OR released_in = $6::text
-       OR (target_release = $6::text
+  AND (cardinality($3::text[]) = 0 OR step_status = ANY($3::text[]))
+  AND ($4::text IS NULL OR step_key = $4)
+  AND ($5::text IS NULL OR priority = $5)
+  AND ($6::uuid IS NULL OR initiative_id = $6)
+  AND ($7::text IS NULL
+       OR released_in = $7::text
+       OR (target_release = $7::text
            AND (released_in IS NULL OR NOT EXISTS (
                SELECT 1 FROM project_releases r
-               WHERE r.project_id = tasks.project_id AND r.version = $6::text))))
-  AND (NOT $7::boolean OR id < $8::uuid)
+               WHERE r.project_id = tasks.project_id AND r.version = $7::text))))
+  AND (NOT $8::boolean OR id < $9::uuid)
 ORDER BY id DESC
-LIMIT $9::int
+LIMIT $10::int
 `
 
 type ListTasksParams struct {
 	ProjectID    *uuid.UUID
 	States       []string
+	StepStatuses []string
 	StepKey      *string
 	Priority     *string
 	InitiativeID *uuid.UUID
@@ -1369,6 +1382,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 	rows, err := q.db.Query(ctx, listTasks,
 		arg.ProjectID,
 		arg.States,
+		arg.StepStatuses,
 		arg.StepKey,
 		arg.Priority,
 		arg.InitiativeID,

@@ -67,6 +67,7 @@ SELECT id, number, project_id, title, description, priority, state, step_key, st
 FROM tasks
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
   AND (cardinality(@states::text[]) = 0 OR state = ANY(@states::text[]))
+  AND (cardinality(@step_statuses::text[]) = 0 OR step_status = ANY(@step_statuses::text[]))
   AND (sqlc.narg('step_key')::text IS NULL OR step_key = sqlc.narg('step_key'))
   AND (sqlc.narg('priority')::text IS NULL OR priority = sqlc.narg('priority'))
   AND (sqlc.narg('initiative_id')::uuid IS NULL OR initiative_id = sqlc.narg('initiative_id'))
@@ -301,6 +302,9 @@ SELECT account, agent_type, paused_until
 FROM limit_pauses
 WHERE paused_until > @now::timestamptz
 ORDER BY account, agent_type;
+
+-- name: CountRunningTasks :one
+SELECT count(*) FROM tasks WHERE state = 'active' AND step_status IN ('running', 'checking');
 
 -- name: CountWaitingTasks :one
 SELECT count(*) FROM tasks WHERE state = 'active' AND step_status = 'waiting';

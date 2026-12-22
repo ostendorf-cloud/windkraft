@@ -1719,7 +1719,8 @@ export interface paths {
         };
         /**
          * State of the scheduler
-         * @description Returns whether the scheduler is paused, the slots per agent type and the pauses after a usage limit.
+         * @description Returns whether the scheduler is paused, the slots per agent type and the pauses after a usage limit,
+         *     and the number of tasks that run (`running_tasks`) and that wait for a slot (`waiting`).
          */
         get: operations["getScheduler"];
         put?: never;
@@ -4118,6 +4119,8 @@ export interface components {
             budget_stops: components["schemas"]["BudgetStop"][];
             /** @description Tasks that wait for a free slot. */
             waiting: number;
+            /** @description Active tasks with a running run or check. Runs of initiatives and messages do not count. */
+            running_tasks: number;
         };
         SchedulerUpdate: {
             paused: boolean;
@@ -6002,6 +6005,8 @@ export interface operations {
                 project_id?: string;
                 /** @description One or more states, comma separated. */
                 state?: components["schemas"]["TaskState"][];
+                /** @description One or more step statuses, comma separated. */
+                step_status?: components["schemas"]["StepStatus"][];
                 step_key?: components["schemas"]["StepKey"];
                 priority?: components["schemas"]["Priority"];
                 /** @description Only the tasks of this initiative. */
