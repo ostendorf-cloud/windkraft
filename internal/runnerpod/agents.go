@@ -63,6 +63,23 @@ func (o PrepareOptions) programs() ([]program, error) {
 	return out, nil
 }
 
+// removeDisabled removes the programs that are switched off, which an earlier
+// start may have installed.
+func (o PrepareOptions) removeDisabled(agents string) error {
+	for name, on := range map[string]bool{"codex": o.Codex, "antigravity": o.Antigravity} {
+		agent, ok := o.Versions.Agents[name]
+		if on || !ok {
+			continue
+		}
+		for _, path := range []string{filepath.Join(agents, "bin", agent.Binary), filepath.Join(agents, name)} {
+			if err := os.RemoveAll(path); err != nil {
+				return fmt.Errorf("remove %s, which is switched off: %w", name, err)
+			}
+		}
+	}
+	return nil
+}
+
 // install brings one program to its pinned version below agents and links it
 // in agents/bin. A version appears with one rename, so a broken download leaves
 // nothing half done.

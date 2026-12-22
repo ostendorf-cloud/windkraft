@@ -174,6 +174,10 @@ func Prepare(ctx context.Context, o PrepareOptions) error {
 		return err
 	}
 	logger(o.Log).Info("logins written", "signing", l.signingKey != "")
+	// Before the downloads: it makes room for them.
+	if err := o.removeDisabled(agents); err != nil {
+		return err
+	}
 	programs, err := o.programs()
 	if err != nil {
 		return err

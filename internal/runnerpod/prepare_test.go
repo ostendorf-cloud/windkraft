@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -246,6 +247,23 @@ func TestPrepareSecondStartDownloadsNothingAndKeepsClaudeFiles(t *testing.T) {
 	}
 	if got := read(t, own); got != "signed in" {
 		t.Errorf(".claude.json was overwritten: %q", got)
+	}
+}
+
+func TestPrepareRemovesAProgramThatIsSwitchedOff(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.prepare(t)
+	f.options.Codex = false
+	f.prepare(t)
+	agents := filepath.Join(f.options.Volume, "agents")
+	for _, gone := range []string{"codex", "bin/codex"} {
+		if _, err := os.Lstat(filepath.Join(agents, gone)); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("%s is still there: %v", gone, err)
+		}
+	}
+	if got := read(t, agents, "bin/claude"); got != "claude-code=1.0.0-1" {
+		t.Errorf("claude = %q", got)
 	}
 }
 
