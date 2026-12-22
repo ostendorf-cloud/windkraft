@@ -481,6 +481,7 @@ test.describe('system comments with a code', () => {
     await expect(item('The result created a new task.')).toContainText('#7: Split the importer')
     await expect(item('A suggestion became a task.')).toContainText('skill: #8 in shop-api: Add a lint rule')
     await expect(item('A suggestion stays as a note.')).toContainText('A hint about naming.')
+    await expect(item('This one may be a duplicate.')).toContainText('#3: Plan the export')
     await expect(item('The step of the task no longer exists.')).toContainText(
       'The provider account "claude-opus" does not exist.',
     )

@@ -19,6 +19,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -90,7 +91,7 @@ func (a *app) command() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "windkraft",
 		Short:   "The command line tool of windkraft",
-		Long:    "windkraft lists, shows, creates and changes projects, and creates, lists, shows and steers tasks and initiatives of a windkraft server with a personal API token.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, rebind, retry, cancel, update, park and start, and to list the finished tasks not seen yet and acknowledge them. For initiatives it files, shows, saves and answers rounds, asks for changes, retries a failed turn and cancels. send hands one message to windkraft, which sorts it into a task or a chat. runs lists the runs of agents, shows one, reads what its agent wrote in the terminal and stops it. runners lists and shows runners, switches them on and off, sets their slots, reads their metrics, checks their sign-in, creates one and makes a new token. hosts lists, shows, creates, changes and deletes hosts, pins their host key and runs an operation on a host (check, setup, update, remove) and follows it; the private key and the setup secrets come from files only. status tells what needs a person, and mcp serves all of it to an AI client. A concept is approved in the web app only.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
+		Long:    "windkraft lists, shows, creates and changes projects, and creates, lists, shows and steers tasks and initiatives of a windkraft server with a personal API token. tasks similar lists the open tasks with a similar title, so that a task is not filed twice.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, rebind, retry, cancel, update, park and start, and to list the finished tasks not seen yet and acknowledge them. For initiatives it files, shows, saves and answers rounds, asks for changes, retries a failed turn and cancels. send hands one message to windkraft, which sorts it into a task or a chat. runs lists the runs of agents, shows one, reads what its agent wrote in the terminal and stops it. runners lists and shows runners, switches them on and off, sets their slots, reads their metrics, checks their sign-in, creates one and makes a new token. hosts lists, shows, creates, changes and deletes hosts, pins their host key and runs an operation on a host (check, setup, update, remove) and follows it; the private key and the setup secrets come from files only. status tells what needs a person, and mcp serves all of it to an AI client. A concept is approved in the web app only.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
 		Version: version + " (" + revision + ")",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -102,7 +103,7 @@ func (a *app) command() *cobra.Command {
 	f.StringVarP(&a.output, "output", "o", "text", "output format: text or json")
 
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
-	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksEscalate(), a.tasksRetry(), a.tasksCancel(), a.tasksStartAnyway(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget())
+	tasks.AddCommand(a.tasksCreate(), a.tasksSimilar(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksEscalate(), a.tasksRetry(), a.tasksCancel(), a.tasksStartAnyway(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget())
 
 	root.AddCommand(a.projectsCommand(), tasks, a.initiativesCommand(), a.sendCommand(), a.messagesCommand(), a.runsCommand(), a.runnersCommand(), a.providersCommand(), a.workflowsCommand(), a.hostsCommand(), a.releasesCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
 		Use:   "version",
@@ -148,7 +149,7 @@ func (a *app) tasksCreate() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create a task",
-		Long: "Creates a task in a project and prints its number and ID.\n" +
+		Long: "Creates a task in a project and prints its number and ID. It names a likely duplicate, an open task of the project with a similar title.\n" +
 			"The description is Markdown. --description-file reads it from a file, or from the standard input with -.",
 		Example: "  windkraft tasks create --project shop-api --title \"Add cursor pagination\" --description-file plan.md\n" +
 			"  echo \"Fix the typo in the readme\" | windkraft tasks create --project shop-api --title \"Typo\" --description-file - --output json",
@@ -227,6 +228,9 @@ func (a *app) tasksCreate() *cobra.Command {
 			}
 			_, _ = fmt.Fprintf(a.stdout, "Created task #%d in %s\n", task.Number, oneLine(p.Name))
 			_, _ = fmt.Fprintf(a.stdout, "id:    %s\nstate: %s\n", task.Id, task.State)
+			if d := task.LikelyDuplicate; d != nil {
+				_, _ = fmt.Fprintf(a.stdout, "Likely duplicate of #%d: %s\n", d.Number, oneLine(d.Title))
+			}
 			return nil
 		},
 	}
@@ -241,6 +245,57 @@ func (a *app) tasksCreate() *cobra.Command {
 	f.StringVar(&release, "release", "", "release the task is planned for: next or a version such as 0.9.0")
 	f.BoolVar(&backlog, "backlog", false, "park the task in the backlog instead of starting it")
 	f.StringArrayVar(&blockedBy, "blocked-by", nil, "a task this task waits for, by ID or number (repeatable)")
+	return cmd
+}
+
+func (a *app) tasksSimilar() *cobra.Command {
+	var project string
+	cmd := &cobra.Command{
+		Use:   "similar <title>",
+		Short: "List open tasks with a similar title",
+		Long: "Lists at most 5 open tasks whose title is similar to the one given, the most alike first. Open tasks are new, in the backlog, active or in need of attention.\n" +
+			"Only titles are compared. Without --project it looks in all projects.",
+		Example: "  windkraft tasks similar --project shop-api \"Add cursor pagination\"",
+		Args:    cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) != 1 || strings.TrimSpace(args[0]) == "" {
+				return usagef("tasks similar takes one title")
+			}
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			var projectID *uuid.UUID
+			if project != "" {
+				p, err := c.FindProject(cmd.Context(), project)
+				if err != nil {
+					return err
+				}
+				projectID = &p.Id
+			}
+			tasks, err := c.SimilarTasks(cmd.Context(), strings.TrimSpace(args[0]), projectID)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				if tasks == nil {
+					tasks = []gen.SimilarTask{}
+				}
+				return a.json(tasks)
+			}
+			if len(tasks) == 0 {
+				_, _ = fmt.Fprintln(a.stdout, "No open task has a similar title.")
+				return nil
+			}
+			w := a.table()
+			_, _ = fmt.Fprintln(w, "NUMBER\tSTATE\tTITLE")
+			for _, t := range tasks {
+				_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\n", t.Number, t.State, oneLine(t.Title))
+			}
+			return w.Flush()
+		},
+	}
+	cmd.Flags().StringVar(&project, "project", "", "only tasks of this project, by name or ID")
 	return cmd
 }
 

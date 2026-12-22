@@ -64,7 +64,7 @@ func TestReadTokenOpensTheListedReadRoutes(t *testing.T) {
 		"/v1/projects", "/v1/projects/" + id, "/v1/projects/" + id + "/board",
 		"/v1/workflows", "/v1/workflows/" + id, "/v1/workflows/" + id + "/export",
 		"/v1/runners", "/v1/runners/" + id,
-		"/v1/tasks", "/v1/tasks/" + id, "/v1/tasks/" + id + "/comments",
+		"/v1/tasks", "/v1/tasks/similar?title=x", "/v1/tasks/" + id, "/v1/tasks/" + id + "/comments",
 		"/v1/inbox", "/v1/sessions", "/v1/sessions/" + id, "/v1/scheduler",
 		"/v1/initiatives", "/v1/initiatives/" + id,
 		"/v1/projects/" + id + "/releases", "/v1/projects/" + id + "/releases/next",

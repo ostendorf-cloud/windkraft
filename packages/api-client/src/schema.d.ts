@@ -933,6 +933,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List open tasks with a similar title
+         * @description Returns at most 5 open tasks whose title is similar to `title`, the most
+         *     alike first, then the newest. Open tasks are in state `new`, `backlog`,
+         *     `active` or `needs_attention`. Tasks of archived projects do not count.
+         *     Only titles are compared. Ask before you create a task.
+         */
+        get: operations["listSimilarTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/target-release": {
         parameters: {
             query?: never;
@@ -3138,8 +3161,30 @@ export interface components {
             /** @description The limits of this task. `null` values use the default of the settings. */
             limits?: components["schemas"]["TaskLimits"];
             limits_effective?: components["schemas"]["TaskLimitsEffective"];
+            /**
+             * @description An open task of the project with a similar title. Only the
+             *     answer of `createTask` sets it. The task is created either way.
+             */
+            likely_duplicate?: components["schemas"]["SimilarTask"];
             /** Format: date-time */
             created_at: string;
+        };
+        /** @description An open task with a similar title. */
+        SimilarTask: {
+            /** Format: uuid */
+            id: string;
+            /** @example 42 */
+            number: number;
+            /** Format: uuid */
+            project_id: string;
+            title: string;
+            state: components["schemas"]["TaskState"];
+            step_key?: (string & components["schemas"]["StepKey"]) | null;
+            /** Format: uri */
+            pull_request_url?: string | null;
+        };
+        SimilarTaskList: {
+            items: components["schemas"]["SimilarTask"][];
         };
         TaskCreate: {
             /** Format: uuid */
@@ -6477,6 +6522,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listSimilarTasks: {
+        parameters: {
+            query: {
+                title: string;
+                /** @description Only tasks of this project. Without it, all projects. */
+                project_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The similar tasks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimilarTaskList"];
                 };
             };
             default: components["responses"]["Problem"];

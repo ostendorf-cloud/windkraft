@@ -214,6 +214,10 @@ func (unimplemented) ListTasks(context.Context, gen.ListTasksRequestObject) (gen
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) ListSimilarTasks(context.Context, gen.ListSimilarTasksRequestObject) (gen.ListSimilarTasksResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) CreateTask(context.Context, gen.CreateTaskRequestObject) (gen.CreateTaskResponseObject, error) {
 	return nil, ErrNotImplemented
 }

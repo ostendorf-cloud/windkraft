@@ -264,7 +264,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		TaskNumber: task.Number, Branch: task.Branch, Title: task.Title, Description: task.Description, AskLevel: task.AskLevel,
 		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments, Rounds: rounds,
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
-		ResultSchema: string(resultSchemaOf(step)), Resume: resume,
+		ResultSchema: string(resultSchemaOf(step)), Resume: resume, ProjectID: task.ProjectID.String(),
 	}
 	if s.appURL != "" {
 		in.TaskURL = s.appURL + "/" + appLocale + "/tasks/" + task.ID.String()
@@ -301,7 +301,69 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 			Number: d.Number, Title: d.Title, State: d.State, PullRequestURL: deref(d.PullRequestUrl), Waived: d.Waived,
 		})
 	}
+	if err := fillProjectTasks(ctx, q, task, steps, &in); err != nil {
+		return "", err
+	}
 	return brief.Build(in)
+}
+
+// fillProjectTasks adds the other open tasks of the project and the tasks that
+// merged lately. The lists are a snapshot made when the run starts.
+func fillProjectTasks(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, steps []gen.Step, in *brief.Input) error {
+	open, err := q.ListOpenProjectTasks(ctx, sqlcgen.ListOpenProjectTasksParams{
+		ProjectID: task.ProjectID, ExcludeID: task.ID, MaxRows: brief.MaxOtherTasks,
+	})
+	if err != nil {
+		return fmt.Errorf("list open tasks of the project: %w", err)
+	}
+	for _, t := range open {
+		in.OtherTasks = append(in.OtherTasks, brief.TaskLine{
+			Number: t.Number, Title: t.Title, Step: stepNameOf(steps, deref(t.StepKey)),
+			Status: statusText(t.State, deref(t.StepStatus)), Branch: t.Branch, PullRequestURL: deref(t.PullRequestUrl),
+		})
+	}
+	if len(open) == brief.MaxOtherTasks {
+		total, err := q.CountOpenProjectTasks(ctx, sqlcgen.CountOpenProjectTasksParams{ProjectID: task.ProjectID, ExcludeID: task.ID})
+		if err != nil {
+			return fmt.Errorf("count open tasks of the project: %w", err)
+		}
+		in.OtherTasksLeftOut = max(0, int(total)-len(open))
+	}
+	done, err := q.ListRecentlyDoneProjectTasks(ctx, sqlcgen.ListRecentlyDoneProjectTasksParams{
+		ProjectID: task.ProjectID, MaxRows: brief.MaxMergedTasks,
+	})
+	if err != nil {
+		return fmt.Errorf("list done tasks of the project: %w", err)
+	}
+	for _, t := range done {
+		in.RecentlyMerged = append(in.RecentlyMerged, brief.TaskLine{
+			Number: t.Number, Title: t.Title, PullRequestURL: deref(t.PullRequestUrl), At: t.StateChangedAt,
+		})
+	}
+	return nil
+}
+
+// stepNameOf is the name of the step with the key, or the key itself when the
+// workflow has no such step.
+func stepNameOf(steps []gen.Step, key string) string {
+	for _, st := range steps {
+		if st.Key == key {
+			return st.Name
+		}
+	}
+	return key
+}
+
+// statusText says in words what a task is doing, for the brief.
+func statusText(state, stepStatus string) string {
+	switch {
+	case state == StateNeedsAttention:
+		return "needs attention"
+	case stepStatus == StatusWaitingForPerson:
+		return "waiting for a person"
+	default:
+		return stepStatus
+	}
 }
 
 // commentsOf converts the rows of the comments of a task to the comments of a brief.

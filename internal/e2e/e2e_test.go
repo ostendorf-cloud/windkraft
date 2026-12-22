@@ -854,3 +854,105 @@ func TestAWorkflowThatReadsAndReportsRunsToDone(t *testing.T) {
 		t.Errorf("comments = %+v", w.comments(task.Id))
 	}
 }
+
+// The brief lists the other open tasks of the project and the tasks that
+// merged lately, and nothing of another project or of tasks that wait or ended.
+func TestBriefListsTheOtherTasksOfTheProject(t *testing.T) {
+	w := newWorld(t, 1)
+	other := post[gen.Project](w, "/projects", map[string]any{"name": "other", "repository_url": "https://github.com/example/other", "workflow_id": w.project.WorkflowId}, http.StatusCreated)
+	insert := func(project uuid.UUID, title, state, step, status, pr string, ago time.Duration) {
+		t.Helper()
+		var stepKey, stepStatus, reason, url *string
+		if step != "" {
+			stepKey = &step
+		}
+		if status != "" {
+			stepStatus = &status
+		}
+		if state == "needs_attention" {
+			r := "run_failed"
+			reason = &r
+		}
+		if pr != "" {
+			url = &pr
+		}
+		w.exec(`INSERT INTO tasks (project_id, title, state, step_key, step_status, attention_reason, pull_request_url, created_by, created_by_user_id, state_changed_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, 'user', $8, now() - $9::interval)`,
+			project, title, state, stepKey, stepStatus, reason, url, w.user.ID, fmt.Sprintf("%d seconds", int(ago.Seconds())))
+	}
+	insert(w.project.Id, "Running neighbor", "active", "implement", "running", "", time.Minute)
+	insert(w.project.Id, "Waiting neighbor", "active", "plan_approval", "waiting_for_person", pullRequest, 2*time.Minute)
+	insert(w.project.Id, "Broken neighbor", "needs_attention", "review", "", "", 3*time.Minute)
+	insert(w.project.Id, "Old step neighbor", "needs_attention", "gone_step", "", "", 4*time.Minute)
+	insert(w.project.Id, "Backlog task", "backlog", "", "", "", time.Minute)
+	insert(w.project.Id, "Canceled task", "canceled", "", "", "", time.Minute)
+	insert(w.project.Id, "Merged old", "done", "", "", "", 2*time.Hour)
+	insert(w.project.Id, "Merged new", "done", "", "", pullRequest, time.Hour)
+	insert(other.Id, "Task of the other project", "active", "implement", "running", "", time.Minute)
+	insert(other.Id, "Merged elsewhere", "done", "", "", "", time.Minute)
+
+	w.exec("UPDATE tasks SET branch = 'feat/neighbor' WHERE title = 'Running neighbor'")
+	w.script(ok(result("no_questions", "Nothing open.")))
+	w.newTask("Add cursor pagination")
+	w.eventually("the research run starts", func() bool { return w.starts() >= 1 })
+	got := w.brief(1)
+	for _, want := range []string{
+		"Running neighbor | step Implement, running | branch feat/neighbor\n",
+		"Waiting neighbor | step Plan approval, waiting for a person | branch windkraft/",
+		"| pull request " + pullRequest + "\n",
+		"Broken neighbor | step Review, needs attention |",
+		"Old step neighbor | step gone_step, needs attention |",
+		"# Recently merged into main",
+		"Merged new, done ",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the brief lacks %q:\n%s", want, got)
+		}
+	}
+	for _, not := range []string{"Add cursor pagination | step", "Backlog task", "Canceled task", "Task of the other project", "Merged elsewhere", "more left out"} {
+		if strings.Contains(got, not) {
+			t.Errorf("the brief has %q:\n%s", not, got)
+		}
+	}
+	if strings.Index(got, "Merged new") > strings.Index(got, "Merged old") {
+		t.Errorf("the merged tasks are not newest first:\n%s", got)
+	}
+}
+
+// With more open tasks than fit, the brief lists the newest and counts the rest.
+func TestBriefCountsTheOtherTasksLeftOut(t *testing.T) {
+	w := newWorld(t, 1)
+	for i := range 13 {
+		w.exec(`INSERT INTO tasks (project_id, title, state, step_key, step_status, created_by, created_by_user_id, state_changed_at)
+			VALUES ($1, $2, 'active', 'implement', 'running', 'user', $3, now() - $4::interval)`,
+			w.project.Id, fmt.Sprintf("Neighbor %02d", i), w.user.ID, fmt.Sprintf("%d minutes", i+1))
+	}
+	w.script(ok(result("no_questions", "Nothing open.")))
+	w.newTask("Add cursor pagination")
+	w.eventually("the research run starts", func() bool { return w.starts() >= 1 })
+	got := w.brief(1)
+	if n := strings.Count(got, "| branch windkraft/"); n != 10 {
+		t.Errorf("the brief lists %d tasks:\n%s", n, got)
+	}
+	if !strings.Contains(got, "Neighbor 09") || strings.Contains(got, "Neighbor 10") {
+		t.Errorf("the brief does not list exactly the newest ten:\n%s", got)
+	}
+	if !strings.Contains(got, "(3 more left out.)") {
+		t.Errorf("the brief lacks the count of the rest:\n%s", got)
+	}
+}
+
+// The brief of a step that may create work says to look for similar tasks first,
+// with the ID of the project of the task.
+func TestBriefAsksToLookForSimilarTasksBeforeFiling(t *testing.T) {
+	w := newWorld(t, 1)
+	w.script(ok(result("no_questions", "Nothing open.")))
+	w.newTask("Add cursor pagination")
+	w.eventually("the research run starts", func() bool { return w.starts() >= 1 })
+	got := w.brief(1)
+	for _, want := range []string{"/v1/tasks/similar", `--data-urlencode "project_id=` + w.project.Id.String() + `"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the brief lacks %q:\n%s", want, got)
+		}
+	}
+}

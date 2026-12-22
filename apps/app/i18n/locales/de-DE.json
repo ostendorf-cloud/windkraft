@@ -181,6 +181,7 @@
       "title": "Aufgabe",
       "close": "Details schließen",
       "noDescription": "Diese Aufgabe hat keine Beschreibung.",
+      "overlap": "Überschneidung mit anderen Aufgaben",
       "pullRequest": "Pull Request öffnen",
       "openFull": "In der Vollansicht öffnen"
     },
@@ -243,7 +244,9 @@
       "shortcut": "Tastenkürzel {key}",
       "submit": "Aufgabe anlegen",
       "done": "Aufgabe {number} angelegt",
-      "open": "Öffnen"
+      "open": "Öffnen",
+      "duplicate": "Aufgabe #{number} ist angelegt. Sie ist vielleicht ein Duplikat der Aufgabe #{duplicate}.",
+      "openDuplicate": "#{number} öffnen"
     },
     "edit": {
       "open": "Aufgabe bearbeiten",
@@ -305,6 +308,7 @@
       "task_created": "Das Ergebnis hat eine neue Aufgabe angelegt.",
       "suggestion_task": "Ein Vorschlag wurde zu einer Aufgabe.",
       "suggestion_note": "Ein Vorschlag bleibt als Notiz.",
+      "likely_duplicate": "Eine offene Aufgabe hat einen ähnlichen Titel. Diese ist vielleicht ein Duplikat.",
       "branch_named": "Der Branch der Aufgabe hat seinen Namen bekommen.",
       "branch_kept": "Das Ergebnis hat einen Branch-Namen vorgeschlagen. Der Branch liegt schon auf dem Remote und behält seinen Namen.",
       "approval_kept": "Die Freigabe dieses Schritts gilt weiter, er läuft nicht erneut: Der von Hand geschriebene Teil der Änderung ist gleich geblieben.",

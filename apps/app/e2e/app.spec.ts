@@ -747,3 +747,55 @@ test.describe('accessibility', () => {
     }
   }
 })
+
+test.describe('other tasks of the project', () => {
+  test.beforeEach(async ({ context }) => {
+    await signIn(context)
+  })
+
+  const long = 'overlapping'.repeat(20)
+
+  const overflow = () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+
+  for (const [section, shown] of [
+    [`- Task 29, ${long}: changes the same file.`, true],
+    ['None.', false],
+  ] as const) {
+    test(`a plan that waits ${shown ? 'shows its overlap above the plan' : 'without overlap has no callout'}`, async ({
+      page,
+      context,
+    }) => {
+      const description = `## Goal\n\nExport.\n\n## Overlap with other tasks\n\n${section}\n\n## Assumptions\n\nNone.`
+      const patched = await context.request.patch(`${apiOrigin}/v1/tasks/${taskId(3)}`, {
+        data: { description },
+      })
+      expect(patched.ok()).toBe(true)
+      await page.setViewportSize({ width: 320, height: 740 })
+      await page.goto(`/en-US/tasks/${taskId(3)}`)
+      await expect(page.getByText('Export.', { exact: true }).first()).toBeVisible()
+      const callout = page.getByRole('note').filter({ hasText: 'Overlap with other tasks' })
+      await expect(callout).toHaveCount(shown ? 1 : 0)
+      if (shown) await expect(callout).toContainText(long)
+      expect(await page.evaluate(overflow)).toBeLessThanOrEqual(0)
+    })
+  }
+
+  test('the message after creating a likely duplicate names it and opens it', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
+    for (const message of ['Task 7 created', 'Task #8 is created. It may be a duplicate of task #7.']) {
+      await page.keyboard.press('c')
+      const dialog = page.getByRole('dialog', { name: 'New task' })
+      await dialog.getByLabel('Title').fill(long.slice(0, 200))
+      await dialog.getByRole('button', { name: 'Create task' }).click()
+      await expect(page.getByText(message)).toBeVisible()
+      await expect(dialog).toHaveCount(0)
+    }
+    await page.getByRole('button', { name: 'Open #7' }).click()
+    await expect(page).toHaveURL(new RegExp('/tasks/'))
+    await expect(page.getByRole('heading', { name: long.slice(0, 200), level: 1 })).toBeVisible()
+    await expect(page.getByText('windkraft/7', { exact: true })).toBeVisible()
+    expect(await page.evaluate(overflow)).toBeLessThanOrEqual(0)
+  })
+})

@@ -202,6 +202,28 @@ func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.
 		return r.note(ctx, tx, parent, step, CodeWorkIgnored, "The result named new tasks or suggestions. A step with the result schema judgment cannot create work, so they were ignored.")
 	}
 
+	// The tasks of this result are not compared with each other: the parts of a
+	// split have similar titles.
+	var made []uuid.UUID
+	create := func(project uuid.UUID, title, description, priority string, target *string) (sqlcgen.Task, error) {
+		like, err := LikelyDuplicate(ctx, q, title, project, made...)
+		if err != nil {
+			return sqlcgen.Task{}, err
+		}
+		created, err := r.createAgentTask(ctx, tx, project, parent.ID, title, description, priority, target)
+		if err != nil {
+			return sqlcgen.Task{}, err
+		}
+		made = append(made, created.ID)
+		if like != nil {
+			// The run has ended and gets no answer, so the person reads it on the new task.
+			if err := r.note(ctx, tx, created, step, CodeLikelyDuplicate, fmt.Sprintf("#%d: %s", like.Number, like.Title)); err != nil {
+				return sqlcgen.Task{}, err
+			}
+		}
+		return created, nil
+	}
+
 	if res.NewTasks != nil {
 		var all []sqlcgen.Task
 		for _, n := range *res.NewTasks {
@@ -213,7 +235,7 @@ func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.
 			if n.Description != nil {
 				desc = *n.Description
 			}
-			created, err := r.createAgentTask(ctx, tx, parent.ProjectID, parent.ID, n.Title, desc, priority, nil)
+			created, err := create(parent.ProjectID, n.Title, desc, priority, nil)
 			if err != nil {
 				return err
 			}
@@ -251,7 +273,7 @@ func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.
 				return fmt.Errorf("load suggestion project: %w", err)
 			}
 			if err == nil && !project.Archived {
-				created, err := r.createAgentTask(ctx, tx, project.ID, parent.ID, sg.Title, sg.Description, string(gen.PriorityNormal), &target)
+				created, err := create(project.ID, sg.Title, sg.Description, string(gen.PriorityNormal), &target)
 				if err != nil {
 					return err
 				}

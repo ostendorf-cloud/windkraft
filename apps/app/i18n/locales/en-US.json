@@ -181,6 +181,7 @@
       "title": "Task",
       "close": "Close the details",
       "noDescription": "This task has no description.",
+      "overlap": "Overlap with other tasks",
       "pullRequest": "Open the pull request",
       "openFull": "Open in full view"
     },
@@ -243,7 +244,9 @@
       "shortcut": "Shortcut {key}",
       "submit": "Create task",
       "done": "Task {number} created",
-      "open": "Open"
+      "open": "Open",
+      "duplicate": "Task #{number} is created. It may be a duplicate of task #{duplicate}.",
+      "openDuplicate": "Open #{number}"
     },
     "edit": {
       "open": "Edit the task",
@@ -305,6 +308,7 @@
       "task_created": "The result created a new task.",
       "suggestion_task": "A suggestion became a task.",
       "suggestion_note": "A suggestion stays as a note.",
+      "likely_duplicate": "An open task has a similar title. This one may be a duplicate.",
       "branch_named": "The branch of the task got its name.",
       "branch_kept": "The result proposed a branch name. The branch is on the remote already, so it keeps its name.",
       "approval_kept": "The step keeps its approval and does not run: the hand-written change of the branch is unchanged.",

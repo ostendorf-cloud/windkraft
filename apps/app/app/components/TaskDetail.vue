@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { CircleAlert, ExternalLink, Maximize2, Pencil, RefreshCw, X } from '@lucide/vue'
+import { CircleAlert, ExternalLink, GitMerge, Maximize2, Pencil, RefreshCw, X } from '@lucide/vue'
 import { priorities, type Schemas } from '@windkraft/api-client'
 
 // A task in full: header, the form for the human step it waits on, state and step, the
@@ -22,6 +22,11 @@ const mutations = useTaskMutations()
 const id = computed(() => props.taskId)
 const taskQuery = useTaskQuery(id)
 const task = computed(() => taskQuery.data.value)
+// The plan names tasks that overlap with this one. It shows above the plan while a person
+// decides on it.
+const overlap = computed(() =>
+  task.value?.step_status === 'waiting_for_person' ? overlapOf(task.value.description) : undefined,
+)
 const status = useViewState(taskQuery, () => (task.value ? 1 : 0))
 
 const projects = useProjectListQuery(false)
@@ -341,6 +346,14 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
       />
 
       <TaskActions :key="task.id" :task="task" :workflow="workflow.data.value" />
+
+      <UiAlert v-if="overlap" role="note">
+        <GitMerge />
+        <UiAlertTitle>{{ t('task.detail.overlap') }}</UiAlertTitle>
+        <UiAlertDescription class="min-w-0 wrap-anywhere">
+          <MarkdownText :source="overlap" class="text-base" />
+        </UiAlertDescription>
+      </UiAlert>
 
       <section class="flex flex-col gap-2" :aria-label="t('task.field.description')">
         <MarkdownText v-if="task.description" :source="task.description" />
