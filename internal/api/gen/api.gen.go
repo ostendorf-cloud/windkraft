@@ -385,9 +385,31 @@ func (e HostKeySource) Valid() bool {
 	}
 }
 
+// Defines values for HostLoginState.
+const (
+	Current  HostLoginState = "current"
+	None     HostLoginState = "none"
+	Outdated HostLoginState = "outdated"
+)
+
+// Valid indicates whether the value is a known member of the HostLoginState enum.
+func (e HostLoginState) Valid() bool {
+	switch e {
+	case Current:
+		return true
+	case None:
+		return true
+	case Outdated:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HostOperationKind.
 const (
 	HostOperationKindCheck  HostOperationKind = "check"
+	HostOperationKindLogins HostOperationKind = "logins"
 	HostOperationKindRemove HostOperationKind = "remove"
 	HostOperationKindSetup  HostOperationKind = "setup"
 	HostOperationKindUpdate HostOperationKind = "update"
@@ -397,6 +419,8 @@ const (
 func (e HostOperationKind) Valid() bool {
 	switch e {
 	case HostOperationKindCheck:
+		return true
+	case HostOperationKindLogins:
 		return true
 	case HostOperationKindRemove:
 		return true
@@ -1156,6 +1180,30 @@ const (
 func (e RunnerHelloType) Valid() bool {
 	switch e {
 	case Hello:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerLoginField.
+const (
+	GhToken    RunnerLoginField = "gh_token"
+	GitEmail   RunnerLoginField = "git_email"
+	GitName    RunnerLoginField = "git_name"
+	SigningKey RunnerLoginField = "signing_key"
+)
+
+// Valid indicates whether the value is a known member of the RunnerLoginField enum.
+func (e RunnerLoginField) Valid() bool {
+	switch e {
+	case GhToken:
+		return true
+	case GitEmail:
+		return true
+	case GitName:
+		return true
+	case SigningKey:
 		return true
 	default:
 		return false
@@ -2465,14 +2513,21 @@ type Host struct {
 	Address   string    `json:"address"`
 	CreatedAt time.Time `json:"created_at"`
 
+	// HasLogin Whether the runner user had a git name, an email, a signing key and a GitHub login when the last check or setup looked. `null` while nobody looked.
+	HasLogin *bool `json:"has_login"`
+
 	// HostKeyFingerprint The SHA-256 fingerprint of the pinned host key.
 	//
 	// Example: SHA256:abc
 	HostKeyFingerprint *string            `json:"host_key_fingerprint"`
 	Id                 openapi_types.UUID `json:"id"`
 	LastOperation      *HostOperation     `json:"last_operation"`
-	LoginUser          string             `json:"login_user"`
-	Name               string             `json:"name"`
+
+	// LoginState `none`: the server has written no login to this host. `current`: the host has the last change of the
+	// stored login and its plugins. `outdated`: it has not.
+	LoginState HostLoginState `json:"login_state"`
+	LoginUser  string         `json:"login_user"`
+	Name       string         `json:"name"`
 
 	// PendingHostKeyFingerprint The fingerprint of a host key that waits for a confirmation.
 	PendingHostKeyFingerprint *string `json:"pending_host_key_fingerprint"`
@@ -2522,6 +2577,10 @@ type HostList struct {
 	NextCursor *string `json:"next_cursor"`
 }
 
+// HostLoginState `none`: the server has written no login to this host. `current`: the host has the last change of the
+// stored login and its plugins. `outdated`: it has not.
+type HostLoginState string
+
 // HostOperation defines model for HostOperation.
 type HostOperation struct {
 	EndedAt *time.Time         `json:"ended_at"`
@@ -2551,8 +2610,11 @@ type HostOperationStart struct {
 // HostOperationState defines model for HostOperationState.
 type HostOperationState string
 
-// HostSetup What the setup of a host needs. The logins (`writeOnly`) go to the host
-// once, on the standard input of a command. The server keeps none of them.
+// HostSetup What the setup of a host needs. The logins (`writeOnly`) go to the host on
+// the standard input of a command. The server keeps none of the values of
+// this form. A git login field or `plugins` that the form does not send
+// comes from the stored login (`/runner-login`). A sent value wins for this
+// setup, and the next change of the stored login overwrites it.
 type HostSetup struct {
 	// Agents The agent programs the setup installs. Each one is a choice, also none.
 	Agents HostSetupAgents `json:"agents"`
@@ -4108,6 +4170,44 @@ type RunnerHelloType string
 type RunnerList struct {
 	Items      []Runner `json:"items"`
 	NextCursor *string  `json:"next_cursor"`
+}
+
+// RunnerLogin defines model for RunnerLogin.
+type RunnerLogin struct {
+	// GhTokenSet Whether a GitHub token is stored. The token is never returned.
+	GhTokenSet bool    `json:"gh_token_set"`
+	GitEmail   *string `json:"git_email"`
+	GitName    *string `json:"git_name"`
+
+	// Plugins Claude Code plugins every host gets.
+	Plugins []HostSetupPlugin `json:"plugins"`
+
+	// SigningPublicKey The public part of the signing key. Add it to GitHub as a signing key.
+	SigningPublicKey *string `json:"signing_public_key"`
+
+	// UpdatedAt `null` while the store was never changed.
+	UpdatedAt *time.Time `json:"updated_at"`
+}
+
+// RunnerLoginField defines model for RunnerLoginField.
+type RunnerLoginField string
+
+// RunnerLoginUpdate defines model for RunnerLoginUpdate.
+type RunnerLoginUpdate struct {
+	// Clear Fields to clear. The hosts then remove them.
+	Clear    *[]RunnerLoginField `json:"clear,omitempty"`
+	GhToken  *string             `json:"gh_token,omitempty"`
+	GitEmail *string             `json:"git_email,omitempty"`
+	GitName  *string             `json:"git_name,omitempty"`
+
+	// Plugins The new list. An empty list removes the plugins the server installed from it.
+	Plugins *[]HostSetupPlugin `json:"plugins,omitempty"`
+
+	// SigningKey OpenSSH private key without a passphrase, with `signing_key_source` `paste`.
+	SigningKey *string `json:"signing_key,omitempty"`
+
+	// SigningKeySource `generate`: the server makes an ed25519 key. `paste`: the person sends a private key.
+	SigningKeySource *HostKeySource `json:"signing_key_source,omitempty"`
 }
 
 // RunnerMetrics The latest sample of the host of a runner. A value the runner could not read is `null`.
@@ -5967,6 +6067,9 @@ type UpdateProviderAccountJSONRequestBody = ProviderAccountPatch
 // CreatePushSubscriptionJSONRequestBody defines body for CreatePushSubscription for application/json ContentType.
 type CreatePushSubscriptionJSONRequestBody = PushSubscriptionCreate
 
+// UpdateRunnerLoginJSONRequestBody defines body for UpdateRunnerLogin for application/json ContentType.
+type UpdateRunnerLoginJSONRequestBody = RunnerLoginUpdate
+
 // CreateRunnerJSONRequestBody defines body for CreateRunner for application/json ContentType.
 type CreateRunnerJSONRequestBody = RunnerWrite
 
@@ -6191,6 +6294,15 @@ type ServerInterface interface {
 	// DeletePushSubscription End a web push subscription
 	// (DELETE /push/subscriptions/{push_subscription_id})
 	DeletePushSubscription(w http.ResponseWriter, r *http.Request, pushSubscriptionId openapi_types.UUID)
+	// DeleteRunnerLogin Delete the stored GitHub login
+	// (DELETE /runner-login)
+	DeleteRunnerLogin(w http.ResponseWriter, r *http.Request)
+	// GetRunnerLogin Get the stored GitHub login
+	// (GET /runner-login)
+	GetRunnerLogin(w http.ResponseWriter, r *http.Request)
+	// UpdateRunnerLogin Change the stored GitHub login
+	// (PATCH /runner-login)
+	UpdateRunnerLogin(w http.ResponseWriter, r *http.Request)
 	// ListRunners List runners
 	// (GET /runners)
 	ListRunners(w http.ResponseWriter, r *http.Request, params ListRunnersParams)
@@ -7923,6 +8035,48 @@ func (siw *ServerInterfaceWrapper) DeletePushSubscription(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeletePushSubscription(w, r, pushSubscriptionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRunnerLogin operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRunnerLogin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRunnerLogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRunnerLogin operation middleware
+func (siw *ServerInterfaceWrapper) GetRunnerLogin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRunnerLogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateRunnerLogin operation middleware
+func (siw *ServerInterfaceWrapper) UpdateRunnerLogin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateRunnerLogin(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9995,6 +10149,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/hosts/{host_id}/host-key", wrapper.ConfirmHostKey)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/hosts/{host_id}/operations", wrapper.StartHostOperation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/hosts/{host_id}/operations/{operation_id}", wrapper.GetHostOperation)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/runner-login", wrapper.DeleteRunnerLogin)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runner-login", wrapper.GetRunnerLogin)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/runner-login", wrapper.UpdateRunnerLogin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks", wrapper.ListTasks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tasks", wrapper.CreateTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/tasks/similar", wrapper.ListSimilarTasks)
@@ -12281,6 +12438,115 @@ type DeletePushSubscriptiondefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response DeletePushSubscriptiondefaultApplicationProblemPlusJSONResponse) VisitDeletePushSubscriptionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRunnerLoginRequestObject struct {
+}
+
+type DeleteRunnerLoginResponseObject interface {
+	VisitDeleteRunnerLoginResponse(w http.ResponseWriter) error
+}
+
+type DeleteRunnerLogin204Response struct {
+}
+
+func (response DeleteRunnerLogin204Response) VisitDeleteRunnerLoginResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteRunnerLogindefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteRunnerLogindefaultApplicationProblemPlusJSONResponse) VisitDeleteRunnerLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerLoginRequestObject struct {
+}
+
+type GetRunnerLoginResponseObject interface {
+	VisitGetRunnerLoginResponse(w http.ResponseWriter) error
+}
+
+type GetRunnerLogin200JSONResponse RunnerLogin
+
+func (response GetRunnerLogin200JSONResponse) VisitGetRunnerLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunnerLogindefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRunnerLogindefaultApplicationProblemPlusJSONResponse) VisitGetRunnerLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRunnerLoginRequestObject struct {
+	Body *UpdateRunnerLoginJSONRequestBody
+}
+
+type UpdateRunnerLoginResponseObject interface {
+	VisitUpdateRunnerLoginResponse(w http.ResponseWriter) error
+}
+
+type UpdateRunnerLogin200JSONResponse RunnerLogin
+
+func (response UpdateRunnerLogin200JSONResponse) VisitUpdateRunnerLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateRunnerLogindefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response UpdateRunnerLogindefaultApplicationProblemPlusJSONResponse) VisitUpdateRunnerLoginResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -14635,6 +14901,15 @@ type StrictServerInterface interface {
 	// DeletePushSubscription End a web push subscription
 	// (DELETE /push/subscriptions/{push_subscription_id})
 	DeletePushSubscription(ctx context.Context, request DeletePushSubscriptionRequestObject) (DeletePushSubscriptionResponseObject, error)
+	// DeleteRunnerLogin Delete the stored GitHub login
+	// (DELETE /runner-login)
+	DeleteRunnerLogin(ctx context.Context, request DeleteRunnerLoginRequestObject) (DeleteRunnerLoginResponseObject, error)
+	// GetRunnerLogin Get the stored GitHub login
+	// (GET /runner-login)
+	GetRunnerLogin(ctx context.Context, request GetRunnerLoginRequestObject) (GetRunnerLoginResponseObject, error)
+	// UpdateRunnerLogin Change the stored GitHub login
+	// (PATCH /runner-login)
+	UpdateRunnerLogin(ctx context.Context, request UpdateRunnerLoginRequestObject) (UpdateRunnerLoginResponseObject, error)
 	// ListRunners List runners
 	// (GET /runners)
 	ListRunners(ctx context.Context, request ListRunnersRequestObject) (ListRunnersResponseObject, error)
@@ -16452,6 +16727,85 @@ func (sh *strictHandler) DeletePushSubscription(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeletePushSubscriptionResponseObject); ok {
 		if err := validResponse.VisitDeletePushSubscriptionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRunnerLogin operation middleware
+func (sh *strictHandler) DeleteRunnerLogin(w http.ResponseWriter, r *http.Request) {
+	var request DeleteRunnerLoginRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteRunnerLogin(ctx, request.(DeleteRunnerLoginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRunnerLogin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRunnerLoginResponseObject); ok {
+		if err := validResponse.VisitDeleteRunnerLoginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRunnerLogin operation middleware
+func (sh *strictHandler) GetRunnerLogin(w http.ResponseWriter, r *http.Request) {
+	var request GetRunnerLoginRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRunnerLogin(ctx, request.(GetRunnerLoginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRunnerLogin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRunnerLoginResponseObject); ok {
+		if err := validResponse.VisitGetRunnerLoginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateRunnerLogin operation middleware
+func (sh *strictHandler) UpdateRunnerLogin(w http.ResponseWriter, r *http.Request) {
+	var request UpdateRunnerLoginRequestObject
+
+	var body UpdateRunnerLoginJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateRunnerLogin(ctx, request.(UpdateRunnerLoginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateRunnerLogin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateRunnerLoginResponseObject); ok {
+		if err := validResponse.VisitUpdateRunnerLoginResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

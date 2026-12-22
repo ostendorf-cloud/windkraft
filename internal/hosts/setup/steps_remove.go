@@ -38,7 +38,13 @@ func (s *Setup) RemoveSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, err
 		st.step("config", st.removeConfigCheck, st.removeConfigApply),
 		st.step("files", st.removeFilesCheck, st.removeFilesApply),
 		st.step("registration", st.registrationCheck, st.registrationApply),
-		st.step("packages-stay", st.packagesStayCheck, nil),
+		st.step("packages-stay", func(ctx context.Context) (bool, string, error) {
+			// Every step before this one held, so the logins went with the user.
+			if err := s.opt.Registrar.LoginRemoved(ctx, hostID); err != nil {
+				return false, "", err
+			}
+			return st.packagesStayCheck(ctx)
+		}, nil),
 	)
 	return steps, nil
 }

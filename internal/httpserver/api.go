@@ -20,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/provideraccounts"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin"
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
 	"github.com/ostendorf-cloud/windkraft/internal/settings"
 	"github.com/ostendorf-cloud/windkraft/internal/task"
@@ -35,6 +36,7 @@ type (
 	messageHandlers    = message.Handlers
 	runnerHandlers     = runners.Handlers
 	hostHandlers       = hosts.Handlers
+	loginHandlers      = runnerlogin.Handlers
 	runHandlers        = runnerhub.Handlers
 	activityHandlers   = activity.Handlers
 	settingsHandlers   = settings.Handlers
@@ -55,6 +57,7 @@ type API struct {
 	*messageHandlers
 	*runnerHandlers
 	*hostHandlers
+	*loginHandlers
 	*runHandlers
 	*activityHandlers
 	*settingsHandlers
@@ -86,6 +89,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		projectHandlers:    project.NewHandlers(pool, logger, svc.Bus(), svc.ProjectSwitched),
 		runnerHandlers:     runners.NewHandlers(pool, svc.Bus()),
 		hostHandlers:       hosts.NewHandlers(pool, svc.Bus(), logger, nil),
+		loginHandlers:      runnerlogin.NewHandlers(pool, nil),
 		activityHandlers:   activity.NewHandlers(activity.New(pool), nil),
 		settingsHandlers:   settings.NewHandlers(pool),
 		taskHandlers:       task.NewHandlers(svc),
@@ -97,6 +101,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 	}
 	api.runnerHandlers.SetDeleter(svc)
 	api.hostHandlers.SetDeleter(svc)
+	api.SetLoginStore(api.loginHandlers)
 	for _, o := range opts {
 		o(api)
 	}
@@ -119,13 +124,20 @@ func WithRunnerHub(h runners.Hub) APIOption {
 }
 
 // WithHostsKey turns the hosts feature on with the master key that
-// encrypts their SSH keys. Without it every host operation answers 409.
+// encrypts their SSH keys and the stored login. Without it every host
+// operation and every operation on the stored login answers 409.
 func WithHostsKey(key []byte) APIOption {
-	return func(a *API) { a.SetMasterKey(key) }
+	return func(a *API) {
+		a.hostHandlers.SetMasterKey(key)
+		a.loginHandlers.SetMasterKey(key)
+	}
 }
 
 // Hosts returns the host handlers, so the wiring can recover and close them.
 func (a *API) Hosts() *hosts.Handlers { return a.hostHandlers }
+
+// RunnerLogin returns the handlers of the stored login, so the wiring can say who hears of a change.
+func (a *API) RunnerLogin() *runnerlogin.Handlers { return a.loginHandlers }
 
 // WithPush replaces the push handlers, which are off by default, with a
 // service that has the VAPID keys.

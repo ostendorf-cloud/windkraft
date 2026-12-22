@@ -47,7 +47,7 @@ func (a *app) hostsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hosts",
 		Short: "List, create, change and delete hosts, pin their key, run operations on them",
-		Long: "A host is a machine that windkraft sets up over SSH to run a runner. These commands list the hosts, show one, create one, change or delete one, confirm or forget its host key, and start an operation on it (check, setup, update, remove) and follow it.\n" +
+		Long: "A host is a machine that windkraft sets up over SSH to run a runner. These commands list the hosts, show one, create one, change or delete one, confirm or forget its host key, and start an operation on it (check, setup, update, logins, remove) and follow it.\n" +
 			"A host is named by its ID or its name. The private key of a host and the secrets of a setup come only from files, never from a flag or the standard input, and are never printed.\n" +
 			"A server without WINDKRAFT_HOSTS_SECRET refuses every host request with 409: the commands show its text.",
 		Args: cobra.NoArgs,
@@ -70,6 +70,14 @@ func hostKeyText(h gen.Host) string {
 		return "none"
 	}
 	return strings.Join(parts, "; ")
+}
+
+// loginStateText says what the host has of the stored login.
+func loginStateText(h gen.Host) string {
+	if h.LoginState == "" {
+		return "-"
+	}
+	return string(h.LoginState)
 }
 
 // lastOperationText says kind, state and time of the last operation of a host.
@@ -109,7 +117,8 @@ func (a *app) hostsList() *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the hosts with their address, host key, runner and last operation",
-		Long: "Lists the hosts with their ID, name, address and port, login user, host key state, runner and last operation.\n" +
+		Long: "Lists the hosts with their ID, name, address and port, login user, host key state, runner, login state and last operation.\n" +
+			"The login state says what the host has of the stored GitHub login: `none` (nothing was written there), `current` or `outdated` (send it with `hosts operation <host> logins`).\n" +
 			"The host key is `pinned <fingerprint>`, `waits for confirmation <fingerprint>` or `none`. Confirm a waiting key with `hosts confirm-key`.\n" +
 			"-o json prints the hosts as the API returns them.",
 		Example: "  windkraft hosts list\n  windkraft hosts list -o json",
@@ -132,10 +141,10 @@ func (a *app) hostsList() *cobra.Command {
 			}
 			names := hostRunnerNames(ctx, c)
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "ID\tNAME\tADDRESS\tUSER\tHOST KEY\tRUNNER\tLAST OPERATION")
+			_, _ = fmt.Fprintln(w, "ID\tNAME\tADDRESS\tUSER\tHOST KEY\tRUNNER\tLOGIN\tLAST OPERATION")
 			for _, h := range hosts {
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s:%d\t%s\t%s\t%s\t%s\n", h.Id, oneLine(h.Name), oneLine(h.Address), h.Port, oneLine(h.LoginUser),
-					hostKeyText(h), hostRunnerText(h.RunnerId, names), lastOperationText(h.LastOperation))
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s:%d\t%s\t%s\t%s\t%s\t%s\n", h.Id, oneLine(h.Name), oneLine(h.Address), h.Port, oneLine(h.LoginUser),
+					hostKeyText(h), hostRunnerText(h.RunnerId, names), loginStateText(h), lastOperationText(h.LastOperation))
 			}
 			return w.Flush()
 		},
@@ -186,6 +195,7 @@ func (a *app) printHost(h gen.Host, names map[uuid.UUID]string) {
 	row("login user", oneLine(h.LoginUser))
 	row("host key", hostKeyText(h))
 	row("runner", hostRunnerText(h.RunnerId, names))
+	row("login state", loginStateText(h))
 	row("last operation", lastOperationText(h.LastOperation))
 	row("public key", oneLine(h.PublicKey))
 	_ = w.Flush()
@@ -463,12 +473,13 @@ func (a *app) hostsOperation() *cobra.Command {
 		setupFile string
 	)
 	cmd := &cobra.Command{
-		Use:   "operation <id|name> check|setup|update|remove [--wait] [--setup-file <path>]",
+		Use:   "operation <id|name> check|setup|update|logins|remove [--wait] [--setup-file <path>]",
 		Short: "Start an operation on a host and follow it",
 		Long: "Starts an operation on a host in the background and prints its ID. One operation runs on a host at a time.\n" +
 			"  check    reads the host and changes nothing. The first check stops at the host key: confirm it with `hosts confirm-key`, then check again.\n" +
-			"  setup    makes the host a runner host. It needs --setup-file.\n" +
+			"  setup    makes the host a runner host. It needs --setup-file. A git login or plugins the file does not name come from the stored login (`runner-login`).\n" +
 			"  update   brings the packages, the agents and the runner binary to the versions of this server. Only for a host this server set up.\n" +
+			"  logins   writes the stored GitHub login and list of plugins to the host and removes what was cleared. Only for a host windkraft wrote a login to. It restarts nothing.\n" +
 			"  remove   deletes the runner from the host and cuts its registration off. Only for a host this server set up, and not while a run is active.\n" +
 			"--wait reads the operation every 2 seconds and prints each step whose state or message is new, until the operation ends. It has no time limit: Ctrl-C stops the command, and the operation keeps running on the server (read it with `hosts operation show`). The exit code is not 0 when the operation failed. After a successful setup the command prints the commands to sign in on the host: run them on the host as the user windkraft. After a check that left a host key waiting it prints the command to confirm it.\n" +
 			"--setup-file is only for setup. " + setupFileHelp + "\n" +
@@ -479,7 +490,7 @@ func (a *app) hostsOperation() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kind := gen.HostOperationKind(strings.ToLower(strings.TrimSpace(args[1])))
 			if !kind.Valid() {
-				return usagef("the operation %q is unknown: use check, setup, update or remove", args[1])
+				return usagef("the operation %q is unknown: use check, setup, update, logins or remove", args[1])
 			}
 			in := gen.HostOperationStart{Kind: kind}
 			switch {
@@ -503,6 +514,9 @@ func (a *app) hostsOperation() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if in.Setup != nil {
+				a.warnMissingLogin(ctx, c, host, *in.Setup)
+			}
 			op, err := c.StartHostOperation(ctx, host.Id, in)
 			if err != nil {
 				return err
@@ -525,6 +539,21 @@ func (a *app) hostsOperation() *cobra.Command {
 	f.StringVar(&setupFile, "setup-file", "", "a JSON file with the setup form, for setup only; it holds secrets")
 	cmd.AddCommand(a.hostsOperationShow())
 	return cmd
+}
+
+// warnMissingLogin says before a setup that the runner will lack a login. It does not stop the
+// setup: what the last check saw may be old. A store that cannot be read gives no warning.
+func (a *app) warnMissingLogin(ctx context.Context, c *cli.Client, host gen.Host, form gen.HostSetup) {
+	if host.HasLogin != nil && *host.HasLogin {
+		return
+	}
+	stored, err := c.GetRunnerLogin(ctx)
+	if err != nil {
+		return
+	}
+	if missing := cli.MissingLogin(stored, form); len(missing) > 0 {
+		_, _ = fmt.Fprintf(a.stderr, "Warning: no %s is stored or in the setup file, and the host is not known to have a login, so the setup will fail at runner-check. Store it with: windkraft runner-login set\n", strings.Join(missing, ", "))
+	}
 }
 
 // waitHostOperation prints the steps of an operation as they change, until it ends. It ends with an error

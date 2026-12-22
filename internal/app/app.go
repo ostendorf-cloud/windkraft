@@ -166,6 +166,8 @@ func New(o Options) (*App, error) {
 	}
 	resources.Hosts().SetSetup(setupSteps)
 	resources.Hosts().SetHub(hub)
+	// A change of the stored login goes to the hosts that hold one.
+	resources.RunnerLogin().SetListener(resources.Hosts())
 	sessions := o.Sessions
 	if sessions == nil {
 		if o.Auth == nil {

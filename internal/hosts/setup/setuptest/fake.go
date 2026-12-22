@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -47,6 +48,8 @@ type Host struct {
 	CheckFails             string
 	// CheckOutput is what a check of the runner prints when it passes.
 	CheckOutput string
+	// FailPlugin makes the install of a plugin fail with this output.
+	FailPlugin string
 	// Installed is the content of installed_plugins.json.
 	Installed string
 	// Marketplaces maps the name of a marketplace to the ref it is at.
@@ -427,17 +430,36 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return ok
 	case strings.Contains(cmd, "claude plugin uninstall"):
 		mutate()
-		f.Installed = ""
+		id := fields(cmd[strings.Index(cmd, "uninstall")+9:])[0]
+		f.editInstalled(func(p map[string]json.RawMessage) { delete(p, id) })
 		return ok
 	case rePlugin.MatchString(cmd):
+		if f.FailPlugin != "" {
+			return hoststest.Answer{Code: 1, Out: f.FailPlugin}
+		}
 		mutate()
 		id := rePlugin.FindStringSubmatch(cmd)[1]
 		f.Marketplaces[id[strings.IndexByte(id, '@')+1:]] = f.lastRef
-		if f.Installed == "" {
-			sha := cmp.Or(f.InstallSha, "abc")
-			f.Installed = fmt.Sprintf(`{"version":2,"plugins":{%q:[{"scope":"user","gitCommitSha":%q}]}}`, id, sha)
-		}
+		f.editInstalled(func(p map[string]json.RawMessage) {
+			if _, in := p[id]; !in {
+				p[id] = json.RawMessage(fmt.Sprintf(`[{"scope":"user","gitCommitSha":%q}]`, cmp.Or(f.InstallSha, "abc")))
+			}
+		})
 		return ok
+	case strings.HasPrefix(cmd, "for k in user.name user.email user.signingkey;"):
+		if !f.UserExists {
+			return hoststest.Answer{Code: 1}
+		}
+		var b strings.Builder
+		for _, k := range [][2]string{{"user.name", "user-name"}, {"user.email", "user-email"}, {"user.signingkey", "signing"}} {
+			if _, in := f.Files["/var/lib/windkraft/.config/git/windkraft/"+k[1]]; !in {
+				b.WriteString(k[0] + "\n")
+			}
+		}
+		if _, in := f.Files["/var/lib/windkraft/.config/gh/hosts.yml"]; !in {
+			b.WriteString("GitHub token\n")
+		}
+		return hoststest.Answer{Out: b.String()}
 	case strings.HasPrefix(cmd, "grep -q "):
 		a := fields(cmd[len("grep -q "):])
 		fl, in := f.Files[a[1]]
@@ -594,6 +616,23 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return ok
 	}
 	return hoststest.Answer{Code: 127, Out: "unknown command: " + cmd}
+}
+
+// editInstalled changes the plugins of installed_plugins.json.
+func (f *Host) editInstalled(edit func(map[string]json.RawMessage)) {
+	file := struct {
+		Version int                        `json:"version"`
+		Plugins map[string]json.RawMessage `json:"plugins"`
+	}{Version: 2}
+	if f.Installed != "" {
+		_ = json.Unmarshal([]byte(f.Installed), &file)
+	}
+	if file.Plugins == nil {
+		file.Plugins = map[string]json.RawMessage{}
+	}
+	edit(file.Plugins)
+	out, _ := json.Marshal(file)
+	f.Installed = string(out)
 }
 
 // sshd are the effective settings: the file of windkraft wins, unless another setting does.

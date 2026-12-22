@@ -6,9 +6,16 @@ VALUES (@id, @name, @address, @port, @login_user, @public_key, @private_key_ciph
 RETURNING id;
 
 -- name: GetHost :one
-SELECT id, name, address, port, login_user, public_key, host_key, pending_host_key, runner_id, created_at, updated_at
-FROM hosts
-WHERE id = @id;
+SELECT h.id, h.name, h.address, h.port, h.login_user, h.public_key, h.host_key, h.pending_host_key, h.runner_id, h.created_at, h.updated_at,
+    h.has_login, h.login_version, h.login_plugins,
+    (CASE
+        WHEN h.login_version IS NULL THEN 'none'
+        WHEN h.login_version < GREATEST(l.git_name_version, l.git_email_version, l.gh_token_version, l.signing_key_version, l.plugins_version) THEN 'outdated'
+        ELSE 'current'
+    END)::text AS login_state
+FROM hosts h
+CROSS JOIN runner_login l
+WHERE h.id = @id;
 
 -- name: ListHosts :many
 SELECT id, name, address, port, login_user, public_key, host_key, pending_host_key, runner_id, created_at, updated_at
@@ -94,3 +101,26 @@ SELECT EXISTS (SELECT 1 FROM host_operations WHERE host_id = @host_id AND kind =
 
 -- name: GetHostRunnerIDNoLock :one
 SELECT runner_id FROM hosts WHERE id = @id;
+
+-- name: ListOutdatedHosts :many
+-- The hosts that hold a login older than the last change of a field of the store.
+SELECT h.id
+FROM hosts h
+CROSS JOIN runner_login l
+WHERE h.login_version < GREATEST(l.git_name_version, l.git_email_version, l.gh_token_version, l.signing_key_version, l.plugins_version)
+ORDER BY h.name, h.id;
+
+-- name: StartHostLogin :exec
+UPDATE hosts SET login_version = COALESCE(login_version, 0), updated_at = now() WHERE id = @id;
+
+-- name: SetHostLoginVersion :exec
+UPDATE hosts SET login_version = GREATEST(COALESCE(login_version, 0), @version::bigint), updated_at = now() WHERE id = @id;
+
+-- name: SetHostLoginPlugins :exec
+UPDATE hosts SET login_plugins = @login_plugins, updated_at = now() WHERE id = @id;
+
+-- name: SetHostHasLogin :exec
+UPDATE hosts SET has_login = @has_login::boolean, updated_at = now() WHERE id = @id;
+
+-- name: ForgetHostLogin :exec
+UPDATE hosts SET login_version = NULL, login_plugins = '[]', has_login = false, updated_at = now() WHERE id = @id;

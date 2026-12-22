@@ -141,6 +141,8 @@ type world struct {
 	dataDir string
 	addr    string
 	srv     *server
+	// version is the release of the server. A test of the host setup sets one and restarts.
+	version string
 
 	agentDir string
 	ghDir    string
@@ -276,7 +278,7 @@ func (w *world) startServer(addr string) {
 	w.tokens = tokens
 	a, err := app.New(app.Options{
 		Config: cfg, Pool: w.pool, Logger: w.logger, Auth: tokens, Sessions: allowAll{user: w.user}, Lifecycle: lifecycle,
-		Now: w.clock.Now, Tick: 50 * time.Millisecond, WebhookClient: w.webhook.srv.Client(),
+		Now: w.clock.Now, Tick: 50 * time.Millisecond, Version: w.version, WebhookClient: w.webhook.srv.Client(),
 	})
 	if err != nil {
 		w.t.Fatalf("app.New: %v", err)

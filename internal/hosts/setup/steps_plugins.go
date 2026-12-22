@@ -173,6 +173,9 @@ func (st *state) pluginProblems(ctx context.Context, f installedFile, markets ma
 }
 
 func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
+	if st.sync.on && st.sync.fromList {
+		return st.listCheck(ctx)
+	}
 	if len(st.plugins()) == 0 {
 		if st.body.Plugins != nil && len(*st.body.Plugins) > 0 {
 			return true, "Claude Code was not chosen, so no plugins are installed.", nil
@@ -198,6 +201,9 @@ func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
 }
 
 func (st *state) pluginsApply(ctx context.Context) error {
+	if st.sync.on && st.sync.fromList {
+		return st.listApply(ctx)
+	}
 	markets, err := st.readMarketplaces(ctx)
 	if err != nil {
 		return err

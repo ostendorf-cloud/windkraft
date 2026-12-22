@@ -21,6 +21,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
@@ -53,6 +54,37 @@ type fakeRegistrar struct {
 	failSetState error
 	// tasks maps the ID of a task to its number.
 	tasks map[uuid.UUID]int64
+	// What the operations noted about the login of the host.
+	loginVersion *int64
+	loginPlugins []string
+	hasLogin     *bool
+}
+
+func (r *fakeRegistrar) LoginStarting(context.Context, uuid.UUID) error {
+	if r.loginVersion == nil {
+		r.loginVersion = new(int64)
+	}
+	return nil
+}
+
+func (r *fakeRegistrar) LoginSent(_ context.Context, _ uuid.UUID, v int64) error {
+	r.loginVersion = &v
+	return nil
+}
+
+func (r *fakeRegistrar) SetLoginPlugins(_ context.Context, _ uuid.UUID, ids []string) error {
+	r.loginPlugins = append([]string(nil), ids...)
+	return nil
+}
+
+func (r *fakeRegistrar) SetHasLogin(_ context.Context, _ uuid.UUID, has bool) error {
+	r.hasLogin = &has
+	return nil
+}
+
+func (r *fakeRegistrar) LoginRemoved(context.Context, uuid.UUID) error {
+	r.loginVersion, r.loginPlugins, r.hasLogin = nil, nil, new(false)
+	return nil
 }
 
 func (r *fakeRegistrar) HasRunner(context.Context, uuid.UUID) (bool, error) {
@@ -121,6 +153,13 @@ type rig struct {
 	port int
 	// user is the login user, root when empty.
 	user string
+	// store is the stored login the operations use.
+	store runnerlogin.Login
+}
+
+// hostLogin is the store and what the host has of it, as the handlers give it to an operation.
+func (r *rig) hostLogin() hosts.HostLogin {
+	return hosts.HostLogin{Login: r.store, Version: r.reg.loginVersion, Installed: r.reg.loginPlugins}
 }
 
 func newRig(t *testing.T, version string) *rig {
@@ -141,13 +180,15 @@ func newRig(t *testing.T, version string) *rig {
 // run runs a setup and returns its steps.
 func (r *rig) run(body gen.HostSetup) ([]gen.HostStep, bool) {
 	r.t.Helper()
-	return r.runOp(r.t.Context(), func(t hosts.Target, id uuid.UUID) ([]hosts.Step, error) { return r.setup.Steps(t, id, body) })
+	return r.runOp(r.t.Context(), func(t hosts.Target, id uuid.UUID) ([]hosts.Step, error) {
+		return r.setup.Steps(t, id, body, r.hostLogin())
+	})
 }
 
 // update runs an update.
 func (r *rig) update(ctx context.Context) ([]gen.HostStep, bool) {
 	r.t.Helper()
-	return r.runOp(ctx, r.setup.UpdateSteps)
+	return r.runOp(ctx, func(t hosts.Target, id uuid.UUID) ([]hosts.Step, error) { return r.setup.UpdateSteps(t, id, nil) })
 }
 
 // remove runs a remove.

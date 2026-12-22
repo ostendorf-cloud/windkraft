@@ -120,8 +120,10 @@ info:
     ## Runners
 
     A task is bound to one runner from its first agent step. The runner must be
-    on the list of the project, or the list is empty. The server stores no
-    credentials. Git, GitHub and the agent use the logins of the runner host.
+    on the list of the project, or the list is empty. Git, GitHub and the agent
+    use the logins of the runner host. The server stores at most one GitHub
+    login, encrypted, and writes it to the hosts it sets up (`/runner-login`).
+    It never stores a login of an agent program.
 
     A run that ended because its runner shut down or restarted, without a
     valid result, is `lost`, and so is a run the runner does not list when it
@@ -1216,6 +1218,9 @@ paths:
         - `update` brings the packages, the agents and the runner binary to the versions of this server. It takes
           no `setup` body: a body is refused with `setup: invalid_format`. It answers 409 when this server did
           not set the host up (no succeeded `setup` operation).
+        - `logins` writes the stored GitHub login and the stored list of plugins to the host, and removes what
+          was cleared. It takes no `setup` body. It answers 409 while the server has written no login to this
+          host. It restarts no service.
         - `remove` deletes the runner from the host and cuts its registration off. It takes no `setup` body:
           a body is refused with `setup: invalid_format`. It answers 409 when this server did not set the host
           up, and while a run is active on the runner of the host.
@@ -1249,6 +1254,54 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HostOperation" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /runner-login:
+    get:
+      tags: [hosts]
+      operationId: getRunnerLogin
+      summary: Get the stored GitHub login
+      description: |
+        Returns the GitHub login that is stored for the hosts, without its secrets: the token and the private
+        signing key are never part of an answer. The three operations on this path answer `409` with the code
+        `conflict` while the server has no `WINDKRAFT_HOSTS_SECRET`.
+      responses:
+        "200":
+          description: The stored login.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerLogin" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [hosts]
+      operationId: updateRunnerLogin
+      summary: Change the stored GitHub login
+      description: |
+        Changes the fields the request names. A field that is not sent stays. An empty string is refused, so
+        nothing is cleared by accident: `clear` lists the fields to clear. The server then writes the change to
+        every host it wrote a login to, with the operation `logins`. A host that is busy or cannot be reached
+        stays `outdated`. A cleared field is removed from the hosts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RunnerLoginUpdate" }
+      responses:
+        "200":
+          description: The stored login.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RunnerLogin" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [hosts]
+      operationId: deleteRunnerLogin
+      summary: Delete the stored GitHub login
+      description: |
+        Deletes git name, email, signing key and token from the server. The hosts keep their copy and nothing is
+        sent to them: only revoking the token at GitHub ends its access. The list of plugins stays.
+      responses:
+        "204": { description: The login is deleted. }
         default: { $ref: "#/components/responses/Problem" }
 
   /tasks:
@@ -5399,7 +5452,7 @@ components:
       enum: [generate, paste]
     Host:
       type: object
-      required: [id, name, address, port, login_user, public_key, created_at, updated_at]
+      required: [id, name, address, port, login_user, public_key, login_state, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -5411,8 +5464,50 @@ components:
         pending_host_key_fingerprint: { type: string, nullable: true, description: "The fingerprint of a host key that waits for a confirmation." }
         runner_id: { type: string, format: uuid, nullable: true }
         last_operation: { allOf: [{ $ref: "#/components/schemas/HostOperation" }], nullable: true }
+        login_state: { $ref: "#/components/schemas/HostLoginState" }
+        has_login: { type: boolean, nullable: true, description: "Whether the runner user had a git name, an email, a signing key and a GitHub login when the last check or setup looked. `null` while nobody looked." }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    HostLoginState:
+      type: string
+      description: |
+        `none`: the server has written no login to this host. `current`: the host has the last change of the
+        stored login and its plugins. `outdated`: it has not.
+      enum: [none, current, outdated]
+    RunnerLoginField:
+      type: string
+      enum: [git_name, git_email, gh_token, signing_key]
+    RunnerLogin:
+      type: object
+      required: [gh_token_set, plugins]
+      properties:
+        git_name: { type: string, nullable: true }
+        git_email: { type: string, nullable: true }
+        gh_token_set: { type: boolean, description: "Whether a GitHub token is stored. The token is never returned." }
+        signing_public_key: { type: string, nullable: true, description: "The public part of the signing key. Add it to GitHub as a signing key." }
+        plugins:
+          type: array
+          description: Claude Code plugins every host gets.
+          items: { $ref: "#/components/schemas/HostSetupPlugin" }
+        updated_at: { type: string, format: date-time, nullable: true, description: "`null` while the store was never changed." }
+    RunnerLoginUpdate:
+      type: object
+      properties:
+        git_name: { type: string, minLength: 1, maxLength: 200 }
+        git_email: { type: string, minLength: 1, maxLength: 200 }
+        gh_token: { type: string, minLength: 1, maxLength: 1000, writeOnly: true }
+        signing_key_source: { $ref: "#/components/schemas/HostKeySource" }
+        signing_key: { type: string, maxLength: 16384, writeOnly: true, description: "OpenSSH private key without a passphrase, with `signing_key_source` `paste`." }
+        plugins:
+          type: array
+          description: The new list. An empty list removes the plugins the server installed from it.
+          maxItems: 20
+          items: { $ref: "#/components/schemas/HostSetupPlugin" }
+        clear:
+          type: array
+          description: Fields to clear. The hosts then remove them.
+          maxItems: 4
+          items: { $ref: "#/components/schemas/RunnerLoginField" }
     HostList:
       type: object
       required: [items, next_cursor]
@@ -5428,7 +5523,7 @@ components:
         fingerprint: { type: string, maxLength: 100, example: "SHA256:abc" }
     HostOperationKind:
       type: string
-      enum: [check, setup, update, remove]
+      enum: [check, setup, update, remove, logins]
     HostOperationStart:
       type: object
       required: [kind]
@@ -5466,8 +5561,11 @@ components:
     HostSetup:
       type: object
       description: |
-        What the setup of a host needs. The logins (`writeOnly`) go to the host
-        once, on the standard input of a command. The server keeps none of them.
+        What the setup of a host needs. The logins (`writeOnly`) go to the host on
+        the standard input of a command. The server keeps none of the values of
+        this form. A git login field or `plugins` that the form does not send
+        comes from the stored login (`/runner-login`). A sent value wins for this
+        setup, and the next change of the stored login overwrites it.
       required: [agents]
       properties:
         runner_name:

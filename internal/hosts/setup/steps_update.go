@@ -49,8 +49,13 @@ const msgRunStillActive = "A run is still active on the runner. Disable the runn
 // access to GitHub and the unit of the runner. It changes neither the configuration nor the other
 // units, and no drop-in. Of the logins it rewrites only the git credential file, when the setup had
 // written one.
-func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, error) {
+// When the host is out of date, login holds the store and the update brings the host to it.
+func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID, login *hosts.HostLogin) ([]hosts.Step, error) {
 	st := &state{s: s, hostID: hostID, version: strings.TrimPrefix(s.opt.Version, "v")}
+	if login != nil {
+		st.sync.gitOnly = true
+		st.useStore(*login)
+	}
 	steps := hosts.CheckSteps(t)
 	steps = append(steps,
 		st.guardStep(true),
@@ -68,6 +73,10 @@ func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, err
 		st.step("restart", st.restartCheck, st.restartApply),
 		st.runnerCheckStep(),
 		st.step("enable", st.enableCheck, st.enableApply),
+	}
+	if login != nil {
+		// After runner-binary.
+		after = slices.Insert(after, 3, st.loginSteps()...)
 	}
 	for _, a := range after {
 		steps = append(steps, runnerStaysDisabled(a))
@@ -130,16 +139,15 @@ func (st *state) installedCheck(ctx context.Context) (bool, string, error) {
 		}
 	}
 	// Claude Code comes as a package: an update must not install it on a host without it.
-	res, err := st.h.sudo(ctx, "dpkg-query -W -f='${db:Status-Abbrev}' "+claudePackage+" 2>/dev/null; true", nil)
+	claude, err := st.hasClaude(ctx)
 	if err != nil {
 		return false, "", err
 	}
-	claude := strings.HasPrefix(res.Stdout, "ii")
 	st.body.Agents.Claude = &claude
 	if claude {
 		names = append([]string{"claude"}, names...)
 	}
-	res, err = st.h.sudo(ctx, "readlink "+hosts.Quote(currentLink), nil)
+	res, err := st.h.sudo(ctx, "readlink "+hosts.Quote(currentLink), nil)
 	if err != nil {
 		return false, "", err
 	}
@@ -149,6 +157,15 @@ func (st *state) installedCheck(ctx context.Context) (bool, string, error) {
 		agents = "Agent programs: " + strings.Join(names, ", ") + "."
 	}
 	return true, fmt.Sprintf("The runner %s is installed and this server has %s. %s", installed, v, agents), nil
+}
+
+// hasClaude reports whether the package of Claude Code is installed.
+func (st *state) hasClaude(ctx context.Context) (bool, error) {
+	res, err := st.h.sudo(ctx, "dpkg-query -W -f='${db:Status-Abbrev}' "+claudePackage+" 2>/dev/null; true", nil)
+	if err != nil {
+		return false, err
+	}
+	return strings.HasPrefix(res.Stdout, "ii"), nil
 }
 
 // --- drain ---
