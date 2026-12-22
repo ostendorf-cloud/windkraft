@@ -283,3 +283,102 @@ func TestDiffIdentitySeesWhatPatchIDSkips(t *testing.T) {
 		})
 	}
 }
+
+// handlers is a file with two places of the same shape: their names stand
+// further from the changed line than the context of a diff reaches.
+func handlers(read, del string) string {
+	block := func(name, guard string) string {
+		return "func " + name + "() {\n\ta\n\tb\n\tc\n" + guard + "\tdo()\n\td\n\te\n\tf\n}\n"
+	}
+	return block("Read", read) + block("Delete", del)
+}
+
+// onMain puts files on the default branch and rebases the task branch onto it.
+func (i *identified) onMain(files map[string]string) {
+	i.t.Helper()
+	i.moveMain(files)
+	testutil.Git(i.t, i.worktree, "fetch", "--quiet", "origin")
+	testutil.Git(i.t, i.worktree, "rebase", "--quiet", "origin/main")
+}
+
+func TestDiffIdentityKnowsWhichOfTheSamePlacesChanged(t *testing.T) {
+	const guard = "\tif !isAdmin() { return }\n"
+	i := newIdentified(t)
+	i.onMain(map[string]string{"h.go": handlers("", "")})
+	i.commit(map[string]string{"h.go": handlers("", guard)})
+	approved := i.identity()
+
+	i.onMain(map[string]string{"h.go": "// new\n// lines\n\n\n\n" + handlers("", "")})
+	if got := i.identity(); got != approved {
+		t.Errorf("a rebase that only shifts the lines: %s, want %s", got, approved)
+	}
+	i.commit(map[string]string{"h.go": "// new\n// lines\n\n\n\n" + handlers(guard, "")})
+	if got := i.identity(); got == approved {
+		t.Errorf("the guard moved to the other function and the identity stays %s", got)
+	}
+}
+
+// git patch-id adds up the files and drops the name of a binary file that
+// follows one, so the content of binary files has to be tied to their names.
+func TestDiffIdentityTiesTheContentOfABinaryFileToItsName(t *testing.T) {
+	for _, tt := range []struct {
+		name, attributes, ext, prefix string
+	}{
+		{name: "binary files", ext: ".bin", prefix: "\x00"},
+		{name: "source files that the branch shows as binary", attributes: "*.go -diff\n", ext: ".go", prefix: "package "},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			i := newIdentified(t)
+			files := func(second, third string) map[string]string {
+				return map[string]string{"a" + tt.ext: tt.prefix + "a", "b" + tt.ext: tt.prefix + second, "c" + tt.ext: tt.prefix + third}
+			}
+			if tt.attributes != "" {
+				i.commit(map[string]string{".gitattributes": tt.attributes})
+			}
+			i.commit(files("b", "c"))
+			before := i.identity()
+			i.commit(files("c", "b"))
+			if after := i.identity(); after == before {
+				t.Fatalf("swapped content keeps the identity %s", after)
+			}
+		})
+	}
+}
+
+// Changes whose old lines are read back from the file: each gives an identity
+// that stays the same when it is computed again.
+func TestDiffIdentityReadsEveryKindOfChange(t *testing.T) {
+	for name, change := range map[string]func(i *identified){
+		"the last line without a newline": func(i *identified) { i.commit(map[string]string{"code.txt": code + "end"}) },
+		"a newline added at the end": func(i *identified) {
+			i.onMain(map[string]string{"end.txt": "a\nb"})
+			i.commit(map[string]string{"end.txt": "a\nb\n"})
+		},
+		"blank and windows lines": func(i *identified) {
+			i.onMain(map[string]string{"w.txt": "a\r\n\r\n\nb\r\n"})
+			i.commit(map[string]string{"w.txt": "a\r\n\r\n\nc\r\n"})
+		},
+		"a removed file": func(i *identified) {
+			testutil.Git(i.t, i.worktree, "rm", "--quiet", "other.txt")
+			testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: remove")
+		},
+		"a file that becomes a link": func(i *identified) {
+			blob := strings.TrimSpace(testutil.Git(i.t, i.worktree, "rev-parse", "HEAD:other.txt"))
+			testutil.Git(i.t, i.worktree, "update-index", "--cacheinfo", "120000,"+blob+",other.txt")
+			testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: link")
+		},
+		"lines that look like headers": func(i *identified) {
+			i.commit(map[string]string{"code.txt": "@@ -1 +1 @@\nGIT binary patch\ndiff --git a/x b/x\n-- \n"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			i := newIdentified(t)
+			before := i.identity()
+			change(i)
+			after := i.identity()
+			if after == before || after != i.identity() {
+				t.Fatalf("identities %s, %s", before, after)
+			}
+		})
+	}
+}

@@ -38,21 +38,18 @@ const identityVersion = "v1:"
 const (
 	modeAbsent = "000000"
 	modeFile   = "100644"
-	// maxPathArgs bounds the length of the paths of one git call: a command
-	// line is limited, on Windows to 32 KiB.
-	maxPathArgs = 8000
 )
 
 // diffEnv keeps settings of the host that would change what a diff shows out.
 var diffEnv = []string{"GIT_ATTR_NOSYSTEM=1", "GIT_NO_REPLACE_OBJECTS=1"}
 
 type change struct {
-	status, oldMode, newMode, newBlob, path string
+	status, oldMode, newMode, oldBlob, newBlob, path string
 }
 
 // DiffIdentity identifies the hand-written diff of the branch of a task against
 // the default branch, as it stands after a fetch. Two states of a branch have
-// the same identity when they differ only in the place of the hunks, in
+// the same identity when they differ only in the line numbers of the hunks, in
 // generated paths and in the numbers of added numbered files. The server keeps
 // the approval of a review while the identity stays the same, so every doubt is
 // an error: no identity means a new review.
@@ -127,7 +124,8 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 		return "", err
 	}
 
-	var handWritten, numbered, entries []string
+	var handWritten []change
+	var numbered, entries []string
 	for _, c := range changes {
 		a := attrs[c.path]
 		switch name, ok := unnumbered(c.path); {
@@ -135,34 +133,31 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 		case a[attrNumbered] && ok && c.status == "A" && c.newMode == modeFile:
 			numbered = append(numbered, "numbered "+name+" "+c.newBlob)
 		default:
-			handWritten = append(handWritten, c.path)
-			// patch-id leaves the name of a binary or empty file that follows a
-			// binary one out of its id, so the names and modes count here.
-			entries = append(entries, strings.Join([]string{"path", c.status, c.oldMode, c.newMode, c.path}, "\x00"))
+			handWritten = append(handWritten, c)
+			entries = append(entries, join("path", c.status, c.oldMode, c.newMode, c.path))
 		}
 	}
 	slices.Sort(numbered)
-	slices.Sort(entries)
 
-	// patch-id sums the hashes of the files, so the batches can be joined.
+	// patch-id sums the hashes of the files, so their diffs can be joined.
 	var diff strings.Builder
-	for _, batch := range batches(handWritten) {
-		out, err := run(nil, append([]string{
+	for _, c := range handWritten {
+		out, err := run(nil,
 			"diff", "--binary", "--full-index", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
 			"--diff-algorithm=myers", "--indent-heuristic", "--unified=3", "--inter-hunk-context=0",
-			"--ignore-submodules=none", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--",
-		}, batch...)...)
+			"--ignore-submodules=none", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--", c.path,
+		)
 		if err != nil {
 			return "", err
 		}
-		// patch-id ignores the rest of a line after a NUL byte. git shows a file
-		// with one as text when it stands late in the file or an attribute says so.
-		// A binary patch is encoded and holds none.
-		if strings.ContainsRune(out, 0) {
-			return "", errors.New("the text diff holds a NUL byte, which git patch-id cannot read")
+		found, err := fileEntries(c, out, func() (string, error) { return run(nil, "cat-file", "blob", c.oldBlob) })
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", c.path, err)
 		}
+		entries = append(entries, found...)
 		diff.WriteString(out)
 	}
+	slices.Sort(entries)
 	hash := sha256.New()
 	if diff.Len() > 0 {
 		// --verbatim keeps white space, which can change what code does.
@@ -219,7 +214,7 @@ func parseRaw(raw string) ([]change, error) {
 		if len(meta) != 5 {
 			return nil, errors.New("git diff --raw: unexpected line")
 		}
-		out = append(out, change{oldMode: meta[0], newMode: meta[1], newBlob: meta[3], status: meta[4], path: fields[i+1]})
+		out = append(out, change{oldMode: meta[0], newMode: meta[1], oldBlob: meta[2], newBlob: meta[3], status: meta[4], path: fields[i+1]})
 	}
 	return out, nil
 }
@@ -268,21 +263,4 @@ func unnumbered(p string) (string, bool) {
 		return "", false
 	}
 	return dir + "N" + rest, true
-}
-
-// batches splits paths so that the paths of one batch fit a command line.
-func batches(paths []string) [][]string {
-	var out [][]string
-	start, size := 0, 0
-	for i, p := range paths {
-		if i > start && size+len(p) > maxPathArgs {
-			out = append(out, paths[start:i])
-			start, size = i, 0
-		}
-		size += len(p) + 1
-	}
-	if start < len(paths) {
-		out = append(out, paths[start:])
-	}
-	return out
 }
