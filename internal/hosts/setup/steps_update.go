@@ -45,9 +45,10 @@ func (d drainConfig) budget(ctx context.Context) time.Duration {
 const msgRunStillActive = "A run is still active on the runner. Disable the runner on the Runners page, wait until its runs have ended, run Update, then enable it again."
 
 // UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
-// server: the system check, the guard, then the packages, the agents, the runner binary and the git
-// access to GitHub. It changes neither the configuration nor the units. Of the logins it rewrites
-// only the git credential file, when the setup had written one.
+// server: the system check, the guard, then the packages, the agents, the runner binary, the git
+// access to GitHub and the unit of the runner. It changes neither the configuration nor the other
+// units, and no drop-in. Of the logins it rewrites only the git credential file, when the setup had
+// written one.
 func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, error) {
 	st := &state{s: s, hostID: hostID, version: strings.TrimPrefix(s.opt.Version, "v")}
 	steps := hosts.CheckSteps(t)
@@ -62,6 +63,7 @@ func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, err
 		st.step("agents", st.agentsCheck, st.agentsApply),
 		st.step("runner-binary", st.binaryCheck, st.binaryApply),
 		st.step("git-access", st.gitAccessCheck, st.gitAccessApply),
+		st.step("runner-unit", st.runnerUnitCheck, st.runnerUnitApply),
 		st.step("restart", st.restartCheck, st.restartApply),
 		st.step("runner-check", st.runnerCheckCheck, st.runnerCheckApply),
 		st.step("enable", st.enableCheck, st.enableApply),
@@ -229,6 +231,56 @@ func (st *state) gitAccessApply(ctx context.Context) error {
 	return st.writeLogins(ctx, pending)
 }
 
+// --- unit of the runner ---
+
+// runnerUnit is the unit of the runner as this release writes it.
+func (st *state) runnerUnit() unitFile { return st.units()[0] }
+
+// runnerUnitStale tells what of the unit of the runner is not up to date: the file, or what systemd
+// has read of it, after an update that stopped between the write and the reload.
+func (st *state) runnerUnitStale(ctx context.Context) (file, loaded bool, err error) {
+	u := st.runnerUnit()
+	sums, err := st.h.fileSums(ctx, u.path)
+	if err != nil {
+		return false, false, err
+	}
+	res, err := st.h.sudo(ctx, "systemctl show --property NeedDaemonReload --value windkraft-runner.service", nil)
+	if err != nil {
+		return false, false, err
+	}
+	return sums[u.path] != sum(u.content), strings.TrimSpace(res.Stdout) == "yes", nil
+}
+
+func (st *state) runnerUnitCheck(ctx context.Context) (bool, string, error) {
+	file, loaded, err := st.runnerUnitStale(ctx)
+	switch {
+	case err != nil:
+		return false, "", err
+	case file:
+		return false, st.runnerUnit().path + " is missing or differs.", nil
+	case loaded:
+		return false, "systemd has not read the unit of the runner yet.", nil
+	}
+	return true, "The unit of the runner is up to date (already done).", nil
+}
+
+func (st *state) runnerUnitApply(ctx context.Context) error {
+	file, _, err := st.runnerUnitStale(ctx)
+	if err != nil {
+		return err
+	}
+	if file {
+		u := st.runnerUnit()
+		if err := st.h.writeFile(ctx, u.path, "0644", "root", "root", u.content); err != nil {
+			return err
+		}
+	}
+	// The restart step follows: not every line of a unit takes effect with a reload.
+	st.unitChanged = true
+	_, err = st.h.run(ctx, "reload systemd", "systemctl daemon-reload")
+	return err
+}
+
 // --- packages, restart, enable ---
 
 // updatePackagesApply reads the new versions from the apt repositories first: the setup did it
@@ -242,6 +294,9 @@ func (st *state) updatePackagesApply(ctx context.Context) error {
 
 // restartCheck compares the binary of the running service with the release of this server.
 func (st *state) restartCheck(ctx context.Context) (bool, string, error) {
+	if st.unitChanged {
+		return false, "The service does not run with the new unit yet.", nil
+	}
 	v, err := st.releaseVersion()
 	if err != nil {
 		return false, err.Error(), nil
@@ -258,8 +313,11 @@ func (st *state) restartCheck(ctx context.Context) (bool, string, error) {
 }
 
 func (st *state) restartApply(ctx context.Context) error {
-	_, err := st.h.run(ctx, "restart the runner", "systemctl restart windkraft-runner.service")
-	return err
+	if _, err := st.h.run(ctx, "restart the runner", "systemctl restart windkraft-runner.service"); err != nil {
+		return err
+	}
+	st.unitChanged = false
+	return nil
 }
 
 func (st *state) enableCheck(context.Context) (bool, string, error) {

@@ -62,6 +62,8 @@ type state struct {
 	checkNote string
 	// The facts of an update, read or done by its steps.
 	disabledByDrain, drained, reenabled bool
+	// unitChanged is set from the write of the unit of the runner until the restart.
+	unitChanged bool
 	// Remove: set once the registration was cut off.
 	cutOff bool
 }

@@ -50,7 +50,7 @@ Kubernetes: `>=1.30.0-0`
 | networkPolicyExtraEgress | list | `[]` | More egress rules, in the form of a NetworkPolicy `egress` list, for example for a server with a private address or a DNS cache on the node. |
 | nodeSelector | object | `{}` | Node selector of the pod. |
 | persistenceExistingClaim | string | `""` | Name of an existing claim. Empty makes the chart create one, which stays after an uninstall. |
-| persistenceSize | string | `"50Gi"` | Size of the claim the chart creates. It holds the home of the runner (work directory, mise tools, sign-ins) and the agent programs. |
+| persistenceSize | string | `"50Gi"` | Size of the claim the chart creates. It holds the home of the runner (work directory with the temporary folders of the runs, mise tools, sign-ins) and the agent programs. |
 | persistenceStorageClass | string | `""` | Storage class of the claim the chart creates. Empty uses the default class, `"-"` sets an empty class. |
 | podAnnotations | object | `{}` | Annotations of the pod. |
 | podLabels | object | `{}` | Labels of the pod. |
@@ -62,7 +62,7 @@ Kubernetes: `>=1.30.0-0`
 | serviceAccountAnnotations | object | `{}` | Annotations of the ServiceAccount. |
 | serviceAccountCreate | bool | `true` | Create a ServiceAccount for the runner. It has no rights and its token is never mounted. |
 | serviceAccountName | string | `""` | Name of the ServiceAccount. Empty means the name of the release. |
-| tmpSize | string | `"8Gi"` | Size limit of the temporary folder `/tmp`, which counts against the temporary disk. |
+| tmpSize | string | `"8Gi"` | Size limit of `/tmp`, which counts against the temporary disk. Only the runner and programs with a fixed path use it: each run has its `TMPDIR` on the claim. |
 | tokenSecretKey | string | `"token"` | Key in that Secret. |
 | tokenSecretName | string | `""` | Required. Name of the existing Secret that holds the token of the runner, from "New runner" in the web app. |
 | tolerations | list | `[]` | Tolerations of the pod. |

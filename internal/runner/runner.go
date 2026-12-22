@@ -104,6 +104,10 @@ type Options struct {
 	QuietLimit time.Duration
 	// BackoffMin and BackoffMax bound the pause between two connection attempts. Default 1 s and 60 s.
 	BackoffMin, BackoffMax time.Duration
+	// OOMKills counts the processes the kernel killed for lack of memory in the control group of
+	// the runner, and tells whether the count could be read. It is a hook for tests. Default: the
+	// count of the control group on Linux.
+	OOMKills func() (uint64, bool)
 	// CheckEnded is called when a check job ends, with whether it answered. It is a hook for tests and may be nil.
 	CheckEnded func(id uuid.UUID, answered bool)
 	// Now returns the current time. Default time.Now.
@@ -161,6 +165,9 @@ func (o *Options) defaults() {
 	}
 	if o.BackoffMax < o.BackoffMin {
 		o.BackoffMax = max(60*time.Second, o.BackoffMin)
+	}
+	if o.OOMKills == nil {
+		o.OOMKills = oomKills
 	}
 	if o.Now == nil {
 		o.Now = time.Now

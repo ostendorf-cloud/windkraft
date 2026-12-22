@@ -118,7 +118,7 @@ func TestUpdateRefreshesTheCredentialFile(t *testing.T) {
 	for _, s := range steps {
 		keys = append(keys, s.Key)
 	}
-	if i := slices.Index(keys, "git-access"); i < 0 || keys[i-1] != "runner-binary" || keys[i+1] != "restart" {
+	if i := slices.Index(keys, "git-access"); i < 0 || keys[i-1] != "runner-binary" || keys[i+1] != "runner-unit" {
 		t.Errorf("steps = %v", keys)
 	}
 	var again []gen.HostStep

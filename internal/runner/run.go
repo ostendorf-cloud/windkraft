@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,6 +29,13 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/skills"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+)
+
+// The variables that name the temporary folder of a run. Claude Code puts its own files below the
+// second one, which overrides the first.
+const (
+	envTempDir       = "TMPDIR"
+	envClaudeTempDir = "CLAUDE_CODE_TMPDIR"
 )
 
 type stopReason int32
@@ -76,6 +84,10 @@ type run struct {
 	failure    string // why the output could not be stored
 	startedOut bool   // the started frame was emitted
 	startHead  string // the tip of the task branch after the workspace was prepared
+	// oomKills is the count before the agent started, when oomKnown is true. It is set once,
+	// before the agent starts.
+	oomKills uint64
+	oomKnown bool
 }
 
 func newRun(id, taskID, sessionID uuid.UUID, number int64, limit int64, log *slog.Logger) *run {
@@ -364,6 +376,8 @@ func (r *Runner) recoverRuns(ctx context.Context) {
 		ids = append(ids, ref.RunID)
 	}
 	r.endLeftovers(r.log, ids...)
+	r.warnLongTempDir()
+	r.sweepTemp()
 	for _, ref := range refs {
 		run := newRun(ref.RunID, ref.TaskID, uuid.Nil, 0, r.o.SpoolLimit, r.log)
 		run.initiativeID = ref.InitiativeID
@@ -665,6 +679,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 			prior = &t
 		}
 	}
+	run.oomKills, run.oomKnown = r.o.OOMKills()
 	began := r.o.Now()
 	out, ps, err := r.launch(ctx, run, f, adapter, prep, spec, prior)
 	if err == nil && spec.Resume && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
@@ -870,8 +885,17 @@ func (r *Runner) resumeFailed(run *run, out outcome, ps *os.ProcessState, prep w
 // the adapter reads an event stream, in a pseudo terminal otherwise.
 //
 // Whatever way the agent ends, the processes the run left behind end before launch returns, so
-// the run is reported and its directory removed only after them.
+// the run is reported and its directory removed only after them. The temporary folder of the run
+// is made empty before the start and removed after those processes ended.
 func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, spec agent.Spec, prior *workspace.UsageTotal) (outcome, *os.ProcessState, error) {
+	r.sweepTemp()
+	tmp, err := r.o.Workspace.CreateTempDir(run.id)
+	if err != nil {
+		return outcome{}, nil, fmt.Errorf("create the temporary folder of the run: %w", err)
+	}
+	prep.TempDir = tmp
+	// Deferred calls run last first: no process of the run writes there when the folder goes.
+	defer r.removeTemp(run)
 	defer r.endLeftovers(run.log, run.id)
 	if h, ok := adapter.(agent.Headless); ok {
 		return r.runHeadless(ctx, run, f, adapter, h, prep, spec, prior)
@@ -1257,6 +1281,12 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		fin.UsageLimit = true
 		fin.UsageLimitUtil = out.usageLimit.Until
 	}
+	if !valid && !out.stopped && !out.shutdown && !out.usageLimit.Hit && run.oomKnown {
+		// With runs in parallel the runner cannot tell whose process it was.
+		if kills, ok := r.o.OOMKills(); ok && kills > run.oomKills {
+			problems = append(problems, "the kernel killed a process of this runner for lack of memory while the run was active")
+		}
+	}
 	if len(problems) > 0 {
 		msg := clip(strings.Join(problems, "; "), 4000)
 		fin.Error = &msg
@@ -1292,9 +1322,52 @@ func (r *Runner) pullRequestTitleProblem(ctx context.Context, f *wire.Start, res
 	return ""
 }
 
+// maxTempDirLen is the longest temporary folder that leaves room for a unix socket below it: a
+// test database of this repository adds 44 bytes and allows 103.
+const maxTempDirLen = 59
+
+func (r *Runner) warnLongTempDir() {
+	if runtime.GOOS == "windows" {
+		return // no agent starts there
+	}
+	if dir, err := r.o.Workspace.TempDir(uuid.Nil); err == nil && len(dir) > maxTempDirLen {
+		r.log.Warn("the temporary folders of the runs have long paths, programs may fail to make a socket there: use a shorter work directory",
+			"path_bytes", len(dir), "limit_bytes", maxTempDirLen)
+	}
+}
+
+// liveRuns are the runs that have no final frame yet.
+func (r *Runner) liveRuns() []uuid.UUID {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var ids []uuid.UUID
+	for id, run := range r.runs {
+		select {
+		case <-run.wait():
+		default:
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// sweepTemp removes the temporary folders that runs left behind.
+func (r *Runner) sweepTemp() {
+	if err := r.o.Workspace.SweepTempDirs(r.liveRuns); err != nil {
+		r.log.Warn("remove the temporary folders left behind", "error", err)
+	}
+}
+
+// removeTemp removes the temporary folder of a run. A failure never changes the result of the run.
+func (r *Runner) removeTemp(run *run) {
+	if err := r.o.Workspace.RemoveTempDir(run.id); err != nil {
+		run.log.Warn("remove the temporary folder of the run", "error", err)
+	}
+}
+
 // agentEnv is the environment of the agent: the one of the runner without its
 // own settings, plus the two files of the run, the marker of the run (endLeftovers
-// finds the processes of the run by it), a terminal type and the switch that
+// finds the processes of the run by it), its temporary folder, a terminal type and the switch that
 // keeps agy from updating itself. A run with a read token also gets the server
 // URL and the token. Values of the same names in the environment of the runner
 // never reach the agent.
@@ -1309,6 +1382,9 @@ func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken strin
 			strings.HasPrefix(kv, agent.EnvServerURL+"=") || strings.HasPrefix(kv, agent.EnvServer+"=") || strings.HasPrefix(kv, agent.EnvTokenFile+"=") || strings.HasPrefix(kv, agent.EnvToken+"=") || strings.HasPrefix(kv, agent.EnvRunMarker+"=") || strings.HasPrefix(kv, agent.EnvAgyNoUpdate+"=") {
 			continue
 		}
+		if prep.TempDir != "" && (strings.HasPrefix(kv, envTempDir+"=") || strings.HasPrefix(kv, envClaudeTempDir+"=")) {
+			continue
+		}
 		if len(telemetry) > 0 && isTelemetryVar(kv) {
 			continue
 		}
@@ -1321,6 +1397,9 @@ func agentEnv(base []string, prep workspace.Prepared, serverURL, readToken strin
 		agent.EnvRunMarker + "=" + runID.String(),
 		// For every agent type: a session of any agent may start agy.
 		agent.EnvAgyNoUpdate + "=" + agent.AgyNoUpdateValue,
+	}
+	if prep.TempDir != "" {
+		extra = append(extra, envTempDir+"="+prep.TempDir, envClaudeTempDir+"="+prep.TempDir)
 	}
 	if readToken != "" {
 		extra = append(extra, agent.EnvServerURL+"="+serverURL, agent.EnvServer+"="+serverURL, agent.EnvToken+"="+readToken)

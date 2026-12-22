@@ -970,7 +970,8 @@
         "packages": "Pakete aktualisieren",
         "agents": "Agents aktualisieren",
         "runner-binary": "Runner aktualisieren",
-        "git-access": "Git-Zugriff auf GitHub aktualisieren"
+        "git-access": "Git-Zugriff auf GitHub aktualisieren",
+        "runner-unit": "Dienst des Runners aktualisieren"
       },
       "remove": {
         "idle": "Runner deaktivieren (kein Run darf laufen)",

@@ -49,7 +49,7 @@ LABEL org.opencontainers.image.title="windkraft runner" \
 ENV HOME=/var/lib/windkraft-runner \
     LANG=C.UTF-8 \
     PATH=/var/lib/windkraft-runner/.local/share/mise/shims:/opt/windkraft-runner/agents/bin:/usr/local/bin:/usr/bin:/bin \
-    MISE_TRUSTED_CONFIG_PATHS=/var/lib/windkraft-runner/work
+    MISE_TRUSTED_CONFIG_PATHS=/var/lib/windkraft-runner/work/tasks
 
 WORKDIR /var/lib/windkraft-runner
 USER 65532:65532

@@ -18,9 +18,12 @@ const (
 	runnerUser = "windkraft"
 	homeDir    = "/var/lib/windkraft"
 	workDir    = homeDir + "/work"
-	configDir  = "/etc/windkraft-runner"
-	optDir     = "/opt/windkraft-runner"
-	agentsDir  = optDir + "/agents"
+	// miseTrusted is what mise trusts: the worktrees of the tasks, not the whole work directory.
+	// Agents put foreign code into the temporary folders below it, and a trusted mise.toml runs commands.
+	miseTrusted = workDir + "/tasks"
+	configDir   = "/etc/windkraft-runner"
+	optDir      = "/opt/windkraft-runner"
+	agentsDir   = optDir + "/agents"
 )
 
 // maxMessage is how much of a command output goes into a message for the person.
