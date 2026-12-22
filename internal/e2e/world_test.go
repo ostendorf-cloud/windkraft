@@ -7,6 +7,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -246,6 +247,8 @@ func (w *world) startServer(addr string) {
 		AllowedOrigins: []string{origin}, AllowedHosts: []string{"127.0.0.1"},
 		Recordings: config.Recordings{DataDir: w.dataDir, Retention: config.DefaultRecordingRetention},
 		Usage:      config.Usage{Retention: config.DefaultUsageRetention},
+		// The hosts feature is on: the master key is made for this test and is never used elsewhere.
+		Hosts: config.Hosts{Secret: config.Secret(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, config.HostsSecretLen)))},
 	}
 	lifecycle := httpserver.NewLifecycle()
 	// The sessions are a stub; the service of the sign-in only checks API tokens.

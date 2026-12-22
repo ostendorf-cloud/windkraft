@@ -70,22 +70,21 @@ var commands = map[string]string{
 	"replaceRunner":            "runners set",
 	"getRunner":                "runners show",
 	"listRunners":              "runners list",
+	"listHosts":                "hosts list",
+	"getHost":                  "hosts show",
+	"createHost":               "hosts create",
+	"replaceHost":              "hosts update",
+	"deleteHost":               "hosts delete",
+	"confirmHostKey":           "hosts confirm-key",
+	"forgetHostKey":            "hosts forget-key",
+	"startHostOperation":       "hosts operation",
+	"getHostOperation":         "hosts operation show",
 }
 
 // planned maps an operation to the command a task will add and the task. The
 // pull request that adds the command moves the entry to commands. The test
 // fails when a planned command already exists.
-var planned = map[string]struct{ command, task string }{
-	"listHosts":          {"hosts list", "#802"},
-	"getHost":            {"hosts show", "#802"},
-	"createHost":         {"hosts create", "#802"},
-	"replaceHost":        {"hosts update", "#802"},
-	"deleteHost":         {"hosts delete", "#802"},
-	"confirmHostKey":     {"hosts confirm-key", "#802"},
-	"forgetHostKey":      {"hosts forget-key", "#802"},
-	"startHostOperation": {"hosts operation", "#802"},
-	"getHostOperation":   {"hosts operation show", "#802"},
-}
+var planned = map[string]struct{ command, task string }{}
 
 // exceptions maps an operation without a command to the reason, or to the
 // task that covers it. The same reasons are in the docs, in the section
