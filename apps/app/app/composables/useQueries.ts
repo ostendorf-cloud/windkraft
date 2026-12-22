@@ -46,6 +46,22 @@ function useCursorList<T, P extends Page<T>>(
   return { query, pages, items }
 }
 
+/**
+ * The label of the installation, loaded once per page load. It needs no session, and nothing waits
+ * for it: without an answer there is no label.
+ */
+export function useInstanceQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['instance'],
+    query: async ({ signal }) => body(await $api.GET('/instance', { signal })),
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+}
+
 export interface TaskFilters {
   project_id?: string
   states?: Schemas['TaskState'][]

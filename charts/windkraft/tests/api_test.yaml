@@ -43,6 +43,36 @@ tests:
             name: WINDKRAFT_HOSTS_SECRET
             valueFrom: { secretKeyRef: { name: wk-hosts, key: key } }
 
+  - it: gives the instance no label and no color by default
+    asserts:
+      - notContains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_INSTANCE_LABEL }
+          any: true
+      - notContains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_INSTANCE_COLOR }
+          any: true
+
+  - it: gives the instance its label and color
+    set:
+      api.instanceLabel: stage
+      api.instanceColor: orange
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_INSTANCE_LABEL, value: stage }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_INSTANCE_COLOR, value: orange }
+
+  - it: refuses an unknown color of the instance
+    set:
+      api.instanceLabel: stage
+      api.instanceColor: pink
+    asserts:
+      - failedTemplate: {}
+
   - it: takes the image tag from appVersion
     asserts:
       - equal: { path: 'spec.template.spec.containers[0].image', value: "ghcr.io/ostendorf-cloud/windkraft-api:9.9.9" }

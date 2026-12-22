@@ -62,6 +62,8 @@ Kubernetes: `>=1.30.0-0`
 | api.ingressPath | string | `""` | Path prefix of the API on its host, for example `/api`. Empty means the root. The server always speaks `/v1`: the HTTPRoute removes the prefix with a `URLRewrite` filter, and an Ingress needs the rewrite annotation of its controller in `ingressAnnotations` (see the README). |
 | api.ingressRulePath | string | `""` | The path of the API Ingress rule when it differs from the prefix. ingress-nginx removes a prefix with a regular expression, for example `/api(/|$)(.*)`. The rule then has the path type `ImplementationSpecific`. Empty uses `ingressPath` with the path type `Prefix`. |
 | api.ingressTlsSecret | string | `""` | Name of the TLS Secret of the API host. Empty adds no TLS block. |
+| api.instanceColor | string | `""` | Color of the label: `gray`, `blue`, `green`, `yellow`, `orange`, `red` or `purple` (`WINDKRAFT_INSTANCE_COLOR`). Empty means `gray`. It needs `instanceLabel`. |
+| api.instanceLabel | string | `""` | Short label of this installation, for example `stage`, at most 20 characters (`WINDKRAFT_INSTANCE_LABEL`). The web app and `windkraft status` show it. Anyone who reaches the API can read it. Empty shows none. |
 | api.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_LOG_LEVEL`). |
 | api.migrationDeadlineSeconds | int | `240` |  |
 | api.nodeSelector | object | `{}` | Node selector of the API pods. |

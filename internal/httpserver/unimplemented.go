@@ -7,6 +7,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/config"
 )
 
 // Server implements the operations of the contract that no domain handler
@@ -18,6 +19,8 @@ type Server struct {
 
 	// Auth answers the sign-in operations. Without it they answer 501.
 	Auth *auth.Service
+	// Instance holds the label of this installation. It may be empty.
+	Instance config.Instance
 }
 
 var _ gen.StrictServerInterface = (*Server)(nil)
@@ -25,6 +28,10 @@ var _ gen.StrictServerInterface = (*Server)(nil)
 // unimplemented answers every operation of the contract with ErrNotImplemented.
 // Server embeds it, so a method on Server hides the one here.
 type unimplemented struct{}
+
+func (unimplemented) GetInstance(context.Context, gen.GetInstanceRequestObject) (gen.GetInstanceResponseObject, error) {
+	return nil, ErrNotImplemented
+}
 
 func (unimplemented) ListProviderAccounts(context.Context, gen.ListProviderAccountsRequestObject) (gen.ListProviderAccountsResponseObject, error) {
 	return nil, ErrNotImplemented

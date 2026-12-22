@@ -39,6 +39,9 @@ type Client struct {
 	agent string
 }
 
+// Server is the address of the server the client talks to.
+func (c *Client) Server() string { return c.base }
+
 // NewClient builds a client for the settings. userAgent names the program.
 func NewClient(cfg Config, userAgent string) *Client {
 	return &Client{

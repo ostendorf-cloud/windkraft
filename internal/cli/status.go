@@ -28,13 +28,35 @@ var statusStates = []gen.InitiativeState{
 // Status is the short answer to "what needs me?". It holds counts and short
 // items, never a description or a round.
 type Status struct {
-	NeedsYou StatusNeedsYou `json:"needs_you"`
+	// Instance is the label of the server, left out without one.
+	Instance *StatusInstance `json:"instance,omitempty"`
+	NeedsYou StatusNeedsYou  `json:"needs_you"`
 	// Running are the active tasks with a running run or check.
 	Running int `json:"running"`
 	// WaitingForSlot are the active tasks that wait for a free slot.
 	WaitingForSlot int                `json:"waiting_for_slot"`
 	DoneUnseen     StatusDone         `json:"done_unseen"`
 	Initiatives    []StatusInitiative `json:"initiatives"`
+}
+
+// StatusInstance is the label an operator gave a server, and its color.
+type StatusInstance struct {
+	Label string `json:"label"`
+	Color string `json:"color"`
+}
+
+// instance reads the label of the server. A server without the operation and
+// every failure count as no label: the label must not break a status.
+func (c *Client) instance(ctx context.Context) *StatusInstance {
+	var in gen.Instance
+	if err := c.do(ctx, http.MethodGet, "/instance", nil, nil, &in); err != nil || in.Label == nil || *in.Label == "" {
+		return nil
+	}
+	out := &StatusInstance{Label: *in.Label}
+	if in.Color != nil {
+		out.Color = string(*in.Color)
+	}
+	return out
 }
 
 // StatusNeedsYou are the tasks that wait for a person.
@@ -79,8 +101,9 @@ type StatusInitiative struct {
 	StateChangedAt  time.Time `json:"state_changed_at"`
 }
 
-// Status asks the server four small questions, one after the other: the
-// inbox, the finished tasks, the initiatives in an open state and the scheduler.
+// Status asks the server five small questions, one after the other: the
+// inbox, the finished tasks, the initiatives in an open state, the scheduler
+// and the label of the instance.
 func (c *Client) Status(ctx context.Context) (Status, error) {
 	out := Status{
 		NeedsYou:    StatusNeedsYou{Items: []StatusNeedsItem{}},
@@ -132,5 +155,6 @@ func (c *Client) Status(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 	out.Running, out.WaitingForSlot = scheduler.RunningTasks, scheduler.Waiting
+	out.Instance = c.instance(ctx)
 	return out, nil
 }

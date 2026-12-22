@@ -50,13 +50,18 @@ func (errRow) Scan(...any) error { return errNoDB }
 // signInOperations are the operations that need no session.
 var signInOperations = []string{"startGithubLogin", "finishGithubLogin"}
 
-func isSignInOperation(id string) bool {
-	return slices.ContainsFunc(signInOperations, func(s string) bool { return strings.EqualFold(s, id) })
+// openOperations are all operations that need no session: the sign-in and the
+// label of the instance.
+var openOperations = append([]string{"getInstance"}, signInOperations...)
+
+func isOpenOperation(id string) bool {
+	return slices.ContainsFunc(openOperations, func(s string) bool { return strings.EqualFold(s, id) })
 }
 
 // TestEveryRouteRequiresASession walks every operation of the contract with
 // the real session middleware and proves each one answers 401 without a
-// session, except the two login routes. It also proves the request never
+// session, except the two login routes
+// and the label of the instance. It also proves the request never
 // touches the database.
 func TestEveryRouteRequiresASession(t *testing.T) {
 	t.Parallel()
@@ -95,9 +100,9 @@ func TestEveryRouteRequiresASession(t *testing.T) {
 				target, reqBody, header := buildRequest(t, path, item, op)
 				rec := do(h, method, target, reqBody, header)
 
-				if isSignInOperation(op.OperationID) {
+				if isOpenOperation(op.OperationID) {
 					if rec.Code == http.StatusUnauthorized {
-						t.Errorf("%s %s = 401, the login routes need no session", method, target)
+						t.Errorf("%s %s = 401, the operation needs no session", method, target)
 					}
 					return
 				}
@@ -108,15 +113,15 @@ func TestEveryRouteRequiresASession(t *testing.T) {
 					t.Errorf("code = %s, want unauthenticated", p.Code)
 				}
 			})
-			if isSignInOperation(op.OperationID) {
+			if isOpenOperation(op.OperationID) {
 				open++
 			} else {
 				protectedRoutes++
 			}
 		}
 	}
-	if open != len(signInOperations) {
-		t.Errorf("found %d open routes, want %d", open, len(signInOperations))
+	if open != len(openOperations) {
+		t.Errorf("found %d open routes, want %d", open, len(openOperations))
 	}
 	if protectedRoutes < 38 {
 		t.Errorf("walked only %d protected routes, the contract has more", protectedRoutes)

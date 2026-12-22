@@ -16,6 +16,7 @@ useFocusMainHeading()
       <p class="mb-8 flex items-center gap-2 font-semibold">
         <RotorMark />
         {{ t('app.name') }}
+        <InstanceBadge />
       </p>
       <slot />
     </main>

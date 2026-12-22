@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -83,7 +84,7 @@ func TestFindInitiative(t *testing.T) {
 	}
 }
 
-func TestStatusAsksFourSmallQuestions(t *testing.T) {
+func TestStatusAsksFiveSmallQuestions(t *testing.T) {
 	at := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 	c, seen := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -98,6 +99,8 @@ func TestStatusAsksFourSmallQuestions(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(gen.InitiativeList{Items: []gen.InitiativeSummary{{Number: 1, Title: "I", State: gen.InitiativeStateAsking}}})
 		case "/v1/scheduler":
 			_ = json.NewEncoder(w).Encode(gen.Scheduler{RunningTasks: 24, Waiting: 3})
+		case "/v1/instance":
+			_ = json.NewEncoder(w).Encode(gen.Instance{})
 		default:
 			t.Errorf("unexpected %s", r.URL.Path)
 		}
@@ -111,6 +114,7 @@ func TestStatusAsksFourSmallQuestions(t *testing.T) {
 		"/v1/inbox/done?limit=5",
 		"/v1/initiatives?limit=20&state=asking&state=concept_ready&state=waiting_for_owner&state=building",
 		"/v1/scheduler?",
+		"/v1/instance?",
 	}
 	if strings.Join(*seen, "\n") != strings.Join(want, "\n") {
 		t.Errorf("requests\n%s\nwant\n%s", strings.Join(*seen, "\n"), strings.Join(want, "\n"))
@@ -126,6 +130,42 @@ func TestStatusAsksFourSmallQuestions(t *testing.T) {
 		if strings.Contains(string(raw), bad) {
 			t.Errorf("status holds %q: %s", bad, raw)
 		}
+	}
+}
+
+func TestStatusInstance(t *testing.T) {
+	label, color := "stage", gen.InstanceColor("orange")
+	for name, tc := range map[string]struct {
+		code int
+		body any
+		want *StatusInstance
+	}{
+		"with a label":    {http.StatusOK, gen.Instance{Label: &label, Color: &color}, &StatusInstance{Label: "stage", Color: "orange"}},
+		"without a label": {http.StatusOK, gen.Instance{}, nil},
+		"an older server": {http.StatusNotFound, gen.Problem{Code: gen.NotFound, Title: "no", Status: 404}, nil},
+		"a failure":       {http.StatusInternalServerError, gen.Problem{Code: gen.Internal, Title: "no", Status: 500}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/instance" {
+					w.WriteHeader(tc.code)
+					_ = json.NewEncoder(w).Encode(tc.body)
+					return
+				}
+				_, _ = w.Write([]byte(`{}`))
+			})
+			s, err := c.Status(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(s.Instance, tc.want) {
+				t.Errorf("instance = %+v, want %+v", s.Instance, tc.want)
+			}
+			raw, _ := json.Marshal(s)
+			if strings.Contains(string(raw), `"instance"`) != (tc.want != nil) {
+				t.Errorf("json = %s", raw)
+			}
+		})
 	}
 }
 

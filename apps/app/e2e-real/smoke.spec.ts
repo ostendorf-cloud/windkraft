@@ -18,7 +18,12 @@ test.describe('with the real sign-in', () => {
   test.use({ storageState: signedOut, allowStatuses: [401] })
 
   test('signing in through the GitHub stand-in leads into the app as octocat', async ({ page, context }) => {
+    await page.goto('/en-US/login')
+    await expect(page.getByTestId('instance-badge')).toHaveText('e2e')
     await signIn(page)
+    // The hidden phone header holds a second badge, so the one of the sidebar is named.
+    const sidebar = page.getByRole('complementary', { name: 'Sidebar' })
+    await expect(sidebar.getByTestId('instance-badge')).toHaveText('e2e')
     await expect(page).not.toHaveURL(/\/login/)
     // The session is the cookie of the real server, not a fake.
     const cookies = await context.cookies()

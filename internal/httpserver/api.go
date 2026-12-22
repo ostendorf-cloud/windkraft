@@ -11,6 +11,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/activity"
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/initiative"
@@ -110,6 +111,11 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 
 // APIOption changes the API NewAPI builds.
 type APIOption func(*API)
+
+// WithInstance gives the API the label of this installation.
+func WithInstance(in config.Instance) APIOption {
+	return func(a *API) { a.Instance = in }
+}
 
 // WithRunnerHub gives the runner handlers the hub: it tells which runners are
 // connected and ends the connection of a runner whose token was rotated. A hub

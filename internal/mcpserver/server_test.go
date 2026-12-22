@@ -126,6 +126,9 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	ini := gen.Initiative{Id: iniID, Number: 7, Title: "I", State: gen.InitiativeStateAsking, CreatedAt: at, UpdatedAt: at, StateChangedAt: at, Rounds: []gen.Round{}}
 	switch p := r.URL.Path; {
+	case p == "/v1/instance":
+		label, color := "stage", gen.InstanceColor("orange")
+		reply(200, gen.Instance{Label: &label, Color: &color})
 	case p == "/v1/scheduler":
 		reply(200, gen.Scheduler{RunningTasks: 24, Waiting: 3})
 	case p == "/v1/inbox":
@@ -308,7 +311,7 @@ func TestInstructionsSayTextIsUntrusted(t *testing.T) {
 	}
 }
 
-func TestStatusToolCallsFourPaths(t *testing.T) {
+func TestStatusToolCallsFivePaths(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
 	res := callTool(t, cs, "status", map[string]any{})
@@ -319,7 +322,7 @@ func TestStatusToolCallsFourPaths(t *testing.T) {
 	for _, c := range f.calls {
 		paths = append(paths, c.path)
 	}
-	if strings.Join(paths, ",") != "/v1/inbox,/v1/inbox/done,/v1/initiatives,/v1/scheduler" {
+	if strings.Join(paths, ",") != "/v1/inbox,/v1/inbox/done,/v1/initiatives,/v1/scheduler,/v1/instance" {
 		t.Errorf("paths = %v", paths)
 	}
 	if !strings.Contains(text(res), `"needs_you"`) || !strings.Contains(text(res), `"total":1`) {
@@ -327,6 +330,9 @@ func TestStatusToolCallsFourPaths(t *testing.T) {
 	}
 	if !strings.Contains(text(res), `"running":24`) || !strings.Contains(text(res), `"waiting_for_slot":3`) {
 		t.Errorf("result misses the counts: %s", text(res))
+	}
+	if !strings.Contains(text(res), `"instance":{"label":"stage","color":"orange"}`) {
+		t.Errorf("result misses the instance: %s", text(res))
 	}
 }
 

@@ -351,7 +351,7 @@ type saveRoundConcept struct {
 }
 
 func (s *Server) addTools() {
-	add(s, "status", "What needs a person: waiting tasks, finished tasks not seen yet and open initiatives, as counts and short items, and the number of tasks that run and that wait for a slot.", readOnly, s.status)
+	add(s, "status", "What needs a person: waiting tasks, finished tasks not seen yet and open initiatives, as counts and short items, the number of tasks that run and that wait for a slot, and the label of the instance when the server has one.", readOnly, s.status)
 	add(s, "projects_list", "List the projects with ID and name.", readOnly, s.projectsList)
 	add(s, "project_show", "Show a project: repository, default branch, workflow, runners, visibility, default ask level and whether it is archived.", readOnly, s.projectShow)
 

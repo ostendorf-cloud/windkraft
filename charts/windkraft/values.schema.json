@@ -160,6 +160,22 @@
             "error"
           ]
         },
+        "instanceLabel": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "instanceColor": {
+          "enum": [
+            "",
+            "gray",
+            "blue",
+            "green",
+            "yellow",
+            "orange",
+            "red",
+            "purple"
+          ]
+        },
         "extraEnv": {
           "type": "array",
           "items": {

@@ -11,9 +11,12 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -26,6 +29,21 @@ const MaxDatabaseWait = 10 * time.Minute
 
 // Prefix is the prefix of every environment variable of the server.
 const Prefix = "WINDKRAFT_"
+
+// MaxInstanceLabel is the most characters the label of an instance takes: it
+// stands next to the name of the product on a phone.
+const MaxInstanceLabel = 20
+
+// instanceColors are the colors of the label of an instance. The first one is
+// the default.
+var instanceColors = []string{"gray", "blue", "green", "yellow", "orange", "red", "purple"}
+
+// Instance tells one installation apart from another. Both fields are empty
+// without a label.
+type Instance struct {
+	Label string
+	Color string
+}
 
 // Secret is a string that never shows itself in a log line, an error or an
 // encoded document.
@@ -80,6 +98,8 @@ type Config struct {
 	// DemoData lets `server demo-data` fill an empty database with invented data. Only a test
 	// instance sets it.
 	DemoData bool
+	// Instance holds the label a person tells this installation apart by.
+	Instance Instance
 }
 
 // Lookup reads one environment variable. os.LookupEnv is the production value.
@@ -134,6 +154,8 @@ func Load(lookup Lookup) (Config, error) {
 	}
 	cfg.DemoData = demo
 
+	cfg.Instance = loadInstance(&r)
+
 	drain, err := time.ParseDuration(r.value("SHUTDOWN_DRAIN_DELAY", "0s"))
 	if err != nil || drain < 0 || drain > MaxDrainDelay {
 		r.fail("SHUTDOWN_DRAIN_DELAY", fmt.Errorf("must be a duration like 5s between 0s and %s", MaxDrainDelay))
@@ -154,6 +176,27 @@ func Load(lookup Lookup) (Config, error) {
 		return Config{}, fmt.Errorf("invalid configuration: %w", err)
 	}
 	return cfg, nil
+}
+
+func loadInstance(r *reader) Instance {
+	in := Instance{Label: r.value("INSTANCE_LABEL", ""), Color: r.value("INSTANCE_COLOR", "")}
+	switch {
+	case !utf8.ValidString(in.Label) || strings.ContainsFunc(in.Label, func(c rune) bool { return !unicode.IsPrint(c) }):
+		r.fail("INSTANCE_LABEL", errors.New("must hold printable characters only"))
+	case utf8.RuneCountInString(in.Label) > MaxInstanceLabel:
+		r.fail("INSTANCE_LABEL", fmt.Errorf("must have at most %d characters", MaxInstanceLabel))
+	}
+	switch {
+	case in.Color == "":
+		if in.Label != "" {
+			in.Color = instanceColors[0]
+		}
+	case !slices.Contains(instanceColors, in.Color):
+		r.fail("INSTANCE_COLOR", fmt.Errorf("must be one of %s", strings.Join(instanceColors, ", ")))
+	case in.Label == "":
+		r.fail("INSTANCE_COLOR", fmt.Errorf("needs %sINSTANCE_LABEL", Prefix))
+	}
+	return in
 }
 
 // LoadListenAddr reads the one setting the health check needs: the address

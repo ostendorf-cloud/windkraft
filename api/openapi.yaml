@@ -175,6 +175,8 @@ servers:
 tags:
   - name: auth
     description: Sign-in with GitHub and the session.
+  - name: instance
+    description: What tells one installation apart from another.
   - name: projects
     description: A project has exactly one repository and one workflow.
   - name: workflows
@@ -212,6 +214,23 @@ security:
   - token: []
 
 paths:
+  /instance:
+    get:
+      tags: [instance]
+      operationId: getInstance
+      summary: The label of this installation
+      description: |
+        The label and color the operator gave this server, so a person sees
+        which installation they look at. It needs no session: the sign-in page
+        shows it. Both fields are `null` on a server without a label.
+      security: []
+      responses:
+        "200":
+          description: The label and its color.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Instance" }
+        default: { $ref: "#/components/responses/Problem" }
   /auth/github/login:
     get:
       tags: [auth]
@@ -2853,6 +2872,19 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    InstanceColor:
+      type: string
+      enum: [gray, blue, green, yellow, orange, red, purple]
+    Instance:
+      type: object
+      required: [label, color]
+      properties:
+        label: { type: string, maxLength: 20, nullable: true, example: stage }
+        color:
+          allOf:
+            - { $ref: "#/components/schemas/InstanceColor" }
+          type: string
+          nullable: true
     Problem:
       type: object
       required: [type, title, status, code]

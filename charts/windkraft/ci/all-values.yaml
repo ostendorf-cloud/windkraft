@@ -39,6 +39,8 @@ api:
   sessionIdleTimeout: "72h"
   shutdownDrainSeconds: 10
   logLevel: "debug"
+  instanceLabel: "stage"
+  instanceColor: "orange"
   extraEnv:
     - name: EXAMPLE
       value: "value"
