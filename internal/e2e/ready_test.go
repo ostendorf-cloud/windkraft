@@ -10,6 +10,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
@@ -46,11 +47,11 @@ func TestATaskWaitsWhileTheRunnerCannotSignInToGitAndRunsAfterTheRepair(t *testi
 	)
 
 	task := w.newTask("Add cursor pagination")
+	var got gen.Task
 	w.eventually("the task names the runner that is not ready", func() bool {
-		got := w.task(task.Id)
+		got = w.task(task.Id)
 		return statusOf(got) == "waiting" && len(got.RunnersNotReady) == 1
 	})
-	got := w.task(task.Id)
 	if r := got.RunnersNotReady[0]; r.Name != "local" || r.Cause != "login" || r.Reason == "" {
 		t.Errorf("runners_not_ready = %+v", r)
 	}
