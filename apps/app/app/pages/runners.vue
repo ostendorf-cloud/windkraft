@@ -135,15 +135,26 @@ async function rotate(runner: Runner) {
   }
 }
 
-// A dialog of the menu has no trigger of its own: the focus goes back to the button of the menu.
+// The dialogs have no trigger of their own: the page gives the focus back to the button that started the
+// flow, the button of a menu or New runner. Each start sets it, so an earlier one is never used.
 let opener: HTMLElement | null = null
 function openDialog(runner: Runner, kind: 'metrics' | 'edit' | 'rotate' | 'remove', button: HTMLElement) {
   opener = button
   const target = { metrics: showingMetrics, edit: editing, rotate: rotating, remove: deleting }[kind]
   target.value = runner
 }
+function createRunner(event: MouseEvent) {
+  opener = event.currentTarget as HTMLElement
+  creating.value = true
+}
 const dialogOpen = computed(
-  () => metricsOpen.value || editOpen.value || rotateOpen.value || deleteOpen.value || tokenOpen.value,
+  () =>
+    creating.value ||
+    metricsOpen.value ||
+    editOpen.value ||
+    rotateOpen.value ||
+    deleteOpen.value ||
+    tokenOpen.value,
 )
 watch(dialogOpen, (open) => {
   if (!open) setTimeout(() => opener?.isConnected && opener.focus())
@@ -162,13 +173,13 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
     @retry="query.refetch()"
   >
     <template #filters>
-      <UiButton @click="creating = true">
+      <UiButton @click="createRunner">
         <Plus />
         {{ t('runner.create.button') }}
       </UiButton>
     </template>
     <template #empty-action>
-      <UiButton @click="creating = true">
+      <UiButton @click="createRunner">
         <Plus />
         {{ t('runner.create.button') }}
       </UiButton>

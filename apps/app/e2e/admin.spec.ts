@@ -537,6 +537,43 @@ test.describe('runners', () => {
     expect(await appState(page)).not.toContain('wkr_rotated_token_')
   })
 
+  test('the focus after New runner does not go to a menu that was used before', async ({ page }) => {
+    await page.goto('/en-US/runners')
+    const actions = page.getByRole('button', { name: 'Actions for workstation' })
+    await choose(page, 'Edit')
+    await page.getByRole('dialog', { name: 'Edit runner' }).getByRole('button', { name: 'Cancel' }).click()
+    await expect(actions).toBeFocused()
+
+    const create = page.getByRole('button', { name: 'New runner' })
+    await create.click()
+    const dialog = page.getByRole('dialog', { name: 'New runner' })
+    await dialog.getByLabel('Name').fill('build-box')
+    await dialog.getByRole('button', { name: 'Create runner' }).click()
+    await page.getByRole('button', { name: 'I have copied it' }).click()
+    await expect(create).toBeFocused()
+
+    // A dialog that is left without a runner gives the focus back too.
+    await create.click()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(create).toBeFocused()
+  })
+
+  test('the focus stays in the row when Check again leaves it', async ({ page, request }) => {
+    // The mock API keeps the state: the list says that the check runs, as the server does.
+    let checking = false
+    await changeRunners(page, (runner) => {
+      runner.capacity[1]!.sign_in.checking = checking
+    })
+    await page.goto('/en-US/runners')
+    const row = page.getByTestId('runner-program-codex')
+    await row.getByRole('button', { name: 'Check again' }).focus()
+    checking = true
+    await page.keyboard.press('Enter')
+    await request.post(`${apiOrigin}/__mock/emit/runner`)
+    await expect(row.getByRole('button', { name: 'Check again' })).toHaveCount(0)
+    await expect(row.getByTestId('runner-sign-in')).toBeFocused()
+  })
+
   test('a runner is disabled and enabled', async ({ page }) => {
     await page.goto('/en-US/runners')
     await page.getByRole('switch', { name: 'Enabled' }).click()

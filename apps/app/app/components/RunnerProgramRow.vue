@@ -27,6 +27,15 @@ const slots = computed(() =>
   ),
 )
 
+// The actions leave the row when there is nothing left to do, for example while a check runs. The focus
+// stays on the sign-in of the row then. The watcher runs before the buttons are gone.
+const signInCell = useTemplateRef<HTMLElement>('signInCell')
+watch(toDo, async (needed) => {
+  if (needed || !signInCell.value?.contains(document.activeElement)) return
+  await nextTick()
+  signInCell.value?.focus()
+})
+
 const badgeKey: Record<SignInBadge, string> = {
   signedIn: 'runner.signIn.signedIn',
   signedInKey: 'runner.signIn.signedInKey',
@@ -63,7 +72,13 @@ const badgeKey: Record<SignInBadge, string> = {
       />
       <span class="tabular-nums">{{ slots }}</span>
     </span>
-    <span v-if="hasLogin(row.agentType)" class="flex min-w-0 flex-wrap items-center gap-2">
+    <span
+      v-if="hasLogin(row.agentType)"
+      ref="signInCell"
+      tabindex="-1"
+      class="flex min-w-0 flex-wrap items-center gap-2 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      data-testid="runner-sign-in"
+    >
       <UiBadge :variant="signInVariant(badge)" :data-testid="`sign-in-${row.agentType}`">{{
         t(badgeKey[badge])
       }}</UiBadge>
