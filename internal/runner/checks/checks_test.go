@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
@@ -98,10 +100,13 @@ type script struct {
 	Jobs      []step `json:"jobs"`
 	Run       []step `json:"run"`
 	Rerun     []step `json:"rerun"`
+	Repo      []step `json:"repo"`
+	Edit      []step `json:"edit"`
 }
 
 // fakeGH installs the fake gh. A script without a graphql step has no merge
-// queue, and one without a compare step is not behind its base.
+// queue, one without a compare step is not behind its base, and one without a
+// repo step takes no squash message from the pull request.
 func fakeGH(t *testing.T, s script, identity bool) string {
 	t.Helper()
 	if s.Graphql == nil {
@@ -109,6 +114,9 @@ func fakeGH(t *testing.T, s script, identity bool) string {
 	}
 	if s.Compare == nil {
 		s.Compare = upToDate()
+	}
+	if s.Repo == nil {
+		s.Repo = []step{{Stdout: "COMMIT_MESSAGES\n"}}
 	}
 	return testutil.FakeGH(t, s, identity)
 }
@@ -146,6 +154,9 @@ func view(state, sha, body string) step {
 	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": sha, "body": body, "baseRefName": "main", "headRefName": "windkraft/1", "title": "feat: x"})
 	return step{Stdout: string(b)}
 }
+
+// ownSignoff is the line of the git identity that testutil.FakeGH sets.
+const ownSignoff = "Signed-off-by: Test Owner <owner@example.com>"
 
 const baseSHA = "0123456789abcdef0123456789abcdef01234567"
 
@@ -395,6 +406,22 @@ func TestMergePullRequest(t *testing.T) {
 			if strings.Contains(joined, bad) {
 				t.Errorf("merge call holds %q: %q", bad, merge)
 			}
+		}
+	})
+	t.Run("a text with the own sign-off keeps it once", func(t *testing.T) {
+		s := green
+		s.View = []step{view("OPEN", "deadbeef", "Why.\r\n\r\n"+ownSignoff+"\r\n"), view("MERGED", "deadbeef", "")}
+		dir := fakeGH(t, s, true)
+		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeOK {
+			t.Fatalf("got %+v", res)
+		}
+		all := calls(t, dir)
+		merge := findCall(all, "pr merge")
+		if want := "--body=Why.\n\n" + ownSignoff; !slices.Contains(merge, want) {
+			t.Errorf("merge call lacks %q: %q", want, merge)
+		}
+		if findCall(all, "PATCH") != nil {
+			t.Error("the text was edited without a queue")
 		}
 	})
 	t.Run("a title with a task number is refused", func(t *testing.T) {
@@ -748,6 +775,118 @@ func TestMergeWithQueue(t *testing.T) {
 	})
 }
 
+func TestMergeWithQueueSignsOffTheText(t *testing.T) {
+	queued := func(views ...step) script {
+		return script{
+			View: views, Checks: []step{list("check / all", "pass")}, Merge: []step{{}}, Edit: []step{{}},
+			Repo:    []step{{Stdout: "PR_BODY\n"}},
+			Graphql: []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "MERGED", false, 0, "")},
+		}
+	}
+	const other = "Signed-off-by: Bob <b@example.com>"
+	texts := []struct {
+		name, body string
+		// want is the text of the edit, empty when the text stays.
+		want string
+	}{
+		{"without the line", "Why.\n\n- [x] tests  \n", "Why.\n\n- [x] tests\n\n" + ownSignoff},
+		{"empty", "", ownSignoff},
+		{
+			"an AI line and the sign-off of another person",
+			"Why.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n" + other,
+			"Why.\n\n\n" + other + "\n" + ownSignoff,
+		},
+		{"an AI line next to the own line", "Why.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n" + ownSignoff, "Why.\n\n" + ownSignoff},
+		{"with the line", "Why.\n\n" + ownSignoff, ""},
+		{"with the line, CRLF and white space", "Why. \r\n\r\n" + ownSignoff + " \r\n", ""},
+		{"a value that gh -F would read as a file", "@/etc/hostname", "@/etc/hostname\n\n" + ownSignoff},
+	}
+	for _, tt := range texts {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := fakeGH(t, queued(view("OPEN", "abc", tt.body)), true)
+			if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeOK {
+				t.Fatalf("got %+v", res)
+			}
+			var edits [][]string
+			merged := false
+			for _, c := range calls(t, dir) {
+				switch {
+				case slices.Contains(c, "PATCH"):
+					if merged {
+						t.Error("the text was edited after the pull request was queued")
+					}
+					edits = append(edits, c)
+				case hasMergeCall([][]string{c}):
+					merged = true
+				}
+			}
+			if !merged {
+				t.Fatal("the pull request was not queued")
+			}
+			var want [][]string
+			if tt.want != "" {
+				want = [][]string{{"api", "-X", "PATCH", "repos/example/shop/pulls/42", "-f", "body=" + tt.want}}
+			}
+			if diff := cmp.Diff(want, edits); diff != "" {
+				t.Errorf("edits (-want +got):\n%s", diff)
+			}
+		})
+	}
+	t.Run("the newer text is edited", func(t *testing.T) {
+		dir := fakeGH(t, queued(view("OPEN", "abc", "Old."), view("OPEN", "abc", "New.")), true)
+		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeOK {
+			t.Fatalf("got %+v", res)
+		}
+		if edit := findCall(calls(t, dir), "PATCH"); !slices.Contains(edit, "body=New.\n\n"+ownSignoff) {
+			t.Errorf("edit call %q", edit)
+		}
+	})
+	stops := []struct {
+		name     string
+		change   func(*script)
+		identity bool
+		outcome  string
+		detail   string
+		edited   bool
+	}{
+		{"the edit fails", func(s *script) { s.Edit = []step{{Stderr: "HTTP 422", Exit: 1}} }, true, wire.OutcomeError, "HTTP 422", true},
+		{"no git identity", func(*script) {}, false, wire.OutcomeError, "git config user.name", false},
+		{"the setting is not readable", func(s *script) { s.Repo = []step{{Stdout: "\n"}} }, true, wire.OutcomeError, "cannot read the merge settings", false},
+		{"reading the setting fails", func(s *script) { s.Repo = []step{{Stderr: "HTTP 502", Exit: 1}} }, true, wire.OutcomeError, "HTTP 502", false},
+		{"a check turns red after the edit", func(s *script) { s.Checks = []step{list("c", "pass"), list("c", "fail")} }, true, wire.OutcomeFailed, "Checks failed: c", true},
+	}
+	for _, tt := range stops {
+		t.Run(tt.name, func(t *testing.T) {
+			s := queued(view("OPEN", "abc", "Why."))
+			tt.change(&s)
+			dir := fakeGH(t, s, tt.identity)
+			res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+			if res.Outcome != tt.outcome || !strings.Contains(res.Detail, tt.detail) {
+				t.Fatalf("got %+v", res)
+			}
+			all := calls(t, dir)
+			if hasMergeCall(all) {
+				t.Error("the pull request was queued")
+			}
+			if got := findCall(all, "PATCH") != nil; got != tt.edited {
+				t.Errorf("edited: %t, want %t", got, tt.edited)
+			}
+		})
+	}
+	t.Run("already in the queue", func(t *testing.T) {
+		s := queued(view("OPEN", "abc", "Why."))
+		s.Graphql = []step{queueStep(true, "OPEN", true, 0, ""), queueStep(true, "MERGED", false, 0, "")}
+		dir := fakeGH(t, s, true)
+		if res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second); res.Outcome != wire.OutcomeOK {
+			t.Fatalf("got %+v", res)
+		}
+		all := calls(t, dir)
+		if findCall(all, "squash_merge_commit_message") != nil || findCall(all, "PATCH") != nil {
+			t.Error("a queued pull request was read or edited")
+		}
+	})
+}
+
 // rebaser stands in for the rebase of the runner and records its calls.
 type rebaser struct {
 	head  string
@@ -875,6 +1014,7 @@ func TestMergeBody(t *testing.T) {
 		{"drops generated lines", "Why.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)", "Why.\n\n" + sign},
 		{"keeps emoji of people", "Why 🤖 robots.", "Why 🤖 robots.\n\n" + sign},
 		{"own sign-off once", "Why.\n\n" + sign, "Why.\n\n" + sign},
+		{"own sign-off once with CRLF", "Why.\r\n\r\n" + sign + " \r\n", "Why.\n\n" + sign},
 		{"keeps a person named Claude as author line in text", "Claude wrote this chapter.", "Claude wrote this chapter.\n\n" + sign},
 	}
 	for _, tt := range tests {

@@ -620,7 +620,7 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase, onRe
 		return failure(ctx, err)
 	}
 	if q.Exists {
-		return c.mergeByQueue(ctx, pr, st, q)
+		return c.mergeByQueue(ctx, pr, st, q, onRepeat)
 	}
 	return c.mergeDirect(ctx, pr, st, rebase, onRepeat)
 }
@@ -703,13 +703,23 @@ func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (
 
 // mergeByQueue adds the pull request to the merge queue of its base branch and
 // waits until the queue merged it or removed it. The queue picks the method and
-// the message, and the repository setting deletes the branch.
+// the message, and the repository setting deletes the branch. The host cannot
+// pass a message, so it edits the text of the pull request before it queues it.
 //
 // One look without a merge and without a queue entry does not show a failure:
 // the merge itself removes the entry, and GitHub can say so before the pull
 // request reads as merged. A new removal with the reason "merged" is therefore
 // waited out, and any other one is reported only when a second look agrees.
-func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, before queue) Result {
+func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, before queue, onRepeat func([]string)) Result {
+	// repeated is the text of a repeat during the wait after an edit.
+	repeated := ""
+	if !before.InQueue {
+		res, done := c.signOffText(ctx, pr, onRepeat)
+		if done {
+			return res
+		}
+		repeated = res.Detail
+	}
 	out, err := c.Exec(ctx, "gh", "pr", "merge", pr.URL(), "--match-head-commit", st.HeadSHA)
 	if err != nil {
 		return failure(ctx, err)
@@ -735,7 +745,7 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 				return Result{Outcome: wire.OutcomeError, Detail: err.Error()}
 			}
 		case q.State == "MERGED":
-			return Result{Outcome: wire.OutcomeOK}
+			return Result{Outcome: wire.OutcomeOK, Detail: repeated}
 		case q.State == "CLOSED":
 			return Result{Outcome: wire.OutcomeFailed, Detail: "pull request was closed without a merge"}
 		case q.InQueue:
@@ -754,6 +764,65 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 			return Result{}
 		}
 	}
+}
+
+// signOffText gives the text of a pull request the form of mergeBody when the
+// repository takes the squash message from that text. An edit can start new
+// checks, so they are waited for again. It returns done with a result when the
+// pull request must not be queued. Otherwise the detail of the result holds the
+// text of a repeat during that wait, or nothing.
+func (c *Checker) signOffText(ctx context.Context, pr PullRequest, onRepeat func([]string)) (Result, bool) {
+	repo := "repos/" + pr.Owner + "/" + pr.Repo
+	out, err := c.Exec(ctx, "gh", "api", repo, "--jq", ".squash_merge_commit_message")
+	if err != nil {
+		return failure(ctx, err), true
+	}
+	if out.ExitCode != 0 {
+		return failure(ctx, ghError("gh api repository", out)), true
+	}
+	switch strings.TrimSpace(out.Stdout) {
+	case "PR_BODY":
+	case "", "null":
+		// GitHub leaves the field out for a token without write access.
+		return Result{Outcome: wire.OutcomeError, Detail: "the token of gh cannot read the merge settings of the repository: give it Contents: read and write"}, true
+	default:
+		return Result{}, false
+	}
+	signoff, err := c.signoff(ctx)
+	if err != nil {
+		return failure(ctx, err), true
+	}
+	// Read the text now: it may have changed while the checks were read.
+	st, err := c.view(ctx, pr)
+	if err != nil {
+		return failure(ctx, err), true
+	}
+	body := mergeBody(st.Body, signoff)
+	// Line ends and white space alone are no reason to edit.
+	if body == strings.TrimSpace(strings.Join(bodyLines(st.Body), "\n")) {
+		return Result{}, false
+	}
+	// -f sends the value as it is. -F would interpret it.
+	out, err = c.Exec(ctx, "gh", "api", "-X", "PATCH", repo+"/pulls/"+strconv.Itoa(pr.Number), "-f", "body="+body)
+	if err != nil {
+		return failure(ctx, err), true
+	}
+	if out.ExitCode != 0 {
+		return failure(ctx, ghError("gh api edit pull request", out)), true
+	}
+	// A workflow that starts on an edit needs a moment to show its check.
+	if !sleep(ctx, c.Opts.Poll) {
+		return Result{}, true
+	}
+	res, _ := c.waitForChecks(ctx, pr, onRepeat)
+	if res.Outcome != wire.OutcomeOK || res.Detail == alreadyMergedDetail {
+		return res, true
+	}
+	// Only the text of a repeat belongs to the result of the merge.
+	if !strings.HasPrefix(res.Detail, passedOnRepeat) {
+		res.Detail = ""
+	}
+	return res, false
 }
 
 // mergeDirect squash merges a pull request whose base branch has no merge
@@ -946,13 +1015,7 @@ var attribution = regexp.MustCompile(`(?i)^\s*(co-authored-by:.*(` + aiTools + `
 // mergeBody keeps the description of the pull request, drops the lines that
 // name an AI tool as author and ends with the sign-off of the host, once.
 func mergeBody(prBody, signoff string) string {
-	var kept []string
-	for _, line := range strings.Split(strings.ReplaceAll(prBody, "\r\n", "\n"), "\n") {
-		if attribution.MatchString(line) {
-			continue
-		}
-		kept = append(kept, strings.TrimRight(line, " \t"))
-	}
+	kept := slices.DeleteFunc(bodyLines(prBody), attribution.MatchString)
 	text := strings.TrimSpace(strings.Join(kept, "\n"))
 	switch {
 	case text == "":
@@ -964,6 +1027,16 @@ func mergeBody(prBody, signoff string) string {
 	default:
 		return text + "\n\n" + signoff
 	}
+}
+
+// bodyLines splits a description into lines without their line ends and
+// without white space at their end.
+func bodyLines(text string) []string {
+	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " \t")
+	}
+	return lines
 }
 
 func failure(ctx context.Context, err error) Result {

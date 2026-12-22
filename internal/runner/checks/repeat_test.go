@@ -407,6 +407,36 @@ func TestRepeatFailedChecks(t *testing.T) {
 	})
 }
 
+func TestMergeRepeatsFailedChecksAfterTheEdit(t *testing.T) {
+	// The first look of the merge is green, the edit starts a check that fails.
+	s := scriptOf(false, look{buildGreen, []ghRun{pass(11, 1)}})
+	again := scriptOf(false, firstRed, inRepeat, passedAgain)
+	s.Checks = append(s.Checks, again.Checks...)
+	s.Runs = again.Runs
+	s.View = []step{view("OPEN", headSHA, "Why.")}
+	s.Repo, s.Edit = []step{{Stdout: "PR_BODY\n"}}, []step{{}}
+	s.Graphql = []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "MERGED", false, 0, "")}
+	dir := fakeGH(t, s, true)
+
+	var told []string
+	res, err := newChecker().Run(t.Context(), checks.Request{
+		Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 20 * time.Second,
+		OnRepeat: func(names []string) { told = append(told, strings.Join(names, ",")) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != wire.OutcomeOK || res.Detail != "Failed first and passed on the repeat: build." {
+		t.Fatalf("got %+v", res)
+	}
+	if !slices.Equal(told, []string{"build"}) {
+		t.Errorf("told of the repeat: %q", told)
+	}
+	if !hasMergeCall(calls(t, dir)) {
+		t.Error("the pull request was not queued")
+	}
+}
+
 func TestMergeRepeatsFailedChecksAfterTheRebase(t *testing.T) {
 	rebased := func() script {
 		s := scriptOf(false, look{buildGreen, []ghRun{pass(11, 1)}})
