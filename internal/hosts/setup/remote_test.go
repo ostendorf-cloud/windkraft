@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -84,7 +83,10 @@ func TestWriteFileInShell(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			path, target := filepath.Join(dir, "it's a file"), filepath.Join(dir, "target")
+			// writeFile runs runuser, which needs root, for a path in the home of the runner user.
+			// A relative path is never inside it, wherever the temporary folder is.
+			t.Chdir(dir)
+			path, target := "it's a file", "target"
 			if err := os.WriteFile(target, []byte("untouched"), 0o600); err != nil {
 				t.Fatal(err)
 			}
