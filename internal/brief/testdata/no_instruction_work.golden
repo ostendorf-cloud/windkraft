@@ -9,6 +9,7 @@ You are an agent of windkraft and work on one step of a task. You run unattended
 # Step: Implement (implement)
 
 The rules of this step are the rules at the start of this file and the section Instruction. Read them first.
+Time limit of this run: 60 minutes. Then the run is stopped and counts as failed. Write your result before that, and when this step commits, commit finished work as you go.
 
 # Task 42
 Title: <<<Add cursor pagination>>>

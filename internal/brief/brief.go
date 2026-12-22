@@ -108,6 +108,13 @@ type ReturnReason struct {
 	Repeated string
 }
 
+// CutOff says that the time limit stopped an earlier run of the step.
+type CutOff struct {
+	// OtherRunner is true when that run was on another runner than this one, so
+	// its worktree is not here.
+	OtherRunner bool
+}
+
 // Dependency is a task the task depends on.
 type Dependency struct {
 	Number         int64
@@ -169,6 +176,10 @@ type Input struct {
 	// LastError is why the last run of this step failed, when no other step
 	// sent the task back: a repeat, or a Retry by a person.
 	LastError string
+	// TimeoutSeconds is the time limit of the run. 0 prints no line.
+	TimeoutSeconds int
+	// CutOff is set when the time limit stopped the last finished run of the step.
+	CutOff *CutOff
 
 	// Dependencies are the tasks the task depends on.
 	Dependencies []Dependency
@@ -214,6 +225,7 @@ type view struct {
 	Humans      []line
 	Skipped     int
 	IsWork      bool
+	TimeLimit   string
 	Back        *ReturnReason
 	// Asked are the answered rounds that fit, oldest first. Omitted says how
 	// many questions did not.
@@ -252,7 +264,7 @@ func prepare(in Input) view {
 	in.Rules = strings.TrimSpace(in.Rules)
 	in.OtherTasks = taskLines(in.OtherTasks)
 	in.RecentlyMerged = taskLines(in.RecentlyMerged)
-	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), IsWork: in.ResultSchema != "judgment"}
+	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), IsWork: in.ResultSchema != "judgment", TimeLimit: timeLimit(in.TimeoutSeconds)}
 	switch {
 	case in.SuggestionTarget != "" && in.ParentNumber > 0:
 		v.Origin = fmt.Sprintf("Created by an agent as a suggestion for the %s, from task %d.", in.SuggestionTarget, in.ParentNumber)
@@ -339,6 +351,22 @@ func prepare(in Input) view {
 	slices.Reverse(v.Humans)
 	v.Asked, v.Omitted = fit(in.Rounds)
 	return v
+}
+
+// timeLimit writes a time limit in minutes when it is a whole number of them,
+// else in seconds. It is empty for no limit.
+func timeLimit(seconds int) string {
+	n, unit := seconds, "second"
+	if seconds%60 == 0 {
+		n, unit = seconds/60, "minute"
+	}
+	switch n {
+	case 0:
+		return ""
+	case 1:
+		return "1 " + unit
+	}
+	return fmt.Sprintf("%d %ss", n, unit)
 }
 
 // fit returns the questions that fit into MaxQuestionChars. It fills from the

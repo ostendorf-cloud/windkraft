@@ -211,6 +211,17 @@ WHERE s.task_id = @task_id
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT 1;
 
+-- The newest run of the step that the agent ended itself, in any of its
+-- sessions. A lost or stopped run and one paused by a usage limit leave the work
+-- of the run before them in the worktree, so they do not count.
+-- name: LastFinishedRunOfStep :one
+SELECT r.failure, s.runner_id FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = @task_id AND s.step_key = @step_key
+  AND r.state IN ('succeeded', 'failed') AND r.failure IS DISTINCT FROM 'usage_limit'
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT 1;
+
 -- The newest run of the task whose agent started. A refused run never started.
 -- name: LastStartedRunStateOfTask :one
 SELECT r.state FROM runs r
