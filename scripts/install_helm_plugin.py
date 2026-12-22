@@ -2,7 +2,8 @@
 """Installs the helm-unittest plugin at a pinned version into a directory of the work area.
 
 The archive of the release is checked against a SHA-256 value written in this
-file before anything is unpacked. The plugin goes to the directory in
+file before anything is unpacked. The download is tried up to four times when the host
+answers 5xx or the network fails. The plugin goes to the directory in
 HELM_PLUGINS, not to the Helm directory of the user.
 
 Usage:
@@ -17,9 +18,12 @@ import os
 import platform
 import sys
 import tarfile
+import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 VERSION = "1.3.0"
 URL = "https://github.com/helm-unittest/helm-unittest/releases/download/v{version}/helm-unittest-{platform}-{version}.tgz"
@@ -31,6 +35,9 @@ CHECKSUMS = {
     "macos-arm64": "8935d30523bcfe29775ea0a42aa2a3947cc409a5a9037a92b2aaaa2430bfd5c4",
 }
 PLUGIN_NAME = "unittest"
+# Tries of the download. The pause between them starts here and doubles: 2, 4, 8 seconds.
+DOWNLOAD_ATTEMPTS = 4
+DOWNLOAD_PAUSE_SECONDS = 2.0
 
 Fetch = Callable[[str], bytes]
 
@@ -77,9 +84,35 @@ def install(plugins: Path, plat: str, fetch: Fetch) -> bool:
     return True
 
 
-def download(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=120) as response:  # noqa: S310
-        return response.read()
+def retryable(error: OSError) -> bool:
+    """Whether a failed download may work on another try: a 5xx answer or a network error."""
+    # HTTPError is a URLError, so it is checked first: a 404 must not count as a network error.
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code >= 500
+    return isinstance(error, urllib.error.URLError | TimeoutError | ConnectionError)
+
+
+def download(
+    url: str,
+    open_url: Callable[..., Any] = urllib.request.urlopen,
+    sleep: Callable[[float], None] = time.sleep,
+) -> bytes:
+    pause = DOWNLOAD_PAUSE_SECONDS
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            with open_url(url, timeout=120) as response:
+                return response.read()
+        except OSError as error:
+            if attempt == DOWNLOAD_ATTEMPTS or not retryable(error):
+                raise
+            print(
+                f"install_helm_plugin: download failed ({error}), "
+                f"attempt {attempt} of {DOWNLOAD_ATTEMPTS} in {pause:g} seconds",
+                file=sys.stderr,
+            )
+            sleep(pause)
+            pause *= 2
+    raise AssertionError("unreachable")
 
 
 def main() -> int:
