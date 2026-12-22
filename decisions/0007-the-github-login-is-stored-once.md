@@ -30,7 +30,7 @@ Deleting the login puts its four fields back to never set, so nothing is sent an
 ## Consequences
 
 - Whoever holds the database and the master key has the token and the signing key.
-- The login on a host is for the runner, but the agent runs as the same user and can read it. Nothing separates the two yet.
+- The login on a host is for the runner, but the agent runs as the same user and can read it. The environment list of record 0006, the output filter and the push check of the runner keep a secret from slipping out by accident. They are no boundary.
 - One token reaches every host. Limit it to the repositories the runners need.
 - A change overwrites a login that a person entered by hand on a host windkraft wrote to.
 - Deleting the login ends no access. Only revoking the token at GitHub does.
