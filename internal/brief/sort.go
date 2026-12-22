@@ -60,13 +60,13 @@ type sortView struct {
 }
 
 // BuildSort writes the brief of the sorting of a message. Every section has its
-// own cut, marked "[cut]". It returns ErrOverBound when the whole text still
+// own cut, marked "[cut]", and is cut after its markers are escaped. It returns ErrOverBound when the whole text still
 // exceeds MaxSortBytes.
 func BuildSort(in SortInput) (string, error) {
 	v := sortView{
-		Message:  cutBytes(in.Message, MaxSortMessageBytes),
-		Projects: cutBytes(sortProjects(in.Projects), MaxSortProjectsBytes),
-		Chats:    cutBytes(sortChats(in.Chats), MaxSortChatsBytes),
+		Message:  cutBytes(data(in.Message), MaxSortMessageBytes),
+		Projects: cutBytes(data(sortProjects(in.Projects)), MaxSortProjectsBytes),
+		Chats:    cutBytes(data(sortChats(in.Chats)), MaxSortChatsBytes),
 	}
 	var b bytes.Buffer
 	if err := sortTmpl.Execute(&b, v); err != nil {

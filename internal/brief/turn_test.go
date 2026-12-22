@@ -106,6 +106,69 @@ func TestTurnBriefRefusesAnInputOverTheBound(t *testing.T) {
 	}
 }
 
+// Escaping the markers makes a text longer, so the cuts have to count the
+// escaped text.
+func TestTurnBriefStaysBoundedWithManyBrackets(t *testing.T) {
+	t.Parallel()
+	for n := 3; n <= 10; n++ {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			t.Parallel()
+			big := strings.Repeat(strings.Repeat("<", n)+" "+strings.Repeat(">", n)+" ", 5000)
+			in := turnInput()
+			in.Title, in.Idea, in.WorkingState, in.ChangeRequest = big, big, big, big
+			in.Decisions = []brief.TurnDecision{{ID: "d1", Scope: "instance", Short: big, Link: "https://example.com"}}
+			in.AcceptanceCriteria = []string{big}
+			in.Others = []brief.TurnInitiative{{Number: 3, Title: big, State: "live"}}
+			in.Projects = []brief.TurnProject{{ID: "p", Name: big, RepositoryURL: big}}
+			in.Answers = []brief.TurnAnswer{{Title: big, Body: big, Answer: big}, {Title: big, Selected: []string{big}}}
+			in.Messages = []brief.TurnMessage{{User: "octocat", Body: big}, {User: "octocat", Body: big + "newest"}}
+			got, err := brief.BuildTurn(in)
+			if err != nil {
+				t.Fatalf("BuildTurn: %v", err)
+			}
+			if len(got) > brief.MaxTurnBytes {
+				t.Errorf("the brief has %d bytes, the bound is %d", len(got), brief.MaxTurnBytes)
+			}
+			assertMarkersPair(t, got)
+		})
+	}
+}
+
+func TestTurnBriefKeepsTheEndOfANewestMessageWithManyBrackets(t *testing.T) {
+	t.Parallel()
+	in := turnInput()
+	in.Answers, in.Messages = nil, nil
+	for i := range 10 {
+		body := strings.Repeat("<<<<<<<<<<", 250) + fmt.Sprintf(" end %02d", i)
+		in.Messages = append(in.Messages, brief.TurnMessage{User: "octocat", Body: body})
+	}
+	got, err := brief.BuildTurn(in)
+	if err != nil {
+		t.Fatalf("BuildTurn: %v", err)
+	}
+	if !strings.Contains(got, "end 09") {
+		t.Error("the newest message was cut")
+	}
+}
+
+// assertMarkersPair checks that the only markers of a brief are those of its
+// blocks and of the sentence that explains them.
+func assertMarkersPair(t *testing.T, got string) {
+	t.Helper()
+	var opens, closes int
+	for _, l := range strings.Split(got, "\n") {
+		switch l {
+		case "<<<":
+			opens++
+		case ">>>":
+			closes++
+		}
+	}
+	if opens == 0 || opens != closes || strings.Count(got, "<<<") != opens+1 || strings.Count(got, ">>>") != closes+1 {
+		t.Errorf("a marker of the data survived (%d opens, %d closes)", opens, closes)
+	}
+}
+
 func TestTurnBriefKeepsDataInsideItsFence(t *testing.T) {
 	t.Parallel()
 	in := turnInput()
