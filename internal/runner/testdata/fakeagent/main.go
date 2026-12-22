@@ -38,6 +38,8 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "linger" {
 		if os.Getenv("FAKE_LINGER_IGNORE_TERM") == "1" {
 			signal.Ignore(syscall.SIGTERM)
+			// detach waits for this line: a SIGTERM before this point would still end the child.
+			fmt.Println("ready")
 		}
 		time.Sleep(10 * time.Minute)
 		return
@@ -493,17 +495,30 @@ func exportUsage(n int) {
 
 // detach starts this program again as "linger" in a new session, so that it leaves the process
 // group of the agent, and writes its PID to leftover.pid. It keeps the environment, with the marker.
+// A child that is to ignore SIGTERM does so before the PID is written.
 func detach() {
 	cmd := exec.Command(os.Args[0], "linger") //nolint:gosec // the test tool starts itself
 	newSession(cmd)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		fmt.Println("cannot start the leftover:", err)
+		os.Exit(5)
+	}
 	if err := cmd.Start(); err != nil {
 		fmt.Println("cannot start the leftover:", err)
 		os.Exit(5)
 	}
+	if os.Getenv("FAKE_LINGER_IGNORE_TERM") == "1" {
+		if _, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+			fmt.Println("the leftover did not get ready:", err)
+			os.Exit(5)
+		}
+	}
+	_ = out.Close()
 	path := filepath.Join(os.Getenv("FAKE_AGENT_DIR"), "leftover.pid")
 	// A test waits for the file and reads it at once: rename it into place, so it is never empty.
 	tmp := path + ".tmp"
-	err := os.WriteFile(tmp, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
+	err = os.WriteFile(tmp, []byte(strconv.Itoa(cmd.Process.Pid)), 0o600)
 	if err == nil {
 		err = os.Rename(tmp, path)
 	}
