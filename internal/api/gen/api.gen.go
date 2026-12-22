@@ -532,6 +532,39 @@ func (e InitiativeState) Valid() bool {
 	}
 }
 
+// Defines values for InstanceColor.
+const (
+	Blue   InstanceColor = "blue"
+	Gray   InstanceColor = "gray"
+	Green  InstanceColor = "green"
+	Orange InstanceColor = "orange"
+	Purple InstanceColor = "purple"
+	Red    InstanceColor = "red"
+	Yellow InstanceColor = "yellow"
+)
+
+// Valid indicates whether the value is a known member of the InstanceColor enum.
+func (e InstanceColor) Valid() bool {
+	switch e {
+	case Blue:
+		return true
+	case Gray:
+		return true
+	case Green:
+		return true
+	case Orange:
+		return true
+	case Purple:
+		return true
+	case Red:
+		return true
+	case Yellow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MessageAction.
 const (
 	MessageActionChat     MessageAction = "chat"
@@ -2954,6 +2987,17 @@ type InitiativeTurnState = string
 //
 // Example: answered
 type InitiativeTurnTrigger = string
+
+// Instance defines model for Instance.
+type Instance struct {
+	Color *InstanceColor `json:"color"`
+
+	// Label Example: stage
+	Label *string `json:"label"`
+}
+
+// InstanceColor defines model for InstanceColor.
+type InstanceColor string
 
 // LimitPause No run of this agent type starts on a runner with this account before `paused_until`.
 type LimitPause struct {
@@ -6069,6 +6113,9 @@ type ServerInterface interface {
 	// SaveInitiativeRound Save a round of questions or a concept
 	// (POST /initiatives/{initiative_id}/rounds)
 	SaveInitiativeRound(w http.ResponseWriter, r *http.Request, initiativeId InitiativeId)
+	// GetInstance The label of this installation
+	// (GET /instance)
+	GetInstance(w http.ResponseWriter, r *http.Request)
 	// GetMe The signed-in user
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
@@ -7105,6 +7152,20 @@ func (siw *ServerInterfaceWrapper) SaveInitiativeRound(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SaveInitiativeRound(w, r, initiativeId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetInstance operation middleware
+func (siw *ServerInterfaceWrapper) GetInstance(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInstance(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9902,6 +9963,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/instance", wrapper.GetInstance)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auth/github/login", wrapper.StartGithubLogin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auth/github/callback", wrapper.FinishGithubLogin)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/logout", wrapper.Logout)
@@ -11064,6 +11126,44 @@ type SaveInitiativeRounddefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response SaveInitiativeRounddefaultApplicationProblemPlusJSONResponse) VisitSaveInitiativeRoundResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInstanceRequestObject struct {
+}
+
+type GetInstanceResponseObject interface {
+	VisitGetInstanceResponse(w http.ResponseWriter) error
+}
+
+type GetInstance200JSONResponse Instance
+
+func (response GetInstance200JSONResponse) VisitGetInstanceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInstancedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetInstancedefaultApplicationProblemPlusJSONResponse) VisitGetInstanceResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -14500,6 +14600,9 @@ type StrictServerInterface interface {
 	// SaveInitiativeRound Save a round of questions or a concept
 	// (POST /initiatives/{initiative_id}/rounds)
 	SaveInitiativeRound(ctx context.Context, request SaveInitiativeRoundRequestObject) (SaveInitiativeRoundResponseObject, error)
+	// GetInstance The label of this installation
+	// (GET /instance)
+	GetInstance(ctx context.Context, request GetInstanceRequestObject) (GetInstanceResponseObject, error)
 	// GetMe The signed-in user
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
@@ -15554,6 +15657,30 @@ func (sh *strictHandler) SaveInitiativeRound(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SaveInitiativeRoundResponseObject); ok {
 		if err := validResponse.VisitSaveInitiativeRoundResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetInstance operation middleware
+func (sh *strictHandler) GetInstance(w http.ResponseWriter, r *http.Request) {
+	var request GetInstanceRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetInstance(ctx, request.(GetInstanceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetInstance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetInstanceResponseObject); ok {
+		if err := validResponse.VisitGetInstanceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

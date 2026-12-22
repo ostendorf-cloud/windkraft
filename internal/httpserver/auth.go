@@ -22,6 +22,7 @@ import (
 const (
 	pathLogin    = "GET /v1/auth/github/login"
 	pathCallback = "GET /v1/auth/github/callback"
+	pathInstance = "GET /v1/instance"
 	// patternRunnerConnect is the pattern the websocket of the runner gets
 	// when it is mounted.
 	patternRunnerConnect = "GET " + runnerConnectPath
@@ -119,6 +120,9 @@ func hasRunReadToken(header string) bool {
 var exemptFromSession = map[string]bool{
 	pathLogin:    true,
 	pathCallback: true,
+	// The sign-in page shows the label. The answer is constant and touches no
+	// database, so it has no rate limit either.
+	pathInstance: true,
 }
 
 // protected reports whether a request needs a session or a runner token, by

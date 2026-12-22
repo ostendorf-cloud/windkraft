@@ -100,6 +100,10 @@ func TestEveryGeneratedRouteAnswers501(t *testing.T) {
 			if slices.Contains(handByHand, op.OperationID) {
 				continue
 			}
+			// Server answers this one itself, from a setting: see TestGetInstance.
+			if op.OperationID == "getInstance" {
+				continue
+			}
 			t.Run(op.OperationID, func(t *testing.T) {
 				target, body, header := buildRequest(t, path, item, op)
 				rec := do(h, method, target, body, header)

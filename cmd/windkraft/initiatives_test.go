@@ -392,6 +392,44 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestStatusNamesTheInstance(t *testing.T) {
+	f, srv := initiativeFake(t, 3)
+	answer := func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) }
+	prev := f.answer
+	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/instance":
+			answer(w)
+		case "/v1/inbox/done", "/v1/scheduler":
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			return prev(w, r)
+		}
+		return true
+	}
+	plain := run(t, envFor(srv), "", "status")
+	if plain.code != 0 || !strings.HasPrefix(plain.out, "Needs you: ") {
+		t.Fatalf("status without the operation: %d %q %q", plain.code, plain.out, plain.errOut)
+	}
+	for name, a := range map[string]func(http.ResponseWriter){
+		"no label": func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{"label":null,"color":null}`)) },
+		"failure":  func(w http.ResponseWriter) { w.WriteHeader(http.StatusInternalServerError) },
+	} {
+		answer = a
+		if r := run(t, envFor(srv), "", "status"); r.code != 0 || r.out != plain.out || r.errOut != "" {
+			t.Errorf("%s: %d %q %q, want the output of today", name, r.code, r.out, r.errOut)
+		}
+	}
+	answer = func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{"label":"st\u001bage","color":"orange"}`)) }
+	if r := run(t, envFor(srv), "", "status"); r.out != "st age  "+srv.URL+"\n\n"+plain.out {
+		t.Errorf("status with a label:\n%q", r.out)
+	}
+	if r := run(t, envFor(srv), "", "status", "-o", "json"); !strings.Contains(r.out, `"label": "st\u001bage"`) || !strings.Contains(r.out, `"color": "orange"`) {
+		t.Errorf("json status: %s", r.out)
+	}
+}
+
 func TestNoApproveCommand(t *testing.T) {
 	_, srv := initiativeFake(t, 3)
 	for _, args := range [][]string{{"initiatives", "approve", "7"}, {"approve"}} {

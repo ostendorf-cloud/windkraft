@@ -1,6 +1,28 @@
 // Generated from api/openapi.yaml by `task generate:web-client`. Do not edit.
 
 export interface paths {
+    "/instance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The label of this installation
+         * @description The label and color the operator gave this server, so a person sees
+         *     which installation they look at. It needs no session: the sign-in page
+         *     shows it. Both fields are `null` on a server without a label.
+         */
+        get: operations["getInstance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/github/login": {
         parameters: {
             query?: never;
@@ -2216,6 +2238,13 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        InstanceColor: "gray" | "blue" | "green" | "yellow" | "orange" | "red" | "purple";
+        Instance: {
+            /** @example stage */
+            label: string | null;
+            color: (string & components["schemas"]["InstanceColor"]) | null;
+        };
         Problem: {
             /** @example about:blank */
             type: string;
@@ -5215,6 +5244,27 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The label and its color. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Instance"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     startGithubLogin: {
         parameters: {
             query?: {

@@ -503,7 +503,8 @@ func (a *app) statusCommand() *cobra.Command {
 		Use:   "status",
 		Short: "Show what needs a person, what runs, what finished and which initiatives are open",
 		Long: "Shows the short answer to \"what needs me?\": the tasks that wait for a person, the number of tasks that run and that wait for a slot, the finished tasks not seen yet and the initiatives that are not finished.\n" +
-			"It asks the server four small questions and prints counts and short items, never a description. With --output json it prints one object.",
+			"On a server with an instance label the first line names the label and the server.\n" +
+			"It asks the server five small questions and prints counts and short items, never a description. With --output json it prints one object.",
 		Example: "  windkraft status\n  windkraft status --output json",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return a.status(cmd.Context()) },
@@ -523,6 +524,9 @@ func (a *app) status(ctx context.Context) error {
 		return a.json(s)
 	}
 	w := a.stdout
+	if s.Instance != nil {
+		_, _ = fmt.Fprintf(w, "%s  %s\n\n", oneLine(s.Instance.Label), c.Server())
+	}
 	_, _ = fmt.Fprintf(w, "Needs you: %d\n", s.NeedsYou.Total)
 	for _, i := range s.NeedsYou.Items {
 		reason := i.Reason

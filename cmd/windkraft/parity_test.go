@@ -42,6 +42,7 @@ var commands = map[string]string{
 	"createComment":            "tasks comment",
 	"listInbox":                "tasks list",
 	"getScheduler":             "status",
+	"getInstance":              "status",
 	"listInboxDone":            "tasks done",
 	"acknowledgeTask":          "tasks acknowledge",
 	"acknowledgeAllInboxDone":  "tasks acknowledge",

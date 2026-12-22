@@ -408,3 +408,41 @@ func TestDemoDataIsOffUnlessAskedFor(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadInstance(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, label, color string
+		want               config.Instance
+		wantErr            string
+	}{
+		{name: "unset"},
+		{name: "label alone", label: "stage", want: config.Instance{Label: "stage", Color: "gray"}},
+		{name: "both", label: "stage", color: "orange", want: config.Instance{Label: "stage", Color: "orange"}},
+		{name: "trimmed", label: "  dev \n", color: " red ", want: config.Instance{Label: "dev", Color: "red"}},
+		{name: "20 characters", label: strings.Repeat("a", 20), want: config.Instance{Label: strings.Repeat("a", 20), Color: "gray"}},
+		{name: "20 umlauts", label: strings.Repeat("ü", 20), want: config.Instance{Label: strings.Repeat("ü", 20), Color: "gray"}},
+		{name: "21 characters", label: strings.Repeat("a", 21), wantErr: "WINDKRAFT_INSTANCE_LABEL: must have at most 20"},
+		{name: "21 umlauts", label: strings.Repeat("ü", 21), wantErr: "WINDKRAFT_INSTANCE_LABEL: must have at most 20"},
+		{name: "control character", label: "st\x1bage", wantErr: "WINDKRAFT_INSTANCE_LABEL: must hold printable"},
+		{name: "not UTF-8", label: "st\xffage", wantErr: "WINDKRAFT_INSTANCE_LABEL: must hold printable"},
+		{name: "unknown color", label: "stage", color: "pink", wantErr: "WINDKRAFT_INSTANCE_COLOR: must be one of gray"},
+		{name: "color alone", color: "blue", wantErr: "WINDKRAFT_INSTANCE_COLOR: needs WINDKRAFT_INSTANCE_LABEL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			env := validEnv()
+			env["WINDKRAFT_INSTANCE_LABEL"], env["WINDKRAFT_INSTANCE_COLOR"] = tc.label, tc.color
+			cfg, err := config.Load(lookup(env))
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Errorf("error = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil || cfg.Instance != tc.want {
+				t.Errorf("instance = %+v, %v; want %+v", cfg.Instance, err, tc.want)
+			}
+		})
+	}
+}

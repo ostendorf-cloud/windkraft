@@ -72,7 +72,8 @@ type Options struct {
 	// Lifecycle tells the handlers about the shutdown. The default never ends.
 	Lifecycle *Lifecycle
 	// Sessions authenticates the session cookie of every route under
-	// /v1 except the login routes and the runner connection. Required.
+	// /v1 except the login routes, the label of the instance and the runner
+	// connection. Required.
 	Sessions SessionAuthenticator
 	// Tokens authenticates the personal API token of a request with an
 	// Authorization header. Without it every such request is answered 401.
