@@ -84,6 +84,10 @@ type run struct {
 	failure    string // why the output could not be stored
 	startedOut bool   // the started frame was emitted
 	startHead  string // the tip of the task branch after the workspace was prepared
+	// oomKills is the count before the agent started, when oomKnown is true. It is set once,
+	// before the agent starts.
+	oomKills uint64
+	oomKnown bool
 }
 
 func newRun(id, taskID, sessionID uuid.UUID, number int64, limit int64, log *slog.Logger) *run {
@@ -675,6 +679,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 			prior = &t
 		}
 	}
+	run.oomKills, run.oomKnown = r.o.OOMKills()
 	began := r.o.Now()
 	out, ps, err := r.launch(ctx, run, f, adapter, prep, spec, prior)
 	if err == nil && spec.Resume && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
@@ -1275,6 +1280,12 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	if !valid && out.usageLimit.Hit {
 		fin.UsageLimit = true
 		fin.UsageLimitUtil = out.usageLimit.Until
+	}
+	if !valid && !out.stopped && !out.shutdown && !out.usageLimit.Hit && run.oomKnown {
+		// With runs in parallel the runner cannot tell whose process it was.
+		if kills, ok := r.o.OOMKills(); ok && kills > run.oomKills {
+			problems = append(problems, "the kernel killed a process of this runner for lack of memory while the run was active")
+		}
 	}
 	if len(problems) > 0 {
 		msg := clip(strings.Join(problems, "; "), 4000)
