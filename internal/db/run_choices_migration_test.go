@@ -141,7 +141,7 @@ func TestSessionThinkingMigrationGivesTheDefaultAndChecksTheLevels(t *testing.T)
 		t.Fatalf("migrate to 65: %v", err)
 	}
 	for _, q := range []string{
-		`INSERT INTO workflows (name, document) VALUES ('flow', '{"name":"flow","steps":[]}'::jsonb)`,
+		`INSERT INTO workflows (name, document) VALUES ('flow', '{"shape":1,"steps":[{"key":"plan"}]}'::jsonb)`,
 		`INSERT INTO runners (name, account, enabled, token_hash) VALUES ('r', 'work', true, sha256('r'::bytea))`,
 		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'shop', 'https://github.com/example/shop', id FROM workflows`,
 		`INSERT INTO tasks (project_id, title, state, step_key, step_status, created_by) SELECT id, 't', 'active', 'a', 'waiting', 'agent' FROM projects`,
