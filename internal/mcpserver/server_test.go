@@ -663,10 +663,10 @@ func TestProviderAccountTools(t *testing.T) {
 
 func testRunner() gen.Runner {
 	return gen.Runner{
-		Id: runnerID, Name: "workstation", Account: "personal", Enabled: true, ReadAccess: true, Connected: true, Problems: []string{},
+		Id: runnerID, Name: "workstation", Enabled: true, ReadAccess: true, Connected: true, Problems: []string{},
 		Capacity: []gen.RunnerCapacityState{
-			{AgentType: gen.Claude, Slots: 2, Account: "claude-a", SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedIn}},
-			{AgentType: gen.Codex, Slots: 1, Account: "codex-b", SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut}},
+			{AgentType: gen.Claude, Slots: 2, Account: ptr("claude-a"), SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedIn}},
+			{AgentType: gen.Codex, Slots: 1, Account: ptr("codex-b"), SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut}},
 		},
 	}
 }
@@ -703,13 +703,13 @@ func TestRunnerSetKeepsTheUnnamedFields(t *testing.T) {
 	if err := json.Unmarshal([]byte(c.body), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Name != "workstation" || body.Account != "personal" || !body.ReadAccess || !body.Enabled || len(body.Capacity) != 2 {
+	if body.Name != "workstation" || !body.ReadAccess || !body.Enabled || len(body.Capacity) != 2 {
 		t.Fatalf("body = %s", c.body)
 	}
 	if body.Capacity[0].Slots != 4 || body.Capacity[1].Slots != 1 {
 		t.Errorf("capacity = %s", c.body)
 	}
-	for _, args := range []map[string]any{{"ref": "workstation"}, {"ref": "workstation", "slots": map[string]any{"gpt": 1}}, {"ref": "workstation", "slots": map[string]any{"claude": 99}}} {
+	for _, args := range []map[string]any{{"ref": "workstation"}, {"ref": "workstation", "account": "work"}, {"ref": "workstation", "slots": map[string]any{"claude": 1}, "account": "work"}, {"ref": "workstation", "slots": map[string]any{"gpt": 1}}, {"ref": "workstation", "slots": map[string]any{"claude": 99}}} {
 		before := len(f.calls)
 		if res := callTool(t, cs, "runner_set", args); !res.IsError || len(f.calls) != before {
 			t.Errorf("%v: error %v, %d calls", args, res.IsError, len(f.calls)-before)

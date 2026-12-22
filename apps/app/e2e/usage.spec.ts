@@ -54,6 +54,27 @@ test('the limits block shows the windows of each account', async ({ page }) => {
   await expect(personal).toContainText('Week: 90% left')
 })
 
+test('runs without an account or a project have their own names', async ({ page }) => {
+  await page.route(/\/v1\/usage/, async (route) => {
+    const response = await route.fetch()
+    const body = JSON.parse(await response.text()) as {
+      group_by: string | null
+      points?: { key: string | null; label: string | null }[]
+      rows?: { key: string | null; label: string | null }[]
+    }
+    if (body.group_by === 'account' || body.group_by === 'project') {
+      for (const entry of [...(body.points ?? []), ...(body.rows ?? [])]) {
+        entry.key = ''
+        entry.label = ''
+      }
+    }
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto('/en-US/usage')
+  await expect(page.getByTestId('usage-account').filter({ hasText: 'No account' })).toHaveCount(1)
+  await expect(page.getByRole('cell', { name: 'No project' })).toBeVisible()
+})
+
 test('the range switch changes the endpoint and the bucket', async ({ page }) => {
   const requests: string[] = []
   page.on('request', (request) => {

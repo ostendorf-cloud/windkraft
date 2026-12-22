@@ -14,7 +14,8 @@ import (
 
 const accountTokensSince = `-- name: AccountTokensSince :many
 SELECT account::text AS account,
-       COALESCE(sum(COALESCE(usage_input_tokens, 0) + COALESCE(usage_output_tokens, 0)), 0)::bigint AS tokens
+       COALESCE(sum(COALESCE(usage_input_tokens, 0) + COALESCE(usage_output_tokens, 0)
+           + COALESCE(usage_cache_read_tokens, 0) + COALESCE(usage_cache_creation_tokens, 0)), 0)::bigint AS tokens
 FROM runs
 WHERE ended_at >= $1::timestamptz AND account IS NOT NULL
 GROUP BY account
@@ -25,7 +26,7 @@ type AccountTokensSinceRow struct {
 	Tokens  int64
 }
 
-// Input and output tokens per account of the runs that ended since a time.
+// The tokens of all four kinds per account of the runs that ended since a time.
 func (q *Queries) AccountTokensSince(ctx context.Context, since time.Time) ([]AccountTokensSinceRow, error) {
 	rows, err := q.db.Query(ctx, accountTokensSince, since)
 	if err != nil {
@@ -47,7 +48,7 @@ func (q *Queries) AccountTokensSince(ctx context.Context, since time.Time) ([]Ac
 }
 
 const countCapacitiesOfAccount = `-- name: CountCapacitiesOfAccount :one
-SELECT count(*)::bigint FROM runner_capacities WHERE account = $1
+SELECT count(*)::bigint FROM runner_capacities WHERE account = $1::text
 `
 
 func (q *Queries) CountCapacitiesOfAccount(ctx context.Context, name string) (int64, error) {
@@ -123,21 +124,6 @@ func (q *Queries) DeleteStaleProviderLimits(ctx context.Context, arg DeleteStale
 	return err
 }
 
-const ensureProviderAccount = `-- name: EnsureProviderAccount :exec
-INSERT INTO provider_accounts (name, family) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING
-`
-
-type EnsureProviderAccountParams struct {
-	Name   string
-	Family string
-}
-
-// A runner that names an account no admin made yet gets a row with unknown billing.
-func (q *Queries) EnsureProviderAccount(ctx context.Context, arg EnsureProviderAccountParams) error {
-	_, err := q.db.Exec(ctx, ensureProviderAccount, arg.Name, arg.Family)
-	return err
-}
-
 const getCapacity = `-- name: GetCapacity :one
 SELECT agent_type, slots, account FROM runner_capacities WHERE runner_id = $1 AND agent_type = $2
 `
@@ -150,7 +136,7 @@ type GetCapacityParams struct {
 type GetCapacityRow struct {
 	AgentType string
 	Slots     int32
-	Account   string
+	Account   *string
 }
 
 func (q *Queries) GetCapacity(ctx context.Context, arg GetCapacityParams) (GetCapacityRow, error) {
@@ -232,7 +218,7 @@ func (q *Queries) ListAccountFamilies(ctx context.Context, names []string) ([]Li
 }
 
 const listAccountNamesInUse = `-- name: ListAccountNamesInUse :many
-SELECT DISTINCT account FROM runner_capacities
+SELECT DISTINCT account::text AS account FROM runner_capacities WHERE account IS NOT NULL
 `
 
 func (q *Queries) ListAccountNamesInUse(ctx context.Context) ([]string, error) {
@@ -255,12 +241,37 @@ func (q *Queries) ListAccountNamesInUse(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listAccountNamesOfFamily = `-- name: ListAccountNamesOfFamily :many
+SELECT name FROM provider_accounts WHERE family = $1 ORDER BY name LIMIT 2
+`
+
+// At most two names: a new capacity takes an account only when it is the one of its family.
+func (q *Queries) ListAccountNamesOfFamily(ctx context.Context, family string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listAccountNamesOfFamily, family)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAccountRunners = `-- name: ListAccountRunners :many
-SELECT c.account, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
+SELECT c.account::text AS account, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
        c.sign_in_state, c.sign_in_kind, c.sign_in_ends_at, c.sign_in_reason, c.sign_in_checked_at
 FROM runner_capacities c
 JOIN runners r ON r.id = c.runner_id
-WHERE r.deleted_at IS NULL
+WHERE r.deleted_at IS NULL AND c.account IS NOT NULL
 ORDER BY c.account, r.name, c.agent_type
 `
 
@@ -310,7 +321,7 @@ func (q *Queries) ListAccountRunners(ctx context.Context) ([]ListAccountRunnersR
 }
 
 const listCapacityAccountTypes = `-- name: ListCapacityAccountTypes :many
-SELECT DISTINCT account, agent_type FROM runner_capacities
+SELECT DISTINCT account::text AS account, agent_type FROM runner_capacities WHERE account IS NOT NULL
 `
 
 type ListCapacityAccountTypesRow struct {
@@ -473,14 +484,15 @@ VALUES ($1, $2, 1, $3)
 ON CONFLICT (runner_id, agent_type) DO UPDATE
 SET account = EXCLUDED.account,
     slots = GREATEST(runner_capacities.slots, 1),
-    sign_in_state = CASE WHEN runner_capacities.account = EXCLUDED.account THEN runner_capacities.sign_in_state ELSE 'unknown' END,
+    -- A capacity without an account keeps its sign-in state: the login on the host is the same.
+    sign_in_state = CASE WHEN COALESCE(runner_capacities.account, EXCLUDED.account) = EXCLUDED.account THEN runner_capacities.sign_in_state ELSE 'unknown' END,
     updated_at = now()
 `
 
 type SetCapacityAccountParams struct {
 	RunnerID  uuid.UUID
 	AgentType string
-	Account   string
+	Account   *string
 }
 
 func (q *Queries) SetCapacityAccount(ctx context.Context, arg SetCapacityAccountParams) error {

@@ -294,7 +294,7 @@ func TestNoRunnerAlarmNeedsAnEnabledRunner(t *testing.T) {
 	t.Parallel()
 	e := newAlarmEnv(t, 0)
 	runner := e.runnerOf("r1", "personal", 1, false)
-	body := map[string]any{"name": "r1", "account": "personal", "enabled": false, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}}}
+	body := map[string]any{"name": "r1", "enabled": false, "read_access": true, "capacity": []map[string]any{{"agent_type": "claude", "slots": 1}}}
 	decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+runner.String(), body), http.StatusOK)
 	e.tick()
 	e.clock.Advance(10 * time.Minute)

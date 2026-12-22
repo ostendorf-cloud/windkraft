@@ -4,7 +4,7 @@
 SELECT id FROM tasks WHERE state = 'new' ORDER BY id LIMIT @page_size::int;
 
 -- name: ListRunnersForScheduling :many
-SELECT id, account, enabled, last_seen_at, read_access, refused_until
+SELECT id, enabled, last_seen_at, read_access, refused_until
 FROM runners_public;
 
 -- name: CountLiveRunsByRunner :many
@@ -111,7 +111,7 @@ VALUES (@session_id, @attempt, 'starting', @account, @family, sqlc.narg('skills_
 RETURNING id;
 
 -- name: GetRunForUpdate :one
-SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.runner_id, s.step_key, s.agent_type, s.ended
+SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.runner_id, s.step_key, s.agent_type, s.ended, r.account
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = @id
@@ -159,7 +159,9 @@ SET paused_until = GREATEST(limit_pauses.paused_until, EXCLUDED.paused_until), u
 DELETE FROM limit_pauses WHERE paused_until <= @now::timestamptz;
 
 -- name: GetCapacityAccount :one
-SELECT account FROM runner_capacities WHERE runner_id = @runner_id AND agent_type = @agent_type;
+-- A capacity without an account gives no row.
+SELECT account::text AS account FROM runner_capacities
+WHERE runner_id = @runner_id AND agent_type = @agent_type AND account IS NOT NULL;
 
 -- name: ListWriterFamilies :many
 -- The families that wrote on a task, with the step of each run. The workflow

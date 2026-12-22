@@ -204,8 +204,6 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
               <UiBadge :variant="variant(runner)">{{ stateLabel(runner) }}</UiBadge>
             </UiItemTitle>
             <UiItemDescription class="line-clamp-none">
-              {{ t('runners.account', { account: runner.account }) }}
-              ·
               <NuxtLink :to="localePath('/providers')" class="underline underline-offset-4">{{
                 t('runners.providersLink')
               }}</NuxtLink>
@@ -220,21 +218,9 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
               {{
                 t('runner.agentTypes', { types: (runner.agent_types ?? []).join(', ') || t('runner.none') })
               }}
-              ·
-              {{
-                runner.capacity.length
-                  ? runner.capacity
-                      .map((item) =>
-                        t('runner.capacityOf', {
-                          type: item.agent_type,
-                          slots: item.slots,
-                          account: item.account,
-                        }),
-                      )
-                      .join(', ')
-                  : t('runner.noCapacity')
-              }}
             </p>
+            <RunnerAccounts v-if="runner.capacity.length" :capacity="runner.capacity" slots />
+            <p v-else class="text-sm text-muted-foreground">{{ t('runner.noCapacity') }}</p>
             <ul
               class="flex flex-col gap-2"
               :aria-label="t('runner.signIn.list')"

@@ -91,7 +91,7 @@ func (w *world) run(r run) uuid.UUID {
 		}
 	}
 	if _, ok := w.runners[r.runner]; !ok {
-		w.runners[r.runner] = w.insert(`INSERT INTO runners (name, account, enabled, token_hash) VALUES ($1::text, 'a', true, sha256(convert_to($1::text, 'UTF8'))) RETURNING id`, r.runner)
+		w.runners[r.runner] = w.insert(`INSERT INTO runners (name, enabled, token_hash) VALUES ($1::text, true, sha256(convert_to($1::text, 'UTF8'))) RETURNING id`, r.runner)
 	}
 	runner := w.runners[r.runner]
 	var task, initiative, message *uuid.UUID

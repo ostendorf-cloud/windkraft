@@ -85,7 +85,6 @@ describe('toggleRunner', () => {
 describe('runners', () => {
   const values = {
     name: 'workstation',
-    account: 'personal',
     enabled: true,
     readAccess: true,
     slots: { claude: '2', codex: '0', opencode: '0', antigravity: '0' },
@@ -95,7 +94,6 @@ describe('runners', () => {
     expect(validateRunner(values)).toEqual({})
     expect(runnerBody(values)).toEqual({
       name: 'workstation',
-      account: 'personal',
       enabled: true,
       read_access: true,
       capacity: [
@@ -111,10 +109,6 @@ describe('runners', () => {
     expect(runnerBody({ ...values, readAccess: false }).read_access).toBe(false)
   })
 
-  it('refuses an account label in capitals', () => {
-    expect(validateRunner({ ...values, account: 'Personal' }).account).toBe('errors.field.invalid_format')
-  })
-
   it.each(['', '-1', '51', '1.5', 'many'])('refuses %j slots', (text) => {
     expect(validateRunner({ ...values, slots: { ...values.slots, claude: text } })['capacity.claude']).toBe(
       'errors.field.out_of_range',
@@ -124,7 +118,6 @@ describe('runners', () => {
   it('reads the slots of a runner back into the form', () => {
     const runner = {
       name: 'a',
-      account: 'b',
       enabled: false,
       read_access: false,
       capacity: [

@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
 import {
+  accountTitle,
   agentCounts,
   budgetPercent,
   isOverviewRange,
@@ -10,7 +11,6 @@ import {
   providerCards,
   runsByRunner,
   seriesWindow,
-  splitProviderKey,
   statusLineLeft,
 } from '../app/utils/overview'
 
@@ -172,7 +172,7 @@ function series(points: { key: string | null; start: string; over?: Partial<Sche
     from: '2026-12-20T12:00:00Z',
     to: '2026-12-21T12:00:00Z',
     bucket: '15m',
-    group_by: 'provider',
+    group_by: 'account',
     points: points.map((p) => ({
       ...sums(p.over),
       start: p.start,
@@ -198,16 +198,28 @@ const budget = (over: Partial<Schemas['Budget']> = {}): Schemas['Budget'] => ({
   ...over,
 })
 
+const account = (name: string, over: Partial<Schemas['ProviderAccount']> = {}) =>
+  ({
+    name,
+    provider: 'claude',
+    paused_until: null,
+    limits: [],
+    runners: [],
+    reserve_percent: 10,
+    ...over,
+  }) as Schemas['ProviderAccount']
+
 describe('providerCards', () => {
   const data = series([
-    { key: 'personal/claude', start: '2026-12-21T10:15:00Z' },
-    { key: 'personal/claude', start: '2026-12-21T10:00:00Z' },
-    { key: 'team/codex', start: '2026-12-21T10:00:00Z', over: { cost_usd: 4 } },
+    { key: 'personal', start: '2026-12-21T10:15:00Z' },
+    { key: 'personal', start: '2026-12-21T10:00:00Z' },
+    { key: 'team', start: '2026-12-21T10:00:00Z', over: { cost_usd: 4 } },
   ])
+  const accounts = [account('personal'), account('team', { provider: 'codex' })]
 
-  it('sums tokens and cost per provider, the dearest first, with the points in time order', () => {
-    const cards = providerCards(data, [], null, now)
-    expect(cards.map((c) => c.key)).toEqual(['team/codex', 'personal/claude'])
+  it('sums tokens and cost per account, the dearest first, with the points in time order', () => {
+    const cards = providerCards(data, accounts, [], now)
+    expect(cards.map((c) => c.account)).toEqual(['team', 'personal'])
     const claude = cards[1]!
     expect(claude.tokens).toEqual({ input: 200, output: 100, cacheRead: 20, cacheWrite: 10 })
     expect(claude.tokenTotal).toBe(330)
@@ -217,11 +229,40 @@ describe('providerCards', () => {
       Date.parse('2026-12-21T10:15:00Z'),
     ])
     expect(claude.points[0]?.y).toBe(165)
-    expect(claude).toMatchObject({ account: 'personal', agentType: 'claude', partial: false })
+    expect(claude).toMatchObject({ agentType: 'claude', partial: false })
+  })
+
+  it('has a card for an account without usage and without a runner, sorted by name', () => {
+    const cards = providerCards(data, [...accounts, account('zulu'), account('alpha')], [], now)
+    expect(cards.map((c) => c.account)).toEqual(['team', 'personal', 'alpha', 'zulu'])
+    expect(cards[2]).toMatchObject({ tokenTotal: 0, costUsd: 0, partial: false })
+    expect(cards[2]?.details?.runners).toEqual([])
+  })
+
+  it('shows an account only the usage names and the runs without an account', () => {
+    const cards = providerCards(
+      series([
+        { key: 'removed', start: '2026-12-21T10:00:00Z' },
+        { key: '', start: '2026-12-21T10:00:00Z' },
+      ]),
+      [],
+      [],
+      now,
+    )
+    expect(cards.map((c) => c.account)).toEqual(['', 'removed'])
+    expect(cards.every((c) => c.details === null && c.agentType === null)).toBe(true)
+  })
+
+  it('has no card for runs without an account when there are none', () => {
+    expect(providerCards(data, accounts, [], now).some((c) => c.account === '')).toBe(false)
+  })
+
+  it('still shows the usage when the accounts cannot be read', () => {
+    expect(providerCards(data, null, [], now).map((c) => c.account)).toEqual(['team', 'personal'])
   })
 
   it('has no budget percent and no pause without a budget and a pause', () => {
-    for (const card of providerCards(data, [], { limit_pauses: [] }, now)) {
+    for (const card of providerCards(data, accounts, [], now)) {
       expect(card.budgetToday).toBeNull()
       expect(card.budgetMonth).toBeNull()
       expect(card.pausedUntil).toBeNull()
@@ -229,21 +270,20 @@ describe('providerCards', () => {
     }
   })
 
-  it('gives the budget of an account to its providers as percent', () => {
-    const cards = providerCards(data, [budget()], null, now)
-    const claude = cards.find((c) => c.key === 'personal/claude')!
+  it('gives the budget of an account to its card as percent', () => {
+    const cards = providerCards(data, accounts, [budget()], now)
+    const claude = cards.find((c) => c.account === 'personal')!
     expect(claude.budgetToday).toBe(25)
     expect(claude.budgetMonth).toBe(25)
     expect(budgetPercent(claude)).toBe(25)
-    const other = cards.find((c) => c.key === 'team/codex')!
-    expect(other.budgetToday).toBeNull()
+    expect(cards.find((c) => c.account === 'team')?.budgetToday).toBeNull()
   })
 
   it('handles a budget with only one of the two amounts and one that is exceeded', () => {
     const [claude] = providerCards(
-      series([{ key: 'personal/claude', start: '2026-12-21T10:00:00Z' }]),
+      series([{ key: 'personal', start: '2026-12-21T10:00:00Z' }]),
+      accounts.slice(0, 1),
       [budget({ daily_usd: null, spent_usd: 250 })],
-      null,
       now,
     )
     expect(claude?.budgetToday).toBeNull()
@@ -251,27 +291,24 @@ describe('providerCards', () => {
     expect(budgetPercent(claude!)).toBe(125)
   })
 
-  it('matches a pause by account and agent type and ignores one that is over', () => {
-    const pauses = {
-      limit_pauses: [
-        { account: 'personal', agent_type: 'claude', paused_until: '2026-12-21T18:00:00Z' },
-        { account: 'personal', agent_type: 'codex', paused_until: '2026-12-21T11:00:00Z' },
-        { account: 'other', agent_type: 'claude', paused_until: '2026-12-21T19:00:00Z' },
+  it('takes the pause from the account and ignores one that is over', () => {
+    const cards = providerCards(
+      undefined,
+      [
+        account('personal', { paused_until: '2026-12-21T18:00:00Z' }),
+        account('team', { paused_until: '2026-12-21T11:00:00Z' }),
       ],
-    } satisfies Pick<Schemas['Scheduler'], 'limit_pauses'>
-    const cards = providerCards(data, [], pauses, now)
-    expect(cards.find((c) => c.key === 'personal/claude')?.pausedUntil).toBe('2026-12-21T18:00:00Z')
-    expect(cards.find((c) => c.key === 'team/codex')?.pausedUntil).toBeNull()
-    // A pause over does not make a card. A pause of an account without usage does.
-    expect(cards.find((c) => c.key === 'personal/codex')).toBeUndefined()
-    expect(cards.find((c) => c.key === 'other/claude')?.pausedUntil).toBe('2026-12-21T19:00:00Z')
+      [],
+      now,
+    )
+    expect(cards.map((c) => c.pausedUntil)).toEqual(['2026-12-21T18:00:00Z', null])
   })
 
   it('marks the cost as partial when requests carry no cost', () => {
     const [card] = providerCards(
-      series([{ key: 'personal/claude', start: '2026-12-21T10:00:00Z', over: { costed_requests: 1 } }]),
+      series([{ key: 'personal', start: '2026-12-21T10:00:00Z', over: { costed_requests: 1 } }]),
       [],
-      null,
+      [],
       now,
     )
     expect(card?.partial).toBe(true)
@@ -283,11 +320,16 @@ describe('providerCards', () => {
   })
 })
 
-describe('splitProviderKey', () => {
-  it('cuts at the last slash', () => {
-    expect(splitProviderKey('personal/claude')).toEqual({ account: 'personal', agentType: 'claude' })
-    expect(splitProviderKey('a/b/codex')).toEqual({ account: 'a/b', agentType: 'codex' })
-    expect(splitProviderKey('solo')).toEqual({ account: 'solo', agentType: '' })
+describe('accountTitle', () => {
+  const t = (key: string) => key
+
+  it('names the program and the account', () => {
+    expect(accountTitle({ account: 'pro', agentType: 'codex' }, t)).toBe('signIn.agent.codex: pro')
+  })
+
+  it('names an account without a program by itself, and the runs without an account', () => {
+    expect(accountTitle({ account: 'old', agentType: null }, t)).toBe('old')
+    expect(accountTitle({ account: '', agentType: null }, t)).toBe('usage.noAccount')
   })
 })
 

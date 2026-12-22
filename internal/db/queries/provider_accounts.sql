@@ -23,7 +23,7 @@ WHERE name = @name;
 DELETE FROM provider_accounts WHERE name = @name;
 
 -- name: CountCapacitiesOfAccount :one
-SELECT count(*)::bigint FROM runner_capacities WHERE account = @name;
+SELECT count(*)::bigint FROM runner_capacities WHERE account = @name::text;
 
 -- name: ListProviderLimits :many
 SELECT a.name AS account, l."window", l.left_percent, l.resets_at, l.observed_at, l.unavailable
@@ -55,17 +55,18 @@ WHERE provider_account_limits.left_percent IS NULL
 
 -- name: ListAccountRunners :many
 -- The runners an account is on, with the sign-in state the runner reported.
-SELECT c.account, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
+SELECT c.account::text AS account, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
        c.sign_in_state, c.sign_in_kind, c.sign_in_ends_at, c.sign_in_reason, c.sign_in_checked_at
 FROM runner_capacities c
 JOIN runners r ON r.id = c.runner_id
-WHERE r.deleted_at IS NULL
+WHERE r.deleted_at IS NULL AND c.account IS NOT NULL
 ORDER BY c.account, r.name, c.agent_type;
 
 -- name: AccountTokensSince :many
--- Input and output tokens per account of the runs that ended since a time.
+-- The tokens of all four kinds per account of the runs that ended since a time.
 SELECT account::text AS account,
-       COALESCE(sum(COALESCE(usage_input_tokens, 0) + COALESCE(usage_output_tokens, 0)), 0)::bigint AS tokens
+       COALESCE(sum(COALESCE(usage_input_tokens, 0) + COALESCE(usage_output_tokens, 0)
+           + COALESCE(usage_cache_read_tokens, 0) + COALESCE(usage_cache_creation_tokens, 0)), 0)::bigint AS tokens
 FROM runs
 WHERE ended_at >= @since::timestamptz AND account IS NOT NULL
 GROUP BY account;
@@ -79,7 +80,8 @@ VALUES (@runner_id, @agent_type, 1, @account)
 ON CONFLICT (runner_id, agent_type) DO UPDATE
 SET account = EXCLUDED.account,
     slots = GREATEST(runner_capacities.slots, 1),
-    sign_in_state = CASE WHEN runner_capacities.account = EXCLUDED.account THEN runner_capacities.sign_in_state ELSE 'unknown' END,
+    -- A capacity without an account keeps its sign-in state: the login on the host is the same.
+    sign_in_state = CASE WHEN COALESCE(runner_capacities.account, EXCLUDED.account) = EXCLUDED.account THEN runner_capacities.sign_in_state ELSE 'unknown' END,
     updated_at = now();
 
 -- name: DeleteCapacity :exec
@@ -88,14 +90,14 @@ DELETE FROM runner_capacities WHERE runner_id = @runner_id AND agent_type = @age
 -- name: ListCapacityAccountTypes :many
 -- Which agent types use which account, to check the family of an account. A capacity
 -- with 0 slots counts too: it is listed under the account.
-SELECT DISTINCT account, agent_type FROM runner_capacities;
+SELECT DISTINCT account::text AS account, agent_type FROM runner_capacities WHERE account IS NOT NULL;
 
 -- name: ListAccountNamesInUse :many
-SELECT DISTINCT account FROM runner_capacities;
+SELECT DISTINCT account::text AS account FROM runner_capacities WHERE account IS NOT NULL;
 
--- name: EnsureProviderAccount :exec
--- A runner that names an account no admin made yet gets a row with unknown billing.
-INSERT INTO provider_accounts (name, family) VALUES (@name, @family) ON CONFLICT (name) DO NOTHING;
+-- name: ListAccountNamesOfFamily :many
+-- At most two names: a new capacity takes an account only when it is the one of its family.
+SELECT name FROM provider_accounts WHERE family = @family ORDER BY name LIMIT 2;
 
 -- name: GetProviderAccountFamily :one
 SELECT family FROM provider_accounts WHERE name = @name;

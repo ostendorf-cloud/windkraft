@@ -14,6 +14,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/provider"
 )
 
 // fakeHub is the runner hub of the tests. It records what the engine sends.
@@ -173,15 +174,23 @@ func newSchedEnv(t *testing.T) *schedEnv {
 	return &schedEnv{env: newEnvWith(t, hub, clk.Now), hub: hub, clock: clk}
 }
 
+// putAccount makes the account when there is none and puts it on the capacity of a runner.
+func (e *env) putAccount(runner uuid.UUID, agentType, account string) {
+	e.t.Helper()
+	e.exec("INSERT INTO provider_accounts (name, family) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING", account, provider.DefaultFamily(agentType))
+	e.exec("UPDATE runner_capacities SET account = $3 WHERE runner_id = $1 AND agent_type = $2", runner, agentType, account)
+}
+
 // runnerOf creates a runner with the given slots and account and connects it.
 func (e *schedEnv) runnerOf(name, account string, slots int, connected bool) uuid.UUID {
 	e.t.Helper()
 	body := map[string]any{
-		"name": name, "account": account, "enabled": true, "read_access": true,
+		"name": name, "enabled": true, "read_access": true,
 		"capacity": []map[string]any{{"agent_type": "claude", "slots": slots}},
 	}
 	id := decode[gen.RunnerWithToken](e.t, e.do(http.MethodPost, "/runners", body), http.StatusCreated).Runner.Id
 	e.exec("UPDATE runners SET last_seen_at = $1 WHERE id = $2", e.clock.Now(), id)
+	e.putAccount(id, "claude", account)
 	// The scheduler parks an account whose billing is unknown.
 	e.exec("UPDATE provider_accounts SET billing = 'subscription' WHERE name = $1", account)
 	if connected {

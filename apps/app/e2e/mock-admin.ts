@@ -43,17 +43,23 @@ interface Seed {
 }
 
 /**
- * A capacity as the server returns it: a new one has not been checked yet, an old one keeps its sign-in,
- * and a new one with 0 slots is not stored.
+ * A capacity as the server returns it: a new one has not been checked yet and gets the account of its
+ * program when there is only one, an old one keeps its account and sign-in, and a new one with 0 slots is
+ * not stored.
  */
 function withSignIn(
   items: Schemas['RunnerCapacity'][],
+  accounts: Schemas['ProviderAccount'][],
   known: Schemas['RunnerCapacityState'][] = [],
 ): Schemas['RunnerCapacityState'][] {
+  const onlyOf = (type: Schemas['AgentType']) => {
+    const fitting = accounts.filter((account) => account.provider === type)
+    return fitting.length === 1 ? fitting[0]!.name : null
+  }
   const stored = items.filter((item) => item.slots > 0 || known.some((k) => k.agent_type === item.agent_type))
   return stored.map((item) => ({
     ...item,
-    account: 'personal',
+    account: known.find((k) => k.agent_type === item.agent_type)?.account ?? onlyOf(item.agent_type),
     sign_in: known.find((k) => k.agent_type === item.agent_type)?.sign_in ?? {
       state: 'unknown',
       kind: null,
@@ -463,7 +469,7 @@ export function createAdmin(seed: Seed) {
       const created = {
         id: next(),
         ...body,
-        capacity: withSignIn(body.capacity),
+        capacity: withSignIn(body.capacity, providerAccounts),
         connected: false,
         last_seen_at: null,
         version: null,
@@ -473,17 +479,18 @@ export function createAdmin(seed: Seed) {
         updated_at: now(),
       } satisfies Schemas['Runner']
       runners.push(created)
-      // The account `personal` belongs to Claude Code and lists the runner for that program.
-      const personal = providerAccounts.find((account) => account.name === 'personal')
-      for (const capacity of created.capacity.filter((item) => item.agent_type === personal?.provider)) {
-        personal?.runners.push({
-          runner_id: created.id,
-          runner_name: created.name,
-          agent_type: capacity.agent_type,
-          slots: capacity.slots,
-          sign_in: capacity.sign_in,
-          sign_in_command: 'claude auth login',
-        })
+      // The account of a capacity lists the runner.
+      for (const capacity of created.capacity) {
+        providerAccounts
+          .find((account) => account.name === capacity.account)
+          ?.runners.push({
+            runner_id: created.id,
+            runner_name: created.name,
+            agent_type: capacity.agent_type,
+            slots: capacity.slots,
+            sign_in: capacity.sign_in,
+            sign_in_command: 'claude auth login',
+          })
       }
       return {
         status: 201,
@@ -538,7 +545,7 @@ export function createAdmin(seed: Seed) {
         const body = input as unknown as Schemas['RunnerWrite']
         const known = found.capacity
         Object.assign(found, body, {
-          capacity: withSignIn(body.capacity, known),
+          capacity: withSignIn(body.capacity, providerAccounts, known),
           updated_at: now(),
         })
         return { status: 200, body: found }
@@ -751,9 +758,9 @@ export function createAdmin(seed: Seed) {
             account.provider === found.provider &&
             account.runners.some((r) => r.runner_id === runnerId),
         )
-        // The capacity of the runner holds an account already: another provider account or the label of the runner.
+        // The capacity of the runner holds another account already.
         const held = host.capacity.find((capacity) => capacity.agent_type === found.provider)
-        const holdsOther = other !== undefined || (held !== undefined && held.account !== found.name)
+        const holdsOther = other !== undefined || (!!held?.account && held.account !== found.name)
         if (holdsOther && url.searchParams.get('replace') !== 'true') return problem(409, 'invalid_state')
         if (other) other.runners = other.runners.filter((r) => r.runner_id !== runnerId)
         if (held) held.account = found.name

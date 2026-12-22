@@ -45,7 +45,8 @@ const inbox = useInboxQuery()
 const inboxDone = useInboxDoneQuery()
 const scheduler = useSchedulerQuery()
 const budgets = useBudgetsQuery()
-const series = useUsageSeriesQuery(() => ({ ...window.value, group: 'provider' }))
+const series = useUsageSeriesQuery(() => ({ ...window.value, group: 'account' }))
+const accounts = useProviderAccountsQuery()
 const runners = useRunnerListQuery()
 const sessions = useSessionListQuery({ running: true })
 
@@ -54,13 +55,14 @@ const counts = computed(() => ({
   ...agentCounts(inbox.total.value, scheduler.data.value),
   done: inboxDone.total.value ?? 0,
 }))
-const cards = computed(() => providerCards(series.data.value, budgets.data.value, scheduler.data.value))
+const cards = computed(() => providerCards(series.data.value, accounts.data.value?.items, budgets.data.value))
+const accountsFailed = computed(() => accounts.status.value === 'error' && !accounts.data.value)
 const runs = computed(() => runsByRunner(sessions.items.value))
 
 const usageStatus = computed<ViewStatus>(() => {
-  if (series.status.value === 'pending') return 'loading'
+  if (series.status.value === 'pending' || accounts.status.value === 'pending') return 'loading'
   if (series.status.value === 'error' && !series.data.value) return 'error'
-  return cards.value.length > 0 ? 'content' : 'empty'
+  return cards.value.length > 0 || accountsFailed.value ? 'content' : 'empty'
 })
 // The counts show without usage, so the numbers section is never empty.
 const statsStatus = computed<ViewStatus>(() =>
@@ -152,14 +154,27 @@ function selectNext(audience?: string) {
         :title="t('overview.usage.title')"
         :status="usageStatus"
         :error="series.error.value"
-        :empty-title="t('overview.stats.empty.title')"
-        :empty-text="t('overview.stats.empty.text')"
+        :empty-title="t('overview.usage.empty.title')"
+        :empty-text="t('overview.usage.empty.text')"
         @retry="series.refetch()"
       >
+        <template #empty-action>
+          <UiButton as-child variant="outline">
+            <NuxtLink :to="localePath('/providers')">{{ t('overview.usage.empty.action') }}</NuxtLink>
+          </UiButton>
+        </template>
+        <UiAlert v-if="accountsFailed" variant="destructive" role="alert">
+          <UiAlertDescription>
+            <p>{{ t('overview.usage.failed') }}</p>
+            <UiButton variant="outline" size="sm" class="mt-3" @click="accounts.refetch()">
+              {{ t('states.error.retry') }}
+            </UiButton>
+          </UiAlertDescription>
+        </UiAlert>
         <div class="grid gap-4 lg:grid-cols-2">
           <OverviewUsageCard
             v-for="card in cards"
-            :key="card.key"
+            :key="card.account"
             :card="card"
             :bucket-seconds="window.bucketSeconds"
             :range="range"

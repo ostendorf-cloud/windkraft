@@ -22,6 +22,13 @@ func TestCollector(t *testing.T) {
 	w.run(runSpec{project: "alpha", account: "api", model: "m1", state: "failed", endedAt: now, usage: u(1, 10, 5, 500_000)})
 	w.run(runSpec{project: "alpha", account: "api", model: "m1", state: "running"})
 	w.run(runSpec{project: "beta", account: "sub", model: "m2", endedAt: now})
+	// A sorting of a message has no project and, here, no account.
+	message := w.insert(`WITH m AS (INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at)
+			VALUES (uuidv7(), 1, 'octocat', 'https://example.com/a.png', now(), now()) RETURNING id)
+		INSERT INTO messages (body, created_by_user_id) SELECT 'm', id FROM m RETURNING id`)
+	session := w.insert(`INSERT INTO sessions (message_id, step_key, step_name, runner_id, account, agent_type, model)
+		VALUES ($1, 'sort', 'Sort', $2, 'api', 'claude', 'm3') RETURNING id`, message, w.runner)
+	w.insert(`INSERT INTO runs (session_id, attempt, state, ended_at) VALUES ($1, 1, 'succeeded', $2) RETURNING id`, session, now)
 	if err := usagestore.New(w.pool).ReplaceBudgets(t.Context(), []usagestore.Budget{{Account: "api", MonthlyMicros: ptr(10_000_000), DailyMicros: ptr(5_000_000)}}); err != nil {
 		t.Fatal(err)
 	}
@@ -49,14 +56,20 @@ windkraft_account_budget_spent_usd{account="api"} 2
 windkraft_account_budget_usd{account="api"} 10
 # HELP windkraft_run_cost_usd_total Estimated cost in US dollars at list price of the ended runs. A run may report only part of its cost. The values come from the database.
 # TYPE windkraft_run_cost_usd_total counter
+windkraft_run_cost_usd_total{account="",agent_type="claude",model="m3",project=""} 0
 windkraft_run_cost_usd_total{account="api",agent_type="claude",model="m1",project="alpha"} 2
 windkraft_run_cost_usd_total{account="sub",agent_type="claude",model="m2",project="beta"} 0
 # HELP windkraft_run_seconds_total Seconds between start and end of the ended runs that started. The values come from the database.
 # TYPE windkraft_run_seconds_total counter
+windkraft_run_seconds_total{account="",agent_type="claude",model="m3",project=""} 0
 windkraft_run_seconds_total{account="api",agent_type="claude",model="m1",project="alpha"} 90
 windkraft_run_seconds_total{account="sub",agent_type="claude",model="m2",project="beta"} 0
 # HELP windkraft_run_tokens_total Tokens of the ended runs by type. The runner reports them with the end of a run. The values come from the database.
 # TYPE windkraft_run_tokens_total counter
+windkraft_run_tokens_total{account="",agent_type="claude",model="m3",project="",type="cache_creation"} 0
+windkraft_run_tokens_total{account="",agent_type="claude",model="m3",project="",type="cache_read"} 0
+windkraft_run_tokens_total{account="",agent_type="claude",model="m3",project="",type="input"} 0
+windkraft_run_tokens_total{account="",agent_type="claude",model="m3",project="",type="output"} 0
 windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="cache_creation"} 40
 windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="cache_read"} 20
 windkraft_run_tokens_total{account="api",agent_type="claude",model="m1",project="alpha",type="input"} 110
@@ -73,10 +86,12 @@ windkraft_tasks_limit_reached{project="alpha"} 1
 windkraft_usage_metrics_scrape_error 0
 # HELP windkraft_runs_live Runs that are starting or running now.
 # TYPE windkraft_runs_live gauge
+windkraft_runs_live{account="",agent_type="claude",model="m3",project=""} 0
 windkraft_runs_live{account="api",agent_type="claude",model="m1",project="alpha"} 1
 windkraft_runs_live{account="sub",agent_type="claude",model="m2",project="beta"} 0
 # HELP windkraft_runs_total Runs that ended by final state: succeeded, failed, stopped or lost.
 # TYPE windkraft_runs_total counter
+windkraft_runs_total{account="",agent_type="claude",model="m3",project="",state="succeeded"} 1
 windkraft_runs_total{account="api",agent_type="claude",model="m1",project="alpha",state="failed"} 1
 windkraft_runs_total{account="api",agent_type="claude",model="m1",project="alpha",state="succeeded"} 1
 windkraft_runs_total{account="sub",agent_type="claude",model="m2",project="beta",state="succeeded"} 1

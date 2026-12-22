@@ -427,7 +427,6 @@
       "connected": "Verbunden",
       "disconnected": "Nicht verbunden"
     },
-    "account": "Konto: {account}",
     "lastSeen": "Zuletzt gesehen {time}",
     "empty": {
       "title": "Keine Runner gefunden",
@@ -770,14 +769,12 @@
     "edit": {
       "button": "Bearbeiten",
       "title": "Runner bearbeiten",
-      "description": "Ändere Name, Konto oder Plätze. Ein deaktivierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
+      "description": "Ändere Name oder Plätze. Ein deaktivierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
       "submit": "Speichern",
       "done": "Runner gespeichert"
     },
     "field": {
       "name": "Name",
-      "account": "Konto",
-      "accountHint": "Das Standard-Provider-Konto dieses Runners, zum Beispiel dein Claude-Konto. Agent-Typen ohne eigenes Konto nutzen es. Runner mit demselben Konto pausieren zusammen, wenn es ein Nutzungslimit erreicht.",
       "slots": "Plätze",
       "slotsHint": "Wie viele Läufe dieses Agenten der Runner gleichzeitig bearbeitet.",
       "slotsFor": "Plätze für {type}",
@@ -801,7 +798,6 @@
     "version": "Version {version}",
     "agentTypes": "Agententypen: {types}",
     "none": "keine",
-    "capacityOf": "{type}: {slots} Plätze, Konto {account}",
     "noCapacity": "keine Plätze",
     "problems": "Probleme des Runners",
     "refused": "Nimmt keine Läufe an bis {time}: {reason}",
@@ -853,6 +849,12 @@
       "confirm": "Runner löschen",
       "anyway": "Trotzdem löschen",
       "done": "Runner gelöscht"
+    },
+    "accounts": {
+      "list": "Konten der Agentenprogramme",
+      "none": "kein Konto, startet keinen Lauf",
+      "put": "Unter Anbieter zuweisen",
+      "slots": "{n} Platz | {n} Plätze"
     }
   },
   "host": {
@@ -1207,7 +1209,9 @@
     },
     "totals": "Summe",
     "approx": "ca. {cost}",
-    "approxPartial": "ca. {cost} (unvollständig)"
+    "approxPartial": "ca. {cost} (unvollständig)",
+    "noAccount": "Kein Konto",
+    "noProject": "Kein Projekt"
   },
   "limits": {
     "title": "Limits",
@@ -1413,11 +1417,18 @@
       "runLine": "{step} · {agent} · gestartet {time}"
     },
     "usage": {
-      "title": "Verbrauch je Konto",
+      "title": "Konten",
       "chartLabel": "{name}: Tokens über die Zeit, letzter Block {latest}",
       "noPoints": "In diesem Zeitraum ist kein Lauf beendet worden.",
-      "hint": "Tokens je Block. Der Prozentwert eines Budgets setzt die geschätzten Kosten ins Verhältnis zum Budget. Wie viel vom Kontingent eines Kontos übrig ist, zeigt die Übersicht noch nicht: siehe Einstellungen, Provider-Konten.",
-      "show": "Verbrauch anzeigen"
+      "hint": "Tokens je Zeitabschnitt. Der Prozentwert eines Budgets sind die geschätzten Kosten im Verhältnis dazu. Die Limits sind der letzte Stand, den ein Runner gemeldet hat.",
+      "show": "Verbrauch anzeigen",
+      "noRunner": "Noch auf keinem Runner",
+      "failed": "Die Konten konnten nicht geladen werden. Die Nutzung wird weiterhin angezeigt.",
+      "empty": {
+        "title": "Noch keine Konten",
+        "text": "Ein Konto ist die Anmeldung, mit der ein Agentenprogramm arbeitet. Lege eines unter Anbieter an.",
+        "action": "Anbieter öffnen"
+      }
     },
     "section": {
       "failed": "Dieser Teil konnte nicht geladen werden."

@@ -1,17 +1,17 @@
 -- SPDX-License-Identifier: Elastic-2.0
 
 -- name: CreateRunner :one
-INSERT INTO runners (name, account, enabled, read_access, token_hash)
-VALUES (@name, @account, @enabled, @read_access, @token_hash)
+INSERT INTO runners (name, enabled, read_access, token_hash)
+VALUES (@name, @enabled, @read_access, @token_hash)
 RETURNING id;
 
 -- name: GetRunner :one
-SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
 FROM runners_public
 WHERE id = @id;
 
 -- name: ListRunners :many
-SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
 FROM runners_public
 WHERE (name, id) > (@after_name::text, @after_id::uuid)
 ORDER BY name, id
@@ -19,7 +19,7 @@ LIMIT @page_size::int;
 
 -- name: UpdateRunner :one
 UPDATE runners
-SET name = @name, account = @account, enabled = @enabled, read_access = @read_access, updated_at = now()
+SET name = @name, enabled = @enabled, read_access = @read_access, updated_at = now()
 WHERE id = @id AND deleted_at IS NULL
 RETURNING id;
 
@@ -35,7 +35,7 @@ DELETE FROM runner_capacities WHERE runner_id = @runner_id AND NOT (agent_type =
 
 -- name: InsertRunnerCapacities :exec
 INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
-SELECT @runner_id::uuid, unnest(@agent_types::text[]), unnest(@slots::int[]), unnest(@accounts::text[])
+SELECT @runner_id::uuid, unnest(@agent_types::text[]), unnest(@slots::int[]), NULLIF(unnest(@accounts::text[]), '')
 ON CONFLICT (runner_id, agent_type) DO UPDATE
 SET slots = EXCLUDED.slots, account = EXCLUDED.account, updated_at = now();
 
@@ -52,7 +52,7 @@ WHERE id = ANY(@ids::uuid[]) AND deleted_at IS NULL;
 
 -- The one query that reads the hash: the lookup by the token a runner presents.
 -- name: GetRunnerByTokenHash :one
-SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access
 FROM runners
 WHERE token_hash = @token_hash AND deleted_at IS NULL;
 

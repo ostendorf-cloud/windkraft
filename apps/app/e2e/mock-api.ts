@@ -101,7 +101,6 @@ const workflow = {
 const runner = {
   id: id(30),
   name: 'workstation',
-  account: 'personal',
   enabled: true,
   read_access: true,
   connected: true,
@@ -122,7 +121,7 @@ const runner = {
     {
       agent_type: 'codex',
       slots: 1,
-      account: 'personal',
+      account: 'team',
       sign_in: {
         state: 'signed_out',
         kind: null,
@@ -134,7 +133,7 @@ const runner = {
     {
       agent_type: 'antigravity',
       slots: 1,
-      account: 'personal',
+      account: null,
       sign_in: {
         state: 'signed_in',
         kind: 'api_key',
@@ -308,13 +307,12 @@ function runReportBody(url: URL): Schemas['RunActivity'] | Schemas['RunEndings']
   }
 }
 
-/** The body of `/v1/usage/series` or `/v1/usage`. The provider group keeps the one provider of the overview. */
+/** The body of `/v1/usage/series` or `/v1/usage`. */
 function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas['UsageReport'] {
   const group = url.searchParams.get('group_by') ?? ''
   const account = url.searchParams.get('account')
   const projectId = url.searchParams.get('project')
-  const facts =
-    group === 'provider' || noUsage ? [] : usageFacts.filter((f) => !account || f.account === account)
+  const facts = noUsage ? [] : usageFacts.filter((f) => !account || f.account === account)
   const inProject = !projectId || projectId === project.id
   const zero = {
     runs: 0,
@@ -390,35 +388,6 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
       family: g.meta.family,
       merged_pull_requests: merges ? g.merged : null,
     }))
-  }
-  if (group === 'provider' && !noUsage) {
-    const points = [3, 2, 1].map((back, i) => ({
-      ...zero,
-      runs: 1,
-      requests: 4,
-      costed_requests: 4,
-      input_tokens: 1000 * (i + 1),
-      output_tokens: 500,
-      cache_read_tokens: 200,
-      cache_creation_tokens: 100,
-      cost_usd: 0.5 * (i + 1),
-      run_seconds: 120,
-      start: new Date(end - back * 3_600_000).toISOString(),
-      key: 'personal/claude',
-      label: 'personal / claude',
-      family: 'anthropic' as const,
-      merged_pull_requests: null,
-    }))
-    const totals = points.reduce<Schemas['UsageSums']>((sum, p) => add(sum, p), zero)
-    return {
-      from: url.searchParams.get('from') ?? '',
-      to: new Date(end).toISOString(),
-      bucket: (url.searchParams.get('bucket') ?? '1h') as Schemas['UsageSeries']['bucket'],
-      group_by: 'provider',
-      points,
-      totals,
-      merged_pull_requests: 0,
-    }
   }
   const entries = slots.flatMap((at, i) => emit(at, i + 1))
   const totals = entries.reduce<Schemas['UsageSums']>((sum, e) => add(sum, e), zero)

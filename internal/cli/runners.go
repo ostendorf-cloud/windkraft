@@ -39,12 +39,11 @@ func (c *Client) ReplaceRunner(ctx context.Context, id uuid.UUID, in gen.RunnerW
 	return out, err
 }
 
-// RunnerWrite copies the fields of a read runner that a write takes: the name, the account, whether it is
+// RunnerWrite copies the fields of a read runner that a write takes: the name, whether it is
 // enabled, whether its runs read, and every capacity with its slots.
 func RunnerWrite(r gen.Runner) gen.RunnerWrite {
 	w := gen.RunnerWrite{
 		Name:       r.Name,
-		Account:    r.Account,
 		Enabled:    r.Enabled,
 		ReadAccess: r.ReadAccess,
 		Capacity:   make([]gen.RunnerCapacity, 0, len(r.Capacity)),

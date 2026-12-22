@@ -40,7 +40,7 @@ const (
 	GroupAccount Group = "account"
 	GroupModel   Group = "model"
 	// GroupTask splits by task, GroupStep by the step key of the session and
-	// GroupProvider by account and agent type of the runner.
+	// GroupProvider by account and agent type of the run.
 	GroupTask     Group = "task"
 	GroupStep     Group = "step"
 	GroupProvider Group = "provider"
@@ -231,7 +231,7 @@ func (s *Store) mergedTotal(ctx context.Context, from, to time.Time, f Filter) (
 	return n, nil
 }
 
-// accountPattern is the form of an account name, the same as the check at runners.
+// accountPattern is the form of an account name, the same as the check at provider accounts.
 var accountPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
 
 // maxAccountLen is the longest account name.

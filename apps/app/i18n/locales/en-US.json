@@ -427,7 +427,6 @@
       "connected": "Connected",
       "disconnected": "Not connected"
     },
-    "account": "Account: {account}",
     "lastSeen": "Last seen {time}",
     "empty": {
       "title": "No runners found",
@@ -770,14 +769,12 @@
     "edit": {
       "button": "Edit",
       "title": "Edit runner",
-      "description": "Change the name, the account or the slots. A disabled runner finishes the runs it has and takes no new work.",
+      "description": "Change the name or the slots. A disabled runner finishes the runs it has and takes no new work.",
       "submit": "Save",
       "done": "Runner saved"
     },
     "field": {
       "name": "Name",
-      "account": "Account",
-      "accountHint": "The default provider account of this runner, for example your Claude account. Agent types without an account of their own use it. Runners with the same account pause together when it hits a usage limit.",
       "slots": "Slots",
       "slotsHint": "How many runs of this agent the runner works on at the same time.",
       "slotsFor": "Slots for {type}",
@@ -801,7 +798,6 @@
     "version": "Version {version}",
     "agentTypes": "Agent types: {types}",
     "none": "none",
-    "capacityOf": "{type}: {slots} slots, account {account}",
     "noCapacity": "no slots",
     "problems": "Problems of the runner",
     "refused": "Refuses runs until {time}: {reason}",
@@ -853,6 +849,12 @@
       "confirm": "Delete runner",
       "anyway": "Delete anyway",
       "done": "Runner deleted"
+    },
+    "accounts": {
+      "list": "Accounts of the agent programs",
+      "none": "no account, starts no run",
+      "put": "Put one on in Providers",
+      "slots": "{n} slot | {n} slots"
     }
   },
   "host": {
@@ -1207,7 +1209,9 @@
     },
     "totals": "Total",
     "approx": "approx. {cost}",
-    "approxPartial": "approx. {cost} (incomplete)"
+    "approxPartial": "approx. {cost} (incomplete)",
+    "noAccount": "No account",
+    "noProject": "No project"
   },
   "limits": {
     "title": "Limits",
@@ -1413,11 +1417,18 @@
       "runLine": "{step} · {agent} · started {time}"
     },
     "usage": {
-      "title": "Usage per account",
+      "title": "Accounts",
       "chartLabel": "{name}: tokens over time, latest bucket {latest}",
       "noPoints": "No run ended in this range.",
-      "hint": "Tokens per bucket. The percent of a budget is the estimated cost against it. How much of the quota of an account is left is not shown here yet: see Settings, Provider accounts.",
-      "show": "Show usage"
+      "hint": "Tokens per bucket. The percent of a budget is the estimated cost against it. The limits are the last reading a runner reported.",
+      "show": "Show usage",
+      "noRunner": "Not on a runner yet",
+      "failed": "The accounts could not be loaded. The usage still shows.",
+      "empty": {
+        "title": "No accounts yet",
+        "text": "An account is the login an agent program signs in with. Add one under Providers.",
+        "action": "Open Providers"
+      }
     },
     "section": {
       "failed": "This part could not be loaded."

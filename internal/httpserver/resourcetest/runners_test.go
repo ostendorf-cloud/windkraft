@@ -15,12 +15,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
 func runnerBody(name string) map[string]any {
 	return map[string]any{
-		"name": name, "account": "personal", "enabled": true, "read_access": true,
+		"name": name, "enabled": true, "read_access": true,
 		"capacity": []map[string]any{{"agent_type": "claude", "slots": 2}},
 	}
 }
@@ -53,7 +54,7 @@ func TestRunnerLifecycleAndToken(t *testing.T) {
 		t.Error("the stored value is not the hash of the token")
 	}
 	var leaked int
-	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM runners WHERE name LIKE $1 OR account LIKE $1", "%"+created.Token+"%").Scan(&leaked); err != nil || leaked != 0 {
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM runners WHERE name LIKE $1", "%"+created.Token+"%").Scan(&leaked); err != nil || leaked != 0 {
 		t.Errorf("token in a column: %d, %v", leaked, err)
 	}
 	if strings.Contains(e.logs.String(), created.Token) {
@@ -109,12 +110,6 @@ func TestRunnerErrors(t *testing.T) {
 		p := expectProblem(t, e.do(http.MethodPut, "/runners/"+created.Runner.Id.String(), body), http.StatusBadRequest, gen.ValidationFailed)
 		expectField(t, p, "capacity[0].slots", gen.OutOfRange)
 	})
-	t.Run("bad account", func(t *testing.T) {
-		body := runnerBody("x")
-		body["account"] = "Not Valid"
-		p := expectProblem(t, e.do(http.MethodPost, "/runners", body), http.StatusBadRequest, gen.ValidationFailed)
-		expectField(t, p, "account", gen.InvalidFormat)
-	})
 	t.Run("not found", func(t *testing.T) {
 		id := uuid.NewString()
 		expectProblem(t, e.do(http.MethodGet, "/runners/"+id, nil), http.StatusNotFound, gen.NotFound)
@@ -123,14 +118,33 @@ func TestRunnerErrors(t *testing.T) {
 	})
 }
 
-// The form sends every agent type with the account of the runner, and 0 slots
-// for the types that are off. Such a type is not stored, so no account lists it.
-func TestRunnerCapacitiesWithoutSlotsAreNotStored(t *testing.T) {
+// capacityAccounts are the accounts of the capacities of a runner by agent type, "" for none.
+func capacityAccounts(r gen.Runner) map[gen.AgentType]string {
+	got := map[gen.AgentType]string{}
+	for _, c := range r.Capacity {
+		got[c.AgentType] = ""
+		if c.Account != nil {
+			got[c.AgentType] = *c.Account
+		}
+	}
+	return got
+}
+
+// A new capacity takes the only account of the family of its program, and none with no or several
+// of them. No write of a runner makes an account.
+func TestANewCapacityTakesOnlyTheOnlyAccountOfItsProgram(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t)
+	e := newSchedEnv(t)
+	add := func(name, family string) {
+		t.Helper()
+		decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody(name, family, "subscription", 20)), http.StatusCreated)
+	}
+	accounts := func() int {
+		t.Helper()
+		return len(decode[gen.ProviderAccountList](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK).Items)
+	}
 	body := func(name string, codex, opencode int) map[string]any {
 		b := runnerBody(name)
-		b["account"] = "work"
 		b["capacity"] = []map[string]any{
 			{"agent_type": "claude", "slots": 2},
 			{"agent_type": "codex", "slots": codex},
@@ -139,57 +153,88 @@ func TestRunnerCapacitiesWithoutSlotsAreNotStored(t *testing.T) {
 		}
 		return b
 	}
-	accounts := func(r gen.Runner) map[gen.AgentType]string {
-		got := map[gen.AgentType]string{}
-		for _, c := range r.Capacity {
-			got[c.AgentType] = c.Account
-		}
-		return got
-	}
-	// listed are the "account program" pairs under which the accounts list the runner.
-	listed := func(id uuid.UUID) []string {
-		var out []string
-		for _, a := range decode[gen.ProviderAccountList](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK).Items {
-			for _, r := range a.Runners {
-				if r.RunnerId == id {
-					out = append(out, a.Name+" "+string(r.AgentType))
-				}
-			}
-		}
-		return out
+	create := func(b map[string]any) gen.Runner {
+		t.Helper()
+		return decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", b), http.StatusCreated).Runner
 	}
 	put := func(id uuid.UUID, b map[string]any) gen.Runner {
+		t.Helper()
 		return decode[gen.Runner](t, e.do(http.MethodPut, "/runners/"+id.String(), b), http.StatusOK)
 	}
-
-	created := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", body("form", 0, 0)), http.StatusCreated).Runner
-	if got := accounts(created); !maps.Equal(got, map[gen.AgentType]string{gen.Claude: "work"}) {
-		t.Fatalf("capacities = %v, want only Claude Code", got)
-	}
-	if got := listed(created.Id); !slices.Equal(got, []string{"work claude"}) {
-		t.Errorf("listed = %v", got)
+	want := func(step string, r gen.Runner, w map[gen.AgentType]string) {
+		t.Helper()
+		if got := capacityAccounts(r); !maps.Equal(got, w) {
+			t.Errorf("%s: accounts = %v, want %v", step, got, w)
+		}
 	}
 
-	raised := put(created.Id, body("form", 1, 1))
-	want := map[gen.AgentType]string{gen.Claude: "work", gen.Codex: "work-codex", gen.Opencode: "work-opencode"}
-	if got := accounts(raised); !maps.Equal(got, want) {
-		t.Errorf("accounts = %v, want %v", got, want)
-	}
-	// A capacity that is there stays with 0 slots and keeps its account.
-	if got := accounts(put(created.Id, body("form", 0, 0))); !maps.Equal(got, want) {
-		t.Errorf("accounts with 0 slots = %v, want %v", got, want)
+	none := create(body("none", 0, 0))
+	want("without any account", none, map[gen.AgentType]string{gen.Claude: ""})
+	if n := accounts(); n != 0 {
+		t.Fatalf("accounts = %d, want none made", n)
 	}
 
-	// A row from before, under the account of another program or without a row, is repaired by the next write.
-	e.exec("UPDATE runner_capacities SET account = 'work' WHERE runner_id = $1 AND agent_type = 'codex'", created.Id)
-	e.exec("UPDATE runner_capacities SET account = 'gone' WHERE runner_id = $1 AND agent_type = 'opencode'", created.Id)
-	repaired := put(created.Id, body("form", 1, 0))
-	want = map[gen.AgentType]string{gen.Claude: "work", gen.Codex: "work-codex"}
-	if got := accounts(repaired); !maps.Equal(got, want) {
-		t.Errorf("accounts after the repair = %v, want %v", got, want)
+	add("work", "anthropic")
+	add("gpt-a", "openai")
+	add("gpt-b", "openai")
+	// Saved again after the first account exists. Codex has two accounts and OpenCode none of its family.
+	want("saved again", put(none.Id, body("none", 1, 1)), map[gen.AgentType]string{gen.Claude: "work", gen.Codex: "", gen.Opencode: ""})
+
+	// A capacity keeps its account when there are several by now.
+	add("second", "anthropic")
+	add("local", "other")
+	want("kept", put(none.Id, body("none", 0, 0)), map[gen.AgentType]string{gen.Claude: "work", gen.Codex: "", gen.Opencode: "local"})
+	want("several", create(body("several", 1, 1)), map[gen.AgentType]string{gen.Claude: "", gen.Codex: "", gen.Opencode: "local"})
+	if n := accounts(); n != 5 {
+		t.Errorf("accounts = %d, want the 5 of the person", n)
 	}
-	if got := listed(created.Id); !slices.Equal(got, []string{"work claude", "work-codex codex"}) {
-		t.Errorf("listed = %v", got)
+}
+
+func TestACapacityWithoutAnAccountStartsNoRunUntilOneIsPutOn(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.project("shop", e.workflow("flow", "build").Id)
+	runner := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", runnerBody("r1")), http.StatusCreated).Runner.Id
+	e.exec("UPDATE runners SET last_seen_at = $1 WHERE id = $2", e.clock.Now(), runner)
+	e.hub.connect(runner)
+	e.signIn(runner, "claude", "signed_in", "subscription")
+	task := e.started(project.Id)
+	e.tick()
+	if _, status := e.state(task.Id); status != "waiting" || len(e.startedTypes()) != 0 {
+		t.Fatalf("a capacity without an account started a run: %s, %v", status, e.startedTypes())
+	}
+
+	decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("work", "anthropic", "subscription", 20)), http.StatusCreated)
+	// Putting an account on a capacity without one replaces nothing.
+	got := decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, "/provider-accounts/work/runners/"+runner.String(), nil), http.StatusOK)
+	if got.SignIn.State != gen.RunnerSignInStateSignedIn {
+		t.Errorf("sign-in = %s, want the state of the host to stay", got.SignIn.State)
+	}
+	e.tick()
+	if _, status := e.state(task.Id); status != "running" || e.lastStart().Account != "work" {
+		t.Errorf("task = %s, want it running on the account", status)
+	}
+}
+
+// The account of a capacity can change while a run is live. The limit the run hits is the one of the
+// account it ran on.
+func TestAUsageLimitPausesTheAccountOfTheRun(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.project("shop", e.workflow("flow", "build").Id)
+	runner := e.runnerOf("r1", "old", 1, true)
+	e.started(project.Id)
+	e.tick()
+	start := e.lastStart()
+	decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("new", "anthropic", "subscription", 20)), http.StatusCreated)
+	decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, "/provider-accounts/new/runners/"+runner.String()+"?replace=true", nil), http.StatusOK)
+
+	if err := e.svc.Reports().RunFinished(t.Context(), start.RunID, engine.RunFinished{UsageLimit: true}); err != nil {
+		t.Fatalf("RunFinished: %v", err)
+	}
+	pauses := decode[gen.Scheduler](t, e.do(http.MethodGet, "/scheduler", nil), http.StatusOK).LimitPauses
+	if len(pauses) != 1 || pauses[0].Account != "old" {
+		t.Errorf("pauses = %+v, want the account of the run", pauses)
 	}
 }
 

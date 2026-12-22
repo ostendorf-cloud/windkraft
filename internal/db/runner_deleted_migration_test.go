@@ -31,7 +31,8 @@ func TestRunnerDeletedMigrationKeepsTheRunnersVisible(t *testing.T) {
 	if _, err := conn.ExecContext(t.Context(), `INSERT INTO runners (name, account, token_hash) VALUES ('r', 'work', sha256('r'::bytea))`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.Up(t.Context()); err != nil {
+	// Up to the last migration that still has a Down below it.
+	if _, err := provider.UpTo(t.Context(), 69); err != nil {
 		t.Fatalf("migrate up: %v", err)
 	}
 	var n int

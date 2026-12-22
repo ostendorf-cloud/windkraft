@@ -31,6 +31,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/provider"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
@@ -213,8 +214,11 @@ func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
 		t.Fatal("no default workflow")
 	}
 	w.project = post[gen.Project](w, "/projects", map[string]any{"name": "shop", "repository_url": repoURL, "workflow_id": wf.Id}, http.StatusCreated)
+	// The account comes first: a new capacity takes the only one of its program.
+	family := provider.DefaultFamily(string(program))
+	w.exec("INSERT INTO provider_accounts (name, family) VALUES ('personal', $1) ON CONFLICT (name) DO NOTHING", family)
 	created := post[gen.RunnerWithToken](w, "/runners", map[string]any{
-		"name": "local", "account": "personal", "enabled": true, "read_access": true,
+		"name": "local", "enabled": true, "read_access": true,
 		"capacity": []map[string]any{{"agent_type": string(program), "slots": slots}},
 	}, http.StatusCreated)
 	w.runner, w.token = created.Runner, created.Token

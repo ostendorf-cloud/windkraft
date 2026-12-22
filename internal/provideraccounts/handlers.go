@@ -400,12 +400,12 @@ func (h *Handlers) AttachProviderAccount(ctx context.Context, req gen.AttachProv
 		agentType := provider.AgentType(acc.Family)
 		cur, err := q.GetCapacity(ctx, sqlcgen.GetCapacityParams{RunnerID: req.RunnerId, AgentType: agentType})
 		switch {
-		case err == nil && cur.Account != acc.Name && !replace:
-			return problem.InvalidState(fmt.Sprintf("The runner has the account %s for %s already. Replace it on purpose", cur.Account, agentType))
+		case err == nil && cur.Account != nil && *cur.Account != acc.Name && !replace:
+			return problem.InvalidState(fmt.Sprintf("The runner has the account %s for %s already. Replace it on purpose", *cur.Account, agentType))
 		case err != nil && !db.IsNoRows(err):
 			return fmt.Errorf("get capacity: %w", err)
 		}
-		if err := q.SetCapacityAccount(ctx, sqlcgen.SetCapacityAccountParams{RunnerID: req.RunnerId, AgentType: agentType, Account: acc.Name}); err != nil {
+		if err := q.SetCapacityAccount(ctx, sqlcgen.SetCapacityAccountParams{RunnerID: req.RunnerId, AgentType: agentType, Account: &acc.Name}); err != nil {
 			return fmt.Errorf("set capacity account: %w", err)
 		}
 		out, err = h.runnerOf(ctx, q, acc.Name, req.RunnerId)
@@ -451,7 +451,7 @@ func (h *Handlers) DetachProviderAccount(ctx context.Context, req gen.DetachProv
 		}
 		agentType := provider.AgentType(acc.Family)
 		cur, err := q.GetCapacity(ctx, sqlcgen.GetCapacityParams{RunnerID: req.RunnerId, AgentType: agentType})
-		if db.IsNoRows(err) || (err == nil && cur.Account != acc.Name) {
+		if db.IsNoRows(err) || (err == nil && (cur.Account == nil || *cur.Account != acc.Name)) {
 			return problem.ErrNotFound
 		}
 		if err != nil {

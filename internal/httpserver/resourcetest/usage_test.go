@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"maps"
 	"net/http"
 	"testing"
 	"time"
@@ -21,8 +22,9 @@ func (e *schedEnv) endedRunWithCost(runner, task uuid.UUID, endedAt time.Time, c
 			INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, ended)
 			VALUES ($1, 'old', 'Old', $2, 'claude-sonnet', 'claude', 'sonnet', true) RETURNING id)
 		INSERT INTO runs (session_id, attempt, state, started_at, ended_at, usage_requests, usage_costed_requests,
-			usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros)
-		SELECT id, 1, 'succeeded', $3, $3, 3, 3, 100, 50, 10, 20, $4 FROM s`, task, runner, endedAt, costMicros)
+			usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, account)
+		SELECT id, 1, 'succeeded', $3, $3, 3, 3, 100, 50, 10, 20, $4,
+			(SELECT account FROM runner_capacities WHERE runner_id = $2 AND agent_type = 'claude') FROM s`, task, runner, endedAt, costMicros)
 }
 
 // doneTask inserts a task that is done, to hang old runs on.
@@ -326,4 +328,101 @@ func TestGetTaskUsage(t *testing.T) {
 		t.Errorf("task without runs = %+v", empty)
 	}
 	expectProblem(t, e.do(http.MethodGet, "/tasks/"+uuid.NewString()+"/usage", nil), http.StatusNotFound, gen.NotFound)
+}
+
+// One runner is signed in to two accounts, one per program. Every number goes to the account that
+// did the work, also for a turn of a chat and the sorting of a message, and Usage, Budgets and
+// Providers agree on it.
+func TestUsageAndBudgetsCountForTheAccountOfTheRun(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	runner := e.runnerWith("box", true, capacity{"claude", "ultra", 3}, capacity{"codex", "pro", 3})
+	flow := func(name, agent string) gen.Project {
+		steps := []map[string]any{choiceStep("build", map[string]any{"provider": agent})}
+		w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": name, "steps": steps}), http.StatusCreated)
+		return e.project(name, w.Id)
+	}
+	claude, codex := flow("with-claude", "claude"), flow("with-codex", "codex")
+
+	end := usagestore.DayStart(e.clock.Now())
+	// Every run: 100 input, 50 output, 10 cache read and 20 cache write tokens.
+	run := func(owner string, id uuid.UUID, agent, account string, cost int64) {
+		e.exec(`WITH s AS (
+				INSERT INTO sessions (`+owner+`, step_key, step_name, runner_id, account, agent_type, model, ended)
+				VALUES ($1, 'old', 'Old', $2, $3, $4, 'm', true) RETURNING id)
+			INSERT INTO runs (session_id, attempt, state, started_at, ended_at, account, usage_requests, usage_costed_requests,
+				usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros)
+			SELECT id, 1, 'succeeded', $5, $5, $3, 1, 1, 100, 50, 10, 20, $6 FROM s`, id, runner, account, agent, end, cost)
+	}
+	run("task_id", e.doneTask(claude.Id), "claude", "ultra", 1_000_000)
+	run("task_id", e.doneTask(codex.Id), "codex", "pro", 2_000_000)
+	var initiative, message uuid.UUID
+	for sql, id := range map[string]*uuid.UUID{
+		`INSERT INTO initiatives (title, idea, state, created_by_user_id) SELECT 'i', 'idea', 'asking', id FROM users LIMIT 1 RETURNING id`: &initiative,
+		`INSERT INTO messages (body, created_by_user_id) SELECT 'm', id FROM users LIMIT 1 RETURNING id`:                                    &message,
+	} {
+		if err := e.pool.QueryRow(t.Context(), sql).Scan(id); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	run("initiative_id", initiative, "claude", "ultra", 3_000_000)
+	run("message_id", message, "codex", "pro", 4_000_000)
+
+	type sums struct {
+		tokens int64
+		cost   float64
+	}
+	want := map[string]sums{"ultra": {360, 4}, "pro": {360, 6}}
+	for group, keys := range map[string]map[string]string{
+		"account":  {"ultra": "ultra", "pro": "pro"},
+		"provider": {"ultra/claude": "ultra", "codex": "", "pro/codex": "pro"},
+	} {
+		got := map[string]sums{}
+		for _, r := range decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage?group_by="+group, nil), http.StatusOK).Rows {
+			s := got[keys[*r.Key]]
+			s.tokens += r.InputTokens + r.OutputTokens + r.CacheReadTokens + r.CacheCreationTokens
+			s.cost += r.CostUsd
+			got[keys[*r.Key]] = s
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("by %s = %v, want %v", group, got, want)
+		}
+		q := "/usage/series?bucket=1h&group_by=" + group + "&from=" + end.Format(time.RFC3339) + "&to=" + end.Add(time.Hour).Format(time.RFC3339)
+		got = map[string]sums{}
+		for _, p := range decode[gen.UsageSeries](t, e.do(http.MethodGet, q, nil), http.StatusOK).Points {
+			got[keys[*p.Key]] = sums{p.InputTokens + p.OutputTokens + p.CacheReadTokens + p.CacheCreationTokens, p.CostUsd}
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("series by %s = %v, want %v", group, got, want)
+		}
+	}
+	// A turn and a sorting have no project: they show as such, and a project filter leaves them out.
+	projects := map[string]float64{}
+	for _, r := range decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage?group_by=project", nil), http.StatusOK).Rows {
+		projects[*r.Label] += r.CostUsd
+	}
+	if !maps.Equal(projects, map[string]float64{"": 7, "with-claude": 1, "with-codex": 2}) {
+		t.Errorf("by project = %v", projects)
+	}
+	if got := decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage?account=pro&project="+codex.Id.String(), nil), http.StatusOK).Totals.CostUsd; got != 2 {
+		t.Errorf("pro in its project = %v, want 2", got)
+	}
+	for account, w := range want {
+		if got := e.account(account).Usage.TodayTokens; got != w.tokens {
+			t.Errorf("Providers counts %d tokens today for %s, want %d", got, account, w.tokens)
+		}
+	}
+
+	budgets := decode[[]gen.Budget](t, e.do(http.MethodPut, "/budgets", []map[string]any{{"account": "pro", "monthly_usd": 6}, {"account": "ultra", "monthly_usd": 100}}), http.StatusOK)
+	if len(budgets) != 2 || budgets[0].SpentUsd != 6 || !budgets[0].Exceeded || budgets[1].SpentUsd != 4 || budgets[1].Exceeded {
+		t.Fatalf("budgets = %+v", budgets)
+	}
+	stopped, goes := e.started(codex.Id), e.started(claude.Id)
+	e.tick()
+	if _, status := e.state(stopped.Id); status != "waiting" {
+		t.Errorf("the Codex task is %s, want it to wait for the budget of pro", status)
+	}
+	if _, status := e.state(goes.Id); status != "running" {
+		t.Errorf("the Claude Code task is %s, want it to go on", status)
+	}
 }

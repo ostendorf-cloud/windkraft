@@ -71,7 +71,7 @@ func (f *fixture) runner(enabled bool) uuid.UUID {
 	var id uuid.UUID
 	name := uuid.NewString()[:8]
 	if err := f.pool.QueryRow(f.t.Context(),
-		`INSERT INTO runners (name, account, enabled, token_hash) VALUES ($1, 'a', $2, decode(md5($1) || md5($1), 'hex')) RETURNING id`,
+		`INSERT INTO runners (name, enabled, token_hash) VALUES ($1, $2, decode(md5($1) || md5($1), 'hex')) RETURNING id`,
 		name, enabled).Scan(&id); err != nil {
 		f.t.Fatalf("insert runner: %v", err)
 	}
@@ -86,8 +86,8 @@ func (f *fixture) run(task, runner uuid.UUID, state, failure string) {
 		 VALUES ($1, 'build', 'Build', $2, 'p', 'claude', 'sonnet', true) RETURNING id`, task, runner).Scan(&session); err != nil {
 		f.t.Fatalf("insert session: %v", err)
 	}
-	f.exec(`INSERT INTO runs (session_id, attempt, state, failure, started_at, ended_at)
-	        VALUES ($1, 1, $2, NULLIF($3, ''), CASE WHEN $2 <> 'starting' THEN now() END, CASE WHEN $2 NOT IN ('starting', 'running') THEN now() END)`,
+	f.exec(`INSERT INTO runs (session_id, attempt, state, failure, started_at, ended_at, account)
+	        VALUES ($1, 1, $2, NULLIF($3, ''), CASE WHEN $2 <> 'starting' THEN now() END, CASE WHEN $2 NOT IN ('starting', 'running') THEN now() END, 'a')`,
 		session, state, failure)
 }
 

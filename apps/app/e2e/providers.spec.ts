@@ -45,13 +45,13 @@ test('an account is added, put on a runner and shows its sign-in command', async
   await expect(page.getByTestId('provider-account-simon-max')).toHaveCount(0)
 })
 
-test('a runner with one program in use is listed once under its account', async ({ page }) => {
+test('a new runner gets the only account of a program and is listed once under it', async ({ page }) => {
   await page.goto('/en-US/runners')
   await page.getByRole('button', { name: 'New runner' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'New runner' })
   await dialog.getByLabel('Name').fill('build-box')
-  await dialog.getByLabel('Account', { exact: true }).fill('work')
-  await dialog.getByLabel('Slots for claude').fill('2')
+  await dialog.getByLabel('Slots for claude').fill('0')
+  await dialog.getByLabel('Slots for codex').fill('2')
   await dialog.getByRole('button', { name: 'Create runner' }).click()
   await page
     .getByRole('dialog', { name: 'Token of the new runner' })

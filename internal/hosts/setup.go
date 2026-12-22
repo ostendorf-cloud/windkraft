@@ -34,7 +34,6 @@ type Capacity struct {
 // RegisterParams is what the setup tells the registrar about the runner.
 type RegisterParams struct {
 	Name     string
-	Account  string
 	Capacity []Capacity
 }
 
@@ -134,7 +133,7 @@ func (r registrar) Register(ctx context.Context, hostID uuid.UUID, p RegisterPar
 		for i, c := range p.Capacity {
 			caps[i] = gen.RunnerCapacity{AgentType: c.AgentType, Slots: c.Slots}
 		}
-		id, tok, err := runners.Register(ctx, q, runners.RegisterParams{Name: p.Name, Account: p.Account, Enabled: true, ReadAccess: true, Capacity: caps, StoreOff: true})
+		id, tok, err := runners.Register(ctx, q, runners.RegisterParams{Name: p.Name, Enabled: true, ReadAccess: true, Capacity: caps, StoreOff: true})
 		if err != nil {
 			return err
 		}

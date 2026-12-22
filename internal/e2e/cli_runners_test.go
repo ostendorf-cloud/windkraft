@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -59,11 +60,11 @@ func TestATokenDisablesAndEnablesARunner(t *testing.T) {
 		if err != nil || got.Enabled != enabled {
 			t.Fatalf("GetRunner after enabled=%v: %+v, %v", enabled, got, err)
 		}
-		if got.Account != before.Account || got.ReadAccess != before.ReadAccess || got.Name != before.Name || len(got.Capacity) != len(before.Capacity) {
+		if got.ReadAccess != before.ReadAccess || got.Name != before.Name || len(got.Capacity) != len(before.Capacity) {
 			t.Fatalf("the runner changed more than enabled: %+v, before %+v", got, before)
 		}
 		for i, cp := range got.Capacity {
-			if cp.AgentType != before.Capacity[i].AgentType || cp.Slots != before.Capacity[i].Slots || cp.Account != before.Capacity[i].Account {
+			if cp.AgentType != before.Capacity[i].AgentType || cp.Slots != before.Capacity[i].Slots || !reflect.DeepEqual(cp.Account, before.Capacity[i].Account) {
 				t.Errorf("capacity[%d] = %+v, before %+v", i, cp, before.Capacity[i])
 			}
 		}
@@ -160,7 +161,7 @@ func TestAnAccountListsARunnerOnce(t *testing.T) {
 	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
 	ctx := t.Context()
 	created, err := c.CreateRunner(ctx, gen.RunnerWrite{
-		Name: "four-programs", Account: "shared", Enabled: true, ReadAccess: true,
+		Name: "four-programs", Enabled: true, ReadAccess: true,
 		Capacity: []gen.RunnerCapacity{{AgentType: gen.Claude, Slots: 2}, {AgentType: gen.Codex}, {AgentType: gen.Opencode}, {AgentType: gen.Antigravity}},
 	})
 	if err != nil {
@@ -176,8 +177,8 @@ func TestAnAccountListsARunnerOnce(t *testing.T) {
 				}
 			}
 		}
-		if got := strings.Join(listed, ", "); got != "shared claude" {
-			t.Errorf("%s lists the runner as %q, want once under shared", where, got)
+		if got := strings.Join(listed, ", "); got != "personal claude" {
+			t.Errorf("%s lists the runner as %q, want once under personal", where, got)
 		}
 	}
 

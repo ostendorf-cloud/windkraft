@@ -21,10 +21,10 @@ var runnerAt = time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
 
 func runnerNamed(n int, name string) gen.Runner {
 	return gen.Runner{
-		Id: id(n), Name: name, Account: "personal", Enabled: true, ReadAccess: false, Connected: true,
+		Id: id(n), Name: name, Enabled: true, ReadAccess: false, Connected: true,
 		Capacity: []gen.RunnerCapacityState{
-			{AgentType: gen.Claude, Slots: 2, Account: "claude-a", SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedIn}},
-			{AgentType: gen.Codex, Slots: 1, Account: "codex-b", SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut}},
+			{AgentType: gen.Claude, Slots: 2, Account: ptr("claude-a"), SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedIn}},
+			{AgentType: gen.Codex, Slots: 1, Account: ptr("codex-b"), SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut}},
 		},
 	}
 }
@@ -96,7 +96,7 @@ func TestChangeRunnerWritesTheWholeRunnerBack(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("change: %v", err)
 	}
-	if put.Name != "workstation" || put.Account != "personal" || !put.ReadAccess || put.Enabled {
+	if put.Name != "workstation" || !put.ReadAccess || put.Enabled {
 		t.Errorf("put = %+v", put)
 	}
 	if len(put.Capacity) != 2 {
@@ -144,9 +144,6 @@ func TestApplySlotsKeepsWhatItDoesNotName(t *testing.T) {
 		if got[k] != v {
 			t.Errorf("%s = %d, want %d", k, got[k], v)
 		}
-	}
-	if w.Account != "personal" {
-		t.Errorf("account = %q", w.Account)
 	}
 }
 
@@ -253,3 +250,5 @@ func TestRunningSlotsCountsStartingAndRunningRuns(t *testing.T) {
 		t.Errorf("slots = %v", got)
 	}
 }
+
+func ptr[T any](v T) *T { return &v }

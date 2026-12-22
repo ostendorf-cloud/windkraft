@@ -16,7 +16,7 @@ test('the root shows the overview and does not redirect', async ({ page }) => {
   await expect(page.getByText('Operator tasks (2)')).toBeVisible()
   await expect(page.getByTestId('overview-needs-you')).not.toContainText('Fix login redirect')
   await expect(page.getByRole('heading', { name: 'Runners', level: 2 })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Usage per account', level: 2 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Accounts', level: 2 })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
@@ -68,13 +68,108 @@ test('the status line is on every page', async ({ page }) => {
   await expect(line).not.toContainText('budget')
 })
 
-test('the overview shows the runs of a host and the usage of a provider', async ({ page }) => {
+test('the overview shows the runs of a host and the usage of each account', async ({ page }) => {
   await page.goto('/en-US')
   const host = page.getByTestId('overview-host').first()
   await expect(host).toContainText('workstation')
   await expect(host).toContainText('Add cursor pagination')
-  await expect(page.getByTestId('provider-tile')).toContainText('personal / claude')
-  await expect(page.getByTestId('overview-usage-card')).toContainText('personal / claude')
+  // Every account has a card, also the one without usage, the dearest first.
+  const titles = [/Claude Code: personal/, /Codex: team/, /Claude Code: weekly/]
+  await expect(page.getByTestId('provider-tile')).toContainText(titles)
+  await expect(page.getByTestId('overview-usage-card')).toContainText(titles)
+})
+
+test('a runner shows the account of each program and says which has none', async ({ page }) => {
+  await page.goto('/en-US')
+  const accounts = page.getByTestId('overview-host').first().getByTestId('runner-accounts')
+  await expect(accounts.getByRole('listitem')).toContainText([
+    'Claude Code: personal',
+    'Codex: team',
+    'Antigravity: no account, starts no run',
+  ])
+  await accounts.getByRole('link', { name: 'Put one on in Providers' }).click()
+  await expect(page).toHaveURL(/\/en-US\/providers$/)
+})
+
+test('an account card shows its limits and its sign-in on each runner', async ({ page }) => {
+  await page.route(`${apiOrigin}/v1/provider-accounts`, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    body.items[0].runners = [
+      {
+        runner_id: '0192f0a0-0000-7000-8000-00000000001e',
+        runner_name: 'workstation',
+        agent_type: 'claude',
+        slots: 2,
+        sign_in: { state: 'signed_in', kind: 'subscription', ends_at: null, reason: null, checked_at: null },
+        sign_in_command: null,
+      },
+    ]
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto('/en-US')
+  const cards = page.getByTestId('overview-usage-card')
+  const personal = cards.filter({ hasText: 'Claude Code: personal' })
+  await expect(personal.getByTestId('overview-limits')).toContainText('62% left')
+  await expect(personal.getByRole('listitem')).toContainText(['workstation'])
+  await expect(personal.getByRole('listitem')).toContainText(['Signed in'])
+  const weekly = cards.filter({ hasText: 'Claude Code: weekly' })
+  await expect(weekly).toContainText('75% left')
+  await expect(weekly).toContainText('Not on a runner yet')
+  await expect(weekly).toContainText('No run ended in this range.')
+})
+
+test.describe('with accounts that cannot be read', () => {
+  test.use({ allowStatuses: [500] })
+
+  test('the usage still shows, with a message and a retry', async ({ page }) => {
+    await page.route(`${apiOrigin}/v1/provider-accounts`, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
+    )
+    await page.goto('/en-US')
+    const alert = page.getByRole('alert').filter({ hasText: 'The accounts could not be loaded.' })
+    await expect(alert).toBeVisible()
+    await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
+    await expect(page.getByTestId('overview-usage-card')).toContainText([/personal/, /team/])
+  })
+})
+
+test('a long unbroken account name stays inside its card, in German and dark at phone width', async ({
+  page,
+}) => {
+  const name = 'k'.repeat(60)
+  await page.route(`${apiOrigin}/v1/provider-accounts`, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    body.items[1].name = name
+    await route.fulfill({ response, json: body })
+  })
+  await page.route(`${apiOrigin}/v1/runners?*`, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    body.items[0].capacity[0].account = name
+    await route.fulfill({ response, json: body })
+  })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.goto('/de-DE')
+  await expect(page.getByRole('heading', { name: 'Konten', level: 2 })).toBeVisible()
+  await expect(page.getByText('kein Konto, startet keinen Lauf')).toBeVisible()
+  const parts = [
+    page.getByTestId('overview-host').first(),
+    page.getByTestId('provider-tile').filter({ hasText: name }),
+    page.getByTestId('overview-usage-card').filter({ hasText: name }),
+  ]
+  for (const card of parts) {
+    await expect(card).toContainText(name)
+    const box = (await card.boundingBox())!
+    const inner = (await card.getByText(name).first().boundingBox())!
+    expect(inner.x + inner.width).toBeLessThanOrEqual(box.x + box.width + 0.5)
+  }
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  )
+  expect(overflow).toBeLessThanOrEqual(0)
 })
 
 test('a needs-you item opens in the panel and an answer selects the next one', async ({ page }) => {
@@ -97,13 +192,13 @@ test('the range is in the URL and survives a reload', async ({ page }) => {
 
 test('compact mode hides the charts and keeps the numbers', async ({ page }) => {
   await page.goto('/en-US')
-  await expect(page.getByTestId('overview-usage-chart')).toBeVisible()
+  await expect(page.getByTestId('overview-usage-chart').first()).toBeVisible()
   await expect(page.getByTestId('overview-host-chart')).toBeVisible()
   await page.getByRole('switch', { name: 'Compact' }).click()
   await expect(page).toHaveURL(/compact=1/)
   await expect(page.getByTestId('overview-usage-chart')).toHaveCount(0)
   await expect(page.getByTestId('overview-host-chart')).toHaveCount(0)
-  await expect(page.getByTestId('provider-tile')).toBeVisible()
+  await expect(page.getByTestId('provider-tile').first()).toBeVisible()
   await page.reload()
   await expect(page.getByRole('switch', { name: 'Compact' })).toBeChecked()
   await expect(page.getByTestId('overview-usage-chart')).toHaveCount(0)
@@ -197,7 +292,7 @@ for (const scheme of ['light', 'dark'] as const) {
   test(`the overview has no finding in ${scheme} mode`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme })
     await page.goto('/en-US')
-    await expect(page.getByTestId('overview-usage-chart')).toBeVisible()
+    await expect(page.getByTestId('overview-usage-chart').first()).toBeVisible()
     const result = await new AxeBuilder({ page }).analyze()
     expect(
       result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
