@@ -178,7 +178,6 @@ async function signedIn(page: Page, appUrl: string, apiOrigin: string, problems:
         },
         201,
       )
-    return answer({ type: 'about:blank', title: 'internal_error', status: 500, code: 'internal_error' }, 500)
     if (path === '/v1/events') {
       await route.fulfill({ status: 200, contentType: 'text/event-stream', headers, body: ': ready\n\n' })
       return
