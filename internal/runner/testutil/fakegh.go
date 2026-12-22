@@ -53,11 +53,7 @@ func WriteGHScript(t *testing.T, dir string, script any) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmp := filepath.Join(dir, "state.json.tmp")
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(tmp, filepath.Join(dir, "state.json")); err != nil {
+	if err := ReplaceGHScript(dir, "state.json.tmp", data); err != nil {
 		t.Fatal(err)
 	}
 }
