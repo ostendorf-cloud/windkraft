@@ -31,7 +31,12 @@ export function stepStatusesForFilter(value: string | null): Schemas['StepStatus
 
 /** The words of `q` as a request takes them, or `undefined` for no search. */
 export function searchWords(value: string | null): string | undefined {
-  return value?.trim().slice(0, maxSearchLength) || undefined
+  // The API counts characters, so an emoji at the limit stays whole.
+  return (
+    Array.from(value?.trim() ?? '')
+      .slice(0, maxSearchLength)
+      .join('') || undefined
+  )
 }
 
 /** The filters of the task list. They live in the URL, so a reload shows the same list. */

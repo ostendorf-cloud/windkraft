@@ -2,7 +2,8 @@
 
 import { computed, effectScope, nextTick, reactive, ref, watch, onScopeDispose } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { searchDelay, useTaskSearch } from '../app/composables/useTaskSearch'
+import { searchWords } from '../app/composables/useTaskFilters'
+import { maxSearchLength, searchDelay, useTaskSearch } from '../app/composables/useTaskSearch'
 import { useQueryParam } from '../app/composables/useViewState'
 
 type Query = Record<string, string | undefined>
@@ -21,6 +22,14 @@ function setup(query: Query = {}) {
   const search = scope.run(() => useTaskSearch())!
   return { route, push, replace, scope, search }
 }
+
+describe('searchWords', () => {
+  it('cuts a long address between characters, never inside one', () => {
+    const long = `${'x'.repeat(maxSearchLength - 1)}🌬more`
+    expect(searchWords(long)).toBe(`${'x'.repeat(maxSearchLength - 1)}🌬`)
+    expect(searchWords('   ')).toBeUndefined()
+  })
+})
 
 describe('useTaskSearch', () => {
   beforeEach(() => {
