@@ -39,7 +39,9 @@ func (a Antigravity) Limits(ctx context.Context) []Limit {
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	limits := unavailable(wire.LimitReadFailed)
-	if out, err := exec.CommandContext(cctx, a.Binary, "usage", "--json").Output(); err == nil { //nolint:gosec // The program is the one of the adapter.
+	cmd := exec.CommandContext(cctx, a.Binary, "usage", "--json") //nolint:gosec // The program is the one of the adapter.
+	cmd.WaitDelay = waitDelay
+	if out, err := cmd.Output(); err == nil {
 		limits = ParseAntigravityUsage(out, time.Now())
 	}
 	quotaCache[a.Binary] = quotaEntry{at: time.Now(), limits: limits}

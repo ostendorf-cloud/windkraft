@@ -63,6 +63,9 @@ func (c Codex) readLimits(ctx context.Context) []Limit {
 	if err := cmd.Start(); err != nil {
 		return unavailable(wire.LimitReadFailed)
 	}
+	// A child of the program can hold the output open after the program was killed, so the end of
+	// the context closes it. WaitDelay does not cover this: the read happens before Wait.
+	defer context.AfterFunc(cctx, func() { _ = stdout.Close() })()
 	defer func() {
 		_ = stdin.Close()
 		cancel()

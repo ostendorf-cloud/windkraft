@@ -109,6 +109,7 @@ func runStatus(ctx context.Context, env []string, path string, args ...string) s
 	defer cancel()
 	cmd := exec.CommandContext(cctx, path, args...) //nolint:gosec // The program is the one of the adapter and the arguments are fixed.
 	cmd.Env = env
+	cmd.WaitDelay = waitDelay
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	err := cmd.Run()

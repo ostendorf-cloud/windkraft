@@ -175,6 +175,10 @@ const WarningPrefix = "warning: "
 // versionNumber finds the first dotted number in the output of a program.
 var versionNumber = regexp.MustCompile(`\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?`)
 
+// waitDelay is how long os/exec waits for the output of a program that has ended or was killed. A
+// child of the program can hold the output open.
+const waitDelay = 5 * time.Second
+
 // VersionWarning asks the program of an adapter for its version and returns a
 // warning when it differs from the verified one. It returns the empty text when
 // the versions match, the adapter does not name a version or the program does
@@ -186,7 +190,9 @@ func VersionWarning(ctx context.Context, a Adapter) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, v.ProgramPath(), "--version").Output() //nolint:gosec // The program is the one of the adapter.
+	cmd := exec.CommandContext(ctx, v.ProgramPath(), "--version") //nolint:gosec // The program is the one of the adapter.
+	cmd.WaitDelay = waitDelay
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}
