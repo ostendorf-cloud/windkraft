@@ -474,6 +474,38 @@ func TestStopThroughTheAPI(t *testing.T) {
 	}
 }
 
+// A task is parked before its branch has a commit, and main moves on. The next
+// run starts from the new main.
+func TestAParkedTaskStartsAgainFromTheCurrentDefaultBranch(t *testing.T) {
+	w := newWorld(t, 1)
+	w.script(agentEntry{Mode: "hang"})
+	task := w.newTask("Park me")
+	w.eventually("the agent has started", func() bool { return w.starts() == 1 })
+	post[gen.Task](w, "/tasks/"+task.Id.String()+"/defer", nil, http.StatusOK)
+	w.waitState(task.Id, "backlog")
+
+	other := filepath.Join(t.TempDir(), "other")
+	testutil.Git(t, ".", "clone", "--quiet", w.bare, other)
+	testutil.Git(t, other, "commit", "--quiet", "--allow-empty", "-m", "chore: move main")
+	testutil.Git(t, other, "push", "--quiet", "origin", "HEAD:main")
+	main := testutil.Git(t, other, "rev-parse", "HEAD")
+
+	w.script(agentEntry{Mode: "ok_no_commit", Result: questionsResult})
+	post[gen.Task](w, "/tasks/"+task.Id.String()+"/activate", nil, http.StatusOK)
+	w.waitAt(task.Id, "answers", "waiting_for_person")
+
+	worktree, err := w.run.ws.WorktreeDir(task.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head := testutil.Git(t, worktree, "rev-parse", "HEAD"); head != main {
+		t.Errorf("the worktree stands on %s, want the new main %s", head, main)
+	}
+	if branches := w.remoteBranches(); len(branches) != 0 {
+		t.Errorf("branches on the remote: %q", branches)
+	}
+}
+
 func TestARunnerRestartInTheMiddleOfARunKeepsTheResult(t *testing.T) {
 	w := newWorld(t, 1)
 	// The agent writes its result and then idles. The runner is told to wait for

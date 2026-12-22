@@ -628,6 +628,9 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 	for _, skipped := range prep.ReadonlySkipped {
 		run.log.Warn("read-only repository skipped", "repository", skipped)
 	}
+	if prep.StaleBase != "" {
+		run.log.Warn("the empty task branch stays on an old commit of the default branch", "reason", prep.StaleBase)
+	}
 	commit, err := r.loadSkills(ctx, run, f, &prep)
 	if err != nil {
 		fail("%v", err)

@@ -216,9 +216,12 @@ type Prepared struct {
 	// with the reason.
 	ReadonlySkipped []string
 	staleReadonly   []string
-	RunDir          string
-	BriefFile       string
-	ResultFile      string
+	// StaleBase says why an empty branch could not move to the current default
+	// branch. It is empty when the branch moved or had no reason to.
+	StaleBase  string
+	RunDir     string
+	BriefFile  string
+	ResultFile string
 	// SkillsDir is the read-only checkout of the skills repository of the
 	// run. Prepare leaves it empty: the runner sets it after the fetch.
 	SkillsDir string
@@ -348,6 +351,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	} else if err := w.syncWithRemote(ctx, repoDir, taskDir, worktree, in.Branch, in.DefaultBranch); err != nil {
 		return Prepared{}, err
 	}
+	staleBase := startFromDefault(ctx, worktree, in)
 	if err := os.MkdirAll(runDir, 0o700); err != nil {
 		return Prepared{}, fmt.Errorf("create run directory: %w", err)
 	}
@@ -355,7 +359,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	if err := os.WriteFile(brief, []byte(in.Brief), 0o600); err != nil {
 		return Prepared{}, fmt.Errorf("write brief: %w", err)
 	}
-	return Prepared{Worktree: worktree, RunDir: runDir, BriefFile: brief, ResultFile: filepath.Join(runDir, ResultFile), staleReadonly: stale}, nil
+	return Prepared{Worktree: worktree, RunDir: runDir, BriefFile: brief, ResultFile: filepath.Join(runDir, ResultFile), staleReadonly: stale, StaleBase: staleBase}, nil
 }
 
 // prepareReadonly makes a fresh detached checkout of the default branch of a
@@ -537,6 +541,41 @@ func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktr
 		return err
 	}
 	return git(ctx, gitQuickTimeout, worktree, "reset", "--hard", "--quiet", target)
+}
+
+// startFromDefault moves the branch of a task to the current default branch
+// before a run, after the fetch, when there is nothing on it to keep: it has no
+// commit of its own, it is not on the remote and the worktree stands on it. A
+// detached HEAD or a rebase in progress may hold commits the branch does not
+// show, so such a worktree stays. The move keeps uncommitted changes. When a
+// file is in the way, ignored or not, the worktree stays on the old commit and
+// the returned reason says why.
+func startFromDefault(ctx context.Context, worktree string, in PrepareInput) string {
+	ref, base := "refs/heads/"+in.Branch, "refs/remotes/origin/"+in.DefaultBranch
+	if in.BranchPushed || refExists(ctx, worktree, "refs/remotes/origin/"+in.Branch) || !refExists(ctx, worktree, base) {
+		return ""
+	}
+	head, err := gitOutput(ctx, gitQuickTimeout, worktree, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil || strings.TrimSpace(head) != ref {
+		return ""
+	}
+	// No commit of the default branch is missing: there is nowhere to move.
+	if git(ctx, gitQuickTimeout, worktree, "merge-base", "--is-ancestor", base, ref) == nil {
+		return ""
+	}
+	// The branch has a commit of its own.
+	if git(ctx, gitQuickTimeout, worktree, "merge-base", "--is-ancestor", ref, base) != nil {
+		return ""
+	}
+	// git reset --keep replaces an ignored file without a word.
+	if err := refuseOverwrite(ctx, worktree, base); err != nil {
+		return err.Error()
+	}
+	// Never --hard: files an earlier run left must not be lost for this.
+	if err := git(ctx, gitQuickTimeout, worktree, "reset", "--keep", "--quiet", base); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // Push pushes the branch of a task to the remote. The branch belongs to the
@@ -942,7 +981,7 @@ func runGit(ctx context.Context, timeout time.Duration, dir, name string, stdin 
 // gitFlags are the options this package passes to git.
 var gitFlags = map[string]bool{
 	"--bare": true, "--quiet": true, "--prune": true, "--verify": true,
-	"--hard": true, "--is-ancestor": true, "--count": true, "-m": true,
+	"--hard": true, "--keep": true, "--is-ancestor": true, "--count": true, "-m": true,
 	"--detach": true, "--heads": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 	"--signoff": true, "--gpg-sign": true, "--no-gpg-sign": true, "--force-rebase": true, "--unmerged": true,
 	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "--symref": true, "-z": true,

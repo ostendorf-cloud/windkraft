@@ -256,3 +256,158 @@ func TestPrepareRefusesAnInvalidBranch(t *testing.T) {
 		}
 	}
 }
+
+// pushMain adds a commit with one file to main on the remote, as somebody else
+// does, and returns the new commit.
+func pushMain(t *testing.T, remote, name, content string) string {
+	t.Helper()
+	other := filepath.Join(t.TempDir(), "other")
+	testutil.Git(t, ".", "clone", "--quiet", remote, other)
+	writeAll(t, other, map[string]string{name: content})
+	testutil.Git(t, other, "add", "--force", "-A")
+	testutil.Git(t, other, "commit", "--quiet", "-m", "chore: move main")
+	testutil.Git(t, other, "push", "--quiet", "origin", "HEAD:main")
+	return headOf(t, other)
+}
+
+func headOf(t *testing.T, dir string) string {
+	t.Helper()
+	return strings.TrimSpace(testutil.Git(t, dir, "rev-parse", "HEAD"))
+}
+
+func TestPrepareMovesOnlyAnEmptyUnpushedBranchToTheDefaultBranch(t *testing.T) {
+	const branch = "windkraft/40"
+	commit := func(t *testing.T, worktree string) {
+		testutil.Git(t, worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: own")
+	}
+	push := func(t *testing.T, worktree string) {
+		commit(t, worktree)
+		testutil.Git(t, worktree, "push", "--quiet", "origin", branch)
+	}
+	tests := []struct {
+		name string
+		// between changes the worktree of the first run.
+		between func(t *testing.T, worktree string)
+		pushed  bool
+		rename  string
+		// remove deletes the worktree directory between the runs.
+		remove bool
+		moved  bool
+	}{
+		{name: "empty, worktree kept", moved: true},
+		{name: "empty, worktree removed", moved: true, remove: true},
+		{name: "empty, renamed", moved: true, rename: "feat/renamed"},
+		{name: "own commit", between: commit},
+		{name: "pushed, the server knows", between: push, pushed: true},
+		{name: "pushed, the server does not know", between: push},
+		// The remote has no such branch any more, for example after a merge.
+		{name: "pushed, gone from the remote", pushed: true},
+		{name: "empty, on the remote", between: func(t *testing.T, worktree string) {
+			testutil.Git(t, worktree, "push", "--quiet", "origin", branch)
+		}},
+		{name: "detached HEAD", between: func(t *testing.T, worktree string) {
+			testutil.Git(t, worktree, "checkout", "--quiet", "--detach")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			remote := testutil.GitRemote(t, "example", "shop")
+			ws := newWorkspace(t)
+			ctx := context.Background()
+			taskID := uuid.New()
+			p, err := ws.Prepare(ctx, named(taskID, 40, branch, false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.between != nil {
+				tt.between(t, p.Worktree)
+			}
+			before := headOf(t, p.Worktree)
+			if tt.remove {
+				if err := os.RemoveAll(p.Worktree); err != nil {
+					t.Fatal(err)
+				}
+			}
+			main := pushMain(t, remote, "new.txt", "new\n")
+			name := branch
+			if tt.rename != "" {
+				name = tt.rename
+			}
+			p, err = ws.Prepare(ctx, named(taskID, 40, name, tt.pushed))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := before
+			if tt.moved {
+				want = main
+				if got := strings.TrimSpace(testutil.Git(t, p.Worktree, "rev-parse", "--abbrev-ref", "HEAD")); got != name {
+					t.Errorf("branch %q, want %q", got, name)
+				}
+			}
+			if got := headOf(t, p.Worktree); got != want {
+				t.Errorf("HEAD %s, want %s (before %s, main %s)", got, want, before, main)
+			}
+			if p.StaleBase != "" {
+				t.Errorf("StaleBase %q", p.StaleBase)
+			}
+		})
+	}
+}
+
+func TestPrepareKeepsLeftoverFilesWhenItMovesTheBranch(t *testing.T) {
+	tests := []struct {
+		name string
+		// left are the files the first run leaves uncommitted.
+		left map[string]string
+		// incoming is the file the new commit of main writes.
+		incoming string
+		// ignored is a pattern git ignores in the worktree.
+		ignored string
+		moved   bool
+	}{
+		{name: "unrelated files", left: map[string]string{"README.md": "changed\n", "note.txt": "note\n"}, incoming: "new.txt", moved: true},
+		{name: "modified file in the way", left: map[string]string{"README.md": "changed\n"}, incoming: "README.md"},
+		{name: "untracked file in the way", left: map[string]string{"new.txt": "mine\n"}, incoming: "new.txt"},
+		{name: "ignored file in the way", left: map[string]string{"local.env": "mine\n"}, incoming: "local.env", ignored: "*.env"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			remote := testutil.GitRemote(t, "example", "shop")
+			ws := newWorkspace(t)
+			ctx := context.Background()
+			taskID := uuid.New()
+			p, err := ws.Prepare(ctx, named(taskID, 41, "windkraft/41", false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := headOf(t, p.Worktree)
+			writeAll(t, p.Worktree, tt.left)
+			if tt.ignored != "" {
+				dir := strings.TrimSpace(testutil.Git(t, p.Worktree, "rev-parse", "--git-common-dir"))
+				writeAll(t, dir, map[string]string{"info/exclude": tt.ignored + "\n"})
+			}
+			main := pushMain(t, remote, tt.incoming, "theirs\n")
+
+			p, err = ws.Prepare(ctx, named(taskID, 41, "windkraft/41", false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := before
+			if tt.moved {
+				want = main
+			}
+			if got := headOf(t, p.Worktree); got != want {
+				t.Errorf("HEAD %s, want %s", got, want)
+			}
+			if (p.StaleBase == "") != tt.moved {
+				t.Errorf("StaleBase %q, moved %v", p.StaleBase, tt.moved)
+			}
+			for name, content := range tt.left {
+				got, err := os.ReadFile(filepath.Join(p.Worktree, name)) //nolint:gosec // a path of the test
+				if err != nil || string(got) != content {
+					t.Errorf("%s holds %q, %v, want %q", name, got, err, content)
+				}
+			}
+		})
+	}
+}
