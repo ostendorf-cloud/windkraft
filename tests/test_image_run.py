@@ -6,6 +6,7 @@ import io
 import socket
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -69,6 +70,46 @@ class BrokenByNetworkChangeTest(unittest.TestCase):
     def test_other_error_that_names_a_timeout(self) -> None:
         err = f"{NET}\nimage-csp: console error: Timeout\n"
         self.assertFalse(image_run.broken_by_network_change(err))
+
+    def test_the_app_that_never_started(self) -> None:
+        timeout = (
+            "image-csp: the login page: locator.waitFor: Timeout 10000ms exceeded.\n"
+            "image-csp:   page text: (empty) (http://localhost:3000/en-US/login)\n"
+        )
+        self.assertTrue(image_run.broken_by_network_change(f"{NET}\n{timeout}"))
+        self.assertFalse(image_run.broken_by_network_change(timeout))
+
+
+def address_line(flags: str) -> str:
+    return f"fe80000000000000559c7d1499f8de8d 02 40 20 {flags}     veth0\n"
+
+
+class NetworkSettledTest(unittest.TestCase):
+    def test_no_address(self) -> None:
+        self.assertFalse(image_run.address_pending(""))
+
+    def test_a_valid_address(self) -> None:
+        self.assertFalse(image_run.address_pending(address_line("80")))
+
+    def test_a_tentative_address(self) -> None:
+        self.assertTrue(image_run.address_pending(address_line("c0")))
+
+    def test_an_address_with_a_failed_duplicate_check(self) -> None:
+        self.assertFalse(image_run.address_pending(address_line("c8")))
+
+    def test_one_of_several_is_tentative(self) -> None:
+        text = address_line("80") + address_line("c0") + address_line("80")
+        self.assertTrue(image_run.address_pending(text))
+
+    def test_reads_the_file(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "if_inet6"
+            path.write_text(address_line("c0"), encoding="ascii")
+            self.assertFalse(image_run.network_settled(str(path)))
+
+    def test_a_missing_file_is_settled(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertTrue(image_run.network_settled(str(Path(folder) / "none")))
 
 
 class RunBrowserTest(unittest.TestCase):
@@ -213,6 +254,31 @@ class CheckImageTest(unittest.TestCase):
         clock = FakeClock()
         self.assertEqual(image_run.check_image(steps, 6, 2, clock.clock, clock.sleep), 1)
         self.assertEqual(fake.calls[-3:], ["browser", "logs", "down"])
+
+    def test_the_browser_starts_after_the_network_settled(self) -> None:
+        fake = FakeSteps()
+        steps = fake.steps()
+        answers = iter([False, False, True])
+        steps.network_settled = lambda: fake.record("network_settled", next(answers))
+        steps.browser = lambda: fake.record("browser", True)
+        clock = FakeClock()
+        self.assertEqual(image_run.check_image(steps, 6, 2, clock.clock, clock.sleep), 0)
+        self.assertEqual(fake.calls[-5:], ["network_settled"] * 3 + ["browser", "down"])
+        self.assertEqual(clock.sleeps, [image_run.NETWORK_INTERVAL_SECONDS] * 2)
+
+    def test_the_browser_starts_when_the_network_never_settles(self) -> None:
+        fake = FakeSteps()
+        steps = fake.steps()
+        steps.network_settled = lambda: False
+        steps.browser = lambda: fake.record("browser", True)
+        clock = FakeClock()
+        captured = io.StringIO()
+        with contextlib.redirect_stderr(captured):
+            code = image_run.check_image(steps, 6, 2, clock.clock, clock.sleep)
+        self.assertEqual(code, 0)
+        self.assertIn("browser", fake.calls)
+        self.assertIn("image_run: an address of the host is still pending", captured.getvalue())
+        self.assertGreaterEqual(clock.now, image_run.NETWORK_TIMEOUT_SECONDS)
 
     def test_failed_up_stops_the_project_and_never_waits(self) -> None:
         fake = FakeSteps(up=1)
