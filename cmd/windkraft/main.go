@@ -458,6 +458,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 		}
 		row("step:", step)
 	}
+	if t.RepeatingChecks != nil {
+		row("repeating checks:", oneLine(strings.Join(*t.RepeatingChecks, ", ")))
+	}
 	row("priority:", string(t.Priority))
 	if t.TargetRelease != nil || t.ReleasedIn != nil {
 		row("release:", releaseText(t.TargetRelease, t.ReleasedIn))

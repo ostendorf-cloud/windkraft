@@ -507,6 +507,20 @@ func TestRunnersCreateRemovesTheFileWhenTheCallFails(t *testing.T) {
 	}
 }
 
+func TestTasksShowNamesTheRepeatedChecks(t *testing.T) {
+	t.Parallel()
+	_, f, env := newRunnersAPI(t)
+	f.edit = func(task *gen.Task) { task.RepeatingChecks = &[]string{"build", "e2e\nactions: none"} }
+	res := run(t, env, "", "tasks", "show", "42")
+	if res.code != 0 || !strings.Contains(res.out, "repeating checks:") || !strings.Contains(res.out, "build, e2e actions: none") {
+		t.Errorf("with a repeat: %d\n%s%s", res.code, res.out, res.errOut)
+	}
+	f.edit = nil
+	if res := run(t, env, "", "tasks", "show", "42"); strings.Contains(res.out, "repeating checks:") {
+		t.Errorf("a row without a repeat:\n%s", res.out)
+	}
+}
+
 func TestTasksShowNamesTheRunner(t *testing.T) {
 	t.Parallel()
 	api, f, env := newRunnersAPI(t)

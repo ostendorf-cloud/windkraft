@@ -283,6 +283,7 @@
       "confirm": "Aufgabe abbrechen"
     },
     "openTerminal": "Terminal öffnen",
+    "repeatingChecks": "Fehlgeschlagene Checks laufen noch einmal: {checks}",
     "waitingBlocked": "Diese Konten nehmen jetzt keinen Lauf: {accounts}. Unter Einstellungen, Anbieter-Konten, lässt sich das ändern.",
     "systemComment": {
       "usage_limit": "Der Lauf wurde an einem Nutzungslimit angehalten. Er startet nach der Pause neu.",

@@ -61,6 +61,8 @@ const blockedAccounts = computed(() => {
     .map((account) => `${account.name} (${label('provider.blocked', account.blocked_by ?? '')})`)
     .join(', ')
 })
+// The checks that failed and run again while the step waits for them.
+const repeatingChecks = computed(() => repeatingCheckNames(task.value))
 const stepName = computed(
   () =>
     workflow.data.value?.steps.find((step) => step.key === task.value?.step_key)?.name ??
@@ -223,6 +225,13 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
           </dd>
           <dd v-if="blockedAccounts" class="col-start-2 text-sm text-muted-foreground" role="status">
             {{ t('task.waitingBlocked', { accounts: blockedAccounts }) }}
+          </dd>
+          <dd
+            v-if="repeatingChecks"
+            class="col-start-2 min-w-0 text-sm wrap-anywhere text-muted-foreground"
+            role="status"
+          >
+            {{ t('task.repeatingChecks', { checks: repeatingChecks }) }}
           </dd>
         </template>
         <dt class="text-muted-foreground">

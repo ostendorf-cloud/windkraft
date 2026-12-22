@@ -283,6 +283,7 @@
       "confirm": "Cancel the task"
     },
     "openTerminal": "Open the terminal",
+    "repeatingChecks": "Failed checks run again: {checks}",
     "waitingBlocked": "These accounts take no run now: {accounts}. Open Settings, Provider accounts, to change that.",
     "systemComment": {
       "usage_limit": "The run stopped at a usage limit. It starts again after the pause.",
