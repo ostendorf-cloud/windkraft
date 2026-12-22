@@ -95,8 +95,11 @@ func unwrap(cmd string) string {
 	return cmd
 }
 
+// reWriteStart matches what writeFile runs before install: stdin goes into a temporary file.
+const reWriteStart = `set -eu\ntmp=\$\(mktemp\)\ntrap 'rm -f "\$tmp"' EXIT\ncat >"\$tmp"\n`
+
 var (
-	reInstallFile = regexp.MustCompile(`^install -m (\d+) -o (\S+) -g (\S+) /dev/stdin '(.*)'$`)
+	reInstallFile = regexp.MustCompile(`^` + reWriteStart + `install -m (\d+) -o (\S+) -g (\S+) "\$tmp" '(.*)'$`)
 	reInstallDir  = regexp.MustCompile(`^install -d -m (\d+) -o (\S+) -g (\S+) (.*)$`)
 	reStat        = regexp.MustCompile(`^stat -c '%n\|%a\|%U\|%G\|%F' (.*) 2>/dev/null; true$`)
 	reSums        = regexp.MustCompile(`^sha256sum (.*) 2>/dev/null; true$`)
@@ -107,7 +110,7 @@ var (
 	reMarketAdd   = regexp.MustCompile(`claude plugin marketplace add '[^#']*#([^']*)'`)
 	reAddLine     = regexp.MustCompile(`echo >> '([^']+)'; echo '([^']+)' >> `)
 	reChmod       = regexp.MustCompile(`^chmod (\d+) '([^']+)' && chown (\S+):\S+ `)
-	reUserFile    = regexp.MustCompile(`^install -m (\d+) /dev/stdin '(.*)'$`)
+	reUserFile    = regexp.MustCompile(`^` + reWriteStart + `install -m (\d+) "\$tmp" '(.*)'$`)
 	reUserDir     = regexp.MustCompile(`^if \[ -L '([^']+)' \]; then rm -f '[^']+'; fi; install -d -m (\d+) '[^']+'$`)
 	reUserChmod   = regexp.MustCompile(`^chmod (\d+) '([^']+)'$`)
 	rePlugin      = regexp.MustCompile(`claude plugin install '([^']+)' --scope user`)

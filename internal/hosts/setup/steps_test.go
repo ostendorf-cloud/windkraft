@@ -391,7 +391,7 @@ func TestLoginsNeverInACommandLine(t *testing.T) {
 	for path, secret := range want {
 		found := false
 		for _, run := range runs {
-			if (strings.Contains(run.Command, "install -m 0600 -o windkraft -g windkraft /dev/stdin") || strings.Contains(run.Command, "runuser -u windkraft")) && strings.Contains(run.Command, path) && strings.Contains(string(run.Stdin), secret) {
+			if (strings.Contains(run.Command, "install -m 0600 -o windkraft -g windkraft \"$tmp\"") || strings.Contains(run.Command, "runuser -u windkraft")) && strings.Contains(run.Command, path) && strings.Contains(string(run.Stdin), secret) {
 				found = true
 			}
 		}
