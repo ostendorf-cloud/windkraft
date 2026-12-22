@@ -182,6 +182,40 @@ func TestProvidersRemoveAttachDetach(t *testing.T) {
 	}
 }
 
+// While the runner checks, the stored state is an old one: the commands say so and ask for no sign-in.
+func TestProvidersSayCheckingWhileTheRunnerChecks(t *testing.T) {
+	t.Parallel()
+	f, srv := providersFake(t)
+	answer := f.answer
+	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodPut || !strings.Contains(r.URL.Path, "/runners/") {
+			return answer(w, r)
+		}
+		row := runnerRow(laptopRunnerID, "laptop")
+		row.SignIn.Checking = true
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(row)
+		return true
+	}
+	for _, args := range [][]string{
+		{"providers", "attach", "simon-max", "laptop"},
+		{"providers", "add", "simon-max", "--provider", "claude", "--runner", "laptop"},
+	} {
+		r := run(t, envFor(srv), "", args...)
+		if r.code != 0 {
+			t.Fatalf("%v: code %d: %s", args, r.code, r.errOut)
+		}
+		for _, want := range []string{"laptop: checking", "windkraft runners check-sign-in " + laptopRunnerID.String()} {
+			if !strings.Contains(r.out, want) {
+				t.Errorf("%v: output lacks %q:\n%s", args, want, r.out)
+			}
+		}
+		if strings.Contains(r.out, "claude auth login") {
+			t.Errorf("%v: output names the command:\n%s", args, r.out)
+		}
+	}
+}
+
 func TestProvidersListAnAccountWithOnlyAWeeklyLimit(t *testing.T) {
 	t.Parallel()
 	f, srv := newFake(t)

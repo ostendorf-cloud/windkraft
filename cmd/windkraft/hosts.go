@@ -573,6 +573,11 @@ func (a *app) printSignInCommands(op gen.HostOperation) {
 	for _, s := range *op.SignIn {
 		_, _ = fmt.Fprintf(a.stdout, "  %s: %s\n", oneLine(string(s.AgentType)), oneLine(s.Command))
 	}
+	_, _ = fmt.Fprint(a.stdout, "\nEach agent also needs an account:\n"+
+		"  windkraft providers list\n"+
+		"  windkraft providers add <account> --provider <program> --runner <runner>\n"+
+		"  windkraft providers attach <account> <runner>\n"+
+		"An account that pays per use (--kind api) starts no run without a budget: set it in the web app.\n")
 }
 
 func (a *app) hostsOperationShow() *cobra.Command {

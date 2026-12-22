@@ -109,7 +109,7 @@ func runnersText(runners []gen.ProviderAccountRunner) string {
 	}
 	parts := make([]string, len(runners))
 	for i, r := range runners {
-		parts[i] = fmt.Sprintf("%s (%s)", oneLine(r.RunnerName), r.SignIn.State)
+		parts[i] = fmt.Sprintf("%s (%s)", oneLine(r.RunnerName), cli.SignInText(r.SignIn))
 	}
 	return strings.Join(parts, ", ")
 }
@@ -118,6 +118,13 @@ func runnersText(runners []gen.ProviderAccountRunner) string {
 func (a *app) printHint(account string, r gen.ProviderAccountRunner) {
 	if cmd := cli.SignInHint(r); cmd != "" {
 		_, _ = fmt.Fprintf(a.stdout, "sign in %s on %s: run %q on that host\n", oneLine(account), oneLine(r.RunnerName), cmd)
+	}
+}
+
+// printCheckHint says how to read the answer while the runner checks the sign-in.
+func (a *app) printCheckHint(r gen.ProviderAccountRunner) {
+	if r.SignIn.Checking {
+		_, _ = fmt.Fprintf(a.stdout, "the runner %s checks the sign-in: read the answer with `windkraft runners check-sign-in %s`\n", oneLine(r.RunnerName), r.RunnerId)
 	}
 }
 
@@ -172,8 +179,9 @@ func (a *app) printAdded(verb string, added cli.AddedProviderAccount) error {
 	}
 	_, _ = fmt.Fprintf(a.stdout, "%s account %s\n", verb, oneLine(added.Account.Name))
 	for _, r := range added.Runners {
-		_, _ = fmt.Fprintf(a.stdout, "on runner %s: %s\n", oneLine(r.RunnerName), r.SignIn.State)
+		_, _ = fmt.Fprintf(a.stdout, "on runner %s: %s\n", oneLine(r.RunnerName), cli.SignInText(r.SignIn))
 		a.printHint(added.Account.Name, r)
+		a.printCheckHint(r)
 	}
 	return nil
 }
@@ -294,8 +302,9 @@ func (a *app) providerAttach(ctx context.Context, name, runner string, replace b
 	if a.output == "json" {
 		return a.json(out)
 	}
-	_, _ = fmt.Fprintf(a.stdout, "account %s is on runner %s: %s\n", oneLine(name), oneLine(out.RunnerName), out.SignIn.State)
+	_, _ = fmt.Fprintf(a.stdout, "account %s is on runner %s: %s\n", oneLine(name), oneLine(out.RunnerName), cli.SignInText(out.SignIn))
 	a.printHint(name, out)
+	a.printCheckHint(out)
 	return nil
 }
 

@@ -469,7 +469,10 @@ func TestHostsOperationSetup(t *testing.T) {
 	if sent.Kind != gen.HostOperationKindSetup || sent.Setup == nil || sent.Setup.GhToken == nil || *sent.Setup.GhToken != "ghp_THE-SETUP-SECRET" {
 		t.Errorf("sent = %+v", sent)
 	}
-	for _, want := range []string{"install succeeded done", "claude: sudo -u windkraft -H claude auth login", "as the user windkraft"} {
+	for _, want := range []string{
+		"install succeeded done", "claude: sudo -u windkraft -H claude auth login", "as the user windkraft",
+		"windkraft providers list", "windkraft providers add", "windkraft providers attach", "set it in the web app",
+	} {
 		if !strings.Contains(res.out, want) {
 			t.Errorf("output lacks %q:\n%s", want, res.out)
 		}

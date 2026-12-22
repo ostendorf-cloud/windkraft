@@ -227,7 +227,7 @@ func (a *app) printSignIn(out io.Writer, capacity []gen.RunnerCapacityState) {
 			kind = oneLine(string(*c.SignIn.Kind))
 		}
 		_, _ = fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", oneLine(string(c.AgentType)), c.Slots, dash(c.Account),
-			oneLine(string(c.SignIn.State)), kind, dash(c.SignIn.Reason), timeText(c.SignIn.EndsAt), timeText(c.SignIn.CheckedAt))
+			oneLine(cli.SignInText(c.SignIn)), kind, dash(c.SignIn.Reason), timeText(c.SignIn.EndsAt), timeText(c.SignIn.CheckedAt))
 	}
 	_ = w.Flush()
 }
@@ -544,7 +544,7 @@ func (a *app) runnersCheckSignIn() *cobra.Command {
 				_, _ = fmt.Fprintf(a.stdout, "\nThe runner has not answered within %s. This is the state it reported before.\n", wait)
 			}
 			for _, cp := range rows {
-				if cp.SignIn.State != gen.RunnerSignInStateSignedIn {
+				if !cp.SignIn.Checking && cp.SignIn.State != gen.RunnerSignInStateSignedIn {
 					_, _ = fmt.Fprintf(a.stdout, "\n%s is not signed in. Sign in on the runner page of the web app.\n", oneLine(string(cp.AgentType)))
 				}
 			}
