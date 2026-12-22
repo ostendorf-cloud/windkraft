@@ -147,6 +147,19 @@ type Heartbeat struct {
 	// the agent type reported them. An agent type whose program reports none is
 	// absent. An older runner does not send them, an older server ignores them.
 	Limits map[string][]Limit `json:"limits,omitempty"`
+	// CheckLimits lists each check that waits for the API limit of GitHub now.
+	// An older runner does not send them, an older server ignores them.
+	CheckLimits []CheckLimit `json:"check_limits,omitempty"`
+}
+
+// CheckLimit is the wait of one check for the API limit of GitHub.
+type CheckLimit struct {
+	CheckID uuid.UUID `json:"check_id"`
+	// Until is the time the wait ends.
+	Until time.Time `json:"until"`
+	// WaitedSeconds is the sum of all waits of the check so far, with the one
+	// that runs now up to Until.
+	WaitedSeconds int `json:"waited_seconds"`
 }
 
 // The reasons a limit has no value. A reason is a fixed key, never free text.
