@@ -196,7 +196,7 @@ func TestProvidersListAnAccountWithOnlyAWeeklyLimit(t *testing.T) {
 			return false
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]gen.ProviderAccount{account})
+		_ = json.NewEncoder(w).Encode(gen.ProviderAccountList{Items: []gen.ProviderAccount{account}})
 		return true
 	}
 	r := run(t, envFor(srv), "", "providers", "list")

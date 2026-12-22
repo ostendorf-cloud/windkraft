@@ -614,8 +614,8 @@
       "done": "Skills-Repository gespeichert"
     },
     "conversation": {
-      "title": "Gespräch über Initiativen",
-      "text": "Ein Agent dieser Installation kann die Nachrichten eines Gesprächs über eine Initiative beantworten.",
+      "title": "Gespräch in Chats",
+      "text": "Ein Agent dieser Installation kann die Nachrichten eines Chats beantworten und die Nachrichten der Startseite sortieren.",
       "turns": "Mit einem Agenten der Installation antworten",
       "turnsHint": "Ist es aus, antwortet der Client deines eigenen Agenten.",
       "own": "Eigene Wahl für das Gespräch",

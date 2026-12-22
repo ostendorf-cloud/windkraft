@@ -614,8 +614,8 @@
       "done": "Skills repository saved"
     },
     "conversation": {
-      "title": "Conversation about initiatives",
-      "text": "An agent of this installation can answer the messages of a conversation about an initiative.",
+      "title": "Conversation in chats",
+      "text": "An agent of this installation can answer the messages of a chat and sort the messages of the start page.",
       "turns": "Answer with an agent of the installation",
       "turnsHint": "When it is off, the client of your own agent answers the messages.",
       "own": "Own choice for the conversation",
