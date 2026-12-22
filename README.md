@@ -26,7 +26,7 @@ You create a task with a description. windkraft moves it through a workflow of s
 
 The default workflow researches the task, asks you questions, writes a plan and waits for your approval. Then it implements, reviews, checks security, opens the pull request, waits for CI and merges. You answer questions and approve the plan. The rest runs without you.
 
-- A runner is one binary on a machine or in a cluster of yours. It uses the `git`, `gh` and agent logins found there, and windkraft stores no credentials of your repositories.
+- A runner is one binary on a machine or in a cluster of yours. It uses the `git`, `gh` and agent logins found there, and windkraft stores no agent logins. For the hosts it sets up over SSH it can store one GitHub login, encrypted.
 - The steps, what runs each of them and their prompts live in the database. You edit them in the web app and export them as YAML.
 - Each runner has slots per agent type. The scheduler orders tasks by four priorities and pauses the runners of one agent account when it hits a usage limit.
 - You host the API server, PostgreSQL 18 or newer and the web app yourself, with a Helm chart. The code is source available under the Elastic License 2.0, not open source.

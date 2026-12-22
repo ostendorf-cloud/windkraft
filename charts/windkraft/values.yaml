@@ -56,7 +56,7 @@ api:
   databaseUrlSecretName: ""
   # -- Key in that Secret.
   databaseUrlSecretKey: "url"
-  # -- Name of the existing Secret that holds the master key of the hosts: 32 random bytes in base64 (`WINDKRAFT_HOSTS_SECRET`). Empty turns the hosts feature off. The chart never takes the value.
+  # -- Name of the existing Secret that holds the master key of the hosts and of the stored GitHub login: 32 random bytes in base64 (`WINDKRAFT_HOSTS_SECRET`). Empty turns the hosts feature off. The chart never takes the value.
   hostsSecretName: ""
   # -- Key in that Secret.
   hostsSecretKey: "master-key"
