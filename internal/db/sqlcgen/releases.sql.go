@@ -251,7 +251,7 @@ FROM tasks
 WHERE project_id = $1
   AND (target_release IS NOT NULL OR (state = 'done' AND released_in IS NULL))
 ORDER BY id
-FOR UPDATE
+FOR NO KEY UPDATE
 `
 
 // The tasks a publication may change, locked in the order of the ID.
@@ -280,7 +280,7 @@ SELECT id, project_id
 FROM tasks
 WHERE id = ANY($1::uuid[])
 ORDER BY id
-FOR UPDATE
+FOR NO KEY UPDATE
 `
 
 type LockTasksForReleaseRow struct {

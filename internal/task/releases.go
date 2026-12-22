@@ -78,7 +78,7 @@ func (h *Handlers) SetTargetRelease(ctx context.Context, req gen.SetTargetReleas
 			tx.TaskChanged(r)
 			items = append(items, summary(r))
 		}
-		return nil
+		return attachDependencies(ctx, q, refs(items)...)
 	})
 	if err != nil {
 		return nil, err
@@ -186,6 +186,10 @@ func releaseDetail(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, n
 			UpdatedAt: r.UpdatedAt, AttentionAudience: r.AttentionAudience, EscalationReason: r.EscalationReason,
 			TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
 		}))
+	}
+	g := out.Groups
+	if err := attachDependencies(ctx, q, refs(g.Done, g.Late, g.Running, g.Waiting, g.NotStarted)...); err != nil {
+		return gen.ReleaseDetail{}, err
 	}
 	return out, nil
 }

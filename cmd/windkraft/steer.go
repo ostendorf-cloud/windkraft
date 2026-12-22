@@ -541,13 +541,52 @@ func (a *app) changeAll(ctx context.Context, refs []string, verb string, call fu
 
 // --- tasks update, park, start ---
 
+// taskTitle is the title of a task in a table, with what the task waits for.
+func taskTitle(t gen.TaskSummary) string {
+	title := oneLine(t.Title)
+	if waits := cli.WaitsFor(t.State, t.BlockedBy); waits != "" {
+		title += " [waits for " + waits + "]"
+	}
+	return title
+}
+
+// dependencyText is one task of a dependency in tasks show.
+func dependencyText(d gen.TaskDependency) string {
+	notes := []string{string(d.State)}
+	if d.CreatedBy == gen.TaskCreatorAgent {
+		notes = append(notes, "proposed by an agent")
+	}
+	if d.Waived {
+		notes = append(notes, "started anyway")
+	}
+	return fmt.Sprintf("#%d %s (%s)", d.Number, oneLine(d.Title), strings.Join(notes, ", "))
+}
+
+func (a *app) tasksStartAnyway() *cobra.Command {
+	return &cobra.Command{
+		Use:   "start-anyway <id|number>...",
+		Short: "Start tasks although their dependencies are open",
+		Long: "Waives the open dependencies of tasks that wait for them, so they go on. The links stay visible as started anyway.\n" +
+			"It is valid while a dependency holds the task before Implement, and for a task that needs attention because a dependency was canceled.",
+		Example: "  windkraft tasks start-anyway 42",
+		Args:    cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return a.changeAll(cmd.Context(), args, "Started", func(c *cli.Client, ctx context.Context, id uuid.UUID, _ gen.Task) (gen.Task, error) {
+				return c.StartTaskAnyway(ctx, id)
+			})
+		},
+	}
+}
+
 func (a *app) tasksUpdate() *cobra.Command {
 	var title, description, descriptionFile, priority string
+	var blockedBy, unblock []string
 	cmd := &cobra.Command{
 		Use:   "update <id|number>...",
-		Short: "Change the priority, the title or the description of tasks",
+		Short: "Change the priority, the title, the description or the dependencies of tasks",
 		Long: "Changes the fields of one or more tasks and prints each task after the change.\n" +
-			"--priority can change several tasks at once. The title and the description change one task at a time.\n" +
+			"--priority, --blocked-by and --remove-blocked-by can change several tasks at once. The title and the description change one task at a time.\n" +
+			"--blocked-by adds a task to wait for and --remove-blocked-by takes one away, both by ID or number.\n" +
 			"The description is Markdown. --description-file reads it from a file, or from the standard input with -. --description \"\" clears it.\n" +
 			"Finished tasks (done, canceled) cannot change.",
 		Example: "  windkraft tasks update 11 12 15 --priority low\n" +
@@ -557,8 +596,9 @@ func (a *app) tasksUpdate() *cobra.Command {
 			fl := cmd.Flags()
 			setTitle, setDescription := fl.Changed("title"), fl.Changed("description") || fl.Changed("description-file")
 			setPriority := fl.Changed("priority")
-			if !setTitle && !setDescription && !setPriority {
-				return usagef("give --priority, --title, --description or --description-file")
+			setDependencies := len(blockedBy) > 0 || len(unblock) > 0
+			if !setTitle && !setDescription && !setPriority && !setDependencies {
+				return usagef("give --priority, --title, --description, --description-file, --blocked-by or --remove-blocked-by")
 			}
 			if (setTitle || setDescription) && len(args) > 1 {
 				return usagef("--title and the description change one task at a time")
@@ -591,13 +631,33 @@ func (a *app) tasksUpdate() *cobra.Command {
 				}
 				in.Description = &text
 			}
-			return a.changeAll(cmd.Context(), args, "Updated", func(c *cli.Client, ctx context.Context, id uuid.UUID, _ gen.Task) (gen.Task, error) {
-				return c.UpdateTask(ctx, id, in)
+			var add []uuid.UUID
+			if len(blockedBy) > 0 {
+				c, err := a.client()
+				if err != nil {
+					return err
+				}
+				if add, err = c.TaskIDs(cmd.Context(), blockedBy); err != nil {
+					return err
+				}
+			}
+			return a.changeAll(cmd.Context(), args, "Updated", func(c *cli.Client, ctx context.Context, id uuid.UUID, task gen.Task) (gen.Task, error) {
+				body := in
+				if setDependencies {
+					if ref := cli.NotLinked(task.BlockedBy, unblock); ref != "" {
+						return gen.Task{}, fmt.Errorf("task #%d does not wait for %s", task.Number, oneLine(ref))
+					}
+					ids := cli.ChangedDependencies(task.BlockedBy, add, unblock)
+					body.BlockedBy = &ids
+				}
+				return c.UpdateTask(ctx, id, body)
 			})
 		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&priority, "priority", "", "urgent, high, normal or low")
+	f.StringArrayVar(&blockedBy, "blocked-by", nil, "add a task to wait for, by ID or number (repeatable)")
+	f.StringArrayVar(&unblock, "remove-blocked-by", nil, "stop waiting for a task, by ID or number (repeatable)")
 	f.StringVar(&title, "title", "", "the new title (one task only)")
 	f.StringVar(&description, "description", "", "the new description in Markdown (one task only)")
 	f.StringVar(&descriptionFile, "description-file", "", "file with the new description, or - for the standard input (one task only)")

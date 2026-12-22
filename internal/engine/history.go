@@ -17,6 +17,7 @@ import (
 // first one that applies is recorded.
 const (
 	waitPaused        Reason = "scheduler_paused"
+	waitDependency    Reason = "dependency"
 	waitNoSlot        Reason = "no_slot"
 	waitRunnerRefused Reason = "runner_refused"
 	waitNoRunner      Reason = "no_runner"

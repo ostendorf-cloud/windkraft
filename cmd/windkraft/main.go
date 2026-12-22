@@ -102,7 +102,7 @@ func (a *app) command() *cobra.Command {
 	f.StringVarP(&a.output, "output", "o", "text", "output format: text or json")
 
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
-	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksEscalate(), a.tasksRetry(), a.tasksCancel(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget())
+	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksEscalate(), a.tasksRetry(), a.tasksCancel(), a.tasksStartAnyway(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget())
 
 	root.AddCommand(a.projectsCommand(), tasks, a.initiativesCommand(), a.sendCommand(), a.messagesCommand(), a.runsCommand(), a.runnersCommand(), a.providersCommand(), a.workflowsCommand(), a.hostsCommand(), a.releasesCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
 		Use:   "version",
@@ -143,6 +143,7 @@ func (a *app) tasksCreate() *cobra.Command {
 		project, title, description, descriptionFile, priority, askLevel, branch string
 		release                                                                  string
 		backlog                                                                  bool
+		blockedBy                                                                []string
 	)
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -205,6 +206,14 @@ func (a *app) tasksCreate() *cobra.Command {
 			if text != "" {
 				in.Description = &text
 			}
+			if len(blockedBy) > 0 {
+				ids, err := c.TaskIDs(cmd.Context(), blockedBy)
+				if err != nil {
+					return err
+				}
+				ids = cli.ChangedDependencies(nil, ids, nil)
+				in.BlockedBy = &ids
+			}
 			if backlog {
 				state := gen.TaskCreateState("backlog")
 				in.State = &state
@@ -231,6 +240,7 @@ func (a *app) tasksCreate() *cobra.Command {
 	f.StringVar(&branch, "branch", "", "branch of the task as <type>/<slug>, for example feat/cursor-pagination (without it the Plan step names the branch)")
 	f.StringVar(&release, "release", "", "release the task is planned for: next or a version such as 0.9.0")
 	f.BoolVar(&backlog, "backlog", false, "park the task in the backlog instead of starting it")
+	f.StringArrayVar(&blockedBy, "blocked-by", nil, "a task this task waits for, by ID or number (repeatable)")
 	return cmd
 }
 
@@ -383,7 +393,7 @@ func (a *app) tasksList() *cobra.Command {
 			w := a.table()
 			_, _ = fmt.Fprintln(w, "NUMBER\tID\tSTATE\tPRIORITY\tRELEASE\tTITLE")
 			for _, t := range tasks {
-				_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\t%s\n", t.Number, t.Id, t.State, t.Priority, releaseText(t.TargetRelease, t.ReleasedIn), oneLine(t.Title))
+				_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\t%s\n", t.Number, t.Id, t.State, t.Priority, releaseText(t.TargetRelease, t.ReleasedIn), taskTitle(t))
 			}
 			return w.Flush()
 		},
@@ -473,6 +483,18 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	}
 	if t.RepeatingChecks != nil {
 		row("repeating checks:", oneLine(strings.Join(*t.RepeatingChecks, ", ")))
+	}
+	for _, d := range []struct {
+		label string
+		tasks []gen.TaskDependency
+	}{{"waits for:", t.BlockedBy}, {"before that:", t.BlockedByIndirect}, {"blocks:", t.Blocking}} {
+		for i, dep := range d.tasks {
+			label := d.label
+			if i > 0 {
+				label = ""
+			}
+			row(label, dependencyText(dep))
+		}
 	}
 	row("priority:", string(t.Priority))
 	if t.TargetRelease != nil || t.ReleasedIn != nil {

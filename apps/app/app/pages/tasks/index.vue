@@ -14,7 +14,8 @@ const status = useViewState(query, () => items.value.length)
 const selected = useQueryParam('task')
 const localePath = useLocalePath()
 
-// While the list shows the running tasks, a line says how many more wait for a slot.
+// While the list shows the running tasks, a line says how many more wait for a slot. It links
+// to all waiting tasks, which include those a dependency holds: they take no slot.
 const scheduler = useSchedulerQuery()
 const waitingForSlot = computed(() =>
   state.value === runningTaskFilter ? (scheduler.data.value?.waiting ?? 0) : 0,
@@ -28,7 +29,7 @@ const stateOptions = computed(() => [
   all.value,
   { value: openTaskFilter, label: t('filters.open') },
   { value: runningTaskFilter, label: t('filters.running') },
-  { value: waitingTaskFilter, label: t('filters.waitingForSlot') },
+  { value: waitingTaskFilter, label: t('filters.waiting') },
   ...taskStates.map((s) => ({ value: s, label: t(`task.state.${s}`) })),
 ])
 const priorityOptions = computed(() => [

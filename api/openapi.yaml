@@ -1202,6 +1202,10 @@ paths:
             the `target_release` and the task has no `released_in` or the release
             is not published in its project.
           schema: { $ref: "#/components/schemas/TargetRelease" }
+        - name: q
+          in: query
+          description: A task number with or without `#`, or a part of the title.
+          schema: { type: string, minLength: 1, maxLength: 200 }
       security:
         - session: []
         - token: []
@@ -1375,6 +1379,26 @@ paths:
         content:
           application/json:
             schema: { $ref: "#/components/schemas/TaskEscalate" }
+      responses:
+        "200":
+          description: The task.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Task" }
+        default: { $ref: "#/components/responses/Problem" }
+  /tasks/{task_id}/start-anyway:
+    parameters:
+      - { $ref: "#/components/parameters/TaskId" }
+    post:
+      tags: [tasks]
+      operationId: startTaskAnyway
+      summary: Start a task although its dependencies are open
+      description: |
+        Valid while a dependency holds the task on a queue step, and in
+        `needs_attention` with the reason `dependency_canceled`, where it also
+        runs the step again. The open links are marked as waived and stay
+        visible. A dependency added later holds the task again when it comes
+        back to a queue step.
       responses:
         "200":
           description: The task.
@@ -2707,6 +2731,9 @@ components:
         - archived_project
         - invalid_repository_url
         - invalid_ref
+        - unknown_task
+        - task_canceled
+        - dependency_cycle
       example: unknown_step
 
     User:
@@ -3361,7 +3388,7 @@ components:
       enum: [waiting, running, waiting_for_person, checking]
     TaskAction:
       type: string
-      enum: [respond, defer, activate, retry, move, rebind, cancel, escalate]
+      enum: [respond, defer, activate, retry, move, rebind, cancel, escalate, start_anyway]
     TaskEscalate:
       type: object
       required: [reason]
@@ -3380,7 +3407,8 @@ components:
       description: |
         Why a task is in `needs_attention`. `limit_reached`: the task used its cost, run or run time limit, see
         `limits_effective`. Raise the limit of the task or the default in the settings, then retry.
-      enum: [run_failed, visit_limit, step_missing, stopped, runner_lost, check_timeout, check_error, agent_blocked, limit_reached]
+        `dependency_canceled`: a task it depends on was canceled. Remove the dependency and retry, or start anyway.
+      enum: [run_failed, visit_limit, step_missing, stopped, runner_lost, check_timeout, check_error, agent_blocked, limit_reached, dependency_canceled]
     TaskCreator:
       type: string
       description: |
@@ -3494,7 +3522,7 @@ components:
     TaskSummary:
       type: object
       description: The short form of a task, for lists, the inbox and the board.
-      required: [id, number, project_id, title, priority, state, created_by, initiative_id, target_release, released_in, updated_at]
+      required: [id, number, project_id, title, priority, state, created_by, initiative_id, target_release, released_in, updated_at, blocked_by]
       properties:
         id: { type: string, format: uuid }
         number:
@@ -3559,11 +3587,40 @@ components:
           nullable: true
           description: The published version that contains the task. It never changes once set.
         updated_at: { type: string, format: date-time }
+        blocked_by:
+          type: array
+          description: The tasks this task depends on, by number. Empty without dependencies.
+          items: { $ref: "#/components/schemas/TaskDependency" }
+    TaskDependency:
+      type: object
+      description: |
+        One task of a dependency. The task that depends on it starts by itself
+        when it is `done`.
+      required: [id, number, project_id, title, state, pull_request_url, created_by, waived]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, example: 41 }
+        project_id: { type: string, format: uuid }
+        title: { type: string }
+        state: { $ref: "#/components/schemas/TaskState" }
+        pull_request_url: { type: string, format: uri, nullable: true }
+        created_by:
+          allOf:
+            - { $ref: "#/components/schemas/TaskCreator" }
+          description: Who made the link. `agent` is a proposal of an agent, which holds like every link.
+        waived:
+          type: boolean
+          description: A person started the task anyway. The link holds nothing.
+    TaskDependencyIds:
+      type: array
+      maxItems: 50
+      uniqueItems: true
+      items: { type: string, format: uuid }
     Task:
       allOf:
         - { $ref: "#/components/schemas/TaskSummary" }
         - type: object
-          required: [description, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready]
+          required: [description, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready, blocking, blocked_by_indirect]
           properties:
             runners_not_ready:
               type: array
@@ -3573,6 +3630,16 @@ components:
                 its project allows. Empty unless the task is `active` and
                 `waiting`.
               items: { $ref: "#/components/schemas/TaskRunnerNotReady" }
+            blocking:
+              type: array
+              description: The tasks that depend on this task, by number.
+              items: { $ref: "#/components/schemas/TaskDependency" }
+            blocked_by_indirect:
+              type: array
+              description: |
+                The open tasks behind the direct dependencies, nearest first, at
+                most 50.
+              items: { $ref: "#/components/schemas/TaskDependency" }
             description:
               type: string
               description: Markdown. A plan step replaces it with the plan.
@@ -3662,6 +3729,12 @@ components:
           type: string
           enum: [new, backlog]
           default: new
+        blocked_by:
+          allOf:
+            - { $ref: "#/components/schemas/TaskDependencyIds" }
+          description: |
+            The tasks this task depends on. A canceled or unknown task and a
+            cycle are refused.
     TaskUpdate:
       type: object
       properties:
@@ -3674,6 +3747,12 @@ components:
           allOf:
             - { $ref: "#/components/schemas/TaskLimits" }
           description: Replaces the limits of the task. Absent keeps them.
+        blocked_by:
+          allOf:
+            - { $ref: "#/components/schemas/TaskDependencyIds" }
+          description: |
+            Replaces the dependencies of the task. Absent keeps them. A link
+            that stays keeps its author and its waiver.
     TaskBranch:
       type: string
       maxLength: 60
@@ -5237,6 +5316,16 @@ components:
         title: { type: string, minLength: 1, maxLength: 200 }
         description: { type: string, maxLength: 20000 }
         priority: { $ref: "#/components/schemas/Priority" }
+        blocked_by:
+          type: array
+          maxItems: 50
+          description: Numbers of tasks the new task depends on. The number of the current task is allowed.
+          items: { type: integer, minimum: 1 }
+        blocked_by_new:
+          type: array
+          maxItems: 10
+          description: Positions in `new_tasks`, counted from 0, of the new tasks this one depends on.
+          items: { type: integer, minimum: 0 }
     AgentResult:
       type: object
       description: |
@@ -5267,6 +5356,13 @@ components:
           maxItems: 10
           description: Tasks to create in the same project, with `created_by` `agent`.
           items: { $ref: "#/components/schemas/NewTask" }
+        blocked_by:
+          type: array
+          maxItems: 50
+          description: |
+            Numbers of tasks that must be `done` before this task goes on. They
+            are added to the task. Every result schema may name them.
+          items: { type: integer, minimum: 1 }
         suggestions:
           type: array
           maxItems: 5

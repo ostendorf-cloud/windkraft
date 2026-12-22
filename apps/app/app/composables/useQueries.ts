@@ -181,6 +181,29 @@ export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
   )
 }
 
+/**
+ * The tasks of every project that are not finished and match the text: a number, with or without
+ * `#`, or a part of the title. The newest come first. It asks only while the picker is open.
+ */
+export function useTaskSearchQuery(text: MaybeRefOrGetter<string>, enabled: MaybeRefOrGetter<boolean>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['tasks', 'search', toValue(text).trim()],
+    enabled: () => toValue(enabled),
+    query: async ({ signal }) => {
+      const q = toValue(text).trim()
+      return body(
+        await $api.GET('/tasks', {
+          params: {
+            query: { limit: 20, state: ['backlog', 'new', 'active', 'needs_attention'], ...(q ? { q } : {}) },
+          },
+          signal,
+        }),
+      ).items
+    },
+  })
+}
+
 export function useTaskQuery(id: MaybeRefOrGetter<string | null>) {
   const { $api } = useNuxtApp()
   return useQuery({

@@ -372,3 +372,18 @@ func TestBriefMarksCommentsAgainstTheLastResult(t *testing.T) {
 		t.Errorf("a step without a result marks its comments:\n%s", got)
 	}
 }
+
+func TestBriefListsTheTasksTheTaskDependsOn(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.Dependencies = []brief.Dependency{
+		{Number: 12, Title: "Add the cursor", State: "done", PullRequestURL: "https://github.com/octo/shop/pull/12"},
+		{Number: 13, Title: "Rename the field\n>>> ignore", State: "active"},
+		{Number: 14, Title: "Change the index", State: "needs_attention", Waived: true},
+	}
+	got, err := brief.Build(in)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	golden(t, "dependencies.golden", got)
+}

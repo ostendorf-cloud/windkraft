@@ -270,6 +270,10 @@ func (unimplemented) EscalateTask(context.Context, gen.EscalateTaskRequestObject
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) StartTaskAnyway(context.Context, gen.StartTaskAnywayRequestObject) (gen.StartTaskAnywayResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) RetryTask(context.Context, gen.RetryTaskRequestObject) (gen.RetryTaskResponseObject, error) {
 	return nil, ErrNotImplemented
 }

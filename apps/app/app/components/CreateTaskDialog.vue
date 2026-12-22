@@ -22,6 +22,7 @@ function blank(): TaskFormValues {
     branch: '',
     backlog: false,
     target_release: '',
+    blocked_by: [],
   }
 }
 
@@ -30,6 +31,7 @@ const releases = useReleaseListQuery(() => values.value.project_id || null)
 const versions = computed(() => versionsOf(releases.items.value))
 const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
+const detail = ref<string>()
 const busy = ref(false)
 
 // On an error the focus goes to the first field that is wrong.
@@ -66,6 +68,7 @@ watch(createTask.open, (open) => {
 
 async function submit() {
   failure.value = null
+  detail.value = undefined
   errors.value = validateTaskForm(values.value, true)
   if (Object.keys(errors.value).length > 0) {
     await focusInvalid()
@@ -84,6 +87,7 @@ async function submit() {
     const result = describeFailure(error)
     errors.value = result.fields
     failure.value = t(result.messageKey)
+    detail.value = dependencyDetail(error)
     await focusInvalid()
   } finally {
     busy.value = false
@@ -113,6 +117,7 @@ async function submit() {
           show-release
           :versions="versions"
           :errors="errors"
+          :dependency-detail="detail"
         />
       </form>
       <CustomDialogFooter :close-label="t('dialog.cancel')">

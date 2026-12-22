@@ -66,6 +66,36 @@ test.describe('with a session', () => {
     await expect(detail.getByRole('heading', { name: title })).toBeVisible()
     await expect(detail.locator('#task-priority')).toHaveValue('urgent')
     await expect(detail.getByText(comment)).toBeVisible()
+
+    // A second task waits for the first and is then started anyway.
+    // A task of the dialog starts at the planning. This one enters at the queue step before
+    // the implementation, where it waits.
+    const second = unique('Show the export')
+    const api = process.env.E2E_API_URL!
+    const headers = { Origin: new URL(page.url()).origin }
+    const projects = await (await page.request.get(`${api}/v1/projects`)).json()
+    const found = projects.items.find((item: { name: string }) => item.name === project)
+    const created = await page.request.post(`${api}/v1/tasks`, {
+      headers,
+      data: { project_id: found.id, title: second, entry_step_key: 'ready' },
+    })
+    expect(created.status()).toBe(201)
+    await page.goto('/en-US/tasks')
+    await page.getByRole('link', { name: new RegExp(second) }).click()
+    await detail.getByRole('button', { name: 'Edit the task' }).click()
+    const edit = page.getByRole('dialog', { name: 'Edit task' })
+    await edit.getByRole('combobox', { name: 'Waits for' }).fill(title)
+    await page.getByRole('option', { name: new RegExp(title) }).click()
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(edit).toBeHidden()
+
+    // No runner is connected: the task stands on the queue step and the server holds it there.
+    await expect(detail.getByText('Starts by itself when these tasks are done.')).toBeVisible()
+    await expect(page.getByRole('link', { name: new RegExp(second) }).first()).toContainText('Waits for #')
+    await detail.getByRole('button', { name: 'Start anyway' }).click()
+    await expect(detail.getByText('Started anyway', { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(detail.getByText('Started anyway', { exact: true })).toBeVisible()
   })
 
   test('the sessions are filtered by a project of the server', async ({ page }) => {

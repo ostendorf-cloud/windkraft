@@ -292,6 +292,12 @@ INSERT INTO tasks (id, project_id, title, description, priority, state, step_key
 (pg_temp.u(330), pg_temp.u(204), 'Last fix before the archive', 'The importer stops here.', 'low', 'done', NULL, 'research', NULL, pg_temp.u(402), 'user', pg_temp.u(101), NULL, NULL, pg_temp.ago(60*24*75), pg_temp.ago(60*24*80), pg_temp.ago(60*24*75), pg_temp.ago(60*24*74), NULL),
 (pg_temp.u(332), pg_temp.u(201), 'A description with more than 300 characters', repeat('This sentence makes the description longer than three hundred characters, on purpose. ', 5), 'normal', 'done', NULL, 'research', 'https://github.com/example-org/demo-api/pull/420', pg_temp.u(401), 'user', pg_temp.u(104), NULL, NULL, pg_temp.ago(60*24*4), pg_temp.ago(60*24*6), pg_temp.ago(60*24*4), pg_temp.ago(60*24*3), NULL);
 
+-- One task is held on Ready by a running one, and one carries a link an agent
+-- proposed.
+INSERT INTO task_dependencies (task_id, blocked_by_id, created_by, created_at) VALUES
+(pg_temp.u(305), pg_temp.u(306), 'user', pg_temp.ago(25)),
+(pg_temp.u(308), pg_temp.u(307), 'agent', pg_temp.ago(180));
+
 -- Releases of demo-api: 0.8.0 is published with one unfinished task, 0.9.0 is planned, some tasks
 -- are on next, and one task shipped earlier than planned.
 INSERT INTO project_releases (project_id, version, published_at) VALUES

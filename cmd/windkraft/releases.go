@@ -150,7 +150,7 @@ func (a *app) printRelease(r gen.ReleaseDetail) error {
 		_, _ = fmt.Fprintf(a.stdout, "\n%s (%d)\n", g.name, g.count)
 		w := a.table()
 		for _, t := range g.tasks {
-			_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\n", t.Number, t.State, t.Priority, releaseText(t.TargetRelease, t.ReleasedIn), oneLine(t.Title))
+			_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\n", t.Number, t.State, t.Priority, releaseText(t.TargetRelease, t.ReleasedIn), taskTitle(t))
 		}
 		if err := w.Flush(); err != nil {
 			return err

@@ -87,6 +87,7 @@ func TestReadTokenRefusesWritesAndClosedRoutes(t *testing.T) {
 	tests := []struct{ method, path string }{
 		{http.MethodPost, "/v1/tasks"},
 		{http.MethodPost, "/v1/tasks/target-release"},
+		{http.MethodPost, "/v1/tasks/" + id + "/start-anyway"},
 		{http.MethodPost, "/v1/projects/" + id + "/releases/0.9.0/publish"},
 		{http.MethodPost, "/v1/tasks/" + id + "/comments"},
 		{http.MethodPatch, "/v1/tasks/" + id},

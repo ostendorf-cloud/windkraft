@@ -140,6 +140,21 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 		if err := r.createWork(ctx, tx, row, step, res); err != nil {
 			return err
 		}
+		if own := wantedByNumber(res.BlockedBy); len(own) > 0 {
+			// Every result schema may link: a link is no new work.
+			if err := r.linkOfAgent(ctx, tx, row, step, own); err != nil {
+				return err
+			}
+			// The move of the task below must see the new links.
+			open, err := q.ListOpenDependencies(ctx, row.ID)
+			if err != nil {
+				return fmt.Errorf("load dependencies: %w", err)
+			}
+			snap.Dependencies = nil
+			for _, d := range open {
+				snap.Dependencies = append(snap.Dependencies, Dependency{ID: d.ID, Number: d.Number, State: d.State})
+			}
+		}
 	}
 	return r.move(ctx, tx, row, snap, steps, cmd)
 }
@@ -188,6 +203,7 @@ func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.
 	}
 
 	if res.NewTasks != nil {
+		var all []sqlcgen.Task
 		for _, n := range *res.NewTasks {
 			priority := string(gen.PriorityNormal)
 			if n.Priority != nil {
@@ -204,6 +220,10 @@ func (r *ReportsHandler) createWork(ctx context.Context, tx *Tx, parent sqlcgen.
 			if err := r.note(ctx, tx, parent, step, CodeTaskCreated, fmt.Sprintf("#%d: %s", created.Number, n.Title)); err != nil {
 				return err
 			}
+			all = append(all, created)
+		}
+		if err := r.linkNewTasks(ctx, tx, step, *res.NewTasks, all); err != nil {
+			return err
 		}
 	}
 

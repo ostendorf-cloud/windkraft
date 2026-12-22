@@ -30,7 +30,8 @@ SELECT id, number, project_id, title, description, priority, state, step_key, st
        current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in
 FROM tasks
 WHERE id = @id
-FOR UPDATE;
+-- NO KEY: a new dependency takes a key share lock on the other task.
+FOR NO KEY UPDATE;
 
 -- name: SaveTask :exec
 UPDATE tasks
@@ -77,6 +78,9 @@ WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_
            AND (released_in IS NULL OR NOT EXISTS (
                SELECT 1 FROM project_releases r
                WHERE r.project_id = tasks.project_id AND r.version = sqlc.narg('release')::text))))
+  AND (sqlc.narg('search')::text IS NULL
+       OR strpos(lower(title), lower(sqlc.narg('search')::text)) > 0
+       OR number = sqlc.narg('search_number')::bigint)
   AND (NOT @has_cursor::boolean OR id < @after_id::uuid)
 ORDER BY id DESC
 LIMIT @page_size::int;
@@ -312,7 +316,10 @@ ORDER BY account, agent_type;
 SELECT count(*) FROM tasks WHERE state = 'active' AND step_status IN ('running', 'checking');
 
 -- name: CountWaitingTasks :one
-SELECT count(*) FROM tasks WHERE state = 'active' AND step_status = 'waiting';
+-- A task held by a dependency does not wait for a runner.
+SELECT count(*) FROM tasks
+WHERE state = 'active' AND step_status = 'waiting'
+  AND NOT EXISTS (SELECT 1 FROM held_tasks h WHERE h.task_id = tasks.id);
 
 -- name: ListTasksOfWorkflow :many
 SELECT t.id

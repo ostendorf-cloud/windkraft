@@ -1013,6 +1013,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tasks/{task_id}/start-anyway": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a task although its dependencies are open
+         * @description Valid while a dependency holds the task on a queue step, and in
+         *     `needs_attention` with the reason `dependency_canceled`, where it also
+         *     runs the step again. The open links are marked as waived and stay
+         *     visible. A dependency added later holds the task again when it comes
+         *     back to a queue step.
+         */
+        post: operations["startTaskAnyway"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tasks/{task_id}/retry": {
         parameters: {
             query?: never;
@@ -2118,7 +2144,7 @@ export interface components {
          * @example unknown_step
          * @enum {string}
          */
-        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref";
+        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "unknown_task" | "task_canceled" | "dependency_cycle";
         User: {
             /** Format: uuid */
             id: string;
@@ -2716,7 +2742,7 @@ export interface components {
          */
         StepStatus: "waiting" | "running" | "waiting_for_person" | "checking";
         /** @enum {string} */
-        TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel" | "escalate";
+        TaskAction: "respond" | "defer" | "activate" | "retry" | "move" | "rebind" | "cancel" | "escalate" | "start_anyway";
         TaskEscalate: {
             reason: string;
         };
@@ -2728,9 +2754,10 @@ export interface components {
         /**
          * @description Why a task is in `needs_attention`. `limit_reached`: the task used its cost, run or run time limit, see
          *     `limits_effective`. Raise the limit of the task or the default in the settings, then retry.
+         *     `dependency_canceled`: a task it depends on was canceled. Remove the dependency and retry, or start anyway.
          * @enum {string}
          */
-        AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error" | "agent_blocked" | "limit_reached";
+        AttentionReason: "run_failed" | "visit_limit" | "step_missing" | "stopped" | "runner_lost" | "check_timeout" | "check_error" | "agent_blocked" | "limit_reached" | "dependency_canceled";
         /**
          * @description `user`: a person. `agent`: an agent step of another task, through
          *     `new_tasks` or `suggestions`. Connectors to other systems follow.
@@ -2873,7 +2900,30 @@ export interface components {
             released_in: (string & components["schemas"]["Version"]) | null;
             /** Format: date-time */
             updated_at: string;
+            /** @description The tasks this task depends on, by number. Empty without dependencies. */
+            blocked_by: components["schemas"]["TaskDependency"][];
         };
+        /**
+         * @description One task of a dependency. The task that depends on it starts by itself
+         *     when it is `done`.
+         */
+        TaskDependency: {
+            /** Format: uuid */
+            id: string;
+            /** @example 41 */
+            number: number;
+            /** Format: uuid */
+            project_id: string;
+            title: string;
+            state: components["schemas"]["TaskState"];
+            /** Format: uri */
+            pull_request_url: string | null;
+            /** @description Who made the link. `agent` is a proposal of an agent, which holds like every link. */
+            created_by: components["schemas"]["TaskCreator"];
+            /** @description A person started the task anyway. The link holds nothing. */
+            waived: boolean;
+        };
+        TaskDependencyIds: string[];
         Task: components["schemas"]["TaskSummary"] & {
             /**
              * @description The runners that are not ready and that this task waits for. A
@@ -2882,6 +2932,13 @@ export interface components {
              *     `waiting`.
              */
             runners_not_ready: components["schemas"]["TaskRunnerNotReady"][];
+            /** @description The tasks that depend on this task, by number. */
+            blocking: components["schemas"]["TaskDependency"][];
+            /**
+             * @description The open tasks behind the direct dependencies, nearest first, at
+             *     most 50.
+             */
+            blocked_by_indirect: components["schemas"]["TaskDependency"][];
             /** @description Markdown. A plan step replaces it with the plan. */
             description: string;
             /** @description The checks that failed and run again now. `null` when no repeat runs. */
@@ -2947,6 +3004,11 @@ export interface components {
              * @enum {string}
              */
             state: "new" | "backlog";
+            /**
+             * @description The tasks this task depends on. A canceled or unknown task and a
+             *     cycle are refused.
+             */
+            blocked_by?: components["schemas"]["TaskDependencyIds"];
         };
         TaskUpdate: {
             title?: string;
@@ -2956,6 +3018,11 @@ export interface components {
             branch?: components["schemas"]["TaskBranch"];
             /** @description Replaces the limits of the task. Absent keeps them. */
             limits?: components["schemas"]["TaskLimits"];
+            /**
+             * @description Replaces the dependencies of the task. Absent keeps them. A link
+             *     that stays keeps its author and its waiver.
+             */
+            blocked_by?: components["schemas"]["TaskDependencyIds"];
         };
         /**
          * @description The branch of the task, `<type>/<slug>`. The type is one of `feat`, `fix`,
@@ -4511,6 +4578,10 @@ export interface components {
             title: string;
             description?: string;
             priority?: components["schemas"]["Priority"];
+            /** @description Numbers of tasks the new task depends on. The number of the current task is allowed. */
+            blocked_by?: number[];
+            /** @description Positions in `new_tasks`, counted from 0, of the new tasks this one depends on. */
+            blocked_by_new?: number[];
         };
         /**
          * @description What an agent writes at the end of a step. The server validates it. A
@@ -4530,6 +4601,11 @@ export interface components {
             questions?: components["schemas"]["Question"][];
             /** @description Tasks to create in the same project, with `created_by` `agent`. */
             new_tasks?: components["schemas"]["NewTask"][];
+            /**
+             * @description Numbers of tasks that must be `done` before this task goes on. They
+             *     are added to the task. Every result schema may name them.
+             */
+            blocked_by?: number[];
             /** @description See "Suggestions" in the description of the API. */
             suggestions?: components["schemas"]["Suggestion"][];
             /**
@@ -6068,6 +6144,8 @@ export interface operations {
                  *     is not published in its project.
                  */
                 release?: components["schemas"]["TargetRelease"];
+                /** @description A task number with or without `#`, or a part of the title. */
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -6298,6 +6376,29 @@ export interface operations {
                 "application/json": components["schemas"]["TaskEscalate"];
             };
         };
+        responses: {
+            /** @description The task. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startTaskAnyway: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description The task. */
             200: {

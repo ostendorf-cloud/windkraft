@@ -156,6 +156,8 @@ type (
 		Branch      string `json:"branch,omitempty" jsonschema:"branch of the task as type/slug, such as feat/cursor-pagination; without it the Plan step names the branch"`
 		Backlog     bool   `json:"backlog,omitempty" jsonschema:"park the task in the backlog instead of starting it"`
 		Release     string `json:"release,omitempty" jsonschema:"release the task is planned for: next or a version such as 0.9.0"`
+
+		BlockedBy []string `json:"blocked_by,omitempty" jsonschema:"IDs or numbers of tasks this task waits for before it is implemented"`
 	}
 	taskRespondIn struct {
 		Ref     string       `json:"ref" jsonschema:"the ID or the number of the task"`
@@ -293,6 +295,9 @@ type (
 		Title       *string `json:"title,omitempty"`
 		Description *string `json:"description,omitempty" jsonschema:"Markdown; an empty text clears it"`
 		Priority    *string `json:"priority,omitempty" jsonschema:"urgent, high, normal or low"`
+
+		AddBlockedBy    []string `json:"add_blocked_by,omitempty" jsonschema:"IDs or numbers of tasks to wait for"`
+		RemoveBlockedBy []string `json:"remove_blocked_by,omitempty" jsonschema:"IDs or numbers of tasks to stop waiting for"`
 	}
 	releasesListIn struct {
 		Project string `json:"project" jsonschema:"name or ID of the project"`
@@ -364,7 +369,8 @@ func (s *Server) addTools() {
 	add(s, "task_escalate", "Send an operator inbox item to the owner.", writes, s.taskEscalate)
 	add(s, "task_retry", "Run the step of a task that needs attention again.", writes, s.taskRetry)
 	add(s, "task_cancel", "Cancel a task.", destructive, s.taskCancel)
-	add(s, "task_update", "Change the title, the description or the priority of a task.", writes, s.taskUpdate)
+	add(s, "task_update", "Change the title, the description, the priority or the dependencies of a task.", writes, s.taskUpdate)
+	add(s, "task_start_anyway", "Start a task although its dependencies are open. It waives them, so ask the person first.", writes, s.taskStartAnyway)
 	add(s, "task_park", "Move a task into the backlog.", writes, s.taskPark)
 	add(s, "task_start", "Start a task from the backlog.", writes, s.taskStart)
 
@@ -406,12 +412,25 @@ type taskBrief struct {
 	// The release the task is planned for and the version that contains it.
 	TargetRelease *string `json:"target_release,omitempty"`
 	ReleasedIn    *string `json:"released_in,omitempty"`
+	// The tasks this task depends on.
+	BlockedBy []dependencyBrief `json:"blocked_by,omitempty"`
+}
+
+type dependencyBrief struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	State  string `json:"state"`
+	// Waived means a person started the task anyway.
+	Waived bool `json:"waived,omitempty"`
 }
 
 func briefTask(t gen.Task) taskBrief {
 	b := taskBrief{Number: t.Number, ID: t.Id.String(), Title: t.Title, State: string(t.State), Priority: string(t.Priority), Branch: t.Branch, StepKey: t.StepKey, TargetRelease: t.TargetRelease, ReleasedIn: t.ReleasedIn}
 	if t.StepStatus != nil {
 		b.StepStatus = ptr(string(*t.StepStatus))
+	}
+	for _, d := range t.BlockedBy {
+		b.BlockedBy = append(b.BlockedBy, dependencyBrief{Number: d.Number, Title: d.Title, State: string(d.State), Waived: d.Waived})
 	}
 	return b
 }
@@ -781,6 +800,14 @@ func (s *Server) taskCreate(ctx context.Context, in taskCreateIn) (any, error) {
 		return nil, err
 	}
 	body.ProjectId = p.Id
+	if len(in.BlockedBy) > 0 {
+		ids, err := s.c.TaskIDs(ctx, in.BlockedBy)
+		if err != nil {
+			return nil, err
+		}
+		ids = cli.ChangedDependencies(nil, ids, nil)
+		body.BlockedBy = &ids
+	}
 	t, err := s.c.CreateTask(ctx, body)
 	if err != nil {
 		return nil, err
@@ -909,10 +936,15 @@ func (s *Server) taskStart(ctx context.Context, in refIn) (any, error) {
 	return s.change(ctx, in.Ref, s.c.ActivateTask)
 }
 
+func (s *Server) taskStartAnyway(ctx context.Context, in refIn) (any, error) {
+	return s.change(ctx, in.Ref, s.c.StartTaskAnyway)
+}
+
 func (s *Server) taskUpdate(ctx context.Context, in taskUpdateIn) (any, error) {
 	var body gen.TaskUpdate
-	if in.Title == nil && in.Description == nil && in.Priority == nil {
-		return nil, errors.New("give title, description or priority")
+	links := len(in.AddBlockedBy) > 0 || len(in.RemoveBlockedBy) > 0
+	if in.Title == nil && in.Description == nil && in.Priority == nil && !links {
+		return nil, errors.New("give title, description, priority, add_blocked_by or remove_blocked_by")
 	}
 	if in.Title != nil {
 		t := strings.TrimSpace(*in.Title)
@@ -928,6 +960,21 @@ func (s *Server) taskUpdate(ctx context.Context, in taskUpdateIn) (any, error) {
 			return nil, err
 		}
 		body.Priority = &p
+	}
+	if links {
+		task, err := s.c.FindTask(ctx, in.Ref)
+		if err != nil {
+			return nil, err
+		}
+		if ref := cli.NotLinked(task.BlockedBy, in.RemoveBlockedBy); ref != "" {
+			return nil, fmt.Errorf("task #%d does not wait for %s", task.Number, ref)
+		}
+		add, err := s.c.TaskIDs(ctx, in.AddBlockedBy)
+		if err != nil {
+			return nil, err
+		}
+		ids := cli.ChangedDependencies(task.BlockedBy, add, in.RemoveBlockedBy)
+		body.BlockedBy = &ids
 	}
 	return s.change(ctx, in.Ref, func(ctx context.Context, id uuid.UUID) (gen.Task, error) { return s.c.UpdateTask(ctx, id, body) })
 }
