@@ -25,8 +25,8 @@ func TestRunnerLoginMigrationFindsTheHostsWithALogin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(t.Context(), 78); err != nil {
-		t.Fatalf("migrate to 78: %v", err)
+	if _, err := provider.UpTo(t.Context(), 81); err != nil {
+		t.Fatalf("migrate to 81: %v", err)
 	}
 	const wrote, failedBefore = `[{"key":"logins","state":"succeeded"},{"key":"runner-check","state":"failed"}]`, `[{"key":"logins","state":"skipped"}]`
 	type op struct {
@@ -55,7 +55,7 @@ func TestRunnerLoginMigrationFindsTheHostsWithALogin(t *testing.T) {
 			}
 		}
 	}
-	if _, err := provider.UpTo(t.Context(), 79); err != nil {
+	if _, err := provider.UpTo(t.Context(), 82); err != nil {
 		t.Fatalf("migrate up: %v", err)
 	}
 	for name, h := range hosts {
@@ -64,7 +64,7 @@ func TestRunnerLoginMigrationFindsTheHostsWithALogin(t *testing.T) {
 			t.Errorf("%s: holds a login = %v (%v), want %v", name, has, err, h.want)
 		}
 	}
-	if _, err := provider.DownTo(t.Context(), 78); err != nil {
+	if _, err := provider.DownTo(t.Context(), 81); err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
 }
