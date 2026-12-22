@@ -333,6 +333,50 @@ func TestUpdateReadsTheInstalledAgents(t *testing.T) {
 	}
 }
 
+// A host that was set up before windkraft installed uv gets it with an update.
+func TestUpdateInstallsUVOnAHostWithoutIt(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.setUp()
+	r.fake.Remove("/usr/local/bin/uv")
+	r.fake.Remove("/opt/windkraft-runner/uv")
+	steps, ok := r.update(t.Context())
+	if !ok {
+		t.Fatalf("update failed: %+v", failedStep(steps))
+	}
+	if !r.fake.Exists("/usr/local/bin/uv") {
+		t.Error("uv is not linked")
+	}
+	if m := step(steps, "installed").Message; strings.Contains(m, "uv") {
+		t.Errorf("uv is no agent program: %q", m)
+	}
+}
+
+func TestUpdateReplacesAnOlderUVAndNothingElse(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.setUp()
+	r.setup.BumpUV()
+	var steps []gen.HostStep
+	got := changes(t, r, func() {
+		var ok bool
+		if steps, ok = r.update(t.Context()); !ok {
+			t.Fatalf("update failed: %+v", failedStep(steps))
+		}
+	})
+	var downloads int
+	for _, c := range got {
+		switch {
+		case strings.HasPrefix(c, "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update"):
+		case strings.Contains(c, "tar -xzf") && strings.Contains(c, "/opt/windkraft-runner/uv/99.0.0/uv"):
+			downloads++
+		default:
+			t.Errorf("the update changed something else: %s", c)
+		}
+	}
+	if downloads != 1 {
+		t.Errorf("uv downloads = %d, commands = %v", downloads, got)
+	}
+}
+
 // --- guard ---
 
 func TestUpdateAndRemoveRefuseAHostThatIsNotOurs(t *testing.T) {
@@ -426,7 +470,7 @@ func TestRemoveDeletesTheRunnerAndKeepsThePackages(t *testing.T) {
 	}
 	for _, p := range []string{
 		"/var/lib/windkraft", "/var/lib/windkraft/work", "/etc/windkraft-runner", "/etc/windkraft-runner/config.yaml", "/etc/windkraft-runner/token",
-		"/opt/windkraft-runner", "/opt/windkraft-runner/current", "/usr/local/bin/codex", "/usr/local/bin/agy",
+		"/opt/windkraft-runner", "/opt/windkraft-runner/current", "/usr/local/bin/codex", "/usr/local/bin/agy", "/usr/local/bin/uv",
 		"/etc/systemd/system/windkraft-runner.service", "/etc/systemd/system/windkraft-plugins-update.service", "/etc/systemd/system/windkraft-plugins-update.timer",
 		"/etc/systemd/system/windkraft-mise-prune.service", "/etc/systemd/system/windkraft-mise-prune.timer",
 	} {
@@ -469,6 +513,7 @@ func TestRemoveIsPathSafe(t *testing.T) {
 		"rm -rf --one-file-system -- '/opt/windkraft-runner'",
 		"rm -f -- '/usr/local/bin/codex'",
 		"rm -f -- '/usr/local/bin/agy'",
+		"rm -f -- '/usr/local/bin/uv'",
 		"rm -f -- '/etc/systemd/system/windkraft-runner.service' '/opt/windkraft-runner/plugins-update' '/etc/systemd/system/windkraft-plugins-update.service' '/etc/systemd/system/windkraft-plugins-update.timer' '/etc/systemd/system/windkraft-mise-prune.service' '/etc/systemd/system/windkraft-mise-prune.timer'",
 		"userdel -r windkraft",
 		"systemctl disable --now windkraft-runner.service windkraft-plugins-update.timer windkraft-mise-prune.timer",
@@ -498,11 +543,15 @@ func TestRemoveOnlyDeletesLinksIntoTheRunnerFolder(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	r.setUp()
 	r.fake.Link("/usr/local/bin/codex", "/usr/bin/other-codex")
+	r.fake.Link("/usr/local/bin/uv", "/usr/bin/other-uv")
 	if steps, ok := r.remove(); !ok {
 		t.Fatalf("remove failed: %+v", failedStep(steps))
 	}
 	if !r.fake.Exists("/usr/local/bin/codex") {
 		t.Error("a link that points elsewhere was deleted")
+	}
+	if !r.fake.Exists("/usr/local/bin/uv") {
+		t.Error("a uv that points elsewhere was deleted")
 	}
 	if r.fake.Exists("/usr/local/bin/agy") {
 		t.Error("the link into the runner folder is still there")

@@ -234,10 +234,38 @@ func TestSetupThenRepeatChangesNothing(t *testing.T) {
 	if r.reg.calls != 1 {
 		t.Errorf("the repeat registered again: %d", r.reg.calls)
 	}
-	for _, key := range []string{"user", "apt-repositories", "packages", "agents", "runner-binary", "register", "logins", "plugins", "service", "runner-check"} {
+	for _, key := range []string{"user", "apt-repositories", "packages", "uv", "agents", "runner-binary", "register", "logins", "plugins", "service", "runner-check"} {
 		if m := step(steps, key).Message; !strings.Contains(m, "already done") && key != "plugins" {
 			t.Errorf("step %s on repeat: %q", key, m)
 		}
+	}
+}
+
+func TestSetupInstallsUVWithoutAnAgentToChoose(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.Agents.Claude = new(bool)
+	steps, ok := r.run(body)
+	if !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	if !r.fake.Exists("/usr/local/bin/uv") {
+		t.Error("uv is not linked")
+	}
+	// The archive of uv holds its programs in a folder that is named after the architecture.
+	if commands := strings.Join(r.fake.Applied(), "\n"); !strings.Contains(commands, "uv-x86_64-unknown-linux-musl/uv") {
+		t.Error("the setup does not unpack uv from the folder of its archive")
+	}
+	got := changes(t, r, func() { steps, ok = r.run(body) })
+	if !ok || len(got) > 0 {
+		t.Fatalf("the second setup: ok = %v, changes = %v", ok, got)
+	}
+	if m := step(steps, "uv").Message; !strings.Contains(m, "already done") {
+		t.Errorf("uv = %q", m)
+	}
+	// Claude Code is a choice too, so the message must not claim that it was installed.
+	if m := step(steps, "agents").Message; m != "Codex and Antigravity were not chosen." {
+		t.Errorf("agents = %q", m)
 	}
 }
 
@@ -310,6 +338,19 @@ func TestSetupSteps(t *testing.T) {
 			name: "agent download with another checksum", version: "0.7.1", failed: "agents", want: "does not match the pinned SHA256 checksum",
 			prepare: func(f *setuptest.Host, _ *rig) { f.FailDownload = "codex" },
 			body:    func(b *gen.HostSetup) { b.Agents.Codex = ptr(true) },
+		},
+		{
+			name: "no pin of uv for the architecture", version: "0.7.1", failed: "uv", want: "no pinned download of uv for the architecture arm64",
+			prepare: func(f *setuptest.Host, r *rig) { f.Arch = "aarch64"; r.setup.DropUVArchive("arm64") },
+		},
+		{
+			name: "uv download with another checksum", version: "0.7.1", failed: "uv", want: "does not match the pinned SHA256 checksum",
+			prepare: func(f *setuptest.Host, _ *rig) { f.FailDownload = "uv-x86_64" },
+			after: func(t *testing.T, f *setuptest.Host) {
+				if f.Exists("/usr/local/bin/uv") {
+					t.Error("uv was linked although the checksum failed")
+				}
+			},
 		},
 		{
 			name: "a server without a release version", version: "dev", failed: "runner-binary", want: "no release version",

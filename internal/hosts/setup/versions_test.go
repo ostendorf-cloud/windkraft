@@ -62,6 +62,17 @@ func TestVersionsFile(t *testing.T) {
 			}
 		}
 	})
+	t.Run("uv is pinned for both architectures", func(t *testing.T) {
+		if !regexp.MustCompile(`^\d+\.\d+\.\d+$`).MatchString(v.UV.Version) || v.UV.Binary != "uv" || v.UV.Files["uv"] != "uv" || v.UV.Hash != "sha256" {
+			t.Fatalf("uv: %+v", v.UV)
+		}
+		for _, arch := range []string{"amd64", "arm64"} {
+			ar, ok := v.UV.Archives[arch]
+			if !ok || !strings.HasPrefix(ar.URL, "https://") || !strings.Contains(ar.URL, "/"+v.UV.Version+"/") || ar.Dir == "" || !hex(64).MatchString(ar.Sum) {
+				t.Errorf("uv %s: %+v", arch, ar)
+			}
+		}
+	})
 	t.Run("agents name the files they install", func(t *testing.T) {
 		for name, a := range v.Agents {
 			if _, ok := a.Files[a.Binary]; !ok {

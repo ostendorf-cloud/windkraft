@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -276,7 +277,7 @@ func (o PrepareOptions) fetchArchive(ctx context.Context, agent setup.Agent, a s
 	}
 	targets := map[string]string{}
 	for name, member := range agent.Files {
-		targets[member] = filepath.Join(dir, name)
+		targets[path.Join(a.Dir, member)] = filepath.Join(dir, name)
 	}
 	return extract(archive, targets)
 }

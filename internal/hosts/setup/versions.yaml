@@ -97,6 +97,24 @@ chromium:
     - libcups2t64
     - libglib2.0-0t64
 
+# uv installs the PyPI tools of a mise.toml. Every host and the runner image get it.
+uv:
+  # renovate: datasource=github-releases depName=astral-sh/uv
+  version: "0.14.0"
+  binary: uv
+  files:
+    uv: uv
+  hash: sha256
+  archives:
+    amd64:
+      url: https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-unknown-linux-musl.tar.gz
+      sum: faea6f7a44be208b108a0356a889cad02491e558920276c8622cf8c9d2caca08
+      dir: uv-x86_64-unknown-linux-musl
+    arm64:
+      url: https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-unknown-linux-musl.tar.gz
+      sum: b2e6fd5c9810c7a510850c23d53b673c46c38cbdf88c20c20a4e2f2fcc6c699c
+      dir: uv-aarch64-unknown-linux-musl
+
 # Agent programs from the vendor, unpacked into /opt/windkraft-runner/agents.
 agents:
   codex:

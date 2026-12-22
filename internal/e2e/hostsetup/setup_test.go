@@ -140,6 +140,9 @@ func TestSetupOfARealHost(t *testing.T) {
 			t.Errorf("the step %s of the second setup does not say already done: %s", s.Key, s.Message)
 		}
 	}
+
+	// After the snapshots: mise writes into the home of the runner user.
+	host.installsFromPyPI(t, token)
 }
 
 // startServer starts the server stack in this process and returns a client with an API token and the
