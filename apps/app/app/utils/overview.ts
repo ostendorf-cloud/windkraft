@@ -105,7 +105,7 @@ export function runsByRunner(sessions: Schemas['Session'][]): Map<string, LiveRu
   return out
 }
 
-/** The tokens of one provider in the range. */
+/** The tokens of one account in the range. */
 export interface ProviderTokens {
   input: number
   output: number
@@ -140,7 +140,7 @@ export interface ProviderCard {
 
 const emptyTokens = (): ProviderTokens => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
 
-/** The title of a card, such as `Codex: pro`. `program` is the name of the agent program. */
+/** The title of a card: the name of the agent program and the account, such as `Codex: pro`. */
 export function accountTitle(
   card: Pick<ProviderCard, 'account' | 'agentType'>,
   t: (key: string) => string,

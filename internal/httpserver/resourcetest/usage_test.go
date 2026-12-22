@@ -375,7 +375,7 @@ func TestUsageAndBudgetsCountForTheAccountOfTheRun(t *testing.T) {
 	want := map[string]sums{"ultra": {360, 4}, "pro": {360, 6}}
 	for group, keys := range map[string]map[string]string{
 		"account":  {"ultra": "ultra", "pro": "pro"},
-		"provider": {"ultra/claude": "ultra", "codex": "", "pro/codex": "pro"},
+		"provider": {"ultra/claude": "ultra", "pro/codex": "pro"},
 	} {
 		got := map[string]sums{}
 		for _, r := range decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage?group_by="+group, nil), http.StatusOK).Rows {
