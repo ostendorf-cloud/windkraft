@@ -24,6 +24,17 @@ RUN pnpm --filter @windkraft/app exec nuxt generate
 # The base image of the sibling project static-server, pinned by its digest.
 FROM ghcr.io/ostendorf-cloud/static-server:0.2.0@sha256:69f3a0e6c6db4a06445c52e0c62b2e328491bbfd7e4af2a6fedc4cf519808a26
 
+COPY --from=web /src/apps/app/.output/public /public
+COPY build/app/static-server.yaml /static-server.yaml
+
+# Set STATIC_SERVER_VAR_API_URL when you start the container. The server refuses to start without
+# it. Set STATIC_SERVER_PUBLIC_URL to serve the app below a path.
+# Fail the build when the manifest or a file is wrong, or when the site ships a source map.
+RUN ["/static-server", "check", "--deny-source-maps"]
+
+# These stay below the last RUN. An ARG is part of the environment of every later RUN, so
+# above it a new commit would run the check again and the last layer would never come from
+# the cache.
 ARG VERSION=dev
 ARG REVISION=unknown
 
@@ -33,11 +44,3 @@ LABEL org.opencontainers.image.title="windkraft app" \
       org.opencontainers.image.licenses="Elastic-2.0" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
-
-COPY --from=web /src/apps/app/.output/public /public
-COPY build/app/static-server.yaml /static-server.yaml
-
-# Set STATIC_SERVER_VAR_API_URL when you start the container. The server refuses to start without
-# it. Set STATIC_SERVER_PUBLIC_URL to serve the app below a path.
-# Fail the build when the manifest or a file is wrong, or when the site ships a source map.
-RUN ["/static-server", "check", "--deny-source-maps"]

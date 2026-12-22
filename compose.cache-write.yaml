@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Elastic-2.0
+#
+# Only CI uses this file: the job image-build adds it, so that one job writes the layer cache
+# that compose.cache.yaml reads. mode=min keeps the layers of the final image only. A failure
+# of the cache service does not fail the build.
+
+services:
+  app:
+    build:
+      cache_to:
+        - type=gha,scope=image-app,mode=min,ignore-error=true
+  docs:
+    build:
+      cache_to:
+        - type=gha,scope=image-docs,mode=min,ignore-error=true
+  landing:
+    build:
+      cache_to:
+        - type=gha,scope=image-landing,mode=min,ignore-error=true

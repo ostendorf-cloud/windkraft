@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Elastic-2.0
+#
+# Only CI uses this file: the jobs that build the images add it to compose.yaml, so the web
+# images read their layers from the cache of GitHub Actions.
+
+services:
+  app:
+    build:
+      cache_from:
+        - type=gha,scope=image-app
+  docs:
+    build:
+      cache_from:
+        - type=gha,scope=image-docs
+  landing:
+    build:
+      cache_from:
+        - type=gha,scope=image-landing
