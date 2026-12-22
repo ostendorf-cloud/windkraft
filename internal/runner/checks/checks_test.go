@@ -95,6 +95,9 @@ type script struct {
 	Statuses  []step `json:"statuses"`
 	Graphql   []step `json:"graphql"`
 	Compare   []step `json:"compare"`
+	Jobs      []step `json:"jobs"`
+	Run       []step `json:"run"`
+	Rerun     []step `json:"rerun"`
 }
 
 // fakeGH installs the fake gh. A script without a graphql step has no merge
@@ -916,7 +919,7 @@ func runOf(workflow int, name string, number, attempt int, status, conclusion st
 	if conclusion != "" {
 		c = conclusion
 	}
-	return map[string]any{"workflow_id": workflow, "name": name, "run_number": number, "run_attempt": attempt, "status": status, "conclusion": c}
+	return map[string]any{"id": workflow*1000 + number, "workflow_id": workflow, "name": name, "run_number": number, "run_attempt": attempt, "status": status, "conclusion": c}
 }
 
 func statusesStep(pairs ...string) step {
@@ -963,7 +966,7 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 	t.Run("a failed workflow run fails and is named", func(t *testing.T) {
 		fakeGH(t, script{
 			View: []step{open}, Checks: refused(),
-			Runs: []step{runsStep(runOf(1, "ci", 1, 1, "completed", "success"), runOf(2, "e2e", 1, 1, "completed", "failure"))}, Statuses: []step{statusesStep()},
+			Runs: []step{runsStep(runOf(1, "ci", 1, 1, "completed", "success"), runOf(2, "e2e", 1, 2, "completed", "failure"))}, Statuses: []step{statusesStep()},
 		}, true)
 		res := run(t, newChecker(), gen.WaitForCi, 5*time.Second)
 		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "e2e") {
@@ -1026,12 +1029,12 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 			t.Fatalf("got %+v", res)
 		}
 	})
-	t.Run("without the GraphQL error no gh api call happens", func(t *testing.T) {
+	t.Run("without the GraphQL error only the runs are read through gh api", func(t *testing.T) {
 		dir := fakeGH(t, script{View: []step{open}, Checks: []step{list("build", "pass")}}, true)
 		if res := run(t, newChecker(), gen.WaitForCi, 5*time.Second); res.Outcome != wire.OutcomeOK {
 			t.Fatalf("got %+v", res)
 		}
-		if n := apiCalls(calls(t, dir)); n != 0 {
+		if n := apiCalls(calls(t, dir)); n != 1 {
 			t.Fatalf("%d gh api calls", n)
 		}
 	})
@@ -1040,11 +1043,11 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 			View:     []step{viewOnMain(headSHA)},
 			Checks:   refused(),
 			Commit:   []step{commitStep(baseSHA)},
-			Runs:     []step{runsStep(runOf(1, "ci", 1, 1, "completed", "success"), runOf(2, "e2e", 1, 1, "completed", "failure")), runsStep(runOf(2, "e2e", 7, 1, "completed", "failure"))},
+			Runs:     []step{runsStep(runOf(1, "ci", 1, 1, "completed", "success"), runOf(2, "e2e", 1, 2, "completed", "failure")), runsStep(runOf(2, "e2e", 1, 2, "completed", "failure")), runsStep(runOf(2, "e2e", 7, 1, "completed", "failure"))},
 			Statuses: []step{statusesStep(), statusesStep()},
 		}, true)
 		res := run(t, newChecker(), gen.WaitForCi, 5*time.Second)
-		if res.Outcome != wire.OutcomeFailed || res.Detail != "Checks failed: e2e (also red on main)" {
+		if res.Outcome != wire.OutcomeFailed || res.Detail != "Checks failed: e2e (also red on main). They were repeated once for this commit." {
 			t.Fatalf("got %+v", res)
 		}
 	})

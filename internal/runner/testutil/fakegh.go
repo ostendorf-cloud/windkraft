@@ -14,7 +14,8 @@ import (
 // statuses, repo, graphql and compare, and the strings head_repo and head_ref
 // whose commit replaces @HEAD@ in an answer: gh api graphql answers from
 // graphql, gh api with a path that contains /compare/ from compare, a path with
-// /actions/runs from runs, a path that ends in /status from statuses and any
+// /actions/runs from runs (no run without one), one workflow run from run, a
+// path that ends in /jobs from jobs or in /rerun-failed-jobs from rerun, a path that ends in /status from statuses and any
 // other path from repo. Each
 // call of that kind answers with the first step and drops it, except the last step of a
 // list. FAKE_GH_DIR points at the returned directory, whose calls.log holds one
