@@ -62,7 +62,13 @@ function useAllRecommendations() {
 
 <template>
   <div v-if="hasRecommendations">
-    <UiButton type="button" variant="outline" size="sm" @click="useAllRecommendations">
+    <UiButton
+      type="button"
+      variant="outline"
+      size="sm"
+      class="h-auto min-h-8 max-w-full py-1 whitespace-normal"
+      @click="useAllRecommendations"
+    >
       {{ t('respond.useAll') }}
     </UiButton>
   </div>
@@ -105,7 +111,7 @@ function useAllRecommendations() {
           </UiFieldContent>
         </UiField>
       </UiField>
-      <UiFieldSet v-else :data-invalid="!!errors[question.id]">
+      <UiFieldSet v-else class="min-w-0" :data-invalid="!!errors[question.id]">
         <UiFieldLegend variant="label">{{ question.title }}</UiFieldLegend>
         <MarkdownText :source="question.body" />
         <QuestionRecommendation

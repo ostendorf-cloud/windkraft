@@ -17,7 +17,13 @@ const { t } = useI18n()
       <UiItemDescription class="line-clamp-none whitespace-pre-wrap">{{ text }}</UiItemDescription>
     </UiItemContent>
     <UiItemActions>
-      <UiButton type="button" variant="outline" size="sm" @click="$emit('use')">
+      <UiButton
+        type="button"
+        variant="outline"
+        size="sm"
+        class="h-auto min-h-8 max-w-full py-1 whitespace-normal"
+        @click="$emit('use')"
+      >
         <Check />
         {{ t('respond.useThis') }}
       </UiButton>

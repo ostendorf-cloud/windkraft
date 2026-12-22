@@ -84,7 +84,13 @@ async function send(decideAll: boolean) {
           <UiButton type="button" class="min-h-11" :disabled="busy" @click="send(false)">
             {{ t('initiatives.form.send') }}
           </UiButton>
-          <UiButton type="button" variant="outline" class="min-h-11" :disabled="busy" @click="send(true)">
+          <UiButton
+            type="button"
+            variant="outline"
+            class="h-auto min-h-11 max-w-full whitespace-normal"
+            :disabled="busy"
+            @click="send(true)"
+          >
             {{ t('initiatives.form.decideAll') }}
           </UiButton>
         </div>
