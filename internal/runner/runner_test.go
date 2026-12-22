@@ -475,7 +475,9 @@ func TestAgentThatCannotResumeStartsFresh(t *testing.T) {
 		s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true
 	})
 	g.srv.send(second)
-	g.srv.waitFinished(second.RunID, 1)
+	if fin := g.srv.waitFinished(second.RunID, 1); fin.Error != nil {
+		t.Fatal(*fin.Error)
+	}
 	if out := g.srv.output(second.RunID); !strings.Contains(out, "--resume=false") {
 		t.Fatalf("the second run did not start fresh:\n%s", out)
 	}
@@ -495,7 +497,9 @@ func TestResumeUsesStoredAgentSession(t *testing.T) {
 		s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true
 	})
 	g.srv.send(second)
-	g.srv.waitFinished(second.RunID, 1)
+	if fin := g.srv.waitFinished(second.RunID, 1); fin.Error != nil {
+		t.Fatal(*fin.Error)
+	}
 
 	sessionOf := func(out string) string {
 		for _, line := range strings.Split(out, "\n") {

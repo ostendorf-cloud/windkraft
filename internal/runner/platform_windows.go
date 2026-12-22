@@ -8,6 +8,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+
+	"github.com/creack/pty"
 )
 
 // resultOpenFlags open the result file read only. Windows has no O_NOFOLLOW. The caller checks
@@ -25,6 +27,11 @@ func PlatformProblem() error {
 
 // ownProcessGroup does nothing: no agent starts on Windows.
 func ownProcessGroup(*exec.Cmd) {}
+
+// startTerminal fails: there is no pseudo terminal here.
+func startTerminal(*exec.Cmd, *pty.Winsize) (ptmx, tty *os.File, err error) {
+	return nil, nil, pty.ErrUnsupported
+}
 
 // terminateGroup is never reached, because no agent starts on Windows.
 func terminateGroup(pid int) { killGroup(pid) }

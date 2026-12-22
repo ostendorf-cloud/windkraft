@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"syscall"
+
+	"github.com/creack/pty"
 )
 
 // resultOpenFlags open the result file read only. The agent controls the path, so a link is
@@ -21,6 +23,28 @@ func PlatformProblem() error { return nil }
 // terminateGroup and killGroup reach it and its children and nothing else. A
 // command in a pseudo terminal has one through its session.
 func ownProcessGroup(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
+
+// startTerminal starts cmd in a new pseudo terminal and returns both ends. The
+// runner keeps the end of the command, tty, open until the command ended: without
+// that handle macOS can drop all output of a command that ends quickly while
+// other commands run. The caller closes tty then, so that the read of ptmx ends,
+// and ptmx last.
+func startTerminal(cmd *exec.Cmd, size *pty.Winsize) (ptmx, tty *os.File, err error) {
+	ptmx, tty, err = pty.Open()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err = pty.Setsize(ptmx, size); err == nil {
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = tty, tty, tty
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
+		err = cmd.Start()
+	}
+	if err != nil {
+		_, _ = ptmx.Close(), tty.Close()
+		return nil, nil, err
+	}
+	return ptmx, tty, nil
+}
 
 // terminateGroup asks the process group of the agent to end.
 func terminateGroup(pid int) { _ = syscall.Kill(-pid, syscall.SIGTERM) }
