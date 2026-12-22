@@ -315,8 +315,19 @@ func (p preflight) repository(ctx context.Context, worktree string, runID uuid.U
 // helloProblems are the problems the host preflight finds without a run, and
 // the agents that report to be signed out. They show on the runner before any
 // run starts. Only a failing run check refuses a run.
+//
+// An agent that reports its sign-in state is left out: that state follows a
+// sign-in at once, the problems of the hello stay until the next connection.
+// OpenCode reports no state, so it stays in.
 func (p preflight) helloProblems(ctx context.Context, adapters []agent.Adapter) []string {
-	return append(p.preflightProblems(ctx, adapters), p.signInProblems(ctx, adapters)...)
+	silent := slices.DeleteFunc(slices.Clone(adapters), func(ad agent.Adapter) bool {
+		if _, none := ad.(agent.OpenCode); none {
+			return false
+		}
+		_, reports := ad.(agent.SignInReporter)
+		return reports
+	})
+	return append(p.preflightProblems(ctx, adapters), p.signInProblems(ctx, silent)...)
 }
 
 // found are the adapters whose program runs. A program that is missing is a
