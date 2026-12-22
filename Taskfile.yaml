@@ -283,7 +283,7 @@ tasks:
       - python scripts/seo_browser.py
 
   build:seo-sites:
-    desc: Builds the three sites with the placeholders of the images into .task/seo-sites, for the search engine checks
+    desc: Builds the three sites with the placeholders of the images into .task/seo-sites, for the search engine checks. Each app is built in a copy below .task/seo-build
     run: once
     deps: [install:web]
     cmds:
@@ -600,7 +600,7 @@ tasks:
   build:docs:
     desc: Build the documentation site as static files in apps/docs/.output/public
     run: once
-    deps: [install:web]
+    deps: [prepare:docs]
     cmds:
       - pnpm --filter @windkraft/docs exec nuxt generate
 
@@ -753,7 +753,7 @@ tasks:
 
   check:landing-test:
     desc: Vitest tests of the settings, the head and the pictures of the landing page
-    deps: [install:web]
+    deps: [prepare:landing]
     cmds:
       - pnpm --filter @windkraft/landing exec vitest run
 
