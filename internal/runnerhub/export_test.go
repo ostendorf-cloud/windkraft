@@ -11,3 +11,6 @@ func (h *Hub) ForgetAcked() {
 	defer h.mu.Unlock()
 	clear(h.acked)
 }
+
+// HelloTimeout is the time the hello watchdog is armed with.
+const HelloTimeout = helloTimeout
