@@ -41,7 +41,7 @@ logLevel: "info"
 # -- More environment variables of the runner, in the form of a container `env` list. An entry may use `valueFrom`. Agents see them too, except the ones that start with `WINDKRAFT_`.
 extraEnv: []
 
-# -- Size of the claim the chart creates. It holds the home of the runner (work directory, mise tools, sign-ins) and the agent programs.
+# -- Size of the claim the chart creates. It holds the home of the runner (work directory with the temporary folders of the runs, mise tools, sign-ins) and the agent programs.
 persistenceSize: "50Gi"
 # -- Storage class of the claim the chart creates. Empty uses the default class, `"-"` sets an empty class.
 persistenceStorageClass: ""
@@ -59,7 +59,7 @@ resources:
     cpu: "4"
     memory: "8Gi"
     ephemeral-storage: "10Gi"
-# -- Size limit of the temporary folder `/tmp`, which counts against the temporary disk.
+# -- Size limit of `/tmp`, which counts against the temporary disk. Only the runner and programs with a fixed path use it: each run has its `TMPDIR` on the claim.
 tmpSize: "8Gi"
 
 # -- Create the NetworkPolicy of the pod. Nothing comes in. Out go DNS to the cluster DNS and public IPv4 addresses. It only works with a network plugin that enforces NetworkPolicy.
