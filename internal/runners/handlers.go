@@ -209,6 +209,41 @@ func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, list
 	return nil
 }
 
+// AddCapacities adds the capacities of the agent types the runner has none of, each with the
+// account writeCapacities would give it. A capacity that exists is not touched.
+func AddCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, list []gen.RunnerCapacity) error {
+	existing, err := q.ListRunnerCapacities(ctx, []uuid.UUID{id})
+	if err != nil {
+		return fmt.Errorf("list runner capacities: %w", err)
+	}
+	have := make(map[string]bool, len(existing))
+	for _, e := range existing {
+		have[e.AgentType] = true
+	}
+	var types, accounts []string
+	var slots []int32
+	for _, c := range list {
+		agentType := string(c.AgentType)
+		if have[agentType] {
+			continue
+		}
+		account, err := onlyAccount(ctx, q, agentType)
+		if err != nil {
+			return err
+		}
+		types = append(types, agentType)
+		accounts = append(accounts, account)
+		slots = append(slots, int32(c.Slots)) //nolint:gosec // The schema limits slots to 50.
+	}
+	if len(types) == 0 {
+		return nil
+	}
+	if err := q.InsertRunnerCapacities(ctx, sqlcgen.InsertRunnerCapacitiesParams{RunnerID: id, AgentTypes: types, Slots: slots, Accounts: accounts}); err != nil {
+		return fmt.Errorf("insert runner capacities: %w", err)
+	}
+	return nil
+}
+
 // onlyAccount returns the account of the family of a program when there is exactly one, else "".
 func onlyAccount(ctx context.Context, q *sqlcgen.Queries, agentType string) (string, error) {
 	names, err := q.ListAccountNamesOfFamily(ctx, provider.DefaultFamily(agentType))

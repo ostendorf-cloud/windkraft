@@ -125,7 +125,7 @@ func TestLoadFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Server != "https://a.example.com" || f.LogLevel != "warn" || f.ClaudeBinary != "/opt/claude" {
+	if f.Server != "https://a.example.com" || f.LogLevel != "warn" || f.ClaudeBinary == nil || *f.ClaudeBinary != "/opt/claude" {
 		t.Fatalf("unexpected %+v", f)
 	}
 	if _, err := config.LoadFile(writeFile(t, "bad.yaml", "token: abc\n")); err == nil {
@@ -254,6 +254,9 @@ func TestAgentBinaries(t *testing.T) {
 		want  config.Binaries
 	}{
 		{"default: claude on, the others off", config.Sources{}, config.File{}, nil, config.Binaries{Claude: "claude"}},
+		{"an empty claude_binary in the file turns claude off", config.Sources{}, config.File{ClaudeBinary: new("")}, nil, config.Binaries{}},
+		{"the environment wins over an empty claude_binary", config.Sources{}, config.File{ClaudeBinary: new("")}, map[string]string{"WINDKRAFT_RUNNER_CLAUDE_BINARY": "/env/claude"}, config.Binaries{Claude: "/env/claude"}},
+		{"a flag wins over an empty claude_binary", config.Sources{ClaudeBinary: "/flag/claude"}, config.File{ClaudeBinary: new("")}, nil, config.Binaries{Claude: "/flag/claude"}},
 		{"env", config.Sources{}, config.File{}, map[string]string{"WINDKRAFT_RUNNER_CODEX_BINARY": "/env/codex", "WINDKRAFT_RUNNER_OPENCODE_BINARY": "/env/opencode"}, config.Binaries{Claude: "claude", Codex: "/env/codex", OpenCode: "/env/opencode"}},
 		{"file", config.Sources{}, config.File{CodexBinary: "/file/codex", OpenCodeBinary: "/file/opencode"}, nil, config.Binaries{Claude: "claude", Codex: "/file/codex", OpenCode: "/file/opencode"}},
 		{
@@ -379,5 +382,18 @@ func TestRequiredPluginString(t *testing.T) {
 	}
 	if got := (config.PluginRequirement{ID: "a@b"}).String(); got != "a@b" {
 		t.Fatal(got)
+	}
+}
+
+func TestLoadFileTellsAMissingClaudeBinaryFromAnEmptyOne(t *testing.T) {
+	t.Parallel()
+	for content, want := range map[string]*string{"log_level: info\n": nil, "claude_binary: \"\"\n": new("")} {
+		f, err := config.LoadFile(writeFile(t, "c.yaml", content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (f.ClaudeBinary == nil) != (want == nil) || (want != nil && *f.ClaudeBinary != *want) {
+			t.Errorf("%q: claude_binary = %v", content, f.ClaudeBinary)
+		}
 	}
 }

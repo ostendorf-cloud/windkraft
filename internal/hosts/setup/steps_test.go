@@ -31,8 +31,12 @@ type memStore struct{}
 
 func (memStore) Offer(context.Context, string) error { return nil }
 
+type capacity = hosts.Capacity
+
 type fakeRegistrar struct {
 	calls int
+	// capacity is what the last registration asked for.
+	capacity []capacity
 	// gone makes the registrar report that the runner of the host was deleted.
 	gone bool
 	// cut is set by CutOff: the host has no runner then.
@@ -55,8 +59,9 @@ func (r *fakeRegistrar) HasRunner(context.Context, uuid.UUID) (bool, error) {
 	return r.calls > 0 && !r.gone && !r.cut, nil
 }
 
-func (r *fakeRegistrar) Register(context.Context, uuid.UUID, hosts.RegisterParams) (hosts.Registration, error) {
+func (r *fakeRegistrar) Register(_ context.Context, _ uuid.UUID, p hosts.RegisterParams) (hosts.Registration, error) {
 	r.calls++
+	r.capacity = p.Capacity
 	r.gone, r.cut, r.enabled = false, false, true
 	r.owner = token.Hash(canaryToken)
 	return hosts.Registration{RunnerID: uuid.New(), Token: canaryToken, Created: true}, nil
@@ -114,6 +119,8 @@ type rig struct {
 	hostID uuid.UUID
 	// port overrides the port of the host: a closed one makes it unreachable.
 	port int
+	// user is the login user, root when empty.
+	user string
 }
 
 func newRig(t *testing.T, version string) *rig {
@@ -127,6 +134,7 @@ func newRig(t *testing.T, version string) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.SetReconnect(time.Millisecond, 10*time.Millisecond, 2*time.Second)
 	return &rig{t: t, fake: fake, host: host, client: client, reg: reg, setup: s, hostID: uuid.New()}
 }
 
@@ -152,7 +160,7 @@ func (r *rig) remove() ([]gen.HostStep, bool) {
 func (r *rig) runOp(ctx context.Context, build func(hosts.Target, uuid.UUID) ([]hosts.Step, error)) ([]gen.HostStep, bool) {
 	r.t.Helper()
 	target := hosts.Target{
-		Dial:  hosts.DialConfig{Address: r.host.Addr, Port: cmp.Or(r.port, r.host.Port), User: "root", Signer: r.client, Pinned: r.host.HostKeyLine()},
+		Dial:  hosts.DialConfig{Address: r.host.Addr, Port: cmp.Or(r.port, r.host.Port), User: cmp.Or(r.user, "root"), Signer: r.client, Pinned: r.host.HostKeyLine()},
 		Store: memStore{},
 	}
 	steps, err := build(target, r.hostID)
@@ -171,7 +179,7 @@ func (r *rig) runOp(ctx context.Context, build func(hosts.Target, uuid.UUID) ([]
 func ptr[T any](v T) *T { return &v }
 
 func baseBody() gen.HostSetup {
-	return gen.HostSetup{RunnerName: "Build Host 1", AllowedRepositories: []string{"acme/shop"}}
+	return gen.HostSetup{RunnerName: ptr("Build Host 1"), AllowedRepositories: &[]string{"acme/shop"}}
 }
 
 func step(steps []gen.HostStep, key string) gen.HostStep {
@@ -316,7 +324,7 @@ func TestSetupSteps(t *testing.T) {
 				f.Installed = `{"version":2,"plugins":{"skills@market":[{"scope":"user","gitCommitSha":"x"},{"scope":"project","projectPath":"/w/1"},{"scope":"project","projectPath":"/w/2"}]}}`
 			},
 			body: func(b *gen.HostSetup) {
-				b.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "acme/skills", Ref: "v1.0.0", Plugin: "skills@market"}}
+				b.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "acme/skills", Ref: ptr("v1.0.0"), Plugin: "skills@market"}}
 			},
 			after: func(t *testing.T, f *setuptest.Host) {
 				if _, ok := f.Files["/var/lib/windkraft/.claude/plugins/installed_plugins.json"]; !ok {
@@ -568,7 +576,7 @@ func TestEnvKeepsTheLoginsAndAddsTheUsageLine(t *testing.T) {
 
 func pluginBody(ref string) gen.HostSetup {
 	b := baseBody()
-	b.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "acme/skills", Ref: ref, Plugin: "skills@market"}}
+	b.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "acme/skills", Ref: ptr(ref), Plugin: "skills@market"}}
 	return b
 }
 

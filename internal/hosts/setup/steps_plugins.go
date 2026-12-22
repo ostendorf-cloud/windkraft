@@ -72,16 +72,21 @@ func (st *state) readMarketplaceRefs(ctx context.Context) (map[string]string, er
 // marketplaceName is the part of a plugin id after the @.
 func marketplaceName(plugin string) string { return plugin[strings.IndexByte(plugin, '@')+1:] }
 
+// refName names the ref of a marketplace for a message.
+func refName(ref string) string {
+	if ref == "" {
+		return "the default branch"
+	}
+	return `"` + ref + `"`
+}
+
 // problems lists what is wrong with the installs of the wanted plugins.
 func (st *state) pluginProblems(f installedFile, refs map[string]string) []string {
 	var out []string
-	if st.body.Plugins == nil {
-		return nil
-	}
-	for _, p := range *st.body.Plugins {
+	for _, p := range st.plugins() {
 		list := f.Plugins[p.Plugin]
-		if ref, ok := refs[marketplaceName(p.Plugin)]; ok && ref != p.Ref {
-			out = append(out, fmt.Sprintf("the marketplace %s is at %q, not at the pinned %q", marketplaceName(p.Plugin), ref, p.Ref))
+		if ref, ok := refs[marketplaceName(p.Plugin)]; ok && ref != str(p.Ref) {
+			out = append(out, fmt.Sprintf("the marketplace %s is at %s, not at %s", marketplaceName(p.Plugin), refName(ref), refName(str(p.Ref))))
 			continue
 		}
 		if len(list) == 0 {
@@ -101,7 +106,7 @@ func (st *state) pluginProblems(f installedFile, refs map[string]string) []strin
 			out = append(out, fmt.Sprintf("%s is installed %d times", p.Plugin, len(list)))
 		case len(user) != 1:
 			out = append(out, p.Plugin+" is not installed for the user")
-		case fullCommit.MatchString(p.Ref) && user[0].Sha != p.Ref:
+		case fullCommit.MatchString(str(p.Ref)) && user[0].Sha != str(p.Ref):
 			out = append(out, p.Plugin+" is not at the pinned commit")
 		}
 	}
@@ -109,8 +114,11 @@ func (st *state) pluginProblems(f installedFile, refs map[string]string) []strin
 }
 
 func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
-	if st.body.Plugins == nil || len(*st.body.Plugins) == 0 {
-		return true, "No plugins were chosen.", nil
+	if len(st.plugins()) == 0 {
+		if st.body.Plugins != nil && len(*st.body.Plugins) > 0 {
+			return true, "Claude Code was not chosen, so no plugins are installed.", nil
+		}
+		return true, "No plugins were named, so none are installed.", nil
 	}
 	f, err := st.readInstalled(ctx)
 	if err != nil {
@@ -123,7 +131,7 @@ func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
 	if problems := st.pluginProblems(f, refs); len(problems) > 0 {
 		return false, strings.Join(problems, "; ") + ".", nil
 	}
-	return true, "Each plugin is installed once for the user windkraft, at its pinned ref (already done).", nil
+	return true, "Each plugin is installed once for the user windkraft, at its ref or on the default branch (already done).", nil
 }
 
 func (st *state) pluginsApply(ctx context.Context) error {
@@ -131,14 +139,20 @@ func (st *state) pluginsApply(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, p := range *st.body.Plugins {
-		if ref, ok := refs[marketplaceName(p.Plugin)]; ok && ref != p.Ref {
+	for _, p := range st.plugins() {
+		if ref, ok := refs[marketplaceName(p.Plugin)]; ok && ref != str(p.Ref) {
 			// A new pin: take the marketplace and the plugin away, then add them at the new ref.
 			// A failure here is not final: the add and the install below say what is wrong.
 			_, _ = st.h.user(ctx, "claude plugin uninstall "+hosts.Quote(p.Plugin)+" --scope user")
 			_, _ = st.h.user(ctx, "claude plugin marketplace remove "+hosts.Quote(marketplaceName(p.Plugin)))
 		}
-		res, err := st.h.user(ctx, "claude plugin marketplace add "+hosts.Quote(p.Marketplace+"#"+p.Ref)+" --scope user")
+		// The next plugin of the same marketplace must not remove it again.
+		refs[marketplaceName(p.Plugin)] = str(p.Ref)
+		source := p.Marketplace
+		if ref := str(p.Ref); ref != "" {
+			source += "#" + ref
+		}
+		res, err := st.h.user(ctx, "claude plugin marketplace add "+hosts.Quote(source)+" --scope user")
 		if err != nil {
 			return err
 		}
@@ -159,7 +173,7 @@ func (st *state) pluginsApply(ctx context.Context) error {
 		return err
 	}
 	changed := false
-	for _, p := range *st.body.Plugins {
+	for _, p := range st.plugins() {
 		var keep []json.RawMessage
 		for _, raw := range f.Plugins[p.Plugin] {
 			var in install
@@ -189,7 +203,21 @@ type unitFile struct {
 	content []byte
 }
 
-const pluginsUpdateScript = `claude plugin marketplace update && claude plugin update --scope user`
+const pluginsUpdatePath = optDir + "/plugins-update"
+
+// pluginsUpdateScript updates the marketplaces, then each installed plugin by its name, which
+// `claude plugin update` requires. The built in plugins of Claude Code have no update. One plugin
+// that fails does not stop the others, and the unit fails. It is a file, not a line of the unit:
+// systemd would expand the variables of the line.
+const pluginsUpdateScript = `#!/bin/sh
+# Written by the setup of windkraft.
+rc=0
+claude plugin marketplace update || rc=1
+for plugin in $(claude plugin list --json | sed -n 's/^ *"id": *"\([A-Za-z0-9_.@-]*\)",\{0,1\}$/\1/p' | grep -v '@builtin$' | sort -u); do
+	claude plugin update "$plugin" --scope user </dev/null || rc=1
+done
+exit $rc
+`
 
 func (st *state) units() []unitFile {
 	service := fmt.Sprintf(`[Unit]
@@ -220,21 +248,32 @@ RestrictSUIDSGID=true
 WantedBy=multi-user.target
 `, runnerUser, claudeEnvPath, miseEnvPath, runnerPath, miseTrusted, optDir, configPath, homeDir)
 	userService := func(description, command string) string {
-		return fmt.Sprintf("[Unit]\nDescription=%s\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nUser=%s\nEnvironment=HOME=%s\nEnvironment=PATH=%s\nExecStart=/bin/sh -c %s\n", description, runnerUser, homeDir, runnerPath, hosts.Quote(command))
+		return fmt.Sprintf("[Unit]\nDescription=%s\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nUser=%s\nEnvironment=HOME=%s\nEnvironment=PATH=%s\nExecStart=%s\n", description, runnerUser, homeDir, runnerPath, command)
 	}
 	timer := func(description string) string {
 		return fmt.Sprintf("[Unit]\nDescription=%s\n\n[Timer]\nOnCalendar=daily\nPersistent=true\nRandomizedDelaySec=1h\n\n[Install]\nWantedBy=timers.target\n", description)
 	}
-	return []unitFile{
-		{"/etc/systemd/system/windkraft-runner.service", []byte(service)},
-		{"/etc/systemd/system/windkraft-plugins-update.service", []byte(userService("Update the plugins of the runner user", pluginsUpdateScript))},
-		{"/etc/systemd/system/windkraft-plugins-update.timer", []byte(timer("Update the plugins of the runner user daily"))},
-		{"/etc/systemd/system/windkraft-mise-prune.service", []byte(userService("Remove the unused tools of mise", "mise prune --yes"))},
-		{"/etc/systemd/system/windkraft-mise-prune.timer", []byte(timer("Remove the unused tools of mise daily"))},
+	out := []unitFile{{"/etc/systemd/system/windkraft-runner.service", []byte(service)}}
+	if claudeChosen(st.body.Agents) {
+		out = append(out,
+			unitFile{pluginsUpdatePath, []byte(pluginsUpdateScript)},
+			unitFile{"/etc/systemd/system/windkraft-plugins-update.service", []byte(userService("Update the plugins of the runner user", "/bin/sh "+pluginsUpdatePath))},
+			unitFile{"/etc/systemd/system/windkraft-plugins-update.timer", []byte(timer("Update the plugins of the runner user daily"))})
 	}
+	return append(out,
+		unitFile{"/etc/systemd/system/windkraft-mise-prune.service", []byte(userService("Remove the unused tools of mise", "/bin/sh -c "+hosts.Quote("mise prune --yes")))},
+		unitFile{"/etc/systemd/system/windkraft-mise-prune.timer", []byte(timer("Remove the unused tools of mise daily"))})
 }
 
-var enabledUnits = []string{"windkraft-runner.service", "windkraft-plugins-update.timer", "windkraft-mise-prune.timer"}
+const pluginsTimer = "windkraft-plugins-update.timer"
+
+// timers are the daily timers of the runner user.
+func (st *state) timers() []string {
+	if claudeChosen(st.body.Agents) {
+		return []string{pluginsTimer, "windkraft-mise-prune.timer"}
+	}
+	return []string{"windkraft-mise-prune.timer"}
+}
 
 func (st *state) serviceCheck(ctx context.Context) (bool, string, error) {
 	units := st.units()
@@ -251,14 +290,24 @@ func (st *state) serviceCheck(ctx context.Context) (bool, string, error) {
 			return false, u.path + " is missing or differs.", nil
 		}
 	}
-	res, err := st.h.sudo(ctx, "systemctl is-enabled "+strings.Join(enabledUnits, " ")+" 2>&1; true", nil)
+	enabled := append([]string{"windkraft-runner.service"}, st.timers()...)
+	res, err := st.h.sudo(ctx, "systemctl is-enabled "+strings.Join(enabled, " ")+" 2>&1; true", nil)
 	if err != nil {
 		return false, "", err
 	}
-	if got := strings.Fields(res.Stdout); len(got) != len(enabledUnits) || strings.Count(res.Stdout, "enabled") != len(enabledUnits) {
+	if got := strings.Fields(res.Stdout); len(got) != len(enabled) || strings.Count(res.Stdout, "enabled") != len(enabled) {
 		return false, "The units are not enabled.", nil
 	}
-	return true, "The service and the two timers are installed and enabled (already done). The service is started after the check of the runner.", nil
+	if !claudeChosen(st.body.Agents) {
+		res, err := st.h.sudo(ctx, "systemctl is-enabled "+pluginsTimer+" 2>&1; true", nil)
+		if err != nil {
+			return false, "", err
+		}
+		if strings.TrimSpace(res.Stdout) == "enabled" {
+			return false, "The daily update of the plugins is still enabled.", nil
+		}
+	}
+	return true, "The service and its daily timers are installed and enabled (already done). The service is started after the check of the runner.", nil
 }
 
 func (st *state) serviceApply(ctx context.Context) error {
@@ -270,6 +319,11 @@ func (st *state) serviceApply(ctx context.Context) error {
 	if _, err := st.h.run(ctx, "reload systemd", "systemctl daemon-reload"); err != nil {
 		return err
 	}
-	_, err := st.h.run(ctx, "enable the units", "systemctl enable windkraft-runner.service && systemctl enable --now windkraft-plugins-update.timer windkraft-mise-prune.timer")
+	if !claudeChosen(st.body.Agents) {
+		if _, err := st.h.run(ctx, "disable the update of the plugins", "if systemctl is-enabled --quiet "+pluginsTimer+"; then systemctl disable --now "+pluginsTimer+"; fi"); err != nil {
+			return err
+		}
+	}
+	_, err := st.h.run(ctx, "enable the units", "systemctl enable windkraft-runner.service && systemctl enable --now "+strings.Join(st.timers(), " "))
 	return err
 }

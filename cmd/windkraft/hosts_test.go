@@ -546,3 +546,16 @@ func TestHostsOperationWaitCanceledNamesTheOperation(t *testing.T) {
 		t.Errorf("code %d, stderr %q", code, errOut.String())
 	}
 }
+
+func TestHostsOperationSetupSendsTheSmallestFile(t *testing.T) {
+	t.Parallel()
+	api, env := newHostsAPI(t)
+	setup := writeFile(t, "setup.json", `{"agents":{}}`)
+	if res := run(t, env, "", "hosts", "operation", "build-01", "setup", "--setup-file", setup); res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	// Nothing is filled in by the command: the server names the runner and chooses the defaults.
+	if got := api.body("POST /v1/hosts/" + buildHostID.String() + "/operations"); !strings.Contains(got, `"setup":{"agents":{}}`) {
+		t.Errorf("sent = %s", got)
+	}
+}

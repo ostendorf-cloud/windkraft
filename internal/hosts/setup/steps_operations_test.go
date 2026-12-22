@@ -55,6 +55,8 @@ func changes(t *testing.T, r *rig, run func()) []string {
 
 func TestSecondSetupRunsNothingThatChanges(t *testing.T) {
 	r := newRig(t, "0.7.1")
+	// The person has a key of their own, so the SSH step has something to turn off.
+	r.fake.Keys["/root/.ssh/authorized_keys"] = publicKeyLine(t)
 	r.setUp()
 	var steps []gen.HostStep
 	got := changes(t, r, func() {
@@ -92,8 +94,8 @@ func TestUpdateBumpsOnlyWhatChanged(t *testing.T) {
 	var installs, downloads int
 	for _, c := range got {
 		switch {
-		case strings.HasPrefix(c, "DEBIAN_FRONTEND=noninteractive apt-get update"):
-		case strings.HasPrefix(c, "DEBIAN_FRONTEND=noninteractive apt-get install"):
+		case strings.HasPrefix(c, "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 update"):
+		case strings.HasPrefix(c, "DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install"):
 			installs++
 			if !strings.Contains(c, "gh=99.0.0") {
 				t.Errorf("the package gh is not at the new version: %s", c)
@@ -226,7 +228,7 @@ func TestUpdateThatIsStoppedAfterTheDrainLeavesTheNote(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	r.fake.Hook = func(c string) {
-		if strings.Contains(c, "apt-get install") {
+		if strings.Contains(c, "Timeout=300 install") {
 			cancel()
 		}
 	}
@@ -429,7 +431,7 @@ func TestRemoveIsPathSafe(t *testing.T) {
 		"rm -rf --one-file-system -- '/opt/windkraft-runner'",
 		"rm -f -- '/usr/local/bin/codex'",
 		"rm -f -- '/usr/local/bin/agy'",
-		"rm -f -- '/etc/systemd/system/windkraft-runner.service' '/etc/systemd/system/windkraft-plugins-update.service' '/etc/systemd/system/windkraft-plugins-update.timer' '/etc/systemd/system/windkraft-mise-prune.service' '/etc/systemd/system/windkraft-mise-prune.timer'",
+		"rm -f -- '/etc/systemd/system/windkraft-runner.service' '/opt/windkraft-runner/plugins-update' '/etc/systemd/system/windkraft-plugins-update.service' '/etc/systemd/system/windkraft-plugins-update.timer' '/etc/systemd/system/windkraft-mise-prune.service' '/etc/systemd/system/windkraft-mise-prune.timer'",
 		"userdel -r windkraft",
 		"systemctl disable --now windkraft-runner.service windkraft-plugins-update.timer windkraft-mise-prune.timer",
 		"systemctl daemon-reload",
@@ -639,7 +641,7 @@ func TestUpdateCheckThatErrorsDoesNotApplyAndSaysTheRunnerStaysDisabled(t *testi
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	r.fake.Hook = func(c string) {
-		if strings.Contains(c, "dpkg-query") {
+		if strings.Contains(c, "${Package}") {
 			cancel()
 		}
 	}

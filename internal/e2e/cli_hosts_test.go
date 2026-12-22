@@ -6,6 +6,8 @@ package e2e
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -107,6 +109,29 @@ func TestATokenChecksAHostAndPinsItsKey(t *testing.T) {
 	read, err := c.GetHostOperation(ctx, created.Id, second.Id)
 	if err != nil || read.State != gen.HostOperationStateSucceeded {
 		t.Errorf("GetHostOperation = %+v, %v", read, err)
+	}
+
+	// The server accepts the smallest setup file and one of an older release. The fake host
+	// knows no command of the setup, so the operation itself fails.
+	for name, content := range map[string]string{
+		"minimal": `{"agents":{}}`,
+		"old":     `{"runner_name":"build-01","allowed_repositories":["o/r"],"agents":{"codex":true},"claude_slots":2}`,
+	} {
+		file := filepath.Join(t.TempDir(), "setup.json")
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		body, err := windkraftcli.ReadHostSetupFile(file)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		op, err := c.StartHostOperation(ctx, created.Id, gen.HostOperationStart{Kind: gen.HostOperationKindSetup, Setup: &body})
+		if err != nil {
+			t.Fatalf("%s: the server refused the setup: %v", name, err)
+		}
+		if _, err := c.WaitHostOperation(ctx, created.Id, op.Id, 20*time.Millisecond, func(gen.HostStep) {}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 	}
 
 	if err := c.DeleteHost(ctx, created.Id); err != nil {

@@ -4339,8 +4339,13 @@ export interface components {
             /** @description The form of a setup. Required when `kind` is `setup`, refused otherwise. */
             setup?: components["schemas"]["HostSetup"];
         };
-        /** @description The agent programs the setup installs. Claude Code is always installed. */
+        /** @description The agent programs the setup installs. Each one is a choice, also none. */
         HostSetupAgents: {
+            /**
+             * @description Claude Code. A missing value means yes, so an older setup keeps its meaning.
+             * @default true
+             */
+            claude: boolean;
             /** @default false */
             codex: boolean;
             /** @default false */
@@ -4350,10 +4355,10 @@ export interface components {
             /** @example ostendorf-cloud/skills */
             marketplace: string;
             /**
-             * @description A tag or a full commit. A branch is refused.
+             * @description A tag or a full commit, never a branch. Without it the plugin follows the default branch of its repository.
              * @example v1.2.0
              */
-            ref: string;
+            ref?: string;
             /** @example skills@ostendorf-cloud-skills */
             plugin: string;
         };
@@ -4362,11 +4367,17 @@ export interface components {
          *     once, on the standard input of a command. The server keeps none of them.
          */
         HostSetup: {
-            runner_name: string;
-            allowed_repositories: string[];
+            /** @description Without it the runner is named like the host. */
+            runner_name?: string;
+            /** @description The repositories the runner serves. Missing keeps the list that is on the host, an empty list removes it. A host without a list serves every repository. */
+            allowed_repositories?: string[];
             agents: components["schemas"]["HostSetupAgents"];
-            /** @default 1 */
-            claude_slots: number;
+            /** @description 1 when missing. */
+            claude_slots?: number;
+            /** @description 1 when missing. */
+            codex_slots?: number;
+            /** @description 1 when missing. */
+            antigravity_slots?: number;
             git_name?: string;
             git_email?: string;
             /** @description OpenSSH private key for git SSH signing. */
@@ -4380,6 +4391,7 @@ export interface components {
             claude_settings?: string;
             /** @description JSON for ~/.claude.json. */
             claude_json?: string;
+            /** @description Claude Code plugins to install. Missing or empty means none. */
             plugins?: components["schemas"]["HostSetupPlugin"][];
         };
         HostSignIn: {

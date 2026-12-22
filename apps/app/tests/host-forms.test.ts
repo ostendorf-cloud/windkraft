@@ -6,11 +6,11 @@ import {
   hostCreateBody,
   hostUpdateBody,
   hostValues,
-  parsePlugins,
   setupBody,
   setupFieldName,
   setupValues,
   validateSetup,
+  slotsAsked,
   stepMillis,
   validateHost,
 } from '../app/utils/host-forms'
@@ -86,58 +86,50 @@ describe('readings', () => {
 })
 
 describe('setup form', () => {
-  const good = { ...setupValues(), runner_name: 'build', repositories: 'acme/shop\nacme' }
+  it('preselects nothing and accepts no program at all', () => {
+    expect(validateSetup(setupValues())).toEqual({})
+    expect(setupBody(setupValues())).toEqual({
+      agents: { claude: false, codex: false, antigravity: false },
+    })
+  })
 
-  it('accepts the minimum', () => {
-    expect(validateSetup(good)).toEqual({})
+  it('asks the slots of a chosen program the runner does not have', () => {
+    const values = setupValues({ claude: true, codex: true })
+    expect(slotsAsked(values, [])).toEqual(['claude', 'codex'])
+    expect(slotsAsked(values, ['claude'])).toEqual(['codex'])
+    const body = setupBody({ ...values, claude_slots: '3', codex_slots: '2' }, ['claude'])
+    expect(body).toEqual({
+      agents: { claude: true, codex: true, antigravity: false },
+      codex_slots: 2,
+    })
   })
 
   it('names each wrong field and never repeats a value', () => {
     const errors = validateSetup({
-      ...good,
-      runner_name: '',
-      repositories: 'not a repo',
+      ...setupValues({ claude: true, antigravity: true }),
       claude_slots: '0',
+      codex_slots: '99',
+      antigravity_slots: '1.5',
       signing_key: 'garbage',
-      claude_env: 'not a line',
-      claude_settings: '[1]',
-      claude_json: '{',
-      plugins: 'acme/skills a..b skills@market',
     })
     expect(errors).toEqual({
-      runner_name: 'errors.field.required',
-      repositories: 'errors.field.invalid_format',
       claude_slots: 'errors.field.out_of_range',
+      antigravity_slots: 'errors.field.out_of_range',
       signing_key: 'errors.field.invalid_format',
-      claude_env: 'errors.field.invalid_format',
-      claude_settings: 'errors.field.invalid_format',
-      claude_json: 'errors.field.invalid_format',
-      plugins: 'errors.field.invalid_ref',
     })
   })
 
   it('sends only the logins that were typed', () => {
-    const body = setupBody({
-      ...good,
-      codex: true,
-      gh_token: ' ghp_x ',
-      plugins: 'acme/skills v1.2.0 skills@market',
-    })
+    const body = setupBody({ ...setupValues({ codex: true }), gh_token: ' ghp_x ' })
     expect(body).toEqual({
-      runner_name: 'build',
-      allowed_repositories: ['acme/shop', 'acme'],
-      agents: { codex: true, antigravity: false },
-      claude_slots: 1,
+      agents: { claude: false, codex: true, antigravity: false },
+      codex_slots: 1,
       gh_token: 'ghp_x',
-      plugins: [{ marketplace: 'acme/skills', ref: 'v1.2.0', plugin: 'skills@market' }],
     })
-    expect(Object.keys(setupBody(good))).not.toContain('git_name')
   })
 
-  it('reads plugin lines and maps server fields', () => {
-    expect(parsePlugins('a/b v1 p@m')).toEqual([{ marketplace: 'a/b', ref: 'v1', plugin: 'p@m' }])
-    expect(parsePlugins('a/b v1')).toBeNull()
-    expect(setupFieldName('setup.allowed_repositories[0]')).toBe('repositories')
-    expect(setupFieldName('setup.plugins[1].ref')).toBe('plugins')
+  it('maps a field of the server to a field of the form', () => {
+    expect(setupFieldName('setup.signing_key')).toBe('signing_key')
+    expect(setupFieldName('setup.codex_slots')).toBe('codex_slots')
   })
 })

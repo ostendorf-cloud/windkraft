@@ -96,7 +96,7 @@ func (a *app) command() *cobra.Command {
 	f.StringVar(&a.flags.TokenFile, "token-file", "", "file that holds the token (env "+config.Prefix+"TOKEN_FILE)")
 	f.StringVar(&a.flags.WorkDir, "work-dir", "", "directory for mirrors, worktrees, run directories and the spool (env "+config.Prefix+"WORK_DIR)")
 	f.StringVar(&a.flags.LogLevel, "log-level", "", "debug, info, warn or error (env "+config.Prefix+"LOG_LEVEL)")
-	f.StringVar(&a.flags.ClaudeBinary, "claude-binary", "", "the claude program (env "+config.Prefix+"CLAUDE_BINARY)")
+	f.StringVar(&a.flags.ClaudeBinary, "claude-binary", "", "the claude program; claude_binary: \"\" in the config file turns the agent type off (env "+config.Prefix+"CLAUDE_BINARY)")
 	f.StringVar(&a.flags.CodexBinary, "codex-binary", "", "the codex program, empty turns the agent type off (env "+config.Prefix+"CODEX_BINARY)")
 	f.StringVar(&a.flags.AntigravityBinary, "antigravity-binary", "", "the antigravity program (agy), empty turns the agent type off (env "+config.Prefix+"ANTIGRAVITY_BINARY)")
 	f.StringVar(&a.flags.OpenCodeBinary, "opencode-binary", "", "the opencode program, empty turns the agent type off (env "+config.Prefix+"OPENCODE_BINARY)")
@@ -176,10 +176,10 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 		return a.fail(err)
 	}
 	adapters := adaptersFor(config.Binaries{Claude: cfg.ClaudeBinary, Codex: cfg.CodexBinary, OpenCode: cfg.OpenCodeBinary, Antigravity: cfg.AntigravityBinary})
-	if len(adapters) > 0 {
-		if claude, ok := adapters[0].(agent.Claude); ok {
+	for i, ad := range adapters {
+		if claude, ok := ad.(agent.Claude); ok {
 			claude.StatusLineCommand, claude.StatusLineFile = statusLineFor(cfg.WorkDir)
-			adapters[0] = claude
+			adapters[i] = claude
 		}
 	}
 	exec := checks.OSExec(cfg.WorkDir)
@@ -339,10 +339,12 @@ func (p preflight) signInProblems(ctx context.Context, adapters []agent.Adapter)
 	return host.SignInProblems(ctx, p.exec, found(adapters))
 }
 
-// adaptersFor builds the adapters of the runner: always claude, and codex,
-// opencode and antigravity when their program is set.
+// adaptersFor builds the adapters of the runner: one for each agent program that is set.
 func adaptersFor(b config.Binaries) []agent.Adapter {
-	adapters := []agent.Adapter{agent.Claude{Binary: b.Claude}}
+	var adapters []agent.Adapter
+	if b.Claude != "" {
+		adapters = append(adapters, agent.Claude{Binary: b.Claude})
+	}
 	if b.Codex != "" {
 		adapters = append(adapters, agent.Codex{Binary: b.Codex})
 	}

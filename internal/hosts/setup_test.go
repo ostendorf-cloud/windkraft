@@ -13,7 +13,7 @@ import (
 func ptr[T any](v T) *T { return &v }
 
 func validSetup() gen.HostSetup {
-	return gen.HostSetup{RunnerName: "build", AllowedRepositories: []string{"acme/shop"}}
+	return gen.HostSetup{RunnerName: ptr("build"), AllowedRepositories: &[]string{"acme/shop"}}
 }
 
 func TestValidateSetupBounds(t *testing.T) {
@@ -24,11 +24,13 @@ func TestValidateSetupBounds(t *testing.T) {
 		field  string
 		code   gen.FieldErrorCode
 	}{
-		{"runner name too long", func(s *gen.HostSetup) { s.RunnerName = strings.Repeat("n", 61) }, "setup.runner_name", gen.TooLong},
-		{"runner name with a line break", func(s *gen.HostSetup) { s.RunnerName = line }, "setup.runner_name", gen.InvalidFormat},
-		{"no repository", func(s *gen.HostSetup) { s.AllowedRepositories = nil }, "setup.allowed_repositories", gen.Required},
-		{"too many repositories", func(s *gen.HostSetup) { s.AllowedRepositories = make([]string, 101) }, "setup.allowed_repositories", gen.TooLong},
-		{"repository with a line break", func(s *gen.HostSetup) { s.AllowedRepositories = []string{"a/b\nx"} }, "setup.allowed_repositories[0]", gen.InvalidFormat},
+		{"runner name too long", func(s *gen.HostSetup) { s.RunnerName = ptr(strings.Repeat("n", 61)) }, "setup.runner_name", gen.TooLong},
+		{"runner name with a line break", func(s *gen.HostSetup) { s.RunnerName = ptr(line) }, "setup.runner_name", gen.InvalidFormat},
+		{"blank runner name", func(s *gen.HostSetup) { s.RunnerName = ptr(" ") }, "setup.runner_name", gen.Required},
+		{"codex slots out of range", func(s *gen.HostSetup) { s.CodexSlots = ptr(0) }, "setup.codex_slots", gen.OutOfRange},
+		{"antigravity slots out of range", func(s *gen.HostSetup) { s.AntigravitySlots = ptr(51) }, "setup.antigravity_slots", gen.OutOfRange},
+		{"too many repositories", func(s *gen.HostSetup) { s.AllowedRepositories = ptr(make([]string, 101)) }, "setup.allowed_repositories", gen.TooLong},
+		{"repository with a line break", func(s *gen.HostSetup) { s.AllowedRepositories = &[]string{"a/b\nx"} }, "setup.allowed_repositories[0]", gen.InvalidFormat},
 		{"slots out of range", func(s *gen.HostSetup) { s.ClaudeSlots = ptr(51) }, "setup.claude_slots", gen.OutOfRange},
 		{"git name too long", func(s *gen.HostSetup) { s.GitName = ptr(strings.Repeat("g", 201)) }, "setup.git_name", gen.TooLong},
 		{"git email with a line break", func(s *gen.HostSetup) { s.GitEmail = ptr(line) }, "setup.git_email", gen.InvalidFormat},
@@ -41,16 +43,16 @@ func TestValidateSetupBounds(t *testing.T) {
 		{"key too long", func(s *gen.HostSetup) { s.SigningKey = ptr(strings.Repeat("k", 16385)) }, "setup.signing_key", gen.TooLong},
 		{"too many plugins", func(s *gen.HostSetup) { s.Plugins = ptr(make([]gen.HostSetupPlugin, 21)) }, "setup.plugins", gen.TooLong},
 		{"marketplace with a line break", func(s *gen.HostSetup) {
-			s.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "a/b\nx", Ref: "v1", Plugin: "p@m"}}
+			s.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "a/b\nx", Ref: ptr("v1"), Plugin: "p@m"}}
 		}, "setup.plugins[0].marketplace", gen.InvalidFormat},
 		{"plugin with a line break", func(s *gen.HostSetup) {
-			s.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "a/b", Ref: "v1", Plugin: "p@m\nallow_x: true"}}
+			s.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "a/b", Ref: ptr("v1"), Plugin: "p@m\nallow_x: true"}}
 		}, "setup.plugins[0].plugin", gen.InvalidFormat},
 		{"ref with two dots", func(s *gen.HostSetup) {
-			s.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "a/b", Ref: "a..b", Plugin: "p@m"}}
+			s.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "a/b", Ref: ptr("a..b"), Plugin: "p@m"}}
 		}, "setup.plugins[0].ref", gen.InvalidRef},
 		{"commit in upper case", func(s *gen.HostSetup) {
-			s.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "a/b", Ref: strings.Repeat("A", 40), Plugin: "p@m"}}
+			s.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "a/b", Ref: ptr(strings.Repeat("A", 40)), Plugin: "p@m"}}
 		}, "setup.plugins[0].ref", gen.InvalidRef},
 	}
 	for _, tt := range tests {
@@ -68,8 +70,14 @@ func TestValidateSetupBounds(t *testing.T) {
 			t.Errorf("no %s %s in %+v", tt.field, tt.code, hosts.ValidateSetup(&s))
 		})
 	}
+	// The old body and the smallest one are both accepted.
+	for _, body := range []gen.HostSetup{{}, validSetup()} {
+		if f := hosts.ValidateSetup(&body); len(f) != 0 {
+			t.Errorf("a setup has errors: %+v", f)
+		}
+	}
 	good := validSetup()
-	good.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "a/b", Ref: "v1.2.0", Plugin: "p@m"}, {Marketplace: "a/b", Ref: strings.Repeat("a", 40), Plugin: "q@m"}}
+	good.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "a/b", Ref: ptr("v1.2.0"), Plugin: "p@m"}, {Marketplace: "a/b", Ref: ptr(strings.Repeat("a", 40)), Plugin: "q@m"}, {Marketplace: "a/b", Plugin: "r@m"}}
 	if f := hosts.ValidateSetup(&good); len(f) != 0 {
 		t.Errorf("a good setup has errors: %+v", f)
 	}

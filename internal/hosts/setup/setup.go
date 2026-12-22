@@ -30,6 +30,8 @@ type Setup struct {
 	v   Versions
 	// drain is how an update waits for the runs of the runner to end.
 	drain drainConfig
+	// reconnect is how the hardening waits for the second connection.
+	reconnect reconnectConfig
 }
 
 // New returns a Setup. It fails when versions.yaml is broken.
@@ -38,7 +40,7 @@ func New(opt Options) (*Setup, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Setup{opt: opt, v: v, drain: defaultDrain}, nil
+	return &Setup{opt: opt, v: v, drain: defaultDrain, reconnect: defaultReconnect}, nil
 }
 
 // state is what the steps of one operation share. It lives in memory and ends with the operation.
@@ -47,6 +49,8 @@ type state struct {
 	body   gen.HostSetup
 	hostID uuid.UUID
 	h      host
+	// dial reaches the host again: the hardening proves with a second connection that it still can.
+	dial hosts.DialConfig
 	// Facts of the host, read once.
 	arch, osID, osVersion string
 	probed                bool
@@ -70,13 +74,17 @@ type state struct {
 
 // Steps returns the steps of a setup: the system check, then the setup itself.
 func (s *Setup) Steps(t hosts.Target, hostID uuid.UUID, body gen.HostSetup) ([]hosts.Step, error) {
-	st := &state{s: s, body: body, hostID: hostID, version: strings.TrimPrefix(s.opt.Version, "v")}
+	st := &state{s: s, body: body, hostID: hostID, dial: t.Dial, version: strings.TrimPrefix(s.opt.Version, "v")}
 	st.h.secrets = secretsOf(body)
 	steps := hosts.CheckSteps(t)
 	steps = append(steps,
 		st.step("user", st.userCheck, st.userApply),
 		st.step("apt-repositories", st.reposCheck, st.reposApply),
 		st.step("packages", st.packagesCheck, st.packagesApply),
+		// A host is secured before a login or a token reaches it.
+		st.step("security-updates", st.updatesCheck, st.updatesApply),
+		st.step("firewall", st.firewallCheck, st.firewallApply),
+		st.step("ssh", st.sshCheck, st.sshApply),
 		st.step("agents", st.agentsCheck, st.agentsApply),
 		st.step("runner-binary", st.binaryCheck, st.binaryApply),
 		st.step("register", st.registerCheck, st.registerApply),
@@ -91,9 +99,15 @@ func (s *Setup) Steps(t hosts.Target, hostID uuid.UUID, body gen.HostSetup) ([]h
 	return steps, nil
 }
 
+// claudeChosen reports whether Claude Code is chosen. A missing value means yes.
+func claudeChosen(a gen.HostSetupAgents) bool { return a.Claude == nil || *a.Claude }
+
 // SignInCommands lists the command to sign in for each chosen agent.
 func SignInCommands(body gen.HostSetup) []gen.HostSignIn {
-	out := []gen.HostSignIn{{AgentType: gen.Claude, Command: "sudo -u windkraft -i claude auth login"}}
+	var out []gen.HostSignIn
+	if claudeChosen(body.Agents) {
+		out = append(out, gen.HostSignIn{AgentType: gen.Claude, Command: "sudo -u windkraft -i claude auth login"})
+	}
 	if body.Agents.Codex != nil && *body.Agents.Codex {
 		out = append(out, gen.HostSignIn{AgentType: gen.Codex, Command: "sudo -u windkraft -i codex login --device-auth"})
 	}

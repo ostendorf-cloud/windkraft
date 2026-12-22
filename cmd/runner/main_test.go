@@ -122,6 +122,17 @@ func TestCheck(t *testing.T) {
 			wantOut:  []string{"problem: agent program", "windkraft-no-such-program"},
 		},
 		{
+			name: "claude turned off by the config file",
+			setup: func(t *testing.T) string {
+				testutil.FakeGH(t, map[string]any{}, true)
+				return os.Getenv("PATH")
+			},
+			args:     []string{"--config", writeConfig(t, "claude_binary: \"\"\n")},
+			wantCode: 0,
+			wantOut:  []string{"the host is ready"},
+			wantNot:  []string{"claude"},
+		},
+		{
 			name: "gh not logged in and no identity",
 			setup: func(t *testing.T) string {
 				dir := testutil.FakeGH(t, map[string]any{"auth": []map[string]any{{"exit": 1, "stderr": "not logged in"}}}, false)
@@ -318,4 +329,14 @@ func TestCheckReadsARepositoryOverBothAddresses(t *testing.T) {
 			}
 		})
 	}
+}
+
+// writeConfig writes a config file of the runner.
+func writeConfig(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

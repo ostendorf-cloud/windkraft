@@ -51,7 +51,7 @@ type Config struct {
 	WorkDir string
 	// LogLevel is the minimum level of the log.
 	LogLevel slog.Level
-	// ClaudeBinary is the program of the claude agent type.
+	// ClaudeBinary is the program of the claude agent type. Empty turns the type off.
 	ClaudeBinary string
 	// CodexBinary is the program of the codex agent type. Empty turns the type off.
 	CodexBinary string
@@ -124,14 +124,15 @@ type Sources struct {
 
 // File is the shape of the config file. It holds no token, only the path of a token file.
 type File struct {
-	Server            string `yaml:"server"`
-	TokenFile         string `yaml:"token_file"`
-	WorkDir           string `yaml:"work_dir"`
-	LogLevel          string `yaml:"log_level"`
-	ClaudeBinary      string `yaml:"claude_binary"`
-	CodexBinary       string `yaml:"codex_binary"`
-	OpenCodeBinary    string `yaml:"opencode_binary"`
-	AntigravityBinary string `yaml:"antigravity_binary"`
+	Server    string `yaml:"server"`
+	TokenFile string `yaml:"token_file"`
+	WorkDir   string `yaml:"work_dir"`
+	LogLevel  string `yaml:"log_level"`
+	// ClaudeBinary is nil when the file has no claude_binary, which means claude. An empty value turns the type off.
+	ClaudeBinary      *string `yaml:"claude_binary"`
+	CodexBinary       string  `yaml:"codex_binary"`
+	OpenCodeBinary    string  `yaml:"opencode_binary"`
+	AntigravityBinary string  `yaml:"antigravity_binary"`
 	// AllowMergeWithoutChecks lets the merge check merge a pull request that has no check.
 	AllowMergeWithoutChecks bool `yaml:"allow_merge_without_checks"`
 	// Usage turns the collection of the usage of agent runs on or off. Unset means on.
@@ -186,7 +187,7 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	cfg := Config{
 		ServerURL:         pick(flags.ServerURL, env("SERVER"), file.Server),
 		WorkDir:           pick(flags.WorkDir, env("WORK_DIR"), file.WorkDir),
-		ClaudeBinary:      pick(flags.ClaudeBinary, env("CLAUDE_BINARY"), file.ClaudeBinary, "claude"),
+		ClaudeBinary:      pick(flags.ClaudeBinary, env("CLAUDE_BINARY"), claudeFromFile(file)),
 		CodexBinary:       pick(flags.CodexBinary, env("CODEX_BINARY"), file.CodexBinary),
 		OpenCodeBinary:    pick(flags.OpenCodeBinary, env("OPENCODE_BINARY"), file.OpenCodeBinary),
 		AntigravityBinary: pick(flags.AntigravityBinary, env("ANTIGRAVITY_BINARY"), file.AntigravityBinary),
@@ -423,11 +424,19 @@ func ResolveBinaries(flags Sources, file File, lookup Lookup) Binaries {
 		return fallback
 	}
 	return Binaries{
-		Claude:      pick(flags.ClaudeBinary, "CLAUDE_BINARY", file.ClaudeBinary, "claude"),
+		Claude:      pick(flags.ClaudeBinary, "CLAUDE_BINARY", claudeFromFile(file), ""),
 		Codex:       pick(flags.CodexBinary, "CODEX_BINARY", file.CodexBinary, ""),
 		OpenCode:    pick(flags.OpenCodeBinary, "OPENCODE_BINARY", file.OpenCodeBinary, ""),
 		Antigravity: pick(flags.AntigravityBinary, "ANTIGRAVITY_BINARY", file.AntigravityBinary, ""),
 	}
+}
+
+// claudeFromFile is the claude program of the config file, or the default when the file names none.
+func claudeFromFile(file File) string {
+	if file.ClaudeBinary == nil {
+		return "claude"
+	}
+	return *file.ClaudeBinary
 }
 
 // ChildEnv returns the environment for a program the runner starts: the

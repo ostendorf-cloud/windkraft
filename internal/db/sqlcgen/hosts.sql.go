@@ -189,12 +189,13 @@ func (q *Queries) GetHostRunnerIDNoLock(ctx context.Context, id uuid.UUID) (*uui
 }
 
 const getHostSecret = `-- name: GetHostSecret :one
-SELECT address, port, login_user, private_key_ciphertext, key_version, host_key
+SELECT name, address, port, login_user, private_key_ciphertext, key_version, host_key
 FROM hosts
 WHERE id = $1
 `
 
 type GetHostSecretRow struct {
+	Name                 string
 	Address              string
 	Port                 int32
 	LoginUser            string
@@ -207,6 +208,7 @@ func (q *Queries) GetHostSecret(ctx context.Context, id uuid.UUID) (GetHostSecre
 	row := q.db.QueryRow(ctx, getHostSecret, id)
 	var i GetHostSecretRow
 	err := row.Scan(
+		&i.Name,
 		&i.Address,
 		&i.Port,
 		&i.LoginUser,

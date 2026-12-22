@@ -2389,9 +2389,14 @@ type HostOperationState string
 // HostSetup What the setup of a host needs. The logins (`writeOnly`) go to the host
 // once, on the standard input of a command. The server keeps none of them.
 type HostSetup struct {
-	// Agents The agent programs the setup installs. Claude Code is always installed.
-	Agents              HostSetupAgents `json:"agents"`
-	AllowedRepositories []string        `json:"allowed_repositories"`
+	// Agents The agent programs the setup installs. Each one is a choice, also none.
+	Agents HostSetupAgents `json:"agents"`
+
+	// AllowedRepositories The repositories the runner serves. Missing keeps the list that is on the host, an empty list removes it. A host without a list serves every repository.
+	AllowedRepositories *[]string `json:"allowed_repositories,omitempty"`
+
+	// AntigravitySlots 1 when missing.
+	AntigravitySlots *int `json:"antigravity_slots,omitempty"`
 
 	// ClaudeEnv Lines `KEY=value` for the environment of the runner service.
 	ClaudeEnv *string `json:"claude_env,omitempty"`
@@ -2401,24 +2406,36 @@ type HostSetup struct {
 
 	// ClaudeSettings JSON for ~/.claude/settings.json.
 	ClaudeSettings *string `json:"claude_settings,omitempty"`
-	ClaudeSlots    *int    `json:"claude_slots,omitempty"`
-	GhToken        *string `json:"gh_token,omitempty"`
-	GitEmail       *string `json:"git_email,omitempty"`
-	GitName        *string `json:"git_name,omitempty"`
+
+	// ClaudeSlots 1 when missing.
+	ClaudeSlots *int `json:"claude_slots,omitempty"`
+
+	// CodexSlots 1 when missing.
+	CodexSlots *int    `json:"codex_slots,omitempty"`
+	GhToken    *string `json:"gh_token,omitempty"`
+	GitEmail   *string `json:"git_email,omitempty"`
+	GitName    *string `json:"git_name,omitempty"`
 
 	// MiseEnv Lines `KEY=value` for mise, for example `GITHUB_TOKEN`.
-	MiseEnv    *string            `json:"mise_env,omitempty"`
-	Plugins    *[]HostSetupPlugin `json:"plugins,omitempty"`
-	RunnerName string             `json:"runner_name"`
+	MiseEnv *string `json:"mise_env,omitempty"`
+
+	// Plugins Claude Code plugins to install. Missing or empty means none.
+	Plugins *[]HostSetupPlugin `json:"plugins,omitempty"`
+
+	// RunnerName Without it the runner is named like the host.
+	RunnerName *string `json:"runner_name,omitempty"`
 
 	// SigningKey OpenSSH private key for git SSH signing.
 	SigningKey *string `json:"signing_key,omitempty"`
 }
 
-// HostSetupAgents The agent programs the setup installs. Claude Code is always installed.
+// HostSetupAgents The agent programs the setup installs. Each one is a choice, also none.
 type HostSetupAgents struct {
 	Antigravity *bool `json:"antigravity,omitempty"`
-	Codex       *bool `json:"codex,omitempty"`
+
+	// Claude Claude Code. A missing value means yes, so an older setup keeps its meaning.
+	Claude *bool `json:"claude,omitempty"`
+	Codex  *bool `json:"codex,omitempty"`
 }
 
 // HostSetupPlugin defines model for HostSetupPlugin.
@@ -2429,10 +2446,10 @@ type HostSetupPlugin struct {
 	// Plugin Example: skills@ostendorf-cloud-skills
 	Plugin string `json:"plugin"`
 
-	// Ref A tag or a full commit. A branch is refused.
+	// Ref A tag or a full commit, never a branch. Without it the plugin follows the default branch of its repository.
 	//
 	// Example: v1.2.0
-	Ref string `json:"ref"`
+	Ref *string `json:"ref,omitempty"`
 }
 
 // HostSignIn defines model for HostSignIn.

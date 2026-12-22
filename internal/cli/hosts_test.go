@@ -176,7 +176,7 @@ func TestReadHostSetupFile(t *testing.T) {
 	}
 	p := write(`{"runner_name":"r","allowed_repositories":["o/r"],"agents":{"codex":true},"gh_token":"ghp_SECRET","plugins":[{"marketplace":"m","plugin":"p","ref":"v1"}]}`)
 	got, err := ReadHostSetupFile(p)
-	if err != nil || got.RunnerName != "r" || got.GhToken == nil || *got.GhToken != "ghp_SECRET" || got.Plugins == nil || (*got.Plugins)[0].Ref != "v1" {
+	if err != nil || got.RunnerName == nil || *got.RunnerName != "r" || got.GhToken == nil || *got.GhToken != "ghp_SECRET" || got.Plugins == nil || (*got.Plugins)[0].Ref == nil || *(*got.Plugins)[0].Ref != "v1" {
 		t.Fatalf("ReadHostSetupFile = %+v, %v", got, err)
 	}
 	for name, tc := range map[string]struct {

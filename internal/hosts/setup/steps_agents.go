@@ -43,7 +43,7 @@ func (st *state) agentInstalled(ctx context.Context, a chosenAgent) (bool, error
 func (st *state) agentsCheck(ctx context.Context) (bool, string, error) {
 	agents := st.chosenAgents()
 	if len(agents) == 0 {
-		return true, "Claude Code comes with the packages. Codex and Antigravity were not chosen.", nil
+		return true, "Codex and Antigravity were not chosen.", nil
 	}
 	var names []string
 	for _, a := range agents {

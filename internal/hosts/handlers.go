@@ -584,7 +584,11 @@ func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOper
 	case gen.HostOperationKindCheck:
 	case gen.HostOperationKindSetup:
 		// The form with the logins lives in the closures of the steps and nowhere else.
-		steps, err = h.setup.Steps(target, req.HostId, *req.Body.Setup)
+		body := *req.Body.Setup
+		if body.RunnerName == nil {
+			body.RunnerName = &secret.Name
+		}
+		steps, err = h.setup.Steps(target, req.HostId, body)
 		timeout = setupTimeout
 	case gen.HostOperationKindUpdate:
 		steps, err = h.setup.UpdateSteps(target, req.HostId)

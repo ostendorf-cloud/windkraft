@@ -146,7 +146,7 @@ func (st *state) claudeSettingsContent() ([]byte, error) {
 	}
 	// A run must meet no dialog: the bypass mode asks for a confirmation once otherwise.
 	m["skipDangerousModePermissionPrompt"] = true
-	if st.body.Plugins != nil && len(*st.body.Plugins) > 0 {
+	if plugins := st.plugins(); len(plugins) > 0 {
 		markets, _ := m["extraKnownMarketplaces"].(map[string]any)
 		if markets == nil {
 			markets = map[string]any{}
@@ -155,9 +155,12 @@ func (st *state) claudeSettingsContent() ([]byte, error) {
 		if enabled == nil {
 			enabled = map[string]any{}
 		}
-		for _, p := range *st.body.Plugins {
-			name := p.Plugin[strings.IndexByte(p.Plugin, '@')+1:]
-			markets[name] = map[string]any{"source": map[string]any{"source": "github", "repo": p.Marketplace, "ref": p.Ref}}
+		for _, p := range plugins {
+			source := map[string]any{"source": "github", "repo": p.Marketplace}
+			if ref := str(p.Ref); ref != "" {
+				source["ref"] = ref
+			}
+			markets[marketplaceName(p.Plugin)] = map[string]any{"source": source}
 			enabled[p.Plugin] = true
 		}
 		m["extraKnownMarketplaces"], m["enabledPlugins"] = markets, enabled
@@ -221,6 +224,13 @@ func (st *state) loginFiles() ([]loginFile, error) {
 			content: GhHosts(t), given: true,
 		})
 	}
+	files = append(files,
+		// The unit of the runner reads both files, so they exist with every choice of programs.
+		loginFile{path: claudeEnvPath, mode: "0600", owner: runnerUser, content: keyValueLines(str(b.ClaudeEnv), noExtraUsage), given: str(b.ClaudeEnv) != "", ensureLine: noExtraUsage},
+		loginFile{path: miseEnvPath, mode: "0600", owner: runnerUser, content: keyValueLines(str(b.MiseEnv)), given: str(b.MiseEnv) != ""})
+	if !claudeChosen(b.Agents) {
+		return files, nil
+	}
 	settings, err := st.claudeSettingsContent()
 	if err != nil {
 		return nil, err
@@ -230,8 +240,6 @@ func (st *state) loginFiles() ([]loginFile, error) {
 		return nil, err
 	}
 	files = append(files,
-		loginFile{path: claudeEnvPath, mode: "0600", owner: runnerUser, content: keyValueLines(str(b.ClaudeEnv), noExtraUsage), given: str(b.ClaudeEnv) != "", ensureLine: noExtraUsage},
-		loginFile{path: miseEnvPath, mode: "0600", owner: runnerUser, content: keyValueLines(str(b.MiseEnv)), given: str(b.MiseEnv) != ""},
 		loginFile{path: claudeSettings, mode: "0600", owner: runnerUser, dirs: []string{claudeDir}, content: settings, given: str(b.ClaudeSettings) != ""},
 		// Claude Code rewrites this file on every start, so its content cannot be compared.
 		loginFile{path: claudeJSON, mode: "0600", owner: runnerUser, content: claude, given: str(b.ClaudeJson) != "", force: str(b.ClaudeJson) != ""})

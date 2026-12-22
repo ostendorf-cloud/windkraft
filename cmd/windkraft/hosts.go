@@ -23,12 +23,14 @@ var hostPoll = 2 * time.Second
 const hostRaceNote = "The API takes the whole host, so the command reads it, changes it and writes it back: a change made in the web app at the same moment can be lost."
 
 const setupFileHelp = "The setup file holds secrets (gh_token, signing_key, claude_env, mise_env, claude_json, …). Keep it outside a repository, make it readable only by you (chmod 600) and delete it after the setup. The command does not check its mode and never prints a value of it. An error names the file and the field, never a value.\n" +
-	"One JSON object with the fields of the setup form:\n" +
+	"One JSON object. The smallest one is {\"agents\":{}}, which sets up the runner with Claude Code. All fields:\n" +
 	"  {\n" +
 	"    \"runner_name\": \"build-01\",\n" +
 	"    \"allowed_repositories\": [\"owner/repository\"],\n" +
-	"    \"agents\": {\"codex\": true, \"antigravity\": false},\n" +
+	"    \"agents\": {\"claude\": true, \"codex\": true, \"antigravity\": false},\n" +
 	"    \"claude_slots\": 2,\n" +
+	"    \"codex_slots\": 1,\n" +
+	"    \"antigravity_slots\": 1,\n" +
 	"    \"git_name\": \"Build Bot\",\n" +
 	"    \"git_email\": \"bot@example.com\",\n" +
 	"    \"signing_key\": \"-----BEGIN OPENSSH PRIVATE KEY-----\\n…\",\n" +
@@ -39,7 +41,7 @@ const setupFileHelp = "The setup file holds secrets (gh_token, signing_key, clau
 	"    \"claude_json\": \"{}\",\n" +
 	"    \"plugins\": [{\"marketplace\": \"owner/skills\", \"plugin\": \"skills@owner-skills\", \"ref\": \"v1.2.0\"}]\n" +
 	"  }\n" +
-	"runner_name, allowed_repositories and agents are required, the rest is optional."
+	"Only agents is required. Claude Code is chosen unless claude is false. Without runner_name the runner is named like the host, without allowed_repositories the host keeps its list and [] removes it (a host without a list serves every repository), and a plugin without ref follows the default branch."
 
 func (a *app) hostsCommand() *cobra.Command {
 	cmd := &cobra.Command{

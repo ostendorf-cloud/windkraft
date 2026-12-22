@@ -18,7 +18,7 @@ ORDER BY name, id
 LIMIT @page_size::int;
 
 -- name: GetHostSecret :one
-SELECT address, port, login_user, private_key_ciphertext, key_version, host_key
+SELECT name, address, port, login_user, private_key_ciphertext, key_version, host_key
 FROM hosts
 WHERE id = @id;
 
