@@ -1,0 +1,31 @@
+---
+name: windkraft
+description: "How to install, configure and use the command windkraft to read and file tasks on a windkraft server. Use when the user or a task involves the command windkraft."
+license: Elastic-2.0
+---
+
+# windkraft
+
+- Install from the release archive or the package named in the windkraft documentation. Check with `windkraft version`.
+- Set the server with `WINDKRAFT_SERVER` or `--server`. Use https, except for loopback.
+- Give the token as a file with mode 600 in `WINDKRAFT_TOKEN_FILE` or `--token-file`, or in `WINDKRAFT_TOKEN`. The windkraft documentation says how to create one.
+- Find subcommands and flags with `windkraft --help` and `windkraft <command> --help`. Do not rely on memory: the command grows.
+- Read with `--output json`. Exit codes: 0 ok, 1 error, 2 usage.
+
+Groups:
+
+- `projects list`: the projects you can file into.
+- `tasks list --project <p>`: tasks of a project, with state.
+- `tasks show <id|#n>`: one task with its comments and results.
+- `tasks create --project <p> --title "..." --description-file <file>`: file a task. Put long text in a file. Add `--backlog` to file it without starting it. Add `--blocked-by <id or number>`: the task waits until the other one is done.
+- Steering a task (answer, approve, comment, move, retry): see `windkraft tasks --help`.
+
+## Never
+
+- Print a token.
+- Pass a token as a flag or argument.
+- Write a token into a file in a repository.
+
+## Check
+
+- `windkraft version` and `windkraft projects list` succeed.

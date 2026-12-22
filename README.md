@@ -79,7 +79,7 @@ helm install windkraft-runner oci://ghcr.io/ostendorf-cloud/charts/windkraft-run
 
 Create a project with your repository and a task. The [quick start](https://docs.windkraft.dev/getting-started/quick-start) walks through each step.
 
-To file tasks from a terminal or from a Claude session, install the command line tool with `brew install ostendorf-cloud/tap/windkraft`, create an API token in the settings of the web app and read [Use API tokens](https://docs.windkraft.dev/guides/use-api-tokens).
+To file tasks from a terminal or from a Claude session, install the command line tool with `brew install ostendorf-cloud/tap/windkraft`, create an API token in the settings of the web app and read [Use API tokens](https://docs.windkraft.dev/guides/use-api-tokens). For Claude Code, Codex and Antigravity, [install the skills](https://docs.windkraft.dev/guides/connect-an-ai-client#install-the-skills) `windkraft` and `orchestrator`.
 
 ## 📚 Documentation
 

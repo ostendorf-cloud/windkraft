@@ -1,0 +1,15 @@
+{
+  "name": "windkraft",
+  "owner": {
+    "name": "ostendorf-cloud"
+  },
+  "metadata": {
+    "description": "Skills for windkraft"
+  },
+  "plugins": [
+    {
+      "name": "windkraft",
+      "source": "./"
+    }
+  ]
+}
