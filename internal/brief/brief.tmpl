@@ -65,7 +65,18 @@ Other projects of this server use these repositories:
 <<<
 {{data .Body}}
 >>>
-{{end}}{{end}}
+{{end}}{{end}}{{if or .Asked .Omitted}}
+# Questions behind the answers
+The full text of the questions people answered. The answers are above, under the same titles.{{if .Omitted}}
+({{.Omitted}} {{if eq .Omitted 1}}question{{else}}questions{{end}} left out.){{end}}
+{{range .Asked}}
+Round answered {{.At.UTC.Format "2006-01-02 15:04"}}:
+{{range .Questions}}
+{{.Header}}
+<<<
+{{data .Body}}
+>>>
+{{end}}{{end}}{{end}}
 # Outcomes
 Choose exactly one:
 {{range .Outcomes}}- `{{.Key}}`: the task goes to {{.Leads}}.

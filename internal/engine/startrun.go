@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -249,11 +250,19 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		return "", fmt.Errorf("list comments: %w", err)
 	}
 	comments := commentsOf(rows)
+	asked, err := q.ListAnsweredQuestions(ctx, task.ID)
+	if err != nil {
+		return "", fmt.Errorf("list answered questions: %w", err)
+	}
+	rounds, err := roundsOf(asked)
+	if err != nil {
+		return "", err
+	}
 
 	in := brief.Input{
 		StepName: step.Name, StepKey: step.Key, Rules: rules, Instruction: instructionOf(step), Outcomes: outcomesOf(steps, step),
 		TaskNumber: task.Number, Branch: task.Branch, Title: task.Title, Description: task.Description, AskLevel: task.AskLevel,
-		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments,
+		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments, Rounds: rounds,
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
 		ResultSchema: string(resultSchemaOf(step)), Resume: resume,
 	}
@@ -318,6 +327,37 @@ func commentsOf(rows []sqlcgen.ListRecentCommentsRow) []brief.Comment {
 		comments = append(comments, c)
 	}
 	return comments
+}
+
+// roundsOf groups the rows of the answered questions of a task, which are in
+// the order of their rounds, into the rounds of a brief.
+func roundsOf(rows []sqlcgen.ListAnsweredQuestionsRow) ([]brief.Round, error) {
+	var rounds []brief.Round
+	var last uuid.UUID
+	for _, r := range rows {
+		if len(rounds) == 0 || r.RequestID != last {
+			last = r.RequestID
+			round := brief.Round{}
+			if r.ClosedAt != nil {
+				round.At = *r.ClosedAt
+			}
+			rounds = append(rounds, round)
+		}
+		var options []gen.QuestionOption
+		if err := json.Unmarshal(r.Options, &options); err != nil {
+			return nil, fmt.Errorf("read options: %w", err)
+		}
+		q := brief.Question{
+			Number: int(r.Position) + 1, ID: r.QuestionID, Title: r.Title, Body: r.Body, Kind: r.Kind,
+			RecommendedOptions: r.RecommendedOptions, Recommended: deref(r.Recommended),
+		}
+		for _, o := range options {
+			q.Options = append(q.Options, brief.Option{Label: o.Label, Description: deref(o.Description)})
+		}
+		current := &rounds[len(rounds)-1]
+		current.Questions = append(current.Questions, q)
+	}
+	return rounds, nil
 }
 
 // outcomesOf lists the outcomes of a step with the place each one leads to.

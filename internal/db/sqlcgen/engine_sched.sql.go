@@ -508,6 +508,61 @@ func (q *Queries) LastStartedRunStateOfTask(ctx context.Context, taskID *uuid.UU
 	return state, err
 }
 
+const listAnsweredQuestions = `-- name: ListAnsweredQuestions :many
+SELECT r.id AS request_id, r.closed_at, q.position, q.question_id, q.title, q.body, q.kind, q.options,
+       q.recommended_options, q.recommended
+FROM human_requests r
+JOIN human_request_questions q ON q.request_id = r.id
+WHERE r.task_id = $1 AND r.kind = 'answers' AND r.resolution = 'answered'
+ORDER BY r.closed_at, r.id, q.position
+`
+
+type ListAnsweredQuestionsRow struct {
+	RequestID          uuid.UUID
+	ClosedAt           *time.Time
+	Position           int32
+	QuestionID         string
+	Title              string
+	Body               string
+	Kind               string
+	Options            []byte
+	RecommendedOptions []string
+	Recommended        *string
+}
+
+// The questions of the rounds of a task that a person answered, oldest round
+// first. The brief shows them next to the answers.
+func (q *Queries) ListAnsweredQuestions(ctx context.Context, taskID uuid.UUID) ([]ListAnsweredQuestionsRow, error) {
+	rows, err := q.db.Query(ctx, listAnsweredQuestions, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAnsweredQuestionsRow{}
+	for rows.Next() {
+		var i ListAnsweredQuestionsRow
+		if err := rows.Scan(
+			&i.RequestID,
+			&i.ClosedAt,
+			&i.Position,
+			&i.QuestionID,
+			&i.Title,
+			&i.Body,
+			&i.Kind,
+			&i.Options,
+			&i.RecommendedOptions,
+			&i.Recommended,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listBoundTasksOfRunner = `-- name: ListBoundTasksOfRunner :many
 SELECT id, step_status FROM tasks
 WHERE runner_id = $1 AND state = 'active' AND step_status IN ('waiting', 'checking')

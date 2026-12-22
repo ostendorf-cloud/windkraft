@@ -243,6 +243,16 @@ LEFT JOIN users u ON u.id = c.user_id
 WHERE c.task_id = @task_id
 ORDER BY c.id;
 
+-- The questions of the rounds of a task that a person answered, oldest round
+-- first. The brief shows them next to the answers.
+-- name: ListAnsweredQuestions :many
+SELECT r.id AS request_id, r.closed_at, q.position, q.question_id, q.title, q.body, q.kind, q.options,
+       q.recommended_options, q.recommended
+FROM human_requests r
+JOIN human_request_questions q ON q.request_id = r.id
+WHERE r.task_id = @task_id AND r.kind = 'answers' AND r.resolution = 'answered'
+ORDER BY r.closed_at, r.id, q.position;
+
 -- name: GetTaskNumber :one
 SELECT number, title FROM tasks WHERE id = @id;
 
