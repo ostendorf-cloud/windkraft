@@ -23,6 +23,24 @@ func Git(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
+// SigningKey makes an SSH key without a passphrase in dir and returns its path.
+func SigningKey(t *testing.T, dir string) string {
+	t.Helper()
+	key := filepath.Join(dir, "signing-key")
+	if out, err := exec.CommandContext(t.Context(), "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput(); err != nil { //nolint:gosec // fixed arguments, a path of the test
+		t.Fatalf("make a signing key: %v\n%s", err, out)
+	}
+	return key
+}
+
+// SignWith makes the key at path the signing key of the git user of GitRemote.
+// Call GitRemote first.
+func SignWith(t *testing.T, key string) {
+	t.Helper()
+	Git(t, filepath.Dir(key), "config", "--global", "user.signingkey", filepath.ToSlash(key))
+	Git(t, filepath.Dir(key), "config", "--global", "gpg.format", "ssh")
+}
+
 // GitRemote creates a bare repository with the branch main and one commit, and
 // points every https://github.com/ and git@github.com: URL at a directory of
 // the test through the global git configuration. It returns the bare repository
