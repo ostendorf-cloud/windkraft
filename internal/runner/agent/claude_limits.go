@@ -28,7 +28,8 @@ func StatusLineSettings(command string) (string, error) {
 }
 
 // Limits reads the last status line JSON of Claude Code. Without one, which is the case until
-// a run reported, both main windows are not reported.
+// a run reported, both main windows are not reported. A reading whose rate_limits lacks a main
+// window leaves that window out: the account did not report it.
 func (c Claude) Limits(context.Context) []Limit {
 	if c.StatusLineFile == "" {
 		return nil
@@ -62,13 +63,24 @@ type statusWindow struct {
 // model when the plan has it. used_percentage is the share used, resets_at the Unix time in
 // seconds. observed is when the JSON was written, now is the time of the reading: a window that
 // reset since is not reported, because its value is from before the reset. A JSON without
-// rate_limits, such as one of an API key, reports both main windows as not reported.
+// rate_limits (absent, null or empty), such as one of an API key or the first line of a session,
+// reports both main windows as not reported. When rate_limits holds windows, a main window it lacks
+// is left out: the account did not report it, for example an account without a five hour limit.
 func ParseClaudeStatusLine(raw []byte, observed, now time.Time) []Limit {
 	var doc struct {
-		RateLimits map[string]statusWindow `json:"rate_limits"`
+		RateLimits json.RawMessage `json:"rate_limits"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return unavailable(wire.LimitReadFailed)
+	}
+	var limits map[string]statusWindow
+	if len(doc.RateLimits) > 0 {
+		if err := json.Unmarshal(doc.RateLimits, &limits); err != nil {
+			return unavailable(wire.LimitReadFailed)
+		}
+	}
+	if len(limits) == 0 {
+		return unavailable(wire.LimitNotReported)
 	}
 	var out []Limit
 	add := func(window string, w statusWindow) {
@@ -86,22 +98,19 @@ func ParseClaudeStatusLine(raw []byte, observed, now time.Time) []Limit {
 		out = append(out, l)
 	}
 	for _, m := range []struct{ key, window string }{{"five_hour", WindowFiveHour}, {"seven_day", WindowWeek}} {
-		w, ok := doc.RateLimits[m.key]
-		if !ok {
-			out = append(out, Limit{Window: m.window, Unavailable: wire.LimitNotReported})
-			continue
+		if w, ok := limits[m.key]; ok {
+			add(m.window, w)
 		}
-		add(m.window, w)
 	}
 	var models []string
-	for key := range doc.RateLimits {
+	for key := range limits {
 		if name, ok := strings.CutPrefix(key, "seven_day_"); ok && (name == "opus" || name == "sonnet") {
 			models = append(models, name)
 		}
 	}
 	sort.Strings(models)
 	for _, name := range models {
-		add(WindowModel+name, doc.RateLimits["seven_day_"+name])
+		add(WindowModel+name, limits["seven_day_"+name])
 	}
 	return out
 }

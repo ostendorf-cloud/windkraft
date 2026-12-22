@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 )
@@ -40,16 +41,56 @@ func TestStatusLineKeepsTheJSONOfClaudeCodeInAFile(t *testing.T) {
 	}
 	// The adapter reads that file: the limit of the five hour window comes from it.
 	limits := agent.Claude{StatusLineFile: file}.Limits(t.Context())
-	if len(limits) < 2 || limits[0].Window != "five_hour" || limits[0].LeftPercent == nil || *limits[0].LeftPercent != 75 || limits[0].ResetsAt == nil || limits[0].ResetsAt.Unix() != 4102444800 {
+	if len(limits) != 1 || limits[0].Window != "five_hour" || limits[0].LeftPercent == nil || *limits[0].LeftPercent != 75 || limits[0].ResetsAt == nil || limits[0].ResetsAt.Unix() != 4102444800 {
 		t.Fatalf("limits = %+v", limits)
 	}
 	// The next call replaces the file and leaves no temporary file behind.
-	if _, err := statusLine(t, `{"a":1}`, "--out", file); err != nil {
+	if _, err := statusLine(t, `{"a":1,"rate_limits":{"seven_day":{"used_percentage":5}}}`, "--out", file); err != nil {
 		t.Fatal(err)
 	}
 	entries, _ := os.ReadDir(filepath.Dir(file))
 	if len(entries) != 1 {
 		t.Fatalf("directory = %v, want only the file", entries)
+	}
+}
+
+func TestStatusLineKeepsTheLastReadingAgainstALineWithoutLimits(t *testing.T) {
+	good := `{"rate_limits":{"seven_day":{"used_percentage":41,"resets_at":4102444800}}}`
+	later := `{"rate_limits":{"seven_day":{"used_percentage":50,"resets_at":4102444800}}}`
+	file := filepath.Join(t.TempDir(), "s.json")
+	// Into a missing file a line without limits is written.
+	if _, err := statusLine(t, `{"model":{"id":"m"}}`, "--out", file); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(file); string(got) != `{"model":{"id":"m"}}` { //nolint:gosec // the path is from the test
+		t.Fatalf("file = %q, want the line without limits", got)
+	}
+	// So is a line with limits over it.
+	if _, err := statusLine(t, good, "--out", file); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Unix(1700000000, 0)
+	if err := os.Chtimes(file, past, past); err != nil {
+		t.Fatal(err)
+	}
+	// The first lines of a new session have no limits, or an empty or null object: the reading stays.
+	for _, in := range []string{`{"model":{"id":"m"}}`, `{"rate_limits":null}`, `{"rate_limits":{}}`} {
+		if _, err := statusLine(t, in, "--out", file); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(file); string(got) != good { //nolint:gosec // the path is from the test
+			t.Fatalf("after %s file = %q, want the reading kept", in, got)
+		}
+	}
+	if info, err := os.Stat(file); err != nil || !info.ModTime().Equal(past) {
+		t.Fatalf("info = %v, %v: the reading keeps its time", info, err)
+	}
+	// A later line with limits replaces it.
+	if _, err := statusLine(t, later, "--out", file); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(file); string(got) != later { //nolint:gosec // the path is from the test
+		t.Fatalf("file = %q, want the later reading", got)
 	}
 }
 

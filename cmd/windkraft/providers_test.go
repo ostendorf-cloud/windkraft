@@ -181,3 +181,32 @@ func TestProvidersRemoveAttachDetach(t *testing.T) {
 		t.Errorf("detach = %d %q", r.code, r.errOut)
 	}
 }
+
+func TestProvidersListAnAccountWithOnlyAWeeklyLimit(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	left, reset := 59, created
+	account := gen.ProviderAccount{
+		Name: "weekly-only", Family: gen.Anthropic, Provider: gen.Claude, Billing: gen.ProviderBillingSubscription, ReservePercent: 20,
+		Limits:  []gen.ProviderLimit{{Window: "week", LeftPercent: &left, ResetsAt: &reset, ObservedAt: created}},
+		Runners: []gen.ProviderAccountRunner{},
+	}
+	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/v1/provider-accounts" || r.Method != http.MethodGet {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]gen.ProviderAccount{account})
+		return true
+	}
+	r := run(t, envFor(srv), "", "providers", "list")
+	if r.code != 0 {
+		t.Fatalf("code %d: %s", r.code, r.errOut)
+	}
+	if !strings.Contains(r.out, "weekly-only") || !strings.Contains(r.out, "week 59% (resets") {
+		t.Errorf("output lacks the weekly limit:\n%s", r.out)
+	}
+	if strings.Contains(r.out, "five_hour") || strings.Contains(r.out, "n/a") {
+		t.Errorf("output names a window the account did not report:\n%s", r.out)
+	}
+}

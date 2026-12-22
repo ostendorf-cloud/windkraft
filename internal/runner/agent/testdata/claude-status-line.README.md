@@ -1,11 +1,10 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 
-# claude-status-line.json
+# Claude Code status line JSON
 
-The JSON Claude Code 2.1.345 hands to a status line command on stdin, as far as its documentation and its program show:
-`rate_limits.five_hour` and `rate_limits.seven_day` with `used_percentage` and `resets_at` in Unix seconds, and
-`rate_limits.seven_day_<model>` for the weekly limit of one model.
+`claude-status-line.json` is a recording: Claude Code 2.1.354, the last status line of a session with Opus, recorded on macOS,
+signed in, by hand by the orchestrator session. Numbers, IDs and paths are replaced by made-up ones; names, nesting and types are
+as recorded. Its `rate_limits` holds only `seven_day`: the account reported no five hour window.
 
-This file is **not a recording**. The host this was written on has no Claude Code login, and the program fills `rate_limits`
-only for a signed-in subscription after the first answer of a session. Replace it with a recording from a signed-in host and
-correct `claude_limits.go` if the names differ.
+`claude-status-line-constructed.json` is **not a recording**. It is written from the documentation and the program of Claude Code
+2.1.345, with made-up numbers. It covers what the recording does not: `five_hour` and `seven_day_<model>` (here `seven_day_opus`).
