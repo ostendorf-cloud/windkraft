@@ -318,6 +318,28 @@ func TestALimitPauseMovesAReadyTaskToAnotherRunner(t *testing.T) {
 	}
 }
 
+func TestARunnerWithoutAnAccountMovesAReadyTaskToAnotherRunner(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	bound := e.runnerWith("bound", true, capacity{"claude", "claude-a", 1})
+	other := e.runnerWith("other", true, capacity{"claude", "claude-b", 1})
+
+	task := e.started(project.Id)
+	e.exec("UPDATE tasks SET runner_id = $2 WHERE id = $1", task.Id, bound)
+	e.exec("UPDATE runner_capacities SET account = NULL WHERE runner_id = $1", bound)
+
+	e.tick()
+	if start := e.hub.lastStart(t); start.TaskID != task.Id || start.Resume {
+		t.Fatalf("start = %+v", start)
+	}
+	var runner uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), "SELECT runner_id FROM tasks WHERE id = $1", task.Id).Scan(&runner); err != nil || runner != other {
+		t.Errorf("the task is on %v, want %v: %v", runner, other, err)
+	}
+}
+
 func TestAMoveNeverWidensTheReadAccessOrLeavesTheAllowedRunners(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)

@@ -802,8 +802,10 @@ func (t *tick) best(opts []option) *option {
 }
 
 // shouldMove tells whether a waiting task bound to a runner may go to another
-// one: the runner has no eligible account for any choice of the step, and a
-// limit, a reserve or a spent budget is among the reasons.
+// one: the runner has no eligible account for any choice of the step, and
+// among the reasons is that it has no account for the program or another one
+// than the choice names, or one that reasonCode.movesTask names, such as a
+// limit, a reserve or a spent budget.
 func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 	if bound == nil {
 		return false
