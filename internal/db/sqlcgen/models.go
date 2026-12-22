@@ -368,6 +368,7 @@ type Run struct {
 	Family                   *string
 	SkillsRepositoryUrl      *string
 	SkillsCommit             *string
+	DiffIdentity             *string
 }
 
 type RunRecording struct {
@@ -521,12 +522,14 @@ type Task struct {
 }
 
 type TaskStepCounter struct {
-	TaskID    uuid.UUID
-	StepKey   string
-	Visits    int32
-	Failures  int32
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	TaskID           uuid.UUID
+	StepKey          string
+	Visits           int32
+	Failures         int32
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	ApprovalIdentity *string
+	ApprovalOutcome  *string
 }
 
 type UsageEvent struct {

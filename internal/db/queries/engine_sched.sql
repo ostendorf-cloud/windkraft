@@ -126,7 +126,7 @@ WHERE id = @id AND state = 'starting';
 -- name: EndRun :one
 UPDATE runs
 SET state = @state, outcome = @outcome, failure = @failure, failure_detail = @failure_detail,
-    exit_code = @exit_code, read_token_hash = NULL, ended_at = now(), updated_at = now()
+    exit_code = @exit_code, diff_identity = @diff_identity, read_token_hash = NULL, ended_at = now(), updated_at = now()
 WHERE runs.id = @id AND runs.state IN ('starting', 'running')
 RETURNING state, failure, created_at, started_at, ended_at,
           (SELECT s.agent_type FROM sessions s WHERE s.id = runs.session_id)::text AS agent_type;

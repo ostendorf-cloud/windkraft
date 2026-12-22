@@ -295,6 +295,10 @@ type Finished struct {
 	// run. Absent counts as pushed, so the server never renames a branch it
 	// cannot be sure about.
 	Pushed *bool `json:"pushed,omitempty"`
+	// DiffIdentity identifies the hand-written diff of the task branch against
+	// the default branch. An older runner does not send it, an older server
+	// ignores it, and it is absent when the runner could not compute it.
+	DiffIdentity *string `json:"diff_identity,omitempty"`
 }
 
 // Usage is the usage of one run: the sums and the single requests. It holds

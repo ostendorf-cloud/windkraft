@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package engine
+
+import (
+	"fmt"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+)
+
+// A judging step, an agent step with the flag independent, keeps its approval
+// while the hand-written diff of the branch stays the same. The runner computes
+// the identity of that diff. No result of an agent says anything about it. An
+// identity that is missing never matches, so the step runs again.
+
+// judges reports whether a step judges the work of others.
+func judges(s gen.Step) bool {
+	return s.Type == gen.StepTypeAgent && s.Agent != nil && s.Agent.Independent != nil && *s.Agent.Independent
+}
+
+// forward reports whether an outcome of the step at idx that points to "to"
+// goes on in the workflow: to a later step or to done.
+func (d *decision) forward(idx int, to string) bool {
+	next, ok := EffectiveNext(d.steps, idx, to, d.t.CreatedBy)
+	return ok && (next == -1 || next > idx)
+}
+
+// recordApproval keeps the approval of the judging step at idx when its outcome
+// goes forward and the run has an identity. Any other end drops the approval.
+func (d *decision) recordApproval(idx int, outcome string) {
+	s := d.steps[idx]
+	if d.c.DiffIdentity == "" || !d.forward(idx, outcomeTo(s, outcome)) {
+		delete(d.t.Approvals, s.Key)
+		return
+	}
+	d.t.Approvals[s.Key] = Approval{Identity: d.c.DiffIdentity, Outcome: outcome}
+}
+
+// keepApproval skips the judging step at idx, on which the task just arrived,
+// when it approved the same diff as the run that just ended has. The visit is
+// not counted and the task follows the outcome the step gave. It reports
+// whether it skipped the step.
+func (d *decision) keepApproval(idx int) bool {
+	s := d.steps[idx]
+	a, ok := d.t.Approvals[s.Key]
+	if !ok || !judges(s) || d.c.DiffIdentity == "" || a.Identity != d.c.DiffIdentity {
+		return false
+	}
+	// A changed workflow may have dropped the outcome or turned it back.
+	if !hasOutcome(s, a.Outcome) || !d.forward(idx, outcomeTo(s, a.Outcome)) {
+		return false
+	}
+	d.setState(StateActive)
+	d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
+	d.t.EscalationReason = nil
+	d.t.StepStatus = nil
+	d.approvalNote(s, CodeApprovalKept, fmt.Sprintf("%s keeps its approval: the hand-written change of the branch is unchanged.", s.Name))
+	d.follow(idx, outcomeTo(s, a.Outcome))
+	return true
+}
+
+// outdatedApproval reports whether the step at idx, which judges nothing and
+// goes forward, left a diff that an earlier judging step did not approve. It
+// returns the first judging step, whether it holds an approval or not: a step
+// whose run had no identity has to see the change too.
+func (d *decision) outdatedApproval(idx int, to string) (int, bool) {
+	if !d.forward(idx, to) {
+		return 0, false
+	}
+	first, outdated := -1, false
+	for i, s := range d.steps[:idx] {
+		if !judges(s) {
+			continue
+		}
+		if first < 0 {
+			first = i
+		}
+		if a, ok := d.t.Approvals[s.Key]; ok {
+			outdated = outdated || d.c.DiffIdentity == "" || a.Identity != d.c.DiffIdentity
+		}
+	}
+	return first, outdated
+}
+
+// reviewAgain drops every approval and puts the task on the judging step at idx.
+func (d *decision) reviewAgain(idx int) {
+	s := d.steps[idx]
+	clear(d.t.Approvals)
+	d.leaveStep()
+	d.approvalNote(s, CodeApprovalOutdated, fmt.Sprintf("The hand-written change of the branch changed after it was approved. It is reviewed again, starting at %s.", s.Name))
+	none := []gen.Question{}
+	d.fx.SetQuestions = &none
+	d.t.QuestionCount, d.t.Questions = 0, nil
+	d.enter(idx, true)
+}
+
+// approvalNote writes a system comment about the approval of a step.
+func (d *decision) approvalNote(s gen.Step, code, body string) {
+	d.fx.Comments = append(d.fx.Comments, NewComment{Kind: "system", Code: code, StepKey: str(s.Key), StepName: str(s.Name), Body: body})
+}
