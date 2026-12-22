@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The line at the top of every page. Left: what needs the person, only when something does, how many tasks
-// are running, and a dot while work is in progress. Right: per provider the limit with the least left and when it resets. The spending
-// budget is never shown here.
+// are running, and a dot while work is in progress. Right: per provider the limit with the least left and
+// when it resets. The spending budget is never shown here.
 const { t } = useI18n()
 const format = useFormat()
 const localePath = useLocalePath()

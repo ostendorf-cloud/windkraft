@@ -102,10 +102,12 @@ function mark(id: string, on: boolean) {
           {{ t('releases.select') }}
         </UiButton>
         <NewTaskButton />
-        <p v-if="waitingForSlot > 0" class="w-full text-sm">
+        <!-- A row of its own that adds no width to the filters, so they stay in place when the count changes.
+             The negative margin takes back the gap of the filter row. -->
+        <p v-if="waitingForSlot > 0" class="-ml-3 w-0 min-w-full text-sm">
           <NuxtLink
             :to="localePath({ path: '/tasks', query: { state: waitingTaskFilter } })"
-            class="inline-flex min-h-6 items-center text-muted-foreground underline underline-offset-4"
+            class="ml-3 inline-flex min-h-6 items-center text-muted-foreground underline underline-offset-4"
           >
             {{ t('tasks.waitingForSlot', { count: waitingForSlot }, waitingForSlot) }}
           </NuxtLink>

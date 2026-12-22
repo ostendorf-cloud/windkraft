@@ -267,6 +267,20 @@ test('a line on the running tasks leads to the tasks that wait for a slot', asyn
   await expect(rows).toContainText('Plan the export')
 })
 
+test('a waiting task does not move the filters', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const select = page.getByLabel('State')
+  await page.goto('/en-US/tasks?state=running')
+  await expect(page.getByTestId('status-running')).toBeVisible()
+  await expect(taskRows(page)).toHaveCount(1)
+  const without = await select.boundingBox()
+  await setStatus(request, 3, 'waiting')
+  await page.reload()
+  await expect(page.getByRole('link', { name: /waits for a slot/ })).toBeVisible()
+  await expect(taskRows(page)).toHaveCount(1)
+  expect(await select.boundingBox()).toEqual(without)
+})
+
 test('the German status line says one runs and two run', async ({ page, request }) => {
   await page.goto('/de-DE/inbox')
   const running = page.getByTestId('status-running')
