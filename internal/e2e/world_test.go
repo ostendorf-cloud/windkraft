@@ -188,7 +188,7 @@ func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
 	w.pool = pool
 	w.user = auth.User{ID: uuid.New(), Login: "tester"}
 	w.exec(`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES ($1, 1, 'tester', 'https://example.com/a.png', now(), now())`, w.user.ID)
-	if err := workflow.Install(t.Context(), pool, w.logger); err != nil {
+	if err := workflow.Install(t.Context(), pool, w.logger, "dev"); err != nil {
 		t.Fatalf("Install: %v", err)
 	}
 

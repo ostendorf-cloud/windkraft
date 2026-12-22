@@ -222,7 +222,7 @@ func TestUpgradeGivesStepsWithSkillsTheTextOfTheRelease(t *testing.T) {
 		t.Errorf("team = %q", got)
 	}
 	var shapes int
-	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM workflows WHERE document->>'shape' <> '3'`).Scan(&shapes); err != nil || shapes != 0 {
+	if err := e.pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM workflows WHERE document IS NOT NULL) + (SELECT count(*) FROM workflow_revisions WHERE document->>'shape' <> '3')`).Scan(&shapes); err != nil || shapes != 0 {
 		t.Errorf("%d documents of an older shape are left, %v", shapes, err)
 	}
 }
@@ -250,7 +250,7 @@ func TestTwoServersThatStartAtOnceInstallOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Go(func() {
-			if err := workflow.Install(t.Context(), e.pool, slog.New(slog.DiscardHandler)); err != nil {
+			if err := workflow.Install(t.Context(), e.pool, slog.New(slog.DiscardHandler), "dev"); err != nil {
 				t.Error(err)
 			}
 		})
@@ -259,5 +259,58 @@ func TestTwoServersThatStartAtOnceInstallOnce(t *testing.T) {
 	all := e.workflows()
 	if len(all) != 3 || all[workflow.DefaultWorkflowName].Id != id {
 		t.Errorf("workflows = %+v", all)
+	}
+}
+
+// Builds of main after 0.8 stored shape 3 with the limits of their release
+// beside the steps.
+func TestUpgradeKeepsAnOwnTimeLimitOfAStoredBuiltIn(t *testing.T) {
+	t.Parallel()
+	releases, err := workflow.Builtins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := releases[0]
+	shipped := map[string]int{}
+	steps := workflow.Normalize(b.Steps)
+	for i, s := range steps {
+		if s.Agent == nil {
+			continue
+		}
+		a, limit := *s.Agent, 3600
+		shipped[s.Key] = limit
+		if s.Key == "plan" {
+			limit = 1800
+		}
+		a.TimeoutSeconds = &limit
+		steps[i].Agent = &a
+	}
+	raw, err := workflow.Marshal(b.Rules, steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["release_timeouts"] = shipped
+	if raw, err = json.Marshal(doc); err != nil {
+		t.Fatal(err)
+	}
+	e := newEnv(t)
+	id := e.seedWorkflow(b.Name, raw)
+	e.exec("UPDATE workflows SET builtin = $1 WHERE id = $2", b.Key, id)
+
+	w := e.builtins()[b.Name]
+	// The own limit stays, any other follows the release.
+	want := map[string]int{"plan": 1800, "implement": 10800}
+	for _, s := range w.Steps {
+		if limit, ok := want[s.Key]; ok && *s.Agent.TimeoutSeconds != limit {
+			t.Errorf("%s: timeout = %d, want %d", s.Key, *s.Agent.TimeoutSeconds, limit)
+		}
+	}
+	var revisions int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM workflow_revisions WHERE workflow_id = $1", id).Scan(&revisions); err != nil || revisions != 1 || w.Id != id {
+		t.Errorf("revisions = %d, id = %s, %v", revisions, w.Id, err)
 	}
 }

@@ -83,7 +83,10 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(pool.Close)
 	w := &world{t: t, pool: pool, clock: &clock{at: time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)}}
-	wf := w.insert(`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{}]}') RETURNING id`)
+	wf := w.insert(`INSERT INTO workflows (name) VALUES ('w') RETURNING id`)
+	revision := w.insert(`INSERT INTO workflow_revisions (workflow_id, number, document) VALUES ($1, 1,
+		'{"shape":3,"rules":"","steps":[{"key":"q","name":"Q","type":"queue","outcomes":[{"key":"go","to":"next"}]}]}') RETURNING id`, wf)
+	w.exec(`UPDATE workflows SET revision_id = $1 WHERE id = $2`, revision, wf)
 	w.project = w.insert(`INSERT INTO projects (name, repository_url, workflow_id) VALUES ('p', 'https://github.com/o/r', $1) RETURNING id`, wf)
 	w.task = w.insert(`INSERT INTO tasks (project_id, title, state, created_by) VALUES ($1, 'A task', 'new', 'agent') RETURNING id`, w.project)
 	return w

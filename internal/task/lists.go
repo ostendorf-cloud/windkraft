@@ -5,6 +5,7 @@ package task
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -281,19 +282,33 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
 	}
-	wf, err := q.GetWorkflow(ctx, project.WorkflowID)
+	version, err := workflow.Newest(ctx, q, project.WorkflowID)
 	if err != nil {
-		return nil, fmt.Errorf("get workflow: %w", err)
+		return nil, err
 	}
-	_, steps, err := workflow.Load(wf.Document)
-	if err != nil {
-		return nil, fmt.Errorf("load workflow: %w", err)
-	}
+	steps := version.Steps
 	counts, err := q.BoardCounts(ctx, sqlcgen.BoardCountsParams{ProjectID: project.ID, Release: req.Params.Release})
 	if err != nil {
 		return nil, fmt.Errorf("count tasks: %w", err)
 	}
 	stepKeys := workflow.StepKeys(steps)
+	// A task that is pinned to an older revision may stand on a step the newest
+	// one lacks. That step gets a column of its own.
+	var others []string
+	for _, c := range counts {
+		if c.State == engine.StateActive && c.StepKey != nil && !slices.Contains(stepKeys, *c.StepKey) && !slices.Contains(others, *c.StepKey) {
+			others = append(others, *c.StepKey)
+		}
+	}
+	var extra []sqlcgen.ListBoardStepsRow
+	if len(others) > 0 {
+		if extra, err = q.ListBoardSteps(ctx, sqlcgen.ListBoardStepsParams{ProjectID: project.ID, StepKeys: others}); err != nil {
+			return nil, fmt.Errorf("list the steps of older revisions: %w", err)
+		}
+		for _, s := range extra {
+			stepKeys = append(stepKeys, s.StepKey)
+		}
+	}
 	tasks, err := q.BoardTasks(ctx, sqlcgen.BoardTasksParams{
 		ProjectID: project.ID, StepKeys: stepKeys, Release: req.Params.Release,
 		States: []string{engine.StateBacklog, engine.StateNew, engine.StateNeedsAttention, engine.StateDone, engine.StateCanceled},
@@ -343,6 +358,10 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 	for _, s := range steps {
 		name, typ := s.Name, s.Type
 		board.Columns = append(board.Columns, column(gen.BoardColumnKindStep, key{engine.StateActive, s.Key}, s.Key, &name, &typ))
+	}
+	for _, s := range extra {
+		name, typ := s.Name, gen.StepType(s.Type)
+		board.Columns = append(board.Columns, column(gen.BoardColumnKindStep, key{engine.StateActive, s.StepKey}, s.StepKey, &name, &typ))
 	}
 	board.Columns = append(board.Columns, state(engine.StateNeedsAttention), state(engine.StateDone), state(engine.StateCanceled))
 	return gen.GetProjectBoard200JSONResponse(board), nil

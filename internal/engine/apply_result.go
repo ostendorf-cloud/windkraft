@@ -296,14 +296,12 @@ func (r *ReportsHandler) createAgentTask(ctx context.Context, tx *Tx, project, p
 	if err != nil {
 		return sqlcgen.Task{}, fmt.Errorf("load project: %w", err)
 	}
-	wf, err := q.GetWorkflow(ctx, p.WorkflowID)
+	// The task is new, so it takes the newest revision.
+	version, err := workflow.Newest(ctx, q, p.WorkflowID)
 	if err != nil {
-		return sqlcgen.Task{}, fmt.Errorf("load workflow: %w", err)
+		return sqlcgen.Task{}, err
 	}
-	_, steps, err := workflow.Load(wf.Document)
-	if err != nil {
-		return sqlcgen.Task{}, fmt.Errorf("load workflow %s: %w", wf.ID, err)
-	}
+	steps := version.Steps
 	row, err := q.InsertTask(ctx, sqlcgen.InsertTaskParams{
 		ProjectID: project, Title: title, Description: description, Priority: priority,
 		State: InitialState(CreatorAgent, "", steps), CreatedBy: CreatorAgent,

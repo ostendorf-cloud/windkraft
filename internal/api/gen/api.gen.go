@@ -1852,6 +1852,48 @@ func (e WebhookDeliveryStatus) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowDiffLineKind.
+const (
+	WorkflowDiffAdded   WorkflowDiffLineKind = "added"
+	WorkflowDiffRemoved WorkflowDiffLineKind = "removed"
+	WorkflowDiffSame    WorkflowDiffLineKind = "same"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowDiffLineKind enum.
+func (e WorkflowDiffLineKind) Valid() bool {
+	switch e {
+	case WorkflowDiffAdded:
+		return true
+	case WorkflowDiffRemoved:
+		return true
+	case WorkflowDiffSame:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowDiffSectionKind.
+const (
+	WorkflowDiffOrder WorkflowDiffSectionKind = "order"
+	WorkflowDiffRules WorkflowDiffSectionKind = "rules"
+	WorkflowDiffStep  WorkflowDiffSectionKind = "step"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowDiffSectionKind enum.
+func (e WorkflowDiffSectionKind) Valid() bool {
+	switch e {
+	case WorkflowDiffOrder:
+		return true
+	case WorkflowDiffRules:
+		return true
+	case WorkflowDiffStep:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListInboxParamsAudience.
 const (
 	ListInboxParamsAudienceAll      ListInboxParamsAudience = "all"
@@ -3602,10 +3644,10 @@ type Run struct {
 	// WorkflowId The workflow of the run. `null` for a turn of an initiative, a sorting and older runs.
 	WorkflowId *openapi_types.UUID `json:"workflow_id"`
 
-	// WorkflowVersion The version of the workflow when the run started. `null` like `workflow_id`.
+	// WorkflowRevision The revision of the workflow the run took its text from. `null` like `workflow_id`, and for runs older than revisions.
 	//
 	// Example: 3
-	WorkflowVersion *int `json:"workflow_version"`
+	WorkflowRevision *int `json:"workflow_revision"`
 }
 
 // RunActivity defines model for RunActivity.
@@ -3692,7 +3734,7 @@ type RunEndingCounts struct {
 	// Other Stopped, hit a usage limit or ended with the outcome `blocked`.
 	Other int64 `json:"other"`
 
-	// SentBack Succeeded with an outcome that leads to an earlier step of the workflow of the project.
+	// SentBack Succeeded with an outcome that leads to an earlier step of the revision of the task. A task without one takes the newest revision of the workflow of its project.
 	SentBack int64 `json:"sent_back"`
 
 	// Timeout Hit the time limit of the step.
@@ -3710,7 +3752,7 @@ type RunEndingPoint struct {
 	// Other Stopped, hit a usage limit or ended with the outcome `blocked`.
 	Other int64 `json:"other"`
 
-	// SentBack Succeeded with an outcome that leads to an earlier step of the workflow of the project.
+	// SentBack Succeeded with an outcome that leads to an earlier step of the revision of the task. A task without one takes the newest revision of the workflow of its project.
 	SentBack int64 `json:"sent_back"`
 
 	// Start The start of the bucket.
@@ -4824,6 +4866,16 @@ type Task struct {
 	// Title Example: Add cursor pagination to the order list
 	Title     string    `json:"title"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// WorkflowId The workflow the task walks. It is the one of the revision in `workflow_revision`.
+	WorkflowId openapi_types.UUID `json:"workflow_id"`
+
+	// WorkflowRevision The revision the task is pinned to since its first run started. While it is not pinned, the newest
+	// revision of the workflow of its project.
+	//
+	//
+	// Example: 2
+	WorkflowRevision int `json:"workflow_revision"`
 }
 
 // TaskAction defines model for TaskAction.
@@ -5338,26 +5390,83 @@ type Workflow struct {
 	// Name Example: Default
 	Name string `json:"name"`
 
+	// Origin The built-in workflow a copy came from. `null` for every other workflow.
+	Origin *WorkflowOrigin `json:"origin"`
+
 	// Release The version of the server a built-in workflow comes with. `null` for a workflow of a person.
 	//
 	// Example: 0.9.0
 	Release *string `json:"release"`
+
+	// Revision The newest revision: the rules and steps as they are now. A change of the rules or steps adds one, a change
+	// of only `run`, `fallbacks` or `timeout_seconds` does not.
+	//
+	//
+	// Example: 2
+	Revision int `json:"revision"`
 
 	// Rules The rules of every agent step of the workflow. The brief of a run starts with them.
 	Rules     string    `json:"rules"`
 	Steps     []Step    `json:"steps"`
 	UpdatedAt time.Time `json:"updated_at"`
 
-	// Version Counts up with every change.
+	// Version Counts up with every change. A replace sends it, so two people do not overwrite each other.
 	//
 	// Example: 3
 	Version int `json:"version"`
 }
 
+// WorkflowComparison defines model for WorkflowComparison.
+type WorkflowComparison struct {
+	Origin WorkflowOrigin `json:"origin"`
+
+	// Sections The sections that differ. Empty when the workflow has the text of the built-in one.
+	Sections []WorkflowDiffSection `json:"sections"`
+}
+
+// WorkflowCopy defines model for WorkflowCopy.
+type WorkflowCopy struct {
+	// Name The name of the copy. Without it, `<name> (own)`.
+	Name *string `json:"name,omitempty"`
+}
+
+// WorkflowDiffLine defines model for WorkflowDiffLine.
+type WorkflowDiffLine struct {
+	// Kind `added`: only in the workflow. `removed`: only in the built-in workflow.
+	Kind WorkflowDiffLineKind `json:"kind"`
+	Text string               `json:"text"`
+}
+
+// WorkflowDiffLineKind `added`: only in the workflow. `removed`: only in the built-in workflow.
+type WorkflowDiffLineKind string
+
+// WorkflowDiffSection defines model for WorkflowDiffSection.
+type WorkflowDiffSection struct {
+	// Key The key of the step, for a section of the kind `step`.
+	Key   *string                 `json:"key"`
+	Kind  WorkflowDiffSectionKind `json:"kind"`
+	Lines []WorkflowDiffLine      `json:"lines"`
+}
+
+// WorkflowDiffSectionKind defines model for WorkflowDiffSection.Kind.
+type WorkflowDiffSectionKind string
+
 // WorkflowList defines model for WorkflowList.
 type WorkflowList struct {
 	Items      []Workflow `json:"items"`
 	NextCursor *string    `json:"next_cursor"`
+}
+
+// WorkflowOrigin defines model for WorkflowOrigin.
+type WorkflowOrigin struct {
+	// Name Example: Default
+	Name string `json:"name"`
+
+	// Revision The revision of the built-in workflow that was copied.
+	//
+	// Example: 1
+	Revision   int                `json:"revision"`
+	WorkflowId openapi_types.UUID `json:"workflow_id"`
 }
 
 // WorkflowReplace defines model for WorkflowReplace.
@@ -5370,6 +5479,22 @@ type WorkflowReplace struct {
 
 	// Version The version that was read.
 	Version int `json:"version"`
+}
+
+// WorkflowRevision defines model for WorkflowRevision.
+type WorkflowRevision struct {
+	// Name The name of the workflow today.
+	//
+	// Example: Default
+	Name string `json:"name"`
+
+	// Number Example: 2
+	Number int    `json:"number"`
+	Rules  string `json:"rules"`
+
+	// Steps The steps of the revision with the run settings of today.
+	Steps      []Step             `json:"steps"`
+	WorkflowId openapi_types.UUID `json:"workflow_id"`
 }
 
 // WorkflowWrite defines model for WorkflowWrite.
@@ -5816,6 +5941,9 @@ type CreateWorkflowJSONRequestBody = WorkflowWrite
 // ReplaceWorkflowJSONRequestBody defines body for ReplaceWorkflow for application/json ContentType.
 type ReplaceWorkflowJSONRequestBody = WorkflowReplace
 
+// CopyWorkflowJSONRequestBody defines body for CopyWorkflow for application/json ContentType.
+type CopyWorkflowJSONRequestBody = WorkflowCopy
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// FinishGithubLogin Finish the sign-in with GitHub
@@ -6124,15 +6252,27 @@ type ServerInterface interface {
 	// ImportWorkflow Import a workflow from YAML
 	// (POST /workflows/import)
 	ImportWorkflow(w http.ResponseWriter, r *http.Request)
+	// DeleteWorkflow Delete a workflow
+	// (DELETE /workflows/{workflow_id})
+	DeleteWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
 	// GetWorkflow Get a workflow
 	// (GET /workflows/{workflow_id})
 	GetWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
 	// ReplaceWorkflow Replace a workflow
 	// (PUT /workflows/{workflow_id})
 	ReplaceWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
+	// CompareWorkflow Compare a copy with its built-in workflow
+	// (GET /workflows/{workflow_id}/compare)
+	CompareWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
+	// CopyWorkflow Copy a workflow
+	// (POST /workflows/{workflow_id}/copy)
+	CopyWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
 	// ExportWorkflow Export a workflow as YAML
 	// (GET /workflows/{workflow_id}/export)
 	ExportWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId)
+	// GetWorkflowRevision Get a revision of a workflow
+	// (GET /workflows/{workflow_id}/revisions/{number})
+	GetWorkflowRevision(w http.ResponseWriter, r *http.Request, workflowId WorkflowId, number int)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -9360,6 +9500,32 @@ func (siw *ServerInterfaceWrapper) ImportWorkflow(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) DeleteWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workflow_id" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflow_id", r.PathValue("workflow_id"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflow_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteWorkflow(w, r, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetWorkflow operation middleware
 func (siw *ServerInterfaceWrapper) GetWorkflow(w http.ResponseWriter, r *http.Request) {
 
@@ -9412,6 +9578,58 @@ func (siw *ServerInterfaceWrapper) ReplaceWorkflow(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// CompareWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) CompareWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workflow_id" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflow_id", r.PathValue("workflow_id"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflow_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompareWorkflow(w, r, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CopyWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) CopyWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workflow_id" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflow_id", r.PathValue("workflow_id"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflow_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CopyWorkflow(w, r, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ExportWorkflow operation middleware
 func (siw *ServerInterfaceWrapper) ExportWorkflow(w http.ResponseWriter, r *http.Request) {
 
@@ -9429,6 +9647,41 @@ func (siw *ServerInterfaceWrapper) ExportWorkflow(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ExportWorkflow(w, r, workflowId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetWorkflowRevision operation middleware
+func (siw *ServerInterfaceWrapper) GetWorkflowRevision(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workflow_id" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflow_id", r.PathValue("workflow_id"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflow_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "number" -------------
+	var number int
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", r.PathValue("number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetWorkflowRevision(w, r, workflowId, number)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9582,8 +9835,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/workflows", wrapper.ListWorkflows)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/workflows", wrapper.CreateWorkflow)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/workflows/import", wrapper.ImportWorkflow)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/workflows/{workflow_id}", wrapper.DeleteWorkflow)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/workflows/{workflow_id}", wrapper.GetWorkflow)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/workflows/{workflow_id}", wrapper.ReplaceWorkflow)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/workflows/{workflow_id}/copy", wrapper.CopyWorkflow)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/workflows/{workflow_id}/compare", wrapper.CompareWorkflow)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/workflows/{workflow_id}/revisions/{number}", wrapper.GetWorkflowRevision)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/workflows/{workflow_id}/export", wrapper.ExportWorkflow)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runners", wrapper.ListRunners)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/runners", wrapper.CreateRunner)
@@ -13753,6 +14010,39 @@ func (response ImportWorkflowdefaultApplicationProblemPlusJSONResponse) VisitImp
 	return err
 }
 
+type DeleteWorkflowRequestObject struct {
+	WorkflowId WorkflowId `json:"workflow_id"`
+}
+
+type DeleteWorkflowResponseObject interface {
+	VisitDeleteWorkflowResponse(w http.ResponseWriter) error
+}
+
+type DeleteWorkflow204Response struct {
+}
+
+func (response DeleteWorkflow204Response) VisitDeleteWorkflowResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteWorkflowdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteWorkflowdefaultApplicationProblemPlusJSONResponse) VisitDeleteWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetWorkflowRequestObject struct {
 	WorkflowId WorkflowId `json:"workflow_id"`
 }
@@ -13832,6 +14122,85 @@ func (response ReplaceWorkflowdefaultApplicationProblemPlusJSONResponse) VisitRe
 	return err
 }
 
+type CompareWorkflowRequestObject struct {
+	WorkflowId WorkflowId `json:"workflow_id"`
+}
+
+type CompareWorkflowResponseObject interface {
+	VisitCompareWorkflowResponse(w http.ResponseWriter) error
+}
+
+type CompareWorkflow200JSONResponse WorkflowComparison
+
+func (response CompareWorkflow200JSONResponse) VisitCompareWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CompareWorkflowdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CompareWorkflowdefaultApplicationProblemPlusJSONResponse) VisitCompareWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CopyWorkflowRequestObject struct {
+	WorkflowId WorkflowId `json:"workflow_id"`
+	Body       *CopyWorkflowJSONRequestBody
+}
+
+type CopyWorkflowResponseObject interface {
+	VisitCopyWorkflowResponse(w http.ResponseWriter) error
+}
+
+type CopyWorkflow201JSONResponse Workflow
+
+func (response CopyWorkflow201JSONResponse) VisitCopyWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CopyWorkflowdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CopyWorkflowdefaultApplicationProblemPlusJSONResponse) VisitCopyWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ExportWorkflowRequestObject struct {
 	WorkflowId WorkflowId `json:"workflow_id"`
 }
@@ -13866,6 +14235,46 @@ type ExportWorkflowdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ExportWorkflowdefaultApplicationProblemPlusJSONResponse) VisitExportWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflowRevisionRequestObject struct {
+	WorkflowId WorkflowId `json:"workflow_id"`
+	Number     int        `json:"number"`
+}
+
+type GetWorkflowRevisionResponseObject interface {
+	VisitGetWorkflowRevisionResponse(w http.ResponseWriter) error
+}
+
+type GetWorkflowRevision200JSONResponse WorkflowRevision
+
+func (response GetWorkflowRevision200JSONResponse) VisitGetWorkflowRevisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWorkflowRevisiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetWorkflowRevisiondefaultApplicationProblemPlusJSONResponse) VisitGetWorkflowRevisionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -14185,15 +14594,27 @@ type StrictServerInterface interface {
 	// ImportWorkflow Import a workflow from YAML
 	// (POST /workflows/import)
 	ImportWorkflow(ctx context.Context, request ImportWorkflowRequestObject) (ImportWorkflowResponseObject, error)
+	// DeleteWorkflow Delete a workflow
+	// (DELETE /workflows/{workflow_id})
+	DeleteWorkflow(ctx context.Context, request DeleteWorkflowRequestObject) (DeleteWorkflowResponseObject, error)
 	// GetWorkflow Get a workflow
 	// (GET /workflows/{workflow_id})
 	GetWorkflow(ctx context.Context, request GetWorkflowRequestObject) (GetWorkflowResponseObject, error)
 	// ReplaceWorkflow Replace a workflow
 	// (PUT /workflows/{workflow_id})
 	ReplaceWorkflow(ctx context.Context, request ReplaceWorkflowRequestObject) (ReplaceWorkflowResponseObject, error)
+	// CompareWorkflow Compare a copy with its built-in workflow
+	// (GET /workflows/{workflow_id}/compare)
+	CompareWorkflow(ctx context.Context, request CompareWorkflowRequestObject) (CompareWorkflowResponseObject, error)
+	// CopyWorkflow Copy a workflow
+	// (POST /workflows/{workflow_id}/copy)
+	CopyWorkflow(ctx context.Context, request CopyWorkflowRequestObject) (CopyWorkflowResponseObject, error)
 	// ExportWorkflow Export a workflow as YAML
 	// (GET /workflows/{workflow_id}/export)
 	ExportWorkflow(ctx context.Context, request ExportWorkflowRequestObject) (ExportWorkflowResponseObject, error)
+	// GetWorkflowRevision Get a revision of a workflow
+	// (GET /workflows/{workflow_id}/revisions/{number})
+	GetWorkflowRevision(ctx context.Context, request GetWorkflowRevisionRequestObject) (GetWorkflowRevisionResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -17094,6 +17515,32 @@ func (sh *strictHandler) ImportWorkflow(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+// DeleteWorkflow operation middleware
+func (sh *strictHandler) DeleteWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
+	var request DeleteWorkflowRequestObject
+
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteWorkflow(ctx, request.(DeleteWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteWorkflowResponseObject); ok {
+		if err := validResponse.VisitDeleteWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetWorkflow operation middleware
 func (sh *strictHandler) GetWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
 	var request GetWorkflowRequestObject
@@ -17153,6 +17600,68 @@ func (sh *strictHandler) ReplaceWorkflow(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// CompareWorkflow operation middleware
+func (sh *strictHandler) CompareWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
+	var request CompareWorkflowRequestObject
+
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CompareWorkflow(ctx, request.(CompareWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CompareWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CompareWorkflowResponseObject); ok {
+		if err := validResponse.VisitCompareWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CopyWorkflow operation middleware
+func (sh *strictHandler) CopyWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
+	var request CopyWorkflowRequestObject
+
+	request.WorkflowId = workflowId
+
+	var body CopyWorkflowJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CopyWorkflow(ctx, request.(CopyWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CopyWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CopyWorkflowResponseObject); ok {
+		if err := validResponse.VisitCopyWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ExportWorkflow operation middleware
 func (sh *strictHandler) ExportWorkflow(w http.ResponseWriter, r *http.Request, workflowId WorkflowId) {
 	var request ExportWorkflowRequestObject
@@ -17172,6 +17681,33 @@ func (sh *strictHandler) ExportWorkflow(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ExportWorkflowResponseObject); ok {
 		if err := validResponse.VisitExportWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWorkflowRevision operation middleware
+func (sh *strictHandler) GetWorkflowRevision(w http.ResponseWriter, r *http.Request, workflowId WorkflowId, number int) {
+	var request GetWorkflowRevisionRequestObject
+
+	request.WorkflowId = workflowId
+	request.Number = number
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetWorkflowRevision(ctx, request.(GetWorkflowRevisionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWorkflowRevision")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetWorkflowRevisionResponseObject); ok {
+		if err := validResponse.VisitGetWorkflowRevisionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

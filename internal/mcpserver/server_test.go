@@ -42,6 +42,7 @@ var wantTools = []string{
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
 	"hosts_list", "host_show", "host_operation_show",
 	"workflows_list", "workflow_show", "workflow_set_run", "workflow_set_fallbacks", "workflow_clear_run",
+	"workflow_set_timeout", "workflow_copy", "workflow_replace", "workflow_compare", "workflow_delete",
 	"default_run_show", "default_run_set", "default_run_clear",
 }
 
@@ -152,8 +153,16 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(200, task)
 	case p == "/v1/workflows":
 		reply(200, gen.WorkflowList{Items: []gen.Workflow{testWorkflow()}})
+	case p == "/v1/workflows/"+workflowID.String() && r.Method == http.MethodDelete:
+		w.WriteHeader(204)
 	case p == "/v1/workflows/"+workflowID.String():
 		reply(200, testWorkflow())
+	case p == "/v1/workflows/"+workflowID.String()+"/copy":
+		reply(201, testWorkflow())
+	case p == "/v1/workflows/"+workflowID.String()+"/compare":
+		reply(200, gen.WorkflowComparison{Origin: gen.WorkflowOrigin{Name: "Default"}, Sections: []gen.WorkflowDiffSection{
+			{Kind: gen.WorkflowDiffRules, Lines: []gen.WorkflowDiffLine{{Kind: gen.WorkflowDiffAdded, Text: "Mine."}}},
+		}})
 	case p == "/v1/settings":
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(settingsJSON))
@@ -261,11 +270,11 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "workflows_list", "workflow_show", "default_run_show":
+		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
-		case "task_cancel", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account", "runner_disable", "runner_delete", "workflow_clear_run", "default_run_clear":
+		case "task_cancel", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account", "runner_disable", "runner_delete", "workflow_clear_run", "workflow_delete", "default_run_clear":
 			if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
 				t.Errorf("%s is not destructive", tool.Name)
 			}
@@ -950,6 +959,47 @@ func putOf(t *testing.T, f *fakeAPI) gen.WorkflowReplace {
 		t.Fatal(err)
 	}
 	return in
+}
+
+func TestWorkflowChangeTools(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	base := "/v1/workflows/" + workflowID.String()
+	step := map[string]any{"key": "review", "name": "Review", "type": "agent", "agent": map[string]any{"instruction": "Mine."}, "outcomes": []any{}}
+
+	if res := callTool(t, cs, "workflow_set_timeout", map[string]any{"workflow": "Default", "step": "review", "duration": "45m"}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if a := putOf(t, f).Steps[0].Agent; a.TimeoutSeconds == nil || *a.TimeoutSeconds != 2700 {
+		t.Errorf("timeout = %+v", a)
+	}
+	if res := callTool(t, cs, "workflow_copy", map[string]any{"workflow": "Default", "name": "Mine"}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if c := f.last(); c.method != http.MethodPost || c.path != base+"/copy" || !strings.Contains(c.body, `"name":"Mine"`) {
+		t.Errorf("copy = %+v", c)
+	}
+	if res := callTool(t, cs, "workflow_replace", map[string]any{"workflow": "Default", "name": "Mine", "version": 7, "steps": []any{step}}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if in := putOf(t, f); in.Version != 7 || in.Name != "Mine" || in.Rules != nil || in.Steps[0].Agent.Instruction != "Mine." {
+		t.Errorf("replace = %+v", in)
+	}
+	step["agnet"] = true
+	calls := len(f.calls)
+	if res := callTool(t, cs, "workflow_replace", map[string]any{"workflow": "Default", "name": "Mine", "version": 7, "steps": []any{step}}); !res.IsError || len(f.calls) != calls {
+		t.Errorf("an unknown field of a step: %s", text(res))
+	}
+	if res := callTool(t, cs, "workflow_delete", map[string]any{"ref": "Default"}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if c := f.last(); c.method != http.MethodDelete || c.path != base {
+		t.Errorf("delete = %+v", c)
+	}
+	// A workflow without an origin has nothing to compare.
+	if res := callTool(t, cs, "workflow_compare", map[string]any{"ref": "Default"}); !res.IsError {
+		t.Errorf("compare = %s", text(res))
+	}
 }
 
 func TestWorkflowSetRunSendsWhatTheCLISends(t *testing.T) {

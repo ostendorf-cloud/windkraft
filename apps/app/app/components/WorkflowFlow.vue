@@ -10,6 +10,10 @@ const props = defineProps<{
   rules: string
   steps: Schemas['Step'][]
   defaultRun?: Schemas['RunChoice'] | null
+  /** Offers to change what runs an agent step. */
+  editable?: boolean
+  /** The page already shows the title, so it is left to screen readers. */
+  titleHidden?: boolean
 }>()
 const emit = defineEmits<{ 'change-run': [key: string] }>()
 const { t } = useI18n()
@@ -19,13 +23,15 @@ const rows = computed(() => describeFlow(props.steps))
 
 <template>
   <section class="flex flex-col gap-3" :aria-label="t('workflow.flow.title')">
-    <h2 class="text-sm font-semibold">{{ t('workflow.flow.title') }}</h2>
+    <h2 class="text-sm font-semibold" :class="titleHidden ? 'sr-only' : undefined">
+      {{ t('workflow.flow.title') }}
+    </h2>
     <details v-if="rules" class="min-w-0 rounded-md border p-3 text-sm" data-testid="workflow-rules">
       <summary class="cursor-pointer font-medium">{{ t('workflow.flow.rules') }}</summary>
       <p class="mt-2 whitespace-pre-wrap wrap-anywhere">{{ rules }}</p>
     </details>
     <ol class="flex flex-col gap-2">
-      <li v-for="(row, index) in rows" :key="row.key" class="min-w-0 rounded-md border p-3">
+      <li v-for="(row, index) in rows" :key="index" class="min-w-0 rounded-md border p-3">
         <span class="flex flex-wrap items-center gap-2 text-sm font-medium">
           <span class="text-muted-foreground tabular-nums">{{ index + 1 }}</span>
           <span class="min-w-0 wrap-anywhere">{{ row.name }}</span>
@@ -62,6 +68,7 @@ const rows = computed(() => describeFlow(props.steps))
               </template>
             </span>
             <UiButton
+              v-if="editable"
               type="button"
               variant="outline"
               size="sm"
@@ -84,11 +91,15 @@ const rows = computed(() => describeFlow(props.steps))
           <p class="mt-2 whitespace-pre-wrap wrap-anywhere">{{ row.instruction }}</p>
         </details>
         <span class="mt-2 flex flex-col gap-1 text-sm text-muted-foreground">
-          <span v-for="outcome in row.outcomes" :key="outcome.key" class="flex flex-wrap items-center gap-1">
-            <span class="font-mono">{{ outcome.key }}</span>
+          <span
+            v-for="(outcome, position) in row.outcomes"
+            :key="position"
+            class="flex flex-wrap items-center gap-1"
+          >
+            <span class="min-w-0 font-mono wrap-anywhere">{{ outcome.key }}</span>
             <span aria-hidden="true">→</span>
             <span class="sr-only">{{ t('workflow.flow.leadsTo') }}</span>
-            <span :class="outcome.back ? 'font-medium text-foreground' : ''">
+            <span class="min-w-0 wrap-anywhere" :class="outcome.back ? 'font-medium text-foreground' : ''">
               {{ outcome.special ? t(`workflow.target.${outcome.label}`) : outcome.label }}
             </span>
             <span v-if="outcome.back" class="inline-flex items-center gap-1 text-foreground">

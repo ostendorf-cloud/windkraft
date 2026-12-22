@@ -400,9 +400,9 @@ type Run struct {
 	SkillsCommit             *string
 	DiffIdentity             *string
 	WorkflowID               *uuid.UUID
-	WorkflowVersion          *int32
 	Release                  *string
 	RulesHash                *string
+	WorkflowRevision         *int32
 }
 
 type RunRecording struct {
@@ -570,6 +570,7 @@ type Task struct {
 	BranchPushed       bool
 	TargetRelease      *string
 	ReleasedIn         *string
+	WorkflowRevisionID *uuid.UUID
 }
 
 type TaskDependency struct {
@@ -656,11 +657,25 @@ type WebSession struct {
 }
 
 type Workflow struct {
-	ID        uuid.UUID
-	Name      string
-	Version   int32
-	Document  json.RawMessage
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Builtin   *string
+	ID               uuid.UUID
+	Name             string
+	Version          int32
+	Document         json.RawMessage
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	Builtin          *string
+	RevisionID       *uuid.UUID
+	RunSettings      []byte
+	OriginRevisionID *uuid.UUID
+	DeletedAt        *time.Time
+}
+
+type WorkflowRevision struct {
+	ID         uuid.UUID
+	WorkflowID uuid.UUID
+	Number     int32
+	Document   []byte
+	Release    *string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }

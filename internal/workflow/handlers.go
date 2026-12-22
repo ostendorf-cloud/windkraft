@@ -5,7 +5,6 @@ package workflow
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -60,19 +59,33 @@ func NewHandlers(pool *pgxpool.Pool, logger *slog.Logger, bus events.Bus, onRepl
 	return &Handlers{pool: pool, logger: logger, bus: bus, onReplaced: onReplaced, schema: schema, release: release}, nil
 }
 
-func (h *Handlers) toAPI(w sqlcgen.Workflow) (gen.Workflow, error) {
-	rules, steps, err := Load(w.Document)
+func (h *Handlers) toAPI(w sqlcgen.GetWorkflowRow) (gen.Workflow, error) {
+	v, err := versionOf(sqlcgen.GetRevisionRow{
+		WorkflowID: w.ID, Name: w.Name, Builtin: w.Builtin, RunSettings: w.RunSettings,
+		RevisionID: w.RevisionID, Revision: w.Revision, Document: w.Document,
+	})
 	if err != nil {
-		return gen.Workflow{}, fmt.Errorf("load workflow %s: %w", w.ID, err)
+		return gen.Workflow{}, err
 	}
 	out := gen.Workflow{
-		Id: w.ID, Name: w.Name, Version: int(w.Version), Rules: rules, Steps: steps,
+		Id: w.ID, Name: w.Name, Version: int(w.Version), Revision: int(w.Revision), Origin: originOf(w), Rules: v.Rules, Steps: v.Steps,
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 	if w.Builtin != nil {
 		out.BuiltIn, out.Release = true, &h.release
 	}
 	return out, nil
+}
+
+func (h *Handlers) read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Workflow, error) {
+	row, err := q.GetWorkflow(ctx, id)
+	if db.IsNoRows(err) {
+		return gen.Workflow{}, problem.ErrNotFound
+	}
+	if err != nil {
+		return gen.Workflow{}, fmt.Errorf("get workflow: %w", err)
+	}
+	return h.toAPI(row)
 }
 
 // ownName keeps the name of a workflow of a person apart from the names of the
@@ -95,34 +108,6 @@ func ownName(ctx context.Context, q *sqlcgen.Queries, name string) (string, erro
 
 // errBuiltIn refuses a change of a built-in workflow.
 var errBuiltIn = &problem.Error{Code: gen.BuiltInWorkflow, Title: "A built-in workflow is read only: only what runs a step and its time limit can change"}
-
-// sameButRunSettings reports whether two lists of steps differ in nothing but
-// run, fallbacks and time limit of their agent steps.
-func sameButRunSettings(a, b []gen.Step) (bool, error) {
-	bare := func(steps []gen.Step) ([]byte, error) {
-		out := Normalize(steps)
-		for i := range out {
-			if out[i].Agent != nil {
-				agent := *out[i].Agent
-				agent.Run, agent.Fallbacks, agent.TimeoutSeconds = nil, nil, nil
-				if agent.Independent != nil && !*agent.Independent {
-					agent.Independent = nil
-				}
-				out[i].Agent = &agent
-			}
-		}
-		return json.Marshal(out)
-	}
-	x, err := bare(a)
-	if err != nil {
-		return false, err
-	}
-	y, err := bare(b)
-	if err != nil {
-		return false, err
-	}
-	return bytes.Equal(x, y), nil
-}
 
 // check validates the steps against the accounts that exist.
 func check(ctx context.Context, q *sqlcgen.Queries, steps []gen.Step) error {
@@ -155,10 +140,10 @@ func (h *Handlers) ListWorkflows(ctx context.Context, req gen.ListWorkflowsReque
 	if err != nil {
 		return nil, fmt.Errorf("list workflows: %w", err)
 	}
-	rows, next := page.Cut(rows, size, func(w sqlcgen.Workflow) page.Cursor { return page.Cursor{Name: w.Name, ID: w.ID} })
+	rows, next := page.Cut(rows, size, func(w sqlcgen.ListWorkflowsRow) page.Cursor { return page.Cursor{Name: w.Name, ID: w.ID} })
 	items := make([]gen.Workflow, 0, len(rows))
 	for _, r := range rows {
-		w, err := h.toAPI(r)
+		w, err := h.toAPI(sqlcgen.GetWorkflowRow(r))
 		if err != nil {
 			// One unreadable document must not hide the others.
 			h.logger.ErrorContext(ctx, "skip an unreadable workflow", "workflow_id", r.ID, "error", err)
@@ -180,12 +165,8 @@ func (h *Handlers) CreateWorkflow(ctx context.Context, req gen.CreateWorkflowReq
 }
 
 func (h *Handlers) create(ctx context.Context, body gen.WorkflowWrite) (gen.Workflow, error) {
-	steps := Normalize(body.Steps)
-	var out sqlcgen.Workflow
+	var out gen.Workflow
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		if err := check(ctx, q, steps); err != nil {
-			return err
-		}
 		var rules string
 		if body.Rules != nil {
 			rules = *body.Rules
@@ -195,89 +176,56 @@ func (h *Handlers) create(ctx context.Context, body gen.WorkflowWrite) (gen.Work
 				return err
 			}
 		}
-		raw, err := Marshal(rules, steps)
+		id, err := h.insert(ctx, q, body.Name, rules, body.Steps, nil)
 		if err != nil {
 			return err
 		}
-		name, err := ownName(ctx, q, body.Name)
-		if err != nil {
-			return err
-		}
-		out, err = q.CreateWorkflow(ctx, sqlcgen.CreateWorkflowParams{Name: name, Document: raw})
-		if err != nil {
-			return fmt.Errorf("create workflow: %w", err)
-		}
-		return nil
+		out, err = h.read(ctx, q, id)
+		return err
 	})
 	if err != nil {
 		return gen.Workflow{}, err
 	}
-	return h.toAPI(out)
+	return out, nil
+}
+
+// insert checks and stores a workflow of a person.
+func (h *Handlers) insert(ctx context.Context, q *sqlcgen.Queries, name, rules string, steps []gen.Step, origin *uuid.UUID) (uuid.UUID, error) {
+	steps = Normalize(steps)
+	if err := check(ctx, q, steps); err != nil {
+		return uuid.Nil, err
+	}
+	raw, _, own, err := textDocument(rules, steps, nil)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	name, err = ownName(ctx, q, name)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return insertWorkflow(ctx, q, newWorkflow{name: name, document: raw, settings: own, origin: origin})
 }
 
 // GetWorkflow returns one workflow with its steps.
 func (h *Handlers) GetWorkflow(ctx context.Context, req gen.GetWorkflowRequestObject) (gen.GetWorkflowResponseObject, error) {
-	row, err := sqlcgen.New(h.pool).GetWorkflow(ctx, req.WorkflowId)
-	if db.IsNoRows(err) {
-		return nil, problem.ErrNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get workflow: %w", err)
-	}
-	w, err := h.toAPI(row)
+	w, err := h.read(ctx, sqlcgen.New(h.pool), req.WorkflowId)
 	if err != nil {
 		return nil, err
 	}
 	return gen.GetWorkflow200JSONResponse(w), nil
 }
 
-// ReplaceWorkflow replaces name and steps when the version matches.
+// ReplaceWorkflow replaces name, rules and steps when the version matches. A
+// changed text makes a new revision, a change of only run settings makes none.
 func (h *Handlers) ReplaceWorkflow(ctx context.Context, req gen.ReplaceWorkflowRequestObject) (gen.ReplaceWorkflowResponseObject, error) {
-	steps := Normalize(req.Body.Steps)
-	var out sqlcgen.Workflow
+	var out gen.Workflow
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		current, err := q.GetWorkflowForUpdate(ctx, req.WorkflowId)
-		if db.IsNoRows(err) {
-			return problem.ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("lock workflow: %w", err)
-		}
-		if int(current.Version) != req.Body.Version {
-			return problem.Conflict("The workflow changed since you read it")
-		}
-		doc, err := load(current.Document)
-		if err != nil {
-			return fmt.Errorf("load workflow %s: %w", current.ID, err)
-		}
-		name := req.Body.Name
-		if current.Builtin != nil {
-			same, err := sameButRunSettings(doc.steps, steps)
-			if err != nil {
-				return err
-			}
-			if !same || name != current.Name || (req.Body.Rules != nil && *req.Body.Rules != doc.rules) {
-				return errBuiltIn
-			}
-		} else if name, err = ownName(ctx, q, name); err != nil {
+		if err := h.replace(ctx, q, req.WorkflowId, *req.Body); err != nil {
 			return err
 		}
-		rules := doc.rules
-		if req.Body.Rules != nil {
-			rules = *req.Body.Rules
-		}
-		if err := check(ctx, q, steps); err != nil {
-			return err
-		}
-		raw, err := marshal(rules, steps, doc.releaseTimeouts)
-		if err != nil {
-			return err
-		}
-		out, err = q.UpdateWorkflow(ctx, sqlcgen.UpdateWorkflowParams{ID: req.WorkflowId, Name: name, Document: raw})
-		if err != nil {
-			return fmt.Errorf("update workflow: %w", err)
-		}
-		return nil
+		var err error
+		out, err = h.read(ctx, q, req.WorkflowId)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -289,24 +237,63 @@ func (h *Handlers) ReplaceWorkflow(ctx context.Context, req gen.ReplaceWorkflowR
 			h.logger.ErrorContext(ctx, "check the steps of the tasks", "workflow_id", req.WorkflowId, "error", err)
 		}
 	}
-	w, err := h.toAPI(out)
-	if err != nil {
-		return nil, err
+	h.bus.Publish(events.Event{Kind: events.KindWorkflow, ID: out.Id})
+	return gen.ReplaceWorkflow200JSONResponse(out), nil
+}
+
+func (h *Handlers) replace(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, body gen.WorkflowReplace) error {
+	current, err := q.LockWorkflow(ctx, id)
+	if db.IsNoRows(err) {
+		return problem.ErrNotFound
 	}
-	h.bus.Publish(events.Event{Kind: events.KindWorkflow, ID: w.Id})
-	return gen.ReplaceWorkflow200JSONResponse(w), nil
+	if err != nil {
+		return fmt.Errorf("lock workflow: %w", err)
+	}
+	if int(current.Version) != body.Version {
+		return problem.Conflict("The workflow changed since you read it")
+	}
+	v, err := Newest(ctx, q, id)
+	if err != nil {
+		return err
+	}
+	rules := v.Rules
+	if body.Rules != nil {
+		rules = *body.Rules
+	}
+	steps := Normalize(body.Steps)
+	var limits map[string]int
+	if current.Builtin != nil {
+		limits = agentTimeouts(v.text)
+	}
+	same, raw, text, own, err := v.sameText(rules, steps, limits)
+	if err != nil {
+		return err
+	}
+	name := body.Name
+	if current.Builtin != nil {
+		if !same || name != v.Name {
+			return errBuiltIn
+		}
+	} else if name, err = ownName(ctx, q, name); err != nil {
+		return err
+	}
+	if err := check(ctx, q, steps); err != nil {
+		return err
+	}
+	var revision *uuid.UUID
+	if !same {
+		added, err := addRevision(ctx, q, id, raw, nil)
+		if err != nil {
+			return err
+		}
+		revision = &added
+	}
+	return updateWorkflow(ctx, q, id, name, v.settings.replace(text, own), revision)
 }
 
 // ExportWorkflow returns the workflow as YAML in the shape of WorkflowWrite.
 func (h *Handlers) ExportWorkflow(ctx context.Context, req gen.ExportWorkflowRequestObject) (gen.ExportWorkflowResponseObject, error) {
-	row, err := sqlcgen.New(h.pool).GetWorkflow(ctx, req.WorkflowId)
-	if db.IsNoRows(err) {
-		return nil, problem.ErrNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get workflow: %w", err)
-	}
-	w, err := h.toAPI(row)
+	w, err := h.read(ctx, sqlcgen.New(h.pool), req.WorkflowId)
 	if err != nil {
 		return nil, err
 	}

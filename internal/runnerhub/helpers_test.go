@@ -517,7 +517,9 @@ type seeded struct {
 func (e *env) seedRun(runner uuid.UUID, state string) seeded {
 	e.t.Helper()
 	var s seeded
-	wf := e.queryID(`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{}]}') RETURNING id`)
+	wf := e.queryID(`INSERT INTO workflows (name) VALUES ('w') RETURNING id`)
+	revision := e.queryID(`INSERT INTO workflow_revisions (workflow_id, number, document) VALUES ($1, 1, '{"shape":1,"steps":[{}]}') RETURNING id`, wf)
+	e.exec(`UPDATE workflows SET revision_id = $2 WHERE id = $1`, wf, revision)
 	project := e.queryID(`INSERT INTO projects (name, repository_url, workflow_id) VALUES ('p', 'https://github.com/o/r', $1) RETURNING id`, wf)
 	s.TaskID = e.queryID(`INSERT INTO tasks (project_id, title, state, created_by) VALUES ($1, 'A task', 'new', 'agent') RETURNING id`, project)
 	if err := e.pool.QueryRow(e.t.Context(), `SELECT number FROM tasks WHERE id = $1`, s.TaskID).Scan(&s.Number); err != nil {

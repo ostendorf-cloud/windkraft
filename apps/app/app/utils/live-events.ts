@@ -33,7 +33,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
   host: ['hosts'],
   scheduler: ['scheduler'],
   inbox: ['inbox'],
-  workflow: ['workflows'],
+  workflow: ['workflows', 'tasks', 'task', 'board'],
   // Publishing a release changes tasks and says so with one project event.
   project: ['projects', 'board', 'releases', 'tasks', 'task', 'inbox', 'sessions', 'session'],
   initiative: ['initiatives', 'initiative', 'sessions', 'session'],

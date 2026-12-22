@@ -8,43 +8,52 @@ package sqlcgen
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 )
 
 const createWorkflow = `-- name: CreateWorkflow :one
 
-INSERT INTO workflows (name, document, builtin)
-VALUES ($1, $2, $3)
-RETURNING id, name, version, document, created_at, updated_at, builtin
+INSERT INTO workflows (name, builtin, run_settings, origin_revision_id)
+VALUES ($1, $2, $3, $4)
+RETURNING id
 `
 
 type CreateWorkflowParams struct {
-	Name     string
-	Document json.RawMessage
-	Builtin  *string
+	Name             string
+	Builtin          *string
+	RunSettings      []byte
+	OriginRevisionID *uuid.UUID
 }
 
 // SPDX-License-Identifier: Elastic-2.0
-func (q *Queries) CreateWorkflow(ctx context.Context, arg CreateWorkflowParams) (Workflow, error) {
-	row := q.db.QueryRow(ctx, createWorkflow, arg.Name, arg.Document, arg.Builtin)
-	var i Workflow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Version,
-		&i.Document,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Builtin,
+func (q *Queries) CreateWorkflow(ctx context.Context, arg CreateWorkflowParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createWorkflow,
+		arg.Name,
+		arg.Builtin,
+		arg.RunSettings,
+		arg.OriginRevisionID,
 	)
-	return i, err
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const deleteWorkflow = `-- name: DeleteWorkflow :exec
+UPDATE workflows SET deleted_at = now(), updated_at = now() WHERE id = $1
+`
+
+// The row and its revisions stay for the tasks that name them.
+func (q *Queries) DeleteWorkflow(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteWorkflow, id)
+	return err
 }
 
 const existingWorkflowIDs = `-- name: ExistingWorkflowIDs :many
 SELECT id
 FROM workflows
-WHERE id = ANY($1::uuid[])
+WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL
 `
 
 func (q *Queries) ExistingWorkflowIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
@@ -67,73 +76,271 @@ func (q *Queries) ExistingWorkflowIDs(ctx context.Context, ids []uuid.UUID) ([]u
 	return items, nil
 }
 
-const getWorkflow = `-- name: GetWorkflow :one
-SELECT id, name, version, document, created_at, updated_at, builtin
-FROM workflows
-WHERE id = $1
+const getNewestRevision = `-- name: GetNewestRevision :one
+SELECT w.id AS workflow_id, w.name, w.builtin, w.run_settings, r.id AS revision_id, r.number AS revision, r.document
+FROM workflows w
+JOIN workflow_revisions r ON r.id = w.revision_id
+WHERE w.id = $1
 `
 
-func (q *Queries) GetWorkflow(ctx context.Context, id uuid.UUID) (Workflow, error) {
+type GetNewestRevisionRow struct {
+	WorkflowID  uuid.UUID
+	Name        string
+	Builtin     *string
+	RunSettings []byte
+	RevisionID  uuid.UUID
+	Revision    int32
+	Document    []byte
+}
+
+func (q *Queries) GetNewestRevision(ctx context.Context, id uuid.UUID) (GetNewestRevisionRow, error) {
+	row := q.db.QueryRow(ctx, getNewestRevision, id)
+	var i GetNewestRevisionRow
+	err := row.Scan(
+		&i.WorkflowID,
+		&i.Name,
+		&i.Builtin,
+		&i.RunSettings,
+		&i.RevisionID,
+		&i.Revision,
+		&i.Document,
+	)
+	return i, err
+}
+
+const getRevision = `-- name: GetRevision :one
+SELECT w.id AS workflow_id, w.name, w.builtin, w.run_settings, r.id AS revision_id, r.number AS revision, r.document
+FROM workflow_revisions r
+JOIN workflows w ON w.id = r.workflow_id
+WHERE r.id = $1
+`
+
+type GetRevisionRow struct {
+	WorkflowID  uuid.UUID
+	Name        string
+	Builtin     *string
+	RunSettings []byte
+	RevisionID  uuid.UUID
+	Revision    int32
+	Document    []byte
+}
+
+// One revision with the workflow it belongs to, deleted or not.
+func (q *Queries) GetRevision(ctx context.Context, id uuid.UUID) (GetRevisionRow, error) {
+	row := q.db.QueryRow(ctx, getRevision, id)
+	var i GetRevisionRow
+	err := row.Scan(
+		&i.WorkflowID,
+		&i.Name,
+		&i.Builtin,
+		&i.RunSettings,
+		&i.RevisionID,
+		&i.Revision,
+		&i.Document,
+	)
+	return i, err
+}
+
+const getRevisionByNumber = `-- name: GetRevisionByNumber :one
+SELECT w.id AS workflow_id, w.name, w.builtin, w.run_settings, r.id AS revision_id, r.number AS revision, r.document
+FROM workflow_revisions r
+JOIN workflows w ON w.id = r.workflow_id
+WHERE r.workflow_id = $1 AND r.number = $2
+`
+
+type GetRevisionByNumberParams struct {
+	WorkflowID uuid.UUID
+	Number     int32
+}
+
+type GetRevisionByNumberRow struct {
+	WorkflowID  uuid.UUID
+	Name        string
+	Builtin     *string
+	RunSettings []byte
+	RevisionID  uuid.UUID
+	Revision    int32
+	Document    []byte
+}
+
+func (q *Queries) GetRevisionByNumber(ctx context.Context, arg GetRevisionByNumberParams) (GetRevisionByNumberRow, error) {
+	row := q.db.QueryRow(ctx, getRevisionByNumber, arg.WorkflowID, arg.Number)
+	var i GetRevisionByNumberRow
+	err := row.Scan(
+		&i.WorkflowID,
+		&i.Name,
+		&i.Builtin,
+		&i.RunSettings,
+		&i.RevisionID,
+		&i.Revision,
+		&i.Document,
+	)
+	return i, err
+}
+
+const getTaskWorkflow = `-- name: GetTaskWorkflow :one
+SELECT r.workflow_id, r.number
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+JOIN workflows w ON w.id = p.workflow_id
+JOIN workflow_revisions r ON r.id = COALESCE(t.workflow_revision_id, w.revision_id)
+WHERE t.id = $1
+`
+
+type GetTaskWorkflowRow struct {
+	WorkflowID uuid.UUID
+	Number     int32
+}
+
+// What a task walks: the revision it is pinned to, or else the newest one of
+// the workflow of its project.
+func (q *Queries) GetTaskWorkflow(ctx context.Context, taskID uuid.UUID) (GetTaskWorkflowRow, error) {
+	row := q.db.QueryRow(ctx, getTaskWorkflow, taskID)
+	var i GetTaskWorkflowRow
+	err := row.Scan(&i.WorkflowID, &i.Number)
+	return i, err
+}
+
+const getWorkflow = `-- name: GetWorkflow :one
+SELECT w.id, w.name, w.version, w.builtin, w.run_settings, w.created_at, w.updated_at,
+       r.id AS revision_id, r.number AS revision, r.document,
+       o.workflow_id AS origin_workflow_id, o.number AS origin_revision, ow.name AS origin_name, o.id AS origin_revision_id
+FROM workflows w
+JOIN workflow_revisions r ON r.id = w.revision_id
+LEFT JOIN workflow_revisions o ON o.id = w.origin_revision_id
+LEFT JOIN workflows ow ON ow.id = o.workflow_id
+WHERE w.id = $1 AND w.deleted_at IS NULL
+`
+
+type GetWorkflowRow struct {
+	ID               uuid.UUID
+	Name             string
+	Version          int32
+	Builtin          *string
+	RunSettings      []byte
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	RevisionID       uuid.UUID
+	Revision         int32
+	Document         []byte
+	OriginWorkflowID *uuid.UUID
+	OriginRevision   *int32
+	OriginName       *string
+	OriginRevisionID *uuid.UUID
+}
+
+func (q *Queries) GetWorkflow(ctx context.Context, id uuid.UUID) (GetWorkflowRow, error) {
 	row := q.db.QueryRow(ctx, getWorkflow, id)
-	var i Workflow
+	var i GetWorkflowRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
 		&i.Version,
-		&i.Document,
+		&i.Builtin,
+		&i.RunSettings,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Builtin,
+		&i.RevisionID,
+		&i.Revision,
+		&i.Document,
+		&i.OriginWorkflowID,
+		&i.OriginRevision,
+		&i.OriginName,
+		&i.OriginRevisionID,
 	)
 	return i, err
 }
 
 const getWorkflowForShare = `-- name: GetWorkflowForShare :one
-SELECT id, name, version, document, created_at, updated_at, builtin
-FROM workflows
-WHERE id = $1
-FOR SHARE
+SELECT id FROM workflows WHERE id = $1 AND deleted_at IS NULL FOR SHARE
 `
 
-func (q *Queries) GetWorkflowForShare(ctx context.Context, id uuid.UUID) (Workflow, error) {
+func (q *Queries) GetWorkflowForShare(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, getWorkflowForShare, id)
-	var i Workflow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Version,
-		&i.Document,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Builtin,
-	)
-	return i, err
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
-const getWorkflowForUpdate = `-- name: GetWorkflowForUpdate :one
-SELECT id, name, version, document, created_at, updated_at, builtin
-FROM workflows
-WHERE id = $1
-FOR UPDATE
+const insertWorkflowRevision = `-- name: InsertWorkflowRevision :one
+INSERT INTO workflow_revisions (workflow_id, number, document, release)
+SELECT $1::uuid,
+       COALESCE((SELECT max(r.number) FROM workflow_revisions r WHERE r.workflow_id = $1::uuid), 0) + 1,
+       $2::jsonb, $3::text
+RETURNING id
 `
 
-func (q *Queries) GetWorkflowForUpdate(ctx context.Context, id uuid.UUID) (Workflow, error) {
-	row := q.db.QueryRow(ctx, getWorkflowForUpdate, id)
-	var i Workflow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Version,
-		&i.Document,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Builtin,
-	)
-	return i, err
+type InsertWorkflowRevisionParams struct {
+	WorkflowID uuid.UUID
+	Document   []byte
+	Release    *string
+}
+
+// The number follows the newest one. The caller holds the row of the workflow.
+func (q *Queries) InsertWorkflowRevision(ctx context.Context, arg InsertWorkflowRevisionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertWorkflowRevision, arg.WorkflowID, arg.Document, arg.Release)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const listOpenTaskNumbersOfWorkflow = `-- name: ListOpenTaskNumbersOfWorkflow :many
+SELECT t.number
+FROM tasks t
+JOIN workflow_revisions r ON r.id = t.workflow_revision_id
+WHERE r.workflow_id = $1 AND t.state NOT IN ('done', 'canceled')
+ORDER BY t.number
+LIMIT 100
+`
+
+// The open tasks that are pinned to a revision of the workflow.
+func (q *Queries) ListOpenTaskNumbersOfWorkflow(ctx context.Context, workflowID uuid.UUID) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listOpenTaskNumbersOfWorkflow, workflowID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var number int64
+		if err := rows.Scan(&number); err != nil {
+			return nil, err
+		}
+		items = append(items, number)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectNamesOfWorkflow = `-- name: ListProjectNamesOfWorkflow :many
+SELECT name FROM projects WHERE workflow_id = $1 ORDER BY name LIMIT 100
+`
+
+// An archived project counts.
+func (q *Queries) ListProjectNamesOfWorkflow(ctx context.Context, workflowID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listProjectNamesOfWorkflow, workflowID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listWorkflowNames = `-- name: ListWorkflowNames :many
-SELECT name FROM workflows
+SELECT name FROM workflows WHERE deleted_at IS NULL
 `
 
 func (q *Queries) ListWorkflowNames(ctx context.Context) ([]string, error) {
@@ -157,10 +364,15 @@ func (q *Queries) ListWorkflowNames(ctx context.Context) ([]string, error) {
 }
 
 const listWorkflows = `-- name: ListWorkflows :many
-SELECT id, name, version, document, created_at, updated_at, builtin
-FROM workflows
-WHERE (name, id) > ($1::text, $2::uuid)
-ORDER BY name, id
+SELECT w.id, w.name, w.version, w.builtin, w.run_settings, w.created_at, w.updated_at,
+       r.id AS revision_id, r.number AS revision, r.document,
+       o.workflow_id AS origin_workflow_id, o.number AS origin_revision, ow.name AS origin_name, o.id AS origin_revision_id
+FROM workflows w
+JOIN workflow_revisions r ON r.id = w.revision_id
+LEFT JOIN workflow_revisions o ON o.id = w.origin_revision_id
+LEFT JOIN workflows ow ON ow.id = o.workflow_id
+WHERE w.deleted_at IS NULL AND (w.name, w.id) > ($1::text, $2::uuid)
+ORDER BY w.name, w.id
 LIMIT $3::int
 `
 
@@ -170,23 +382,47 @@ type ListWorkflowsParams struct {
 	PageSize  int32
 }
 
-func (q *Queries) ListWorkflows(ctx context.Context, arg ListWorkflowsParams) ([]Workflow, error) {
+type ListWorkflowsRow struct {
+	ID               uuid.UUID
+	Name             string
+	Version          int32
+	Builtin          *string
+	RunSettings      []byte
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	RevisionID       uuid.UUID
+	Revision         int32
+	Document         []byte
+	OriginWorkflowID *uuid.UUID
+	OriginRevision   *int32
+	OriginName       *string
+	OriginRevisionID *uuid.UUID
+}
+
+func (q *Queries) ListWorkflows(ctx context.Context, arg ListWorkflowsParams) ([]ListWorkflowsRow, error) {
 	rows, err := q.db.Query(ctx, listWorkflows, arg.AfterName, arg.AfterID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Workflow{}
+	items := []ListWorkflowsRow{}
 	for rows.Next() {
-		var i Workflow
+		var i ListWorkflowsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
 			&i.Version,
-			&i.Document,
+			&i.Builtin,
+			&i.RunSettings,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.Builtin,
+			&i.RevisionID,
+			&i.Revision,
+			&i.Document,
+			&i.OriginWorkflowID,
+			&i.OriginRevision,
+			&i.OriginName,
+			&i.OriginRevisionID,
 		); err != nil {
 			return nil, err
 		}
@@ -199,29 +435,43 @@ func (q *Queries) ListWorkflows(ctx context.Context, arg ListWorkflowsParams) ([
 }
 
 const listWorkflowsForUpdate = `-- name: ListWorkflowsForUpdate :many
-SELECT id, name, version, document, created_at, updated_at, builtin
-FROM workflows
-ORDER BY id
-FOR UPDATE
+SELECT w.id, w.name, w.builtin, w.document, w.run_settings, w.created_at, w.deleted_at, r.document AS revision_document
+FROM workflows w
+LEFT JOIN workflow_revisions r ON r.id = w.revision_id
+ORDER BY w.id
+FOR UPDATE OF w
 `
 
-func (q *Queries) ListWorkflowsForUpdate(ctx context.Context) ([]Workflow, error) {
+type ListWorkflowsForUpdateRow struct {
+	ID               uuid.UUID
+	Name             string
+	Builtin          *string
+	Document         json.RawMessage
+	RunSettings      []byte
+	CreatedAt        time.Time
+	DeletedAt        *time.Time
+	RevisionDocument []byte
+}
+
+// document is set only on a row of an older release.
+func (q *Queries) ListWorkflowsForUpdate(ctx context.Context) ([]ListWorkflowsForUpdateRow, error) {
 	rows, err := q.db.Query(ctx, listWorkflowsForUpdate)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Workflow{}
+	items := []ListWorkflowsForUpdateRow{}
 	for rows.Next() {
-		var i Workflow
+		var i ListWorkflowsForUpdateRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
-			&i.Version,
-			&i.Document,
-			&i.CreatedAt,
-			&i.UpdatedAt,
 			&i.Builtin,
+			&i.Document,
+			&i.RunSettings,
+			&i.CreatedAt,
+			&i.DeletedAt,
+			&i.RevisionDocument,
 		); err != nil {
 			return nil, err
 		}
@@ -243,6 +493,73 @@ func (q *Queries) LockDefaults(ctx context.Context) error {
 	return err
 }
 
+const lockWorkflow = `-- name: LockWorkflow :one
+SELECT id, version, builtin FROM workflows WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
+`
+
+type LockWorkflowRow struct {
+	ID      uuid.UUID
+	Version int32
+	Builtin *string
+}
+
+func (q *Queries) LockWorkflow(ctx context.Context, id uuid.UUID) (LockWorkflowRow, error) {
+	row := q.db.QueryRow(ctx, lockWorkflow, id)
+	var i LockWorkflowRow
+	err := row.Scan(&i.ID, &i.Version, &i.Builtin)
+	return i, err
+}
+
+const lockWorkflowOfTask = `-- name: LockWorkflowOfTask :one
+SELECT w.revision_id
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+JOIN workflows w ON w.id = p.workflow_id
+WHERE t.id = $1
+FOR SHARE OF w
+`
+
+// The workflow of the project of a task, held so that it cannot be deleted
+// while the task is pinned to it.
+func (q *Queries) LockWorkflowOfTask(ctx context.Context, taskID uuid.UUID) (*uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockWorkflowOfTask, taskID)
+	var revision_id *uuid.UUID
+	err := row.Scan(&revision_id)
+	return revision_id, err
+}
+
+const pinStartedTasks = `-- name: PinStartedTasks :execrows
+UPDATE tasks t
+SET workflow_revision_id = w.revision_id
+FROM projects p
+JOIN workflows w ON w.id = p.workflow_id
+WHERE p.id = t.project_id AND t.workflow_revision_id IS NULL AND t.state NOT IN ('done', 'canceled')
+  AND EXISTS (SELECT 1 FROM sessions s JOIN runs r ON r.session_id = s.id WHERE s.task_id = t.id)
+`
+
+// Every open task that already has a run and no pin takes the newest revision.
+func (q *Queries) PinStartedTasks(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, pinStartedTasks)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const pinTaskRevision = `-- name: PinTaskRevision :exec
+UPDATE tasks SET workflow_revision_id = $1 WHERE id = $2 AND workflow_revision_id IS NULL
+`
+
+type PinTaskRevisionParams struct {
+	RevisionID *uuid.UUID
+	TaskID     uuid.UUID
+}
+
+func (q *Queries) PinTaskRevision(ctx context.Context, arg PinTaskRevisionParams) error {
+	_, err := q.db.Exec(ctx, pinTaskRevision, arg.RevisionID, arg.TaskID)
+	return err
+}
+
 const setWorkflowBuiltin = `-- name: SetWorkflowBuiltin :exec
 UPDATE workflows SET builtin = $1 WHERE id = $2
 `
@@ -257,30 +574,43 @@ func (q *Queries) SetWorkflowBuiltin(ctx context.Context, arg SetWorkflowBuiltin
 	return err
 }
 
-const updateWorkflow = `-- name: UpdateWorkflow :one
+const setWorkflowRevision = `-- name: SetWorkflowRevision :exec
+UPDATE workflows SET revision_id = $1 WHERE id = $2
+`
+
+type SetWorkflowRevisionParams struct {
+	RevisionID *uuid.UUID
+	ID         uuid.UUID
+}
+
+// The first revision of a new workflow: no version counts up.
+func (q *Queries) SetWorkflowRevision(ctx context.Context, arg SetWorkflowRevisionParams) error {
+	_, err := q.db.Exec(ctx, setWorkflowRevision, arg.RevisionID, arg.ID)
+	return err
+}
+
+const updateWorkflow = `-- name: UpdateWorkflow :exec
 UPDATE workflows
-SET name = $1, document = $2, version = version + 1, updated_at = now()
-WHERE id = $3
-RETURNING id, name, version, document, created_at, updated_at, builtin
+SET name = $1, run_settings = $2, revision_id = COALESCE($3, revision_id),
+    document = NULL, version = version + 1, updated_at = now()
+WHERE id = $4
 `
 
 type UpdateWorkflowParams struct {
-	Name     string
-	Document json.RawMessage
-	ID       uuid.UUID
+	Name        string
+	RunSettings []byte
+	RevisionID  *uuid.UUID
+	ID          uuid.UUID
 }
 
-func (q *Queries) UpdateWorkflow(ctx context.Context, arg UpdateWorkflowParams) (Workflow, error) {
-	row := q.db.QueryRow(ctx, updateWorkflow, arg.Name, arg.Document, arg.ID)
-	var i Workflow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.Version,
-		&i.Document,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Builtin,
+// Without a revision the newest one stays. Every update empties the document of
+// an older release.
+func (q *Queries) UpdateWorkflow(ctx context.Context, arg UpdateWorkflowParams) error {
+	_, err := q.db.Exec(ctx, updateWorkflow,
+		arg.Name,
+		arg.RunSettings,
+		arg.RevisionID,
+		arg.ID,
 	)
-	return i, err
+	return err
 }

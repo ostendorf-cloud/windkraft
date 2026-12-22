@@ -309,3 +309,122 @@ func TestProvidersDefaultUsageErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkflowsCopyExportImportReplaceAndDelete(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	wf := gen.Workflow{Id: workflowID, Name: "Mine", Version: 4, Revision: 2, Origin: &gen.WorkflowOrigin{Name: "Default", Revision: 1}, Steps: []gen.Step{}}
+	base := "/v1/workflows/" + workflowID.String()
+	const exported = "name: Mine\nsteps:\n  - key: a\n"
+	var mu sync.Mutex
+	var calls []string
+	var contentType string
+	inUse := false
+	f.answer = func(rw http.ResponseWriter, r *http.Request) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		reply := func(status int, v any) {
+			rw.Header().Set("Content-Type", "application/json")
+			rw.WriteHeader(status)
+			_ = json.NewEncoder(rw).Encode(v)
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/workflows":
+			reply(200, gen.WorkflowList{Items: []gen.Workflow{wf}})
+		case "GET " + base, "PUT " + base:
+			reply(200, wf)
+		case "POST " + base + "/copy", "POST /v1/workflows/import":
+			contentType = r.Header.Get("Content-Type")
+			reply(201, wf)
+		case "GET " + base + "/export":
+			_, _ = rw.Write([]byte(exported))
+		case "GET " + base + "/compare":
+			lines := []gen.WorkflowDiffLine{}
+			for _, text := range []string{"1", "2", "3", "4", "5"} {
+				lines = append(lines, gen.WorkflowDiffLine{Kind: gen.WorkflowDiffSame, Text: text})
+			}
+			lines = append(lines, gen.WorkflowDiffLine{Kind: gen.WorkflowDiffRemoved, Text: "old"}, gen.WorkflowDiffLine{Kind: gen.WorkflowDiffAdded, Text: "new"})
+			key := "implement"
+			reply(200, gen.WorkflowComparison{Origin: *wf.Origin, Sections: []gen.WorkflowDiffSection{{Kind: gen.WorkflowDiffStep, Key: &key, Lines: lines}}})
+		case "DELETE " + base:
+			if inUse {
+				writeProblem(rw, http.StatusConflict, gen.Conflict, "The workflow is used by the project shop, the task #3")
+				return true
+			}
+			rw.WriteHeader(http.StatusNoContent)
+		default:
+			return false
+		}
+		return true
+	}
+	ok := func(stdin string, args ...string) string {
+		t.Helper()
+		r := run(t, envFor(srv), stdin, append([]string{"workflows"}, args...)...)
+		if r.code != 0 {
+			t.Fatalf("%v: code %d: %s", args, r.code, r.errOut)
+		}
+		return r.out
+	}
+
+	ok("", "copy", "Mine", "--name", "Other")
+	if !strings.Contains(f.lastBody(), `"name":"Other"`) {
+		t.Errorf("copy = %s", f.lastBody())
+	}
+	if out := ok("", "export", "Mine"); out != exported {
+		t.Errorf("export = %q", out)
+	}
+	ok(exported, "import", "--file", "-")
+	if f.lastBody() != exported || contentType != "application/yaml" {
+		t.Errorf("import = %q as %q", f.lastBody(), contentType)
+	}
+	ok(exported, "replace", "Mine", "--file", "-")
+	if !strings.Contains(f.lastBody(), `"version":4`) || !strings.Contains(f.lastBody(), `"key":"a"`) {
+		t.Errorf("replace = %s", f.lastBody())
+	}
+	ok(exported, "replace", "Mine", "--file", "-", "--version", "2")
+	if !strings.Contains(f.lastBody(), `"version":2`) {
+		t.Errorf("replace = %s", f.lastBody())
+	}
+	if out, want := ok("", "compare", "Mine"), "== step implement\n  …\n  3\n  4\n  5\n- old\n+ new\n"; out != want {
+		t.Errorf("compare = %q, want %q", out, want)
+	}
+	if out := ok("", "show", "Mine"); !strings.Contains(out, "revision 2") || !strings.Contains(out, "copied from Default, revision 1") {
+		t.Errorf("show = %q", out)
+	}
+	ok("", "delete", "Mine")
+
+	inUse = true
+	if r := run(t, envFor(srv), "", "workflows", "delete", "Mine"); r.code == 0 || !strings.Contains(r.errOut, "the project shop, the task #3") {
+		t.Errorf("delete: %d %q", r.code, r.errOut)
+	}
+	for name, args := range map[string][]string{
+		"no file":        {"replace", "Mine"},
+		"a typo":         {"replace", "Mine", "--file", "-"},
+		"no duration":    {"set-timeout", "Mine", "a", "soon"},
+		"part of second": {"set-timeout", "Mine", "a", "1500ms"},
+	} {
+		before := len(calls)
+		if r := run(t, envFor(srv), "name: x\nstep: []\n", append([]string{"workflows"}, args...)...); r.code == 0 {
+			t.Errorf("%s: no error", name)
+		}
+		for _, c := range calls[before:] {
+			if strings.HasPrefix(c, "PUT") {
+				t.Errorf("%s: wrote", name)
+			}
+		}
+	}
+}
+
+func TestWorkflowsSetTimeout(t *testing.T) {
+	t.Parallel()
+	w, srv := workflowsServer(t)
+	r := run(t, envFor(srv), "", "workflows", "set-timeout", "Default", "implement", "45m")
+	if r.code != 0 || !strings.Contains(r.out, "45m0s") {
+		t.Fatalf("code %d: %q %q", r.code, r.out, r.errOut)
+	}
+	a := lastPut(t, w).Steps[0].Agent
+	if a.TimeoutSeconds == nil || *a.TimeoutSeconds != 2700 || a.Run == nil || len(*a.Fallbacks) != 2 {
+		t.Errorf("PUT = %+v", a)
+	}
+}

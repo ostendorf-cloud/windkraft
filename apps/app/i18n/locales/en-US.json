@@ -430,7 +430,7 @@
     },
     "empty": {
       "title": "No workflows found",
-      "text": "A workflow lists the steps a task goes through, for example plan, build and review. A workflow comes from a YAML file that an administrator imports. Then choose it in a project."
+      "text": "A workflow lists the steps a task goes through, for example plan, build and review. A workflow comes with windkraft, is a copy of one, or comes from a YAML file that an administrator imports with the command line tool. Then choose it in a project."
     },
     "checkAction": {
       "wait_for_ci": "Wait for CI",
@@ -720,9 +720,8 @@
     }
   },
   "workflow": {
-    "export": "Export as YAML",
-    "builtInHint": "This workflow comes with windkraft and changes with every release, so it is read only. You can change what runs an agent step, and with the API its time limit. To change anything else, export it as YAML, change the file and import it with the API. That makes a workflow of your own.",
-    "ownHint": "The rules and the steps of this workflow come from a YAML file. Export it, change it, then import it with the API. What runs an agent step you can change here.",
+    "builtInHint": "This workflow comes with windkraft and changes with every release, so it is read only. You can change what runs an agent step and how long it may run. To change anything else, customize it: that makes a copy of your own.",
+    "ownHint": "This workflow is your own. A change applies to tasks that have not started. A task that has started keeps the revision it started with.",
     "agent": {
       "resultSchema": "Result",
       "instruction": "Instruction",
@@ -733,7 +732,14 @@
       "runs": "Runs on",
       "default": "Default of the installation:",
       "then": "then",
-      "anyProvider": "Any signed-in provider"
+      "anyProvider": "Any signed-in provider",
+      "instructionHint": "What the agent of this step does. It also gets the rules, the task and the comments.",
+      "independent": "Judges the work of others",
+      "independentHint": "With the setting for independent reviews on, the step does not run on the model family that wrote the work, for example a review.",
+      "readOtherRepositories": "Read other repositories",
+      "readOtherRepositoriesHint": "The agent gets read-only copies of the repositories of your other projects.",
+      "timeout": "Time limit",
+      "timeoutHint": "How long one run of this step may take, in seconds. Without a number, the default of one hour applies."
     },
     "target": {
       "next": "The next step",
@@ -761,6 +767,118 @@
       "removeFallback": "Remove",
       "moveUp": "Move up",
       "moveDown": "Move down"
+    },
+    "revision": "Revision {revision}",
+    "origin": "Copied from {name}, revision {revision}",
+    "edit": "Edit workflow",
+    "editTitle": "Edit {name}",
+    "back": "Back to the workflow",
+    "name": "Name",
+    "unsaved": "Unsaved changes",
+    "rulesHint": "Text that every agent step of this workflow gets before its instruction.",
+    "customize": {
+      "button": "Customize",
+      "done": "Created the copy {name}"
+    },
+    "save": {
+      "button": "Save workflow",
+      "done": "Saved as revision {revision}"
+    },
+    "conflict": {
+      "title": "Not saved: the workflow has a newer version",
+      "text": "Someone saved it after you opened it. Your input is still here. Reload to drop your input, or overwrite to replace the newer version with yours.",
+      "reload": "Reload",
+      "overwrite": "Overwrite",
+      "reloaded": "Loaded the newest version"
+    },
+    "outdated": {
+      "title": "The workflow changed while you were editing",
+      "text": "Your input is still here. Reload to drop your input, or overwrite to replace the newer version with yours."
+    },
+    "leave": {
+      "title": "Leave without saving?",
+      "lost": "Your changes to this workflow are lost.",
+      "confirm": "Leave",
+      "stay": "Stay"
+    },
+    "reload": {
+      "title": "Drop your changes?",
+      "lost": "Your input is replaced with the newest version of the workflow.",
+      "confirm": "Reload"
+    },
+    "error": {
+      "noSteps": "Add at least one step."
+    },
+    "step": {
+      "label": "Step {number}: {name}",
+      "expandAll": "Expand all",
+      "collapseAll": "Collapse all",
+      "addType": "Type of the new step",
+      "add": "Add step",
+      "hasErrors": "Has errors",
+      "moveUp": "Move {name} up",
+      "moveDown": "Move {name} down",
+      "remove": "Remove {name}",
+      "name": "Name",
+      "key": "Key",
+      "keyFixed": "Tasks refer to the step by its key, so it stays as saved.",
+      "keyHint": "Small letters, digits and underscores, for example review. It cannot change after you save.",
+      "type": "Type",
+      "maxVisits": "Most visits",
+      "maxVisitsHint": "How often a task may enter this step. Without a number there is no limit.",
+      "skipForUsers": "Skip for tasks of people",
+      "skipForUsersHint": "A task that a person created goes on to the next step.",
+      "emptyDefault": "In seconds. Without a number, the default applies."
+    },
+    "human": {
+      "kind": "What the person does",
+      "instruction": "Instruction",
+      "skipWithout": "Skip when there are no questions",
+      "skipWithoutHint": "The step ends at once when the last agent step asked nothing."
+    },
+    "check": {
+      "action": "What the check does",
+      "timeout": "Time limit"
+    },
+    "queue": {
+      "hint": "A task waits here until a slot for the next agent step is free."
+    },
+    "outcome": {
+      "title": "Outcomes",
+      "freeHint": "The agent names one of these keys. Each key leads to a step or an end.",
+      "singleHint": "A queue step has one outcome. Choose where it leads.",
+      "fixedHint": "The type of the step sets the keys. Choose where each one leads.",
+      "key": "Outcome key",
+      "target": "Leads to",
+      "add": "Add outcome",
+      "remove": "Remove outcome {key}"
+    },
+    "view": {
+      "label": "View"
+    },
+    "yaml": {
+      "title": "YAML",
+      "copy": "Copy YAML",
+      "download": "Download YAML",
+      "copied": "Copied",
+      "copyFailed": "The browser did not allow copying. Select the text and copy it."
+    },
+    "compare": {
+      "button": "Compare with current default",
+      "title": "Changes in {name}",
+      "hint": "Compared with {name} as it is now. Your copy started from revision {revision}. Run settings are not compared.",
+      "equal": "The texts are the same as in {name}.",
+      "order": "Order of the steps",
+      "step": "Step {key}",
+      "unchanged": "{count} unchanged line | {count} unchanged lines",
+      "added": "Added:",
+      "removed": "Removed:"
+    },
+    "delete": {
+      "button": "Delete workflow",
+      "title": "Delete the workflow {name}?",
+      "description": "It leaves the list and cannot be restored. Finished tasks still show its steps.",
+      "done": "Workflow deleted"
     }
   },
   "runner": {
@@ -1072,7 +1190,7 @@
       "incompleteDetail": "Only {costed} of {requests} requests report a cost, so the sum is too low."
     },
     "rules": "Rules: {repository} at {commit}",
-    "workflow": "Workflow version {version}",
+    "workflow": "Workflow revision {version}",
     "release": "Release {release}"
   },
   "terminal": {

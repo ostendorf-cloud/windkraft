@@ -109,11 +109,22 @@ SELECT pg_advisory_xact_lock(hashtext('provider_accounts'));
 SELECT name, family FROM provider_accounts WHERE name = ANY(@names::text[]);
 
 -- name: ListWorkflowsNamingAccount :many
--- The workflows with a step whose run or fallback names the account.
+-- The workflows whose run settings name the account on a step of the newest
+-- revision, or of a revision an open task is pinned to.
 SELECT w.name
 FROM workflows w
-WHERE jsonb_path_exists(w.document, '$.steps[*].agent.run ? (@.account == $account)', jsonb_build_object('account', @account::text))
-   OR jsonb_path_exists(w.document, '$.steps[*].agent.fallbacks[*] ? (@.account == $account)', jsonb_build_object('account', @account::text))
+WHERE EXISTS (
+    SELECT 1
+    FROM jsonb_each(w.run_settings) AS s(step_key, setting)
+    WHERE (jsonb_path_exists(s.setting, '$.run ? (@.account == $account)', jsonb_build_object('account', @account::text))
+           OR jsonb_path_exists(s.setting, '$.fallbacks[*] ? (@.account == $account)', jsonb_build_object('account', @account::text)))
+      AND EXISTS (
+          SELECT 1
+          FROM workflow_revisions r
+          CROSS JOIN jsonb_array_elements(r.document -> 'steps') AS st(step)
+          WHERE r.workflow_id = w.id AND st.step ->> 'key' = s.step_key
+            AND ((r.id = w.revision_id AND w.deleted_at IS NULL)
+                 OR EXISTS (SELECT 1 FROM tasks t WHERE t.workflow_revision_id = r.id AND t.state NOT IN ('done', 'canceled')))))
 ORDER BY w.name;
 
 -- name: SettingsNamingAccount :many

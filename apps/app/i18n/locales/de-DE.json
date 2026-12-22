@@ -430,7 +430,7 @@
     },
     "empty": {
       "title": "Keine Workflows gefunden",
-      "text": "Ein Workflow listet die Schritte, die eine Aufgabe durchläuft, zum Beispiel Plan, Umsetzung und Review. Ein Workflow kommt aus einer YAML-Datei, die eine Administratorin oder ein Administrator importiert. Wähle ihn dann in einem Projekt."
+      "text": "Ein Workflow listet die Schritte, die eine Aufgabe durchläuft, zum Beispiel Plan, Umsetzung und Review. Ein Workflow kommt mit windkraft, ist eine Kopie davon oder stammt aus einer YAML-Datei, die eine Administratorin oder ein Administrator mit dem Kommandozeilenwerkzeug importiert. Wähle ihn dann in einem Projekt."
     },
     "checkAction": {
       "wait_for_ci": "Auf CI warten",
@@ -720,9 +720,8 @@
     }
   },
   "workflow": {
-    "export": "Als YAML exportieren",
-    "builtInHint": "Dieser Workflow gehört zu windkraft und ändert sich mit jeder Version, deshalb ist er schreibgeschützt. Du kannst ändern, was einen Agent-Schritt ausführt, und über die API sein Zeitlimit. Für alles andere exportiere ihn als YAML, ändere die Datei und importiere sie über die API. So entsteht ein eigener Workflow.",
-    "ownHint": "Die Regeln und die Schritte dieses Workflows kommen aus einer YAML-Datei. Exportiere sie, ändere sie und importiere sie dann über die API. Was einen Agent-Schritt ausführt, änderst du hier.",
+    "builtInHint": "Dieser Workflow kommt mit windkraft und ändert sich mit jedem Release, deshalb ist er schreibgeschützt. Du kannst ändern, womit ein Agentenschritt läuft und wie lange er laufen darf. Für alles andere passe ihn an: Dabei entsteht eine eigene Kopie.",
+    "ownHint": "Dieser Workflow gehört dir. Eine Änderung gilt für Aufgaben, die noch nicht begonnen haben. Eine begonnene Aufgabe behält die Revision, mit der sie begonnen hat.",
     "agent": {
       "resultSchema": "Ergebnis",
       "instruction": "Anweisung",
@@ -733,7 +732,14 @@
       "runs": "Läuft auf",
       "default": "Standard der Installation:",
       "then": "dann",
-      "anyProvider": "Beliebiger angemeldeter Anbieter"
+      "anyProvider": "Beliebiger angemeldeter Anbieter",
+      "instructionHint": "Was der Agent dieses Schritts tut. Er bekommt außerdem die Regeln, die Aufgabe und die Kommentare.",
+      "independent": "Beurteilt die Arbeit anderer",
+      "independentHint": "Ist die Einstellung für unabhängige Prüfungen an, läuft der Schritt nicht auf der Modellfamilie, die die Arbeit geschrieben hat, zum Beispiel bei einem Review.",
+      "readOtherRepositories": "Andere Repositories lesen",
+      "readOtherRepositoriesHint": "Der Agent bekommt schreibgeschützte Kopien der Repositories deiner anderen Projekte.",
+      "timeout": "Zeitlimit",
+      "timeoutHint": "Wie lange ein Lauf dieses Schritts dauern darf, in Sekunden. Ohne Zahl gilt der Standard von einer Stunde."
     },
     "target": {
       "next": "Der nächste Schritt",
@@ -761,6 +767,118 @@
       "removeFallback": "Entfernen",
       "moveUp": "Nach oben",
       "moveDown": "Nach unten"
+    },
+    "revision": "Revision {revision}",
+    "origin": "Kopiert von {name}, Revision {revision}",
+    "edit": "Workflow bearbeiten",
+    "editTitle": "{name} bearbeiten",
+    "back": "Zurück zum Workflow",
+    "name": "Name",
+    "unsaved": "Ungespeicherte Änderungen",
+    "rulesHint": "Text, den jeder Agentenschritt dieses Workflows vor seiner Anweisung bekommt.",
+    "customize": {
+      "button": "Anpassen",
+      "done": "Kopie {name} angelegt"
+    },
+    "save": {
+      "button": "Workflow speichern",
+      "done": "Als Revision {revision} gespeichert"
+    },
+    "conflict": {
+      "title": "Nicht gespeichert: Der Workflow hat eine neuere Version",
+      "text": "Jemand hat ihn gespeichert, nachdem du ihn geöffnet hast. Deine Eingaben sind noch da. Lade neu, um sie zu verwerfen, oder überschreibe, um die neuere Version durch deine zu ersetzen.",
+      "reload": "Neu laden",
+      "overwrite": "Überschreiben",
+      "reloaded": "Neueste Version geladen"
+    },
+    "outdated": {
+      "title": "Der Workflow hat sich geändert, während du ihn bearbeitet hast",
+      "text": "Deine Eingaben sind noch da. Lade neu, um sie zu verwerfen, oder überschreibe, um die neuere Version durch deine zu ersetzen."
+    },
+    "leave": {
+      "title": "Ohne Speichern verlassen?",
+      "lost": "Deine Änderungen an diesem Workflow gehen verloren.",
+      "confirm": "Verlassen",
+      "stay": "Bleiben"
+    },
+    "reload": {
+      "title": "Deine Änderungen verwerfen?",
+      "lost": "Deine Eingaben werden durch die neueste Version des Workflows ersetzt.",
+      "confirm": "Neu laden"
+    },
+    "error": {
+      "noSteps": "Füge mindestens einen Schritt hinzu."
+    },
+    "step": {
+      "label": "Schritt {number}: {name}",
+      "expandAll": "Alle aufklappen",
+      "collapseAll": "Alle zuklappen",
+      "addType": "Typ des neuen Schritts",
+      "add": "Schritt hinzufügen",
+      "hasErrors": "Enthält Fehler",
+      "moveUp": "{name} nach oben",
+      "moveDown": "{name} nach unten",
+      "remove": "{name} entfernen",
+      "name": "Name",
+      "key": "Schlüssel",
+      "keyFixed": "Aufgaben verweisen über den Schlüssel auf den Schritt, deshalb bleibt er wie gespeichert.",
+      "keyHint": "Kleinbuchstaben, Ziffern und Unterstriche, zum Beispiel review. Nach dem Speichern lässt er sich nicht mehr ändern.",
+      "type": "Typ",
+      "maxVisits": "Höchstzahl der Besuche",
+      "maxVisitsHint": "Wie oft eine Aufgabe diesen Schritt betreten darf. Ohne Zahl gibt es keine Grenze.",
+      "skipForUsers": "Für Aufgaben von Personen überspringen",
+      "skipForUsersHint": "Eine Aufgabe, die eine Person angelegt hat, geht direkt zum nächsten Schritt.",
+      "emptyDefault": "In Sekunden. Ohne Zahl gilt der Standard."
+    },
+    "human": {
+      "kind": "Was die Person tut",
+      "instruction": "Anweisung",
+      "skipWithout": "Ohne Fragen überspringen",
+      "skipWithoutHint": "Der Schritt endet sofort, wenn der letzte Agentenschritt nichts gefragt hat."
+    },
+    "check": {
+      "action": "Was die Prüfung tut",
+      "timeout": "Zeitlimit"
+    },
+    "queue": {
+      "hint": "Eine Aufgabe wartet hier, bis ein Platz für den nächsten Agentenschritt frei ist."
+    },
+    "outcome": {
+      "title": "Ergebnisse",
+      "freeHint": "Der Agent nennt einen dieser Schlüssel. Jeder Schlüssel führt zu einem Schritt oder zu einem Ende.",
+      "singleHint": "Ein Warteschlangenschritt hat ein Ergebnis. Wähle, wohin es führt.",
+      "fixedHint": "Der Typ des Schritts legt die Schlüssel fest. Wähle, wohin jeder führt.",
+      "key": "Schlüssel des Ergebnisses",
+      "target": "Führt zu",
+      "add": "Ergebnis hinzufügen",
+      "remove": "Ergebnis {key} entfernen"
+    },
+    "view": {
+      "label": "Ansicht"
+    },
+    "yaml": {
+      "title": "YAML",
+      "copy": "YAML kopieren",
+      "download": "YAML herunterladen",
+      "copied": "Kopiert",
+      "copyFailed": "Der Browser hat das Kopieren nicht erlaubt. Markiere den Text und kopiere ihn."
+    },
+    "compare": {
+      "button": "Mit aktuellem Standard vergleichen",
+      "title": "Änderungen in {name}",
+      "hint": "Verglichen mit {name} im heutigen Stand. Deine Kopie begann mit Revision {revision}. Die Laufeinstellungen werden nicht verglichen.",
+      "equal": "Die Texte sind dieselben wie in {name}.",
+      "order": "Reihenfolge der Schritte",
+      "step": "Schritt {key}",
+      "unchanged": "{count} unveränderte Zeile | {count} unveränderte Zeilen",
+      "added": "Hinzugefügt:",
+      "removed": "Entfernt:"
+    },
+    "delete": {
+      "button": "Workflow löschen",
+      "title": "Workflow {name} löschen?",
+      "description": "Er verschwindet aus der Liste und lässt sich nicht wiederherstellen. Abgeschlossene Aufgaben zeigen seine Schritte weiterhin.",
+      "done": "Workflow gelöscht"
     }
   },
   "runner": {
@@ -1072,7 +1190,7 @@
       "incompleteDetail": "Nur {costed} von {requests} Requests melden Kosten, die Summe ist daher zu niedrig."
     },
     "rules": "Regeln: {repository} bei {commit}",
-    "workflow": "Workflow-Version {version}",
+    "workflow": "Workflow-Revision {version}",
     "release": "Version {release}"
   },
   "terminal": {

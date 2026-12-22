@@ -298,6 +298,22 @@ func (unimplemented) ReplaceWorkflow(context.Context, gen.ReplaceWorkflowRequest
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) CopyWorkflow(context.Context, gen.CopyWorkflowRequestObject) (gen.CopyWorkflowResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeleteWorkflow(context.Context, gen.DeleteWorkflowRequestObject) (gen.DeleteWorkflowResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) CompareWorkflow(context.Context, gen.CompareWorkflowRequestObject) (gen.CompareWorkflowResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetWorkflowRevision(context.Context, gen.GetWorkflowRevisionRequestObject) (gen.GetWorkflowRevisionResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ExportWorkflow(context.Context, gen.ExportWorkflowRequestObject) (gen.ExportWorkflowResponseObject, error) {
 	return nil, ErrNotImplemented
 }

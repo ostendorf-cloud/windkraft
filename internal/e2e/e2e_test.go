@@ -791,3 +791,30 @@ func TestADefaultOfAnyCodexAccountSetsTheModelOfTheRun(t *testing.T) {
 		t.Errorf("the program started with %q, want the model", args)
 	}
 }
+
+// A workflow with one agent step that reads the code and reports: no queue, no
+// check and no pull request. Its report is a comment and nothing is pushed.
+func TestAWorkflowThatReadsAndReportsRunsToDone(t *testing.T) {
+	w := newWorldOf(t, 1, gen.Codex)
+	wf := post[gen.Workflow](w, "/workflows", map[string]any{"name": "report", "steps": []any{map[string]any{
+		"key": "report", "name": "Report", "type": "agent",
+		"agent":    map[string]any{"instruction": "Read the code and report what you find. Change nothing."},
+		"outcomes": []any{map[string]any{"key": "reported", "to": "done"}},
+	}}}, http.StatusCreated)
+	if status, data := w.do(http.MethodPatch, "/projects/"+w.project.Id.String(), map[string]any{"workflow_id": wf.Id}); status != http.StatusOK {
+		t.Fatalf("PATCH the project = %d: %s", status, data)
+	}
+	w.script(agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"reported","comment":"The code pages with offsets."}`})
+
+	task := w.newTask("How does the list page?")
+	got := w.waitState(task.Id, "done")
+	if got.PullRequestUrl != nil || got.BranchPushed || got.WorkflowId != wf.Id || got.WorkflowRevision != 1 {
+		t.Errorf("task = %+v", got)
+	}
+	if branches := w.remoteBranches(); len(branches) != 0 {
+		t.Errorf("pushed %v", branches)
+	}
+	if !slices.ContainsFunc(w.comments(task.Id), func(c gen.Comment) bool { return strings.Contains(c.Body, "The code pages with offsets.") }) {
+		t.Errorf("comments = %+v", w.comments(task.Id))
+	}
+}

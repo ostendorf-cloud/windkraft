@@ -38,7 +38,13 @@ func buildRequest(t *testing.T, path string, item *openapi3.PathItem, op *openap
 			path = strings.ReplaceAll(path, "{"+p.Value.Name+"}", toString(p.Value.Schema.Value.Example))
 		}
 	}
-	target = "/v1" + pathParam.ReplaceAllString(path, sampleUUID)
+	target = "/v1" + path
+	for _, p := range append(slices.Clone(item.Parameters), op.Parameters...) {
+		if p.Value.In == "path" && p.Value.Schema.Value.Type.Is("integer") {
+			target = strings.ReplaceAll(target, "{"+p.Value.Name+"}", "1")
+		}
+	}
+	target = pathParam.ReplaceAllString(target, sampleUUID)
 	header = map[string]string{"Origin": testOrigin}
 
 	query := url.Values{}

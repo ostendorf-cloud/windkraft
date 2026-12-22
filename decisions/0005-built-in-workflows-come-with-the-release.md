@@ -27,4 +27,4 @@ This supersedes two points of 0001: the skills repository, and the removal of th
 - A copy does not get later texts.
 - Turns of a chat and the sorting of a message take the rules of the release.
 - The wire protocol is 3: server and runners are upgraded together.
-- A running task takes the text of the installed release until workflows have revisions.
+- A running task takes the text of the installed release until workflows have revisions. [Record 0007](0007-a-workflow-has-revisions-and-a-task-keeps-its-own.md) adds them.

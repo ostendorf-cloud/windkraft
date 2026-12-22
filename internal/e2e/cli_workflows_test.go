@@ -7,6 +7,7 @@ package e2e
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -159,5 +160,54 @@ func TestATokenChoosesWhatRunsAStep(t *testing.T) {
 	b, _ := json.Marshal([]any{end.SuggestionProjects, end.IndependentFamily, end.TaskLimits})
 	if string(a) != string(b) {
 		t.Errorf("settings changed: %s, was %s", b, a)
+	}
+}
+
+// TestATokenChangesAWorkflow copies a built-in workflow the way `windkraft workflows` does, exports it, saves
+// a changed text, compares it and deletes it.
+func TestATokenChangesAWorkflow(t *testing.T) {
+	w := newWorld(t, 1)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
+	ctx := t.Context()
+
+	copied, err := c.CopyWorkflow(ctx, workflow.DefaultWorkflowName, "Mine")
+	if err != nil {
+		t.Fatalf("CopyWorkflow: %v", err)
+	}
+	data, err := c.ExportWorkflow(ctx, "Mine")
+	if err != nil {
+		t.Fatalf("ExportWorkflow: %v", err)
+	}
+	in, err := windkraftcli.ParseWorkflowYAML(data)
+	if err != nil {
+		t.Fatalf("parse the export: %v", err)
+	}
+	changed := strings.Replace(string(data), "name: Mine\n", "name: Mine too\n", 1)
+	saved, err := c.ReplaceWorkflowYAML(ctx, "Mine", []byte(changed), 0)
+	if err != nil {
+		t.Fatalf("ReplaceWorkflowYAML: %v", err)
+	}
+	if saved.Name != "Mine too" || saved.Revision != copied.Revision || len(saved.Steps) != len(in.Steps) {
+		t.Errorf("a new name: %q revision %d, %d steps", saved.Name, saved.Revision, len(saved.Steps))
+	}
+	rules := "Rules of my own."
+	in.Name, in.Rules = "Mine too", &rules
+	again, err := c.ReplaceWorkflow(ctx, saved.Id, gen.WorkflowReplace{Name: in.Name, Rules: in.Rules, Steps: in.Steps, Version: saved.Version})
+	if err != nil || again.Revision != 2 {
+		t.Fatalf("new rules: revision %d, %v", again.Revision, err)
+	}
+	got, err := c.CompareWorkflow(ctx, "Mine too")
+	if err != nil || len(got.Sections) != 1 || got.Sections[0].Kind != gen.WorkflowDiffRules {
+		t.Fatalf("CompareWorkflow = %+v, %v", got.Sections, err)
+	}
+	if _, err := c.ImportWorkflow(ctx, data); err != nil {
+		t.Errorf("ImportWorkflow: %v", err)
+	}
+	if _, err := c.DeleteWorkflow(ctx, "Mine too"); err != nil {
+		t.Fatalf("DeleteWorkflow: %v", err)
 	}
 }

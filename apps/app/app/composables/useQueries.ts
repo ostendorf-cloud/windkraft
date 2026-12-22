@@ -680,6 +680,66 @@ export function useWorkflowQuery(id: MaybeRefOrGetter<string | null>) {
   })
 }
 
+/** The workflow as YAML text, as the export answers it. */
+export function useWorkflowExportQuery(id: MaybeRefOrGetter<string>, enabled: MaybeRefOrGetter<boolean>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['workflows', toValue(id), 'export'],
+    enabled: () => toValue(enabled),
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/workflows/{workflow_id}/export', {
+          params: { path: { workflow_id: toValue(id) } },
+          parseAs: 'text',
+          signal,
+        }),
+      ) as string,
+  })
+}
+
+/** How a copy differs from the current text of the workflow it came from. */
+export function useWorkflowComparisonQuery(id: MaybeRefOrGetter<string>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['workflows', toValue(id), 'compare'],
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/workflows/{workflow_id}/compare', {
+          params: { path: { workflow_id: toValue(id) } },
+          signal,
+        }),
+      ),
+  })
+}
+
+/** The revision of a workflow that a task runs on. */
+export function useWorkflowRevisionQuery(
+  task: MaybeRefOrGetter<Pick<Schemas['Task'], 'workflow_id' | 'workflow_revision'> | null | undefined>,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => [
+      'workflows',
+      toValue(task)?.workflow_id ?? null,
+      'revisions',
+      toValue(task)?.workflow_revision ?? null,
+    ],
+    enabled: () => !!toValue(task),
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/workflows/{workflow_id}/revisions/{number}', {
+          params: {
+            path: {
+              workflow_id: toValue(task)?.workflow_id ?? '',
+              number: toValue(task)?.workflow_revision ?? 0,
+            },
+          },
+          signal,
+        }),
+      ),
+  })
+}
+
 export function useSettingsQuery() {
   const { $api } = useNuxtApp()
   return useQuery({

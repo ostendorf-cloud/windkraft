@@ -237,3 +237,11 @@ describe('the sessions name their projects', () => {
     })
   }
 })
+
+describe('a saved workflow', () => {
+  it('reloads an open task, which may follow the newest revision', () => {
+    expect(queryKeysForEvent('workflow')).toEqual(
+      expect.arrayContaining(['workflows', 'tasks', 'task', 'board']),
+    )
+  })
+})

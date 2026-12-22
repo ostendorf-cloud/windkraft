@@ -283,14 +283,11 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 	if err != nil {
 		return row, Task{}, nil, fmt.Errorf("load project: %w", err)
 	}
-	wf, err := t.q.GetWorkflow(ctx, project.WorkflowID)
+	version, err := workflow.OfTask(ctx, t.q, row.WorkflowRevisionID, project.WorkflowID)
 	if err != nil {
-		return row, Task{}, nil, fmt.Errorf("load workflow: %w", err)
+		return row, Task{}, nil, err
 	}
-	_, steps, err := workflow.Load(wf.Document)
-	if err != nil {
-		return row, Task{}, nil, fmt.Errorf("load workflow %s: %w", wf.ID, err)
-	}
+	steps := version.Steps
 
 	counters, err := t.q.ListCounters(ctx, taskID)
 	if err != nil {

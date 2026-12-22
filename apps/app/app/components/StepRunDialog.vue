@@ -1,10 +1,9 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ArrowDown, ArrowUp, Plus, Trash2 } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
-// What runs one agent step: the run and up to three fallbacks that follow in order. Without a run the step
-// takes the default of the installation. The workflow is replaced with this one step changed.
+// What runs one agent step and how long it may run. Both can be set on a built-in workflow as well. The
+// workflow is replaced with this one step changed.
 const props = defineProps<{ workflow: Schemas['Workflow']; stepKey: string }>()
 const open = defineModel<boolean>('open', { required: true })
 
@@ -14,11 +13,10 @@ const mutations = useAdminMutations()
 const dialog = ref<{ focusInvalid: () => void } | null>(null)
 const providers = useProviderAccountsQuery()
 const accounts = computed(() => providers.data.value?.items ?? [])
-const knownModels = computed(() => providers.data.value?.known_models ?? {})
-const thinkingLevels = computed(() => providers.data.value?.thinking_levels ?? {})
 
 const step = computed(() => props.workflow.steps.find((item) => item.key === props.stepKey))
 const values = ref<StepRunValues>(stepRunValues(step.value?.agent))
+const timeout = ref(String(step.value?.agent?.timeout_seconds ?? ''))
 const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
 const busy = ref(false)
@@ -26,27 +24,28 @@ const busy = ref(false)
 watch(open, (isOpen) => {
   if (!isOpen) return
   values.value = stepRunValues(step.value?.agent)
+  timeout.value = String(step.value?.agent?.timeout_seconds ?? '')
   errors.value = {}
   failure.value = null
 })
 
-function blank(): ChoiceValues {
-  return { provider: 'claude', account: '', model: '', thinking: '' }
+/** The agent with what the form holds. A run choice the person did not touch stays as it is stored. */
+function changed(agent: Schemas['AgentStep']): Schemas['AgentStep'] {
+  const untouched = JSON.stringify(values.value) === JSON.stringify(stepRunValues(agent))
+  const next = untouched ? agent : applyStepRun(agent, values.value)
+  return applyTimeLimit(next, timeout.value)
 }
-const useDefault = computed({
-  get: () => values.value.run === null,
-  set: (value: boolean) => {
-    values.value = value
-      ? { run: null, fallbacks: [] }
-      : { ...values.value, run: values.value.run ?? blank() }
-  },
-})
 
 async function submit() {
   const current = step.value
   if (!current?.agent) return
   failure.value = null
   errors.value = validateStepRun(values.value, accounts.value)
+  const limit = timeout.value.trim()
+  if (limit !== '' && !/^\d+$/.test(limit)) errors.value.timeout_seconds = 'errors.field.invalid_format'
+  else if (limit !== '' && (Number(limit) < 60 || Number(limit) > 86400)) {
+    errors.value.timeout_seconds = 'errors.field.out_of_range'
+  }
   if (Object.keys(errors.value).length > 0) {
     dialog.value?.focusInvalid()
     return
@@ -54,9 +53,7 @@ async function submit() {
   busy.value = true
   try {
     const steps = props.workflow.steps.map((item) =>
-      item.key === props.stepKey && item.agent
-        ? { ...item, agent: applyStepRun(item.agent, values.value) }
-        : item,
+      item.key === props.stepKey && item.agent ? { ...item, agent: changed(item.agent) } : item,
     )
     await mutations.replaceWorkflow.mutateAsync({
       id: props.workflow.id,
@@ -89,88 +86,15 @@ async function submit() {
     :failure="failure"
     @submit="submit"
   >
-    <UiFieldGroup>
-      <UiField orientation="horizontal">
-        <UiSwitch id="step-run-default" v-model="useDefault" />
-        <UiFieldContent>
-          <UiFieldLabel for="step-run-default">{{ t('workflow.run.useDefault') }}</UiFieldLabel>
-          <UiFieldDescription>{{ t('workflow.run.useDefaultHint') }}</UiFieldDescription>
-        </UiFieldContent>
-      </UiField>
-      <template v-if="values.run">
-        <UiFieldSet>
-          <UiFieldLegend variant="label">{{ t('workflow.run.run') }}</UiFieldLegend>
-          <RunChoiceFields
-            v-model="values.run"
-            prefix="run"
-            :accounts="accounts"
-            :known-models="knownModels"
-            :thinking-levels="thinkingLevels"
-            :errors="errors"
-          />
-        </UiFieldSet>
-        <UiFieldSet>
-          <UiFieldLegend variant="label">{{ t('workflow.run.fallbacks') }}</UiFieldLegend>
-          <UiFieldDescription>{{
-            t('workflow.run.fallbacksHint', { max: maxFallbacks })
-          }}</UiFieldDescription>
-          <ol class="flex flex-col gap-4">
-            <li
-              v-for="(_, index) in values.fallbacks"
-              :key="index"
-              class="flex flex-col gap-2 rounded-md border p-3"
-            >
-              <RunChoiceFields
-                v-model="values.fallbacks[index]!"
-                :prefix="`fallbacks[${index}]`"
-                :accounts="accounts"
-                :known-models="knownModels"
-                :thinking-levels="thinkingLevels"
-                :errors="errors"
-              />
-              <div class="flex flex-wrap gap-2">
-                <UiButton
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  :disabled="index === 0"
-                  @click="values.fallbacks = moveEntry(values.fallbacks, index, -1)"
-                >
-                  <ArrowUp />
-                  {{ t('workflow.run.moveUp') }}
-                </UiButton>
-                <UiButton
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  :disabled="index === values.fallbacks.length - 1"
-                  @click="values.fallbacks = moveEntry(values.fallbacks, index, 1)"
-                >
-                  <ArrowDown />
-                  {{ t('workflow.run.moveDown') }}
-                </UiButton>
-                <UiButton type="button" variant="ghost" size="sm" @click="values.fallbacks.splice(index, 1)">
-                  <Trash2 />
-                  {{ t('workflow.run.removeFallback') }}
-                </UiButton>
-              </div>
-            </li>
-          </ol>
-          <UiFieldError :errors="errors.fallbacks ? [t(errors.fallbacks)] : []" />
-          <div>
-            <UiButton
-              type="button"
-              variant="outline"
-              size="sm"
-              :disabled="values.fallbacks.length >= maxFallbacks"
-              @click="values.fallbacks.push(blank())"
-            >
-              <Plus />
-              {{ t('workflow.run.addFallback') }}
-            </UiButton>
-          </div>
-        </UiFieldSet>
-      </template>
-    </UiFieldGroup>
+    <StepRunFields v-model="values" :errors="errors" />
+    <TextField
+      v-model="timeout"
+      type="number"
+      :label="t('workflow.agent.timeout')"
+      :hint="t('workflow.agent.timeoutHint')"
+      :error="errors.timeout_seconds"
+      :min="60"
+      :max="86400"
+    />
   </FormDialog>
 </template>

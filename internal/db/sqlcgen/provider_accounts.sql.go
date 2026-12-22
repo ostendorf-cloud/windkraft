@@ -443,12 +443,23 @@ func (q *Queries) ListProviderLimits(ctx context.Context) ([]ListProviderLimitsR
 const listWorkflowsNamingAccount = `-- name: ListWorkflowsNamingAccount :many
 SELECT w.name
 FROM workflows w
-WHERE jsonb_path_exists(w.document, '$.steps[*].agent.run ? (@.account == $account)', jsonb_build_object('account', $1::text))
-   OR jsonb_path_exists(w.document, '$.steps[*].agent.fallbacks[*] ? (@.account == $account)', jsonb_build_object('account', $1::text))
+WHERE EXISTS (
+    SELECT 1
+    FROM jsonb_each(w.run_settings) AS s(step_key, setting)
+    WHERE (jsonb_path_exists(s.setting, '$.run ? (@.account == $account)', jsonb_build_object('account', $1::text))
+           OR jsonb_path_exists(s.setting, '$.fallbacks[*] ? (@.account == $account)', jsonb_build_object('account', $1::text)))
+      AND EXISTS (
+          SELECT 1
+          FROM workflow_revisions r
+          CROSS JOIN jsonb_array_elements(r.document -> 'steps') AS st(step)
+          WHERE r.workflow_id = w.id AND st.step ->> 'key' = s.step_key
+            AND ((r.id = w.revision_id AND w.deleted_at IS NULL)
+                 OR EXISTS (SELECT 1 FROM tasks t WHERE t.workflow_revision_id = r.id AND t.state NOT IN ('done', 'canceled')))))
 ORDER BY w.name
 `
 
-// The workflows with a step whose run or fallback names the account.
+// The workflows whose run settings name the account on a step of the newest
+// revision, or of a revision an open task is pinned to.
 func (q *Queries) ListWorkflowsNamingAccount(ctx context.Context, account string) ([]string, error) {
 	rows, err := q.db.Query(ctx, listWorkflowsNamingAccount, account)
 	if err != nil {

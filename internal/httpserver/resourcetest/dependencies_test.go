@@ -572,3 +572,22 @@ func TestAgentResultOfAJudgmentLinksTheTask(t *testing.T) {
 		t.Errorf("blocked_by = %+v", got)
 	}
 }
+
+// A started task keeps the queue step of its revision, so its dependency still
+// holds it there after the workflow lost that step.
+func TestAHeldTaskKeepsTheQueueStepOfItsRevision(t *testing.T) {
+	t.Parallel()
+	g := newGated(t)
+	g.runnerOf("r1", "a", 1, true)
+	held := g.waiting("held", g.dependency("the library"))
+	g.exec(`UPDATE tasks SET workflow_revision_id = w.revision_id FROM projects p, workflows w
+		WHERE tasks.id = $1 AND p.id = tasks.project_id AND w.id = p.workflow_id`, held.Id)
+
+	w := decode[gen.Workflow](t, g.do(http.MethodGet, "/workflows/"+g.project.WorkflowId.String(), nil), http.StatusOK)
+	decode[gen.Workflow](t, g.do(http.MethodPut, "/workflows/"+w.Id.String(), map[string]any{
+		"name": w.Name, "version": w.Version, "steps": []map[string]any{agentStep("research"), agentStep("build")},
+	}), http.StatusOK)
+
+	g.ticks()
+	g.onQueue(held)
+}

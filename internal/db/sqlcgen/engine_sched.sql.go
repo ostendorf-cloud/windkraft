@@ -411,21 +411,21 @@ func (q *Queries) GetTaskNumber(ctx context.Context, id uuid.UUID) (GetTaskNumbe
 }
 
 const insertRun = `-- name: InsertRun :one
-INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_version, release, rules_hash)
+INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_revision, release, rules_hash)
 VALUES ($1, $2, 'starting', $3, $4, $5, $6,
         $7::text, $8::text)
 RETURNING id
 `
 
 type InsertRunParams struct {
-	SessionID       uuid.UUID
-	Attempt         int32
-	Account         *string
-	Family          *string
-	WorkflowID      *uuid.UUID
-	WorkflowVersion *int32
-	Release         string
-	RulesHash       string
+	SessionID        uuid.UUID
+	Attempt          int32
+	Account          *string
+	Family           *string
+	WorkflowID       *uuid.UUID
+	WorkflowRevision *int32
+	Release          string
+	RulesHash        string
 }
 
 func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID, error) {
@@ -435,7 +435,7 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID
 		arg.Account,
 		arg.Family,
 		arg.WorkflowID,
-		arg.WorkflowVersion,
+		arg.WorkflowRevision,
 		arg.Release,
 		arg.RulesHash,
 	)
@@ -969,8 +969,9 @@ SELECT t.id
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
 JOIN workflows w ON w.id = p.workflow_id
+JOIN workflow_revisions r ON r.id = COALESCE(t.workflow_revision_id, w.revision_id)
 WHERE t.state = 'active'
-  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(w.document -> 'steps') s WHERE s ->> 'key' = t.step_key)
+  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.document -> 'steps') s WHERE s ->> 'key' = t.step_key)
 LIMIT $1::int
 `
 
@@ -1037,12 +1038,13 @@ WITH w AS (
     SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
            t.limit_cost_micros, t.limit_runs, t.limit_run_seconds,
            NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
-           p.workflow_id
+           COALESCE(t.workflow_revision_id, pw.revision_id) AS revision_id
     FROM tasks t
     JOIN projects p ON p.id = t.project_id
+    JOIN workflows pw ON pw.id = p.workflow_id
     WHERE t.state = 'active' AND t.step_status = 'waiting'
 )
-SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, workflow_id,
+SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, revision_id,
        limit_cost_micros, limit_runs, limit_run_seconds
 FROM w
 WHERE (priority_rank, not_ran, created_at, id) > ($1::smallint, $2::boolean, $3::timestamptz, $4::uuid)
@@ -1068,7 +1070,7 @@ type ListWaitingTasksRow struct {
 	CreatedAt       time.Time
 	CreatedBy       string
 	NotRan          bool
-	WorkflowID      uuid.UUID
+	RevisionID      *uuid.UUID
 	LimitCostMicros *int64
 	LimitRuns       *int32
 	LimitRunSeconds *int32
@@ -1101,7 +1103,7 @@ func (q *Queries) ListWaitingTasks(ctx context.Context, arg ListWaitingTasksPara
 			&i.CreatedAt,
 			&i.CreatedBy,
 			&i.NotRan,
-			&i.WorkflowID,
+			&i.RevisionID,
 			&i.LimitCostMicros,
 			&i.LimitRuns,
 			&i.LimitRunSeconds,

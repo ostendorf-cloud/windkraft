@@ -99,6 +99,9 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	return nil
 }
 
+// yamlBody is a request body that is sent as it is, as YAML.
+type yamlBody []byte
+
 // send sends a request and returns the body and the headers of a successful
 // answer. It reads at most limit bytes of the body.
 func (c *Client) send(ctx context.Context, method, path string, query url.Values, body any, limit int64) ([]byte, http.Header, error) {
@@ -107,7 +110,12 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 		target += "?" + query.Encode()
 	}
 	var reader io.Reader
-	if body != nil {
+	contentType := "application/json"
+	switch b := body.(type) {
+	case nil:
+	case yamlBody:
+		reader, contentType = bytes.NewReader(b), "application/yaml"
+	default:
 		raw, err := json.Marshal(body)
 		if err != nil {
 			return nil, nil, fmt.Errorf("encode the request: %w", err)
@@ -122,7 +130,7 @@ func (c *Client) send(ctx context.Context, method, path string, query url.Values
 	req.Header.Set("Accept", "application/json, application/problem+json")
 	req.Header.Set("User-Agent", c.agent)
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

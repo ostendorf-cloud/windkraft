@@ -5,7 +5,10 @@ import type { Schemas } from '@windkraft/api-client'
 
 // The actions of `Task.actions`, and only those. `respond` has its own form. Cancel asks first
 // and names what is lost. Move and rebind ask for the step or the runner.
-const props = defineProps<{ task: Schemas['Task']; workflow: Schemas['Workflow'] | undefined }>()
+const props = defineProps<{
+  task: Schemas['Task']
+  workflow: Pick<Schemas['Workflow'], 'steps'> | undefined
+}>()
 
 const { t } = useI18n()
 const notify = useNotify()

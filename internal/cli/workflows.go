@@ -3,13 +3,17 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
@@ -90,7 +94,7 @@ func (c *Client) changeStep(ctx context.Context, ref, key string, change func(*g
 		return gen.Workflow{}, fmt.Errorf("the workflow %s has no step with the key %q", w.Name, key)
 	}
 	if steps[i].Agent == nil {
-		return gen.Workflow{}, fmt.Errorf("the step %q of the workflow %s is not an agent step: only an agent step has a run choice", key, w.Name)
+		return gen.Workflow{}, fmt.Errorf("the step %q of the workflow %s is not an agent step: only an agent step has a run choice and this time limit", key, w.Name)
 	}
 	agent := *steps[i].Agent
 	if err := change(&agent); err != nil {
@@ -140,6 +144,113 @@ func (c *Client) ClearStepRun(ctx context.Context, ref, key string) (gen.Workflo
 		a.Run = nil
 		return nil
 	})
+}
+
+// SetStepTimeout sets the time limit of an agent step. It works on built-in workflows too.
+func (c *Client) SetStepTimeout(ctx context.Context, ref, key string, limit time.Duration) (gen.Workflow, error) {
+	if limit <= 0 || limit%time.Second != 0 {
+		return gen.Workflow{}, fmt.Errorf("the time limit %s is not a whole number of seconds above zero", limit)
+	}
+	seconds := int(limit / time.Second)
+	return c.changeStep(ctx, ref, key, func(a *gen.AgentStep) error {
+		a.TimeoutSeconds = &seconds
+		return nil
+	})
+}
+
+// CopyWorkflow creates a workflow of your own from another one. Without a name the server chooses one.
+func (c *Client) CopyWorkflow(ctx context.Context, ref, name string) (gen.Workflow, error) {
+	w, err := c.ResolveWorkflow(ctx, ref)
+	if err != nil {
+		return gen.Workflow{}, err
+	}
+	in := gen.WorkflowCopy{}
+	if name != "" {
+		in.Name = &name
+	}
+	var out gen.Workflow
+	err = c.do(ctx, http.MethodPost, workflowPath(w.Id)+"/copy", nil, in, &out)
+	return out, err
+}
+
+// ExportWorkflow returns a workflow as YAML.
+func (c *Client) ExportWorkflow(ctx context.Context, ref string) ([]byte, error) {
+	w, err := c.ResolveWorkflow(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	data, _, err := c.send(ctx, http.MethodGet, workflowPath(w.Id)+"/export", nil, nil, maxResponse)
+	return data, err
+}
+
+// ImportWorkflow creates a workflow from YAML.
+func (c *Client) ImportWorkflow(ctx context.Context, data []byte) (gen.Workflow, error) {
+	var out gen.Workflow
+	err := c.do(ctx, http.MethodPost, "/workflows/import", nil, yamlBody(data), &out)
+	return out, err
+}
+
+// ParseWorkflowYAML reads the YAML of a workflow for a replace. An unknown field is an error, so a typo
+// removes nothing. The server checks the rest.
+func ParseWorkflowYAML(data []byte) (gen.WorkflowWrite, error) {
+	var value any
+	if err := yaml.Unmarshal(data, &value); err != nil {
+		return gen.WorkflowWrite{}, fmt.Errorf("the file is not valid YAML: %w", err)
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return gen.WorkflowWrite{}, fmt.Errorf("the file is not a workflow: %w", err)
+	}
+	var out gen.WorkflowWrite
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&out); err != nil {
+		return gen.WorkflowWrite{}, fmt.Errorf("the file is not a workflow: %w", err)
+	}
+	if out.Name == "" || len(out.Steps) == 0 {
+		return gen.WorkflowWrite{}, errors.New("the file is not a workflow: it needs a name and steps")
+	}
+	return out, nil
+}
+
+// ReplaceWorkflowYAML saves the YAML as the new name, rules and steps of a workflow. A version of 0 takes the
+// one read just before the write.
+func (c *Client) ReplaceWorkflowYAML(ctx context.Context, ref string, data []byte, version int) (gen.Workflow, error) {
+	in, err := ParseWorkflowYAML(data)
+	if err != nil {
+		return gen.Workflow{}, err
+	}
+	w, err := c.ResolveWorkflow(ctx, ref)
+	if err != nil {
+		return gen.Workflow{}, err
+	}
+	if version == 0 {
+		version = w.Version
+	}
+	return c.ReplaceWorkflow(ctx, w.Id, gen.WorkflowReplace{Name: in.Name, Rules: in.Rules, Steps: in.Steps, Version: version})
+}
+
+// CompareWorkflow returns how a copy differs from its built-in workflow.
+func (c *Client) CompareWorkflow(ctx context.Context, ref string) (gen.WorkflowComparison, error) {
+	var out gen.WorkflowComparison
+	w, err := c.ResolveWorkflow(ctx, ref)
+	if err != nil {
+		return out, err
+	}
+	if w.Origin == nil {
+		return out, fmt.Errorf("the workflow %s is no copy of a built-in workflow, so there is nothing to compare it with", w.Name)
+	}
+	err = c.do(ctx, http.MethodGet, workflowPath(w.Id)+"/compare", nil, nil, &out)
+	return out, err
+}
+
+// DeleteWorkflow deletes a workflow that nothing uses and returns it as it was.
+func (c *Client) DeleteWorkflow(ctx context.Context, ref string) (gen.Workflow, error) {
+	w, err := c.ResolveWorkflow(ctx, ref)
+	if err != nil {
+		return gen.Workflow{}, err
+	}
+	return w, c.do(ctx, http.MethodDelete, workflowPath(w.Id), nil, nil, nil)
 }
 
 // ParseRunChoice reads a run choice from "key=value" pairs divided by commas: provider (required), account,
