@@ -9,7 +9,7 @@ defineProps<{
   runs: Schemas['TimedOutRun'][]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const format = useFormat()
 const localePath = useLocalePath()
 
@@ -38,7 +38,7 @@ function work(run: Schemas['TimedOutRun']): string {
             <template v-else>{{ work(run) }}</template>
           </NuxtLink>
           <span>
-            · {{ work(run) }} · {{ run.runner_name }} · {{ format.dateTime(run.ended_at) }} ·
+            · {{ work(run) }} · {{ run.runner_name }} · {{ utcTime(locale, run.ended_at) }} ·
             {{ t('activity.timeouts.ran', { duration: format.duration(run.run_seconds) }) }}
           </span>
         </li>

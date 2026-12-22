@@ -106,25 +106,20 @@ const status = computed<ViewStatus>(() => {
   if (activity.status.value === 'pending' || endings.status.value === 'pending') return 'loading'
   return 'content'
 })
-const partial = computed(() => activity.status.value === 'error' || endings.status.value === 'error')
+// The frame shows the error of the live runs, so only a failure of the endings alone adds an alert.
+const partial = computed(() => endings.status.value === 'error' && activity.status.value !== 'error')
 function retry() {
   void activity.refetch()
   void endings.refetch()
 }
 
-const dayBuckets = computed(() => range.value?.bucket === '1d')
-function timeLabel(at: number): string {
-  return new Intl.DateTimeFormat(
-    locale.value,
-    dayBuckets.value
-      ? { dateStyle: 'short', timeZone: 'UTC' }
-      : { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' },
-  ).format(new Date(at))
-}
+// Each graph names its times by the bucket of the answer it draws.
+const liveTime = (at: number) => utcTime(locale.value, at, data.value?.bucket === '1d')
+const endingTime = (at: number) => utcTime(locale.value, at, ended.value?.bucket === '1d')
 const decimal = (value: number) =>
   new Intl.NumberFormat(locale.value, { maximumFractionDigits: 2 }).format(value)
 
-// The group of the answer on the screen, which trails the switch while the next one loads.
+// The split of the answer on the screen, which trails the switch while the next one loads.
 function groupName(key: string, label: string): string {
   if (key === otherKey) return t('activity.other')
   if (data.value?.group_by === 'step' && key === '@chat') return t('activity.chat')
@@ -138,7 +133,7 @@ const groups = computed(() =>
     label: groupName(g.key, g.label),
   })),
 )
-const slots = computed(() => (range.value && data.value ? activitySlots(range.value, data.value) : []))
+const slots = computed(() => (data.value ? activitySlots(data.value) : []))
 const peak = computed(() => Math.max(0, ...slots.value.map((s) => s.peak)))
 
 // The slots belong to all projects and accounts, so a filter on one of them hides the line.
@@ -155,7 +150,7 @@ function liveTip(bucket: number, key: string): string {
   const name = groups.value.find((g) => g.key === key)?.label ?? ''
   const values = { name, average: decimal(slot.values[key] ?? 0), peak: slot.peaks[key] ?? 0 }
   return [
-    timeLabel(slot.at),
+    liveTime(slot.at),
     t(key === otherKey ? 'activity.live.tipFolded' : 'activity.live.tipGroup', values),
     t('activity.live.tipAll', { average: decimal(slot.average), peak: slot.peak }),
   ].join('\n')
@@ -183,14 +178,14 @@ const endingChart = computed(() =>
     }
   }),
 )
-const ends = computed(() => (range.value && ended.value ? endingSlots(range.value, ended.value.points) : []))
+const ends = computed(() => (ended.value ? endingSlots(ended.value) : []))
 const endingsTop = computed(() =>
   countTop(Math.max(0, ...ends.value.map((b) => Object.values(b.values).reduce((a, v) => a + v, 0)))),
 )
 function endingTip(bucket: number, key: string): string {
   const slot = ends.value[bucket]!
   return [
-    timeLabel(slot.at),
+    endingTime(slot.at),
     t('activity.endings.tip', {
       name: t(`activity.endings.${key}`),
       count: format.number(slot.values[key] ?? 0),
@@ -271,7 +266,7 @@ function endingTip(bucket: number, key: string): string {
               :series="groups"
               :chart-label="t('activity.live.chartLabel', { peak })"
               :caption="t('activity.live.caption')"
-              :time-label="timeLabel"
+              :time-label="liveTime"
               :format="decimal"
               :format-tick="decimal"
               :top="liveTop"
@@ -301,7 +296,7 @@ function endingTip(bucket: number, key: string): string {
               :series="endingChart"
               :chart-label="t('activity.endings.chartLabel', { count: format.number(endingTotal) })"
               :caption="t('activity.endings.caption')"
-              :time-label="timeLabel"
+              :time-label="endingTime"
               :format="format.number"
               :format-tick="format.number"
               :top="endingsTop"

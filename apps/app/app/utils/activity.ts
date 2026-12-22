@@ -30,10 +30,14 @@ export interface ActivityRange {
   bucket: ActivityBucket
 }
 
+/** The range an answer covers. It trails the chosen one while the next answer loads. */
+export type AnsweredRange = Pick<Activity, 'from' | 'to' | 'bucket'>
+
 const hourMs = 60 * 60 * 1000
 const dayMs = 24 * hourMs
 
-export const activityBucketMs: Record<ActivityBucket, number> = {
+export const activityBucketMs: Record<Activity['bucket'], number> = {
+  '5m': hourMs / 12,
   '15m': hourMs / 4,
   '1h': hourMs,
   '6h': 6 * hourMs,
@@ -73,8 +77,17 @@ export function activityRange(
   }
 }
 
+/** A moment in UTC, as every time of the page, so an alert and a bar can be matched. */
+export function utcTime(locale: string, at: number | string, dayOnly = false): string {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: 'short',
+    ...(dayOnly ? {} : { timeStyle: 'short' }),
+    timeZone: 'UTC',
+  }).format(new Date(at))
+}
+
 /** The start of every bucket of the range, also the ones without a run. */
-export function activityStarts(range: ActivityRange): number[] {
+export function activityStarts(range: AnsweredRange): number[] {
   const out: number[] = []
   const end = Date.parse(range.to)
   for (let at = Date.parse(range.from); at < end; at += activityBucketMs[range.bucket]) out.push(at)
@@ -118,13 +131,10 @@ export interface ActivitySlot extends StackBucket {
 }
 
 /** The average of each group in each bucket of the range. */
-export function activitySlots(
-  range: ActivityRange,
-  data: Pick<Activity, 'buckets' | 'points'>,
-): ActivitySlot[] {
+export function activitySlots(data: AnsweredRange & Pick<Activity, 'buckets' | 'points'>): ActivitySlot[] {
   const own = new Set(activityGroups(data.points).map((g) => g.key))
   const slots = new Map<number, ActivitySlot>(
-    activityStarts(range).map((at) => [at, { at, values: {}, peaks: {}, average: 0, peak: 0 }]),
+    activityStarts(data).map((at) => [at, { at, values: {}, peaks: {}, average: 0, peak: 0 }]),
   )
   for (const bucket of data.buckets) {
     const slot = slots.get(Date.parse(bucket.start))
@@ -153,9 +163,9 @@ export const endingSeries = [
 ] as const
 
 /** The count of each ending in each bucket of the range. */
-export function endingSlots(range: ActivityRange, points: Endings['points']): StackBucket[] {
-  const byStart = new Map(points.map((p) => [Date.parse(p.start), p]))
-  return activityStarts(range).map((at) => {
+export function endingSlots(data: AnsweredRange & Pick<Endings, 'points'>): StackBucket[] {
+  const byStart = new Map(data.points.map((p) => [Date.parse(p.start), p]))
+  return activityStarts(data).map((at) => {
     const point = byStart.get(at)
     return { at, values: Object.fromEntries(endingSeries.map((s) => [s.key, point?.[s.field] ?? 0])) }
   })

@@ -33,6 +33,52 @@ test('a run that hit its time limit stands above the graphs with a link', async 
   await expect(page).toHaveURL(/\/sessions\//)
 })
 
+test.describe('in a browser that is not on UTC', () => {
+  test.use({ timezoneId: 'America/New_York' })
+
+  test('the alert names the time in UTC, like the graphs', async ({ page }) => {
+    await page.route(/\/v1\/runs\/endings/, async (route) => {
+      const response = await route.fetch()
+      const body = JSON.parse(await response.text()) as { timeouts: { ended_at: string }[] }
+      body.timeouts[0]!.ended_at = '2026-12-21T22:15:00Z'
+      await route.fulfill({ response, json: body })
+    })
+    await page.goto('/en-US/activity')
+    await expect(page.getByTestId('activity-timeouts')).toContainText(/12\/21\/26, 10:15\sPM/)
+  })
+})
+
+test('the graphs and the alert stay while the next bucket loads', async ({ page }) => {
+  await page.clock.install()
+  let hold = false
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  const held: string[] = []
+  await page.route(/\/v1\/runs\//, async (route) => {
+    if (hold) {
+      held.push(route.request().url())
+      await released
+    }
+    await route.fallback()
+  })
+  await page.goto('/en-US/activity')
+  const first = page.getByTestId('activity-live-chart').locator('rect title').first()
+  const before = await first.textContent()
+  await expect(page.getByTestId('activity-endings-chart')).toBeVisible()
+
+  hold = true
+  await page.clock.fastForward('16:00')
+  await expect.poll(() => held.filter((url) => url.includes('/runs/endings')).length).toBeGreaterThan(0)
+  await expect(page.getByTestId('activity-live-chart')).toBeVisible()
+  await expect(page.getByTestId('activity-endings-chart')).toBeVisible()
+  await expect(page.getByTestId('activity-timeouts')).toBeVisible()
+  // The answer on the screen is drawn with its own range.
+  expect(await first.textContent()).toBe(before)
+
+  release()
+  await expect(first).not.toHaveText(before!)
+})
+
 test('the range, the filters and the split live in the address', async ({ page }) => {
   const requests: string[] = []
   page.on('request', (request) => {
@@ -122,6 +168,16 @@ for (const scheme of ['light', 'dark'] as const) {
 
 test.describe('with a failing report', () => {
   test.use({ allowStatuses: [500] })
+
+  test('the live runs fail: one alert with one retry, and how runs ended stays', async ({ page }) => {
+    await page.route(/\/v1\/runs\/activity/, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
+    )
+    await page.goto('/en-US/activity')
+    await expect(page.getByTestId('activity-endings-chart')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(1)
+    await expect(page.getByText('A part of the page could not be loaded')).toHaveCount(0)
+  })
 
   test('one alert, and the other graph stays', async ({ page }) => {
     await page.route(/\/v1\/runs\/endings/, (route) =>

@@ -543,9 +543,11 @@ export function useRunActivityQuery(
   enabled: MaybeRefOrGetter<boolean> = true,
 ) {
   const { $api } = useNuxtApp()
-  return useQuery({
+  return useQuery<Schemas['RunActivity']>({
     key: () => ['runs', 'activity', toValue(query)],
     enabled: () => toValue(enabled),
+    // The range moves with every new bucket: the answer on the screen stays until the next one is there.
+    placeholderData: (previous) => previous,
     query: async ({ signal }) => {
       const q = toValue(query)
       return body(
@@ -564,9 +566,10 @@ export function useRunEndingsQuery(
   enabled: MaybeRefOrGetter<boolean> = true,
 ) {
   const { $api } = useNuxtApp()
-  return useQuery({
+  return useQuery<Schemas['RunEndings']>({
     key: () => ['runs', 'endings', toValue(query)],
     enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
     query: async ({ signal }) =>
       body(await $api.GET('/runs/endings', { params: { query: runReportQuery(toValue(query)) }, signal })),
   })

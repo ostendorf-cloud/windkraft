@@ -10,9 +10,17 @@ import {
   endingSlots,
   otherKey,
   slotsToday,
+  utcTime,
 } from '../app/utils/activity'
 
 const now = new Date('2026-12-22T10:07:00Z')
+
+describe('utcTime', () => {
+  it('names a moment in UTC, and a day without a time', () => {
+    expect(utcTime('en-US', '2026-12-21T22:15:00Z')).toMatch(/^12\/21\/26, 10:15\sPM$/)
+    expect(utcTime('en-US', '2026-12-21T22:15:00Z', true)).toBe('12/21/26')
+  })
+})
 
 describe('activityRange', () => {
   it('ends a preset with the bucket that runs now', () => {
@@ -60,7 +68,8 @@ describe('the groups of the activity', () => {
 
   it('adds the averages of the folded groups and gives them no peak', () => {
     const range = { from: at(0), to: at(30), bucket: '15m' as const }
-    const [first, second] = activitySlots(range, {
+    const [first, second] = activitySlots({
+      ...range,
       buckets: [{ start: at(0), run_seconds: 0, average: 9, peak: 4 }],
       points,
     })
@@ -75,9 +84,10 @@ describe('the groups of the activity', () => {
 describe('endingSlots', () => {
   it('has every ending in every bucket', () => {
     const range = { from: at(0), to: at(30), bucket: '15m' as const }
-    const slots = endingSlots(range, [
-      { start: at(15), done: 2, sent_back: 1, failed: 0, timeout: 3, other: 0 },
-    ])
+    const slots = endingSlots({
+      ...range,
+      points: [{ start: at(15), done: 2, sent_back: 1, failed: 0, timeout: 3, other: 0 }],
+    })
     expect(slots[0]!.values).toEqual({ done: 0, sentBack: 0, failed: 0, timeout: 0, other: 0 })
     expect(slots[1]!.values).toEqual({ done: 2, sentBack: 1, failed: 0, timeout: 3, other: 0 })
   })
