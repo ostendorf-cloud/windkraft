@@ -92,6 +92,24 @@ func TestHostPreflight(t *testing.T) {
 			want:     []string{"the required plugin skills@market needs version 2.0.0, loaded: 1.2.0"},
 		},
 		{
+			name: "only another worktree has the required version",
+			mutate: func(s *script) {
+				s.answers["claude plugin list --json"] = checks.Output{Stdout: `[
+				 {"id":"skills@market","version":"2.0.0","enabled":true,"projectPath":"/work/other"},
+				 {"id":"skills@market","version":"1.2.0","enabled":true}]`}
+			},
+			required: []config.PluginRequirement{{ID: "skills@market", Version: "2.0.0"}},
+			want:     []string{"the required plugin skills@market needs version 2.0.0, loaded: 1.2.0"},
+		},
+		{
+			name: "only another worktree has the required plugin",
+			mutate: func(s *script) {
+				s.answers["claude plugin list --json"] = checks.Output{Stdout: `[{"id":"skills@market","version":"1.2.0","enabled":true,"projectPath":"/work/other"}]`}
+			},
+			required: []config.PluginRequirement{{ID: "skills@market"}},
+			want:     []string{"the required plugin skills@market is not loaded"},
+		},
+		{
 			name:     "the plugins cannot be listed",
 			mutate:   func(s *script) { delete(s.answers, "claude plugin list --json") },
 			required: []config.PluginRequirement{{ID: "skills@market"}},

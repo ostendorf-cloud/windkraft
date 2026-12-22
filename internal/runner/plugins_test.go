@@ -141,7 +141,21 @@ func TestLoadedPluginIsLoggedAndNamedInTheBrief(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := `[{"id":"` + skillsID + `","version":"abc","enabled":true,"installPath":` + string(path) + `},
+	// Another worktree has its own install at another version, listed first.
+	stale := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(stale, "skills", "old"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	stalePath, err := json.Marshal(stale)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherWorktree, err := json.Marshal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := `[{"id":"` + skillsID + `","version":"old","enabled":true,"installPath":` + string(stalePath) + `,"projectPath":` + string(otherWorktree) + `},
+	 {"id":"` + skillsID + `","version":"abc","enabled":true,"installPath":` + string(path) + `},
 	 {"id":"unrelated@market","version":"1","enabled":true}]`
 	g, logs, _ := pluginRig(t, list, true)
 	enablePlugin(t, g.remote)
@@ -154,11 +168,16 @@ func TestLoadedPluginIsLoggedAndNamedInTheBrief(t *testing.T) {
 			t.Errorf("log lacks %q:\n%s", want, logs.String())
 		}
 	}
+	for _, stale := range []string{skillsID + `@old`, `"old"`} {
+		if strings.Contains(logs.String(), stale) {
+			t.Errorf("log holds %q of another worktree:\n%s", stale, logs.String())
+		}
+	}
 	if strings.Contains(logs.String(), "enabled plugin is not loaded") {
 		t.Errorf("unexpected warning:\n%s", logs.String())
 	}
 	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
-	want := g.expectedBrief() + "\n# Skills\n\nPlugins loaded in this session: " + skillsID + ". Their skills hold the conventions of the repository.\n"
+	want := g.expectedBrief() + "\n# Skills\n\nPlugins loaded in this session: " + skillsID + "@abc. Their skills hold the conventions of the repository.\n"
 	if err != nil || string(brief) != want {
 		t.Fatalf("brief %q %v, want %q", brief, err, want)
 	}

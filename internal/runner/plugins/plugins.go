@@ -28,6 +28,14 @@ type Plugin struct {
 	Skills []string
 }
 
+// Label is id@version, or only the id when the version is not known.
+func (p Plugin) Label() string {
+	if p.Version == "" {
+		return p.ID
+	}
+	return p.ID + "@" + p.Version
+}
+
 // Enabled returns the plugins the repository in dir enables in the committed
 // .claude/settings.json, sorted. Only entries with the value true count. A
 // missing file or key gives an empty list.
@@ -60,16 +68,24 @@ func Enabled(dir string) ([]string, error) {
 // (name@marketplace), version, scope, enabled and installPath. Built-in
 // plugins have an id ending in @builtin and no installPath; the plugin
 // directory holds skills/<name>/.
+//
+// The command lists every install on the host, also those of other folders: an
+// install of the scope project or local names its folder in projectPath. A
+// session loads the first entry of a plugin in list order that has no
+// projectPath or has the folder of the session as projectPath. The scope does
+// not decide. Verified with Claude Code 2.1.354, which does not document it.
 type listEntry struct {
 	ID          string `json:"id"`
 	Version     string `json:"version"`
 	Enabled     bool   `json:"enabled"`
 	InstallPath string `json:"installPath"`
+	ProjectPath string `json:"projectPath"`
 }
 
 // Loaded runs `<binary> plugin list --json` and returns the enabled plugins
-// that are not built in.
-func Loaded(ctx context.Context, run checks.Exec, binary string) ([]Plugin, error) {
+// that are not built in, as a session in the folder dir loads them: one per id.
+// With an empty dir only installs for the whole host count.
+func Loaded(ctx context.Context, run checks.Exec, binary, dir string) ([]Plugin, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	out, err := run(ctx, binary, "plugin", "list", "--json")
@@ -83,16 +99,22 @@ func Loaded(ctx context.Context, run checks.Exec, binary string) ([]Plugin, erro
 	if err := json.Unmarshal([]byte(out.Stdout), &entries); err != nil {
 		return nil, fmt.Errorf("parse the plugin list: %w", err)
 	}
+	session := resolve(dir)
 	var installed map[string]string // only read when an entry has no installPath
+	seen := map[string]bool{}
 	var loaded []Plugin
 	for _, e := range entries {
 		if !e.Enabled || e.ID == "" || strings.HasSuffix(e.ID, "@builtin") {
 			continue
 		}
+		if seen[e.ID] || !applies(e.ProjectPath, session) {
+			continue
+		}
+		seen[e.ID] = true
 		path := e.InstallPath
 		if path == "" {
 			if installed == nil {
-				installed = installPaths()
+				installed = installPaths(session)
 			}
 			path = installed[e.ID]
 		}
@@ -101,9 +123,32 @@ func Loaded(ctx context.Context, run checks.Exec, binary string) ([]Plugin, erro
 	return loaded, nil
 }
 
+// applies reports whether a session in the folder session, as resolve returns
+// it, loads an install with this projectPath.
+func applies(projectPath, session string) bool {
+	return projectPath == "" || session != "" && resolve(projectPath) == session
+}
+
+// resolve returns the absolute path of dir with its symlinks resolved, or only
+// cleaned when it does not exist. An empty dir stays empty.
+func resolve(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	if target, err := filepath.EvalSymlinks(dir); err == nil {
+		return target
+	}
+	return filepath.Clean(dir)
+}
+
 // installPaths reads ~/.claude/plugins/installed_plugins.json (version 2:
-// plugins maps an id to a list of installs, each with an installPath).
-func installPaths() map[string]string {
+// plugins maps an id to a list of installs, each with an installPath and, for
+// one folder only, a projectPath). It returns the path a session in the folder
+// session loads.
+func installPaths(session string) map[string]string {
 	paths := map[string]string{}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -116,14 +161,18 @@ func installPaths() map[string]string {
 	var file struct {
 		Plugins map[string][]struct {
 			InstallPath string `json:"installPath"`
+			ProjectPath string `json:"projectPath"`
 		} `json:"plugins"`
 	}
 	if json.Unmarshal(data, &file) != nil {
 		return paths
 	}
 	for id, installs := range file.Plugins {
-		if len(installs) > 0 {
-			paths[id] = installs[0].InstallPath
+		for _, in := range installs {
+			if applies(in.ProjectPath, session) {
+				paths[id] = in.InstallPath
+				break
+			}
 		}
 	}
 	return paths
@@ -159,19 +208,15 @@ func Missing(enabled []string, loaded []Plugin) []string {
 	return missing
 }
 
-// Line is the line of the brief: the names of the loaded plugins. It is empty
-// when there are none. Pass only the plugins the repository enables.
+// Line is the line of the brief: the loaded plugins with their versions. It is
+// empty when there are none. Pass only the plugins the repository enables.
 func Line(loaded []Plugin) string {
 	if len(loaded) == 0 {
 		return ""
 	}
-	// One name per plugin: the command line tool lists a plugin once for every
-	// worktree it was installed in, which made this line hundreds of names long.
-	names := make([]string, 0, len(loaded))
-	for _, p := range loaded {
-		if !slices.Contains(names, p.ID) {
-			names = append(names, p.ID)
-		}
+	names := make([]string, len(loaded))
+	for i, p := range loaded {
+		names[i] = p.Label()
 	}
 	return "Plugins loaded in this session: " + strings.Join(names, ", ") + ". Their skills hold the conventions of the repository."
 }

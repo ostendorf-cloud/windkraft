@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -220,6 +221,33 @@ func TestCheckWithRepositoryDirReportsMissingPlugins(t *testing.T) {
 	code, out, _ = run(t, nil, "check")
 	if code != 0 || !strings.Contains(out, "found plugin skills@market 1.2") {
 		t.Fatalf("code %d, output %q", code, out)
+	}
+}
+
+// The plugin list holds the installs of every folder. The check names the one a
+// session in the clone, or without a clone on the host, loads.
+func TestCheckPrintsOnlyTheInstallThatIsLoaded(t *testing.T) {
+	bin := testutil.BuildTool(t, "fakeagent")
+	dir := testutil.FakeGH(t, map[string]any{}, true)
+	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
+	repo := t.TempDir()
+	list, err := json.Marshal([]map[string]any{
+		{"id": "skills@market", "version": "old", "enabled": true, "projectPath": t.TempDir()},
+		{"id": "skills@market", "version": "new", "enabled": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_PLUGIN_LIST", string(list))
+
+	for _, args := range [][]string{{"check"}, {"check", "--repository-dir", repo}} {
+		code, out, _ := run(t, nil, args...)
+		if code != 0 {
+			t.Fatalf("%v: code %d, output %q", args, code, out)
+		}
+		if strings.Count(out, "found plugin ") != 1 || !strings.Contains(out, "found plugin skills@market new") {
+			t.Errorf("%v: want one line for the loaded install:\n%s", args, out)
+		}
 	}
 }
 

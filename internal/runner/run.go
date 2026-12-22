@@ -816,7 +816,7 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 	if newExec == nil {
 		newExec = checks.OSExec
 	}
-	loaded, err := plugins.Loaded(ctx, newExec(prep.Worktree), lister.PluginBinary())
+	loaded, err := plugins.Loaded(ctx, newExec(prep.Worktree), lister.PluginBinary(), prep.Worktree)
 	if err != nil {
 		run.log.Warn("the loaded plugins cannot be listed", "error", err, "enabled", enabled)
 		if r.o.RequireEnabledPlugins {
@@ -827,7 +827,7 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 	own := plugins.Enabling(enabled, loaded)
 	versions, pluginSkills := make([]string, len(own)), []string{}
 	for i, p := range own {
-		versions[i] = p.ID + "@" + p.Version
+		versions[i] = p.Label()
 		pluginSkills = append(pluginSkills, p.Skills...)
 	}
 	run.log.Info("plugins of the session", "enabled", enabled, "loaded", versions, "skills", pluginSkills)
