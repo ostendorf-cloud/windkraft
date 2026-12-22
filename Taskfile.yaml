@@ -41,6 +41,7 @@ tasks:
       - check:docs-typecheck
       - check:fuzz
       - check:go-e2e
+      - check:host-setup
       - check:go-lint
       - check:go-test
       - check:go-test-runner
@@ -179,6 +180,13 @@ tasks:
       COMPOSE: "{{.COMPOSE}}"
     cmds:
       - go test -race -count=1 -tags e2e ./internal/e2e/...
+
+  check:host-setup:
+    desc: The system check and the setup of a runner host against a real sshd on Ubuntu with systemd, with the real downloads. Needs a container engine that may run a privileged container, and network access.
+    env:
+      COMPOSE: "{{.COMPOSE}}"
+    cmds:
+      - go test -count=1 -tags hostsetup -timeout 25m -v ./internal/e2e/hostsetup/...
 
   check:fuzz:
     desc: Runs every fuzz test for a short fixed time. The tests also run as ordinary tests with their seeds in `go test`. A finding is a bug to fix, and its input becomes a seed

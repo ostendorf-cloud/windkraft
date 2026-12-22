@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+//go:build hostsetup
+
+// Package hostsetup runs the system check and the setup of a runner host against a real sshd:
+// Ubuntu with systemd in a container, a login user that is not root, and the real downloads.
+package hostsetup
+
+import (
+	"os"
+	"testing"
+
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
+)
+
+func TestMain(m *testing.M) { os.Exit(dbtest.Run(m)) }

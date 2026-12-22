@@ -3,9 +3,10 @@ version: "2"
 
 run:
   timeout: 5m
-  # The end-to-end test builds only with this tag.
+  # The end-to-end tests build only with these tags.
   build-tags:
     - e2e
+    - hostsetup
 
 linters:
   default: none

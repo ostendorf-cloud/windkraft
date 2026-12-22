@@ -48,7 +48,7 @@ Accepting the trust dialog of the agent loads the settings and hooks of a reposi
 task check
 ```
 
-Each check is its own task named `check:<name>`. CI runs one job per check, named like the check. Each job is a required status of `main`. The jobs of `check` and `codeql` also run for the merge queue of `main`. `commit-signoff`, `commit-subjects` and `dependency-review` are skipped there, because they read the pull request.
+Each check is its own task named `check:<name>`. CI runs one job per check, named like the check. Each job is a required status of `main`, except `host-setup`. The jobs of `check` and `codeql` also run for the merge queue of `main`. `commit-signoff`, `commit-subjects` and `dependency-review` are skipped there, because they read the pull request.
 
 `check:gitignore` fails when the `.gitignore` differs from the stacks in its managed region. `task gitignore:sync` renders the region again after a tool update. Add own lines below the region, with a comment that says why.
 
@@ -57,6 +57,10 @@ Each check is its own task named `check:<name>`. CI runs one job per check, name
 `check:go-e2e` runs the real server, the real runner and a fake agent from a new task to done in one test binary (`internal/e2e`, build tag `e2e`). It needs PostgreSQL through Compose and `git`; the agent and `gh` are fakes. Run it alone with `task check:go-e2e`.
 
 `check:web-e2e-real` runs the static build of the web app in Chromium against the real server (`bin/server`), with PostgreSQL through Compose and the real GitHub sign-in through the GitHub stand-in (`bin/githubstub`). It covers the smoke path and the admin views, so it tests the contract between app and API. It needs Compose and starts its own project with a fresh database, which it removes at the end. It uses free ports on 127.0.0.1 for the app, the API, the stand-in and the metrics, and for PostgreSQL, so it runs next to `task dev`. `check:web-e2e` and `check:landing-e2e` pick free ports too, so the suites of several worktrees run side by side. The specs are in `apps/app/e2e-real`. The mock suite `check:web-e2e` stays for edge cases the real server cannot produce on demand, such as conflicts and errors of the server, and for the landing page screenshots. Run the real suite alone with `task check:web-e2e-real`.
+
+`check:host-setup` runs the system check and the setup of a runner host against a real sshd, with a login user that is not root (`internal/e2e/hostsetup`, build tag `hostsetup`). The host is Ubuntu 24.04 with systemd in a privileged container, the server runs in the test process, and the setup uses the real downloads. It checks the host, sets it up with every agent program, waits until the runner is connected and sets it up again. The second setup must write no file: the test compares inode, time, mode and owner of the files the setup writes before and after it. It needs a container engine that may run a privileged container, PostgreSQL through Compose and network access. The setup logs `gh` in with `GITHUB_TOKEN`. Without that variable the check of the runner must fail with `gh is not logged in`, and the start of the service is not tested. When `CI` is set, the variable is required. Run it alone with `task check:host-setup`.
+
+The job `host-setup` can be red without a fault in the pull request. The setup installs the released runner, not the one of the pull request, so a pull request that adds a key to the `config.yaml` of the runner or raises the runner protocol fails until the next release. An outage of an apt repository or of a download fails it too.
 
 In CI, `chart-install`, `image-run` and `image-build` read the layers of the app, documentation and landing images from the cache of GitHub Actions through `compose.cache.yaml`. Only `image-build` writes it, through `compose.cache-write.yaml`. A pull request reads the cache of `main` and its own. Every push to `main` has a run of its own.
 
