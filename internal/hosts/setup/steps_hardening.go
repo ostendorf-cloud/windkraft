@@ -82,9 +82,42 @@ func (st *state) guarded(ctx context.Context, name, file, after, absent string, 
 	return fmt.Errorf("%w. The change was undone", err)
 }
 
-// reconnect opens a second connection with the target of the operation.
+// reconnectConfig is how long the second connection is tried. All of it stays well below
+// undoAfterSeconds.
+type reconnectConfig struct {
+	// settle is the wait before the first try, pause the one between two tries.
+	settle, pause time.Duration
+	// limit ends the tries, attempt bounds each of them.
+	limit, attempt time.Duration
+}
+
+// sshd closes its port for a moment while it reloads, and a connection made at once can still
+// reach the sshd from before the reload.
+var defaultReconnect = reconnectConfig{settle: time.Second, pause: time.Second, limit: 30 * time.Second, attempt: 10 * time.Second}
+
+// reconnect opens a second connection with the target of the operation. It tries again until the
+// limit and returns the last failure.
 func (st *state) reconnect(ctx context.Context) error {
-	r, err := hosts.Dial(ctx, st.dial)
+	cfg := st.s.reconnect
+	ctx, cancel := context.WithTimeout(ctx, cfg.limit)
+	defer cancel()
+	err := errors.New("a new SSH connection to the host was not tried")
+	for wait := cfg.settle; ; wait = cfg.pause {
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+		if err = st.connectOnce(ctx); err == nil {
+			return nil
+		}
+	}
+}
+
+func (st *state) connectOnce(ctx context.Context) error {
+	target := st.dial
+	target.Timeout = st.s.reconnect.attempt
+	r, err := hosts.Dial(ctx, target)
 	if err != nil {
 		return fmt.Errorf("a new SSH connection to the host does not work after the change: %w", err)
 	}
@@ -362,6 +395,8 @@ type sshPlan struct {
 	root string
 	// open says why nothing is turned off, for the message.
 	open string
+	// matchFile is a file of the settings of sshd that has a Match block.
+	matchFile string
 }
 
 // accessKeys says who can get in besides windkraft.
@@ -495,11 +530,45 @@ func (st *state) otherKeys(ctx context.Context, settings map[string][]string, ro
 	return out, nil
 }
 
+const sshdMainConfig = "/etc/ssh/sshd_config"
+
+// matchScript prints each file of the settings of sshd that holds a Match block: main and the
+// files it includes. A relative Include is read from the folder of main, as sshd reads it from
+// /etc/ssh. sshd -T shows the values outside of those blocks only, and a block can depend on the
+// address a person connects from, so no question to sshd answers for every login.
+func matchScript(main string) string {
+	return fmt.Sprintf(`s() {
+  [ -f "$1" ] && [ "$2" -lt 16 ] || return 0
+  if grep -qiE '^[[:space:]]*"?match"?([[:space:]=]|$)' "$1"; then printf '%%s\n' "$1"; fi
+  sed -nE 's/^[[:space:]]*"?[Ii][Nn][Cc][Ll][Uu][Dd][Ee]"?[[:space:]=]+//p' "$1" | while IFS= read -r line; do
+    set -f
+    for p in $line; do
+      set +f
+      case $p in '#'*) break ;; esac
+      p=${p#\"}; p=${p%%\"}
+      case $p in /*) ;; *) p=%[1]s/$p ;; esac
+      for g in $p; do s "$g" $(($2 + 1)); done
+      set -f
+    done
+    set +f
+  done
+}
+[ -r %[2]s ] || exit 1
+s %[2]s 0`, hosts.Quote(path.Dir(main)), hosts.Quote(main))
+}
+
 // planSSH decides what can be turned off without locking anyone out.
 func (st *state) planSSH(ctx context.Context) (sshPlan, map[string][]string, error) {
 	settings, err := st.sshdSettings(ctx)
 	if err != nil {
 		return sshPlan{}, nil, err
+	}
+	res, err := st.h.run(ctx, "look for Match blocks in the settings of sshd", matchScript(sshdMainConfig))
+	if err != nil {
+		return sshPlan{}, nil, err
+	}
+	if file, _, _ := strings.Cut(strings.TrimSpace(res.Stdout), "\n"); file != "" {
+		return sshPlan{matchFile: file}, settings, nil
 	}
 	rootLogin := first(settings, "permitrootlogin")
 	keys, err := st.otherKeys(ctx, settings, rootLogin != "no" && rootLogin != "forced-commands-only")
@@ -550,7 +619,7 @@ func (p sshPlan) overridden(settings map[string][]string) []string {
 }
 
 // openSSH says what is still open when nothing is turned off.
-func openSSH(why string, settings map[string][]string) string {
+func openSSH(plan sshPlan, settings map[string][]string) string {
 	on := func(key string) string {
 		if first(settings, key) == "no" {
 			return "off"
@@ -561,8 +630,12 @@ func openSSH(why string, settings map[string][]string) string {
 	if root == "without-password" {
 		root = "prohibit-password"
 	}
+	if plan.matchFile != "" {
+		return fmt.Sprintf("Password login and root login stay as they are: %s has a Match block, which can change the settings of sshd for one user or address, so windkraft cannot tell what applies. Outside of such a block, password login is %s and PermitRootLogin is %s. To let windkraft close them, remove every Match block, then run Set up again.",
+			plan.matchFile, on("passwordauthentication"), root)
+	}
 	return fmt.Sprintf("Password login and root login stay as they are: %s. Password login is %s and PermitRootLogin is %s. To close them, add your key to ~/.ssh/authorized_keys of root or of an account that can use sudo, then run Set up again.",
-		why, on("passwordauthentication"), root)
+		plan.open, on("passwordauthentication"), root)
 }
 
 func (st *state) sshCheck(ctx context.Context) (bool, string, error) {
@@ -571,7 +644,7 @@ func (st *state) sshCheck(ctx context.Context) (bool, string, error) {
 		return false, "", err
 	}
 	if !plan.passwordsOff {
-		return true, openSSH(plan.open, settings), nil
+		return true, openSSH(plan, settings), nil
 	}
 	sums, err := st.h.fileSums(ctx, sshdPath)
 	if err != nil {

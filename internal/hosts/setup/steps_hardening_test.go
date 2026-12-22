@@ -109,6 +109,14 @@ func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
 			prepare: func(t *testing.T, r *rig) { r.fake.Keys[plainKeys] = publicKeyLine(t) },
 		},
 		{name: "root logs in with the only key", login: "root", want: "stay as they are"},
+		{
+			// sshd -T does not show what the block asks of one account.
+			name: "a Match block that asks an account for more than a key", login: "admin", want: "/etc/ssh/sshd_config.d/50-bob.conf has a Match block",
+			prepare: func(t *testing.T, r *rig) {
+				r.fake.Keys[adminKeys] = publicKeyLine(t)
+				r.fake.MatchFile = "/etc/ssh/sshd_config.d/50-bob.conf"
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -139,6 +147,83 @@ func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
 				t.Errorf("repeat changed the host or failed: %v %+v", r.fake.Applied(), failedStep(steps))
 			}
 		})
+	}
+}
+
+// A Match block can leave passwords on for some logins while sshd -T shows them off.
+func TestPasswordLoginIsNotReportedOffBesideAMatchBlock(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	accounts(r.fake)
+	r.user = "admin"
+	r.fake.Keys[adminKeys] = publicKeyLine(t)
+	if steps, ok := r.run(baseBody()); !ok || !strings.Contains(step(steps, "ssh").Message, "Password login is turned off") && r.fake.Content(sshdFile) == "" {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	r.fake.MatchFile = "/etc/ssh/sshd_config"
+	steps, ok := r.run(baseBody())
+	if !ok {
+		t.Fatalf("repeat failed: %+v", failedStep(steps))
+	}
+	message := step(steps, "ssh").Message
+	if strings.Contains(message, "Password login is off.") || !strings.Contains(message, "/etc/ssh/sshd_config has a Match block") {
+		t.Errorf("message = %q", message)
+	}
+}
+
+func TestASecondConnectionIsTriedAgainAfterARefusal(t *testing.T) {
+	for _, change := range []string{"nft -c -f", "sshd -t"} {
+		t.Run(change, func(t *testing.T) {
+			r := newRig(t, "0.7.1")
+			r.fake.Keys[rootKeys] = publicKeyLine(t)
+			r.fake.Hook = func(c string) {
+				if strings.Contains(c, change) {
+					r.host.RefuseNextConnections(1)
+				}
+			}
+			steps, ok := r.run(baseBody())
+			if !ok {
+				t.Fatalf("setup failed: %+v", failedStep(steps))
+			}
+			if r.fake.Content(sshdFile) == "" || r.fake.Content(firewallFile) == "" {
+				t.Errorf("a change was undone: %v", r.fake.History())
+			}
+		})
+	}
+}
+
+// A host without Claude Code has no plugin timer, and systemd disables nothing when one of
+// several units is missing.
+func TestRemoveARunnerThatWasSetUpWithoutClaudeCode(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.Agents.Claude = new(bool)
+	if steps, ok := r.run(body); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	if steps, ok := r.remove(); !ok {
+		t.Fatalf("remove failed: %+v", failedStep(steps))
+	}
+	if r.fake.Active || r.fake.Enabled {
+		t.Errorf("the service still runs: active %v, enabled %v", r.fake.Active, r.fake.Enabled)
+	}
+}
+
+func TestClaudeCodeTurnedOffStopsTheUpdateOfThePlugins(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatalf("setup failed: %+v", failedStep(steps))
+	}
+	body := baseBody()
+	body.Agents.Claude = new(bool)
+	if steps, ok := r.run(body); !ok {
+		t.Fatalf("repeat failed: %+v", failedStep(steps))
+	}
+	if index(r.fake.History(), "systemctl disable --now windkraft-plugins-update.timer") < 0 {
+		t.Errorf("the timer stays enabled: %v", r.fake.History())
+	}
+	n := len(r.fake.Applied())
+	if steps, ok := r.run(body); !ok || len(r.fake.Applied()) != n {
+		t.Errorf("a second repeat changed the host or failed: %+v", failedStep(steps))
 	}
 }
 

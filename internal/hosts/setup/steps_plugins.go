@@ -265,10 +265,12 @@ WantedBy=multi-user.target
 		unitFile{"/etc/systemd/system/windkraft-mise-prune.timer", []byte(timer("Remove the unused tools of mise daily"))})
 }
 
+const pluginsTimer = "windkraft-plugins-update.timer"
+
 // timers are the daily timers of the runner user.
 func (st *state) timers() []string {
 	if claudeChosen(st.body.Agents) {
-		return []string{"windkraft-plugins-update.timer", "windkraft-mise-prune.timer"}
+		return []string{pluginsTimer, "windkraft-mise-prune.timer"}
 	}
 	return []string{"windkraft-mise-prune.timer"}
 }
@@ -296,6 +298,15 @@ func (st *state) serviceCheck(ctx context.Context) (bool, string, error) {
 	if got := strings.Fields(res.Stdout); len(got) != len(enabled) || strings.Count(res.Stdout, "enabled") != len(enabled) {
 		return false, "The units are not enabled.", nil
 	}
+	if !claudeChosen(st.body.Agents) {
+		res, err := st.h.sudo(ctx, "systemctl is-enabled "+pluginsTimer+" 2>&1; true", nil)
+		if err != nil {
+			return false, "", err
+		}
+		if strings.TrimSpace(res.Stdout) == "enabled" {
+			return false, "The daily update of the plugins is still enabled.", nil
+		}
+	}
 	return true, "The service and its daily timers are installed and enabled (already done). The service is started after the check of the runner.", nil
 }
 
@@ -307,6 +318,11 @@ func (st *state) serviceApply(ctx context.Context) error {
 	}
 	if _, err := st.h.run(ctx, "reload systemd", "systemctl daemon-reload"); err != nil {
 		return err
+	}
+	if !claudeChosen(st.body.Agents) {
+		if _, err := st.h.run(ctx, "disable the update of the plugins", "if systemctl is-enabled --quiet "+pluginsTimer+"; then systemctl disable --now "+pluginsTimer+"; fi"); err != nil {
+			return err
+		}
 	}
 	_, err := st.h.run(ctx, "enable the units", "systemctl enable windkraft-runner.service && systemctl enable --now "+strings.Join(st.timers(), " "))
 	return err

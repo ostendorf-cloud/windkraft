@@ -15,6 +15,14 @@ func (s *Setup) SetDrain(poll, longest, reserve time.Duration) {
 	s.drain = drainConfig{poll: poll, max: longest, reserve: reserve}
 }
 
+// SetReconnect makes the hardening try the second connection in small steps.
+func (s *Setup) SetReconnect(settle, pause, limit time.Duration) {
+	s.reconnect = reconnectConfig{settle: settle, pause: pause, limit: limit, attempt: limit}
+}
+
+// MatchScript is the search for Match blocks, for the test with a real shell.
+var MatchScript = matchScript
+
 // DrainBudget is how long the wait of an update may last in ctx.
 func (s *Setup) DrainBudget(ctx context.Context) time.Duration { return s.drain.budget(ctx) }
 

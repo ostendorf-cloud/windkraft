@@ -154,7 +154,7 @@ INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at
  {"key":"systemd","state":"succeeded","message":"systemd is running.","started_at":null,"ended_at":null},
  {"key":"disk","state":"succeeded","message":"182 GiB are free.","started_at":null,"ended_at":null},
  {"key":"user","state":"succeeded","message":"The user windkraft and its directories are in place (already done).","started_at":null,"ended_at":null},
- {"key":"apt-repositories","state":"succeeded","message":"The apt repositories github-cli, claude-code are set up with their pinned keys (already done).","started_at":null,"ended_at":null},
+ {"key":"apt-repositories","state":"succeeded","message":"The apt repositories claude-code, github-cli, mise are set up with their pinned keys (already done).","started_at":null,"ended_at":null},
  {"key":"packages","state":"succeeded","message":"The packages are installed.","started_at":null,"ended_at":null},
  {"key":"security-updates","state":"succeeded","message":"Security updates are installed every day, without an automatic reboot (already done). A reboot is pending: restart the host when no run is active.","started_at":null,"ended_at":null},
  {"key":"firewall","state":"succeeded","message":"Incoming traffic is dropped except SSH on port 22, ICMP, DHCP and answers to own connections (already done).","started_at":null,"ended_at":null},

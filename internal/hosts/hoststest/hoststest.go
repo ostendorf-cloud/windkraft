@@ -41,6 +41,16 @@ type Host struct {
 	handler func(command string, stdin []byte) Answer
 	// refuse makes the server refuse every new login.
 	refuse bool
+	// refuseNext is how many new connections the server still closes.
+	refuseNext int
+}
+
+// RefuseNextConnections makes the server close the next n new connections, as sshd does while it
+// reloads, and take the ones after them.
+func (f *Host) RefuseNextConnections(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.refuseNext = n
 }
 
 // RefuseLogins makes the server refuse new logins, or accept them again. Open connections stay.
@@ -72,6 +82,17 @@ func NewSigner(t *testing.T) ssh.Signer {
 	return s
 }
 
+// turnedAway reports whether a new connection is one of those the server closes.
+func (f *Host) turnedAway() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refuseNext == 0 {
+		return false
+	}
+	f.refuseNext--
+	return true
+}
+
 // Start starts the server. authorized is the one client key it accepts.
 func Start(t *testing.T, authorized ssh.PublicKey, answers map[string]Answer) *Host {
 	t.Helper()
@@ -100,6 +121,10 @@ func Start(t *testing.T, authorized ssh.PublicKey, answers map[string]Answer) *H
 			c, err := l.Accept()
 			if err != nil {
 				return
+			}
+			if f.turnedAway() {
+				_ = c.Close()
+				continue
 			}
 			go f.serve(c, conf)
 		}

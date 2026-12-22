@@ -79,6 +79,8 @@ type Host struct {
 	Sshd map[string][]string
 	// SshdWins are keywords that another setting keeps against the file of windkraft.
 	SshdWins map[string]bool
+	// MatchFile is a file of the settings of sshd that has a Match block.
+	MatchFile string
 	// SshdTestFails makes sshd -t fail.
 	SshdTestFails bool
 	// Passwd is what getent passwd prints. Keys maps an authorized_keys file to its content.
@@ -451,9 +453,30 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			return hoststest.Answer{Out: target + "\n"}
 		}
 		return hoststest.Answer{Code: 1}
-	case strings.HasPrefix(cmd, "systemctl disable --now"):
+	case strings.HasPrefix(cmd, "for u in "):
+		// Each unit on its own: disable needs the unit file, stop does not.
 		mutate()
-		f.Enabled, f.Active = false, false
+		list, _, _ := strings.Cut(strings.TrimPrefix(cmd, "for u in "), ";")
+		for _, u := range strings.Fields(list) {
+			if _, in := f.Files["/etc/systemd/system/"+u]; in {
+				f.disable(u)
+			}
+			f.stop(u)
+		}
+		return ok
+	case strings.HasPrefix(cmd, "systemctl disable --now "):
+		// Like systemd: with one missing unit nothing is disabled or stopped.
+		units := strings.Fields(strings.TrimPrefix(cmd, "systemctl disable --now "))
+		for _, u := range units {
+			if _, in := f.Files["/etc/systemd/system/"+u]; !in {
+				return hoststest.Answer{Code: 1, Out: "Failed to disable unit: Unit file " + u + " does not exist."}
+			}
+		}
+		mutate()
+		for _, u := range units {
+			f.disable(u)
+			f.stop(u)
+		}
 		return ok
 	case strings.HasPrefix(cmd, "systemctl is-active windkraft-runner.service"):
 		if f.Active {
@@ -500,7 +523,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		var out strings.Builder
 		code := 0
 		for _, u := range strings.Fields(strings.TrimSuffix(strings.TrimPrefix(cmd, "systemctl is-enabled "), " 2>&1; true")) {
-			on := f.units[u] || (f.Enabled && (u == "windkraft-runner.service" || u == "windkraft-plugins-update.timer" || u == "windkraft-mise-prune.timer"))
+			on := f.units[u] || (f.Enabled && u == "windkraft-runner.service")
 			if on {
 				out.WriteString("enabled\n")
 			} else {
@@ -527,6 +550,10 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 	case strings.HasPrefix(cmd, "systemctl enable windkraft-runner.service"):
 		mutate()
 		f.Enabled = true
+		_, timers, _ := strings.Cut(cmd, "systemctl enable --now ")
+		for _, u := range strings.Fields(timers) {
+			f.units[u] = true
+		}
 		return ok
 	}
 	return hoststest.Answer{Code: 127, Out: "unknown command: " + cmd}
@@ -581,6 +608,12 @@ func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 		if f.SshdTestFails {
 			return hoststest.Answer{Code: 255, Out: "bad configuration"}, true
 		}
+		return ok, true
+	case strings.HasPrefix(cmd, "s() {"):
+		return hoststest.Answer{Out: f.MatchFile + "\n"}, true
+	case strings.HasPrefix(cmd, "if systemctl is-enabled --quiet "):
+		mutate()
+		delete(f.units, "windkraft-plugins-update.timer")
 		return ok, true
 	case cmd == "getent passwd":
 		return hoststest.Answer{Out: f.Passwd}, true
@@ -661,6 +694,19 @@ func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 		return ok, true
 	}
 	return ok, false
+}
+
+func (f *Host) disable(unit string) {
+	delete(f.units, unit)
+	if unit == "windkraft-runner.service" {
+		f.Enabled = false
+	}
+}
+
+func (f *Host) stop(unit string) {
+	if unit == "windkraft-runner.service" {
+		f.Active = false
+	}
 }
 
 // History lists the commands that changed the host, in the order they ran.

@@ -286,8 +286,10 @@ func slicesContains(list []string, v string) bool {
 }
 
 func (st *state) unitsApply(ctx context.Context) error {
-	// A unit that is gone makes disable fail for it. The check after this apply decides.
-	if _, err := st.h.sudo(ctx, "systemctl disable --now "+strings.Join(removedUnits, " "), nil); err != nil {
+	// Each unit on its own: systemd does nothing at all when one of several units is missing, and a
+	// host without Claude Code has no plugin timer. stop also ends a unit whose file is already
+	// gone. The check after this apply decides.
+	if _, err := st.h.sudo(ctx, "for u in "+strings.Join(removedUnits, " ")+`; do systemctl disable --now "$u" || systemctl stop "$u"; done; true`, nil); err != nil {
 		return err
 	}
 	quoted := make([]string, 0, 5)

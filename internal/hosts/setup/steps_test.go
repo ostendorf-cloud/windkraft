@@ -134,6 +134,7 @@ func newRig(t *testing.T, version string) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.SetReconnect(time.Millisecond, 10*time.Millisecond, 2*time.Second)
 	return &rig{t: t, fake: fake, host: host, client: client, reg: reg, setup: s, hostID: uuid.New()}
 }
 

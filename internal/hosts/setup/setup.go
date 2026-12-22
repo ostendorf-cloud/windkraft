@@ -30,6 +30,8 @@ type Setup struct {
 	v   Versions
 	// drain is how an update waits for the runs of the runner to end.
 	drain drainConfig
+	// reconnect is how the hardening waits for the second connection.
+	reconnect reconnectConfig
 }
 
 // New returns a Setup. It fails when versions.yaml is broken.
@@ -38,7 +40,7 @@ func New(opt Options) (*Setup, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Setup{opt: opt, v: v, drain: defaultDrain}, nil
+	return &Setup{opt: opt, v: v, drain: defaultDrain, reconnect: defaultReconnect}, nil
 }
 
 // state is what the steps of one operation share. It lives in memory and ends with the operation.
