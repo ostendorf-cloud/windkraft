@@ -183,6 +183,13 @@ async function holdScripts(page: Page, url: string) {
   }
 }
 
+// Opens a page and waits until the application runs, so a click on a prerendered control reaches
+// its listener. The theme button names the current choice only after mount.
+async function openHydrated(page: Page, url: string) {
+  await page.goto(url)
+  await expect(page.getByRole('banner').getByRole('button', { name: /^Theme: / })).toBeVisible()
+}
+
 const shownThemeIcons = (page: Page) =>
   page
     .locator('[data-theme-icon]:visible')
@@ -216,7 +223,7 @@ test('the language control is the flag named for the current locale and switchin
 test('the language list marks the current language and names each language in its own words', async ({
   page,
 }) => {
-  await page.goto('/en-US')
+  await openHydrated(page, '/en-US')
   await page.getByRole('banner').getByRole('button', { name: 'Language: English' }).click()
   await expect(page.getByRole('menuitemradio', { name: 'English' })).toBeChecked()
   await expect(page.getByRole('menuitemradio', { name: 'Deutsch' })).not.toBeChecked()
@@ -245,7 +252,7 @@ test('the color mode control updates at once, changes the page and the picture, 
   page,
 }) => {
   await page.emulateMedia({ colorScheme: 'light' })
-  await page.goto('/en-US')
+  await openHydrated(page, '/en-US')
   const html = page.locator('html')
   const visiblePictures = () =>
     page.locator('img:visible').evaluateAll((images) => images.map((i) => (i as HTMLImageElement).currentSrc))
@@ -285,7 +292,7 @@ test('the color mode control updates at once, changes the page and the picture, 
 })
 
 test('the color mode menu lists light, dark and system and marks the current one', async ({ page }) => {
-  await page.goto('/en-US')
+  await openHydrated(page, '/en-US')
   await page
     .getByRole('banner')
     .getByRole('button', { name: /^Theme/ })
@@ -388,7 +395,7 @@ test('the install switch changes the command and the setup section, and the choi
 })
 
 test('the values file has a variant with a host for each component and one with paths', async ({ page }) => {
-  await page.goto('/en-US')
+  await openHydrated(page, '/en-US')
   const setup = page.locator('section[aria-labelledby="setup"]')
   await expect(setup.locator('pre').filter({ hasText: 'ingressHost: api.example.com' })).toBeVisible()
   await setup.getByRole('tab', { name: 'One host with paths' }).click()
