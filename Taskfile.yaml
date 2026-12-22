@@ -537,11 +537,11 @@ tasks:
       - pnpm --filter @windkraft/landing exec nuxt prepare
 
   install:web-browsers:
-    desc: Install the browser of the end to end tests, with its system packages in CI
+    desc: Install the browser of the end to end tests. In CI the download has a time limit and a second try
     run: once
     deps: [install:web]
     cmds:
-      - pnpm --filter @windkraft/app exec playwright install {{if .CI}}--with-deps {{end}}chromium
+      - "{{if .CI}}python scripts/run_with_limit.py {{end}}pnpm --filter @windkraft/app exec playwright install chromium"
 
   dev:web:
     desc: Start the web app with reload on 127.0.0.1
