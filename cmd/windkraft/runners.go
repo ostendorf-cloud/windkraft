@@ -77,13 +77,16 @@ func (a *app) runnersList() *cobra.Command {
 	}
 }
 
-// accountsText is the account of each agent type, such as claude=ultra,codex=pro, or - for none.
+// accountsText is the account of each agent type, such as claude=ultra,codex=-, where - is a type without an
+// account. A runner without capacities shows a single -.
 func accountsText(capacity []gen.RunnerCapacityState) string {
 	var parts []string
 	for _, c := range capacity {
+		account := "-"
 		if c.Account != nil {
-			parts = append(parts, oneLine(string(c.AgentType))+"="+oneLine(*c.Account))
+			account = oneLine(*c.Account)
 		}
+		parts = append(parts, oneLine(string(c.AgentType))+"="+account)
 	}
 	if len(parts) == 0 {
 		return "-"

@@ -176,14 +176,24 @@ func (r *runnersAPI) posted(f *fakeServer, suffix string) int {
 func TestRunnersListShowsTheAccountOfEachAgentType(t *testing.T) {
 	t.Parallel()
 	api, _, env := newRunnersAPI(t)
-	api.runners[1].Capacity = []gen.RunnerCapacityState{{AgentType: gen.Claude, Slots: 1, SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateUnknown}}}
+	account := "ultra"
+	signIn := gen.RunnerSignIn{State: gen.RunnerSignInStateUnknown}
+	api.runners[1].Capacity = []gen.RunnerCapacityState{
+		{AgentType: gen.Claude, Slots: 1, Account: &account, SignIn: signIn},
+		{AgentType: gen.Codex, Slots: 1, SignIn: signIn},
+	}
+	bare := fakeRunner(uuid.New(), "bare")
+	bare.Capacity = nil
+	api.runners = append(api.runners, bare)
 	res := run(t, env, "", "runners", "list")
 	lines := strings.Split(strings.TrimRight(res.out, "\n"), "\n")
-	if res.code != 0 || len(lines) != 3 || !strings.Contains(lines[1], "claude=claude-a,codex=codex-b") {
+	if res.code != 0 || len(lines) != 4 {
 		t.Fatalf("list: %d %q", res.code, res.out)
 	}
-	if f := strings.Fields(lines[2]); len(f) != 7 || f[5] != "-" {
-		t.Errorf("a runner without an account shows no -: %q", lines[2])
+	for i, want := range []string{"claude=claude-a,codex=codex-b", "claude=ultra,codex=-", "-"} {
+		if f := strings.Fields(lines[i+1]); len(f) != 7 || f[5] != want {
+			t.Errorf("row %d: ACCOUNTS is not %q: %q", i+1, want, lines[i+1])
+		}
 	}
 }
 
