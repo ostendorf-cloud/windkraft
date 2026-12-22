@@ -305,9 +305,10 @@ WITH newest AS (
     FROM runner_slot_changes
     ORDER BY runner_id, agent_type, changed_at DESC, id DESC
 ), present AS (
-    SELECT c.runner_id, c.agent_type, c.slots, r.enabled
+    SELECT c.runner_id, c.agent_type, SUM(c.slots)::integer AS slots, r.enabled
     FROM runner_capacities c
     JOIN runners r ON r.id = c.runner_id
+    GROUP BY c.runner_id, c.agent_type, r.enabled
 ), wanted AS (
     SELECT runner_id, agent_type, slots, enabled FROM present
     UNION ALL
@@ -324,7 +325,8 @@ WHERE n.runner_id IS NULL OR (n.slots, n.enabled) IS DISTINCT FROM (w.slots, w.e
 `
 
 // Writes the slots of every program of a runner that differ from the newest row.
-// A program that the runner no longer has gets a row with 0 slots.
+// The slots of the accounts of a program are added up. A program that the runner
+// no longer has gets a row with 0 slots.
 func (q *Queries) RecordSlotChanges(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, recordSlotChanges)
 	return err

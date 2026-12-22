@@ -72,16 +72,18 @@ INSERT INTO task_stays (task_id, state, step_key, step_status, audience, started
 SELECT task_id, state, step_key, step_status, audience, ended_at FROM closed;
 
 -- Writes the slots of every program of a runner that differ from the newest row.
--- A program that the runner no longer has gets a row with 0 slots.
+-- The slots of the accounts of a program are added up. A program that the runner
+-- no longer has gets a row with 0 slots.
 -- name: RecordSlotChanges :exec
 WITH newest AS (
     SELECT DISTINCT ON (runner_id, agent_type) runner_id, agent_type, slots, enabled
     FROM runner_slot_changes
     ORDER BY runner_id, agent_type, changed_at DESC, id DESC
 ), present AS (
-    SELECT c.runner_id, c.agent_type, c.slots, r.enabled
+    SELECT c.runner_id, c.agent_type, SUM(c.slots)::integer AS slots, r.enabled
     FROM runner_capacities c
     JOIN runners r ON r.id = c.runner_id
+    GROUP BY c.runner_id, c.agent_type, r.enabled
 ), wanted AS (
     SELECT runner_id, agent_type, slots, enabled FROM present
     UNION ALL
