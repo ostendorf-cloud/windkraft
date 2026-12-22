@@ -70,6 +70,10 @@ api:
   shutdownDrainSeconds: 5
   # -- Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_LOG_LEVEL`).
   logLevel: "info"
+  # -- Short label of this installation, for example `stage`, at most 20 characters (`WINDKRAFT_INSTANCE_LABEL`). The web app and `windkraft status` show it. Anyone who reaches the API can read it. Empty shows none.
+  instanceLabel: ""
+  # -- Color of the label: `gray`, `blue`, `green`, `yellow`, `orange`, `red` or `purple` (`WINDKRAFT_INSTANCE_COLOR`). Empty means `gray`. It needs `instanceLabel`.
+  instanceColor: ""
   # -- More environment variables of the server, in the form of a container `env` list. An entry may use `valueFrom`.
   extraEnv: []
   # -- More volumes of the API pod, for example a Secret that holds a file for a `_FILE` setting.

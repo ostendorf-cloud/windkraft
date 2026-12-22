@@ -107,6 +107,14 @@ spec:
               value: {{ printf "%ds" (int .Values.api.shutdownDrainSeconds) | quote }}
             - name: WINDKRAFT_LOG_LEVEL
               value: {{ .Values.api.logLevel | quote }}
+            {{- with .Values.api.instanceLabel }}
+            - name: WINDKRAFT_INSTANCE_LABEL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.api.instanceColor }}
+            - name: WINDKRAFT_INSTANCE_COLOR
+              value: {{ . | quote }}
+            {{- end }}
             - name: WINDKRAFT_DATA_DIR
               value: "/data"
             {{- with .Values.api.extraEnv }}
