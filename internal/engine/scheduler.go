@@ -342,7 +342,7 @@ func (t *tick) stepsOf(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) ([
 	if err != nil {
 		return nil, fmt.Errorf("load workflow: %w", err)
 	}
-	steps, err := workflow.Load(wf.Document)
+	_, steps, err := workflow.Load(wf.Document)
 	if err != nil {
 		return nil, fmt.Errorf("load workflow %s: %w", id, err)
 	}

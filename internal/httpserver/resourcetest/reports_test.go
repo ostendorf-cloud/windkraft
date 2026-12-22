@@ -592,10 +592,10 @@ func TestCleanupFinishedAndRunStarted(t *testing.T) {
 	e, project, runner := reportsEnv(t)
 	task, start := e.running(project.Id)
 
-	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID, ""); err != nil {
+	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID); err != nil {
 		t.Fatalf("RunStarted: %v", err)
 	}
-	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID, ""); err != nil {
+	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID); err != nil {
 		t.Fatalf("a repeated started frame: %v", err)
 	}
 	var state string

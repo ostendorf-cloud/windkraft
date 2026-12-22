@@ -80,6 +80,9 @@ type Options struct {
 	Bus    events.Bus
 	Hub    Hub
 	Notify Notifier
+	// Release is the version of this server. A run records it. Empty means
+	// "dev".
+	Release string
 	// Observe receives the events the domain metrics count. Nil does nothing.
 	Observe Observer
 	// Alert sends the alarms for an operator. Nil does nothing.
@@ -106,6 +109,7 @@ type Service struct {
 	// waitThreshold is how long a task may wait before it raises an alarm.
 	waitThreshold time.Duration
 	logger        *slog.Logger
+	release       string
 	now           func() time.Time
 	newID         func() uuid.UUID
 	wake          chan struct{}
@@ -126,8 +130,12 @@ func (s *Service) SetHub(h Hub) { s.hub = h }
 // NewService returns a service. A missing hub, bus or notifier is replaced by
 // one that does nothing.
 func NewService(o Options) *Service {
+	if o.Release == "" {
+		o.Release = "dev"
+	}
 	s := &Service{
-		pool: o.Pool, bus: o.Bus, hub: o.Hub, notify: o.Notify, logger: o.Logger,
+		release: o.Release,
+		pool:    o.Pool, bus: o.Bus, hub: o.Hub, notify: o.Notify, logger: o.Logger,
 		now: o.Now, newID: o.NewID, wake: make(chan struct{}, 1),
 		observer: o.Observe, alerter: o.Alert, waitThreshold: o.AlertWaitThreshold, decisions: initiative.NoDecisions{},
 	}
@@ -155,6 +163,9 @@ func NewService(o Options) *Service {
 	}
 	return s
 }
+
+// Release is the version of this server.
+func (s *Service) Release() string { return s.release }
 
 // Pool returns the database pool.
 func (s *Service) Pool() *pgxpool.Pool { return s.pool }
@@ -255,7 +266,7 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 	if err != nil {
 		return row, Task{}, nil, fmt.Errorf("load workflow: %w", err)
 	}
-	steps, err := workflow.Load(wf.Document)
+	_, steps, err := workflow.Load(wf.Document)
 	if err != nil {
 		return row, Task{}, nil, fmt.Errorf("load workflow %s: %w", wf.ID, err)
 	}

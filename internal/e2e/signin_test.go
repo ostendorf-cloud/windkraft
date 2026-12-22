@@ -140,8 +140,8 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 
 	// A person creates an API token with the session. The client of the command
 	// windkraft files and reads a task with it, until the token is revoked.
-	if err := workflow.EnsureDefaults(t.Context(), pool, logger); err != nil {
-		t.Fatalf("EnsureDefaults: %v", err)
+	if err := workflow.Install(t.Context(), pool, logger); err != nil {
+		t.Fatalf("Install: %v", err)
 	}
 	send := func(method, path string, body any) (int, []byte) {
 		t.Helper()

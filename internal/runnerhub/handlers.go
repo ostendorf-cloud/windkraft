@@ -78,8 +78,18 @@ func runToAPI(r sqlcgen.Run) gen.Run {
 		Cols: int(r.Cols), Rows: int(r.Rows), RecordingSize: r.RecordingSize,
 		StartedAt: r.StartedAt, EndedAt: r.EndedAt, CreatedAt: r.CreatedAt,
 		SkillsRepositoryUrl: r.SkillsRepositoryUrl, SkillsCommit: r.SkillsCommit,
+		WorkflowId: r.WorkflowID, WorkflowVersion: int32Of(r.WorkflowVersion), Release: r.Release, RulesHash: r.RulesHash,
 		Usage: runUsage(r),
 	}
+}
+
+// int32Of returns a nullable number of the database as one of the contract.
+func int32Of(n *int32) *int {
+	if n == nil {
+		return nil
+	}
+	v := int(*n)
+	return &v
 }
 
 // runUsage maps the sums of a run. It returns nil for a run without usage.
@@ -163,6 +173,7 @@ func (h *Handlers) runsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][
 			UsageOutputTokens: r.UsageOutputTokens, UsageCacheReadTokens: r.UsageCacheReadTokens,
 			UsageCacheCreationTokens: r.UsageCacheCreationTokens, UsageCostMicros: r.UsageCostMicros, UsageModels: r.UsageModels,
 			SkillsRepositoryUrl: r.SkillsRepositoryUrl, SkillsCommit: r.SkillsCommit,
+			WorkflowID: r.WorkflowID, WorkflowVersion: r.WorkflowVersion, Release: r.Release, RulesHash: r.RulesHash,
 		}))
 	}
 	return out, nil
@@ -250,6 +261,7 @@ func (h *Handlers) getRun(ctx context.Context, id uuid.UUID) (gen.Run, error) {
 		UsageOutputTokens: row.UsageOutputTokens, UsageCacheReadTokens: row.UsageCacheReadTokens,
 		UsageCacheCreationTokens: row.UsageCacheCreationTokens, UsageCostMicros: row.UsageCostMicros, UsageModels: row.UsageModels,
 		SkillsRepositoryUrl: row.SkillsRepositoryUrl, SkillsCommit: row.SkillsCommit,
+		WorkflowID: row.WorkflowID, WorkflowVersion: row.WorkflowVersion, Release: row.Release, RulesHash: row.RulesHash,
 	}), nil
 }
 

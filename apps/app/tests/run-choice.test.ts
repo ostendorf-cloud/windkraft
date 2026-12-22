@@ -35,7 +35,7 @@ describe('choiceBody', () => {
 
 describe('applyStepRun', () => {
   const agent = {
-    skills: [],
+    instruction: 'Do it.',
     run: { provider: 'claude' },
     fallbacks: [{ provider: 'codex' }],
   } as unknown as Schemas['AgentStep']
@@ -43,7 +43,7 @@ describe('applyStepRun', () => {
   it('takes the run and the fallbacks of the form, and drops the old ones', () => {
     const values = stepRunValues(agent)
     values.fallbacks = []
-    expect(applyStepRun(agent, values)).toEqual({ skills: [], run: { provider: 'claude' } })
+    expect(applyStepRun(agent, values)).toEqual({ instruction: 'Do it.', run: { provider: 'claude' } })
   })
 
   it('without a run the step takes the default, and fallbacks go with the run', () => {
@@ -53,7 +53,7 @@ describe('applyStepRun', () => {
         fallbacks: [{ provider: 'codex', account: '', model: '', thinking: '' }],
       }),
     ).toEqual({
-      skills: [],
+      instruction: 'Do it.',
     })
   })
 })

@@ -190,7 +190,7 @@ func checkEntryStep(ctx context.Context, q *sqlcgen.Queries, project sqlcgen.Pro
 	if err != nil {
 		return fmt.Errorf("load workflow: %w", err)
 	}
-	steps, err := workflow.Load(wf.Document)
+	_, steps, err := workflow.Load(wf.Document)
 	if err != nil {
 		return fmt.Errorf("load workflow: %w", err)
 	}

@@ -3,10 +3,14 @@
 import { CornerUpLeft, Pencil } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
-// The whole workflow as a read-only list: each step with its type, where each outcome leads and, for an
-// agent step, its skills, its result schema and its own instruction. A jump back to this step or an
-// earlier one is marked, so that loops are easy to see.
-const props = defineProps<{ steps: Schemas['Step'][]; defaultRun?: Schemas['RunChoice'] | null }>()
+// The whole workflow as a read-only list: its rules, then each step with its type, where each outcome leads,
+// its instruction and, for an agent step, what runs it and its result schema. The texts are long, so they
+// are closed at first. A jump back to this step or an earlier one is marked, so that loops are easy to see.
+const props = defineProps<{
+  rules: string
+  steps: Schemas['Step'][]
+  defaultRun?: Schemas['RunChoice'] | null
+}>()
 const emit = defineEmits<{ 'change-run': [key: string] }>()
 const { t } = useI18n()
 const label = useEnumLabel()
@@ -16,14 +20,21 @@ const rows = computed(() => describeFlow(props.steps))
 <template>
   <section class="flex flex-col gap-3" :aria-label="t('workflow.flow.title')">
     <h2 class="text-sm font-semibold">{{ t('workflow.flow.title') }}</h2>
+    <details v-if="rules" class="min-w-0 rounded-md border p-3 text-sm" data-testid="workflow-rules">
+      <summary class="cursor-pointer font-medium">{{ t('workflow.flow.rules') }}</summary>
+      <p class="mt-2 whitespace-pre-wrap wrap-anywhere">{{ rules }}</p>
+    </details>
     <ol class="flex flex-col gap-2">
-      <li v-for="(row, index) in rows" :key="row.key" class="rounded-md border p-3">
+      <li v-for="(row, index) in rows" :key="row.key" class="min-w-0 rounded-md border p-3">
         <span class="flex flex-wrap items-center gap-2 text-sm font-medium">
           <span class="text-muted-foreground tabular-nums">{{ index + 1 }}</span>
-          <span class="break-words">{{ row.name }}</span>
+          <span class="min-w-0 wrap-anywhere">{{ row.name }}</span>
           <UiBadge variant="outline">{{ label('workflows.stepType', row.type) }}</UiBadge>
         </span>
-        <dl v-if="row.agent" class="mt-2 grid gap-1 text-sm sm:grid-cols-[max-content_1fr] sm:gap-x-4">
+        <dl
+          v-if="row.agent"
+          class="mt-2 grid gap-1 text-sm sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-4"
+        >
           <dt class="text-muted-foreground">{{ t('workflow.agent.runs') }}</dt>
           <dd class="flex min-w-0 flex-col gap-1" data-testid="step-run">
             <span
@@ -62,17 +73,16 @@ const rows = computed(() => describeFlow(props.steps))
               <span class="sr-only">{{ row.name }}</span>
             </UiButton>
           </dd>
-          <dt class="text-muted-foreground">{{ t('workflow.agent.skills') }}</dt>
-          <dd class="font-mono break-words">
-            {{ row.agent.skills.length > 0 ? row.agent.skills.join(', ') : t('workflow.agent.noSkills') }}
-          </dd>
           <dt class="text-muted-foreground">{{ t('workflow.agent.resultSchema') }}</dt>
           <dd>{{ t(`workflow.agent.schema.${row.agent.resultSchema}`) }}</dd>
-          <template v-if="row.agent.instruction">
-            <dt class="text-muted-foreground">{{ t('workflow.agent.instruction') }}</dt>
-            <dd class="break-words whitespace-pre-wrap">{{ row.agent.instruction }}</dd>
-          </template>
         </dl>
+        <details v-if="row.instruction" class="mt-2 min-w-0 text-sm" data-testid="step-instruction">
+          <summary class="cursor-pointer font-medium">
+            {{ t('workflow.agent.instruction') }}
+            <span class="sr-only">{{ row.name }}</span>
+          </summary>
+          <p class="mt-2 whitespace-pre-wrap wrap-anywhere">{{ row.instruction }}</p>
+        </details>
         <span class="mt-2 flex flex-col gap-1 text-sm text-muted-foreground">
           <span v-for="outcome in row.outcomes" :key="outcome.key" class="flex flex-wrap items-center gap-1">
             <span class="font-mono">{{ outcome.key }}</span>

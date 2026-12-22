@@ -108,16 +108,9 @@ export function toggleRunner(ids: readonly string[], id: string | null): string[
   return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]
 }
 
-export type SkillsValues = Schemas['Settings']['skills']
-
-const noSkills: SkillsValues = { repository_url: '', ref: '' }
-
 /** The parts of the settings that a form of another part passes on unchanged. */
 export type SettingsRest = Partial<
-  Pick<
-    Schemas['Settings'],
-    'independent_family' | 'skills' | 'default_run' | 'initiative_turns' | 'initiative_run'
-  >
+  Pick<Schemas['Settings'], 'independent_family' | 'default_run' | 'initiative_turns' | 'initiative_run'>
 >
 
 /**
@@ -146,28 +139,11 @@ export function settingsBody(
   return {
     independent_family: rest.independent_family ?? false,
     suggestion_projects: { tool: pick(choice.tool), prompt: pick(choice.prompt), skill: pick(choice.skill) },
-    skills: { ...(rest.skills ?? noSkills) },
     ...keepRuns({
       default_run: rest.default_run,
       initiative_turns: rest.initiative_turns,
       initiative_run: rest.initiative_run,
     }),
-  }
-}
-
-/** The change the skills form sends: the trimmed repository and ref, with the rest as it is. */
-export function skillsBody(
-  values: SkillsValues,
-  current: Pick<
-    Schemas['Settings'],
-    'independent_family' | 'suggestion_projects' | 'default_run' | 'initiative_turns' | 'initiative_run'
-  >,
-): Schemas['Settings'] {
-  return {
-    ...keepRuns(current),
-    independent_family: current.independent_family,
-    suggestion_projects: { ...current.suggestion_projects },
-    skills: { repository_url: values.repository_url.trim(), ref: values.ref.trim() },
   }
 }
 

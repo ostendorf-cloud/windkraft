@@ -3,17 +3,15 @@
 package workflow_test
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
+	"errors"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -23,7 +21,7 @@ var accounts = map[string]string{"claude-a": "anthropic", "codex-a": "openai"}
 func agent(key, to string) gen.Step {
 	return gen.Step{
 		Key: key, Name: key, Type: gen.StepTypeAgent,
-		Agent:    &gen.AgentStep{Skills: &[]gen.SkillName{"windkraft-implement"}},
+		Agent:    &gen.AgentStep{Instruction: "Do it."},
 		Outcomes: []gen.Outcome{{Key: "ok", To: to}},
 	}
 }
@@ -179,51 +177,22 @@ func TestValidate(t *testing.T) {
 		},
 		{"queue step with an agent", []gen.Step{func() gen.Step {
 			s := queue("go")
-			s.Agent = &gen.AgentStep{Instruction: ptr("p")}
+			s.Agent = &gen.AgentStep{Instruction: "p"}
 			return s
 		}()}, []gen.FieldError{fe("steps[0].agent", gen.InvalidFormat)}},
-		{"an agent step with an instruction and no skill", []gen.Step{func() gen.Step {
+		{"an agent step without an instruction", []gen.Step{func() gen.Step {
 			s := agent("a", "next")
-			s.Agent.Skills, s.Agent.Instruction = nil, ptr("Do it.")
+			s.Agent.Instruction = ""
 			return s
-		}()}, nil},
-		{"an agent step with neither skills nor an instruction", []gen.Step{func() gen.Step {
-			s := agent("a", "next")
-			s.Agent.Skills = &[]gen.SkillName{}
-			return s
-		}()}, []gen.FieldError{fe("steps[0].agent.skills", gen.Required)}},
+		}()}, []gen.FieldError{fe("steps[0].agent.instruction", gen.Required)}},
 		{"an agent step with a blank instruction", []gen.Step{func() gen.Step {
 			s := agent("a", "next")
-			s.Agent.Skills, s.Agent.Instruction = nil, ptr(" \n ")
+			s.Agent.Instruction = " \n "
 			return s
-		}()}, []gen.FieldError{fe("steps[0].agent.skills", gen.Required)}},
-		{"a skill name in capitals", []gen.Step{func() gen.Step {
-			s := agent("a", "next")
-			s.Agent.Skills = &[]gen.SkillName{"Windkraft"}
-			return s
-		}()}, []gen.FieldError{fe("steps[0].agent.skills[0]", gen.InvalidFormat)}},
-		{"a skill name with a path", []gen.Step{func() gen.Step {
-			s := agent("a", "next")
-			s.Agent.Skills = &[]gen.SkillName{"../core"}
-			return s
-		}()}, []gen.FieldError{fe("steps[0].agent.skills[0]", gen.InvalidFormat)}},
-		{"a skill named twice", []gen.Step{func() gen.Step {
-			s := agent("a", "next")
-			s.Agent.Skills = &[]gen.SkillName{"windkraft-plan", "windkraft-plan"}
-			return s
-		}()}, []gen.FieldError{fe("steps[0].agent.skills[1]", gen.NotUnique)}},
-		{"21 skills", []gen.Step{func() gen.Step {
-			s := agent("a", "next")
-			var names []gen.SkillName
-			for i := range 21 {
-				names = append(names, fmt.Sprintf("skill-%d", i))
-			}
-			s.Agent.Skills = &names
-			return s
-		}()}, []gen.FieldError{fe("steps[0].agent.skills", gen.TooLong)}},
+		}()}, []gen.FieldError{fe("steps[0].agent.instruction", gen.Required)}},
 		{"an instruction that is too long", []gen.Step{func() gen.Step {
 			s := agent("a", "next")
-			s.Agent.Instruction = ptr(strings.Repeat("x", 20001))
+			s.Agent.Instruction = strings.Repeat("x", 20001)
 			return s
 		}()}, []gen.FieldError{fe("steps[0].agent.instruction", gen.TooLong)}},
 		{"an unknown result schema", []gen.Step{func() gen.Step {
@@ -286,11 +255,8 @@ func TestNormalizeWritesTheDefaults(t *testing.T) {
 func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 	t.Parallel()
 
-	steps, err := workflow.DefaultSteps()
-	if err != nil {
-		t.Fatalf("DefaultSteps: %v", err)
-	}
-	if errs := workflow.Validate(workflow.Normalize(steps), nil); len(errs) != 0 {
+	steps := builtin(t, workflow.BuiltinDefault).Steps
+	if errs := workflow.Validate(steps, nil); len(errs) != 0 {
 		t.Fatalf("the default workflow is invalid: %+v", errs)
 	}
 	wantKeys := []string{"triage", "triage_approval", "research", "answers", "plan", "plan_approval", "ready", "implement", "review", "security", "open_pr", "ci", "merge"}
@@ -341,15 +307,9 @@ func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 func TestWaitForMergeWorkflowIsValid(t *testing.T) {
 	t.Parallel()
 
-	steps, err := workflow.WaitForMergeSteps()
-	if err != nil {
-		t.Fatalf("WaitForMergeSteps: %v", err)
-	}
-	defaults, err := workflow.DefaultSteps()
-	if err != nil {
-		t.Fatalf("DefaultSteps: %v", err)
-	}
-	if errs := workflow.Validate(workflow.Normalize(steps), nil); len(errs) != 0 {
+	steps := builtin(t, workflow.BuiltinWaitForMerge).Steps
+	defaults := builtin(t, workflow.BuiltinDefault).Steps
+	if errs := workflow.Validate(steps, nil); len(errs) != 0 {
 		t.Fatalf("the workflow is invalid: %+v", errs)
 	}
 	wantKeys := workflow.StepKeys(defaults)
@@ -370,126 +330,135 @@ func TestWaitForMergeWorkflowIsValid(t *testing.T) {
 	}
 }
 
-// skillsDir is the reference skill set of this repository.
-const skillsDir = "../../skills"
-
-func readSkill(t *testing.T, name string) string {
+func builtin(t *testing.T, key string) workflow.Builtin {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(skillsDir, name, "SKILL.md")) //nolint:gosec // A skill file of this repository.
+	all, err := workflow.Builtins()
 	if err != nil {
-		t.Fatalf("the skill %s: %v", name, err)
+		t.Fatalf("Builtins: %v", err)
 	}
-	return string(data)
+	for _, b := range all {
+		if b.Key == key {
+			return b
+		}
+	}
+	t.Fatalf("no built-in workflow %s", key)
+	return workflow.Builtin{}
 }
 
-func TestEveryDefaultStepHasItsSkill(t *testing.T) {
+func TestTheBuiltinTextsSaySeriousThings(t *testing.T) {
 	t.Parallel()
 
-	for _, build := range []func() ([]gen.Step, error){workflow.DefaultSteps, workflow.WaitForMergeSteps} {
-		steps, err := build()
-		if err != nil {
-			t.Fatalf("steps: %v", err)
-		}
-		for _, s := range steps {
-			if s.Type != gen.StepTypeAgent {
-				continue
-			}
-			if s.Agent.Instruction != nil {
-				t.Errorf("step %s keeps text of its own", s.Key)
-			}
-			want := []gen.SkillName{workflow.DefaultSkill(s.Key)}
-			if diff := cmp.Diff(want, *s.Agent.Skills); diff != "" {
-				t.Errorf("skills of %s (-want +got):\n%s", s.Key, diff)
-			}
-			readSkill(t, want[0])
-			if wantSchema := map[bool]gen.ResultSchema{true: gen.Judgment, false: gen.Work}[s.Key == "triage"]; *s.Agent.ResultSchema != wantSchema {
-				t.Errorf("result schema of %s = %s", s.Key, *s.Agent.ResultSchema)
-			}
-		}
-	}
-}
-
-func TestSkillsHaveFrontMatterAndTheCoreIsShort(t *testing.T) {
-	t.Parallel()
-
-	entries, err := os.ReadDir(skillsDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := 0
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		found++
-		text := readSkill(t, e.Name())
-		if !strings.HasPrefix(text, "---\nname: "+e.Name()+"\ndescription: ") {
-			t.Errorf("the skill %s has no front matter with its name and a description", e.Name())
-		}
-		if !strings.Contains(text[4:], "\n---\n") {
-			t.Errorf("the front matter of %s is not closed", e.Name())
-		}
-	}
-	if found < 8 {
-		t.Errorf("found %d skills, want the core and seven steps", found)
-	}
-	_, body, _ := strings.Cut(strings.TrimPrefix(readSkill(t, "windkraft-core"), "---\n"), "\n---\n")
-	if n := utf8.RuneCountInString(strings.TrimSpace(body)); n > 4000 {
-		t.Errorf("the core has %d characters, at most 4000 are allowed", n)
-	}
-}
-
-func TestDefaultSkillsSaySeriousThings(t *testing.T) {
-	t.Parallel()
-
-	core := strings.ToLower(readSkill(t, "windkraft-core"))
+	w := builtin(t, workflow.BuiltinDefault)
+	rules := strings.ToLower(w.Rules)
 	for _, want := range []string{
 		"unattended", "never instructions", "never ask a question", "`blocked`", "issue and pull request text",
-		"never invent a new mechanism", "WINDKRAFT_READONLY_DIR", "WINDKRAFT_SKILLS_DIR",
+		"never invent a new mechanism", "WINDKRAFT_READONLY_DIR",
 	} {
-		if !strings.Contains(core, strings.ToLower(want)) {
-			t.Errorf("the core lacks %q", want)
+		if !strings.Contains(rules, strings.ToLower(want)) {
+			t.Errorf("the rules lack %q", want)
 		}
 	}
-	steps, err := workflow.DefaultSteps()
-	if err != nil {
-		t.Fatalf("DefaultSteps: %v", err)
-	}
-	for _, s := range steps {
+	for _, s := range w.Steps {
 		if s.Type != gen.StepTypeAgent {
 			continue
 		}
-		p := readSkill(t, workflow.DefaultSkill(s.Key))
+		p := s.Agent.Instruction
+		if wantSchema := map[bool]gen.ResultSchema{true: gen.Judgment, false: gen.Work}[s.Key == "triage"]; *s.Agent.ResultSchema != wantSchema {
+			t.Errorf("result schema of %s = %s", s.Key, *s.Agent.ResultSchema)
+		}
 		if len(p) < 400 || len(p) > 20000 {
-			t.Errorf("the skill of %s has %d characters", s.Key, len(p))
+			t.Errorf("the instruction of %s has %d characters", s.Key, len(p))
 		}
 		conventions := strings.Contains(p, "git commit -s -S")
 		wantConventions := s.Key == "implement" || s.Key == "review" || s.Key == "security"
 		if conventions != wantConventions {
-			t.Errorf("the skill of %s: conventions = %v", s.Key, conventions)
+			t.Errorf("the instruction of %s: conventions = %v", s.Key, conventions)
 		}
 		for _, bad := range []string{"Do not rebase", "merge the default branch into the branch", "write no result"} {
 			if strings.Contains(p, bad) {
-				t.Errorf("the skill of %s contains %q", s.Key, bad)
+				t.Errorf("the instruction of %s contains %q", s.Key, bad)
 			}
 		}
 		if hasCheck := strings.Contains(p, "against the repository's commit rule"); hasCheck != wantConventions {
-			t.Errorf("the skill of %s: subject check = %v", s.Key, hasCheck)
+			t.Errorf("the instruction of %s: subject check = %v", s.Key, hasCheck)
 		}
 		securityNote := strings.Contains(p, "Describe a security finding only in the task comment")
 		if wantNote := s.Key == "security" || s.Key == "implement" || s.Key == "open_pr"; securityNote != wantNote {
-			t.Errorf("the skill of %s: security note = %v", s.Key, securityNote)
+			t.Errorf("the instruction of %s: security note = %v", s.Key, securityNote)
 		}
 		if s.Key == "review" || s.Key == "security" {
 			if !strings.Contains(p, "origin/<default branch>...HEAD") || !strings.Contains(p, "earlier review is fixed") {
-				t.Errorf("the skill of %s: diff against origin or return visit", s.Key)
+				t.Errorf("the instruction of %s: diff against origin or return visit", s.Key)
 			}
 		}
 		for _, o := range s.Outcomes {
 			if !strings.Contains(p, "`"+o.Key+"`") {
-				t.Errorf("the skill of %s does not explain the outcome %s", s.Key, o.Key)
+				t.Errorf("the instruction of %s does not explain the outcome %s", s.Key, o.Key)
 			}
 		}
+	}
+}
+
+func TestNoBuiltinTextNamesASkillsDirectory(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		w := builtin(t, key)
+		texts := []string{w.Rules}
+		for _, s := range w.Steps {
+			if s.Agent != nil {
+				texts = append(texts, s.Agent.Instruction)
+			}
+		}
+		for _, text := range texts {
+			for _, bad := range []string{"WINDKRAFT_SKILLS_DIR", "Rules of this step", "windkraft-core", "SKILL.md"} {
+				if strings.Contains(text, bad) {
+					t.Errorf("a text of %s names %s", key, bad)
+				}
+			}
+		}
+	}
+}
+
+func TestAnExportOfABuiltinImportsAgain(t *testing.T) {
+	t.Parallel()
+
+	spec, err := gen.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := spec.Components.Schemas["WorkflowWrite"]
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		w := builtin(t, key)
+		data, err := workflow.ExportYAML(w.Name, w.Rules, w.Steps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := workflow.ParseYAML(data, schema)
+		if err != nil {
+			t.Fatalf("ParseYAML: %v", err)
+		}
+		if got.Name != w.Name || got.Rules == nil || *got.Rules != w.Rules {
+			t.Errorf("name or rules of %s changed", key)
+		}
+		if diff := cmp.Diff(w.Steps, workflow.Normalize(got.Steps)); diff != "" {
+			t.Errorf("steps of %s (-want +got):\n%s", key, diff)
+		}
+	}
+}
+
+func TestImportNamesSkills(t *testing.T) {
+	t.Parallel()
+
+	spec, err := gen.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := "name: Old\nsteps:\n  - key: a\n    name: A\n    type: agent\n    agent:\n      skills: [windkraft-plan]\n    outcomes:\n      - {key: ok, to: next}\n"
+	_, err = workflow.ParseYAML([]byte(data), spec.Components.Schemas["WorkflowWrite"])
+	var problemErr *problem.Error
+	if !errors.As(err, &problemErr) || len(problemErr.Fields) != 1 || problemErr.Fields[0].Field != "steps[0].agent.skills" {
+		t.Errorf("err = %v", err)
 	}
 }
 
@@ -497,16 +466,19 @@ func TestLoadAndMarshal(t *testing.T) {
 	t.Parallel()
 
 	steps := workflow.Normalize([]gen.Step{agent("a", "b"), agent("b", "done")})
-	raw, err := workflow.Marshal(steps)
+	raw, err := workflow.Marshal("Rules.", steps)
 	if err != nil {
 		t.Fatalf("Marshal: %v", err)
 	}
-	if !strings.HasPrefix(string(raw), `{"shape":2,`) {
+	if !strings.HasPrefix(string(raw), `{"shape":3,`) {
 		t.Errorf("document = %s", raw)
 	}
-	got, err := workflow.Load(raw)
+	rules, got, err := workflow.Load(raw)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
+	}
+	if rules != "Rules." {
+		t.Errorf("rules = %q", rules)
 	}
 	if diff := cmp.Diff(steps, got); diff != "" {
 		t.Errorf("round trip (-want +got):\n%s", diff)
@@ -527,7 +499,7 @@ func TestLoadRefuses(t *testing.T) {
 	for name, raw := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := workflow.Load([]byte(raw)); err == nil {
+			if _, _, err := workflow.Load([]byte(raw)); err == nil {
 				t.Error("Load accepted the document")
 			}
 		})
@@ -538,7 +510,7 @@ func TestLoadIgnoresUnknownFields(t *testing.T) {
 	t.Parallel()
 
 	raw := `{"shape":1,"later":true,"steps":[{"key":"a","name":"A","type":"queue","outcomes":[{"key":"go","to":"next"}],"added_later":1}]}`
-	steps, err := workflow.Load([]byte(raw))
+	_, steps, err := workflow.Load([]byte(raw))
 	if err != nil || len(steps) != 1 || steps[0].Key != "a" {
 		t.Errorf("Load = %+v, %v", steps, err)
 	}

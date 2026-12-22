@@ -79,12 +79,6 @@ type env struct {
 	notifier *notify.Service
 }
 
-// The skills repository and the pin every test environment starts with.
-const (
-	skillsRepository = "https://github.com/example/skills"
-	skillsRef        = "v1.0.0"
-)
-
 func newEnv(t *testing.T) *env { return newEnvWith(t, nil, nil) }
 
 // newEnvWith builds a server with a runner hub and a clock for the engine.
@@ -125,10 +119,6 @@ func newEnvNotify(t *testing.T, hub engine.Hub, clock func() time.Time, pushOpti
 		`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES ($1, 1, 'tester', 'https://example.com/a.png', now(), now())`,
 		user.ID); err != nil {
 		t.Fatalf("insert user: %v", err)
-	}
-	// The runs of the tests take their rules from this repository, as an installation sets it.
-	if _, err := pool.Exec(t.Context(), `UPDATE settings SET skills_repository_url = $1, skills_ref = $2`, skillsRepository, skillsRef); err != nil {
-		t.Fatalf("set the skills repository: %v", err)
 	}
 	bus := events.NewMemory()
 	logs := &syncBuffer{}
@@ -253,7 +243,7 @@ func (e *env) exec(sql string, args ...any) {
 func agentStep(key string) map[string]any {
 	return map[string]any{
 		"key": key, "name": strings.ToUpper(key), "type": "agent",
-		"agent":    map[string]any{"skills": []string{"windkraft-implement"}},
+		"agent":    map[string]any{"instruction": "Do it."},
 		"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
 	}
 }

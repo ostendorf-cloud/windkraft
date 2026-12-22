@@ -392,6 +392,10 @@ type Run struct {
 	SkillsRepositoryUrl      *string
 	SkillsCommit             *string
 	DiffIdentity             *string
+	WorkflowID               *uuid.UUID
+	WorkflowVersion          *int32
+	Release                  *string
+	RulesHash                *string
 }
 
 type RunRecording struct {
@@ -513,8 +517,6 @@ type Setting struct {
 	TaskLimitRuns           *int32
 	TaskLimitRunSeconds     *int32
 	IndependentFamily       bool
-	SkillsRepositoryUrl     string
-	SkillsRef               string
 	DefaultRun              []byte
 	InitiativeTurns         bool
 	InitiativeRun           []byte
@@ -555,7 +557,6 @@ type Task struct {
 	LimitCostMicros    *int64
 	LimitRuns          *int32
 	LimitRunSeconds    *int32
-	SkillsRef          *string
 	AttentionAudience  string
 	EscalationReason   *string
 	Branch             string
@@ -645,4 +646,5 @@ type Workflow struct {
 	Document  json.RawMessage
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	Builtin   *string
 }

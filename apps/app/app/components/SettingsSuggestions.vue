@@ -57,7 +57,6 @@ async function save() {
     await mutations.replaceSettings.mutateAsync(
       settingsBody(choice.value, {
         independent_family: settings.data.value?.independent_family,
-        skills: settings.data.value?.skills,
         ...(settings.data.value ? keepRuns(settings.data.value) : {}),
       }),
     )

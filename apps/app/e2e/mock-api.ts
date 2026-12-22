@@ -52,6 +52,9 @@ const workflow = {
   id: id(20),
   name: 'Default',
   version: 1,
+  rules: 'Never push to the default branch.',
+  built_in: true,
+  release: '0.9.0',
   steps: [
     {
       key: 'plan',
@@ -60,7 +63,6 @@ const workflow = {
       skip_for_user_tasks: false,
       agent: {
         run: { provider: 'claude', model: 'sonnet' },
-        skills: ['windkraft-plan'],
         result_schema: 'work',
         instruction: 'Plan it.',
         timeout_seconds: 3600,
@@ -86,8 +88,8 @@ const workflow = {
       skip_for_user_tasks: false,
       agent: {
         run: { provider: 'claude', model: 'sonnet' },
-        skills: ['windkraft-implement'],
         result_schema: 'work',
+        instruction: 'Implement it.',
         timeout_seconds: 3600,
         read_other_repositories: false,
       },

@@ -124,7 +124,7 @@ func New(o Options) (*App, error) {
 		alerter = alertSender
 	}
 	engineService := engine.NewService(engine.Options{
-		Pool: o.Pool, Bus: bus, Notify: notifier, Observe: domain, Alert: alerter,
+		Release: o.Version, Pool: o.Pool, Bus: bus, Notify: notifier, Observe: domain, Alert: alerter,
 		AlertWaitThreshold: cfg.Alert.WaitThreshold, Logger: o.Logger, Now: o.Now,
 	})
 	hub, err := runnerhub.New(runnerhub.Options{

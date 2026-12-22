@@ -34,7 +34,6 @@ async function save() {
   try {
     const saved = await mutations.replaceSettings.mutateAsync({
       suggestion_projects: current.suggestion_projects,
-      skills: current.skills,
       independent_family: current.independent_family,
       ...keepRuns(current),
       task_limits: result.body,

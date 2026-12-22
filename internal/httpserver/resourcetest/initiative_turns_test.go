@@ -42,7 +42,7 @@ func newTurnEnv(t *testing.T, on bool) *turnEnv {
 func (e *turnEnv) setTurns(on bool, run any) gen.Settings {
 	e.t.Helper()
 	return decode[gen.Settings](e.t, e.do(http.MethodPut, "/settings", map[string]any{
-		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef},
+		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false,
 		"initiative_turns": on, "initiative_run": run,
 	}), http.StatusOK)
 }
@@ -130,7 +130,7 @@ func TestTurnsConversationFromIdeaToConcept(t *testing.T) {
 	if start.StepKey != "converse" || start.RepositoryURL != "" || start.Resume || start.ReadToken == "" || start.TimeoutSeconds < 1 {
 		t.Errorf("start = %+v", start)
 	}
-	if !strings.Contains(start.Brief, "Invoices") || !strings.Contains(start.Brief, "Let people pay by invoice.") || !strings.Contains(start.Brief, e.project.Id.String()) {
+	if !strings.HasPrefix(start.Brief, "# Rules\n\n") || !strings.Contains(start.Brief, "Invoices") || !strings.Contains(start.Brief, "Let people pay by invoice.") || !strings.Contains(start.Brief, e.project.Id.String()) {
 		t.Errorf("the brief lacks the core or the lookup:\n%s", start.Brief)
 	}
 	got := e.get(i.Id)
@@ -231,7 +231,7 @@ func TestTurnsSettingValidatesTheChoice(t *testing.T) {
 	e := newTurnEnv(t, false)
 	e.do(http.MethodPost, "/provider-accounts", map[string]any{"name": "claude-a", "family": "anthropic", "billing": "subscription", "reserve_percent": 20, "public_projects": true})
 	body := func(turns any, run any) map[string]any {
-		m := map[string]any{"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef}}
+		m := map[string]any{"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false}
 		if turns != nil {
 			m["initiative_turns"] = turns
 		}

@@ -11,7 +11,7 @@ const agent = (key: string, name: string, to: string, extra: Partial<Schemas['Ag
     type: 'agent',
     skip_for_user_tasks: false,
     agent: {
-      skills: ['windkraft-core'],
+      instruction: 'Do it.',
       result_schema: 'work',
       timeout_seconds: 60,
       read_other_repositories: false,
@@ -35,14 +35,13 @@ describe('describeFlow', () => {
     })
   })
 
-  it('shows the skills, the result schema and the instruction of an agent step', () => {
+  it('shows the result schema and the instruction of an agent step', () => {
     const rows = describeFlow([
       agent('a', 'Triage', 'next', { result_schema: 'judgment', instruction: 'Be brief.' }),
     ])
+    expect(rows[0]?.instruction).toBe('Be brief.')
     expect(rows[0]?.agent).toEqual({
-      skills: ['windkraft-core'],
       resultSchema: 'judgment',
-      instruction: 'Be brief.',
       run: null,
       fallbacks: [],
     })
@@ -54,6 +53,17 @@ describe('describeFlow', () => {
     const rows = describeFlow([agent('a', 'Review', 'next', { run, fallbacks: [...fallbacks] })])
     expect(rows[0]?.agent?.run).toEqual(run)
     expect(rows[0]?.agent?.fallbacks).toEqual(fallbacks)
+  })
+
+  it('shows the instruction of a human step', () => {
+    const approval = {
+      key: 'ok',
+      name: 'Approval',
+      type: 'human',
+      human: { kind: 'approval', instruction: 'Read the plan.' },
+      outcomes: [{ key: 'approve', to: 'next' }],
+    }
+    expect(describeFlow([approval as Schemas['Step']])[0]?.instruction).toBe('Read the plan.')
   })
 
   it('has no agent part for another step type', () => {

@@ -411,17 +411,21 @@ func (q *Queries) GetTaskNumber(ctx context.Context, id uuid.UUID) (GetTaskNumbe
 }
 
 const insertRun = `-- name: InsertRun :one
-INSERT INTO runs (session_id, attempt, state, account, family, skills_repository_url)
-VALUES ($1, $2, 'starting', $3, $4, $5)
+INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_version, release, rules_hash)
+VALUES ($1, $2, 'starting', $3, $4, $5, $6,
+        $7::text, $8::text)
 RETURNING id
 `
 
 type InsertRunParams struct {
-	SessionID           uuid.UUID
-	Attempt             int32
-	Account             *string
-	Family              *string
-	SkillsRepositoryUrl *string
+	SessionID       uuid.UUID
+	Attempt         int32
+	Account         *string
+	Family          *string
+	WorkflowID      *uuid.UUID
+	WorkflowVersion *int32
+	Release         string
+	RulesHash       string
 }
 
 func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID, error) {
@@ -430,7 +434,10 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID
 		arg.Attempt,
 		arg.Account,
 		arg.Family,
-		arg.SkillsRepositoryUrl,
+		arg.WorkflowID,
+		arg.WorkflowVersion,
+		arg.Release,
+		arg.RulesHash,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -1151,18 +1158,12 @@ func (q *Queries) MarkCheckSent(ctx context.Context, id uuid.UUID) error {
 
 const markRunRunning = `-- name: MarkRunRunning :exec
 UPDATE runs
-SET state = 'running', started_at = COALESCE(started_at, now()),
-    skills_commit = COALESCE($1, skills_commit), updated_at = now()
-WHERE id = $2 AND state = 'starting'
+SET state = 'running', started_at = COALESCE(started_at, now()), updated_at = now()
+WHERE id = $1 AND state = 'starting'
 `
 
-type MarkRunRunningParams struct {
-	SkillsCommit *string
-	ID           uuid.UUID
-}
-
-func (q *Queries) MarkRunRunning(ctx context.Context, arg MarkRunRunningParams) error {
-	_, err := q.db.Exec(ctx, markRunRunning, arg.SkillsCommit, arg.ID)
+func (q *Queries) MarkRunRunning(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, markRunRunning, id)
 	return err
 }
 

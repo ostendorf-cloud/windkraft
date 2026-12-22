@@ -59,6 +59,9 @@ func TestMessageIsSortedIntoATaskThatStartsAtOnce(t *testing.T) {
 		t.Fatalf("message = %+v", m)
 	}
 	start := e.nextSort(m.Id)
+	if !strings.HasPrefix(start.Brief, "# Rules\n\n") {
+		t.Errorf("the brief of the sorting lacks the rules:\n%s", start.Brief)
+	}
 	if start.StepKey != "sort" || start.RepositoryURL != "" || start.DefaultBranch != "" || start.Branch != "" || start.BranchPushed || start.Resume || start.ReadToken == "" || start.TimeoutSeconds < 1 {
 		t.Errorf("start = %+v", start)
 	}

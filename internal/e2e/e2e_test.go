@@ -699,7 +699,7 @@ func TestAnswersLeftToTheAgent(t *testing.T) {
 func TestInitiativeConversationReadsStateNotHistory(t *testing.T) {
 	w := newWorld(t, 1)
 	status, data := w.do(http.MethodPut, "/settings", map[string]any{
-		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": "https://github.com/example/skills", "ref": "v1.0.0"}, "initiative_turns": true,
+		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "initiative_turns": true,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("PUT /settings = %d: %s", status, data)
@@ -772,7 +772,6 @@ func TestADefaultOfAnyCodexAccountSetsTheModelOfTheRun(t *testing.T) {
 	w := newWorldOf(t, 1, gen.Codex)
 	status, data := w.do(http.MethodPut, "/settings", map[string]any{
 		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false,
-		"skills":      map[string]any{"repository_url": "https://github.com/example/skills", "ref": "v1.0.0"},
 		"default_run": map[string]any{"provider": "codex", "model": "gpt-5.5"},
 	})
 	if status != http.StatusOK {

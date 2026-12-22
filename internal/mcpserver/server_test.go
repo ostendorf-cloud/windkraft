@@ -63,7 +63,7 @@ type fakeAPI struct {
 var workflowID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000d1")
 
 const settingsJSON = `{"default_run":{"provider":"claude"},"initiative_run":{"provider":"codex"},"initiative_turns":true,"independent_family":true,` +
-	`"skills":{"repository_url":"https://example.com/s","ref":"v1"},"suggestion_projects":{"tool":null,"prompt":null,"skill":null},"task_limits":{"cost_usd":5,"run_seconds":null,"runs":null}}`
+	`"suggestion_projects":{"tool":null,"prompt":null,"skill":null},"task_limits":{"cost_usd":5,"run_seconds":null,"runs":null}}`
 
 func testWorkflow() gen.Workflow {
 	opus := "opus"
@@ -1036,7 +1036,7 @@ func TestDefaultRunTools(t *testing.T) {
 		t.Fatal(text(res))
 	}
 	m := body()
-	if string(m["default_run"]) != `{"model":"opus","provider":"claude","thinking":"high"}` || m["initiative_run"] != nil || m["initiative_turns"] != nil || m["skills"] == nil || m["task_limits"] == nil {
+	if string(m["default_run"]) != `{"model":"opus","provider":"claude","thinking":"high"}` || m["initiative_run"] != nil || m["initiative_turns"] != nil || m["task_limits"] == nil {
 		t.Errorf("PUT = %s", f.last().body)
 	}
 	if res := callTool(t, cs, "default_run_set", map[string]any{"provider": "codex", "initiative": true}); res.IsError {

@@ -12,6 +12,8 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -24,7 +26,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/metrics"
-	"github.com/ostendorf-cloud/windkraft/internal/runner/skills"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -782,8 +783,10 @@ func (r *Runner) cleanup(f *wire.Cleanup) {
 		delete(r.runs, run.id)
 	}
 	r.mu.Unlock()
-	// Old checkouts of the skills repositories go with the task directories.
-	skills.Prune(r.workCtx, r.o.Workspace)
+	// Releases up to 0.8 kept checkouts of a skills repository here.
+	if err := os.RemoveAll(filepath.Join(r.o.Workspace.Root(), "skills")); err != nil {
+		r.log.Warn("the old skills directory cannot be removed", "error", err)
+	}
 	r.log.Info("task cleaned up", "task_id", f.TaskID)
 	r.emit(wire.CleanupFinished{Type: wire.TypeCleanupFinished, TaskID: f.TaskID}, uuid.Nil)
 }

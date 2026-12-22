@@ -366,7 +366,6 @@ class Repository(unittest.TestCase):
                 "landing-test",
                 "image-build",
             ],
-            "skills/README.md": ["go-test", "go-e2e"],
             "api/openapi.yaml": [
                 "go-test",
                 "generate",

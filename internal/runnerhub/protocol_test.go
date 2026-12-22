@@ -174,19 +174,6 @@ func TestHelloAndWelcome(t *testing.T) {
 	_ = c
 }
 
-// A started frame with something else than a commit stores no commit.
-func TestStartedFrameWithABadCommitStoresNone(t *testing.T) {
-	e := newEnv(t)
-	s := e.seedRun(e.runnerID, "starting")
-	c, _ := e.connect(wire.Hello{Version: "1"})
-	recv(t, e.reports.hellos, "hello")
-	c.sendJSON(wire.Started{Type: wire.TypeStarted, RunID: s.RunID, SkillsCommit: "not a commit; DROP TABLE runs"})
-	recv(t, e.reports.started, "RunStarted")
-	if got := e.reports.startedCommit(s.RunID); got != "" {
-		t.Errorf("stored the commit %q", got)
-	}
-}
-
 func TestOldProtocolAndBadHello(t *testing.T) {
 	e := newEnv(t)
 	for name, tt := range map[string]struct {
@@ -194,6 +181,7 @@ func TestOldProtocolAndBadHello(t *testing.T) {
 		code  int
 	}{
 		"protocol 1":     {wire.Hello{Type: wire.TypeHello, Protocol: 1, Version: "1"}, wire.CloseProtocol},
+		"protocol 2":     {wire.Hello{Type: wire.TypeHello, Protocol: 2, Version: "0.8.0"}, wire.CloseProtocol},
 		"newer protocol": {wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol + 1, Version: "1"}, wire.CloseProtocol},
 		"wrong type":     {wire.Hello{Type: wire.TypeHeartbeat, Protocol: wire.Protocol, Version: "1"}, 1002},
 	} {
@@ -290,7 +278,6 @@ func TestRunWithOutput(t *testing.T) {
 		RunID: s.RunID, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.Number, Branch: "feat/in-the-frame", BranchPushed: true, StepKey: "implement",
 		RepositoryURL: "https://github.com/o/r", DefaultBranch: "main", AgentType: "claude", Model: "m",
 		Brief: "do it", TimeoutSeconds: 60, Cols: 200, Rows: 50, ReadToken: "wkt_for_the_frame",
-		Skills: engine.SkillsSource{RepositoryURL: "https://github.com/o/skills", Ref: "v1.0.0", Names: []string{"windkraft-implement"}},
 	})
 	if err != nil {
 		t.Fatalf("StartRun: %v", err)
@@ -308,17 +295,10 @@ func TestRunWithOutput(t *testing.T) {
 	if start.RunID != s.RunID || start.Brief != "do it" {
 		t.Errorf("start = %+v", start)
 	}
-	if start.Skills.RepositoryURL != "https://github.com/o/skills" || start.Skills.Ref != "v1.0.0" || len(start.Skills.Names) != 1 || start.Skills.Names[0] != "windkraft-implement" {
-		t.Errorf("skills of the start = %+v", start.Skills)
-	}
 
-	commit := strings.Repeat("d", 40)
-	c.sendJSON(wire.Started{Type: wire.TypeStarted, RunID: s.RunID, SkillsCommit: commit})
+	c.sendJSON(wire.Started{Type: wire.TypeStarted, RunID: s.RunID})
 	if got := recv(t, e.reports.started, "RunStarted"); got != s.RunID {
 		t.Errorf("started = %v", got)
-	}
-	if got := e.reports.startedCommit(s.RunID); got != commit {
-		t.Errorf("the commit of the started frame = %q, want %q", got, commit)
 	}
 
 	// Five chunks within one second: one event.

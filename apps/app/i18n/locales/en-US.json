@@ -74,7 +74,8 @@
       "rate_limited": "Too many requests. Wait a moment and try again.",
       "internal": "The server had an error. Try again later.",
       "unknown": "Something went wrong. Try again later.",
-      "commits_may_be_lost": "Work of a task may be lost. Confirm to continue."
+      "commits_may_be_lost": "Work of a task may be lost. Confirm to continue.",
+      "built_in_workflow": "A built-in workflow is read only. Only what runs a step and its time limit can change."
     },
     "settings": {
       "title": "The app cannot start",
@@ -109,7 +110,6 @@
       "archived_project": "The project is archived.",
       "invalid_repository_url": "The address is not a valid repository address.",
       "invalid_ref": "Use a tag or the full commit ID.",
-      "skills_incomplete": "Set both the address and the version, or leave both empty.",
       "unknown_provider_account": "The account does not exist.",
       "provider_account_mismatch": "The account does not belong to this provider.",
       "invalid_model": "The model name is not valid.",
@@ -426,7 +426,8 @@
       "wait_for_ci": "Wait for CI",
       "merge_pull_request": "Merge the pull request",
       "wait_for_merge": "Wait for the merge"
-    }
+    },
+    "builtIn": "Built in, {release}"
   },
   "runners": {
     "state": {
@@ -617,20 +618,6 @@
         "gone": "the webhook was turned off or deleted"
       }
     },
-    "skills": {
-      "title": "Skills repository",
-      "text": "The agent steps take their rules from the skills in this repository, at the version you pin. Without it, no agent step starts and the task waits for you.",
-      "repository": {
-        "label": "Repository address",
-        "hint": "The address of a Git repository that holds the skills, for example https://github.com/example/skills. The runner must be able to read it."
-      },
-      "ref": {
-        "label": "Version",
-        "hint": "A tag or the full commit ID of 40 characters. A branch name is not accepted, so that a run always uses the rules you reviewed."
-      },
-      "save": "Save repository",
-      "done": "Skills repository saved"
-    },
     "conversation": {
       "title": "Conversation in chats",
       "text": "An agent of this installation can answer the messages of a chat and sort the messages of the start page.",
@@ -724,12 +711,11 @@
   },
   "workflow": {
     "export": "Export as YAML",
-    "readOnly": "The order and the rules of the steps come from a YAML file. Export it, change it, then import it with the API or the command line tool. What runs an agent step you can change here. Agent steps take their rules from the skills repository that you set in Settings.",
+    "builtInHint": "This workflow comes with windkraft and changes with every release, so it is read only. You can change what runs an agent step, and with the API its time limit. To change anything else, export it as YAML, change the file and import it with the API. That makes a workflow of your own.",
+    "ownHint": "The rules and the steps of this workflow come from a YAML file. Export it, change it, then import it with the API. What runs an agent step you can change here.",
     "agent": {
-      "skills": "Skills",
-      "noSkills": "None",
       "resultSchema": "Result",
-      "instruction": "Own instruction",
+      "instruction": "Instruction",
       "schema": {
         "work": "Work: the agent may add tasks and suggestions",
         "judgment": "Judgment: the agent only decides"
@@ -747,7 +733,8 @@
     "flow": {
       "title": "Flow",
       "leadsTo": "leads to",
-      "back": "jumps back"
+      "back": "jumps back",
+      "rules": "Rules of every step"
     },
     "run": {
       "change": "Change what runs",
@@ -1076,7 +1063,9 @@
       "estimate": "The cost is an estimate of the agent at list price, not an invoice. An account with a subscription pays no such amount. An agent that was ended may not have reported its last requests.",
       "incompleteDetail": "Only {costed} of {requests} requests report a cost, so the sum is too low."
     },
-    "rules": "Rules: {repository} at {commit}"
+    "rules": "Rules: {repository} at {commit}",
+    "workflow": "Workflow version {version}",
+    "release": "Release {release}"
   },
   "terminal": {
     "title": "Terminal of attempt {attempt}",

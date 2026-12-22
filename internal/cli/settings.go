@@ -46,7 +46,6 @@ type settingsRuns struct {
 	DefaultRun         json.RawMessage `json:"default_run,omitempty"`
 	InitiativeRun      json.RawMessage `json:"initiative_run,omitempty"`
 	IndependentFamily  bool            `json:"independent_family"`
-	Skills             any             `json:"skills"`
 	SuggestionProjects any             `json:"suggestion_projects"`
 	TaskLimits         *gen.TaskLimits `json:"task_limits,omitempty"`
 }
@@ -65,7 +64,6 @@ func (c *Client) SetRuns(ctx context.Context, defaultRun, initiativeRun RunChang
 	in := settingsRuns{
 		SuggestionProjects: cur.SuggestionProjects,
 		IndependentFamily:  cur.IndependentFamily,
-		Skills:             cur.Skills,
 		TaskLimits:         cur.TaskLimits,
 	}
 	if defaultRun.active() {

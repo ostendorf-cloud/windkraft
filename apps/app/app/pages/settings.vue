@@ -16,7 +16,6 @@ const session = useSessionStore()
           <UiCardDescription>{{ session.user?.github_login }}</UiCardDescription>
         </UiCardHeader>
       </UiCard>
-      <SettingsSkills />
       <SettingsSuggestions />
       <SettingsConversation />
       <SettingsScheduler />

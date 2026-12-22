@@ -271,7 +271,7 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 	if err != nil {
 		return nil, fmt.Errorf("get workflow: %w", err)
 	}
-	steps, err := workflow.Load(wf.Document)
+	_, steps, err := workflow.Load(wf.Document)
 	if err != nil {
 		return nil, fmt.Errorf("load workflow: %w", err)
 	}

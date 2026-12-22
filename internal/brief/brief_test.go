@@ -21,6 +21,7 @@ var at = time.Date(2026, 12, 18, 9, 30, 0, 0, time.UTC)
 func input() brief.Input {
 	return brief.Input{
 		StepName: "Implement", StepKey: "implement",
+		Rules:       "## How you work\n\n- You run unattended.",
 		Instruction: "Implement the plan in the description.",
 		Outcomes:    []brief.Outcome{{Key: "implemented", Leads: "Review"}, {Key: "needs_plan", Leads: "Plan"}},
 
@@ -100,7 +101,7 @@ func TestBriefPointsToTheRulesAndShowsTheInstruction(t *testing.T) {
 		t.Fatalf("Build: %v", err)
 	}
 	for _, want := range []string{
-		"core rules at the start of this file", `"Rules of this step"`, "# Instruction\nImplement the plan in the description.",
+		"# Rules\n\n## How you work", "the rules at the start of this file and the section Instruction", "# Instruction\nImplement the plan in the description.",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the brief lacks %q", want)

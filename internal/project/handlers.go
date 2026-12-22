@@ -112,7 +112,7 @@ func checkWorkflow(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) error 
 	if err != nil {
 		return fmt.Errorf("get workflow: %w", err)
 	}
-	if _, err := workflow.Load(w.Document); err != nil {
+	if _, _, err := workflow.Load(w.Document); err != nil {
 		return fmt.Errorf("load workflow %s: %w", id, err)
 	}
 	return nil

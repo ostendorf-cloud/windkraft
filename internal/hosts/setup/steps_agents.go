@@ -102,7 +102,9 @@ ln -sfn %[9]s %[10]s
 
 // --- runner binary ---
 
-const releaseBase = "https://github.com/ostendorf-cloud/windkraft/releases/download/"
+// releaseBase is where the runner of a release comes from. No setting and no request changes it: only
+// SetReleaseBase does, and that exists only in a build with the tag hostsetup.
+var releaseBase = "https://github.com/ostendorf-cloud/windkraft/releases/download/"
 
 func (st *state) binaryPaths(v string) (bin, current string) {
 	return optDir + "/" + v + "/windkraft-runner", optDir + "/current"

@@ -368,8 +368,8 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: task check:go-e2e
 
-  # Not a required status of main: it installs the released runner, not the one of the pull request,
-  # and it downloads from repositories that can have an outage. See CONTRIBUTING.md.
+  # Not a required status of main: it downloads from repositories that can have an outage. See
+  # CONTRIBUTING.md.
   host-setup:
     needs: affected
     if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'host-setup')) }}

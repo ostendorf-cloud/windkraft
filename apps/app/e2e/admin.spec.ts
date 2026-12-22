@@ -122,21 +122,87 @@ test.describe('projects', () => {
 })
 
 test.describe('workflows', () => {
-  test('a workflow is read-only and shows the skills, the result and the instruction of an agent step', async ({
+  test('a built-in workflow says so, shows its release and keeps its texts closed at first', async ({
     page,
   }) => {
-    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
+    await page.goto('/en-US/workflows')
+    await expect(page.getByRole('link', { name: /Default/ })).toContainText('Built in, 0.9.0')
+    await page.getByRole('link', { name: /Default/ }).click()
     await expect(page.getByRole('heading', { name: 'Default', level: 1 })).toBeVisible()
-    await expect(page.getByText('The order and the rules of the steps come from a YAML file.')).toBeVisible()
+    await expect(page.getByText('Built in, 0.9.0')).toBeVisible()
+    await expect(
+      page.getByText(
+        'so it is read only. You can change what runs an agent step, and with the API its time limit.',
+      ),
+    ).toBeVisible()
     await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Save workflow' })).toHaveCount(0)
 
     const flow = page.getByRole('region', { name: 'Flow' })
-    await expect(flow).toContainText('windkraft-plan')
     await expect(flow).toContainText('Work: the agent may add tasks and suggestions')
-    await expect(flow).toContainText('Plan it.')
     await expect(flow).toContainText('jumps back')
+    await expect(flow).not.toContainText('Skills')
+
+    const rules = flow.getByText('Never push to the default branch.')
+    await expect(rules).toBeHidden()
+    await flow.getByText('Rules of every step').click()
+    await expect(rules).toBeVisible()
+    const instruction = flow.getByText('Plan it.')
+    await expect(instruction).toBeHidden()
+    await flow.getByText('Instruction Plan', { exact: true }).click()
+    await expect(instruction).toBeVisible()
   })
+
+  test('changing what runs a step of a built-in workflow sends no other change', async ({
+    page,
+    request,
+  }) => {
+    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
+    await page.getByRole('button', { name: 'Change what runs Plan' }).click()
+    const dialog = page.getByRole('dialog', { name: 'What runs Plan' })
+    await dialog.getByLabel('Model').fill('opus')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    // The mock refuses every other change of a built-in workflow, as the server does.
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+    const sent = await (await request.get(`${apiOrigin}/__mock/last-workflow`)).json()
+    expect(sent.rules).toBeUndefined()
+    expect(sent.steps[0].agent.run).toEqual({ provider: 'claude', model: 'opus' })
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const [locale, rulesLabel, instructionLabel] of [
+      ['en-US', 'Rules of every step', 'Instruction Plan'],
+      ['de-DE', 'Regeln für jeden Schritt', 'Anweisung Plan'],
+    ] as const) {
+      test(`long unbroken words stay inside at phone width, ${locale} in ${scheme} mode`, async ({
+        page,
+      }) => {
+        const word = 'unbroken'.repeat(30)
+        await page.route(`${apiOrigin}/v1/workflows/${defaultWorkflow}`, async (route) => {
+          const response = await route.fetch()
+          const body = await response.json()
+          body.name = word
+          body.rules = word
+          body.steps[0].name = 'Plan'
+          body.steps[0].agent.instruction = word
+          await route.fulfill({ response, json: body })
+        })
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width: 360, height: 740 })
+        await page.goto(`/${locale}/workflows/${defaultWorkflow}`)
+        const flow = page.getByRole('region').filter({ has: page.getByTestId('workflow-rules') })
+        await flow.getByText(rulesLabel).click()
+        await flow.getByText(instructionLabel, { exact: true }).click()
+        await expect(flow.getByTestId('step-instruction').first()).toContainText(word)
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )
+        expect(overflow).toBeLessThanOrEqual(0)
+        const result = await new AxeBuilder({ page }).analyze()
+        expect(result.violations.map((v) => v.id)).toEqual([])
+      })
+    }
+  }
 
   test('the list has no button to create or import a workflow', async ({ page }) => {
     await page.goto('/en-US/workflows')
@@ -477,31 +543,11 @@ test.describe('settings', () => {
     await expect(page.getByText('Scheduler resumed')).toBeVisible()
   })
 
-  test('the skills repository is set and its errors show next to the fields', async ({ page }) => {
+  test('has no setting for a skills repository', async ({ page }) => {
     await page.goto('/en-US/settings')
-    const address = page.getByLabel('Repository address')
-    const version = page.getByLabel('Version')
-    await address.fill('https://github.com/example/skills')
-    await page.getByRole('button', { name: 'Save repository' }).click()
-    await expect(page.getByText('Set both the address and the version, or leave both empty.')).toBeVisible()
-
-    await version.fill('main')
-    await page.getByRole('button', { name: 'Save repository' }).click()
-    await expect(page.getByText('Use a tag or the full commit ID.')).toBeVisible()
-
-    await version.fill('v1.2.0')
-    await page.getByRole('button', { name: 'Save repository' }).click()
-    await expect(page.getByText('Skills repository saved')).toBeVisible()
-    await page.reload()
-    await expect(page.getByLabel('Repository address')).toHaveValue('https://github.com/example/skills')
-    await expect(page.getByLabel('Version')).toHaveValue('v1.2.0')
-
-    // The suggestions form keeps the repository when it saves.
-    await page.getByLabel('Ideas about windkraft itself').selectOption({ label: 'shop-api' })
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
-    await expect(page.getByText('Settings saved')).toBeVisible()
-    await page.reload()
-    await expect(page.getByLabel('Version')).toHaveValue('v1.2.0')
+    await expect(page.getByLabel('Ideas about windkraft itself')).toBeVisible()
+    await expect(page.getByLabel('Repository address')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Skills repository' })).toHaveCount(0)
   })
 
   test('the project for suggestions is chosen', async ({ page }) => {

@@ -341,9 +341,9 @@ func (s *Server) addTools() {
 	add(s, "remove_provider_account", "Remove a provider account that no runner uses.", destructive, s.providerRemove)
 	add(s, "attach_provider_account", "Put a provider account on a runner. A runner holds one account per program.", writes, s.providerAttach)
 	add(s, "detach_provider_account", "Take a provider account off a runner.", destructive, s.providerDetach)
-	add(s, "workflows_list", "List the workflows with ID, name, version and the number of steps.", readOnly, s.workflowsList)
-	add(s, "workflow_show", "Show a workflow with its steps. An agent step shows its run choice (provider, account, model, thinking level) and its fallbacks; a step without a run choice takes default_run.", readOnly, s.workflowShow)
-	add(s, "workflow_set_run", "Choose what runs an agent step: provider, and optionally account, model and thinking level. The fallbacks stay. It reads the workflow and writes it back: a change made at the same moment answers conflict.", writes, s.workflowSetRun)
+	add(s, "workflows_list", "List the workflows with ID, name, version, the number of steps and, for a built-in workflow, the release it comes with.", readOnly, s.workflowsList)
+	add(s, "workflow_show", "Show a workflow with its rules and steps. An agent step shows its instruction, its run choice (provider, account, model, thinking level) and its fallbacks; a step without a run choice takes default_run.", readOnly, s.workflowShow)
+	add(s, "workflow_set_run", "Choose what runs an agent step: provider, and optionally account, model and thinking level. The fallbacks stay. It works on built-in workflows too. It reads the workflow and writes it back: a change made at the same moment answers conflict.", writes, s.workflowSetRun)
 	add(s, "workflow_set_fallbacks", "Replace the fallbacks of an agent step, at most 3, in the order they are tried. An empty list removes them. The run choice stays.", writes, s.workflowSetFallbacks)
 	add(s, "workflow_clear_run", "Remove the run choice of an agent step, so it takes default_run. The fallbacks stay.", destructive, s.workflowClearRun)
 	add(s, "default_run_show", "Show default_run, initiative_run and whether an agent of the installation runs the turns of initiatives.", readOnly, s.defaultRunShow)
@@ -1332,7 +1332,7 @@ func (s *Server) workflowsList(ctx context.Context, _ noInput) (any, error) {
 	}
 	out := make([]map[string]any, 0, len(list))
 	for _, w := range list {
-		out = append(out, map[string]any{"id": w.Id, "name": w.Name, "version": w.Version, "steps": len(w.Steps)})
+		out = append(out, map[string]any{"id": w.Id, "name": w.Name, "version": w.Version, "steps": len(w.Steps), "built_in": w.BuiltIn, "release": w.Release})
 	}
 	return out, nil
 }

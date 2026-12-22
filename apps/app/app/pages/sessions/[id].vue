@@ -135,6 +135,16 @@ async function stop(item: Schemas['Run']) {
                   >
                   · {{ format.bytes(item.recording_size) }}
                   <template v-if="item.usage"> · <RunUsage :usage="item.usage" /> </template>
+                  <template v-if="item.release">
+                    ·
+                    <template v-if="item.workflow_id">
+                      <NuxtLink :to="localePath(`/workflows/${item.workflow_id}`)" class="underline">{{
+                        t('session.workflow', { version: item.workflow_version })
+                      }}</NuxtLink>
+                      ·
+                    </template>
+                    {{ t('session.release', { release: item.release }) }}
+                  </template>
                   <template v-if="item.skills_commit">
                     ·
                     {{

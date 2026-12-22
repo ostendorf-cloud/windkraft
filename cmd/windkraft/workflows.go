@@ -17,7 +17,8 @@ func (a *app) workflowsCommand() *cobra.Command {
 		Use:   "workflows",
 		Short: "Show workflows and choose what runs their agent steps",
 		Long: "Lists and shows workflows, and sets the run choice and the fallbacks of an agent step.\n" +
-			"A run choice names the provider (claude, codex, antigravity or opencode) and, optionally, the account, the model and the thinking level. A step without one takes the default of `windkraft providers default`.",
+			"A run choice names the provider (claude, codex, antigravity or opencode) and, optionally, the account, the model and the thinking level. A step without one takes the default of `windkraft providers default`.\n" +
+			"A built-in workflow comes with the release and is read only, but what runs its steps can be set.",
 		Args: cobra.NoArgs,
 		RunE: helpRun,
 	}
@@ -46,9 +47,9 @@ func (a *app) workflowsList() *cobra.Command {
 				return a.json(list)
 			}
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "ID\tNAME\tVERSION\tSTEPS")
+			_, _ = fmt.Fprintln(w, "ID\tNAME\tVERSION\tSTEPS\tBUILT IN")
 			for _, wf := range list {
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%d\t%d\n", wf.Id, oneLine(wf.Name), wf.Version, len(wf.Steps))
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%d\t%d\t%s\n", wf.Id, oneLine(wf.Name), wf.Version, len(wf.Steps), builtInColumn(wf))
 			}
 			return w.Flush()
 		},
@@ -72,7 +73,11 @@ func (a *app) workflowsShow() *cobra.Command {
 			if a.output == "json" {
 				return a.json(wf)
 			}
-			_, _ = fmt.Fprintf(a.stdout, "%s  %s  version %d\n", wf.Id, oneLine(wf.Name), wf.Version)
+			header := fmt.Sprintf("%s  %s  version %d", wf.Id, oneLine(wf.Name), wf.Version)
+			if wf.BuiltIn {
+				header += "  built in, release " + builtInColumn(wf)
+			}
+			_, _ = fmt.Fprintln(a.stdout, header)
 			w := a.table()
 			_, _ = fmt.Fprintln(w, "KEY\tNAME\tTYPE\tRUN\tFALLBACKS")
 			for _, s := range wf.Steps {
@@ -95,6 +100,15 @@ func (a *app) workflowsShow() *cobra.Command {
 			return w.Flush()
 		},
 	}
+}
+
+// builtInColumn is the release a built-in workflow comes with, or "-" for a
+// workflow of a person.
+func builtInColumn(wf gen.Workflow) string {
+	if !wf.BuiltIn || wf.Release == nil {
+		return "-"
+	}
+	return oneLine(*wf.Release)
 }
 
 func (a *app) printStepChange(wf gen.Workflow, key, what string) error {

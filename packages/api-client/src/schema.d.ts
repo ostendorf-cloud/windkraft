@@ -455,7 +455,9 @@ export interface paths {
         get: operations["getWorkflow"];
         /**
          * Replace a workflow
-         * @description Replaces name and steps. A step keeps its identity through its `key`.
+         * @description Replaces name, rules and steps. A step keeps its identity through its `key`.
+         *     On a built-in workflow only `run`, `fallbacks` and `timeout_seconds` of
+         *     the agent steps may differ: any other change answers `built_in_workflow`.
          *     A task that stands on a step whose key no longer exists moves to
          *     `needs_attention` with the reason `step_missing`. Send the `version` you
          *     read. The server answers `conflict` when the workflow changed in
@@ -2102,7 +2104,7 @@ export interface components {
          * @example invalid_state
          * @enum {string}
          */
-        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "forbidden" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "commits_may_be_lost" | "payload_too_large" | "rate_limited" | "internal";
+        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "forbidden" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "commits_may_be_lost" | "built_in_workflow" | "payload_too_large" | "rate_limited" | "internal";
         FieldError: {
             /** @example steps[2].outcomes[0].to */
             field: string;
@@ -2114,7 +2116,7 @@ export interface components {
          * @example unknown_step
          * @enum {string}
          */
-        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "skills_incomplete";
+        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref";
         User: {
             /** Format: uuid */
             id: string;
@@ -2297,8 +2299,6 @@ export interface components {
              */
             to: string;
         };
-        /** @example windkraft-implement */
-        SkillName: string;
         /**
          * @description The result the agent of a step may return. `work` allows a description, questions, a pull request, new
          *     tasks and suggestions. `judgment` allows no new tasks and no suggestions.
@@ -2338,7 +2338,6 @@ export interface components {
              */
             thinking?: components["schemas"]["ThinkingLevel"];
         };
-        /** @description At least one of `skills` and `instruction` is set. */
         AgentStep: {
             /**
              * @description What runs the step. Without it, the step takes `default_run` of the settings, and without that any
@@ -2362,16 +2361,11 @@ export interface components {
              */
             independent?: boolean;
             /**
-             * @description The skills that hold the rules of this step. The runner finds each one by name in the skills
-             *     repository of the installation, at its pin, and the brief lists the files. The core rules are
-             *     always loaded and are not named here.
-             * @example [
-             *       "windkraft-implement"
-             *     ]
+             * @description What the agent of this step is told to do. The server adds the rules of the workflow, the task, the
+             *     comments and the result contract.
+             * @example Implement the plan in the description of the task.
              */
-            skills?: components["schemas"]["SkillName"][];
-            /** @description An own short instruction for this step, shown in the brief after the skills. The server adds the task, the comments and the result contract. */
-            instruction?: string;
+            instruction: string;
             /** @default work */
             result_schema: components["schemas"]["ResultSchema"];
             /** @default 3600 */
@@ -2434,6 +2428,18 @@ export interface components {
              * @example 3
              */
             version: number;
+            /** @description The rules of every agent step of the workflow. The brief of a run starts with them. */
+            rules: string;
+            /**
+             * @description The workflow comes with the release. Its name, rules and steps are read only: a replace may change only
+             *     `run`, `fallbacks` and `timeout_seconds` of its agent steps.
+             */
+            built_in: boolean;
+            /**
+             * @description The version of the server a built-in workflow comes with. `null` for a workflow of a person.
+             * @example 0.9.0
+             */
+            release: string | null;
             steps: components["schemas"]["Step"][];
             /** Format: date-time */
             created_at: string;
@@ -2442,12 +2448,16 @@ export interface components {
         };
         WorkflowWrite: {
             name: string;
+            /** @description The rules of every agent step. Without it, the workflow takes the rules of the release. */
+            rules?: string;
             steps: components["schemas"]["Step"][];
         };
         WorkflowReplace: {
             name: string;
             /** @description The version that was read. */
             version: number;
+            /** @description The rules of every agent step. Without it, the workflow keeps its rules. */
+            rules?: string;
             steps: components["schemas"]["Step"][];
         };
         WorkflowList: {
@@ -3430,10 +3440,27 @@ export interface components {
             session_id: string;
             /** @example 1 */
             attempt: number;
-            /** @description The skills repository the run took its rules from. `null` for a run that started before the rules came from a skills repository. */
+            /**
+             * Format: uuid
+             * @description The workflow of the run. `null` for a turn of an initiative, a sorting and older runs.
+             */
+            workflow_id?: string | null;
+            /**
+             * @description The version of the workflow when the run started. `null` like `workflow_id`.
+             * @example 3
+             */
+            workflow_version?: number | null;
+            /**
+             * @description The version of the server that wrote the brief. `null` for older runs.
+             * @example 0.9.0
+             */
+            release?: string | null;
+            /** @description The SHA-256 of the rules and the instruction in the brief, 64 hexadecimal characters. `null` for older runs. */
+            rules_hash?: string | null;
+            /** @description The skills repository an older run took its rules from, from a release up to 0.8. `null` for every run of a release after 0.8. */
             skills_repository_url?: string | null;
             /**
-             * @description The commit of the skills repository the run used, 40 hexadecimal characters. `null` while the run did not start and for older runs.
+             * @description The commit of the skills repository an older run used, 40 hexadecimal characters. `null` for every run of a release after 0.8.
              * @example 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
              */
             skills_commit?: string | null;
@@ -4423,17 +4450,6 @@ export interface components {
             task_limits?: components["schemas"]["TaskLimits"];
             /** @description A step marked independent never runs on a model family that wrote on the task. */
             independent_family: boolean;
-            /**
-             * @description The skills repository that holds the rules of the agent steps, and the pin: a commit (40 hexadecimal
-             *     characters) or a tag. A branch is not accepted. Both are empty or both are set. While they are empty no
-             *     agent run starts.
-             */
-            skills: {
-                /** @example https://github.com/ostendorf-cloud/windkraft */
-                repository_url: string;
-                /** @example v0.6.0 */
-                ref: string;
-            };
             /** @description The project that receives the suggestions of a target. `null` keeps them as comments only. */
             suggestion_projects: {
                 /** Format: uuid */
@@ -4619,13 +4635,6 @@ export interface components {
             cols: number;
             /** @example 50 */
             rows: number;
-            /** @description Where the rules of the step are. The runner checks the repository out at the ref and resolves the names. */
-            skills: {
-                repository_url: string;
-                /** @description A commit of 40 hexadecimal characters or a tag. */
-                ref: string;
-                names: components["schemas"]["SkillName"][];
-            };
             /** @description Repositories of other projects the agent may read. The runner skips those its allow list does not permit. */
             readonly_repositories?: {
                 repository_url: components["schemas"]["RepositoryUrl"];
@@ -4637,8 +4646,6 @@ export interface components {
             type: "started";
             /** Format: uuid */
             run_id: string;
-            /** @description The commit of the skills repository the runner resolved and the run uses. */
-            skills_commit?: string;
         };
         RunnerFinished: {
             /** @enum {string} */

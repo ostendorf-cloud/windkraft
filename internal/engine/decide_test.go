@@ -20,7 +20,7 @@ import (
 var now = time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)
 
 func agent(key string, outcomes ...gen.Outcome) gen.Step {
-	return gen.Step{Key: key, Name: key, Type: gen.StepTypeAgent, Agent: &gen.AgentStep{Skills: &[]gen.SkillName{"windkraft-implement"}}, Outcomes: outcomes}
+	return gen.Step{Key: key, Name: key, Type: gen.StepTypeAgent, Agent: &gen.AgentStep{Instruction: "Do it."}, Outcomes: outcomes}
 }
 
 func human(key string, kind gen.HumanKind, outcomes ...gen.Outcome) gen.Step {

@@ -71,8 +71,9 @@ type ReturnReason struct {
 type Input struct {
 	StepName string
 	StepKey  string
-	// Instruction is the own instruction of the step, when it has one. The
-	// rules of the step are skills, which the runner adds.
+	// Rules are the rules of the workflow. The brief starts with them.
+	Rules string
+	// Instruction is what the agent of the step is told to do.
 	Instruction string
 	Outcomes    []Outcome
 
@@ -150,6 +151,7 @@ const (
 func prepare(in Input) view {
 	in.Title = oneLine(in.Title)
 	in.StepName = oneLine(in.StepName)
+	in.Rules = strings.TrimSpace(in.Rules)
 	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), IsWork: in.ResultSchema != "judgment"}
 	switch {
 	case in.SuggestionTarget != "" && in.ParentNumber > 0:

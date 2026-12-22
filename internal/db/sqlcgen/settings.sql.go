@@ -13,7 +13,7 @@ import (
 
 const getSettings = `-- name: GetSettings :one
 
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, skills_repository_url, skills_ref, default_run, initiative_turns, initiative_run
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run
 FROM settings
 WHERE singleton
 `
@@ -34,8 +34,6 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 		&i.TaskLimitRuns,
 		&i.TaskLimitRunSeconds,
 		&i.IndependentFamily,
-		&i.SkillsRepositoryUrl,
-		&i.SkillsRef,
 		&i.DefaultRun,
 		&i.InitiativeTurns,
 		&i.InitiativeRun,
@@ -44,7 +42,7 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 }
 
 const getSettingsForShare = `-- name: GetSettingsForShare :one
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, skills_repository_url, skills_ref, default_run, initiative_turns, initiative_run
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run
 FROM settings
 WHERE singleton
 FOR SHARE
@@ -65,8 +63,6 @@ func (q *Queries) GetSettingsForShare(ctx context.Context) (Setting, error) {
 		&i.TaskLimitRuns,
 		&i.TaskLimitRunSeconds,
 		&i.IndependentFamily,
-		&i.SkillsRepositoryUrl,
-		&i.SkillsRef,
 		&i.DefaultRun,
 		&i.InitiativeTurns,
 		&i.InitiativeRun,
@@ -79,28 +75,25 @@ UPDATE settings
 SET suggestion_project_tool = $1, suggestion_project_prompt = $2,
     suggestion_project_skill = $3, task_limit_cost_micros = $4,
     task_limit_runs = $5, task_limit_run_seconds = $6,
-    independent_family = $7, skills_repository_url = $8,
-    skills_ref = $9,
-    default_run = $10, initiative_run = $11,
-    initiative_turns = COALESCE($12::boolean, initiative_turns),
+    independent_family = $7,
+    default_run = $8, initiative_run = $9,
+    initiative_turns = COALESCE($10::boolean, initiative_turns),
     updated_at = now()
 WHERE singleton
-RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, skills_repository_url, skills_ref, default_run, initiative_turns, initiative_run
+RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run
 `
 
 type UpdateSettingsParams struct {
-	Tool                *uuid.UUID
-	Prompt              *uuid.UUID
-	Skill               *uuid.UUID
-	LimitCostMicros     *int64
-	LimitRuns           *int32
-	LimitRunSeconds     *int32
-	IndependentFamily   bool
-	SkillsRepositoryUrl string
-	SkillsRef           string
-	DefaultRun          []byte
-	InitiativeRun       []byte
-	InitiativeTurns     *bool
+	Tool              *uuid.UUID
+	Prompt            *uuid.UUID
+	Skill             *uuid.UUID
+	LimitCostMicros   *int64
+	LimitRuns         *int32
+	LimitRunSeconds   *int32
+	IndependentFamily bool
+	DefaultRun        []byte
+	InitiativeRun     []byte
+	InitiativeTurns   *bool
 }
 
 func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Setting, error) {
@@ -112,8 +105,6 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		arg.LimitRuns,
 		arg.LimitRunSeconds,
 		arg.IndependentFamily,
-		arg.SkillsRepositoryUrl,
-		arg.SkillsRef,
 		arg.DefaultRun,
 		arg.InitiativeRun,
 		arg.InitiativeTurns,
@@ -131,8 +122,6 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.TaskLimitRuns,
 		&i.TaskLimitRunSeconds,
 		&i.IndependentFamily,
-		&i.SkillsRepositoryUrl,
-		&i.SkillsRef,
 		&i.DefaultRun,
 		&i.InitiativeTurns,
 		&i.InitiativeRun,

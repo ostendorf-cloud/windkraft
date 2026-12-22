@@ -12,32 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
-const countWorkflows = `-- name: CountWorkflows :one
-SELECT count(*) FROM workflows
-`
-
-func (q *Queries) CountWorkflows(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countWorkflows)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createWorkflow = `-- name: CreateWorkflow :one
 
-INSERT INTO workflows (name, document)
-VALUES ($1, $2)
-RETURNING id, name, version, document, created_at, updated_at
+INSERT INTO workflows (name, document, builtin)
+VALUES ($1, $2, $3)
+RETURNING id, name, version, document, created_at, updated_at, builtin
 `
 
 type CreateWorkflowParams struct {
 	Name     string
 	Document json.RawMessage
+	Builtin  *string
 }
 
 // SPDX-License-Identifier: Elastic-2.0
 func (q *Queries) CreateWorkflow(ctx context.Context, arg CreateWorkflowParams) (Workflow, error) {
-	row := q.db.QueryRow(ctx, createWorkflow, arg.Name, arg.Document)
+	row := q.db.QueryRow(ctx, createWorkflow, arg.Name, arg.Document, arg.Builtin)
 	var i Workflow
 	err := row.Scan(
 		&i.ID,
@@ -46,6 +36,7 @@ func (q *Queries) CreateWorkflow(ctx context.Context, arg CreateWorkflowParams) 
 		&i.Document,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Builtin,
 	)
 	return i, err
 }
@@ -77,7 +68,7 @@ func (q *Queries) ExistingWorkflowIDs(ctx context.Context, ids []uuid.UUID) ([]u
 }
 
 const getWorkflow = `-- name: GetWorkflow :one
-SELECT id, name, version, document, created_at, updated_at
+SELECT id, name, version, document, created_at, updated_at, builtin
 FROM workflows
 WHERE id = $1
 `
@@ -92,12 +83,13 @@ func (q *Queries) GetWorkflow(ctx context.Context, id uuid.UUID) (Workflow, erro
 		&i.Document,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Builtin,
 	)
 	return i, err
 }
 
 const getWorkflowForShare = `-- name: GetWorkflowForShare :one
-SELECT id, name, version, document, created_at, updated_at
+SELECT id, name, version, document, created_at, updated_at, builtin
 FROM workflows
 WHERE id = $1
 FOR SHARE
@@ -113,12 +105,13 @@ func (q *Queries) GetWorkflowForShare(ctx context.Context, id uuid.UUID) (Workfl
 		&i.Document,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Builtin,
 	)
 	return i, err
 }
 
 const getWorkflowForUpdate = `-- name: GetWorkflowForUpdate :one
-SELECT id, name, version, document, created_at, updated_at
+SELECT id, name, version, document, created_at, updated_at, builtin
 FROM workflows
 WHERE id = $1
 FOR UPDATE
@@ -134,12 +127,37 @@ func (q *Queries) GetWorkflowForUpdate(ctx context.Context, id uuid.UUID) (Workf
 		&i.Document,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Builtin,
 	)
 	return i, err
 }
 
+const listWorkflowNames = `-- name: ListWorkflowNames :many
+SELECT name FROM workflows
+`
+
+func (q *Queries) ListWorkflowNames(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listWorkflowNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorkflows = `-- name: ListWorkflows :many
-SELECT id, name, version, document, created_at, updated_at
+SELECT id, name, version, document, created_at, updated_at, builtin
 FROM workflows
 WHERE (name, id) > ($1::text, $2::uuid)
 ORDER BY name, id
@@ -168,6 +186,7 @@ func (q *Queries) ListWorkflows(ctx context.Context, arg ListWorkflowsParams) ([
 			&i.Document,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Builtin,
 		); err != nil {
 			return nil, err
 		}
@@ -180,7 +199,7 @@ func (q *Queries) ListWorkflows(ctx context.Context, arg ListWorkflowsParams) ([
 }
 
 const listWorkflowsForUpdate = `-- name: ListWorkflowsForUpdate :many
-SELECT id, name, version, document, created_at, updated_at
+SELECT id, name, version, document, created_at, updated_at, builtin
 FROM workflows
 ORDER BY id
 FOR UPDATE
@@ -202,6 +221,7 @@ func (q *Queries) ListWorkflowsForUpdate(ctx context.Context) ([]Workflow, error
 			&i.Document,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Builtin,
 		); err != nil {
 			return nil, err
 		}
@@ -217,9 +237,23 @@ const lockDefaults = `-- name: LockDefaults :exec
 SELECT pg_advisory_xact_lock(7001)
 `
 
-// Serializes the creation of the defaults when several servers start at once.
+// Serializes the upgrade of the workflows when several servers start at once.
 func (q *Queries) LockDefaults(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockDefaults)
+	return err
+}
+
+const setWorkflowBuiltin = `-- name: SetWorkflowBuiltin :exec
+UPDATE workflows SET builtin = $1 WHERE id = $2
+`
+
+type SetWorkflowBuiltinParams struct {
+	Builtin *string
+	ID      uuid.UUID
+}
+
+func (q *Queries) SetWorkflowBuiltin(ctx context.Context, arg SetWorkflowBuiltinParams) error {
+	_, err := q.db.Exec(ctx, setWorkflowBuiltin, arg.Builtin, arg.ID)
 	return err
 }
 
@@ -227,7 +261,7 @@ const updateWorkflow = `-- name: UpdateWorkflow :one
 UPDATE workflows
 SET name = $1, document = $2, version = version + 1, updated_at = now()
 WHERE id = $3
-RETURNING id, name, version, document, created_at, updated_at
+RETURNING id, name, version, document, created_at, updated_at, builtin
 `
 
 type UpdateWorkflowParams struct {
@@ -246,6 +280,7 @@ func (q *Queries) UpdateWorkflow(ctx context.Context, arg UpdateWorkflowParams) 
 		&i.Document,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Builtin,
 	)
 	return i, err
 }

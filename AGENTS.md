@@ -28,4 +28,4 @@ Change all of them in the same pull request, or say in the pull request why one 
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): setup, checks, commits, pull requests, releases.
 - [`decisions/`](decisions/): read a record before you change what it covers.
-- [`skills/README.md`](skills/README.md): the rules of the agent steps.
+- [`internal/workflow/builtin/`](internal/workflow/builtin/): the built-in workflows with the rules and instructions of the agent steps.

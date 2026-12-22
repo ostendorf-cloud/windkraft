@@ -25,6 +25,7 @@ var StatusByCode = map[gen.ErrorCode]int{
 	gen.Conflict:          http.StatusConflict,
 	gen.InvalidState:      http.StatusConflict,
 	gen.CommitsMayBeLost:  http.StatusConflict,
+	gen.BuiltInWorkflow:   http.StatusConflict,
 	gen.PayloadTooLarge:   http.StatusRequestEntityTooLarge,
 	gen.RateLimited:       http.StatusTooManyRequests,
 	gen.Internal:          http.StatusInternalServerError,

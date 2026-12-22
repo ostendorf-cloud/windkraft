@@ -1,0 +1,7 @@
+# SHA-256 of the structure of each default workflow a release up to 0.8 shipped.
+# One line per structure: the key of the built-in workflow and the hash.
+default 06508cfc3364a91dc2a98299a7e4c4bab882184e8db6d17f505c7e9bcdc644d8
+default 1d67b53b37ecf6cd1c76d0d4f6966eb7984a1718673ceac94df0b68eb8c4b565
+default f9ff5d6508693662f248aa884dd5aa79dc44d9786eeae54e6cf7ceef696dcfff
+wait_for_merge 7a034aee58ec2ae3085cc686860bd912a2ed472dc344b40f871c0b8b3b9abd0a
+wait_for_merge ded58fbbec12be2e4ff74b713afadeddfb0ad0bc00e7fe41121dc5254884cb5a
