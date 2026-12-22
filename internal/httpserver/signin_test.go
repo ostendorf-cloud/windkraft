@@ -334,6 +334,7 @@ func problemOf(t *testing.T, resp *reply) gen.Problem {
 // TestSignIn runs the sign-in end to end: the real router, the real
 // PostgreSQL and the stand-in for GitHub over real HTTP.
 func TestSignIn(t *testing.T) {
+	t.Parallel()
 	dsn := dbtest.New(t)
 	if err := db.Migrate(t.Context(), dsn, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatalf("migrate: %v", err)
