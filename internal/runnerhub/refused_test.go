@@ -17,6 +17,7 @@ import (
 )
 
 func TestRefusedFrameReachesTheEngineAndIsCounted(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "starting")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -41,6 +42,7 @@ windkraft_runner_refused_runs_total{runner="r1"} 1
 }
 
 func TestRefusedReasonIsCleaned(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "starting")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -54,6 +56,7 @@ func TestRefusedReasonIsCleaned(t *testing.T) {
 }
 
 func TestRefusedFrameIsIgnoredWhenItIsNotValid(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	other, _ := e.addRunner("other", true)
 	foreign := e.seedRun(other, "starting")
@@ -74,6 +77,7 @@ func TestRefusedFrameIsIgnoredWhenItIsNotValid(t *testing.T) {
 }
 
 func TestRefusedFrameTheEngineIgnoresIsNotCounted(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	e.reports.refuseIgnored = true
@@ -90,6 +94,7 @@ func TestRefusedFrameTheEngineIgnoresIsNotCounted(t *testing.T) {
 }
 
 func TestHelloClearsTheRefusal(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	if _, err := e.pool.Exec(t.Context(), `UPDATE runners SET refused_reason = 'git cannot sign', refused_until = now() + interval '10 minutes' WHERE id = $1`, e.runnerID); err != nil {
 		t.Fatal(err)

@@ -24,6 +24,7 @@ import (
 // A live connection ends when its runner is disabled, deleted or gets a new
 // token, at the next heartbeat.
 func TestHeartbeatChecksTheRunnerStillMayStay(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		change func(e *env)
@@ -55,6 +56,7 @@ func TestHeartbeatChecksTheRunnerStillMayStay(t *testing.T) {
 
 // A disabled runner finishes the runs it has: it stays connected.
 func TestDisabledRunnerWithLiveRunsStays(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -93,6 +95,7 @@ func TestDisabledRunnerWithLiveRunsStays(t *testing.T) {
 }
 
 func TestDropEndsTheConnectionAtOnce(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
@@ -109,6 +112,7 @@ func TestDropEndsTheConnectionAtOnce(t *testing.T) {
 
 // A runner that dials first may need half a minute to build its hello.
 func TestHelloMayTakeHalfAMinute(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _, err := e.dial(e.token)
 	if err != nil {
@@ -134,6 +138,7 @@ func TestHelloMayTakeHalfAMinute(t *testing.T) {
 
 // A late disconnect of an older connection must not follow the start of a newer one.
 func TestDisconnectNeverFollowsAFasterReconnect(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	gate := make(chan struct{})
 	e.reports.mu.Lock()
@@ -175,6 +180,7 @@ func TestDisconnectNeverFollowsAFasterReconnect(t *testing.T) {
 
 // A slow engine is not a silent runner.
 func TestWatchdogWaitsForTheEngine(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	gate := make(chan struct{})
@@ -201,6 +207,7 @@ func TestWatchdogWaitsForTheEngine(t *testing.T) {
 // The tail of a run is kept until the hub acknowledged the finished frame, also
 // when the engine marked the run stopped or lost meanwhile.
 func TestTailOfARunTheEngineEndedIsKept(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -231,6 +238,7 @@ func TestTailOfARunTheEngineEndedIsKept(t *testing.T) {
 }
 
 func TestStuckEngineCallEndsTheConnection(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, 0, func(o *runnerhub.Options) { o.FrameTimeout = 300 * time.Millisecond })
 	s := e.seedRun(e.runnerID, "running")
 	e.reports.mu.Lock()
@@ -248,6 +256,7 @@ func TestStuckEngineCallEndsTheConnection(t *testing.T) {
 }
 
 func TestPruneForgetsTheLockOfADeletedRunner(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
@@ -283,6 +292,7 @@ func TestPruneForgetsTheLockOfADeletedRunner(t *testing.T) {
 }
 
 func TestStartFrameThatCannotBeEncodedIsNotAGoneRunner(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
@@ -296,6 +306,7 @@ func TestStartFrameThatCannotBeEncodedIsNotAGoneRunner(t *testing.T) {
 }
 
 func TestRecordingSizeIsWhatTheServerHolds(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	chunk := make([]byte, 1<<20)
@@ -311,6 +322,7 @@ func TestRecordingSizeIsWhatTheServerHolds(t *testing.T) {
 }
 
 func TestCleanupsOfADeletedRunnerAreDropped(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	gone := uuid.New()
 	if err := e.hub.Cleanup(t.Context(), gone, uuid.New(), 1, "windkraft/1"); err != nil {
@@ -331,6 +343,7 @@ func TestCleanupsOfADeletedRunnerAreDropped(t *testing.T) {
 }
 
 func TestTerminalViewersAreLimited(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	url := e.wsURL("/v1/runs/" + s.RunID.String() + "/terminal")
@@ -345,6 +358,7 @@ func TestTerminalViewersAreLimited(t *testing.T) {
 
 // The terminal learns that a run ended from one poll per run, not from every viewer.
 func TestTerminalEndsWhenTheRunEndsWithoutTheHub(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
 	ws := dialOK(t, e.wsURL("/v1/runs/"+s.RunID.String()+"/terminal"),
@@ -360,6 +374,7 @@ func TestTerminalEndsWhenTheRunEndsWithoutTheHub(t *testing.T) {
 }
 
 func TestAuthenticationFaultIsAnErrorOfTheServer(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	e.pool.Close() // Every query fails now.
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.srv.URL+"/v1/runner/connect", nil)
@@ -389,6 +404,7 @@ func (d *deadlineWriter) SetWriteDeadline(time.Time) error {
 }
 
 func TestRecordingDownloadMovesTheWriteDeadline(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "succeeded")
 	chunk := make([]byte, 64<<10)
@@ -418,6 +434,7 @@ func TestRecordingDownloadMovesTheWriteDeadline(t *testing.T) {
 // A run above the cap that the hub acknowledged is acknowledged again, also
 // after a restart: the recording never holds the bytes the size counts.
 func TestRepeatedFinishedAboveTheCapIsAcknowledged(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, 10, nil)
 	s := e.seedRun(e.runnerID, "running")
 	c, _ := e.connect(wire.Hello{Version: "1"})
@@ -455,6 +472,7 @@ func TestRepeatedFinishedAboveTheCapIsAcknowledged(t *testing.T) {
 }
 
 func TestDisabledRunnerWithAPendingCheckMayConnect(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "succeeded")
 	e.exec(`INSERT INTO checks (task_id, runner_id, step_key, action, timeout_seconds) VALUES ($1, $2, 'ci', 'wait_for_ci', 60)`, s.TaskID, e.runnerID)
@@ -466,6 +484,7 @@ func TestDisabledRunnerWithAPendingCheckMayConnect(t *testing.T) {
 }
 
 func TestHangingConnectCallDoesNotBlockTheNextConnection(t *testing.T) {
+	t.Parallel()
 	e := newEnvWith(t, 0, func(o *runnerhub.Options) { o.FrameTimeout = 300 * time.Millisecond })
 	e.reports.mu.Lock()
 	e.reports.connectWaitsForContext = true

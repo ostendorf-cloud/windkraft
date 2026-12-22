@@ -44,6 +44,7 @@ func (e *env) limitsOfAcc() map[string]storedLimit {
 func ptr[T any](v T) *T { return &v }
 
 func TestHeartbeatStoresSeveralLimitsOnTheAccountOfTheCapacity(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := t.Context()
 	for _, q := range []string{
@@ -139,6 +140,7 @@ func TestHeartbeatStoresSeveralLimitsOnTheAccountOfTheCapacity(t *testing.T) {
 }
 
 func TestTwoRunnersOnOneAccountDoNotOverwriteEachOther(t *testing.T) {
+	t.Parallel()
 	e := newEnv(t)
 	ctx := t.Context()
 	second, token2 := e.addRunner("r2", true)

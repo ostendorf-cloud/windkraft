@@ -68,6 +68,8 @@ func buildFakeAgent(t *testing.T) string {
 // TestRealRunnerAgainstTheHub runs the runner of this repository with its
 // fake agent against the hub: the hello, a run with real terminal output, the
 // result, the acknowledgment and the hello of the reconnect.
+//
+// It stays serial: testutil.GitRemote sets the environment.
 func TestRealRunnerAgainstTheHub(t *testing.T) {
 	e := newEnv(t)
 	testutil.GitRemote(t, "example", "shop")

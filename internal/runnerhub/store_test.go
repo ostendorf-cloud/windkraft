@@ -245,6 +245,7 @@ func TestStoreForgetsAnEndedRunWithoutWatchers(t *testing.T) {
 }
 
 func TestOpenStoreRefusesAnUnwritableDirectory(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root can write anywhere")
 	}
