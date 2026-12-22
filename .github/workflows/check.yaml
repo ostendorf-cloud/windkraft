@@ -4,10 +4,11 @@
 # the same one a person runs locally.
 #
 # On a pull request, the job affected lists the checks that the changed files can affect, and a
-# check job that is not in the list is skipped. A merge queue run runs every check. A push to main
-# runs every check except the macOS checks that the merge queue passed for the same commit. When
-# the job affected does not succeed, every check runs: a plain `needs` would skip the checks then,
-# and a skipped check counts as passed.
+# check job that is not in the list is skipped. The release pull request, from the branch
+# release-me/main of this repository, lists every check. A merge queue run runs every check. A push
+# to main runs every check except the macOS checks that the merge queue passed for the same commit.
+# When the job affected does not succeed, every check runs: a plain `needs` would skip the checks
+# then, and a skipped check counts as passed.
 name: check
 
 on:
@@ -55,12 +56,15 @@ jobs:
       - id: affected
         run: >-
           python scripts/affected_checks.py --base "$BASE" --head "$HEAD" --event "$EVENT"
-          --repository "$REPOSITORY"
+          --repository "$REPOSITORY" --head-ref="$HEAD_REF"
+          --head-repository="$HEAD_REPOSITORY"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT: ${{ github.event_name }}
           REPOSITORY: ${{ github.repository }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
           GH_TOKEN: ${{ github.token }}
 
   api-lint:
