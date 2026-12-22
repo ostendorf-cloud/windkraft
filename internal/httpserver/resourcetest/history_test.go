@@ -272,3 +272,41 @@ func TestAStayNeverEndsBeforeItBegan(t *testing.T) {
 		t.Errorf("the ended stay runs backwards or leaves a gap: %q", got)
 	}
 }
+
+// audiences reads who had to act in the stays of a task, oldest first.
+func (e *env) audiences(task uuid.UUID) []string {
+	e.t.Helper()
+	return e.strings(`SELECT step_key || ' ' || audience || CASE WHEN ended_at IS NULL THEN '*' ELSE '' END
+		FROM task_stays WHERE task_id = $1 AND (step_status = 'waiting_for_person' OR state = 'needs_attention') ORDER BY started_at, id`, task)
+}
+
+func TestStaysNameWhoAPersonStepWaitsFor(t *testing.T) {
+	t.Parallel()
+	w := newWalker(t, true)
+	w.agentStep("triage", okResult("judged"))
+	w.at("triage_approval", "waiting_for_person")
+	want := []string{"triage_approval operator*"}
+	if got := w.e.audiences(w.task); !slices.Equal(got, want) {
+		t.Errorf("stays of the operator = %q, want %q", got, want)
+	}
+
+	// Sent to the owner, the wait of the owner begins.
+	decode[gen.Task](t, w.e.do(http.MethodPost, "/tasks/"+w.task.String()+"/escalate", map[string]any{"reason": "Yours."}), http.StatusOK)
+	want = []string{"triage_approval operator", "triage_approval owner*"}
+	if got := w.e.audiences(w.task); !slices.Equal(got, want) {
+		t.Errorf("stays after the escalation = %q, want %q", got, want)
+	}
+}
+
+func TestStaysNameTheOwnerAtAPlanApproval(t *testing.T) {
+	t.Parallel()
+	w := newWalker(t, false)
+	w.settle()
+	w.agentStep("research", `{"outcome":"no_questions","comment":"Clear."}`)
+	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`)
+	w.at("plan_approval", "waiting_for_person")
+	got := w.e.audiences(w.task)
+	if len(got) != 1 || got[0] != "plan_approval owner*" {
+		t.Errorf("stays = %q", got)
+	}
+}

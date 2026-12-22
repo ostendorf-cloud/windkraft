@@ -8,7 +8,8 @@ SET ended_at = GREATEST(now(), s.started_at), updated_at = now()
 FROM tasks t
 WHERE t.id = @task_id AND s.task_id = t.id AND s.ended_at IS NULL
   AND (s.state, s.step_key, s.step_status, s.audience) IS DISTINCT FROM
-      (t.state, t.step_key, t.step_status, CASE WHEN t.state = 'needs_attention' THEN t.attention_audience ELSE '' END);
+      (t.state, t.step_key, t.step_status,
+       CASE WHEN t.state = 'needs_attention' OR t.step_status = 'waiting_for_person' THEN t.attention_audience ELSE '' END);
 
 -- Opens a stay for a task that has none and is not done or canceled. It never
 -- starts before the last one ended: now() is the start of the transaction, and
@@ -16,7 +17,7 @@ WHERE t.id = @task_id AND s.task_id = t.id AND s.ended_at IS NULL
 -- name: OpenStay :exec
 INSERT INTO task_stays (task_id, state, step_key, step_status, audience, started_at)
 SELECT t.id, t.state, t.step_key, t.step_status,
-       CASE WHEN t.state = 'needs_attention' THEN t.attention_audience ELSE '' END,
+       CASE WHEN t.state = 'needs_attention' OR t.step_status = 'waiting_for_person' THEN t.attention_audience ELSE '' END,
        GREATEST(now(), (SELECT max(p.ended_at) FROM task_stays p WHERE p.task_id = t.id))
 FROM tasks t
 WHERE t.id = @task_id AND t.state NOT IN ('done', 'canceled')
