@@ -445,6 +445,38 @@ func TestTheBuiltinReviewChecksThatTheBranchMerges(t *testing.T) {
 	}
 }
 
+// cannotRunRule is the whole item of the steps that run checks. Comparing with
+// one text keeps the copies in the built-in files from drifting apart.
+const cannotRunRule = "- A check cannot run when the host lacks something it needs that you cannot get with the setup the repository describes, " +
+	"for example a container engine or a privilege. Do not install an engine and do not work around the limits of the host. " +
+	"Run every other check by its own name when the command for all checks stops at this one, and run the parts of the check that do not need what is missing. " +
+	"Name each check that did not run, or ran only in part, in your comment, with what is missing, and leave it to CI. " +
+	"Say so when the CI of the repository does not run it. " +
+	"A check that runs and fails is not such a check: fix what it reports or report it as a finding, as your step says."
+
+func TestTheBuiltinStepsLeaveACheckTheHostCannotRunToCI(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		seen := 0
+		for _, s := range builtin(t, key).Steps {
+			if s.Key != "implement" && s.Key != "review" && s.Key != "security" {
+				continue
+			}
+			seen++
+			if !strings.Contains(s.Agent.Instruction, "\n"+cannotRunRule+"\n") {
+				t.Errorf("the instruction of %s in %s lacks the rule for a check that cannot run", s.Key, key)
+			}
+			if s.Key == "implement" && strings.Contains(s.Agent.Instruction, "and the checks pass") {
+				t.Errorf("the instruction of implement in %s still asks every check to pass", key)
+			}
+		}
+		if seen != 3 {
+			t.Errorf("%s has %d of the 3 steps that run checks", key, seen)
+		}
+	}
+}
+
 func TestNoBuiltinTextNamesASkillsDirectory(t *testing.T) {
 	t.Parallel()
 

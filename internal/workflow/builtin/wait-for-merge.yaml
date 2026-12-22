@@ -183,19 +183,19 @@ steps:
         1. Read the description, which holds the approved plan, and all comments. When you come back to this step, read the last review or security comment and the red checks first: they say what to fix. Fix every finding that is right. When a finding is wrong, say why in your comment and do not change the code for it. When the brief has the section "Why this step runs again", that result is the work of this run. Fix each item that is right and commit. Answer each item that is wrong in your comment. When no item needs a change, for example a check was red because of a flaky test or an outage, end with `blocked`, answer each item and say why no commit cures it, so that a person can retry the check: the server does not accept `implemented` without a new commit after a return. "Nothing new from people" is never a reason to end without work.
         2. When the brief has the section "Tasks this task depends on", check the plan against their changes on the default branch first and name in your comment what differs.
         3. Read the conventions of the repository (see below) before you write code.
-        4. Make the change in small commits that each build and pass the checks. Write the tests with the code. A fix brings a test that fails without it.
+        4. Make the change in small commits that each build and pass the checks that can run on the host. Write the tests with the code. A fix brings a test that fails without it.
         5. When the branch conflicts with the default branch or the default branch moved on, rebase as the conventions below say. Never merge the default branch into the task branch. On a return that only asks for a rebase, rebase and generate again, and change nothing else: the server keeps the approvals while the change written by hand is the same.
-        6. Run the checks of the repository and fix what they report.
+        6. Run the checks of the repository and fix what they report. When CI reports a check red that cannot run on the host, work from the log of that CI job.
         7. Do not open a pull request here. A later step does that.
         8. Describe a security finding only in the task comment. Never put how it can be used into a commit message, a code comment, the pull request or an issue.
 
         ## Comment
 
-        Say what you changed, where, and what you tested. Name decisions you made where the plan left room, and anything you left out and why.
+        Say what you changed, where, and what you tested. Name decisions you made where the plan left room, and anything you left out and why. Name each check that you left to CI and why.
 
         ## Outcome
 
-        - `implemented`: the work is committed on the branch and the checks pass.
+        - `implemented`: the work is committed on the branch and every check that can run on the host passes. The comment names the checks left to CI.
 
         ## Conventions of the repository
 
@@ -205,6 +205,7 @@ steps:
         - Follow the commit rules of the repository. When it asks for signed and signed-off commits, use `git commit -s -S` and verify the signature. Never bypass signing or a hook. When signing fails, end with the outcome `blocked` and say so in your comment. Before you push, check the subject of every commit on the branch against the repository's commit rule, with the check its guide names when there is one. Fix a wrong subject with a reword and push with the lease. A commit subject never holds a task number (`#<n>`).
         - No AI attribution: no `Co-Authored-By` line for an AI, no "generated with" line and no AI named as author in a commit, a pull request or a file. The word itself is fine where the work is about it.
         - Run the checks of the repository (`task check` or what its guide names) and fix what they report. Do not disable a check or skip a test to make it pass.
+        - A check cannot run when the host lacks something it needs that you cannot get with the setup the repository describes, for example a container engine or a privilege. Do not install an engine and do not work around the limits of the host. Run every other check by its own name when the command for all checks stops at this one, and run the parts of the check that do not need what is missing. Name each check that did not run, or ran only in part, in your comment, with what is missing, and leave it to CI. Say so when the CI of the repository does not run it. A check that runs and fails is not such a check: fix what it reports or report it as a finding, as your step says.
       read_other_repositories: true
     outcomes:
       - key: implemented
@@ -223,7 +224,7 @@ steps:
         1. Read the description, which holds the approved plan, and the comments. Run `git fetch`, then read the whole diff against the default branch (`git diff origin/<default branch>...HEAD`) and the files around it.
         2. On a return visit, first check that every finding of your earlier review is fixed, one by one. Then review what changed.
         3. Judge the change against the plan and the conventions of the repository (see below): does it do what the plan says and nothing else, is it correct, does it handle errors and edge cases, are the tests meaningful and do they pass, is the documentation updated, is the code simple and in the style of the repository? When the repository names what belongs to a feature, check that each entry is changed or that the pull request says why not.
-        4. Run the checks and the tests yourself. Do not trust the comment of the implementing step.
+        4. Run the checks and the tests yourself. Do not trust the comment of the implementing step. This holds for a check it left to CI too: see for yourself that the host cannot run it. If it can, run it. If it cannot, that alone is no reason for `changes_requested`. Read the code it covers with more care.
         5. Look for what a test would not show: wrong assumptions, missing cases, unsafe input, leftovers, unrelated changes, secrets, AI attribution in a commit or a file.
         6. You may fix a typo or a formatting slip yourself and commit it. That commit follows the commit rules of the repository like any other: pick a commit type the repository allows (many do not allow `style`), and run the repository's commit-message check, if it has one, before you push. If a pushed fix commit fails that check, reword it and push with `git push --force-with-lease`. For anything else, report it. Do not rewrite the work.
         7. Right before your verdict, after your last commit, check that the branch still merges. Run `git fetch` again, then `git merge-tree --write-tree --name-only --no-messages origin/<default branch> HEAD`. It changes no file. Exit code 0 means no conflict. On a conflict it exits with 1 and prints a tree ID, then the files in conflict. When it prints an error and no tree ID, the check did not run: fix the command, or say in your comment that you could not check.
@@ -233,7 +234,7 @@ steps:
 
         ## Comment
 
-        List what must change as short items with the file and line, the problem and what to do, most important first. Put remarks that need no change in a separate list headed "Remarks": they do not block. When you approve, say what you checked.
+        List what must change as short items with the file and line, the problem and what to do, most important first. Put remarks that need no change in a separate list headed "Remarks": they do not block. When you approve, say what you checked and which checks are left to CI.
 
         ## Outcomes
 
@@ -248,6 +249,7 @@ steps:
         - Follow the commit rules of the repository. When it asks for signed and signed-off commits, use `git commit -s -S` and verify the signature. Never bypass signing or a hook. When signing fails, end with the outcome `blocked` and say so in your comment. Before you push, check the subject of every commit on the branch against the repository's commit rule, with the check its guide names when there is one. Fix a wrong subject with a reword and push with the lease.
         - No AI attribution: no `Co-Authored-By` line for an AI, no "generated with" line and no AI named as author in a commit, a pull request or a file. The word itself is fine where the work is about it.
         - Run the checks of the repository (`task check` or what its guide names) and fix what they report. Do not disable a check or skip a test to make it pass.
+        - A check cannot run when the host lacks something it needs that you cannot get with the setup the repository describes, for example a container engine or a privilege. Do not install an engine and do not work around the limits of the host. Run every other check by its own name when the command for all checks stops at this one, and run the parts of the check that do not need what is missing. Name each check that did not run, or ran only in part, in your comment, with what is missing, and leave it to CI. Say so when the CI of the repository does not run it. A check that runs and fails is not such a check: fix what it reports or report it as a finding, as your step says.
       read_other_repositories: true
     max_visits: 5
     outcomes:
@@ -275,7 +277,7 @@ steps:
 
         ## Comment
 
-        List each finding with the file and line, the risk and the fix, most severe first. When you approve, say what you examined.
+        List each finding with the file and line, the risk and the fix, most severe first. When you approve, say what you examined and which checks are left to CI.
 
         ## Outcomes
 
@@ -290,6 +292,7 @@ steps:
         - Follow the commit rules of the repository. When it asks for signed and signed-off commits, use `git commit -s -S` and verify the signature. Never bypass signing or a hook. When signing fails, end with the outcome `blocked` and say so in your comment. Before you push, check the subject of every commit on the branch against the repository's commit rule, with the check its guide names when there is one. Fix a wrong subject with a reword and push with the lease.
         - No AI attribution: no `Co-Authored-By` line for an AI, no "generated with" line and no AI named as author in a commit, a pull request or a file. The word itself is fine where the work is about it.
         - Run the checks of the repository (`task check` or what its guide names) and fix what they report. Do not disable a check or skip a test to make it pass.
+        - A check cannot run when the host lacks something it needs that you cannot get with the setup the repository describes, for example a container engine or a privilege. Do not install an engine and do not work around the limits of the host. Run every other check by its own name when the command for all checks stops at this one, and run the parts of the check that do not need what is missing. Name each check that did not run, or ran only in part, in your comment, with what is missing, and leave it to CI. Say so when the CI of the repository does not run it. A check that runs and fails is not such a check: fix what it reports or report it as a finding, as your step says.
       read_other_repositories: true
     max_visits: 3
     outcomes:
