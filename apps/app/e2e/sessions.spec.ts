@@ -111,11 +111,20 @@ test.describe('the terminal', () => {
     const region = terminal(page, 1)
     await expect(region).toBeVisible()
     await expect(page.getByText('200×50')).toBeVisible()
+    // Output that still loads would move the view to the end.
+    await expect(region).toContainText('finished')
     await region.focus()
     await expect(region).toBeFocused()
     await region.evaluate((el) => (el.scrollTop = 0))
+    await expect(region).toContainText('windkraft agent starting')
+    // Chromium drops a key that is pressed while the smooth scroll of the key before still finishes.
+    await region.evaluate((el) =>
+      el.addEventListener('scrollend', () => {
+        if (el.scrollTop > 0) el.setAttribute('data-scrolled', '')
+      }),
+    )
     await page.keyboard.press('PageDown')
-    await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+    await expect(region).toHaveAttribute('data-scrolled')
     // Scrolling back is possible, and the first line is still there.
     await page.keyboard.press('Home')
     await expect(region).toContainText('windkraft agent starting')
