@@ -92,7 +92,7 @@ func (s *Setup) Steps(t hosts.Target, hostID uuid.UUID, body gen.HostSetup) ([]h
 		st.step("logins", st.loginsCheck, st.loginsApply),
 		st.step("plugins", st.pluginsCheck, st.pluginsApply),
 		st.step("service", st.serviceCheck, st.serviceApply),
-		st.step("runner-check", st.runnerCheckCheck, st.runnerCheckApply),
+		st.runnerCheckStep(),
 		hosts.Step{Key: "sign-in", Check: func(context.Context, *hosts.Session) (bool, string, error) {
 			return true, hosts.SignInMessage(SignInCommands(body)), nil
 		}},

@@ -204,6 +204,14 @@ func (st *state) runnerActive(ctx context.Context) (bool, error) {
 	return strings.TrimSpace(res.Stdout) == "active", nil
 }
 
+// runnerCheckStep keeps the message of its check: the apply runs every time and notes itself
+// whether the service was already running.
+func (st *state) runnerCheckStep() hosts.Step {
+	s := st.step("runner-check", st.runnerCheckCheck, st.runnerCheckApply)
+	s.KeepMessage = true
+	return s
+}
+
 // runnerCheckCheck never counts a running service as a passed check: every setup and every
 // update runs the check once, so a login or a version that broke shows here and not in a task.
 func (st *state) runnerCheckCheck(context.Context) (bool, string, error) {
