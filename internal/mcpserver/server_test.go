@@ -38,6 +38,7 @@ var wantTools = []string{
 	"send_message", "list_messages",
 	"tasks_list", "tasks_done", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
 	"runs_list", "run_show", "run_recording", "run_stop",
+	"releases_list", "release_show", "task_set_target_release", "release_publish",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
 	"hosts_list", "host_show", "host_operation_show",
 	"workflows_list", "workflow_show", "workflow_set_run", "workflow_set_fallbacks", "workflow_clear_run",

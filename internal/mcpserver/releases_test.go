@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package mcpserver
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
+
+func TestReleaseTools(t *testing.T) {
+	f := &fakeAPI{}
+	cs := connect(t, f)
+
+	res := callTool(t, cs, "task_set_target_release", map[string]any{"refs": []string{"42"}, "release": "v0.9.0"})
+	// The fake API answers every task path with a task, which holds no items.
+	if res.IsError {
+		t.Fatalf("set target: %s", text(res))
+	}
+	got := f.last()
+	if got.method != http.MethodPost || got.path != "/v1/tasks/target-release" || !strings.Contains(got.body, `"target_release":"0.9.0"`) {
+		t.Errorf("call = %+v", got)
+	}
+	if res := callTool(t, cs, "task_set_target_release", map[string]any{"refs": []string{"42"}, "clear": true}); res.IsError {
+		t.Fatalf("clear: %s", text(res))
+	}
+	if got := f.last(); !strings.Contains(got.body, `"target_release":null`) {
+		t.Errorf("body = %s", got.body)
+	}
+	for name, args := range map[string]map[string]any{
+		"neither":   {"refs": []string{"42"}},
+		"both":      {"refs": []string{"42"}, "release": "next", "clear": true},
+		"no tasks":  {"refs": []string{}, "release": "next"},
+		"bad value": {"refs": []string{"42"}, "release": "soon"},
+	} {
+		if res := callTool(t, cs, "task_set_target_release", args); !res.IsError {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if res := callTool(t, cs, "release_publish", map[string]any{"project": "shop", "version": "next"}); !res.IsError {
+		t.Error("publish accepted next")
+	}
+
+	list, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tool := range list.Tools {
+		switch tool.Name {
+		case "releases_list", "release_show":
+			if !tool.Annotations.ReadOnlyHint {
+				t.Errorf("%s is not read only", tool.Name)
+			}
+		case "release_publish":
+			if tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
+				t.Errorf("%s is not destructive", tool.Name)
+			}
+		}
+	}
+}

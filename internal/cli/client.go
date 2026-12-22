@@ -167,6 +167,8 @@ func problemOf(status int, data []byte) error {
 type TaskFilter struct {
 	ProjectID *uuid.UUID
 	States    []gen.TaskState
+	// Release is next or a version, or empty for every task.
+	Release string
 }
 
 func (f TaskFilter) query(limit int, cursor string) url.Values {
@@ -180,6 +182,9 @@ func (f TaskFilter) query(limit int, cursor string) url.Values {
 			states[i] = string(s)
 		}
 		q.Set("state", strings.Join(states, ","))
+	}
+	if f.Release != "" {
+		q.Set("release", f.Release)
 	}
 	if cursor != "" {
 		q.Set("cursor", cursor)
