@@ -945,7 +945,7 @@ var gitFlags = map[string]bool{
 	"--hard": true, "--is-ancestor": true, "--count": true, "-m": true,
 	"--detach": true, "--heads": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 	"--signoff": true, "--gpg-sign": true, "--no-gpg-sign": true, "--force-rebase": true, "--unmerged": true,
-	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "-z": true,
+	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "--symref": true, "-z": true,
 }
 
 // leasePattern is the lease of a push that names the commit the remote branch

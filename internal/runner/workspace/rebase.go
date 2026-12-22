@@ -166,6 +166,22 @@ func (w *Workspace) rebasedElsewhere(ctx context.Context, repoDir, taskDir, loca
 	return w.rebase(ctx, repoDir, taskDir, remote, base, true)
 }
 
+// remoteDefaultBranch is the branch HEAD of the remote points at.
+func remoteDefaultBranch(ctx context.Context, repoDir string) (string, error) {
+	out, err := gitOutput(ctx, gitPushTimeout, repoDir, "ls-remote", "--symref", "--", "origin", "HEAD")
+	if err != nil {
+		return "", fmt.Errorf("read the default branch of the remote: %w", err)
+	}
+	for line := range strings.Lines(out) {
+		if ref, ok := strings.CutPrefix(line, "ref: refs/heads/"); ok {
+			if name, _, ok := strings.Cut(ref, "\t"); ok && wire.ValidBranch(name) {
+				return name, nil
+			}
+		}
+	}
+	return "", errors.New("the remote names no default branch, so no branch is rebased")
+}
+
 // isAncestor reports whether part is an ancestor of whole, or the same commit.
 func isAncestor(ctx context.Context, dir, part, whole string) bool {
 	return git(ctx, gitQuickTimeout, dir, "merge-base", "--is-ancestor", part, whole) == nil
@@ -228,17 +244,25 @@ func (w *Workspace) RebaseBranch(ctx context.Context, in RebaseInput) (string, e
 	if known && recorded != in.Branch {
 		return "", fmt.Errorf("the pull request is on the branch %s, the task is on %s", in.Branch, recorded)
 	}
-	if defaultBranch == "" {
-		defaultBranch = in.Base
-	}
+	baseBranch := fmt.Errorf("the branch %s is a base branch and is not rebased", in.Branch)
 	if in.Branch == in.Base || in.Branch == defaultBranch {
-		return "", fmt.Errorf("the branch %s is a base branch and is not rebased", in.Branch)
+		return "", baseBranch
 	}
 
 	defer w.lock(repo.Key())()
 
 	if err := w.ensureClone(ctx, repoDir, in.RepositoryURL); err != nil {
 		return "", err
+	}
+	// A runner without a record of the task asks the remote. The base of the
+	// pull request says nothing about which branch is the default one.
+	if defaultBranch == "" {
+		if defaultBranch, err = remoteDefaultBranch(ctx, repoDir); err != nil {
+			return "", err
+		}
+		if in.Branch == defaultBranch {
+			return "", baseBranch
+		}
 	}
 	remote, base := "refs/remotes/origin/"+in.Branch, "refs/remotes/origin/"+in.Base
 	if at, err := revParse(ctx, repoDir, remote); err != nil || at != in.Head {

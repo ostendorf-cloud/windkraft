@@ -431,3 +431,37 @@ func TestRebaseBranchIgnoresOtherUntrackedFiles(t *testing.T) {
 		}
 	}
 }
+
+// A runner without the task reads the default branch from the remote: a pull
+// request from the default branch into another one never rewrites it.
+func TestRebaseBranchWithoutRecordKeepsTheDefaultBranch(t *testing.T) {
+	r := newRebaseRig(t)
+	testutil.Git(t, r.remote, "symbolic-ref", "HEAD", "refs/heads/main")
+	// release holds a commit that main lacks.
+	testutil.Git(t, r.other, "checkout", "--quiet", "-b", "release", "origin/main")
+	r.commit(r.other, "release.txt", "release\n")
+	testutil.Git(t, r.other, "push", "--quiet", "origin", "release")
+	r.moveBase("main.txt", "main\n")
+	before := r.rev(r.remote, "main")
+
+	refuse := func(want string) {
+		t.Helper()
+		ws, err := workspace.New(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = ws.RebaseBranch(t.Context(), workspace.RebaseInput{
+			TaskID: uuid.New(), RepositoryURL: repoURL, Branch: "main", Base: "release", Head: before,
+		})
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("got %v, want an error with %q", err, want)
+		}
+		if got := r.rev(r.remote, "main"); got != before {
+			t.Fatalf("main on the remote moved from %s to %s", before, got)
+		}
+	}
+	refuse("is a base branch")
+	// A remote that names no default branch: nothing is rebased.
+	testutil.Git(t, r.remote, "symbolic-ref", "HEAD", "refs/heads/gone")
+	refuse("default branch")
+}
