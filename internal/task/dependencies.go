@@ -6,8 +6,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -125,20 +123,4 @@ func setDependencies(ctx context.Context, tx *engine.Tx, row sqlcgen.Task, list 
 		fields = append(fields, problem.FieldWithDetail("blocked_by", r.Code, detail))
 	}
 	return problem.Invalid(fields...)
-}
-
-// search turns the parameter q into the part of a title and the task number it
-// may name, with or without "#".
-func search(q *string) (*string, *int64) {
-	if q == nil {
-		return nil, nil
-	}
-	text := strings.TrimSpace(*q)
-	if text == "" {
-		return nil, nil
-	}
-	if n, err := strconv.ParseInt(strings.TrimPrefix(text, "#"), 10, 64); err == nil {
-		return &text, &n
-	}
-	return &text, nil
 }

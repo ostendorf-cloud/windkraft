@@ -2214,9 +2214,16 @@ type AttentionReason string
 // Board defines model for Board.
 type Board struct {
 	// Columns Order: `backlog`, `new`, the steps, `needs_attention`, `done`, `canceled`.
-	Columns    []BoardColumn      `json:"columns"`
-	ProjectId  openapi_types.UUID `json:"project_id"`
-	WorkflowId openapi_types.UUID `json:"workflow_id"`
+	Columns []BoardColumn `json:"columns"`
+
+	// HiddenMatches The matches of `q` that are not on this board: tasks of other
+	// projects or releases. Only with `q`.
+	//
+	//
+	// Example: 3
+	HiddenMatches *int               `json:"hidden_matches,omitempty"`
+	ProjectId     openapi_types.UUID `json:"project_id"`
+	WorkflowId    openapi_types.UUID `json:"workflow_id"`
 }
 
 // BoardColumn defines model for BoardColumn.
@@ -5030,8 +5037,14 @@ type TaskLimitsEffective struct {
 
 // TaskList defines model for TaskList.
 type TaskList struct {
-	Items      []TaskSummary `json:"items"`
-	NextCursor *string       `json:"next_cursor"`
+	// HiddenMatches The matches of `q` that the filters leave out. Only with `q`, and
+	// only on the first page.
+	//
+	//
+	// Example: 3
+	HiddenMatches *int          `json:"hidden_matches,omitempty"`
+	Items         []TaskSummary `json:"items"`
+	NextCursor    *string       `json:"next_cursor"`
 }
 
 // TaskMove defines model for TaskMove.
@@ -5570,6 +5583,9 @@ type RunId = openapi_types.UUID
 // RunnerId defines model for RunnerId.
 type RunnerId = openapi_types.UUID
 
+// Search defines model for Search.
+type Search = string
+
 // SessionId defines model for SessionId.
 type SessionId = openapi_types.UUID
 
@@ -5662,6 +5678,13 @@ type ListProjectsParams struct {
 
 // GetProjectBoardParams defines parameters for GetProjectBoard.
 type GetProjectBoardParams struct {
+	// Q Search words, split at white space. Every word must occur in the title or
+	// the description, as a part of a word and without regard to case. `%`, `_`
+	// and `\` are ordinary characters. When the whole text is a number, such as
+	// `1005` or `#1005`, the task with this number matches too. A blank text is
+	// no search. Tasks of every state are found unless `state` narrows them.
+	Q *Search `form:"q,omitempty" json:"q,omitempty"`
+
 	// Release Only the tasks of this release: `released_in` is the release, or it is
 	// the `target_release` and the task has no `released_in` or the release
 	// is not published in its project.
@@ -5785,7 +5808,14 @@ type ListTasksParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Cursor The `next_cursor` of the page before.
-	Cursor    *Cursor             `form:"cursor,omitempty" json:"cursor,omitempty"`
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Q Search words, split at white space. Every word must occur in the title or
+	// the description, as a part of a word and without regard to case. `%`, `_`
+	// and `\` are ordinary characters. When the whole text is a number, such as
+	// `1005` or `#1005`, the task with this number matches too. A blank text is
+	// no search. Tasks of every state are found unless `state` narrows them.
+	Q         *Search             `form:"q,omitempty" json:"q,omitempty"`
 	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
 
 	// State One or more states, comma separated.
@@ -5803,9 +5833,6 @@ type ListTasksParams struct {
 	// the `target_release` and the task has no `released_in` or the release
 	// is not published in its project.
 	Release *TargetRelease `form:"release,omitempty" json:"release,omitempty"`
-
-	// Q A task number with or without `#`, or a part of the title.
-	Q *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
 // ListSimilarTasksParams defines parameters for ListSimilarTasks.
@@ -7521,6 +7548,19 @@ func (siw *ServerInterfaceWrapper) GetProjectBoard(w http.ResponseWriter, r *htt
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetProjectBoardParams
 
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "release" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "release", r.URL.Query(), &params.Release, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -8726,6 +8766,19 @@ func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "project_id" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "project_id", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
@@ -8813,19 +8866,6 @@ func (siw *ServerInterfaceWrapper) ListTasks(w http.ResponseWriter, r *http.Requ
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "release"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "release", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "q" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
 		}
 		return
 	}

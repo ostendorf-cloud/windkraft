@@ -539,7 +539,13 @@ paths:
         Returns one column per fixed state and per step of the workflow, in
         display order, each with its count and its first 50 tasks. The board is
         display only.
+
+        With `q` the counts and the tasks are those of the matching tasks, see
+        the parameter. A column then keeps highest priority first, within: the
+        task with the number, the tasks with all words in the title, the rest.
+        The board also has `hidden_matches`.
       parameters:
+        - { $ref: "#/components/parameters/Search" }
         - name: release
           in: query
           description: |
@@ -1250,10 +1256,17 @@ paths:
       tags: [tasks]
       operationId: listTasks
       summary: List tasks
-      description: Returns tasks in their short form, newest first. All filters combine with and.
+      description: |
+        Returns tasks in their short form, newest first. All filters combine with and.
+
+        With `q` only the matching tasks come, see the parameter. The order is
+        then: the task with the number, the tasks with all words in the title,
+        the rest, each group newest first. A cursor belongs to the search it
+        came from. The first page also has `hidden_matches`.
       parameters:
         - { $ref: "#/components/parameters/Limit" }
         - { $ref: "#/components/parameters/Cursor" }
+        - { $ref: "#/components/parameters/Search" }
         - name: project_id
           in: query
           schema: { type: string, format: uuid }
@@ -1292,10 +1305,6 @@ paths:
             the `target_release` and the task has no `released_in` or the release
             is not published in its project.
           schema: { $ref: "#/components/schemas/TargetRelease" }
-        - name: q
-          in: query
-          description: A task number with or without `#`, or a part of the title.
-          schema: { type: string, minLength: 1, maxLength: 200 }
       security:
         - session: []
         - token: []
@@ -2701,6 +2710,16 @@ components:
       description: A read-only token of one agent run. Valid while the run lasts, on GET of the listed routes only.
 
   parameters:
+    Search:
+      name: q
+      in: query
+      description: |
+        Search words, split at white space. Every word must occur in the title or
+        the description, as a part of a word and without regard to case. `%`, `_`
+        and `\` are ordinary characters. When the whole text is a number, such as
+        `1005` or `#1005`, the task with this number matches too. A blank text is
+        no search. Tasks of every state are found unless `state` narrows them.
+      schema: { type: string, maxLength: 200 }
     Limit:
       name: limit
       in: query
@@ -3030,6 +3049,12 @@ components:
           type: array
           description: "Order: `backlog`, `new`, the steps, `needs_attention`, `done`, `canceled`."
           items: { $ref: "#/components/schemas/BoardColumn" }
+        hidden_matches:
+          type: integer
+          example: 3
+          description: |
+            The matches of `q` that are not on this board: tasks of other
+            projects or releases. Only with `q`.
 
     StepType:
       type: string
@@ -4028,6 +4053,12 @@ components:
           type: array
           items: { $ref: "#/components/schemas/TaskSummary" }
         next_cursor: { type: string, nullable: true }
+        hidden_matches:
+          type: integer
+          example: 3
+          description: |
+            The matches of `q` that the filters leave out. Only with `q`, and
+            only on the first page.
     Version:
       type: string
       maxLength: 29

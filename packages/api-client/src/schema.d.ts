@@ -296,6 +296,11 @@ export interface paths {
          * @description Returns one column per fixed state and per step of the workflow, in
          *     display order, each with its count and its first 50 tasks. The board is
          *     display only.
+         *
+         *     With `q` the counts and the tasks are those of the matching tasks, see
+         *     the parameter. A column then keeps highest priority first, within: the
+         *     task with the number, the tasks with all words in the title, the rest.
+         *     The board also has `hidden_matches`.
          */
         get: operations["getProjectBoard"];
         put?: never;
@@ -916,6 +921,11 @@ export interface paths {
         /**
          * List tasks
          * @description Returns tasks in their short form, newest first. All filters combine with and.
+         *
+         *     With `q` only the matching tasks come, see the parameter. The order is
+         *     then: the task with the number, the tasks with all words in the title,
+         *     the rest, each group newest first. A cursor belongs to the search it
+         *     came from. The first page also has `hidden_matches`.
          */
         get: operations["listTasks"];
         put?: never;
@@ -2403,6 +2413,12 @@ export interface components {
             workflow_id: string;
             /** @description Order: `backlog`, `new`, the steps, `needs_attention`, `done`, `canceled`. */
             columns: components["schemas"]["BoardColumn"][];
+            /**
+             * @description The matches of `q` that are not on this board: tasks of other
+             *     projects or releases. Only with `q`.
+             * @example 3
+             */
+            hidden_matches?: number;
         };
         /**
          * @description See "Steps" in the description of the API.
@@ -3252,6 +3268,12 @@ export interface components {
         TaskList: {
             items: components["schemas"]["TaskSummary"][];
             next_cursor: string | null;
+            /**
+             * @description The matches of `q` that the filters leave out. Only with `q`, and
+             *     only on the first page.
+             * @example 3
+             */
+            hidden_matches?: number;
         };
         /**
          * @description A version `X.Y.Z`, without a leading `v` and without leading zeros.
@@ -5192,6 +5214,14 @@ export interface components {
         };
     };
     parameters: {
+        /**
+         * @description Search words, split at white space. Every word must occur in the title or
+         *     the description, as a part of a word and without regard to case. `%`, `_`
+         *     and `\` are ordinary characters. When the whole text is a number, such as
+         *     `1005` or `#1005`, the task with this number matches too. A blank text is
+         *     no search. Tasks of every state are found unless `state` narrows them.
+         */
+        Search: string;
         /** @description Page size. */
         Limit: number;
         /** @description The `next_cursor` of the page before. */
@@ -5604,6 +5634,14 @@ export interface operations {
     getProjectBoard: {
         parameters: {
             query?: {
+                /**
+                 * @description Search words, split at white space. Every word must occur in the title or
+                 *     the description, as a part of a word and without regard to case. `%`, `_`
+                 *     and `\` are ordinary characters. When the whole text is a number, such as
+                 *     `1005` or `#1005`, the task with this number matches too. A blank text is
+                 *     no search. Tasks of every state are found unless `state` narrows them.
+                 */
+                q?: components["parameters"]["Search"];
                 /**
                  * @description Only the tasks of this release: `released_in` is the release, or it is
                  *     the `target_release` and the task has no `released_in` or the release
@@ -6466,6 +6504,14 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 /** @description The `next_cursor` of the page before. */
                 cursor?: components["parameters"]["Cursor"];
+                /**
+                 * @description Search words, split at white space. Every word must occur in the title or
+                 *     the description, as a part of a word and without regard to case. `%`, `_`
+                 *     and `\` are ordinary characters. When the whole text is a number, such as
+                 *     `1005` or `#1005`, the task with this number matches too. A blank text is
+                 *     no search. Tasks of every state are found unless `state` narrows them.
+                 */
+                q?: components["parameters"]["Search"];
                 project_id?: string;
                 /** @description One or more states, comma separated. */
                 state?: components["schemas"]["TaskState"][];
@@ -6481,8 +6527,6 @@ export interface operations {
                  *     is not published in its project.
                  */
                 release?: components["schemas"]["TargetRelease"];
-                /** @description A task number with or without `#`, or a part of the title. */
-                q?: string;
             };
             header?: never;
             path?: never;

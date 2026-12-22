@@ -78,12 +78,87 @@ WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_
            AND (released_in IS NULL OR NOT EXISTS (
                SELECT 1 FROM project_releases r
                WHERE r.project_id = tasks.project_id AND r.version = sqlc.narg('release')::text))))
-  AND (sqlc.narg('search')::text IS NULL
-       OR strpos(lower(title), lower(sqlc.narg('search')::text)) > 0
-       OR number = sqlc.narg('search_number')::bigint)
   AND (NOT @has_cursor::boolean OR id < @after_id::uuid)
 ORDER BY id DESC
 LIMIT @page_size::int;
+
+-- The search queries read the IDs of the matches first. The longest pattern
+-- goes in alone: PostgreSQL uses the trigram index for LIKE with one value, not
+-- for LIKE ALL. The task with the number matches whatever its text says.
+-- Order: the number (0), all words in the title (1), the rest (2).
+-- name: SearchTasks :many
+WITH found AS MATERIALIZED (
+    SELECT n.id, 0::int AS match_rank
+    FROM tasks n
+    WHERE n.number = sqlc.narg('number')::bigint
+    UNION ALL
+    SELECT s.task_id,
+           CASE WHEN lower(t.title) LIKE ALL (string_to_array(lower(array_to_string(@words::text[], E'\n')), E'\n'))
+                THEN 1 ELSE 2 END
+    FROM task_search s
+    JOIN tasks t ON t.id = s.task_id
+    WHERE s.body LIKE lower(@longest::text)
+      AND s.body LIKE ALL (string_to_array(lower(array_to_string(@rest::text[], E'\n')), E'\n'))
+      AND t.number IS DISTINCT FROM sqlc.narg('number')::bigint
+)
+SELECT sqlc.embed(tasks), found.match_rank
+FROM found
+JOIN tasks ON tasks.id = found.id
+WHERE (sqlc.narg('project_id')::uuid IS NULL OR tasks.project_id = sqlc.narg('project_id'))
+  AND (cardinality(@states::text[]) = 0 OR tasks.state = ANY(@states::text[]))
+  AND (sqlc.narg('step_key')::text IS NULL OR tasks.step_key = sqlc.narg('step_key'))
+  AND (sqlc.narg('priority')::text IS NULL OR tasks.priority = sqlc.narg('priority'))
+  AND (sqlc.narg('initiative_id')::uuid IS NULL OR tasks.initiative_id = sqlc.narg('initiative_id'))
+  AND (sqlc.narg('release')::text IS NULL
+       OR released_in = sqlc.narg('release')::text
+       OR (target_release = sqlc.narg('release')::text
+           AND (released_in IS NULL OR NOT EXISTS (
+               SELECT 1 FROM project_releases r
+               WHERE r.project_id = tasks.project_id AND r.version = sqlc.narg('release')::text))))
+  AND (NOT @has_cursor::boolean OR found.match_rank > @after_rank::int
+       OR (found.match_rank = @after_rank::int AND tasks.id < @after_id::uuid))
+ORDER BY found.match_rank, tasks.id DESC
+LIMIT @page_size::int;
+
+-- IS NOT TRUE, not NOT: a task without a step gives null for a step filter.
+-- name: CountHiddenMatches :one
+WITH found AS MATERIALIZED (
+    SELECT s.task_id AS id
+    FROM task_search s
+    WHERE s.body LIKE lower(@longest::text)
+      AND s.body LIKE ALL (string_to_array(lower(array_to_string(@rest::text[], E'\n')), E'\n'))
+    UNION
+    SELECT n.id
+    FROM tasks n
+    WHERE n.number = sqlc.narg('number')::bigint
+)
+SELECT count(*)
+FROM found
+JOIN tasks ON tasks.id = found.id
+WHERE ((sqlc.narg('project_id')::uuid IS NULL OR tasks.project_id = sqlc.narg('project_id'))
+  AND (cardinality(@states::text[]) = 0 OR tasks.state = ANY(@states::text[]))
+  AND (sqlc.narg('step_key')::text IS NULL OR tasks.step_key = sqlc.narg('step_key'))
+  AND (sqlc.narg('priority')::text IS NULL OR tasks.priority = sqlc.narg('priority'))
+  AND (sqlc.narg('initiative_id')::uuid IS NULL OR tasks.initiative_id = sqlc.narg('initiative_id'))
+  AND (sqlc.narg('release')::text IS NULL
+       OR released_in = sqlc.narg('release')::text
+       OR (target_release = sqlc.narg('release')::text
+           AND (released_in IS NULL OR NOT EXISTS (
+               SELECT 1 FROM project_releases r
+               WHERE r.project_id = tasks.project_id AND r.version = sqlc.narg('release')::text))))) IS NOT TRUE;
+
+-- name: CountMatches :one
+WITH found AS MATERIALIZED (
+    SELECT s.task_id AS id
+    FROM task_search s
+    WHERE s.body LIKE lower(@longest::text)
+      AND s.body LIKE ALL (string_to_array(lower(array_to_string(@rest::text[], E'\n')), E'\n'))
+    UNION
+    SELECT n.id
+    FROM tasks n
+    WHERE n.number = sqlc.narg('number')::bigint
+)
+SELECT count(*) FROM found;
 
 -- name: ListCounters :many
 SELECT step_key, visits, failures, interruptions, approval_identity, approval_outcome
@@ -289,6 +364,53 @@ CROSS JOIN LATERAL (
     LIMIT 50
 ) t
 ORDER BY cols.col_state, cols.col_step, t.priority_rank, t.id;
+
+-- The counts and the first 50 cards of each column of a board with a search, in
+-- one query. An active task on a step the workflow no longer has is left out, as
+-- on the board without a search.
+-- name: SearchBoard :many
+WITH found AS MATERIALIZED (
+    SELECT n.id, 0::int AS match_rank
+    FROM tasks n
+    WHERE n.number = sqlc.narg('number')::bigint
+    UNION ALL
+    SELECT s.task_id,
+           CASE WHEN lower(t.title) LIKE ALL (string_to_array(lower(array_to_string(@words::text[], E'\n')), E'\n'))
+                THEN 1 ELSE 2 END
+    FROM task_search s
+    JOIN tasks t ON t.id = s.task_id
+    WHERE s.body LIKE lower(@longest::text)
+      AND s.body LIKE ALL (string_to_array(lower(array_to_string(@rest::text[], E'\n')), E'\n'))
+      AND t.number IS DISTINCT FROM sqlc.narg('number')::bigint
+), matched AS (
+    SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.priority, tasks.priority_rank, tasks.state,
+           tasks.step_key, tasks.step_status, tasks.current_run_id, tasks.suggestion_target, tasks.attention_reason,
+           tasks.runner_id, tasks.created_by, tasks.initiative_id, tasks.updated_at, tasks.attention_audience,
+           tasks.escalation_reason, tasks.target_release, tasks.released_in, found.match_rank,
+           CASE WHEN tasks.state = 'active' THEN tasks.step_key ELSE '' END AS column_step
+    FROM found
+    JOIN tasks ON tasks.id = found.id
+    WHERE tasks.project_id = @project_id
+      AND (tasks.state <> 'active' OR tasks.step_key = ANY(@step_keys::text[]))
+      AND (sqlc.narg('release')::text IS NULL
+         OR released_in = sqlc.narg('release')::text
+         OR (target_release = sqlc.narg('release')::text
+             AND (released_in IS NULL OR NOT EXISTS (
+                 SELECT 1 FROM project_releases r
+                 WHERE r.project_id = tasks.project_id AND r.version = sqlc.narg('release')::text))))
+), numbered AS (
+    SELECT matched.*,
+           count(*) OVER (PARTITION BY matched.state, matched.column_step) AS column_tasks,
+           row_number() OVER (PARTITION BY matched.state, matched.column_step
+                              ORDER BY matched.match_rank, matched.priority_rank, matched.id) AS place
+    FROM matched
+)
+SELECT id, number, project_id, title, priority, state, step_key, step_status, current_run_id, suggestion_target,
+       attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, escalation_reason,
+       target_release, released_in, column_tasks
+FROM numbered
+WHERE place <= 50
+ORDER BY state, step_key, place;
 
 -- name: SetSchedulerPaused :exec
 UPDATE settings SET scheduler_paused = @paused, updated_at = now() WHERE singleton;
