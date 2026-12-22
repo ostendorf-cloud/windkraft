@@ -68,6 +68,18 @@ test.describe('with a session', () => {
     await expect(detail.getByText(comment)).toBeVisible()
   })
 
+  test('the sessions are filtered by a project of the server', async ({ page }) => {
+    const project = unique('billing')
+    await createProject(page, project)
+    await page.goto('/en-US/sessions')
+    // The stack has no runner, so no session exists: the server accepts the filter and answers an empty page.
+    const answer = page.waitForResponse((response) => response.url().includes('project_id='))
+    await page.getByLabel('Project').selectOption({ label: project })
+    expect((await answer).status()).toBe(200)
+    await expect(page).toHaveURL(/project=/)
+    await expect(page.getByText('No sessions found')).toBeVisible()
+  })
+
   test('the Activity page reads both run reports', async ({ page }) => {
     await page.goto('/en-US/activity')
     await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible()

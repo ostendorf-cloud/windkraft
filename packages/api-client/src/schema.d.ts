@@ -3573,6 +3573,12 @@ export interface components {
              * @description The message of a sorting. `null` for a session of a task and for a turn of an initiative.
              */
             message_id: string | null;
+            /**
+             * @description The projects the session belongs to, sorted by name. Empty when there is none.
+             *     A session of a task has the project of the task. A turn of an initiative has all projects of the current version of the concept, and none before the first concept.
+             *     The sorting of a message has the projects of the task it created, or of the initiative it opened or continued, and none while it sorts or when it failed.
+             */
+            projects: components["schemas"]["SessionProject"][];
             step_key: components["schemas"]["StepKey"];
             step_name: string;
             /** Format: uuid */
@@ -3598,6 +3604,12 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        SessionProject: {
+            /** Format: uuid */
+            id: string;
+            /** @example shop */
+            name: string;
         };
         SessionList: {
             items: components["schemas"]["Session"][];
@@ -6894,6 +6906,8 @@ export interface operations {
                 runner_id?: string;
                 /** @description Only sessions with a run in state `starting` or `running`. */
                 running?: boolean;
+                /** @description Only sessions that have this project among their `projects`. An unknown ID gives an empty page. */
+                project_id?: string;
             };
             header?: never;
             path?: never;

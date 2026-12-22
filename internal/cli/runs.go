@@ -26,6 +26,8 @@ type SessionFilter struct {
 	TaskID *uuid.UUID
 	// RunnerID is only the sessions of this runner.
 	RunnerID *uuid.UUID
+	// ProjectID is only the sessions that belong to this project.
+	ProjectID *uuid.UUID
 	// Running is only the sessions with a run in state starting or running.
 	Running bool
 }
@@ -37,6 +39,9 @@ func (f SessionFilter) query(limit int, cursor string) url.Values {
 	}
 	if f.RunnerID != nil {
 		q.Set("runner_id", f.RunnerID.String())
+	}
+	if f.ProjectID != nil {
+		q.Set("project_id", f.ProjectID.String())
 	}
 	if f.Running {
 		q.Set("running", "true")

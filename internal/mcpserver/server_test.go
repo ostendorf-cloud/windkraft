@@ -82,7 +82,8 @@ func testSession() gen.Session {
 	number := 42
 	return gen.Session{
 		Id: uuid.New(), TaskNumber: &number, StepKey: "implement", RunnerId: runnerID, RunnerName: "workstation",
-		Runs: []gen.Run{{Id: runID, State: gen.RunStateRunning, CreatedAt: at, StartedAt: &at}},
+		Projects: []gen.SessionProject{{Id: uuid.New(), Name: "shop"}},
+		Runs:     []gen.Run{{Id: runID, State: gen.RunStateRunning, CreatedAt: at, StartedAt: &at}},
 	}
 }
 
@@ -518,7 +519,7 @@ func TestNoToolAcknowledgesOrRetriesATurn(t *testing.T) {
 func TestRunTools(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
-	res := callTool(t, cs, "runs_list", map[string]any{"task": taskID.String(), "running": true, "runner": "workstation"})
+	res := callTool(t, cs, "runs_list", map[string]any{"task": taskID.String(), "running": true, "runner": "workstation", "project": "shop"})
 	if res.IsError {
 		t.Fatal(text(res))
 	}
@@ -532,10 +533,16 @@ func TestRunTools(t *testing.T) {
 			query = c.query
 		}
 	}
-	if !strings.Contains(query, "running=true") || !strings.Contains(query, "task_id="+taskID.String()) || !strings.Contains(query, "runner_id="+runnerID.String()) {
+	if !strings.Contains(query, "running=true") || !strings.Contains(query, "task_id="+taskID.String()) || !strings.Contains(query, "runner_id="+runnerID.String()) || !strings.Contains(query, "project_id=") {
 		t.Errorf("query = %q", query)
 	}
-	if res := callTool(t, cs, "run_show", map[string]any{"run": runID.String()}); res.IsError || !strings.Contains(text(res), `"state":"running"`) {
+	if len(rows[0].Projects) != 1 || rows[0].Projects[0].Name != "shop" {
+		t.Errorf("projects = %+v", rows[0].Projects)
+	}
+	if res := callTool(t, cs, "runs_list", map[string]any{"project": "nobody"}); !res.IsError {
+		t.Error("an unknown project is an error")
+	}
+	if res := callTool(t, cs, "run_show", map[string]any{"run": runID.String()}); res.IsError || !strings.Contains(text(res), `"state":"running"`) || !strings.Contains(text(res), `"name":"shop"`) {
 		t.Errorf("run_show: %s", text(res))
 	}
 	if res := callTool(t, cs, "run_show", map[string]any{"run": "42"}); !res.IsError {

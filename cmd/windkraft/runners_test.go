@@ -251,7 +251,7 @@ func TestRunnersShowPrintsTheStateAndTheRunningWork(t *testing.T) {
 	number := 42
 	start := checkedOld
 	runID := uuid.MustParse("0192f0a0-0000-7000-8000-0000000000e9")
-	api.sessions = []gen.Session{{RunnerId: workstationRunnerID, TaskNumber: &number, StepKey: "implement", Runs: []gen.Run{{Id: runID, State: gen.RunStateRunning, CreatedAt: start, StartedAt: &start}}}}
+	api.sessions = []gen.Session{{RunnerId: workstationRunnerID, TaskNumber: &number, StepKey: "implement", Projects: []gen.SessionProject{{Name: "shop"}, {Name: "web"}}, Runs: []gen.Run{{Id: runID, State: gen.RunStateRunning, CreatedAt: start, StartedAt: &start}}}}
 	res := run(t, env, "", "runners", "show", "workstation")
 	if res.code != 0 {
 		t.Fatalf("code %d: %s", res.code, res.errOut)
@@ -259,7 +259,7 @@ func TestRunnersShowPrintsTheStateAndTheRunningWork(t *testing.T) {
 	for _, want := range []string{
 		workstationRunnerID.String(), "0.4.0", "disk_full, until 2026-12-21T12:00:00Z", "12.5%", "3.0 GiB/16.0 GiB", "1/3",
 		"AGENT TYPE", "claude", "claude-a", "signed_in", "codex", "signed_out", "not_signed_in", "2026-12-21T09:00:00Z",
-		"#42", runID.String(), "implement",
+		"#42", "PROJECT", "shop, web", runID.String(), "implement",
 	} {
 		if !strings.Contains(res.out, want) {
 			t.Errorf("output lacks %q:\n%s", want, res.out)

@@ -35,8 +35,8 @@ const keysByEvent: Record<EventName, readonly string[]> = {
   inbox: ['inbox'],
   workflow: ['workflows'],
   // Publishing a release changes tasks and says so with one project event.
-  project: ['projects', 'board', 'releases', 'tasks', 'task', 'inbox'],
-  initiative: ['initiatives', 'initiative'],
+  project: ['projects', 'board', 'releases', 'tasks', 'task', 'inbox', 'sessions', 'session'],
+  initiative: ['initiatives', 'initiative', 'sessions', 'session'],
   message: ['messages'],
   // Not a family of queries: it means "everything". See `needsResync`.
   resync: [],

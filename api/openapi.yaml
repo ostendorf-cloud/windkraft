@@ -1902,6 +1902,10 @@ paths:
           in: query
           description: Only sessions with a run in state `starting` or `running`.
           schema: { type: boolean }
+        - name: project_id
+          in: query
+          description: Only sessions that have this project among their `projects`. An unknown ID gives an empty page.
+          schema: { type: string, format: uuid }
       security:
         - session: []
         - token: []
@@ -4357,7 +4361,7 @@ components:
       description: |
         One agent session per task and step. Sessions end when the task is done, canceled or rebound.
         A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
-      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, step_key, step_name, runner_id, runner_name, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
+      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, projects, step_key, step_name, runner_id, runner_name, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         task_id: { type: string, format: uuid, nullable: true, description: The task of the session. `null` for a turn of an initiative and for the sorting of a message. }
@@ -4366,6 +4370,13 @@ components:
         initiative_id: { type: string, format: uuid, nullable: true, description: The initiative of a turn. `null` for a session of a task. }
         initiative_number: { type: integer, nullable: true }
         message_id: { type: string, format: uuid, nullable: true, description: The message of a sorting. `null` for a session of a task and for a turn of an initiative. }
+        projects:
+          type: array
+          description: |
+            The projects the session belongs to, sorted by name. Empty when there is none.
+            A session of a task has the project of the task. A turn of an initiative has all projects of the current version of the concept, and none before the first concept.
+            The sorting of a message has the projects of the task it created, or of the initiative it opened or continued, and none while it sorts or when it failed.
+          items: { $ref: "#/components/schemas/SessionProject" }
         step_key: { $ref: "#/components/schemas/StepKey" }
         step_name: { type: string }
         runner_id: { type: string, format: uuid }
@@ -4380,6 +4391,12 @@ components:
         ended: { type: boolean }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    SessionProject:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, example: shop }
     SessionList:
       type: object
       required: [items, next_cursor]

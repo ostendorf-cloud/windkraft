@@ -90,7 +90,7 @@ describe('queryKeysForEvent', () => {
   })
 
   it('refreshes the initiatives on an initiative event', () => {
-    expect(queryKeysForEvent('initiative')).toEqual(['initiatives', 'initiative'])
+    expect(queryKeysForEvent('initiative')).toEqual(['initiatives', 'initiative', 'sessions', 'session'])
   })
 
   it('refreshes the tasks of an initiative when a task or a run changes', () => {
@@ -228,4 +228,12 @@ describe('createEventStream', () => {
     expect(timers.every((timer) => timer.cleared)).toBe(true)
     expect(sources).toHaveLength(1)
   })
+})
+
+describe('the sessions name their projects', () => {
+  for (const event of ['project', 'initiative']) {
+    it(`reads them again on the event ${event}`, () => {
+      expect(queryKeysForEvent(event)).toEqual(expect.arrayContaining(['sessions', 'session']))
+    })
+  }
 })

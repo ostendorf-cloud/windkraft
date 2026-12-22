@@ -246,9 +246,9 @@ func (a *app) printRunning(sessions []gen.Session) {
 		return
 	}
 	w := a.table()
-	_, _ = fmt.Fprintln(w, "TASK\tRUN\tSTEP\tSTARTED")
+	_, _ = fmt.Fprintln(w, "TASK\tPROJECT\tRUN\tSTEP\tSTARTED")
 	for _, r := range running {
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", subject(r.session), r.run.Id, oneLine(r.session.StepKey), started(r.run))
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", subject(r.session), projectNames(r.session), r.run.Id, oneLine(r.session.StepKey), started(r.run))
 	}
 	_ = w.Flush()
 }

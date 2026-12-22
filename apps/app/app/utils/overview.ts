@@ -66,6 +66,8 @@ export interface LiveRun {
   /** Null for the sorting of a message: it has no number. */
   number: number | null
   title: string
+  /** The projects the run works on. The sorting of a message has none until it produced something. */
+  projects: Schemas['SessionProject'][]
   stepName: string
   agentType: Schemas['AgentType']
   state: Schemas['RunState']
@@ -85,6 +87,7 @@ function liveRunOf(session: Schemas['Session']): LiveRun | null {
     targetId: (isSort ? session.id : isTurn ? session.initiative_id : session.task_id) ?? '',
     number: isSort ? null : ((isTurn ? session.initiative_number : session.task_number) ?? 0),
     title: session.task_title ?? '',
+    projects: session.projects,
     stepName: session.step_name,
     agentType: session.agent_type,
     state: run.state,

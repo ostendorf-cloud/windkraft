@@ -122,7 +122,8 @@ const used = computed(() => props.runner.capacity.filter((item) => item.slots > 
                       run.kind === 'sort' ? t('overview.hosts.sorting') : run.title
                     }}</span>
                   </UiItemTitle>
-                  <UiItemDescription>
+                  <UiItemDescription class="line-clamp-none wrap-anywhere">
+                    <template v-if="run.projects.length">{{ sessionProjects(run) }} · </template>
                     {{
                       t('overview.hosts.runLine', {
                         step: run.stepName,
