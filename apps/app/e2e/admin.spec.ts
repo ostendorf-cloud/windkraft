@@ -2,7 +2,10 @@
 
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
+import type { components } from '@windkraft/api-client'
 import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+
+type Schemas = components['schemas']
 
 const defaultWorkflow = '0192f0a0-0000-7000-8000-000000000020'
 
@@ -43,6 +46,24 @@ async function appState(page: Page): Promise<string> {
     const stores: unknown[] = []
     for (const store of pinia._s.values()) stores.push(walk(store))
     return JSON.stringify([walk(pinia.state.value), stores])
+  })
+}
+
+const runnerId = '0192f0a0-0000-7000-8000-000000000030'
+
+/** Chooses an action in the menu of the runner `workstation`. */
+async function choose(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Actions for workstation' }).click()
+  await page.getByRole('menuitem', { name, exact: true }).click()
+}
+
+/** Changes the runners of the list on the way: the mock data has no such runner. */
+async function changeRunners(page: Page, change: (runner: Schemas['Runner']) => void) {
+  await page.route(`${apiOrigin}/v1/runners?*`, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    change(body.items[0])
+    await route.fulfill({ response, json: body })
   })
 }
 
@@ -487,7 +508,9 @@ test.describe('runners', () => {
     await expect(page.getByText('build-box')).toBeVisible()
     // There are two accounts of Claude Code, so the runner gets none and the card says where to put one.
     const row = page.getByRole('listitem').filter({ hasText: 'build-box' }).first()
-    await expect(row).toContainText(/Claude Code:\s+no account, starts no run.*3 slots/)
+    await expect(row.getByTestId('runner-program-claude')).toContainText(
+      /no account, starts no run.*0 of 3 slots/,
+    )
     await expect(row.getByRole('link', { name: 'Put one on in Providers' })).toHaveAttribute(
       'href',
       '/en-US/providers',
@@ -496,7 +519,7 @@ test.describe('runners', () => {
 
   test('the token is replaced after a question and shows once', async ({ page }) => {
     await page.goto('/en-US/runners')
-    await page.getByRole('button', { name: 'Replace token' }).click()
+    await choose(page, 'Replace token')
     const confirm = page.getByRole('alertdialog', { name: 'Replace the token of workstation?' })
     await expect(confirm).toContainText('stops working now')
     await confirm.getByRole('button', { name: 'Replace token' }).click()
@@ -509,8 +532,46 @@ test.describe('runners', () => {
     await expect(token).toBeVisible()
     await token.getByRole('button', { name: 'I have copied it' }).click()
     await expect(token).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Actions for workstation' })).toBeFocused()
     expect(await page.content()).not.toContain('wkr_rotated_token_')
     expect(await appState(page)).not.toContain('wkr_rotated_token_')
+  })
+
+  test('the focus after New runner does not go to a menu that was used before', async ({ page }) => {
+    await page.goto('/en-US/runners')
+    const actions = page.getByRole('button', { name: 'Actions for workstation' })
+    await choose(page, 'Edit')
+    await page.getByRole('dialog', { name: 'Edit runner' }).getByRole('button', { name: 'Cancel' }).click()
+    await expect(actions).toBeFocused()
+
+    const create = page.getByRole('button', { name: 'New runner' })
+    await create.click()
+    const dialog = page.getByRole('dialog', { name: 'New runner' })
+    await dialog.getByLabel('Name').fill('build-box')
+    await dialog.getByRole('button', { name: 'Create runner' }).click()
+    await page.getByRole('button', { name: 'I have copied it' }).click()
+    await expect(create).toBeFocused()
+
+    // A dialog that is left without a runner gives the focus back too.
+    await create.click()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(create).toBeFocused()
+  })
+
+  test('the focus stays in the row when Check again leaves it', async ({ page, request }) => {
+    // The mock API keeps the state: the list says that the check runs, as the server does.
+    let checking = false
+    await changeRunners(page, (runner) => {
+      runner.capacity[1]!.sign_in.checking = checking
+    })
+    await page.goto('/en-US/runners')
+    const row = page.getByTestId('runner-program-codex')
+    await row.getByRole('button', { name: 'Check again' }).focus()
+    checking = true
+    await page.keyboard.press('Enter')
+    await request.post(`${apiOrigin}/__mock/emit/runner`)
+    await expect(row.getByRole('button', { name: 'Check again' })).toHaveCount(0)
+    await expect(row.getByTestId('runner-sign-in')).toBeFocused()
   })
 
   test('a runner is disabled and enabled', async ({ page }) => {
@@ -525,10 +586,15 @@ test.describe('runners', () => {
   test('a runner is deleted after it is disabled and the tasks at risk are seen', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/en-US/runners')
-    const remove = page.getByRole('button', { name: 'Delete', exact: true })
+    const actions = page.getByRole('button', { name: 'Actions for workstation' })
+    const remove = page.getByRole('menuitem', { name: 'Delete' })
+    await actions.click()
     await expect(remove).toBeDisabled()
     await expect(page.getByText('Disable the runner before you delete it.')).toBeVisible()
+    await page.keyboard.press('Escape')
     await page.getByRole('switch', { name: 'Enabled' }).click()
+    await actions.click()
+    await expect(page.getByText('Disable the runner before you delete it.')).toHaveCount(0)
     await remove.click()
 
     const dialog = page.getByRole('alertdialog', { name: 'Delete the runner workstation?' })
@@ -565,7 +631,7 @@ test.describe('runners', () => {
     })
     await page.goto('/en-US/runners')
     await page.getByRole('switch', { name: 'Enabled' }).click()
-    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    await choose(page, 'Delete')
     const dialog = page.getByRole('alertdialog')
     await dialog.getByRole('button', { name: 'Delete runner' }).click()
     await expect(dialog.getByRole('alert')).toContainText('only allowed runner of shop')
@@ -573,12 +639,14 @@ test.describe('runners', () => {
 
   test('the latest metrics show and the dialog draws the charts', async ({ page }) => {
     await page.goto('/en-US/runners')
-    await expect(page.getByTestId('runner-metrics')).toHaveText(
-      'CPU 12% · RAM 3.1 GB / 16 GB · Disk 40 GB / 200 GB · Uptime 3d',
-    )
+    const metrics = page.getByTestId('runner-metrics')
+    await expect(metrics).toHaveText(/CPU\s*12%\s*Memory\s*3.1 GB \/ 16 GB\s*Disk\s*40 GB \/ 200 GB/)
+    await expect(metrics.getByRole('progressbar')).toHaveCount(3)
+    await page.getByRole('button', { name: 'Show details' }).click()
+    await expect(page.getByTestId('runner-details')).toContainText('Uptime 3d')
     // The policy of the app forbids a <style> element, so the charts must not write one.
     const styles = await page.locator('style').count()
-    await page.getByRole('button', { name: 'Metrics' }).click()
+    await choose(page, 'Metrics')
     const dialog = page.getByRole('dialog', { name: 'Metrics of workstation' })
     await expect(dialog.getByTestId('runner-metrics-charts')).toBeVisible()
     await expect(dialog.getByRole('img')).toHaveCount(3)
@@ -595,17 +663,23 @@ test.describe('runners', () => {
     expect(
       result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
     ).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: 'Actions for workstation' })).toBeFocused()
   })
 
   test('the sign-in state shows per agent program and an API key is its own state', async ({ page }) => {
     await page.goto('/en-US/runners')
     await expect(page.getByTestId('sign-in-claude')).toHaveText('Signed in')
-    await expect(page.getByText('Sign-in ends 03/01/2027')).toBeVisible()
+    // The end is not near: the date is in the details.
+    await expect(page.getByText('Sign-in ends 03/01/2027')).toBeHidden()
+    await page.getByRole('button', { name: 'Show details' }).click()
+    await expect(page.getByTestId('runner-details')).toContainText('Claude Code: Sign-in ends 03/01/2027')
     await expect(page.getByTestId('sign-in-codex')).toHaveText('Not signed in')
     await expect(page.getByTestId('sign-in-antigravity')).toHaveText('Signed in with an API key')
-    // Only Codex signs in from the app: the others show the command of the host.
+    // Only the program that is signed out has something to do.
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(1)
-    await expect(page.getByRole('button', { name: 'How to sign in' })).toHaveCount(2)
+    await expect(page.getByRole('button', { name: 'Check again' })).toHaveCount(1)
+    await expect(page.getByRole('button', { name: 'How to sign in' })).toHaveCount(0)
   })
 
   test('Codex signs in with a link and a one-time code that the dialog drops again', async ({ page }) => {
@@ -650,6 +724,9 @@ test.describe('runners', () => {
   })
 
   test('Claude Code and Antigravity show the command of the host', async ({ page }) => {
+    await changeRunners(page, (runner) => {
+      runner.capacity[0]!.sign_in = { ...runner.capacity[0]!.sign_in, state: 'signed_out', ends_at: null }
+    })
     await page.goto('/en-US/runners')
     await page.getByRole('button', { name: 'How to sign in' }).first().click()
     const dialog = page.getByRole('dialog', { name: 'Sign in to Claude Code on workstation' })
@@ -657,6 +734,100 @@ test.describe('runners', () => {
     await dialog.getByRole('button', { name: 'Check again' }).click()
     await expect(dialog).toHaveCount(0)
   })
+
+  test('a program without slots is hidden and a warning is a short hint', async ({ page }) => {
+    const warning = 'warning: codex is version 0.180.0, windkraft was verified with 0.179.0'
+    await changeRunners(page, (runner) => {
+      const [claude] = runner.capacity
+      runner.capacity.push({
+        ...claude!,
+        agent_type: 'opencode',
+        slots: 0,
+        account: null,
+        sign_in: { ...claude!.sign_in, state: 'unknown', kind: null, ends_at: null },
+      })
+      runner.problems = [warning]
+    })
+    await page.goto('/en-US/runners')
+    const programs = page.getByRole('list', { name: 'Agent programs' })
+    await expect(programs.getByRole('listitem')).toHaveCount(3)
+    await expect(programs).not.toContainText('OpenCode')
+    const hints = page.getByRole('list', { name: 'Problems of the runner' })
+    await expect(hints).toHaveText('Codex 0.180.0 is not the verified version 0.179.0')
+    await expect(page.getByText(warning)).toBeHidden()
+    await page.getByRole('button', { name: 'Show details' }).click()
+    await expect(page.getByText(warning)).toBeVisible()
+  })
+
+  test('the slots in use count the live runs', async ({ page }) => {
+    await page.route(`${apiOrigin}/v1/sessions?*`, async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      const [first] = body.items
+      const live = { ...first, ended: false, agent_type: 'claude', runner_id: runnerId }
+      live.runs = [{ ...first.runs.at(-1), state: 'running' }]
+      // Two pages: the second one holds a run too.
+      const cursor = new URL(route.request().url()).searchParams.get('cursor')
+      await route.fulfill({
+        response,
+        json: { items: [live], next_cursor: cursor ? null : 'more' },
+      })
+    })
+    await page.goto('/en-US/runners')
+    await expect(page.getByTestId('runner-program-claude')).toContainText('2 of 2 slots')
+    await expect(page.getByTestId('runner-program-codex')).toContainText('0 of 1 slot')
+  })
+
+  test('the slots in use show a dash when the runs cannot be read', async ({ page }) => {
+    await page.route(`${apiOrigin}/v1/sessions?*`, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({
+        response,
+        status: 409,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({ type: 'about:blank', title: 'refused', status: 409, code: 'invalid_state' }),
+      })
+    })
+    await page.goto('/en-US/runners')
+    const claude = page.getByTestId('runner-program-claude')
+    await expect(claude).toContainText('– of 2 slots')
+    await expect(claude.getByRole('progressbar')).toHaveCount(0)
+  })
+
+  for (const locale of ['en-US', 'de-DE']) {
+    test(`many runners with long words do not scroll sideways at phone width, ${locale}`, async ({
+      page,
+    }) => {
+      const long = 'x'.repeat(120)
+      await page.route(`${apiOrigin}/v1/runners?*`, async (route) => {
+        const response = await route.fetch()
+        const body = await response.json()
+        const [runner] = body.items
+        runner.capacity[0].account = long
+        body.items = Array.from({ length: 12 }, (_, i) => ({
+          ...runner,
+          id: `${runner.id.slice(0, -2)}${String(i + 40)}`,
+          name: `${long}${i}`,
+          version: long,
+          problems: [`the required plugin ${long} is not loaded`, long],
+        }))
+        await route.fulfill({ response, json: body })
+      })
+      await page.setViewportSize({ width: 360, height: 740 })
+      await page.goto(`/${locale}/runners`)
+      await expect(page.getByText(`${long}11`)).toBeVisible()
+      await page
+        .getByRole('button', { name: locale === 'de-DE' ? 'Details zeigen' : 'Show details' })
+        .first()
+        .click()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+      // A card can hide an overflow from the page, so each one is measured too.
+      const overflowing = await page
+        .locator('[data-slot="card"]')
+        .evaluateAll((cards) => cards.filter((card) => card.scrollWidth > card.clientWidth).length)
+      expect(overflowing).toBe(0)
+    })
+  }
 
   test('the box tells how to start the runner', async ({ page }) => {
     await page.goto('/en-US/runners')
@@ -964,6 +1135,25 @@ test.describe('accessibility of the admin views', () => {
     expect(await fade.evaluate(({ paused }) => paused)).toBeGreaterThan(0)
     expect(await findings(page)).toEqual([])
   })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`the menu and the details of a runner have no finding in ${scheme} mode`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await changeRunners(page, (runner) => {
+        runner.problems = ['warning: something new', 'something broke']
+      })
+      await page.goto('/en-US/runners')
+      await page.getByRole('button', { name: 'Show details' }).click()
+      await expect(page.getByTestId('runner-details')).toBeVisible()
+      expect(await findings(page)).toEqual([])
+      await page.getByRole('button', { name: 'Actions for workstation' }).click()
+      await expect(page.getByRole('menu')).toBeVisible()
+      await page.waitForTimeout(500)
+      // The open menu hides the rest of the page from assistive technology: only the menu is read.
+      const result = await new AxeBuilder({ page }).include('[role="menu"]').analyze()
+      expect(result.violations.map((v) => v.id)).toEqual([])
+    })
+  }
 
   test('the dialogs have no finding', async ({ page }) => {
     await page.goto('/en-US/projects')

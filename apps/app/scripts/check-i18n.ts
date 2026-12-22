@@ -46,6 +46,7 @@ const families: Family[] = [
   },
   { prefix: 'push.cause', values: contract.runnerNotReadyCauses },
   { prefix: 'runner.notReady.advice', values: contract.runnerNotReadyCauses },
+  { prefix: 'runners.cause', values: contract.runnerNotReadyCauses },
   { prefix: 'run.state', values: contract.runStates },
   { prefix: 'run.failure', values: contract.runFailures },
   { prefix: 'human.kind', values: contract.humanKinds },

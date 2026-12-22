@@ -70,6 +70,8 @@ export interface LiveRun {
   projects: Schemas['SessionProject'][]
   stepName: string
   agentType: Schemas['AgentType']
+  /** The provider account, empty for a session from before accounts. */
+  account: string
   state: Schemas['RunState']
   startedAt: string | null
 }
@@ -90,6 +92,7 @@ function liveRunOf(session: Schemas['Session']): LiveRun | null {
     projects: session.projects,
     stepName: session.step_name,
     agentType: session.agent_type,
+    account: session.account,
     state: run.state,
     startedAt: run.started_at ?? run.created_at,
   }

@@ -10,7 +10,7 @@ export const defaultMetricsRange: MetricsRange = '24h'
 
 const GIB = 1024 ** 3
 
-/** The latest sample of a runner as the numbers the line shows. A value the runner did not read is `null`. */
+/** The latest sample of a runner as the numbers the card shows. A value the runner did not read is `null`. */
 export interface MetricsLineView {
   cpuPercent: number | null
   memoryUsedGb: number | null
@@ -34,6 +34,26 @@ export function metricsLineView(
     diskUsedGb: gb(metrics.disk_used_bytes),
     diskTotalGb: gb(metrics.disk_total_bytes),
     uptimeSeconds: metrics.uptime_seconds,
+  }
+}
+
+/** The percentages of the bars. `null` for a value the runner did not read and for a total of 0. */
+export interface MetricBars {
+  cpu: number | null
+  memory: number | null
+  disk: number | null
+}
+
+const share = (used: number | null, total: number | null) =>
+  used === null || total === null || total === 0 ? null : Math.min(100, (used / total) * 100)
+
+export function metricBars(metrics: Schemas['RunnerMetrics'] | null | undefined): MetricBars | null {
+  const view = metricsLineView(metrics)
+  if (!view) return null
+  return {
+    cpu: view.cpuPercent,
+    memory: share(view.memoryUsedGb, view.memoryTotalGb),
+    disk: share(view.diskUsedGb, view.diskTotalGb),
   }
 }
 

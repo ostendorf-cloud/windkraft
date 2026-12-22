@@ -472,10 +472,44 @@
       "text": "Ein Runner ist ein Rechner, auf dem die Agenten für deine Aufgaben laufen. Registriere hier einen und starte ihn auf dem Rechner mit dem Token, das du bekommst."
     },
     "metrics": {
-      "line": "CPU {cpu} · RAM {ramUsed} / {ramTotal} · Datenträger {diskUsed} / {diskTotal} · Laufzeit {uptime}",
-      "unknown": "–"
+      "unknown": "–",
+      "label": "Messwerte des Hosts"
     },
-    "providersLink": "Konten bei Anbieter"
+    "status": {
+      "notReady": "Nicht bereit: {cause}",
+      "refused": "Nimmt keine Läufe an bis {time}"
+    },
+    "slots": "{used} von {n} Plätzen | {used} von {n} Platz | {used} von {n} Plätzen",
+    "slotsLabel": "Belegte Plätze von {program}",
+    "programs": "Agentenprogramme",
+    "menu": {
+      "actions": "Aktionen für {name}",
+      "check": "Anmeldung erneut prüfen"
+    },
+    "cause": {
+      "login": "Git kann sich nicht anmelden",
+      "host_key": "Git vertraut dem SSH-Host-Schlüssel nicht",
+      "network": "der Git-Host ist nicht erreichbar",
+      "disk": "der Host kann nicht schreiben",
+      "preflight": "die Prüfung des Hosts ist fehlgeschlagen"
+    },
+    "message": {
+      "versionMismatch": "{program} {version} ist nicht die geprüfte Version {verified}",
+      "programUnavailable": "{program} fehlt oder startet nicht",
+      "notSignedIn": "{program} ist nicht angemeldet",
+      "pluginMissing": "Das verlangte Plugin {plugin} fehlt",
+      "pluginVersion": "Das verlangte Plugin {plugin} hat nicht die Version {version}",
+      "gitMissing": "git fehlt oder startet nicht",
+      "ghMissing": "gh fehlt",
+      "ghLogin": "gh ist nicht angemeldet",
+      "gitSign": "git kann keinen Commit signieren",
+      "problem": "Der Runner meldet ein Problem",
+      "hint": "Der Runner hat einen Hinweis",
+      "count": "{text} ({count}-mal)"
+    },
+    "details": {
+      "uptime": "Laufzeit {time}"
+    }
   },
   "hosts": {
     "empty": {
@@ -986,8 +1020,6 @@
       "tokenTitle": "Neues Token von {name}"
     },
     "version": "Version {version}",
-    "agentTypes": "Agententypen: {types}",
-    "none": "keine",
     "noCapacity": "keine Plätze",
     "problems": "Probleme des Runners",
     "refused": "Nimmt keine Läufe an bis {time}: {reason}",
@@ -1044,8 +1076,7 @@
     "accounts": {
       "list": "Konten der Agentenprogramme",
       "none": "kein Konto, startet keinen Lauf",
-      "put": "Unter Anbieter zuweisen",
-      "slots": "{n} Platz | {n} Plätze"
+      "put": "Unter Anbieter zuweisen"
     },
     "notReady": {
       "since": "Nicht bereit seit {time}: {reason}",
