@@ -17,14 +17,14 @@ WITH wanted AS (
     SELECT unnest($1::uuid[]) AS task_id, unnest($2::text[]) AS reason
 ), closed AS (
     UPDATE task_stays s
-    SET ended_at = now(), updated_at = now()
+    SET ended_at = GREATEST(now(), s.started_at), updated_at = now()
     FROM wanted w
     WHERE s.task_id = w.task_id AND s.ended_at IS NULL AND s.step_status = 'waiting'
       AND s.reason <> '' AND s.reason <> w.reason
-    RETURNING s.task_id, s.state, s.step_key, s.step_status, s.audience, w.reason AS new_reason
+    RETURNING s.task_id, s.state, s.step_key, s.step_status, s.audience, w.reason AS new_reason, s.ended_at
 )
 INSERT INTO task_stays (task_id, state, step_key, step_status, audience, reason, started_at)
-SELECT task_id, state, step_key, step_status, audience, new_reason, now() FROM closed
+SELECT task_id, state, step_key, step_status, audience, new_reason, ended_at FROM closed
 `
 
 type ChangeStayReasonsParams struct {
@@ -39,10 +39,28 @@ func (q *Queries) ChangeStayReasons(ctx context.Context, arg ChangeStayReasonsPa
 	return err
 }
 
+const clearStayReason = `-- name: ClearStayReason :exec
+WITH closed AS (
+    UPDATE task_stays s
+    SET ended_at = GREATEST(now(), s.started_at), updated_at = now()
+    WHERE s.ended_at IS NULL AND s.step_status = 'waiting' AND s.reason = $1::text
+    RETURNING s.task_id, s.state, s.step_key, s.step_status, s.audience, s.ended_at
+)
+INSERT INTO task_stays (task_id, state, step_key, step_status, audience, started_at)
+SELECT task_id, state, step_key, step_status, audience, ended_at FROM closed
+`
+
+// Ends the open waiting stays that still name a reason that is over and opens
+// stays without one.
+func (q *Queries) ClearStayReason(ctx context.Context, reason string) error {
+	_, err := q.db.Exec(ctx, clearStayReason, reason)
+	return err
+}
+
 const closeChangedStay = `-- name: CloseChangedStay :exec
 
 UPDATE task_stays s
-SET ended_at = now(), updated_at = now()
+SET ended_at = GREATEST(now(), s.started_at), updated_at = now()
 FROM tasks t
 WHERE t.id = $1 AND s.task_id = t.id AND s.ended_at IS NULL
   AND (s.state, s.step_key, s.step_status, s.audience) IS DISTINCT FROM
@@ -223,8 +241,16 @@ SELECT id, COALESCE(step_key, '')::text AS step_key
 FROM tasks
 WHERE state = 'active' AND step_status = 'waiting'
   AND ($1::uuid[] IS NULL OR id = ANY($1::uuid[]))
+  AND ($2::text IS NULL OR EXISTS (
+      SELECT 1 FROM task_stays s
+      WHERE s.task_id = tasks.id AND s.ended_at IS NULL AND s.reason <> $2::text))
 FOR NO KEY UPDATE SKIP LOCKED
 `
+
+type LockWaitingTasksParams struct {
+	Ids       []uuid.UUID
+	NotReason *string
+}
 
 type LockWaitingTasksRow struct {
 	ID      uuid.UUID
@@ -232,9 +258,10 @@ type LockWaitingTasksRow struct {
 }
 
 // The waiting tasks, locked for the writing of their reasons. A task that is
-// being changed right now is left out: its change ends the stay.
-func (q *Queries) LockWaitingTasks(ctx context.Context, ids []uuid.UUID) ([]LockWaitingTasksRow, error) {
-	rows, err := q.db.Query(ctx, lockWaitingTasks, ids)
+// being changed right now is left out: its change ends the stay. With
+// not_reason only the tasks whose open stay names another reason are locked.
+func (q *Queries) LockWaitingTasks(ctx context.Context, arg LockWaitingTasksParams) ([]LockWaitingTasksRow, error) {
+	rows, err := q.db.Query(ctx, lockWaitingTasks, arg.Ids, arg.NotReason)
 	if err != nil {
 		return nil, err
 	}
@@ -256,13 +283,16 @@ func (q *Queries) LockWaitingTasks(ctx context.Context, ids []uuid.UUID) ([]Lock
 const openStay = `-- name: OpenStay :exec
 INSERT INTO task_stays (task_id, state, step_key, step_status, audience, started_at)
 SELECT t.id, t.state, t.step_key, t.step_status,
-       CASE WHEN t.state = 'needs_attention' THEN t.attention_audience ELSE '' END, now()
+       CASE WHEN t.state = 'needs_attention' THEN t.attention_audience ELSE '' END,
+       GREATEST(now(), (SELECT max(p.ended_at) FROM task_stays p WHERE p.task_id = t.id))
 FROM tasks t
 WHERE t.id = $1 AND t.state NOT IN ('done', 'canceled')
   AND NOT EXISTS (SELECT 1 FROM task_stays s WHERE s.task_id = t.id AND s.ended_at IS NULL)
 `
 
-// Opens a stay for a task that has none and is not done or canceled.
+// Opens a stay for a task that has none and is not done or canceled. It never
+// starts before the last one ended: now() is the start of the transaction, and
+// one that started earlier can get the task later.
 func (q *Queries) OpenStay(ctx context.Context, taskID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, openStay, taskID)
 	return err

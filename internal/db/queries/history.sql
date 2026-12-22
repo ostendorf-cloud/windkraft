@@ -4,28 +4,35 @@
 -- are no longer the ones of the task.
 -- name: CloseChangedStay :exec
 UPDATE task_stays s
-SET ended_at = now(), updated_at = now()
+SET ended_at = GREATEST(now(), s.started_at), updated_at = now()
 FROM tasks t
 WHERE t.id = @task_id AND s.task_id = t.id AND s.ended_at IS NULL
   AND (s.state, s.step_key, s.step_status, s.audience) IS DISTINCT FROM
       (t.state, t.step_key, t.step_status, CASE WHEN t.state = 'needs_attention' THEN t.attention_audience ELSE '' END);
 
--- Opens a stay for a task that has none and is not done or canceled.
+-- Opens a stay for a task that has none and is not done or canceled. It never
+-- starts before the last one ended: now() is the start of the transaction, and
+-- one that started earlier can get the task later.
 -- name: OpenStay :exec
 INSERT INTO task_stays (task_id, state, step_key, step_status, audience, started_at)
 SELECT t.id, t.state, t.step_key, t.step_status,
-       CASE WHEN t.state = 'needs_attention' THEN t.attention_audience ELSE '' END, now()
+       CASE WHEN t.state = 'needs_attention' THEN t.attention_audience ELSE '' END,
+       GREATEST(now(), (SELECT max(p.ended_at) FROM task_stays p WHERE p.task_id = t.id))
 FROM tasks t
 WHERE t.id = @task_id AND t.state NOT IN ('done', 'canceled')
   AND NOT EXISTS (SELECT 1 FROM task_stays s WHERE s.task_id = t.id AND s.ended_at IS NULL);
 
 -- The waiting tasks, locked for the writing of their reasons. A task that is
--- being changed right now is left out: its change ends the stay.
+-- being changed right now is left out: its change ends the stay. With
+-- not_reason only the tasks whose open stay names another reason are locked.
 -- name: LockWaitingTasks :many
 SELECT id, COALESCE(step_key, '')::text AS step_key
 FROM tasks
 WHERE state = 'active' AND step_status = 'waiting'
   AND (sqlc.narg('ids')::uuid[] IS NULL OR id = ANY(sqlc.narg('ids')::uuid[]))
+  AND (sqlc.narg('not_reason')::text IS NULL OR EXISTS (
+      SELECT 1 FROM task_stays s
+      WHERE s.task_id = tasks.id AND s.ended_at IS NULL AND s.reason <> sqlc.narg('not_reason')::text))
 FOR NO KEY UPDATE SKIP LOCKED;
 
 -- Ends the open waiting stays that name another reason and opens stays with the
@@ -35,14 +42,14 @@ WITH wanted AS (
     SELECT unnest(@task_ids::uuid[]) AS task_id, unnest(@reasons::text[]) AS reason
 ), closed AS (
     UPDATE task_stays s
-    SET ended_at = now(), updated_at = now()
+    SET ended_at = GREATEST(now(), s.started_at), updated_at = now()
     FROM wanted w
     WHERE s.task_id = w.task_id AND s.ended_at IS NULL AND s.step_status = 'waiting'
       AND s.reason <> '' AND s.reason <> w.reason
-    RETURNING s.task_id, s.state, s.step_key, s.step_status, s.audience, w.reason AS new_reason
+    RETURNING s.task_id, s.state, s.step_key, s.step_status, s.audience, w.reason AS new_reason, s.ended_at
 )
 INSERT INTO task_stays (task_id, state, step_key, step_status, audience, reason, started_at)
-SELECT task_id, state, step_key, step_status, audience, new_reason, now() FROM closed;
+SELECT task_id, state, step_key, step_status, audience, new_reason, ended_at FROM closed;
 
 -- Names the reason of the open waiting stays that have none.
 -- name: FillStayReasons :exec
@@ -50,6 +57,18 @@ UPDATE task_stays s
 SET reason = w.reason, updated_at = now()
 FROM (SELECT unnest(@task_ids::uuid[]) AS task_id, unnest(@reasons::text[]) AS reason) w
 WHERE s.task_id = w.task_id AND s.ended_at IS NULL AND s.step_status = 'waiting' AND s.reason = '';
+
+-- Ends the open waiting stays that still name a reason that is over and opens
+-- stays without one.
+-- name: ClearStayReason :exec
+WITH closed AS (
+    UPDATE task_stays s
+    SET ended_at = GREATEST(now(), s.started_at), updated_at = now()
+    WHERE s.ended_at IS NULL AND s.step_status = 'waiting' AND s.reason = @reason::text
+    RETURNING s.task_id, s.state, s.step_key, s.step_status, s.audience, s.ended_at
+)
+INSERT INTO task_stays (task_id, state, step_key, step_status, audience, started_at)
+SELECT task_id, state, step_key, step_status, audience, ended_at FROM closed;
 
 -- Writes the slots of every program of a runner that differ from the newest row.
 -- A program that the runner no longer has gets a row with 0 slots.

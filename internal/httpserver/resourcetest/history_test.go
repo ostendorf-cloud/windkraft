@@ -201,3 +201,60 @@ func TestExpiryKeepsOpenStaysAndCurrentSlots(t *testing.T) {
 		t.Errorf("old readings stayed: %q", got)
 	}
 }
+
+// With no slot free the tick reads one page of the waiting list. The tasks behind
+// it must not keep the pause as their reason once it is over.
+func TestStaysDoNotKeepAPauseThatIsOver(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	// More waiting tasks than one page holds, and no slot at all.
+	e.runnerOf("r1", "a", 1, true)
+	e.exec("UPDATE runner_capacities SET slots = 0")
+	e.exec(`INSERT INTO tasks (project_id, title, state, step_key, step_status, created_by)
+		SELECT $1, 'task ' || n, 'active', 'build', 'waiting', 'agent' FROM generate_series(1, 520) AS n`, project.Id)
+	e.exec(`INSERT INTO task_stays (task_id, state, step_key, step_status, started_at)
+		SELECT id, state, step_key, step_status, now() FROM tasks`)
+	reasons := func() []string {
+		t.Helper()
+		return e.strings(`SELECT reason || ' ' || count(*) FROM task_stays WHERE ended_at IS NULL GROUP BY reason ORDER BY reason`)
+	}
+
+	e.exec("UPDATE settings SET scheduler_paused = true")
+	e.tick()
+	if got := reasons(); !slices.Equal(got, []string{"scheduler_paused 520"}) {
+		t.Fatalf("paused: reasons = %q", got)
+	}
+	// A paused tick with nothing new writes nothing.
+	before := e.written()
+	e.tick()
+	if !slices.Equal(before, e.written()) {
+		t.Error("a second tick of the pause wrote to the history")
+	}
+
+	e.exec("UPDATE settings SET scheduler_paused = false")
+	e.tick()
+	if got := reasons(); !slices.Equal(got, []string{" 20", "no_slot 500"}) {
+		t.Errorf("resumed: reasons = %q, want the page with its reason and the rest without one", got)
+	}
+}
+
+// A transaction that started first can get a task second. Its stay must not end
+// before it began.
+func TestAStayNeverEndsBeforeItBegan(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	task := e.newTask(project.Id, "t")
+	e.exec("UPDATE task_stays SET started_at = now() + interval '1 hour'")
+
+	e.apply(task.Id, engine.Command{Kind: engine.CmdStart})
+	got := e.strings(`SELECT (a.ended_at >= a.started_at AND b.started_at = a.ended_at)::text
+		FROM task_stays a JOIN task_stays b ON b.task_id = a.task_id AND b.ended_at IS NULL
+		WHERE a.ended_at IS NOT NULL`)
+	if !slices.Equal(got, []string{"true"}) {
+		t.Errorf("the ended stay runs backwards or leaves a gap: %q", got)
+	}
+}

@@ -81,7 +81,18 @@ func (t *tick) waitReason(p *placement, runners []*runnerState) Reason {
 
 // recordPause names the pause of the scheduler as the reason of every waiting task.
 func (s *Service) recordPause(ctx context.Context) error {
-	return s.recordReasons(ctx, nil, func(string, uuid.UUID) Reason { return waitPaused })
+	paused := string(waitPaused)
+	return s.recordReasons(ctx, sqlcgen.LockWaitingTasksParams{NotReason: &paused},
+		func(string, uuid.UUID) Reason { return waitPaused })
+}
+
+// endPause takes the pause out of the stays the tick did not reach: the pause
+// is over, and why they wait now is not known.
+func (s *Service) endPause(ctx context.Context) error {
+	if err := sqlcgen.New(s.pool).ClearStayReason(ctx, string(waitPaused)); err != nil {
+		return fmt.Errorf("end the pause in the history: %w", err)
+	}
+	return nil
 }
 
 // recordWaits writes the reasons the tick collected.
@@ -93,7 +104,7 @@ func (s *Service) recordWaits(ctx context.Context, waits map[uuid.UUID]wait) err
 	for id := range waits {
 		ids = append(ids, id)
 	}
-	return s.recordReasons(ctx, ids, func(stepKey string, id uuid.UUID) Reason {
+	return s.recordReasons(ctx, sqlcgen.LockWaitingTasksParams{Ids: ids}, func(stepKey string, id uuid.UUID) Reason {
 		// A task that moved on since the tick read it gets no reason of the step before.
 		if w := waits[id]; w.stepKey == stepKey {
 			return w.reason
@@ -102,11 +113,11 @@ func (s *Service) recordWaits(ctx context.Context, waits map[uuid.UUID]wait) err
 	})
 }
 
-// recordReasons writes the reason of each waiting task among ids, or of all
-// with nil, in one short transaction. It writes only what changed.
-func (s *Service) recordReasons(ctx context.Context, ids []uuid.UUID, reasonOf func(stepKey string, id uuid.UUID) Reason) error {
+// recordReasons writes the reason of each waiting task that which selects, in
+// one short transaction. It writes only what changed.
+func (s *Service) recordReasons(ctx context.Context, which sqlcgen.LockWaitingTasksParams, reasonOf func(stepKey string, id uuid.UUID) Reason) error {
 	err := db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
-		tasks, err := q.LockWaitingTasks(ctx, ids)
+		tasks, err := q.LockWaitingTasks(ctx, which)
 		if err != nil {
 			return fmt.Errorf("lock the waiting tasks: %w", err)
 		}

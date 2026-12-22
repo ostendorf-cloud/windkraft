@@ -191,6 +191,10 @@ func (s *Service) Tick(ctx context.Context) error {
 	if err := s.recordWaits(ctx, t.waits); err != nil {
 		s.logger.ErrorContext(ctx, "record the waits", "error", err)
 	}
+	// After the waits: a task the tick reached has its new reason by now.
+	if err := s.endPause(ctx); err != nil {
+		s.logger.ErrorContext(ctx, "end the pause", "error", err)
+	}
 	return errors.Join(errs...)
 }
 
