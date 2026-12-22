@@ -226,3 +226,60 @@ func TestDiffIdentityFails(t *testing.T) {
 		})
 	}
 }
+
+// git patch-id leaves parts of a diff out of its id: the rest of a line after a
+// NUL byte, and the path of a binary or empty file that follows a binary one.
+// Such a change gives another identity or none.
+func TestDiffIdentitySeesWhatPatchIDSkips(t *testing.T) {
+	// git takes a file for text when its first NUL byte stands after 8000 bytes.
+	long := strings.Repeat("line\n", 2000)
+	rename := func(i *identified, from, to string) {
+		testutil.Git(i.t, i.worktree, "mv", from, to)
+		testutil.Git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: rename")
+	}
+	tests := []struct {
+		name   string
+		before map[string]string
+		change func(i *identified)
+	}{
+		{
+			name: "text after a late NUL byte", before: map[string]string{"late.txt": long + "a\x00b\n"},
+			change: func(i *identified) { i.commit(map[string]string{"late.txt": long + "a\x00EVIL\n"}) },
+		},
+		{
+			name: "text after a NUL byte that the branch shows as text", before: map[string]string{".gitattributes": "* diff\n", "early.txt": "a\x00b\n"},
+			change: func(i *identified) { i.commit(map[string]string{"early.txt": "a\x00EVIL\n"}) },
+		},
+		{
+			name: "the name of a binary file after a binary file", before: map[string]string{"a.bin": "\x00a", "b.bin": "\x00b"},
+			change: func(i *identified) { rename(i, "b.bin", "c.bin") },
+		},
+		{
+			name: "the name of an empty file after a binary file", before: map[string]string{"a.bin": "\x00a", "b.empty": ""},
+			change: func(i *identified) { rename(i, "b.empty", "c.empty") },
+		},
+		{
+			name: "the content of a binary file after a binary file", before: map[string]string{"a.bin": "\x00a", "b.bin": "\x00b"},
+			change: func(i *identified) { i.commit(map[string]string{"b.bin": "\x00c"}) },
+		},
+		{
+			name: "the text of a file after a binary file", before: map[string]string{"a.bin": "\x00a", "b.txt": "one\n"},
+			change: func(i *identified) { i.commit(map[string]string{"b.txt": "two\n"}) },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			i := newIdentified(t)
+			i.commit(tt.before)
+			identity := func() (string, error) {
+				return i.ws.DiffIdentity(context.Background(), i.taskID, branchOf(7), "main")
+			}
+			before, errBefore := identity()
+			tt.change(i)
+			after, errAfter := identity()
+			if errBefore == nil && errAfter == nil && before == after {
+				t.Fatalf("both states have the identity %s", before)
+			}
+		})
+	}
+}

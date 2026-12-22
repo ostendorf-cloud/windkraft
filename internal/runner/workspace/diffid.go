@@ -78,7 +78,11 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 	defer w.lock(m.Repository)()
 
 	run := func(stdin io.Reader, args ...string) (string, error) {
-		global := []string{"--literal-pathspecs", "-c", "core.attributesFile=" + os.DevNull, "-c", "core.quotePath=false"}
+		global := []string{
+			"--literal-pathspecs", "-c", "core.attributesFile=" + os.DevNull, "-c", "core.quotePath=false",
+			// An empty context line without its space would confuse the count of patch-id.
+			"-c", "diff.suppressBlankEmpty=false",
+		}
 		return runGit(ctx, gitQuickTimeout, worktree, args[0], stdin, diffEnv, append(global, args...))
 	}
 	line := func(args ...string) (string, error) {
@@ -123,7 +127,7 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 		return "", err
 	}
 
-	var handWritten, numbered []string
+	var handWritten, numbered, entries []string
 	for _, c := range changes {
 		a := attrs[c.path]
 		switch name, ok := unnumbered(c.path); {
@@ -132,9 +136,13 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 			numbered = append(numbered, "numbered "+name+" "+c.newBlob)
 		default:
 			handWritten = append(handWritten, c.path)
+			// patch-id leaves the name of a binary or empty file that follows a
+			// binary one out of its id, so the names and modes count here.
+			entries = append(entries, strings.Join([]string{"path", c.status, c.oldMode, c.newMode, c.path}, "\x00"))
 		}
 	}
 	slices.Sort(numbered)
+	slices.Sort(entries)
 
 	// patch-id sums the hashes of the files, so the batches can be joined.
 	var diff strings.Builder
@@ -146,6 +154,12 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 		}, batch...)...)
 		if err != nil {
 			return "", err
+		}
+		// patch-id ignores the rest of a line after a NUL byte. git shows a file
+		// with one as text when it stands late in the file or an attribute says so.
+		// A binary patch is encoded and holds none.
+		if strings.ContainsRune(out, 0) {
+			return "", errors.New("the text diff holds a NUL byte, which git patch-id cannot read")
 		}
 		diff.WriteString(out)
 	}
@@ -161,7 +175,7 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 		}
 		_, _ = io.WriteString(hash, id)
 	}
-	for _, entry := range numbered {
+	for _, entry := range slices.Concat(entries, numbered) {
 		_, _ = io.WriteString(hash, entry+"\x00")
 	}
 	return identityVersion + hex.EncodeToString(hash.Sum(nil)), nil
