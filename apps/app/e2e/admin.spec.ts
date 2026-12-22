@@ -671,6 +671,16 @@ test.describe('accessibility of the admin views', () => {
     ['providers', '/en-US/providers'],
   ] as const
 
+  /**
+   * What axe finds on the settled page. A control that fades from disabled to enabled has colors in
+   * between that fail the contrast. Without transitions every control has its final colors at once.
+   */
+  async function findings(page: Page): Promise<string[]> {
+    await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important }' })
+    const result = await new AxeBuilder({ page }).analyze()
+    return result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
+  }
+
   for (const scheme of ['light', 'dark'] as const) {
     for (const [name, path] of views) {
       test(`${name} has no finding in ${scheme} mode`, async ({ page }) => {
@@ -680,13 +690,45 @@ test.describe('accessibility of the admin views', () => {
         if (name === 'workflow') await expect(page.getByRole('region', { name: 'Flow' })).toBeVisible()
         if (name === 'settings') await expect(page.getByText('1 of 2 running')).toBeVisible()
         if (name === 'runners') await expect(page.getByText('workstation')).toBeVisible()
-        const result = await new AxeBuilder({ page }).analyze()
-        expect(
-          result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
-        ).toEqual([])
+        // axe skips a disabled button, so its contrast counts only once the settings are there.
+        if (name === 'providers')
+          await expect(page.getByRole('button', { name: 'Save the default' })).toBeEnabled()
+        if (name === 'settings')
+          await expect(page.getByRole('button', { name: 'Save the conversation' })).toBeEnabled()
+        expect(await findings(page)).toEqual([])
       })
     }
   }
+
+  test('a button that is still fading in has no finding', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/v1/settings', async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.goto('/en-US/providers')
+    const save = page.getByRole('button', { name: 'Save the default' })
+    await expect(save).toBeDisabled()
+    // Stops the fade at its first frame, the state axe met in CI.
+    const fade = await save.evaluateHandle((button) => ({
+      paused: new Promise<number>((resolve) => {
+        new MutationObserver((_, observer) => {
+          observer.disconnect()
+          const transitions = button.getAnimations()
+          for (const transition of transitions) {
+            transition.pause()
+            transition.currentTime = 0
+          }
+          resolve(transitions.length)
+        }).observe(button, { attributeFilter: ['disabled'] })
+      }),
+    }))
+    release()
+    expect(await fade.evaluate(({ paused }) => paused)).toBeGreaterThan(0)
+    expect(await findings(page)).toEqual([])
+  })
 
   test('the dialogs have no finding', async ({ page }) => {
     await page.goto('/en-US/projects')
