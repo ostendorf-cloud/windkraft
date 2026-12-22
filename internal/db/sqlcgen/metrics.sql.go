@@ -15,6 +15,7 @@ import (
 const countRunnersByEnabled = `-- name: CountRunnersByEnabled :many
 SELECT enabled, count(*) AS total
 FROM runners
+WHERE deleted_at IS NULL
 GROUP BY 1
 `
 

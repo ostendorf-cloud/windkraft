@@ -31,6 +31,8 @@ type Handlers struct {
 	pool *pgxpool.Pool
 	bus  events.Bus
 	hub  Hub
+	// deleter deletes a runner with everything that belongs to it.
+	deleter Deleter
 	// usage keeps the samples of the hosts of the runners.
 	usage *usagestore.Store
 	// newToken makes a token and its hash.
@@ -45,6 +47,14 @@ type Hub interface {
 	// RunnerMetrics is the latest sample of a connected runner.
 	RunnerMetrics(runnerID uuid.UUID) (runnerhub.RunnerMetrics, bool)
 }
+
+// Deleter deletes a runner. The engine is one.
+type Deleter interface {
+	DeleteRunner(ctx context.Context, id uuid.UUID, discardUnpushed bool) error
+}
+
+// SetDeleter sets the engine that deletes runners. Call it before the handlers serve.
+func (h *Handlers) SetDeleter(d Deleter) { h.deleter = d }
 
 // SetHub sets the runner hub. Call it before the handlers serve.
 func (h *Handlers) SetHub(hub Hub) { h.hub = hub }
@@ -419,4 +429,16 @@ func (h *Handlers) RotateRunnerToken(ctx context.Context, req gen.RotateRunnerTo
 	}
 	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: out.Id})
 	return rotatedWithToken{gen.RotateRunnerToken200JSONResponse{Runner: out, Token: tok}}, nil
+}
+
+// DeleteRunner deletes a runner and ends its connection.
+func (h *Handlers) DeleteRunner(ctx context.Context, req gen.DeleteRunnerRequestObject) (gen.DeleteRunnerResponseObject, error) {
+	discard := req.Params.DiscardUnpushed != nil && *req.Params.DiscardUnpushed
+	if err := h.deleter.DeleteRunner(ctx, req.RunnerId, discard); err != nil {
+		return nil, err
+	}
+	if h.hub != nil {
+		h.hub.Drop(req.RunnerId)
+	}
+	return gen.DeleteRunner204Response{}, nil
 }

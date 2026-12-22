@@ -38,7 +38,7 @@ var wantTools = []string{
 	"send_message", "list_messages",
 	"tasks_list", "tasks_done", "task_show", "task_create", "task_respond", "task_comment", "task_move", "task_rebind", "task_escalate", "task_retry", "task_cancel", "task_update", "task_park", "task_start",
 	"runs_list", "run_show", "run_recording", "run_stop",
-	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable",
+	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
 	"hosts_list", "host_show", "host_operation_show",
 	"workflows_list", "workflow_show", "workflow_set_run", "workflow_set_fallbacks", "workflow_clear_run",
 	"default_run_show", "default_run_set", "default_run_clear",
@@ -78,7 +78,7 @@ var runID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000e2")
 func testSession() gen.Session {
 	number := 42
 	return gen.Session{
-		Id: uuid.New(), TaskNumber: &number, StepKey: "implement", RunnerId: runnerID,
+		Id: uuid.New(), TaskNumber: &number, StepKey: "implement", RunnerId: runnerID, RunnerName: "workstation",
 		Runs: []gen.Run{{Id: runID, State: gen.RunStateRunning, CreatedAt: at, StartedAt: &at}},
 	}
 }
@@ -198,7 +198,12 @@ func connect(t *testing.T, f *fakeAPI) *mcp.ClientSession {
 	t.Helper()
 	api := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(api.Close)
-	s := New(cli.NewClient(cli.Config{Server: api.URL, Token: "wkp_x"}, "test"), "test")
+	return connectTo(t, api.URL)
+}
+
+func connectTo(t *testing.T, url string) *mcp.ClientSession {
+	t.Helper()
+	s := New(cli.NewClient(cli.Config{Server: url, Token: "wkp_x"}, "test"), "test")
 	a, b := mcp.NewInMemoryTransports()
 	ctx := t.Context()
 	if _, err := s.MCP().Connect(ctx, a, nil); err != nil {
@@ -248,7 +253,7 @@ func TestToolList(t *testing.T) {
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
-		case "task_cancel", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account", "runner_disable", "workflow_clear_run", "default_run_clear":
+		case "task_cancel", "initiative_cancel", "run_stop", "remove_provider_account", "detach_provider_account", "runner_disable", "runner_delete", "workflow_clear_run", "default_run_clear":
 			if tool.Annotations == nil || tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint {
 				t.Errorf("%s is not destructive", tool.Name)
 			}
@@ -1014,5 +1019,33 @@ func TestDefaultRunTools(t *testing.T) {
 	}
 	if res := callTool(t, cs, "default_run_set", map[string]any{"provider": "gpt"}); !res.IsError {
 		t.Error("an unknown provider is accepted")
+	}
+}
+
+func TestRunnerDeleteNamesTheTasksAtRisk(t *testing.T) {
+	var query []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = append(query, r.Method+" "+r.URL.RawQuery)
+		if r.URL.Query().Get("discard_unpushed") == "true" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusConflict)
+		tasks := []gen.ProblemTask{{Id: taskID, Number: 4, Title: "Fix the login"}}
+		_ = json.NewEncoder(w).Encode(gen.Problem{Type: "about:blank", Title: "Commits could be lost", Status: 409, Code: gen.CommitsMayBeLost, Tasks: &tasks})
+	}))
+	t.Cleanup(srv.Close)
+	cs := connectTo(t, srv.URL)
+	res := callTool(t, cs, "runner_delete", map[string]any{"ref": runnerID.String()})
+	if !res.IsError || !strings.Contains(text(res), "commits_may_be_lost") || !strings.Contains(text(res), "#4 Fix the login") {
+		t.Errorf("without discard_unpushed: %s", text(res))
+	}
+	res = callTool(t, cs, "runner_delete", map[string]any{"ref": runnerID.String(), "discard_unpushed": true})
+	if res.IsError || !strings.Contains(text(res), runnerID.String()) {
+		t.Errorf("with discard_unpushed: %s", text(res))
+	}
+	if len(query) != 2 || query[1] != "DELETE discard_unpushed=true" {
+		t.Errorf("requests = %q", query)
 	}
 }

@@ -116,6 +116,7 @@ type sessionRow struct {
 	StepKey          string
 	StepName         string
 	RunnerID         uuid.UUID
+	RunnerName       string
 	Account          string
 	AgentType        string
 	Model            string
@@ -132,7 +133,7 @@ func sessionToAPI(s sessionRow, runs []gen.Run) gen.Session {
 	return gen.Session{
 		Id: s.ID, TaskId: s.TaskID, TaskNumber: intOf(s.TaskNumber), TaskTitle: s.TaskTitle,
 		InitiativeId: s.InitiativeID, InitiativeNumber: intOf(s.InitiativeNumber), MessageId: s.MessageID,
-		StepKey: s.StepKey, StepName: s.StepName, RunnerId: s.RunnerID, Account: s.Account,
+		StepKey: s.StepKey, StepName: s.StepName, RunnerId: s.RunnerID, RunnerName: s.RunnerName, Account: s.Account,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Runs: runs, Ended: s.Ended,
 		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
 	}

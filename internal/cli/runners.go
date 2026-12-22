@@ -275,7 +275,12 @@ func (c *Client) RunnerOfTask(ctx context.Context, t gen.Task) *TaskRunner {
 	}
 	r, err := c.GetRunner(ctx, *t.RunnerId)
 	if err != nil {
-		return &TaskRunner{ID: *t.RunnerId}
+		// A deleted runner cannot be read any more: the task still has its name.
+		out := &TaskRunner{ID: *t.RunnerId}
+		if t.RunnerName != nil {
+			out.Name = *t.RunnerName
+		}
+		return out
 	}
 	return &TaskRunner{ID: r.Id, Name: r.Name, Connected: r.Connected, Known: true}
 }

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -24,14 +26,14 @@ const raceNote = "The API takes the whole runner, so the command reads it, chang
 func (a *app) runnersCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "runners",
-		Short: "List, show and change runners, read their metrics, create one",
-		Long: "A runner is a host that runs agents. These commands list the runners, show one, switch one on or off, set its slots and account, read its metrics, ask it to check its sign-in, create one and make a new token.\n" +
+		Short: "List, show and change runners, read their metrics, create and delete them",
+		Long: "A runner is a host that runs agents. These commands list the runners, show one, switch one on or off, set its slots and account, read its metrics, ask it to check its sign-in, create one, make a new token and delete one.\n" +
 			"A runner is named by its ID or its name. Starting, following and canceling the sign-in of an agent program in a browser stay in the web app.",
 		Args: cobra.NoArgs,
 		RunE: helpRun,
 	}
 	cmd.AddCommand(a.runnersList(), a.runnersShow(), a.runnersSwitch(true), a.runnersSwitch(false), a.runnersSet(), a.runnersMetrics(),
-		a.runnersCheckSignIn(), a.runnersCreate(), a.runnersRotateToken())
+		a.runnersCheckSignIn(), a.runnersCreate(), a.runnersRotateToken(), a.runnersDelete())
 	return cmd
 }
 
@@ -338,6 +340,54 @@ func (a *app) runnersSet() *cobra.Command {
 	}
 	cmd.Flags().StringArrayVar(&slots, "slots", nil, "slots of an agent type as <type>=<n>; repeat or comma-separate for more")
 	cmd.Flags().StringVar(&account, "account", "", "the account label of the runner")
+	return cmd
+}
+
+func (a *app) runnersDelete() *cobra.Command {
+	var discard bool
+	cmd := &cobra.Command{
+		Use:   "delete <id|name> [--discard-unpushed]",
+		Short: "Delete a disabled runner",
+		Long: "Removes the registration of a runner: its token stops working, its capacities and open sessions end, and it is in no list any more. Sessions and usage keep its name. Nothing on the machine changes, and the command cannot be undone. It asks nothing.\n" +
+			"Disable the runner first. The server refuses while a run is active, while a managed host holds the runner (use `hosts operation <host> remove`) and while it is the only allowed runner of a project.\n" +
+			"When the last run of a task on the runner did not succeed, commits that only the machine holds could be lost: the command then names the tasks and needs --discard-unpushed.\n" +
+			"-o json prints the ID of the deleted runner.",
+		Example: "  windkraft runners delete workstation\n  windkraft runners delete workstation --discard-unpushed",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			id, err := c.FindRunner(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			// Read the name first: a deleted runner answers 404.
+			name := args[0]
+			if _, parseErr := uuid.Parse(strings.TrimSpace(name)); parseErr == nil {
+				r, err := c.GetRunner(ctx, id)
+				if err != nil {
+					return err
+				}
+				name = r.Name
+			}
+			if err := c.DeleteRunner(ctx, id, discard); err != nil {
+				var p *cli.ProblemError
+				if errors.As(err, &p) && p.Code == gen.CommitsMayBeLost {
+					return fmt.Errorf("%w. Tasks: %s. Delete anyway with --discard-unpushed", err, p.TaskList())
+				}
+				return err
+			}
+			if a.output == "json" {
+				return a.json(map[string]uuid.UUID{"id": id})
+			}
+			_, _ = fmt.Fprintf(a.stdout, "Deleted runner %s (%s)\n", oneLine(name), id)
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&discard, "discard-unpushed", false, "delete although commits that were never pushed could be lost")
 	return cmd
 }
 

@@ -508,6 +508,17 @@ export function createAdmin(seed: Seed) {
         }
       }
       if (method === 'GET') return { status: 200, body: found }
+      if (method === 'DELETE') {
+        if (found.enabled) return problem(409, 'invalid_state')
+        // One task has work that only this runner holds: the delete needs a confirmation.
+        if (url.searchParams.get('discard_unpushed') !== 'true') {
+          const answer = problem(409, 'commits_may_be_lost')
+          const tasks = [{ id: found.id, number: 12, title: `Work_${'x'.repeat(120)}` }]
+          return { ...answer, body: { ...(answer.body as Schemas['Problem']), tasks } }
+        }
+        runners = runners.filter((r) => r.id !== found.id)
+        return { status: 204, body: undefined }
+      }
       if (method === 'PUT') {
         const body = input as unknown as Schemas['RunnerWrite']
         const known = found.capacity

@@ -356,7 +356,7 @@ func (q *Queries) GetRunForUpdate(ctx context.Context, id uuid.UUID) (GetRunForU
 }
 
 const getRunnerReadAccess = `-- name: GetRunnerReadAccess :one
-SELECT read_access FROM runners WHERE id = $1
+SELECT read_access FROM runners WHERE id = $1 AND deleted_at IS NULL
 `
 
 func (q *Queries) GetRunnerReadAccess(ctx context.Context, id uuid.UUID) (bool, error) {

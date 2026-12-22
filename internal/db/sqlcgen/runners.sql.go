@@ -12,6 +12,17 @@ import (
 	"github.com/google/uuid"
 )
 
+const countHostsOfRunner = `-- name: CountHostsOfRunner :one
+SELECT count(*) FROM hosts WHERE runner_id = $1::uuid
+`
+
+func (q *Queries) CountHostsOfRunner(ctx context.Context, runnerID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countHostsOfRunner, runnerID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createRunner = `-- name: CreateRunner :one
 
 INSERT INTO runners (name, account, enabled, read_access, token_hash)
@@ -56,10 +67,65 @@ func (q *Queries) DeleteRunnerCapacities(ctx context.Context, arg DeleteRunnerCa
 	return err
 }
 
+const deleteRunnerFromProjects = `-- name: DeleteRunnerFromProjects :many
+DELETE FROM project_runners WHERE runner_id = $1 RETURNING project_id
+`
+
+func (q *Queries) DeleteRunnerFromProjects(ctx context.Context, runnerID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteRunnerFromProjects, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var project_id uuid.UUID
+		if err := rows.Scan(&project_id); err != nil {
+			return nil, err
+		}
+		items = append(items, project_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const endSessionsOfRunner = `-- name: EndSessionsOfRunner :many
+UPDATE sessions SET ended = true, updated_at = now()
+WHERE runner_id = $1 AND NOT ended
+RETURNING id, task_id
+`
+
+type EndSessionsOfRunnerRow struct {
+	ID     uuid.UUID
+	TaskID *uuid.UUID
+}
+
+func (q *Queries) EndSessionsOfRunner(ctx context.Context, runnerID uuid.UUID) ([]EndSessionsOfRunnerRow, error) {
+	rows, err := q.db.Query(ctx, endSessionsOfRunner, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EndSessionsOfRunnerRow{}
+	for rows.Next() {
+		var i EndSessionsOfRunnerRow
+		if err := rows.Scan(&i.ID, &i.TaskID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const existingRunnerIDs = `-- name: ExistingRunnerIDs :many
 SELECT id
 FROM runners
-WHERE id = ANY($1::uuid[])
+WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL
 `
 
 func (q *Queries) ExistingRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
@@ -112,7 +178,7 @@ func (q *Queries) GetRunner(ctx context.Context, id uuid.UUID) (RunnersPublic, e
 const getRunnerByTokenHash = `-- name: GetRunnerByTokenHash :one
 SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access
 FROM runners
-WHERE token_hash = $1
+WHERE token_hash = $1 AND deleted_at IS NULL
 `
 
 type GetRunnerByTokenHashRow struct {
@@ -150,7 +216,7 @@ func (q *Queries) GetRunnerByTokenHash(ctx context.Context, tokenHash []byte) (G
 }
 
 const getRunnerEnabled = `-- name: GetRunnerEnabled :one
-SELECT enabled FROM runners WHERE id = $1 FOR UPDATE
+SELECT enabled FROM runners WHERE id = $1 AND deleted_at IS NULL FOR UPDATE
 `
 
 func (q *Queries) GetRunnerEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
@@ -158,6 +224,18 @@ func (q *Queries) GetRunnerEnabled(ctx context.Context, id uuid.UUID) (bool, err
 	var enabled bool
 	err := row.Scan(&enabled)
 	return enabled, err
+}
+
+const getRunnerName = `-- name: GetRunnerName :one
+SELECT name FROM runners WHERE id = $1
+`
+
+// Also of a deleted runner: the history keeps the name.
+func (q *Queries) GetRunnerName(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getRunnerName, id)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const insertRunnerCapacities = `-- name: InsertRunnerCapacities :exec
@@ -182,6 +260,35 @@ func (q *Queries) InsertRunnerCapacities(ctx context.Context, arg InsertRunnerCa
 		arg.Accounts,
 	)
 	return err
+}
+
+const listProjectsOnlyOnRunner = `-- name: ListProjectsOnlyOnRunner :many
+SELECT p.name
+FROM projects p
+JOIN project_runners pr ON pr.project_id = p.id AND pr.runner_id = $1::uuid
+WHERE NOT EXISTS (SELECT 1 FROM project_runners o WHERE o.project_id = p.id AND o.runner_id <> $1::uuid)
+ORDER BY p.name
+`
+
+// The projects, archived ones too, whose list of runners holds only this one.
+func (q *Queries) ListProjectsOnlyOnRunner(ctx context.Context, runnerID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listProjectsOnlyOnRunner, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRunnerCapacities = `-- name: ListRunnerCapacities :many
@@ -310,6 +417,135 @@ func (q *Queries) ListTaskNumbers(ctx context.Context, ids []uuid.UUID) ([]ListT
 	return items, nil
 }
 
+const listTasksOfDeletedRunners = `-- name: ListTasksOfDeletedRunners :many
+SELECT t.id, r.id AS runner_id, r.read_access,
+       COALESCE((SELECT ru.state FROM runs ru JOIN sessions s ON s.id = ru.session_id
+                 WHERE s.task_id = t.id ORDER BY ru.created_at DESC, ru.id DESC LIMIT 1), '')::text AS last_run_state
+FROM tasks t
+JOIN runners r ON r.id = t.runner_id
+WHERE r.deleted_at IS NOT NULL AND t.state NOT IN ('done', 'canceled')
+LIMIT $1::int
+`
+
+type ListTasksOfDeletedRunnersRow struct {
+	ID           uuid.UUID
+	RunnerID     uuid.UUID
+	ReadAccess   bool
+	LastRunState string
+}
+
+func (q *Queries) ListTasksOfDeletedRunners(ctx context.Context, pageSize int32) ([]ListTasksOfDeletedRunnersRow, error) {
+	rows, err := q.db.Query(ctx, listTasksOfDeletedRunners, pageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTasksOfDeletedRunnersRow{}
+	for rows.Next() {
+		var i ListTasksOfDeletedRunnersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RunnerID,
+			&i.ReadAccess,
+			&i.LastRunState,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnfinishedTasksOfRunner = `-- name: ListUnfinishedTasksOfRunner :many
+SELECT t.id, t.number, t.title,
+       COALESCE((SELECT r.state FROM runs r JOIN sessions s ON s.id = r.session_id
+                 WHERE s.task_id = t.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1), '')::text AS last_run_state
+FROM tasks t
+WHERE t.runner_id = $1::uuid AND t.state NOT IN ('done', 'canceled')
+ORDER BY t.number
+`
+
+type ListUnfinishedTasksOfRunnerRow struct {
+	ID           uuid.UUID
+	Number       int64
+	Title        string
+	LastRunState string
+}
+
+// The tasks bound to a runner that are not finished, with the state of their
+// newest run, empty when they have none.
+func (q *Queries) ListUnfinishedTasksOfRunner(ctx context.Context, runnerID uuid.UUID) ([]ListUnfinishedTasksOfRunnerRow, error) {
+	rows, err := q.db.Query(ctx, listUnfinishedTasksOfRunner, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnfinishedTasksOfRunnerRow{}
+	for rows.Next() {
+		var i ListUnfinishedTasksOfRunnerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Title,
+			&i.LastRunState,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockRunnerDeletes = `-- name: LockRunnerDeletes :exec
+SELECT pg_advisory_xact_lock(hashtext('runner_deletes'))
+`
+
+// One delete at a time, so two of them cannot empty the list of a project together.
+func (q *Queries) LockRunnerDeletes(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockRunnerDeletes)
+	return err
+}
+
+const lockRunnerForDelete = `-- name: LockRunnerForDelete :one
+SELECT name, enabled, read_access FROM runners WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE
+`
+
+type LockRunnerForDeleteRow struct {
+	Name       string
+	Enabled    bool
+	ReadAccess bool
+}
+
+func (q *Queries) LockRunnerForDelete(ctx context.Context, id uuid.UUID) (LockRunnerForDeleteRow, error) {
+	row := q.db.QueryRow(ctx, lockRunnerForDelete, id)
+	var i LockRunnerForDeleteRow
+	err := row.Scan(&i.Name, &i.Enabled, &i.ReadAccess)
+	return i, err
+}
+
+const markRunnerDeleted = `-- name: MarkRunnerDeleted :exec
+UPDATE runners
+SET deleted_at = now(), enabled = false, token_hash = $1, updated_at = now()
+WHERE id = $2 AND deleted_at IS NULL
+`
+
+type MarkRunnerDeletedParams struct {
+	TokenHash []byte
+	ID        uuid.UUID
+}
+
+// The new hash is of a token nobody knows.
+func (q *Queries) MarkRunnerDeleted(ctx context.Context, arg MarkRunnerDeletedParams) error {
+	_, err := q.db.Exec(ctx, markRunnerDeleted, arg.TokenHash, arg.ID)
+	return err
+}
+
 const resetCapacitySignIn = `-- name: ResetCapacitySignIn :exec
 UPDATE runner_capacities
 SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = NULL, sign_in_checked_at = NULL
@@ -358,7 +594,7 @@ func (q *Queries) SetCapacitySignIn(ctx context.Context, arg SetCapacitySignInPa
 }
 
 const setRunnerEnabled = `-- name: SetRunnerEnabled :one
-UPDATE runners SET enabled = $1, updated_at = now() WHERE id = $2 RETURNING id
+UPDATE runners SET enabled = $1, updated_at = now() WHERE id = $2 AND deleted_at IS NULL RETURNING id
 `
 
 type SetRunnerEnabledParams struct {
@@ -376,7 +612,7 @@ func (q *Queries) SetRunnerEnabled(ctx context.Context, arg SetRunnerEnabledPara
 const setRunnerTokenHash = `-- name: SetRunnerTokenHash :one
 UPDATE runners
 SET token_hash = $1, updated_at = now()
-WHERE id = $2
+WHERE id = $2 AND deleted_at IS NULL
 RETURNING id
 `
 
@@ -392,10 +628,52 @@ func (q *Queries) SetRunnerTokenHash(ctx context.Context, arg SetRunnerTokenHash
 	return id, err
 }
 
+const shareRunner = `-- name: ShareRunner :one
+SELECT enabled FROM runners WHERE id = $1 AND deleted_at IS NULL FOR SHARE
+`
+
+// Held by everything that starts work on a runner, before it locks the task.
+func (q *Queries) ShareRunner(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, shareRunner, id)
+	var enabled bool
+	err := row.Scan(&enabled)
+	return enabled, err
+}
+
+const shareRunnerIDs = `-- name: ShareRunnerIDs :many
+SELECT id
+FROM runners
+WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL
+ORDER BY id
+FOR SHARE
+`
+
+// The runners of the list that exist, held until the transaction ends, so none
+// of them is deleted while a project or an account is written for it.
+func (q *Queries) ShareRunnerIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, shareRunnerIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateRunner = `-- name: UpdateRunner :one
 UPDATE runners
 SET name = $1, account = $2, enabled = $3, read_access = $4, updated_at = now()
-WHERE id = $5
+WHERE id = $5 AND deleted_at IS NULL
 RETURNING id
 `
 

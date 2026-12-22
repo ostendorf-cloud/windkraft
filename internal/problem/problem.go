@@ -24,6 +24,7 @@ var StatusByCode = map[gen.ErrorCode]int{
 	gen.ValidationFailed:  http.StatusBadRequest,
 	gen.Conflict:          http.StatusConflict,
 	gen.InvalidState:      http.StatusConflict,
+	gen.CommitsMayBeLost:  http.StatusConflict,
 	gen.PayloadTooLarge:   http.StatusRequestEntityTooLarge,
 	gen.RateLimited:       http.StatusTooManyRequests,
 	gen.Internal:          http.StatusInternalServerError,
@@ -42,6 +43,8 @@ type Error struct {
 	Detail string
 	// Fields lists the fields that failed validation.
 	Fields []gen.FieldError
+	// Tasks names the tasks the error is about.
+	Tasks []gen.ProblemTask
 	// Header holds extra response headers, for example Allow.
 	Header http.Header
 	// Err is the cause. It is logged and never sent.
@@ -108,6 +111,15 @@ func Conflict(title string) *Error {
 	e := *ErrConflict
 	e.Title = title
 	return &e
+}
+
+// CommitsMayBeLost refuses a delete of a runner that was not confirmed and
+// names the tasks whose commits could be lost.
+func CommitsMayBeLost(tasks []gen.ProblemTask) *Error {
+	return &Error{
+		Code: gen.CommitsMayBeLost, Title: "Commits that were never pushed could be lost",
+		Detail: "The last run of these tasks did not succeed. Confirm the delete to go on.", Tasks: tasks,
+	}
 }
 
 // InvalidState builds an invalid state error with a fixed title.

@@ -30,11 +30,6 @@ const scopeOptions = computed(() => [
 ])
 
 const runners = useRunnerListQuery()
-const runnerOptions = computed(() => [
-  { value: '', label: t('filters.all') },
-  ...runners.items.value.map((item) => ({ value: item.id, label: item.name })),
-])
-
 const filters = computed<SessionFilters>(() => ({
   ...(scope.value === 'running' ? { running: true } : {}),
   ...(runner.value ? { runner_id: runner.value } : {}),
@@ -42,6 +37,20 @@ const filters = computed<SessionFilters>(() => ({
 }))
 const { query, items } = useSessionListQuery(filters)
 const status = useViewState(query, () => items.value.length)
+
+const runnerOptions = computed(() => {
+  const options = [
+    { value: '', label: t('filters.all') },
+    ...runners.items.value.map((item) => ({ value: item.id, label: item.name })),
+  ]
+  // A deleted runner is in no list, but its sessions stay: the filter of the URL keeps its entry.
+  const chosen = runner.value
+  if (chosen && !options.some((option) => option.value === chosen)) {
+    const name = items.value.find((session) => session.runner_id === chosen)?.runner_name
+    options.push({ value: chosen, label: name ?? chosen })
+  }
+  return options
+})
 
 type Session = (typeof items.value)[number]
 const lastRun = (session: Session) => session.runs.at(-1)
@@ -94,8 +103,9 @@ function runState(session: Session): string {
                   session.message_id ? t('session.sorting') : (session.task_title ?? session.step_name)
                 }}</span>
               </UiItemTitle>
-              <UiItemDescription>
-                {{ session.step_name }} · {{ sessionAgent(session, thinkingLine(t, session.thinking)) }}
+              <UiItemDescription class="wrap-anywhere">
+                {{ session.step_name }} · {{ sessionAgent(session, thinkingLine(t, session.thinking)) }} ·
+                {{ session.runner_name }}
               </UiItemDescription>
             </UiItemContent>
             <UiItemActions class="shrink-0">

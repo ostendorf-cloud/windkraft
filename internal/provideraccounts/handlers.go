@@ -390,7 +390,7 @@ func (h *Handlers) AttachProviderAccount(ctx context.Context, req gen.AttachProv
 		if err != nil {
 			return fmt.Errorf("get provider account: %w", err)
 		}
-		ids, err := q.ExistingRunnerIDs(ctx, []uuid.UUID{req.RunnerId})
+		ids, err := q.ShareRunnerIDs(ctx, []uuid.UUID{req.RunnerId})
 		if err != nil {
 			return fmt.Errorf("get runner: %w", err)
 		}

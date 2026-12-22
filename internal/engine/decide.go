@@ -145,6 +145,7 @@ const (
 	CmdMove            CommandKind = "move"             // put on another step
 	CmdRebind          CommandKind = "rebind"           // another runner
 	CmdReleaseRunner   CommandKind = "release_runner"   // the scheduler frees a waiting task of a gone runner
+	CmdRunnerDeleted   CommandKind = "runner_deleted"   // the runner of the task is deleted
 	CmdRespond         CommandKind = "respond"          // the answer of a person
 	CmdOutcome         CommandKind = "outcome"          // a step ended with an outcome
 	CmdRunStarting     CommandKind = "run_starting"     // the scheduler starts a run
@@ -171,6 +172,11 @@ type Command struct {
 	// RunnerID: the runner of a rebind (nil lets the scheduler choose), of a
 	// run that starts and of a check that opens.
 	RunnerID *uuid.UUID
+	// ReadAccess and CommitsAtRisk describe a deleted runner: whether its
+	// agents had read access, and whether the newest run of the task may have
+	// left commits on it only.
+	ReadAccess    bool
+	CommitsAtRisk bool
 	// Response: the answer of a person.
 	Response *Response
 
@@ -292,6 +298,7 @@ const (
 	CodeAttentionPrefix = "needs_attention."
 	CodeRunRepeated     = "run_repeated"
 	CodeRunnerReleased  = "runner_released"
+	CodeRunnerDeleted   = "runner_deleted"
 	CodeUsageLimit      = "usage_limit"
 	CodeStepChanged     = "step_changed"
 	CodeWorkIgnored     = "work_ignored"
@@ -349,6 +356,8 @@ func (d *decision) run() error {
 		return d.rebind()
 	case CmdReleaseRunner:
 		return d.releaseRunner()
+	case CmdRunnerDeleted:
+		return d.runnerDeleted()
 	case CmdRespond:
 		return d.respond()
 	case CmdOutcome:
@@ -792,6 +801,8 @@ func (d *decision) activate() error {
 	from := d.t.DeferredState
 	status := d.t.DeferredStepStatus
 	d.t.DeferredState, d.t.DeferredStepStatus = nil, nil
+	// The task may have lost its deleted runner in the backlog.
+	d.unboundCheck = true
 	if from == nil {
 		d.setState(StateNew)
 		return nil
@@ -877,6 +888,7 @@ func (d *decision) retry() error {
 	}
 	d.leaveStep()
 	d.resetCounters(d.steps[idx].Key)
+	d.unboundCheck = true
 	d.enter(idx, true)
 	return nil
 }
@@ -891,6 +903,7 @@ func (d *decision) move() error {
 	}
 	d.leaveStep()
 	d.resetCounters(d.c.StepKey)
+	d.unboundCheck = true
 	d.enter(idx, true)
 	return nil
 }
@@ -938,6 +951,33 @@ func (d *decision) releaseRunner() error {
 	return nil
 }
 
+// runnerDeleted takes a deleted runner from a task that is not finished, which
+// would otherwise wait for it forever. A task that waits for a run or for a
+// person stays where it is when nothing can be lost and the runner had read
+// access: a release never widens the read access of its agents. Every other
+// active task needs attention. A check needs no clean-up: the runner cannot
+// connect to be told.
+func (d *decision) runnerDeleted() error {
+	if !sameID(d.t.RunnerID, d.c.RunnerID) || d.t.State == StateDone || d.t.State == StateCanceled {
+		return nil
+	}
+	d.t.RunnerID = nil
+	status := deref(d.t.StepStatus)
+	waits := status == StatusWaiting || status == StatusWaitingForPerson
+	if d.t.State != StateActive || (waits && d.c.ReadAccess && !d.c.CommitsAtRisk) {
+		d.system(CodeRunnerDeleted, "The runner of the task was deleted. The next run or check uses another runner.")
+		return nil
+	}
+	detail := "The runner of the task was deleted."
+	if waits && !d.c.ReadAccess {
+		detail += " The runner gave its agents no read access, so the task does not move by itself."
+	}
+	if d.c.CommitsAtRisk {
+		detail += " Its last run ended without a valid result. Commits that were not pushed are lost."
+	}
+	return d.attention(ReasonRunnerLost, detail+" Retry the step or move the task to another runner.")
+}
+
 func (d *decision) respond() error {
 	if err := d.require(StateActive); err != nil {
 		return err
@@ -976,6 +1016,8 @@ func (d *decision) respond() error {
 		d.t.Questions = nil
 	}
 	d.leaveStep()
+	// The task may have lost its deleted runner while it waited.
+	d.unboundCheck = true
 	d.follow(idx, to)
 	return nil
 }

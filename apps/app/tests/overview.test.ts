@@ -73,6 +73,7 @@ function session(id: string, runner: string, runs: Schemas['Run'][], ended = fal
     step_key: 'implement',
     step_name: 'Implement',
     runner_id: runner,
+    runner_name: 'workstation',
     account: 'personal',
     agent_type: 'claude',
     model: 'sonnet',

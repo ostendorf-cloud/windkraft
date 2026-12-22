@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -32,6 +33,8 @@ type runnersAPI struct {
 	runners []gen.Runner
 	// sessions is what the running list returns.
 	sessions []gen.Session
+	// atRisk makes a delete without discard_unpushed refuse with these tasks.
+	atRisk []gen.ProblemTask
 	// answerCheck makes the runner answer a check: its capacities get a newer checked_at.
 	answerCheck bool
 	posts       int
@@ -103,6 +106,15 @@ func (r *runnersAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 			return true
 		}
 		switch {
+		case action == "" && req.Method == http.MethodDelete:
+			if len(r.atRisk) > 0 && req.URL.Query().Get("discard_unpushed") != "true" {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusConflict)
+				_ = json.NewEncoder(w).Encode(gen.Problem{Type: "about:blank", Title: "Commits that were never pushed could be lost", Status: 409, Code: gen.CommitsMayBeLost, Tasks: &r.atRisk})
+				return true
+			}
+			r.runners = slices.Delete(r.runners, i, i+1)
+			w.WriteHeader(http.StatusNoContent)
 		case action == "" && req.Method == http.MethodGet:
 			reply(200, r.runners[i])
 		case action == "" && req.Method == http.MethodPut:
@@ -526,5 +538,31 @@ func TestTasksShowNamesTheRunner(t *testing.T) {
 	f.edit = nil
 	if res := run(t, env, "", "tasks", "show", "42"); strings.Contains(res.out, "runner:") {
 		t.Errorf("a runner row without a runner:\n%s", res.out)
+	}
+}
+
+func TestRunnersDelete(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	api.atRisk = []gen.ProblemTask{{Id: task42, Number: 4, Title: "a"}, {Id: task42, Number: 9, Title: "b"}}
+
+	res := run(t, env, "", "runners", "delete", "workstation")
+	if res.code == 0 || !strings.Contains(res.errOut, "#4, #9") || !strings.Contains(res.errOut, "--discard-unpushed") {
+		t.Fatalf("without the flag: %d %s", res.code, res.errOut)
+	}
+	res = run(t, env, "", "runners", "delete", "workstation", "--discard-unpushed")
+	if res.code != 0 || !strings.Contains(res.out, "Deleted runner workstation") || len(api.runners) != 1 {
+		t.Fatalf("with the flag: %d %s %s", res.code, res.out, res.errOut)
+	}
+	api.atRisk = nil
+	// Given by its ID, the line still names the runner.
+	other, _, otherEnv := newRunnersAPI(t)
+	res = run(t, otherEnv, "", "runners", "delete", secondRunnerID.String())
+	if res.code != 0 || !strings.Contains(res.out, "Deleted runner laptop ("+secondRunnerID.String()+")") || len(other.runners) != 1 {
+		t.Fatalf("by ID: %d %s %s", res.code, res.out, res.errOut)
+	}
+	res = run(t, env, "", "runners", "delete", "laptop", "-o", "json")
+	if res.code != 0 || !strings.Contains(res.out, secondRunnerID.String()) {
+		t.Fatalf("json: %d %s %s", res.code, res.out, res.errOut)
 	}
 }

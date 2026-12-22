@@ -20,13 +20,13 @@ LIMIT @page_size::int;
 -- name: UpdateRunner :one
 UPDATE runners
 SET name = @name, account = @account, enabled = @enabled, read_access = @read_access, updated_at = now()
-WHERE id = @id
+WHERE id = @id AND deleted_at IS NULL
 RETURNING id;
 
 -- name: SetRunnerTokenHash :one
 UPDATE runners
 SET token_hash = @token_hash, updated_at = now()
-WHERE id = @id
+WHERE id = @id AND deleted_at IS NULL
 RETURNING id;
 
 -- name: DeleteRunnerCapacities :exec
@@ -48,13 +48,13 @@ ORDER BY runner_id, agent_type;
 -- name: ExistingRunnerIDs :many
 SELECT id
 FROM runners
-WHERE id = ANY(@ids::uuid[]);
+WHERE id = ANY(@ids::uuid[]) AND deleted_at IS NULL;
 
 -- The one query that reads the hash: the lookup by the token a runner presents.
 -- name: GetRunnerByTokenHash :one
 SELECT id, name, account, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access
 FROM runners
-WHERE token_hash = @token_hash;
+WHERE token_hash = @token_hash AND deleted_at IS NULL;
 
 -- name: SetCapacitySignIn :exec
 -- The sign-in state a runner reported for one agent type. Nothing else is stored of it.
@@ -69,10 +69,78 @@ SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign
 WHERE runner_id = @runner_id AND NOT (agent_type = ANY(@reported::text[]));
 
 -- name: GetRunnerEnabled :one
-SELECT enabled FROM runners WHERE id = @id FOR UPDATE;
+SELECT enabled FROM runners WHERE id = @id AND deleted_at IS NULL FOR UPDATE;
 
 -- name: SetRunnerEnabled :one
-UPDATE runners SET enabled = @enabled, updated_at = now() WHERE id = @id RETURNING id;
+UPDATE runners SET enabled = @enabled, updated_at = now() WHERE id = @id AND deleted_at IS NULL RETURNING id;
 
 -- name: ListTaskNumbers :many
 SELECT id, number FROM tasks WHERE id = ANY(@ids::uuid[]);
+
+-- name: ShareRunnerIDs :many
+-- The runners of the list that exist, held until the transaction ends, so none
+-- of them is deleted while a project or an account is written for it.
+SELECT id
+FROM runners
+WHERE id = ANY(@ids::uuid[]) AND deleted_at IS NULL
+ORDER BY id
+FOR SHARE;
+
+-- name: ShareRunner :one
+-- Held by everything that starts work on a runner, before it locks the task.
+SELECT enabled FROM runners WHERE id = @id AND deleted_at IS NULL FOR SHARE;
+
+-- name: LockRunnerDeletes :exec
+-- One delete at a time, so two of them cannot empty the list of a project together.
+SELECT pg_advisory_xact_lock(hashtext('runner_deletes'));
+
+-- name: LockRunnerForDelete :one
+SELECT name, enabled, read_access FROM runners WHERE id = @id AND deleted_at IS NULL FOR NO KEY UPDATE;
+
+-- name: CountHostsOfRunner :one
+SELECT count(*) FROM hosts WHERE runner_id = @runner_id::uuid;
+
+-- name: ListUnfinishedTasksOfRunner :many
+-- The tasks bound to a runner that are not finished, with the state of their
+-- newest run, empty when they have none.
+SELECT t.id, t.number, t.title,
+       COALESCE((SELECT r.state FROM runs r JOIN sessions s ON s.id = r.session_id
+                 WHERE s.task_id = t.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1), '')::text AS last_run_state
+FROM tasks t
+WHERE t.runner_id = @runner_id::uuid AND t.state NOT IN ('done', 'canceled')
+ORDER BY t.number;
+
+-- name: ListTasksOfDeletedRunners :many
+SELECT t.id, r.id AS runner_id, r.read_access,
+       COALESCE((SELECT ru.state FROM runs ru JOIN sessions s ON s.id = ru.session_id
+                 WHERE s.task_id = t.id ORDER BY ru.created_at DESC, ru.id DESC LIMIT 1), '')::text AS last_run_state
+FROM tasks t
+JOIN runners r ON r.id = t.runner_id
+WHERE r.deleted_at IS NOT NULL AND t.state NOT IN ('done', 'canceled')
+LIMIT @page_size::int;
+
+-- name: ListProjectsOnlyOnRunner :many
+-- The projects, archived ones too, whose list of runners holds only this one.
+SELECT p.name
+FROM projects p
+JOIN project_runners pr ON pr.project_id = p.id AND pr.runner_id = @runner_id::uuid
+WHERE NOT EXISTS (SELECT 1 FROM project_runners o WHERE o.project_id = p.id AND o.runner_id <> @runner_id::uuid)
+ORDER BY p.name;
+
+-- name: EndSessionsOfRunner :many
+UPDATE sessions SET ended = true, updated_at = now()
+WHERE runner_id = @runner_id AND NOT ended
+RETURNING id, task_id;
+
+-- name: DeleteRunnerFromProjects :many
+DELETE FROM project_runners WHERE runner_id = @runner_id RETURNING project_id;
+
+-- name: MarkRunnerDeleted :exec
+-- The new hash is of a token nobody knows.
+UPDATE runners
+SET deleted_at = now(), enabled = false, token_hash = @token_hash, updated_at = now()
+WHERE id = @id AND deleted_at IS NULL;
+
+-- name: GetRunnerName :one
+-- Also of a deleted runner: the history keeps the name.
+SELECT name FROM runners WHERE id = @id;

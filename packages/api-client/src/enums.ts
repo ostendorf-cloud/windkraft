@@ -23,6 +23,7 @@ export const errorCodes = listOf<Schemas['ErrorCode']>({
   validation_failed: true,
   conflict: true,
   invalid_state: true,
+  commits_may_be_lost: true,
   payload_too_large: true,
   rate_limited: true,
   internal: true,

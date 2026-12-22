@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/token"
+)
+
+// A deleted runner is marked, not removed: sessions, checks and finished tasks
+// keep referring to its row. Everything that starts work on a runner holds it
+// first (holdRunner), and the delete locks in the same order, the runner before
+// the tasks.
+
+// DeleteRunner deletes a runner. It refuses a runner that a managed host holds,
+// that is enabled, that has a live run or that is the only allowed runner of a
+// project. discardUnpushed confirms that commits of its tasks may be lost.
+// The caller ends the connection of the runner.
+func (s *Service) DeleteRunner(ctx context.Context, id uuid.UUID, discardUnpushed bool) error {
+	return s.Do(ctx, func(tx *Tx) error {
+		if err := tx.q.LockRunnerDeletes(ctx); err != nil {
+			return fmt.Errorf("lock the deletes: %w", err)
+		}
+		return tx.deleteRunner(ctx, id, discardUnpushed, false)
+	})
+}
+
+// DeleteHostRunner deletes the runner of a managed host and takes it from the
+// host, whether it is enabled or not. The removal warned about unpushed commits
+// before it started, so it asks no more. It returns nil without a runner.
+func (s *Service) DeleteHostRunner(ctx context.Context, hostID uuid.UUID) (*uuid.UUID, error) {
+	var deleted *uuid.UUID
+	err := s.Do(ctx, func(tx *Tx) error {
+		if err := tx.q.LockRunnerDeletes(ctx); err != nil {
+			return fmt.Errorf("lock the deletes: %w", err)
+		}
+		id, err := tx.q.GetHostRunnerID(ctx, hostID)
+		if err != nil {
+			return fmt.Errorf("get host runner: %w", err)
+		}
+		if id == nil {
+			return nil
+		}
+		if err := tx.q.SetHostRunner(ctx, sqlcgen.SetHostRunnerParams{ID: hostID, RunnerID: nil}); err != nil {
+			return fmt.Errorf("clear host runner: %w", err)
+		}
+		tx.Publish(events.Event{Kind: events.KindHost, ID: hostID})
+		if err := tx.deleteRunner(ctx, *id, true, true); err != nil && !errors.Is(err, problem.ErrNotFound) {
+			return err
+		}
+		deleted = id
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return deleted, nil
+}
+
+// refuse is a refusal of a delete. The sentence says what to do first. It is
+// the title too, which is what a step of a host operation shows.
+func refuse(sentence string) error {
+	e := problem.InvalidState(sentence)
+	e.Detail = sentence
+	return e
+}
+
+// CheckNotOnlyRunner refuses when a project, archived or not, allows no other
+// runner: an empty list would allow every runner.
+func CheckNotOnlyRunner(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) error {
+	names, err := q.ListProjectsOnlyOnRunner(ctx, id)
+	if err != nil {
+		return fmt.Errorf("list projects of the runner: %w", err)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	return refuse("The runner is the only allowed runner of these projects: " + strings.Join(names, ", ") +
+		". Change their list of runners first.")
+}
+
+// commitsAtRisk tells whether the newest run of a task may have left commits on
+// its runner only: a runner pushes before it reports a valid result.
+func commitsAtRisk(lastRunState string) bool {
+	return lastRunState != "" && lastRunState != "succeeded"
+}
+
+func (t *Tx) deleteRunner(ctx context.Context, id uuid.UUID, discardUnpushed, ofHost bool) error {
+	q := t.q
+	runner, err := q.LockRunnerForDelete(ctx, id)
+	if db.IsNoRows(err) {
+		return problem.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("lock runner: %w", err)
+	}
+	if !ofHost {
+		hosts, err := q.CountHostsOfRunner(ctx, id)
+		if err != nil {
+			return fmt.Errorf("count hosts of the runner: %w", err)
+		}
+		if hosts > 0 {
+			return refuse("A managed host holds the runner. Use Remove runner of the host, " +
+				"or delete the host record when the machine cannot be reached.")
+		}
+		if runner.Enabled {
+			return refuse("The runner is enabled. Disable it first.")
+		}
+	}
+	live, err := q.ListLiveRunsOfRunner(ctx, id)
+	if err != nil {
+		return fmt.Errorf("list live runs: %w", err)
+	}
+	if len(live) > 0 {
+		return refuse("A run is starting or running on the runner. Wait for it or stop it first.")
+	}
+	if err := CheckNotOnlyRunner(ctx, q, id); err != nil {
+		return err
+	}
+	tasks, err := q.ListUnfinishedTasksOfRunner(ctx, id)
+	if err != nil {
+		return fmt.Errorf("list tasks of the runner: %w", err)
+	}
+	if !discardUnpushed {
+		var atRisk []gen.ProblemTask
+		for _, task := range tasks {
+			if commitsAtRisk(task.LastRunState) {
+				atRisk = append(atRisk, gen.ProblemTask{Id: task.ID, Number: int(task.Number), Title: task.Title})
+			}
+		}
+		if len(atRisk) > 0 {
+			return problem.CommitsMayBeLost(atRisk)
+		}
+	}
+	for _, task := range tasks {
+		if _, err := t.Transition(ctx, task.ID, Command{
+			Kind: CmdRunnerDeleted, RunnerID: &id, ReadAccess: runner.ReadAccess, CommitsAtRisk: commitsAtRisk(task.LastRunState),
+		}); err != nil {
+			return fmt.Errorf("release task %d: %w", task.Number, err)
+		}
+	}
+
+	sessions, err := q.EndSessionsOfRunner(ctx, id)
+	if err != nil {
+		return fmt.Errorf("end sessions: %w", err)
+	}
+	for _, se := range sessions {
+		t.Publish(events.Event{Kind: events.KindSession, ID: se.ID, TaskID: se.TaskID})
+	}
+	projects, err := q.DeleteRunnerFromProjects(ctx, id)
+	if err != nil {
+		return fmt.Errorf("delete the runner from the projects: %w", err)
+	}
+	for _, p := range projects {
+		t.Publish(events.Event{Kind: events.KindProject, ID: p, ProjectID: &p})
+	}
+	if err := q.DeleteRunnerCapacities(ctx, sqlcgen.DeleteRunnerCapacitiesParams{RunnerID: id, Keep: []string{}}); err != nil {
+		return fmt.Errorf("delete runner capacities: %w", err)
+	}
+	// The token of the runner is replaced by one that is dropped here.
+	_, hash, err := token.Generate()
+	if err != nil {
+		return fmt.Errorf("make runner token: %w", err)
+	}
+	if err := q.MarkRunnerDeleted(ctx, sqlcgen.MarkRunnerDeletedParams{ID: id, TokenHash: hash}); err != nil {
+		return fmt.Errorf("mark runner deleted: %w", err)
+	}
+	t.Publish(events.Event{Kind: events.KindRunner, ID: id})
+	t.After(func(context.Context) { t.s.Wake() })
+	return nil
+}
+
+// repairRunners releases the unfinished tasks that still point to a deleted
+// runner, for example after a rebind that ran while the runner was deleted.
+func (t *tick) repairRunners(ctx context.Context, q *sqlcgen.Queries) error {
+	rows, err := q.ListTasksOfDeletedRunners(ctx, batch)
+	if err != nil {
+		return fmt.Errorf("list tasks of deleted runners: %w", err)
+	}
+	var errs []error
+	for _, r := range rows {
+		if _, err := t.s.Apply(ctx, r.ID, Command{
+			Kind: CmdRunnerDeleted, RunnerID: &r.RunnerID, ReadAccess: r.ReadAccess, CommitsAtRisk: commitsAtRisk(r.LastRunState),
+		}); err != nil && !isInvalidState(err) {
+			errs = append(errs, fmt.Errorf("release task %s: %w", r.ID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// holdRunner keeps the runner from being deleted or disabled until the
+// transaction ends. It is the first statement of everything that starts work on
+// a runner, and answers errSkip when the runner takes none.
+func holdRunner(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) error {
+	enabled, err := q.ShareRunner(ctx, id)
+	if db.IsNoRows(err) || (err == nil && !enabled) {
+		return errSkip
+	}
+	if err != nil {
+		return fmt.Errorf("hold runner: %w", err)
+	}
+	return nil
+}

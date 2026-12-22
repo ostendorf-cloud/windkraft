@@ -69,6 +69,13 @@ const rotateOpen = computed({
   },
 })
 const busy = ref(false)
+const deleting = ref<Runner | null>(null)
+const deleteOpen = computed({
+  get: () => deleting.value !== null,
+  set: (value: boolean) => {
+    if (!value) deleting.value = null
+  },
+})
 
 // The sign-in of an agent program on a host: Codex signs in from the app, the others show a command.
 const signingIn = ref<{ runner: Runner; agentType: Schemas['AgentType'] } | null>(null)
@@ -291,8 +298,15 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
             >
               <li v-for="problem in runner.problems" :key="problem">{{ problem }}</li>
             </ul>
+            <p
+              v-if="runner.enabled"
+              :id="`runner-delete-hint-${runner.id}`"
+              class="text-sm text-muted-foreground"
+            >
+              {{ t('runner.delete.hint') }}
+            </p>
           </UiItemContent>
-          <UiItemActions>
+          <UiItemActions class="flex-wrap">
             <UiField orientation="horizontal" class="w-auto">
               <UiSwitch
                 :id="`runner-enabled-${runner.id}`"
@@ -312,6 +326,14 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
             <UiButton variant="outline" size="sm" @click="rotating = runner">{{
               t('runner.rotate.button')
             }}</UiButton>
+            <UiButton
+              variant="outline"
+              size="sm"
+              :disabled="runner.enabled"
+              :aria-describedby="runner.enabled ? `runner-delete-hint-${runner.id}` : undefined"
+              @click="deleting = runner"
+              >{{ t('runner.delete.button') }}</UiButton
+            >
           </UiItemActions>
         </UiItem>
       </li>
@@ -362,6 +384,7 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
         :busy="busy"
         @confirm="rotating && rotate(rotating)"
       />
+      <RunnerDeleteDialog v-if="deleting" :key="deleting.id" v-model:open="deleteOpen" :runner="deleting" />
       <SignInDialog
         v-if="signingIn"
         :key="`${signingIn.runner.id}-${signingIn.agentType}`"

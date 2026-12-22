@@ -71,7 +71,8 @@
       "payload_too_large": "Die Anfrage ist zu groß.",
       "rate_limited": "Zu viele Anfragen. Warte einen Moment und versuche es erneut.",
       "internal": "Auf dem Server ist ein Fehler aufgetreten. Versuche es später erneut.",
-      "unknown": "Etwas ist schiefgelaufen. Versuche es später erneut."
+      "unknown": "Etwas ist schiefgelaufen. Versuche es später erneut.",
+      "commits_may_be_lost": "Arbeit einer Aufgabe kann verloren gehen. Bestätige, um fortzufahren."
     },
     "settings": {
       "title": "Die App kann nicht starten",
@@ -291,7 +292,8 @@
       "branch_named": "Der Branch der Aufgabe hat seinen Namen bekommen.",
       "branch_kept": "Das Ergebnis hat einen Branch-Namen vorgeschlagen. Der Branch liegt schon auf dem Remote und behält seinen Namen.",
       "approval_kept": "Die Freigabe dieses Schritts gilt weiter, er läuft nicht erneut: Der von Hand geschriebene Teil der Änderung ist gleich geblieben.",
-      "approval_outdated": "Der von Hand geschriebene Teil der Änderung hat sich nach der Freigabe geändert. Er wird erneut geprüft."
+      "approval_outdated": "Der von Hand geschriebene Teil der Änderung hat sich nach der Freigabe geändert. Er wird erneut geprüft.",
+      "runner_deleted": "Der Runner der Aufgabe wurde gelöscht. Die Aufgabe läuft auf einem anderen Runner weiter."
     },
     "usage": {
       "title": "Verbrauch",
@@ -835,6 +837,16 @@
       "how": "So meldest du dich an",
       "check": "Erneut prüfen",
       "checking": "Der Runner liest den Anmeldestatus erneut."
+    },
+    "delete": {
+      "button": "Löschen",
+      "hint": "Deaktiviere den Runner, bevor du ihn löschst.",
+      "title": "Runner {name} löschen?",
+      "text": "Sein Token gilt nicht mehr und Projekte führen ihn nicht mehr auf. Sitzungen und Verbrauch bleiben unter seinem Namen. Dateien auf seinem Rechner bleiben. Das lässt sich nicht rückgängig machen.",
+      "atRisk": "Arbeit dieser Aufgaben liegt vielleicht nur auf diesem Runner. Wenn du ihn löschst, geht sie verloren.",
+      "confirm": "Runner löschen",
+      "anyway": "Trotzdem löschen",
+      "done": "Runner gelöscht"
     }
   },
   "host": {
@@ -1005,7 +1017,7 @@
     "removeRunner": {
       "button": "Runner entfernen",
       "title": "Runner von {name} entfernen?",
-      "text": "Das stoppt den Runner auf {address} und löscht auf dem Host: den Benutzer windkraft mit seinem Home /var/lib/windkraft (Zugangsdaten der Agents, Tool-Caches, das Arbeitsverzeichnis jeder Aufgabe), /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Der Runner wird deaktiviert und sein Token funktioniert nicht mehr. windkraft kann vor dem Entfernen nicht wissen, bei wie vielen Aufgaben auf diesem Host Arbeit liegt, die nie gepusht wurde: Auch diese Arbeit wird gelöscht. Die Schrittliste nennt diese Aufgaben danach. Pakete und apt-Repositories bleiben installiert. Das lässt sich nicht rückgängig machen.",
+      "text": "Das stoppt den Runner auf {address} und löscht auf dem Host: den Benutzer windkraft mit seinem Home /var/lib/windkraft (Zugangsdaten der Agents, Tool-Caches, das Arbeitsverzeichnis jeder Aufgabe), /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Der Runner wird gelöscht und sein Token funktioniert nicht mehr. Seine Sitzungen und sein Verbrauch behalten seinen Namen. windkraft kann vor dem Entfernen nicht wissen, bei wie vielen Aufgaben auf diesem Host Arbeit liegt, die nie gepusht wurde: Auch diese Arbeit wird gelöscht. Die Schrittliste nennt diese Aufgaben danach. Pakete und apt-Repositories bleiben installiert. Das lässt sich nicht rückgängig machen.",
       "confirm": "Runner entfernen"
     }
   },

@@ -264,6 +264,9 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 	var started bool
 	err := s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
+		if err := holdRunner(ctx, q, runnerID); err != nil {
+			return err
+		}
 		// The lock order is the one of the handlers: initiative, then turn.
 		row, err := initiative.Lock(ctx, q, initiativeID)
 		if err != nil {

@@ -151,6 +151,13 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 		return gen.Task{}, err
 	}
 	out := full(t, pending)
+	if t.RunnerID != nil {
+		name, err := q.GetRunnerName(ctx, *t.RunnerID)
+		if err != nil {
+			return gen.Task{}, fmt.Errorf("read the name of the runner: %w", err)
+		}
+		out.RunnerName = &name
+	}
 	settings, err := q.GetSettings(ctx)
 	if err != nil {
 		return gen.Task{}, fmt.Errorf("read settings: %w", err)

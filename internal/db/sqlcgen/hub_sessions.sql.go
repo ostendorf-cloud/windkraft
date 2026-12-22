@@ -83,8 +83,9 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
 
 const getSessionWithTask = `-- name: GetSessionWithTask :one
 SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number, s.message_id,
-       s.step_key, s.step_name, s.runner_id, s.account, s.agent_type, s.model, s.thinking, s.ended, s.created_at, s.updated_at
+       s.step_key, s.step_name, s.runner_id, n.name AS runner_name, s.account, s.agent_type, s.model, s.thinking, s.ended, s.created_at, s.updated_at
 FROM sessions s
+JOIN runners n ON n.id = s.runner_id
 LEFT JOIN tasks t ON t.id = s.task_id
 LEFT JOIN initiatives i ON i.id = s.initiative_id
 WHERE s.id = $1
@@ -101,6 +102,7 @@ type GetSessionWithTaskRow struct {
 	StepKey          string
 	StepName         string
 	RunnerID         uuid.UUID
+	RunnerName       string
 	Account          string
 	AgentType        string
 	Model            string
@@ -124,6 +126,7 @@ func (q *Queries) GetSessionWithTask(ctx context.Context, id uuid.UUID) (GetSess
 		&i.StepKey,
 		&i.StepName,
 		&i.RunnerID,
+		&i.RunnerName,
 		&i.Account,
 		&i.AgentType,
 		&i.Model,
@@ -222,8 +225,9 @@ func (q *Queries) ListRunsOfSessions(ctx context.Context, sessionIds []uuid.UUID
 const listSessions = `-- name: ListSessions :many
 
 SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number, s.message_id,
-       s.step_key, s.step_name, s.runner_id, s.account, s.agent_type, s.model, s.thinking, s.ended, s.created_at, s.updated_at
+       s.step_key, s.step_name, s.runner_id, n.name AS runner_name, s.account, s.agent_type, s.model, s.thinking, s.ended, s.created_at, s.updated_at
 FROM sessions s
+JOIN runners n ON n.id = s.runner_id
 LEFT JOIN tasks t ON t.id = s.task_id
 LEFT JOIN initiatives i ON i.id = s.initiative_id
 WHERE (NOT $1::bool OR (s.updated_at, s.id) < ($2::timestamptz, $3::uuid))
@@ -256,6 +260,7 @@ type ListSessionsRow struct {
 	StepKey          string
 	StepName         string
 	RunnerID         uuid.UUID
+	RunnerName       string
 	Account          string
 	AgentType        string
 	Model            string
@@ -295,6 +300,7 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 			&i.StepKey,
 			&i.StepName,
 			&i.RunnerID,
+			&i.RunnerName,
 			&i.Account,
 			&i.AgentType,
 			&i.Model,

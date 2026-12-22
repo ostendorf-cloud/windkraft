@@ -65,6 +65,9 @@ func ProblemFrom(err error) gen.Problem {
 	if len(e.Fields) > 0 {
 		p.Errors = &e.Fields
 	}
+	if len(e.Tasks) > 0 {
+		p.Tasks = &e.Tasks
+	}
 	return p
 }
 

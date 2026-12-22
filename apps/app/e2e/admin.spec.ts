@@ -267,6 +267,55 @@ test.describe('runners', () => {
     await expect(page.getByText('Runner enabled')).toBeVisible()
   })
 
+  test('a runner is deleted after it is disabled and the tasks at risk are seen', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/en-US/runners')
+    const remove = page.getByRole('button', { name: 'Delete', exact: true })
+    await expect(remove).toBeDisabled()
+    await expect(page.getByText('Disable the runner before you delete it.')).toBeVisible()
+    await page.getByRole('switch', { name: 'Enabled' }).click()
+    await remove.click()
+
+    const dialog = page.getByRole('alertdialog', { name: 'Delete the runner workstation?' })
+    await expect(dialog).toContainText('Sessions and usage stay under its name')
+    await dialog.getByRole('button', { name: 'Delete runner' }).click()
+    await expect(dialog.getByTestId('runner-delete-tasks')).toContainText('#12')
+    // A long title without a break stays inside the dialog.
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await dialog.getByRole('button', { name: 'Delete anyway' }).click()
+
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText('Runner deleted')).toBeVisible()
+    await expect(page.getByText('workstation')).toHaveCount(0)
+  })
+
+  test('a refused delete says why', async ({ page }) => {
+    await page.route('**/v1/runners/*', async (route) => {
+      if (route.request().method() !== 'DELETE') return route.fallback()
+      await route.fulfill({
+        status: 409,
+        contentType: 'application/problem+json',
+        headers: {
+          'access-control-allow-origin': new URL(page.url()).origin,
+          'access-control-allow-credentials': 'true',
+        },
+        body: JSON.stringify({
+          type: 'about:blank',
+          title: 'refused',
+          status: 409,
+          code: 'invalid_state',
+          detail: 'The runner is the only allowed runner of shop.',
+        }),
+      })
+    })
+    await page.goto('/en-US/runners')
+    await page.getByRole('switch', { name: 'Enabled' }).click()
+    await page.getByRole('button', { name: 'Delete', exact: true }).click()
+    const dialog = page.getByRole('alertdialog')
+    await dialog.getByRole('button', { name: 'Delete runner' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('only allowed runner of shop')
+  })
+
   test('the latest metrics show and the dialog draws the charts', async ({ page }) => {
     await page.goto('/en-US/runners')
     await expect(page.getByTestId('runner-metrics')).toHaveText(

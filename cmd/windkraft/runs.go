@@ -90,16 +90,12 @@ func (a *app) runsList() *cobra.Command {
 				}
 				return a.json(sessions)
 			}
-			names, err := runnerNames(ctx, c)
-			if err != nil {
-				return err
-			}
 			rows := runRows(sessions)
 			w := a.table()
 			_, _ = fmt.Fprintln(w, "RUN\tTASK\tSTEP\tSTATE\tOUTCOME\tRUNNER\tSTARTED\tDURATION")
 			for _, r := range rows {
 				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.run.Id, subject(r.session), oneLine(r.session.StepKey),
-					r.run.State, dash(r.run.Outcome), oneLine(runnerName(names, r.session.RunnerId)), started(r.run), duration(r.run, time.Now()))
+					r.run.State, dash(r.run.Outcome), oneLine(runnerName(r.session)), started(r.run), duration(r.run, time.Now()))
 			}
 			return w.Flush()
 		},
@@ -140,23 +136,12 @@ func subject(s gen.Session) string {
 	}
 }
 
-func runnerNames(ctx context.Context, c *cli.Client) (map[uuid.UUID]string, error) {
-	runners, err := c.ListRunners(ctx)
-	if err != nil {
-		return nil, err
+// runnerName is the name the session carries, which a deleted runner keeps.
+func runnerName(s gen.Session) string {
+	if s.RunnerName != "" {
+		return s.RunnerName
 	}
-	names := make(map[uuid.UUID]string, len(runners))
-	for _, r := range runners {
-		names[r.Id] = r.Name
-	}
-	return names, nil
-}
-
-func runnerName(names map[uuid.UUID]string, id uuid.UUID) string {
-	if n, ok := names[id]; ok {
-		return n
-	}
-	return id.String()
+	return s.RunnerId.String()
 }
 
 func dash(s *string) string {
@@ -209,11 +194,7 @@ func (a *app) runsShow() *cobra.Command {
 			if a.output == "json" {
 				return a.json(run)
 			}
-			names, err := runnerNames(cmd.Context(), c)
-			if err != nil {
-				return err
-			}
-			a.printRun(session, run, runnerName(names, session.RunnerId))
+			a.printRun(session, run, runnerName(session))
 			return nil
 		},
 	}

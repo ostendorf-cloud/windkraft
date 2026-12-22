@@ -22,6 +22,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
@@ -46,6 +47,8 @@ type Handlers struct {
 	setup SetupSteps
 	// hub ends the connection of a runner that was cut off. It may be nil.
 	hub Dropper
+	// deleter deletes the runner of a host that is removed.
+	deleter Deleter
 }
 
 // NewHandlers returns the handlers. A nil masterKey turns the feature off: every operation answers 409.
@@ -639,7 +642,15 @@ func (h *Handlers) checkSetUpHere(ctx context.Context, q *sqlcgen.Queries, hostI
 	if live > 0 {
 		return problem.Conflict(MsgRunActive)
 	}
-	return nil
+	// Before anything changes on the machine. The delete at the end checks again.
+	id, err := q.GetHostRunnerIDNoLock(ctx, hostID)
+	if err != nil {
+		return fmt.Errorf("get host runner: %w", err)
+	}
+	if id == nil {
+		return nil
+	}
+	return engine.CheckNotOnlyRunner(ctx, q, *id)
 }
 
 func deref(s *string) string {

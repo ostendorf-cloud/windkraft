@@ -172,6 +172,16 @@ test.describe('runners', () => {
     await expect(page.getByText('Runner enabled')).toBeVisible()
     await page.reload()
     await expect(page.getByRole('listitem').filter({ hasText: name }).first()).not.toContainText('Disabled')
+
+    // A disabled runner can be deleted. Its entry is gone, also after a reload.
+    const entry = page.getByRole('listitem').filter({ hasText: name }).first()
+    await entry.getByRole('switch', { name: 'Enabled' }).click()
+    await entry.getByRole('button', { name: 'Delete', exact: true }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete runner' }).click()
+    await expect(page.getByText('Runner deleted')).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'New runner' }).first()).toBeVisible()
+    await expect(page.getByRole('listitem').filter({ hasText: name })).toHaveCount(0)
   })
 })
 

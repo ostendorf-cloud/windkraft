@@ -71,7 +71,8 @@
       "payload_too_large": "The request is too large.",
       "rate_limited": "Too many requests. Wait a moment and try again.",
       "internal": "The server had an error. Try again later.",
-      "unknown": "Something went wrong. Try again later."
+      "unknown": "Something went wrong. Try again later.",
+      "commits_may_be_lost": "Work of a task may be lost. Confirm to continue."
     },
     "settings": {
       "title": "The app cannot start",
@@ -291,7 +292,8 @@
       "branch_named": "The branch of the task got its name.",
       "branch_kept": "The result proposed a branch name. The branch is on the remote already, so it keeps its name.",
       "approval_kept": "The step keeps its approval and does not run: the hand-written change of the branch is unchanged.",
-      "approval_outdated": "The hand-written change of the branch changed after it was approved. It is reviewed again."
+      "approval_outdated": "The hand-written change of the branch changed after it was approved. It is reviewed again.",
+      "runner_deleted": "The runner of the task was deleted. The task continues on another runner."
     },
     "usage": {
       "title": "Usage",
@@ -835,6 +837,16 @@
       "how": "How to sign in",
       "check": "Check again",
       "checking": "The runner reads the sign-in state again."
+    },
+    "delete": {
+      "button": "Delete",
+      "hint": "Disable the runner before you delete it.",
+      "title": "Delete the runner {name}?",
+      "text": "Its token stops working and projects no longer list it. Sessions and usage stay under its name. Files on its computer stay. This cannot be undone.",
+      "atRisk": "Work of these tasks may exist only on this runner. Deleting the runner loses it.",
+      "confirm": "Delete runner",
+      "anyway": "Delete anyway",
+      "done": "Runner deleted"
     }
   },
   "host": {
@@ -1005,7 +1017,7 @@
     "removeRunner": {
       "button": "Remove runner",
       "title": "Remove the runner from {name}?",
-      "text": "This stops the runner on {address} and deletes from the host: the user windkraft with its home /var/lib/windkraft (logins of the agents, tool caches, the work directory of every task), /etc/windkraft-runner, /opt/windkraft-runner and the systemd units windkraft-*. The runner is disabled and its token stops working. windkraft cannot know before the removal how many tasks have work on this host that was never pushed: that work is deleted too. The step list names these tasks afterwards. Packages and apt repositories stay installed. This cannot be undone.",
+      "text": "This stops the runner on {address} and deletes from the host: the user windkraft with its home /var/lib/windkraft (logins of the agents, tool caches, the work directory of every task), /etc/windkraft-runner, /opt/windkraft-runner and the systemd units windkraft-*. The runner is deleted and its token stops working. Its sessions and usage keep its name. windkraft cannot know before the removal how many tasks have work on this host that was never pushed: that work is deleted too. The step list names these tasks afterwards. Packages and apt repositories stay installed. This cannot be undone.",
       "confirm": "Remove runner"
     }
   },

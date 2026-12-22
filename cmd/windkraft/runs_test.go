@@ -31,7 +31,7 @@ func fakeSession() gen.Session {
 	ended := runStarted.Add(95 * time.Second)
 	return gen.Session{
 		Id: sessionID, TaskId: &task42, TaskNumber: &number, TaskTitle: &title, StepKey: "implement", StepName: "Implement",
-		RunnerId: runnerID, Account: "claude-a", AgentType: gen.Claude, Model: "sonnet",
+		RunnerId: runnerID, RunnerName: "workstation", Account: "claude-a", AgentType: gen.Claude, Model: "sonnet",
 		CreatedAt: runStarted, UpdatedAt: runStarted,
 		Runs: []gen.Run{
 			{Id: oldRunID, SessionId: sessionID, Attempt: 1, State: gen.RunStateSucceeded, Outcome: &outcome, CreatedAt: runStarted.Add(-time.Hour), StartedAt: ptrTime(runStarted.Add(-time.Hour)), EndedAt: ptrTime(runStarted.Add(-time.Hour + time.Minute))},

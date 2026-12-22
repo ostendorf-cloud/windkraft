@@ -146,6 +146,9 @@ func (s *Service) Tick(ctx context.Context) error {
 	q := sqlcgen.New(s.pool)
 
 	var errs []error
+	if err := t.repairRunners(ctx, q); err != nil {
+		errs = append(errs, err)
+	}
 	if err := t.repairSteps(ctx, q); err != nil {
 		errs = append(errs, err)
 	}
@@ -1018,11 +1021,26 @@ func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
 		if pick == nil {
 			continue
 		}
-		if _, err := t.s.Apply(ctx, w.ID, Command{Kind: CmdOpenCheck, RunnerID: &pick.id}); err != nil && !isInvalidState(err) {
+		if err := t.s.openCheck(ctx, w.ID, pick.id); err != nil && !isInvalidState(err) {
 			errs = append(errs, fmt.Errorf("open check of task %s: %w", w.ID, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// openCheck binds the runner to a task on a check step and opens the check.
+func (s *Service) openCheck(ctx context.Context, taskID, runnerID uuid.UUID) error {
+	err := s.Do(ctx, func(tx *Tx) error {
+		if err := holdRunner(ctx, tx.q, runnerID); err != nil {
+			return err
+		}
+		_, err := tx.Transition(ctx, taskID, Command{Kind: CmdOpenCheck, RunnerID: &runnerID})
+		return err
+	})
+	if errors.Is(err, errSkip) {
+		return nil
+	}
+	return err
 }
 
 // budgetSpent tells whether the account spent its daily or monthly budget.

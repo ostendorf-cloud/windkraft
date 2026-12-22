@@ -16,7 +16,7 @@ const getRunnerAuth = `-- name: GetRunnerAuth :one
 
 SELECT id, name, enabled, token_hash
 FROM runners
-WHERE token_hash = $1
+WHERE token_hash = $1 AND deleted_at IS NULL
 `
 
 type GetRunnerAuthRow struct {
@@ -63,7 +63,7 @@ func (q *Queries) SetRunnerRefused(ctx context.Context, arg SetRunnerRefusedPara
 const touchRunner = `-- name: TouchRunner :one
 UPDATE runners
 SET last_seen_at = $1::timestamptz
-WHERE id = $2
+WHERE id = $2 AND deleted_at IS NULL
 RETURNING enabled, token_hash
 `
 

@@ -134,6 +134,10 @@ func (unimplemented) GetRunner(context.Context, gen.GetRunnerRequestObject) (gen
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) DeleteRunner(context.Context, gen.DeleteRunnerRequestObject) (gen.DeleteRunnerResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ReplaceRunner(context.Context, gen.ReplaceRunnerRequestObject) (gen.ReplaceRunnerResponseObject, error) {
 	return nil, ErrNotImplemented
 }
