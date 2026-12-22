@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
@@ -32,12 +33,13 @@ type state struct {
 	// Runs, CheckRuns, Commit, Statuses and Repo answer gh api calls: Runs for
 	// a path with /actions/runs, CheckRuns for a path with /check-runs, Commit
 	// for a path that ends in /commits/<ref>, Statuses for a path that ends in
-	// /status, Repo otherwise.
+	// /status, Repo otherwise. Edit answers a gh api call with PATCH.
 	Runs      []step `json:"runs"`
 	CheckRuns []step `json:"check_runs"`
 	Commit    []step `json:"commit"`
 	Statuses  []step `json:"statuses"`
 	Repo      []step `json:"repo"`
+	Edit      []step `json:"edit"`
 	// Graphql answers gh api graphql and Compare a gh api path with /compare/.
 	Graphql []step `json:"graphql"`
 	Compare []step `json:"compare"`
@@ -111,6 +113,8 @@ func main() {
 		}
 		path, _, _ := strings.Cut(target, "?")
 		switch {
+		case slices.Contains(args, "PATCH"):
+			args = []string{"api", "edit"}
 		case path == "graphql":
 			args = []string{"api", "graphql"}
 		case strings.Contains(path, "/compare/"):
@@ -156,6 +160,8 @@ func main() {
 		list = &st.Statuses
 	case "repo":
 		list = &st.Repo
+	case "edit":
+		list = &st.Edit
 	case "graphql":
 		list = &st.Graphql
 	case "compare":
