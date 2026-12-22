@@ -305,6 +305,9 @@ func (st *state) listApply(ctx context.Context) error {
 		if err := st.claude(ctx, "add the marketplace "+p.Marketplace, "marketplace add "+hosts.Quote(source)+" --scope user", "already"); err != nil {
 			return err
 		}
+		if err := st.refuseUnpinnable(ctx, p); err != nil {
+			return err
+		}
 		if err := st.claude(ctx, "install "+p.Plugin, "install "+hosts.Quote(p.Plugin)+" --scope user", "already"); err != nil {
 			return err
 		}

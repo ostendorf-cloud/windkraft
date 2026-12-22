@@ -15,6 +15,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin"
 )
 
@@ -575,4 +576,22 @@ func TestANewRepositoryOfASetupFile(t *testing.T) {
 		r.wantRepo(owner + "/skills")
 		r.wantPlugins([]string{"one@skills"})
 	}
+}
+
+func TestTheListRefusesACommitThatPinsNothing(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, listOf())
+	r.fake.Catalogs = map[string]setuptest.Catalog{
+		"acme/skills": {Name: "skills", JSON: `{"plugins":[{"name":"one","source":{"source":"github","repo":"else/one"}}]}`},
+	}
+	r.change(func(l *runnerlogin.Login, _ int64) {
+		l.Plugins = pinned(strings.Repeat("a", 40), "one@skills")
+	})
+	steps, ok := r.login()
+	if ok || failedStep(steps).Key != "plugins" || !strings.Contains(failedStep(steps).Message, "another repository") {
+		t.Fatalf("ok = %v, failed = %+v", ok, failedStep(steps))
+	}
+	r.wantPlugins(nil, "one@skills")
+	r.toList(listOf())
+	r.wantPlugins(nil)
 }

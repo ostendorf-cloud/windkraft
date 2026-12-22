@@ -146,6 +146,26 @@ func (st *state) pinnedCommit(ctx context.Context, plugin, ref string, markets m
 	return "", "the marketplace " + name + " has no entry for " + plugin, nil
 }
 
+// refuseUnpinnable fails for a commit that cannot pin the plugin, before its install. The
+// marketplace must be added.
+func (st *state) refuseUnpinnable(ctx context.Context, p gen.HostSetupPlugin) error {
+	if !fullCommit.MatchString(str(p.Ref)) {
+		return nil
+	}
+	known, err := st.readMarketplaces(ctx)
+	if err != nil {
+		return err
+	}
+	_, problem, err := st.pinnedCommit(ctx, p.Plugin, str(p.Ref), known)
+	if err != nil {
+		return err
+	}
+	if problem != "" {
+		return errors.New(problem)
+	}
+	return nil
+}
+
 // marketplaceName is the part of a plugin id after the @.
 func marketplaceName(plugin string) string { return plugin[strings.IndexByte(plugin, '@')+1:] }
 
@@ -257,19 +277,8 @@ func (st *state) pluginsApply(ctx context.Context) error {
 		if res.ExitCode != 0 && !strings.Contains(strings.ToLower(st.h.output(res)), "already") {
 			return fmt.Errorf("add the marketplace %s failed (exit %d): %s", p.Marketplace, res.ExitCode, st.h.output(res))
 		}
-		if fullCommit.MatchString(str(p.Ref)) {
-			// Refuse before the install what the commit cannot pin.
-			known, err := st.readMarketplaces(ctx)
-			if err != nil {
-				return err
-			}
-			_, problem, err := st.pinnedCommit(ctx, p.Plugin, str(p.Ref), known)
-			if err != nil {
-				return err
-			}
-			if problem != "" {
-				return errors.New(problem)
-			}
+		if err := st.refuseUnpinnable(ctx, p); err != nil {
+			return err
 		}
 		res, err = st.h.user(ctx, "claude plugin install "+hosts.Quote(p.Plugin)+" --scope user")
 		if err != nil {
