@@ -49,14 +49,14 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	image := &cobra.Command{
 		Use:   "image",
-		Short: "Install the packages of the runner image (build time, as root)",
+		Short: "Install the packages and uv of the runner image (build time, as root)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { //nolint:contextcheck // cobra carries the context in the command
 			v, err := setup.LoadVersions()
 			if err != nil {
 				return err
 			}
-			return runnerpod.Image(cmd.Context(), runnerpod.ImageOptions{Versions: v, Client: client(), Run: runnerpod.OSExec, Log: log})
+			return runnerpod.Image(cmd.Context(), runnerpod.ImageOptions{Versions: v, Arch: runtime.GOARCH, Client: client(), Run: runnerpod.OSExec, Log: log})
 		},
 	}
 
