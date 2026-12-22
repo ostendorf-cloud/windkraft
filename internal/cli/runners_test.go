@@ -131,7 +131,9 @@ func TestApplySlotsKeepsWhatItDoesNotName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	ApplySlots(&w, set)
+	if err := ApplySlots(&w, set); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
 	got := map[gen.AgentType]int{}
 	for _, c := range w.Capacity {
 		got[c.AgentType] = c.Slots
@@ -148,12 +150,15 @@ func TestApplySlotsKeepsWhatItDoesNotName(t *testing.T) {
 }
 
 func TestParseSlotsRefusesWhatIsWrong(t *testing.T) {
-	for _, bad := range []string{"claude", "claude=", "claude=x", "claude=51", "claude=-1", "gpt=1", "=2", "claude=1,claude=2"} {
+	for _, bad := range []string{
+		"claude", "claude=", "claude=x", "claude=51", "claude=-1", "gpt=1", "=2", "claude=1,claude=2",
+		"codex:=1", "codex:a=1,codex:a=2", "codex=1,codex:a=1", "codex:a=1,codex=1",
+	} {
 		if _, err := ParseSlots([]string{bad}); err == nil {
 			t.Errorf("%q passed", bad)
 		}
 	}
-	if _, err := ParseSlots([]string{"claude=0", "codex=50"}); err != nil {
+	if _, err := ParseSlots([]string{"claude=0", "codex=50", "opencode:a=1,opencode:b=2"}); err != nil {
 		t.Errorf("the bounds: %v", err)
 	}
 }

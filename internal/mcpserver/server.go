@@ -241,7 +241,7 @@ type (
 	}
 	runnerSetIn struct {
 		Ref   string         `json:"ref" jsonschema:"the ID or the name of the runner"`
-		Slots map[string]int `json:"slots" jsonschema:"slots by agent type, for example {\"claude\": 2}; 0 to 50; a type not named stays"`
+		Slots map[string]int `json:"slots" jsonschema:"slots by agent type, for example {\"claude\": 2}, or by agent type and account when the runner has several of a type, for example {\"codex:work-2\": 1}; 0 to 50; what is not named stays"`
 	}
 	hostRefIn struct {
 		Ref string `json:"ref" jsonschema:"the ID or the name of the host"`
@@ -385,7 +385,7 @@ func (s *Server) addTools() {
 	add(s, "add_provider_account", "Add a provider account, and put it on runners. No login passes through windkraft: a host that is not signed in needs its sign-in command, which the result names.", writes, s.providerAdd)
 	add(s, "update_provider_account", "Change the program, the kind, the reserve or the public projects of a provider account.", writes, s.providerUpdate)
 	add(s, "remove_provider_account", "Remove a provider account that no runner uses.", destructive, s.providerRemove)
-	add(s, "attach_provider_account", "Put a provider account on a runner. A runner holds one account per program.", writes, s.providerAttach)
+	add(s, "attach_provider_account", "Put a provider account on a runner. A runner holds several accounts of Claude Code and of Codex, each with a sign-in of its own, and one of every other program. replace puts the account on the default login in place of the one there.", writes, s.providerAttach)
 	add(s, "detach_provider_account", "Take a provider account off a runner.", destructive, s.providerDetach)
 	add(s, "workflows_list", "List the workflows with ID, name, version, the number of steps and, for a built-in workflow, the release it comes with.", readOnly, s.workflowsList)
 	add(s, "workflow_show", "Show a workflow with its rules and steps. An agent step shows its instruction, its run choice (provider, account, model, thinking level) and its fallbacks; a step without a run choice takes default_run.", readOnly, s.workflowShow)
@@ -439,7 +439,7 @@ func (s *Server) addTools() {
 	add(s, "runner_show", "Show a runner, why it is not ready when it is (not_ready), and the work that runs on it now.", readOnly, s.runnerShow)
 	add(s, "runner_metrics", "Read the CPU, memory and disk of a runner over a range: 1h, 24h (default), 7d, 30d or 365d.", readOnly, s.runnerMetrics)
 	add(s, "runner_enable", "Enable a runner, so it gets work again. It reads the runner and writes it back: a change made in the web app at the same moment can be lost.", writes, s.runnerEnable)
-	add(s, "runner_set", "Set the slots of agent types of a runner. What is not named stays. The account of an agent type is set with attach_provider_account. A new type with 0 slots is not added. A change made in the web app at the same moment can be lost.", writes, s.runnerSet)
+	add(s, "runner_set", "Set the slots of agent types of a runner, or of one account of a type when it has several. What is not named stays. Accounts are put on with attach_provider_account. A new type with 0 slots is not added. A change made in the web app at the same moment can be lost.", writes, s.runnerSet)
 	add(s, "runner_check_sign_in", "Ask a connected runner to check the sign-in of its agent programs. It does not wait: read the state later with runner_show.", writes, s.runnerCheckSignIn)
 	add(s, "runner_disable", "Disable a runner, so it gets no new work. Work that runs now finishes.", destructive, s.runnerDisable)
 	add(s, "runner_delete", "Delete a disabled runner: its registration, token, capacities and open sessions go, sessions and usage keep its name, and nothing on the machine changes. It cannot be undone. When commits that were never pushed could be lost, the answer lists the tasks: set discard_unpushed only after the person agreed.", destructive, s.runnerDelete)
@@ -1490,8 +1490,7 @@ func (s *Server) runnerSet(ctx context.Context, in runnerSetIn) (any, error) {
 		return nil, err
 	}
 	return s.c.ChangeRunner(ctx, in.Ref, func(w *gen.RunnerWrite) error {
-		cli.ApplySlots(w, set)
-		return nil
+		return cli.ApplySlots(w, set)
 	})
 }
 

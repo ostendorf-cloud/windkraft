@@ -344,8 +344,7 @@ func (a *app) runnersSet() *cobra.Command {
 				return err
 			}
 			r, err := c.ChangeRunner(cmd.Context(), args[0], func(w *gen.RunnerWrite) error {
-				cli.ApplySlots(w, set)
-				return nil
+				return cli.ApplySlots(w, set)
 			})
 			if err != nil {
 				return err
@@ -358,7 +357,7 @@ func (a *app) runnersSet() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringArrayVar(&slots, "slots", nil, "slots of an agent type as <type>=<n>; repeat or comma-separate for more; a new type with 0 is not added")
+	cmd.Flags().StringArrayVar(&slots, "slots", nil, slotsHelp)
 	return cmd
 }
 
@@ -466,14 +465,14 @@ func (a *app) runnersMetrics() *cobra.Command {
 
 func (a *app) runnersCheckSignIn() *cobra.Command {
 	var (
-		program string
-		wait    time.Duration
+		program, account string
+		wait             time.Duration
 	)
 	cmd := &cobra.Command{
-		Use:   "check-sign-in <id|name> [--program <agent type>] [--wait 30s]",
+		Use:   "check-sign-in <id|name> [--program <agent type>] [--account <name>] [--wait 30s]",
 		Short: "Ask a runner to check the sign-in of its agent programs",
 		Long: "Asks a connected runner to read the sign-in state of its agent programs, waits until the runner answers and prints the state.\n" +
-			"The runner checks every program at once. --program only narrows what the command waits for and prints. --wait is how long it waits: after that it prints the state it has, says the runner has not answered and ends with success.\n" +
+			"The runner checks every program at once. --program and --account only narrow what the command waits for and prints. --wait is how long it waits: after that it prints the state it has, says the runner has not answered and ends with success.\n" +
 			"A program that is not signed in is signed in on the runner page of the web app. The command never starts a sign-in.\n" +
 			"-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners check-sign-in workstation\n  windkraft runners check-sign-in workstation --program claude --wait 1m",
@@ -498,13 +497,17 @@ func (a *app) runnersCheckSignIn() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var asked []gen.AgentType
+			var asked []capacityKey
 			for _, cp := range r.Capacity {
-				if program == "" || string(cp.AgentType) == program {
-					asked = append(asked, cp.AgentType)
+				if (program == "" || string(cp.AgentType) == program) && (account == "" || keyOf(cp).account == account) {
+					asked = append(asked, keyOf(cp))
 				}
 			}
-			if len(asked) == 0 {
+			switch {
+			case len(asked) > 0:
+			case account != "":
+				return fmt.Errorf("the runner %s has no capacity for the account %s", oneLine(r.Name), oneLine(account))
+			default:
 				return fmt.Errorf("the runner %s has no capacity for %s", oneLine(r.Name), program)
 			}
 			before := checkedAt(r)
@@ -535,7 +538,7 @@ func (a *app) runnersCheckSignIn() *cobra.Command {
 			}
 			rows := r.Capacity[:0:0]
 			for _, cp := range r.Capacity {
-				if slices.Contains(asked, cp.AgentType) {
+				if slices.Contains(asked, keyOf(cp)) {
 					rows = append(rows, cp)
 				}
 			}
@@ -545,21 +548,42 @@ func (a *app) runnersCheckSignIn() *cobra.Command {
 			}
 			for _, cp := range rows {
 				if !cp.SignIn.Checking && cp.SignIn.State != gen.RunnerSignInStateSignedIn {
-					_, _ = fmt.Fprintf(a.stdout, "\n%s is not signed in. Sign in on the runner page of the web app.\n", oneLine(string(cp.AgentType)))
+					name := oneLine(string(cp.AgentType))
+					if slices.ContainsFunc(r.Capacity, func(o gen.RunnerCapacityState) bool {
+						return o.AgentType == cp.AgentType && keyOf(o) != keyOf(cp)
+					}) {
+						name += " with the account " + oneLine(keyOf(cp).account)
+					}
+					_, _ = fmt.Fprintf(a.stdout, "\n%s is not signed in. Sign in on the runner page of the web app.\n", name)
 				}
 			}
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&program, "program", "", "only this agent type")
+	cmd.Flags().StringVar(&account, "account", "", "only this provider account")
 	cmd.Flags().DurationVar(&wait, "wait", 30*time.Second, "how long to wait for the answer of the runner")
 	return cmd
 }
 
-func checkedAt(r gen.Runner) map[gen.AgentType]*time.Time {
-	out := map[gen.AgentType]*time.Time{}
+// capacityKey names one capacity of a runner: an agent type and its account.
+type capacityKey struct {
+	agentType gen.AgentType
+	account   string
+}
+
+func keyOf(c gen.RunnerCapacityState) capacityKey {
+	k := capacityKey{agentType: c.AgentType}
+	if c.Account != nil {
+		k.account = *c.Account
+	}
+	return k
+}
+
+func checkedAt(r gen.Runner) map[capacityKey]*time.Time {
+	out := map[capacityKey]*time.Time{}
 	for _, cp := range r.Capacity {
-		out[cp.AgentType] = cp.SignIn.CheckedAt
+		out[keyOf(cp)] = cp.SignIn.CheckedAt
 	}
 	return out
 }
@@ -576,9 +600,9 @@ func storedSignIn(capacity []gen.RunnerCapacityState) []gen.RunnerCapacityState 
 
 // answeredAll tells whether every asked capacity has a check that is newer than before and that
 // the server no longer waits for. The server stores the new check time before it ends the check.
-func answeredAll(r gen.Runner, asked []gen.AgentType, before map[gen.AgentType]*time.Time) bool {
+func answeredAll(r gen.Runner, asked []capacityKey, before map[capacityKey]*time.Time) bool {
 	for _, cp := range r.Capacity {
-		if cp.SignIn.Checking && slices.Contains(asked, cp.AgentType) {
+		if cp.SignIn.Checking && slices.Contains(asked, keyOf(cp)) {
 			return false
 		}
 	}
@@ -594,6 +618,9 @@ func answeredAll(r gen.Runner, asked []gen.AgentType, before map[gen.AgentType]*
 	}
 	return true
 }
+
+const slotsHelp = "slots of an agent type as <type>=<n>, of one of several accounts as <type>:<account>=<n>; " +
+	"repeat or comma-separate for more; a new type with 0 is not added"
 
 func (a *app) runnersCreate() *cobra.Command {
 	var (
@@ -620,7 +647,9 @@ func (a *app) runnersCreate() *cobra.Command {
 				return usageError{err}
 			}
 			in := gen.RunnerWrite{Name: strings.TrimSpace(name), Enabled: true, ReadAccess: true, Capacity: []gen.RunnerCapacity{}}
-			cli.ApplySlots(&in, set)
+			if err := cli.ApplySlots(&in, set); err != nil {
+				return usageError{err}
+			}
 			c, err := a.client()
 			if err != nil {
 				return err
@@ -631,7 +660,7 @@ func (a *app) runnersCreate() *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&name, "name", "", "the name of the runner (required)")
 	f.StringVar(&tokenFile, "runner-token-file", "", "the file for the token of the runner, made with mode 0600 (required)")
-	f.StringArrayVar(&slots, "slots", nil, "slots of an agent type as <type>=<n>; repeat or comma-separate for more; a new type with 0 is not added")
+	f.StringArrayVar(&slots, "slots", nil, slotsHelp)
 	return cmd
 }
 

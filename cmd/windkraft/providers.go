@@ -276,14 +276,15 @@ func (a *app) providersAttach() *cobra.Command {
 		Use:   "attach <name> <runner>",
 		Short: "Put an account on a runner",
 		Long: "Puts an account on a runner, by name or ID. A runner without a capacity for the program gets one with 1 slot.\n" +
-			"A runner holds one account per program: --replace takes the place of the one it holds.\n" +
+			"A runner holds several accounts of Claude Code and of Codex, each with a sign-in of its own: a further one is added beside the others. " +
+			"It holds one account of every other program. --replace puts the account on the default login of the runner user in place of the one there.\n" +
 			"A connected runner is asked for its sign-in: the command then says checking and names `windkraft runners check-sign-in`, which reads the answer.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.providerAttach(cmd.Context(), args[0], args[1], replace)
 		},
 	}
-	cmd.Flags().BoolVar(&replace, "replace", false, "replace the account the runner holds for this program")
+	cmd.Flags().BoolVar(&replace, "replace", false, "replace the account of the default login of this program")
 	return cmd
 }
 
@@ -313,7 +314,7 @@ func (a *app) providersDetach() *cobra.Command {
 	return &cobra.Command{
 		Use:   "detach <name> <runner>",
 		Short: "Take an account off a runner",
-		Long:  "Takes an account off a runner, by name or ID. The capacity of the runner for the program goes with it.",
+		Long:  "Takes an account off a runner, by name or ID. The capacity of the runner for the account goes with it. The login stays on the host.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := a.client()

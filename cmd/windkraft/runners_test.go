@@ -132,15 +132,18 @@ func (r *runnersAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 			_ = json.Unmarshal([]byte(r.f.lastBody()), &in)
 			x := r.runners[i]
 			x.Name, x.Enabled, x.ReadAccess = in.Name, in.Enabled, in.ReadAccess
-			state := map[gen.AgentType]gen.RunnerCapacityState{}
-			for _, c := range x.Capacity {
-				state[c.AgentType] = c
-			}
+			old := x.Capacity
 			x.Capacity = nil
 			for _, c := range in.Capacity {
-				s := state[c.AgentType]
-				s.AgentType, s.Slots = c.AgentType, c.Slots
-				x.Capacity = append(x.Capacity, s)
+				// An entry without an account means the only one of its type, as on the server.
+				var next gen.RunnerCapacityState
+				for _, o := range old {
+					if o.AgentType == c.AgentType && (c.Account == nil || o.Account != nil && *o.Account == *c.Account) {
+						next = o
+					}
+				}
+				next.AgentType, next.Slots = c.AgentType, c.Slots
+				x.Capacity = append(x.Capacity, next)
 			}
 			r.runners[i] = x
 			reply(200, x)
@@ -334,6 +337,61 @@ func TestRunnersSetChangesOnlyWhatItNames(t *testing.T) {
 	x = api.runners[0]
 	if len(x.Capacity) != 3 || x.Capacity[0].Slots != 0 || x.Capacity[1].Slots != 2 || x.Capacity[2].AgentType != gen.Opencode {
 		t.Errorf("runner = %+v", x)
+	}
+}
+
+// twoCodexAccounts gives the first runner a second account of Codex that is signed out.
+func twoCodexAccounts(api *runnersAPI) {
+	account := "work-2"
+	second := api.runners[0].Capacity[1]
+	second.Account, second.Slots = &account, 1
+	second.SignIn.State = gen.RunnerSignInStateSignedOut
+	api.runners[0].Capacity = append(slices.Clone(api.runners[0].Capacity), second)
+}
+
+func TestRunnersSetNamesOneOfSeveralAccounts(t *testing.T) {
+	t.Parallel()
+	api, f, env := newRunnersAPI(t)
+	twoCodexAccounts(api)
+
+	res := run(t, env, "", "runners", "set", "workstation", "--slots", "codex=2")
+	if res.code == 0 || !strings.Contains(res.errOut, "codex-b, work-2") || !strings.Contains(res.errOut, "codex:codex-b=2") {
+		t.Fatalf("a type with two accounts: %d %q", res.code, res.errOut)
+	}
+	res = run(t, env, "", "runners", "set", "workstation", "--slots", "codex:work-2=4")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	x := api.runners[0]
+	if len(x.Capacity) != 3 || x.Capacity[1].Slots != 1 || x.Capacity[2].Slots != 4 || *x.Capacity[2].Account != "work-2" {
+		t.Errorf("capacity = %+v", x.Capacity)
+	}
+	// A change of another field names both accounts, so that the server keeps both.
+	res = run(t, env, "", "runners", "disable", "workstation")
+	if res.code != 0 || !strings.Contains(f.lastBody(), `"account":"codex-b"`) || !strings.Contains(f.lastBody(), `"account":"work-2"`) {
+		t.Errorf("disable: %d %s", res.code, f.lastBody())
+	}
+}
+
+func TestRunnersCheckSignInNarrowsToAnAccount(t *testing.T) {
+	t.Parallel()
+	api, f, env := newRunnersAPI(t)
+	twoCodexAccounts(api)
+	api.answerCheck = true
+
+	res := run(t, env, "", "runners", "check-sign-in", "workstation", "--account", "work-2", "--wait", "5s")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	if !strings.Contains(res.out, "codex with the account work-2 is not signed in") || strings.Contains(res.out, "codex-b") {
+		t.Errorf("output:\n%s", res.out)
+	}
+	res = run(t, env, "", "runners", "check-sign-in", "workstation", "--account", "nobody")
+	if res.code == 0 || !strings.Contains(res.errOut, "no capacity for the account nobody") {
+		t.Errorf("%d %q", res.code, res.errOut)
+	}
+	if api.posted(f, "/sign-in-check") != 1 {
+		t.Error("an unknown account posted a check")
 	}
 }
 
