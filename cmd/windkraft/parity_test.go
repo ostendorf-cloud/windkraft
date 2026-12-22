@@ -57,20 +57,19 @@ var commands = map[string]string{
 	"deleteProviderAccount":    "providers remove",
 	"attachProviderAccount":    "providers attach",
 	"detachProviderAccount":    "providers detach",
+	"rotateRunnerToken":        "runners rotate-token",
+	"createRunner":             "runners create",
+	"checkRunnerSignIn":        "runners check-sign-in",
+	"getRunnerMetrics":         "runners metrics",
+	"replaceRunner":            "runners set",
+	"getRunner":                "runners show",
+	"listRunners":              "runners list",
 }
 
 // planned maps an operation to the command a task will add and the task. The
 // pull request that adds the command moves the entry to commands. The test
 // fails when a planned command already exists.
 var planned = map[string]struct{ command, task string }{
-	"listRunners":             {"runners list", "#799"},
-	"getRunner":               {"runners show", "#799"},
-	"replaceRunner":           {"runners set", "#799"},
-	"getRunnerMetrics":        {"runners metrics", "#799"},
-	"checkRunnerSignIn":       {"runners check-sign-in", "#799"},
-	"getRunnerSignIn":         {"runners show", "#799"},
-	"createRunner":            {"runners create", "#799"},
-	"rotateRunnerToken":       {"runners rotate-token", "#799"},
 	"acknowledgeTask":         {"tasks acknowledge", "#800"},
 	"acknowledgeAllInboxDone": {"tasks acknowledge", "#800"},
 	"retryInitiativeTurn":     {"initiatives retry-turn", "#800"},
@@ -113,6 +112,7 @@ var exceptions = map[string]string{
 	"deletePushSubscription": "browser push: the browser registers itself",
 	"watchEvents":            "the event stream of the browser; the command line polls",
 	"connectRunner":          "the runner protocol, used by windkraft-runner",
+	"getRunnerSignIn":        "reads a vendor link and a one-time code of a browser sign-in; the web app does it",
 	"startRunnerSignIn":      "shows a vendor link and a one-time code for a browser; the web app does it",
 	"cancelRunnerSignIn":     "shows a vendor link and a one-time code for a browser; the web app does it",
 	"getProjectBoard":        "display only; `tasks list --project` lists the same tasks",

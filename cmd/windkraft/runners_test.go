@@ -1,0 +1,530 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+)
+
+const runnerToken = "wkr_" + "abcdefghijklmnopqrstuvwxyz0123456789"
+
+var (
+	workstationRunnerID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000d1")
+	secondRunnerID      = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000d2")
+	longName            = "a-runner-with-a-very-long-name-\x1b[31mthat-goes-on-and-on\nand has a second line"
+	checkedOld          = time.Date(2026, 12, 21, 9, 0, 0, 0, time.UTC)
+)
+
+// runnersAPI is a stateful fake of the runner operations.
+type runnersAPI struct {
+	mu      sync.Mutex
+	runners []gen.Runner
+	// sessions is what the running list returns.
+	sessions []gen.Session
+	// answerCheck makes the runner answer a check: its capacities get a newer checked_at.
+	answerCheck bool
+	posts       int
+	f           *fakeServer
+}
+
+func fakeRunner(id uuid.UUID, name string) gen.Runner {
+	seen := checkedOld.Add(time.Hour)
+	version := "0.4.0"
+	cpu, memUsed, memTotal := 12.5, int64(3<<30), int64(16<<30)
+	return gen.Runner{
+		Id: id, Name: name, Account: "personal", Enabled: true, ReadAccess: true, Connected: true, Problems: []string{},
+		Version: &version, LastSeenAt: &seen, CreatedAt: checkedOld, UpdatedAt: checkedOld,
+		Capacity: []gen.RunnerCapacityState{
+			{AgentType: gen.Claude, Slots: 2, Account: "claude-a", SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedIn, CheckedAt: &checkedOld}},
+			{AgentType: gen.Codex, Slots: 1, Account: "codex-b", SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut, Reason: ptr("not_signed_in"), CheckedAt: &checkedOld}},
+		},
+		Metrics: &gen.RunnerMetrics{SampledAt: seen, CpuPercent: &cpu, MemoryUsedBytes: &memUsed, MemoryTotalBytes: &memTotal},
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func newRunnersAPI(t *testing.T) (*runnersAPI, *fakeServer, map[string]string) {
+	t.Helper()
+	api := &runnersAPI{runners: []gen.Runner{fakeRunner(workstationRunnerID, "workstation"), fakeRunner(secondRunnerID, "laptop")}}
+	f, srv := newFake(t)
+	api.f = f
+	f.answer = api.answer
+	return api, f, envFor(srv)
+}
+
+func (r *runnersAPI) find(id string) (int, bool) {
+	for i, x := range r.runners {
+		if x.Id.String() == id {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+func (r *runnersAPI) answer(w http.ResponseWriter, req *http.Request) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	reply := func(status int, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	p := req.URL.Path
+	switch {
+	case p == "/v1/sessions":
+		reply(200, gen.SessionList{Items: r.sessions})
+	case p == "/v1/runners" && req.Method == http.MethodGet:
+		reply(200, gen.RunnerList{Items: r.runners})
+	case p == "/v1/runners" && req.Method == http.MethodPost:
+		r.posts++
+		var in gen.RunnerWrite
+		_ = json.Unmarshal([]byte(r.f.lastBody()), &in)
+		created := fakeRunner(uuid.New(), in.Name)
+		created.Account, created.Capacity = in.Account, nil
+		reply(201, gen.RunnerWithToken{Runner: created, Token: runnerToken})
+	case strings.HasPrefix(p, "/v1/runners/"):
+		rest := strings.TrimPrefix(p, "/v1/runners/")
+		idText, action, _ := strings.Cut(rest, "/")
+		i, ok := r.find(idText)
+		if !ok {
+			writeProblem(w, 404, gen.NotFound, "not found")
+			return true
+		}
+		switch {
+		case action == "" && req.Method == http.MethodGet:
+			reply(200, r.runners[i])
+		case action == "" && req.Method == http.MethodPut:
+			var in gen.RunnerWrite
+			_ = json.Unmarshal([]byte(r.f.lastBody()), &in)
+			x := r.runners[i]
+			x.Name, x.Account, x.Enabled, x.ReadAccess = in.Name, in.Account, in.Enabled, in.ReadAccess
+			state := map[gen.AgentType]gen.RunnerCapacityState{}
+			for _, c := range x.Capacity {
+				state[c.AgentType] = c
+			}
+			x.Capacity = nil
+			for _, c := range in.Capacity {
+				s := state[c.AgentType]
+				s.AgentType, s.Slots = c.AgentType, c.Slots
+				if s.Account == "" {
+					s.Account = in.Account
+				}
+				x.Capacity = append(x.Capacity, s)
+			}
+			r.runners[i] = x
+			reply(200, x)
+		case action == "metrics":
+			cpu := 20.0
+			reply(200, gen.RunnerMetricsSeries{BucketSeconds: 600, Range: gen.RunnerMetricsRange(req.URL.Query().Get("range")), Points: []gen.RunnerMetricsPoint{
+				{At: checkedOld, CpuPercent: &cpu},
+				{At: checkedOld.Add(10 * time.Minute)},
+			}})
+		case action == "sign-in-check":
+			r.posts++
+			if r.answerCheck {
+				now := checkedOld.Add(2 * time.Hour)
+				for j := range r.runners[i].Capacity {
+					r.runners[i].Capacity[j].SignIn.CheckedAt = &now
+				}
+			}
+			w.WriteHeader(http.StatusAccepted)
+		case action == "rotate-token":
+			r.posts++
+			reply(200, gen.RunnerWithToken{Runner: r.runners[i], Token: runnerToken})
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+func (r *runnersAPI) posted(f *fakeServer, suffix string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, q := range f.requests {
+		if q.Method == http.MethodPost && strings.HasSuffix(q.URL.Path, suffix) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestRunnersListKeepsALongNameInItsRow(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	api.runners[0].Name = longName
+	api.runners[0].Problems = []string{"no GitHub login\non this host"}
+	api.runners[1].Enabled, api.runners[1].Connected = false, false
+	number := 42
+	api.sessions = []gen.Session{{RunnerId: workstationRunnerID, TaskNumber: &number, Runs: []gen.Run{{State: gen.RunStateRunning}, {State: gen.RunStateFailed}}}}
+	res := run(t, env, "", "runners", "list")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	lines := strings.Split(strings.TrimRight(res.out, "\n"), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("a row broke:\n%s", res.out)
+	}
+	if strings.ContainsRune(res.out, 0x1b) {
+		t.Errorf("an escape reached the terminal: %q", res.out)
+	}
+	for _, want := range []string{"ID", "STATE", "CONNECTED", "SLOTS", "ACCOUNT", "PROBLEMS"} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("header lacks %s: %s", want, lines[0])
+		}
+	}
+	for _, want := range []string{workstationRunnerID.String(), "that-goes-on-and-on", "enabled", "yes", "1/3", "personal", "no GitHub login"} {
+		if !strings.Contains(lines[1], want) {
+			t.Errorf("row 1 lacks %q: %s", want, lines[1])
+		}
+	}
+	for _, want := range []string{"laptop", "disabled", "no", "0/3", "-"} {
+		if !strings.Contains(lines[2], want) {
+			t.Errorf("row 2 lacks %q: %s", want, lines[2])
+		}
+	}
+}
+
+func TestRunnersListJSON(t *testing.T) {
+	t.Parallel()
+	_, _, env := newRunnersAPI(t)
+	res := run(t, env, "", "runners", "list", "-o", "json")
+	var got []gen.Runner
+	if err := json.Unmarshal([]byte(res.out), &got); err != nil || len(got) != 2 || got[0].Id != workstationRunnerID {
+		t.Errorf("json = %s, %v", res.out, err)
+	}
+}
+
+func TestRunnersShowPrintsTheStateAndTheRunningWork(t *testing.T) {
+	t.Parallel()
+	api, f, env := newRunnersAPI(t)
+	until := checkedOld.Add(3 * time.Hour)
+	api.runners[0].Refused = &gen.RunnerRefusal{Reason: "disk_full", Until: until}
+	number := 42
+	start := checkedOld
+	runID := uuid.MustParse("0192f0a0-0000-7000-8000-0000000000e9")
+	api.sessions = []gen.Session{{RunnerId: workstationRunnerID, TaskNumber: &number, StepKey: "implement", Runs: []gen.Run{{Id: runID, State: gen.RunStateRunning, CreatedAt: start, StartedAt: &start}}}}
+	res := run(t, env, "", "runners", "show", "workstation")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	for _, want := range []string{
+		workstationRunnerID.String(), "0.4.0", "disk_full, until 2026-12-21T12:00:00Z", "12.5%", "3.0 GiB/16.0 GiB", "1/3",
+		"AGENT TYPE", "claude", "claude-a", "signed_in", "codex", "signed_out", "not_signed_in", "2026-12-21T09:00:00Z",
+		"#42", runID.String(), "implement",
+	} {
+		if !strings.Contains(res.out, want) {
+			t.Errorf("output lacks %q:\n%s", want, res.out)
+		}
+	}
+	var query string
+	f.mu.Lock()
+	for _, q := range f.requests {
+		if q.URL.Path == "/v1/sessions" {
+			query = q.URL.RawQuery
+		}
+	}
+	f.mu.Unlock()
+	if !strings.Contains(query, "running=true") || !strings.Contains(query, "runner_id="+workstationRunnerID.String()) {
+		t.Errorf("sessions query = %q", query)
+	}
+	js := run(t, env, "", "runners", "show", workstationRunnerID.String(), "-o", "json")
+	var got gen.Runner
+	if err := json.Unmarshal([]byte(js.out), &got); err != nil || got.Id != workstationRunnerID || len(got.Capacity) != 2 {
+		t.Errorf("json = %s, %v", js.out, err)
+	}
+}
+
+func TestRunnersEnableAndDisableSendEnabled(t *testing.T) {
+	t.Parallel()
+	api, f, env := newRunnersAPI(t)
+	res := run(t, env, "", "runners", "disable", "workstation")
+	if res.code != 0 || res.out != "runner workstation disabled\n" {
+		t.Fatalf("disable: %d %q %q", res.code, res.out, res.errOut)
+	}
+	if !strings.Contains(f.lastBody(), `"enabled":false`) || !strings.Contains(f.lastBody(), `"read_access":true`) || !strings.Contains(f.lastBody(), `"account":"personal"`) {
+		t.Errorf("body = %s", f.lastBody())
+	}
+	if api.runners[0].Enabled {
+		t.Error("still enabled")
+	}
+	res = run(t, env, "", "runners", "enable", "workstation", "-o", "json")
+	var got gen.Runner
+	if err := json.Unmarshal([]byte(res.out), &got); err != nil || !got.Enabled || !strings.Contains(f.lastBody(), `"enabled":true`) {
+		t.Errorf("enable: %s, %v, %s", res.out, err, f.lastBody())
+	}
+}
+
+func TestRunnersSetChangesOnlyWhatItNames(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	res := run(t, env, "", "runners", "set", "workstation", "--slots", "claude=5")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	x := api.runners[0]
+	if x.Name != "workstation" || x.Account != "personal" || !x.ReadAccess || !x.Enabled {
+		t.Errorf("runner = %+v", x)
+	}
+	if len(x.Capacity) != 2 || x.Capacity[0].Slots != 5 || x.Capacity[0].Account != "claude-a" || x.Capacity[1].Slots != 1 || x.Capacity[1].Account != "codex-b" {
+		t.Errorf("capacity = %+v", x.Capacity)
+	}
+	res = run(t, env, "", "runners", "set", "workstation", "--slots", "codex=2,opencode=1", "--slots", "claude=0", "--account", "work")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	x = api.runners[0]
+	if x.Account != "work" || len(x.Capacity) != 3 || x.Capacity[0].Slots != 0 || x.Capacity[1].Slots != 2 || x.Capacity[2].AgentType != gen.Opencode {
+		t.Errorf("runner = %+v", x)
+	}
+}
+
+func TestRunnersSetAndMetricsFailBeforeAnyRequest(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"runners", "set", "workstation"},
+		{"runners", "set", "workstation", "--slots", "gpt=1"},
+		{"runners", "set", "workstation", "--slots", "claude=51"},
+		{"runners", "set", "workstation", "--slots", "claude"},
+		{"runners", "set", "workstation", "--account", " "},
+		{"runners", "metrics", "workstation", "--range", "2d"},
+		{"runners", "check-sign-in", "workstation", "--program", "gpt"},
+		{"runners", "create", "--account", "a", "--runner-token-file", "x"},
+		{"runners", "create", "--name", "n", "--runner-token-file", "x"},
+		{"runners", "create", "--name", "n", "--account", "a"},
+		{"runners", "create", "--name", "n", "--account", "a", "--runner-token-file", "x", "--slots", "claude=99"},
+		{"runners", "rotate-token", "workstation"},
+	} {
+		_, f, env := newRunnersAPI(t)
+		res := run(t, env, "", args...)
+		if res.code != exitUsage {
+			t.Errorf("%v: code %d, %q", args, res.code, res.errOut)
+		}
+		if len(f.requests) != 0 {
+			t.Errorf("%v: %d requests", args, len(f.requests))
+		}
+	}
+}
+
+func TestRunnersMetrics(t *testing.T) {
+	t.Parallel()
+	_, f, env := newRunnersAPI(t)
+	res := run(t, env, "", "runners", "metrics", "laptop", "--range", "7d")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	if got := f.last().URL.RawQuery; got != "range=7d" {
+		t.Errorf("query = %q", got)
+	}
+	lines := strings.Split(strings.TrimSpace(res.out), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[1], "20.0%") || !strings.Contains(lines[2], "-") {
+		t.Errorf("output:\n%s", res.out)
+	}
+	run(t, env, "", "runners", "metrics", "laptop")
+	if got := f.last().URL.RawQuery; got != "range=24h" {
+		t.Errorf("default range = %q", got)
+	}
+	js := run(t, env, "", "runners", "metrics", "laptop", "-o", "json")
+	var series gen.RunnerMetricsSeries
+	if err := json.Unmarshal([]byte(js.out), &series); err != nil || len(series.Points) != 2 {
+		t.Errorf("json = %s, %v", js.out, err)
+	}
+}
+
+func TestRunnersCheckSignInWaitsForANewerCheck(t *testing.T) {
+	t.Parallel()
+	api, f, env := newRunnersAPI(t)
+	api.answerCheck = true
+	res := run(t, env, "", "runners", "check-sign-in", "workstation", "--wait", "5s")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	if api.posted(f, "/sign-in-check") != 1 {
+		t.Error("no check was posted")
+	}
+	if !strings.Contains(res.out, "2026-12-21T11:00:00Z") || strings.Contains(res.out, "has not answered") {
+		t.Errorf("output:\n%s", res.out)
+	}
+	if !strings.Contains(res.out, "codex is not signed in. Sign in on the runner page of the web app.") {
+		t.Errorf("no hint:\n%s", res.out)
+	}
+	if strings.Contains(res.out, "claude is not signed in") {
+		t.Errorf("a hint for a signed in program:\n%s", res.out)
+	}
+}
+
+func TestRunnersCheckSignInPrintsTheOldStateOnTimeout(t *testing.T) {
+	t.Parallel()
+	_, _, env := newRunnersAPI(t)
+	res := run(t, env, "", "runners", "check-sign-in", "workstation", "--program", "codex", "--wait", "50ms")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	if !strings.Contains(res.out, "has not answered") || !strings.Contains(res.out, "2026-12-21T09:00:00Z") {
+		t.Errorf("output:\n%s", res.out)
+	}
+	if strings.Contains(res.out, "claude-a") {
+		t.Errorf("--program did not narrow the rows:\n%s", res.out)
+	}
+}
+
+func TestRunnersCheckSignInRefusesAProgramTheRunnerLacks(t *testing.T) {
+	t.Parallel()
+	api, f, env := newRunnersAPI(t)
+	res := run(t, env, "", "runners", "check-sign-in", "workstation", "--program", "opencode")
+	if res.code == 0 || !strings.Contains(res.errOut, "no capacity for opencode") {
+		t.Errorf("%d %q", res.code, res.errOut)
+	}
+	if api.posted(f, "/sign-in-check") != 0 {
+		t.Error("a check was posted")
+	}
+}
+
+func TestRunnersCreateWritesTheTokenOnlyToTheFile(t *testing.T) {
+	t.Parallel()
+	api, f, env := newRunnersAPI(t)
+	path := filepath.Join(t.TempDir(), "runner.token")
+	res := run(t, env, "", "runners", "create", "--name", "build", "--account", "ci", "--runner-token-file", path, "--slots", "claude=2")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	raw, err := os.ReadFile(path) //nolint:gosec // A path of the test.
+	info, _ := os.Stat(path)
+	if err != nil || string(raw) != runnerToken+"\n" || info.Mode().Perm() != 0o600 {
+		t.Errorf("file = %q, %v, %v", raw, err, info)
+	}
+	if strings.Contains(res.out+res.errOut, runnerToken) || !strings.Contains(res.out, path) || !strings.Contains(res.out, "build") {
+		t.Errorf("output:\n%s%s", res.out, res.errOut)
+	}
+	var body gen.RunnerWrite
+	for i, q := range f.requests {
+		if q.Method == http.MethodPost && q.URL.Path == "/v1/runners" {
+			_ = json.Unmarshal([]byte(f.bodies[i]), &body)
+		}
+	}
+	if body.Name != "build" || body.Account != "ci" || !body.Enabled || !body.ReadAccess || len(body.Capacity) != 1 || body.Capacity[0].Slots != 2 {
+		t.Errorf("body = %+v", body)
+	}
+	// -o json prints the runner without the token.
+	path2 := filepath.Join(t.TempDir(), "second.token")
+	js := run(t, env, "", "runners", "create", "--name", "second", "--account", "ci", "--runner-token-file", path2, "-o", "json")
+	var got gen.Runner
+	if js.code != 0 || json.Unmarshal([]byte(js.out), &got) != nil || got.Name != "second" || strings.Contains(js.out+js.errOut, runnerToken) {
+		t.Errorf("json: %d %s %s", js.code, js.out, js.errOut)
+	}
+	_ = api
+}
+
+func TestRunnersCreateRefusesAnExistingFileAndAMissingFolder(t *testing.T) {
+	t.Parallel()
+	api, f, env := newRunnersAPI(t)
+	existing := filepath.Join(t.TempDir(), "taken")
+	if err := os.WriteFile(existing, []byte("keep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{existing, filepath.Join(t.TempDir(), "no-folder", "x")} {
+		res := run(t, env, "", "runners", "create", "--name", "n", "--account", "a", "--runner-token-file", path)
+		if res.code == 0 {
+			t.Errorf("%s: no error", path)
+		}
+		if api.posted(f, "/runners") != 0 {
+			t.Errorf("%s: the server saw a POST", path)
+		}
+	}
+	if raw, _ := os.ReadFile(existing); string(raw) != "keep\n" { //nolint:gosec // A path of the test.
+		t.Errorf("the file was changed: %q", raw)
+	}
+}
+
+func TestRunnersRotateTokenWritesTheTokenOnlyToTheFile(t *testing.T) {
+	t.Parallel()
+	api, f, env := newRunnersAPI(t)
+	path := filepath.Join(t.TempDir(), "rotated")
+	res := run(t, env, "", "runners", "rotate-token", "workstation", "--runner-token-file", path)
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	raw, _ := os.ReadFile(path) //nolint:gosec // A path of the test.
+	info, _ := os.Stat(path)
+	if string(raw) != runnerToken+"\n" || info.Mode().Perm() != 0o600 || strings.Contains(res.out+res.errOut, runnerToken) {
+		t.Errorf("file %q mode %v, output %q %q", raw, info.Mode(), res.out, res.errOut)
+	}
+	// A second run with the same path is refused, and the token is not rotated again.
+	again := run(t, env, "", "runners", "rotate-token", "workstation", "--runner-token-file", path)
+	if again.code == 0 || api.posted(f, "/rotate-token") != 1 {
+		t.Errorf("second run: %d %q, %d posts", again.code, again.errOut, api.posted(f, "/rotate-token"))
+	}
+	js := run(t, env, "", "runners", "rotate-token", workstationRunnerID.String(), "--runner-token-file", filepath.Join(t.TempDir(), "j"), "-o", "json")
+	if js.code != 0 || strings.Contains(js.out, runnerToken) {
+		t.Errorf("json: %d %s", js.code, js.out)
+	}
+}
+
+func TestRunnersCreateRemovesTheFileWhenTheCallFails(t *testing.T) {
+	t.Parallel()
+	_, f, env := newRunnersAPI(t)
+	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method == http.MethodPost {
+			writeProblem(w, http.StatusConflict, gen.Conflict, "The name is taken")
+			return true
+		}
+		return false
+	}
+	path := filepath.Join(t.TempDir(), "gone")
+	res := run(t, env, "", "runners", "create", "--name", "n", "--account", "a", "--runner-token-file", path)
+	if res.code == 0 {
+		t.Error("no error")
+	}
+	if _, err := os.Stat(path); err == nil {
+		t.Error("the empty file stayed")
+	}
+}
+
+func TestTasksShowNamesTheRunner(t *testing.T) {
+	t.Parallel()
+	api, f, env := newRunnersAPI(t)
+	f.edit = func(task *gen.Task) { task.RunnerId = &workstationRunnerID }
+	res := run(t, env, "", "tasks", "show", "42")
+	if res.code != 0 || !strings.Contains(res.out, "runner:") || !strings.Contains(res.out, "workstation (connected)") {
+		t.Errorf("connected: %d\n%s%s", res.code, res.out, res.errOut)
+	}
+	api.runners[0].Connected = false
+	res = run(t, env, "", "tasks", "show", "42")
+	if !strings.Contains(res.out, "workstation (not connected)") {
+		t.Errorf("not connected:\n%s", res.out)
+	}
+	// A runner that cannot be read prints its ID and the command still succeeds.
+	other := uuid.MustParse("0192f0a0-0000-7000-8000-0000000000d9")
+	f.edit = func(task *gen.Task) { task.RunnerId = &other }
+	res = run(t, env, "", "tasks", "show", "42")
+	if res.code != 0 || !strings.Contains(res.out, other.String()) {
+		t.Errorf("unknown: %d\n%s", res.code, res.out)
+	}
+	// JSON stays the task.
+	f.edit = func(task *gen.Task) { task.RunnerId = &workstationRunnerID }
+	js := run(t, env, "", "tasks", "show", "42", "-o", "json")
+	var task gen.Task
+	if err := json.Unmarshal([]byte(js.out), &task); err != nil || task.RunnerId == nil || *task.RunnerId != workstationRunnerID {
+		t.Errorf("json = %s, %v", js.out, err)
+	}
+	// No runner, no row.
+	f.edit = nil
+	if res := run(t, env, "", "tasks", "show", "42"); strings.Contains(res.out, "runner:") {
+		t.Errorf("a runner row without a runner:\n%s", res.out)
+	}
+}

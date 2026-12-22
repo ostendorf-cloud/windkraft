@@ -90,7 +90,7 @@ func (a *app) command() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "windkraft",
 		Short:   "The command line tool of windkraft",
-		Long:    "windkraft lists, shows, creates and changes projects, and creates, lists, shows and steers tasks and initiatives of a windkraft server with a personal API token.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, rebind, retry, cancel, update, park and start. For initiatives it files, shows, saves and answers rounds, asks for changes and cancels. runs lists the runs of agents, shows one, reads what its agent wrote in the terminal and stops it. status tells what needs a person, and mcp serves all of it to an AI client. A concept is approved in the web app only.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
+		Long:    "windkraft lists, shows, creates and changes projects, and creates, lists, shows and steers tasks and initiatives of a windkraft server with a personal API token.\nSteering means to answer the questions of agents, approve or reject plans, comment, move, rebind, retry, cancel, update, park and start. For initiatives it files, shows, saves and answers rounds, asks for changes and cancels. runs lists the runs of agents, shows one, reads what its agent wrote in the terminal and stops it. runners lists and shows runners, switches them on and off, sets their slots, reads their metrics, checks their sign-in, creates one and makes a new token. status tells what needs a person, and mcp serves all of it to an AI client. A concept is approved in the web app only.\nThe token comes from " + cli.EnvToken + " or from the file named by --token-file or " + cli.EnvTokenFile + ", never from the command line.",
 		Version: version + " (" + revision + ")",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -104,7 +104,7 @@ func (a *app) command() *cobra.Command {
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
 	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksEscalate(), a.tasksRetry(), a.tasksCancel(), a.tasksUpdate(), a.tasksPark(), a.tasksStart())
 
-	root.AddCommand(a.projectsCommand(), tasks, a.initiativesCommand(), a.runsCommand(), a.providersCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
+	root.AddCommand(a.projectsCommand(), tasks, a.initiativesCommand(), a.runsCommand(), a.runnersCommand(), a.providersCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the revision",
 		Args:  cobra.NoArgs,
@@ -378,7 +378,7 @@ func (a *app) tasksShow() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <id|number>",
 		Short: "Show a task by its ID or its number",
-		Long: "Shows a task, with the reason it needs attention, the actions valid now and the request of the human step it waits on.\n" +
+		Long: "Shows a task, with the reason it needs attention, the actions valid now and the request of the human step it waits on. A task that is bound to a runner shows its name and whether it is connected.\n" +
 			"A number such as 42 or #42 is looked up in the list of tasks, newest first, so an old task is slower to find than its ID.\n" +
 			"With --comments the comments follow the description, oldest first. In JSON the output is then {\"task\": …, \"comments\": […]}.",
 		Example: "  windkraft tasks show 42\n  windkraft tasks show 42 --comments --output json",
@@ -410,7 +410,7 @@ func (a *app) tasksShow() *cobra.Command {
 					Comments []gen.Comment `json:"comments"`
 				}{task, list})
 			}
-			a.printTask(task)
+			a.printTask(task, c.RunnerOfTask(cmd.Context(), task))
 			if comments {
 				a.printComments(list)
 			}
@@ -421,7 +421,7 @@ func (a *app) tasksShow() *cobra.Command {
 	return cmd
 }
 
-func (a *app) printTask(t gen.Task) {
+func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	w := a.stdout
 	_, _ = fmt.Fprintf(w, "#%d  %s\n", t.Number, oneLine(t.Title))
 	w2 := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
@@ -437,6 +437,13 @@ func (a *app) printTask(t gen.Task) {
 		row("step:", step)
 	}
 	row("priority:", string(t.Priority))
+	if runner != nil {
+		text := runner.ID.String()
+		if runner.Known {
+			text = oneLine(runner.Name) + " (" + map[bool]string{true: "connected", false: "not connected"}[runner.Connected] + ")"
+		}
+		row("runner:", text)
+	}
 	row("ask level:", string(t.AskLevel))
 	if t.BranchPushed {
 		row("branch:", t.Branch)
