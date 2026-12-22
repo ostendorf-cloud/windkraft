@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package wire_test
+
+import (
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+)
+
+func TestParseCheckDetail(t *testing.T) {
+	const removed = "The merge queue removed the pull request: "
+	const conflict = "The pull request conflicts with its base branch, so GitHub runs no checks for it. Rebase the task branch onto the default branch, resolve the conflicts and push."
+	red := func(names ...string) wire.CheckDetail { return wire.CheckDetail{Reason: "red_check", Red: names} }
+	for name, tc := range map[string]struct {
+		detail string
+		want   wire.CheckDetail
+	}{
+		"one red check":    {"Checks failed: build", red("build")},
+		"more red checks":  {"Checks failed: build, lint", red("build", "lint")},
+		"also red on base": {"Checks failed: lint, web (also red on main)", red("lint", "web")},
+		"a matrix job":     {"Checks failed: test (ubuntu, 1.22), test (macos, 1.22) (also red on release-1.x)", red("test (ubuntu, 1.22)", "test (macos, 1.22)")},
+		"repeated once":    {"Checks failed: build. They were repeated once for this commit.", red("build")},
+		"not repeated":     {"Checks failed: build, ext/scan. Not repeated: ext/scan does not come from GitHub Actions.", red("build", "ext/scan")},
+		"repeat unread":    {"Checks failed: build. The result of the repeat could not be read: Server Error (HTTP 502).", red("build")},
+		"red and passed": {
+			"Checks failed: e2e. They were repeated once for this commit. Passed on the repeat: build, test (a, b).",
+			wire.CheckDetail{Reason: "red_check", Red: []string{"e2e"}, Repeated: []string{"build", "test (a, b)"}},
+		},
+		"passed on the repeat": {
+			"Failed first and passed on the repeat: build, lint.",
+			wire.CheckDetail{Reason: "other", Repeated: []string{"build", "lint"}},
+		},
+		"passed, then merged by somebody": {
+			"Failed first and passed on the repeat: build. pull request is already merged",
+			wire.CheckDetail{Reason: "other", Repeated: []string{"build"}},
+		},
+		"a conflict":                           {conflict, wire.CheckDetail{Reason: "conflict"}},
+		"queue: conflict":                      {removed + "merge_conflict.", wire.CheckDetail{Reason: "conflict"}},
+		"queue: conflict, as GitHub writes it": {removed + "MERGE_CONFLICT.", wire.CheckDetail{Reason: "conflict"}},
+		"queue: failed checks": {
+			removed + "failed_checks. The job e2e has a failed step: https://github.com/o/r/actions/runs/1/job/2",
+			wire.CheckDetail{Reason: "red_check"},
+		},
+		"queue: failed checks with the list of jobs": {
+			removed + "failed_checks.\n\n- The job e2e has a failed step: https://github.com/o/r/actions/runs/1/job/2\n" +
+				"- The job test (ubuntu, 1.22) was interrupted before a test failed: https://github.com/o/r/actions/runs/1/job/3\n" +
+				"- 2 more jobs failed or were interrupted.\n- Merge queue run: https://github.com/o/r/actions/runs/1\n\n" +
+				"The same head went into the queue a second time.",
+			wire.CheckDetail{Reason: "red_check"},
+		},
+		"queue: another reason": {removed + "manual.", wire.CheckDetail{Reason: "other"}},
+		"queue: no reason": {
+			"The merge queue removed the pull request; GitHub named no reason. " + conflict,
+			wire.CheckDetail{Reason: "conflict"},
+		},
+		"the last event decides": {
+			removed + "failed_checks.\nThe same head went into the queue a second time.\n" + removed + "merge_conflict.",
+			wire.CheckDetail{Reason: "conflict"},
+		},
+		"the last event decides, a red check": {
+			removed + "merge_conflict.\nChecks failed: build\nAuto-merge was on and is now off.",
+			red("build"),
+		},
+		"an unknown text": {"pull request is closed", wire.CheckDetail{Reason: "other"}},
+		"nothing":         {"", wire.CheckDetail{Reason: "other"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if diff := cmp.Diff(tc.want, wire.ParseCheckDetail(tc.detail)); diff != "" {
+				t.Errorf("ParseCheckDetail(%q) (-want +got):\n%s", tc.detail, diff)
+			}
+		})
+	}
+}

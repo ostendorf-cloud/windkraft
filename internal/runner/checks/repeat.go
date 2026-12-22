@@ -22,7 +22,7 @@ import (
 const rightsHint = "The token of gh on the runner needs Actions: read and write."
 
 // passedOnRepeat begins the text of checks that pass on their repeat.
-const passedOnRepeat = "Failed first and passed on the repeat: "
+const passedOnRepeat = wire.CheckDetailPassedOnRepeat
 
 // maxReason bounds the words of GitHub in a result.
 const maxReason = 500
@@ -171,9 +171,9 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 		}
 		switch {
 		case len(v.red) > 0 && len(w.asked) > 0:
-			return failed(c.redFailure(ctx, pr, st, v) + ". The result of the repeat could not be read: " + ref.reason())
+			return failed(c.redFailure(ctx, pr, st, v) + wire.CheckDetailRepeatUnknown + ref.reason())
 		case len(v.red) > 0:
-			return failed(c.redFailure(ctx, pr, st, v) + ". Not repeated: " + ref.reason())
+			return failed(c.redFailure(ctx, pr, st, v) + wire.CheckDetailNotRepeated + ref.reason())
 		case len(w.asked) > 0:
 			return failed("The result of the repeat could not be read: " + ref.reason())
 		case ref.transient:
@@ -218,12 +218,12 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 
 	for _, ch := range v.red {
 		if runs[ch.run].RunAttempt > 1 {
-			detail := c.redFailure(ctx, pr, st, v) + ". They were repeated once for this commit."
+			detail := c.redFailure(ctx, pr, st, v) + wire.CheckDetailRepeatedOnce
 			passed := slices.DeleteFunc(c.failedFirst(ctx, pr, v.source, runs, w.asked), func(name string) bool {
 				return slices.ContainsFunc(v.red, func(red redCheck) bool { return red.name == name })
 			})
 			if len(passed) > 0 {
-				detail += " Passed on the repeat: " + strings.Join(passed, ", ") + "."
+				detail += wire.CheckDetailAlsoPassed + strings.Join(passed, ", ") + "."
 			}
 			return failed(detail)
 		}
@@ -247,7 +247,7 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 		if len(foreign) > 1 {
 			verb = " do not come from GitHub Actions."
 		}
-		return failed(c.redFailure(ctx, pr, st, v) + ". Not repeated: " + strings.Join(foreign, ", ") + verb)
+		return failed(c.redFailure(ctx, pr, st, v) + wire.CheckDetailNotRepeated + strings.Join(foreign, ", ") + verb)
 	}
 	if open {
 		// GitHub has jobs of the run that the list does not show yet, and it
@@ -287,7 +287,7 @@ func (c *Checker) requestRepeat(ctx context.Context, pr PullRequest, w *repeatWa
 		if !taken {
 			if _, ref := c.request(ctx, "-X", "POST", path+"/rerun-failed-jobs"); ref != nil && !c.runTaken(ctx, path) {
 				if !ref.transient {
-					return Result{Outcome: wire.OutcomeFailed, Detail: w.failure + ". Not repeated: " + ref.reason()}, true
+					return Result{Outcome: wire.OutcomeFailed, Detail: w.failure + wire.CheckDetailNotRepeated + ref.reason()}, true
 				}
 				last = ref
 				continue
@@ -303,7 +303,7 @@ func (c *Checker) requestRepeat(ctx context.Context, pr PullRequest, w *repeatWa
 	}
 	w.postErrors++
 	if w.postErrors >= c.maxErrors() {
-		return Result{Outcome: wire.OutcomeFailed, Detail: w.failure + ". Not repeated: " + last.reason()}, true
+		return Result{Outcome: wire.OutcomeFailed, Detail: w.failure + wire.CheckDetailNotRepeated + last.reason()}, true
 	}
 	return Result{}, false
 }

@@ -538,6 +538,7 @@ func TestMergePullRequest(t *testing.T) {
 		if res.Outcome != wire.OutcomeFailed || res.Detail != "Checks failed: web-e2e-real (also red on main)" {
 			t.Fatalf("got %+v", res)
 		}
+		parsed(t, res.Detail, wire.CheckDetail{Reason: wire.CheckReasonRed, Red: []string{"web-e2e-real"}})
 		if hasMergeCall(calls(t, dir)) {
 			t.Fatal("merge called with a red check")
 		}
@@ -1609,6 +1610,9 @@ func TestMergeOutsideTheQueue(t *testing.T) {
 			if res.Outcome != tt.outcome {
 				t.Fatalf("got %+v", res)
 			}
+			if slices.Contains(tt.want, conflict) {
+				parsed(t, res.Detail, wire.CheckDetail{Reason: wire.CheckReasonConflict})
+			}
 			for _, want := range tt.want {
 				if !strings.Contains(res.Detail, want) {
 					t.Errorf("detail lacks %q: %q", want, res.Detail)
@@ -1650,6 +1654,7 @@ func TestMergeOutsideTheQueue(t *testing.T) {
 			!strings.HasPrefix(parts[3], notQueuedLine+" "+conflict) {
 			t.Fatalf("got %+v", res)
 		}
+		parsed(t, res.Detail, wire.CheckDetail{Reason: wire.CheckReasonConflict})
 	})
 }
 
