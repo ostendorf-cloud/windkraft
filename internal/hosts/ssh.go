@@ -19,8 +19,9 @@ import (
 // DialTimeout is how long the connection and the handshake may take.
 const DialTimeout = 15 * time.Second
 
-// maxOutput is how much of the output of a command the server keeps.
-const maxOutput = 64 << 10
+// maxOutput is how much of the output of a command the server keeps. The setup
+// reads the file of a plugin marketplace, which can be some hundred KB.
+const maxOutput = 1 << 20
 
 // HostKeyError says that the host key is not the pinned one, or that none is pinned.
 type HostKeyError struct {

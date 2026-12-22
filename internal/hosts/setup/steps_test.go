@@ -606,6 +606,70 @@ func TestAnotherPluginRefMovesThePin(t *testing.T) {
 	}
 }
 
+// TestCommitRefPinsByTheMarketplaceEntry: a commit ref belongs to the marketplace, so
+// the entry of the plugin decides which commit the install must record.
+func TestCommitRefPinsByTheMarketplaceEntry(t *testing.T) {
+	t.Parallel()
+	const (
+		ref   = "1657301b81098a34999b00dd260c1f4cbd84c8c7"
+		sha   = "522986dabe61efd8bee711a6ffe30df679cf6195"
+		other = "0000000000000000000000000000000000000000"
+	)
+	entry := func(source string) string {
+		return `{"name":"market","plugins":[{"name":"other","source":"./other"},{"name":"skills","source":` + source + `}]}`
+	}
+	pinned := entry(`{"source":"url","url":"https://github.com/acme/other.git","sha":"` + sha + `"}`)
+	unpinned := entry(`{"source":"url","url":"https://github.com/acme/other.git"}`)
+	path := entry(`"./skills"`)
+	const refusal = `skills@market comes from another repository and its marketplace pins no commit for it, so "ref" cannot be a commit`
+	for _, tc := range []struct {
+		name, ref, catalog, recorded string
+		// failed is a part of the message of the failed step, empty when the setup passes.
+		failed  string
+		install bool
+	}{
+		{name: "entry with sha", ref: ref, catalog: pinned, recorded: sha, install: true},
+		{name: "entry with sha, another commit", ref: ref, catalog: pinned, recorded: ref, failed: "not at the pinned commit", install: true},
+		{name: "entry without sha", ref: ref, catalog: unpinned, recorded: ref, failed: refusal},
+		{name: "path entry", ref: ref, catalog: path, recorded: ref, install: true},
+		{name: "path entry, another commit", ref: ref, catalog: path, recorded: other, failed: "not at the pinned commit", install: true},
+		{name: "no entry", ref: ref, catalog: `{"name":"market","plugins":[]}`, recorded: ref, failed: "has no entry for skills@market"},
+		{name: "no marketplace.json", ref: ref, recorded: ref, failed: "is missing or cannot be read"},
+		{name: "invalid marketplace.json", ref: ref, catalog: `{"plugins":[`, recorded: ref, failed: "is not valid"},
+		{name: "tag, entry without sha", ref: "v1.0.0", catalog: unpinned, recorded: sha, install: true},
+		{name: "no ref, entry without sha", catalog: unpinned, recorded: sha, install: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, "0.7.1")
+			r.fake.Catalogs = map[string]setuptest.Catalog{"acme/skills": {Name: "market", JSON: tc.catalog}}
+			r.fake.InstallSha = tc.recorded
+			body := pluginBody(tc.ref)
+			if tc.ref == "" {
+				(*body.Plugins)[0].Ref = nil
+			}
+			steps, ok := r.run(body)
+			if ok != (tc.failed == "") {
+				t.Fatalf("ok = %v, failed step %+v", ok, failedStep(steps))
+			}
+			if got := failedStep(steps); tc.failed != "" && (got.Key != "plugins" || !strings.Contains(got.Message, tc.failed)) {
+				t.Errorf("failed step = %+v, want plugins with %q", got, tc.failed)
+			}
+			installed := strings.Contains(strings.Join(r.fake.Applied(), "\n"), "claude plugin install")
+			if installed != tc.install {
+				t.Errorf("claude plugin install ran = %v, want %v", installed, tc.install)
+			}
+			if tc.failed != "" {
+				return
+			}
+			n := len(r.fake.Applied())
+			if steps, ok := r.run(body); !ok || len(r.fake.Applied()) != n {
+				t.Errorf("a repeat: ok = %v, %+v, changes %v", ok, failedStep(steps), r.fake.Applied()[n:])
+			}
+		})
+	}
+}
+
 func TestRunnerDeletedInTheAppIsRegisteredAgain(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	if steps, ok := r.run(baseBody()); !ok {

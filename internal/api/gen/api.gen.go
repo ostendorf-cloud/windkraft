@@ -2562,7 +2562,7 @@ type HostSetupPlugin struct {
 	// Plugin Example: skills@ostendorf-cloud-skills
 	Plugin string `json:"plugin"`
 
-	// Ref A tag or a full commit, never a branch. Without it the plugin follows the default branch of its repository.
+	// Ref A tag or a full commit of the marketplace, never a branch. Without it the plugin follows the default branch of its repository. A commit is refused for a plugin from another repository unless its marketplace entry sets a `sha`.
 	//
 	// Example: v1.2.0
 	Ref *string `json:"ref,omitempty"`
