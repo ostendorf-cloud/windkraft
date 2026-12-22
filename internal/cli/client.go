@@ -44,7 +44,10 @@ func NewClient(cfg Config, userAgent string) *Client {
 	return &Client{
 		base: cfg.Server, token: cfg.Token, agent: userAgent,
 		http: &http.Client{
-			Timeout: requestTimeout,
+			// Closing the idle connections of the shared transport, as
+			// httptest.Server.Close does, can break a request of this client.
+			Transport: http.DefaultTransport.(*http.Transport).Clone(),
+			Timeout:   requestTimeout,
 			// A redirect would carry the token to another host.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
