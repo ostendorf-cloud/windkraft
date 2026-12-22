@@ -417,11 +417,24 @@ func TestInvalidAttentionAudience(t *testing.T) {
 	t.Parallel()
 	s := New(nil, "test")
 	for _, invalid := range []tasksListIn{
-		{Attention: "other"}, {Attention: 12}, {Attention: "owner", States: []string{"active"}},
+		{Attention: "other"},
+		{Attention: 12},
+		{Attention: "owner", States: []string{"active"}},
+		{Attention: "owner", Search: "login"},
 	} {
 		if _, err := s.tasksList(t.Context(), invalid); err == nil {
 			t.Errorf("accepted %+v", invalid)
 		}
+	}
+}
+
+func TestTasksListSearch(t *testing.T) {
+	t.Parallel()
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	res := callTool(t, cs, "tasks_list", map[string]any{"search": "login timeout"})
+	if c := f.last(); res.IsError || c.path != "/v1/tasks" || !strings.Contains(c.query, "q=login+timeout") {
+		t.Fatalf("search: %+v %s", c, text(res))
 	}
 }
 

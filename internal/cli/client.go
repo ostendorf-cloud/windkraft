@@ -179,6 +179,8 @@ type TaskFilter struct {
 	StepStatuses []gen.StepStatus
 	// Release is next or a version, or empty for every task.
 	Release string
+	// Search is the words to search for, or empty for no search.
+	Search string
 }
 
 func (f TaskFilter) query(limit int, cursor string) url.Values {
@@ -203,6 +205,9 @@ func (f TaskFilter) query(limit int, cursor string) url.Values {
 	if f.Release != "" {
 		q.Set("release", f.Release)
 	}
+	if f.Search != "" {
+		q.Set("q", f.Search)
+	}
 	if cursor != "" {
 		q.Set("cursor", cursor)
 	}
@@ -219,7 +224,8 @@ func ParseStepStatus(v string) (gen.StepStatus, error) {
 	}
 }
 
-// ListTasks returns at most limit tasks, newest first.
+// ListTasks returns at most limit tasks, newest first, or with a search in its
+// order.
 func (c *Client) ListTasks(ctx context.Context, f TaskFilter, limit int) ([]gen.TaskSummary, error) {
 	var out []gen.TaskSummary
 	cursor := ""
