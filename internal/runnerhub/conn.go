@@ -457,6 +457,8 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 	// Ready comes after the frames above, so a start never overtakes them.
 	defer func() {
 		c.ready.Store(true)
+		// The event above came while the runner did not count as connected yet.
+		h.publish(events.KindRunner, c.runnerID, nil)
 		h.reports.Wake()
 	}()
 	for _, t := range rec.CleanupTasks {

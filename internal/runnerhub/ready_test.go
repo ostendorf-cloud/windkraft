@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -52,5 +53,30 @@ func TestNoStartBeforeTheHelloIsCompared(t *testing.T) {
 	// The first frame after the welcome is the start of the run that was not lost.
 	if got := expect[*wire.Start](c); got.RunID != fresh {
 		t.Errorf("start of run %s, want %s", got.RunID, fresh)
+	}
+}
+
+// A page reads the runners again on their events, and the runner counts as
+// connected only once the hello is compared.
+func TestARunnerEventFollowsTheComparison(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	gate := make(chan struct{})
+	e.reports.connectGate = gate
+
+	e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	before := e.bus.count(events.KindRunner, e.runnerID)
+
+	close(gate)
+	deadline := time.Now().Add(5 * time.Second)
+	for e.bus.count(events.KindRunner, e.runnerID) == before {
+		if time.Now().After(deadline) {
+			t.Fatal("no runner event after the comparison")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := e.hub.Connected(); len(got) != 1 {
+		t.Errorf("connected on the event = %v, want the runner", got)
 	}
 }
