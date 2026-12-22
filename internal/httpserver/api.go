@@ -91,6 +91,8 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		notifyHandlers:     notify.NewHandlers(pool),
 		Server:             Server{Auth: authService},
 	}
+	api.runnerHandlers.SetDeleter(svc)
+	api.hostHandlers.SetDeleter(svc)
 	for _, o := range opts {
 		o(api)
 	}

@@ -60,8 +60,8 @@ type Registrar interface {
 	SetEnabled(ctx context.Context, hostID uuid.UUID, enabled bool) (was bool, err error)
 	// LiveRuns counts the runs that are starting or running on the runner of the host.
 	LiveRuns(ctx context.Context, hostID uuid.UUID) (int, error)
-	// CutOff disables the runner of the host, makes its token useless, ends its connection and
-	// takes it from the host. The runner row stays as history. Without a runner it does nothing.
+	// CutOff deletes the runner of the host, ends its connection and takes it from the host.
+	// Without a runner it does nothing.
 	CutOff(ctx context.Context, hostID uuid.UUID) error
 	// RunnerOwnsToken reports whether the hash is the token hash of the runner of the host.
 	RunnerOwnsToken(ctx context.Context, hostID uuid.UUID, tokenHash []byte) (bool, error)
@@ -71,6 +71,14 @@ type Registrar interface {
 
 // Dropper ends the live connection of a runner. The runner hub is one.
 type Dropper interface{ Drop(runnerID uuid.UUID) }
+
+// Deleter deletes the runner of a host. The engine is one.
+type Deleter interface {
+	DeleteHostRunner(ctx context.Context, hostID uuid.UUID) (*uuid.UUID, error)
+}
+
+// SetDeleter sets the engine that deletes runners. Call it before the handlers serve.
+func (h *Handlers) SetDeleter(d Deleter) { h.deleter = d }
 
 // SetHub sets the hub that ends the connection of a runner that was cut off. Call it before the
 // handlers serve. Without a hub nothing is dropped.
@@ -220,43 +228,16 @@ func (h *Handlers) liveRuns(ctx context.Context, q *sqlcgen.Queries, hostID uuid
 	return len(runs), nil
 }
 
-// CutOff ends the registration of the host in one transaction: the runner is disabled, its token is
-// replaced by one nobody knows, and the host forgets it. The hub then ends the connection, so the
-// old token stops working at once. The runner row stays, because runs and tasks refer to it.
+// CutOff deletes the runner of the host and takes it from the host, then ends its
+// connection. The history keeps its name.
 func (r registrar) CutOff(ctx context.Context, hostID uuid.UUID) error {
-	var runnerID *uuid.UUID
-	err := db.InTx(ctx, r.h.pool, func(q *sqlcgen.Queries) error {
-		id, err := q.GetHostRunnerID(ctx, hostID)
-		if err != nil {
-			return fmt.Errorf("get host runner: %w", err)
-		}
-		if id == nil {
-			return nil
-		}
-		if _, err := q.SetRunnerEnabled(ctx, sqlcgen.SetRunnerEnabledParams{ID: *id, Enabled: false}); err != nil {
-			return fmt.Errorf("disable runner: %w", err)
-		}
-		// The new token is dropped: nobody learns it.
-		if _, err := runners.RotateToken(ctx, q, *id, nil); err != nil && !isNotFound(err) {
-			return err
-		}
-		if err := q.SetHostRunner(ctx, sqlcgen.SetHostRunnerParams{ID: hostID, RunnerID: nil}); err != nil {
-			return fmt.Errorf("clear host runner: %w", err)
-		}
-		runnerID = id
-		return nil
-	})
-	if err != nil {
+	runnerID, err := r.h.deleter.DeleteHostRunner(ctx, hostID)
+	if err != nil || runnerID == nil {
 		return err
-	}
-	if runnerID == nil {
-		return nil
 	}
 	if r.h.hub != nil {
 		r.h.hub.Drop(*runnerID)
 	}
-	r.h.bus.Publish(events.Event{Kind: events.KindRunner, ID: *runnerID})
-	r.h.bus.Publish(events.Event{Kind: events.KindHost, ID: hostID})
 	return nil
 }
 

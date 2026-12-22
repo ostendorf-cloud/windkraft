@@ -396,6 +396,7 @@ type Runner struct {
 	ReadAccess    bool
 	RefusedReason *string
 	RefusedUntil  *time.Time
+	DeletedAt     *time.Time
 }
 
 type RunnerCapacity struct {

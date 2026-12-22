@@ -59,6 +59,7 @@ SELECT c.account, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
        c.sign_in_state, c.sign_in_kind, c.sign_in_ends_at, c.sign_in_reason, c.sign_in_checked_at
 FROM runner_capacities c
 JOIN runners r ON r.id = c.runner_id
+WHERE r.deleted_at IS NULL
 ORDER BY c.account, r.name, c.agent_type;
 
 -- name: AccountTokensSince :many

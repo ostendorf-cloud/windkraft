@@ -444,7 +444,7 @@ func (st *state) registrationCheck(ctx context.Context) (bool, string, error) {
 		return false, "The runner of this host is still registered.", nil
 	}
 	if st.cutOff {
-		return true, "The runner is disabled and its token no longer works. It stays in the list of runners, disabled.", nil
+		return true, "The runner is deleted and its token no longer works. Sessions and usage keep its name.", nil
 	}
 	return true, "The host has no runner registered any more (already done).", nil
 }

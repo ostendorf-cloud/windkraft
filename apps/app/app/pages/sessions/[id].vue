@@ -82,8 +82,9 @@ async function stop(item: Schemas['Run']) {
           >
           {{ session.message_id ? t('session.sorting') : (session.task_title ?? session.step_name) }}
         </h1>
-        <p class="text-sm text-muted-foreground">
+        <p class="text-sm wrap-anywhere text-muted-foreground">
           {{ session.step_name }} · {{ sessionAgent(session, thinkingLine(t, session.thinking)) }} ·
+          {{ session.runner_name }} ·
           <NuxtLink
             v-if="session.task_id"
             :to="localePath(`/tasks/${session.task_id}`)"

@@ -439,6 +439,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	row("priority:", string(t.Priority))
 	if runner != nil {
 		text := runner.ID.String()
+		if runner.Name != "" {
+			text = oneLine(runner.Name)
+		}
 		if runner.Known {
 			text = oneLine(runner.Name) + " (" + map[bool]string{true: "connected", false: "not connected"}[runner.Connected] + ")"
 		}

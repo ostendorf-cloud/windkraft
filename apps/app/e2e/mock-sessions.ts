@@ -186,6 +186,7 @@ export function createSessions(seed: { cookieName: string }) {
   const sessionOf = (sessionId: string): Schemas['Session'] | null => {
     const common = {
       runner_id: id(30),
+      runner_name: 'workstation',
       account: 'personal',
       agent_type: 'claude',
       model: 'sonnet',

@@ -5,6 +5,7 @@
 package e2e
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -63,5 +64,37 @@ func TestATokenDisablesAndEnablesARunner(t *testing.T) {
 	series, err := c.RunnerMetrics(t.Context(), before.Id, "1h")
 	if err != nil || series.Range != gen.RunnerMetricsRangeN1h {
 		t.Errorf("RunnerMetrics = %+v, %v", series, err)
+	}
+}
+
+// TestATokenDeletesARunner deletes a connected runner the way `windkraft runners delete` does: it
+// is refused while enabled, then it is gone and its connection ends.
+func TestATokenDeletesARunner(t *testing.T) {
+	w := newWorld(t, 1)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
+
+	var problem *windkraftcli.ProblemError
+	if err := c.DeleteRunner(t.Context(), w.runner.Id, false); !errors.As(err, &problem) || problem.Code != gen.InvalidState {
+		t.Fatalf("delete of an enabled runner = %v", err)
+	}
+	if _, err := c.ChangeRunner(t.Context(), w.runner.Name, func(r *gen.RunnerWrite) error {
+		r.Enabled = false
+		return nil
+	}); err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+	if err := c.DeleteRunner(t.Context(), w.runner.Id, false); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	runners, err := c.ListRunners(t.Context())
+	if err != nil || len(runners) != 0 {
+		t.Errorf("runners = %+v, %v", runners, err)
+	}
+	if _, err := c.GetRunner(t.Context(), w.runner.Id); !errors.As(err, &problem) || problem.Code != gen.NotFound {
+		t.Errorf("get of the deleted runner = %v", err)
 	}
 }

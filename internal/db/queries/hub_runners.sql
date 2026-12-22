@@ -6,7 +6,7 @@
 -- name: GetRunnerAuth :one
 SELECT id, name, enabled, token_hash
 FROM runners
-WHERE token_hash = @token_hash;
+WHERE token_hash = @token_hash AND deleted_at IS NULL;
 
 -- name: UpdateRunnerHello :exec
 UPDATE runners
@@ -27,5 +27,5 @@ WHERE id = @id;
 -- name: TouchRunner :one
 UPDATE runners
 SET last_seen_at = @seen_at::timestamptz
-WHERE id = @id
+WHERE id = @id AND deleted_at IS NULL
 RETURNING enabled, token_hash;

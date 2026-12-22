@@ -3,8 +3,9 @@
 -- A session with the number and title of its task or the number of its initiative. Most recently active first.
 -- name: ListSessions :many
 SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number, s.message_id,
-       s.step_key, s.step_name, s.runner_id, s.account, s.agent_type, s.model, s.thinking, s.ended, s.created_at, s.updated_at
+       s.step_key, s.step_name, s.runner_id, n.name AS runner_name, s.account, s.agent_type, s.model, s.thinking, s.ended, s.created_at, s.updated_at
 FROM sessions s
+JOIN runners n ON n.id = s.runner_id
 LEFT JOIN tasks t ON t.id = s.task_id
 LEFT JOIN initiatives i ON i.id = s.initiative_id
 WHERE (NOT @has_cursor::bool OR (s.updated_at, s.id) < (@after_time::timestamptz, @after_id::uuid))
@@ -17,8 +18,9 @@ LIMIT @page_size::int;
 
 -- name: GetSessionWithTask :one
 SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number, s.message_id,
-       s.step_key, s.step_name, s.runner_id, s.account, s.agent_type, s.model, s.thinking, s.ended, s.created_at, s.updated_at
+       s.step_key, s.step_name, s.runner_id, n.name AS runner_name, s.account, s.agent_type, s.model, s.thinking, s.ended, s.created_at, s.updated_at
 FROM sessions s
+JOIN runners n ON n.id = s.runner_id
 LEFT JOIN tasks t ON t.id = s.task_id
 LEFT JOIN initiatives i ON i.id = s.initiative_id
 WHERE s.id = @id;

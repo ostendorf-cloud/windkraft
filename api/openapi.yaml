@@ -735,6 +735,28 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Runner" }
         default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [runners]
+      operationId: deleteRunner
+      summary: Delete a runner
+      description: |
+        Removes the registration of a runner. The runner is in no list and no choice any more, its token
+        stops working and its connection ends, and its capacities and open sessions end. Sessions and usage
+        keep its name. Nothing on the machine changes.
+
+        The answer is `invalid_state` while the runner belongs to a managed host, is enabled, has a starting
+        or running run, or is the only allowed runner of a project, archived ones too. A task bound to the
+        runner that is not finished loses its binding. When a newest run of such a task did not succeed,
+        commits that only the machine holds could be lost: the answer is `commits_may_be_lost` with the
+        tasks until `discard_unpushed` confirms it.
+      parameters:
+        - name: discard_unpushed
+          in: query
+          description: Delete the runner although commits that were never pushed could be lost.
+          schema: { type: boolean, default: false }
+      responses:
+        "204": { description: The runner is deleted. }
+        default: { $ref: "#/components/responses/Problem" }
   /runners/{runner_id}/metrics:
     parameters:
       - { $ref: "#/components/parameters/RunnerId" }
@@ -2378,6 +2400,17 @@ components:
           type: array
           description: The fields that failed validation.
           items: { $ref: "#/components/schemas/FieldError" }
+        tasks:
+          type: array
+          description: The tasks a `commits_may_be_lost` answer is about.
+          items: { $ref: "#/components/schemas/ProblemTask" }
+    ProblemTask:
+      type: object
+      required: [id, number, title]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer }
+        title: { type: string }
     ErrorCode:
       type: string
       description: Stable and machine readable. The web app maps it to a message.
@@ -2392,6 +2425,7 @@ components:
         - validation_failed
         - conflict
         - invalid_state
+        - commits_may_be_lost
         - payload_too_large
         - rate_limited
         - internal
@@ -3247,6 +3281,10 @@ components:
             branch_pushed:
               type: boolean
               description: The branch reached the remote. The name cannot change any more.
+            runner_name:
+              type: string
+              nullable: true
+              description: The name of the runner of `runner_id`, also when that runner is deleted.
             ask_level: { $ref: "#/components/schemas/AskLevel" }
             entry_step_key:
               allOf:
@@ -3888,7 +3926,7 @@ components:
       description: |
         One agent session per task and step. Sessions end when the task is done, canceled or rebound.
         A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
-      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, step_key, step_name, runner_id, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
+      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, step_key, step_name, runner_id, runner_name, account, agent_type, model, thinking, runs, ended, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         task_id: { type: string, format: uuid, nullable: true, description: The task of the session. `null` for a turn of an initiative and for the sorting of a message. }
@@ -3900,6 +3938,7 @@ components:
         step_key: { $ref: "#/components/schemas/StepKey" }
         step_name: { type: string }
         runner_id: { type: string, format: uuid }
+        runner_name: { type: string, description: "The name of the runner, also when it is deleted." }
         account: { type: string, description: The provider account the session runs on. Empty for a session from before accounts., example: claude-a }
         agent_type: { $ref: "#/components/schemas/AgentType" }
         model: { type: string, description: The model the session started with. Empty for the default of the program. }

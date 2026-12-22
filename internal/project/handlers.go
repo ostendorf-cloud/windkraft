@@ -75,7 +75,8 @@ func checkRunners(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) erro
 		}
 		seen[id] = true
 	}
-	existing, err := q.ExistingRunnerIDs(ctx, ids)
+	// Held, so no runner of the list is deleted before the list is written.
+	existing, err := q.ShareRunnerIDs(ctx, ids)
 	if err != nil {
 		return fmt.Errorf("look up runners: %w", err)
 	}

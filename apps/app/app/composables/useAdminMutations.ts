@@ -65,6 +65,17 @@ export function useAdminMutations() {
     onSettled: () => refresh('runners', 'provider-accounts'),
   })
 
+  const deleteRunner = useMutation({
+    mutation: async (input: { id: string; discardUnpushed: boolean }) => {
+      await $api.DELETE('/runners/{runner_id}', {
+        params: { path: { runner_id: input.id }, query: { discard_unpushed: input.discardUnpushed } },
+      })
+    },
+    // The runner leaves accounts and projects, and its tasks lose it.
+    onSettled: () =>
+      refresh('runners', 'provider-accounts', 'projects', 'tasks', 'task', 'board', 'sessions', 'scheduler'),
+  })
+
   const createHost = useMutation({
     mutation: async (input: Schemas['HostCreate']) => body(await $api.POST('/hosts', { body: input })),
     onSettled: () => refresh('hosts'),
@@ -262,6 +273,7 @@ export function useAdminMutations() {
     exportWorkflow,
     createRunner,
     replaceRunner,
+    deleteRunner,
     rotateToken,
     startSignIn,
     cancelSignIn,

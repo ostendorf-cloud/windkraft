@@ -450,7 +450,19 @@ export interface paths {
          */
         put: operations["replaceRunner"];
         post?: never;
-        delete?: never;
+        /**
+         * Delete a runner
+         * @description Removes the registration of a runner. The runner is in no list and no choice any more, its token
+         *     stops working and its connection ends, and its capacities and open sessions end. Sessions and usage
+         *     keep its name. Nothing on the machine changes.
+         *
+         *     The answer is `invalid_state` while the runner belongs to a managed host, is enabled, has a starting
+         *     or running run, or is the only allowed runner of a project, archived ones too. A task bound to the
+         *     runner that is not finished loses its binding. When a newest run of such a task did not succeed,
+         *     commits that only the machine holds could be lost: the answer is `commits_may_be_lost` with the
+         *     tasks until `discard_unpushed` confirms it.
+         */
+        delete: operations["deleteRunner"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1915,13 +1927,21 @@ export interface components {
             code: components["schemas"]["ErrorCode"];
             /** @description The fields that failed validation. */
             errors?: components["schemas"]["FieldError"][];
+            /** @description The tasks a `commits_may_be_lost` answer is about. */
+            tasks?: components["schemas"]["ProblemTask"][];
+        };
+        ProblemTask: {
+            /** Format: uuid */
+            id: string;
+            number: number;
+            title: string;
         };
         /**
          * @description Stable and machine readable. The web app maps it to a message.
          * @example invalid_state
          * @enum {string}
          */
-        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "forbidden" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "payload_too_large" | "rate_limited" | "internal";
+        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "forbidden" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "commits_may_be_lost" | "payload_too_large" | "rate_limited" | "internal";
         FieldError: {
             /** @example steps[2].outcomes[0].to */
             field: string;
@@ -2659,6 +2679,8 @@ export interface components {
             branch: string;
             /** @description The branch reached the remote. The name cannot change any more. */
             branch_pushed: boolean;
+            /** @description The name of the runner of `runner_id`, also when that runner is deleted. */
+            runner_name?: string | null;
             ask_level: components["schemas"]["AskLevel"];
             /** @description Where the task enters the workflow. `null` is the first step. */
             entry_step_key?: (string & components["schemas"]["StepKey"]) | null;
@@ -3256,6 +3278,8 @@ export interface components {
             step_name: string;
             /** Format: uuid */
             runner_id: string;
+            /** @description The name of the runner, also when it is deleted. */
+            runner_name: string;
             /**
              * @description The provider account the session runs on. Empty for a session from before accounts.
              * @example claude-a
@@ -5042,6 +5066,30 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Runner"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteRunner: {
+        parameters: {
+            query?: {
+                /** @description Delete the runner although commits that were never pushed could be lost. */
+                discard_unpushed?: boolean;
+            };
+            header?: never;
+            path: {
+                runner_id: components["parameters"]["RunnerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runner is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

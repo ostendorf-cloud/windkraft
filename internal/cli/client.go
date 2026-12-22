@@ -58,6 +58,8 @@ type ProblemError struct {
 	Title  string
 	Detail string
 	Fields []gen.FieldError
+	// Tasks are the tasks the problem is about.
+	Tasks []gen.ProblemTask
 }
 
 // Error describes the problem on one line.
@@ -151,6 +153,9 @@ func problemOf(status int, data []byte) error {
 	}
 	if p.Errors != nil {
 		e.Fields = *p.Errors
+	}
+	if p.Tasks != nil {
+		e.Tasks = *p.Tasks
 	}
 	return e
 }
@@ -319,6 +324,25 @@ func (c *Client) ListRunners(ctx context.Context) ([]gen.Runner, error) {
 		}
 		cursor = *page.NextCursor
 	}
+}
+
+// DeleteRunner deletes a runner. discardUnpushed confirms that commits of its
+// tasks that were never pushed may be lost.
+func (c *Client) DeleteRunner(ctx context.Context, id uuid.UUID, discardUnpushed bool) error {
+	var q url.Values
+	if discardUnpushed {
+		q = url.Values{"discard_unpushed": {"true"}}
+	}
+	return c.do(ctx, http.MethodDelete, "/runners/"+id.String(), q, nil, nil)
+}
+
+// TaskList names the tasks of a problem, for example `#4, #9`.
+func (e *ProblemError) TaskList() string {
+	numbers := make([]string, len(e.Tasks))
+	for i, t := range e.Tasks {
+		numbers[i] = "#" + strconv.Itoa(t.Number)
+	}
+	return strings.Join(numbers, ", ")
 }
 
 // FindRunner returns the ID of the runner a person names by ID or by exact

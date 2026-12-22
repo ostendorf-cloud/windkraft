@@ -4,8 +4,10 @@ package resourcetest
 
 import (
 	"bytes"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
 // setupHost makes a host entry that points to a fake Debian host, with its host key pinned.
@@ -294,7 +297,13 @@ func TestRemoveAndUpdateOfASetUpHost(t *testing.T) {
 		t.Fatalf("enabled = %v, %v", enabled, err)
 	}
 
-	// A remove cuts the runner off: it is disabled, its token is another one, the host forgets it, the row stays.
+	// The record of a runner that a host holds cannot be deleted by itself.
+	p := expectProblem(t, e.do(http.MethodDelete, "/runners/"+runnerID.String(), nil), http.StatusConflict, gen.InvalidState)
+	if !strings.Contains(p.Title, "Remove runner") {
+		t.Errorf("the refusal does not say what to do: %+v", p)
+	}
+
+	// A remove deletes the runner: another token, the host forgets it, the row stays for the history.
 	var tokenBefore []byte
 	if err := e.pool.QueryRow(t.Context(), `SELECT token_hash FROM runners WHERE id = $1`, runnerID).Scan(&tokenBefore); err != nil {
 		t.Fatal(err)
@@ -308,11 +317,21 @@ func TestRemoveAndUpdateOfASetUpHost(t *testing.T) {
 	}
 	var tokenAfter []byte
 	var hostRunner *uuid.UUID
-	if err := e.pool.QueryRow(t.Context(), `SELECT (SELECT enabled FROM runners WHERE id = $1), (SELECT token_hash FROM runners WHERE id = $1), (SELECT runner_id FROM hosts WHERE id = $2)`, runnerID, hostID).Scan(&enabled, &tokenAfter, &hostRunner); err != nil {
+	var deleted bool
+	if err := e.pool.QueryRow(t.Context(), `SELECT (SELECT deleted_at IS NOT NULL FROM runners WHERE id = $1), (SELECT token_hash FROM runners WHERE id = $1), (SELECT runner_id FROM hosts WHERE id = $2)`, runnerID, hostID).Scan(&deleted, &tokenAfter, &hostRunner); err != nil {
 		t.Fatal(err)
 	}
-	if enabled || hostRunner != nil || bytes.Equal(tokenBefore, tokenAfter) || len(tokenAfter) == 0 {
-		t.Errorf("enabled = %v, host runner = %v, token changed = %v", enabled, hostRunner, !bytes.Equal(tokenBefore, tokenAfter))
+	if !deleted || hostRunner != nil || bytes.Equal(tokenBefore, tokenAfter) {
+		t.Errorf("deleted = %v, host runner = %v, token changed = %v", deleted, hostRunner, !bytes.Equal(tokenBefore, tokenAfter))
+	}
+	expectProblem(t, e.do(http.MethodGet, "/runners/"+runnerID.String(), nil), http.StatusNotFound, gen.NotFound)
+	// A second remove finds nothing to delete.
+	again2 := decode[gen.HostOperation](t, e.startOperation(hostID, "remove"), http.StatusAccepted)
+	done := e.waitOperation(hostID, again2.Id)
+	if done.State != "succeeded" || !slices.ContainsFunc(done.Steps, func(s gen.HostStep) bool {
+		return s.Key == "registration" && strings.Contains(s.Message, "already done")
+	}) {
+		t.Errorf("second remove = %+v", done)
 	}
 	if fake.UserExists {
 		t.Error("the user is still on the host")
@@ -399,7 +418,13 @@ func TestRegistrarControlsTheRunnerOfAHost(t *testing.T) {
 		t.Errorf("RunnerOwnsToken of no runner = %v, %v", ok, err)
 	}
 
-	// CutOff: disabled, another token, dropped, forgotten by the host, the row kept.
+	// A live run is no case of a remove, which waits for it: the delete refuses it too.
+	if err := reg.CutOff(ctx, hostID); !isInvalidState(err) || len(hub.dropped) != 0 {
+		t.Errorf("CutOff with a live run = %v", err)
+	}
+	e.exec(`UPDATE runs SET state = 'succeeded', ended_at = now()`)
+
+	// CutOff: deleted, another token, dropped, forgotten by the host, the row kept.
 	if err := reg.CutOff(ctx, hostID); err != nil {
 		t.Fatal(err)
 	}
@@ -466,5 +491,26 @@ func TestARestartDuringAnUpdateLeavesTheNote(t *testing.T) {
 	}
 	if strings.Contains(removeMsg, "disabled") {
 		t.Errorf("the message of the interrupted remove = %q", removeMsg)
+	}
+}
+
+func isInvalidState(err error) bool {
+	var pe *problem.Error
+	return errors.As(err, &pe) && pe.Code == gen.InvalidState
+}
+
+func TestRemoveRefusesTheOnlyRunnerOfAProject(t *testing.T) {
+	t.Parallel()
+	e := newHostsEnv(t)
+	hostID, runnerID, fake := setUpHost(t, e)
+	project := e.project("shop", e.workflow("flow", "build").Id)
+	e.exec(`INSERT INTO project_runners (project_id, runner_id) VALUES ($1, $2)`, project.Id, runnerID)
+	before := len(fake.Applied())
+	p := expectProblem(t, e.startOperation(hostID, "remove"), http.StatusConflict, gen.InvalidState)
+	if !strings.Contains(p.Title, "shop") {
+		t.Errorf("the refusal does not name the project: %+v", p)
+	}
+	if len(fake.Applied()) != before || e.count(`SELECT count(*) FROM host_operations WHERE kind = 'remove'`) != 0 {
+		t.Error("the refusal changed something")
 	}
 }

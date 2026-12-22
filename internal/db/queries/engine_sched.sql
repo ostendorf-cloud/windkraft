@@ -132,7 +132,7 @@ RETURNING state, failure, created_at, started_at, ended_at,
           (SELECT s.agent_type FROM sessions s WHERE s.id = runs.session_id)::text AS agent_type;
 
 -- name: GetRunnerReadAccess :one
-SELECT read_access FROM runners WHERE id = @id;
+SELECT read_access FROM runners WHERE id = @id AND deleted_at IS NULL;
 
 -- name: ListLiveRunsOfRunner :many
 SELECT r.id, s.task_id

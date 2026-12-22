@@ -1233,6 +1233,7 @@ const listRunnerSlots = `-- name: ListRunnerSlots :many
 SELECT r.id, c.account, r.enabled, c.agent_type, c.slots, c.sign_in_state, c.sign_in_kind
 FROM runners r
 JOIN runner_capacities c ON c.runner_id = r.id
+WHERE r.deleted_at IS NULL
 ORDER BY r.id, c.agent_type
 `
 

@@ -69,6 +69,7 @@ var commands = map[string]string{
 	"getRunnerMetrics":         "runners metrics",
 	"replaceRunner":            "runners set",
 	"getRunner":                "runners show",
+	"deleteRunner":             "runners delete",
 	"listRunners":              "runners list",
 	"listHosts":                "hosts list",
 	"getHost":                  "hosts show",
