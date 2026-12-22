@@ -4,8 +4,6 @@
 # compiles for the platform of the image, so only the second stage is emulated.
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS build
 
-RUN apk add --no-cache ca-certificates
-
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -27,8 +25,6 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # mise, a shell, a compiler and the libraries of Chromium.
 FROM debian:13.8-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
-# The slim image has no CA certificates, and the keys of the repositories come over https.
-COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=build /out/ /usr/local/bin/
 
 # runner-pod installs the pinned packages of a runner host, without the agent

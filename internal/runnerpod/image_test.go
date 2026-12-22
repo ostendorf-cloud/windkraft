@@ -31,16 +31,31 @@ func TestImage(t *testing.T) {
 		v.Repositories[i].KeyURL, v.Repositories[i].KeySHA256 = srv.URL, hex.EncodeToString(sum[:])
 	}
 
-	var installed []string
+	var installed, calls []string
 	root := t.TempDir()
 	o := runnerpod.ImageOptions{Versions: v, Root: root, Client: srv.Client(), Run: func(_ context.Context, _, _ string, args ...string) ([]byte, error) {
-		if args[0] == "install" {
+		call := strings.Join(args, " ")
+		if _, err := os.Stat(filepath.Join(root, "etc/apt/sources.list.d/windkraft-mise.sources")); err == nil {
+			call = "with sources: " + call
+		}
+		calls = append(calls, call)
+		if slices.Contains(args, "install") {
 			installed = args
 		}
 		return nil, nil
 	}}
 	if err := runnerpod.Image(t.Context(), o); err != nil {
 		t.Fatal(err)
+	}
+	// apt cannot check an https repository before ca-certificates is installed,
+	// and without the error mode a repository it cannot read is only a warning.
+	want := []string{
+		"-o APT::Update::Error-Mode=any update",
+		"install -y --no-install-recommends ca-certificates",
+		"with sources: -o APT::Update::Error-Mode=any update",
+	}
+	if len(calls) < len(want) || !slices.Equal(calls[:len(want)], want) {
+		t.Errorf("apt-get calls = %q, want them to start with %q", calls, want)
 	}
 	gh, _ := v.Package("gh")
 	mise, _ := v.Package("mise")
@@ -60,7 +75,7 @@ func TestImage(t *testing.T) {
 	v.Repositories[0].KeySHA256 = strings.Repeat("0", 64)
 	o.Versions, o.Root, installed = v, t.TempDir(), nil
 	err = runnerpod.Image(t.Context(), o)
-	if err == nil || !strings.Contains(err.Error(), "pinned SHA-256") || installed != nil {
+	if err == nil || !strings.Contains(err.Error(), "pinned SHA-256") || slices.Contains(installed, "git") {
 		t.Errorf("a wrong key: error = %v, installed %v", err, installed)
 	}
 	if _, err := os.Stat(filepath.Join(o.Root, v.Repositories[0].KeyPath)); err == nil {

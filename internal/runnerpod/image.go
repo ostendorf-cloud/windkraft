@@ -46,10 +46,19 @@ func sourcesPath(root, name string) string {
 
 // Image writes the apt repositories of third parties with their checked keys and
 // installs the packages of the image. It runs as root in the build.
+//
+// It installs ca-certificates first, from the repositories of the base image: apt
+// cannot check an https repository without it, and the base image lacks it.
 func Image(ctx context.Context, o ImageOptions) error {
 	root := o.Root
 	if root == "" {
 		root = "/"
+	}
+	if err := aptUpdate(ctx, o.Run); err != nil {
+		return err
+	}
+	if err := aptInstall(ctx, o.Run, "ca-certificates"); err != nil {
+		return err
 	}
 	for _, r := range o.Versions.Repositories {
 		key, err := fetchKey(ctx, o.Client, r.KeyURL)
@@ -82,13 +91,24 @@ func Image(ctx context.Context, o ImageOptions) error {
 	packages = append(packages, imageOnly...)
 
 	logger(o.Log).Info("installing packages", "count", len(packages))
-	if err := run(ctx, o.Run, "", "apt-get", "update"); err != nil {
+	if err := aptUpdate(ctx, o.Run); err != nil {
 		return err
 	}
-	if err := run(ctx, o.Run, "", "apt-get", append([]string{"install", "-y", "--no-install-recommends"}, packages...)...); err != nil {
+	if err := aptInstall(ctx, o.Run, packages...); err != nil {
 		return err
 	}
 	return run(ctx, o.Run, "", "apt-get", "clean")
+}
+
+// aptUpdate loads the lists of every repository. Without the error mode a
+// repository apt cannot read is only a warning, and the install then reports
+// that its packages do not exist.
+func aptUpdate(ctx context.Context, ex Exec) error {
+	return run(ctx, ex, "", "apt-get", "-o", "APT::Update::Error-Mode=any", "update")
+}
+
+func aptInstall(ctx context.Context, ex Exec, packages ...string) error {
+	return run(ctx, ex, "", "apt-get", append([]string{"install", "-y", "--no-install-recommends"}, packages...)...)
 }
 
 func fetchKey(ctx context.Context, client *http.Client, url string) ([]byte, error) {
