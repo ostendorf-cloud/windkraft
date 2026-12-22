@@ -10,7 +10,12 @@ const props = defineProps<{
   capacity: Schemas['RunnerCapacityState']
   accounts: Schemas['ProviderAccount'][]
   budgets: Schemas['Budget'][]
+  /** The account of the capacity is not chosen here: the runner has several of this program. */
+  fixed?: boolean
+  /** The form adds a further account beside those of the program. */
+  adding?: boolean
 }>()
+const emit = defineEmits<{ close: [] }>()
 
 const { t } = useI18n()
 const notify = useNotify()
@@ -25,13 +30,21 @@ const created = ref<Schemas['ProviderAccount'] | null>(null)
 const options = computed(() => {
   const known = accountOptions(agentType.value, props.accounts)
   const added = created.value
+  // A further account is one the runner does not have yet.
+  if (props.adding) {
+    const on = new Set(props.runner.capacity.map((item) => item.account))
+    return [
+      ...known.filter((account) => !on.has(account.name)),
+      ...(added && !known.some((account) => account.name === added.name) ? [added] : []),
+    ]
+  }
   return added && !known.some((account) => account.name === added.name) ? [...known, added] : known
 })
 
 // The choice follows the server until the person makes one.
 const picked = ref<string | null>(null)
 const selected = computed({
-  get: () => picked.value ?? preselectAccount(props.capacity, options.value),
+  get: () => picked.value ?? (props.adding ? newAccount : preselectAccount(props.capacity, options.value)),
   set: (value: string) => {
     picked.value = value
     errors.value = {}
@@ -45,8 +58,8 @@ const choices = computed(() => [
 
 const isNew = computed(() => selected.value === newAccount)
 const chosen = computed(() => options.value.find((account) => account.name === selected.value) ?? null)
-const current = computed(
-  () => props.accounts.find((account) => account.name === props.capacity.account) ?? null,
+const current = computed(() =>
+  props.adding ? null : (props.accounts.find((account) => account.name === props.capacity.account) ?? null),
 )
 
 const values = ref<ProviderValues>(providerValues())
@@ -91,6 +104,7 @@ function reset() {
   errors.value = {}
   failure.value = null
   done.value = []
+  emit('close')
 }
 
 function invalid(): boolean {
@@ -152,18 +166,21 @@ async function save() {
       await mutations.replaceBudgets.mutateAsync(body)
       done.value.push(t('host.runner.account.budgetSaved', { name: account }))
     }
-    if (props.capacity.account === account) {
+    if (props.adding) {
+      await attach(account, false)
+    } else if (props.capacity.account === account) {
       notify.success(t('host.runner.account.saved'))
       reset()
     } else if (props.capacity.account) {
-      // The program has another account: ask before it is replaced.
+      // The account takes the place of the one the program has: ask first.
       replaceOpen.value = true
     } else {
       await attach(account, false)
     }
   } catch (error) {
-    if (isReplaceConflict(error)) replaceOpen.value = true
-    else failed(error)
+    if (!isReplaceConflict(error)) failed(error)
+    else if (props.adding) failure.value = t('providers.account.runnerOutdated')
+    else replaceOpen.value = true
   } finally {
     busy.value = false
   }
@@ -184,7 +201,7 @@ async function replaceConfirmed() {
 <template>
   <div v-if="!open" class="flex flex-wrap items-center gap-2 text-sm">
     <p class="min-w-0 wrap-anywhere">{{ t('host.runner.account.current', { name: current?.name ?? '' }) }}</p>
-    <UiButton type="button" variant="outline" size="sm" @click="changing = true">{{
+    <UiButton v-if="!fixed" type="button" variant="outline" size="sm" @click="changing = true">{{
       t('host.runner.account.change')
     }}</UiButton>
   </div>
@@ -193,6 +210,7 @@ async function replaceConfirmed() {
       <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
     </UiAlert>
     <SelectField
+      v-if="!fixed"
       v-model="selected"
       :label="t('host.runner.account.label', { program })"
       :options="choices"
@@ -222,9 +240,15 @@ async function replaceConfirmed() {
     </template>
     <div class="flex flex-wrap gap-2">
       <UiButton type="submit" size="sm" :disabled="busy">{{ t('host.runner.account.save') }}</UiButton>
-      <UiButton v-if="settled" type="button" variant="outline" size="sm" :disabled="busy" @click="reset">{{
-        t('dialog.cancel')
-      }}</UiButton>
+      <UiButton
+        v-if="settled || adding"
+        type="button"
+        variant="outline"
+        size="sm"
+        :disabled="busy"
+        @click="reset"
+        >{{ t('dialog.cancel') }}</UiButton
+      >
     </div>
     <ConfirmDialog
       v-model:open="replaceOpen"

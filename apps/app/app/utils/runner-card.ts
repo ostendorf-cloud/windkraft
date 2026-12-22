@@ -19,6 +19,12 @@ export function hasLogin(agentType: AgentType): boolean {
 export interface ProgramRow {
   /** Unique in a card, also when a program has several accounts. */
   key: string
+  /** Names the row in the page: the agent type, with the account when the program has several. */
+  id: string
+  /** Whether the program has several accounts on the runner. */
+  several: boolean
+  /** The command that signs this account in on the host, as the server names it. */
+  command: string | null
   agentType: AgentType
   account: string | null
   slots: number
@@ -49,6 +55,9 @@ export function programRows(
     return [
       {
         key: `${item.agent_type}:${item.account ?? ''}`,
+        id: several ? `${item.agent_type}-${item.account}` : item.agent_type,
+        several,
+        command: item.sign_in_command,
         agentType: item.agent_type,
         account: item.account,
         slots: item.slots,

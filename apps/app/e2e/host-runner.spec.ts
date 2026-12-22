@@ -219,3 +219,25 @@ test('the section in German, dark, at phone width fits a long account name', asy
   const scan = await new AxeBuilder({ page }).include('[data-testid="host-vm-managed"]').analyze()
   expect(scan.violations).toEqual([])
 })
+
+test('a further account is added beside the one a program has', async ({ page, request }) => {
+  await setUpHost(request, {
+    accounts: [{ name: 'first', provider: 'claude' }],
+    capacity: [{ agent_type: 'claude', account: 'first' }],
+  })
+  await page.goto('/en-US/hosts')
+  const runner = section(page)
+  await runner.getByRole('button', { name: 'Add another account for Claude Code' }).click()
+  const form = runner.getByTestId('host-add-account-claude')
+  await form.getByLabel('Account name').fill('second')
+  await form.getByRole('button', { name: 'Save account' }).click()
+
+  await expect(runner.getByTestId('host-program-claude-first')).toContainText('Claude Code: first')
+  const second = runner.getByTestId('host-program-claude-second')
+  await expect(second).toBeVisible()
+  await atTheRunner(request, 'runner-answers?state=signed_out')
+  await expect(second).toContainText('sudo -u windkraft -i windkraft-runner sign-in claude second')
+  // With several accounts the block keeps its account.
+  await expect(second.getByRole('button', { name: 'Change account' })).toHaveCount(0)
+  await expect(form).toHaveCount(0)
+})

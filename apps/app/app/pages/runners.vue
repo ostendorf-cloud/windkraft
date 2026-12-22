@@ -55,21 +55,27 @@ const deleteOpen = computed({
 })
 
 // The sign-in of an agent program on a host: Codex signs in from the app, the others show a command.
-const signingIn = ref<{ runner: Runner; agentType: Schemas['AgentType'] } | null>(null)
+interface SignInTarget {
+  runner: Runner
+  agentType: Schemas['AgentType']
+  account: string | null
+}
+
+const signingIn = ref<SignInTarget | null>(null)
 const signInOpen = computed({
   get: () => signingIn.value !== null,
   set: (value: boolean) => {
     if (!value) signingIn.value = null
   },
 })
-const helping = ref<{ runner: Runner; agentType: Schemas['AgentType'] } | null>(null)
+const helping = ref<(SignInTarget & { command: string | null }) | null>(null)
 const helpOpen = computed({
   get: () => helping.value !== null,
   set: (value: boolean) => {
     if (!value) helping.value = null
   },
 })
-const askingAgain = ref<{ runner: Runner; agentType: Schemas['AgentType'] } | null>(null)
+const askingAgain = ref<SignInTarget | null>(null)
 const askAgainOpen = computed({
   get: () => askingAgain.value !== null,
   set: (value: boolean) => {
@@ -86,14 +92,11 @@ async function check(runner: Runner) {
   }
 }
 
-function startSignIn(
-  runner: Runner,
-  agentType: Schemas['AgentType'],
-  state: Schemas['RunnerSignIn']['state'],
-) {
+function startSignIn(runner: Runner, row: ProgramRow) {
+  const target = { runner, agentType: row.agentType, account: row.account }
   // Signing in again replaces a login that works: ask first.
-  if (state === 'signed_in') askingAgain.value = { runner, agentType }
-  else signingIn.value = { runner, agentType }
+  if (row.signIn.state === 'signed_in') askingAgain.value = target
+  else signingIn.value = target
 }
 
 // The token is shown once. It is held here until the dialog closes, then it is gone.
@@ -193,8 +196,15 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
           @enable="setEnabled(runner, $event)"
           @dialog="(kind, button) => openDialog(runner, kind, button)"
           @check="check(runner)"
-          @sign-in="(agentType, state) => startSignIn(runner, agentType, state)"
-          @help="helping = { runner, agentType: $event }"
+          @sign-in="startSignIn(runner, $event)"
+          @help="
+            helping = {
+              runner,
+              agentType: $event.agentType,
+              account: $event.account,
+              command: $event.command,
+            }
+          "
         />
       </li>
     </ul>
@@ -247,17 +257,20 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
       <RunnerDeleteDialog v-if="deleting" :key="deleting.id" v-model:open="deleteOpen" :runner="deleting" />
       <SignInDialog
         v-if="signingIn"
-        :key="`${signingIn.runner.id}-${signingIn.agentType}`"
+        :key="`${signingIn.runner.id}-${signingIn.agentType}-${signingIn.account}`"
         v-model:open="signInOpen"
         :runner="signingIn.runner"
         :agent-type="signingIn.agentType"
+        :account="signingIn.account"
       />
       <SignInHelpDialog
         v-if="helping"
-        :key="`${helping.runner.id}-${helping.agentType}`"
+        :key="`${helping.runner.id}-${helping.agentType}-${helping.account}`"
         v-model:open="helpOpen"
         :runner="helping.runner"
         :agent-type="helping.agentType"
+        :account="helping.account"
+        :command="helping.command"
         @check="check(helping.runner)"
       />
       <ConfirmDialog

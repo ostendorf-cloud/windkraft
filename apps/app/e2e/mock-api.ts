@@ -115,6 +115,7 @@ const runner = {
       agent_type: 'claude',
       slots: 2,
       account: 'personal',
+      sign_in_command: 'claude auth login',
       sign_in: {
         state: 'signed_in',
         kind: 'subscription',
@@ -128,6 +129,7 @@ const runner = {
       agent_type: 'codex',
       slots: 1,
       account: 'team',
+      sign_in_command: 'codex login --device-auth',
       sign_in: {
         state: 'signed_out',
         kind: null,
@@ -141,6 +143,7 @@ const runner = {
       agent_type: 'antigravity',
       slots: 1,
       account: null,
+      sign_in_command: 'agy login --no-browser',
       sign_in: {
         state: 'signed_in',
         kind: 'api_key',

@@ -1,13 +1,12 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import type { Schemas } from '@windkraft/api-client'
 
 // One agent program of a runner with one account: the slots in use and the sign-in. An action shows only
 // when there is something to do. It reflows by the width of the card, not of the window.
 const props = defineProps<{ row: ProgramRow; connected: boolean }>()
 const emit = defineEmits<{
-  signIn: [agentType: Schemas['AgentType'], state: Schemas['RunnerSignIn']['state']]
-  help: [agentType: Schemas['AgentType']]
+  signIn: [row: ProgramRow]
+  help: [row: ProgramRow]
   check: []
 }>()
 
@@ -48,7 +47,7 @@ const badgeKey: Record<SignInBadge, string> = {
 <template>
   <li
     class="grid gap-x-4 gap-y-2 text-sm @md:grid-cols-2 @md:items-center @2xl:grid-cols-[9rem_minmax(0,1fr)_9rem_minmax(0,1.4fr)]"
-    :data-testid="`runner-program-${row.agentType}`"
+    :data-testid="`runner-program-${row.id}`"
   >
     <span class="flex min-w-0 items-center gap-2 font-medium">
       <span aria-hidden="true"><ProviderLogo :provider="row.agentType" /></span>
@@ -79,7 +78,7 @@ const badgeKey: Record<SignInBadge, string> = {
       class="flex min-w-0 flex-wrap items-center gap-2 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
       data-testid="runner-sign-in"
     >
-      <UiBadge :variant="signInVariant(badge)" :data-testid="`sign-in-${row.agentType}`">{{
+      <UiBadge :variant="signInVariant(badge)" :data-testid="`sign-in-${row.id}`">{{
         t(badgeKey[badge])
       }}</UiBadge>
       <UiBadge v-if="end?.warn" variant="destructive">{{
@@ -91,7 +90,7 @@ const badgeKey: Record<SignInBadge, string> = {
           variant="outline"
           size="sm"
           :disabled="!connected"
-          @click="emit('signIn', row.agentType, row.signIn.state)"
+          @click="emit('signIn', row)"
           >{{
             row.signIn.state === 'signed_in' ? t('runner.signIn.again') : t('runner.signIn.button')
           }}</UiButton
@@ -100,7 +99,7 @@ const badgeKey: Record<SignInBadge, string> = {
           v-else-if="hostCommand(row.agentType)"
           variant="outline"
           size="sm"
-          @click="emit('help', row.agentType)"
+          @click="emit('help', row)"
           >{{ t('runner.signIn.how') }}</UiButton
         >
         <UiButton variant="ghost" size="sm" :disabled="!connected" @click="emit('check')">{{

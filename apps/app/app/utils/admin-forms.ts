@@ -58,8 +58,25 @@ export interface RunnerValues {
   enabled: boolean
   /** Whether the runs of the runner get a read-only token for the API. */
   readAccess: boolean
-  /** Slots per agent type, as typed. */
+  /** Slots as typed, by the key of a field. */
   slots: Record<string, string>
+  /** The fields of the slots, in the order of the capacities that are sent. */
+  fields?: SlotField[]
+}
+
+/** One field of slots: of a program, or of one account of a program the runner has several of. */
+export interface SlotField {
+  key: string
+  type: Schemas['AgentType']
+  account: string | null
+}
+
+export function slotFields(runner?: Pick<Schemas['Runner'], 'capacity'>): SlotField[] {
+  return agentTypes.flatMap((type) => {
+    const accounts = runner?.capacity.filter((item) => item.agent_type === type) ?? []
+    if (accounts.length < 2) return [{ key: type, type, account: null }]
+    return accounts.map((item) => ({ key: `${type}/${item.account}`, type, account: item.account }))
+  })
 }
 
 /** A new runner gets one slot of `claude`. The other types stay off until a host sets them up. */
@@ -86,19 +103,31 @@ export function runnerBody(values: RunnerValues): Schemas['RunnerWrite'] {
     name: values.name.trim(),
     enabled: values.enabled,
     read_access: values.readAccess,
-    capacity: agentTypes.map((type) => ({ agent_type: type, slots: Number(values.slots[type] ?? 0) })),
+    capacity: (values.fields ?? slotFields()).map((field) => ({
+      agent_type: field.type,
+      slots: Number(values.slots[field.key] ?? 0),
+      ...(field.account ? { account: field.account } : {}),
+    })),
   }
 }
 
 export function runnerValues(runner: Schemas['Runner']): RunnerValues {
   // A type the runner has no capacity for is off, whatever a new runner gets by default.
-  const slots = Object.fromEntries(agentTypes.map((type) => [type, '0']))
-  for (const item of runner.capacity) slots[item.agent_type] = String(item.slots)
+  const fields = slotFields(runner)
+  const slots = Object.fromEntries(
+    fields.map((field) => {
+      const item = runner.capacity.find(
+        (c) => c.agent_type === field.type && (field.account === null || c.account === field.account),
+      )
+      return [field.key, String(item?.slots ?? 0)]
+    }),
+  )
   return {
     name: runner.name,
     enabled: runner.enabled,
     readAccess: runner.read_access,
     slots,
+    fields,
   }
 }
 

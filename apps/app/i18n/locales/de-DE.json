@@ -1012,7 +1012,8 @@
       "slotsFor": "Plätze für {type}",
       "enabled": "Aktiv",
       "readAccess": "Lesezugriff für Agenten",
-      "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen."
+      "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen.",
+      "slotsForAccount": "Plätze für {type}, Konto {account}"
     },
     "enable": {
       "done": "Runner aktiviert"
@@ -1312,7 +1313,8 @@
         "created": "Das Konto {name} ist angelegt.",
         "kindSaved": "Die Art von {name} ist gespeichert.",
         "budgetSaved": "Das Budget von {name} ist gespeichert.",
-        "failed": "Das Speichern ist abgebrochen: {reason}"
+        "failed": "Das Speichern ist abgebrochen: {reason}",
+        "addAnother": "Weiteres Konto für {program} hinzufügen"
       }
     }
   },
@@ -1793,8 +1795,10 @@
     "help": {
       "title": "Bei {agent} auf {runner} anmelden",
       "description": "Führe diesen Befehl auf dem Rechner des Runners aus, als der Benutzer, der den Runner betreibt. Wähle danach Erneut prüfen.",
-      "why": "{agent} verlangt, dass du einen Code in das Programm zurückfügst. windkraft leitet keinen Code weiter, darum läuft diese Anmeldung auf dem Rechner selbst."
-    }
+      "why": "{agent} verlangt, dass du einen Code in das Programm zurückfügst. windkraft leitet keinen Code weiter, darum läuft diese Anmeldung auf dem Rechner selbst.",
+      "titleAccount": "Konto {account} von {agent} auf {runner} anmelden"
+    },
+    "titleAccount": "Konto {account} von {agent} auf {runner} anmelden"
   },
   "providers": {
     "intro": "Lege die Konten jedes Agentenprogramms an, setze sie auf Runner und sieh ihre Limits. Ein Runner hält pro Programm ein Login, zwei Konten eines Anbieters laufen also auf zwei Runnern.",
@@ -1849,7 +1853,8 @@
       "replace": "Konto ersetzen",
       "removeTitle": "Konto {name} entfernen?",
       "removeText": "Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal. | Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal.",
-      "removed": "Das Konto {name} ist entfernt"
+      "removed": "Das Konto {name} ist entfernt",
+      "runnerOutdated": "Der Runner ist zu alt für ein zweites Konto. Aktualisiere den Runner und lege das Konto danach erneut auf ihn."
     },
     "limit": {
       "five_hour": "5 Stunden",

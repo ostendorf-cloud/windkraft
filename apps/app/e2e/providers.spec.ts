@@ -3,7 +3,8 @@
 import AxeBuilder from '@axe-core/playwright'
 import { apiOrigin, expect, signIn, test } from './fixtures'
 
-// Putting an account on a runner that holds another one answers 409 first; the page then asks to replace it.
+// Putting an account of a program with one login on a runner that holds another one answers 409 first; the
+// page then asks to replace it.
 test.use({ allowStatuses: [409] })
 
 test.beforeEach(async ({ page: _page, context, request }) => {
@@ -23,16 +24,15 @@ test('an account is added, put on a runner and shows its sign-in command', async
   await dialog.getByLabel('Account name').fill('simon-max')
   await dialog.getByRole('checkbox', { name: 'workstation' }).check()
   await dialog.getByRole('button', { name: 'Add account' }).click()
-  // The runner uses another account of Claude Code: the account is saved and replacing asks first.
-  const replace = page.getByRole('alertdialog', { name: 'Replace the account on workstation?' })
-  await expect(replace).toContainText('simon-max replaces it')
-  await replace.getByRole('button', { name: 'Replace account' }).click()
+  // The runner uses another account of Claude Code: the new one goes beside it, without a question.
   await expect(page.getByText('Account added')).toBeVisible()
 
   const account = card.getByTestId('provider-account-simon-max')
   const onRunner = account.getByTestId('account-runner-workstation')
   await expect(onRunner).toContainText('Not signed in')
-  await expect(onRunner.getByTestId('sign-in-command-workstation')).toContainText('$ claude auth login')
+  await expect(onRunner.getByTestId('sign-in-command-workstation')).toContainText(
+    '$ windkraft-runner sign-in claude simon-max',
+  )
   await expect(
     onRunner.getByRole('button', { name: 'Copy the sign-in command for workstation' }),
   ).toBeVisible()
@@ -44,6 +44,67 @@ test('an account is added, put on a runner and shows its sign-in command', async
   await confirm.getByRole('button', { name: 'Remove' }).click()
   await expect(page.getByTestId('provider-account-simon-max')).toHaveCount(0)
 })
+
+test('a program with one login asks before its account is replaced', async ({ page }) => {
+  await page.goto('/en-US/providers')
+  const card = page.getByTestId('provider-antigravity')
+  for (const name of ['agy-one', 'agy-two']) {
+    await card.getByRole('button', { name: /Add account/ }).click()
+    const dialog = page.getByRole('dialog', { name: 'Add an account for Antigravity' })
+    await dialog.getByLabel('Account name').fill(name)
+    await dialog.getByRole('checkbox', { name: 'workstation' }).check()
+    await dialog.getByRole('button', { name: 'Add account' }).click()
+    if (name === 'agy-two') {
+      const replace = page.getByRole('alertdialog', { name: 'Replace the account on workstation?' })
+      await expect(replace).toContainText('agy-two replaces it')
+      await replace.getByRole('button', { name: 'Replace account' }).click()
+    }
+    await expect(card.getByTestId(`provider-account-${name}`)).toContainText('workstation')
+  }
+  await expect(
+    card.getByTestId('provider-account-agy-one').getByTestId('account-runner-workstation'),
+  ).toHaveCount(0)
+})
+
+// One runner with two Codex accounts: each has its own line, slots and sign-in.
+for (const view of [
+  { locale: 'en-US', scheme: 'light', width: 1280 },
+  { locale: 'de-DE', scheme: 'dark', width: 320 },
+] as const) {
+  test(`two accounts of one program on a runner, ${view.locale} at ${view.width} px`, async ({ page }) => {
+    const english = view.locale === 'en-US'
+    // A name that cannot break, as long as a name may be.
+    const second = 'b'.repeat(60)
+    await page.emulateMedia({ colorScheme: view.scheme })
+    await page.setViewportSize({ width: view.width, height: 800 })
+    await page.goto(`/${view.locale}/providers`)
+    const card = page.getByTestId('provider-codex')
+    await card.getByRole('button', { name: english ? /Add account/ : /Konto hinzufügen/ }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel(english ? 'Account name' : 'Kontoname').fill(second)
+    await dialog.getByRole('checkbox', { name: 'workstation' }).check()
+    await dialog.getByRole('button', { name: english ? 'Add account' : 'Konto hinzufügen' }).click()
+    await expect(card.getByTestId(`provider-account-${second}`)).toContainText('workstation')
+
+    await page.goto(`/${view.locale}/runners`)
+    await expect(page.getByTestId(`sign-in-codex-${second}`)).toBeVisible()
+    await expect(page.getByTestId('sign-in-codex-team')).toBeVisible()
+    await page
+      .getByRole('button', { name: english ? 'Actions for workstation' : 'Aktionen für workstation' })
+      .click()
+    await page.getByRole('menuitem', { name: english ? 'Edit' : 'Bearbeiten', exact: true }).click()
+    const form = page.getByRole('dialog')
+    const account = english ? 'account' : 'Konto'
+    const slots = english ? 'Slots for codex' : 'Plätze für codex'
+    await expect(form.getByLabel(`${slots}, ${account} team`)).toHaveValue('1')
+    await form.getByLabel(`${slots}, ${account} ${second}`).fill('3')
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([])
+  })
+}
 
 test('a new runner gets the only account of a program and is listed once under it', async ({ page }) => {
   await page.goto('/en-US/runners')

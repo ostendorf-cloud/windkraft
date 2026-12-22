@@ -13,7 +13,7 @@ const emit = defineEmits<{
   add: []
   edit: [account: Schemas['ProviderAccount']]
   remove: [account: Schemas['ProviderAccount']]
-  signIn: [runner: Schemas['Runner'], agentType: Schemas['AgentType']]
+  signIn: [runner: Schemas['Runner'], agentType: Schemas['AgentType'], account: string]
 }>()
 const { t } = useI18n()
 </script>
@@ -47,7 +47,7 @@ const { t } = useI18n()
         :runners="runners"
         @edit="emit('edit', account)"
         @remove="emit('remove', account)"
-        @sign-in="(runner, type) => emit('signIn', runner, type)"
+        @sign-in="(runner, type, name) => emit('signIn', runner, type, name)"
       />
     </UiCardContent>
   </UiCard>

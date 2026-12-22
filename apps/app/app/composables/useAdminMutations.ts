@@ -176,11 +176,15 @@ export function useAdminMutations() {
 
   // The link and the code of a sign-in live in the dialog and in the query of the sign-in only, so
   // these calls do not go through the mutation helper of the query library, which would keep the result.
-  async function startSignIn(runnerId: string, agentType: Schemas['AgentType']): Promise<Schemas['SignIn']> {
+  async function startSignIn(
+    runnerId: string,
+    agentType: Schemas['AgentType'],
+    account?: string | null,
+  ): Promise<Schemas['SignIn']> {
     const result = body(
       await $api.POST('/runners/{runner_id}/sign-ins', {
         params: { path: { runner_id: runnerId } },
-        body: { agent_type: agentType },
+        body: { agent_type: agentType, ...(account ? { account } : {}) },
       }),
     )
     await cache.invalidateQueries({ key: ['runners'] })

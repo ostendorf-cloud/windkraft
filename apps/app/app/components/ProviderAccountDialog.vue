@@ -59,14 +59,17 @@ async function attachAll(name: string, ids: readonly string[], replace: boolean)
     try {
       await mutations.attachProviderAccount.mutateAsync({ name, runnerId, replace })
     } catch (error) {
-      if (!replace && isReplaceConflict(error)) asked.push(runnerId)
+      if (!replace && isReplaceConflict(error) && !severalAccounts(props.provider)) asked.push(runnerId)
       else failed.push({ id: runnerId, error })
     }
   }
   if (failed.length > 0) {
     failure.value = t('providers.dialog.attachFailed', {
       runners: runnerNames(failed.map((item) => item.id)),
-      reason: failureText(failed[0]?.error, t),
+      reason:
+        severalAccounts(props.provider) && isReplaceConflict(failed[0]?.error)
+          ? t('providers.account.runnerOutdated')
+          : failureText(failed[0]?.error, t),
     })
   }
   conflicts.value = asked

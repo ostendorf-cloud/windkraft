@@ -10,7 +10,7 @@ const props = defineProps<{ account: Schemas['ProviderAccount']; runners: Schema
 const emit = defineEmits<{
   edit: []
   remove: []
-  signIn: [runner: Schemas['Runner'], agentType: Schemas['AgentType']]
+  signIn: [runner: Schemas['Runner'], agentType: Schemas['AgentType'], account: string]
 }>()
 
 const { t } = useI18n()
@@ -57,9 +57,11 @@ async function attach(runnerId: string, replace = false) {
     notify.success(t('providers.account.attached'))
     chosen.value = ''
   } catch (error) {
-    // The runner holds another account of this program: ask before it is replaced.
-    if (!replace && isReplaceConflict(error)) replacing.value = runnerId
-    else notify.failure(error)
+    // A program with one login: ask before its account is replaced. The others take a further account,
+    // and only a runner that is too old refuses one.
+    if (replace || !isReplaceConflict(error)) notify.failure(error)
+    else if (severalAccounts(props.account.provider)) notify.error(t('providers.account.runnerOutdated'))
+    else replacing.value = runnerId
   } finally {
     busy.value = false
   }
@@ -99,7 +101,7 @@ const badgeKey: Record<SignInBadge, string> = {
 <template>
   <div class="flex flex-col gap-3 rounded-md border p-4" :data-testid="`provider-account-${account.name}`">
     <div class="flex flex-wrap items-center gap-2">
-      <h3 class="font-mono font-semibold">{{ account.name }}</h3>
+      <h3 class="min-w-0 font-mono font-semibold wrap-anywhere">{{ account.name }}</h3>
       <UiBadge variant="outline">{{ label('provider.billing', account.billing) }}</UiBadge>
       <UiBadge
         v-if="paused"
@@ -147,7 +149,7 @@ const badgeKey: Record<SignInBadge, string> = {
           :data-testid="`account-runner-${item.runner_name}`"
         >
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-medium">{{ item.runner_name }}</span>
+            <span class="min-w-0 font-medium wrap-anywhere">{{ item.runner_name }}</span>
             <UiBadge :variant="signInVariant(signInBadge(item.sign_in))">{{
               t(badgeKey[signInBadge(item.sign_in)])
             }}</UiBadge>
@@ -156,7 +158,7 @@ const badgeKey: Record<SignInBadge, string> = {
               variant="outline"
               size="sm"
               :disabled="!runnerOf(item.runner_id)?.connected"
-              @click="emit('signIn', runnerOf(item.runner_id)!, item.agent_type)"
+              @click="emit('signIn', runnerOf(item.runner_id)!, item.agent_type, account.name)"
               >{{
                 item.sign_in.state === 'signed_in' ? t('runner.signIn.again') : t('runner.signIn.button')
               }}</UiButton

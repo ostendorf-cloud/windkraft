@@ -7,7 +7,12 @@ import type { Schemas } from '@windkraft/api-client'
 // program and the server hands on the link and the one-time code it prints. The person enters the code at
 // the vendor: nothing goes back through windkraft. Link and code live in this dialog and in the query of
 // the sign-in, and the dialog drops them when it closes.
-const props = defineProps<{ runner: Schemas['Runner']; agentType: Schemas['AgentType'] }>()
+const props = defineProps<{
+  runner: Schemas['Runner']
+  agentType: Schemas['AgentType']
+  /** The account to sign in. Without one, the account with the default login. */
+  account?: string | null
+}>()
 const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
@@ -28,13 +33,19 @@ const signIn = computed(() => (signInId.value ? (query.data.value ?? null) : nul
 const active = computed(() => !!signIn.value && !signInEnded(signIn.value.state))
 const left = computed(() => (signIn.value ? secondsLeft(signIn.value.expires_at, now.value) : 0))
 const agentName = computed(() => t(`signIn.agent.${props.agentType}`))
+// The account is named when the runner has several of the program.
+const title = computed(() => {
+  const params = { agent: agentName.value, runner: props.runner.name, account: props.account }
+  const several = props.runner.capacity.filter((item) => item.agent_type === props.agentType).length > 1
+  return several && props.account ? t('signIn.titleAccount', params) : t('signIn.title', params)
+})
 
 async function begin() {
   signInId.value = null
   startFailure.value = null
   busy.value = true
   try {
-    signInId.value = (await mutations.startSignIn(props.runner.id, props.agentType)).id
+    signInId.value = (await mutations.startSignIn(props.runner.id, props.agentType, props.account)).id
   } catch (error) {
     startFailure.value = error
   } finally {
@@ -120,7 +131,7 @@ const endText = computed(() => {
   <UiDialog v-model:open="open">
     <UiDialogContent class="sm:max-w-xl">
       <UiDialogHeader>
-        <UiDialogTitle>{{ t('signIn.title', { agent: agentName, runner: runner.name }) }}</UiDialogTitle>
+        <UiDialogTitle class="wrap-anywhere">{{ title }}</UiDialogTitle>
         <UiDialogDescription>{{ t('signIn.description', { agent: agentName }) }}</UiDialogDescription>
       </UiDialogHeader>
 

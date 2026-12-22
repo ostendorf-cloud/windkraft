@@ -43,10 +43,14 @@ describe('signInBadge', () => {
   it('has the commands of the host setup', () => {
     const setup = readFileSync(new URL('../../../internal/hosts/setup/setup.go', import.meta.url), 'utf8')
     for (const agentType of ['claude', 'antigravity'] as const) {
-      expect(setup).toContain(`Command: "${setupHostCommand(agentType)}"`)
+      expect(setup).toContain(`Command: "${setupHostCommand(hostCommand(agentType))}"`)
     }
-    expect(setupHostCommand('codex')).toBeNull()
-    expect(setupHostCommand('opencode')).toBeNull()
+    expect(setupHostCommand(hostCommand('codex'))).toBeNull()
+    expect(setupHostCommand(null)).toBeNull()
+    // A further account has a login of its own.
+    expect(setupHostCommand('windkraft-runner sign-in claude work-2')).toBe(
+      'sudo -u windkraft -i windkraft-runner sign-in claude work-2',
+    )
   })
 
   it('never shows an API key as a subscription', () => {

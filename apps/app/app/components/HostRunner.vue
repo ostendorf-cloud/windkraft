@@ -60,19 +60,44 @@ const badgeKey: Record<SignInBadge, string> = {
 
 // The command is for the programs that sign in on the host, while their login does not do.
 function command(program: ProgramState): string | null {
-  const { sign_in: signIn, agent_type: agentType } = program.capacity
+  const { sign_in: signIn, agent_type: agentType, sign_in_command: hostCommandOfAccount } = program.capacity
+  if (signsInFromApp(agentType)) return null
   if (signIn.state === 'signed_in' && !program.missing.includes('signInKind')) return null
-  return setupHostCommand(agentType)
+  return setupHostCommand(hostCommandOfAccount)
 }
 
-const signingIn = ref<Schemas['AgentType'] | null>(null)
+type Capacity = Schemas['RunnerCapacityState']
+
+// A runner with several accounts of one program names the account in each of its blocks.
+function several(type: Schemas['AgentType']): boolean {
+  return (runner.value?.capacity.filter((item) => item.agent_type === type).length ?? 0) > 1
+}
+
+function blockId(capacity: Capacity): string {
+  return several(capacity.agent_type) ? `${capacity.agent_type}-${capacity.account}` : capacity.agent_type
+}
+
+// Claude Code and Codex take a further account beside the one they have.
+const furtherPrograms = computed(() => [
+  ...new Set(
+    (runner.value?.capacity ?? [])
+      .filter((item) => item.account && severalAccounts(item.agent_type))
+      .map((item) => item.agent_type),
+  ),
+])
+const addingTo = ref<Schemas['AgentType'] | null>(null)
+const addingCapacity = computed(() =>
+  runner.value?.capacity.find((item) => item.agent_type === addingTo.value),
+)
+
+const signingIn = ref<Capacity | null>(null)
 const signInOpen = computed({
   get: () => signingIn.value !== null,
   set: (value: boolean) => {
     if (!value) signingIn.value = null
   },
 })
-const askingAgain = ref<Schemas['AgentType'] | null>(null)
+const askingAgain = ref<Capacity | null>(null)
 const askAgainOpen = computed({
   get: () => askingAgain.value !== null,
   set: (value: boolean) => {
@@ -81,10 +106,9 @@ const askAgainOpen = computed({
 })
 
 function startSignIn(program: ProgramState) {
-  const { sign_in: signIn, agent_type: agentType } = program.capacity
   // Signing in again replaces a login that works: ask first.
-  if (signIn.state === 'signed_in') askingAgain.value = agentType
-  else signingIn.value = agentType
+  if (program.capacity.sign_in.state === 'signed_in') askingAgain.value = program.capacity
+  else signingIn.value = program.capacity
 }
 
 async function check() {
@@ -198,12 +222,17 @@ async function copy(text: string) {
 
       <div
         v-for="program in programs"
-        :key="program.capacity.agent_type"
+        :key="`${program.capacity.agent_type}-${program.capacity.account}`"
         class="flex min-w-0 flex-col gap-3 rounded-md border p-3"
-        :data-testid="`host-program-${program.capacity.agent_type}`"
+        :data-testid="`host-program-${blockId(program.capacity)}`"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <h4 class="font-medium">{{ t(`signIn.agent.${program.capacity.agent_type}`) }}</h4>
+          <h4 class="min-w-0 font-medium wrap-anywhere">
+            {{ t(`signIn.agent.${program.capacity.agent_type}`)
+            }}<template v-if="several(program.capacity.agent_type)"
+              >: {{ program.capacity.account }}</template
+            >
+          </h4>
           <UiBadge
             v-if="hasSignIn(program.capacity.agent_type)"
             :variant="signInVariant(signInBadge(program.capacity.sign_in))"
@@ -235,6 +264,7 @@ async function copy(text: string) {
           :capacity="program.capacity"
           :accounts="accounts"
           :budgets="budgets"
+          :fixed="several(program.capacity.agent_type)"
         />
 
         <template v-if="hasSignIn(program.capacity.agent_type)">
@@ -278,18 +308,48 @@ async function copy(text: string) {
           </template>
         </template>
       </div>
+      <template v-for="type in furtherPrograms" :key="type">
+        <UiButton
+          v-if="addingTo !== type"
+          type="button"
+          variant="outline"
+          size="sm"
+          class="h-auto max-w-full self-start text-left whitespace-normal"
+          @click="addingTo = type"
+          >{{ t('host.runner.account.addAnother', { program: t(`signIn.agent.${type}`) }) }}</UiButton
+        >
+        <div
+          v-else-if="addingCapacity"
+          class="flex min-w-0 flex-col gap-3 rounded-md border p-3"
+          :data-testid="`host-add-account-${type}`"
+        >
+          <HostAccountForm
+            :runner="runner"
+            :capacity="addingCapacity"
+            :accounts="accounts"
+            :budgets="budgets"
+            adding
+            @close="addingTo = null"
+          />
+        </div>
+      </template>
     </div>
 
     <SignInDialog
       v-if="signingIn && runner"
-      :key="signingIn"
+      :key="`${signingIn.agent_type}-${signingIn.account}`"
       v-model:open="signInOpen"
       :runner="runner"
-      :agent-type="signingIn"
+      :agent-type="signingIn.agent_type"
+      :account="signingIn.account"
     />
     <ConfirmDialog
       v-model:open="askAgainOpen"
-      :title="t('runner.signIn.againTitle', { agent: askingAgain ? t(`signIn.agent.${askingAgain}`) : '' })"
+      :title="
+        t('runner.signIn.againTitle', {
+          agent: askingAgain ? t(`signIn.agent.${askingAgain.agent_type}`) : '',
+        })
+      "
       :description="t('runner.signIn.againText')"
       :confirm-label="t('runner.signIn.again')"
       :cancel-label="t('dialog.cancel')"
