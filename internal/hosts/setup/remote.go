@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
@@ -26,8 +27,8 @@ const (
 const maxMessage = 1500
 
 // host runs commands on the host of one operation. It never puts a login into
-// a command line: a secret travels as the standard input of writeFile, which
-// keeps it in a temporary file of the host until it is installed.
+// a command line: a secret travels as the standard input of writeFile, whose
+// script keeps it in a temporary file of the host until it is moved to its place.
 type host struct {
 	r hosts.Remote
 	// secrets are the values of the logins. An output that holds one is hidden before it reaches a message.
@@ -40,8 +41,12 @@ func (h host) sudo(ctx context.Context, cmd string, stdin []byte) (hosts.Result,
 }
 
 // asUser wraps a shell command so that it runs as the runner user with its home.
-func asUser(cmd string) string {
-	return "runuser -u " + runnerUser + " -- env HOME=" + homeDir + " sh -c " + hosts.Quote(cmd)
+func asUser(cmd string) string { return asUserIn(runnerUser, homeDir, cmd) }
+
+// asUserIn wraps a shell command so that it runs as a user, with a home and in it. Without the
+// change of the folder it would start in the one of the login user, which the user may not read.
+func asUserIn(user, home, cmd string) string {
+	return "runuser -u " + user + " -- env -C " + home + " HOME=" + home + " sh -c " + hosts.Quote(cmd)
 }
 
 // user runs a shell command as the runner user.
@@ -81,24 +86,36 @@ func (h host) output(res hosts.Result) string {
 // that the user does not own.
 func inHome(path string) bool { return strings.HasPrefix(path, homeDir+"/") }
 
-// writeFile writes a file. The content travels on the standard input into a temporary file, which
-// only its owner can read and which is removed again, and install copies that file to its place.
-// install does not read /dev/stdin: the one of uutils (Ubuntu 26.04) fails with it when the
-// destination exists. Every secret goes through here. A file inside the home is written as the
-// runner user: install replaces a link at the destination and does not follow it. Anywhere else
-// the file is written as root.
-func (h host) writeFile(ctx context.Context, path, mode, owner, group string, content []byte) error {
-	ownership := " -o " + owner + " -g " + group
-	if inHome(path) {
-		ownership = ""
+// writeScript is the shell command that writes its standard input to a file. It reads the input
+// that is already open: the pipe belongs to the login user, so another user cannot open it again
+// by a name such as /dev/stdin. The content goes into a new file next to the destination, which
+// only its owner can read, and is moved there when all size bytes arrived: a dropped connection
+// can look like the normal end of the input. The move replaces a link at the destination and
+// never follows it. The owner and the group are set when owner is not empty, which needs root.
+func writeScript(dst, mode, owner, group string, size int) string {
+	chown := ""
+	if owner != "" {
+		chown = fmt.Sprintf("chown %s:%s \"$t\"\n", owner, group)
 	}
-	cmd := fmt.Sprintf(`set -eu
-tmp=$(mktemp)
-trap 'rm -f "$tmp"' EXIT
-cat >"$tmp"
-install -m %s%s "$tmp" %s`, mode, ownership, hosts.Quote(path))
+	return fmt.Sprintf(`set -e
+t=$(mktemp %s)
+trap 'rm -f "$t"' EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$t"
+[ "$(wc -c < "$t")" -eq %d ] || { echo 'the content did not arrive completely' >&2; exit 1; }
+%schmod %s "$t"
+mv -fT "$t" %s`, hosts.Quote(path.Dir(dst)+"/.windkraft.XXXXXX"), size, chown, mode, hosts.Quote(dst))
+}
+
+// writeFile writes a file, with the content on the standard input of writeScript. Every secret
+// goes through here. A file inside the home is written as the runner user, anywhere else the file
+// is written as root.
+func (h host) writeFile(ctx context.Context, path, mode, owner, group string, content []byte) error {
+	var cmd string
 	if inHome(path) {
-		cmd = asUser(cmd)
+		cmd = asUser(writeScript(path, mode, "", "", len(content)))
+	} else {
+		cmd = writeScript(path, mode, owner, group, len(content))
 	}
 	res, err := h.sudo(ctx, cmd, content)
 	if err != nil {
