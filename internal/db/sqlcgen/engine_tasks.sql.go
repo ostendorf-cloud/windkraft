@@ -1626,16 +1626,17 @@ func (q *Queries) ListRequestQuestions(ctx context.Context, requestID uuid.UUID)
 }
 
 const listRunnerSlots = `-- name: ListRunnerSlots :many
-SELECT r.id, c.account, r.enabled, c.agent_type, c.slots, c.sign_in_state, c.sign_in_kind
+SELECT r.id, c.account, c.login, r.enabled, c.agent_type, c.slots, c.sign_in_state, c.sign_in_kind
 FROM runners r
 JOIN runner_capacities c ON c.runner_id = r.id
 WHERE r.deleted_at IS NULL
-ORDER BY r.id, c.agent_type
+ORDER BY r.id, c.agent_type, c.login, c.account
 `
 
 type ListRunnerSlotsRow struct {
 	ID          uuid.UUID
 	Account     *string
+	Login       string
 	Enabled     bool
 	AgentType   string
 	Slots       int32
@@ -1655,6 +1656,7 @@ func (q *Queries) ListRunnerSlots(ctx context.Context) ([]ListRunnerSlotsRow, er
 		if err := rows.Scan(
 			&i.ID,
 			&i.Account,
+			&i.Login,
 			&i.Enabled,
 			&i.AgentType,
 			&i.Slots,

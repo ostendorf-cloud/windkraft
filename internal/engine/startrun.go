@@ -34,7 +34,9 @@ type startChoice struct {
 	model     string
 	thinking  string
 	account   string
-	family    string
+	// login is the login directory of the account, empty for the default login.
+	login  string
+	family string
 }
 
 // startRun starts a run for a waiting task on a runner: it creates or resumes
@@ -66,7 +68,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		madeBinding = row.RunnerID == nil
 		startedAt := s.now()
 		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: &taskID, StepKey: step.Key})
-		if err == nil && (session.RunnerID != runnerID || session.AgentType != choice.agentType || session.Account != choice.account || session.Model != choice.model || session.Thinking != choice.thinking) {
+		if err == nil && (session.RunnerID != runnerID || session.AgentType != choice.agentType || session.Account != choice.account || session.Login != choice.login || session.Model != choice.model || session.Thinking != choice.thinking) {
 			// The session lives on another runner, so its workspace is not here, or it
 			// ran on another program, account, model or thinking level, which cannot continue it.
 			if err := q.EndSession(ctx, session.ID); err != nil {
@@ -81,7 +83,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		case db.IsNoRows(err):
 			sessionID, err = q.InsertSession(ctx, sqlcgen.InsertSessionParams{
 				TaskID: &taskID, StepKey: step.Key, StepName: step.Name, RunnerID: runnerID,
-				Account: choice.account, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
+				Account: choice.account, Login: choice.login, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
 			})
 			if err != nil {
 				return fmt.Errorf("insert session: %w", err)
@@ -168,7 +170,7 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, StepKey: step.Key,
 			Resume: next.Runs > 0, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
-			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Brief: text, TimeoutSeconds: timeout,
+			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: text, TimeoutSeconds: timeout,
 			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken,
 		}
 		return nil

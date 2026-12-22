@@ -39,6 +39,9 @@ type Hub interface {
 type ConnectedRunner struct {
 	ID         uuid.UUID
 	AgentTypes []string
+	// Accounts tells that the runner can use further accounts of one program, each with a
+	// login directory of its own.
+	Accounts bool
 }
 
 // RunStart mirrors the frame RunnerStart of the API contract.
@@ -59,7 +62,9 @@ type RunStart struct {
 	RepositoryURL string
 	DefaultBranch string
 	AgentType     string
-	Model         string
+	// Login is the login directory of the account, empty for the default login.
+	Login string
+	Model string
 	// Thinking is the thinking level of the choice. Empty is the default of the program.
 	Thinking string
 	// Account is the provider account of the run.

@@ -730,10 +730,11 @@ export interface paths {
          *     `codex login --device-auth`. The answer is the sign-in in the state `starting`. The link and the one-time
          *     code appear in it, in the state `waiting`, once the program printed them: read the sign-in again or wait
          *     for the runner event. The person enters the code at the vendor, nothing goes back through the server.
+         *     With `account` the sign-in is the one of that account of the runner, else of the default login.
          *     The server keeps the link and the code in memory for at most 15 minutes. They are never stored or logged.
          *     Only Codex has a sign-in from the app. The answer is `409` when the runner is not connected or a sign-in
-         *     of this agent type runs, and `422` when the agent type has no sign-in from the app or the runner does not
-         *     have the agent program or does not report sign-in state.
+         *     of this account runs, and `422` when the agent type has no sign-in from the app, the runner does not
+         *     have the agent program or the account or does not report sign-in state.
          */
         post: operations["startRunnerSignIn"];
         delete?: never;
@@ -2228,17 +2229,21 @@ export interface paths {
         get?: never;
         /**
          * Put an account on a runner
-         * @description Sets the account of the capacity of the runner for the agent type of the account, and creates that
-         *     capacity with 1 slot when the runner has none. A capacity that holds another account is refused with a
-         *     conflict unless `replace` is true, because a host keeps one login per agent type. The answer holds the
-         *     sign-in state and the command to sign in on the host. A connected runner is asked for its sign-in at
-         *     once, and `sign_in.checking` is true until it answers.
+         * @description Puts the account on the runner for the agent type of the account, with 1 slot when it is new. A runner can
+         *     hold several accounts of Claude Code and of Codex: the account is added beside the others. The first one of a
+         *     program uses its default login, every further one a login directory of its own on the host. For Antigravity
+         *     and OpenCode a runner holds one account, and a second one is a conflict unless `replace` is true. With
+         *     `replace` the account takes the place of the account with the default login. A further account on a connected
+         *     runner that is too old for it is a conflict. The answer holds the sign-in state and the command to sign in on
+         *     the host. A
+         *     connected runner is asked for its sign-in at once, and `sign_in.checking` is true until it answers.
          */
         put: operations["attachProviderAccount"];
         post?: never;
         /**
          * Take an account off a runner
-         * @description Removes the capacity of the runner that holds the account. A running run of it finishes.
+         * @description Removes the capacity of the runner that holds the account. The other accounts stay. A running run of it
+         *     finishes. The login stays on the host.
          */
         delete: operations["detachProviderAccount"];
         options?: never;
@@ -2415,6 +2420,11 @@ export interface paths {
          *     Clean-up: the server sends `RunnerCleanup` when a task is done,
          *     canceled or rebound, also for a workspace of the hello that belongs to
          *     such a task. The runner answers `RunnerCleanupFinished`.
+         *
+         *     Several accounts of one program: a frame names a login. Without `login` it means the default login of the
+         *     program, any other value is the name of an account with a login directory of its own on the host. A runner
+         *     that can use one says so with the feature `accounts` in its hello. The server sends it `RunnerAccounts`
+         *     after the welcome and after each change, and it never sends a frame with a `login` to another runner.
          */
         get: operations["connectRunner"];
         put?: never;
@@ -2891,16 +2901,22 @@ export interface components {
          */
         AgentType: "claude" | "codex" | "opencode" | "antigravity";
         /**
-         * @description How many runs of one agent type the runner runs at once. The account of a capacity is not part of it: a
+         * @description How many runs of one account the runner runs at once. The account of a capacity is not part of it: a
          *     capacity that has an account keeps it. A new capacity, and one without an account that is written again,
          *     gets the only account of the family of its program. With none or several it has no account, and no run
-         *     starts on it. No account is created. A new capacity with 0 slots is not stored. Set the account on the
-         *     Providers page or with `PUT /provider-accounts/{name}/runners/{runner_id}`.
+         *     starts on it. No account is created. A new capacity with 0 slots is not stored. Accounts are put on and
+         *     replaced on the Providers page or with `PUT /provider-accounts/{name}/runners/{runner_id}`. A runner can
+         *     hold several accounts of Claude Code and of Codex: `account` then says which one is meant. An entry
+         *     without it means the only account of that agent type. When the runner has several, the answer is `422`
+         *     and names them, so a client that does not know of them cannot remove one by accident. An account the
+         *     runner does not have is a `422` too.
          */
         RunnerCapacity: {
             agent_type: components["schemas"]["AgentType"];
             /** @example 2 */
             slots: number;
+            /** @example claude-a */
+            account?: string;
         };
         /** @enum {string} */
         RunnerSignInState: "signed_in" | "signed_out" | "unknown";
@@ -2947,9 +2963,16 @@ export interface components {
              */
             account: string | null;
             sign_in: components["schemas"]["RunnerSignIn"];
+            /**
+             * @description The command to run on the host to sign this account in. `null` for a program that has none.
+             * @example windkraft-runner sign-in claude work-2
+             */
+            sign_in_command: string | null;
         };
         SignInStart: {
             agent_type: components["schemas"]["AgentType"];
+            /** @description The account to sign in. Without it, the account with the default login of the program. */
+            account?: string;
         };
         /**
          * @description `starting`: the runner started the command. `waiting`: link and code are shown, the person enters the code.
@@ -2962,6 +2985,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             agent_type: components["schemas"]["AgentType"];
+            /** @description The account that signs in. Empty when the runner has none for the default login. */
+            account: string;
             state: components["schemas"]["SignInProgress"];
             /** @description The link of the vendor. Set while the state is `waiting`. */
             url: string | null;
@@ -4321,7 +4346,7 @@ export interface components {
             sign_in: components["schemas"]["RunnerSignIn"];
             /**
              * @description The command to run on the host to sign in. `null` for a program that has none.
-             * @example claude /login
+             * @example claude auth login
              */
             sign_in_command: string | null;
         };
@@ -5446,6 +5471,11 @@ export interface components {
             workspaces: string[];
             /** @description This runner checks its host itself and sends `RunnerReady`. Without it the server clears `not_ready`. */
             ready_check?: boolean;
+            /**
+             * @description What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
+             *     program, each with a login directory of its own.
+             */
+            features?: string[];
         };
         RunnerRunOffset: {
             /** Format: uuid */
@@ -5487,6 +5517,12 @@ export interface components {
             until: string;
             /** @description The sum of all waits of the check so far, with the one that runs now up to `until`. It extends the deadline of the check by at most 6 hours. */
             waited_seconds: number;
+            /** @description The limits of the further accounts, one entry for each login. */
+            account_limits?: {
+                login: string;
+                agent_type: components["schemas"]["AgentType"];
+                limits: Record<string, never>[];
+            }[];
         };
         /** @description One sample of the host of a runner. A value the runner could not read is absent, never 0. An older runner does not send `metrics`, an older server ignores it. The server drops a value outside its limits. */
         RunnerMetricsSample: {
@@ -5544,6 +5580,8 @@ export interface components {
             model: string;
             /** @description The provider account the run uses. */
             account: string;
+            /** @description The login directory of the account. Absent for the default login. */
+            login?: string;
             /** @description The full text of the brief. */
             brief: string;
             timeout_seconds: number;
@@ -5687,6 +5725,8 @@ export interface components {
             type: "sign_in_status";
             statuses: {
                 agent_type: components["schemas"]["AgentType"];
+                /** @description Absent for the default login. */
+                login?: string;
                 state: components["schemas"]["RunnerSignInState"];
                 kind?: components["schemas"]["RunnerSignInKind"];
                 /** Format: date-time */
@@ -5726,6 +5766,8 @@ export interface components {
             /** Format: uuid */
             sign_in_id: string;
             agent_type: components["schemas"]["AgentType"];
+            /** @description Absent for the default login. */
+            login?: string;
         };
         RunnerSignInCancel: {
             /** @enum {string} */
@@ -5741,6 +5783,15 @@ export interface components {
             task_number: number;
             /** @description The branch of the task. It is deleted with the workspace. */
             branch: string;
+        };
+        /** @description The further accounts the runner has, so it can report their sign-in state and limits. */
+        RunnerAccounts: {
+            /** @enum {string} */
+            type: "accounts";
+            accounts: {
+                agent_type: components["schemas"]["AgentType"];
+                login: string;
+            }[];
         };
         RunnerCleanupFinished: {
             /** @enum {string} */
@@ -8718,7 +8769,7 @@ export interface operations {
     attachProviderAccount: {
         parameters: {
             query?: {
-                /** @description Replace the account the capacity holds now. */
+                /** @description Replace the account that uses the default login of the program. */
                 replace?: boolean;
             };
             header?: never;

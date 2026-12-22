@@ -117,7 +117,7 @@ func TestSignInFlow(t *testing.T) {
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut, Reason: "not_signed_in"})
 
-	s, err := e.hub.StartSignIn(e.runnerID, gen.Codex)
+	s, err := e.hub.StartSignIn(e.runnerID, gen.Codex, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestSignInFlow(t *testing.T) {
 	}
 
 	// A second sign-in of the same type is refused while the first one runs.
-	if _, err := e.hub.StartSignIn(e.runnerID, gen.Codex); !errors.Is(err, runnerhub.ErrSignInBusy) {
+	if _, err := e.hub.StartSignIn(e.runnerID, gen.Codex, "", ""); !errors.Is(err, runnerhub.ErrSignInBusy) {
 		t.Fatalf("second start: %v", err)
 	}
 
@@ -148,7 +148,7 @@ func TestSignInFlow(t *testing.T) {
 		t.Fatalf("after the end = %+v", got)
 	}
 	// The next sign-in may start.
-	if _, err := e.hub.StartSignIn(e.runnerID, gen.Codex); err != nil {
+	if _, err := e.hub.StartSignIn(e.runnerID, gen.Codex, "", ""); err != nil {
 		t.Fatalf("start after the end: %v", err)
 	}
 }
@@ -162,7 +162,7 @@ func TestSignInPromptThatDoesNotFitEndsTheSignIn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			e, c := signInEnv(t)
 			c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut})
-			s, err := e.hub.StartSignIn(e.runnerID, gen.Codex)
+			s, err := e.hub.StartSignIn(e.runnerID, gen.Codex, "", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -186,7 +186,7 @@ func TestSignInOfAnotherRunnerIsIgnored(t *testing.T) {
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut})
 	other, _ := e.addRunner("r2", true)
-	s, err := e.hub.StartSignIn(e.runnerID, gen.Codex)
+	s, err := e.hub.StartSignIn(e.runnerID, gen.Codex, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestSignInCancel(t *testing.T) {
 	t.Parallel()
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut})
-	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex)
+	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex, "", "")
 	expect[*wire.SignInStart](c)
 	c.sendJSON(wire.SignInPrompt{Type: wire.TypeSignInPrompt, SignInID: s.ID, URL: testLink, UserCode: testCode, ExpiresAt: e.clock.Now().Add(time.Minute)})
 	recv(t, e.handled, "the prompt to be handled")
@@ -231,7 +231,7 @@ func TestSignInExpiresAfterFifteenMinutes(t *testing.T) {
 	t.Parallel()
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut})
-	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex)
+	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex, "", "")
 	expect[*wire.SignInStart](c)
 	c.sendJSON(wire.SignInPrompt{Type: wire.TypeSignInPrompt, SignInID: s.ID, URL: testLink, UserCode: testCode, ExpiresAt: e.clock.Now().Add(15 * time.Minute)})
 	recv(t, e.handled, "the prompt to be handled")
@@ -259,7 +259,7 @@ func TestSignInEndsWhenTheRunnerDisconnects(t *testing.T) {
 	t.Parallel()
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut})
-	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex)
+	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex, "", "")
 	expect[*wire.SignInStart](c)
 	c.sendJSON(wire.SignInPrompt{Type: wire.TypeSignInPrompt, SignInID: s.ID, URL: testLink, UserCode: testCode, ExpiresAt: e.clock.Now().Add(time.Minute)})
 	recv(t, e.handled, "the prompt to be handled")
@@ -280,7 +280,7 @@ func TestSignInEndsWhenTheRunnerDisconnects(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if _, err := e.hub.StartSignIn(e.runnerID, gen.Codex); !errors.Is(err, engine.ErrRunnerGone) {
+	if _, err := e.hub.StartSignIn(e.runnerID, gen.Codex, "", ""); !errors.Is(err, engine.ErrRunnerGone) {
 		t.Fatalf("start without a connection: %v", err)
 	}
 }
@@ -291,13 +291,13 @@ func TestSignInStartIsRefused(t *testing.T) {
 	e.exec(`INSERT INTO provider_accounts (name, family) VALUES ('acc', 'openai')`)
 	e.exec(`INSERT INTO runner_capacities (runner_id, agent_type, slots, account) VALUES ($1, 'codex', 1, 'acc')`, e.runnerID)
 
-	if _, err := e.hub.StartSignIn(e.runnerID, gen.Codex); !errors.Is(err, engine.ErrRunnerGone) {
+	if _, err := e.hub.StartSignIn(e.runnerID, gen.Codex, "", ""); !errors.Is(err, engine.ErrRunnerGone) {
 		t.Fatalf("no connection: %v", err)
 	}
 	// An older runner sends no sign_in_status: it never gets a sign_in frame.
 	c, _ := e.connect(wire.Hello{Version: "1", AgentTypes: []gen.AgentType{gen.Codex, gen.Claude}})
 	recv(t, e.reports.hellos, "hello")
-	if _, err := e.hub.StartSignIn(e.runnerID, gen.Codex); !errors.Is(err, runnerhub.ErrSignInUnsupported) {
+	if _, err := e.hub.StartSignIn(e.runnerID, gen.Codex, "", ""); !errors.Is(err, runnerhub.ErrSignInUnsupported) {
 		t.Fatalf("older runner: %v", err)
 	}
 	if err := e.hub.RequestSignInCheck(e.runnerID); !errors.Is(err, runnerhub.ErrSignInUnsupported) {
@@ -305,7 +305,7 @@ func TestSignInStartIsRefused(t *testing.T) {
 	}
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut})
 	for _, ty := range []gen.AgentType{gen.Claude, gen.Antigravity, gen.Opencode} {
-		if _, err := e.hub.StartSignIn(e.runnerID, ty); !errors.Is(err, runnerhub.ErrSignInUnsupported) {
+		if _, err := e.hub.StartSignIn(e.runnerID, ty, "", ""); !errors.Is(err, runnerhub.ErrSignInUnsupported) {
 			t.Errorf("%s: %v", ty, err)
 		}
 	}
@@ -320,7 +320,7 @@ func TestSignInLinkAndCodeLeaveNoTrace(t *testing.T) {
 	t.Parallel()
 	e, c := signInEnv(t)
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedOut, Reason: "not_signed_in"})
-	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex)
+	s, _ := e.hub.StartSignIn(e.runnerID, gen.Codex, "", "")
 	expect[*wire.SignInStart](c)
 	c.sendJSON(wire.SignInPrompt{Type: wire.TypeSignInPrompt, SignInID: s.ID, URL: testLink, UserCode: testCode, ExpiresAt: e.clock.Now().Add(time.Minute)})
 	recv(t, e.handled, "the prompt to be handled")
@@ -510,8 +510,8 @@ func TestSignedInGaugeShowsOnlyAKnownStateOfAConnectedRunner(t *testing.T) {
 	want := `
 # HELP windkraft_runner_signed_in Whether the host of the runner is signed in to an agent program: 1 or 0. No series while the state is unknown.
 # TYPE windkraft_runner_signed_in gauge
-windkraft_runner_signed_in{agent_type="claude",runner="r1"} 1
-windkraft_runner_signed_in{agent_type="codex",runner="r1"} 0
+windkraft_runner_signed_in{account="acc",agent_type="claude",runner="r1"} 1
+windkraft_runner_signed_in{account="acc",agent_type="codex",runner="r1"} 0
 `
 	if err := testutil.CollectAndCompare(col, strings.NewReader(want), "windkraft_runner_signed_in"); err != nil {
 		t.Errorf("gauge differs: %v", err)
@@ -522,7 +522,7 @@ windkraft_runner_signed_in{agent_type="codex",runner="r1"} 0
 	want = `
 # HELP windkraft_runner_signed_in Whether the host of the runner is signed in to an agent program: 1 or 0. No series while the state is unknown.
 # TYPE windkraft_runner_signed_in gauge
-windkraft_runner_signed_in{agent_type="claude",runner="r1"} 1
+windkraft_runner_signed_in{account="acc",agent_type="claude",runner="r1"} 1
 `
 	if err := testutil.CollectAndCompare(col, strings.NewReader(want), "windkraft_runner_signed_in"); err != nil {
 		t.Errorf("gauge after an omitted entry differs: %v", err)

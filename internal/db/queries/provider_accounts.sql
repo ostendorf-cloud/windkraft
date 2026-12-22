@@ -55,7 +55,7 @@ WHERE provider_account_limits.left_percent IS NULL
 
 -- name: ListAccountRunners :many
 -- The runners an account is on, with the sign-in state the runner reported.
-SELECT c.account::text AS account, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
+SELECT c.account::text AS account, c.login, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
        c.sign_in_state, c.sign_in_kind, c.sign_in_ends_at, c.sign_in_reason, c.sign_in_checked_at
 FROM runner_capacities c
 JOIN runners r ON r.id = c.runner_id
@@ -71,21 +71,32 @@ FROM runs
 WHERE ended_at >= @since::timestamptz AND account IS NOT NULL
 GROUP BY account;
 
--- name: GetCapacity :one
-SELECT agent_type, slots, account FROM runner_capacities WHERE runner_id = @runner_id AND agent_type = @agent_type;
+-- name: ListTypeCapacities :many
+-- The accounts of one agent type on a runner, the default login first.
+SELECT account, login, slots FROM runner_capacities
+WHERE runner_id = @runner_id AND agent_type = @agent_type
+ORDER BY login, account;
 
--- name: SetCapacityAccount :exec
-INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
-VALUES (@runner_id, @agent_type, 1, @account)
-ON CONFLICT (runner_id, agent_type) DO UPDATE
-SET account = EXCLUDED.account,
-    slots = GREATEST(runner_capacities.slots, 1),
-    -- A capacity without an account keeps its sign-in state: the login on the host is the same.
-    sign_in_state = CASE WHEN COALESCE(runner_capacities.account, EXCLUDED.account) = EXCLUDED.account THEN runner_capacities.sign_in_state ELSE 'unknown' END,
-    updated_at = now();
+-- name: InsertCapacity :exec
+INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login)
+VALUES (@runner_id, @agent_type, 1, @account::text, @login);
+
+-- name: ReplaceDefaultCapacityAccount :exec
+-- Another account takes the default login. A capacity without an account keeps its sign-in state:
+-- the login on the host is the same.
+UPDATE runner_capacities
+SET account = @account::text, slots = GREATEST(slots, 1),
+    sign_in_state = CASE WHEN COALESCE(account, @account::text) = @account::text THEN sign_in_state ELSE 'unknown' END,
+    updated_at = now()
+WHERE runner_id = @runner_id AND agent_type = @agent_type AND login = '';
+
+-- name: EnsureCapacitySlot :exec
+UPDATE runner_capacities
+SET slots = GREATEST(slots, 1), updated_at = now()
+WHERE runner_id = @runner_id AND agent_type = @agent_type AND account = @account::text;
 
 -- name: DeleteCapacity :exec
-DELETE FROM runner_capacities WHERE runner_id = @runner_id AND agent_type = @agent_type;
+DELETE FROM runner_capacities WHERE runner_id = @runner_id AND agent_type = @agent_type AND account = @account::text;
 
 -- name: ListCapacityAccountTypes :many
 -- Which agent types use which account, to check the family of an account. A capacity

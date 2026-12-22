@@ -13,16 +13,17 @@ import (
 )
 
 const countLiveRunsByRunner = `-- name: CountLiveRunsByRunner :many
-SELECT s.runner_id, s.agent_type, count(*) AS running
+SELECT s.runner_id, s.agent_type, s.account, count(*) AS running
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.state IN ('starting', 'running')
-GROUP BY s.runner_id, s.agent_type
+GROUP BY s.runner_id, s.agent_type, s.account
 `
 
 type CountLiveRunsByRunnerRow struct {
 	RunnerID  uuid.UUID
 	AgentType string
+	Account   string
 	Running   int64
 }
 
@@ -35,7 +36,12 @@ func (q *Queries) CountLiveRunsByRunner(ctx context.Context) ([]CountLiveRunsByR
 	items := []CountLiveRunsByRunnerRow{}
 	for rows.Next() {
 		var i CountLiveRunsByRunnerRow
-		if err := rows.Scan(&i.RunnerID, &i.AgentType, &i.Running); err != nil {
+		if err := rows.Scan(
+			&i.RunnerID,
+			&i.AgentType,
+			&i.Account,
+			&i.Running,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -170,7 +176,7 @@ func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) error 
 }
 
 const getAliveSession = `-- name: GetAliveSession :one
-SELECT id, task_id, step_key, step_name, runner_id, account, agent_type, model, thinking, ended, agent_session_id
+SELECT id, task_id, step_key, step_name, runner_id, account, login, agent_type, model, thinking, ended, agent_session_id
 FROM sessions
 WHERE task_id = $1 AND step_key = $2 AND NOT ended
 `
@@ -187,6 +193,7 @@ type GetAliveSessionRow struct {
 	StepName       string
 	RunnerID       uuid.UUID
 	Account        string
+	Login          string
 	AgentType      string
 	Model          string
 	Thinking       string
@@ -204,6 +211,7 @@ func (q *Queries) GetAliveSession(ctx context.Context, arg GetAliveSessionParams
 		&i.StepName,
 		&i.RunnerID,
 		&i.Account,
+		&i.Login,
 		&i.AgentType,
 		&i.Model,
 		&i.Thinking,
@@ -215,17 +223,18 @@ func (q *Queries) GetAliveSession(ctx context.Context, arg GetAliveSessionParams
 
 const getCapacityAccount = `-- name: GetCapacityAccount :one
 SELECT account::text AS account FROM runner_capacities
-WHERE runner_id = $1 AND agent_type = $2 AND account IS NOT NULL
+WHERE runner_id = $1 AND agent_type = $2 AND login = $3 AND account IS NOT NULL
 `
 
 type GetCapacityAccountParams struct {
 	RunnerID  uuid.UUID
 	AgentType string
+	Login     string
 }
 
 // A capacity without an account gives no row.
 func (q *Queries) GetCapacityAccount(ctx context.Context, arg GetCapacityAccountParams) (string, error) {
-	row := q.db.QueryRow(ctx, getCapacityAccount, arg.RunnerID, arg.AgentType)
+	row := q.db.QueryRow(ctx, getCapacityAccount, arg.RunnerID, arg.AgentType, arg.Login)
 	var account string
 	err := row.Scan(&account)
 	return account, err
@@ -445,8 +454,8 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID
 }
 
 const insertSession = `-- name: InsertSession :one
-INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, thinking)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, login, agent_type, model, thinking)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 RETURNING id
 `
 
@@ -456,6 +465,7 @@ type InsertSessionParams struct {
 	StepName  string
 	RunnerID  uuid.UUID
 	Account   string
+	Login     string
 	AgentType string
 	Model     string
 	Thinking  string
@@ -468,6 +478,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (u
 		arg.StepName,
 		arg.RunnerID,
 		arg.Account,
+		arg.Login,
 		arg.AgentType,
 		arg.Model,
 		arg.Thinking,

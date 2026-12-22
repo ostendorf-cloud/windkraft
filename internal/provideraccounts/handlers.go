@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +27,27 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
+// outdated tells whether a runner is connected and cannot use a further account.
+func (h *Handlers) outdated(runnerID uuid.UUID) bool {
+	if h.hub == nil {
+		return false
+	}
+	for _, c := range h.hub.Connected() {
+		if c.ID == runnerID {
+			return !c.Accounts
+		}
+	}
+	return false
+}
+
+// changed tells the runner and the app that the accounts of a runner changed.
+func (h *Handlers) changed(ctx context.Context, runnerID uuid.UUID) {
+	if h.hub != nil {
+		h.hub.SyncAccounts(ctx, runnerID)
+	}
+	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: runnerID})
+}
+
 // Handlers implements the provider account operations of the contract.
 type Handlers struct {
 	pool *pgxpool.Pool
@@ -39,6 +61,10 @@ type Handlers struct {
 type RunnerHub interface {
 	RequestSignInCheck(runnerID uuid.UUID) error
 	SignInChecking(runnerID uuid.UUID) bool
+	// Connected lists the runners with a live connection.
+	Connected() []engine.ConnectedRunner
+	// SyncAccounts tells a runner about a change of its accounts.
+	SyncAccounts(ctx context.Context, runnerID uuid.UUID)
 }
 
 // SetRunnerHub sets the runner hub. Call it before the handlers serve. Without one no runner is
@@ -93,8 +119,8 @@ func signIn(state string, kind *string, endsAt *time.Time, reason *string, check
 	return out
 }
 
-func command(agentType string) *string {
-	if c := provider.SignInCommand(agentType); c != "" {
+func command(agentType, login string) *string {
+	if c := provider.AccountSignInCommand(agentType, login); c != "" {
 		return &c
 	}
 	return nil
@@ -163,7 +189,7 @@ func (h *Handlers) list(ctx context.Context, q *sqlcgen.Queries) ([]gen.Provider
 		state.Checking = h.checking(r.RunnerID)
 		runners[r.Account] = append(runners[r.Account], gen.ProviderAccountRunner{
 			RunnerId: r.RunnerID, RunnerName: r.RunnerName, AgentType: gen.AgentType(r.AgentType), Slots: int(r.Slots),
-			SignIn: state, SignInCommand: command(r.AgentType),
+			SignIn: state, SignInCommand: command(r.AgentType, r.Login),
 		})
 	}
 	out := make([]gen.ProviderAccount, 0, len(rows))
@@ -414,16 +440,8 @@ func (h *Handlers) AttachProviderAccount(ctx context.Context, req gen.AttachProv
 		if len(ids) == 0 {
 			return problem.ErrNotFound
 		}
-		agentType := provider.AgentType(acc.Family)
-		cur, err := q.GetCapacity(ctx, sqlcgen.GetCapacityParams{RunnerID: req.RunnerId, AgentType: agentType})
-		switch {
-		case err == nil && cur.Account != nil && *cur.Account != acc.Name && !replace:
-			return problem.InvalidState(fmt.Sprintf("The runner has the account %s for %s already. Replace it on purpose", *cur.Account, agentType))
-		case err != nil && !db.IsNoRows(err):
-			return fmt.Errorf("get capacity: %w", err)
-		}
-		if err := q.SetCapacityAccount(ctx, sqlcgen.SetCapacityAccountParams{RunnerID: req.RunnerId, AgentType: agentType, Account: &acc.Name}); err != nil {
-			return fmt.Errorf("set capacity account: %w", err)
+		if err := h.attach(ctx, q, req.RunnerId, provider.AgentType(acc.Family), acc.Name, replace); err != nil {
+			return err
 		}
 		out, err = h.runnerOf(ctx, q, acc.Name, req.RunnerId)
 		return err
@@ -437,8 +455,64 @@ func (h *Handlers) AttachProviderAccount(ctx context.Context, req gen.AttachProv
 		_ = h.hub.RequestSignInCheck(req.RunnerId)
 		out.SignIn.Checking = h.checking(req.RunnerId)
 	}
-	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: req.RunnerId})
+	h.changed(ctx, req.RunnerId)
 	return gen.AttachProviderAccount200JSONResponse(out), nil
+}
+
+// attach puts an account on a runner. The first account of an agent type takes the default login of
+// the program, every further one a login directory of its own, named like the account. With replace
+// the account takes the default login from the one that holds it.
+func (h *Handlers) attach(ctx context.Context, q *sqlcgen.Queries, runnerID uuid.UUID, agentType, account string, replace bool) error {
+	rows, err := q.ListTypeCapacities(ctx, sqlcgen.ListTypeCapacitiesParams{RunnerID: runnerID, AgentType: agentType})
+	if err != nil {
+		return fmt.Errorf("list the accounts of the runner: %w", err)
+	}
+	var mine, def *sqlcgen.ListTypeCapacitiesRow
+	for i := range rows {
+		if rows[i].Account != nil && *rows[i].Account == account {
+			mine = &rows[i]
+		}
+		if rows[i].Login == "" {
+			def = &rows[i]
+		}
+	}
+	if mine != nil && (!replace || mine.Login == "") {
+		if err := q.EnsureCapacitySlot(ctx, sqlcgen.EnsureCapacitySlotParams{RunnerID: runnerID, AgentType: agentType, Account: account}); err != nil {
+			return fmt.Errorf("set the slots of the account: %w", err)
+		}
+		return nil
+	}
+	if mine != nil {
+		if err := q.DeleteCapacity(ctx, sqlcgen.DeleteCapacityParams{RunnerID: runnerID, AgentType: agentType, Account: account}); err != nil {
+			return fmt.Errorf("remove the account: %w", err)
+		}
+	}
+	login := ""
+	switch {
+	case def != nil && (replace || def.Account == nil):
+		if err := q.ReplaceDefaultCapacityAccount(ctx, sqlcgen.ReplaceDefaultCapacityAccountParams{RunnerID: runnerID, AgentType: agentType, Account: account}); err != nil {
+			return fmt.Errorf("replace the account: %w", err)
+		}
+		return nil
+	case replace || len(rows) == 0:
+	case !provider.SeveralAccounts(agentType):
+		return problem.InvalidState(fmt.Sprintf("The runner has the account %s for %s already. Replace it on purpose", deref(rows[0].Account), agentType))
+	case h.outdated(runnerID):
+		return problem.InvalidState("The runner is too old for a second account. Update the runner first")
+	default:
+		login = account
+	}
+	if err := q.InsertCapacity(ctx, sqlcgen.InsertCapacityParams{RunnerID: runnerID, AgentType: agentType, Account: account, Login: login}); err != nil {
+		return fmt.Errorf("add the account: %w", err)
+	}
+	return nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // runnerOf returns the account on one runner.
@@ -452,7 +526,7 @@ func (h *Handlers) runnerOf(ctx context.Context, q *sqlcgen.Queries, account str
 			return gen.ProviderAccountRunner{
 				RunnerId: r.RunnerID, RunnerName: r.RunnerName, AgentType: gen.AgentType(r.AgentType), Slots: int(r.Slots),
 				SignIn:        signIn(r.SignInState, r.SignInKind, r.SignInEndsAt, r.SignInReason, r.SignInCheckedAt),
-				SignInCommand: command(r.AgentType),
+				SignInCommand: command(r.AgentType, r.Login),
 			}, nil
 		}
 	}
@@ -473,19 +547,19 @@ func (h *Handlers) DetachProviderAccount(ctx context.Context, req gen.DetachProv
 			return fmt.Errorf("get provider account: %w", err)
 		}
 		agentType := provider.AgentType(acc.Family)
-		cur, err := q.GetCapacity(ctx, sqlcgen.GetCapacityParams{RunnerID: req.RunnerId, AgentType: agentType})
-		if db.IsNoRows(err) || (err == nil && (cur.Account == nil || *cur.Account != acc.Name)) {
+		rows, err := q.ListTypeCapacities(ctx, sqlcgen.ListTypeCapacitiesParams{RunnerID: req.RunnerId, AgentType: agentType})
+		if err != nil {
+			return fmt.Errorf("list the accounts of the runner: %w", err)
+		}
+		if !slices.ContainsFunc(rows, func(r sqlcgen.ListTypeCapacitiesRow) bool { return deref(r.Account) == acc.Name }) {
 			return problem.ErrNotFound
 		}
-		if err != nil {
-			return fmt.Errorf("get capacity: %w", err)
-		}
-		return q.DeleteCapacity(ctx, sqlcgen.DeleteCapacityParams{RunnerID: req.RunnerId, AgentType: agentType})
+		return q.DeleteCapacity(ctx, sqlcgen.DeleteCapacityParams{RunnerID: req.RunnerId, AgentType: agentType, Account: acc.Name})
 	})
 	if err != nil {
 		return nil, err
 	}
-	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: req.RunnerId})
+	h.changed(ctx, req.RunnerId)
 	return gen.DetachProviderAccount204Response{}, nil
 }
 

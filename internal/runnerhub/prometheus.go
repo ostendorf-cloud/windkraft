@@ -40,7 +40,7 @@ func NewMetricsCollector(h *Hub) *MetricsCollector {
 		refuse: prometheus.NewDesc("windkraft_runner_refused_runs_total",
 			"Runs a runner refused to start because its host or the repository failed the preflight. Per process.", []string{"runner"}, nil),
 		signed: prometheus.NewDesc("windkraft_runner_signed_in",
-			"Whether the host of the runner is signed in to an agent program: 1 or 0. No series while the state is unknown.", []string{"runner", "agent_type"}, nil),
+			"Whether the host of the runner is signed in to an agent program: 1 or 0. No series while the state is unknown.", []string{"runner", "agent_type", "account"}, nil),
 	}
 }
 
@@ -59,9 +59,9 @@ func (c *MetricsCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, s := range c.hub.SignInStatuses() {
 		switch s.State {
 		case wire.SignedIn:
-			ch <- prometheus.MustNewConstMetric(c.signed, prometheus.GaugeValue, 1, s.Runner, s.AgentType)
+			ch <- prometheus.MustNewConstMetric(c.signed, prometheus.GaugeValue, 1, s.Runner, s.AgentType, s.Account)
 		case wire.SignedOut:
-			ch <- prometheus.MustNewConstMetric(c.signed, prometheus.GaugeValue, 0, s.Runner, s.AgentType)
+			ch <- prometheus.MustNewConstMetric(c.signed, prometheus.GaugeValue, 0, s.Runner, s.AgentType, s.Account)
 		}
 	}
 	for _, m := range c.hub.AllRunnerMetrics() {

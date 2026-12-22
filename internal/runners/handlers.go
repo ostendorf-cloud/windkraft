@@ -8,6 +8,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -55,6 +57,11 @@ type Deleter interface {
 // SetDeleter sets the engine that deletes runners. Call it before the handlers serve.
 func (h *Handlers) SetDeleter(d Deleter) { h.deleter = d }
 
+// accountSyncer is a hub that tells a runner about a change of its accounts.
+type accountSyncer interface {
+	SyncAccounts(ctx context.Context, runnerID uuid.UUID)
+}
+
 // SetHub sets the runner hub. Call it before the handlers serve.
 func (h *Handlers) SetHub(hub Hub) { h.hub = hub }
 
@@ -101,7 +108,11 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 	}
 	capacity := make([]gen.RunnerCapacityState, 0, len(capacities))
 	for _, c := range capacities {
-		capacity = append(capacity, gen.RunnerCapacityState{AgentType: gen.AgentType(c.AgentType), Slots: int(c.Slots), Account: c.Account, SignIn: signInToAPI(c, checking)})
+		state := gen.RunnerCapacityState{AgentType: gen.AgentType(c.AgentType), Slots: int(c.Slots), Account: c.Account, SignIn: signInToAPI(c, checking)}
+		if cmd := provider.AccountSignInCommand(c.AgentType, c.Login); cmd != "" {
+			state.SignInCommand = &cmd
+		}
+		capacity = append(capacity, state)
 	}
 	problems := r.Problems
 	if problems == nil {
@@ -132,22 +143,26 @@ func capacities(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[u
 	out := make(map[uuid.UUID][]sqlcgen.RunnerCapacity)
 	for _, r := range rows {
 		out[r.RunnerID] = append(out[r.RunnerID], sqlcgen.RunnerCapacity{
-			RunnerID: r.RunnerID, AgentType: r.AgentType, Slots: r.Slots, Account: r.Account,
+			RunnerID: r.RunnerID, AgentType: r.AgentType, Slots: r.Slots, Account: r.Account, Login: r.Login,
 			SignInState: r.SignInState, SignInKind: r.SignInKind, SignInEndsAt: r.SignInEndsAt, SignInReason: r.SignInReason, SignInCheckedAt: r.SignInCheckedAt,
 		})
 	}
 	return out, nil
 }
 
-// validate checks what the schema cannot: one capacity per agent type.
+// validate checks what the schema cannot: one capacity per account.
 func validate(body *gen.RunnerWrite) error {
 	var fields []gen.FieldError
-	seen := map[gen.AgentType]bool{}
+	seen := map[string]bool{}
 	for i, c := range body.Capacity {
-		if seen[c.AgentType] {
+		key := string(c.AgentType)
+		if c.Account != nil {
+			key += "/" + *c.Account
+		}
+		if seen[key] {
 			fields = append(fields, problem.Field(fmt.Sprintf("capacity[%d].agent_type", i), gen.NotUnique))
 		}
-		seen[c.AgentType] = true
+		seen[key] = true
 	}
 	if len(fields) > 0 {
 		return problem.Invalid(fields...)
@@ -155,39 +170,71 @@ func validate(body *gen.RunnerWrite) error {
 	return nil
 }
 
-// writeCapacities stores the capacities of a runner. A capacity keeps its account: the account is
-// set on the Providers page, not here. A capacity stays with its account only when that has a row of
-// the family of its program. A new capacity, and one without such an account, takes the only account
-// of the family of its program, and has no account when there is none or several. No account is made
-// here. A new capacity with 0 slots is off and is left out, unless storeOff asks for it. The caller
-// holds the lock of the provider accounts.
+// writeCapacities stores the capacities of a runner. A capacity keeps its account and its login:
+// accounts are put on and replaced on the Providers page, not here. An entry that names no account
+// stands for the only account of its program. The capacity of the default login stays with its
+// account only when that has a row of the family of its program. A new capacity, and one without
+// such an account, takes the only account of the family of its program, and has no account when
+// there is none or several. No account is made here. A new capacity with 0 slots is off and is left
+// out, unless storeOff asks for it. The caller holds the lock of the provider accounts.
 func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, list []gen.RunnerCapacity, storeOff bool) error {
-	types := make([]string, 0, len(list))
-	slots := make([]int32, 0, len(list))
-	// An empty account is stored as none.
-	accounts := make([]string, 0, len(list))
 	existing, err := q.ListRunnerCapacities(ctx, []uuid.UUID{id})
 	if err != nil {
 		return fmt.Errorf("list runner capacities: %w", err)
 	}
-	have := make(map[string]*string, len(existing))
+	have := map[string][]sqlcgen.ListRunnerCapacitiesRow{}
 	for _, e := range existing {
-		have[e.AgentType] = e.Account
+		have[e.AgentType] = append(have[e.AgentType], e)
 	}
-	for _, c := range list {
+	types := make([]string, 0, len(list))
+	slots := make([]int32, 0, len(list))
+	// An empty account is stored as none.
+	accounts := make([]string, 0, len(list))
+	logins := make([]string, 0, len(list))
+	keep := make([]string, 0, len(list))
+	// The capacities of a default login that change their account.
+	var changed []sqlcgen.SetDefaultCapacityAccountParams
+	var fields []gen.FieldError
+	for i, c := range list {
 		agentType := string(c.AgentType)
-		stored, exists := have[agentType]
-		if !exists && c.Slots == 0 && !storeOff {
+		rows := have[agentType]
+		var stored *sqlcgen.ListRunnerCapacitiesRow
+		switch {
+		case c.Account != nil:
+			j := slices.IndexFunc(rows, func(r sqlcgen.ListRunnerCapacitiesRow) bool { return r.Account != nil && *r.Account == *c.Account })
+			if j < 0 {
+				fields = append(fields, problem.FieldWithDetail(fmt.Sprintf("capacity[%d].account", i), gen.InvalidFormat,
+					fmt.Sprintf("The runner has no account %s for %s. Put it on the runner first.", *c.Account, agentType)))
+				continue
+			}
+			stored = &rows[j]
+		case len(rows) == 1:
+			stored = &rows[0]
+		case len(rows) > 1:
+			names := make([]string, 0, len(rows))
+			for _, r := range rows {
+				if r.Account != nil {
+					names = append(names, *r.Account)
+				}
+			}
+			fields = append(fields, problem.FieldWithDetail(fmt.Sprintf("capacity[%d].account", i), gen.Required,
+				fmt.Sprintf("The runner has several accounts for %s: %s. Name one.", agentType, strings.Join(names, ", "))))
 			continue
 		}
-		account := ""
+		if stored == nil && c.Slots == 0 && !storeOff {
+			continue
+		}
+		account, login := "", ""
 		if stored != nil {
-			family, err := q.GetProviderAccountFamily(ctx, *stored)
-			if err != nil && !db.IsNoRows(err) {
-				return fmt.Errorf("get provider account: %w", err)
-			}
-			if err == nil && provider.Fits(agentType, family) {
-				account = *stored
+			login = stored.Login
+			if stored.Account != nil {
+				family, err := q.GetProviderAccountFamily(ctx, *stored.Account)
+				if err != nil && !db.IsNoRows(err) {
+					return fmt.Errorf("get provider account: %w", err)
+				}
+				if login != "" || (err == nil && provider.Fits(agentType, family)) {
+					account = *stored.Account
+				}
 			}
 		}
 		if account == "" {
@@ -195,18 +242,38 @@ func writeCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, list
 				return err
 			}
 		}
+		if stored != nil && login == "" && deref(stored.Account) != account {
+			changed = append(changed, sqlcgen.SetDefaultCapacityAccountParams{RunnerID: id, AgentType: agentType, Account: account})
+		}
 		types = append(types, agentType)
 		slots = append(slots, int32(c.Slots)) //nolint:gosec // The schema limits slots to 50.
 		accounts = append(accounts, account)
+		logins = append(logins, login)
+		keep = append(keep, agentType+"/"+account)
+	}
+	if len(fields) > 0 {
+		return &problem.Error{Code: gen.ValidationFailed, Status: http.StatusUnprocessableEntity, Title: "The accounts of the capacities do not fit the runner", Fields: fields}
 	}
 	// A capacity that stays is updated in place, so it keeps the sign-in state the runner reported.
-	if err := q.DeleteRunnerCapacities(ctx, sqlcgen.DeleteRunnerCapacitiesParams{RunnerID: id, Keep: types}); err != nil {
+	for _, p := range changed {
+		if err := q.SetDefaultCapacityAccount(ctx, p); err != nil {
+			return fmt.Errorf("set capacity account: %w", err)
+		}
+	}
+	if err := q.DeleteRunnerCapacities(ctx, sqlcgen.DeleteRunnerCapacitiesParams{RunnerID: id, Keep: keep}); err != nil {
 		return fmt.Errorf("delete runner capacities: %w", err)
 	}
-	if err := q.InsertRunnerCapacities(ctx, sqlcgen.InsertRunnerCapacitiesParams{RunnerID: id, AgentTypes: types, Slots: slots, Accounts: accounts}); err != nil {
+	if err := q.InsertRunnerCapacities(ctx, sqlcgen.InsertRunnerCapacitiesParams{RunnerID: id, AgentTypes: types, Slots: slots, Accounts: accounts, Logins: logins}); err != nil {
 		return fmt.Errorf("insert runner capacities: %w", err)
 	}
 	return nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }
 
 // AddCapacities adds the capacities of the agent types the runner has none of, each with the
@@ -238,7 +305,7 @@ func AddCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, list [
 	if len(types) == 0 {
 		return nil
 	}
-	if err := q.InsertRunnerCapacities(ctx, sqlcgen.InsertRunnerCapacitiesParams{RunnerID: id, AgentTypes: types, Slots: slots, Accounts: accounts}); err != nil {
+	if err := q.InsertRunnerCapacities(ctx, sqlcgen.InsertRunnerCapacitiesParams{RunnerID: id, AgentTypes: types, Slots: slots, Accounts: accounts, Logins: make([]string, len(types))}); err != nil {
 		return fmt.Errorf("insert runner capacities: %w", err)
 	}
 	return nil
@@ -467,6 +534,9 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 	// After the commit, so that the answer of the runner finds the capacity.
 	if gained {
 		h.askSignIn(&out)
+	}
+	if hub, ok := h.hub.(accountSyncer); ok {
+		hub.SyncAccounts(ctx, out.Id)
 	}
 	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: out.Id})
 	return gen.ReplaceRunner200JSONResponse(out), nil

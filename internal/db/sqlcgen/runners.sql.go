@@ -51,7 +51,7 @@ func (q *Queries) CreateRunner(ctx context.Context, arg CreateRunnerParams) (uui
 }
 
 const deleteRunnerCapacities = `-- name: DeleteRunnerCapacities :exec
-DELETE FROM runner_capacities WHERE runner_id = $1 AND NOT (agent_type = ANY($2::text[]))
+DELETE FROM runner_capacities WHERE runner_id = $1 AND NOT ((agent_type || '/' || COALESCE(account, '')) = ANY($2::text[]))
 `
 
 type DeleteRunnerCapacitiesParams struct {
@@ -59,7 +59,8 @@ type DeleteRunnerCapacitiesParams struct {
 	Keep     []string
 }
 
-// Removes the capacities that are not in the list. A capacity that stays keeps its sign-in state.
+// Removes the capacities that are not in the list of "agent type/account". A capacity that
+// stays keeps its sign-in state.
 func (q *Queries) DeleteRunnerCapacities(ctx context.Context, arg DeleteRunnerCapacitiesParams) error {
 	_, err := q.db.Exec(ctx, deleteRunnerCapacities, arg.RunnerID, arg.Keep)
 	return err
@@ -237,10 +238,10 @@ func (q *Queries) GetRunnerName(ctx context.Context, id uuid.UUID) (string, erro
 }
 
 const insertRunnerCapacities = `-- name: InsertRunnerCapacities :exec
-INSERT INTO runner_capacities (runner_id, agent_type, slots, account)
-SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), NULLIF(unnest($4::text[]), '')
-ON CONFLICT (runner_id, agent_type) DO UPDATE
-SET slots = EXCLUDED.slots, account = EXCLUDED.account, updated_at = now()
+INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login)
+SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), NULLIF(unnest($4::text[]), ''), unnest($5::text[])
+ON CONFLICT (runner_id, agent_type, account) DO UPDATE
+SET slots = EXCLUDED.slots, updated_at = now()
 `
 
 type InsertRunnerCapacitiesParams struct {
@@ -248,16 +249,51 @@ type InsertRunnerCapacitiesParams struct {
 	AgentTypes []string
 	Slots      []int32
 	Accounts   []string
+	Logins     []string
 }
 
+// A capacity that exists keeps its login and its sign-in state. An empty account is stored as none.
 func (q *Queries) InsertRunnerCapacities(ctx context.Context, arg InsertRunnerCapacitiesParams) error {
 	_, err := q.db.Exec(ctx, insertRunnerCapacities,
 		arg.RunnerID,
 		arg.AgentTypes,
 		arg.Slots,
 		arg.Accounts,
+		arg.Logins,
 	)
 	return err
+}
+
+const listFurtherAccounts = `-- name: ListFurtherAccounts :many
+SELECT agent_type, login FROM runner_capacities
+WHERE runner_id = $1 AND login <> ''
+ORDER BY agent_type, login
+`
+
+type ListFurtherAccountsRow struct {
+	AgentType string
+	Login     string
+}
+
+// The accounts of a runner that have a login of their own.
+func (q *Queries) ListFurtherAccounts(ctx context.Context, runnerID uuid.UUID) ([]ListFurtherAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listFurtherAccounts, runnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFurtherAccountsRow{}
+	for rows.Next() {
+		var i ListFurtherAccountsRow
+		if err := rows.Scan(&i.AgentType, &i.Login); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProjectsOnlyOnRunner = `-- name: ListProjectsOnlyOnRunner :many
@@ -290,10 +326,10 @@ func (q *Queries) ListProjectsOnlyOnRunner(ctx context.Context, runnerID uuid.UU
 }
 
 const listRunnerCapacities = `-- name: ListRunnerCapacities :many
-SELECT runner_id, agent_type, slots, account, sign_in_state, sign_in_kind, sign_in_ends_at, sign_in_reason, sign_in_checked_at
+SELECT runner_id, agent_type, slots, account, login, sign_in_state, sign_in_kind, sign_in_ends_at, sign_in_reason, sign_in_checked_at
 FROM runner_capacities
 WHERE runner_id = ANY($1::uuid[])
-ORDER BY runner_id, agent_type
+ORDER BY runner_id, agent_type, login, account
 `
 
 type ListRunnerCapacitiesRow struct {
@@ -301,6 +337,7 @@ type ListRunnerCapacitiesRow struct {
 	AgentType       string
 	Slots           int32
 	Account         *string
+	Login           string
 	SignInState     string
 	SignInKind      *string
 	SignInEndsAt    *time.Time
@@ -322,6 +359,7 @@ func (q *Queries) ListRunnerCapacities(ctx context.Context, runnerIds []uuid.UUI
 			&i.AgentType,
 			&i.Slots,
 			&i.Account,
+			&i.Login,
 			&i.SignInState,
 			&i.SignInKind,
 			&i.SignInEndsAt,
@@ -529,6 +567,26 @@ func (q *Queries) LockRunnerForDelete(ctx context.Context, id uuid.UUID) (LockRu
 	return i, err
 }
 
+const markCapacitiesOutdated = `-- name: MarkCapacitiesOutdated :execrows
+UPDATE runner_capacities
+SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = 'runner_outdated', sign_in_checked_at = $1
+WHERE runner_id = $2 AND login <> '' AND sign_in_reason IS DISTINCT FROM 'runner_outdated'
+`
+
+type MarkCapacitiesOutdatedParams struct {
+	CheckedAt *time.Time
+	RunnerID  uuid.UUID
+}
+
+// A runner that cannot use a further login says nothing about it: the state names why.
+func (q *Queries) MarkCapacitiesOutdated(ctx context.Context, arg MarkCapacitiesOutdatedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markCapacitiesOutdated, arg.CheckedAt, arg.RunnerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markRunnerDeleted = `-- name: MarkRunnerDeleted :exec
 UPDATE runners
 SET deleted_at = now(), enabled = false, token_hash = $1, updated_at = now()
@@ -549,7 +607,7 @@ func (q *Queries) MarkRunnerDeleted(ctx context.Context, arg MarkRunnerDeletedPa
 const resetCapacitySignIn = `-- name: ResetCapacitySignIn :exec
 UPDATE runner_capacities
 SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = NULL, sign_in_checked_at = NULL
-WHERE runner_id = $1 AND NOT (agent_type = ANY($2::text[]))
+WHERE runner_id = $1 AND NOT ((agent_type || '/' || login) = ANY($2::text[]))
 `
 
 type ResetCapacitySignInParams struct {
@@ -566,7 +624,7 @@ func (q *Queries) ResetCapacitySignIn(ctx context.Context, arg ResetCapacitySign
 const setCapacitySignIn = `-- name: SetCapacitySignIn :exec
 UPDATE runner_capacities
 SET sign_in_state = $1, sign_in_kind = $2, sign_in_ends_at = $3, sign_in_reason = $4, sign_in_checked_at = $5
-WHERE runner_id = $6 AND agent_type = $7
+WHERE runner_id = $6 AND agent_type = $7 AND login = $8
 `
 
 type SetCapacitySignInParams struct {
@@ -577,9 +635,10 @@ type SetCapacitySignInParams struct {
 	CheckedAt *time.Time
 	RunnerID  uuid.UUID
 	AgentType string
+	Login     string
 }
 
-// The sign-in state a runner reported for one agent type. Nothing else is stored of it.
+// The sign-in state a runner reported for one login of an agent type. Nothing else is stored of it.
 func (q *Queries) SetCapacitySignIn(ctx context.Context, arg SetCapacitySignInParams) error {
 	_, err := q.db.Exec(ctx, setCapacitySignIn,
 		arg.State,
@@ -589,7 +648,26 @@ func (q *Queries) SetCapacitySignIn(ctx context.Context, arg SetCapacitySignInPa
 		arg.CheckedAt,
 		arg.RunnerID,
 		arg.AgentType,
+		arg.Login,
 	)
+	return err
+}
+
+const setDefaultCapacityAccount = `-- name: SetDefaultCapacityAccount :exec
+UPDATE runner_capacities
+SET account = NULLIF($1::text, ''), updated_at = now()
+WHERE runner_id = $2 AND agent_type = $3 AND login = ''
+`
+
+type SetDefaultCapacityAccountParams struct {
+	Account   string
+	RunnerID  uuid.UUID
+	AgentType string
+}
+
+// The account of the default login changes and the sign-in state stays. An empty account is none.
+func (q *Queries) SetDefaultCapacityAccount(ctx context.Context, arg SetDefaultCapacityAccountParams) error {
+	_, err := q.db.Exec(ctx, setDefaultCapacityAccount, arg.Account, arg.RunnerID, arg.AgentType)
 	return err
 }
 

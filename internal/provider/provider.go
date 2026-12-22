@@ -63,3 +63,16 @@ func SignInCommand(agentType string) string {
 		return ""
 	}
 }
+
+// SeveralAccounts tells whether a runner can hold several accounts of an agent type, each with a
+// login directory of its own.
+func SeveralAccounts(agentType string) bool { return agentType == "claude" || agentType == "codex" }
+
+// AccountSignInCommand is the command that signs one account in on the host. login is empty for
+// the default login of the program and else the name of the account.
+func AccountSignInCommand(agentType, login string) string {
+	if login == "" {
+		return SignInCommand(agentType)
+	}
+	return "windkraft-runner sign-in " + agentType + " " + login
+}

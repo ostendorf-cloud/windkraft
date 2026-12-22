@@ -73,10 +73,10 @@ func (s *Service) RunScheduler(ctx context.Context, interval time.Duration) {
 // runnerState is what a tick knows about a runner.
 type runnerState struct {
 	id uuid.UUID
-	// accounts is the provider account per agent type.
-	accounts map[string]string
-	// signIn is what the runner reported about the login of its host, per agent type.
-	signIn     map[string]signInReport
+	// capacities are the accounts of the runner, each with its slots.
+	capacities []*capacityState
+	// further tells that the runner can use accounts with a login of their own.
+	further    bool
 	readAccess bool
 	enabled    bool
 	connected  bool
@@ -87,8 +87,18 @@ type runnerState struct {
 	notReady bool
 	// types are the agent types the runner reported.
 	types map[string]bool
-	slots map[string]int
-	busy  map[string]int
+}
+
+// capacityState is what a tick knows about one account of a runner.
+type capacityState struct {
+	agentType string
+	account   string
+	// login is the login directory of the account, empty for the default login.
+	login string
+	slots int
+	busy  int
+	// signIn is what the runner reported about this login.
+	signIn signInReport
 }
 
 // signInReport is the sign-in state of one capacity.
@@ -244,12 +254,13 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	t.runners = map[uuid.UUID]*runnerState{}
 	for _, r := range runners {
 		rs := &runnerState{
-			id: r.ID, accounts: map[string]string{}, signIn: map[string]signInReport{}, readAccess: r.ReadAccess, enabled: r.Enabled, lastSeen: r.LastSeenAt,
+			id: r.ID, readAccess: r.ReadAccess, enabled: r.Enabled, lastSeen: r.LastSeenAt,
 			refusedUntil: r.RefusedUntil, notReady: r.NotReadySince != nil,
-			types: map[string]bool{}, slots: map[string]int{}, busy: map[string]int{},
+			types: map[string]bool{},
 		}
 		if c, ok := connected[r.ID]; ok {
 			rs.connected = true
+			rs.further = c.Accounts
 			for _, ty := range c.AgentTypes {
 				rs.types[ty] = true
 			}
@@ -258,21 +269,18 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	}
 	for _, sl := range slots {
 		if rs := t.runners[sl.ID]; rs != nil {
-			rs.slots[sl.AgentType] = int(sl.Slots)
-			// A capacity without an account has no entry and takes no run.
-			if sl.Account != nil {
-				rs.accounts[sl.AgentType] = *sl.Account
-			}
-			rep := signInReport{state: sl.SignInState}
+			c := &capacityState{agentType: sl.AgentType, account: deref(sl.Account), login: sl.Login, slots: int(sl.Slots), signIn: signInReport{state: sl.SignInState}}
 			if sl.SignInKind != nil {
-				rep.kind = *sl.SignInKind
+				c.signIn.kind = *sl.SignInKind
 			}
-			rs.signIn[sl.AgentType] = rep
+			rs.capacities = append(rs.capacities, c)
 		}
 	}
 	for _, b := range busy {
 		if rs := t.runners[b.RunnerID]; rs != nil {
-			rs.busy[b.AgentType] = int(b.Running)
+			if c := rs.capacity(b.AgentType, b.Account); c != nil {
+				c.busy = int(b.Running)
+			}
 		}
 	}
 	t.pauses = map[string]time.Time{}
@@ -325,17 +333,30 @@ func accountInfo(a sqlcgen.ListProviderAccountsRow) AccountInfo {
 	}
 }
 
-// free reports whether the runner has a free slot of the type now. Whether the
-// account behind the slot may take the run is a question of eligibility.
-func (t *tick) free(r *runnerState, agentType string) bool {
-	if r == nil || !r.connected || !r.enabled || r.notReady || !r.types[agentType] {
+// capacity returns the account of an agent type on the runner, or nil.
+func (r *runnerState) capacity(agentType, account string) *capacityState {
+	for _, c := range r.capacities {
+		if c.agentType == agentType && c.account == account {
+			return c
+		}
+	}
+	return nil
+}
+
+// reaches reports whether the runner can run anything on the account now, whether or not a
+// slot is free. An account with a login of its own needs a runner that can use one.
+func (t *tick) reaches(r *runnerState, c *capacityState) bool {
+	if r == nil || !r.connected || !r.enabled || r.notReady || !r.types[c.agentType] || (c.login != "" && !r.further) {
 		return false
 	}
 	// A runner that refused a run gets none until the hold-off ends.
-	if r.refusedUntil != nil && r.refusedUntil.After(t.now) {
-		return false
-	}
-	return r.slots[agentType]-r.busy[agentType] > 0
+	return r.refusedUntil == nil || !r.refusedUntil.After(t.now)
+}
+
+// free reports whether the account on the runner has a free slot now. Whether it
+// may take the run is a question of eligibility.
+func (t *tick) free(r *runnerState, c *capacityState) bool {
+	return t.reaches(r, c) && c.slots-c.busy > 0
 }
 
 // stepsOf returns the steps of a revision, cached for the tick.
@@ -618,8 +639,8 @@ const maxPages = 20
 // anyFree reports whether any runner has a free slot of any type now.
 func (t *tick) anyFree() bool {
 	for _, r := range t.runners {
-		for ty := range r.slots {
-			if t.free(r, ty) {
+		for _, c := range r.capacities {
+			if t.free(r, c) {
 				return true
 			}
 		}
@@ -659,7 +680,10 @@ type choiceRef struct {
 // option is a place where a run could start: a runner, the choice and the
 // account behind its capacity.
 type option struct {
-	r         *runnerState
+	r *runnerState
+	c *capacityState
+	// resumes is true for the account of the living session of the step.
+	resumes   bool
 	model     string
 	thinking  string
 	rank      int
@@ -675,6 +699,21 @@ type placement struct {
 	private     bool
 	independent bool
 	writers     []string
+	// session is the living session of the task at the step, nil when there is none.
+	session *liveSession
+}
+
+// liveSession is what the choice needs of a session that can go on.
+type liveSession struct {
+	runnerID                                   uuid.UUID
+	agentType, account, login, model, thinking string
+}
+
+// continues reports whether a run of the choice on this account of the runner goes on with the
+// session.
+func (s *liveSession) continues(r *runnerState, c *capacityState, ref choiceRef) bool {
+	return s != nil && s.runnerID == r.id && s.agentType == c.agentType && s.account == c.account && s.login == c.login &&
+		s.model == ref.model && s.thinking == ref.thinking
 }
 
 // anyProvider are the agent types a step without a choice may run on.
@@ -800,42 +839,52 @@ func (t *tick) writerFamilies(ctx context.Context, q *sqlcgen.Queries, taskID uu
 	return out, nil
 }
 
-// reasonFor returns why the account of a runner cannot take a run of the
-// choice now, or the empty reason.
-func (t *tick) reasonFor(p *placement, r *runnerState, ref choiceRef) Reason {
-	account := r.accounts[ref.agentType]
-	c := Candidate{
-		HasBudget: t.hasBudget[account], BudgetSpent: t.budgetSpent(account), ProjectPrivate: p.private,
+// reasonFor returns why the account on a runner cannot take a run now, or the
+// empty reason.
+func (t *tick) reasonFor(p *placement, c *capacityState) Reason {
+	cand := Candidate{
+		HasBudget: t.hasBudget[c.account], BudgetSpent: t.budgetSpent(c.account), ProjectPrivate: p.private,
 		Independent: p.independent, FamilyRule: t.independentFamily, WriterFamilies: p.writers, Now: t.now,
-		SignInState: r.signIn[ref.agentType].state, SignInKind: r.signIn[ref.agentType].kind,
+		SignInState: c.signIn.state, SignInKind: c.signIn.kind,
 	}
-	if a, ok := t.accounts[account]; ok {
-		c.Account = &a
+	if a, ok := t.accounts[c.account]; ok {
+		cand.Account = &a
 	}
-	if until, paused := t.pauses[account+"/"+ref.agentType]; paused && until.After(t.now) {
-		c.Paused = true
+	if until, paused := t.pauses[c.account+"/"+c.agentType]; paused && until.After(t.now) {
+		cand.Paused = true
 	}
-	return Eligible(c)
+	return Eligible(cand)
 }
 
 // optionsOn lists the places a run could start on the runners: a free slot and
-// an eligible account.
+// an eligible account. A session keeps its account: when that account may run but
+// has no free slot, no other account of the same choice is an option.
 func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
 	var out []option
+	waits := map[int]bool{} // The ranks whose choice waits for the account of the session.
 	for _, r := range runners {
 		for _, ref := range p.refs {
-			account := r.accounts[ref.agentType]
-			if !t.free(r, ref.agentType) || !ref.takes(account) || t.reasonFor(p, r, ref) != "" {
-				continue
+			for _, c := range r.capacities {
+				if c.account == "" || c.agentType != ref.agentType || !ref.takes(c.account) || !t.reaches(r, c) || t.reasonFor(p, c) != "" {
+					continue
+				}
+				resumes := p.session.continues(r, c, ref)
+				if c.slots-c.busy <= 0 {
+					// An account without slots is off and nothing waits for it.
+					if resumes && c.slots > 0 {
+						waits[ref.rank] = true
+					}
+					continue
+				}
+				quota := -1
+				if q := t.accounts[c.account].Quota(t.now); q != nil {
+					quota = *q
+				}
+				out = append(out, option{r: r, c: c, resumes: resumes, model: ref.model, thinking: ref.thinking, rank: ref.rank, agentType: ref.agentType, account: c.account, quota: quota})
 			}
-			quota := -1
-			if q := t.accounts[account].Quota(t.now); q != nil {
-				quota = *q
-			}
-			out = append(out, option{r: r, model: ref.model, thinking: ref.thinking, rank: ref.rank, agentType: ref.agentType, account: account, quota: quota})
 		}
 	}
-	return out
+	return slices.DeleteFunc(out, func(o option) bool { return waits[o.rank] })
 }
 
 // takes reports whether the account on a capacity may run the choice: the
@@ -843,16 +892,23 @@ func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
 func (ref choiceRef) takes(account string) bool { return ref.account == "" || ref.account == account }
 
 // best picks the option to use: the order of the choices of the step, then the
-// most quota left (unknown last), then the name of the account, then the most
-// free slots, then the runner ID.
+// account of the living session of the step, then the most quota left (unknown
+// last), then the name of the account, then the most free slots, then the runner ID.
 func (t *tick) best(opts []option) *option {
 	if len(opts) == 0 {
 		return nil
 	}
-	free := func(o option) int { return o.r.slots[o.agentType] - o.r.busy[o.agentType] }
+	free := func(o option) int { return o.c.slots - o.c.busy }
+	last := func(o option) int {
+		if o.resumes {
+			return 0
+		}
+		return 1
+	}
 	slices.SortFunc(opts, func(a, b option) int {
 		return cmp.Or(
 			cmp.Compare(a.rank, b.rank),
+			cmp.Compare(last(a), last(b)),
 			cmp.Compare(b.quota, a.quota),
 			cmp.Compare(a.account, b.account),
 			cmp.Compare(free(b), free(a)),
@@ -873,22 +929,21 @@ func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 	}
 	moves := false
 	for _, ref := range p.refs {
-		if _, has := bound.slots[ref.agentType]; !has {
-			continue
+		for _, c := range bound.capacities {
+			if c.agentType != ref.agentType {
+				continue
+			}
+			// The capacity has no account, another one than the choice names, or one the runner is too old for.
+			if c.account == "" || !ref.takes(c.account) || (bound.connected && c.login != "" && !bound.further) {
+				moves = true
+				continue
+			}
+			reason := t.reasonFor(p, c)
+			if reason == "" {
+				return false // An account can take the run: the task waits for a slot.
+			}
+			moves = moves || reason.movesTask()
 		}
-		if !ref.takes(bound.accounts[ref.agentType]) {
-			moves = true // The runner holds another account than the choice names.
-			continue
-		}
-		if bound.accounts[ref.agentType] == "" {
-			moves = true // The runner has no account for the program: another one may.
-			continue
-		}
-		reason := t.reasonFor(p, bound, ref)
-		if reason == "" {
-			return false // An account can take the run: the task waits for a slot.
-		}
-		moves = moves || reason.movesTask()
 	}
 	return moves
 }
@@ -902,6 +957,15 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 	p, err := t.newPlacement(ctx, q, w, step, steps)
 	if err != nil || p == nil {
 		return nil, err
+	}
+	switch session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: &w.ID, StepKey: step.Key}); {
+	case err == nil:
+		p.session = &liveSession{
+			runnerID: session.RunnerID, agentType: session.AgentType, account: session.Account, login: session.Login,
+			model: session.Model, thinking: session.Thinking,
+		}
+	case !db.IsNoRows(err):
+		return nil, fmt.Errorf("load the session of task %d: %w", w.Number, err)
 	}
 	if w.RunnerID != nil {
 		bound := t.runners[*w.RunnerID]
@@ -1019,9 +1083,9 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 		if err != nil || opt == nil {
 			return err
 		}
-		opt.r.busy[opt.agentType]++
-		if err := t.s.startRun(ctx, w.ID, opt.r.id, step, startChoice{agentType: opt.agentType, model: opt.model, thinking: opt.thinking, account: opt.account, family: t.accounts[opt.account].Family}); err != nil {
-			opt.r.busy[opt.agentType]--
+		opt.c.busy++
+		if err := t.s.startRun(ctx, w.ID, opt.r.id, step, t.startChoiceOf(opt)); err != nil {
+			opt.c.busy--
 			return fmt.Errorf("start run of task %d: %w", w.Number, err)
 		}
 	case gen.StepTypeQueue:
@@ -1050,10 +1114,10 @@ func (t *tick) release(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWa
 		return err
 	}
 	// The slot is reserved for the task that leaves the queue.
-	r, agentType := opt.r, opt.agentType
-	r.busy[agentType]++
+	c := opt.c
+	c.busy++
 	if _, err := t.s.Apply(ctx, w.ID, Command{Kind: CmdOutcome, Outcome: step.Outcomes[0].Key}); err != nil {
-		r.busy[agentType]--
+		c.busy--
 		if isInvalidState(err) {
 			return nil
 		}

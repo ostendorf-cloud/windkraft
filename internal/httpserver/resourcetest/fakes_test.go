@@ -22,6 +22,8 @@ import (
 type fakeHub struct {
 	mu        sync.Mutex
 	connected map[uuid.UUID][]string
+	// outdated holds the runners that cannot use further accounts.
+	outdated map[uuid.UUID]bool
 	// failStart makes StartRun fail with this error.
 	failStart error
 	// onStart runs first in StartRun, without the lock.
@@ -45,7 +47,7 @@ type fakeHub struct {
 }
 
 func newFakeHub() *fakeHub {
-	return &fakeHub{connected: map[uuid.UUID][]string{}, checking: map[uuid.UUID]bool{}}
+	return &fakeHub{connected: map[uuid.UUID][]string{}, checking: map[uuid.UUID]bool{}, outdated: map[uuid.UUID]bool{}}
 }
 
 func (h *fakeHub) RequestSignInCheck(id uuid.UUID) error {
@@ -106,7 +108,7 @@ func (h *fakeHub) Connected() []engine.ConnectedRunner {
 	defer h.mu.Unlock()
 	var out []engine.ConnectedRunner
 	for id, types := range h.connected {
-		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: types})
+		out = append(out, engine.ConnectedRunner{ID: id, AgentTypes: types, Accounts: !h.outdated[id]})
 	}
 	return out
 }
@@ -205,6 +207,8 @@ func (c *clock) Advance(d time.Duration) {
 	defer c.mu.Unlock()
 	c.t = c.t.Add(d)
 }
+
+func (h *fakeHub) SyncAccounts(context.Context, uuid.UUID) {}
 
 // schedEnv is a server with a fake hub and a clock.
 type schedEnv struct {
