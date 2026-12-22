@@ -96,6 +96,18 @@ test.describe('with a session', () => {
     await expect(detail.getByText('Started anyway', { exact: true })).toBeVisible()
     await page.reload()
     await expect(detail.getByText('Started anyway', { exact: true })).toBeVisible()
+
+    // The search runs on the server: by the title without regard to case, then by the number.
+    await page.goto('/en-US/tasks')
+    const search = page.getByRole('searchbox', { name: 'Search' })
+    await search.fill(title.toUpperCase())
+    const match = page.getByRole('link', { name: new RegExp(title) })
+    await expect(match).toBeVisible()
+    const number = /#(\d+)/.exec((await match.textContent()) ?? '')?.[1]
+    await search.fill(`#${number}`)
+    await expect(page.getByRole('link', { name: /#\d+/ }).first()).toContainText(title)
+    await search.fill('no task says this')
+    await expect(page.getByText('No matching task')).toBeVisible()
   })
 
   test('the sessions are filtered by a project of the server', async ({ page }) => {

@@ -369,6 +369,20 @@
     },
     "waitingForSlot": "{count} task waits for a slot in all projects | {count} tasks wait for a slot in all projects"
   },
+  "search": {
+    "label": "Search",
+    "placeholder": "Words or number",
+    "empty": {
+      "title": "No matching task",
+      "text": "No task matches “{words}” here. Try other or fewer words."
+    },
+    "hidden": {
+      "filters": "{count} more match is hidden by the filters. | {count} more matches are hidden by the filters.",
+      "board": "{count} more match is outside this board. | {count} more matches are outside this board.",
+      "show": "Show them",
+      "showList": "Show them in the task list"
+    }
+  },
   "sessions": {
     "scope": {
       "label": "Show",

@@ -8,7 +8,7 @@ useHead({ title: () => t('nav.tasks') })
 const { state, priority, project, release, filters } = useTaskFilters()
 const route = useRoute()
 const router = useRouter()
-const { query, items } = useTaskListQuery(filters)
+const { query, items, hidden } = useTaskListQuery(filters)
 const projects = useProjectListQuery(false)
 const status = useViewState(query, () => items.value.length)
 const selected = useQueryParam('task')
@@ -69,6 +69,19 @@ const releaseOptions = computed(() => {
   ]
 })
 
+// The search of the list, and the way out of the filters that hide matches.
+const words = computed(() => filters.value.q)
+const emptyTitle = computed(() => t(words.value ? 'search.empty.title' : 'tasks.empty.title'))
+const emptyText = computed(() =>
+  words.value ? t('search.empty.text', { words: words.value }) : t('tasks.empty.text'),
+)
+const hiddenText = computed(() => t('search.hidden.filters', { count: hidden.value }, hidden.value))
+function showHidden() {
+  void router.push({
+    query: { ...route.query, state: undefined, priority: undefined, project: undefined, release: undefined },
+  })
+}
+
 const selecting = ref(false)
 const marked = ref<string[]>([])
 watch([filters, selecting], () => (marked.value = []))
@@ -85,11 +98,12 @@ function mark(id: string, on: boolean) {
       :title="t('nav.tasks')"
       :status="status"
       :error="query.error.value"
-      :empty-title="t('tasks.empty.title')"
-      :empty-text="t('tasks.empty.text')"
+      :empty-title="emptyTitle"
+      :empty-text="emptyText"
       @retry="query.refetch()"
     >
       <template #filters>
+        <TaskSearchField />
         <FilterSelect v-model="stateModel" :label="t('filters.state')" :options="stateOptions" />
         <FilterSelect v-model="priorityModel" :label="t('filters.priority')" :options="priorityOptions" />
         <FilterSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
@@ -115,6 +129,12 @@ function mark(id: string, on: boolean) {
         </p>
       </template>
       <template #empty-action>
+        <HiddenMatches
+          :count="hidden"
+          :text="hiddenText"
+          :action="t('search.hidden.show')"
+          @show="showHidden"
+        />
         <NewTaskButton />
       </template>
       <ReleaseBulkBar
@@ -124,6 +144,13 @@ function mark(id: string, on: boolean) {
         :versions="versions"
         class="mb-3"
         @done="marked = []"
+      />
+      <HiddenMatches
+        :count="hidden"
+        :text="hiddenText"
+        :action="t('search.hidden.show')"
+        class="mb-3 justify-start"
+        @show="showHidden"
       />
       <ul class="flex flex-col gap-2">
         <li v-for="task in items" :key="task.id">

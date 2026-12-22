@@ -369,6 +369,20 @@
     },
     "waitingForSlot": "{count} Aufgabe wartet in allen Projekten auf einen Slot | {count} Aufgaben warten in allen Projekten auf einen Slot"
   },
+  "search": {
+    "label": "Suche",
+    "placeholder": "Wörter oder Nummer",
+    "empty": {
+      "title": "Keine passende Aufgabe",
+      "text": "Keine Aufgabe passt hier zu „{words}“. Versuche andere oder weniger Wörter."
+    },
+    "hidden": {
+      "filters": "{count} weiterer Treffer ist durch die Filter ausgeblendet. | {count} weitere Treffer sind durch die Filter ausgeblendet.",
+      "board": "{count} weiterer Treffer liegt außerhalb dieses Boards. | {count} weitere Treffer liegen außerhalb dieses Boards.",
+      "show": "Treffer anzeigen",
+      "showList": "In der Aufgabenliste anzeigen"
+    }
+  },
   "sessions": {
     "scope": {
       "label": "Anzeigen",

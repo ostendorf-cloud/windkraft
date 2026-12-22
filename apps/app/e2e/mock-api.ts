@@ -689,6 +689,27 @@ function setLinks(t: Schemas['Task'], ids: string[]): Answer | null {
   if (links.length === 0) t.actions = t.actions.filter((a) => a !== 'start_anyway')
   return null
 }
+
+// The search of the server: every word in the title or the description, without regard to case.
+// The task with the number comes first, then the tasks with all words in the title, then the rest.
+function searchTasks(tasks: Schemas['Task'][], q: string): Schemas['Task'][] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return tasks
+  const digits = words.length === 1 ? /^#?(\d+)$/.exec(words[0]!)?.[1] : undefined
+  if (digits) words[0] = digits
+  const rank = (t: Schemas['Task']) => {
+    if (digits && t.number === Number(digits)) return 0
+    if (words.every((w) => t.title.toLowerCase().includes(w))) return 1
+    const text = `${t.title}\n${t.description}`.toLowerCase()
+    return words.every((w) => text.includes(w)) ? 2 : null
+  }
+  return tasks
+    .map((t) => ({ t, rank: rank(t) }))
+    .filter((m): m is { t: Schemas['Task']; rank: number } => m.rank !== null)
+    .sort((a, b) => a.rank - b.rank)
+    .map((m) => m.t)
+}
+
 const page = <T>(items: T[], extra: Record<string, unknown> = {}) => ({ items, next_cursor: null, ...extra })
 const waiting = () => state.tasks.filter((t) => t.pending_request || t.state === 'needs_attention')
 
@@ -945,10 +966,19 @@ function route(
         tasks: [summary(byNumber(2))],
       },
     ] satisfies Schemas['BoardColumn'][]
-    return {
-      status: 200,
-      body: { project_id: project.id, workflow_id: workflow.id, columns } satisfies Schemas['Board'],
+    const board: Schemas['Board'] = { project_id: project.id, workflow_id: workflow.id, columns }
+    const q = url.searchParams.get('q')
+    if (q) {
+      const matches = searchTasks(state.tasks, q)
+      let shown = 0
+      board.columns = columns.map((column) => {
+        const tasks = column.tasks.filter((t) => matches.some((m) => m.id === t.id))
+        shown += tasks.length
+        return { ...column, tasks, count: tasks.length }
+      })
+      board.hidden_matches = matches.length - shown
     }
+    return { status: 200, body: board }
   }
 
   if (path === '/v1/tasks' && method === 'GET') {
@@ -956,15 +986,15 @@ function route(
     const initiative = url.searchParams.get('initiative_id')
     const release = url.searchParams.get('release')
     const steps = url.searchParams.get('step_status')?.split(',')
-    const q = url.searchParams.get('q')?.toLowerCase()
-    const items = state.tasks
+    const q = url.searchParams.get('q') ?? ''
+    const matches = searchTasks(state.tasks, q)
+    const items = matches
       .filter((t) => !steps || steps.includes(t.step_status ?? ''))
-      .filter((t) => !q || t.title.toLowerCase().includes(q) || String(t.number) === q.replace(/^#/, ''))
       .filter((t) => !release || inRelease(t, state.published, release))
       .filter((t) => !wanted || wanted.includes(t.state))
       .filter((t) => !initiative || t.initiative_id === initiative)
       .map(summary)
-    return { status: 200, body: page(items) }
+    return { status: 200, body: page(items, q ? { hidden_matches: matches.length - items.length } : {}) }
   }
   if (path === '/v1/tasks' && method === 'POST') {
     const errors: Schemas['FieldError'][] = []
