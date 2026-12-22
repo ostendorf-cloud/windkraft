@@ -1656,7 +1656,7 @@
     }
   },
   "activity": {
-    "text": "Wie viele Läufe gleichzeitig arbeiteten und wie sie endeten. Jeder Lauf zählt, auch Runden eines Chats und das Einsortieren von Nachrichten; ein Projektfilter lässt diese beiden weg. Zeiten und Tage sind in UTC.",
+    "text": "Wie viele Läufe gleichzeitig arbeiteten und wie sie endeten. Jeder Lauf zählt, auch Runden eines Chats und das Einsortieren von Nachrichten. Ein Projektfilter lässt diese beiden weg. Zeiten und Tage sind in UTC.",
     "rangeLabel": "Zeitraum",
     "from": "Von",
     "to": "Bis (einschließlich)",

@@ -1656,7 +1656,7 @@
     }
   },
   "activity": {
-    "text": "How many runs worked at the same time, and how they ended. Every run counts, also turns of a chat and the sorting of messages; a project filter leaves those two out. Times and days are in UTC.",
+    "text": "How many runs worked at the same time, and how they ended. Every run counts, also turns of a chat and the sorting of messages. A project filter leaves those two out. Times and days are in UTC.",
     "rangeLabel": "Range",
     "from": "From",
     "to": "To (included)",
