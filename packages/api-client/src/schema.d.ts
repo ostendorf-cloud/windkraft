@@ -4374,7 +4374,7 @@ export interface components {
             /** @example ostendorf-cloud/skills */
             marketplace: string;
             /**
-             * @description A tag or a full commit, never a branch. Without it the plugin follows the default branch of its repository.
+             * @description A tag or a full commit of the marketplace, never a branch. Without it the plugin follows the default branch of its repository. A commit is refused for a plugin from another repository unless its marketplace entry sets a `sha`.
              * @example v1.2.0
              */
             ref?: string;

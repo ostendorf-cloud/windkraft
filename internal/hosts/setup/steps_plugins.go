@@ -5,6 +5,7 @@ package setup
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -45,28 +46,78 @@ func (st *state) readInstalled(ctx context.Context) (installedFile, error) {
 	return f, nil
 }
 
-// readMarketplaceRefs reads the ref each marketplace of the user is at. A missing file is an empty map.
-func (st *state) readMarketplaceRefs(ctx context.Context) (map[string]string, error) {
+// marketplace is what known_marketplaces.json says about one marketplace.
+type marketplace struct {
+	Source struct {
+		Ref string `json:"ref"`
+	} `json:"source"`
+	InstallLocation string `json:"installLocation"`
+}
+
+// readMarketplaces reads the marketplaces of the user by name. A missing file is an empty map.
+func (st *state) readMarketplaces(ctx context.Context) (map[string]marketplace, error) {
 	res, err := st.h.user(ctx, "cat "+knownMarketplaces+" 2>/dev/null; true")
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]string{}
+	out := map[string]marketplace{}
 	if strings.TrimSpace(res.Stdout) == "" {
 		return out, nil
 	}
-	var known map[string]struct {
-		Source struct {
-			Ref string `json:"ref"`
-		} `json:"source"`
-	}
-	if err := json.Unmarshal([]byte(res.Stdout), &known); err != nil {
+	if err := json.Unmarshal([]byte(res.Stdout), &out); err != nil {
 		return nil, fmt.Errorf("read known_marketplaces.json: %w", err)
 	}
-	for name, m := range known {
-		out[name] = m.Source.Ref
-	}
 	return out, nil
+}
+
+// pinnedCommit is the commit an install of the plugin records when its marketplace is
+// at the full commit ref. A plugin from the repository of the marketplace records ref.
+// A plugin from another repository records the sha of its marketplace entry, and without
+// one nothing pins it. A problem says why no commit can be expected.
+func (st *state) pinnedCommit(ctx context.Context, plugin, ref string, markets map[string]marketplace) (commit, problem string, err error) {
+	name := marketplaceName(plugin)
+	m, ok := markets[name]
+	if !ok {
+		return "", "the marketplace " + name + " is not in known_marketplaces.json", nil
+	}
+	if m.InstallLocation == "" {
+		return "", "known_marketplaces.json names no install location for the marketplace " + name, nil
+	}
+	res, err := st.h.user(ctx, "cat "+hosts.Quote(m.InstallLocation+"/.claude-plugin/marketplace.json")+" 2>/dev/null")
+	if err != nil {
+		return "", "", err
+	}
+	if res.ExitCode != 0 {
+		return "", "marketplace.json of the marketplace " + name + " is missing or cannot be read", nil
+	}
+	var catalog struct {
+		Plugins []struct {
+			Name   string          `json:"name"`
+			Source json.RawMessage `json:"source"`
+		} `json:"plugins"`
+	}
+	if err := json.Unmarshal([]byte(res.Stdout), &catalog); err != nil {
+		return "", "marketplace.json of the marketplace " + name + " is not valid: " + err.Error(), nil
+	}
+	for _, entry := range catalog.Plugins {
+		if entry.Name+"@"+name != plugin {
+			continue
+		}
+		// A string is a path in the marketplace.
+		var path string
+		if json.Unmarshal(entry.Source, &path) == nil && path != "" {
+			return ref, "", nil
+		}
+		var source struct {
+			Sha string `json:"sha"`
+		}
+		if json.Unmarshal(entry.Source, &source) == nil && fullCommit.MatchString(source.Sha) {
+			return source.Sha, "", nil
+		}
+		return "", plugin + ` comes from another repository and its marketplace pins no commit for it, so "ref" cannot be a commit. ` +
+			`Use a marketplace that sets "sha" for the plugin, or remove "ref"`, nil
+	}
+	return "", "the marketplace " + name + " has no entry for " + plugin, nil
 }
 
 // marketplaceName is the part of a plugin id after the @.
@@ -81,12 +132,12 @@ func refName(ref string) string {
 }
 
 // problems lists what is wrong with the installs of the wanted plugins.
-func (st *state) pluginProblems(f installedFile, refs map[string]string) []string {
+func (st *state) pluginProblems(ctx context.Context, f installedFile, markets map[string]marketplace) ([]string, error) {
 	var out []string
 	for _, p := range st.plugins() {
 		list := f.Plugins[p.Plugin]
-		if ref, ok := refs[marketplaceName(p.Plugin)]; ok && ref != str(p.Ref) {
-			out = append(out, fmt.Sprintf("the marketplace %s is at %s, not at %s", marketplaceName(p.Plugin), refName(ref), refName(str(p.Ref))))
+		if m, ok := markets[marketplaceName(p.Plugin)]; ok && m.Source.Ref != str(p.Ref) {
+			out = append(out, fmt.Sprintf("the marketplace %s is at %s, not at %s", marketplaceName(p.Plugin), refName(m.Source.Ref), refName(str(p.Ref))))
 			continue
 		}
 		if len(list) == 0 {
@@ -106,11 +157,19 @@ func (st *state) pluginProblems(f installedFile, refs map[string]string) []strin
 			out = append(out, fmt.Sprintf("%s is installed %d times", p.Plugin, len(list)))
 		case len(user) != 1:
 			out = append(out, p.Plugin+" is not installed for the user")
-		case fullCommit.MatchString(str(p.Ref)) && user[0].Sha != str(p.Ref):
-			out = append(out, p.Plugin+" is not at the pinned commit")
+		case fullCommit.MatchString(str(p.Ref)):
+			commit, problem, err := st.pinnedCommit(ctx, p.Plugin, str(p.Ref), markets)
+			if err != nil {
+				return nil, err
+			}
+			if problem != "" {
+				out = append(out, problem)
+			} else if user[0].Sha != commit {
+				out = append(out, p.Plugin+" is not at the pinned commit")
+			}
 		}
 	}
-	return out
+	return out, nil
 }
 
 func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
@@ -124,30 +183,36 @@ func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
 	if err != nil {
 		return false, "", err
 	}
-	refs, err := st.readMarketplaceRefs(ctx)
+	markets, err := st.readMarketplaces(ctx)
 	if err != nil {
 		return false, "", err
 	}
-	if problems := st.pluginProblems(f, refs); len(problems) > 0 {
+	problems, err := st.pluginProblems(ctx, f, markets)
+	if err != nil {
+		return false, "", err
+	}
+	if len(problems) > 0 {
 		return false, strings.Join(problems, "; ") + ".", nil
 	}
 	return true, "Each plugin is installed once for the user windkraft, at its ref or on the default branch (already done).", nil
 }
 
 func (st *state) pluginsApply(ctx context.Context) error {
-	refs, err := st.readMarketplaceRefs(ctx)
+	markets, err := st.readMarketplaces(ctx)
 	if err != nil {
 		return err
 	}
 	for _, p := range st.plugins() {
-		if ref, ok := refs[marketplaceName(p.Plugin)]; ok && ref != str(p.Ref) {
+		if m, ok := markets[marketplaceName(p.Plugin)]; ok && m.Source.Ref != str(p.Ref) {
 			// A new pin: take the marketplace and the plugin away, then add them at the new ref.
 			// A failure here is not final: the add and the install below say what is wrong.
 			_, _ = st.h.user(ctx, "claude plugin uninstall "+hosts.Quote(p.Plugin)+" --scope user")
 			_, _ = st.h.user(ctx, "claude plugin marketplace remove "+hosts.Quote(marketplaceName(p.Plugin)))
 		}
 		// The next plugin of the same marketplace must not remove it again.
-		refs[marketplaceName(p.Plugin)] = str(p.Ref)
+		added := markets[marketplaceName(p.Plugin)]
+		added.Source.Ref = str(p.Ref)
+		markets[marketplaceName(p.Plugin)] = added
 		source := p.Marketplace
 		if ref := str(p.Ref); ref != "" {
 			source += "#" + ref
@@ -158,6 +223,20 @@ func (st *state) pluginsApply(ctx context.Context) error {
 		}
 		if res.ExitCode != 0 && !strings.Contains(strings.ToLower(st.h.output(res)), "already") {
 			return fmt.Errorf("add the marketplace %s failed (exit %d): %s", p.Marketplace, res.ExitCode, st.h.output(res))
+		}
+		if fullCommit.MatchString(str(p.Ref)) {
+			// Refuse before the install what the commit cannot pin.
+			known, err := st.readMarketplaces(ctx)
+			if err != nil {
+				return err
+			}
+			_, problem, err := st.pinnedCommit(ctx, p.Plugin, str(p.Ref), known)
+			if err != nil {
+				return err
+			}
+			if problem != "" {
+				return errors.New(problem)
+			}
 		}
 		res, err = st.h.user(ctx, "claude plugin install "+hosts.Quote(p.Plugin)+" --scope user")
 		if err != nil {

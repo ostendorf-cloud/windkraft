@@ -6,6 +6,7 @@ package setuptest
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -50,6 +51,12 @@ type Host struct {
 	Installed string
 	// Marketplaces maps the name of a marketplace to the ref it is at.
 	Marketplaces map[string]string
+	// Catalogs maps the repository of a marketplace, as owner/name, to what an add of it brings.
+	Catalogs map[string]Catalog
+	// InstallSha is the commit an install records, "abc" when empty.
+	InstallSha string
+	// files of the added marketplaces, by name.
+	catalogFiles map[string]string
 	// Symlinks maps a path to what it points to, as an agent may leave it in the home.
 	Symlinks map[string]string
 	// ThroughLinks lists the changes that root made on a path that is or lies behind a link.
@@ -98,6 +105,13 @@ type Host struct {
 	units   map[string]bool
 }
 
+// Catalog is a marketplace of plugins as its repository holds it.
+type Catalog struct {
+	Name string
+	// JSON is the content of marketplace.json. Empty means the file is missing.
+	JSON string
+}
+
 // File is a file of the host with the checksum of its content.
 type File struct {
 	sum, owner, mode, group string
@@ -109,7 +123,7 @@ type File struct {
 //nolint:gosec // The keys are sshd settings and file names, not credentials.
 func New() *Host {
 	return &Host{
-		Files: map[string]File{}, Marketplaces: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
+		Files: map[string]File{}, Marketplaces: map[string]string{}, catalogFiles: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
 		Groups: "windkraft", Arch: "x86_64",
 		SSHConnection: "203.0.113.5 50000 10.0.0.2 22",
 		Sshd: map[string][]string{
@@ -158,7 +172,8 @@ var (
 	reLn         = regexp.MustCompile(`ln -sfn '?([^' \n]+)'? '?([^' \n]+)'?\n`)
 	reKeyCheck   = regexp.MustCompile(`echo ([0-9a-f]{64})"  `)
 	reKeyDest    = regexp.MustCompile(`install -m 0644 -o root -g root "\$tmp" '([^']+)'`)
-	reMarketAdd  = regexp.MustCompile(`claude plugin marketplace add '[^#']*#([^']*)'`)
+	reMarketAdd  = regexp.MustCompile(`claude plugin marketplace add '([^#']*)(?:#([^']*))?'`)
+	reCatalog    = regexp.MustCompile(`^cat '/var/lib/windkraft/\.claude/plugins/marketplaces/([^/']+)/\.claude-plugin/marketplace\.json' 2>/dev/null$`)
 	reAddLine    = regexp.MustCompile(`echo >> '([^']+)'; echo '([^']+)' >> `)
 	reChmod      = regexp.MustCompile(`^chmod (\d+) '([^']+)' && chown (\S+):\S+ `)
 	reUserDir    = regexp.MustCompile(`^if \[ -L '([^']+)' \]; then rm -f '[^']+'; fi; install -d -m (\d+) '[^']+'$`)
@@ -380,15 +395,24 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 				b.WriteString(",")
 			}
 			first = false
-			fmt.Fprintf(&b, `%q:{"source":{"source":"github","ref":%q}}`, name, ref)
+			fmt.Fprintf(&b, `%q:{"source":{"source":"github","ref":%q},"installLocation":%q}`, name, ref, "/var/lib/windkraft/.claude/plugins/marketplaces/"+name)
 		}
 		b.WriteString("}")
 		return hoststest.Answer{Out: b.String()}
+	case reCatalog.MatchString(cmd):
+		content := f.catalogFiles[reCatalog.FindStringSubmatch(cmd)[1]]
+		if content == "" {
+			return hoststest.Answer{Code: 1}
+		}
+		return hoststest.Answer{Out: content}
 	case strings.Contains(cmd, "claude plugin marketplace add"):
 		mutate()
 		f.lastRef = ""
 		if m := reMarketAdd.FindStringSubmatch(cmd); m != nil {
-			f.lastRef = m[1]
+			f.lastRef = m[2]
+			if c, known := f.Catalogs[m[1]]; known {
+				f.Marketplaces[c.Name], f.catalogFiles[c.Name] = m[2], c.JSON
+			}
 		}
 		return ok
 	case strings.Contains(cmd, "claude plugin marketplace remove"):
@@ -404,7 +428,8 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		id := rePlugin.FindStringSubmatch(cmd)[1]
 		f.Marketplaces[id[strings.IndexByte(id, '@')+1:]] = f.lastRef
 		if f.Installed == "" {
-			f.Installed = fmt.Sprintf(`{"version":2,"plugins":{%q:[{"scope":"user","gitCommitSha":"abc"}]}}`, id)
+			sha := cmp.Or(f.InstallSha, "abc")
+			f.Installed = fmt.Sprintf(`{"version":2,"plugins":{%q:[{"scope":"user","gitCommitSha":%q}]}}`, id, sha)
 		}
 		return ok
 	case strings.HasPrefix(cmd, "grep -q "):
