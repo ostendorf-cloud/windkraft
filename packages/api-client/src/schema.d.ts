@@ -298,9 +298,9 @@ export interface paths {
          *     display only.
          *
          *     With `q` the counts and the tasks are those of the matching tasks, see
-         *     the parameter. A column then keeps highest priority first, within: the
-         *     task with the number, the tasks with all words in the title, the rest.
-         *     The board also has `hidden_matches`.
+         *     the parameter. The order in a column is then: the task with the number,
+         *     the tasks with all words in the title, the rest, each group with the
+         *     highest priority first. The board also has `hidden_matches`.
          */
         get: operations["getProjectBoard"];
         put?: never;
@@ -2403,7 +2403,7 @@ export interface components {
             step_type?: (string & components["schemas"]["StepType"]) | null;
             /** @example 3 */
             count: number;
-            /** @description The first 50, highest priority first. */
+            /** @description The first 50, highest priority first. With `q`, in the order of the search. */
             tasks: components["schemas"]["TaskSummary"][];
         };
         Board: {

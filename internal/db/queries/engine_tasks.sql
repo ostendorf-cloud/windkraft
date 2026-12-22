@@ -410,7 +410,7 @@ SELECT id, number, project_id, title, priority, state, step_key, step_status, cu
        target_release, released_in, column_tasks
 FROM numbered
 WHERE place <= 50
-ORDER BY state, step_key, place;
+ORDER BY state, column_step, place;
 
 -- name: SetSchedulerPaused :exec
 UPDATE settings SET scheduler_paused = @paused, updated_at = now() WHERE singleton;

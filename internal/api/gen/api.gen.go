@@ -2241,7 +2241,7 @@ type BoardColumn struct {
 	Name     *string   `json:"name"`
 	StepType *StepType `json:"step_type"`
 
-	// Tasks The first 50, highest priority first.
+	// Tasks The first 50, highest priority first. With `q`, in the order of the search.
 	Tasks []TaskSummary `json:"tasks"`
 }
 

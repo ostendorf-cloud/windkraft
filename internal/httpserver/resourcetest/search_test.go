@@ -243,3 +243,38 @@ func TestSearchBoard(t *testing.T) {
 		t.Errorf("a board without q has hidden_matches = %d", *hidden)
 	}
 }
+
+// A fixed column holds tasks of several steps: the order of the search is that
+// of the whole column, not of each step.
+func TestSearchBoardOrdersAFixedColumnAcrossSteps(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	_, project := e.taskFlow()
+	cancel := func(task gen.Task) {
+		decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/cancel", nil), http.StatusOK)
+	}
+	// Canceled while new: no step. Canceled in Research: a step, which the
+	// database would sort first.
+	wanted := decode[gen.Task](t, e.do(http.MethodPost, "/tasks",
+		map[string]any{"project_id": project.Id, "title": "heron", "priority": "urgent"}), http.StatusCreated)
+	cancel(wanted)
+	number := strconv.Itoa(wanted.Number)
+	later := decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{
+		"project_id": project.Id, "title": "other", "description": "a heron, see #" + number, "priority": "low",
+	}), http.StatusCreated)
+	e.apply(later.Id, engine.Command{Kind: engine.CmdStart})
+	cancel(later)
+	if got := e.getTask(later.Id); stepOf(got) != "research" || stepOf(e.getTask(wanted.Id)) != "" {
+		t.Fatalf("steps = %q and %q, want research and none", stepOf(got), stepOf(e.getTask(wanted.Id)))
+	}
+
+	for _, q := range []string{"#" + number, "heron"} {
+		board := decode[gen.Board](t, e.do(http.MethodGet,
+			"/projects/"+project.Id.String()+"/board?q="+url.QueryEscape(q), nil), http.StatusOK)
+		for _, c := range board.Columns {
+			if c.Key == "canceled" {
+				expectTitles(t, q, c.Tasks, "heron", "other")
+			}
+		}
+	}
+}
