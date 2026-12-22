@@ -45,8 +45,9 @@ func (d drainConfig) budget(ctx context.Context) time.Duration {
 const msgRunStillActive = "A run is still active on the runner. Disable the runner on the Runners page, wait until its runs have ended, run Update, then enable it again."
 
 // UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
-// server: the system check, the guard, then the packages, the agents and the runner binary.
-// It changes neither the configuration, nor the units, nor the logins.
+// server: the system check, the guard, then the packages, the agents, the runner binary and the git
+// access to GitHub. It changes neither the configuration nor the units. Of the logins it rewrites
+// only the git credential file, when the setup had written one.
 func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, error) {
 	st := &state{s: s, hostID: hostID, version: strings.TrimPrefix(s.opt.Version, "v")}
 	steps := hosts.CheckSteps(t)
@@ -60,6 +61,7 @@ func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, err
 		st.step("packages", st.packagesCheck, st.updatePackagesApply),
 		st.step("agents", st.agentsCheck, st.agentsApply),
 		st.step("runner-binary", st.binaryCheck, st.binaryApply),
+		st.step("git-access", st.gitAccessCheck, st.gitAccessApply),
 		st.step("restart", st.restartCheck, st.restartApply),
 		st.step("runner-check", st.runnerCheckCheck, st.runnerCheckApply),
 		st.step("enable", st.enableCheck, st.enableApply),
@@ -189,6 +191,42 @@ func (st *state) giveUp(parent context.Context, cause error) error {
 	}
 	st.disabledByDrain = false
 	return cause
+}
+
+// --- git access ---
+
+// pendingGitAccess lists what the credential file needs. A host without the file has no GitHub
+// login of the setup, so there is nothing to do.
+func (st *state) pendingGitAccess(ctx context.Context) ([]loginAction, error) {
+	f := credentialFile()
+	f.refreshOnly = true
+	return st.pendingOf(ctx, []loginFile{f})
+}
+
+func (st *state) gitAccessCheck(ctx context.Context) (bool, string, error) {
+	pending, err := st.pendingGitAccess(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	if len(pending) > 0 {
+		return false, "To write: " + gitCredential + ".", nil
+	}
+	states, err := st.h.fileStates(ctx, gitCredential)
+	if err != nil {
+		return false, "", err
+	}
+	if _, ok := states[gitCredential]; !ok {
+		return true, "The setup wrote no GitHub login, so there is nothing to update.", nil
+	}
+	return true, "The Git access to GitHub is up to date (already done).", nil
+}
+
+func (st *state) gitAccessApply(ctx context.Context) error {
+	pending, err := st.pendingGitAccess(ctx)
+	if err != nil {
+		return err
+	}
+	return st.writeLogins(ctx, pending)
 }
 
 // --- packages, restart, enable ---

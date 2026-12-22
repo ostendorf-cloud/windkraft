@@ -56,6 +56,10 @@ type state struct {
 	token string
 	// forced is set once the logins step wrote the files that cannot be compared.
 	forced bool
+	// checked is set once the check of the runner passed in this operation. checkNote is what its
+	// message says then.
+	checked   bool
+	checkNote string
 	// The facts of an update, read or done by its steps.
 	disabledByDrain, drained, reenabled bool
 	// Remove: set once the registration was cut off.
