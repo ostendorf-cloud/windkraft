@@ -48,10 +48,10 @@ func userOf(ctx context.Context) (uuid.UUID, error) {
 	return u.ID, nil
 }
 
-// errNoProfile is the refusal while no agent profile is set for chats: a
-// message would never be sorted.
-func errNoProfile() error {
-	return problem.Conflict("Messages are off: no agent profile is set for chats")
+// errChatsOff is the refusal while the conversation is off: a message would
+// never be sorted.
+func errChatsOff() error {
+	return problem.Conflict("Messages are off: turn the conversation on in the settings")
 }
 
 // PostMessage stores a message of the person, which the scheduler then sorts.
@@ -66,8 +66,8 @@ func (h *Handlers) PostMessage(ctx context.Context, req gen.PostMessageRequestOb
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)
 		}
-		if settings.InitiativeAgentProfile == nil {
-			return errNoProfile()
+		if !settings.InitiativeTurns {
+			return errChatsOff()
 		}
 		id, err := q.InsertMessage(ctx, sqlcgen.InsertMessageParams{Body: req.Body.Body, CreatedByUserID: user})
 		if err != nil {
@@ -148,8 +148,8 @@ func (h *Handlers) RetryMessage(ctx context.Context, req gen.RetryMessageRequest
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)
 		}
-		if settings.InitiativeAgentProfile == nil {
-			return errNoProfile()
+		if !settings.InitiativeTurns {
+			return errChatsOff()
 		}
 		if _, err := q.RetryMessage(ctx, row.ID); err != nil {
 			return fmt.Errorf("retry message: %w", err)

@@ -41,8 +41,7 @@ func (e *schedEnv) refusedOf(runner uuid.UUID) (reason *string, until *time.Time
 func TestRefusedRunWaitsAgainWithoutAFailureAndHoldsTheRunnerOff(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r1", "a", 1, true)
 	task := e.started(project.Id)
@@ -105,8 +104,7 @@ func TestRefusedRunWaitsAgainWithoutAFailureAndHoldsTheRunnerOff(t *testing.T) {
 func TestRefusedRunGoesToAnotherRunner(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	broken := e.runnerOf("broken", "a", 4, true)
 	task := e.started(project.Id)
@@ -128,8 +126,7 @@ func TestRefusedRunGoesToAnotherRunner(t *testing.T) {
 func TestRefusedRunOfATaskThatRanBeforeStaysBound(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r1", "a", 1, true)
 	task := e.started(project.Id)
@@ -167,8 +164,7 @@ func TestRefusedRunOfATaskThatRanBeforeStaysBound(t *testing.T) {
 func TestRefusalOfAnotherRunnerOrARunThatIsNotStartingChangesNothing(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r1", "a", 2, true)
 	other := e.runnerOf("r2", "b", 2, false)
@@ -196,8 +192,7 @@ func TestRefusalOfAnotherRunnerOrARunThatIsNotStartingChangesNothing(t *testing.
 
 	// A repeated frame of a run that was refused changes nothing.
 	e2 := newSchedEnv(t)
-	e2.profile("claude-sonnet")
-	w2 := e2.workflow("flow", "claude-sonnet", "build")
+	w2 := e2.workflow("flow", "build")
 	p2 := e2.project("shop", w2.Id)
 	r2 := e2.runnerOf("r1", "a", 1, true)
 	e2.started(p2.Id)

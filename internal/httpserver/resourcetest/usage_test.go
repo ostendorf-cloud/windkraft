@@ -18,8 +18,8 @@ import (
 func (e *schedEnv) endedRunWithCost(runner, task uuid.UUID, endedAt time.Time, costMicros int64) {
 	e.t.Helper()
 	e.exec(`WITH s AS (
-			INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended)
-			VALUES ($1, 'old', 'Old', $2, 'claude-sonnet', 'claude', 'sonnet', '{}', true) RETURNING id)
+			INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, ended)
+			VALUES ($1, 'old', 'Old', $2, 'claude-sonnet', 'claude', 'sonnet', true) RETURNING id)
 		INSERT INTO runs (session_id, attempt, state, started_at, ended_at, usage_requests, usage_costed_requests,
 			usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros)
 		SELECT id, 1, 'succeeded', $3, $3, 3, 3, 100, 50, 10, 20, $4 FROM s`, task, runner, endedAt, costMicros)
@@ -39,8 +39,7 @@ func (e *schedEnv) doneTask(project uuid.UUID) uuid.UUID {
 func TestSchedulerBudgetBlocksTheAccountUntilTheNextMonth(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	spender := e.runnerOf("api", "api-account", 2, true)
 	other := e.runnerOf("sub", "subscription", 1, true)
@@ -84,8 +83,7 @@ func TestSchedulerBudgetBlocksTheAccountUntilTheNextMonth(t *testing.T) {
 func TestSchedulerBudgetEndsWithTheMonth(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("api", "api-account", 2, true)
 
@@ -148,8 +146,7 @@ func TestBudgetsRoundTrip(t *testing.T) {
 func TestGetUsage(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r", "personal", 1, false)
 	task := e.doneTask(project.Id)
@@ -190,8 +187,7 @@ func TestGetUsage(t *testing.T) {
 func TestGetUsageFiltersAndAgentType(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	shop := e.project("shop", w.Id)
 	other := e.project("other", w.Id)
 	mine := e.runnerOf("r1", "personal", 1, false)
@@ -222,8 +218,7 @@ func TestGetUsageFiltersAndAgentType(t *testing.T) {
 func TestSchedulerDailyBudgetBlocksTheAccountUntilMidnight(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("api", "api-account", 2, true)
 
@@ -265,8 +260,7 @@ func TestSchedulerDailyBudgetBlocksTheAccountUntilMidnight(t *testing.T) {
 func TestGetUsageNewGroupsAndRunSeconds(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r", "personal", 1, false)
 	task := e.doneTask(project.Id)
@@ -289,8 +283,7 @@ func TestGetUsageNewGroupsAndRunSeconds(t *testing.T) {
 func TestGetUsageSeries(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r", "personal", 1, false)
 	task := e.doneTask(project.Id)
@@ -317,8 +310,7 @@ func TestGetUsageSeries(t *testing.T) {
 func TestGetTaskUsage(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r", "personal", 1, false)
 	task := e.doneTask(project.Id)

@@ -152,12 +152,12 @@ WHERE round_id = @round_id
 ORDER BY position;
 
 -- name: InsertInitiativeSession :one
-INSERT INTO sessions (initiative_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-VALUES (@initiative_id, @step_key, @step_name, @runner_id, @agent_profile, @agent_type, @model, @arguments)
+INSERT INTO sessions (initiative_id, step_key, step_name, runner_id, account, agent_type, model)
+VALUES (@initiative_id, @step_key, @step_name, @runner_id, @account, @agent_type, @model)
 RETURNING id;
 
 -- name: GetAliveInitiativeSession :one
-SELECT id, runner_id, agent_type, model, arguments
+SELECT id, runner_id, account, agent_type, model
 FROM sessions
 WHERE initiative_id = @initiative_id AND step_key = @step_key AND NOT ended;
 

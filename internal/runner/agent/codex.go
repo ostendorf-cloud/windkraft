@@ -74,14 +74,14 @@ func (c Codex) HeadlessCommand(spec Spec) (Command, error) {
 		}
 		args = append(args, "resume")
 	}
-	args = append(args, "--json", "--skip-git-repo-check", "--model", spec.Model)
+	args = append(args, "--json", "--skip-git-repo-check")
+	args = append(args, modelArgs(spec.Model)...)
 	if !spec.Resume {
 		for _, dir := range spec.AddDirs {
 			args = append(args, "--add-dir", dir)
 		}
 	}
 	args = append(args, "--dangerously-bypass-approvals-and-sandbox")
-	args = append(args, spec.Arguments...)
 	if spec.Resume {
 		args = append(args, spec.AgentSessionID)
 	}
@@ -156,16 +156,14 @@ func (Codex) ReadEvent(line []byte, now time.Time) Event {
 // Command builds an interactive session of the terminal without approvals and without the
 // sandbox, so that an unattended run never waits for a person. --no-daemon
 // keeps the session out of the shared background server: that server would keep
-// the environment of the first run. The arguments of the profile come before
-// the prompt, and `--` ends the options so that the prompt is never read as a
-// value. The session ID of the spec is not used and Resume is ignored.
+// the environment of the first run. `--` ends the options so that the prompt is
+// never read as a value. The session ID of the spec is not used and Resume is ignored.
 func (c Codex) Command(spec Spec) (Command, error) {
-	args := []string{"--no-daemon", "--model", spec.Model}
+	args := append([]string{"--no-daemon"}, modelArgs(spec.Model)...)
 	for _, dir := range spec.AddDirs {
 		args = append(args, "--add-dir", dir)
 	}
 	args = append(args, "--dangerously-bypass-approvals-and-sandbox")
-	args = append(args, spec.Arguments...)
 	args = append(args, "--", Prompt)
 	return Command{Path: c.Binary, Args: args}, nil
 }

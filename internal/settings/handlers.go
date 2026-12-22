@@ -16,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // Handlers implements the settings operations of the contract.
@@ -26,8 +27,16 @@ type Handlers struct {
 // NewHandlers returns the handlers on a pool.
 func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool} }
 
-func toAPI(s sqlcgen.Setting) gen.Settings {
-	out := gen.Settings{IndependentFamily: s.IndependentFamily, InitiativeAgentProfile: s.InitiativeAgentProfile}
+func toAPI(s sqlcgen.Setting) (gen.Settings, error) {
+	turns := s.InitiativeTurns
+	out := gen.Settings{IndependentFamily: s.IndependentFamily, InitiativeTurns: &turns}
+	var err error
+	if out.DefaultRun, err = workflow.ChoiceFromJSON(s.DefaultRun); err != nil {
+		return gen.Settings{}, err
+	}
+	if out.InitiativeRun, err = workflow.ChoiceFromJSON(s.InitiativeRun); err != nil {
+		return gen.Settings{}, err
+	}
 	out.SuggestionProjects.Tool = s.SuggestionProjectTool
 	out.SuggestionProjects.Prompt = s.SuggestionProjectPrompt
 	out.SuggestionProjects.Skill = s.SuggestionProjectSkill
@@ -35,7 +44,7 @@ func toAPI(s sqlcgen.Setting) gen.Settings {
 	out.TaskLimits = &limits
 	out.Skills.RepositoryUrl = s.SkillsRepositoryUrl
 	out.Skills.Ref = s.SkillsRef
-	return out
+	return out, nil
 }
 
 // GetSettings returns the settings.
@@ -44,7 +53,11 @@ func (h *Handlers) GetSettings(ctx context.Context, _ gen.GetSettingsRequestObje
 	if err != nil {
 		return nil, fmt.Errorf("get settings: %w", err)
 	}
-	return gen.GetSettings200JSONResponse(toAPI(row)), nil
+	out, err := toAPI(row)
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetSettings200JSONResponse(out), nil
 }
 
 // ReplaceSettings replaces the settings. Every project named must exist and
@@ -106,23 +119,48 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 			}
 			limits = usagestore.LimitsFromAPI(*req.Body.TaskLimits)
 		}
-		// A missing or null profile keeps the value. An empty one turns the turns off.
+		// A choice is set as sent: a missing or null one is none. The turns switch keeps its value when it is missing.
 		params := sqlcgen.UpdateSettingsParams{
 			Tool: sp.Tool, Prompt: sp.Prompt, Skill: sp.Skill,
 			LimitCostMicros: limits.CostMicros, LimitRuns: limits.Runs, LimitRunSeconds: limits.RunSeconds,
 			IndependentFamily:   req.Body.IndependentFamily,
 			SkillsRepositoryUrl: skills.RepositoryUrl, SkillsRef: skills.Ref,
+			InitiativeTurns: req.Body.InitiativeTurns,
 		}
-		if name := req.Body.InitiativeAgentProfile; name != nil {
-			params.SetInitiativeProfile = true
-			if *name != "" {
-				if _, err := q.GetAgentProfileByName(ctx, *name); db.IsNoRows(err) {
-					return problem.Invalid(problem.Field("initiative_agent_profile", gen.UnknownAgentProfile))
-				} else if err != nil {
-					return fmt.Errorf("look up the agent profile: %w", err)
-				}
-				params.InitiativeAgentProfile = name
+		var accountErrs []gen.FieldError
+		for _, c := range []struct {
+			field  string
+			choice *gen.RunChoice
+			dest   *[]byte
+		}{
+			{"default_run", req.Body.DefaultRun, &params.DefaultRun},
+			{"initiative_run", req.Body.InitiativeRun, &params.InitiativeRun},
+		} {
+			if c.choice == nil {
+				continue
 			}
+			if fields := workflow.ValidateChoice(c.field, *c.choice); len(fields) > 0 {
+				return problem.Invalid(fields...)
+			}
+			if c.choice.Account != nil {
+				row, err := q.GetProviderAccount(ctx, *c.choice.Account)
+				switch {
+				case db.IsNoRows(err):
+					accountErrs = append(accountErrs, problem.FieldWithDetail(c.field+".account", gen.UnknownProviderAccount, *c.choice.Account))
+				case err != nil:
+					return fmt.Errorf("look up the provider account: %w", err)
+				default:
+					accountErrs = append(accountErrs, workflow.ValidateChoiceAccount(c.field, *c.choice, map[string]string{row.Name: row.Family})...)
+				}
+			}
+			raw, err := workflow.ChoiceToJSON(c.choice)
+			if err != nil {
+				return err
+			}
+			*c.dest = raw
+		}
+		if len(accountErrs) > 0 {
+			return problem.Invalid(accountErrs...)
 		}
 		out, err = q.UpdateSettings(ctx, params)
 		if err != nil {
@@ -133,7 +171,11 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 	if err != nil {
 		return nil, err
 	}
-	return gen.ReplaceSettings200JSONResponse(toAPI(out)), nil
+	res, err := toAPI(out)
+	if err != nil {
+		return nil, err
+	}
+	return gen.ReplaceSettings200JSONResponse(res), nil
 }
 
 // validateSkills checks the skills repository and the pin. Both are empty or

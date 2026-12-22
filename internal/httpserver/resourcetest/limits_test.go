@@ -18,8 +18,8 @@ func (e *schedEnv) endedRunOfTask(runner, task uuid.UUID, seconds int, costMicro
 	e.t.Helper()
 	end := e.clock.Now().Add(-time.Minute)
 	e.exec(`WITH s AS (
-			INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended)
-			VALUES ($1, 'old', 'Old', $2, 'claude-sonnet', 'claude', 'sonnet', '{}', true) RETURNING id)
+			INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, ended)
+			VALUES ($1, 'old', 'Old', $2, 'claude-sonnet', 'claude', 'sonnet', true) RETURNING id)
 		INSERT INTO runs (session_id, attempt, state, started_at, ended_at, usage_requests, usage_costed_requests,
 			usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros)
 		SELECT id, 1, 'failed', $3::timestamptz - make_interval(secs => $4::int), $3, 1, 1, 1, 1, 1, 1, $5 FROM s`,
@@ -46,8 +46,7 @@ func TestSchedulerStopsATaskAtItsLimits(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newSchedEnv(t)
-			e.profile("claude-sonnet")
-			w := e.workflow("flow", "claude-sonnet", "build")
+			w := e.workflow("flow", "build")
 			project := e.project("shop", w.Id)
 			runner := e.runnerOf("r", "personal", 2, true)
 			setDefaultLimits(t, e.env, c.limits)
@@ -88,8 +87,7 @@ func TestSchedulerStopsATaskAtItsLimits(t *testing.T) {
 func TestRetryNeedsALimitRaised(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r", "personal", 2, true)
 	setDefaultLimits(t, e.env, map[string]any{"runs": 1, "cost_usd": nil, "run_seconds": nil})
@@ -138,8 +136,7 @@ func TestRetryNeedsALimitRaised(t *testing.T) {
 func TestRaisingTheDefaultAlsoLetsARetryThrough(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r", "personal", 1, true)
 	setDefaultLimits(t, e.env, map[string]any{"runs": 1, "cost_usd": nil, "run_seconds": nil})

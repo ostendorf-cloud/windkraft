@@ -27,7 +27,7 @@ func TestStartConvertsStoredWorkflowsOfShape1(t *testing.T) {
 	step := func(key string, skip bool, prompt string) map[string]any {
 		return map[string]any{
 			"key": key, "name": key, "type": "agent", "skip_for_user_tasks": skip,
-			"agent":    map[string]any{"agent_profile": "claude-sonnet", "prompt": prompt},
+			"agent":    map[string]any{"prompt": prompt},
 			"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
 		}
 	}

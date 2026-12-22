@@ -130,7 +130,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/v1/runners/"+runnerID.String():
 		reply(200, testRunner())
 	case p == "/v1/provider-accounts" && r.Method == http.MethodGet:
-		reply(200, []gen.ProviderAccount{providerAccount()})
+		reply(200, gen.ProviderAccountList{Items: []gen.ProviderAccount{providerAccount()}})
 	case p == "/v1/provider-accounts":
 		reply(201, providerAccount())
 	case strings.Contains(p, "/runners/") && r.Method == http.MethodPut:

@@ -107,8 +107,7 @@ type initiativeEnv struct {
 func newInitiativeEnv(t *testing.T, opts ...httpserver.APIOption) *initiativeEnv {
 	t.Helper()
 	e := newEnvOptions(t, nil, nil, nil, nil, opts...)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "plan")
+	w := e.workflow("flow", "plan")
 	return &initiativeEnv{env: e, project: e.project("shop", w.Id), events: e.bus.Subscribe(t.Context())}
 }
 

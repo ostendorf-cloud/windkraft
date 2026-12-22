@@ -225,8 +225,7 @@ func TestEventsOfTheResources(t *testing.T) {
 		}
 	}
 
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "a")
+	w := e.workflow("flow", "a")
 	if ev := next(events.KindWorkflow); ev.ID != w.Id {
 		t.Errorf("workflow event = %+v", ev)
 	}

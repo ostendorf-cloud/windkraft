@@ -257,8 +257,7 @@ func TestInboxDone(t *testing.T) {
 func TestFinishedTaskPublishesInbox(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.profile("claude-sonnet")
-	project := e.project("shop", e.workflow("one", "claude-sonnet", "build").Id)
+	project := e.project("shop", e.workflow("one", "build").Id)
 	task := e.started(project.Id)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -366,7 +365,7 @@ func TestReplacingAWorkflowMovesTasksOnRemovedSteps(t *testing.T) {
 	onBuild := e.started(project.Id)
 	e.outcome(onBuild.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
 
-	steps := []map[string]any{agentStep("research", "claude-sonnet"), agentStep("extra", "claude-sonnet")}
+	steps := []map[string]any{agentStep("research"), agentStep("extra")}
 	decode[gen.Workflow](t, e.do(http.MethodPut, "/workflows/"+w.Id.String(), map[string]any{"name": "flow", "version": w.Version, "steps": steps}), http.StatusOK)
 
 	if got := e.getTask(onResearch.Id); got.State != gen.TaskState("active") {
@@ -378,7 +377,7 @@ func TestReplacingAWorkflowMovesTasksOnRemovedSteps(t *testing.T) {
 	}
 
 	// A project that switches to another workflow does the same.
-	other := e.workflow("other", "claude-sonnet", "only")
+	other := e.workflow("other", "only")
 	decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+project.Id.String(), map[string]any{"workflow_id": other.Id}), http.StatusOK)
 	if got := e.getTask(onResearch.Id); got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("step_missing") {
 		t.Errorf("task after the switch = %+v", got)

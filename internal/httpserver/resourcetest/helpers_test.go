@@ -246,29 +246,21 @@ func (e *env) exec(sql string, args ...any) {
 	}
 }
 
-// profile creates an agent profile.
-func (e *env) profile(name string) {
-	e.t.Helper()
-	decode[gen.AgentProfile](e.t, e.do(http.MethodPost, "/agent-profiles", map[string]any{
-		"name": name, "agent_type": "claude", "model": "sonnet",
-	}), http.StatusCreated)
-}
-
 // agentStep is a valid agent step that goes to the next step.
-func agentStep(key, profile string) map[string]any {
+func agentStep(key string) map[string]any {
 	return map[string]any{
 		"key": key, "name": strings.ToUpper(key), "type": "agent",
-		"agent":    map[string]any{"agent_profile": profile, "skills": []string{"windkraft-implement"}},
+		"agent":    map[string]any{"skills": []string{"windkraft-implement"}},
 		"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
 	}
 }
 
 // workflow creates a workflow of agent steps and returns it.
-func (e *env) workflow(name, profile string, keys ...string) gen.Workflow {
+func (e *env) workflow(name string, keys ...string) gen.Workflow {
 	e.t.Helper()
 	steps := make([]map[string]any, 0, len(keys))
 	for _, k := range keys {
-		steps = append(steps, agentStep(k, profile))
+		steps = append(steps, agentStep(k))
 	}
 	return decode[gen.Workflow](e.t, e.do(http.MethodPost, "/workflows", map[string]any{"name": name, "steps": steps}), http.StatusCreated)
 }

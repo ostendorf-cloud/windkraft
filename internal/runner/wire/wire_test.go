@@ -166,7 +166,7 @@ func validStart() wire.Start {
 	return wire.Start{
 		Type: wire.TypeStart, RunID: uuid.New(), SessionID: uuid.New(), TaskID: uuid.New(),
 		TaskNumber: 7, Branch: "feat/some-change", StepKey: "implement", RepositoryURL: "git@github.com:example/shop-api.git",
-		DefaultBranch: "main", AgentType: "claude", Model: "sonnet", Arguments: []string{"--effort", "high"},
+		DefaultBranch: "main", AgentType: "claude", Model: "sonnet",
 		Brief: "do it", TimeoutSecs: 600, Cols: 200, Rows: 50,
 		Skills: wire.Skills{RepositoryURL: "https://github.com/example/skills", Ref: "v1.0.0", Names: []string{"windkraft-implement"}},
 	}
@@ -213,8 +213,7 @@ func TestStartValidate(t *testing.T) {
 		{"traversal branch", func(s *wire.Start) { s.DefaultBranch = "a/../b" }, false},
 		{"branch with space", func(s *wire.Start) { s.DefaultBranch = "a b" }, false},
 		{"option model", func(s *wire.Start) { s.Model = "--dangerously" }, false},
-		{"too many args", func(s *wire.Start) { s.Arguments = make([]string, 21) }, false},
-		{"nul arg", func(s *wire.Start) { s.Arguments = []string{"a\x00b"} }, false},
+		{"empty model is the default of the program", func(s *wire.Start) { s.Model = "" }, true},
 		{"no timeout", func(s *wire.Start) { s.TimeoutSecs = 0 }, false},
 		{"huge terminal", func(s *wire.Start) { s.Cols = 100000 }, false},
 		{"unknown agent", func(s *wire.Start) { s.AgentType = "other" }, false},

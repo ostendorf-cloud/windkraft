@@ -24,7 +24,7 @@ $$ SELECT now() + make_interval(mins => minutes) $$;
 CREATE FUNCTION pg_temp.hash(label text) RETURNS bytea LANGUAGE sql IMMUTABLE AS
 $$ SELECT sha256(convert_to(label, 'UTF8')) $$;
 
--- The two default workflows and the profiles exist: `server demo-data` creates them first, like
+-- The two default workflows exist: `server demo-data` creates them first, like
 -- `server serve` does.
 
 -- People ---------------------------------------------------------------------------------------
@@ -73,11 +73,6 @@ INSERT INTO account_budgets (account, monthly_cost_micros, daily_cost_micros) VA
 
 INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES
 ('google-lab', 'antigravity', pg_temp.ahead(95));
-
-INSERT INTO agent_profiles (name, agent_type, model, arguments) VALUES
-('codex', 'codex', 'gpt-5', '{}'),
-('gemini', 'antigravity', 'gemini-pro', '{--fast}'),
-('open-local', 'opencode', 'local/qwen', '{}');
 
 -- Runners and hosts ----------------------------------------------------------------------------------
 
@@ -286,28 +281,28 @@ INSERT INTO task_step_counters (task_id, step_key, visits, failures) VALUES
 
 -- Sessions and runs ------------------------------------------------------------------------------------------------
 
-INSERT INTO sessions (id, task_id, initiative_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended, agent_session_id, created_at) VALUES
-(pg_temp.u(501), pg_temp.u(306), NULL, 'implement', 'Implement', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', false, 'demo-agent-session-501', pg_temp.ago(20)),
-(pg_temp.u(502), pg_temp.u(307), NULL, 'research', 'Research', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', false, NULL, pg_temp.ago(1)),
-(pg_temp.u(503), pg_temp.u(321), NULL, 'research', 'Research', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', true, 'demo-agent-session-503', pg_temp.ago(60*24*9)),
-(pg_temp.u(504), pg_temp.u(321), NULL, 'plan', 'Plan', pg_temp.u(401), 'claude-opus', 'claude', 'opus', '{}', true, 'demo-agent-session-504', pg_temp.ago(60*24*8)),
-(pg_temp.u(505), pg_temp.u(321), NULL, 'implement', 'Implement', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', true, 'demo-agent-session-505', pg_temp.ago(60*24*7)),
-(pg_temp.u(506), pg_temp.u(321), NULL, 'review', 'Review', pg_temp.u(401), 'codex', 'codex', 'gpt-5', '{}', true, 'demo-agent-session-506', pg_temp.ago(60*24*6)),
-(pg_temp.u(507), pg_temp.u(312), NULL, 'implement', 'Implement', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', false, 'demo-agent-session-507', pg_temp.ago(60*5)),
-(pg_temp.u(508), pg_temp.u(313), NULL, 'review', 'Review', pg_temp.u(401), 'claude-opus', 'claude', 'opus', '{}', false, 'demo-agent-session-508', pg_temp.ago(60*24)),
-(pg_temp.u(510), pg_temp.u(315), NULL, 'implement', 'Implement', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', false, NULL, pg_temp.ago(60*9)),
-(pg_temp.u(511), pg_temp.u(316), NULL, 'implement', 'Implement', pg_temp.u(402), 'codex', 'codex', 'gpt-5', '{}', false, NULL, pg_temp.ago(60*24*3 + 20)),
-(pg_temp.u(512), pg_temp.u(319), NULL, 'implement', 'Implement', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', false, 'demo-agent-session-512', pg_temp.ago(60*4)),
-(pg_temp.u(513), pg_temp.u(320), NULL, 'implement', 'Implement', pg_temp.u(404), 'gemini', 'antigravity', 'gemini-pro', '{--fast}', false, NULL, pg_temp.ago(60*3)),
-(pg_temp.u(514), pg_temp.u(322), NULL, 'implement', 'Implement', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', true, 'demo-agent-session-514', pg_temp.ago(60*24*4)),
-(pg_temp.u(515), pg_temp.u(331), NULL, 'review', 'Review', pg_temp.u(404), 'claude-opus', 'claude', 'opus', '{}', false, 'demo-agent-session-515', pg_temp.ago(7)),
-(pg_temp.u(516), pg_temp.u(336), NULL, 'implement', 'Implement', pg_temp.u(401), 'claude-sonnet', 'claude', 'sonnet', '{}', false, NULL, pg_temp.ago(60*16)),
-(pg_temp.u(517), pg_temp.u(337), NULL, 'research', 'Research', pg_temp.u(404), 'open-local', 'opencode', 'local/qwen', '{}', false, NULL, pg_temp.ago(60*14)),
-(pg_temp.u(518), pg_temp.u(338), NULL, 'plan', 'Plan', pg_temp.u(401), 'claude-opus', 'claude', 'opus', '{}', false, NULL, pg_temp.ago(60*15)),
-(pg_temp.u(519), pg_temp.u(339), NULL, 'implement', 'Implement', pg_temp.u(403), 'claude-sonnet', 'claude', 'sonnet', '{}', false, NULL, pg_temp.ago(60*16)),
-(pg_temp.u(520), NULL, pg_temp.u(701), 'concept', 'Concept', pg_temp.u(401), 'claude-opus', 'claude', 'opus', '{}', true, 'demo-agent-session-520', pg_temp.ago(60*3)),
-(pg_temp.u(521), NULL, pg_temp.u(702), 'concept', 'Concept', pg_temp.u(401), 'claude-opus', 'claude', 'opus', '{}', false, 'demo-agent-session-521', pg_temp.ago(60*24*3)),
-(pg_temp.u(522), NULL, pg_temp.u(707), 'concept', 'Concept', pg_temp.u(401), 'claude-opus', 'claude', 'opus', '{}', false, NULL, pg_temp.ago(60*24*2 + 25));
+INSERT INTO sessions (id, task_id, initiative_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id, created_at) VALUES
+(pg_temp.u(501), pg_temp.u(306), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, 'demo-agent-session-501', pg_temp.ago(20)),
+(pg_temp.u(502), pg_temp.u(307), NULL, 'research', 'Research', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(1)),
+(pg_temp.u(503), pg_temp.u(321), NULL, 'research', 'Research', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-503', pg_temp.ago(60*24*9)),
+(pg_temp.u(504), pg_temp.u(321), NULL, 'plan', 'Plan', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, 'demo-agent-session-504', pg_temp.ago(60*24*8)),
+(pg_temp.u(505), pg_temp.u(321), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-505', pg_temp.ago(60*24*7)),
+(pg_temp.u(506), pg_temp.u(321), NULL, 'review', 'Review', pg_temp.u(401), 'team-openai', 'codex', 'gpt-5', true, 'demo-agent-session-506', pg_temp.ago(60*24*6)),
+(pg_temp.u(507), pg_temp.u(312), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, 'demo-agent-session-507', pg_temp.ago(60*5)),
+(pg_temp.u(508), pg_temp.u(313), NULL, 'review', 'Review', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', false, 'demo-agent-session-508', pg_temp.ago(60*24)),
+(pg_temp.u(510), pg_temp.u(315), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(60*9)),
+(pg_temp.u(511), pg_temp.u(316), NULL, 'implement', 'Implement', pg_temp.u(402), 'team-openai', 'codex', 'gpt-5', false, NULL, pg_temp.ago(60*24*3 + 20)),
+(pg_temp.u(512), pg_temp.u(319), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, 'demo-agent-session-512', pg_temp.ago(60*4)),
+(pg_temp.u(513), pg_temp.u(320), NULL, 'implement', 'Implement', pg_temp.u(404), 'google-lab', 'antigravity', 'gemini-pro', false, NULL, pg_temp.ago(60*3)),
+(pg_temp.u(514), pg_temp.u(322), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', true, 'demo-agent-session-514', pg_temp.ago(60*24*4)),
+(pg_temp.u(515), pg_temp.u(331), NULL, 'review', 'Review', pg_temp.u(404), 'team-anthropic', 'claude', 'opus', false, 'demo-agent-session-515', pg_temp.ago(7)),
+(pg_temp.u(516), pg_temp.u(336), NULL, 'implement', 'Implement', pg_temp.u(401), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(60*16)),
+(pg_temp.u(517), pg_temp.u(337), NULL, 'research', 'Research', pg_temp.u(404), 'local-models', 'opencode', 'local/qwen', false, NULL, pg_temp.ago(60*14)),
+(pg_temp.u(518), pg_temp.u(338), NULL, 'plan', 'Plan', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', false, NULL, pg_temp.ago(60*15)),
+(pg_temp.u(519), pg_temp.u(339), NULL, 'implement', 'Implement', pg_temp.u(403), 'team-anthropic', 'claude', 'sonnet', false, NULL, pg_temp.ago(60*16)),
+(pg_temp.u(520), NULL, pg_temp.u(701), 'concept', 'Concept', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', true, 'demo-agent-session-520', pg_temp.ago(60*3)),
+(pg_temp.u(521), NULL, pg_temp.u(702), 'concept', 'Concept', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', false, 'demo-agent-session-521', pg_temp.ago(60*24*3)),
+(pg_temp.u(522), NULL, pg_temp.u(707), 'concept', 'Concept', pg_temp.u(401), 'team-anthropic', 'claude', 'opus', false, NULL, pg_temp.ago(60*24*2 + 25));
 
 INSERT INTO runs (id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, started_at, ended_at, created_at, finished_received_at,
   usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models, account, family, skills_repository_url, skills_commit) VALUES

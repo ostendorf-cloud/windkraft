@@ -28,20 +28,21 @@ type turnEnv struct {
 func newTurnEnv(t *testing.T, on bool) *turnEnv {
 	t.Helper()
 	e := &turnEnv{schedEnv: newSchedEnv(t)}
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "plan")
+	w := e.workflow("flow", "plan")
 	e.project = e.schedEnv.project("shop", w.Id)
 	e.runner = e.runnerOf("r1", "personal", 4, true)
 	if on {
-		e.setTurns("claude-sonnet")
+		e.setTurns(true, nil)
 	}
 	return e
 }
 
-func (e *turnEnv) setTurns(profile string) gen.Settings {
+// setTurns turns the conversation on or off and sets the choice that runs it.
+func (e *turnEnv) setTurns(on bool, run any) gen.Settings {
 	e.t.Helper()
 	return decode[gen.Settings](e.t, e.do(http.MethodPut, "/settings", map[string]any{
-		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef}, "initiative_agent_profile": profile,
+		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef},
+		"initiative_turns": on, "initiative_run": run,
 	}), http.StatusOK)
 }
 
@@ -224,30 +225,37 @@ func TestTurnsAreOffWithoutAProfile(t *testing.T) {
 	}
 }
 
-func TestTurnsSettingValidatesTheProfile(t *testing.T) {
+func TestTurnsSettingValidatesTheChoice(t *testing.T) {
 	t.Parallel()
 	e := newTurnEnv(t, false)
-	body := func(profile any) map[string]any {
+	e.do(http.MethodPost, "/provider-accounts", map[string]any{"name": "claude-a", "family": "anthropic", "billing": "subscription", "reserve_percent": 20, "public_projects": true})
+	body := func(turns any, run any) map[string]any {
 		m := map[string]any{"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef}}
-		if profile != nil {
-			m["initiative_agent_profile"] = profile
+		if turns != nil {
+			m["initiative_turns"] = turns
+		}
+		if run != nil {
+			m["initiative_run"] = run
 		}
 		return m
 	}
-	p := expectProblem(t, e.do(http.MethodPut, "/settings", body("missing")), http.StatusBadRequest, gen.ValidationFailed)
-	expectField(t, p, "initiative_agent_profile", gen.UnknownAgentProfile)
+	p := expectProblem(t, e.do(http.MethodPut, "/settings", body(true, map[string]any{"provider": "claude", "account": "missing"})), http.StatusBadRequest, gen.ValidationFailed)
+	expectField(t, p, "initiative_run.account", gen.UnknownProviderAccount)
+	p = expectProblem(t, e.do(http.MethodPut, "/settings", body(true, map[string]any{"provider": "codex", "account": "claude-a"})), http.StatusBadRequest, gen.ValidationFailed)
+	expectField(t, p, "initiative_run.account", gen.ProviderAccountMismatch)
 
-	if s := e.setTurns("claude-sonnet"); s.InitiativeAgentProfile == nil || *s.InitiativeAgentProfile != "claude-sonnet" {
+	run := map[string]any{"provider": "claude", "account": "claude-a", "model": "opus"}
+	if s := e.setTurns(true, run); s.InitiativeTurns == nil || !*s.InitiativeTurns || s.InitiativeRun == nil || *s.InitiativeRun.Model != "opus" {
 		t.Errorf("settings = %+v", s)
 	}
-	// Leaving the field out keeps it; an empty name turns the turns off.
-	if s := decode[gen.Settings](t, e.do(http.MethodPut, "/settings", body(nil)), http.StatusOK); s.InitiativeAgentProfile == nil {
-		t.Error("a missing field turned the turns off")
+	// The switch keeps its value when it is missing, and the choice is set as sent.
+	if s := decode[gen.Settings](t, e.do(http.MethodPut, "/settings", body(nil, nil)), http.StatusOK); s.InitiativeTurns == nil || !*s.InitiativeTurns || s.InitiativeRun != nil {
+		t.Errorf("settings = %+v, want the turns on and no choice", s)
 	}
-	if s := decode[gen.Settings](t, e.do(http.MethodPut, "/settings", body("")), http.StatusOK); s.InitiativeAgentProfile != nil {
+	if s := decode[gen.Settings](t, e.do(http.MethodPut, "/settings", body(false, nil)), http.StatusOK); s.InitiativeTurns == nil || *s.InitiativeTurns {
 		t.Errorf("settings = %+v, want the turns off", s)
 	}
-	if s := decode[gen.Settings](t, e.do(http.MethodGet, "/settings", nil), http.StatusOK); s.InitiativeAgentProfile != nil {
+	if s := decode[gen.Settings](t, e.do(http.MethodGet, "/settings", nil), http.StatusOK); s.InitiativeTurns == nil || *s.InitiativeTurns {
 		t.Errorf("settings = %+v", s)
 	}
 }

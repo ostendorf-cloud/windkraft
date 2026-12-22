@@ -305,7 +305,7 @@ func TestRunWithOutput(t *testing.T) {
 	if start.Branch != "feat/in-the-frame" || !start.BranchPushed {
 		t.Errorf("branch of the start = %q, pushed %v", start.Branch, start.BranchPushed)
 	}
-	if start.RunID != s.RunID || start.Brief != "do it" || start.Arguments == nil {
+	if start.RunID != s.RunID || start.Brief != "do it" {
 		t.Errorf("start = %+v", start)
 	}
 	if start.Skills.RepositoryURL != "https://github.com/o/skills" || start.Skills.Ref != "v1.0.0" || len(start.Skills.Names) != 1 || start.Skills.Names[0] != "windkraft-implement" {

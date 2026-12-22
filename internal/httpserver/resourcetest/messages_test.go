@@ -274,15 +274,15 @@ func TestMessageIsRefusedWithoutAProfile(t *testing.T) {
 	if e.countRows("messages") != 0 {
 		t.Error("a refused message was stored")
 	}
-	e.setTurns("claude-sonnet")
+	e.setTurns(true, nil)
 	m := e.send("Hello")
-	// The profile goes away: the message waits and nothing is sent to an agent.
-	e.setTurns("")
+	// The conversation goes off: the message waits and nothing is sent to an agent.
+	e.setTurns(false, nil)
 	e.nothingStarts()
 	if got := e.message2(m.Id); got.State != gen.MessageStatePending {
 		t.Errorf("state = %s", got.State)
 	}
-	e.setTurns("claude-sonnet")
+	e.setTurns(true, nil)
 	e.nextSort(m.Id)
 }
 

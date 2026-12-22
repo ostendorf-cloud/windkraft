@@ -203,7 +203,7 @@ func TestCreateTaskWithABranch(t *testing.T) {
 	}), http.StatusConflict, gen.Conflict)
 
 	// The same name in another project is fine.
-	w := e.workflow("other", "claude-sonnet", "one")
+	w := e.workflow("other", "one")
 	other := e.project("other", w.Id)
 	decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{
 		"project_id": other.Id, "title": "x", "branch": "fix/docs-favicon-base-path",

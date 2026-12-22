@@ -67,9 +67,8 @@ func TestAResultCountsWhateverTheExitCodeAndTheErrorSay(t *testing.T) {
 func TestUnknownCheckOutcomeIsAnError(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
 	steps := []map[string]any{
-		agentStep("build", "claude-sonnet"),
+		agentStep("build"),
 		{
 			"key": "ci", "name": "CI", "type": "check", "check": map[string]any{"action": "wait_for_ci"},
 			"outcomes": []map[string]any{{"key": "ok", "to": "next"}, {"key": "failed", "to": "build"}},
@@ -125,8 +124,7 @@ func TestAbsenceCountsFromTheStartOfTheServer(t *testing.T) {
 func TestAFinishedRunOfAMissingStepEnds(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "a", 1, true)
 	task, start := e.running(project.Id)
@@ -146,9 +144,8 @@ func TestAFinishedRunOfAMissingStepEnds(t *testing.T) {
 func TestDeadlinesOfRunsAndChecks(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
 	steps := []map[string]any{
-		agentStep("build", "claude-sonnet"),
+		agentStep("build"),
 		{
 			"key": "ci", "name": "CI", "type": "check", "check": map[string]any{"action": "wait_for_ci", "timeout_seconds": 600},
 			"outcomes": []map[string]any{{"key": "ok", "to": "next"}, {"key": "failed", "to": "build"}},
@@ -271,19 +268,21 @@ func TestResumingTheSchedulerClearsOnlyExpiredPauses(t *testing.T) {
 	}
 }
 
-func TestAMissingAgentProfileNeedsAttention(t *testing.T) {
+func TestAMissingProviderAccountNeedsAttention(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	e.do(http.MethodPost, "/provider-accounts", providerBody("claude-a", "anthropic", "subscription", 20))
+	steps := []map[string]any{choiceStep("build", map[string]any{"provider": "claude", "account": "claude-a"})}
+	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "flow", "steps": steps}), http.StatusCreated)
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "a", 1, true)
 	task := e.started(project.Id)
-	e.exec("DELETE FROM agent_profiles WHERE name = 'claude-sonnet'")
+	// Nothing in the API removes an account a step names, so the row goes directly.
+	e.exec("DELETE FROM provider_accounts WHERE name = 'claude-a'")
 	e.tick()
 	got := e.getTask(task.Id)
 	if got.State != gen.TaskState("needs_attention") || *got.AttentionReason != gen.AttentionReason("step_missing") ||
-		got.AttentionDetail == nil || !strings.Contains(*got.AttentionDetail, "claude-sonnet") {
+		got.AttentionDetail == nil || !strings.Contains(*got.AttentionDetail, "claude-a") {
 		t.Errorf("task = %+v", got)
 	}
 }
@@ -291,16 +290,15 @@ func TestAMissingAgentProfileNeedsAttention(t *testing.T) {
 func TestBlockedTasksDoNotHideTheRest(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	busy := e.runnerOf("busy", "a", 1, true)
 	e.runnerOf("free", "b", 1, true)
 	// More waiting tasks than a page, all bound to a runner that is full.
 	e.exec(`INSERT INTO tasks (project_id, title, state, step_key, step_status, runner_id, created_by)
 	        SELECT $1, 'blocked ' || g, 'active', 'build', 'waiting', $2, 'agent' FROM generate_series(1, 650) g`, project.Id, busy)
-	e.exec(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-	        SELECT id, 'build', 'Build', runner_id, 'claude-sonnet', 'claude', 'sonnet', '{}' FROM tasks LIMIT 1`)
+	e.exec(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
+	        SELECT id, 'build', 'Build', runner_id, 'claude-sonnet', 'claude', 'sonnet' FROM tasks LIMIT 1`)
 	e.exec(`INSERT INTO runs (session_id, attempt, state, started_at) SELECT id, 1, 'running', now() FROM sessions LIMIT 1`)
 	late := e.started(project.Id)
 	e.tick()
@@ -312,8 +310,7 @@ func TestBlockedTasksDoNotHideTheRest(t *testing.T) {
 func TestOneTickAtATime(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "a", 1, true)
 	e.started(project.Id)
@@ -343,8 +340,7 @@ func TestOneTickAtATime(t *testing.T) {
 func TestAnUnsentStartUndoesTheBinding(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	first := e.runnerOf("first", "a", 1, true)
 	task := e.started(project.Id)
@@ -403,9 +399,8 @@ func TestACreatedTaskLocksTheProject(t *testing.T) {
 func TestACheckDetailWithNULIsStored(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
 	steps := []map[string]any{
-		agentStep("build", "claude-sonnet"),
+		agentStep("build"),
 		{
 			"key": "ci", "name": "CI", "type": "check", "check": map[string]any{"action": "wait_for_ci"},
 			"outcomes": []map[string]any{{"key": "ok", "to": "next"}, {"key": "failed", "to": "build"}},

@@ -51,14 +51,15 @@ type RunStart struct {
 	InitiativeID uuid.UUID
 	// MessageID is set for the sorting of a message. It has no task, no
 	// repository and no branch, and runs in a scratch directory like a turn.
-	MessageID      uuid.UUID
-	StepKey        string
-	Resume         bool
-	RepositoryURL  string
-	DefaultBranch  string
-	AgentType      string
-	Model          string
-	Arguments      []string
+	MessageID     uuid.UUID
+	StepKey       string
+	Resume        bool
+	RepositoryURL string
+	DefaultBranch string
+	AgentType     string
+	Model         string
+	// Account is the provider account of the run.
+	Account        string
 	Brief          string
 	TimeoutSeconds int
 	Cols, Rows     int

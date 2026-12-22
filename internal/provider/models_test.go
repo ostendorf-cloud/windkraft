@@ -40,3 +40,33 @@ func TestFamilyOfModel(t *testing.T) {
 		})
 	}
 }
+
+// Every model the app offers has a family, and it is the family of the agent
+// type that offers it. Antigravity also offers Claude models.
+func TestKnownModelsHaveAFamily(t *testing.T) {
+	t.Parallel()
+	for agentType, names := range provider.AllKnownModels() {
+		if agentType == "opencode" && len(names) != 0 {
+			t.Errorf("opencode has no list, got %v", names)
+		}
+		for _, name := range names {
+			family, ok := provider.FamilyOfModel(name)
+			if !ok {
+				t.Errorf("%s offers %q, which has no family", agentType, name)
+				continue
+			}
+			if agentType != "antigravity" && !provider.Fits(agentType, family) {
+				t.Errorf("%s offers %q of the family %s", agentType, name, family)
+			}
+		}
+	}
+}
+
+func TestKnownModelsReturnsACopy(t *testing.T) {
+	t.Parallel()
+	got := provider.KnownModels("claude")
+	got[0] = "changed"
+	if provider.KnownModels("claude")[0] == "changed" {
+		t.Fatal("the list of the package was changed through the copy")
+	}
+}

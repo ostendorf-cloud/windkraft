@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -229,7 +230,7 @@ func (a *app) printRun(s gen.Session, r gen.Run, runner string) {
 		row("title", oneLine(*s.TaskTitle))
 	}
 	row("step", oneLine(s.StepName+" ("+s.StepKey+")"))
-	row("agent", oneLine(s.AgentProfile+", "+string(s.AgentType)+", "+s.Model))
+	row("agent", oneLine(agentLine(s)))
 	row("runner", oneLine(runner))
 	row("state", string(r.State))
 	row("outcome", dash(r.Outcome))
@@ -404,4 +405,17 @@ func (a *app) runsStop() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// agentLine names what ran a session: the program, the account and the model.
+func agentLine(s gen.Session) string {
+	model := s.Model
+	if model == "" {
+		model = "default model"
+	}
+	parts := []string{string(s.AgentType)}
+	if s.Account != "" {
+		parts = append(parts, s.Account)
+	}
+	return strings.Join(append(parts, model), ", ")
 }

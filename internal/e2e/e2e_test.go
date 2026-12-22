@@ -604,7 +604,7 @@ func TestAnswersLeftToTheAgent(t *testing.T) {
 func TestInitiativeConversationReadsStateNotHistory(t *testing.T) {
 	w := newWorld(t, 1)
 	status, data := w.do(http.MethodPut, "/settings", map[string]any{
-		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": "https://github.com/example/skills", "ref": "v1.0.0"}, "initiative_agent_profile": "claude-sonnet",
+		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": "https://github.com/example/skills", "ref": "v1.0.0"}, "initiative_turns": true,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("PUT /settings = %d: %s", status, data)

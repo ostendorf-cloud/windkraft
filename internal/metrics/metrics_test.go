@@ -42,7 +42,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(pool.Close)
 	f := &fixture{t: t, pool: pool}
 	var wf uuid.UUID
-	if err := pool.QueryRow(t.Context(), `INSERT INTO workflows (name, document) VALUES ('flow', '{"steps":[{"key":"build","name":"Build","type":"agent","agent":{"agent_profile":"p","prompt":"x"},"outcomes":[{"key":"ok","to":"next"}]}]}') RETURNING id`).Scan(&wf); err != nil {
+	if err := pool.QueryRow(t.Context(), `INSERT INTO workflows (name, document) VALUES ('flow', '{"steps":[{"key":"build","name":"Build","type":"agent","agent":{"prompt":"x"},"outcomes":[{"key":"ok","to":"next"}]}]}') RETURNING id`).Scan(&wf); err != nil {
 		t.Fatalf("workflow: %v", err)
 	}
 	if err := pool.QueryRow(t.Context(), `INSERT INTO projects (name, repository_url, workflow_id) VALUES ('shop', 'https://github.com/example/shop', $1) RETURNING id`, wf).Scan(&f.project); err != nil {
@@ -82,8 +82,8 @@ func (f *fixture) run(task, runner uuid.UUID, state, failure string) {
 	f.t.Helper()
 	var session uuid.UUID
 	if err := f.pool.QueryRow(f.t.Context(),
-		`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended)
-		 VALUES ($1, 'build', 'Build', $2, 'p', 'claude', 'sonnet', '{}', true) RETURNING id`, task, runner).Scan(&session); err != nil {
+		`INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, ended)
+		 VALUES ($1, 'build', 'Build', $2, 'p', 'claude', 'sonnet', true) RETURNING id`, task, runner).Scan(&session); err != nil {
 		f.t.Fatalf("insert session: %v", err)
 	}
 	f.exec(`INSERT INTO runs (session_id, attempt, state, failure, started_at, ended_at)

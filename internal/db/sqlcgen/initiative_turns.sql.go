@@ -68,7 +68,7 @@ func (q *Queries) FinishInitiativeTurn(ctx context.Context, arg FinishInitiative
 }
 
 const getAliveInitiativeSession = `-- name: GetAliveInitiativeSession :one
-SELECT id, runner_id, agent_type, model, arguments
+SELECT id, runner_id, account, agent_type, model
 FROM sessions
 WHERE initiative_id = $1 AND step_key = $2 AND NOT ended
 `
@@ -81,9 +81,9 @@ type GetAliveInitiativeSessionParams struct {
 type GetAliveInitiativeSessionRow struct {
 	ID        uuid.UUID
 	RunnerID  uuid.UUID
+	Account   string
 	AgentType string
 	Model     string
-	Arguments []string
 }
 
 func (q *Queries) GetAliveInitiativeSession(ctx context.Context, arg GetAliveInitiativeSessionParams) (GetAliveInitiativeSessionRow, error) {
@@ -92,9 +92,9 @@ func (q *Queries) GetAliveInitiativeSession(ctx context.Context, arg GetAliveIni
 	err := row.Scan(
 		&i.ID,
 		&i.RunnerID,
+		&i.Account,
 		&i.AgentType,
 		&i.Model,
-		&i.Arguments,
 	)
 	return i, err
 }
@@ -328,8 +328,8 @@ func (q *Queries) InsertInitiativeMessage(ctx context.Context, arg InsertInitiat
 }
 
 const insertInitiativeSession = `-- name: InsertInitiativeSession :one
-INSERT INTO sessions (initiative_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO sessions (initiative_id, step_key, step_name, runner_id, account, agent_type, model)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id
 `
 
@@ -338,10 +338,9 @@ type InsertInitiativeSessionParams struct {
 	StepKey      string
 	StepName     string
 	RunnerID     uuid.UUID
-	AgentProfile string
+	Account      string
 	AgentType    string
 	Model        string
-	Arguments    []string
 }
 
 func (q *Queries) InsertInitiativeSession(ctx context.Context, arg InsertInitiativeSessionParams) (uuid.UUID, error) {
@@ -350,10 +349,9 @@ func (q *Queries) InsertInitiativeSession(ctx context.Context, arg InsertInitiat
 		arg.StepKey,
 		arg.StepName,
 		arg.RunnerID,
-		arg.AgentProfile,
+		arg.Account,
 		arg.AgentType,
 		arg.Model,
-		arg.Arguments,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

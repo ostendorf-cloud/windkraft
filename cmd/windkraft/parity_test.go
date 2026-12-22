@@ -76,19 +76,15 @@ var commands = map[string]string{
 // pull request that adds the command moves the entry to commands. The test
 // fails when a planned command already exists.
 var planned = map[string]struct{ command, task string }{
-	"listAgentProfiles":   {"agent-profiles list", "#806"},
-	"getAgentProfile":     {"agent-profiles show", "#806"},
-	"createAgentProfile":  {"agent-profiles create", "#806"},
-	"replaceAgentProfile": {"agent-profiles update", "#806"},
-	"listHosts":           {"hosts list", "#802"},
-	"getHost":             {"hosts show", "#802"},
-	"createHost":          {"hosts create", "#802"},
-	"replaceHost":         {"hosts update", "#802"},
-	"deleteHost":          {"hosts delete", "#802"},
-	"confirmHostKey":      {"hosts confirm-key", "#802"},
-	"forgetHostKey":       {"hosts forget-key", "#802"},
-	"startHostOperation":  {"hosts operation", "#802"},
-	"getHostOperation":    {"hosts operation show", "#802"},
+	"listHosts":          {"hosts list", "#802"},
+	"getHost":            {"hosts show", "#802"},
+	"createHost":         {"hosts create", "#802"},
+	"replaceHost":        {"hosts update", "#802"},
+	"deleteHost":         {"hosts delete", "#802"},
+	"confirmHostKey":     {"hosts confirm-key", "#802"},
+	"forgetHostKey":      {"hosts forget-key", "#802"},
+	"startHostOperation": {"hosts operation", "#802"},
+	"getHostOperation":   {"hosts operation show", "#802"},
 }
 
 // exceptions maps an operation without a command to the reason, or to the

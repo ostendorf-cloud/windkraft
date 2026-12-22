@@ -17,6 +17,66 @@ import (
 // CLI (agy 1.6.1) names in its model list.
 var models = buildModels()
 
+// knownModels are the names offered for a choice, per agent type, in the order
+// the app shows them. The API accepts any other name that fits its pattern.
+//
+// Sources, per program:
+//   - Claude Code 2.1.345: the aliases its `--model` help names (fable, opus,
+//     sonnet) and haiku.
+//   - Codex 0.179.0: the slugs with the visibility "list" of `codex debug
+//     models`, in its own priority order.
+//   - Antigravity agy 1.6.1: the list of `agy models`, which needs a login. The
+//     names are the ones that list held when the table above was built.
+//   - OpenCode: no list. It takes the name of any provider the user set up, as
+//     provider/model, so a person types it.
+var knownModels = map[string][]string{
+	"claude": {"opus", "sonnet", "haiku", "fable"},
+	"codex": {
+		"gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra",
+		"gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5",
+	},
+	"antigravity": antigravityModels(),
+	"opencode":    {},
+}
+
+func antigravityModels() []string {
+	var out []string
+	for _, name := range []string{"carbon", "argon", "neon", "hydrogen"} {
+		out = append(out, "gemini-4-"+name)
+		for _, effort := range []string{"low", "medium", "high", "xhigh"} {
+			out = append(out, "gemini-4-"+name+"-"+effort)
+		}
+	}
+	for _, v := range []string{"3.8", "3.7", "3.6", "3.5"} {
+		out = append(out, "gemini-"+v+"-flash-low", "gemini-"+v+"-flash-high")
+	}
+	out = append(out,
+		"gemini-3.5-flash-lite", "gemini-3.1-pro-preview", "gemini-3.1-pro-low", "gemini-3.1-flash-lite",
+		"gemini-3.1-flash-lite-preview", "gemini-3-pro-preview", "gemini-3-flash-preview",
+	)
+	for _, base := range []string{"claude-opus-5-5", "claude-sonnet-5-5"} {
+		for _, effort := range []string{"low", "medium", "high", "max"} {
+			out = append(out, base+"-"+effort)
+		}
+	}
+	return out
+}
+
+// KnownModels returns the model names offered for an agent type. The list is
+// a copy. An agent type without a list gets an empty one.
+func KnownModels(agentType string) []string {
+	return append([]string{}, knownModels[agentType]...)
+}
+
+// AllKnownModels returns the offered model names of every agent type.
+func AllKnownModels() map[string][]string {
+	out := make(map[string][]string, len(knownModels))
+	for k := range knownModels {
+		out[k] = KnownModels(k)
+	}
+	return out
+}
+
 func buildModels() map[string]string {
 	m := map[string]string{}
 	add := func(family string, names ...string) {
@@ -39,6 +99,8 @@ func buildModels() map[string]string {
 	}
 	add(OpenAI,
 		"gpt-6-astra", "gpt-6.2-astra", "gpt-6.3-astra", "gpt-6.2-sol",
+		"gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna",
+		"gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5",
 	)
 	add(Google,
 		"gemini-3-pro-preview", "gemini-3-flash-preview",

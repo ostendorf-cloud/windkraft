@@ -27,7 +27,6 @@ func TestSessionOwnerCheck(t *testing.T) {
 		`INSERT INTO tasks (project_id, title, state, created_by, created_by_user_id) SELECT p.id, 't', 'new', 'user', u.id FROM projects p, users u`,
 		`INSERT INTO initiatives (title, idea, state, created_by_user_id) SELECT 'i', 'idea', 'asking', id FROM users`,
 		`INSERT INTO messages (body, created_by_user_id) SELECT 'm', id FROM users`,
-		`INSERT INTO agent_profiles (name, agent_type, model) VALUES ('a', 'claude', 'sonnet')`,
 		`INSERT INTO runners (name, account, token_hash) VALUES ('r', 'personal', decode(repeat('ab', 32), 'hex'))`,
 	} {
 		if _, err := conn.Exec(ctx, q); err != nil {
@@ -35,8 +34,8 @@ func TestSessionOwnerCheck(t *testing.T) {
 		}
 	}
 	insert := func(task, initiative, message string) error {
-		_, err := conn.Exec(ctx, `INSERT INTO sessions (task_id, initiative_id, message_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-			SELECT `+task+`, `+initiative+`, `+message+`, 'k', 'K', r.id, 'a', 'claude', 'sonnet', '{}' FROM runners r`)
+		_, err := conn.Exec(ctx, `INSERT INTO sessions (task_id, initiative_id, message_id, step_key, step_name, runner_id, account, agent_type, model)
+			SELECT `+task+`, `+initiative+`, `+message+`, 'k', 'K', r.id, 'personal', 'claude', 'sonnet' FROM runners r`)
 		return err
 	}
 	const (

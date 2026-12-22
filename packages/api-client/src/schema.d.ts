@@ -322,8 +322,8 @@ export interface paths {
          * Create a workflow
          * @description Creates a workflow with its steps. The server validates that step keys
          *     are unique, that every outcome points at an existing step, `next` or
-         *     `done`, that every agent profile exists and that the outcomes fit the
-         *     step type.
+         *     `done`, that every account a choice names exists and fits its provider and
+         *     that the outcomes fit the step type.
          */
         post: operations["createWorkflow"];
         delete?: never;
@@ -344,8 +344,8 @@ export interface paths {
         /**
          * Import a workflow from YAML
          * @description Creates a workflow from YAML. The YAML has the shape of `WorkflowWrite`.
-         *     An agent profile that does not exist is a validation error that names
-         *     the profile.
+         *     An account that does not exist is a validation error that names the
+         *     account.
          */
         post: operations["importWorkflow"];
         delete?: never;
@@ -399,57 +399,6 @@ export interface paths {
          */
         get: operations["exportWorkflow"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agent-profiles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List agent profiles
-         * @description Returns the agent profiles, ordered by name.
-         */
-        get: operations["listAgentProfiles"];
-        put?: never;
-        /**
-         * Create an agent profile
-         * @description Creates a profile. The name is unique. An agent step names a profile by its name.
-         */
-        post: operations["createAgentProfile"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/agent-profiles/{agent_profile_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                agent_profile_id: components["parameters"]["AgentProfileId"];
-            };
-            cookie?: never;
-        };
-        /**
-         * Get an agent profile
-         * @description Returns one agent profile.
-         */
-        get: operations["getAgentProfile"];
-        /**
-         * Replace an agent profile
-         * @description Replaces the profile. A session keeps the model it started with. The
-         *     name cannot change while a workflow names it.
-         */
-        put: operations["replaceAgentProfile"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1256,7 +1205,7 @@ export interface paths {
         put?: never;
         /**
          * Send a free message to an initiative
-         * @description Stores a message of the person. With `initiative_agent_profile` set, it
+         * @description Stores a message of the person. With `initiative_turns` on, it
          *     starts a turn of the conversation: a short agent session that reads
          *     the stored state and the messages since the last turn. Messages that
          *     arrive while a turn is pending join that turn. The message is refused
@@ -1336,8 +1285,9 @@ export interface paths {
          * @description Stores a message of the person in state `pending`. One short agent run
          *     sorts it: a small, clear change becomes a task that starts at once, a
          *     new subject opens a chat, and a message that fits an open chat joins
-         *     it. The agent profile for chats runs the sorting. Without it the
-         *     message is refused with `conflict`.
+         *     it. The conversation settings (`initiative_turns`, `initiative_run`) run the
+         *     sorting. With `initiative_turns` off the message is refused with
+         *     `conflict`.
          */
         post: operations["postMessage"];
         delete?: never;
@@ -1382,8 +1332,8 @@ export interface paths {
         /**
          * Sort a message again
          * @description Valid when the sorting of the message failed. The message waits for a
-         *     new run. Answers `conflict` when the sorting did not fail or when no
-         *     agent profile is set for chats.
+         *     new run. Answers `conflict` when the sorting did not fail or when the
+         *     conversation is off in the settings.
          */
         post: operations["retryMessage"];
         delete?: never;
@@ -1983,7 +1933,7 @@ export interface components {
          * @example unknown_step
          * @enum {string}
          */
-        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_agent_profile" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "skills_incomplete";
+        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "provider_account_mismatch" | "invalid_model" | "unknown_runner" | "unknown_workflow" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "skills_incomplete";
         User: {
             /** Format: uuid */
             id: string;
@@ -2174,23 +2124,44 @@ export interface components {
          * @enum {string}
          */
         ResultSchema: "work" | "judgment";
+        /**
+         * @description What runs a step: the agent program and, optionally, the account and the model. The server resolves it
+         *     against the accounts on the runners when the step starts.
+         */
+        RunChoice: {
+            provider: components["schemas"]["AgentType"];
+            /**
+             * @description The name of a provider account of the family the provider fits. Without it, any account of the
+             *     provider may run the step, the one with the most left first.
+             * @example claude-a
+             */
+            account?: string;
+            /**
+             * @description The model the program starts with. Without it, the program uses its own default. `known_models` of
+             *     `GET /provider-accounts` lists the names the programs offer, and any other name that fits the
+             *     pattern is accepted.
+             * @example opus
+             */
+            model?: string;
+        };
         /** @description At least one of `skills` and `instruction` is set. */
         AgentStep: {
             /**
-             * @description The name of an agent profile.
-             * @example claude-sonnet
+             * @description What runs the step. Without it, the step takes `default_run` of the settings, and without that any
+             *     signed-in account of any provider with the default model of the program.
              */
-            agent_profile: string;
+            run?: components["schemas"]["RunChoice"];
             /**
-             * @description The profiles the step may run on, in order of preference. When it is set, its first name is
-             *     `agent_profile`. The scheduler tries the profiles in this order and takes the first one that has
-             *     a runner with a free slot and an eligible account. Without it, the list is `agent_profile`.
+             * @description Choices the scheduler tries in this order when the account of `run` cannot take the run now: at its
+             *     limit, below its reserve, paused, not signed in or not on a runner with a free slot. A fallback never
+             *     uses paid usage by itself and never changes the rights, the budget or the round limits of the task.
              * @example [
-             *       "claude-opus",
-             *       "codex"
+             *       {
+             *         "provider": "codex"
+             *       }
              *     ]
              */
-            agent_profiles?: string[];
+            fallbacks?: components["schemas"]["RunChoice"][];
             /**
              * @description The step judges the work of others, such as a review. With the setting `independent_family` on, it
              *     never runs on an account of a model family that wrote on the task in a step that is not independent.
@@ -2295,34 +2266,6 @@ export interface components {
          * @enum {string}
          */
         AgentType: "claude" | "codex" | "opencode" | "antigravity";
-        AgentProfile: {
-            /** Format: uuid */
-            id: string;
-            /**
-             * @description Unique.
-             * @example claude-sonnet
-             */
-            name: string;
-            agent_type: components["schemas"]["AgentType"];
-            /** @example sonnet */
-            model: string;
-            /** @description Extra arguments for the agent program. */
-            arguments: string[];
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-        };
-        AgentProfileWrite: {
-            name: string;
-            agent_type: components["schemas"]["AgentType"];
-            model: string;
-            arguments?: string[];
-        };
-        AgentProfileList: {
-            items: components["schemas"]["AgentProfile"][];
-            next_cursor: string | null;
-        };
         /**
          * @description How many runs of one agent type the runner runs at once. The account of a capacity is not part of it: a
          *     new capacity takes the account label of the runner and a capacity that stays keeps its account. Set the
@@ -3300,9 +3243,13 @@ export interface components {
             step_name: string;
             /** Format: uuid */
             runner_id: string;
-            /** @example claude-sonnet */
-            agent_profile: string;
+            /**
+             * @description The provider account the session runs on. Empty for a session from before accounts.
+             * @example claude-a
+             */
+            account: string;
             agent_type: components["schemas"]["AgentType"];
+            /** @description The model the session started with. Empty for the default of the program. */
             model: string;
             runs: components["schemas"]["Run"][];
             ended: boolean;
@@ -3467,6 +3414,23 @@ export interface components {
              * @example claude /login
              */
             sign_in_command: string | null;
+        };
+        ProviderAccountList: {
+            items: components["schemas"]["ProviderAccount"][];
+            /**
+             * @description The model names each agent program offers, for a choice in the app, keyed by agent type. A step
+             *     accepts any other name that fits the pattern of `RunChoice`.
+             * @example {
+             *       "claude": [
+             *         "opus",
+             *         "sonnet",
+             *         "haiku"
+             *       ]
+             *     }
+             */
+            known_models: {
+                [key: string]: string[];
+            };
         };
         ProviderAccount: {
             /** @example claude-a */
@@ -4017,13 +3981,21 @@ export interface components {
                 skill: string | null;
             };
             /**
-             * @description The agent profile that runs the turns of the conversation about an
-             *     initiative. `null` turns the conversation off: initiatives are then
-             *     handled by the client of an agent. Replacing the settings keeps the
-             *     value when the field is missing or `null`, sets it to a profile name
-             *     and turns it off with an empty string.
+             * @description What runs a step that has no `run` of its own. `null` or missing: no default, so such a step takes any
+             *     signed-in account of any provider. Replacing the settings sets the value as sent.
              */
-            initiative_agent_profile?: string | null;
+            default_run?: components["schemas"]["RunChoice"] | null;
+            /**
+             * @description Whether an agent of the installation runs the turns of the conversation about an initiative. When it
+             *     is off, the client of an agent handles initiatives. Replacing the settings keeps the value when the
+             *     field is missing.
+             */
+            initiative_turns?: boolean;
+            /**
+             * @description What runs the turns of the conversation. `null` or missing: `default_run`. Replacing the settings sets
+             *     the value as sent.
+             */
+            initiative_run?: components["schemas"]["RunChoice"] | null;
         };
         NewTask: {
             title: string;
@@ -4164,8 +4136,10 @@ export interface components {
             repository_url?: components["schemas"]["RepositoryUrl"];
             default_branch?: string;
             agent_type: components["schemas"]["AgentType"];
+            /** @description The model to start the program with. Empty for the default of the program. */
             model: string;
-            arguments: string[];
+            /** @description The provider account the run uses. */
+            account: string;
             /** @description The full text of the brief. */
             brief: string;
             timeout_seconds: number;
@@ -4364,7 +4338,6 @@ export interface components {
         ProjectId: string;
         WorkflowId: string;
         ProviderAccountName: string;
-        AgentProfileId: string;
         HostId: string;
         RunnerId: string;
         SignInId: string;
@@ -4933,107 +4906,6 @@ export interface operations {
                 };
                 content: {
                     "application/yaml": string;
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    listAgentProfiles: {
-        parameters: {
-            query?: {
-                /** @description Page size. */
-                limit?: components["parameters"]["Limit"];
-                /** @description The `next_cursor` of the page before. */
-                cursor?: components["parameters"]["Cursor"];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of agent profiles. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentProfileList"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    createAgentProfile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentProfileWrite"];
-            };
-        };
-        responses: {
-            /** @description The agent profile. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentProfile"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    getAgentProfile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                agent_profile_id: components["parameters"]["AgentProfileId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The agent profile. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentProfile"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
-    replaceAgentProfile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                agent_profile_id: components["parameters"]["AgentProfileId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentProfileWrite"];
-            };
-        };
-        responses: {
-            /** @description The agent profile. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AgentProfile"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -6692,13 +6564,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The accounts, sorted by name. */
+            /** @description The accounts, sorted by name, and the models the programs offer. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProviderAccount"][];
+                    "application/json": components["schemas"]["ProviderAccountList"];
                 };
             };
             default: components["responses"]["Problem"];

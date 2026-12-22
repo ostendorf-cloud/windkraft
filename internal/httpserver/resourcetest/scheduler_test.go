@@ -31,8 +31,7 @@ func okResult(outcome string) string {
 func TestSchedulerStartsRunsInTheOrderOfTheContract(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "personal", 3, true)
 
@@ -46,8 +45,8 @@ func TestSchedulerStartsRunsInTheOrderOfTheContract(t *testing.T) {
 	}
 	// Task c ran before: it has a session already.
 	e.exec(`WITH s AS (
-			INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-			SELECT $1, 'build', 'Build', id, 'claude-sonnet', 'claude', 'sonnet', '{}' FROM runners LIMIT 1 RETURNING id)
+			INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
+			SELECT $1, 'build', 'Build', id, 'personal', 'claude', '' FROM runners LIMIT 1 RETURNING id)
 		INSERT INTO runs (session_id, attempt, state, started_at, ended_at) SELECT id, 1, 'succeeded', now(), now() FROM s`, c.Id)
 
 	e.tick()
@@ -65,7 +64,7 @@ func TestSchedulerStartsRunsInTheOrderOfTheContract(t *testing.T) {
 	}
 
 	start := e.hub.starts[0]
-	if start.Resume || start.AgentType != "claude" || start.Model != "sonnet" || start.Cols != 200 || start.Rows != 50 ||
+	if start.Resume || start.AgentType != "claude" || start.Model != "" || start.Account != "personal" || start.Cols != 200 || start.Rows != 50 ||
 		start.StepKey != "build" || start.DefaultBranch != "main" || start.RepositoryURL != project.RepositoryUrl ||
 		start.TimeoutSeconds != 3600 || start.Brief == "" || start.RunID == uuid.Nil || start.SessionID == uuid.Nil {
 		t.Errorf("start = %+v", start)
@@ -82,8 +81,7 @@ func TestSchedulerStartsRunsInTheOrderOfTheContract(t *testing.T) {
 func TestSchedulerPause(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "personal", 3, true)
 
@@ -104,8 +102,7 @@ func TestSchedulerPause(t *testing.T) {
 func TestSchedulerLimitPauseBlocksTheAccount(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	blocked := e.runnerOf("blocked", "paused-account", 2, true)
 	free := e.runnerOf("free", "other-account", 1, true)
@@ -138,8 +135,7 @@ func TestSchedulerLimitPauseBlocksTheAccount(t *testing.T) {
 func TestSchedulerBindsOnlyToAllowedRunnersAndKeepsTheBinding(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	allowed := e.runnerOf("allowed", "a", 1, true)
 	stranger := e.runnerOf("stranger", "b", 5, true)
@@ -172,8 +168,7 @@ func TestSchedulerBindsOnlyToAllowedRunnersAndKeepsTheBinding(t *testing.T) {
 func TestStartFrameThatCannotBeSentCountsNoFailure(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "a", 1, true)
 	task := e.started(project.Id)
@@ -207,8 +202,7 @@ func TestStartFrameThatCannotBeSentCountsNoFailure(t *testing.T) {
 func TestSchedulerGoneRunner(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r1", "a", 2, true)
 	running := e.started(project.Id)
@@ -245,8 +239,7 @@ func TestSchedulerGoneRunner(t *testing.T) {
 func TestSchedulerDisabledRunner(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r1", "a", 1, true)
 	running := e.started(project.Id)
@@ -295,8 +288,8 @@ func (e *schedEnv) boundTask(project, runner uuid.UUID, lastRun string) gen.Task
 	e.exec("UPDATE tasks SET runner_id = $1 WHERE id = $2", runner, task.Id)
 	if lastRun != "" {
 		e.exec(`WITH s AS (
-				INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-				VALUES ($1, 'build', 'Build', $2, 'claude-sonnet', 'claude', 'sonnet', '{}') RETURNING id)
+				INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
+				VALUES ($1, 'build', 'Build', $2, 'claude-sonnet', 'claude', 'sonnet') RETURNING id)
 			INSERT INTO runs (session_id, attempt, state, started_at, ended_at) SELECT id, 1, $3, now(), now() FROM s`, task.Id, runner, lastRun)
 	}
 	return task
@@ -317,8 +310,7 @@ func TestSchedulerReleasesATaskOfAGoneRunner(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newSchedEnv(t)
-			e.profile("claude-sonnet")
-			w := e.workflow("flow", "claude-sonnet", "build")
+			w := e.workflow("flow", "build")
 			project := e.project("shop", w.Id)
 			first := e.runnerOf("r1", "a", 1, false)
 			task := e.boundTask(project.Id, first, "succeeded")
@@ -351,8 +343,7 @@ func TestSchedulerKeepsATaskWhoseLastRunDidNotSucceed(t *testing.T) {
 		t.Run(last, func(t *testing.T) {
 			t.Parallel()
 			e := newSchedEnv(t)
-			e.profile("claude-sonnet")
-			w := e.workflow("flow", "claude-sonnet", "build")
+			w := e.workflow("flow", "build")
 			project := e.project("shop", w.Id)
 			first := e.runnerOf("r1", "a", 1, true)
 			task := e.boundTask(project.Id, first, last)
@@ -378,8 +369,7 @@ func TestSchedulerKeepsATaskWhoseLastRunDidNotSucceed(t *testing.T) {
 func TestSchedulerNeverWidensReadAccessOnRelease(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	first := e.runnerOf("r1", "a", 1, false)
 	e.exec("UPDATE runners SET read_access = false WHERE id = $1", first)
@@ -401,8 +391,7 @@ func TestSchedulerNeverWidensReadAccessOnRelease(t *testing.T) {
 func TestSchedulerKeepsACheckOnItsRunner(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r1", "a", 1, true)
 	task := e.boundTask(project.Id, runner, "succeeded")
@@ -419,8 +408,7 @@ func TestSchedulerKeepsACheckOnItsRunner(t *testing.T) {
 func TestSchedulerCountsSlotsFromTheDatabase(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "a", 1, true)
 	e.started(project.Id)
@@ -440,10 +428,9 @@ func TestSchedulerCountsSlotsFromTheDatabase(t *testing.T) {
 func TestSchedulerReleasesTheQueue(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
 	steps := []map[string]any{
 		{"key": "ready", "name": "Ready", "type": "queue", "outcomes": []map[string]any{{"key": "go", "to": "next"}}},
-		agentStep("build", "claude-sonnet"),
+		agentStep("build"),
 	}
 	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "q", "steps": steps}), http.StatusCreated)
 	project := e.project("shop", w.Id)
@@ -478,9 +465,8 @@ func TestSchedulerReleasesTheQueue(t *testing.T) {
 func TestSchedulerSendsPendingChecksOnce(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
 	steps := []map[string]any{
-		agentStep("build", "claude-sonnet"),
+		agentStep("build"),
 		{
 			"key": "ci", "name": "CI", "type": "check", "check": map[string]any{"action": "wait_for_ci"},
 			"outcomes": []map[string]any{{"key": "ok", "to": "next"}, {"key": "failed", "to": "build"}},
@@ -519,11 +505,10 @@ func TestSchedulerSendsPendingChecksOnce(t *testing.T) {
 func TestStartFrameCarriesTheRepositoriesOfTheOtherProjectsForAMarkedStep(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	marked := agentStep("marked", "claude-sonnet")
+	marked := agentStep("marked")
 	marked["agent"].(map[string]any)["read_other_repositories"] = true
 	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{
-		"name": "flow", "steps": []map[string]any{marked, agentStep("plain", "claude-sonnet")},
+		"name": "flow", "steps": []map[string]any{marked, agentStep("plain")},
 	}), http.StatusCreated)
 	project := e.project("shop", w.Id)
 	e.project("billing", w.Id)

@@ -19,9 +19,8 @@ import (
 func TestWorkflowLifecycle(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.profile("claude-sonnet")
 
-	created := e.workflow("flow", "claude-sonnet", "plan", "build")
+	created := e.workflow("flow", "plan", "build")
 	if created.Version != 1 || len(created.Steps) != 2 || created.Steps[0].Key != "plan" || created.Steps[1].Key != "build" {
 		t.Fatalf("created = %+v", created)
 	}
@@ -38,7 +37,7 @@ func TestWorkflowLifecycle(t *testing.T) {
 	// Replace keeps the order of the new list, bumps the version.
 	replace := map[string]any{
 		"name": "flow2", "version": created.Version,
-		"steps": []map[string]any{agentStep("build", "claude-sonnet"), agentStep("plan", "claude-sonnet"), agentStep("ship", "claude-sonnet")},
+		"steps": []map[string]any{agentStep("build"), agentStep("plan"), agentStep("ship")},
 	}
 	replaced := decode[gen.Workflow](t, e.do(http.MethodPut, "/workflows/"+created.Id.String(), replace), http.StatusOK)
 	if replaced.Version != 2 || replaced.Name != "flow2" || len(replaced.Steps) != 3 || replaced.Steps[0].Key != "build" {
@@ -49,32 +48,31 @@ func TestWorkflowLifecycle(t *testing.T) {
 func TestWorkflowValidationThroughTheAPI(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.profile("claude-sonnet")
 
 	post := func(steps ...map[string]any) gen.Problem {
 		t.Helper()
 		return expectProblem(t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "w", "steps": steps}), http.StatusBadRequest, gen.ValidationFailed)
 	}
-	t.Run("unknown agent profile names the profile", func(t *testing.T) {
-		p := post(agentStep("a", "missing"))
-		expectField(t, p, "steps[0].agent.agent_profile", gen.UnknownAgentProfile)
+	t.Run("unknown provider account names the account", func(t *testing.T) {
+		p := post(choiceStep("a", map[string]any{"provider": "claude", "account": "missing"}))
+		expectField(t, p, "steps[0].agent.run.account", gen.UnknownProviderAccount)
 		if (*p.Errors)[0].Detail == nil || *(*p.Errors)[0].Detail != "missing" {
 			t.Errorf("detail = %v", (*p.Errors)[0].Detail)
 		}
 	})
 	t.Run("duplicate key", func(t *testing.T) {
-		expectField(t, post(agentStep("a", "claude-sonnet"), agentStep("a", "claude-sonnet")), "steps[1].key", gen.NotUnique)
+		expectField(t, post(agentStep("a"), agentStep("a")), "steps[1].key", gen.NotUnique)
 	})
 	t.Run("reserved key", func(t *testing.T) {
-		expectField(t, post(agentStep("done", "claude-sonnet")), "steps[0].key", gen.ReservedKey)
+		expectField(t, post(agentStep("done")), "steps[0].key", gen.ReservedKey)
 	})
 	t.Run("unknown outcome target", func(t *testing.T) {
-		s := agentStep("a", "claude-sonnet")
+		s := agentStep("a")
 		s["outcomes"] = []map[string]any{{"key": "ok", "to": "nowhere"}}
 		expectField(t, post(s), "steps[0].outcomes[0].to", gen.UnknownStep)
 	})
 	t.Run("schema error is reported with its path", func(t *testing.T) {
-		s := agentStep("a", "claude-sonnet")
+		s := agentStep("a")
 		s["name"] = ""
 		expectField(t, post(s), "steps[0].name", gen.TooShort)
 	})
@@ -87,13 +85,12 @@ func TestWorkflowValidationThroughTheAPI(t *testing.T) {
 func TestWorkflowReplaceConflict(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "plan", "build")
+	w := e.workflow("flow", "plan", "build")
 
 	body := func(version int, keys ...string) map[string]any {
 		steps := []map[string]any{}
 		for _, k := range keys {
-			steps = append(steps, agentStep(k, "claude-sonnet"))
+			steps = append(steps, agentStep(k))
 		}
 		return map[string]any{"name": "flow", "version": version, "steps": steps}
 	}
@@ -108,7 +105,7 @@ func TestWorkflowReplaceConflict(t *testing.T) {
 	t.Run("invalid steps do not change the workflow", func(t *testing.T) {
 		before := decode[gen.Workflow](t, e.do(http.MethodGet, "/workflows/"+w.Id.String(), nil), http.StatusOK)
 		bad := body(before.Version, "plan")
-		bad["steps"] = []map[string]any{agentStep("plan", "missing")}
+		bad["steps"] = []map[string]any{choiceStep("plan", map[string]any{"provider": "claude", "account": "missing"})}
 		expectProblem(t, e.do(http.MethodPut, "/workflows/"+w.Id.String(), bad), http.StatusBadRequest, gen.ValidationFailed)
 		after := decode[gen.Workflow](t, e.do(http.MethodGet, "/workflows/"+w.Id.String(), nil), http.StatusOK)
 		if after.Version != before.Version {
@@ -116,7 +113,7 @@ func TestWorkflowReplaceConflict(t *testing.T) {
 		}
 	})
 	t.Run("the outcome blocked is reserved", func(t *testing.T) {
-		s := agentStep("a", "claude-sonnet")
+		s := agentStep("a")
 		s["outcomes"] = []map[string]any{{"key": "blocked", "to": "next"}}
 		p := expectProblem(t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "x", "steps": []map[string]any{s}}), http.StatusBadRequest, gen.ValidationFailed)
 		expectField(t, p, "steps[0].outcomes[0].key", gen.ReservedKey)
@@ -126,12 +123,11 @@ func TestWorkflowReplaceConflict(t *testing.T) {
 func TestWorkflowExportAndImport(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.profile("claude-sonnet")
 	// A workflow with every step type, a multi-line prompt and a skip flag.
 	steps := []map[string]any{
 		{
 			"key": "triage", "name": "Triage", "type": "agent", "skip_for_user_tasks": true,
-			"agent":    map[string]any{"agent_profile": "claude-sonnet", "skills": []string{"windkraft-triage"}, "result_schema": "judgment", "instruction": "Line one.\nLine two.\n"},
+			"agent":    map[string]any{"run": map[string]any{"provider": "claude", "model": "sonnet"}, "fallbacks": []map[string]any{{"provider": "codex"}}, "skills": []string{"windkraft-triage"}, "result_schema": "judgment", "instruction": "Line one.\nLine two.\n"},
 			"outcomes": []map[string]any{{"key": "judged", "to": "next"}},
 		},
 		{
@@ -179,7 +175,6 @@ func TestWorkflowExportAndImport(t *testing.T) {
 func TestWorkflowImportErrors(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.profile("claude-sonnet")
 
 	tests := []struct {
 		name  string
@@ -191,7 +186,7 @@ func TestWorkflowImportErrors(t *testing.T) {
 		{"not a mapping", "- just\n- a list\n", "body", gen.InvalidFormat},
 		{"missing steps", "name: x\n", "steps", gen.Required},
 		{"unknown field", "name: x\nbogus: 1\nsteps:\n  - key: a\n    name: A\n    type: queue\n    outcomes:\n      - key: ok\n        to: next\n", "bogus", gen.InvalidFormat},
-		{"unknown profile", "name: x\nsteps:\n  - key: a\n    name: A\n    type: agent\n    agent:\n      agent_profile: nope\n      instruction: p\n    outcomes:\n      - key: ok\n        to: next\n", "steps[0].agent.agent_profile", gen.UnknownAgentProfile},
+		{"unknown account", "name: x\nsteps:\n  - key: a\n    name: A\n    type: agent\n    agent:\n      run:\n        provider: claude\n        account: nope\n      instruction: p\n    outcomes:\n      - key: ok\n        to: next\n", "steps[0].agent.run.account", gen.UnknownProviderAccount},
 		{"bad key", "name: x\nsteps:\n  - key: Bad-Key\n    name: A\n    type: queue\n    outcomes:\n      - key: ok\n        to: next\n", "steps[0].key", gen.InvalidFormat},
 	}
 	for _, tt := range tests {
@@ -208,7 +203,6 @@ func TestWorkflowImportErrors(t *testing.T) {
 func TestWorkflowImportRefusals(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.profile("claude-sonnet")
 	step := "  - key: a\n    name: A\n    type: queue\n    outcomes:\n      - key: ok\n        to: next\n"
 
 	t.Run("a second document", func(t *testing.T) {
@@ -246,9 +240,8 @@ func TestUnknownFieldsAreRefusedInJSON(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 
-	body := profileBody("typo")
-	body["unknown_field"] = "x"
-	p := expectProblem(t, e.do(http.MethodPost, "/agent-profiles", body), http.StatusBadRequest, gen.ValidationFailed)
+	body := map[string]any{"name": "typo", "steps": []map[string]any{agentStep("a")}, "unknown_field": "x"}
+	p := expectProblem(t, e.do(http.MethodPost, "/workflows", body), http.StatusBadRequest, gen.ValidationFailed)
 	expectField(t, p, "unknown_field", gen.InvalidFormat)
 
 	// Nested objects too.
@@ -266,9 +259,8 @@ func deref(s *string) string {
 func TestWorkflowPagination(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.profile("claude-sonnet")
 	for _, n := range []string{"e", "b", "d", "a", "c"} {
-		e.workflow(n, "claude-sonnet", "s")
+		e.workflow(n, "s")
 	}
 	count, names := pages(t, e, "/workflows", func(rec *httptest.ResponseRecorder) ([]string, *string) {
 		list := decode[gen.WorkflowList](t, rec, http.StatusOK)
@@ -286,11 +278,10 @@ func TestWorkflowPagination(t *testing.T) {
 func TestListSkipsAnUnreadableWorkflow(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.profile("claude-sonnet")
-	e.workflow("good", "claude-sonnet", "a")
+	e.workflow("good", "a")
 	// A document that passes the database checks but not the structure rules.
 	e.exec(`INSERT INTO workflows (name, document) VALUES ('damaged', '{"shape":1,"steps":[{"key":"a","name":"A","type":"queue","outcomes":[{"key":"go","to":"ghost"}]}]}')`)
-	e.workflow("later", "claude-sonnet", "a")
+	e.workflow("later", "a")
 
 	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
 	var names []string

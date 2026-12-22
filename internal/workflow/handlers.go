@@ -62,17 +62,20 @@ func toAPI(w sqlcgen.Workflow) (gen.Workflow, error) {
 	}, nil
 }
 
-// check validates the steps against the profiles that exist.
+// check validates the steps against the accounts that exist.
 func check(ctx context.Context, q *sqlcgen.Queries, steps []gen.Step) error {
-	existing, err := q.ExistingAgentProfileNames(ctx, ProfileNames(steps))
-	if err != nil {
-		return fmt.Errorf("look up agent profiles: %w", err)
+	names := AccountNames(steps)
+	accounts := make(map[string]string, len(names))
+	if len(names) > 0 {
+		rows, err := q.ListAccountFamilies(ctx, names)
+		if err != nil {
+			return fmt.Errorf("look up provider accounts: %w", err)
+		}
+		for _, r := range rows {
+			accounts[r.Name] = r.Family
+		}
 	}
-	profiles := make(map[string]bool, len(existing))
-	for _, n := range existing {
-		profiles[n] = true
-	}
-	if fields := Validate(steps, profiles); len(fields) > 0 {
+	if fields := Validate(steps, accounts); len(fields) > 0 {
 		return problem.Invalid(fields...)
 	}
 	return nil

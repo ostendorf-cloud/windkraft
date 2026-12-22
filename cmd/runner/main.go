@@ -101,8 +101,6 @@ func (a *app) command() *cobra.Command {
 	f.StringVar(&a.flags.AntigravityBinary, "antigravity-binary", "", "the antigravity program (agy), empty turns the agent type off (env "+config.Prefix+"ANTIGRAVITY_BINARY)")
 	f.StringVar(&a.flags.OpenCodeBinary, "opencode-binary", "", "the opencode program, empty turns the agent type off (env "+config.Prefix+"OPENCODE_BINARY)")
 
-	f.StringSliceVar(&a.flags.AllowedArguments, "allowed-agent-argument", nil, "agent option a start frame may pass besides the defaults, repeatable (env "+config.Prefix+"ALLOWED_AGENT_ARGUMENTS)")
-	f.StringSliceVar(&a.flags.AllowedFlags, "allowed-agent-flag", nil, "agent option without a value a start frame may pass, repeatable (env "+config.Prefix+"ALLOWED_AGENT_FLAGS)")
 	f.BoolVar(&a.mergeWithoutChecks, "allow-merge-without-checks", false, "let the merge check merge a pull request that has no check (env "+config.Prefix+"ALLOW_MERGE_WITHOUT_CHECKS)")
 	f.BoolVar(&a.usage, "usage", true, "collect the tokens and the estimated cost of agent runs; sets the OTEL_* variables of the agent (env "+config.Prefix+"USAGE)")
 	f.BoolVar(&a.requirePlugins, "require-enabled-plugins", false, "fail a run whose repository enables a plugin that is not loaded, instead of a warning (env "+config.Prefix+"REQUIRE_ENABLED_PLUGINS)")

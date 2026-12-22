@@ -51,10 +51,10 @@ describe('the message field', () => {
     expect(isSendShortcut({ key: 'a', ctrlKey: true, metaKey: false })).toBe(false)
   })
 
-  it('is disabled without an agent profile for chats', () => {
-    expect(fieldDisabled({ initiative_agent_profile: null })).toBe(true)
+  it('is disabled while the conversation is off', () => {
+    expect(fieldDisabled({ initiative_turns: false })).toBe(true)
     expect(fieldDisabled({})).toBe(true)
-    expect(fieldDisabled({ initiative_agent_profile: 'chat' })).toBe(false)
+    expect(fieldDisabled({ initiative_turns: true })).toBe(false)
   })
 })
 

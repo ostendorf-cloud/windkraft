@@ -53,12 +53,10 @@ func (OpenCode) Resumable() bool { return false }
 // Command builds a run that approves the permissions itself, so that an
 // unattended run never waits for a person. --standalone keeps it out of the
 // shared background service: that service would keep the environment of the
-// first run. The model is passed on as the profile holds it, as provider/model.
-// The arguments of the profile come before the message, and `--` ends the
-// options. The session ID of the spec is not used and Resume is ignored.
+// first run. The model is passed on as the choice holds it, as provider/model.
+// `--` ends the options. The session ID of the spec is not used and Resume is ignored.
 func (o OpenCode) Command(spec Spec) (Command, error) {
-	args := []string{"run", "--standalone", "--auto", "--model", spec.Model}
-	args = append(args, spec.Arguments...)
+	args := append([]string{"run", "--standalone", "--auto"}, modelArgs(spec.Model)...)
 	args = append(args, "--", Prompt)
 	return Command{Path: o.Binary, Args: args}, nil
 }
