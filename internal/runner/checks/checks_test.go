@@ -102,6 +102,9 @@ type script struct {
 	Rerun     []step `json:"rerun"`
 	Repo      []step `json:"repo"`
 	Edit      []step `json:"edit"`
+
+	MergeState  []step `json:"merge_state"`
+	DisableAuto []step `json:"disable_auto"`
 }
 
 // fakeGH installs the fake gh. A script without a graphql step has no merge
@@ -143,12 +146,14 @@ func calls(t *testing.T, dir string) [][]string {
 
 func hasMergeCall(all [][]string) bool {
 	for _, c := range all {
-		if strings.Contains(strings.Join(c, " "), "pr merge") {
+		if strings.Contains(strings.Join(c, " "), "pr merge") && !slices.Contains(c, "--disable-auto") {
 			return true
 		}
 	}
 	return false
 }
+
+const notQueuedLine = "The pull request is not in the merge queue, and GitHub shows no removal."
 
 func view(state, sha, body string) step {
 	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": sha, "body": body, "baseRefName": "main", "headRefName": "windkraft/1", "title": "feat: x"})
@@ -824,7 +829,7 @@ func TestMergeWithQueue(t *testing.T) {
 		res := run(t, newChecker(), gen.MergePullRequest, timeout)
 		merges := 0
 		for _, c := range calls(t, dir) {
-			if joined := strings.Join(c, " "); strings.HasPrefix(joined, "pr merge") {
+			if joined := strings.Join(c, " "); strings.HasPrefix(joined, "pr merge") && !slices.Contains(c, "--disable-auto") {
 				merges++
 				if !strings.Contains(joined, "--match-head-commit abc") {
 					t.Errorf("merge call lacks the head: %q", c)
@@ -899,7 +904,7 @@ func TestMergeWithQueue(t *testing.T) {
 		noEntry := removedStepOf(1, 2+otherEvents, "failed_checks", baseSHA)
 		res, merges := mergeRun(t, script{Graphql: []step{notQueued, first, first, noEntry}, Runs: []step{queueRuns()}, Jobs: []step{interrupted}}, 5*time.Second)
 		if res.Outcome != wire.OutcomeFailed || merges != 2 || strings.Count(res.Detail, jobLink) != 1 ||
-			!strings.HasSuffix(res.Detail, "GitHub named no reason.") {
+			!strings.Contains(res.Detail, "\n"+notQueuedLine+" ") {
 			t.Fatalf("%d merge calls, got %+v", merges, res)
 		}
 	})
@@ -953,17 +958,17 @@ func TestMergeWithQueue(t *testing.T) {
 			Graphql: []step{queueStep(true, "OPEN", false, 1, "OLD"), queueStep(true, "OPEN", false, 1, "OLD")},
 		}, true)
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "GitHub named no reason") || strings.Contains(res.Detail, "OLD") {
+		if res.Outcome != wire.OutcomeFailed || !strings.HasPrefix(res.Detail, notQueuedLine) || strings.Contains(res.Detail, "OLD") {
 			t.Fatalf("got %+v", res)
 		}
 	})
-	t.Run("removed without a reason", func(t *testing.T) {
+	t.Run("never queued", func(t *testing.T) {
 		fakeGH(t, script{
 			View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}},
 			Graphql: []step{queueStep(true, "OPEN", false, 0, ""), queueStep(true, "OPEN", false, 0, "")},
 		}, true)
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
-		if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "GitHub named no reason") {
+		if res.Outcome != wire.OutcomeFailed || res.Detail != notQueuedLine+" GitHub reports it as MERGEABLE, merge state CLEAN." {
 			t.Fatalf("got %+v", res)
 		}
 	})
@@ -1502,6 +1507,161 @@ func TestChecksThroughRESTForAFineGrainedToken(t *testing.T) {
 		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
 		if res.Outcome != wire.OutcomeFailed || hasMergeCall(calls(t, dir)) {
 			t.Fatalf("got %+v", res)
+		}
+	})
+}
+
+// mergeStateStep answers the read of the merge state.
+func mergeStateStep(state, mergeable, status string, autoMerge bool) step {
+	pr := map[string]any{"state": state, "mergeable": mergeable, "mergeStateStatus": status, "autoMergeRequest": nil}
+	if autoMerge {
+		pr["autoMergeRequest"] = map[string]string{"mergeMethod": "SQUASH"}
+	}
+	b, _ := json.Marshal(pr)
+	return step{Stdout: string(b)}
+}
+
+// countCalls counts the calls that hold word.
+func countCalls(all [][]string, word string) int {
+	n := 0
+	for _, c := range all {
+		if strings.Contains(strings.Join(c, " "), word) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestMergeOutsideTheQueue(t *testing.T) {
+	const conflict = "The pull request conflicts with its base branch"
+	const unnamed = "The merge queue removed the pull request; GitHub named no reason."
+	outside := queueStep(true, "OPEN", false, 0, "")
+	unknown := mergeStateStep("OPEN", "UNKNOWN", "UNKNOWN", false)
+	conflicting := mergeStateStep("OPEN", "CONFLICTING", "DIRTY", false)
+	blocked := mergeStateStep("OPEN", "MERGEABLE", "BLOCKED", false)
+	broken := step{Stderr: "boom", Exit: 1}
+	tests := []struct {
+		name    string
+		removal step
+		states  []step
+		outcome string
+		want    []string
+		// looks is the number of reads of the merge state, with the one that
+		// looks for auto-merge after an outcome other than ok.
+		looks int
+	}{
+		{"conflict", outside, []step{conflicting}, wire.OutcomeFailed, []string{notQueuedLine, conflict}, 2},
+		{"blocked", outside, []step{blocked}, wire.OutcomeFailed, []string{notQueuedLine + " GitHub reports it as MERGEABLE, merge state BLOCKED."}, 2},
+		{"unknown, then a conflict", outside, []step{unknown, conflicting}, wire.OutcomeFailed, []string{conflict}, 3},
+		{"unknown until the looks end", outside, []step{unknown}, wire.OutcomeFailed, []string{"reports it as UNKNOWN, merge state UNKNOWN."}, 4},
+		{"a failed read, then a conflict", outside, []step{broken, conflicting}, wire.OutcomeFailed, []string{conflict}, 3},
+		{"the state cannot be read", outside, []step{broken}, wire.OutcomeFailed, []string{notQueuedLine + " The merge state could not be read: ", "boom"}, 4},
+		{"removed without a reason", queueStep(true, "OPEN", false, 1, ""), []step{blocked}, wire.OutcomeFailed, []string{unnamed + " GitHub reports it as MERGEABLE, merge state BLOCKED."}, 2},
+		{"merged meanwhile", outside, []step{mergeStateStep("MERGED", "UNKNOWN", "UNKNOWN", false)}, wire.OutcomeOK, []string{"already merged"}, 1},
+		{"closed meanwhile", outside, []step{mergeStateStep("CLOSED", "UNKNOWN", "UNKNOWN", false)}, wire.OutcomeFailed, []string{"closed without a merge"}, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := fakeGH(t, script{
+				View: []step{view("OPEN", "abc", "")}, Checks: []step{list("c", "pass")}, Merge: []step{{}},
+				Graphql: []step{outside, tt.removal}, MergeState: tt.states,
+			}, true)
+			res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+			if res.Outcome != tt.outcome {
+				t.Fatalf("got %+v", res)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(res.Detail, want) {
+					t.Errorf("detail lacks %q: %q", want, res.Detail)
+				}
+			}
+			if tt.removal == outside && strings.Contains(res.Detail, "removed") {
+				t.Errorf("detail names a removal: %q", res.Detail)
+			}
+			if n := countCalls(calls(t, dir), "autoMergeRequest"); n != tt.looks {
+				t.Errorf("%d reads of the merge state, want %d", n, tt.looks)
+			}
+		})
+	}
+	t.Run("a conflict after the second try keeps the earlier lines", func(t *testing.T) {
+		first := removedStep(1, "failed_checks", baseSHA)
+		fakeGH(t, script{
+			View: []step{view("OPEN", "abc", "")}, Checks: []step{list("c", "pass")}, Merge: []step{{}},
+			Graphql: []step{outside, first, first, removedStepOf(1, 2+otherEvents, "failed_checks", baseSHA)},
+			Runs:    []step{queueRuns()}, Jobs: []step{jobs("cancelled", "cancelled")}, // spelling-ok: the value GitHub sends
+			MergeState: []step{conflicting},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 5*time.Second)
+		lines := strings.Split(res.Detail, "\n")
+		if res.Outcome != wire.OutcomeFailed || len(lines) != 3 || !strings.Contains(lines[0], "failed_checks") ||
+			!strings.Contains(lines[1], "a second time") || !strings.HasPrefix(lines[2], notQueuedLine+" "+conflict) {
+			t.Fatalf("got %+v", res)
+		}
+	})
+}
+
+func TestMergeTurnsAutoMergeOff(t *testing.T) {
+	const off = "Auto-merge was on and is now off."
+	on := mergeStateStep("OPEN", "MERGEABLE", "BLOCKED", true)
+	outside := queueStep(true, "OPEN", false, 0, "")
+	queued := queueStep(true, "OPEN", true, 0, "")
+	green := []step{list("c", "pass")}
+	base := func() script {
+		return script{View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}}, MergeState: []step{on}}
+	}
+	tests := []struct {
+		name    string
+		change  func(*script)
+		timeout time.Duration
+		outcome string
+		want    string
+		calls   int
+	}{
+		{"after failed", func(s *script) { s.Graphql = []step{outside} }, 5 * time.Second, wire.OutcomeFailed, off, 1},
+		{"after a timeout", func(s *script) { s.Graphql = []step{outside, queued} }, 2 * time.Second, wire.OutcomeTimeout, off + "\nno result after 2s", 1},
+		{"without a queue", func(*script) {}, 5 * time.Second, wire.OutcomeFailed, off, 1},
+		{"after red checks", func(s *script) { s.Checks = []step{list("c", "fail")} }, 5 * time.Second, wire.OutcomeFailed, off, 1},
+		{"turning it off fails", func(s *script) { s.DisableAuto = []step{{Stderr: "HTTP 502", Exit: 1}} }, 5 * time.Second, wire.OutcomeFailed, "Auto-merge is still on: gh pr merge --disable-auto failed with exit code 1: HTTP 502", 1},
+		{"the read fails", func(s *script) { s.MergeState = []step{{Stderr: "boom", Exit: 1}} }, 5 * time.Second, wire.OutcomeFailed, "Auto-merge may still be on: gh pr view", 0},
+		{"not set", func(s *script) { s.MergeState = nil }, 5 * time.Second, wire.OutcomeFailed, "not merged", 0},
+		{"merged", func(s *script) { s.Graphql = []step{outside, queueStep(true, "MERGED", false, 0, "")} }, 5 * time.Second, wire.OutcomeOK, "", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := base()
+			tt.change(&s)
+			dir := fakeGH(t, s, true)
+			res := run(t, newChecker(), gen.MergePullRequest, tt.timeout)
+			if res.Outcome != tt.outcome || !strings.Contains(res.Detail, tt.want) {
+				t.Fatalf("got %+v", res)
+			}
+			if n := countCalls(calls(t, dir), "--disable-auto"); n != tt.calls {
+				t.Errorf("%d calls turn auto-merge off, want %d", n, tt.calls)
+			}
+		})
+	}
+	t.Run("after a canceled check", func(t *testing.T) {
+		s := base()
+		s.Graphql = []step{outside, queued}
+		dir := fakeGH(t, s, true)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		// Cancel once the pull request waits in the queue.
+		go func() {
+			for ctx.Err() == nil {
+				data, _ := os.ReadFile(filepath.Join(dir, "calls.log")) //nolint:gosec // a path of the test
+				if strings.Contains(string(data), "--match-head-commit") {
+					cancel()
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+		}()
+		_, err := newChecker().Run(ctx, checks.Request{Action: gen.MergePullRequest, RepositoryURL: repoURL, PullRequestURL: prURL, Timeout: 5 * time.Second})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("error %v", err)
+		}
+		if n := countCalls(calls(t, dir), "--disable-auto"); n != 1 {
+			t.Errorf("%d calls turn auto-merge off, want 1", n)
 		}
 	})
 }

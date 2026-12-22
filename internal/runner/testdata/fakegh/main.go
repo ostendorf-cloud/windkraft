@@ -30,6 +30,11 @@ type state struct {
 	Checks []step `json:"checks"`
 	Merge  []step `json:"merge"`
 	Auth   []step `json:"auth"`
+	// MergeState answers a gh pr view that asks for autoMergeRequest, and
+	// DisableAuto a gh pr merge --disable-auto. Without MergeState, the pull
+	// request is open, mergeable and clean, with auto-merge off.
+	MergeState  []step `json:"merge_state"`
+	DisableAuto []step `json:"disable_auto"`
 	// Runs, CheckRuns, Commit, Statuses and Repo answer gh api calls: Runs for
 	// a path that ends in /actions/runs, CheckRuns for a path with /check-runs, Commit
 	// for a path that ends in /commits/<ref>, Statuses for a path that ends in
@@ -137,7 +142,21 @@ func main() {
 			args = []string{"api", "repo"}
 		}
 	}
+	switch {
+	case args[0] == "pr" && args[1] == "view" && strings.Contains(strings.Join(args, " "), "autoMergeRequest"):
+		args = []string{"pr", "merge_state"}
+	case args[0] == "pr" && args[1] == "merge" && slices.Contains(args, "--disable-auto"):
+		args = []string{"pr", "disable_auto"}
+	}
 	switch args[1] {
+	case "merge_state":
+		if len(st.MergeState) == 0 {
+			fmt.Print(`{"state":"OPEN","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","autoMergeRequest":null}`)
+			return
+		}
+		list = &st.MergeState
+	case "disable_auto":
+		list = &st.DisableAuto
 	case "auth":
 		list = &st.Auth
 	case "jobs":
