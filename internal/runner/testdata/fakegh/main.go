@@ -9,10 +9,13 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 )
 
 type step struct {
@@ -66,7 +69,13 @@ func main() {
 	fmt.Fprintf(log, "%s\n", line)
 	_ = log.Close()
 
-	data, err := os.ReadFile(filepath.Join(dir, "state.json"))
+	script, err := testutil.OpenGHScript(dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(99)
+	}
+	data, err := io.ReadAll(script)
+	_ = script.Close()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(99)
@@ -166,16 +175,11 @@ func main() {
 		s = (*list)[0]
 	}
 	if len(*list) > 1 {
-		// A step was consumed: write the state through a rename, so a test that
-		// replaces the script never races with this write.
+		// A step was consumed: write the state through a rename, so no reader sees
+		// half a file. A script that a test replaced since the read is lost.
 		*list = (*list)[1:]
 		out, _ := json.Marshal(st)
-		tmp := filepath.Join(dir, fmt.Sprintf("state.%d.tmp", os.Getpid()))
-		if err := os.WriteFile(tmp, out, 0o600); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(99)
-		}
-		if err := os.Rename(tmp, filepath.Join(dir, "state.json")); err != nil {
+		if err := testutil.ReplaceGHScript(dir, fmt.Sprintf("state.%d.tmp", os.Getpid()), out); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(99)
 		}
