@@ -16,27 +16,59 @@ import image_run  # noqa: E402
 
 NET = image_run.NETWORK_CHANGED
 
+PAGE = (
+    "image-csp:   page text: English This page cannot be shown Try again. If the problem stays, "
+    "contact the person who runs windkraft. Try again Go to the inbox"
+)
+# The lines of a run in which a change of the network broke the load and the checks after it.
+FOLLOW_UPS = (
+    "image-csp: the page with a person signed in: locator.waitFor: Timeout 10000ms exceeded.\n"
+    f"{PAGE}\n"
+    "image-csp: the menu: locator.click: Timeout 30000ms exceeded.\n"
+    f"{PAGE}\n"
+    "image-csp: the dialog: locator.click: Timeout 30000ms exceeded.\n"
+    f"{PAGE}\n"
+    "image-csp: the toast: locator.fill: Timeout 30000ms exceeded.\n"
+    f"{PAGE}\n"
+)
+LOG = f"{NET}\n{NET}\n{FOLLOW_UPS}"
 
-class OnlyNetworkChangedTest(unittest.TestCase):
+
+class BrokenByNetworkChangeTest(unittest.TestCase):
     def test_only_the_network_line(self) -> None:
         noise = "Progress: resolved 1\nError: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL\n"
-        self.assertTrue(image_run.only_network_changed(f"{NET}\n{noise}{NET}\n"))
+        self.assertTrue(image_run.broken_by_network_change(f"{NET}\n{noise}{NET}\n"))
 
     def test_with_a_csp_violation(self) -> None:
-        self.assertFalse(image_run.only_network_changed(f"{NET}\nimage-csp: CSP violation: x\n"))
+        err = f"{NET}\nimage-csp: CSP violation: x\n"
+        self.assertFalse(image_run.broken_by_network_change(err))
 
     def test_with_a_missing_page(self) -> None:
         self.assertFalse(
-            image_run.only_network_changed(f"{NET}\nimage-csp: /en-US/login answered 404\n")
+            image_run.broken_by_network_change(f"{NET}\nimage-csp: /en-US/login answered 404\n")
         )
 
     def test_other_console_error(self) -> None:
-        self.assertFalse(image_run.only_network_changed("image-csp: console error: boom\n"))
+        self.assertFalse(image_run.broken_by_network_change("image-csp: console error: boom\n"))
 
     def test_no_script_line(self) -> None:
         self.assertFalse(
-            image_run.only_network_changed("Error: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL")
+            image_run.broken_by_network_change("Error: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL")
         )
+
+    def test_with_check_timeouts_and_page_texts(self) -> None:
+        self.assertTrue(image_run.broken_by_network_change(LOG))
+
+    def test_timeouts_without_the_network_line(self) -> None:
+        self.assertFalse(image_run.broken_by_network_change(FOLLOW_UPS))
+
+    def test_timeouts_and_a_csp_violation(self) -> None:
+        err = f"{LOG}image-csp: console error: CSP violation: x\n"
+        self.assertFalse(image_run.broken_by_network_change(err))
+
+    def test_other_error_that_names_a_timeout(self) -> None:
+        err = f"{NET}\nimage-csp: console error: Timeout\n"
+        self.assertFalse(image_run.broken_by_network_change(err))
 
 
 class RunBrowserTest(unittest.TestCase):
@@ -65,6 +97,16 @@ class RunBrowserTest(unittest.TestCase):
     def test_network_error_and_another(self) -> None:
         err = f"{NET}\nimage-csp: CSP violation: x\n"
         self.assertEqual(self.run_it([(1, err)])[:2], (False, 1))
+
+    def test_timeouts_then_success(self) -> None:
+        self.assertEqual(self.run_it([(1, LOG), (0, "")])[:2], (True, 2))
+
+    def test_timeouts_then_csp_violation(self) -> None:
+        err = "image-csp: CSP violation: x\n"
+        self.assertEqual(self.run_it([(1, LOG), (1, err)])[:2], (False, 2))
+
+    def test_timeouts_every_run(self) -> None:
+        self.assertEqual(self.run_it([(1, LOG)] * 3)[:2], (False, 3))
 
     def test_network_error_every_run(self) -> None:
         ok, runs, _ = self.run_it([(1, NET + "\n")] * 3)
