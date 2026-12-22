@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { legalUrls, siteUrl } from './site'
+import { legalUrls, siteUrl } from './site.ts'
 
 // The base path of the site, without a trailing slash. The theme writes the address of the logo as
 // it finds it, so the address carries the base path. The image build sets a placeholder for it,
@@ -19,6 +19,10 @@ export default defineNuxtConfig({
   modules: ['@nuxt/eslint'],
   devtools: { enabled: false },
   telemetry: false,
+
+  // The build draws a picture for the pages, and on a busy host one can take longer than the
+  // 15 seconds the module allows.
+  ogImage: { security: { renderTimeout: 120_000 } },
 
   // The brand tokens, loaded after the layer.
   css: ['~/assets/css/main.css'],
