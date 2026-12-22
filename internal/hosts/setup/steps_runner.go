@@ -130,28 +130,58 @@ func (st *state) registerApply(ctx context.Context) error {
 
 const runnerPath = homeDir + "/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin"
 
-func (st *state) runnerCheckCheck(ctx context.Context) (bool, string, error) {
+func (st *state) runnerActive(ctx context.Context) (bool, error) {
 	res, err := st.h.sudo(ctx, "systemctl is-active windkraft-runner", nil)
 	if err != nil {
-		return false, "", err
+		return false, err
 	}
-	if strings.TrimSpace(res.Stdout) == "active" {
-		return true, "The runner service is running (already done).", nil
-	}
-	return false, "The runner service is not running yet.", nil
+	return strings.TrimSpace(res.Stdout) == "active", nil
 }
 
+// runnerCheckCheck never counts a running service as a passed check: every setup and every
+// update runs the check once, so a login or a version that broke shows here and not in a task.
+func (st *state) runnerCheckCheck(context.Context) (bool, string, error) {
+	if st.checked {
+		return true, st.checkNote, nil
+	}
+	return false, "The check of the runner did not run yet.", nil
+}
+
+// runnerCheckApply runs the check and starts the service when it is not running. It never stops
+// a service, so a failed check ends no live run.
 func (st *state) runnerCheckApply(ctx context.Context) error {
+	active, err := st.runnerActive(ctx)
+	if err != nil {
+		return err
+	}
 	cmd := fmt.Sprintf("env PATH=%s MISE_TRUSTED_CONFIG_PATHS=%s %s/current/windkraft-runner check --config %s", runnerPath, workDir, optDir, configPath)
 	res, err := st.h.sudo(ctx, asUser(cmd), nil)
 	if err != nil {
 		return err
 	}
 	if res.ExitCode != 0 {
-		return fmt.Errorf("the check of the runner failed, the service stays stopped: %s", st.h.output(res))
+		state := "the service stays stopped"
+		if active {
+			state = "the service keeps running"
+		}
+		return fmt.Errorf("the check of the runner failed, %s: %s", state, st.h.output(res))
 	}
-	if _, err := st.h.run(ctx, "start the runner", "systemctl enable --now windkraft-runner"); err != nil {
-		return err
+	note := "The check of the runner passed and the service is running (already done)."
+	if !active {
+		if _, err := st.h.run(ctx, "start the runner", "systemctl enable --now windkraft-runner"); err != nil {
+			return err
+		}
+		note = "The check of the runner passed and the service is started."
 	}
+	var warnings []string
+	for line := range strings.SplitSeq(st.h.output(res), "\n") {
+		if strings.HasPrefix(line, "warning:") {
+			warnings = append(warnings, line)
+		}
+	}
+	if len(warnings) > 0 {
+		note += "\n" + strings.Join(warnings, "\n")
+	}
+	st.checked, st.checkNote = true, note
 	return nil
 }

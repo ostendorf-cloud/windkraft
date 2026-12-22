@@ -59,6 +59,8 @@ type loginFile struct {
 	force bool
 	// ensureLine is a line the file must hold even when the form gives nothing.
 	ensureLine string
+	// refreshOnly marks a file that is brought to content only when it is on the host already.
+	refreshOnly bool
 }
 
 // publicLine is the line of allowed_signers for a private key.
@@ -119,14 +121,22 @@ func (st *state) gitParts() []loginFile {
 		out = append(out, part(gitSigning, fmt.Sprintf("[user]\n\tsigningkey = %s\n[gpg]\n\tformat = ssh\n[gpg \"ssh\"]\n\tallowedSignersFile = %s\n[commit]\n\tgpgsign = true\n", signingKeyPath, allowedSigners)))
 	}
 	if str(b.GhToken) != "" {
-		// What `gh auth setup-git` writes, so a second run of it changes nothing.
-		var s strings.Builder
-		for _, h := range []string{"https://github.com", "https://gist.github.com"} {
-			fmt.Fprintf(&s, "[credential %q]\n\thelper =\n\thelper = !/usr/bin/gh auth git-credential\n", h)
-		}
-		out = append(out, part(gitCredential, s.String()))
+		out = append(out, credentialFile())
 	}
 	return out
+}
+
+// credentialFile is the git access to GitHub. It belongs to a GitHub token: the setup writes it
+// when the form gives one. A repeat without a token and an update only refresh a file that is there.
+func credentialFile() loginFile {
+	var s strings.Builder
+	// What `gh auth setup-git` writes, so a second run of it changes nothing.
+	for _, h := range []string{"https://github.com", "https://gist.github.com"} {
+		fmt.Fprintf(&s, "[credential %q]\n\thelper =\n\thelper = !/usr/bin/gh auth git-credential\n", h)
+	}
+	// The host has a login for HTTPS only, so an SSH address of GitHub is read over HTTPS too.
+	s.WriteString("[url \"https://github.com/\"]\n\tinsteadOf = git@github.com:\n\tinsteadOf = ssh://git@github.com/\n")
+	return loginFile{path: gitCredential, mode: "0600", owner: runnerUser, dirs: []string{homeDir + "/.config", homeDir + "/.config/git", gitIncludeDir}, content: []byte(s.String()), given: true}
 }
 
 func gitQuote(s string) string {
@@ -198,6 +208,11 @@ func (st *state) loginFiles() ([]loginFile, error) {
 	b := st.body
 	files := []loginFile{{path: gitconfigPath, mode: "0600", owner: runnerUser, content: st.gitconfig()}}
 	files = append(files, st.gitParts()...)
+	if str(b.GhToken) == "" {
+		f := credentialFile()
+		f.refreshOnly = true
+		files = append(files, f)
+	}
 	if key := str(b.SigningKey); key != "" {
 		line, err := publicLine(str(b.GitEmail), key)
 		if err != nil {
@@ -252,6 +267,11 @@ func (st *state) pending(ctx context.Context) ([]loginAction, error) {
 	if err != nil {
 		return nil, err
 	}
+	return st.pendingOf(ctx, files)
+}
+
+// pendingOf is pending for a list of files.
+func (st *state) pendingOf(ctx context.Context, files []loginFile) ([]loginAction, error) {
 	paths := make([]string, 0, len(files))
 	for _, f := range files {
 		paths = append(paths, f.path)
@@ -269,6 +289,7 @@ func (st *state) pending(ctx context.Context) ([]loginAction, error) {
 		got, exists := states[f.path]
 		wantState := strings.TrimPrefix(f.mode, "0") + " " + f.owner + ":" + f.owner
 		switch {
+		case !exists && f.refreshOnly:
 		case !exists, strings.HasPrefix(got, "link "):
 			out = append(out, loginAction{f, actWrite})
 		case f.given && ((f.force && !st.forced) || sums[f.path] != sum(f.content)):
@@ -316,6 +337,11 @@ func (st *state) loginsApply(ctx context.Context) error {
 	}
 	// The check that follows the apply must not ask for the files that cannot be compared again.
 	st.forced = true
+	return st.writeLogins(ctx, pending)
+}
+
+// writeLogins does what is pending.
+func (st *state) writeLogins(ctx context.Context, pending []loginAction) error {
 	for _, a := range pending {
 		f := a.file
 		switch a.kind {

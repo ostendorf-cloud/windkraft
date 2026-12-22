@@ -40,6 +40,8 @@ type Host struct {
 	FailKeySum, FailKeyFpr bool
 	FailDownload           string
 	CheckFails             string
+	// CheckOutput is what a check of the runner prints when it passes.
+	CheckOutput string
 	// Installed is the content of installed_plugins.json.
 	Installed string
 	// Marketplaces maps the name of a marketplace to the ref it is at.
@@ -438,7 +440,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		if f.CheckFails != "" {
 			return hoststest.Answer{Code: 1, Out: f.CheckFails}
 		}
-		return ok
+		return hoststest.Answer{Out: f.CheckOutput}
 	case cmd == "systemctl is-active windkraft-runner":
 		if f.Active {
 			return hoststest.Answer{Out: "active\n"}

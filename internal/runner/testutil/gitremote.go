@@ -109,3 +109,28 @@ func AddSkillsRemote(t *testing.T, owner, name, tag string, files map[string]str
 	Git(t, seed, "push", "--quiet", bare, "main:main", "refs/tags/"+tag)
 	return strings.TrimSpace(Git(t, seed, "rev-parse", "HEAD"))
 }
+
+// RedirectGitHub adds to the global git configuration of the test a rule that
+// points addresses with the given prefixes at the directory of bare, a
+// repository of GitRemote. FakeGH replaces the configuration of GitRemote, so a
+// test that needs both calls GitRemote, then FakeGH, then this.
+func RedirectGitHub(t *testing.T, bare string, prefixes ...string) {
+	t.Helper()
+	config := os.Getenv("GIT_CONFIG_GLOBAL")
+	if config == "" {
+		t.Fatal("RedirectGitHub needs a global git configuration of the test")
+	}
+	hosted := filepath.ToSlash(filepath.Dir(filepath.Dir(bare))) + "/"
+	section := "\n[url \"" + hosted + "\"]\n"
+	for _, p := range prefixes {
+		section += "\tinsteadOf = " + p + "\n"
+	}
+	f, err := os.OpenFile(config, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // the configuration of the test
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if _, err := f.WriteString(section); err != nil {
+		t.Fatal(err)
+	}
+}
