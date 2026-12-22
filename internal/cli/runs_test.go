@@ -178,3 +178,46 @@ func TestStopRunAndProblem(t *testing.T) {
 		t.Errorf("a problem: %v %v", err, p)
 	}
 }
+
+func TestAcknowledgeCalls(t *testing.T) {
+	var method, path string
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := c.AcknowledgeTask(t.Context(), id(1)); err != nil || method != http.MethodPost || path != "/v1/tasks/"+id(1).String()+"/acknowledge" {
+		t.Errorf("AcknowledgeTask = %v, %s %s", err, method, path)
+	}
+	if err := c.AcknowledgeAllInboxDone(t.Context()); err != nil || method != http.MethodPost || path != "/v1/inbox/done/acknowledge" {
+		t.Errorf("AcknowledgeAllInboxDone = %v, %s %s", err, method, path)
+	}
+}
+
+func TestRetryInitiativeTurnCallsAndReturnsTheInitiative(t *testing.T) {
+	var method, path string
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		method, path = r.Method, r.URL.Path
+		_ = json.NewEncoder(w).Encode(gen.Initiative{Id: id(3), Number: 3})
+	})
+	got, err := c.RetryInitiativeTurn(t.Context(), id(3))
+	if err != nil || got.Number != 3 || method != http.MethodPost || path != "/v1/initiatives/"+id(3).String()+"/retry-turn" {
+		t.Errorf("RetryInitiativeTurn = %+v, %v, %s %s", got, err, method, path)
+	}
+}
+
+func TestAcknowledgeAndRetryReturnTheProblemText(t *testing.T) {
+	c, _ := newClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(gen.Problem{Type: "about:blank", Title: "Nothing to repeat", Status: 409, Code: gen.Conflict})
+	})
+	if err := c.AcknowledgeTask(t.Context(), id(1)); err == nil || !strings.Contains(err.Error(), "Nothing to repeat") {
+		t.Errorf("AcknowledgeTask error = %v", err)
+	}
+	if err := c.AcknowledgeAllInboxDone(t.Context()); err == nil || !strings.Contains(err.Error(), "Nothing to repeat") {
+		t.Errorf("AcknowledgeAllInboxDone error = %v", err)
+	}
+	if _, err := c.RetryInitiativeTurn(t.Context(), id(3)); !IsProblem(err, gen.Conflict) || !strings.Contains(err.Error(), "Nothing to repeat") {
+		t.Errorf("RetryInitiativeTurn error = %v", err)
+	}
+}

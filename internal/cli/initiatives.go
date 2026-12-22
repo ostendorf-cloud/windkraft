@@ -130,6 +130,13 @@ func (c *Client) CancelInitiative(ctx context.Context, id uuid.UUID) (gen.Initia
 	return out, err
 }
 
+// RetryInitiativeTurn repeats the failed newest turn of an initiative.
+func (c *Client) RetryInitiativeTurn(ctx context.Context, id uuid.UUID) (gen.Initiative, error) {
+	var out gen.Initiative
+	err := c.do(ctx, http.MethodPost, "/initiatives/"+id.String()+"/retry-turn", nil, nil, &out)
+	return out, err
+}
+
 // ListInboxDone returns at most limit finished tasks the person has not seen,
 // and the number of all of them.
 func (c *Client) ListInboxDone(ctx context.Context, limit int) ([]gen.InboxDoneItem, int, error) {
