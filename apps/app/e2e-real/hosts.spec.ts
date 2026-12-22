@@ -89,51 +89,59 @@ test.describe('hosts', () => {
     await expect(page.getByTestId(`host-${name}`)).toHaveCount(0)
   })
 
-  test('Update and Remove runner show on a host that was set up, and Remove runner asks first', async ({
-    page,
-  }) => {
-    const name = unique('host')
-    await page.goto('/en-US/hosts')
-    await page.getByRole('button', { name: 'Add host' }).first().click()
-    const dialog = page.getByRole('dialog', { name: 'Add host' })
-    await dialog.getByLabel('Name').fill(name)
-    await dialog.getByLabel('Address').fill('host.example.com')
-    await dialog.getByRole('button', { name: 'Add host' }).click()
-    await page
-      .getByRole('dialog', { name: `Public key of ${name}` })
-      .getByRole('button', { name: 'Done' })
-      .click()
-    const card = page.getByTestId(`host-${name}`)
-    await expect(card).toBeVisible()
-    // No host of the stack can be set up over SSH: the list answers as if this one was.
-    await expect(card.getByRole('button', { name: 'Update' })).toHaveCount(0)
-    const started: unknown[] = []
-    await page.route(/\/hosts(\?.*)?$/, async (route) => {
-      // The page itself lives at /<locale>/hosts: only the call of the API is changed.
-      if (route.request().resourceType() === 'document') return route.continue()
-      const response = await route.fetch()
-      const list = await response.json()
-      for (const item of list.items)
-        if (item.name === name) item.runner_id = '0197a2d4-0000-7000-8000-000000000001'
-      await route.fulfill({ response, json: list })
-    })
-    await page.route(/\/hosts\/[^/]+\/operations$/, async (route) => {
-      started.push(route.request().postDataJSON())
-      await route.fulfill({
-        status: 409,
-        json: { code: 'conflict', status: 409, title: 'Stopped by the test' },
+  test.describe('a refused operation', () => {
+    // The test itself answers the operation with 409, and the browser logs it.
+    test.use({ allowStatuses: [401, 409] })
+
+    test('Update and Remove runner show on a host that was set up, and Remove runner asks first', async ({
+      page,
+    }) => {
+      const name = unique('host')
+      await page.goto('/en-US/hosts')
+      await page.getByRole('button', { name: 'Add host' }).first().click()
+      const dialog = page.getByRole('dialog', { name: 'Add host' })
+      await dialog.getByLabel('Name').fill(name)
+      await dialog.getByLabel('Address').fill('host.example.com')
+      await dialog.getByRole('button', { name: 'Add host' }).click()
+      await page
+        .getByRole('dialog', { name: `Public key of ${name}` })
+        .getByRole('button', { name: 'Done' })
+        .click()
+      const card = page.getByTestId(`host-${name}`)
+      await expect(card).toBeVisible()
+      // No host of the stack can be set up over SSH: the list answers as if this one was.
+      await expect(card.getByRole('button', { name: 'Update' })).toHaveCount(0)
+      const started: unknown[] = []
+      await page.route(/\/hosts(\?.*)?$/, async (route) => {
+        // The page itself lives at /<locale>/hosts: only the call of the API is changed.
+        if (route.request().resourceType() === 'document') return route.continue()
+        const response = await route.fetch()
+        const list = await response.json()
+        for (const item of list.items)
+          if (item.name === name) item.runner_id = '0197a2d4-0000-7000-8000-000000000001'
+        await route.fulfill({ response, json: list })
       })
+      await page.route(/\/hosts\/[^/]+\/operations$/, async (route) => {
+        started.push(route.request().postDataJSON())
+        await route.fulfill({
+          status: 409,
+          json: { code: 'conflict', status: 409, title: 'Stopped by the test' },
+        })
+      })
+      await page.reload()
+      const again = page.getByTestId(`host-${name}`)
+      await expect(again.getByRole('button', { name: 'Update' })).toBeVisible()
+      await again.getByRole('button', { name: 'Remove runner' }).click()
+      const confirm = page.getByRole('alertdialog', { name: `Remove the runner from ${name}?` })
+      await expect(confirm).toContainText('/var/lib/windkraft')
+      await expect(confirm).toContainText('/etc/windkraft-runner')
+      await expect(confirm).toContainText('/opt/windkraft-runner')
+      await expect(confirm).toContainText('was never pushed')
+      await confirm.getByRole('button', { name: 'Remove runner' }).click()
+      await expect.poll(() => started).toEqual([{ kind: 'remove' }])
+      await expect(page.getByText('The item changed in the meantime. Reload and try again.')).toBeVisible()
+      // The list is loaded again after the 409: its handler must finish before the page closes.
+      await page.unrouteAll({ behavior: 'wait' })
     })
-    await page.reload()
-    const again = page.getByTestId(`host-${name}`)
-    await expect(again.getByRole('button', { name: 'Update' })).toBeVisible()
-    await again.getByRole('button', { name: 'Remove runner' }).click()
-    const confirm = page.getByRole('alertdialog', { name: `Remove the runner from ${name}?` })
-    await expect(confirm).toContainText('/var/lib/windkraft')
-    await expect(confirm).toContainText('/etc/windkraft-runner')
-    await expect(confirm).toContainText('/opt/windkraft-runner')
-    await expect(confirm).toContainText('was never pushed')
-    await confirm.getByRole('button', { name: 'Remove runner' }).click()
-    await expect.poll(() => started).toEqual([{ kind: 'remove' }])
   })
 })
