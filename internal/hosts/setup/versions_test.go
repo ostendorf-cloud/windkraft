@@ -73,6 +73,15 @@ func TestVersionsFile(t *testing.T) {
 			t.Errorf("t64 names are wrong for Ubuntu 26.04: %v", l)
 		}
 	})
+	t.Run("chromium has the fonts of CI", func(t *testing.T) {
+		for _, r := range []struct{ id, version string }{
+			{"debian", "12"}, {"debian", "13"}, {"ubuntu", "22.04"}, {"ubuntu", "24.04"}, {"ubuntu", "26.04"},
+		} {
+			if !contains(v.ChromiumPackages(r.id, r.version), "fonts-dejavu-core") {
+				t.Errorf("%s %s: fonts-dejavu-core is missing", r.id, r.version)
+			}
+		}
+	})
 }
 
 func contains(l []string, s string) bool {
