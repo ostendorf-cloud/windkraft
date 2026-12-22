@@ -558,7 +558,9 @@ test.describe('settings', () => {
     await dialog.getByLabel('Provider').selectOption({ label: 'OpenCode' })
     await expect(dialog.getByLabel('Thinking')).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Save' }).click()
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+    // The message of the first save can still be on the page. The dialog closes only after a
+    // successful save.
+    await expect(dialog).toBeHidden()
     await expect(page.getByTestId('step-thinking')).toHaveCount(0)
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
