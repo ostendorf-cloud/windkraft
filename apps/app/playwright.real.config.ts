@@ -35,6 +35,8 @@ export default defineConfig({
       url: `http://127.0.0.1:${apiPort}/readyz`,
       timeout: 120_000,
       reuseExistingServer: false,
+      // The server writes its log to stdout, which Playwright drops by default.
+      stdout: 'pipe',
       // The stack removes its Compose project when it gets SIGTERM.
       gracefulShutdown: { signal: 'SIGTERM', timeout: 60_000 },
     },
