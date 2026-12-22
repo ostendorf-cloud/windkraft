@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -20,14 +21,16 @@ import (
 // Install brings the stored workflows to this release, in one transaction. It
 // runs at every start and changes nothing when there is nothing to change:
 //
-//  1. Every document of an older shape is converted.
+//  1. Every document of an older release is converted to the current shape and
+//     becomes the first revision and the run settings of its workflow.
 //  2. A workflow that a release created as a default, and whose structure
 //     nobody changed, becomes the built-in workflow in place.
 //  3. Every other workflow stays the person's own. One with the name of a
 //     built-in workflow is renamed.
-//  4. The built-in workflows get the rules and steps of this release. What runs
-//     a step and a time limit a person set stay.
-func Install(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
+//  4. The built-in workflows get a new revision when the release has a new text.
+//     What runs a step and a time limit a person set stay.
+//  5. Every open task that already has a run is pinned to the newest revision.
+func Install(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger, release string) error {
 	releases, err := Builtins()
 	if err != nil {
 		return err
@@ -41,16 +44,16 @@ func Install(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error
 		if err != nil {
 			return fmt.Errorf("list workflows: %w", err)
 		}
-		in := install{q: q, logger: logger, rows: make([]*workflowRow, 0, len(rows))}
+		in := install{q: q, logger: logger, release: release, rows: make([]*workflowRow, 0, len(rows))}
 		for _, w := range rows {
-			doc, err := load(w.Document)
+			row, err := readRow(w)
 			if err != nil {
-				return fmt.Errorf("convert workflow %s: %w", w.Name, err)
+				return err
 			}
-			for _, what := range doc.leftOut {
+			for _, what := range row.doc.leftOut {
 				logger.WarnContext(ctx, "left a part out of a converted instruction, it is too long", "workflow", w.Name, "left_out", what)
 			}
-			in.rows = append(in.rows, &workflowRow{Workflow: w, doc: doc})
+			in.rows = append(in.rows, row)
 		}
 		for _, b := range releases {
 			if err := in.adopt(ctx, b); err != nil {
@@ -65,19 +68,48 @@ func Install(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error
 				return err
 			}
 		}
+		pinned, err := q.PinStartedTasks(ctx)
+		if err != nil {
+			return fmt.Errorf("pin the started tasks: %w", err)
+		}
+		if pinned > 0 {
+			logger.InfoContext(ctx, "pinned started tasks to the newest revision of their workflow", "tasks", pinned)
+		}
 		return nil
 	})
 }
 
 type workflowRow struct {
-	sqlcgen.Workflow
-	doc stored
+	sqlcgen.ListWorkflowsForUpdateRow
+	// older is a row of an older release, which still has a document.
+	older bool
+	// doc is the document of an older release, or else the newest revision.
+	doc      stored
+	settings RunSettings
+}
+
+func readRow(w sqlcgen.ListWorkflowsForUpdateRow) (*workflowRow, error) {
+	older := w.Document != nil
+	raw := []byte(w.Document)
+	if !older {
+		raw = w.RevisionDocument
+	}
+	doc, err := load(raw)
+	if err != nil {
+		return nil, fmt.Errorf("convert workflow %s: %w", w.Name, err)
+	}
+	settings, err := parseRunSettings(w.RunSettings)
+	if err != nil {
+		return nil, fmt.Errorf("convert workflow %s: %w", w.Name, err)
+	}
+	return &workflowRow{ListWorkflowsForUpdateRow: w, older: older, doc: doc, settings: settings}, nil
 }
 
 type install struct {
-	q      *sqlcgen.Queries
-	logger *slog.Logger
-	rows   []*workflowRow
+	q       *sqlcgen.Queries
+	logger  *slog.Logger
+	release string
+	rows    []*workflowRow
 }
 
 func (in *install) builtin(key string) *workflowRow {
@@ -109,16 +141,15 @@ func (in *install) adopt(ctx context.Context, b Builtin) error {
 	}
 	if len(found.doc.own) > 0 {
 		name := unusedName(b.Name, "previous", in.names())
-		raw, err := Marshal(found.doc.rules, Normalize(found.doc.steps))
+		raw, _, own, err := textDocument(found.doc.rules, found.doc.steps, nil)
 		if err != nil {
 			return err
 		}
-		previous, err := in.q.CreateWorkflow(ctx, sqlcgen.CreateWorkflowParams{Name: name, Document: raw})
-		if err != nil {
+		if _, err := insertWorkflow(ctx, in.q, newWorkflow{name: name, document: raw, settings: own}); err != nil {
 			return fmt.Errorf("keep the previous version of %s: %w", b.Name, err)
 		}
-		// It has the current shape, so keep leaves it alone.
-		in.rows = append(in.rows, &workflowRow{Workflow: previous, doc: stored{shape: CurrentShape}})
+		// It is stored, so keep needs only its name.
+		in.rows = append(in.rows, &workflowRow{ListWorkflowsForUpdateRow: sqlcgen.ListWorkflowsForUpdateRow{Name: name}, doc: stored{shape: CurrentShape}})
 		in.logger.WarnContext(ctx, "the built-in workflow replaces texts or skills of its own, the old version is kept",
 			"workflow", b.Name, "kept_as", name, "steps", strings.Join(found.doc.own, ", "))
 	}
@@ -133,33 +164,40 @@ func (in *install) adopt(ctx context.Context, b Builtin) error {
 func (in *install) names() []string {
 	names := make([]string, 0, len(in.rows))
 	for _, r := range in.rows {
-		names = append(names, r.Name)
+		if r.DeletedAt == nil {
+			names = append(names, r.Name)
+		}
 	}
 	return names
 }
 
-// keep stores the workflows of people that were converted or that have the name
-// of a built-in workflow.
+// keep stores the workflows of people that come from an older release or that
+// have the name of a built-in workflow.
 func (in *install) keep(ctx context.Context, releases []Builtin) error {
 	for _, r := range in.rows {
-		if r.Builtin != nil {
+		if r.Builtin != nil || r.DeletedAt != nil {
 			continue
 		}
 		name := r.Name
 		if slices.ContainsFunc(releases, func(b Builtin) bool { return b.Name == name }) {
 			name = unusedName(name, "own", in.names())
 		}
-		if name == r.Name && r.doc.shape >= CurrentShape {
+		if name == r.Name && !r.older {
 			continue
 		}
-		raw := r.Document
-		if r.doc.shape < CurrentShape {
-			var err error
-			if raw, err = Marshal(r.doc.rules, Normalize(r.doc.steps)); err != nil {
+		settings, revision := r.settings, (*uuid.UUID)(nil)
+		if r.older {
+			raw, _, own, err := textDocument(r.doc.rules, r.doc.steps, nil)
+			if err != nil {
 				return err
 			}
+			id, err := addRevision(ctx, in.q, r.ID, raw, nil)
+			if err != nil {
+				return err
+			}
+			settings, revision = own, &id
 		}
-		if _, err := in.q.UpdateWorkflow(ctx, sqlcgen.UpdateWorkflowParams{ID: r.ID, Name: name, Document: raw}); err != nil {
+		if err := updateWorkflow(ctx, in.q, r.ID, name, settings, revision); err != nil {
 			return fmt.Errorf("store workflow %s: %w", r.Name, err)
 		}
 		in.logger.InfoContext(ctx, "updated a workflow of a person", "workflow", r.Name, "name", name, "from_shape", r.doc.shape)
@@ -172,34 +210,41 @@ func (in *install) keep(ctx context.Context, releases []Builtin) error {
 // to the release. It does not check the accounts the choices name: an account
 // that was removed must not stop the server.
 func (in *install) sync(ctx context.Context, b Builtin) error {
+	limits := agentTimeouts(b.Steps)
+	want, _, _, err := textDocument(b.Rules, b.Steps, limits)
+	if err != nil {
+		return err
+	}
 	row := in.builtin(b.Key)
 	if row == nil {
-		raw, err := marshal(b.Rules, b.Steps, agentTimeouts(b.Steps))
-		if err != nil {
-			return err
-		}
-		if _, err := in.q.CreateWorkflow(ctx, sqlcgen.CreateWorkflowParams{Name: b.Name, Document: raw, Builtin: &b.Key}); err != nil {
+		if _, err := insertWorkflow(ctx, in.q, newWorkflow{name: b.Name, builtin: &b.Key, release: &in.release, document: want}); err != nil {
 			return fmt.Errorf("create workflow %s: %w", b.Name, err)
 		}
 		in.logger.InfoContext(ctx, "created a built-in workflow", "workflow", b.Name)
 		return nil
 	}
-	steps, gone := withRunSettingsOf(b.Steps, row.doc.steps, row.doc.releaseTimeouts)
-	for _, key := range gone {
-		in.logger.WarnContext(ctx, "the release has no step of this key any more, what was set to run it is dropped", "workflow", b.Name, "step", key)
+	settings, same := row.settings, false
+	if row.older {
+		settings = ownRunSettings(row.doc.steps, row.doc.releaseTimeouts)
+	} else {
+		have, _, _, err := textDocument(row.doc.rules, row.doc.steps, agentTimeouts(row.doc.steps))
+		if err != nil {
+			return err
+		}
+		same = bytes.Equal(want, have)
+		if same && row.Name == b.Name {
+			return nil
+		}
 	}
-	want, err := marshal(b.Rules, steps, agentTimeouts(b.Steps))
-	if err != nil {
-		return err
+	var revision *uuid.UUID
+	if !same {
+		id, err := addRevision(ctx, in.q, row.ID, want, &in.release)
+		if err != nil {
+			return err
+		}
+		revision = &id
 	}
-	have, err := marshal(row.doc.rules, Normalize(row.doc.steps), row.doc.releaseTimeouts)
-	if err != nil {
-		return err
-	}
-	if row.doc.shape == CurrentShape && row.Name == b.Name && bytes.Equal(want, have) {
-		return nil
-	}
-	if _, err := in.q.UpdateWorkflow(ctx, sqlcgen.UpdateWorkflowParams{ID: row.ID, Name: b.Name, Document: want}); err != nil {
+	if err := updateWorkflow(ctx, in.q, row.ID, b.Name, settings, revision); err != nil {
 		return fmt.Errorf("update workflow %s: %w", b.Name, err)
 	}
 	in.logger.InfoContext(ctx, "updated a built-in workflow to this release", "workflow", b.Name)
@@ -217,15 +262,13 @@ func agentTimeouts(steps []gen.Step) map[string]int {
 	return out
 }
 
-// withRunSettingsOf returns the steps of a release with the run settings a
-// person chose on the stored steps, by key: run, fallbacks and a time limit
-// that differs from the one the stored row got from its release. A release up
-// to 0.8 gave every agent step the default of the contract. It also returns the
-// keys of the stored steps with a setting that the release has no agent step for.
-func withRunSettingsOf(release, have []gen.Step, shipped map[string]int) ([]gen.Step, []string) {
-	out := slices.Clone(release)
-	var gone []string
-	for _, s := range have {
+// ownRunSettings returns the run settings a person chose in the document of a
+// built-in workflow of an older release: run, fallbacks and a time limit that
+// differs from the one the row got from its release. A release up to 0.8 gave
+// every agent step the default of the contract.
+func ownRunSettings(steps []gen.Step, shipped map[string]int) RunSettings {
+	out := RunSettings{}
+	for _, s := range steps {
 		if s.Agent == nil {
 			continue
 		}
@@ -233,23 +276,15 @@ func withRunSettingsOf(release, have []gen.Step, shipped map[string]int) ([]gen.
 		if !ok {
 			base = defaultAgentTimeout
 		}
-		ownLimit := s.Agent.TimeoutSeconds != nil && *s.Agent.TimeoutSeconds != base
-		if s.Agent.Run == nil && s.Agent.Fallbacks == nil && !ownLimit {
-			continue
+		setting := RunSetting{Run: s.Agent.Run, Fallbacks: s.Agent.Fallbacks}
+		if s.Agent.TimeoutSeconds != nil && *s.Agent.TimeoutSeconds != base {
+			setting.TimeoutSeconds = s.Agent.TimeoutSeconds
 		}
-		i := slices.IndexFunc(out, func(o gen.Step) bool { return o.Key == s.Key && o.Agent != nil })
-		if i < 0 {
-			gone = append(gone, s.Key)
-			continue
+		if !setting.empty() {
+			out[s.Key] = setting
 		}
-		a := *out[i].Agent
-		a.Run, a.Fallbacks = s.Agent.Run, s.Agent.Fallbacks
-		if ownLimit {
-			a.TimeoutSeconds = s.Agent.TimeoutSeconds
-		}
-		out[i].Agent = &a
 	}
-	return out, gone
+	return out
 }
 
 // unusedName returns "name (label)", with a number when a workflow has that

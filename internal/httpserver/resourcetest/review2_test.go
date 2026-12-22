@@ -129,7 +129,7 @@ func TestAFinishedRunOfAMissingStepEnds(t *testing.T) {
 	e.runnerOf("r1", "a", 1, true)
 	task, start := e.running(project.Id)
 	// The workflow loses the step while the run is alive.
-	e.exec(`UPDATE workflows SET document = jsonb_set(document, '{steps,0,key}', '"other"') WHERE id = $1`, w.Id)
+	e.editRevision(w.Id, `jsonb_set(document, '{steps,0,key}', '"other"')`)
 	e.finishRun(start.RunID, okResult("ok"))
 	var state string
 	if err := e.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", start.RunID).Scan(&state); err != nil || state != "stopped" {

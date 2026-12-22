@@ -572,9 +572,15 @@ WHERE l.left_percent IS NOT NULL;
 UPDATE runs SET release = '0.9.0', rules_hash = encode(pg_temp.hash('demo rules'), 'hex')
 WHERE skills_repository_url IS NULL AND started_at IS NOT NULL;
 
-UPDATE runs r SET workflow_id = w.id, workflow_version = w.version
+UPDATE tasks t SET workflow_revision_id = w.revision_id
+FROM projects p
+JOIN workflows w ON w.id = p.workflow_id
+WHERE p.id = t.project_id AND EXISTS (SELECT 1 FROM sessions s JOIN runs r ON r.session_id = s.id WHERE s.task_id = t.id);
+
+UPDATE runs r SET workflow_id = w.id, workflow_revision = v.number
 FROM sessions s
 JOIN tasks t ON t.id = s.task_id
 JOIN projects p ON p.id = t.project_id
 JOIN workflows w ON w.id = p.workflow_id
+JOIN workflow_revisions v ON v.id = w.revision_id
 WHERE r.session_id = s.id AND r.release IS NOT NULL;

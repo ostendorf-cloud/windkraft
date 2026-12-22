@@ -78,7 +78,7 @@ func runToAPI(r sqlcgen.Run) gen.Run {
 		Cols: int(r.Cols), Rows: int(r.Rows), RecordingSize: r.RecordingSize,
 		StartedAt: r.StartedAt, EndedAt: r.EndedAt, CreatedAt: r.CreatedAt,
 		SkillsRepositoryUrl: r.SkillsRepositoryUrl, SkillsCommit: r.SkillsCommit,
-		WorkflowId: r.WorkflowID, WorkflowVersion: int32Of(r.WorkflowVersion), Release: r.Release, RulesHash: r.RulesHash,
+		WorkflowId: r.WorkflowID, WorkflowRevision: int32Of(r.WorkflowRevision), Release: r.Release, RulesHash: r.RulesHash,
 		Usage: runUsage(r),
 	}
 }
@@ -176,7 +176,7 @@ func (h *Handlers) runsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][
 			UsageOutputTokens: r.UsageOutputTokens, UsageCacheReadTokens: r.UsageCacheReadTokens,
 			UsageCacheCreationTokens: r.UsageCacheCreationTokens, UsageCostMicros: r.UsageCostMicros, UsageModels: r.UsageModels,
 			SkillsRepositoryUrl: r.SkillsRepositoryUrl, SkillsCommit: r.SkillsCommit,
-			WorkflowID: r.WorkflowID, WorkflowVersion: r.WorkflowVersion, Release: r.Release, RulesHash: r.RulesHash,
+			WorkflowID: r.WorkflowID, WorkflowRevision: r.WorkflowRevision, Release: r.Release, RulesHash: r.RulesHash,
 		}))
 	}
 	return out, nil
@@ -288,7 +288,7 @@ func (h *Handlers) getRun(ctx context.Context, id uuid.UUID) (gen.Run, error) {
 		UsageOutputTokens: row.UsageOutputTokens, UsageCacheReadTokens: row.UsageCacheReadTokens,
 		UsageCacheCreationTokens: row.UsageCacheCreationTokens, UsageCostMicros: row.UsageCostMicros, UsageModels: row.UsageModels,
 		SkillsRepositoryUrl: row.SkillsRepositoryUrl, SkillsCommit: row.SkillsCommit,
-		WorkflowID: row.WorkflowID, WorkflowVersion: row.WorkflowVersion, Release: row.Release, RulesHash: row.RulesHash,
+		WorkflowID: row.WorkflowID, WorkflowRevision: row.WorkflowRevision, Release: row.Release, RulesHash: row.RulesHash,
 	}), nil
 }
 

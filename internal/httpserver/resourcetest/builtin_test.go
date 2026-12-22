@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -17,7 +19,7 @@ import (
 // builtins installs the built-in workflows and returns them by name.
 func (e *env) builtins() map[string]gen.Workflow {
 	e.t.Helper()
-	if err := workflow.Install(e.t.Context(), e.pool, nopLogger()); err != nil {
+	if err := workflow.Install(e.t.Context(), e.pool, nopLogger(), "dev"); err != nil {
 		e.t.Fatalf("Install: %v", err)
 	}
 	return e.workflows()
@@ -34,6 +36,13 @@ func (e *env) workflows() map[string]gen.Workflow {
 		e.t.Fatalf("two workflows have one name: %+v", list.Items)
 	}
 	return out
+}
+
+// editRevision changes the newest revision in place, which only a test does: it
+// stands for the row an earlier release wrote.
+func (e *env) editRevision(workflowID uuid.UUID, document string) {
+	e.t.Helper()
+	e.exec(`UPDATE workflow_revisions SET document = `+document+` WHERE id = (SELECT revision_id FROM workflows WHERE id = $1)`, workflowID)
 }
 
 func replaceBody(w gen.Workflow) gen.WorkflowReplace {
@@ -106,8 +115,9 @@ func TestANextReleaseReachesTheBuiltinAndKeepsTheChoices(t *testing.T) {
 	w := e.builtins()[workflow.DefaultWorkflowName]
 	// The stored row is the one of an earlier release: another text, a step
 	// that is gone, and a choice of the person.
-	e.exec(`UPDATE workflows SET document = jsonb_set(jsonb_set(jsonb_set(document, '{rules}', '"Old rules."'),
-		'{steps,8,agent,instruction}', '"Old text."'), '{steps,8,agent,run}', '{"provider":"codex"}') WHERE id = $1`, w.Id)
+	key := w.Steps[8].Key
+	e.editRevision(w.Id, `jsonb_set(jsonb_set(document, '{rules}', '"Old rules."'), '{steps,8,agent,instruction}', '"Old text."')`)
+	e.exec(`UPDATE workflows SET run_settings = jsonb_build_object($2::text, '{"run":{"provider":"codex"}}'::jsonb) WHERE id = $1`, w.Id, key)
 	got := e.builtins()[workflow.DefaultWorkflowName]
 	if got.Rules != w.Rules || got.Steps[8].Agent.Instruction != w.Steps[8].Agent.Instruction {
 		t.Errorf("the text of the release did not reach the row: %+v", got.Steps[8].Agent)
@@ -142,8 +152,7 @@ func TestATimeLimitSetOnABuiltinSurvivesAStart(t *testing.T) {
 
 	// The row of an earlier release, which shipped another limit for review:
 	// that one was not set by a person and follows the release.
-	e.exec(`UPDATE workflows SET document = jsonb_set(jsonb_set(document, '{release_timeouts,review}', '900'),
-		'{steps,8,agent,timeout_seconds}', '900') WHERE id = $1`, w.Id)
+	e.editRevision(w.Id, `jsonb_set(document, '{steps,8,agent,timeout_seconds}', '900')`)
 	got = e.builtins()[workflow.DefaultWorkflowName]
 	if *got.Steps[review].Agent.TimeoutSeconds != 7200 || *got.Steps[implement].Agent.TimeoutSeconds != own {
 		t.Errorf("review = %d, implement = %d", *got.Steps[review].Agent.TimeoutSeconds, *got.Steps[implement].Agent.TimeoutSeconds)
@@ -196,7 +205,7 @@ func TestAFreshInstallationStartsARunWithoutASetting(t *testing.T) {
 	}
 	var id, ruleHash, version string
 	var number int
-	if err := e.pool.QueryRow(t.Context(), "SELECT workflow_id::text, workflow_version, release, rules_hash FROM runs WHERE id = $1", start.RunID).
+	if err := e.pool.QueryRow(t.Context(), "SELECT workflow_id::text, workflow_revision, release, rules_hash FROM runs WHERE id = $1", start.RunID).
 		Scan(&id, &number, &version, &ruleHash); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +221,7 @@ func TestAFreshInstallationStartsARunWithoutASetting(t *testing.T) {
 func TestStepInstructionReachesTheBrief(t *testing.T) {
 	t.Parallel()
 	e, project, _ := reportsEnv(t)
-	e.exec(`UPDATE workflows SET document = jsonb_set(document, '{steps,0,agent,instruction}', '"Do it the old way."')`)
+	e.editRevision(project.WorkflowId, `jsonb_set(document, '{steps,0,agent,instruction}', '"Do it the old way."')`)
 	_, start := e.running(project.Id)
 	if !strings.Contains(start.Brief, "# Instruction\nDo it the old way.") {
 		t.Errorf("brief = %q", start.Brief)

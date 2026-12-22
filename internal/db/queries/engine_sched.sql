@@ -21,12 +21,13 @@ WITH w AS (
     SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
            t.limit_cost_micros, t.limit_runs, t.limit_run_seconds,
            NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
-           p.workflow_id
+           COALESCE(t.workflow_revision_id, pw.revision_id) AS revision_id
     FROM tasks t
     JOIN projects p ON p.id = t.project_id
+    JOIN workflows pw ON pw.id = p.workflow_id
     WHERE t.state = 'active' AND t.step_status = 'waiting'
 )
-SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, workflow_id,
+SELECT id, number, project_id, runner_id, step_key, priority_rank, created_at, created_by, not_ran, revision_id,
        limit_cost_micros, limit_runs, limit_run_seconds
 FROM w
 WHERE (priority_rank, not_ran, created_at, id) > (@after_rank::smallint, @after_not_ran::boolean, @after_created::timestamptz, @after_id::uuid)
@@ -107,8 +108,8 @@ FROM runs
 WHERE session_id = @session_id;
 
 -- name: InsertRun :one
-INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_version, release, rules_hash)
-VALUES (@session_id, @attempt, 'starting', @account, @family, sqlc.narg('workflow_id'), sqlc.narg('workflow_version'),
+INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_revision, release, rules_hash)
+VALUES (@session_id, @attempt, 'starting', @account, @family, sqlc.narg('workflow_id'), sqlc.narg('workflow_revision'),
         @release::text, @rules_hash::text)
 RETURNING id;
 
@@ -187,8 +188,9 @@ SELECT t.id
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
 JOIN workflows w ON w.id = p.workflow_id
+JOIN workflow_revisions r ON r.id = COALESCE(t.workflow_revision_id, w.revision_id)
 WHERE t.state = 'active'
-  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(w.document -> 'steps') s WHERE s ->> 'key' = t.step_key)
+  AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(r.document -> 'steps') s WHERE s ->> 'key' = t.step_key)
 LIMIT @page_size::int;
 
 -- name: ListBoundTasksOfRunner :many

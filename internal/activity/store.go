@@ -135,8 +135,8 @@ func (s *Store) Endings(ctx context.Context, span Span, f Filter) (gen.RunEnding
 	steps := map[uuid.UUID][]gen.Step{}
 	for _, r := range rows {
 		var wf []gen.Step
-		if r.WorkflowID != nil {
-			if wf, err = s.steps(ctx, steps, *r.WorkflowID); err != nil {
+		if r.RevisionID != nil {
+			if wf, err = s.steps(ctx, steps, *r.RevisionID); err != nil {
 				return gen.RunEndings{}, err
 			}
 		}
@@ -178,21 +178,17 @@ func (s *Store) Endings(ctx context.Context, span Span, f Filter) (gen.RunEnding
 	return out, nil
 }
 
-// steps returns the steps of a workflow, cached for one report.
-func (s *Store) steps(ctx context.Context, cache map[uuid.UUID][]gen.Step, id uuid.UUID) ([]gen.Step, error) {
-	if steps, ok := cache[id]; ok {
+// steps returns the steps of a revision, cached for one report.
+func (s *Store) steps(ctx context.Context, cache map[uuid.UUID][]gen.Step, revision uuid.UUID) ([]gen.Step, error) {
+	if steps, ok := cache[revision]; ok {
 		return steps, nil
 	}
-	wf, err := s.q.GetWorkflow(ctx, id)
+	version, err := workflow.ByRevision(ctx, s.q, revision)
 	if err != nil {
-		return nil, fmt.Errorf("load workflow %s: %w", id, err)
+		return nil, err
 	}
-	_, steps, err := workflow.Load(wf.Document)
-	if err != nil {
-		return nil, fmt.Errorf("load workflow %s: %w", id, err)
-	}
-	cache[id] = steps
-	return steps, nil
+	cache[revision] = version.Steps
+	return version.Steps, nil
 }
 
 type endingKind int

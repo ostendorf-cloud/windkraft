@@ -147,7 +147,7 @@ async function stop(item: Schemas['Run']) {
                     ·
                     <template v-if="item.workflow_id">
                       <NuxtLink :to="localePath(`/workflows/${item.workflow_id}`)" class="underline">{{
-                        t('session.workflow', { version: item.workflow_version })
+                        t('session.workflow', { version: item.workflow_revision })
                       }}</NuxtLink>
                       ·
                     </template>

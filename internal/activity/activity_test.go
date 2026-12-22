@@ -59,7 +59,11 @@ func newWorld(t *testing.T) *world {
 	}
 	t.Cleanup(pool.Close)
 	w := &world{t: t, pool: pool, runners: map[string]uuid.UUID{}}
-	workflow := w.insert(`INSERT INTO workflows (name, document) VALUES ('w', $1) RETURNING id`, workflowDocument)
+	workflow := w.insert(`INSERT INTO workflows (name) VALUES ('w') RETURNING id`)
+	revision := w.insert(`INSERT INTO workflow_revisions (workflow_id, number, document) VALUES ($1, 1, $2) RETURNING id`, workflow, workflowDocument)
+	if _, err := pool.Exec(t.Context(), `UPDATE workflows SET revision_id = $1 WHERE id = $2`, revision, workflow); err != nil {
+		t.Fatalf("set the revision: %v", err)
+	}
 	w.project = w.insert(`INSERT INTO projects (name, repository_url, workflow_id) VALUES ('p', 'https://github.com/o/p', $1) RETURNING id`, workflow)
 	w.task = w.insert(`INSERT INTO tasks (project_id, title, state, created_by) VALUES ($1, 'Fix it', 'new', 'agent') RETURNING id`, w.project)
 	w.user = w.insert(`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES (uuidv7(), 1, 'someone', '', now(), now()) RETURNING id`)

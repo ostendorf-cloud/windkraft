@@ -335,21 +335,17 @@ func (t *tick) free(r *runnerState, agentType string) bool {
 	return r.slots[agentType]-r.busy[agentType] > 0
 }
 
-// stepsOf returns the steps of a workflow, cached for the tick.
-func (t *tick) stepsOf(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) ([]gen.Step, error) {
-	if steps, ok := t.steps[id]; ok {
+// stepsOf returns the steps of a revision, cached for the tick.
+func (t *tick) stepsOf(ctx context.Context, q *sqlcgen.Queries, revision uuid.UUID) ([]gen.Step, error) {
+	if steps, ok := t.steps[revision]; ok {
 		return steps, nil
 	}
-	wf, err := q.GetWorkflow(ctx, id)
+	version, err := workflow.ByRevision(ctx, q, revision)
 	if err != nil {
-		return nil, fmt.Errorf("load workflow: %w", err)
+		return nil, err
 	}
-	_, steps, err := workflow.Load(wf.Document)
-	if err != nil {
-		return nil, fmt.Errorf("load workflow %s: %w", id, err)
-	}
-	t.steps[id] = steps
-	return steps, nil
+	t.steps[revision] = version.Steps
+	return version.Steps, nil
 }
 
 // goneRunners deals with runners that stayed away for 15 minutes and with
@@ -935,7 +931,10 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 		t.noteWait(w, waitDependency)
 		return nil
 	}
-	steps, err := t.stepsOf(ctx, q, w.WorkflowID)
+	if w.RevisionID == nil {
+		return nil
+	}
+	steps, err := t.stepsOf(ctx, q, *w.RevisionID)
 	if err != nil {
 		return err
 	}

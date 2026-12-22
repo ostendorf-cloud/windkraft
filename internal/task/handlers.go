@@ -196,14 +196,11 @@ func Create(ctx context.Context, tx *engine.Tx, user *uuid.UUID, body gen.TaskCr
 
 // checkEntryStep checks that the entry step names a queue step of the workflow.
 func checkEntryStep(ctx context.Context, q *sqlcgen.Queries, project sqlcgen.Project, key string) error {
-	wf, err := q.GetWorkflow(ctx, project.WorkflowID)
+	version, err := workflow.Newest(ctx, q, project.WorkflowID)
 	if err != nil {
-		return fmt.Errorf("load workflow: %w", err)
+		return err
 	}
-	_, steps, err := workflow.Load(wf.Document)
-	if err != nil {
-		return fmt.Errorf("load workflow: %w", err)
-	}
+	steps := version.Steps
 	i := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == key })
 	switch {
 	case i < 0:

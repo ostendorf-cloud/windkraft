@@ -200,7 +200,7 @@ func (a *app) projectsUpdate() *cobra.Command {
 		Short: "Change a project",
 		Long: "Changes only the fields you give a flag for. Everything else stays as it is. Give at least one flag.\n" +
 			"--runner repeats and replaces the list of runners. --all-runners lets every runner work on the project. --private=false makes the project public. --archive and --unarchive exclude each other.\n" +
-			"A new workflow applies to every task of the project: a task on a step the new workflow lacks moves to needs_attention. The server refuses to archive a project and to change its repository URL while a task of it is open. The server's message is printed as it comes.\n" +
+			"A new workflow applies to every task of the project that has not started. An active one on a step the new workflow lacks moves to needs_attention. A started task keeps its revision. The server refuses to archive a project and to change its repository URL while a task of it is open. The server's message is printed as it comes.\n" +
 			"-o json prints the changed project as the API returns it.",
 		Example: "  windkraft projects update shop-api --ask-level owner_decisions\n" +
 			"  windkraft projects update shop-api --runner workstation --runner laptop\n" +

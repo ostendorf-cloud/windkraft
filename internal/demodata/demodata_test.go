@@ -32,7 +32,7 @@ func newPool(t *testing.T) *pgxpool.Pool {
 		t.Fatalf("connect: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	if err := workflow.Install(ctx, pool, slog.New(slog.DiscardHandler)); err != nil {
+	if err := workflow.Install(ctx, pool, slog.New(slog.DiscardHandler), "dev"); err != nil {
 		t.Fatalf("install the workflows: %v", err)
 	}
 	return pool

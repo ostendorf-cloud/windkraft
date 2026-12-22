@@ -50,6 +50,11 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		if err := holdRunnerForRun(ctx, q, runnerID, s.now()); err != nil {
 			return err
 		}
+		// The first run pins the task to the newest revision, before anything
+		// of the workflow is read.
+		if err := pinRevision(ctx, q, taskID); err != nil {
+			return err
+		}
 		row, snap, _, err := tx.Snapshot(ctx, taskID, true)
 		if err != nil {
 			return err
@@ -94,15 +99,12 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			return fmt.Errorf("load project: %w", err)
 		}
 		// The text of the brief and the record of the run come from one read
-		// of the workflow.
-		wf, err := q.GetWorkflow(ctx, project.WorkflowID)
+		// of the revision.
+		version, err := workflow.OfTask(ctx, q, row.WorkflowRevisionID, project.WorkflowID)
 		if err != nil {
-			return fmt.Errorf("load workflow: %w", err)
+			return err
 		}
-		rules, steps, err := workflow.Load(wf.Document)
-		if err != nil {
-			return fmt.Errorf("load workflow %s: %w", wf.ID, err)
-		}
+		rules, steps := version.Rules, version.Steps
 		i := slices.IndexFunc(steps, func(o gen.Step) bool { return o.Key == step.Key && o.Agent != nil })
 		if i < 0 {
 			return errSkip // The step left the workflow while the tick ran.
@@ -111,9 +113,10 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 
 		account, family := choice.account, choice.family
 		hash := rulesHash(rules, instructionOf(step))
+		number := int32(version.Number) //nolint:gosec // The number of a stored revision fits.
 		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{
 			SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family,
-			WorkflowID: &wf.ID, WorkflowVersion: &wf.Version, Release: s.release, RulesHash: hash,
+			WorkflowID: &version.WorkflowID, WorkflowRevision: &number, Release: s.release, RulesHash: hash,
 		})
 		if err != nil {
 			return fmt.Errorf("insert run: %w", err)
@@ -181,6 +184,22 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 	}
 	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
 		return s.runNotSent(ctx, taskID, runID, madeBinding, err.Error())
+	}
+	return nil
+}
+
+// pinRevision pins a task without one to the newest revision of the workflow of
+// its project. The share lock keeps the workflow from being deleted.
+func pinRevision(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID) error {
+	revision, err := q.LockWorkflowOfTask(ctx, taskID)
+	if db.IsNoRows(err) {
+		return errSkip
+	}
+	if err != nil {
+		return fmt.Errorf("lock the workflow of the task: %w", err)
+	}
+	if err := q.PinTaskRevision(ctx, sqlcgen.PinTaskRevisionParams{TaskID: taskID, RevisionID: revision}); err != nil {
+		return fmt.Errorf("pin the task to a revision: %w", err)
 	}
 	return nil
 }

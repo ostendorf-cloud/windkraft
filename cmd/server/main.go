@@ -122,7 +122,7 @@ func loadDemoData(ctx context.Context, logger *slog.Logger, cfg config.Config) e
 		return fmt.Errorf("connect to database: %w", err)
 	}
 	defer pool.Close()
-	if err := workflow.Install(ctx, pool, logger); err != nil {
+	if err := workflow.Install(ctx, pool, logger, version); err != nil {
 		return fmt.Errorf("create the defaults: %w", err)
 	}
 	summary, err := demodata.Load(ctx, pool, cfg.DemoData)
@@ -147,7 +147,7 @@ func serve(ctx context.Context, logger *slog.Logger, cfg config.Config) error {
 	if err != nil {
 		return fmt.Errorf("build the sign-in: %w", err)
 	}
-	if err := workflow.Install(ctx, pool, logger); err != nil {
+	if err := workflow.Install(ctx, pool, logger, version); err != nil {
 		return fmt.Errorf("create the defaults: %w", err)
 	}
 	lifecycle := httpserver.NewLifecycle()

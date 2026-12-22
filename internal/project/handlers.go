@@ -105,15 +105,15 @@ func writeRunners(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, id
 // and an error when its document does not load.
 func checkWorkflow(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) error {
 	// FOR SHARE: the workflow cannot go away while the project switches to it.
-	w, err := q.GetWorkflowForShare(ctx, id)
+	_, err := q.GetWorkflowForShare(ctx, id)
 	if db.IsNoRows(err) {
 		return problem.Invalid(problem.Field("workflow_id", gen.UnknownWorkflow))
 	}
 	if err != nil {
 		return fmt.Errorf("get workflow: %w", err)
 	}
-	if _, _, err := workflow.Load(w.Document); err != nil {
-		return fmt.Errorf("load workflow %s: %w", id, err)
+	if _, err := workflow.Newest(ctx, q, id); err != nil {
+		return err
 	}
 	return nil
 }

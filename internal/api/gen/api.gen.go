@@ -3602,10 +3602,10 @@ type Run struct {
 	// WorkflowId The workflow of the run. `null` for a turn of an initiative, a sorting and older runs.
 	WorkflowId *openapi_types.UUID `json:"workflow_id"`
 
-	// WorkflowVersion The version of the workflow when the run started. `null` like `workflow_id`.
+	// WorkflowRevision The revision of the workflow the run took its text from. `null` like `workflow_id`, and for runs older than revisions.
 	//
 	// Example: 3
-	WorkflowVersion *int `json:"workflow_version"`
+	WorkflowRevision *int `json:"workflow_revision"`
 }
 
 // RunActivity defines model for RunActivity.
@@ -3692,7 +3692,7 @@ type RunEndingCounts struct {
 	// Other Stopped, hit a usage limit or ended with the outcome `blocked`.
 	Other int64 `json:"other"`
 
-	// SentBack Succeeded with an outcome that leads to an earlier step of the workflow of the project.
+	// SentBack Succeeded with an outcome that leads to an earlier step of the revision of the task. A task without one takes the newest revision of the workflow of its project.
 	SentBack int64 `json:"sent_back"`
 
 	// Timeout Hit the time limit of the step.
@@ -3710,7 +3710,7 @@ type RunEndingPoint struct {
 	// Other Stopped, hit a usage limit or ended with the outcome `blocked`.
 	Other int64 `json:"other"`
 
-	// SentBack Succeeded with an outcome that leads to an earlier step of the workflow of the project.
+	// SentBack Succeeded with an outcome that leads to an earlier step of the revision of the task. A task without one takes the newest revision of the workflow of its project.
 	SentBack int64 `json:"sent_back"`
 
 	// Start The start of the bucket.

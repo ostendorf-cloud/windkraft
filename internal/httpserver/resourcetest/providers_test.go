@@ -708,7 +708,7 @@ func TestAWorkflowStepTakesARunAndFallbacks(t *testing.T) {
 func TestTheDefaultWorkflowsNameNoVendor(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	if err := workflow.Install(t.Context(), e.pool, nopLogger()); err != nil {
+	if err := workflow.Install(t.Context(), e.pool, nopLogger(), "dev"); err != nil {
 		t.Fatal(err)
 	}
 	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)

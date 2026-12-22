@@ -280,7 +280,11 @@ func TestListSkipsAnUnreadableWorkflow(t *testing.T) {
 	e := newEnv(t)
 	e.workflow("good", "a")
 	// A document that passes the database checks but not the structure rules.
-	e.exec(`INSERT INTO workflows (name, document) VALUES ('damaged', '{"shape":1,"steps":[{"key":"a","name":"A","type":"queue","outcomes":[{"key":"go","to":"ghost"}]}]}')`)
+	e.exec(`WITH w AS (INSERT INTO workflows (name) VALUES ('damaged') RETURNING id),
+		r AS (INSERT INTO workflow_revisions (workflow_id, number, document)
+			SELECT id, 1, '{"shape":3,"steps":[{"key":"a","name":"A","type":"queue","outcomes":[{"key":"go","to":"ghost"}]}]}' FROM w RETURNING id, workflow_id)
+		SELECT 1 FROM r`)
+	e.exec(`UPDATE workflows w SET revision_id = r.id FROM workflow_revisions r WHERE r.workflow_id = w.id AND w.name = 'damaged'`)
 	e.workflow("later", "a")
 
 	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)

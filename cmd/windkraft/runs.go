@@ -196,7 +196,7 @@ func (a *app) runsShow() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <run id>",
 		Short: "Show a run: state, outcome, failure, exit code, usage and runner",
-		Long: "Shows one run with its step, state and outcome, why it failed, its exit code, what it used and the workflow version and release it took its rules from.\n" +
+		Long: "Shows one run with its step, state and outcome, why it failed, its exit code, what it used and the workflow revision and release it took its rules from.\n" +
 			"A run from a release up to 0.8 shows the commit of its skills instead.\n" +
 			"-o json prints the run as the API returns it.",
 		Example: "  windkraft runs show 0192f0a0-0000-7000-8000-000000000042",
@@ -251,8 +251,8 @@ func (a *app) printRun(s gen.Session, r gen.Run, runner string) {
 	}
 	row("duration", duration(r, time.Now()))
 	row("recording", fmt.Sprintf("%d bytes", r.RecordingSize))
-	if r.WorkflowVersion != nil {
-		row("workflow version", fmt.Sprint(*r.WorkflowVersion))
+	if r.WorkflowRevision != nil {
+		row("workflow revision", fmt.Sprint(*r.WorkflowRevision))
 	}
 	if r.Release != nil {
 		row("release", oneLine(*r.Release))

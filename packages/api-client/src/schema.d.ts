@@ -275,8 +275,9 @@ export interface paths {
          *     with `invalid_state` while a task of it is not `done` or `canceled`, or
          *     while the settings name the project.
          *     `repository_url` cannot change while such a task exists. A changed
-         *     `workflow_id` applies to every task: one that stands on a step key the
-         *     new workflow lacks moves to `needs_attention`.
+         *     `workflow_id` applies to every task that has not started: an active one
+         *     on a step key the new workflow lacks moves to `needs_attention`. A
+         *     started task keeps its revision.
          */
         patch: operations["updateProject"];
         trace?: never;
@@ -458,7 +459,8 @@ export interface paths {
          * @description Replaces name, rules and steps. A step keeps its identity through its `key`.
          *     On a built-in workflow only `run`, `fallbacks` and `timeout_seconds` of
          *     the agent steps may differ: any other change answers `built_in_workflow`.
-         *     A task that stands on a step whose key no longer exists moves to
+         *     A task that has started keeps its revision. An active task that has not
+         *     started and stands on a step whose key no longer exists moves to
          *     `needs_attention` with the reason `step_missing`. Send the `version` you
          *     read. The server answers `conflict` when the workflow changed in
          *     between.
@@ -3540,10 +3542,10 @@ export interface components {
              */
             workflow_id?: string | null;
             /**
-             * @description The version of the workflow when the run started. `null` like `workflow_id`.
+             * @description The revision of the workflow the run took its text from. `null` like `workflow_id`, and for runs older than revisions.
              * @example 3
              */
-            workflow_version?: number | null;
+            workflow_revision?: number | null;
             /**
              * @description The version of the server that wrote the brief. `null` for older runs.
              * @example 0.9.0
@@ -4088,7 +4090,7 @@ export interface components {
             done: number;
             /**
              * Format: int64
-             * @description Succeeded with an outcome that leads to an earlier step of the workflow of the project.
+             * @description Succeeded with an outcome that leads to an earlier step of the revision of the task. A task without one takes the newest revision of the workflow of its project.
              */
             sent_back: number;
             /**
