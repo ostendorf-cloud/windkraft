@@ -111,3 +111,37 @@ func TestClaudeSignInStatusUsesTheOutputNotTheExitCode(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+// A child of a program can hold the output open after the program was killed. Every call that reads
+// the output still has to end with its context.
+func TestCallsEndWhenAChildKeepsTheOutputOpen(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		call func(ctx context.Context, path string)
+	}{
+		{"codex limits", func(ctx context.Context, path string) { agent.Codex{Binary: path}.Limits(ctx) }},
+		{"antigravity limits", func(ctx context.Context, path string) { agent.Antigravity{Binary: path}.Limits(ctx) }},
+		{"sign-in status", func(ctx context.Context, path string) { agent.Codex{Binary: path}.SignInStatus(ctx, nil) }},
+		{"version", func(ctx context.Context, path string) { agent.VersionWarning(ctx, agent.Codex{Binary: path}) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "program")
+			// Without arguments, as waitExecutable runs it, the script ends at once.
+			script := "#!/bin/sh\n[ $# -eq 0 ] && exit 0\nsleep 20 &\nwait\n"
+			if err := os.WriteFile(path, []byte(script), 0o700); err != nil { //nolint:gosec // a test script
+				t.Fatal(err)
+			}
+			waitExecutable(t, path)
+			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+			defer cancel()
+			start := time.Now()
+			tt.call(ctx, path)
+			if took := time.Since(start); took >= 10*time.Second {
+				t.Fatalf("the call returned after %s", took)
+			}
+		})
+	}
+}

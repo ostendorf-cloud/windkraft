@@ -6,10 +6,13 @@ package runner_test
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -48,7 +51,7 @@ func signInScript(t *testing.T, tail string) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "codex")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = --version ] && exit 0\ncat '"+filepath.Join(dir, "screen")+"'\n"+tail+"\n"), 0o700); err != nil { //nolint:gosec // a test script
+	if err := os.WriteFile(path, []byte("#!/bin/sh\ncase \"$1\" in --version | app-server) exit 0 ;; esac\ncat '"+filepath.Join(dir, "screen")+"'\n"+tail+"\n"), 0o700); err != nil { //nolint:gosec // a test script
 		t.Fatal(err)
 	}
 	return path
@@ -105,7 +108,7 @@ func TestRunnerStartsASignInAndSendsThePrompt(t *testing.T) {
 func TestRunnerEndsASignInThatPrintsNothingUseful(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "codex")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n[ \"$1\" = --version ] && exit 0\necho 'device sign-in is not enabled'\nsleep 30\n"), 0o700); err != nil { //nolint:gosec // a test script
+	if err := os.WriteFile(path, []byte("#!/bin/sh\ncase \"$1\" in --version | app-server) exit 0 ;; esac\necho 'device sign-in is not enabled'\nsleep 30\n"), 0o700); err != nil { //nolint:gosec // a test script
 		t.Fatal(err)
 	}
 	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: path}}, func(o *runner.Options) { o.SignInPromptWait = 500 * time.Millisecond })
@@ -175,19 +178,25 @@ func TestRunnerRefusesASignInOfATypeWithoutOne(t *testing.T) {
 }
 
 func TestRunnerEndsASignInWhenTheConnectionDrops(t *testing.T) {
-	marker := filepath.Join(t.TempDir(), "alive")
-	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, "while :; do touch '"+marker+"'; sleep 0.1; done")}})
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	// exec keeps the process ID, so the file names the process that stays. The rename makes it whole.
+	tail := "echo $$ > '" + pidFile + ".tmp' && mv '" + pidFile + ".tmp' '" + pidFile + "'\nexec sleep 60"
+	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, tail)}})
 	g.start()
 	g.srv.send(wire.SignInStart{Type: wire.TypeSignInStart, SignInID: uuid.New(), AgentType: gen.Codex})
 	g.srv.waitFor("the prompt", func() bool { return len(g.srv.signInPrompts) > 0 })
+	var pid int
+	g.srv.waitFor("the process ID", func() bool {
+		raw, err := os.ReadFile(pidFile) //nolint:gosec // a path in a temp dir of the test
+		if err != nil {
+			return false
+		}
+		pid, err = strconv.Atoi(strings.TrimSpace(string(raw)))
+		return err == nil
+	})
 	g.srv.dropCurrent()
 	g.srv.waitConns(2)
-	time.Sleep(500 * time.Millisecond)
-	_ = os.Remove(marker)
-	time.Sleep(500 * time.Millisecond)
-	if _, err := os.Stat(marker); err == nil {
-		t.Fatal("the sign-in command still runs after the connection ended")
-	}
+	g.srv.waitFor("the end of the sign-in command", func() bool { return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) })
 }
 
 func TestRunnerLogsNeitherLinkNorCode(t *testing.T) {
