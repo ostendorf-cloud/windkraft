@@ -87,12 +87,12 @@ func TestATokenChoosesWhatRunsAStep(t *testing.T) {
 		t.Errorf("version %d, %d steps, was %d, %d", read.Version, len(read.Steps), before.Version, len(before.Steps))
 	}
 
-	// A level the server does not know comes back as its own error.
-	bad := mustRun(t, "claude", "", "extreme")
+	// A level the provider does not offer (opencode has none) comes back as its own error.
+	bad := mustRun(t, "opencode", "", "high")
 	_, err = c.SetStepRun(ctx, workflow.DefaultWorkflowName, key, &bad)
 	var problem *windkraftcli.ProblemError
 	if !errors.As(err, &problem) || len(problem.Fields) != 1 || problem.Fields[0].Code != gen.InvalidThinking {
-		t.Errorf("an unknown level: err = %v", err)
+		t.Errorf("a level the provider lacks: err = %v", err)
 	}
 
 	if _, err := c.ClearStepRun(ctx, workflow.DefaultWorkflowName, key); err != nil {
