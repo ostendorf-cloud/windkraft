@@ -60,7 +60,7 @@ func hostsServer(t *testing.T, hosts []gen.Host, put *gen.HostUpdate, putRaw *st
 			_ = json.NewEncoder(w).Encode(h)
 			return
 		}
-		writeProblem(w, http.StatusNotFound)
+		writeProblem(w, http.StatusNotFound, gen.NotFound)
 	})
 	return c
 }

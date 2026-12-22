@@ -50,7 +50,7 @@ func runnersServer(t *testing.T, runners []gen.Runner, put *gen.RunnerWrite) (*C
 			_ = json.NewEncoder(w).Encode(x)
 			return
 		}
-		writeProblem(w, http.StatusNotFound)
+		writeProblem(w, http.StatusNotFound, gen.NotFound)
 	})
 }
 
