@@ -89,7 +89,10 @@ type Input struct {
 
 	TaskNumber int64
 	// Branch is the branch of the task.
-	Branch      string
+	Branch string
+	// TaskURL is the address of the task in the web app, empty when the server
+	// does not know it.
+	TaskURL     string
 	Title       string
 	Description string
 	// AskLevel is how much the agent asks: "everything" or "owner_decisions".

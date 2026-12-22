@@ -25,7 +25,7 @@ func input() brief.Input {
 		Instruction: "Implement the plan in the description.",
 		Outcomes:    []brief.Outcome{{Key: "implemented", Leads: "Review"}, {Key: "needs_plan", Leads: "Plan"}},
 
-		TaskNumber: 42, Branch: "windkraft/42", Title: "Add cursor pagination", Description: "## Plan\n\n1. Add the cursor.\n2. Test it.",
+		TaskNumber: 42, Branch: "windkraft/42", TaskURL: "https://app.example.com/en-US/tasks/01900000-0000-7000-8000-000000000042", Title: "Add cursor pagination", Description: "## Plan\n\n1. Add the cursor.\n2. Test it.",
 		CreatedByAgent: true, ParentNumber: 41, SuggestionTarget: "tool",
 		Comments: []brief.Comment{
 			{Kind: "result", StepName: "Research", Outcome: "no_questions", Body: "Looked at the list code.\nNothing open.", At: at},
@@ -76,6 +76,18 @@ func TestBriefOfATaskOfAPersonOnAReturnVisit(t *testing.T) {
 		t.Fatalf("Build: %v", err)
 	}
 	golden(t, "person_task_resume.golden", got)
+}
+
+func TestBriefWithoutATaskURLHasNoLineForIt(t *testing.T) {
+	in := input()
+	in.TaskURL = ""
+	got, err := brief.Build(in)
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	if strings.Contains(got, "Task URL:") {
+		t.Errorf("the brief has a line for the address it does not know:\n%s", got)
+	}
 }
 
 func TestBriefWithoutAnInstruction(t *testing.T) {
@@ -146,8 +158,9 @@ func TestBriefStatesTheRulesAndMarksData(t *testing.T) {
 			t.Errorf("the brief lacks %q", want)
 		}
 	}
-	// The cost of every run: keep the brief small.
-	if n := len(got); n > 3500 {
+	// The cost of every run: keep the brief small. The line with the task's
+	// address takes about 90 of these bytes.
+	if n := len(got); n > 3600 {
 		t.Errorf("the brief of a small task has %d bytes", n)
 	}
 }
