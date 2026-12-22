@@ -745,3 +745,17 @@ func TestRunsFindsTheRunsOfInitiativesAndRemoveTakesThemAway(t *testing.T) {
 		t.Errorf("remove twice: %v", err)
 	}
 }
+
+func TestReadBranches(t *testing.T) {
+	t.Setenv("GIT_SSH_COMMAND", "false")
+	testutil.GitRemote(t, "acme", "shop")
+	for _, url := range []string{"https://github.com/acme/shop.git", "git@github.com:acme/shop.git"} {
+		if err := workspace.ReadBranches(t.Context(), url); err != nil {
+			t.Errorf("%s: %v", url, err)
+		}
+	}
+	err := workspace.ReadBranches(t.Context(), "https://github.com/acme/gone.git")
+	if err == nil || !strings.Contains(err.Error(), "git ls-remote") || !strings.Contains(err.Error(), "gone.git") {
+		t.Errorf("a missing repository: %v", err)
+	}
+}

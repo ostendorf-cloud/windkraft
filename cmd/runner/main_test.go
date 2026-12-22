@@ -227,6 +227,9 @@ func TestCheckWarnsAboutAPrivateRepositoryAndStillExitsWithZero(t *testing.T) {
 		"statuses": []map[string]any{{"stdout": "{}"}},
 	}, true)
 	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
+	remote := filepath.Join(t.TempDir(), "hosted", "acme", "secret.git")
+	testutil.Git(t, t.TempDir(), "init", "--bare", "--quiet", remote)
+	testutil.RedirectGitHub(t, remote, "https://github.com/", "git@github.com:")
 	code, stdout, stderr := run(t, map[string]string{"WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES": "acme/secret"}, "check")
 	if code != 0 {
 		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
@@ -235,5 +238,52 @@ func TestCheckWarnsAboutAPrivateRepositoryAndStillExitsWithZero(t *testing.T) {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("output lacks %q:\n%s", want, stdout)
 		}
+	}
+}
+
+// A host with a login for HTTPS only cannot prepare the workspace of a project
+// that names its repository with an SSH address.
+func TestCheckReadsARepositoryOverBothAddresses(t *testing.T) {
+	bin := testutil.BuildTool(t, "fakeagent")
+	tests := []struct {
+		name     string
+		prefixes []string
+		wantCode int
+		wantOut  []string
+		wantNot  []string
+	}{
+		{
+			name: "both forms work", prefixes: []string{"https://github.com/", "git@github.com:"},
+			wantOut: []string{"read the branches of acme/secret over its HTTPS and its SSH address", "the host is ready"},
+		},
+		{
+			name: "only HTTPS works", prefixes: []string{"https://github.com/"}, wantCode: 1,
+			wantOut: []string{"problem: git cannot read acme/secret over its SSH address git@github.com:acme/secret.git"},
+			wantNot: []string{"the host is ready", "over its HTTPS address"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// No address may reach github.com: SSH runs a program that fails.
+			t.Setenv("GIT_SSH_COMMAND", "false")
+			remote := testutil.GitRemote(t, "acme", "secret")
+			dir := testutil.FakeGH(t, map[string]any{"repo": []map[string]any{{"stdout": "true\tmain\n"}}}, true)
+			testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
+			testutil.RedirectGitHub(t, remote, tt.prefixes...)
+			code, stdout, stderr := run(t, map[string]string{"WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES": "acme/secret"}, "check")
+			if code != tt.wantCode {
+				t.Fatalf("code %d, want %d\n%s\n%s", code, tt.wantCode, stdout, stderr)
+			}
+			for _, want := range tt.wantOut {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("output lacks %q:\n%s", want, stdout)
+				}
+			}
+			for _, not := range tt.wantNot {
+				if strings.Contains(stdout, not) {
+					t.Errorf("output has %q:\n%s", not, stdout)
+				}
+			}
+		})
 	}
 }

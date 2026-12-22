@@ -914,7 +914,7 @@ func gitOutput(ctx context.Context, timeout time.Duration, dir string, args ...s
 var gitFlags = map[string]bool{
 	"--bare": true, "--quiet": true, "--prune": true, "--verify": true,
 	"--hard": true, "--is-ancestor": true, "--count": true, "-m": true,
-	"--detach": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
+	"--detach": true, "--heads": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 }
 
 // safeGitArg refuses a value that git would read as an option, unless it is one

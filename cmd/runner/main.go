@@ -112,7 +112,7 @@ func (a *app) command() *cobra.Command {
 
 	checkCmd := &cobra.Command{
 		Use:   "check",
-		Short: "Verify the host: git, gh login, the agent program, the plugins and the checks of the allowed repositories",
+		Short: "Verify the host: git, gh login, the agent program, the plugins, a read of a repository over HTTPS and SSH and the checks of the allowed repositories",
 		Args:  cobra.NoArgs,
 		RunE:  a.check,
 	}
@@ -234,7 +234,14 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	})
 	// Only a host that passed the other checks can have its repositories probed: gh must work.
 	if len(problems) == 0 {
-		warnings = append(warnings, host.RepositoryWarnings(cmd.Context(), checks.OSExec(os.TempDir()), config.AllowedRepositories(a.flags, file, a.lookup))...)
+		allowed := config.AllowedRepositories(a.flags, file, a.lookup)
+		warnings = append(warnings, host.RepositoryWarnings(cmd.Context(), pre.exec, allowed)...)
+		access := host.CheckRepositoryAccess(cmd.Context(), pre.exec, workspace.ReadBranches, allowed)
+		if access.Read != "" {
+			_, _ = fmt.Fprintln(a.stdout, access.Read)
+		}
+		problems = append(problems, access.Problems...)
+		warnings = append(warnings, access.Warnings...)
 	}
 	problems = append(problems, a.checkPlugins(cmd.Context(), binaries.Claude, slices.Contains(types, gen.Claude))...)
 	if len(problems) == 0 {
