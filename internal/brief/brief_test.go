@@ -36,6 +36,7 @@ func input() brief.Input {
 		},
 		DefaultBranch: "main", PullRequestURL: "https://github.com/example/shop/pull/42",
 		ResultSchema: "work", ProjectID: "0199a1b2-0000-7000-8000-000000000001",
+		TimeoutSeconds: 3600,
 	}
 }
 
@@ -160,8 +161,8 @@ func TestBriefStatesTheRulesAndMarksData(t *testing.T) {
 	}
 	// The cost of every run: keep the brief small. The line with the task's
 	// address takes about 90 of these bytes, the filing rule of a work brief
-	// some 900.
-	if n := len(got); n > 4500 {
+	// some 900, the line with the time limit some 170.
+	if n := len(got); n > 4670 {
 		t.Errorf("the brief of a small task has %d bytes", n)
 	}
 }
@@ -673,6 +674,65 @@ func TestFilingRuleIsOnlyInABriefThatMayCreateWork(t *testing.T) {
 		}
 		if want && !strings.Contains(got, "title@- <<'TITLE'\n<title>\nTITLE\n") {
 			t.Errorf("%s brief does not pass the title on standard input:\n%s", schema, got)
+		}
+	}
+}
+
+func TestBriefSaysThatAnEarlierRunWasCutOff(t *testing.T) {
+	t.Parallel()
+	const (
+		heading = "# Your earlier run was cut off"
+		same    = "may still be in the worktree"
+		other   = "It ran on another runner: only what it pushed is available here."
+	)
+	for name, tc := range map[string]struct {
+		cutOff       *brief.CutOff
+		back         *brief.ReturnReason
+		want, unwant []string
+	}{
+		"no cut off":   {unwant: []string{heading}},
+		"same runner":  {cutOff: &brief.CutOff{}, want: []string{heading, same}, unwant: []string{other}},
+		"other runner": {cutOff: &brief.CutOff{OtherRunner: true}, want: []string{heading, other}, unwant: []string{same}},
+		"with a return": {
+			cutOff: &brief.CutOff{}, back: &brief.ReturnReason{StepName: "Review", Outcome: "changes", Body: "Fix it."},
+			want: []string{"# Why this step runs again", heading, same},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			in := input()
+			in.CutOff, in.Return = tc.cutOff, tc.back
+			got := build(t, in)
+			for _, s := range tc.want {
+				if !strings.Contains(got, s) {
+					t.Errorf("the brief lacks %q:\n%s", s, got)
+				}
+			}
+			for _, s := range tc.unwant {
+				if strings.Contains(got, s) {
+					t.Errorf("the brief has %q:\n%s", s, got)
+				}
+			}
+		})
+	}
+}
+
+func TestBriefNamesTheTimeLimit(t *testing.T) {
+	t.Parallel()
+	for seconds, want := range map[int]string{
+		0: "", 60: "1 minute", 90: "90 seconds", 3600: "60 minutes", 10800: "180 minutes",
+	} {
+		in := input()
+		in.TimeoutSeconds = seconds
+		got := build(t, in)
+		if want == "" {
+			if strings.Contains(got, "Time limit of this run") {
+				t.Errorf("%d s: the brief has a line for no limit:\n%s", seconds, got)
+			}
+			continue
+		}
+		if line := "\nTime limit of this run: " + want + ". "; !strings.Contains(got, line) {
+			t.Errorf("%d s: the brief lacks %q:\n%s", seconds, line, got)
 		}
 	}
 }

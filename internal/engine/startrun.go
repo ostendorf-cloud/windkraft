@@ -152,13 +152,13 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 				readonly = append(readonly, ReadonlyRepository{URL: o.RepositoryUrl, DefaultBranch: o.DefaultBranch})
 			}
 		}
-		text, err := s.buildBrief(ctx, q, row, project.DefaultBranch, readonly, rules, step, steps, next.Runs > 0)
-		if err != nil {
-			return err
-		}
 		timeout := defaultAgentTimeout
 		if step.Agent.TimeoutSeconds != nil {
 			timeout = *step.Agent.TimeoutSeconds
+		}
+		text, err := s.buildBrief(ctx, q, row, project.DefaultBranch, readonly, rules, step, steps, next.Runs > 0, runnerID, timeout)
+		if err != nil {
+			return err
 		}
 		if s.observer != nil && row.StepEnteredAt != nil {
 			wait := max(startedAt.Sub(*row.StepEnteredAt), 0)
@@ -244,7 +244,7 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbin
 const appLocale = "en-US"
 
 // buildBrief writes the brief of a run from the task, its comments and the step.
-func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, defaultBranch string, readonly []ReadonlyRepository, rules string, step gen.Step, steps []gen.Step, resume bool) (string, error) {
+func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, defaultBranch string, readonly []ReadonlyRepository, rules string, step gen.Step, steps []gen.Step, resume bool, runnerID uuid.UUID, timeout int) (string, error) {
 	rows, err := q.ListRecentComments(ctx, task.ID)
 	if err != nil {
 		return "", fmt.Errorf("list comments: %w", err)
@@ -265,6 +265,17 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments, Rounds: rounds,
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
 		ResultSchema: string(resultSchemaOf(step)), Resume: resume, ProjectID: task.ProjectID.String(),
+		TimeoutSeconds: timeout,
+	}
+	// By task and step: the run that was cut off may belong to an ended session.
+	last, err := q.LastFinishedRunOfStep(ctx, sqlcgen.LastFinishedRunOfStepParams{TaskID: &task.ID, StepKey: step.Key})
+	switch {
+	case err == nil:
+		if deref(last.Failure) == "timeout" {
+			in.CutOff = &brief.CutOff{OtherRunner: last.RunnerID != runnerID}
+		}
+	case !db.IsNoRows(err):
+		return "", fmt.Errorf("load the last finished run of the step: %w", err)
 	}
 	if s.appURL != "" {
 		in.TaskURL = s.appURL + "/" + appLocale + "/tasks/" + task.ID.String()

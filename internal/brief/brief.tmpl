@@ -7,7 +7,8 @@
 # Step: {{.StepName}} ({{.StepKey}}){{if .Resume}}
 You continue your earlier session of this step.{{end}}
 
-The rules of this step are the rules at the start of this file and the section Instruction. Read them first.
+The rules of this step are the rules at the start of this file and the section Instruction. Read them first.{{if .TimeLimit}}
+Time limit of this run: {{.TimeLimit}}. Then the run is stopped and counts as failed. Write your result before that, and when this step commits, commit finished work as you go.{{end}}
 {{if .Instruction}}
 # Instruction
 {{.Instruction}}
@@ -41,6 +42,9 @@ The step {{.StepName}} sent the task back with the outcome `{{.Outcome}}`{{if no
 <<<
 {{data .}}
 >>>
+{{end}}{{with .CutOff}}
+# Your earlier run was cut off
+An earlier run of this step was stopped by its time limit. {{if .OtherRunner}}It ran on another runner: only what it pushed is available here.{{else}}Its commits and uncommitted files may still be in the worktree: look at `git status` and `git log` before you start, and continue from there.{{end}}
 {{end}}{{if eq .AskLevel "owner_decisions"}}
 # How much you ask
 The person asks you to ask only what is a decision of the owner: scope, cost, a public interface, or something that cannot be undone. Look for every other answer first in the repository, its conventions and the earlier comments. Decide the rest yourself and list each such decision with its reason under the heading "Assumptions" in your comment.

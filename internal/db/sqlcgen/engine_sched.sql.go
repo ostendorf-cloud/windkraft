@@ -477,6 +477,35 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (u
 	return id, err
 }
 
+const lastFinishedRunOfStep = `-- name: LastFinishedRunOfStep :one
+SELECT r.failure, s.runner_id FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = $1 AND s.step_key = $2
+  AND r.state IN ('succeeded', 'failed') AND r.failure IS DISTINCT FROM 'usage_limit'
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT 1
+`
+
+type LastFinishedRunOfStepParams struct {
+	TaskID  *uuid.UUID
+	StepKey string
+}
+
+type LastFinishedRunOfStepRow struct {
+	Failure  *string
+	RunnerID uuid.UUID
+}
+
+// The newest run of the step that the agent ended itself, in any of its
+// sessions. A lost or stopped run and one paused by a usage limit leave the work
+// of the run before them in the worktree, so they do not count.
+func (q *Queries) LastFinishedRunOfStep(ctx context.Context, arg LastFinishedRunOfStepParams) (LastFinishedRunOfStepRow, error) {
+	row := q.db.QueryRow(ctx, lastFinishedRunOfStep, arg.TaskID, arg.StepKey)
+	var i LastFinishedRunOfStepRow
+	err := row.Scan(&i.Failure, &i.RunnerID)
+	return i, err
+}
+
 const lastRunStateOfTask = `-- name: LastRunStateOfTask :one
 SELECT r.state FROM runs r
 JOIN sessions s ON s.id = r.session_id
