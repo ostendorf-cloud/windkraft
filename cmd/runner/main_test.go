@@ -175,6 +175,36 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// The check runs git in the temporary folder. A repository around that folder must not lend the
+// test its identity.
+func TestCheckIgnoresARepositoryAroundTheTemporaryFolder(t *testing.T) {
+	bin := testutil.BuildTool(t, "fakeagent")
+	repo := t.TempDir()
+	testutil.Git(t, repo, "init", "--quiet")
+	testutil.Git(t, repo, "config", "user.name", "Surrounding Owner")
+	testutil.Git(t, repo, "config", "user.email", "surrounding@example.com")
+	tmp := filepath.Join(repo, "tmp")
+	if err := os.Mkdir(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// With a separator at the end, as macOS sets TMPDIR. Windows reads TMP and TEMP.
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, tmp+string(os.PathSeparator))
+	}
+	dir := testutil.FakeGH(t, map[string]any{}, false)
+	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
+
+	code, stdout, stderr := run(t, nil, "check")
+	if code != 1 {
+		t.Fatalf("code %d, want 1\n%s\n%s", code, stdout, stderr)
+	}
+	for _, want := range []string{"user.name is not set", "user.email is not set"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("output lacks %q:\n%s", want, stdout)
+		}
+	}
+}
+
 // The check asks every agent program for its sign-in. When an agent runs this test inside its own
 // run, that must not touch the brief and the result file of the run.
 func TestCheckLeavesTheRunAroundItAlone(t *testing.T) {

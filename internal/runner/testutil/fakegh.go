@@ -21,7 +21,9 @@ import (
 // call of that kind answers with the first step and drops it, except the last step of a
 // list. FAKE_GH_DIR points at the returned directory, whose calls.log holds one
 // JSON array of arguments per call. identity sets a git user in the global git
-// configuration. The test must not run in parallel, because it sets the environment.
+// configuration. Git looks for a repository in no folder above the temporary
+// one, so a command that runs there reads no identity of a repository around it.
+// The test must not run in parallel, because it sets the environment.
 func FakeGH(t *testing.T, script any, identity bool) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -45,6 +47,9 @@ func FakeGH(t *testing.T, script any, identity bool) string {
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	// The parent, because git ignores a ceiling that equals the folder it starts in. Clean first:
+	// TMPDIR of macOS ends in a separator, and Dir would return the folder itself.
+	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.ToSlash(filepath.Dir(filepath.Clean(os.TempDir()))))
 	return dir
 }
 
