@@ -629,15 +629,22 @@ func (q *Queries) SetRunnerTokenHash(ctx context.Context, arg SetRunnerTokenHash
 }
 
 const shareRunner = `-- name: ShareRunner :one
-SELECT enabled FROM runners WHERE id = $1 AND deleted_at IS NULL FOR SHARE
+SELECT enabled, not_ready_since, refused_until FROM runners WHERE id = $1 AND deleted_at IS NULL FOR SHARE
 `
 
+type ShareRunnerRow struct {
+	Enabled       bool
+	NotReadySince *time.Time
+	RefusedUntil  *time.Time
+}
+
 // Held by everything that starts work on a runner, before it locks the task.
-func (q *Queries) ShareRunner(ctx context.Context, id uuid.UUID) (bool, error) {
+// The lock waits for a refusal that is committing, so the row is the newest one.
+func (q *Queries) ShareRunner(ctx context.Context, id uuid.UUID) (ShareRunnerRow, error) {
 	row := q.db.QueryRow(ctx, shareRunner, id)
-	var enabled bool
-	err := row.Scan(&enabled)
-	return enabled, err
+	var i ShareRunnerRow
+	err := row.Scan(&i.Enabled, &i.NotReadySince, &i.RefusedUntil)
+	return i, err
 }
 
 const shareRunnerIDs = `-- name: ShareRunnerIDs :many

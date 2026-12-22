@@ -211,7 +211,7 @@ func (s *Service) startSort(ctx context.Context, messageID, runnerID uuid.UUID, 
 	var started bool
 	err := s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
-		if err := holdRunner(ctx, q, runnerID); err != nil {
+		if err := holdRunnerForRun(ctx, q, runnerID, s.now()); err != nil {
 			return err
 		}
 		msg, err := q.GetMessageForUpdate(ctx, messageID)
