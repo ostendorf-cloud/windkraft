@@ -981,6 +981,20 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.writeHead(204).end()
     return
   }
+  const repeat = /^\/__mock\/repeat-checks\/([^/]+)$/.exec(url.pathname)
+  if (repeat && method === 'POST') {
+    const found = findTask(repeat[1] ?? '')
+    if (found) {
+      Object.assign(found, {
+        step_key: 'ci',
+        step_status: 'checking',
+        current_run_id: null,
+        repeating_checks: ['build', `end-to-end-${'unbroken'.repeat(20)}`],
+      })
+    }
+    response.writeHead(204).end()
+    return
+  }
   if (url.pathname === '/v1/auth/github/login') {
     // The real server goes to GitHub and back. The stand-in signs in at once.
     const back = url.searchParams.get('return_to') ?? '/'

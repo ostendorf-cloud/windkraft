@@ -341,7 +341,7 @@ func (s *Server) addTools() {
 
 	add(s, "tasks_list", "List tasks, newest first, or with attention the tasks that wait for a person.", readOnly, s.tasksList)
 	add(s, "tasks_done", "List the finished tasks that the person has not seen yet, newest first, with the number of all of them.", readOnly, s.tasksDone)
-	add(s, "task_show", "Show a task with its request, actions and, on demand, comments.", readOnly, s.taskShow)
+	add(s, "task_show", "Show a task with its request, actions and, on demand, comments. repeating_checks names the failed checks that run again now.", readOnly, s.taskShow)
 	add(s, "task_create", "Create a task in a project.", writes, s.taskCreate)
 	add(s, "task_respond", "Answer the human step a task waits on: approve or reject a plan, or answer questions.", writes, s.taskRespond)
 	add(s, "task_comment", "Write a comment on a task.", writes, s.taskComment)

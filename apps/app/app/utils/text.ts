@@ -13,3 +13,10 @@ export function nextSelection(ids: readonly string[], current: string | null): s
   if (index === -1) return ids[0] ?? null
   return ids[index + 1] ?? ids[index - 1] ?? null
 }
+
+/** The names of the checks that run again, as one line. Empty without a repeat. */
+export function repeatingCheckNames(
+  task: { repeating_checks?: readonly string[] | null } | undefined,
+): string {
+  return task?.repeating_checks?.join(', ') ?? ''
+}

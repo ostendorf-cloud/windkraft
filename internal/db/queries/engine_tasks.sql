@@ -149,6 +149,17 @@ UPDATE checks
 SET state = 'canceled', updated_at = now()
 WHERE id = @id AND state = 'pending';
 
+-- name: SetCheckRepeating :one
+UPDATE checks
+SET repeating_checks = sqlc.narg('names')::text[], updated_at = now()
+WHERE id = @id AND state = 'pending' AND repeating_checks IS DISTINCT FROM sqlc.narg('names')::text[]
+RETURNING task_id;
+
+-- name: GetRepeatingChecks :one
+SELECT repeating_checks
+FROM checks
+WHERE task_id = @task_id AND state = 'pending';
+
 -- name: InsertComment :one
 INSERT INTO comments (task_id, kind, code, user_id, step_key, step_name, outcome, run_id, body)
 VALUES (@task_id, @kind, @code, @user_id, @step_key, @step_name, @outcome, @run_id, @body)

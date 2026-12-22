@@ -648,6 +648,22 @@ func TestChecks(t *testing.T) {
 	}
 	expect[*wire.Stop](c)
 
+	// The names of repeated checks are bounded. Only the runner of the check may send them.
+	long := append([]string{"a\x00b", "", strings.Repeat("n", 300)}, slices.Repeat([]string{"c"}, 150)...)
+	c.sendJSON(wire.CheckRepeat{Type: wire.TypeCheckRepeat, CheckID: check, Checks: long})
+	if got := recv(t, e.reports.checksRepeating, "CheckRepeating"); got.check != check || len(got.names) != 100 || got.names[0] != "ab" || len(got.names[1]) != 200 {
+		t.Errorf("CheckRepeating = %d names, %.40q", len(got.names), got.names)
+	}
+	c.sendJSON(wire.CheckRepeat{Type: wire.TypeCheckRepeat, CheckID: check, Checks: []string{}})
+	if got := recv(t, e.reports.checksRepeating, "CheckRepeating"); len(got.names) != 0 {
+		t.Errorf("CheckRepeating = %q, want none", got.names)
+	}
+	other, _ := e.addRunner("other", true)
+	theirs := e.queryID(`INSERT INTO checks (task_id, runner_id, step_key, action, timeout_seconds) VALUES ($1, $2, 'ci', 'wait_for_ci', 60) RETURNING id`, e.seedRun(other, "succeeded").TaskID, other)
+	c.sendJSON(wire.CheckRepeat{Type: wire.TypeCheckRepeat, CheckID: theirs, Checks: []string{"build"}})
+	c.sendJSON(wire.CheckRepeat{Type: wire.TypeCheckRepeat, CheckID: uuid.New(), Checks: []string{"build"}})
+	noRecv(t, e.reports.checksRepeating, "CheckRepeating for a check of another runner")
+
 	c.sendJSON(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: check, Outcome: wire.OutcomeOK, Detail: "green"})
 	if got := recv(t, e.reports.checksFinished, "CheckFinished"); got.CheckID != check || got.Outcome != "ok" || got.Detail != "green" {
 		t.Errorf("CheckFinished = %+v", got)

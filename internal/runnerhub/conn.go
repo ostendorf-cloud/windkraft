@@ -523,6 +523,8 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return c.onFinished(ctx, f)
 	case *wire.CheckFinished:
 		return c.onCheckFinished(f)
+	case *wire.CheckRepeat:
+		return c.onCheckRepeat(f)
 	case *wire.SignInStatus:
 		return c.onSignInStatus(f)
 	case *wire.SignInPrompt:
@@ -927,6 +929,27 @@ func usageLimitUntil(f *wire.Finished) *time.Time {
 		return nil
 	}
 	return f.UsageLimitUtil
+}
+
+func (c *conn) onCheckRepeat(f *wire.CheckRepeat) bool {
+	h := c.h
+	if !normalizeCheckRepeat(f) {
+		return true
+	}
+	row, err := h.q.GetCheckOwner(c.hctx, f.CheckID)
+	if db.IsNoRows(err) || (err == nil && row.RunnerID != c.runnerID) {
+		return true // Not this runner's check.
+	}
+	if err != nil {
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	if err := h.reports.CheckRepeating(c.hctx, f.CheckID, f.Checks); err != nil {
+		h.log.ErrorContext(c.hctx, "the engine could not take a repeat of checks", "check_id", f.CheckID, "error", err)
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	return true
 }
 
 func (c *conn) onCheckFinished(f *wire.CheckFinished) bool {

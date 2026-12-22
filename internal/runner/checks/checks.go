@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -141,6 +140,10 @@ type Request struct {
 	// It returns the new head. MergePullRequest needs it for a branch that is
 	// behind.
 	Rebase Rebase
+	// OnRepeat is called with the names of the failed checks when their repeat
+	// starts, and with none when the head commit changes during the repeat. It
+	// may be nil.
+	OnRepeat func(names []string)
 }
 
 // Rebase is the rebase of a branch that is behind its base.
@@ -168,9 +171,9 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 	var res Result
 	switch req.Action {
 	case gen.WaitForCi:
-		res = c.waitForCI(runCtx, pr)
+		res, _ = c.waitForChecks(runCtx, pr, req.OnRepeat)
 	case gen.MergePullRequest:
-		res = c.merge(runCtx, pr, req.Rebase)
+		res = c.merge(runCtx, pr, req.Rebase, req.OnRepeat)
 	case gen.WaitForMerge:
 		res = c.waitForMerge(runCtx, pr)
 	default:
@@ -216,12 +219,21 @@ func (c *Checker) view(ctx context.Context, pr PullRequest) (prState, error) {
 type check struct {
 	Name   string `json:"name"`
 	Bucket string `json:"bucket"`
+	Link   string `json:"link"`
+	// run is the ID of the workflow run of the check, 0 when it has none.
+	run int64
+}
+
+type redCheck struct {
+	name string
+	run  int64
 }
 
 type verdict struct {
 	pending bool
-	red     []string
-	total   int
+	// red is sorted by name.
+	red   []redCheck
+	total int
 	// source is where the list came from: sourceGH or sourceREST.
 	source string
 }
@@ -260,17 +272,17 @@ func (c *Checker) verdict(ctx context.Context, pr PullRequest, headSHA string) (
 		switch ch.Bucket {
 		case "pass", "skipping":
 		case "fail", "cancel":
-			v.red = append(v.red, ch.Name)
+			v.red = append(v.red, redCheck{name: ch.Name, run: ch.run})
 		default:
 			v.pending = true
 		}
 	}
-	sort.Strings(v.red)
+	slices.SortStableFunc(v.red, func(a, b redCheck) int { return strings.Compare(a.name, b.name) })
 	return v, nil
 }
 
 func (c *Checker) listChecks(ctx context.Context, pr PullRequest) ([]check, error) {
-	out, err := c.Exec(ctx, "gh", "pr", "checks", pr.URL(), "--json", "name,bucket")
+	out, err := c.Exec(ctx, "gh", "pr", "checks", pr.URL(), "--json", "name,bucket,link")
 	if err != nil {
 		return nil, err
 	}
@@ -286,10 +298,14 @@ func (c *Checker) listChecks(ctx context.Context, pr PullRequest) ([]check, erro
 		}
 		return nil, ghError("gh pr checks", out)
 	}
+	for i := range list {
+		list[i].run = runOfLink(pr, list[i].Link)
+	}
 	return list, nil
 }
 
 type workflowRun struct {
+	ID         int64  `json:"id"`
 	WorkflowID int64  `json:"workflow_id"`
 	Name       string `json:"name"`
 	RunNumber  int64  `json:"run_number"`
@@ -334,7 +350,7 @@ func (c *Checker) restChecks(ctx context.Context, pr PullRequest, headSHA string
 	}
 	var list []check
 	for _, r := range newest {
-		list = append(list, check{Name: r.Name, Bucket: runBucket(r)})
+		list = append(list, check{Name: r.Name, Bucket: runBucket(r), run: r.ID})
 	}
 	for _, s := range statuses.Statuses {
 		list = append(list, check{Name: s.Context, Bucket: statusBucket(s.State)})
@@ -404,11 +420,11 @@ func (c *Checker) redOnBase(ctx context.Context, pr PullRequest, baseRef, source
 
 // redDetail names the red checks. A check that is also red on the base branch
 // gets a note after its name.
-func redDetail(red []string, onBase map[string]bool, baseRef string) string {
+func redDetail(red []redCheck, onBase map[string]bool, baseRef string) string {
 	names := make([]string, len(red))
-	for i, name := range red {
-		names[i] = name
-		if onBase[name] {
+	for i, ch := range red {
+		names[i] = ch.name
+		if onBase[ch.name] {
 			names[i] += " (also red on " + baseRef + ")"
 		}
 	}
@@ -466,37 +482,38 @@ func (c *Checker) api(ctx context.Context, into any, path string) error {
 	return nil
 }
 
-func (c *Checker) waitForCI(ctx context.Context, pr PullRequest) Result {
-	return c.waitForChecks(ctx, pr)
-}
-
 // waitForChecks waits for the checks of the current head of the pull request,
-// like wait_for_ci: pending checks are waited for, red checks fail.
-func (c *Checker) waitForChecks(ctx context.Context, pr PullRequest) Result {
+// like wait_for_ci: pending checks are waited for, failed checks run again once
+// and red checks fail. With the outcome ok it also returns the head commit whose
+// checks passed.
+func (c *Checker) waitForChecks(ctx context.Context, pr PullRequest, onRepeat func([]string)) (Result, string) {
+	w := &repeatWait{onRepeat: onRepeat}
 	started := time.Now()
 	failures := 0
 	for {
-		res, done, err := c.ciStep(ctx, pr, time.Since(started))
+		res, done, err := c.ciStep(ctx, pr, &started, w)
 		switch {
 		case ctx.Err() != nil:
-			return Result{}
+			return Result{}, ""
 		case err != nil:
 			failures++
 			if failures >= c.maxErrors() {
-				return Result{Outcome: wire.OutcomeError, Detail: err.Error()}
+				return Result{Outcome: wire.OutcomeError, Detail: err.Error()}, ""
 			}
 		case done:
-			return res
+			return res, w.head
 		default:
 			failures = 0
 		}
 		if !sleep(ctx, c.Opts.Poll) {
-			return Result{}
+			return Result{}, ""
 		}
 	}
 }
 
-func (c *Checker) ciStep(ctx context.Context, pr PullRequest, waited time.Duration) (res Result, done bool, err error) {
+// ciStep is one look of waitForChecks. started is the begin of the grace period
+// of a head commit without checks.
+func (c *Checker) ciStep(ctx context.Context, pr PullRequest, started *time.Time, w *repeatWait) (res Result, done bool, err error) {
 	st, err := c.view(ctx, pr)
 	if err != nil {
 		return Result{}, false, err
@@ -510,13 +527,24 @@ func (c *Checker) ciStep(ctx context.Context, pr PullRequest, waited time.Durati
 	if st.Mergeable == "CONFLICTING" {
 		return Result{Outcome: wire.OutcomeFailed, Detail: conflictDetail}, true, nil
 	}
+	if st.HeadSHA != w.head {
+		if w.head != "" {
+			*started = time.Now()
+		}
+		w.reset(st.HeadSHA)
+	}
+	// A request that did not arrive is repeated even while other runs go on.
+	if len(w.todo) > 0 {
+		res, done = c.requestRepeat(ctx, pr, w)
+		return res, done, nil
+	}
 	v, err := c.verdict(ctx, pr, st.HeadSHA)
 	if err != nil {
 		return Result{}, false, err
 	}
 	switch {
 	case v.total == 0:
-		if waited >= c.Opts.NoChecksGrace {
+		if time.Since(*started) >= c.Opts.NoChecksGrace {
 			if c.Opts.AllowMergeWithoutChecks {
 				return Result{Outcome: wire.OutcomeOK, Detail: "the pull request has no checks"}, true, nil
 			}
@@ -525,10 +553,9 @@ func (c *Checker) ciStep(ctx context.Context, pr PullRequest, waited time.Durati
 		return Result{}, false, nil
 	case v.pending:
 		return Result{}, false, nil
-	case len(v.red) > 0:
-		return Result{Outcome: wire.OutcomeFailed, Detail: c.redFailure(ctx, pr, st, v)}, true, nil
 	default:
-		return Result{Outcome: wire.OutcomeOK}, true, nil
+		res, done = c.settle(ctx, pr, st, v, w)
+		return res, done, nil
 	}
 }
 
@@ -557,7 +584,7 @@ func (c *Checker) waitForMerge(ctx context.Context, pr PullRequest) Result {
 	}
 }
 
-func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase) Result {
+func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase, onRepeat func([]string)) Result {
 	st, err := c.view(ctx, pr)
 	if err != nil {
 		return failure(ctx, err)
@@ -595,7 +622,7 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase) Resu
 	if q.Exists {
 		return c.mergeByQueue(ctx, pr, st, q)
 	}
-	return c.mergeDirect(ctx, pr, st, rebase)
+	return c.mergeDirect(ctx, pr, st, rebase, onRepeat)
 }
 
 // queue is what GitHub says about the merge queue of a base branch and about
@@ -732,8 +759,11 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 // mergeDirect squash merges a pull request whose base branch has no merge
 // queue. A branch that is behind its base is rebased on the runner first, and
 // the checks of the new head are waited for. GitHub would not sign the commits
-// of a rebase it makes.
-func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, rebase Rebase) Result {
+// of a rebase it makes. The merge is pinned to the pushed commit, and only when
+// it is the commit whose checks passed.
+func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, rebase Rebase, onRepeat func([]string)) Result {
+	// repeated is the text of a repeat during the wait.
+	repeated := ""
 	behind, err := c.behindBy(ctx, pr, st.BaseRef, st.HeadSHA)
 	if err != nil {
 		return failure(ctx, err)
@@ -758,9 +788,13 @@ func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, r
 		if res, done := c.waitForNewHead(ctx, pr, st.HeadSHA, pushed); done {
 			return res
 		}
-		res := c.waitForChecks(ctx, pr)
+		res, tested := c.waitForChecks(ctx, pr, onRepeat)
 		if res.Outcome != wire.OutcomeOK || res.Detail == alreadyMergedDetail {
 			return res
+		}
+		// Only the text of a repeat belongs to the result of the merge.
+		if strings.HasPrefix(res.Detail, passedOnRepeat) {
+			repeated = res.Detail
 		}
 		st, err = c.view(ctx, pr)
 		if err != nil {
@@ -772,14 +806,18 @@ func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, r
 		case "CLOSED":
 			return Result{Outcome: wire.OutcomeFailed, Detail: "pull request is closed"}
 		}
-		if st.HeadSHA == "" {
+		if tested == "" {
 			return Result{Outcome: wire.OutcomeError, Detail: "GitHub did not name the head commit"}
 		}
-		if st.HeadSHA != pushed {
+		if tested != pushed || st.HeadSHA != pushed {
 			return Result{Outcome: wire.OutcomeFailed, Detail: foreignHeadDetail}
 		}
 	}
-	return c.squashMerge(ctx, pr, st)
+	res := c.squashMerge(ctx, pr, st)
+	if res.Outcome == wire.OutcomeOK && repeated != "" {
+		res.Detail = strings.TrimSpace(repeated + " " + res.Detail)
+	}
+	return res
 }
 
 // behindBy tells by how many commits the head is behind the base branch.

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
 import { ApiError } from '@windkraft/api-client'
 import { describeFailure, fieldMessageKey } from '../app/utils/form-errors'
-import { humanizeKey, nextSelection } from '../app/utils/text'
+import { humanizeKey, nextSelection, repeatingCheckNames } from '../app/utils/text'
 import {
   branchChange,
   buildRespond,
@@ -468,5 +468,14 @@ describe('respondErrorsFromServer', () => {
     ).toEqual({
       answers: {},
     })
+  })
+})
+
+describe('repeatingCheckNames', () => {
+  it('joins the names and is empty without a repeat', () => {
+    expect(repeatingCheckNames({ repeating_checks: ['build', 'e2e'] })).toBe('build, e2e')
+    expect(repeatingCheckNames({ repeating_checks: null })).toBe('')
+    expect(repeatingCheckNames({})).toBe('')
+    expect(repeatingCheckNames(undefined)).toBe('')
   })
 })

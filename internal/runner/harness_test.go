@@ -82,6 +82,7 @@ type server struct {
 	startedCommit   map[uuid.UUID]string // the skills commit of the started frame
 	frames          []string             // started and finished frames in the order they arrived
 	checkFinished   []wire.CheckFinished
+	checkRepeats    []wire.CheckRepeat
 	cleanupFinished []uuid.UUID
 	signInStatuses  []wire.SignInStatus
 	signInPrompts   []wire.SignInPrompt
@@ -233,6 +234,10 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		}
 		s.finished[f.RunID] = append(s.finished[f.RunID], f)
 		s.frames = append(s.frames, "finished "+f.RunID.String())
+	case wire.TypeCheckRepeat:
+		var f wire.CheckRepeat
+		_ = json.Unmarshal(raw, &f)
+		s.checkRepeats = append(s.checkRepeats, f)
 	case wire.TypeCheckFinished:
 		var f wire.CheckFinished
 		_ = json.Unmarshal(raw, &f)

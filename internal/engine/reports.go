@@ -510,6 +510,30 @@ func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, o
 	})
 }
 
+// CheckRepeating records the names of the failed checks that run again. It
+// writes no comment and moves nothing: a late or repeated frame changes nothing.
+func (r *ReportsHandler) CheckRepeating(ctx context.Context, checkID uuid.UUID, names []string) error {
+	if len(names) == 0 {
+		names = nil
+	}
+	return r.s.Do(ctx, func(tx *Tx) error {
+		q := tx.Queries()
+		taskID, err := q.SetCheckRepeating(ctx, sqlcgen.SetCheckRepeatingParams{ID: checkID, Names: names})
+		if db.IsNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("store the repeated checks: %w", err)
+		}
+		t, err := q.GetTask(ctx, taskID)
+		if err != nil {
+			return fmt.Errorf("load task: %w", err)
+		}
+		tx.Publish(events.Event{Kind: events.KindTask, ID: taskID, TaskID: &taskID, ProjectID: &t.ProjectID})
+		return nil
+	})
+}
+
 // StopRunByUser asks the runner to stop a live run. The run ends with the
 // finished frame, and the task then needs attention with the reason stopped.
 func (s *Service) StopRunByUser(ctx context.Context, runID uuid.UUID) error {

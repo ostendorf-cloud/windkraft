@@ -120,6 +120,9 @@ type Reports interface {
 	RunFinished(ctx context.Context, runID uuid.UUID, finished RunFinished) error
 	// CheckFinished is called for a check_finished frame.
 	CheckFinished(ctx context.Context, checkID uuid.UUID, outcome, detail string) error
+	// CheckRepeating is called for a check_repeat frame: the failed checks of
+	// a pending check run again, or with no name none does any more.
+	CheckRepeating(ctx context.Context, checkID uuid.UUID, names []string) error
 	// CleanupFinished is called for a cleanup_finished frame.
 	CleanupFinished(ctx context.Context, runnerID, taskID uuid.UUID) error
 }

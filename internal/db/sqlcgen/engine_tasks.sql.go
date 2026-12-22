@@ -481,6 +481,19 @@ func (q *Queries) GetProjectForShareTask(ctx context.Context, id uuid.UUID) (Get
 	return i, err
 }
 
+const getRepeatingChecks = `-- name: GetRepeatingChecks :one
+SELECT repeating_checks
+FROM checks
+WHERE task_id = $1 AND state = 'pending'
+`
+
+func (q *Queries) GetRepeatingChecks(ctx context.Context, taskID uuid.UUID) ([]string, error) {
+	row := q.db.QueryRow(ctx, getRepeatingChecks, taskID)
+	var repeating_checks []string
+	err := row.Scan(&repeating_checks)
+	return repeating_checks, err
+}
+
 const getRunRunner = `-- name: GetRunRunner :one
 SELECT r.id AS run_id, s.runner_id, r.state
 FROM runs r
@@ -1521,6 +1534,25 @@ func (q *Queries) SaveTask(ctx context.Context, arg SaveTaskParams) error {
 		arg.ID,
 	)
 	return err
+}
+
+const setCheckRepeating = `-- name: SetCheckRepeating :one
+UPDATE checks
+SET repeating_checks = $1::text[], updated_at = now()
+WHERE id = $2 AND state = 'pending' AND repeating_checks IS DISTINCT FROM $1::text[]
+RETURNING task_id
+`
+
+type SetCheckRepeatingParams struct {
+	Names []string
+	ID    uuid.UUID
+}
+
+func (q *Queries) SetCheckRepeating(ctx context.Context, arg SetCheckRepeatingParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, setCheckRepeating, arg.Names, arg.ID)
+	var task_id uuid.UUID
+	err := row.Scan(&task_id)
+	return task_id, err
 }
 
 const setSchedulerPaused = `-- name: SetSchedulerPaused :exec

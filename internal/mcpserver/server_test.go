@@ -54,6 +54,8 @@ type fakeAPI struct {
 	problem map[string]gen.ErrorCode
 	// taskRunner binds the task to the runner.
 	taskRunner bool
+	// repeating are the checks the task repeats.
+	repeating []string
 	// recording is the terminal output of the run.
 	recording []byte
 }
@@ -137,6 +139,9 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(p, "/v1/tasks/"):
 		if f.taskRunner {
 			task.RunnerId = &runnerID
+		}
+		if f.repeating != nil {
+			task.RepeatingChecks = &f.repeating
 		}
 		reply(200, task)
 	case p == "/v1/workflows":
@@ -780,6 +785,17 @@ func TestTaskShowCarriesTheRunner(t *testing.T) {
 	f.taskRunner = false
 	if res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String()}); strings.Contains(text(res), `"runner"`) {
 		t.Errorf("a runner without a runner: %s", text(res))
+	}
+}
+
+func TestTaskShowCarriesTheRepeatedChecks(t *testing.T) {
+	f := &fakeAPI{repeating: []string{"build", "e2e"}}
+	cs := connect(t, f)
+	for _, comments := range []bool{false, true} {
+		res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String(), "comments": comments})
+		if res.IsError || !strings.Contains(text(res), `"repeating_checks"`) || !strings.Contains(text(res), `"e2e"`) {
+			t.Errorf("comments=%v: %s", comments, text(res))
+		}
 	}
 }
 

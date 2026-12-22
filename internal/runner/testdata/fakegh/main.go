@@ -36,8 +36,14 @@ type state struct {
 	Statuses  []step `json:"statuses"`
 	Repo      []step `json:"repo"`
 	// Graphql answers gh api graphql and Compare a gh api path with /compare/.
-	Graphql  []step `json:"graphql"`
-	Compare  []step `json:"compare"`
+	Graphql []step `json:"graphql"`
+	Compare []step `json:"compare"`
+	// Jobs answers a gh api path that ends in /jobs, Run one workflow run and
+	// Rerun the request to run failed jobs again. Without Runs, a commit has no
+	// workflow run.
+	Jobs     []step `json:"jobs"`
+	Run      []step `json:"run"`
+	Rerun    []step `json:"rerun"`
 	NoBucket bool   `json:"no_bucket"`
 	// HeadRepo and HeadRef name a bare repository and a ref in it. The commit
 	// of the ref replaces headPlaceholder in an answer.
@@ -90,13 +96,23 @@ func main() {
 		args = []string{"auth", "auth"}
 	}
 	if args[0] == "api" {
-		path, _, _ := strings.Cut(args[1], "?")
+		target := args[1]
+		if target == "-X" && len(args) > 3 {
+			target = args[3]
+		}
+		path, _, _ := strings.Cut(target, "?")
 		switch {
 		case path == "graphql":
 			args = []string{"api", "graphql"}
 		case strings.Contains(path, "/compare/"):
 			args = []string{"api", "compare"}
-		case strings.Contains(path, "/actions/runs"):
+		case strings.HasSuffix(path, "/rerun-failed-jobs"):
+			args = []string{"api", "rerun"}
+		case strings.HasSuffix(path, "/jobs"):
+			args = []string{"api", "jobs"}
+		case strings.Contains(path, "/actions/runs/"):
+			args = []string{"api", "run"}
+		case strings.HasSuffix(path, "/actions/runs"):
 			args = []string{"api", "runs"}
 		case strings.Contains(path, "/check-runs"):
 			args = []string{"api", "check_runs"}
@@ -111,7 +127,17 @@ func main() {
 	switch args[1] {
 	case "auth":
 		list = &st.Auth
+	case "jobs":
+		list = &st.Jobs
+	case "run":
+		list = &st.Run
+	case "rerun":
+		list = &st.Rerun
 	case "runs":
+		if len(st.Runs) == 0 {
+			fmt.Print(`{"workflow_runs":[]}`)
+			return
+		}
 		list = &st.Runs
 	case "check_runs":
 		list = &st.CheckRuns

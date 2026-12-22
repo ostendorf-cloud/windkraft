@@ -63,6 +63,7 @@ const (
 	TypeCheck           = "check"
 	TypeCheckFinished   = "check_finished"
 	TypeCheckCancel     = "check_cancel"
+	TypeCheckRepeat     = "check_repeat"
 	TypeCleanup         = "cleanup"
 	TypeCleanupFinished = "cleanup_finished"
 
@@ -334,6 +335,20 @@ type CheckFinished struct {
 	CheckID uuid.UUID `json:"check_id"`
 	Outcome string    `json:"outcome"`
 	Detail  string    `json:"detail,omitempty"`
+}
+
+// Limits of CheckRepeat.
+const (
+	MaxRepeatChecks    = 100
+	MaxRepeatCheckName = 200
+)
+
+// CheckRepeat tells that the failed checks of a pending check run again.
+// Checks is empty when no repeat runs any more.
+type CheckRepeat struct {
+	Type    string    `json:"type"`
+	CheckID uuid.UUID `json:"check_id"`
+	Checks  []string  `json:"checks"`
 }
 
 // CheckCancel ends a check.

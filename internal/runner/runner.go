@@ -780,6 +780,10 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 					TaskID: f.TaskID, RepositoryURL: f.RepositoryURL, Branch: branch, Base: base, Head: headSHA,
 				})
 			},
+			OnRepeat: func(names []string) {
+				// uuid.Nil: the outbox keys the answer of a check with its ID.
+				r.emit(wire.CheckRepeat{Type: wire.TypeCheckRepeat, CheckID: f.CheckID, Checks: repeatNames(names)}, uuid.Nil)
+			},
 		})
 		if err == nil {
 			r.log.Info("check finished", "check_id", f.CheckID, "action", f.Action, "outcome", res.Outcome)
@@ -822,6 +826,18 @@ func (r *Runner) vetCheck(f *wire.Check) error {
 		return errors.New("the repository of the check differs from the repository of its task")
 	}
 	return nil
+}
+
+// repeatNames cuts the names of repeated checks to the limits of the protocol.
+func repeatNames(names []string) []string {
+	out := make([]string, 0, min(len(names), wire.MaxRepeatChecks))
+	for _, name := range names[:min(len(names), wire.MaxRepeatChecks)] {
+		if runes := []rune(name); len(runes) > wire.MaxRepeatCheckName {
+			name = string(runes[:wire.MaxRepeatCheckName])
+		}
+		out = append(out, name)
+	}
+	return out
 }
 
 func clip(s string, n int) string {

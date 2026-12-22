@@ -164,13 +164,14 @@ type fakeReports struct {
 	refuseIgnored   bool
 	finished        chan finishedCall
 	checksFinished  chan checkCall
+	checksRepeating chan repeatCall
 	cleanupFinished chan cleanupCall
 }
 
 func newFakeReports() *fakeReports {
 	return &fakeReports{
 		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64), refused: make(chan refusedCall, 64),
-		finished: make(chan finishedCall, 64), checksFinished: make(chan checkCall, 64), cleanupFinished: make(chan cleanupCall, 64),
+		finished: make(chan finishedCall, 64), checksFinished: make(chan checkCall, 64), checksRepeating: make(chan repeatCall, 64), cleanupFinished: make(chan cleanupCall, 64),
 	}
 }
 
@@ -262,6 +263,16 @@ func (f *fakeReports) RunFinished(ctx context.Context, id uuid.UUID, r engine.Ru
 
 func (f *fakeReports) CheckFinished(_ context.Context, id uuid.UUID, outcome, detail string) error {
 	f.checksFinished <- checkCall{id, outcome, detail}
+	return nil
+}
+
+type repeatCall struct {
+	check uuid.UUID
+	names []string
+}
+
+func (f *fakeReports) CheckRepeating(_ context.Context, id uuid.UUID, names []string) error {
+	f.checksRepeating <- repeatCall{id, names}
 	return nil
 }
 

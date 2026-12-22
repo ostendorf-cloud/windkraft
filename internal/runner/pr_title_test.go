@@ -5,7 +5,6 @@
 package runner_test
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,11 +30,6 @@ func titleRun(t *testing.T, result, title string) (fin titleAnswer, calls int) {
 	_, f := runOne(t, g, "mode=ok\n")
 	fin.result, fin.err = f.Result, f.Error
 	return fin, callCount(dir)
-}
-
-func mustJSON(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
 }
 
 const openedResult = `{"outcome":"opened","comment":"c","pull_request_url":"https://github.com/example/shop/pull/7"}`

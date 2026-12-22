@@ -160,6 +160,15 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 		}
 		out.RunnerName = &name
 	}
+	if t.State == engine.StateActive {
+		names, err := q.GetRepeatingChecks(ctx, t.ID)
+		if err != nil && !db.IsNoRows(err) {
+			return gen.Task{}, fmt.Errorf("load the repeated checks: %w", err)
+		}
+		if len(names) > 0 {
+			out.RepeatingChecks = &names
+		}
+	}
 	settings, err := q.GetSettings(ctx)
 	if err != nil {
 		return gen.Task{}, fmt.Errorf("read settings: %w", err)

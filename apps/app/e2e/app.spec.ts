@@ -522,6 +522,27 @@ test.describe('with a session', () => {
     await expect(page.getByRole('heading', { name: 'Add cursor pagination', level: 1 })).toBeVisible()
   })
 
+  for (const [locale, text] of [
+    ['en-US', 'Failed checks run again: build, end-to-end-'],
+    ['de-DE', 'Fehlgeschlagene Checks laufen noch einmal: build, end-to-end-'],
+  ] as const) {
+    test(`the task detail shows the checks that run again, in ${locale}`, async ({
+      page,
+      context,
+      request,
+    }) => {
+      await signIn(context)
+      await request.post(`${apiOrigin}/__mock/repeat-checks/${taskId(1)}`)
+      await page.setViewportSize({ width: 360, height: 740 })
+      await page.goto(`/${locale}/tasks/${taskId(1)}`)
+      await expect(page.getByRole('status').filter({ hasText: text })).toBeVisible()
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
+    })
+  }
+
   test('the phone navigation opens as a sheet and closes with Escape', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 })
     await page.goto('/en-US/tasks')

@@ -4,6 +4,7 @@ package resourcetest
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -423,6 +424,49 @@ func TestCheckFinished(t *testing.T) {
 		last := comments.Items[len(comments.Items)-1]
 		if last.Kind != gen.CommentKind("result") || last.Body != "lint is red" || *last.Outcome != "failed" {
 			t.Errorf("comment = %+v", last)
+		}
+	})
+	t.Run("repeated checks show on the task until the check ends", func(t *testing.T) {
+		e, task, check := setup(t)
+		comments := func() int {
+			return len(decode[gen.CommentList](t, e.do(http.MethodGet, "/tasks/"+task.Id.String()+"/comments", nil), http.StatusOK).Items)
+		}
+		repeating := func() []string {
+			if names := e.getTask(task.Id).RepeatingChecks; names != nil {
+				return *names
+			}
+			return nil
+		}
+		before, starts := comments(), len(e.hub.starts)
+		report := func(names ...string) {
+			t.Helper()
+			if err := e.svc.Reports().CheckRepeating(t.Context(), check, names); err != nil {
+				t.Fatalf("CheckRepeating: %v", err)
+			}
+		}
+		report("build", "e2e")
+		report("build", "e2e")
+		if got := repeating(); !slices.Equal(got, []string{"build", "e2e"}) {
+			t.Errorf("repeating_checks = %q", got)
+		}
+		report()
+		if got := e.getTask(task.Id).RepeatingChecks; got != nil {
+			t.Errorf("repeating_checks = %q after an empty list", *got)
+		}
+		report("build")
+		e.tick()
+		if stepOf(e.getTask(task.Id)) != "ci" || comments() != before || len(e.hub.starts) != starts || len(e.hub.checks) != 1 {
+			t.Errorf("a repeat moved the task, wrote a comment or started something")
+		}
+		if err := e.svc.Reports().CheckFinished(t.Context(), check, "failed", "build is red"); err != nil {
+			t.Fatalf("CheckFinished: %v", err)
+		}
+		report("late")
+		if got := repeating(); got != nil {
+			t.Errorf("repeating_checks = %q after the check ended", got)
+		}
+		if err := e.svc.Reports().CheckRepeating(t.Context(), uuid.New(), []string{"x"}); err != nil {
+			t.Errorf("unknown check: %v", err)
 		}
 	})
 	t.Run("timeout and error need attention", func(t *testing.T) {
