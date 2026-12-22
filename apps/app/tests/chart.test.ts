@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { describe, expect, it } from 'vitest'
-import { chartBox, segments, shareBars, stackedBars } from '../app/utils/chart'
+import {
+  bucketAt,
+  bucketCenter,
+  bucketLine,
+  chartBox,
+  segments,
+  shareBars,
+  stackedBars,
+} from '../app/utils/chart'
 
 describe('stackedBars', () => {
   const series = ['a', 'b']
@@ -100,7 +108,7 @@ describe('a line across the stacked bars', () => {
   const buckets = [{ at: 0, values: { a: 2 } }]
 
   it('reaches into the axis when it is above the bars', () => {
-    const bars = stackedBars(buckets, ['a'], null, 6)
+    const bars = stackedBars(buckets, ['a'], null, [6])
     expect(bars.yMax).toBeGreaterThanOrEqual(6)
     expect(bars.lineY).not.toBeNull()
     expect(bars.lineY!).toBeLessThan(bars.rects[0]!.y)
@@ -109,5 +117,37 @@ describe('a line across the stacked bars', () => {
 
   it('is absent without a value', () => {
     expect(stackedBars(buckets, ['a'], null).lineY).toBeNull()
+  })
+})
+
+describe('graphs with the same buckets', () => {
+  const buckets = [0, 1, 2, 3].map((at) => ({ at, values: { a: 1 } }))
+
+  it('put the bar, the line and the marker of a bucket at the same x', () => {
+    const bars = stackedBars(buckets, ['a'], null)
+    const line = bucketLine([1, 1, 1, 1], 2)
+    bars.rects.forEach((rect, i) => {
+      expect(rect.x + rect.width / 2).toBeCloseTo(bucketCenter(i, 4), 0)
+      expect(line).toContain(`${bucketCenter(i, 4)} `)
+      expect(bucketAt(bucketCenter(i, 4), 4)).toBe(i)
+    })
+  })
+
+  it('keeps a bucket inside the range', () => {
+    expect(bucketAt(0, 4)).toBe(0)
+    expect(bucketAt(chartBox.width, 4)).toBe(3)
+    expect(bucketAt(100, 0)).toBeNull()
+  })
+
+  it('leaves a gap for an unknown value and draws a lonely value as a dot', () => {
+    const line = bucketLine([1, 1, null, 2], 2)
+    expect(line.match(/M/g)).toHaveLength(2)
+    const x = bucketCenter(3, 4)
+    expect(line).toContain(`M${x} 8 L${x} 8`)
+  })
+
+  it('steps over the known values only', () => {
+    const bars = stackedBars(buckets, ['a'], 4, [2, 2, null, 4])
+    expect(bars.linePath.match(/M/g)).toHaveLength(2)
   })
 })

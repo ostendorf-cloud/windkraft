@@ -667,6 +667,105 @@ export function useRunEndingsQuery(
   })
 }
 
+/**
+ * The numbers of today. They have a key of their own, which the events of tasks and runs read again. The
+ * caller refetches them each minute too, because the day can change without an event.
+ */
+export function useActivityTodayQuery(query: MaybeRefOrGetter<{ project?: string | null }>) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['ActivityToday']>({
+    key: () => ['activity-today', toValue(query)],
+    placeholderData: (previous) => previous,
+    query: async ({ signal }) => {
+      const { project } = toValue(query)
+      return body(
+        await $api.GET('/activity/today', {
+          params: {
+            query: {
+              time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+              ...(project ? { project } : {}),
+            },
+          },
+          signal,
+        }),
+      )
+    },
+  })
+}
+
+type ActivitySpan = Pick<RunReportQuery, 'from' | 'to' | 'bucket'>
+
+/** The open tasks by state and the waiting times. */
+export function useTaskActivityQuery(
+  query: MaybeRefOrGetter<ActivitySpan & { project?: string | null }>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['TaskActivity']>({
+    key: () => ['activity', 'tasks', toValue(query)],
+    enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
+    query: async ({ signal }) => {
+      const { from, to, bucket, project } = toValue(query)
+      return body(
+        await $api.GET('/activity/tasks', {
+          params: {
+            query: {
+              from,
+              to,
+              bucket,
+              time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+              ...(project ? { project } : {}),
+            },
+          },
+          signal,
+        }),
+      )
+    },
+  })
+}
+
+/** The load of the hosts, the slots and the quota. */
+export function useResourceActivityQuery(
+  query: MaybeRefOrGetter<ActivitySpan & { runner?: string | null; account?: string | null }>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['ResourceActivity']>({
+    key: () => ['activity', 'resources', toValue(query)],
+    enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
+    query: async ({ signal }) => {
+      const { from, to, bucket, runner, account } = toValue(query)
+      return body(
+        await $api.GET('/activity/resources', {
+          params: {
+            query: { from, to, bucket, ...(runner ? { runner } : {}), ...(account ? { account } : {}) },
+          },
+          signal,
+        }),
+      )
+    },
+  })
+}
+
+/** What holds the work up, over the whole installation. */
+export function useActivityReadingQuery(
+  query: MaybeRefOrGetter<Pick<ActivitySpan, 'from' | 'to'>>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['ActivityReading']>({
+    key: () => ['activity', 'reading', toValue(query)],
+    enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
+    query: async ({ signal }) => {
+      const { from, to } = toValue(query)
+      return body(await $api.GET('/activity/reading', { params: { query: { from, to } }, signal }))
+    },
+  })
+}
+
 /** The usage of the runs of one task by step. */
 export function useTaskUsageQuery(id: MaybeRefOrGetter<string>) {
   const { $api } = useNuxtApp()

@@ -11,7 +11,7 @@ export type EventName = (typeof eventNames)[number]
  */
 const keysByEvent: Record<EventName, readonly string[]> = {
   // A check starts and ends with a task event and no run event, and the scheduler counts it.
-  task: ['tasks', 'task', 'inbox', 'board', 'initiative-tasks', 'releases', 'scheduler'],
+  task: ['tasks', 'task', 'inbox', 'board', 'initiative-tasks', 'releases', 'scheduler', 'activity-today'],
   comment: ['task'],
   session: ['sessions', 'session'],
   run: [
@@ -28,6 +28,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'budgets',
     'scheduler',
     'provider-accounts',
+    'activity-today',
   ],
   runner: ['runners', 'provider-accounts'],
   host: ['hosts'],

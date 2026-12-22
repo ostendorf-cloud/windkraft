@@ -9,10 +9,13 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ostendorf-cloud/windkraft/internal/activity"
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/demodata"
@@ -388,4 +391,64 @@ func TestTwoLoadsAtOnceInsertOnce(t *testing.T) {
 	if got := count(t, pool, "projects"); got != 5 {
 		t.Errorf("projects = %d, want 5", got)
 	}
+}
+
+// The page Activity of a test instance shows every kind, a gap in the quota, a change of the slots and a
+// finding.
+func TestLoadFillsTheHoldUpsOfADay(t *testing.T) {
+	t.Parallel()
+	pool := newPool(t)
+	mustLoad(t, pool)
+	now := time.Now()
+	store := activity.New(pool, 90*24*time.Hour)
+	span := activity.Span{From: now.Add(-24 * time.Hour), To: now, Bucket: "1h"}
+
+	tasks, err := store.TaskActivity(t.Context(), span, "UTC", nil, now)
+	if err != nil {
+		t.Fatalf("Tasks: %v", err)
+	}
+	kinds := map[gen.TaskActivityKind]bool{}
+	for _, p := range tasks.Points {
+		kinds[p.Kind] = true
+	}
+	if len(kinds) != 8 {
+		t.Errorf("kinds = %v, want all eight", kinds)
+	}
+
+	resources, err := store.Resources(t.Context(), span, nil, nil, now)
+	if err != nil {
+		t.Fatalf("Resources: %v", err)
+	}
+	var gap, change bool
+	for _, a := range resources.Accounts {
+		if len(a.Points) < 24 {
+			gap = true
+		}
+	}
+	for _, r := range resources.Runners {
+		seen := map[int]bool{}
+		for _, p := range r.Points {
+			if p.Slots != nil {
+				seen[*p.Slots] = true
+			}
+		}
+		change = change || len(seen) > 1
+	}
+	if !gap || !change {
+		t.Errorf("gap in the quota = %t, change of the slots = %t, want both", gap, change)
+	}
+
+	reading, err := store.Reading(t.Context(), span, now)
+	if err != nil {
+		t.Fatalf("Reading: %v", err)
+	}
+	var keys []gen.ActivityFindingKey
+	for _, f := range reading.Findings {
+		keys = append(keys, f.Key)
+	}
+	if len(keys) == 0 || slices.Contains(keys, gen.ActivityFindingKeyTooLittleHistory) ||
+		slices.Contains(keys, gen.ActivityFindingKeyNothingStandsOut) {
+		t.Errorf("findings = %v, want at least one cause", keys)
+	}
+	t.Log(keys)
 }

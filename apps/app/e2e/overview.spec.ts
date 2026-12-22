@@ -417,3 +417,10 @@ for (const scheme of ['light', 'dark'] as const) {
     ).toEqual([])
   })
 }
+
+test('the numbers of today stand above the tiles', async ({ page }) => {
+  await page.goto('/en-US')
+  await expect(page.getByTestId('today-open')).toHaveText('7')
+  await expect(page.getByTestId('tasks-today')).toContainText('For you: 1')
+  await expect(page.getByTestId('tasks-today')).toContainText('For something else: 2')
+})

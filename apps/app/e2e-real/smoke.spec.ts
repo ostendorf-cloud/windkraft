@@ -136,4 +136,15 @@ test.describe('with a session', () => {
     await expect(page.getByTestId('activity-endings')).toBeVisible()
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
+
+  test('the view Hold-ups reads all four activity operations', async ({ page }) => {
+    const answers = ['today', 'tasks', 'resources', 'reading'].map((name) =>
+      page.waitForResponse((r) => new URL(r.url()).pathname.endsWith(`/v1/activity/${name}`)),
+    )
+    await page.goto('/en-US/activity?view=hold-ups')
+    for (const answer of answers) expect((await answer).status()).toBe(200)
+    await expect(page.getByTestId('activity-reading-findings')).toBeVisible()
+    await expect(page.getByTestId('today-open')).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
 })
