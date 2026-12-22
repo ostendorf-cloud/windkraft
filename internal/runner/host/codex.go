@@ -21,6 +21,10 @@ import (
 // it beside its own program.
 const codeModeHost = "codex-code-mode-host"
 
+// problemLimit is how many bytes of a problem reach the Runners page
+// (maxLength of a problem in api/openapi.yaml). The runner cuts the rest.
+const problemLimit = 500
+
 var (
 	// codexVersion finds the version in the output of codex --version.
 	codexVersion = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.]+)?`)
@@ -54,8 +58,25 @@ func codeModeHostProblem(program, version string) string {
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return ""
 	}
-	return fmt.Sprintf("the agent program %s cannot run shell commands: %s is missing. Run Update for a host that windkraft set up. %s",
-		program, missing, handInstall(dir, v[0]))
+	return codeModeHostText(dir, v[0])
+}
+
+// codeModeHostText says that codeModeHost is missing in dir and how to repair
+// it. It fits in problemLimit and holds the whole command or none of it, so
+// that nobody pastes a cut one.
+func codeModeHostText(dir, version string) string {
+	const start = "the agent program codex cannot run shell commands: "
+	const fix = " Run Update for a host that windkraft set up, or add the file from the same Codex release."
+	if command := handInstall(dir, version); command != "" {
+		text := start + codeModeHost + " is missing. Host set up by windkraft: run Update. Installed by hand: " + command
+		if len(text) <= problemLimit {
+			return text
+		}
+	}
+	if text := start + filepath.Join(dir, codeModeHost) + " is missing." + fix; len(text) <= problemLimit {
+		return text
+	}
+	return start + codeModeHost + " is missing beside the program of Codex." + fix
 }
 
 // needsCodeModeHost reports whether a version is 0.179.0 or newer.
@@ -65,15 +86,16 @@ func needsCodeModeHost(major, minor string) bool {
 	return errX == nil && errY == nil && (x > 0 || y >= 179)
 }
 
-// handInstall says how to add the missing program to a Codex that a person
-// installed: one command that takes it from the release of that version.
+// handInstall is the one command that adds the missing program to a Codex that a
+// person installed, from the release of that version. It is empty on a system
+// for which the release has no package.
 func handInstall(dir, version string) string {
 	arch := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
 	system := map[string]string{"linux": "unknown-linux-musl", "darwin": "apple-darwin"}[runtime.GOOS]
 	if arch == "" || system == "" {
-		return "For a Codex installed by hand, add the file from the same Codex release."
+		return ""
 	}
-	return fmt.Sprintf("For a Codex installed by hand, run this as a user who can write to that folder: curl -fsSL https://github.com/openai/codex/releases/download/rust-v%s/codex-package-%s-%s.tar.gz | tar -xzf - -C %s --strip-components=1 --no-same-owner bin/%s",
+	return fmt.Sprintf("curl -fsSL https://github.com/openai/codex/releases/download/rust-v%s/codex-package-%s-%s.tar.gz | tar -xzf - -C %s --strip-components=1 --no-same-owner bin/%s",
 		version, arch, system, quote(dir), codeModeHost)
 }
 

@@ -443,14 +443,49 @@ func TestPreflightCodeModeHost(t *testing.T) {
 			}
 			number := strings.TrimPrefix(version, "codex-cli ")
 			for _, want := range []string{
-				"cannot run shell commands: " + filepath.Join(dir, second) + " is missing",
-				"Run Update for a host that windkraft set up",
+				"the agent program codex cannot run shell commands: " + second + " is missing",
+				"Host set up by windkraft: run Update",
 				"/releases/download/rust-v" + number + "/codex-package-",
 				"-C '" + dir + "' --strip-components=1 --no-same-owner bin/" + second,
 			} {
 				if !strings.Contains(got[0], want) {
 					t.Errorf("problem = %q, want it to hold %q", got[0], want)
 				}
+			}
+		})
+	}
+}
+
+// The runner cuts a problem after 500 bytes, and a cut command fails when
+// somebody pastes it.
+func TestCodeModeHostTextFitsTheRunnersPage(t *testing.T) {
+	t.Parallel()
+	const second = "codex-code-mode-host"
+	tests := []struct {
+		name, dir     string
+		command, path bool
+	}{
+		{name: "the folder of the host setup", dir: "/opt/windkraft-runner/agents/codex/rust-v0.179.0", command: true},
+		{name: "an install in a home directory", dir: "/home/build-runner/.local/share/mise/installs/codex/0.179.0", command: true},
+		{name: "a folder too long for the command", dir: "/srv/" + strings.Repeat("a", 300), path: true},
+		{name: "a folder too long to name", dir: "/srv/" + strings.Repeat("a", 600)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := host.CodeModeHostText(tt.dir, "0.179.0")
+			if len(got) > 500 {
+				t.Errorf("%d bytes: %q", len(got), got)
+			}
+			whole := strings.Contains(got, "curl ") && strings.HasSuffix(got, "-C '"+tt.dir+"' --strip-components=1 --no-same-owner bin/"+second)
+			if whole != tt.command || strings.Contains(got, "curl") != tt.command {
+				t.Errorf("command = %v, want %v: %q", whole, tt.command, got)
+			}
+			if tt.path && !strings.Contains(got, tt.dir+"/"+second) {
+				t.Errorf("the path is not named: %q", got)
+			}
+			if !tt.command && !strings.Contains(got, "add the file from the same Codex release") {
+				t.Errorf("no hint: %q", got)
 			}
 		})
 	}

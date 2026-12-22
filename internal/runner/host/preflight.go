@@ -52,9 +52,9 @@ type Input struct {
 }
 
 // Preflight checks the host before a run: every agent program runs, Codex has
-// the program it needs for shell commands, every
-// required plugin is loaded and git can sign a commit. It returns one sentence
-// per problem. An empty list means the run may start.
+// the program it needs for shell commands, every required plugin is loaded and
+// git can sign a commit. It returns one text per problem. An empty list means
+// the run may start.
 func Preflight(ctx context.Context, run checks.Exec, in Input) []string {
 	ctx, cancel := context.WithTimeout(ctx, HostTimeout)
 	defer cancel()
