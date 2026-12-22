@@ -52,6 +52,7 @@ export interface TaskFilters {
   step_statuses?: Schemas['StepStatus'][]
   priority?: Schemas['Priority']
   release?: string
+  q?: string
 }
 
 export interface InitiativeFilters {
@@ -157,7 +158,7 @@ export function useInboxDoneQuery() {
 
 export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
   const { $api } = useNuxtApp()
-  return useCursorList<Schemas['TaskSummary'], Schemas['TaskList']>(
+  const list = useCursorList<Schemas['TaskSummary'], Schemas['TaskList']>(
     () => ['tasks', toValue(filters)],
     async (cursor, signal) => {
       const f = toValue(filters)
@@ -172,6 +173,7 @@ export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
               ...(f.step_statuses?.length ? { step_status: f.step_statuses } : {}),
               ...(f.priority ? { priority: f.priority } : {}),
               ...(f.release ? { release: f.release } : {}),
+              ...(f.q ? { q: f.q } : {}),
             },
           },
           signal,
@@ -179,11 +181,14 @@ export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
       )
     },
   )
+  // The matches of the search that the filters hide. The first page has the number.
+  const hidden = computed(() => list.pages.value[0]?.hidden_matches ?? 0)
+  return { ...list, hidden }
 }
 
 /**
- * The tasks of every project that are not finished and match the text: a number, with or without
- * `#`, or a part of the title. The newest come first. It asks only while the picker is open.
+ * The tasks of every project that are not finished and match the text, as the search of the task
+ * list matches and orders them. It asks only while the picker is open.
  */
 export function useTaskSearchQuery(text: MaybeRefOrGetter<string>, enabled: MaybeRefOrGetter<boolean>) {
   const { $api } = useNuxtApp()
@@ -454,17 +459,21 @@ export function useSignInQuery(
 export function useBoardQuery(
   projectId: MaybeRefOrGetter<string | null>,
   release: MaybeRefOrGetter<string | null> = null,
+  q: MaybeRefOrGetter<string | undefined> = undefined,
 ) {
   const { $api } = useNuxtApp()
   return useQuery({
-    key: () => ['board', toValue(projectId), toValue(release)],
+    key: () => ['board', toValue(projectId), toValue(release), toValue(q) ?? null],
     enabled: () => toValue(projectId) !== null,
     query: async ({ signal }) =>
       body(
         await $api.GET('/projects/{project_id}/board', {
           params: {
             path: { project_id: toValue(projectId) ?? '' },
-            query: toValue(release) ? { release: toValue(release) ?? '' } : {},
+            query: {
+              ...(toValue(release) ? { release: toValue(release) ?? '' } : {}),
+              ...(toValue(q) ? { q: toValue(q) } : {}),
+            },
           },
           signal,
         }),

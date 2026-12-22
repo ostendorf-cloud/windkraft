@@ -364,14 +364,18 @@ func (a *app) tasksList() *cobra.Command {
 		limit     int
 		attention string
 		release   string
+		search    string
 	)
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List tasks, newest first, or the tasks that wait for a person",
 		Long: "Lists tasks, newest first.\n" +
+			"With --search it lists the tasks that have every word in their title or description, without regard to case, in every state unless --state narrows them. " +
+			"A number such as 42 or #42 also finds that task. The task with the number comes first, then the tasks with all words in the title, then the rest, each group newest first.\n" +
 			"With --attention it lists the tasks that wait for a person across all projects instead: the highest priority first, the longest waiting first.",
 		Example: "  windkraft tasks list --project shop-api --state active\n" +
 			"  windkraft tasks list --step-status running,checking\n" +
+			"  windkraft tasks list --search \"login timeout\"\n" +
 			"  windkraft tasks list --attention operator",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -397,12 +401,15 @@ func (a *app) tasksList() *cobra.Command {
 				if release != "" {
 					return usagef("--attention cannot be combined with --release")
 				}
+				if search != "" {
+					return usagef("--attention cannot be combined with --search")
+				}
 				return a.tasksAttention(cmd.Context(), project, limit, attention)
 			}
 			if len(args) > 0 {
 				return usagef("tasks list takes no arguments")
 			}
-			var filter cli.TaskFilter
+			filter := cli.TaskFilter{Search: search}
 			for _, s := range states {
 				state, err := parseState(s)
 				if err != nil {
@@ -459,6 +466,7 @@ func (a *app) tasksList() *cobra.Command {
 	f.StringSliceVar(&statuses, "step-status", nil, "only active tasks with these step statuses, comma separated: waiting, running, waiting_for_person, checking")
 	f.IntVar(&limit, "limit", 50, "most tasks to list")
 	f.StringVar(&release, "release", "", "only tasks of this release: next or a version such as 0.9.0")
+	f.StringVar(&search, "search", "", "only tasks with these words in the title or description, or with this number")
 	f.StringVar(&attention, "attention", "", "list inbox items for owner, operator or all")
 	f.Lookup("attention").NoOptDefVal = "all"
 	return cmd

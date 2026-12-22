@@ -458,6 +458,14 @@ func TestEveryTaskSummaryShowsItsDependencies(t *testing.T) {
 		onBoard = append(onBoard, c.Tasks...)
 	}
 	check("board", onBoard)
+	const words = "?q=use+library"
+	check("search", decode[gen.TaskList](t, g.do(http.MethodGet, "/tasks"+words, nil), http.StatusOK).Items)
+	found := decode[gen.Board](t, g.do(http.MethodGet, "/projects/"+g.project.Id.String()+"/board"+words, nil), http.StatusOK)
+	var onFound []gen.TaskSummary
+	for _, c := range found.Columns {
+		onFound = append(onFound, c.Tasks...)
+	}
+	check("board with a search", onFound)
 	release := decode[gen.ReleaseDetail](t, g.do(http.MethodGet, "/projects/"+g.project.Id.String()+"/releases/next", nil), http.StatusOK)
 	check("release", slices.Concat(release.Groups.NotStarted, release.Groups.Waiting))
 	target := decode[gen.TargetReleaseResult](t, g.do(http.MethodPost, "/tasks/target-release",

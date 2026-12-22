@@ -520,6 +520,23 @@ func TestTasksList(t *testing.T) {
 			t.Errorf("query = %v", q)
 		}
 	})
+	t.Run("search", func(t *testing.T) {
+		r := run(t, envFor(srv), "", "tasks", "list", "--search", "login #42", "--limit", "5")
+		if r.code != 0 {
+			t.Fatalf("code = %d: %s", r.code, r.errOut)
+		}
+		// Every page asks for the same words.
+		q := f.last().URL.Query()
+		if q.Get("q") != "login #42" || q.Get("cursor") == "" {
+			t.Errorf("query = %v", q)
+		}
+	})
+	t.Run("search with attention", func(t *testing.T) {
+		r := run(t, envFor(srv), "", "tasks", "list", "--attention", "--search", "login")
+		if r.code != exitUsage || !strings.Contains(r.errOut, "--search") {
+			t.Errorf("code = %d: %s", r.code, r.errOut)
+		}
+	})
 	t.Run("a repeated state flag", func(t *testing.T) {
 		run(t, envFor(srv), "", "tasks", "list", "--state", "done", "--state", "canceled", "--limit", "1")
 		if got := f.last().URL.Query().Get("state"); got != "done,canceled" {

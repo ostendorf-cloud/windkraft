@@ -2,6 +2,7 @@
 
 import { priorities, taskStates, type Schemas } from '@windkraft/api-client'
 import { parseRelease } from '../utils/releases'
+import { maxSearchLength } from './useTaskSearch'
 
 type TaskState = Schemas['TaskState']
 
@@ -28,12 +29,23 @@ export function stepStatusesForFilter(value: string | null): Schemas['StepStatus
   return value === waitingTaskFilter ? ['waiting'] : undefined
 }
 
+/** The words of `q` as a request takes them, or `undefined` for no search. */
+export function searchWords(value: string | null): string | undefined {
+  // The API counts characters, so an emoji at the limit stays whole.
+  return (
+    Array.from(value?.trim() ?? '')
+      .slice(0, maxSearchLength)
+      .join('') || undefined
+  )
+}
+
 /** The filters of the task list. They live in the URL, so a reload shows the same list. */
 export function useTaskFilters() {
   const state = useQueryParam('state')
   const priority = useQueryParam('priority')
   const project = useQueryParam('project')
   const release = useQueryParam('release')
+  const q = useQueryParam('q')
 
   const filters = computed<TaskFilters>(() => {
     const result: TaskFilters = {}
@@ -47,6 +59,8 @@ export function useTaskFilters() {
     // A release belongs to a project: without one it filters nothing.
     const r = release.value ? parseRelease(release.value) : null
     if (project.value && r) result.release = r
+    const words = searchWords(q.value)
+    if (words) result.q = words
     return result
   })
 

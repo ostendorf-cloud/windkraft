@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -41,9 +42,14 @@ func userID(ctx context.Context) *uuid.UUID {
 	return &id
 }
 
-// ListTasks returns a page of tasks, newest first.
+// ListTasks returns a page of tasks, newest first. With `q` it returns the
+// matches, in the order of the search.
 func (h *Handlers) ListTasks(ctx context.Context, req gen.ListTasksRequestObject) (gen.ListTasksResponseObject, error) {
 	cursor, err := page.Decode(req.Params.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	s, err := parseSearch(req.Params.Q)
 	if err != nil {
 		return nil, err
 	}
@@ -71,21 +77,92 @@ func (h *Handlers) ListTasks(ctx context.Context, req gen.ListTasksRequestObject
 		pr := string(*req.Params.Priority)
 		p.Priority = &pr
 	}
-	p.Search, p.SearchNumber = search(req.Params.Q)
 	q := sqlcgen.New(h.svc.Pool())
+	if s != nil {
+		return h.searchTasks(ctx, s, p, cursor, size)
+	}
 	rows, err := q.ListTasks(ctx, p)
 	if err != nil {
 		return nil, fmt.Errorf("list tasks: %w", err)
 	}
 	rows, next := page.Cut(rows, size, func(t sqlcgen.Task) page.Cursor { return page.Cursor{ID: t.ID} })
+	return taskList(ctx, q, rows, next)
+}
+
+func taskList(ctx context.Context, q *sqlcgen.Queries, rows []sqlcgen.Task, next *string,
+) (gen.ListTasks200JSONResponse, error) {
 	items := make([]gen.TaskSummary, 0, len(rows))
 	for _, r := range rows {
 		items = append(items, summary(r))
 	}
 	if err := attachDependencies(ctx, q, refs(items)...); err != nil {
-		return nil, err
+		return gen.ListTasks200JSONResponse{}, err
 	}
 	return gen.ListTasks200JSONResponse{Items: items, NextCursor: next}, nil
+}
+
+// searchTasks returns a page of the matches under the filters of f. The first
+// page also says how many matches the filters leave out.
+func (h *Handlers) searchTasks(ctx context.Context, s *search, f sqlcgen.ListTasksParams, cursor page.Cursor, size int) (gen.ListTasksResponseObject, error) {
+	rank, err := searchRank(cursor)
+	if err != nil {
+		return nil, err
+	}
+	q := sqlcgen.New(h.svc.Pool())
+	found, err := q.SearchTasks(ctx, sqlcgen.SearchTasksParams{
+		ProjectID: f.ProjectID, States: f.States, StepStatuses: f.StepStatuses, StepKey: f.StepKey, Priority: f.Priority,
+		InitiativeID: f.InitiativeID, Release: f.Release,
+		HasCursor: f.HasCursor, AfterRank: rank, AfterID: f.AfterID, PageSize: f.PageSize,
+		Number: s.number, Words: s.words, Longest: s.longest, Rest: s.rest,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("search tasks: %w", err)
+	}
+	found, next := page.Cut(found, size, func(r sqlcgen.SearchTasksRow) page.Cursor {
+		return page.Cursor{ID: r.Task.ID, Name: strconv.Itoa(int(r.MatchRank))}
+	})
+	rows := make([]sqlcgen.Task, 0, len(found))
+	for _, r := range found {
+		rows = append(rows, r.Task)
+	}
+	out, err := taskList(ctx, q, rows, next)
+	if err != nil {
+		return nil, err
+	}
+	if cursor.ID != uuid.Nil {
+		return out, nil
+	}
+	hidden := 0
+	// Without a filter nothing is hidden, and nothing needs counting.
+	if f.ProjectID != nil || len(f.States) > 0 || len(f.StepStatuses) > 0 || f.StepKey != nil || f.Priority != nil || f.InitiativeID != nil || f.Release != nil {
+		n, err := q.CountHiddenMatches(ctx, sqlcgen.CountHiddenMatchesParams{
+			ProjectID: f.ProjectID, States: f.States, StepStatuses: f.StepStatuses, StepKey: f.StepKey, Priority: f.Priority,
+			InitiativeID: f.InitiativeID, Release: f.Release,
+			Number: s.number, Longest: s.longest, Rest: s.rest,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("count hidden matches: %w", err)
+		}
+		hidden = int(n)
+	}
+	out.HiddenMatches = &hidden
+	return out, nil
+}
+
+// searchRank reads the group of the last match of a page from its cursor.
+func searchRank(c page.Cursor) (int32, error) {
+	if c.ID == uuid.Nil {
+		return 0, nil
+	}
+	switch c.Name {
+	case "0":
+		return 0, nil
+	case "1":
+		return 1, nil
+	case "2":
+		return 2, nil
+	}
+	return 0, problem.Invalid(problem.Field("cursor", gen.InvalidFormat))
 }
 
 // CreateTask creates a task of the signed-in person.

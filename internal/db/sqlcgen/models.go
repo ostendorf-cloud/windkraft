@@ -582,6 +582,13 @@ type TaskDependency struct {
 	UpdatedAt   time.Time
 }
 
+type TaskSearch struct {
+	TaskID    uuid.UUID
+	Body      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type TaskStay struct {
 	ID         uuid.UUID
 	TaskID     uuid.UUID

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -210,6 +211,13 @@ func TestTheBoardShowsATaskOnAStepOnlyAnOlderRevisionHas(t *testing.T) {
 	c := board.Columns[i]
 	if c.Name == nil || *c.Name != "SECOND" || c.Count != 1 || len(c.Tasks) != 1 || c.Tasks[0].Id != task.Id || board.Columns[i-1].Key != "build" {
 		t.Errorf("column = %+v", c)
+	}
+
+	// A search keeps the column, so the match is on the board and not hidden.
+	found := decode[gen.Board](t, e.do(http.MethodGet, "/projects/"+project.Id.String()+"/board?q="+strconv.Itoa(task.Number), nil), http.StatusOK)
+	i = slices.IndexFunc(found.Columns, func(c gen.BoardColumn) bool { return c.Key == "second" })
+	if i < 0 || found.Columns[i].Count != 1 || len(found.Columns[i].Tasks) != 1 || found.HiddenMatches == nil || *found.HiddenMatches != 0 {
+		t.Errorf("board with a search = %+v, hidden %v", found.Columns, found.HiddenMatches)
 	}
 }
 

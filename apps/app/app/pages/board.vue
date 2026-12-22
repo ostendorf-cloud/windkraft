@@ -25,7 +25,9 @@ const projectModel = computed({
 const projectOptions = computed(() => projects.items.value.map((p) => ({ value: p.id, label: p.name })))
 
 const current = computed(() => (release.value ? parseRelease(release.value) : null))
-const board = useBoardQuery(projectId, current)
+const q = useQueryParam('q')
+const words = computed(() => searchWords(q.value))
+const board = useBoardQuery(projectId, current, words)
 const releases = useReleaseListQuery(projectId)
 const releaseModel = computed({
   get: () => current.value ?? '',
@@ -44,7 +46,19 @@ const releaseOptions = computed(() => {
   ]
 })
 const projectStatus = useViewState(projects.query, () => projects.items.value.length)
-const boardStatus = useViewState(board, () => board.data.value?.columns.length ?? 0)
+// A board always has columns. With a search it is empty when no column has a match.
+const boardStatus = useViewState(board, () => {
+  const columns = board.data.value?.columns ?? []
+  return words.value ? columns.reduce((sum, column) => sum + column.count, 0) : columns.length
+})
+const searching = computed(() => words.value !== undefined && projectStatus.value === 'content')
+const hidden = computed(() => board.data.value?.hidden_matches ?? 0)
+const hiddenText = computed(() => t('search.hidden.board', { count: hidden.value }, hidden.value))
+const inTaskList = computed(() => localePath({ path: '/tasks', query: { q: words.value } }))
+const emptyTitle = computed(() => t(searching.value ? 'search.empty.title' : 'board.empty.title'))
+const emptyText = computed(() =>
+  searching.value ? t('search.empty.text', { words: words.value }) : t('board.empty.text'),
+)
 
 const status = computed<ViewStatus>(() => {
   if (projectStatus.value !== 'content') return projectStatus.value
@@ -69,19 +83,34 @@ function retry() {
       :title="t('nav.board')"
       :status="status"
       :error="error"
-      :empty-title="t('board.empty.title')"
-      :empty-text="t('board.empty.text')"
+      :empty-title="emptyTitle"
+      :empty-text="emptyText"
       @retry="retry"
     >
       <template #filters>
+        <TaskSearchField />
         <FilterSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
         <FilterSelect v-model="releaseModel" :label="t('filters.release')" :options="releaseOptions" />
       </template>
       <template #empty-action>
-        <UiButton as-child variant="outline">
+        <HiddenMatches
+          v-if="searching"
+          :count="hidden"
+          :text="hiddenText"
+          :action="t('search.hidden.showList')"
+          :to="inTaskList"
+        />
+        <UiButton v-else as-child variant="outline">
           <NuxtLink :to="localePath('/projects')">{{ t('board.empty.action') }}</NuxtLink>
         </UiButton>
       </template>
+      <HiddenMatches
+        :count="hidden"
+        :text="hiddenText"
+        :action="t('search.hidden.showList')"
+        :to="inTaskList"
+        class="justify-start"
+      />
       <div v-if="board.data.value" class="flex flex-col gap-4 md:flex-row md:overflow-x-auto md:pb-2">
         <UiCard
           v-for="column in board.data.value.columns"

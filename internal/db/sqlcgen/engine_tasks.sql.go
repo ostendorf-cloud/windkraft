@@ -250,6 +250,66 @@ func (q *Queries) CloseRequest(ctx context.Context, arg CloseRequestParams) (Clo
 	return i, err
 }
 
+const countHiddenMatches = `-- name: CountHiddenMatches :one
+WITH found AS MATERIALIZED (
+    SELECT s.task_id AS id
+    FROM task_search s
+    WHERE s.body LIKE lower($8::text)
+      AND s.body LIKE ALL (string_to_array(lower(array_to_string($9::text[], E'\n')), E'\n'))
+    UNION
+    SELECT n.id
+    FROM tasks n
+    WHERE n.number = $10::bigint
+)
+SELECT count(*)
+FROM found
+JOIN tasks ON tasks.id = found.id
+WHERE (($1::uuid IS NULL OR tasks.project_id = $1)
+  AND (cardinality($2::text[]) = 0 OR tasks.state = ANY($2::text[]))
+  AND (cardinality($3::text[]) = 0 OR tasks.step_status = ANY($3::text[]))
+  AND ($4::text IS NULL OR tasks.step_key = $4)
+  AND ($5::text IS NULL OR tasks.priority = $5)
+  AND ($6::uuid IS NULL OR tasks.initiative_id = $6)
+  AND ($7::text IS NULL
+       OR released_in = $7::text
+       OR (target_release = $7::text
+           AND (released_in IS NULL OR NOT EXISTS (
+               SELECT 1 FROM project_releases r
+               WHERE r.project_id = tasks.project_id AND r.version = $7::text))))) IS NOT TRUE
+`
+
+type CountHiddenMatchesParams struct {
+	ProjectID    *uuid.UUID
+	States       []string
+	StepStatuses []string
+	StepKey      *string
+	Priority     *string
+	InitiativeID *uuid.UUID
+	Release      *string
+	Longest      string
+	Rest         []string
+	Number       *int64
+}
+
+// IS NOT TRUE, not NOT: a task without a step gives null for a step filter.
+func (q *Queries) CountHiddenMatches(ctx context.Context, arg CountHiddenMatchesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countHiddenMatches,
+		arg.ProjectID,
+		arg.States,
+		arg.StepStatuses,
+		arg.StepKey,
+		arg.Priority,
+		arg.InitiativeID,
+		arg.Release,
+		arg.Longest,
+		arg.Rest,
+		arg.Number,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countInbox = `-- name: CountInbox :one
 SELECT count(*)
 FROM tasks
@@ -308,6 +368,33 @@ func (q *Queries) CountLiveRunsByAgentType(ctx context.Context) ([]CountLiveRuns
 		return nil, err
 	}
 	return items, nil
+}
+
+const countMatches = `-- name: CountMatches :one
+WITH found AS MATERIALIZED (
+    SELECT s.task_id AS id
+    FROM task_search s
+    WHERE s.body LIKE lower($1::text)
+      AND s.body LIKE ALL (string_to_array(lower(array_to_string($2::text[], E'\n')), E'\n'))
+    UNION
+    SELECT n.id
+    FROM tasks n
+    WHERE n.number = $3::bigint
+)
+SELECT count(*) FROM found
+`
+
+type CountMatchesParams struct {
+	Longest string
+	Rest    []string
+	Number  *int64
+}
+
+func (q *Queries) CountMatches(ctx context.Context, arg CountMatchesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countMatches, arg.Longest, arg.Rest, arg.Number)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const countOpenProjectTasks = `-- name: CountOpenProjectTasks :one
@@ -1599,12 +1686,9 @@ WHERE ($1::uuid IS NULL OR project_id = $1)
            AND (released_in IS NULL OR NOT EXISTS (
                SELECT 1 FROM project_releases r
                WHERE r.project_id = tasks.project_id AND r.version = $7::text))))
-  AND ($8::text IS NULL
-       OR strpos(lower(title), lower($8::text)) > 0
-       OR number = $9::bigint)
-  AND (NOT $10::boolean OR id < $11::uuid)
+  AND (NOT $8::boolean OR id < $9::uuid)
 ORDER BY id DESC
-LIMIT $12::int
+LIMIT $10::int
 `
 
 type ListTasksParams struct {
@@ -1615,8 +1699,6 @@ type ListTasksParams struct {
 	Priority     *string
 	InitiativeID *uuid.UUID
 	Release      *string
-	Search       *string
-	SearchNumber *int64
 	HasCursor    bool
 	AfterID      uuid.UUID
 	PageSize     int32
@@ -1631,8 +1713,6 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 		arg.Priority,
 		arg.InitiativeID,
 		arg.Release,
-		arg.Search,
-		arg.SearchNumber,
 		arg.HasCursor,
 		arg.AfterID,
 		arg.PageSize,
@@ -1794,6 +1874,278 @@ func (q *Queries) SaveTask(ctx context.Context, arg SaveTaskParams) error {
 		arg.ID,
 	)
 	return err
+}
+
+const searchBoard = `-- name: SearchBoard :many
+WITH found AS MATERIALIZED (
+    SELECT n.id, 0::int AS match_rank
+    FROM tasks n
+    WHERE n.number = $1::bigint
+    UNION ALL
+    SELECT s.task_id,
+           CASE WHEN lower(t.title) LIKE ALL (string_to_array(lower(array_to_string($2::text[], E'\n')), E'\n'))
+                THEN 1 ELSE 2 END
+    FROM task_search s
+    JOIN tasks t ON t.id = s.task_id
+    WHERE s.body LIKE lower($3::text)
+      AND s.body LIKE ALL (string_to_array(lower(array_to_string($4::text[], E'\n')), E'\n'))
+      AND t.number IS DISTINCT FROM $1::bigint
+), matched AS (
+    SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.priority, tasks.priority_rank, tasks.state,
+           tasks.step_key, tasks.step_status, tasks.current_run_id, tasks.suggestion_target, tasks.attention_reason,
+           tasks.runner_id, tasks.created_by, tasks.initiative_id, tasks.updated_at, tasks.attention_audience,
+           tasks.escalation_reason, tasks.target_release, tasks.released_in, found.match_rank,
+           CASE WHEN tasks.state = 'active' THEN tasks.step_key ELSE '' END AS column_step
+    FROM found
+    JOIN tasks ON tasks.id = found.id
+    WHERE tasks.project_id = $5
+      AND (tasks.state <> 'active' OR tasks.step_key = ANY($6::text[]))
+      AND ($7::text IS NULL
+         OR released_in = $7::text
+         OR (target_release = $7::text
+             AND (released_in IS NULL OR NOT EXISTS (
+                 SELECT 1 FROM project_releases r
+                 WHERE r.project_id = tasks.project_id AND r.version = $7::text))))
+), numbered AS (
+    SELECT matched.id, matched.number, matched.project_id, matched.title, matched.priority, matched.priority_rank, matched.state, matched.step_key, matched.step_status, matched.current_run_id, matched.suggestion_target, matched.attention_reason, matched.runner_id, matched.created_by, matched.initiative_id, matched.updated_at, matched.attention_audience, matched.escalation_reason, matched.target_release, matched.released_in, matched.match_rank, matched.column_step,
+           count(*) OVER (PARTITION BY matched.state, matched.column_step) AS column_tasks,
+           row_number() OVER (PARTITION BY matched.state, matched.column_step
+                              ORDER BY matched.match_rank, matched.priority_rank, matched.id) AS place
+    FROM matched
+)
+SELECT id, number, project_id, title, priority, state, step_key, step_status, current_run_id, suggestion_target,
+       attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, escalation_reason,
+       target_release, released_in, column_tasks
+FROM numbered
+WHERE place <= 50
+ORDER BY state, column_step, place
+`
+
+type SearchBoardParams struct {
+	Number    *int64
+	Words     []string
+	Longest   string
+	Rest      []string
+	ProjectID uuid.UUID
+	StepKeys  []string
+	Release   *string
+}
+
+type SearchBoardRow struct {
+	ID                uuid.UUID
+	Number            int64
+	ProjectID         uuid.UUID
+	Title             string
+	Priority          string
+	State             string
+	StepKey           *string
+	StepStatus        *string
+	CurrentRunID      *uuid.UUID
+	SuggestionTarget  *string
+	AttentionReason   *string
+	RunnerID          *uuid.UUID
+	CreatedBy         string
+	InitiativeID      *uuid.UUID
+	UpdatedAt         time.Time
+	AttentionAudience string
+	EscalationReason  *string
+	TargetRelease     *string
+	ReleasedIn        *string
+	ColumnTasks       int64
+}
+
+// The counts and the first 50 cards of each column of a board with a search, in
+// one query. An active task on a step the workflow no longer has is left out, as
+// on the board without a search.
+func (q *Queries) SearchBoard(ctx context.Context, arg SearchBoardParams) ([]SearchBoardRow, error) {
+	rows, err := q.db.Query(ctx, searchBoard,
+		arg.Number,
+		arg.Words,
+		arg.Longest,
+		arg.Rest,
+		arg.ProjectID,
+		arg.StepKeys,
+		arg.Release,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchBoardRow{}
+	for rows.Next() {
+		var i SearchBoardRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.ProjectID,
+			&i.Title,
+			&i.Priority,
+			&i.State,
+			&i.StepKey,
+			&i.StepStatus,
+			&i.CurrentRunID,
+			&i.SuggestionTarget,
+			&i.AttentionReason,
+			&i.RunnerID,
+			&i.CreatedBy,
+			&i.InitiativeID,
+			&i.UpdatedAt,
+			&i.AttentionAudience,
+			&i.EscalationReason,
+			&i.TargetRelease,
+			&i.ReleasedIn,
+			&i.ColumnTasks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchTasks = `-- name: SearchTasks :many
+WITH found AS MATERIALIZED (
+    SELECT n.id, 0::int AS match_rank
+    FROM tasks n
+    WHERE n.number = $12::bigint
+    UNION ALL
+    SELECT s.task_id,
+           CASE WHEN lower(t.title) LIKE ALL (string_to_array(lower(array_to_string($13::text[], E'\n')), E'\n'))
+                THEN 1 ELSE 2 END
+    FROM task_search s
+    JOIN tasks t ON t.id = s.task_id
+    WHERE s.body LIKE lower($14::text)
+      AND s.body LIKE ALL (string_to_array(lower(array_to_string($15::text[], E'\n')), E'\n'))
+      AND t.number IS DISTINCT FROM $12::bigint
+)
+SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.description, tasks.priority, tasks.state, tasks.step_key, tasks.step_status, tasks.step_entered_at, tasks.entry_step_key, tasks.pull_request_url, tasks.attention_reason, tasks.attention_detail, tasks.runner_id, tasks.created_by, tasks.created_by_user_id, tasks.parent_task_id, tasks.suggestion_target, tasks.deferred_state, tasks.deferred_step_status, tasks.priority_rank, tasks.attention_at, tasks.state_changed_at, tasks.created_at, tasks.updated_at, tasks.current_run_id, tasks.kept_questions, tasks.done_acknowledged_at, tasks.ask_level, tasks.initiative_id, tasks.limit_cost_micros, tasks.limit_runs, tasks.limit_run_seconds, tasks.attention_audience, tasks.escalation_reason, tasks.branch, tasks.branch_pushed, tasks.target_release, tasks.released_in, tasks.workflow_revision_id, found.match_rank
+FROM found
+JOIN tasks ON tasks.id = found.id
+WHERE ($1::uuid IS NULL OR tasks.project_id = $1)
+  AND (cardinality($2::text[]) = 0 OR tasks.state = ANY($2::text[]))
+  AND (cardinality($3::text[]) = 0 OR tasks.step_status = ANY($3::text[]))
+  AND ($4::text IS NULL OR tasks.step_key = $4)
+  AND ($5::text IS NULL OR tasks.priority = $5)
+  AND ($6::uuid IS NULL OR tasks.initiative_id = $6)
+  AND ($7::text IS NULL
+       OR released_in = $7::text
+       OR (target_release = $7::text
+           AND (released_in IS NULL OR NOT EXISTS (
+               SELECT 1 FROM project_releases r
+               WHERE r.project_id = tasks.project_id AND r.version = $7::text))))
+  AND (NOT $8::boolean OR found.match_rank > $9::int
+       OR (found.match_rank = $9::int AND tasks.id < $10::uuid))
+ORDER BY found.match_rank, tasks.id DESC
+LIMIT $11::int
+`
+
+type SearchTasksParams struct {
+	ProjectID    *uuid.UUID
+	States       []string
+	StepStatuses []string
+	StepKey      *string
+	Priority     *string
+	InitiativeID *uuid.UUID
+	Release      *string
+	HasCursor    bool
+	AfterRank    int32
+	AfterID      uuid.UUID
+	PageSize     int32
+	Number       *int64
+	Words        []string
+	Longest      string
+	Rest         []string
+}
+
+type SearchTasksRow struct {
+	Task      Task
+	MatchRank int32
+}
+
+// The search queries read the IDs of the matches first. The longest pattern
+// goes in alone: PostgreSQL uses the trigram index for LIKE with one value, not
+// for LIKE ALL. The task with the number matches whatever its text says.
+// Order: the number (0), all words in the title (1), the rest (2).
+func (q *Queries) SearchTasks(ctx context.Context, arg SearchTasksParams) ([]SearchTasksRow, error) {
+	rows, err := q.db.Query(ctx, searchTasks,
+		arg.ProjectID,
+		arg.States,
+		arg.StepStatuses,
+		arg.StepKey,
+		arg.Priority,
+		arg.InitiativeID,
+		arg.Release,
+		arg.HasCursor,
+		arg.AfterRank,
+		arg.AfterID,
+		arg.PageSize,
+		arg.Number,
+		arg.Words,
+		arg.Longest,
+		arg.Rest,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchTasksRow{}
+	for rows.Next() {
+		var i SearchTasksRow
+		if err := rows.Scan(
+			&i.Task.ID,
+			&i.Task.Number,
+			&i.Task.ProjectID,
+			&i.Task.Title,
+			&i.Task.Description,
+			&i.Task.Priority,
+			&i.Task.State,
+			&i.Task.StepKey,
+			&i.Task.StepStatus,
+			&i.Task.StepEnteredAt,
+			&i.Task.EntryStepKey,
+			&i.Task.PullRequestUrl,
+			&i.Task.AttentionReason,
+			&i.Task.AttentionDetail,
+			&i.Task.RunnerID,
+			&i.Task.CreatedBy,
+			&i.Task.CreatedByUserID,
+			&i.Task.ParentTaskID,
+			&i.Task.SuggestionTarget,
+			&i.Task.DeferredState,
+			&i.Task.DeferredStepStatus,
+			&i.Task.PriorityRank,
+			&i.Task.AttentionAt,
+			&i.Task.StateChangedAt,
+			&i.Task.CreatedAt,
+			&i.Task.UpdatedAt,
+			&i.Task.CurrentRunID,
+			&i.Task.KeptQuestions,
+			&i.Task.DoneAcknowledgedAt,
+			&i.Task.AskLevel,
+			&i.Task.InitiativeID,
+			&i.Task.LimitCostMicros,
+			&i.Task.LimitRuns,
+			&i.Task.LimitRunSeconds,
+			&i.Task.AttentionAudience,
+			&i.Task.EscalationReason,
+			&i.Task.Branch,
+			&i.Task.BranchPushed,
+			&i.Task.TargetRelease,
+			&i.Task.ReleasedIn,
+			&i.Task.WorkflowRevisionID,
+			&i.MatchRank,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setCheckRepeating = `-- name: SetCheckRepeating :one

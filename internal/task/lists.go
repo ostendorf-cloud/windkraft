@@ -272,8 +272,92 @@ func (h *Handlers) AcknowledgeAllInboxDone(ctx context.Context, _ gen.Acknowledg
 	return gen.AcknowledgeAllInboxDone204Response{}, nil
 }
 
+// columnKey names a column of a board. The step is empty for a fixed state.
+type columnKey struct{ state, step string }
+
+func keyOf(state string, stepKey *string) columnKey {
+	if state == engine.StateActive && stepKey != nil {
+		return columnKey{state, *stepKey}
+	}
+	return columnKey{state, ""}
+}
+
+// olderSteps returns the steps that active tasks of the counts stand on and
+// stepKeys lacks. A task pinned to an older revision may stand on such a step,
+// which then gets a column of its own.
+func olderSteps(ctx context.Context, q *sqlcgen.Queries, projectID uuid.UUID, stepKeys []string, counts []sqlcgen.BoardCountsRow,
+) ([]sqlcgen.ListBoardStepsRow, error) {
+	var others []string
+	for _, c := range counts {
+		if c.State == engine.StateActive && c.StepKey != nil && !slices.Contains(stepKeys, *c.StepKey) && !slices.Contains(others, *c.StepKey) {
+			others = append(others, *c.StepKey)
+		}
+	}
+	if len(others) == 0 {
+		return nil, nil
+	}
+	extra, err := q.ListBoardSteps(ctx, sqlcgen.ListBoardStepsParams{ProjectID: projectID, StepKeys: others})
+	if err != nil {
+		return nil, fmt.Errorf("list the steps of older revisions: %w", err)
+	}
+	return extra, nil
+}
+
+// readBoard returns the counts and the first cards of each column.
+func readBoard(ctx context.Context, q *sqlcgen.Queries, projectID uuid.UUID, stepKeys []string, release *string,
+	counts []sqlcgen.BoardCountsRow,
+) (map[columnKey]int, map[columnKey][]gen.TaskSummary, error) {
+	tasks, err := q.BoardTasks(ctx, sqlcgen.BoardTasksParams{
+		ProjectID: projectID, StepKeys: stepKeys, Release: release,
+		States: []string{engine.StateBacklog, engine.StateNew, engine.StateNeedsAttention, engine.StateDone, engine.StateCanceled},
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("list board tasks: %w", err)
+	}
+	count := map[columnKey]int{}
+	for _, c := range counts {
+		count[keyOf(c.State, c.StepKey)] += int(c.Tasks)
+	}
+	byColumn := map[columnKey][]gen.TaskSummary{}
+	for _, r := range tasks {
+		k := keyOf(r.State, r.StepKey)
+		byColumn[k] = append(byColumn[k], boardSummary(r))
+	}
+	return count, byColumn, nil
+}
+
+// readBoard is readBoard for the matches of the search.
+func (s *search) readBoard(ctx context.Context, q *sqlcgen.Queries, projectID uuid.UUID, stepKeys []string, release *string,
+) (map[columnKey]int, map[columnKey][]gen.TaskSummary, error) {
+	rows, err := q.SearchBoard(ctx, sqlcgen.SearchBoardParams{
+		ProjectID: projectID, StepKeys: stepKeys, Release: release,
+		Number: s.number, Words: s.words, Longest: s.longest, Rest: s.rest,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("search board tasks: %w", err)
+	}
+	count := map[columnKey]int{}
+	byColumn := map[columnKey][]gen.TaskSummary{}
+	for _, r := range rows {
+		k := keyOf(r.State, r.StepKey)
+		count[k] = int(r.ColumnTasks)
+		byColumn[k] = append(byColumn[k], boardSummary(sqlcgen.BoardTasksRow{
+			ID: r.ID, Number: r.Number, ProjectID: r.ProjectID, Title: r.Title, Priority: r.Priority, State: r.State,
+			StepKey: r.StepKey, StepStatus: r.StepStatus, CurrentRunID: r.CurrentRunID, SuggestionTarget: r.SuggestionTarget,
+			AttentionReason: r.AttentionReason, RunnerID: r.RunnerID, CreatedBy: r.CreatedBy, InitiativeID: r.InitiativeID,
+			UpdatedAt: r.UpdatedAt, AttentionAudience: r.AttentionAudience, EscalationReason: r.EscalationReason,
+			TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
+		}))
+	}
+	return count, byColumn, nil
+}
+
 // GetProjectBoard returns one column per fixed state and per step.
 func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardRequestObject) (gen.GetProjectBoardResponseObject, error) {
+	s, err := parseSearch(req.Params.Q)
+	if err != nil {
+		return nil, err
+	}
 	q := sqlcgen.New(h.svc.Pool())
 	project, err := q.GetProject(ctx, req.ProjectId)
 	if db.IsNoRows(err) {
@@ -287,63 +371,39 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 		return nil, err
 	}
 	steps := version.Steps
+	// The columns are the same with and without a search, so they follow all
+	// tasks of the board.
 	counts, err := q.BoardCounts(ctx, sqlcgen.BoardCountsParams{ProjectID: project.ID, Release: req.Params.Release})
 	if err != nil {
 		return nil, fmt.Errorf("count tasks: %w", err)
 	}
 	stepKeys := workflow.StepKeys(steps)
-	// A task that is pinned to an older revision may stand on a step the newest
-	// one lacks. That step gets a column of its own.
-	var others []string
-	for _, c := range counts {
-		if c.State == engine.StateActive && c.StepKey != nil && !slices.Contains(stepKeys, *c.StepKey) && !slices.Contains(others, *c.StepKey) {
-			others = append(others, *c.StepKey)
-		}
-	}
-	var extra []sqlcgen.ListBoardStepsRow
-	if len(others) > 0 {
-		if extra, err = q.ListBoardSteps(ctx, sqlcgen.ListBoardStepsParams{ProjectID: project.ID, StepKeys: others}); err != nil {
-			return nil, fmt.Errorf("list the steps of older revisions: %w", err)
-		}
-		for _, s := range extra {
-			stepKeys = append(stepKeys, s.StepKey)
-		}
-	}
-	tasks, err := q.BoardTasks(ctx, sqlcgen.BoardTasksParams{
-		ProjectID: project.ID, StepKeys: stepKeys, Release: req.Params.Release,
-		States: []string{engine.StateBacklog, engine.StateNew, engine.StateNeedsAttention, engine.StateDone, engine.StateCanceled},
-	})
+	extra, err := olderSteps(ctx, q, project.ID, stepKeys, counts)
 	if err != nil {
-		return nil, fmt.Errorf("list board tasks: %w", err)
+		return nil, err
 	}
-
-	summaries := make([]gen.TaskSummary, 0, len(tasks))
-	for _, r := range tasks {
-		summaries = append(summaries, boardSummary(r))
+	for _, s := range extra {
+		stepKeys = append(stepKeys, s.StepKey)
 	}
-	if err := attachDependencies(ctx, q, refs(summaries)...); err != nil {
+	var count map[columnKey]int
+	var byColumn map[columnKey][]gen.TaskSummary
+	if s != nil {
+		count, byColumn, err = s.readBoard(ctx, q, project.ID, stepKeys, req.Params.Release)
+	} else {
+		count, byColumn, err = readBoard(ctx, q, project.ID, stepKeys, req.Params.Release, counts)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var summaries []*gen.TaskSummary
+	for _, tasks := range byColumn {
+		summaries = append(summaries, refs(tasks)...)
+	}
+	if err := attachDependencies(ctx, q, summaries...); err != nil {
 		return nil, err
 	}
 
-	type key struct{ state, step string }
-	count := map[key]int{}
-	for _, c := range counts {
-		step := ""
-		if c.State == engine.StateActive && c.StepKey != nil {
-			step = *c.StepKey
-		}
-		count[key{c.State, step}] += int(c.Tasks)
-	}
-	byColumn := map[key][]gen.TaskSummary{}
-	for i, r := range tasks {
-		step := ""
-		if r.State == engine.StateActive && r.StepKey != nil {
-			step = *r.StepKey
-		}
-		byColumn[key{r.State, step}] = append(byColumn[key{r.State, step}], summaries[i])
-	}
-
-	column := func(kind gen.BoardColumnKind, k key, id string, name *string, stepType *gen.StepType) gen.BoardColumn {
+	column := func(kind gen.BoardColumnKind, k columnKey, id string, name *string, stepType *gen.StepType) gen.BoardColumn {
 		ts := byColumn[k]
 		if ts == nil {
 			ts = []gen.TaskSummary{}
@@ -351,19 +411,32 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 		return gen.BoardColumn{Kind: kind, Key: id, Name: name, StepType: stepType, Count: count[k], Tasks: ts}
 	}
 	state := func(s string) gen.BoardColumn {
-		return column(gen.BoardColumnKindState, key{s, ""}, s, nil, nil)
+		return column(gen.BoardColumnKindState, columnKey{s, ""}, s, nil, nil)
 	}
 	board := gen.Board{ProjectId: project.ID, WorkflowId: project.WorkflowID}
 	board.Columns = append(board.Columns, state(engine.StateBacklog), state(engine.StateNew))
 	for _, s := range steps {
 		name, typ := s.Name, s.Type
-		board.Columns = append(board.Columns, column(gen.BoardColumnKindStep, key{engine.StateActive, s.Key}, s.Key, &name, &typ))
+		board.Columns = append(board.Columns, column(gen.BoardColumnKindStep, columnKey{engine.StateActive, s.Key}, s.Key, &name, &typ))
 	}
 	for _, s := range extra {
 		name, typ := s.Name, gen.StepType(s.Type)
-		board.Columns = append(board.Columns, column(gen.BoardColumnKindStep, key{engine.StateActive, s.StepKey}, s.StepKey, &name, &typ))
+		board.Columns = append(board.Columns, column(gen.BoardColumnKindStep, columnKey{engine.StateActive, s.StepKey}, s.StepKey, &name, &typ))
 	}
 	board.Columns = append(board.Columns, state(engine.StateNeedsAttention), state(engine.StateDone), state(engine.StateCanceled))
+	if s != nil {
+		all, err := q.CountMatches(ctx, sqlcgen.CountMatchesParams{Number: s.number, Longest: s.longest, Rest: s.rest})
+		if err != nil {
+			return nil, fmt.Errorf("count matches: %w", err)
+		}
+		hidden := int(all)
+		for _, c := range board.Columns {
+			hidden -= c.Count
+		}
+		// A task can change between the two queries.
+		hidden = max(hidden, 0)
+		board.HiddenMatches = &hidden
+	}
 	return gen.GetProjectBoard200JSONResponse(board), nil
 }
 
