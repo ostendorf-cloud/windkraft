@@ -319,6 +319,10 @@
         "cost": "Kosten: {used} von {allowed}",
         "time": "Laufzeit: {used} von {allowed}"
       }
+    },
+    "runnerNotReady": {
+      "title": "Runner {name} ist nicht bereit",
+      "link": "Runner öffnen"
     }
   },
   "inbox": {
@@ -425,7 +429,8 @@
     "state": {
       "disabled": "Deaktiviert",
       "connected": "Verbunden",
-      "disconnected": "Nicht verbunden"
+      "disconnected": "Nicht verbunden",
+      "notReady": "Nicht bereit"
     },
     "lastSeen": "Zuletzt gesehen {time}",
     "empty": {
@@ -570,7 +575,7 @@
       "done": "Limits gespeichert"
     },
     "notifications": {
-      "operator": "Mich auch über Aufgaben für den Betreiber benachrichtigen",
+      "operator": "Mich auch über Aufgaben für den Betreiber und über nicht bereite Runner benachrichtigen",
       "title": "Benachrichtigungen",
       "text": "Wähle, wo windkraft dir meldet, dass eine Aufgabe auf dich wartet oder erledigt ist. Jede Aufgabe erscheint außerdem im Posteingang, egal was du hier wählst.",
       "webhook": {
@@ -855,6 +860,16 @@
       "none": "kein Konto, startet keinen Lauf",
       "put": "Unter Anbieter zuweisen",
       "slots": "{n} Platz | {n} Plätze"
+    },
+    "notReady": {
+      "since": "Nicht bereit seit {time}: {reason}",
+      "advice": {
+        "login": "Git kann sich nicht anmelden. Melde Git auf dem Host dieses Runners an, zum Beispiel mit gh auth setup-git. Der Runner prüft jede Minute erneut.",
+        "host_key": "Git vertraut dem SSH-Host-Schlüssel nicht. Trage auf dem Host dieses Runners den richtigen Schlüssel des Git-Hosts in known_hosts ein. Der Runner prüft jede Minute erneut.",
+        "network": "Der Host dieses Runners erreicht den Git-Host nicht. Prüfe Netzwerk, DNS und Zertifikate. Der Runner prüft jede Minute erneut.",
+        "disk": "Der Host dieses Runners kann nicht schreiben. Schaffe Platz auf der Festplatte oder repariere sie. Der Runner prüft jede Minute erneut.",
+        "preflight": "Die Prüfung des Hosts ist fehlgeschlagen. Führe dort windkraft-runner check aus und behebe, was der Befehl meldet. Der Runner prüft jede Minute erneut."
+      }
     }
   },
   "host": {
@@ -1101,7 +1116,15 @@
       "human_step": "Aufgabe {number} wartet auf deine Antwort",
       "needs_attention": "Aufgabe {number} braucht Aufmerksamkeit",
       "done": "Aufgabe {number} ist erledigt",
-      "fallback": "Aufgabe {number} braucht dich"
+      "fallback": "Aufgabe {number} braucht dich",
+      "runner_not_ready": "Runner nicht bereit: {cause}"
+    },
+    "cause": {
+      "login": "Git-Anmeldung fehlgeschlagen",
+      "host_key": "unbekannter SSH-Host-Schlüssel",
+      "network": "Git-Host nicht erreichbar",
+      "disk": "Festplatte nicht beschreibbar",
+      "preflight": "Prüfung des Hosts fehlgeschlagen"
     }
   },
   "usage": {

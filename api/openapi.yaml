@@ -2473,6 +2473,12 @@ paths:
         connection with code 4004. The runner reconnects, sends the rest and
         `finished` again.
 
+        Not ready: a `RunnerRefused` with `host` says that the host of the
+        runner cannot prepare runs. The server stores this state on the runner
+        and gives it no run until the runner sends `RunnerReady`. The state
+        survives a reconnect: `RunnerWelcome.not_ready` tells a restarted runner
+        what to check. A hello without `ready_check` clears the state.
+
         Run directory: the runner writes the brief to `brief.md` in a
         directory of the run outside the worktree and starts the agent in the
         worktree of the task, on the branch of the task. The
@@ -3192,6 +3198,13 @@ components:
             - { $ref: "#/components/schemas/RunnerRefusal" }
           nullable: true
           description: Set while the runner refused a run and gets no new one. `null` otherwise.
+        not_ready:
+          allOf:
+            - { $ref: "#/components/schemas/RunnerNotReady" }
+          nullable: true
+          description: >-
+            Set while the host of the runner cannot prepare runs. The runner gets no new run until its
+            own check passes. `null` otherwise.
         metrics:
           allOf:
             - { $ref: "#/components/schemas/RunnerMetrics" }
@@ -3208,6 +3221,33 @@ components:
       properties:
         reason: { type: string }
         until: { type: string, format: date-time }
+    RunnerNotReadyCause:
+      type: string
+      description: |
+        Why a runner cannot prepare runs. `login`: git cannot sign in to the Git
+        host. `host_key`: the SSH host key does not verify. `network`: the Git
+        host cannot be reached. `disk`: the disk is full, read-only or broken.
+        `preflight`: the check of the host failed (agent program, required
+        plugin or commit signing).
+      enum: [login, host_key, network, disk, preflight]
+    RunnerNotReady:
+      type: object
+      description: A runner whose host cannot prepare runs.
+      required: [cause, reason, since]
+      properties:
+        cause: { $ref: "#/components/schemas/RunnerNotReadyCause" }
+        reason: { type: string, description: The text of the error. }
+        since: { type: string, format: date-time }
+    TaskRunnerNotReady:
+      type: object
+      description: A runner that is not ready and that a task waits for.
+      required: [runner_id, name, cause, reason, since]
+      properties:
+        runner_id: { type: string, format: uuid }
+        name: { type: string }
+        cause: { $ref: "#/components/schemas/RunnerNotReadyCause" }
+        reason: { type: string }
+        since: { type: string, format: date-time }
     RunnerMetrics:
       type: object
       description: The latest sample of the host of a runner. A value the runner could not read is `null`.
@@ -3493,8 +3533,16 @@ components:
       allOf:
         - { $ref: "#/components/schemas/TaskSummary" }
         - type: object
-          required: [description, ask_level, branch, branch_pushed, actions, created_at]
+          required: [description, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready]
           properties:
+            runners_not_ready:
+              type: array
+              description: |
+                The runners that are not ready and that this task waits for. A
+                bound task lists its runner, an unbound one the enabled runners
+                its project allows. Empty unless the task is `active` and
+                `waiting`.
+              items: { $ref: "#/components/schemas/TaskRunnerNotReady" }
             description:
               type: string
               description: Markdown. A plan step replaces it with the plan.
@@ -4145,7 +4193,8 @@ components:
       description: |
         Why a notification was sent. `human_step` and `needs_attention` are
         the reasons of `InboxReason`. `done`: the task is done.
-      enum: [human_step, needs_attention, done]
+        `runner_not_ready`: a runner cannot prepare runs. It is about no task.
+      enum: [human_step, needs_attention, done, runner_not_ready]
     InboxItem:
       type: object
       required: [task, project_name, reason, audience, waiting_since]
@@ -4775,12 +4824,14 @@ components:
     PushPayload:
       type: object
       description: The JSON body of a web push. The service worker builds the text from `reason` in the locale of the subscription.
-      required: [task_id, task_number, title, reason, locale]
+      required: [title, reason, locale]
       properties:
-        task_id: { type: string, format: uuid }
-        task_number: { type: integer }
-        title: { type: string, maxLength: 200 }
+        task_id: { type: string, format: uuid, description: Absent for `runner_not_ready`. }
+        task_number: { type: integer, description: Absent for `runner_not_ready`. }
+        title: { type: string, maxLength: 200, description: "The title of the task, or for `runner_not_ready` the name of the runner." }
         reason: { $ref: "#/components/schemas/NotificationReason" }
+        runner_id: { type: string, format: uuid, description: Present only for `runner_not_ready`. }
+        cause: { $ref: "#/components/schemas/RunnerNotReadyCause" }
         locale: { type: string }
 
     Webhook:
@@ -5207,6 +5258,9 @@ components:
           type: array
           description: The tasks that have a workspace on the runner.
           items: { type: string, format: uuid }
+        ready_check:
+          type: boolean
+          description: This runner checks its host itself and sends `RunnerReady`. Without it the server clears `not_ready`.
     RunnerRunOffset:
       type: object
       required: [run_id, received_offset]
@@ -5225,6 +5279,12 @@ components:
         runs:
           type: array
           items: { $ref: "#/components/schemas/RunnerRunOffset" }
+        not_ready:
+          type: object
+          description: Present while the server holds the runner not ready. It names what the runner checks.
+          properties:
+            repository_url: { type: string, description: The repository that failed. Absent when none did. }
+            push: { type: boolean, description: The push to the repository failed. }
     RunnerHeartbeat:
       type: object
       required: [type]
@@ -5363,6 +5423,23 @@ components:
         type: { type: string, enum: [refused] }
         run_id: { type: string, format: uuid }
         reason: { type: string, maxLength: 2000, description: "What failed, in one text." }
+        host:
+          type: object
+          description: >-
+            The failure is one of the host of the runner. The server then holds the runner not ready until it
+            sends `RunnerReady`. Without it, or with a cause the server does not know, the server gives the
+            runner no run for a while.
+          required: [cause]
+          properties:
+            cause: { $ref: "#/components/schemas/RunnerNotReadyCause" }
+            repository_url: { type: string, description: The repository that failed. }
+            push: { type: boolean, description: The push to the repository failed. }
+    RunnerReady:
+      type: object
+      required: [type]
+      description: The check of the host passed. The server gives the runner runs again.
+      properties:
+        type: { type: string, enum: [ready] }
     RunnerFinishedAck:
       type: object
       required: [type, run_id]

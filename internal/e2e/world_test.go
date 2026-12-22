@@ -394,7 +394,8 @@ func (w *world) startRunner(token string) {
 		},
 		Logger: w.logger, Now: w.clock.Now,
 		Settle: w.settle, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
-		QuietLimit: 300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
+		ReadyInterval: 100 * time.Millisecond,
+		QuietLimit:    300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 	})
 	ctx, cancel := context.WithCancel(context.WithoutCancel(w.t.Context()))
 	done := make(chan error, 1)

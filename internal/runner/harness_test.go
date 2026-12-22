@@ -72,13 +72,19 @@ type server struct {
 	t   *testing.T
 	srv *httptest.Server
 
-	mu              sync.Mutex
-	cond            chan struct{}
-	conns           []*conn
-	received        map[uuid.UUID][]byte // contiguous output per run
-	finished        map[uuid.UUID][]wire.Finished
-	started         map[uuid.UUID]int
-	refused         map[uuid.UUID][]wire.Refused
+	mu       sync.Mutex
+	cond     chan struct{}
+	conns    []*conn
+	received map[uuid.UUID][]byte // contiguous output per run
+	finished map[uuid.UUID][]wire.Finished
+	started  map[uuid.UUID]int
+	refused  map[uuid.UUID][]wire.Refused
+	ready    int
+	// offline refuses every connection, rejected counts them.
+	offline  bool
+	rejected int
+	// notReady is what the welcome says the server holds of the runner.
+	notReady        *wire.NotReadyCheck
 	startedCommit   map[uuid.UUID]string // the skills commit of the started frame
 	frames          []string             // started and finished frames in the order they arrived
 	checkFinished   []wire.CheckFinished
@@ -124,6 +130,17 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	s.mu.Lock()
+	offline := s.offline
+	if offline {
+		s.rejected++
+		s.broadcast()
+	}
+	s.mu.Unlock()
+	if offline {
+		http.Error(w, "offline", http.StatusServiceUnavailable)
+		return
+	}
 	ws, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -143,6 +160,7 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	closeCode := s.closeCode
+	notReady := s.notReady
 	offsets := make([]wire.RunOffset, 0, len(hello.Runs))
 	for _, run := range hello.Runs {
 		offsets = append(offsets, wire.RunOffset{RunID: run.RunID, ReceivedOffset: int64(len(s.received[run.RunID]))})
@@ -157,7 +175,7 @@ func (s *server) handle(w http.ResponseWriter, r *http.Request) {
 		_ = ws.Close(websocket.StatusCode(closeCode), "refused")
 		return
 	}
-	welcome, _ := json.Marshal(wire.Welcome{Type: wire.TypeWelcome, HeartbeatSeconds: 1, Runs: offsets})
+	welcome, _ := json.Marshal(wire.Welcome{Type: wire.TypeWelcome, HeartbeatSeconds: 1, Runs: offsets, NotReady: notReady})
 	if err := ws.Write(ctx, websocket.MessageText, welcome); err != nil {
 		return
 	}
@@ -218,6 +236,8 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		s.started[f.RunID]++
 		s.startedCommit[f.RunID] = f.SkillsCommit
 		s.frames = append(s.frames, "started "+f.RunID.String())
+	case wire.TypeReady:
+		s.ready++
 	case wire.TypeRefused:
 		var f wire.Refused
 		_ = json.Unmarshal(raw, &f)

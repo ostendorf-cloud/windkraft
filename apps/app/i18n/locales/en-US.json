@@ -319,6 +319,10 @@
         "cost": "Cost: {used} of {allowed}",
         "time": "Run time: {used} of {allowed}"
       }
+    },
+    "runnerNotReady": {
+      "title": "Runner {name} is not ready",
+      "link": "Open Runners"
     }
   },
   "inbox": {
@@ -425,7 +429,8 @@
     "state": {
       "disabled": "Disabled",
       "connected": "Connected",
-      "disconnected": "Not connected"
+      "disconnected": "Not connected",
+      "notReady": "Not ready"
     },
     "lastSeen": "Last seen {time}",
     "empty": {
@@ -570,7 +575,7 @@
       "done": "Limits saved"
     },
     "notifications": {
-      "operator": "Also notify me about operator tasks",
+      "operator": "Also notify me about operator tasks and runners that are not ready",
       "title": "Notifications",
       "text": "Choose where windkraft tells you that a task waits for you or is done. Every task also appears in the inbox, whatever you choose here.",
       "webhook": {
@@ -855,6 +860,16 @@
       "none": "no account, starts no run",
       "put": "Put one on in Providers",
       "slots": "{n} slot | {n} slots"
+    },
+    "notReady": {
+      "since": "Not ready since {time}: {reason}",
+      "advice": {
+        "login": "Git cannot sign in. Sign git in on the host of this runner, for example with gh auth setup-git. The runner checks again every minute.",
+        "host_key": "Git does not trust the SSH host key. Put the right key of the Git host into known_hosts on the host of this runner. The runner checks again every minute.",
+        "network": "The host of this runner cannot reach the Git host. Check its network, DNS and certificates. The runner checks again every minute.",
+        "disk": "The host of this runner cannot write. Free space on its disk or repair it. The runner checks again every minute.",
+        "preflight": "The check of the host failed. Run windkraft-runner check there and fix what it reports. The runner checks again every minute."
+      }
     }
   },
   "host": {
@@ -1101,7 +1116,15 @@
       "human_step": "Task {number} waits for your answer",
       "needs_attention": "Task {number} needs attention",
       "done": "Task {number} is done",
-      "fallback": "Task {number} needs you"
+      "fallback": "Task {number} needs you",
+      "runner_not_ready": "Runner not ready: {cause}"
+    },
+    "cause": {
+      "login": "git sign-in failed",
+      "host_key": "unknown SSH host key",
+      "network": "Git host unreachable",
+      "disk": "disk not writable",
+      "preflight": "check of the host failed"
     }
   },
   "usage": {

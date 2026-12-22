@@ -142,8 +142,9 @@ func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID, skills
 // RunRefused ends a run the runner refused to start. The run is lost and
 // counts no failure, the task waits again and, when no run of the task ever
 // started, is unbound from the runner, so another runner may take it. The
-// runner gets no run for RefusalHoldOff, or until it connects again.
-func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UUID, reason string) (bool, error) {
+// runner gets no run for RefusalHoldOff, or until it connects again. With an
+// error of the host it gets none until it reports that its check passed.
+func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UUID, reason string, host *HostFailure) (bool, error) {
 	s := r.s
 	accepted := false
 	err := s.Do(ctx, func(tx *Tx) error {
@@ -168,9 +169,15 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 		if err := q.EndSessionOfRunIfUnstarted(ctx, runID); err != nil {
 			return fmt.Errorf("end session: %w", err)
 		}
-		until := s.now().Add(RefusalHoldOff)
-		if err := q.SetRunnerRefused(ctx, sqlcgen.SetRunnerRefusedParams{ID: runnerID, Reason: &reason, Until: until}); err != nil {
-			return fmt.Errorf("mark runner refused: %w", err)
+		if host != nil {
+			if err := s.setNotReady(ctx, tx, runnerID, *host, reason); err != nil {
+				return err
+			}
+		} else {
+			until := s.now().Add(RefusalHoldOff)
+			if err := q.SetRunnerRefused(ctx, sqlcgen.SetRunnerRefusedParams{ID: runnerID, Reason: &reason, Until: until}); err != nil {
+				return fmt.Errorf("mark runner refused: %w", err)
+			}
 		}
 		tx.Publish(events.Event{Kind: events.KindRunner, ID: runnerID})
 		if run.InitiativeID != nil {

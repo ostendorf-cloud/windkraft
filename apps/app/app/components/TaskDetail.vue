@@ -188,6 +188,25 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         </div>
       </header>
 
+      <UiAlert
+        v-for="runner in task.runners_not_ready"
+        :key="runner.runner_id"
+        variant="destructive"
+        role="status"
+        data-testid="task-runner-not-ready"
+      >
+        <CircleAlert />
+        <UiAlertTitle class="line-clamp-none min-w-0 wrap-anywhere">{{
+          t('task.runnerNotReady.title', { name: runner.name })
+        }}</UiAlertTitle>
+        <UiAlertDescription class="min-w-0 wrap-anywhere">
+          <p>{{ runner.reason }}</p>
+          <NuxtLink :to="localePath('/runners')" class="underline underline-offset-4">{{
+            t('task.runnerNotReady.link')
+          }}</NuxtLink>
+        </UiAlertDescription>
+      </UiAlert>
+
       <UiAlert v-if="task.escalation_reason">
         <UiAlertTitle>{{ t('task.action.escalated') }}</UiAlertTitle>
         <UiAlertDescription>{{ task.escalation_reason }}</UiAlertDescription>

@@ -33,6 +33,7 @@ const (
 	AlertTaskNeedsAttention = "task_needs_attention"
 	AlertTaskWaitingTooLong = "task_waiting_too_long"
 	AlertNoRunnerConnected  = "no_runner_connected"
+	AlertRunnerNotReady     = "runner_not_ready"
 )
 
 // Alert statuses and severities.
@@ -57,7 +58,8 @@ type Alert struct {
 	ProjectID  *uuid.UUID
 	RunID      *uuid.UUID
 	RunnerID   *uuid.UUID
-	// Reason is the attention reason of task_needs_attention.
+	// Reason is the attention reason of task_needs_attention and the cause of
+	// runner_not_ready.
 	Reason     string
 	OccurredAt time.Time
 }

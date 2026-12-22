@@ -143,7 +143,7 @@ func (q *Queries) CountTasksNeedingAttention(ctx context.Context) ([]CountTasksN
 }
 
 const listLongWaitingTasks = `-- name: ListLongWaitingTasks :many
-SELECT id, number, project_id, step_key, step_entered_at
+SELECT id, number, project_id, runner_id, step_key, step_entered_at
 FROM tasks
 WHERE state = 'active' AND step_status = 'waiting'
   AND step_entered_at < $1::timestamptz
@@ -160,6 +160,7 @@ type ListLongWaitingTasksRow struct {
 	ID            uuid.UUID
 	Number        int64
 	ProjectID     uuid.UUID
+	RunnerID      *uuid.UUID
 	StepKey       *string
 	StepEnteredAt *time.Time
 }
@@ -177,6 +178,7 @@ func (q *Queries) ListLongWaitingTasks(ctx context.Context, arg ListLongWaitingT
 			&i.ID,
 			&i.Number,
 			&i.ProjectID,
+			&i.RunnerID,
 			&i.StepKey,
 			&i.StepEnteredAt,
 		); err != nil {

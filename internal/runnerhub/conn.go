@@ -296,7 +296,7 @@ func (c *conn) admit(hello helloContent) bool {
 		types = []string{}
 	}
 	if err := h.q.UpdateRunnerHello(ctx, sqlcgen.UpdateRunnerHelloParams{
-		ID: c.runnerID, Version: &hello.Version, AgentTypes: types, Problems: problems, SeenAt: h.clock.Now(),
+		ID: c.runnerID, Version: &hello.Version, AgentTypes: types, Problems: problems, SeenAt: h.clock.Now(), ReadyCheck: hello.ReadyCheck,
 	}); err != nil {
 		h.log.ErrorContext(ctx, "store the hello of a runner failed", "runner_id", c.runnerID, "error", err)
 		c.closeNow(websocket.StatusInternalError, "the server failed")
@@ -321,6 +321,19 @@ func (c *conn) admit(hello helloContent) bool {
 			return false
 		}
 		welcome.Runs = append(welcome.Runs, wire.RunOffset{RunID: r.RunID, ReceivedOffset: received})
+	}
+	check, err := h.q.GetRunnerNotReadyCheck(ctx, c.runnerID)
+	switch {
+	case db.IsNoRows(err):
+	case err != nil:
+		h.log.ErrorContext(ctx, "read the state of a runner failed", "runner_id", c.runnerID, "error", err)
+		c.closeNow(websocket.StatusInternalError, "the server failed")
+		return false
+	default:
+		welcome.NotReady = &wire.NotReadyCheck{Push: check.NotReadyPush != nil && *check.NotReadyPush}
+		if check.NotReadyRepositoryUrl != nil {
+			welcome.NotReady.RepositoryURL = *check.NotReadyRepositoryUrl
+		}
 	}
 	if err := c.sendJSON(welcome); err != nil {
 		c.dropped()
@@ -519,6 +532,8 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return c.onStarted(f)
 	case *wire.Refused:
 		return c.onRefused(f)
+	case *wire.Ready:
+		return c.onReady()
 	case *wire.Finished:
 		return c.onFinished(ctx, f)
 	case *wire.CheckFinished:
@@ -765,7 +780,7 @@ func (c *conn) onRefused(f *wire.Refused) bool {
 		return true
 	}
 	reason := clean(f.Reason, wire.MaxRefusedReason)
-	accepted, err := c.h.reports.RunRefused(c.hctx, c.runnerID, f.RunID, reason)
+	accepted, err := c.h.reports.RunRefused(c.hctx, c.runnerID, f.RunID, reason, hostFailure(f.Host))
 	if err != nil {
 		c.h.log.ErrorContext(c.hctx, "the engine could not take a refused run", "run_id", f.RunID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
@@ -773,6 +788,30 @@ func (c *conn) onRefused(f *wire.Refused) bool {
 	}
 	if accepted {
 		c.h.countRefused(c.runnerID, c.name)
+	}
+	return true
+}
+
+// hostFailure takes the error of the host from a refused frame. A cause this
+// server does not know counts as none, so the hold-off applies.
+func hostFailure(f *wire.HostFailure) *engine.HostFailure {
+	if f == nil || !f.Cause.Valid() {
+		return nil
+	}
+	out := &engine.HostFailure{Cause: f.Cause, Push: f.Push}
+	if wire.ValidRepositoryAddress(f.RepositoryURL) {
+		out.RepositoryURL = f.RepositoryURL
+	}
+	return out
+}
+
+// onReady hands the passed check of a runner to the engine. When that fails,
+// the connection ends: the welcome of the next one asks the runner again.
+func (c *conn) onReady() bool {
+	if err := c.h.reports.RunnerReady(c.hctx, c.runnerID); err != nil {
+		c.h.log.ErrorContext(c.hctx, "the engine could not take a ready runner", "runner_id", c.runnerID, "error", err)
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
 	}
 	return true
 }

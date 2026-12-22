@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
@@ -152,6 +153,8 @@ func repositoryScript() *script {
 	}}
 }
 
+const pushDryRun = "git push --dry-run origin HEAD:refs/heads/windkraft-preflight-run1"
+
 func TestRepositoryPreflight(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -160,6 +163,8 @@ func TestRepositoryPreflight(t *testing.T) {
 		mutate   func(*script)
 		want     []string
 		noMise   bool
+		cause    gen.RunnerNotReadyCause
+		push     bool
 	}{
 		{name: "no mise file calls no mise", noMise: true},
 		{name: "mise.toml and everything passes", miseFile: "mise.toml"},
@@ -179,10 +184,34 @@ func TestRepositoryPreflight(t *testing.T) {
 		{
 			name: "push dry run fails",
 			mutate: func(s *script) {
-				s.answers["git push --dry-run origin HEAD:refs/heads/windkraft-preflight-run1"] = checks.Output{ExitCode: 128, Stderr: "remote: denied\n"}
+				s.answers[pushDryRun] = checks.Output{ExitCode: 128, Stderr: "remote: denied\n"}
 			},
 			want:   []string{"git cannot push to the repository: remote: denied"},
 			noMise: true,
+		},
+		{
+			name: "push fails with an error of the host",
+			mutate: func(s *script) {
+				s.answers[pushDryRun] = checks.Output{ExitCode: 128, Stderr: "fatal: Authentication failed for 'x'\n"}
+			},
+			want:   []string{"git cannot push to the repository"},
+			noMise: true, cause: gen.Login, push: true,
+		},
+		{
+			name: "mise install fails with an error of the host", miseFile: "mise.toml",
+			mutate: func(s *script) {
+				s.answers["mise install"] = checks.Output{ExitCode: 1, Stderr: "curl: (6) Could not resolve host: example.com\n"}
+			},
+			want:  []string{"mise install failed in the repository"},
+			cause: gen.Network,
+		},
+		{
+			name: "both fail without an error of the host", miseFile: "mise.toml",
+			mutate: func(s *script) {
+				s.answers["mise install"] = checks.Output{ExitCode: 1, Stderr: "mise ERROR tool x not found\n"}
+				s.answers[pushDryRun] = checks.Output{ExitCode: 128, Stderr: "remote: Authentication failed\n"}
+			},
+			want: []string{"mise install failed in the repository", "git cannot push to the repository"},
 		},
 	}
 	for _, tt := range tests {
@@ -199,7 +228,11 @@ func TestRepositoryPreflight(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(s)
 			}
-			got := host.RepositoryPreflight(t.Context(), s.exec, s.exec, worktree, "run1")
+			result := host.RepositoryPreflight(t.Context(), s.exec, s.exec, worktree, "run1")
+			if result.Cause != tt.cause || result.Push != tt.push {
+				t.Errorf("cause = %q, push = %v, want %q, %v", result.Cause, result.Push, tt.cause, tt.push)
+			}
+			got := result.Problems
 			if len(got) != len(tt.want) {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}

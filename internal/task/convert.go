@@ -80,6 +80,7 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest) gen.Task {
 		EntryStepKey: t.EntryStepKey, StepEnteredAt: t.StepEnteredAt, PullRequestUrl: t.PullRequestUrl,
 		ParentTaskId: t.ParentTaskID, PendingRequest: pending, Branch: t.Branch, BranchPushed: t.BranchPushed,
 		AttentionAudience: audienceOf(t.State, t.StepStatus, t.AttentionAudience),
+		RunnersNotReady:   []gen.TaskRunnerNotReady{},
 		Actions:           engine.Actions(engine.Task{State: t.State, StepStatus: t.StepStatus, AttentionAudience: gen.AttentionAudience(t.AttentionAudience)}),
 	}
 	if out.AttentionAudience != nil {
@@ -168,6 +169,18 @@ func load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, erro
 		if len(names) > 0 {
 			out.RepeatingChecks = &names
 		}
+	}
+	waiting, err := q.ListNotReadyRunnersOfTask(ctx, t.ID)
+	if err != nil {
+		return gen.Task{}, fmt.Errorf("list runners that are not ready: %w", err)
+	}
+	for _, r := range waiting {
+		if r.NotReadyCause == nil || r.NotReadyReason == nil || r.NotReadySince == nil {
+			continue
+		}
+		out.RunnersNotReady = append(out.RunnersNotReady, gen.TaskRunnerNotReady{
+			RunnerId: r.ID, Name: r.Name, Cause: gen.RunnerNotReadyCause(*r.NotReadyCause), Reason: *r.NotReadyReason, Since: *r.NotReadySince,
+		})
 	}
 	settings, err := q.GetSettings(ctx)
 	if err != nil {

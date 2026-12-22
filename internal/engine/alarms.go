@@ -63,7 +63,19 @@ func (t *tick) alarms(ctx context.Context, q *sqlcgen.Queries) error {
 		if r.StepEnteredAt == nil {
 			continue
 		}
+		// The operator heard about the runner already: one message, not one per task.
+		held, err := t.heldByNotReady(ctx, q, r.ProjectID, r.RunnerID)
+		if err != nil {
+			return err
+		}
 		key := waitKey{task: r.ID, entered: r.StepEnteredAt.UnixMicro()}
+		if held {
+			// The stay goes on: a task alerted before does not alert again.
+			if s.alarms.waiting[key] {
+				seen[key] = true
+			}
+			continue
+		}
 		seen[key] = s.alarms.waiting[key]
 		if s.alarms.waiting[key] {
 			continue
@@ -79,6 +91,30 @@ func (t *tick) alarms(ctx context.Context, q *sqlcgen.Queries) error {
 	}
 	s.alarms.waiting = seen
 	return nil
+}
+
+// heldByNotReady reports whether a task waits only because of runners that are
+// not ready: its own runner while it is bound, otherwise every connected runner
+// its project allows.
+func (t *tick) heldByNotReady(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, bound *uuid.UUID) (bool, error) {
+	if bound != nil {
+		r := t.runners[*bound]
+		return r != nil && r.enabled && r.notReady, nil
+	}
+	cands, err := t.candidates(ctx, q, project, func(r *runnerState) bool { return r.enabled })
+	if err != nil {
+		return false, err
+	}
+	notReady := false
+	for _, r := range cands {
+		switch {
+		case r.notReady:
+			notReady = true
+		case r.connected:
+			return false, nil
+		}
+	}
+	return notReady, nil
 }
 
 // noRunnerAlarm fires when at least one runner is enabled and none of the

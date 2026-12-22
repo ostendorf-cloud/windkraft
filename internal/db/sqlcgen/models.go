@@ -258,14 +258,15 @@ type Notification struct {
 	ID         uuid.UUID
 	Kind       string
 	Reason     *string
-	TaskID     uuid.UUID
-	ProjectID  uuid.UUID
-	TaskNumber int64
+	TaskID     *uuid.UUID
+	ProjectID  *uuid.UUID
+	TaskNumber *int64
 	Title      string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	ExpandedAt *time.Time
 	Audience   string
+	RunnerID   *uuid.UUID
 }
 
 type NotificationDelivery struct {
@@ -404,20 +405,25 @@ type RunRecording struct {
 }
 
 type Runner struct {
-	ID            uuid.UUID
-	Name          string
-	Enabled       bool
-	TokenHash     []byte
-	LastSeenAt    *time.Time
-	Version       *string
-	AgentTypes    []string
-	Problems      []string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	ReadAccess    bool
-	RefusedReason *string
-	RefusedUntil  *time.Time
-	DeletedAt     *time.Time
+	ID                    uuid.UUID
+	Name                  string
+	Enabled               bool
+	TokenHash             []byte
+	LastSeenAt            *time.Time
+	Version               *string
+	AgentTypes            []string
+	Problems              []string
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
+	ReadAccess            bool
+	RefusedReason         *string
+	RefusedUntil          *time.Time
+	DeletedAt             *time.Time
+	NotReadyCause         *string
+	NotReadyReason        *string
+	NotReadySince         *time.Time
+	NotReadyRepositoryUrl *string
+	NotReadyPush          *bool
 }
 
 type RunnerCapacity struct {
@@ -460,18 +466,21 @@ type RunnerSlotChange struct {
 }
 
 type RunnersPublic struct {
-	ID            uuid.UUID
-	Name          string
-	Enabled       bool
-	LastSeenAt    *time.Time
-	Version       *string
-	AgentTypes    []string
-	Problems      []string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	ReadAccess    bool
-	RefusedReason *string
-	RefusedUntil  *time.Time
+	ID             uuid.UUID
+	Name           string
+	Enabled        bool
+	LastSeenAt     *time.Time
+	Version        *string
+	AgentTypes     []string
+	Problems       []string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	ReadAccess     bool
+	RefusedReason  *string
+	RefusedUntil   *time.Time
+	NotReadyCause  *string
+	NotReadyReason *string
+	NotReadySince  *time.Time
 }
 
 type Session struct {

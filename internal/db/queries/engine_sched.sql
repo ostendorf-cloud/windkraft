@@ -4,7 +4,7 @@
 SELECT id FROM tasks WHERE state = 'new' ORDER BY id LIMIT @page_size::int;
 
 -- name: ListRunnersForScheduling :many
-SELECT id, enabled, last_seen_at, read_access, refused_until
+SELECT id, enabled, last_seen_at, read_access, refused_until, not_ready_since
 FROM runners_public;
 
 -- name: CountLiveRunsByRunner :many
@@ -200,6 +200,29 @@ JOIN sessions s ON s.id = r.session_id
 WHERE s.task_id = @task_id
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT 1;
+
+-- The newest run of the task whose agent started. A refused run never started.
+-- name: LastStartedRunStateOfTask :one
+SELECT r.state FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = @task_id AND r.started_at IS NOT NULL
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT 1;
+
+-- The runners that are not ready and that a waiting task waits for: its own
+-- one, or while it is unbound the enabled ones its project allows.
+-- name: ListNotReadyRunnersOfTask :many
+SELECT r.id, r.name, r.not_ready_cause, r.not_ready_reason, r.not_ready_since
+FROM tasks t
+JOIN runners_public r ON r.not_ready_since IS NOT NULL AND (
+    r.id = t.runner_id
+    OR (t.runner_id IS NULL AND r.enabled AND (
+        NOT EXISTS (SELECT 1 FROM project_runners p WHERE p.project_id = t.project_id)
+        OR EXISTS (SELECT 1 FROM project_runners p WHERE p.project_id = t.project_id AND p.runner_id = r.id)))
+)
+WHERE t.id = @task_id AND t.state = 'active' AND t.step_status = 'waiting'
+ORDER BY r.name, r.id
+LIMIT 100;
 
 -- name: ListTasksWithWorkspaceOnRunner :many
 SELECT id, number, branch, state, runner_id FROM tasks WHERE id = ANY(@ids::uuid[]);

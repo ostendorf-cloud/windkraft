@@ -59,6 +59,8 @@ func parseFrame(data []byte) (any, error) {
 		target = &wire.Started{}
 	case wire.TypeRefused:
 		target = &wire.Refused{}
+	case wire.TypeReady:
+		target = &wire.Ready{}
 	case wire.TypeFinished:
 		target = &wire.Finished{}
 	case wire.TypeCheckFinished:
@@ -103,13 +105,14 @@ type helloContent struct {
 	Runs       []wire.RunReport
 	Checks     []uuid.UUID
 	Workspaces []uuid.UUID
+	ReadyCheck bool
 }
 
 // readHelloContent keeps what is usable in a hello: texts are cleaned and cut,
 // lists are cut, entries that make no sense are left out, and agent types are
 // filtered to the ones this server knows, without duplicates.
 func readHelloContent(h *wire.Hello) helloContent {
-	out := helloContent{Version: clean(h.Version, maxVersionLength)}
+	out := helloContent{Version: clean(h.Version, maxVersionLength), ReadyCheck: h.ReadyCheck}
 	for _, p := range h.Problems {
 		if len(out.Problems) == maxProblems {
 			break

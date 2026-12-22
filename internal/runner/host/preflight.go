@@ -12,9 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
 // The time limits of the preflight. The server loses a run that stays starting
@@ -138,26 +140,40 @@ func signingProblem(ctx context.Context, run checks.Exec, base string) string {
 	return ""
 }
 
+// RepositoryResult is what the check of a worktree found.
+type RepositoryResult struct {
+	// Problems holds one sentence per problem. An empty list means the run may start.
+	Problems []string
+	// Cause is set when the output of a failed call shows an error of the host.
+	Cause gen.RunnerNotReadyCause
+	// Push says that the error of the host was in the push.
+	Push bool
+}
+
 // RepositoryPreflight checks the worktree of a run: the tools of mise are
 // installed and git can push. install runs `mise install`, which may take
-// long, so it has its own time limit (MiseTimeout). It returns one sentence per problem.
-func RepositoryPreflight(ctx context.Context, run, install checks.Exec, worktree, runID string) []string {
+// long, so it has its own time limit (MiseTimeout).
+func RepositoryPreflight(ctx context.Context, run, install checks.Exec, worktree, runID string) RepositoryResult {
 	ctx, cancel := context.WithTimeout(ctx, RepositoryTimeout)
 	defer cancel()
 
-	var problems []string
+	var result RepositoryResult
 	if hasMise(worktree) {
 		if out, err := run(ctx, "mise", "--version"); err != nil || out.ExitCode != 0 {
-			problems = append(problems, "the repository has a mise.toml and mise is not installed or does not run")
+			result.Problems = append(result.Problems, "the repository has a mise.toml and mise is not installed or does not run")
 		} else if out, err := install(ctx, "mise", "-C", worktree, "install"); err != nil || out.ExitCode != 0 {
-			problems = append(problems, "mise install failed in the repository"+failure(out, err))
+			result.Problems = append(result.Problems, "mise install failed in the repository"+failure(out, err))
+			result.Cause = workspace.HostCauseOfText(out.Stderr)
 		}
 	}
 	ref := "refs/heads/windkraft-preflight-" + runID
 	if out, err := run(ctx, "git", "-C", worktree, "push", "--dry-run", "origin", "HEAD:"+ref); err != nil || out.ExitCode != 0 {
-		problems = append(problems, "git cannot push to the repository"+failure(out, err))
+		result.Problems = append(result.Problems, "git cannot push to the repository"+failure(out, err))
+		if cause := workspace.HostCauseOfText(out.Stderr); cause != "" {
+			result.Cause, result.Push = cause, true
+		}
 	}
-	return problems
+	return result
 }
 
 func hasMise(worktree string) bool {

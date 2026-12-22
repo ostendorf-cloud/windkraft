@@ -2029,6 +2029,12 @@ export interface paths {
          *     connection with code 4004. The runner reconnects, sends the rest and
          *     `finished` again.
          *
+         *     Not ready: a `RunnerRefused` with `host` says that the host of the
+         *     runner cannot prepare runs. The server stores this state on the runner
+         *     and gives it no run until the runner sends `RunnerReady`. The state
+         *     survives a reconnect: `RunnerWelcome.not_ready` tells a restarted runner
+         *     what to check. A hello without `ready_check` clears the state.
+         *
          *     Run directory: the runner writes the brief to `brief.md` in a
          *     directory of the run outside the worktree and starts the agent in the
          *     worktree of the task, on the branch of the task. The
@@ -2553,6 +2559,8 @@ export interface components {
             problems: string[];
             /** @description Set while the runner refused a run and gets no new one. `null` otherwise. */
             refused?: components["schemas"]["RunnerRefusal"] | null;
+            /** @description Set while the host of the runner cannot prepare runs. The runner gets no new run until its own check passes. `null` otherwise. */
+            not_ready?: components["schemas"]["RunnerNotReady"] | null;
             /** @description The latest sample of the host. `null` while the runner is not connected or has not sent one. */
             metrics?: components["schemas"]["RunnerMetrics"] | null;
             /** Format: date-time */
@@ -2565,6 +2573,33 @@ export interface components {
             reason: string;
             /** Format: date-time */
             until: string;
+        };
+        /**
+         * @description Why a runner cannot prepare runs. `login`: git cannot sign in to the Git
+         *     host. `host_key`: the SSH host key does not verify. `network`: the Git
+         *     host cannot be reached. `disk`: the disk is full, read-only or broken.
+         *     `preflight`: the check of the host failed (agent program, required
+         *     plugin or commit signing).
+         * @enum {string}
+         */
+        RunnerNotReadyCause: "login" | "host_key" | "network" | "disk" | "preflight";
+        /** @description A runner whose host cannot prepare runs. */
+        RunnerNotReady: {
+            cause: components["schemas"]["RunnerNotReadyCause"];
+            /** @description The text of the error. */
+            reason: string;
+            /** Format: date-time */
+            since: string;
+        };
+        /** @description A runner that is not ready and that a task waits for. */
+        TaskRunnerNotReady: {
+            /** Format: uuid */
+            runner_id: string;
+            name: string;
+            cause: components["schemas"]["RunnerNotReadyCause"];
+            reason: string;
+            /** Format: date-time */
+            since: string;
         };
         /** @description The latest sample of the host of a runner. A value the runner could not read is `null`. */
         RunnerMetrics: {
@@ -2827,6 +2862,13 @@ export interface components {
             updated_at: string;
         };
         Task: components["schemas"]["TaskSummary"] & {
+            /**
+             * @description The runners that are not ready and that this task waits for. A
+             *     bound task lists its runner, an unbound one the enabled runners
+             *     its project allows. Empty unless the task is `active` and
+             *     `waiting`.
+             */
+            runners_not_ready: components["schemas"]["TaskRunnerNotReady"][];
             /** @description Markdown. A plan step replaces it with the plan. */
             description: string;
             /** @description The checks that failed and run again now. `null` when no repeat runs. */
@@ -3338,9 +3380,10 @@ export interface components {
         /**
          * @description Why a notification was sent. `human_step` and `needs_attention` are
          *     the reasons of `InboxReason`. `done`: the task is done.
+         *     `runner_not_ready`: a runner cannot prepare runs. It is about no task.
          * @enum {string}
          */
-        NotificationReason: "human_step" | "needs_attention" | "done";
+        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready";
         InboxItem: {
             audience: components["schemas"]["AttentionAudience"];
             task: components["schemas"]["TaskSummary"];
@@ -4105,11 +4148,22 @@ export interface components {
         };
         /** @description The JSON body of a web push. The service worker builds the text from `reason` in the locale of the subscription. */
         PushPayload: {
-            /** Format: uuid */
-            task_id: string;
-            task_number: number;
+            /**
+             * Format: uuid
+             * @description Absent for `runner_not_ready`.
+             */
+            task_id?: string;
+            /** @description Absent for `runner_not_ready`. */
+            task_number?: number;
+            /** @description The title of the task, or for `runner_not_ready` the name of the runner. */
             title: string;
             reason: components["schemas"]["NotificationReason"];
+            /**
+             * Format: uuid
+             * @description Present only for `runner_not_ready`.
+             */
+            runner_id?: string;
+            cause?: components["schemas"]["RunnerNotReadyCause"];
             locale: string;
         };
         /** @description The webhook of a user, without its secret. */
@@ -4468,6 +4522,8 @@ export interface components {
             checks: string[];
             /** @description The tasks that have a workspace on the runner. */
             workspaces: string[];
+            /** @description This runner checks its host itself and sends `RunnerReady`. Without it the server clears `not_ready`. */
+            ready_check?: boolean;
         };
         RunnerRunOffset: {
             /** Format: uuid */
@@ -4484,6 +4540,13 @@ export interface components {
             /** @example 15 */
             heartbeat_seconds: number;
             runs: components["schemas"]["RunnerRunOffset"][];
+            /** @description Present while the server holds the runner not ready. It names what the runner checks. */
+            not_ready?: {
+                /** @description The repository that failed. Absent when none did. */
+                repository_url?: string;
+                /** @description The push to the repository failed. */
+                push?: boolean;
+            };
         };
         RunnerHeartbeat: {
             /** @enum {string} */
@@ -4611,6 +4674,19 @@ export interface components {
             run_id: string;
             /** @description What failed, in one text. */
             reason: string;
+            /** @description The failure is one of the host of the runner. The server then holds the runner not ready until it sends `RunnerReady`. Without it, or with a cause the server does not know, the server gives the runner no run for a while. */
+            host?: {
+                cause: components["schemas"]["RunnerNotReadyCause"];
+                /** @description The repository that failed. */
+                repository_url?: string;
+                /** @description The push to the repository failed. */
+                push?: boolean;
+            };
+        };
+        /** @description The check of the host passed. The server gives the runner runs again. */
+        RunnerReady: {
+            /** @enum {string} */
+            type: "ready";
         };
         RunnerFinishedAck: {
             /** @enum {string} */

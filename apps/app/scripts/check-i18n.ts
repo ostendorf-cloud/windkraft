@@ -39,6 +39,8 @@ const families: Family[] = [
   { prefix: 'inbox.reason', values: contract.inboxReasons },
   // The texts of the push notification. The service worker reads them from public/push-texts.json.
   { prefix: 'push.reason', values: contract.notificationReasons, extra: ['fallback'] },
+  { prefix: 'push.cause', values: contract.runnerNotReadyCauses },
+  { prefix: 'runner.notReady.advice', values: contract.runnerNotReadyCauses },
   { prefix: 'run.state', values: contract.runStates },
   { prefix: 'run.failure', values: contract.runFailures },
   { prefix: 'human.kind', values: contract.humanKinds },
@@ -83,6 +85,7 @@ const usage = findUsage(
 )
 // The service worker uses these through the generated push-texts.json.
 usage.prefixes.add('push.reason.')
+usage.prefixes.add('push.cause.')
 const findings: Finding[] = [
   ...compareLocales(
     source,

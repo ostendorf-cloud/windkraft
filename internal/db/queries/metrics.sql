@@ -36,7 +36,7 @@ WHERE t.state = 'active' AND t.step_status IN ('waiting', 'waiting_for_person')
 GROUP BY t.step_status;
 
 -- name: ListLongWaitingTasks :many
-SELECT id, number, project_id, step_key, step_entered_at
+SELECT id, number, project_id, runner_id, step_key, step_entered_at
 FROM tasks
 WHERE state = 'active' AND step_status = 'waiting'
   AND step_entered_at < @entered_before::timestamptz

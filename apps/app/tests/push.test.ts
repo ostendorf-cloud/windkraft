@@ -40,7 +40,10 @@ const worker = sandbox.module.exports as unknown as {
     base?: string,
   ) => { title: string; options: { body: string; tag: string; data: { url: string }; lang: string } }
 }
-const texts = require('../public/push-texts.json') as Record<string, { reasons: Record<string, string> }>
+const texts = require('../public/push-texts.json') as Record<
+  string,
+  { reasons: Record<string, string>; causes: Record<string, string> }
+>
 
 describe('keyToBytes', () => {
   it('reads a base64url key', () => {
@@ -195,6 +198,22 @@ describe('the service worker', () => {
 
   it('fills named placeholders and leaves unknown ones', () => {
     expect(worker.fill('Task {number} {other}', { number: 3 })).toBe('Task 3 {other}')
+  })
+
+  it('shows a message about a runner that is not ready and opens the runners', () => {
+    const note = worker.buildNotification(
+      { reason: 'runner_not_ready', runner_id: 'r1', cause: 'login', title: 'workstation', locale: 'de-DE' },
+      texts,
+    )
+    expect(note.title).toBe('Runner nicht bereit: Git-Anmeldung fehlgeschlagen')
+    expect(note.options).toMatchObject({
+      body: 'workstation',
+      tag: 'runner-r1',
+      data: { url: '/de-DE/runners' },
+    })
+    // Without the texts the push still shows the name and leads to the runners.
+    const plain = worker.fallbackNotification({ runner_id: 'r1', title: 'workstation' }, '/app/')
+    expect(plain.options).toMatchObject({ tag: 'runner-r1', data: { url: '/app/en-US/runners' } })
   })
 })
 

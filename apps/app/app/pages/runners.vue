@@ -17,20 +17,21 @@ const status = useViewState(query, () => items.value.length)
 type Runner = Schemas['Runner']
 function stateLabel(runner: Runner): string {
   if (!runner.enabled) return t('runners.state.disabled')
+  if (runner.not_ready) return t('runners.state.notReady')
   return runner.connected ? t('runners.state.connected') : t('runners.state.disconnected')
 }
 function variant(runner: Runner) {
   if (!runner.enabled) return 'outline'
-  return runner.connected ? 'secondary' : 'destructive'
+  return runner.connected && !runner.not_ready ? 'secondary' : 'destructive'
 }
 
-// The latest host metrics as one line. A value the runner could not read shows a dash.
 function refusal(runner: Runner): { reason: string; until: string } | null {
   const refused = runner.refused
   if (!refused || new Date(refused.until).getTime() <= Date.now()) return null
   return refused
 }
 
+// The latest host metrics as one line. A value the runner could not read shows a dash.
 function metricsLine(runner: Runner): string {
   const view = metricsLineView(runner.metrics)
   if (!view) return ''
@@ -198,9 +199,9 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
     <ul class="flex flex-col gap-2">
       <li v-for="runner in items" :key="runner.id">
         <UiItem variant="outline" size="sm">
-          <UiItemContent>
-            <UiItemTitle>
-              {{ runner.name }}
+          <UiItemContent class="min-w-0">
+            <UiItemTitle class="line-clamp-none w-full min-w-0 flex-wrap">
+              <span class="min-w-0 wrap-anywhere">{{ runner.name }}</span>
               <UiBadge :variant="variant(runner)">{{ stateLabel(runner) }}</UiBadge>
             </UiItemTitle>
             <UiItemDescription class="line-clamp-none">
@@ -269,6 +270,21 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
             <p v-if="runner.metrics" class="text-sm text-muted-foreground" data-testid="runner-metrics">
               {{ metricsLine(runner) }}
             </p>
+            <div
+              v-if="runner.not_ready"
+              class="flex min-w-0 flex-col gap-1 text-sm wrap-anywhere"
+              data-testid="runner-not-ready"
+            >
+              <p class="text-destructive">
+                {{
+                  t('runner.notReady.since', {
+                    time: format.dateTime(runner.not_ready.since),
+                    reason: runner.not_ready.reason,
+                  })
+                }}
+              </p>
+              <p>{{ t(`runner.notReady.advice.${runner.not_ready.cause}`) }}</p>
+            </div>
             <p v-if="refusal(runner)" class="text-sm text-destructive" data-testid="runner-refused">
               {{
                 t('runner.refused', {

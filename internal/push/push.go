@@ -117,9 +117,25 @@ func title(t string) string {
 	return t
 }
 
+// payloadOf is the body of a push. A message about a runner has no task: its
+// title is the name of the runner.
+func payloadOf(n engine.Notification, locale string) gen.PushPayload {
+	p := gen.PushPayload{Title: title(n.Title), Reason: reasonOf(n), Locale: locale}
+	if n.Kind == engine.NotifyRunnerNotReady {
+		cause := gen.RunnerNotReadyCause(n.Reason)
+		p.RunnerId, p.Cause = &n.RunnerID, &cause
+		return p
+	}
+	number := int(n.TaskNumber)
+	p.TaskId, p.TaskNumber = &n.TaskID, &number
+	return p
+}
+
 // reasonOf is the reason the service worker builds the text from.
 func reasonOf(n engine.Notification) gen.NotificationReason {
 	switch {
+	case n.Kind == engine.NotifyRunnerNotReady:
+		return gen.NotificationReasonRunnerNotReady
 	case n.Kind == engine.NotifyDone:
 		return gen.NotificationReasonDone
 	case n.Reason == engine.ReasonNeedsAttention:
@@ -147,9 +163,7 @@ func (s *Service) Send(ctx context.Context, d notify.Delivery, n engine.Notifica
 		s.logger.ErrorContext(ctx, "push: load subscription", "subscription_id", *d.PushSubscriptionID, "error", err)
 		return notify.Result{Retry: true, Detail: "database error"}
 	}
-	payload, err := json.Marshal(gen.PushPayload{
-		TaskId: n.TaskID, TaskNumber: int(n.TaskNumber), Title: title(n.Title), Reason: reasonOf(n), Locale: sub.Locale,
-	})
+	payload, err := json.Marshal(payloadOf(n, sub.Locale))
 	if err != nil {
 		return notify.Result{Detail: "encode the payload"}
 	}

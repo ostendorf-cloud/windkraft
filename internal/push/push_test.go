@@ -7,10 +7,12 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -183,6 +185,7 @@ func TestReasonOfTheMessage(t *testing.T) {
 		{engine.Notification{Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonHumanStep}, gen.NotificationReasonHumanStep},
 		{engine.Notification{Kind: engine.NotifyNeedsPerson, Reason: engine.ReasonNeedsAttention}, gen.NotificationReasonNeedsAttention},
 		{engine.Notification{Kind: engine.NotifyDone}, gen.NotificationReasonDone},
+		{engine.Notification{Kind: engine.NotifyRunnerNotReady, Reason: "login"}, gen.NotificationReasonRunnerNotReady},
 	}
 	for _, tt := range tests {
 		if got := reasonOf(tt.n); got != tt.want {
@@ -198,5 +201,36 @@ func TestTitleIsCut(t *testing.T) {
 	}
 	if got := title("short"); got != "short" {
 		t.Errorf("title = %q", got)
+	}
+}
+
+func TestPayload(t *testing.T) {
+	t.Parallel()
+	id := uuid.MustParse("01920000-0000-7000-8000-000000000001")
+	tests := []struct {
+		name string
+		n    engine.Notification
+		want string
+	}{
+		{
+			"a task",
+			engine.Notification{Kind: engine.NotifyDone, TaskID: id, TaskNumber: 3, Title: "A task"},
+			`{"locale":"de","reason":"done","task_id":"01920000-0000-7000-8000-000000000001","task_number":3,"title":"A task"}`,
+		},
+		{
+			"a runner",
+			engine.Notification{Kind: engine.NotifyRunnerNotReady, Reason: "host_key", RunnerID: id, Title: "box"},
+			`{"cause":"host_key","locale":"de","reason":"runner_not_ready","runner_id":"01920000-0000-7000-8000-000000000001","title":"box"}`,
+		},
+	}
+	for _, tt := range tests {
+		got, err := json.Marshal(payloadOf(tt.n, "de"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var g, w map[string]any
+		if json.Unmarshal(got, &g) != nil || json.Unmarshal([]byte(tt.want), &w) != nil || !reflect.DeepEqual(g, w) {
+			t.Errorf("%s: payload = %s, want %s", tt.name, got, tt.want)
+		}
 	}
 }

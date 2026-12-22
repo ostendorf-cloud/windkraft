@@ -306,7 +306,7 @@ func (p preflight) host(ctx context.Context, adapter agent.Adapter, runDir strin
 }
 
 // repository is the check after the workspace is prepared.
-func (p preflight) repository(ctx context.Context, worktree string, runID uuid.UUID) []string {
+func (p preflight) repository(ctx context.Context, worktree string, runID uuid.UUID) host.RepositoryResult {
 	return host.RepositoryPreflight(ctx, p.exec, p.install, worktree, runID.String())
 }
 

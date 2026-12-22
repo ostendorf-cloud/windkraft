@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 )
@@ -102,5 +104,59 @@ func TestHelloClearsTheRefusal(t *testing.T) {
 	}
 	if reason != nil || until != nil {
 		t.Errorf("after the hello: reason %v, until %v", reason, until)
+	}
+}
+
+func TestTheHostFailureAndTheReadyFrameReachTheEngine(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "starting")
+	c, _ := e.connect(wire.Hello{Version: "1", ReadyCheck: true})
+	recv(t, e.reports.hellos, "hello")
+
+	const repository = "https://github.com/acme/shop"
+	c.sendJSON(wire.Refused{Type: wire.TypeRefused, RunID: s.RunID, Reason: "r", Host: &wire.HostFailure{Cause: gen.Login, RepositoryURL: repository, Push: true}})
+	got := recv(t, e.reports.refused, "RunRefused")
+	if got.Host == nil || *got.Host != (engine.HostFailure{Cause: gen.Login, RepositoryURL: repository, Push: true}) {
+		t.Errorf("host = %+v", got.Host)
+	}
+
+	// A cause nobody knows is none, and an address that is no repository is left out.
+	c.sendJSON(wire.Refused{Type: wire.TypeRefused, RunID: s.RunID, Reason: "r", Host: &wire.HostFailure{Cause: "mood"}})
+	if got := recv(t, e.reports.refused, "RunRefused"); got.Host != nil {
+		t.Errorf("host of an unknown cause = %+v", got.Host)
+	}
+	c.sendJSON(wire.Refused{Type: wire.TypeRefused, RunID: s.RunID, Reason: "r", Host: &wire.HostFailure{Cause: gen.Network, RepositoryURL: "--upload-pack=x"}})
+	if got := recv(t, e.reports.refused, "RunRefused"); got.Host == nil || got.Host.RepositoryURL != "" {
+		t.Errorf("host = %+v", got.Host)
+	}
+
+	c.sendJSON(wire.Ready{Type: wire.TypeReady})
+	if id := recv(t, e.reports.ready, "RunnerReady"); id != e.runnerID {
+		t.Errorf("ready runner = %s", id)
+	}
+}
+
+func TestTheStateNotReadySurvivesAReconnectOfARunnerThatChecks(t *testing.T) {
+	e := newEnv(t)
+	e.exec(`UPDATE runners SET not_ready_cause = 'login', not_ready_reason = 'r', not_ready_since = now(),
+		not_ready_repository_url = 'https://github.com/acme/shop', not_ready_push = true WHERE id = $1`, e.runnerID)
+
+	c, welcome := e.connect(wire.Hello{Version: "1", ReadyCheck: true})
+	recv(t, e.reports.hellos, "hello")
+	want := wire.NotReadyCheck{RepositoryURL: "https://github.com/acme/shop", Push: true}
+	if welcome.NotReady == nil || *welcome.NotReady != want {
+		t.Fatalf("welcome.not_ready = %+v", welcome.NotReady)
+	}
+	_ = c
+
+	// A runner that cannot check itself must not stay in the state.
+	_, welcome = e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	if welcome.NotReady != nil {
+		t.Errorf("welcome.not_ready = %+v", welcome.NotReady)
+	}
+	var n int
+	if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM runners WHERE not_ready_since IS NOT NULL OR not_ready_cause IS NOT NULL`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("runners in the state = %d, %v", n, err)
 	}
 }

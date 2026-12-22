@@ -30,7 +30,7 @@ WITH due AS (
     RETURNING d.id, d.notification_id, d.user_id, d.channel, d.push_subscription_id, d.attempts
 )
 SELECT c.id, c.notification_id, c.user_id, c.channel, c.push_subscription_id, c.attempts,
-       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.title, n.created_at AS occurred_at
+       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.created_at AS occurred_at
 FROM claimed c
 JOIN notifications n ON n.id = c.notification_id
 ORDER BY c.id
@@ -50,9 +50,10 @@ type ClaimDeliveriesRow struct {
 	Attempts           int32
 	Kind               string
 	Reason             *string
-	TaskID             uuid.UUID
-	ProjectID          uuid.UUID
-	TaskNumber         int64
+	TaskID             *uuid.UUID
+	ProjectID          *uuid.UUID
+	TaskNumber         *int64
+	RunnerID           *uuid.UUID
 	Title              string
 	OccurredAt         time.Time
 }
@@ -80,6 +81,7 @@ func (q *Queries) ClaimDeliveries(ctx context.Context, arg ClaimDeliveriesParams
 			&i.TaskID,
 			&i.ProjectID,
 			&i.TaskNumber,
+			&i.RunnerID,
 			&i.Title,
 			&i.OccurredAt,
 		); err != nil {
@@ -145,6 +147,8 @@ FROM notifications n
 CROSS JOIN user_webhooks w
 JOIN users u ON u.id = w.user_id
 WHERE n.id = ANY($2::uuid[]) AND w.enabled
+  -- The webhook of a user carries tasks only.
+  AND n.kind <> 'runner_not_ready'
   AND (n.kind = 'done' OR n.audience = 'owner' OR u.notify_operator)
 ON CONFLICT DO NOTHING
 `
@@ -207,9 +211,9 @@ RETURNING id
 type InsertNotificationParams struct {
 	Kind       string
 	Reason     *string
-	TaskID     uuid.UUID
-	ProjectID  uuid.UUID
-	TaskNumber int64
+	TaskID     *uuid.UUID
+	ProjectID  *uuid.UUID
+	TaskNumber *int64
 	Title      string
 	CreatedAt  time.Time
 	Audience   string
@@ -230,6 +234,30 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const insertRunnerNotification = `-- name: InsertRunnerNotification :exec
+INSERT INTO notifications (kind, reason, runner_id, title, created_at, audience)
+VALUES ('runner_not_ready', $1::text, $2::uuid, $3, $4, 'operator')
+`
+
+type InsertRunnerNotificationParams struct {
+	Cause     string
+	RunnerID  uuid.UUID
+	Title     string
+	CreatedAt time.Time
+}
+
+// A message about a runner, for operators. Its title is the name of the runner
+// and its reason the cause.
+func (q *Queries) InsertRunnerNotification(ctx context.Context, arg InsertRunnerNotificationParams) error {
+	_, err := q.db.Exec(ctx, insertRunnerNotification,
+		arg.Cause,
+		arg.RunnerID,
+		arg.Title,
+		arg.CreatedAt,
+	)
+	return err
 }
 
 const insertUserWebhook = `-- name: InsertUserWebhook :execrows
