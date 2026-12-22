@@ -4302,7 +4302,12 @@ type Session struct {
 	MessageId *openapi_types.UUID `json:"message_id"`
 
 	// Model The model the session started with. Empty for the default of the program.
-	Model    string             `json:"model"`
+	Model string `json:"model"`
+
+	// Projects The projects the session belongs to, sorted by name. Empty when there is none.
+	// A session of a task has the project of the task. A turn of an initiative has all projects of the current version of the concept, and none before the first concept.
+	// The sorting of a message has the projects of the task it created, or of the initiative it opened or continued, and none while it sorts or when it failed.
+	Projects []SessionProject   `json:"projects"`
 	RunnerId openapi_types.UUID `json:"runner_id"`
 
 	// RunnerName The name of the runner, also when it is deleted.
@@ -4331,6 +4336,14 @@ type Session struct {
 type SessionList struct {
 	Items      []Session `json:"items"`
 	NextCursor *string   `json:"next_cursor"`
+}
+
+// SessionProject defines model for SessionProject.
+type SessionProject struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Name Example: shop
+	Name string `json:"name"`
 }
 
 // SetTargetRelease defines model for SetTargetRelease.
@@ -5353,6 +5366,9 @@ type ListSessionsParams struct {
 
 	// Running Only sessions with a run in state `starting` or `running`.
 	Running *bool `form:"running,omitempty" json:"running,omitempty"`
+
+	// ProjectId Only sessions that have this project among their `projects`. An unknown ID gives an empty page.
+	ProjectId *openapi_types.UUID `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
 // ListTasksParams defines parameters for ListTasks.
@@ -8153,6 +8169,19 @@ func (siw *ServerInterfaceWrapper) ListSessions(w http.ResponseWriter, r *http.R
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "running"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "running", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project_id", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
 		}
 		return
 	}

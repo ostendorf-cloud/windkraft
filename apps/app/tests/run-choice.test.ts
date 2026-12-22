@@ -13,7 +13,7 @@ import {
   stepRunValues,
   validateStepRun,
 } from '../app/utils/run-choice'
-import { sessionAgent, thinkingLine } from '../app/utils/providers'
+import { sessionAgent, sessionProjects, thinkingLine } from '../app/utils/providers'
 
 const accounts = [
   { name: 'work', provider: 'claude' },
@@ -113,6 +113,21 @@ describe('accountsFor', () => {
   it('lists the accounts of the same family only', () => {
     expect(accountsFor('claude', accounts).map((a) => a.name)).toEqual(['work'])
     expect(accountsFor('opencode', accounts)).toEqual([])
+  })
+})
+
+describe('sessionProjects', () => {
+  it('joins the names and is empty without a project', () => {
+    expect(sessionProjects({ projects: [] })).toBe('')
+    expect(sessionProjects({ projects: [{ id: '1', name: 'app' }] })).toBe('app')
+    expect(
+      sessionProjects({
+        projects: [
+          { id: '1', name: 'app' },
+          { id: '2', name: 'shop' },
+        ],
+      }),
+    ).toBe('app, shop')
   })
 })
 

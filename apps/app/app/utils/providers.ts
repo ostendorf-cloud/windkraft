@@ -148,6 +148,11 @@ export function thinkingLine(
   return level === '' ? '' : t('runChoice.thinking.line', { level: t(`runChoice.thinking.${level}`) })
 }
 
+/** The names of the projects of a session, for a line of text, or nothing when it has none. */
+export function sessionProjects(session: Pick<Schemas['Session'], 'projects'>): string {
+  return session.projects.map((project) => project.name).join(', ')
+}
+
 /**
  * What ran a session, for a line of text: program, account, model and the label of the thinking level. A
  * default model and a default level are left out.

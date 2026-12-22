@@ -284,3 +284,79 @@ func TestAgentLineShowsTheThinkingLevelOnlyWhenSet(t *testing.T) {
 		})
 	}
 }
+
+func TestRunsListAndShowNameTheProjects(t *testing.T) {
+	t.Parallel()
+	shop := gen.SessionProject{Id: uuid.MustParse("0192f0a0-0000-7000-8000-0000000000f1"), Name: "shop"}
+	for name, c := range map[string]struct {
+		projects []gen.SessionProject
+		want     string
+	}{
+		"none":    {[]gen.SessionProject{}, "-"},
+		"one":     {[]gen.SessionProject{shop}, "shop"},
+		"several": {[]gen.SessionProject{{Id: uuid.New(), Name: "app\nweb"}, shop}, "app web, shop"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, srv := newFake(t)
+			f.answer = (&runsAPI{session: func() gen.Session {
+				s := fakeSession()
+				s.Projects = c.projects
+				return s
+			}}).answer
+			list := run(t, envFor(srv), "", "runs", "list")
+			lines := strings.Split(strings.TrimSpace(list.out), "\n")
+			if list.code != 0 || len(lines) != 3 {
+				t.Fatalf("list = %d:\n%s%s", list.code, list.out, list.errOut)
+			}
+			// The column stands between TASK and STEP.
+			from, to := strings.Index(lines[0], "PROJECT"), strings.Index(lines[0], "STEP")
+			if from < strings.Index(lines[0], "TASK") || to < from {
+				t.Fatalf("header = %s", lines[0])
+			}
+			if got := strings.TrimSpace(lines[1][from:to]); got != c.want {
+				t.Errorf("column = %q, want %q", got, c.want)
+			}
+			show := run(t, envFor(srv), "", "runs", "show", runID.String())
+			var row string
+			for _, line := range strings.Split(show.out, "\n") {
+				if value, ok := strings.CutPrefix(line, "project "); ok {
+					row = strings.TrimSpace(value)
+				}
+			}
+			if row != c.want {
+				t.Errorf("row = %q, want %q:\n%s", row, c.want, show.out)
+			}
+		})
+	}
+}
+
+func TestRunsListFiltersByProject(t *testing.T) {
+	t.Parallel()
+	shop := uuid.MustParse("0192f0a0-0000-7000-8000-0000000000f1")
+	f, srv := newFake(t)
+	api := &runsAPI{session: fakeSession}
+	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/v1/projects" {
+			return api.answer(w, r)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(gen.ProjectList{Items: []gen.Project{{Id: shop, Name: "shop", RunnerIds: []uuid.UUID{}}}})
+		return true
+	}
+	for _, ref := range []string{"shop", shop.String()} {
+		res := run(t, envFor(srv), "", "runs", "list", "--project", ref)
+		if res.code != 0 {
+			t.Fatalf("--project %s: %d %s", ref, res.code, res.errOut)
+		}
+		f.mu.Lock()
+		last := f.requests[len(f.requests)-1]
+		f.mu.Unlock()
+		if last.URL.Path != "/v1/sessions" || last.URL.Query().Get("project_id") != shop.String() {
+			t.Errorf("--project %s asked %s", ref, last.URL)
+		}
+	}
+	if res := run(t, envFor(srv), "", "runs", "list", "--project", "nobody"); res.code == 0 || !strings.Contains(res.errOut, "no project named") {
+		t.Errorf("an unknown project: %d %q", res.code, res.errOut)
+	}
+}

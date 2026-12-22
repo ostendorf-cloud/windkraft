@@ -73,6 +73,7 @@ test('the overview shows the runs of a host and the usage of each account', asyn
   const host = page.getByTestId('overview-host').first()
   await expect(host).toContainText('workstation')
   await expect(host).toContainText('Add cursor pagination')
+  await expect(host.locator('[data-slot=item-description]').first()).toHaveText(/^\s*shop-api ·/)
   // Every account has a card, also the one without usage, the dearest first.
   const titles = [/Claude Code: personal/, /Codex: team/, /Claude Code: weekly/]
   await expect(page.getByTestId('provider-tile')).toContainText(titles)
@@ -335,6 +336,8 @@ for (const viewport of [
       type Item = Record<string, unknown> & { task?: Record<string, unknown> }
       body.items.slice(0, titles.length).forEach((item: Item, i: number) => {
         ;(item.task ?? item)[key] = titles[i]
+        // A session names its project in the description of its run.
+        if (item.projects) item.projects = [{ id: taskId(10), name: titles[i] }]
       })
       await route.fulfill({ response, json: body })
     }
@@ -353,6 +356,7 @@ for (const viewport of [
         for (const part of [
           '[data-slot=item-title]',
           '[data-slot=item-title] > span:last-child',
+          '[data-slot=item-description]',
           '[data-slot=item-actions]',
         ]) {
           const inner = (await row.locator(part).first().boundingBox())!

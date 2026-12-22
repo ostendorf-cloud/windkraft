@@ -15,7 +15,14 @@ const id = computed(() => String(route.params.id))
 const query = useSessionQuery(id)
 const session = computed(() => query.data.value ?? null)
 const status = useViewState(query, () => (session.value ? 1 : 0))
-useHead({ title: () => (session.value ? `#${session.value.task_number}` : t('nav.sessions')) })
+useHead({
+  title: () => {
+    const value = session.value
+    if (!value) return t('nav.sessions')
+    // A sorting has no number, and a turn has the number of its chat.
+    return value.message_id ? t('session.sorting') : `#${value.task_number ?? value.initiative_number}`
+  },
+})
 
 // The run whose terminal shows is in the URL. Without one it is the latest.
 const chosen = useQueryParam('run')
@@ -83,6 +90,7 @@ async function stop(item: Schemas['Run']) {
           {{ session.message_id ? t('session.sorting') : (session.task_title ?? session.step_name) }}
         </h1>
         <p class="text-sm wrap-anywhere text-muted-foreground">
+          <template v-if="session.projects.length">{{ sessionProjects(session) }} · </template>
           {{ session.step_name }} · {{ sessionAgent(session, thinkingLine(t, session.thinking)) }} ·
           {{ session.runner_name }} ·
           <NuxtLink

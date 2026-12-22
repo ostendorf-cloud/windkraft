@@ -146,6 +146,48 @@ func (q *Queries) GetSessionWithTask(ctx context.Context, id uuid.UUID) (GetSess
 	return i, err
 }
 
+const listProjectsOfSessions = `-- name: ListProjectsOfSessions :many
+SELECT s.id AS session_id, p.id AS project_id, p.name
+FROM sessions s
+LEFT JOIN messages m ON m.id = s.message_id
+LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, m.task_id)
+LEFT JOIN initiatives i ON i.id = COALESCE(s.initiative_id, m.initiative_id)
+LEFT JOIN initiative_versions v ON v.initiative_id = i.id AND v.version = i.current_version
+LEFT JOIN initiative_version_projects vp ON vp.version_id = v.id
+JOIN projects p ON p.id = t.project_id OR p.id = vp.project_id
+WHERE s.id = ANY($1::uuid[])
+ORDER BY p.name, p.id
+`
+
+type ListProjectsOfSessionsRow struct {
+	SessionID uuid.UUID
+	ProjectID uuid.UUID
+	Name      string
+}
+
+// The projects of sessions, by name. A session of a task has the project of the
+// task, a turn has all projects of the current version of the concept, and a
+// sorting has those of the task or the initiative its message led to.
+func (q *Queries) ListProjectsOfSessions(ctx context.Context, sessionIds []uuid.UUID) ([]ListProjectsOfSessionsRow, error) {
+	rows, err := q.db.Query(ctx, listProjectsOfSessions, sessionIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectsOfSessionsRow{}
+	for rows.Next() {
+		var i ListProjectsOfSessionsRow
+		if err := rows.Scan(&i.SessionID, &i.ProjectID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunsOfSessions = `-- name: ListRunsOfSessions :many
 SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, cols, rows,
        recording_size, started_at, ended_at, created_at,
@@ -251,8 +293,18 @@ WHERE (NOT $1::bool OR (s.updated_at, s.id) < ($2::timestamptz, $3::uuid))
   AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR s.runner_id = $5::uuid)
   AND (NOT $6::bool OR EXISTS (
         SELECT 1 FROM runs r WHERE r.session_id = s.id AND r.state IN ('starting', 'running')))
+  -- The same rules as ListProjectsOfSessions. The filter is here because the list is paged.
+  AND ($7::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR EXISTS (
+        SELECT 1
+        FROM (SELECT 1) one
+        LEFT JOIN messages m ON m.id = s.message_id
+        LEFT JOIN tasks pt ON pt.id = COALESCE(s.task_id, m.task_id)
+        LEFT JOIN initiatives pi ON pi.id = COALESCE(s.initiative_id, m.initiative_id)
+        LEFT JOIN initiative_versions v ON v.initiative_id = pi.id AND v.version = pi.current_version
+        LEFT JOIN initiative_version_projects vp ON vp.version_id = v.id
+        WHERE $7::uuid IN (pt.project_id, vp.project_id)))
 ORDER BY s.updated_at DESC, s.id DESC
-LIMIT $7::int
+LIMIT $8::int
 `
 
 type ListSessionsParams struct {
@@ -262,6 +314,7 @@ type ListSessionsParams struct {
 	TaskID      uuid.UUID
 	RunnerID    uuid.UUID
 	OnlyRunning bool
+	ProjectID   uuid.UUID
 	PageSize    int32
 }
 
@@ -296,6 +349,7 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 		arg.TaskID,
 		arg.RunnerID,
 		arg.OnlyRunning,
+		arg.ProjectID,
 		arg.PageSize,
 	)
 	if err != nil {

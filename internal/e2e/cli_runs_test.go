@@ -50,6 +50,9 @@ func TestATokenReadsAndStopsARun(t *testing.T) {
 	if err != nil || len(sessions) != 1 || sessions[0].RunnerId != w.runner.Id {
 		t.Fatalf("ListSessions = %+v, %v", sessions, err)
 	}
+	if p := sessions[0].Projects; len(p) != 1 || p[0].Id != w.project.Id || p[0].Name != w.project.Name {
+		t.Errorf("projects of the session = %+v", p)
+	}
 	runnerID, err := c.FindRunner(t.Context(), w.runner.Name)
 	if err != nil || runnerID != w.runner.Id {
 		t.Fatalf("FindRunner = %v, %v", runnerID, err)

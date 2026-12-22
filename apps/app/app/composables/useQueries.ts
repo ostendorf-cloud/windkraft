@@ -212,6 +212,7 @@ export interface SessionFilters {
   running?: boolean
   task_id?: string
   runner_id?: string
+  project_id?: string
 }
 
 export function useSessionListQuery(filters: MaybeRefOrGetter<SessionFilters>) {
@@ -229,6 +230,7 @@ export function useSessionListQuery(filters: MaybeRefOrGetter<SessionFilters>) {
               ...(f.running ? { running: true } : {}),
               ...(f.task_id ? { task_id: f.task_id } : {}),
               ...(f.runner_id ? { runner_id: f.runner_id } : {}),
+              ...(f.project_id ? { project_id: f.project_id } : {}),
             },
           },
           signal,

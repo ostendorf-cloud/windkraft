@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import AxeBuilder from '@axe-core/playwright'
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
 import { ids, longLines, screenRows } from './mock-sessions'
 
 const liveSession = '0192f0a0-0000-7000-8000-000000000600'
 const doneSession = '0192f0a0-0000-7000-8000-000000000601'
 const liveRun = '0192f0a0-0000-7000-8000-000000000701'
+const legacyProject = '0192f0a0-0000-7000-8000-000000000011'
 
 test.beforeEach(async ({ context }) => {
   await signIn(context)
@@ -38,6 +39,85 @@ test.describe('sessions', () => {
     await page.getByLabel('Runner').selectOption({ label: 'workstation' })
     await expect(page).toHaveURL(/runner=/)
     await expect(running).toBeVisible()
+  })
+
+  test('the rows and the session page name the project, and the filter is in the URL', async ({ page }) => {
+    await page.goto('/en-US/sessions')
+    const shop = page.getByRole('link', { name: /Add cursor pagination/ })
+    const legacy = page.getByRole('link', { name: /Fix login redirect/ })
+    await expect(shop.locator('[data-slot=item-description]')).toHaveText(/^\s*shop-api ·/)
+    await expect(legacy.locator('[data-slot=item-description]')).toHaveText(/^\s*shop-legacy ·/)
+
+    await page.getByLabel('Project').selectOption({ label: 'shop-api' })
+    await expect(page).toHaveURL(/project=/)
+    await expect(legacy).toBeHidden()
+    await page.reload()
+    await expect(shop).toBeVisible()
+    await expect(legacy).toBeHidden()
+    await expect(page.getByLabel('Project').locator('option:checked')).toHaveText('shop-api')
+
+    await shop.click()
+    await expect(page.locator('header p')).toHaveText(/^\s*shop-api ·/)
+  })
+
+  test('a project of the URL that is in no list keeps its entry', async ({ page }) => {
+    await page.goto(`/en-US/sessions?project=${legacyProject}`)
+    await expect(page.getByRole('link', { name: /Fix login redirect/ })).toBeVisible()
+    await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeHidden()
+    await expect(page.getByLabel('Project').locator('option:checked')).toHaveText('shop-legacy')
+  })
+
+  test('a turn shows all of its projects, and a turn and a sorting have their own tab title', async ({
+    page,
+  }) => {
+    const change = (fields: Record<string, unknown>) => async (route: Route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, json: { ...(await response.json()), ...fields } })
+    }
+    const turn = { task_id: null, task_number: null, task_title: null, initiative_number: 12 }
+    const projects = [
+      { id: '0192f0a0-0000-7000-8000-000000000010', name: 'shop-api' },
+      { id: legacyProject, name: 'shop-legacy' },
+    ]
+    await page.route(
+      `${apiOrigin}/v1/sessions/${liveSession}`,
+      change({ ...turn, initiative_id: taskId(12), projects }),
+    )
+    await page.goto(`/en-US/sessions/${liveSession}`)
+    await expect(page.locator('header p')).toHaveText(/^\s*shop-api, shop-legacy ·/)
+    await expect(page).toHaveTitle(/#12/)
+
+    await page.route(
+      `${apiOrigin}/v1/sessions/${doneSession}`,
+      change({ ...turn, initiative_number: null, message_id: taskId(13), projects: [] }),
+    )
+    await page.goto(`/en-US/sessions/${doneSession}`)
+    await expect(page).toHaveTitle(/Sorting/)
+    await expect(page).not.toHaveTitle(/null/)
+  })
+
+  test('a long project name stays inside its row on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const name = 'x'.repeat(150)
+    await page.route(`${apiOrigin}/v1/sessions?*`, async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.items[0].projects = [{ id: '0192f0a0-0000-7000-8000-000000000010', name }]
+      await route.fulfill({ response, json: body })
+    })
+    await page.goto('/en-US/sessions')
+    const row = page.getByRole('link', { name: /Add cursor pagination/ })
+    const description = row.locator('[data-slot=item-description]')
+    await expect(description).toContainText(name)
+    const outer = (await row.boundingBox())!
+    const inner = (await description.boundingBox())!
+    expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width + 0.5)
+    // Nothing of the line is cut off.
+    expect(await description.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0)
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
   })
 
   test('the filter for one task lives in the URL and can be cleared', async ({ page }) => {

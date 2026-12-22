@@ -136,13 +136,16 @@ type sessionRow struct {
 	UpdatedAt        time.Time
 }
 
-func sessionToAPI(s sessionRow, runs []gen.Run) gen.Session {
+func sessionToAPI(s sessionRow, runs []gen.Run, projects []gen.SessionProject) gen.Session {
 	if runs == nil {
 		runs = []gen.Run{}
 	}
+	if projects == nil {
+		projects = []gen.SessionProject{}
+	}
 	return gen.Session{
 		Id: s.ID, TaskId: s.TaskID, TaskNumber: intOf(s.TaskNumber), TaskTitle: s.TaskTitle,
-		InitiativeId: s.InitiativeID, InitiativeNumber: intOf(s.InitiativeNumber), MessageId: s.MessageID,
+		InitiativeId: s.InitiativeID, InitiativeNumber: intOf(s.InitiativeNumber), MessageId: s.MessageID, Projects: projects,
 		StepKey: s.StepKey, StepName: s.StepName, RunnerId: s.RunnerID, RunnerName: s.RunnerName, Account: s.Account,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Runs: runs, Ended: s.Ended,
 		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
@@ -179,6 +182,19 @@ func (h *Handlers) runsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][
 	return out, nil
 }
 
+// projectsOf loads the projects of sessions, grouped by session, by name.
+func (h *Handlers) projectsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][]gen.SessionProject, error) {
+	rows, err := h.q.ListProjectsOfSessions(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list projects of sessions: %w", err)
+	}
+	out := make(map[uuid.UUID][]gen.SessionProject, len(ids))
+	for _, r := range rows {
+		out[r.SessionID] = append(out[r.SessionID], gen.SessionProject{Id: r.ProjectID, Name: r.Name})
+	}
+	return out, nil
+}
+
 // sessionCursor orders by the time of the last change, newest first: the
 // cursor holds the time and the ID of the last session of a page.
 func sessionCursor(s sqlcgen.ListSessionsRow) page.Cursor {
@@ -209,6 +225,9 @@ func (h *Handlers) ListSessions(ctx context.Context, req gen.ListSessionsRequest
 	if req.Params.Running != nil {
 		p.OnlyRunning = *req.Params.Running
 	}
+	if req.Params.ProjectId != nil {
+		p.ProjectID = *req.Params.ProjectId
+	}
 	rows, err := h.q.ListSessions(ctx, p)
 	if err != nil {
 		return nil, fmt.Errorf("list sessions: %w", err)
@@ -222,9 +241,13 @@ func (h *Handlers) ListSessions(ctx context.Context, req gen.ListSessionsRequest
 	if err != nil {
 		return nil, err
 	}
+	projects, err := h.projectsOf(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]gen.Session, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, sessionToAPI(sessionRow(r), runs[r.ID]))
+		items = append(items, sessionToAPI(sessionRow(r), runs[r.ID], projects[r.ID]))
 	}
 	return gen.ListSessions200JSONResponse{Items: items, NextCursor: next}, nil
 }
@@ -242,7 +265,11 @@ func (h *Handlers) GetSession(ctx context.Context, req gen.GetSessionRequestObje
 	if err != nil {
 		return nil, err
 	}
-	return gen.GetSession200JSONResponse(sessionToAPI(sessionRow(row), runs[row.ID])), nil
+	projects, err := h.projectsOf(ctx, []uuid.UUID{row.ID})
+	if err != nil {
+		return nil, err
+	}
+	return gen.GetSession200JSONResponse(sessionToAPI(sessionRow(row), runs[row.ID], projects[row.ID])), nil
 }
 
 func (h *Handlers) getRun(ctx context.Context, id uuid.UUID) (gen.Run, error) {

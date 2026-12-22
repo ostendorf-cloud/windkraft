@@ -46,15 +46,17 @@ func (a *app) runsList() *cobra.Command {
 	var (
 		running bool
 		runner  string
+		project string
 		limit   int
 	)
 	cmd := &cobra.Command{
 		Use:   "list [<task id|number>]",
 		Short: "List the runs of a task, or all runs, newest first",
 		Long: "Lists the runs of the sessions with their step, state, outcome, runner, start and duration.\n" +
-			"Without a task it lists the runs of the most recently active sessions of all tasks. --running keeps the work that is running now. --runner keeps the runs of one runner, named by ID or name.\n" +
+			"Without a task it lists the runs of the most recently active sessions of all tasks. --running keeps the work that is running now. --runner keeps the runs of one runner, named by ID or name. --project keeps the runs of the sessions that belong to one project, named by ID or name.\n" +
+			"PROJECT names the project of the task. A turn of an initiative has all projects of its concept.\n" +
 			"-o json prints the sessions as the API returns them.",
-		Example: "  windkraft runs list 42\n  windkraft runs list --running\n  windkraft runs list --runner workstation --running -o json",
+		Example: "  windkraft runs list 42\n  windkraft runs list --running\n  windkraft runs list --project shop\n  windkraft runs list --runner workstation --running -o json",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if limit < 1 {
@@ -80,6 +82,13 @@ func (a *app) runsList() *cobra.Command {
 				}
 				filter.RunnerID = &id
 			}
+			if project != "" {
+				p, err := c.FindProject(ctx, project)
+				if err != nil {
+					return err
+				}
+				filter.ProjectID = &p.Id
+			}
 			sessions, err := c.ListSessions(ctx, filter, limit)
 			if err != nil {
 				return err
@@ -92,9 +101,9 @@ func (a *app) runsList() *cobra.Command {
 			}
 			rows := runRows(sessions)
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "RUN\tTASK\tSTEP\tSTATE\tOUTCOME\tRUNNER\tSTARTED\tDURATION")
+			_, _ = fmt.Fprintln(w, "RUN\tTASK\tPROJECT\tSTEP\tSTATE\tOUTCOME\tRUNNER\tSTARTED\tDURATION")
 			for _, r := range rows {
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.run.Id, subject(r.session), oneLine(r.session.StepKey),
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.run.Id, subject(r.session), projectNames(r.session), oneLine(r.session.StepKey),
 					r.run.State, dash(r.run.Outcome), oneLine(runnerName(r.session)), started(r.run), duration(r.run, time.Now()))
 			}
 			return w.Flush()
@@ -103,6 +112,7 @@ func (a *app) runsList() *cobra.Command {
 	f := cmd.Flags()
 	f.BoolVar(&running, "running", false, "only the work that is running now")
 	f.StringVar(&runner, "runner", "", "only the runs of this runner, by ID or exact name")
+	f.StringVar(&project, "project", "", "only the runs of this project, by ID or name")
 	f.IntVar(&limit, "limit", defaultSessions, "most sessions to read")
 	return cmd
 }
@@ -134,6 +144,18 @@ func subject(s gen.Session) string {
 	default:
 		return "-"
 	}
+}
+
+// projectNames names the projects of a session, or "-" when it has none.
+func projectNames(s gen.Session) string {
+	if len(s.Projects) == 0 {
+		return "-"
+	}
+	names := make([]string, len(s.Projects))
+	for i, p := range s.Projects {
+		names[i] = oneLine(p.Name)
+	}
+	return strings.Join(names, ", ")
 }
 
 // runnerName is the name the session carries, which a deleted runner keeps.
@@ -211,6 +233,7 @@ func (a *app) printRun(s gen.Session, r gen.Run, runner string) {
 	if s.TaskTitle != nil {
 		row("title", oneLine(*s.TaskTitle))
 	}
+	row("project", projectNames(s))
 	row("step", oneLine(s.StepName+" ("+s.StepKey+")"))
 	row("agent", oneLine(agentLine(s)))
 	row("runner", oneLine(runner))

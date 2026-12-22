@@ -26,6 +26,10 @@ const problem = (status: number, code: Schemas['ErrorCode']): Answer => ({
 const encoder = new TextEncoder()
 const bytes = (text: string) => Buffer.from(encoder.encode(text))
 
+/** The project of the mock API, and one that is in no list of projects, like an archived one. */
+const shop = { id: id(10), name: 'shop-api' }
+const retired = { id: id(11), name: 'shop-legacy' }
+
 /** The ids the tests use. */
 export const ids = {
   /** The session of task 1, with a failed run and a live run. */
@@ -208,6 +212,7 @@ export function createSessions(seed: { cookieName: string }) {
         initiative_id: null,
         initiative_number: null,
         message_id: null,
+        projects: [shop],
         step_key: 'implement',
         step_name: 'Implement',
         ...common,
@@ -227,6 +232,7 @@ export function createSessions(seed: { cookieName: string }) {
         initiative_id: null,
         initiative_number: null,
         message_id: null,
+        projects: [retired],
         step_key: 'plan',
         step_name: 'Plan',
         ...common,
@@ -257,6 +263,7 @@ export function createSessions(seed: { cookieName: string }) {
         initiative_id: null,
         initiative_number: null,
         message_id: null,
+        projects: [shop],
         step_key: 'implement',
         step_name: 'Implement',
         ...common,
@@ -279,6 +286,8 @@ export function createSessions(seed: { cookieName: string }) {
       if (task) items = items.filter((s) => s.task_id === task)
       const runner = url.searchParams.get('runner_id')
       if (runner) items = items.filter((s) => s.runner_id === runner)
+      const project = url.searchParams.get('project_id')
+      if (project) items = items.filter((s) => s.projects.some((p) => p.id === project))
       return { status: 200, body: { items, next_cursor: null } satisfies Schemas['SessionList'] }
     }
     const session = /^\/v1\/sessions\/([^/]+)$/.exec(path)

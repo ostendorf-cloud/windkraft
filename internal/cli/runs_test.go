@@ -79,7 +79,7 @@ func TestTailLines(t *testing.T) {
 }
 
 func TestListSessionsQueryAndPaging(t *testing.T) {
-	task, runner := id(1), id(2)
+	task, runner, project := id(1), id(2), id(3)
 	c, seen := newClient(t, func(w http.ResponseWriter, r *http.Request) {
 		start, _ := strconv.Atoi(r.URL.Query().Get("cursor"))
 		items := []gen.Session{{Id: id(10)}, {Id: id(11)}, {Id: id(12)}}
@@ -90,11 +90,11 @@ func TestListSessionsQueryAndPaging(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(page)
 	})
-	got, err := c.ListSessions(t.Context(), SessionFilter{TaskID: &task, RunnerID: &runner, Running: true}, 3)
+	got, err := c.ListSessions(t.Context(), SessionFilter{TaskID: &task, RunnerID: &runner, ProjectID: &project, Running: true}, 3)
 	if err != nil || len(got) != 3 {
 		t.Fatalf("ListSessions = %d, %v", len(got), err)
 	}
-	for _, want := range []string{"task_id=" + task.String(), "runner_id=" + runner.String(), "running=true"} {
+	for _, want := range []string{"task_id=" + task.String(), "runner_id=" + runner.String(), "project_id=" + project.String(), "running=true"} {
 		if !strings.Contains((*seen)[0], want) {
 			t.Errorf("query %q lacks %q", (*seen)[0], want)
 		}

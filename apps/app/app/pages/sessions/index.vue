@@ -8,9 +8,10 @@ const label = useEnumLabel()
 const localePath = useLocalePath()
 useHead({ title: () => t('nav.sessions') })
 
-// Every filter is in the URL: running, runner and task.
+// Every filter is in the URL: running, runner, project and task.
 const scope = useQueryParam('scope')
 const runner = useQueryParam('runner')
+const project = useQueryParam('project')
 const task = useQueryParam('task')
 const scopeModel = computed({
   get: () => (scope.value === 'running' ? 'running' : 'all'),
@@ -24,15 +25,23 @@ const runnerModel = computed({
     runner.value = value || null
   },
 })
+const projectModel = computed({
+  get: () => project.value ?? '',
+  set: (value: string) => {
+    project.value = value || null
+  },
+})
 const scopeOptions = computed(() => [
   { value: 'all', label: t('sessions.scope.all') },
   { value: 'running', label: t('sessions.scope.running') },
 ])
 
 const runners = useRunnerListQuery()
+const projects = useProjectListQuery(false)
 const filters = computed<SessionFilters>(() => ({
   ...(scope.value === 'running' ? { running: true } : {}),
   ...(runner.value ? { runner_id: runner.value } : {}),
+  ...(project.value ? { project_id: project.value } : {}),
   ...(task.value ? { task_id: task.value } : {}),
 }))
 const { query, items } = useSessionListQuery(filters)
@@ -47,6 +56,20 @@ const runnerOptions = computed(() => {
   const chosen = runner.value
   if (chosen && !options.some((option) => option.value === chosen)) {
     const name = items.value.find((session) => session.runner_id === chosen)?.runner_name
+    options.push({ value: chosen, label: name ?? chosen })
+  }
+  return options
+})
+
+const projectOptions = computed(() => {
+  const options = [
+    { value: '', label: t('filters.all') },
+    ...projects.items.value.map((item) => ({ value: item.id, label: item.name })),
+  ]
+  // An archived project is not in the list: the filter of the URL keeps its entry.
+  const chosen = project.value
+  if (chosen && !options.some((option) => option.value === chosen)) {
+    const name = items.value.flatMap((session) => session.projects).find((item) => item.id === chosen)?.name
     options.push({ value: chosen, label: name ?? chosen })
   }
   return options
@@ -76,6 +99,7 @@ function runState(session: Session): string {
     <template #filters>
       <FilterSelect v-model="scopeModel" :label="t('sessions.scope.label')" :options="scopeOptions" />
       <FilterSelect v-model="runnerModel" :label="t('sessions.runner')" :options="runnerOptions" />
+      <FilterSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
       <UiButton v-if="task" variant="outline" @click="task = null">
         {{ t('sessions.taskFilter') }}
         <X />
@@ -103,7 +127,8 @@ function runState(session: Session): string {
                   session.message_id ? t('session.sorting') : (session.task_title ?? session.step_name)
                 }}</span>
               </UiItemTitle>
-              <UiItemDescription class="wrap-anywhere">
+              <UiItemDescription class="line-clamp-none wrap-anywhere">
+                <template v-if="session.projects.length">{{ sessionProjects(session) }} · </template>
                 {{ session.step_name }} · {{ sessionAgent(session, thinkingLine(t, session.thinking)) }} ·
                 {{ session.runner_name }}
               </UiItemDescription>
