@@ -15,7 +15,9 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -61,7 +63,7 @@ func (o PrepareOptions) programs() ([]program, error) {
 			return nil, fmt.Errorf("there is no pinned download of %s for the architecture %s", a.name, o.Arch)
 		}
 		out = append(out, program{name: a.name, version: agent.Version, binary: agent.Binary, files: slices.Sorted(maps.Keys(agent.Files)), fetch: func(ctx context.Context, dir string) error {
-			return o.fetchArchive(ctx, agent, archive, dir)
+			return fetchArchive(ctx, o.Client, agent, archive, dir)
 		}})
 	}
 	return out, nil
@@ -245,7 +247,7 @@ func (o PrepareOptions) fetchClaude(ctx context.Context, pkg setup.Package, dir 
 }
 
 // fetchArchive downloads a pinned archive, checks it and takes the files out.
-func (o PrepareOptions) fetchArchive(ctx context.Context, agent setup.Agent, a setup.Archive, dir string) error {
+func fetchArchive(ctx context.Context, client *http.Client, agent setup.Agent, a setup.Archive, dir string) error {
 	var h hash.Hash
 	switch agent.Hash {
 	case "sha256":
@@ -255,7 +257,7 @@ func (o PrepareOptions) fetchArchive(ctx context.Context, agent setup.Agent, a s
 	default:
 		return fmt.Errorf("unknown hash %q", agent.Hash)
 	}
-	body, err := get(ctx, o.Client, a.URL)
+	body, err := get(ctx, client, a.URL)
 	if err != nil {
 		return err
 	}
@@ -276,7 +278,7 @@ func (o PrepareOptions) fetchArchive(ctx context.Context, agent setup.Agent, a s
 	}
 	targets := map[string]string{}
 	for name, member := range agent.Files {
-		targets[member] = filepath.Join(dir, name)
+		targets[path.Join(a.Dir, member)] = filepath.Join(dir, name)
 	}
 	return extract(archive, targets)
 }

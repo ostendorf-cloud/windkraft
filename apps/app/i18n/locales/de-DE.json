@@ -971,6 +971,7 @@
       "security-updates": "Automatische Sicherheitsupdates einrichten",
       "firewall": "Firewall einrichten",
       "ssh": "SSH absichern",
+      "uv": "uv installieren",
       "agents": "Codex und Antigravity installieren",
       "runner-binary": "Runner installieren",
       "register": "Runner registrieren",
@@ -986,6 +987,7 @@
       "enable": "Runner wieder aktivieren",
       "update": {
         "packages": "Pakete aktualisieren",
+        "uv": "uv aktualisieren",
         "agents": "Agents aktualisieren",
         "runner-binary": "Runner aktualisieren",
         "git-access": "Git-Zugriff auf GitHub aktualisieren",
@@ -997,7 +999,7 @@
         "units": "Dienste stoppen und löschen",
         "user": "Benutzer windkraft mit Home löschen",
         "config": "/etc/windkraft-runner löschen",
-        "files": "/opt/windkraft-runner und Agent-Links löschen",
+        "files": "/opt/windkraft-runner und die Links dorthin löschen",
         "registration": "Registrierung des Runners abschneiden",
         "packages-stay": "Was auf dem Host bleibt"
       }

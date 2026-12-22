@@ -45,7 +45,7 @@ func (d drainConfig) budget(ctx context.Context) time.Duration {
 const msgRunStillActive = "A run is still active on the runner. Disable the runner on the Runners page, wait until its runs have ended, run Update, then enable it again."
 
 // UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
-// server: the system check, the guard, then the packages, the agents, the runner binary, the git
+// server: the system check, the guard, then the packages, uv, the agents, the runner binary, the git
 // access to GitHub and the unit of the runner. It changes neither the configuration nor the other
 // units, and no drop-in. Of the logins it rewrites only the git credential file, when the setup had
 // written one.
@@ -60,6 +60,7 @@ func (s *Setup) UpdateSteps(t hosts.Target, hostID uuid.UUID) ([]hosts.Step, err
 	// From here on the runner is disabled: a step that fails says so.
 	after := []hosts.Step{
 		st.step("packages", st.packagesCheck, st.updatePackagesApply),
+		st.step("uv", st.uvCheck, st.uvApply),
 		st.step("agents", st.agentsCheck, st.agentsApply),
 		st.step("runner-binary", st.binaryCheck, st.binaryApply),
 		st.step("git-access", st.gitAccessCheck, st.gitAccessApply),
@@ -110,7 +111,7 @@ func (st *state) installedCheck(ctx context.Context) (bool, string, error) {
 		// Better to stop here than after the runner was disabled.
 		return false, err.Error(), nil
 	}
-	links, err := st.agentLinksIntoOpt(ctx)
+	links, err := st.linksIntoOpt(ctx)
 	if err != nil {
 		return false, "", err
 	}

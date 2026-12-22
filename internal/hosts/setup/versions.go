@@ -32,19 +32,22 @@ type Package struct {
 	Version string `yaml:"version"`
 }
 
-// Archive is one download of an agent program for one architecture.
+// Archive is one download of a program for one architecture.
 type Archive struct {
 	URL string `yaml:"url"`
 	Sum string `yaml:"sum"`
+	// Dir is the folder of the archive that the paths of Files start in, when its
+	// name differs between the architectures. Empty is the top of the archive.
+	Dir string `yaml:"dir"`
 }
 
-// Agent is an agent program from its vendor.
+// Agent is a program from its vendor: an agent program, or uv.
 type Agent struct {
 	Version string `yaml:"version"`
 	// Binary is the name of the link in /usr/local/bin. It is a key of Files.
 	Binary string `yaml:"binary"`
 	// Files maps the name of each installed file to its path in the archive,
-	// which is the same for every architecture.
+	// below Archive.Dir, which is the same for every architecture.
 	Files map[string]string `yaml:"files"`
 	// Hash is sha256 or sha512.
 	Hash string `yaml:"hash"`
@@ -62,6 +65,7 @@ type Versions struct {
 		Plain  []string `yaml:"plain"`
 		T64    []string `yaml:"t64"`
 	} `yaml:"chromium"`
+	UV     Agent            `yaml:"uv"`
 	Agents map[string]Agent `yaml:"agents"`
 }
 

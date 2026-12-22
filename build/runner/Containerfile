@@ -23,13 +23,13 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     && go build -trimpath -ldflags="${ldflags}" -o /out/runner-pod ./cmd/runner-pod
 
 # Not scratch: the runner starts agents, and they need a whole system with git, gh,
-# mise, a shell, a compiler and the libraries of Chromium.
+# mise, uv, a shell, a compiler and the libraries of Chromium.
 FROM debian:13.8-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 COPY --from=build /out/ /usr/local/bin/
 
-# runner-pod installs the pinned packages of a runner host, without the agent
-# programs. git and ssh need an entry of the user in /etc/passwd.
+# runner-pod installs the pinned packages of a runner host and uv, without the
+# agent programs. git and ssh need an entry of the user in /etc/passwd.
 RUN DEBIAN_FRONTEND=noninteractive runner-pod image \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 65532 windkraft-runner \

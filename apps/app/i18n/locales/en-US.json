@@ -971,6 +971,7 @@
       "security-updates": "Set up automatic security updates",
       "firewall": "Set up the firewall",
       "ssh": "Harden SSH",
+      "uv": "Install uv",
       "agents": "Install Codex and Antigravity",
       "runner-binary": "Install the runner",
       "register": "Register the runner",
@@ -986,6 +987,7 @@
       "enable": "Enable the runner again",
       "update": {
         "packages": "Update the packages",
+        "uv": "Update uv",
         "agents": "Update the agents",
         "runner-binary": "Update the runner",
         "git-access": "Update the Git access to GitHub",
@@ -997,7 +999,7 @@
         "units": "Stop and delete the services",
         "user": "Delete the user windkraft with its home",
         "config": "Delete /etc/windkraft-runner",
-        "files": "Delete /opt/windkraft-runner and the agent links",
+        "files": "Delete /opt/windkraft-runner and the links into it",
         "registration": "Cut off the registration of the runner",
         "packages-stay": "What stays on the host"
       }

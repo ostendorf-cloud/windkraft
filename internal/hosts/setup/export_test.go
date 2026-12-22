@@ -10,6 +10,12 @@ import (
 // DropArchive removes a pinned download, as if the pin of an architecture were missing.
 func (s *Setup) DropArchive(agent, arch string) { delete(s.v.Agents[agent].Archives, arch) }
 
+// DropUVArchive removes a pinned download of uv.
+func (s *Setup) DropUVArchive(arch string) { delete(s.v.UV.Archives, arch) }
+
+// BumpUV moves uv to a version the host does not have.
+func (s *Setup) BumpUV() { s.v.UV.Version = "99.0.0" }
+
 // SetDrain makes the update wait for the runs in small steps.
 func (s *Setup) SetDrain(poll, longest, reserve time.Duration) {
 	s.drain = drainConfig{poll: poll, max: longest, reserve: reserve}

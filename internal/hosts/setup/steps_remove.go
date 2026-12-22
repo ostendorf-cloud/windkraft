@@ -19,7 +19,7 @@ import (
 // currentLink is the link to the release the service runs.
 const currentLink = optDir + "/current"
 
-// binDir holds the links to the agents.
+// binDir holds the links to the agents and to uv.
 const binDir = "/usr/local/bin"
 
 // RemoveSteps returns the steps that take the runner from a host that was set up from here: the
@@ -387,11 +387,11 @@ func (st *state) agentBinaries() []string {
 	return out
 }
 
-// agentLinksIntoOpt lists the links of the agents in /usr/local/bin that point into the folder of the
-// runner. A link of another target, or a file that is no link, is not ours.
-func (st *state) agentLinksIntoOpt(ctx context.Context) ([]string, error) {
+// linksIntoOpt lists the links of the agents and of uv in /usr/local/bin that point into the folder of
+// the runner. A link of another target, or a file that is no link, is not ours.
+func (st *state) linksIntoOpt(ctx context.Context) ([]string, error) {
 	var out []string
-	for _, b := range st.agentBinaries() {
+	for _, b := range append(st.agentBinaries(), st.s.v.UV.Binary) {
 		link := binDir + "/" + b
 		res, err := st.h.sudo(ctx, "readlink "+hosts.Quote(link), nil)
 		if err != nil {
@@ -412,21 +412,21 @@ func (st *state) removeFilesCheck(ctx context.Context) (bool, string, error) {
 	if len(states) > 0 {
 		return false, optDir + " still exists.", nil
 	}
-	links, err := st.agentLinksIntoOpt(ctx)
+	links, err := st.linksIntoOpt(ctx)
 	if err != nil {
 		return false, "", err
 	}
 	if len(links) > 0 {
 		return false, "Links into " + optDir + " are still in " + binDir + ": " + strings.Join(links, ", ") + ".", nil
 	}
-	return true, optDir + " and the links of the agents are gone (already done).", nil
+	return true, optDir + " and the links of the agents and of uv are gone (already done).", nil
 }
 
 func (st *state) removeFilesApply(ctx context.Context) error {
 	if _, err := st.h.run(ctx, "remove "+optDir, "rm -rf --one-file-system -- "+hosts.Quote(optDir)); err != nil {
 		return err
 	}
-	links, err := st.agentLinksIntoOpt(ctx)
+	links, err := st.linksIntoOpt(ctx)
 	if err != nil {
 		return err
 	}

@@ -85,6 +85,7 @@ func (s *Setup) Steps(t hosts.Target, hostID uuid.UUID, body gen.HostSetup) ([]h
 		st.step("security-updates", st.updatesCheck, st.updatesApply),
 		st.step("firewall", st.firewallCheck, st.firewallApply),
 		st.step("ssh", st.sshCheck, st.sshApply),
+		st.step("uv", st.uvCheck, st.uvApply),
 		st.step("agents", st.agentsCheck, st.agentsApply),
 		st.step("runner-binary", st.binaryCheck, st.binaryApply),
 		st.step("register", st.registerCheck, st.registerApply),

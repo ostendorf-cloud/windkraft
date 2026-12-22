@@ -33,6 +33,8 @@ const maxKeyBytes = 1 << 20
 // ImageOptions are the inputs of Image.
 type ImageOptions struct {
 	Versions setup.Versions
+	// Arch is amd64 or arm64.
+	Arch string
 	// Root is the root of the file system to write to. Empty is "/".
 	Root   string
 	Client *http.Client
@@ -44,8 +46,9 @@ func sourcesPath(root, name string) string {
 	return filepath.Join(root, "/etc/apt/sources.list.d", "windkraft-"+name+".sources")
 }
 
-// Image writes the apt repositories of third parties with their checked keys and
-// installs the packages of the image. It runs as root in the build.
+// Image writes the apt repositories of third parties with their checked keys,
+// installs the packages of the image and puts uv into /usr/local/bin. It runs as
+// root in the build.
 //
 // It installs ca-certificates first, from the repositories of the base image: apt
 // cannot check an https repository without it, and the base image lacks it.
@@ -54,6 +57,12 @@ func Image(ctx context.Context, o ImageOptions) error {
 	if root == "" {
 		root = "/"
 	}
+	// Before any work: a missing pin fails the build at once.
+	uv, ok := o.Versions.UV.Archives[o.Arch]
+	if !ok {
+		return fmt.Errorf("there is no pinned download of uv for the architecture %q", o.Arch)
+	}
+
 	if err := aptUpdate(ctx, o.Run); err != nil {
 		return err
 	}
@@ -97,7 +106,17 @@ func Image(ctx context.Context, o ImageOptions) error {
 	if err := aptInstall(ctx, o.Run, packages...); err != nil {
 		return err
 	}
-	return run(ctx, o.Run, "", "apt-get", "clean")
+	if err := run(ctx, o.Run, "", "apt-get", "clean"); err != nil {
+		return err
+	}
+	bin := filepath.Join(root, "usr", "local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil { //nolint:gosec // a system directory
+		return fmt.Errorf("make %s: %w", bin, err)
+	}
+	if err := fetchArchive(ctx, o.Client, o.Versions.UV, uv, bin); err != nil {
+		return fmt.Errorf("install uv %s: %w", o.Versions.UV.Version, err)
+	}
+	return nil
 }
 
 // aptUpdate loads the lists of every repository. Without the error mode a
