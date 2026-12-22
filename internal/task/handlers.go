@@ -61,6 +61,7 @@ func (h *Handlers) ListTasks(ctx context.Context, req gen.ListTasksRequestObject
 		p.StepKey = req.Params.StepKey
 	}
 	p.InitiativeID = req.Params.InitiativeId
+	p.Release = req.Params.Release
 	if req.Params.Priority != nil {
 		pr := string(*req.Params.Priority)
 		p.Priority = &pr
@@ -166,6 +167,7 @@ func Create(ctx context.Context, tx *engine.Tx, user *uuid.UUID, body gen.TaskCr
 		ProjectID: body.ProjectId, Title: body.Title, Description: description, Priority: priority,
 		State: engine.InitialState(engine.CreatorUser, requested, nil), EntryStepKey: body.EntryStepKey,
 		CreatedBy: engine.CreatorUser, CreatedByUserID: user, AskLevel: askLevel, Branch: body.Branch,
+		TargetRelease: body.TargetRelease,
 	})
 	if err != nil {
 		return sqlcgen.Task{}, fmt.Errorf("insert task: %w", err)

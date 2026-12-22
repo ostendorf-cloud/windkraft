@@ -60,6 +60,7 @@ func summary(t sqlcgen.Task) gen.TaskSummary {
 		SuggestionTarget: suggestionOf(t.SuggestionTarget), AttentionReason: reasonOf(t),
 		AttentionAudience: audienceOf(t.State, t.StepStatus, t.AttentionAudience),
 		RunnerId:          t.RunnerID, CreatedBy: gen.TaskCreator(t.CreatedBy), InitiativeId: t.InitiativeID, UpdatedAt: t.UpdatedAt,
+		TargetRelease: t.TargetRelease, ReleasedIn: t.ReleasedIn,
 	}
 	if s.AttentionAudience != nil {
 		s.EscalationReason = t.EscalationReason
@@ -75,6 +76,7 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest) gen.Task {
 		StepStatus: stepStatusOf(t.StepStatus), CurrentRunId: t.CurrentRunID,
 		SuggestionTarget: suggestionOf(t.SuggestionTarget), AttentionReason: reasonOf(t), RunnerId: t.RunnerID,
 		CreatedBy: gen.TaskCreator(t.CreatedBy), InitiativeId: t.InitiativeID, UpdatedAt: t.UpdatedAt, CreatedAt: t.CreatedAt,
+		TargetRelease: t.TargetRelease, ReleasedIn: t.ReleasedIn,
 		EntryStepKey: t.EntryStepKey, StepEnteredAt: t.StepEnteredAt, PullRequestUrl: t.PullRequestUrl,
 		ParentTaskId: t.ParentTaskID, PendingRequest: pending, Branch: t.Branch, BranchPushed: t.BranchPushed,
 		AttentionAudience: audienceOf(t.State, t.StepStatus, t.AttentionAudience),

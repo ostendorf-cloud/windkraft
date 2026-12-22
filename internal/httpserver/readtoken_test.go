@@ -67,6 +67,7 @@ func TestReadTokenOpensTheListedReadRoutes(t *testing.T) {
 		"/v1/tasks", "/v1/tasks/" + id, "/v1/tasks/" + id + "/comments",
 		"/v1/inbox", "/v1/sessions", "/v1/sessions/" + id, "/v1/scheduler",
 		"/v1/initiatives", "/v1/initiatives/" + id,
+		"/v1/projects/" + id + "/releases", "/v1/projects/" + id + "/releases/next",
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			rec := do(h, method, path, nil, withReadToken(goodReadToken))
@@ -85,6 +86,8 @@ func TestReadTokenRefusesWritesAndClosedRoutes(t *testing.T) {
 	id := uuid.NewString()
 	tests := []struct{ method, path string }{
 		{http.MethodPost, "/v1/tasks"},
+		{http.MethodPost, "/v1/tasks/target-release"},
+		{http.MethodPost, "/v1/projects/" + id + "/releases/0.9.0/publish"},
 		{http.MethodPost, "/v1/tasks/" + id + "/comments"},
 		{http.MethodPatch, "/v1/tasks/" + id},
 		{http.MethodPut, "/v1/runners/" + id},

@@ -106,6 +106,22 @@ func (unimplemented) GetProjectBoard(context.Context, gen.GetProjectBoardRequest
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) ListReleases(context.Context, gen.ListReleasesRequestObject) (gen.ListReleasesResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) GetRelease(context.Context, gen.GetReleaseRequestObject) (gen.GetReleaseResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) PublishRelease(context.Context, gen.PublishReleaseRequestObject) (gen.PublishReleaseResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) SetTargetRelease(context.Context, gen.SetTargetReleaseRequestObject) (gen.SetTargetReleaseResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) GetPushConfig(context.Context, gen.GetPushConfigRequestObject) (gen.GetPushConfigResponseObject, error) {
 	return nil, ErrNotImplemented
 }

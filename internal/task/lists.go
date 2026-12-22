@@ -165,6 +165,7 @@ func (h *Handlers) ListInbox(ctx context.Context, req gen.ListInboxRequestObject
 				State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
 				CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
 				CreatedBy: gen.TaskCreator(r.CreatedBy), InitiativeId: r.InitiativeID, UpdatedAt: r.UpdatedAt,
+				TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
 			},
 		}
 		if r.State == engine.StateNeedsAttention {
@@ -230,6 +231,7 @@ func (h *Handlers) ListInboxDone(ctx context.Context, req gen.ListInboxDoneReque
 				State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
 				CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
 				CreatedBy: gen.TaskCreator(r.CreatedBy), InitiativeId: r.InitiativeID, UpdatedAt: r.UpdatedAt,
+				TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
 			},
 		})
 	}
@@ -273,13 +275,13 @@ func (h *Handlers) GetProjectBoard(ctx context.Context, req gen.GetProjectBoardR
 	if err != nil {
 		return nil, fmt.Errorf("load workflow: %w", err)
 	}
-	counts, err := q.BoardCounts(ctx, project.ID)
+	counts, err := q.BoardCounts(ctx, sqlcgen.BoardCountsParams{ProjectID: project.ID, Release: req.Params.Release})
 	if err != nil {
 		return nil, fmt.Errorf("count tasks: %w", err)
 	}
 	stepKeys := workflow.StepKeys(steps)
 	tasks, err := q.BoardTasks(ctx, sqlcgen.BoardTasksParams{
-		ProjectID: project.ID, StepKeys: stepKeys,
+		ProjectID: project.ID, StepKeys: stepKeys, Release: req.Params.Release,
 		States: []string{engine.StateBacklog, engine.StateNew, engine.StateNeedsAttention, engine.StateDone, engine.StateCanceled},
 	})
 	if err != nil {
@@ -331,6 +333,7 @@ func boardSummary(r sqlcgen.BoardTasksRow) gen.TaskSummary {
 		State: gen.TaskState(r.State), StepKey: r.StepKey, StepStatus: stepStatusOf(r.StepStatus),
 		CurrentRunId: r.CurrentRunID, SuggestionTarget: suggestionOf(r.SuggestionTarget), RunnerId: r.RunnerID,
 		CreatedBy: gen.TaskCreator(r.CreatedBy), InitiativeId: r.InitiativeID, UpdatedAt: r.UpdatedAt,
+		TargetRelease: r.TargetRelease, ReleasedIn: r.ReleasedIn,
 	}
 	if s.AttentionAudience != nil {
 		s.EscalationReason = r.EscalationReason
