@@ -77,6 +77,9 @@ type conn struct {
 	sampledAt time.Time
 	// lastLimits is the values of the limits last reported per agent type, as JSON.
 	lastLimits map[string]string
+	// checkLimited tells that the database may hold a waiting check of this
+	// runner: it is unknown until the first heartbeat cleared the old ones.
+	checkLimited bool
 }
 
 // ServeConnect answers the websocket of a runner. The router mounts it for
@@ -119,7 +122,7 @@ func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	c := &conn{
 		h: h, runnerID: id.ID, name: id.Name, tokenHash: id.TokenHash, ws: ws, ctx: ctx, hctx: ctx, cancel: cancel, out: make(chan outFrame, sendQueue),
-		runs: map[uuid.UUID]owned{}, flushedAt: map[uuid.UUID]time.Time{}, dirty: map[uuid.UUID]bool{}, lastLimits: map[string]string{},
+		runs: map[uuid.UUID]owned{}, flushedAt: map[uuid.UUID]time.Time{}, dirty: map[uuid.UUID]bool{}, lastLimits: map[string]string{}, checkLimited: true,
 	}
 	c.serve(ctx)
 }
@@ -578,6 +581,7 @@ func (c *conn) onHeartbeat(f *wire.Heartbeat) bool {
 	}
 	c.takeMetrics(f.Metrics)
 	c.takeLimits(f.Limits)
+	c.takeCheckLimits(f.CheckLimits)
 	return true
 }
 

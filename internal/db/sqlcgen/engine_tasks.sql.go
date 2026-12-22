@@ -358,6 +358,19 @@ func (q *Queries) EndSessionsOfTask(ctx context.Context, taskID *uuid.UUID) erro
 	return err
 }
 
+const getCheckLimit = `-- name: GetCheckLimit :one
+SELECT limited_until
+FROM checks
+WHERE task_id = $1 AND state = 'pending' AND limited_until > now()
+`
+
+func (q *Queries) GetCheckLimit(ctx context.Context, taskID uuid.UUID) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, getCheckLimit, taskID)
+	var limited_until *time.Time
+	err := row.Scan(&limited_until)
+	return limited_until, err
+}
+
 const getCommentWithUser = `-- name: GetCommentWithUser :one
 SELECT c.id, c.task_id, c.kind, c.code, c.user_id, c.step_key, c.step_name, c.outcome, c.run_id, c.body, c.created_at,
        u.github_login AS user_login, u.name AS user_name, u.avatar_url AS user_avatar_url

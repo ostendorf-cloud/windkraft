@@ -39,9 +39,10 @@ SELECT id FROM runs
 WHERE state = 'starting' AND created_at < now() - make_interval(secs => @timeout_seconds::int)
 LIMIT @page_size::int;
 
+-- The time a check waited for the API limit of GitHub extends its deadline.
 -- name: ListOverdueChecks :many
 SELECT id FROM checks
-WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => @margin_seconds::int) < now()
+WHERE state = 'pending' AND created_at + make_interval(secs => timeout_seconds) + make_interval(secs => limit_waited_seconds) + make_interval(secs => @margin_seconds::int) < now()
 LIMIT @page_size::int;
 
 -- name: EndSessionOfRunIfUnstarted :exec

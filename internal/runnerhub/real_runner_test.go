@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
@@ -20,6 +21,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 )
 
 // fakeAdapter starts the fake agent program of the runner tests.
@@ -158,4 +160,61 @@ func recvWithin[T any](t *testing.T, ch <-chan T, d time.Duration, what string) 
 
 func (fakeAdapter) TelemetryEnv(endpoint string) []string {
 	return agent.Claude{}.TelemetryEnv(endpoint)
+}
+
+// A check of a real runner that meets the API limit of GitHub: the wait reaches
+// the database and the task, and ends again.
+func TestRealRunnerReportsAWaitForTheLimit(t *testing.T) {
+	e := newEnvWith(t, 0, func(o *runnerhub.Options) {
+		// The runner names real times, so the hub cannot run on the fake clock.
+		o.HeartbeatInterval, o.Clock = time.Second, nil
+	})
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.FakeGH(t, map[string]any{
+		"view": []map[string]any{
+			{"stderr": "GraphQL: API rate limit already exceeded for user ID 1", "exit": 1},
+			{"stdout": `{"state":"MERGED"}`},
+		},
+		"rate_limit": []map[string]any{{"stdout": fmt.Sprintf(`{"resources":{"graphql":{"remaining":0,"reset":%d}}}`, time.Now().Add(5*time.Second).Unix())}},
+	}, false)
+	r := runner.New(runner.Options{
+		ConnectURL: e.wsURL("/v1/runner/connect"), Token: config.Secret(e.token), Version: "0.0.1-test", Workspace: ws,
+		Adapters:   []agent.Adapter{fakeAdapter{bin: buildFakeAgent(t)}},
+		Checker:    &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, MaxErrors: 3}},
+		BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond, ShutdownGrace: 10 * time.Second,
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Logf("the runner ended with %v", err)
+		}
+	})
+	recvWithin(t, e.reports.hellos, 30*time.Second, "the hello of the runner")
+
+	s := e.seedRun(e.runnerID, "running")
+	check := e.queryID(`INSERT INTO checks (task_id, runner_id, step_key, action, timeout_seconds) VALUES ($1, $2, 'ci', 'wait_for_ci', 60) RETURNING id`, s.TaskID, e.runnerID)
+	err = e.hub.StartCheck(t.Context(), e.runnerID, engine.CheckStart{CheckID: check, TaskID: s.TaskID, Action: "wait_for_ci", RepositoryURL: "https://github.com/example/shop", PullRequestURL: "https://github.com/example/shop/pull/1", TimeoutSeconds: 60})
+	if err != nil {
+		t.Fatalf("StartCheck: %v", err)
+	}
+	var waited int
+	deadline := time.Now().Add(30 * time.Second)
+	for waited == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the wait did not reach the database")
+		}
+		if err := e.pool.QueryRow(t.Context(), "SELECT limit_waited_seconds FROM checks WHERE id = $1 AND limited_until IS NOT NULL", check).Scan(&waited); err != nil && !db.IsNoRows(err) {
+			t.Fatal(err)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got := recvWithin(t, e.reports.checksFinished, 30*time.Second, "CheckFinished"); got.CheckID != check || got.Outcome != "ok" {
+		t.Errorf("CheckFinished = %+v", got)
+	}
 }

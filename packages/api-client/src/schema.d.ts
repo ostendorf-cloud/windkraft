@@ -2052,7 +2052,9 @@ export interface paths {
          *     in the `repository_url` of the check frame. Failed checks run again
          *     once per head commit: meanwhile the check stays pending and the runner
          *     sends `RunnerCheckRepeat` with their names, and with none when the
-         *     repeat ends without an answer.
+         *     repeat ends without an answer. A check that meets the API limit of
+         *     GitHub waits and then goes on. While it waits, `check_limits` of
+         *     `RunnerHeartbeat` lists it.
          *
          *     Sign-in state: the runner sends `RunnerSignInStatus` after the hello, every 10 minutes, after a sign-in, after
          *     a run stopped at a login screen and when the server sends `RunnerSignInCheck`. An older runner sends none and
@@ -2904,6 +2906,11 @@ export interface components {
             /** Format: uri */
             pull_request_url?: string | null;
             attention_detail?: string | null;
+            /**
+             * Format: date-time
+             * @description The check of this step waits for the API limit of GitHub until this time.
+             */
+            check_limited_until?: string | null;
             pending_request?: components["schemas"]["HumanRequest"] | null;
             /** @description The actions valid now. */
             actions: components["schemas"]["TaskAction"][];
@@ -4571,6 +4578,19 @@ export interface components {
             /** @enum {string} */
             type: "heartbeat";
             metrics?: components["schemas"]["RunnerMetricsSample"];
+            /** @description The checks that wait for the API limit of GitHub now. An older runner does not send them, an older server ignores them. A pending check of the runner that is not listed waits no longer. */
+            check_limits?: components["schemas"]["RunnerCheckLimit"][];
+        };
+        RunnerCheckLimit: {
+            /** Format: uuid */
+            check_id: string;
+            /**
+             * Format: date-time
+             * @description The time the wait ends. The server drops an entry more than 24 hours ahead.
+             */
+            until: string;
+            /** @description The sum of all waits of the check so far, with the one that runs now up to `until`. It extends the deadline of the check by at most 6 hours. */
+            waited_seconds: number;
         };
         /** @description One sample of the host of a runner. A value the runner could not read is absent, never 0. An older runner does not send `metrics`, an older server ignores it. The server drops a value outside its limits. */
         RunnerMetricsSample: {
