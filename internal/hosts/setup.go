@@ -440,7 +440,7 @@ func SignInMessage(list []gen.HostSignIn) string {
 		return "No agent program was chosen, so there is nothing to sign in to."
 	}
 	var b strings.Builder
-	b.WriteString("Sign in to each agent on the host, as the user windkraft. A signed-out agent gets no run.\n")
+	b.WriteString("Sign in to each agent on the host, as the user windkraft. A signed-out agent gets no run, and neither does one without an account on the page Providers.\n")
 	for _, s := range list {
 		fmt.Fprintf(&b, "%s%s%s\n", s.AgentType, signInSeparator, s.Command)
 	}

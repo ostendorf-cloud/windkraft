@@ -1018,7 +1018,7 @@
       "ghTokenHint": "For gh and for git over HTTPS.",
       "signInTitle": "Sign in to each agent on the host, as the user windkraft",
       "copyCommand": "Copy command",
-      "signInAfter": "A signed-out program gets no run. Change the slots on the",
+      "signInAfter": "A signed-out program gets no run. Neither does one without an account on the page Providers. Change the slots on the",
       "runnersLink": "Runners page"
     },
     "update": {

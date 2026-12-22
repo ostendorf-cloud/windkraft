@@ -166,7 +166,7 @@ INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at
  {"key":"plugins","state":"succeeded","message":"No plugins were named, so none are installed.","started_at":null,"ended_at":null},
  {"key":"service","state":"succeeded","message":"The services are set up.","started_at":null,"ended_at":null},
  {"key":"runner-check","state":"succeeded","message":"The runner service is running (already done).","started_at":null,"ended_at":null},
- {"key":"sign-in","state":"succeeded","message":"Sign in to each agent on the host, as the user windkraft. A signed-out agent gets no run.\nclaude: sudo -u windkraft -i claude auth login","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(101), pg_temp.ago(60*24*1), pg_temp.ago(60*24*1 - 6));
+ {"key":"sign-in","state":"succeeded","message":"Sign in to each agent on the host, as the user windkraft. A signed-out agent gets no run, and neither does one without an account on the page Providers.\nclaude: sudo -u windkraft -i claude auth login","started_at":null,"ended_at":null}]'::jsonb, pg_temp.u(101), pg_temp.ago(60*24*1), pg_temp.ago(60*24*1 - 6));
 
 -- Projects -----------------------------------------------------------------------------------------------
 

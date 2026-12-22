@@ -1018,7 +1018,7 @@
       "ghTokenHint": "Für gh und für git über HTTPS.",
       "signInTitle": "Melde dich auf dem Host bei jedem Agent an, als Benutzer windkraft",
       "copyCommand": "Befehl kopieren",
-      "signInAfter": "Ein abgemeldetes Programm bekommt keinen Lauf. Die Slots änderst du auf der Seite",
+      "signInAfter": "Ein abgemeldetes Programm bekommt keinen Lauf. Ein Programm ohne Konto auf der Seite Anbieter bekommt ebenfalls keinen. Die Slots änderst du auf der Seite",
       "runnersLink": "Runner"
     },
     "update": {
