@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -74,18 +75,18 @@ func TestLoaded(t *testing.T) {
 	 {"id":"cc-plugin-easel@builtin","version":"unknown","enabled":true},
 	 {"id":"off@m","version":"1","enabled":false,"installPath":` + string(path) + `},
 	 {"id":"on@m","version":"abc","enabled":true,"installPath":` + string(path) + `}]`
-	got, err := plugins.Loaded(context.Background(), fake(checks.Output{Stdout: list}, nil), "claude")
+	got, err := plugins.Loaded(context.Background(), fake(checks.Output{Stdout: list}, nil), "claude", "")
 	want := []plugins.Plugin{{ID: "on@m", Version: "abc", Skills: []string{"api", "go"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
-	if _, err = plugins.Loaded(context.Background(), fake(checks.Output{}, errors.New("boom")), "claude"); err == nil {
+	if _, err = plugins.Loaded(context.Background(), fake(checks.Output{}, errors.New("boom")), "claude", ""); err == nil {
 		t.Fatal("exec error must be an error")
 	}
-	if _, err = plugins.Loaded(context.Background(), fake(checks.Output{ExitCode: 1, Stderr: "bad\nmore"}, nil), "claude"); err == nil {
+	if _, err = plugins.Loaded(context.Background(), fake(checks.Output{ExitCode: 1, Stderr: "bad\nmore"}, nil), "claude", ""); err == nil {
 		t.Fatal("exit code must be an error")
 	}
-	if _, err = plugins.Loaded(context.Background(), fake(checks.Output{Stdout: "x"}, nil), "claude"); err == nil {
+	if _, err = plugins.Loaded(context.Background(), fake(checks.Output{Stdout: "x"}, nil), "claude", ""); err == nil {
 		t.Fatal("bad JSON must be an error")
 	}
 }
@@ -106,8 +107,135 @@ func TestLine(t *testing.T) {
 	if got := plugins.Line(nil); got != "" {
 		t.Fatalf("got %q", got)
 	}
-	want := "Plugins loaded in this session: a@m, b@m. Their skills hold the conventions of the repository."
-	if got := plugins.Line([]plugins.Plugin{{ID: "a@m"}, {ID: "b@m"}}); got != want {
+	want := "Plugins loaded in this session: a@m@1.2, b@m. Their skills hold the conventions of the repository."
+	if got := plugins.Line([]plugins.Plugin{{ID: "a@m", Version: "1.2"}, {ID: "b@m"}}); got != want {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// install is one entry of the plugin list: an install at version, for the
+// folder project or, when project is empty, for the whole host. Its one skill
+// is named after the version.
+type install struct{ version, project string }
+
+func listOf(t *testing.T, installs []install) string {
+	t.Helper()
+	entries := make([]map[string]any, len(installs))
+	for i, in := range installs {
+		path := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(path, "skills", "of-"+in.version), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		entries[i] = map[string]any{"id": "a@m", "version": in.version, "enabled": true, "installPath": path}
+		if in.project != "" {
+			entries[i]["projectPath"] = in.project
+		}
+	}
+	list, err := json.Marshal(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(list)
+}
+
+func TestLoadedPicksTheInstallOfTheSession(t *testing.T) {
+	t.Parallel()
+	here, other := t.TempDir(), t.TempDir()
+	tests := []struct {
+		name     string
+		dir      string
+		installs []install
+		// want is the loaded version, empty when nothing is loaded.
+		want string
+	}{
+		{"user install listed first", here, []install{{"user", ""}, {"project", here}}, "user"},
+		{"install of this folder listed first", here, []install{{"project", here}, {"user", ""}}, "project"},
+		{"install of another folder listed first", here, []install{{"other", other}, {"user", ""}}, "user"},
+		{"only an install of another folder", here, []install{{"other", other}}, ""},
+		{"no folder", "", []install{{"project", here}, {"user", ""}}, "user"},
+		{"no folder and no install for the host", "", []install{{"project", here}}, ""},
+		{"a folder that is gone", filepath.Join(here, "gone"), []install{{"project", filepath.Join(here, "gone") + string(filepath.Separator)}}, "project"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := plugins.Loaded(context.Background(), fake(checks.Output{Stdout: listOf(t, tt.installs)}, nil), "claude", tt.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var want []plugins.Plugin
+			var missing []string
+			if tt.want == "" {
+				missing = []string{"a@m"}
+			} else {
+				want = []plugins.Plugin{{ID: "a@m", Version: tt.want, Skills: []string{"of-" + tt.want}}}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("got %+v, want %+v", got, want)
+			}
+			if gotMissing := plugins.Missing([]string{"a@m"}, got); !reflect.DeepEqual(gotMissing, missing) {
+				t.Errorf("missing %v, want %v", gotMissing, missing)
+			}
+		})
+	}
+}
+
+func TestLoadedResolvesSymlinks(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(folder, link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("Windows needs a privilege to make a symlink: %v", err)
+		}
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ name, dir, project string }{
+		{"the session is in the link", link, folder},
+		{"the install names the link", folder, link},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			list := listOf(t, []install{{"project", tt.project}})
+			got, err := plugins.Loaded(context.Background(), fake(checks.Output{Stdout: list}, nil), "claude", tt.dir)
+			if err != nil || len(got) != 1 {
+				t.Fatalf("got %+v, %v", got, err)
+			}
+		})
+	}
+}
+
+// An entry without an installPath takes it from installed_plugins.json, from
+// the install the session loads.
+func TestLoadedReadsTheInstallPathOfTheSession(t *testing.T) {
+	home, here := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	paths := map[string]string{}
+	for _, name := range []string{"other", "host"} {
+		paths[name] = t.TempDir()
+		if err := os.MkdirAll(filepath.Join(paths[name], "skills", name), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file, err := json.Marshal(map[string]any{"version": 2, "plugins": map[string]any{"a@m": []map[string]string{
+		{"installPath": paths["other"], "projectPath": t.TempDir()},
+		{"installPath": paths["host"]},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".claude", "plugins")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "installed_plugins.json"), file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list := `[{"id":"a@m","version":"1","enabled":true}]`
+	got, err := plugins.Loaded(context.Background(), fake(checks.Output{Stdout: list}, nil), "claude", here)
+	want := []plugins.Plugin{{ID: "a@m", Version: "1", Skills: []string{"host"}}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 }

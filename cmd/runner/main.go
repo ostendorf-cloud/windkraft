@@ -366,7 +366,7 @@ func (a *app) checkPlugins(ctx context.Context, binary string, found bool) []str
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	loaded, err := plugins.Loaded(ctx, checks.OSExec(dir), binary)
+	loaded, err := plugins.Loaded(ctx, checks.OSExec(dir), binary, a.repositoryDir)
 	if err != nil {
 		if a.repositoryDir != "" {
 			return []string{"the plugins cannot be listed: " + err.Error()}

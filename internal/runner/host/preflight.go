@@ -76,7 +76,8 @@ func Preflight(ctx context.Context, run checks.Exec, in Input) []string {
 }
 
 // requiredPlugins checks the plugins of the setting against the first agent
-// that loads plugins.
+// that loads plugins. It checks the host before there is a worktree, so an
+// install for one folder does not count.
 func requiredPlugins(ctx context.Context, run checks.Exec, in Input) []string {
 	if len(in.Required) == 0 {
 		return nil
@@ -91,29 +92,18 @@ func requiredPlugins(ctx context.Context, run checks.Exec, in Input) []string {
 	if program == "" {
 		return nil
 	}
-	loaded, err := plugins.Loaded(ctx, run, program)
+	loaded, err := plugins.Loaded(ctx, run, program, "")
 	if err != nil {
 		return []string{"the loaded plugins cannot be listed: " + err.Error()}
 	}
 	var problems []string
 	for _, req := range in.Required {
-		var versions []string
-		found := false
-		for _, p := range loaded {
-			if p.ID != req.ID {
-				continue
-			}
-			versions = append(versions, p.Version)
-			if req.Version == "" || p.Version == req.Version {
-				found = true
-			}
-		}
+		i := slices.IndexFunc(loaded, func(p plugins.Plugin) bool { return p.ID == req.ID })
 		switch {
-		case found:
-		case len(versions) == 0:
+		case i < 0:
 			problems = append(problems, fmt.Sprintf("the required plugin %s is not loaded", req.ID))
-		default:
-			problems = append(problems, fmt.Sprintf("the required plugin %s needs version %s, loaded: %s", req.ID, req.Version, strings.Join(versions, ", ")))
+		case req.Version != "" && loaded[i].Version != req.Version:
+			problems = append(problems, fmt.Sprintf("the required plugin %s needs version %s, loaded: %s", req.ID, req.Version, loaded[i].Version))
 		}
 	}
 	return problems
