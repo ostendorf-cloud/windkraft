@@ -275,9 +275,11 @@ func (c *Client) GetTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
 	return out, err
 }
 
-// FindTask returns the task a person names by ID or by number. The API has no
-// lookup by number, so the client walks the list, newest first, until it
-// finds the number.
+// FindTask returns the task a person names by ID or by number. It sends a
+// number as the search of the list, which puts the task with that number first.
+// Tasks that only hold the digits in their text are passed over. A server
+// without the search ignores it, so the client walks the list, newest first,
+// until it finds the number.
 func (c *Client) FindTask(ctx context.Context, ref string) (gen.Task, error) {
 	ref = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(ref), "#"))
 	if id, err := uuid.Parse(ref); err == nil {
@@ -287,10 +289,11 @@ func (c *Client) FindTask(ctx context.Context, ref string) (gen.Task, error) {
 	if err != nil || number < 1 {
 		return gen.Task{}, fmt.Errorf("%q is neither a task ID nor a task number", ref)
 	}
+	filter := TaskFilter{Search: strconv.Itoa(number)}
 	cursor := ""
 	for range maxNumberPages {
 		var page gen.TaskList
-		if err := c.do(ctx, http.MethodGet, "/tasks", TaskFilter{}.query(pageSize, cursor), nil, &page); err != nil {
+		if err := c.do(ctx, http.MethodGet, "/tasks", filter.query(pageSize, cursor), nil, &page); err != nil {
 			return gen.Task{}, err
 		}
 		for _, t := range page.Items {

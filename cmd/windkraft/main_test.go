@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -43,6 +45,8 @@ type fakeServer struct {
 	projects []gen.Project
 	// tasks is every task, newest first. The server pages by 3 to prove the client follows the cursor.
 	tasks []gen.TaskSummary
+	// noSearch makes the server ignore q, like one older than the search.
+	noSearch bool
 	// edit changes every full task the server returns, for the tests that need a request or an attention reason.
 	edit func(*gen.Task)
 	// comments and inbox are paged by 2.
@@ -121,18 +125,22 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 		reply(http.StatusOK, gen.ProjectList{Items: f.projects})
 	case r.Method == http.MethodGet && r.URL.Path == "/v1/tasks":
 		q := r.URL.Query()
+		tasks := f.tasks
+		if words := q.Get("q"); isNumber(words) && !f.noSearch {
+			tasks = search(tasks, words)
+		}
 		start := 0
 		if c := q.Get("cursor"); c != "" {
-			for i, t := range f.tasks {
+			for i, t := range tasks {
 				if t.Id.String() == c {
 					start = i + 1
 				}
 			}
 		}
-		limit := min(3, len(f.tasks)-start)
-		page := gen.TaskList{Items: f.tasks[start : start+limit]}
-		if start+limit < len(f.tasks) {
-			next := f.tasks[start+limit-1].Id.String()
+		limit := min(3, len(tasks)-start)
+		page := gen.TaskList{Items: tasks[start : start+limit]}
+		if start+limit < len(tasks) {
+			next := tasks[start+limit-1].Id.String()
 			page.NextCursor = &next
 		}
 		reply(http.StatusOK, page)
@@ -177,6 +185,26 @@ func (f *fakeServer) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeProblem(w, http.StatusNotFound, gen.NotFound, "The resource does not exist")
 	}
+}
+
+func isNumber(words string) bool {
+	_, err := strconv.Atoi(words)
+	return err == nil
+}
+
+// search answers a number like the server: the task with that number first,
+// then the tasks with the digits in their title. Other words find every task.
+func search(tasks []gen.TaskSummary, words string) []gen.TaskSummary {
+	found, byTitle := []gen.TaskSummary{}, []gen.TaskSummary{}
+	for _, t := range tasks {
+		switch {
+		case strconv.Itoa(t.Number) == words:
+			found = append(found, t)
+		case strings.Contains(t.Title, words):
+			byTitle = append(byTitle, t)
+		}
+	}
+	return append(found, byTitle...)
 }
 
 func (f *fakeServer) full(s gen.TaskSummary) gen.Task {
@@ -623,6 +651,46 @@ func TestTasksShow(t *testing.T) {
 	}
 	if r := run(t, envFor(srv), "", "tasks", "show"); r.code != exitUsage && r.code != exitFailed {
 		t.Errorf("no argument = %d", r.code)
+	}
+}
+
+func TestTasksShowFindsAnOldTaskWithOneListRequest(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+
+	r := run(t, envFor(srv), "", "tasks", "show", "1")
+	if r.code != 0 || !strings.Contains(r.out, "#1  Task 000001") {
+		t.Fatalf("show = %d:\n%s%s", r.code, r.out, r.errOut)
+	}
+	var got []string
+	for _, req := range f.requests {
+		got = append(got, req.Method+" "+req.URL.Path+" q="+req.URL.Query().Get("q"))
+	}
+	want := []string{"GET /v1/tasks q=1", "GET /v1/tasks/" + f.tasks[len(f.tasks)-1].Id.String() + " q="}
+	if !slices.Equal(got, want) {
+		t.Errorf("requests = %q, want %q", got, want)
+	}
+}
+
+func TestTasksShowFindsAnOldTaskOnAServerWithoutTheSearch(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	f.noSearch = true
+
+	r := run(t, envFor(srv), "", "tasks", "show", "1")
+	if r.code != 0 || !strings.Contains(r.out, "#1  Task 000001") {
+		t.Errorf("show = %d:\n%s%s", r.code, r.out, r.errOut)
+	}
+}
+
+func TestTasksShowPassesOverATaskThatOnlyNamesTheNumber(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	f.tasks = []gen.TaskSummary{summary(42, task42, "Follow up on 999")}
+
+	r := run(t, envFor(srv), "", "tasks", "show", "999")
+	if r.code != exitFailed || !strings.Contains(r.errOut, "no task with the number 999") {
+		t.Errorf("show = %d:\n%s%s", r.code, r.out, r.errOut)
 	}
 }
 
