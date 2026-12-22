@@ -10,7 +10,7 @@ export type EventName = (typeof eventNames)[number]
  * names, so an event invalidates a whole family of queries by prefix.
  */
 const keysByEvent: Record<EventName, readonly string[]> = {
-  task: ['tasks', 'task', 'inbox', 'board', 'initiative-tasks'],
+  task: ['tasks', 'task', 'inbox', 'board', 'initiative-tasks', 'releases'],
   comment: ['task'],
   session: ['sessions', 'session'],
   run: [
@@ -20,6 +20,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'tasks',
     'inbox',
     'board',
+    'releases',
     'initiative-tasks',
     'usage',
     'budgets',
@@ -31,7 +32,8 @@ const keysByEvent: Record<EventName, readonly string[]> = {
   scheduler: ['scheduler'],
   inbox: ['inbox'],
   workflow: ['workflows'],
-  project: ['projects', 'board'],
+  // Publishing a release changes tasks and says so with one project event.
+  project: ['projects', 'board', 'releases', 'tasks', 'task', 'inbox'],
   initiative: ['initiatives', 'initiative'],
   message: ['messages'],
   // Not a family of queries: it means "everything". See `needsResync`.

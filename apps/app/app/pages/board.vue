@@ -10,18 +10,39 @@ useHead({ title: () => t('nav.board') })
 const projects = useProjectListQuery(false)
 const chosen = useQueryParam('project')
 const selected = useQueryParam('task')
+const release = useQueryParam('release')
+const route = useRoute()
+const router = useRouter()
 
 // Without a project in the URL the board shows the first project.
 const projectId = computed(() => chosen.value ?? projects.items.value[0]?.id ?? null)
 const projectModel = computed({
   get: () => projectId.value ?? '',
-  set: (value: string) => {
-    chosen.value = value || null
-  },
+  // A release belongs to a project, so both change in one step.
+  set: (value: string) =>
+    void router.replace({ query: { ...route.query, project: value || undefined, release: undefined } }),
 })
 const projectOptions = computed(() => projects.items.value.map((p) => ({ value: p.id, label: p.name })))
 
-const board = useBoardQuery(projectId)
+const current = computed(() => (release.value ? parseRelease(release.value) : null))
+const board = useBoardQuery(projectId, current)
+const releases = useReleaseListQuery(projectId)
+const releaseModel = computed({
+  get: () => current.value ?? '',
+  set: (value: string) => {
+    release.value = value || null
+  },
+})
+const releaseOptions = computed(() => {
+  const versions = versionsOf(releases.items.value)
+  const own = current.value
+  if (own && own !== nextRelease && !versions.includes(own)) versions.push(own)
+  return [
+    { value: '', label: t('filters.all') },
+    { value: nextRelease, label: t('releases.next') },
+    ...versions.map((v) => ({ value: v, label: v })),
+  ]
+})
 const projectStatus = useViewState(projects.query, () => projects.items.value.length)
 const boardStatus = useViewState(board, () => board.data.value?.columns.length ?? 0)
 
@@ -54,6 +75,7 @@ function retry() {
     >
       <template #filters>
         <FilterSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
+        <FilterSelect v-model="releaseModel" :label="t('filters.release')" :options="releaseOptions" />
       </template>
       <template #empty-action>
         <UiButton as-child variant="outline">

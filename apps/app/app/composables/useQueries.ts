@@ -50,6 +50,7 @@ export interface TaskFilters {
   project_id?: string
   states?: Schemas['TaskState'][]
   priority?: Schemas['Priority']
+  release?: string
 }
 
 export interface InitiativeFilters {
@@ -168,6 +169,7 @@ export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
               ...(f.project_id ? { project_id: f.project_id } : {}),
               ...(f.states?.length ? { state: f.states } : {}),
               ...(f.priority ? { priority: f.priority } : {}),
+              ...(f.release ? { release: f.release } : {}),
             },
           },
           signal,
@@ -265,6 +267,43 @@ export function useTaskSessionsQuery(
           signal,
         }),
       ).items,
+  })
+}
+
+/** The releases of a project: next first, then the versions, highest first. */
+export function useReleaseListQuery(projectId: MaybeRefOrGetter<string | null>) {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['Release'], Schemas['ReleaseList']>(
+    () => ['releases', toValue(projectId)],
+    async (cursor, signal) => {
+      const id = toValue(projectId)
+      if (!id) return { items: [], next_cursor: null }
+      return body(
+        await $api.GET('/projects/{project_id}/releases', {
+          params: { path: { project_id: id }, query: { limit: 200, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      )
+    },
+    { all: true },
+  )
+}
+
+export function useReleaseQuery(
+  projectId: MaybeRefOrGetter<string | null>,
+  release: MaybeRefOrGetter<string | null>,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['releases', toValue(projectId), toValue(release)],
+    enabled: () => toValue(projectId) !== null && toValue(release) !== null,
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/projects/{project_id}/releases/{release}', {
+          params: { path: { project_id: toValue(projectId) ?? '', release: toValue(release) ?? '' } },
+          signal,
+        }),
+      ),
   })
 }
 
@@ -374,15 +413,21 @@ export function useSignInQuery(
   })
 }
 
-export function useBoardQuery(projectId: MaybeRefOrGetter<string | null>) {
+export function useBoardQuery(
+  projectId: MaybeRefOrGetter<string | null>,
+  release: MaybeRefOrGetter<string | null> = null,
+) {
   const { $api } = useNuxtApp()
   return useQuery({
-    key: () => ['board', toValue(projectId)],
+    key: () => ['board', toValue(projectId), toValue(release)],
     enabled: () => toValue(projectId) !== null,
     query: async ({ signal }) =>
       body(
         await $api.GET('/projects/{project_id}/board', {
-          params: { path: { project_id: toValue(projectId) ?? '' } },
+          params: {
+            path: { project_id: toValue(projectId) ?? '' },
+            query: toValue(release) ? { release: toValue(release) ?? '' } : {},
+          },
           signal,
         }),
       ),

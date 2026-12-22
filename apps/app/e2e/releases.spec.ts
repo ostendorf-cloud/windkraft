@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+import AxeBuilder from '@axe-core/playwright'
+import { apiOrigin, expect, signIn, taskId, test } from './fixtures'
+
+test.beforeEach(async ({ page: _page, context, request }) => {
+  await signIn(context)
+  await request.post(`${apiOrigin}/__mock/releases`)
+})
+
+const axe = async (page: import('@playwright/test').Page) =>
+  (await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)
+
+test('the releases of a project with their progress, and one release by its groups', async ({ page }) => {
+  await page.goto('/en-US/releases')
+  await expect(page.getByRole('heading', { name: 'Releases', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([
+    /^Next/,
+    /^Release 0\.10\.0/,
+    /^Release 0\.9\.0/,
+  ])
+  expect(await axe(page)).toEqual([])
+
+  await page.getByRole('link', { name: 'Release 0.10.0' }).click()
+  await expect(page).toHaveURL(/release=0\.10\.0/)
+  // A task that shipped earlier than planned counts as done.
+  await expect(page.getByText('1 of 3 done')).toBeVisible()
+  await expect(page.getByText('33%')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Running' })).toContainText('Add cursor pagination')
+  await expect(page.getByRole('region', { name: 'Done' })).toContainText('0.9.0')
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Release 0.10.0', level: 1 })).toBeVisible()
+  expect(await axe(page)).toEqual([])
+})
+
+test('a published release shows what needs a decision and moves it to next', async ({ page }) => {
+  await page.goto('/en-US/releases?release=0.9.0')
+  await expect(page.getByText('Assigned by merge time, not checked against the tag.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Needs a decision' })).toBeVisible()
+  const toNext = page.getByRole('button', { name: 'Move to next' })
+  await expect(toNext).toBeDisabled()
+  await page.getByRole('checkbox', { name: 'Choose task 2' }).check()
+  await expect(page.getByText('1 task chosen')).toBeVisible()
+  expect(await axe(page)).toEqual([])
+  await toNext.click()
+  await expect(page.getByRole('heading', { name: 'Needs a decision' })).toHaveCount(0)
+})
+
+test('a published release moves a task to another version or takes it out', async ({ page }) => {
+  await page.goto('/en-US/releases?release=0.9.0')
+  await page.getByRole('checkbox', { name: 'Choose task 2' }).check()
+  await page.getByRole('button', { name: 'Move to another version' }).click()
+  await page.getByRole('combobox', { name: 'Release', exact: true }).selectOption('0.10.0')
+  await page.getByRole('button', { name: 'Set release' }).click()
+  await expect(page.getByRole('heading', { name: 'Needs a decision' })).toHaveCount(0)
+
+  await page.goto('/en-US/releases?release=0.10.0')
+  await expect(page.getByRole('region', { name: 'Waiting' })).toContainText('Fix login redirect')
+})
+
+test('mark as published asks for the version and says what happens', async ({ page }) => {
+  await page.goto('/en-US/releases?release=0.10.0')
+  await page.getByRole('button', { name: 'Mark as published' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Mark a version as published' })
+  await expect(dialog.getByRole('textbox', { name: 'Version' })).toHaveValue('0.10.0')
+  await expect(dialog).toContainText('This cannot be undone.')
+  await expect(dialog).toContainText('every task planned for Next is planned for it instead')
+
+  // A wrong version and a time in the future keep the input.
+  await dialog.getByRole('textbox', { name: 'Version' }).fill('0.10')
+  await dialog.getByRole('button', { name: 'Mark as published' }).click()
+  await expect(dialog.getByText('Write the version as three numbers')).toBeVisible()
+  await dialog.getByRole('textbox', { name: 'Version' }).fill('v0.10.0')
+  expect(await axe(page)).toEqual([])
+  await dialog.getByRole('button', { name: 'Mark as published' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page).toHaveURL(/release=0\.10\.0/)
+  await expect(page.getByRole('heading', { name: 'Needs a decision' })).toBeVisible()
+})
+
+test.describe('a time in the future', () => {
+  test.use({ allowStatuses: [400] })
+
+  test('is refused at its field', async ({ page }) => {
+    await page.goto('/en-US/releases?release=0.10.0')
+    await page.getByRole('button', { name: 'Mark as published' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('Published at').fill('2099-01-01T10:00')
+    await dialog.getByRole('button', { name: 'Mark as published' }).click()
+    await expect(dialog.getByText('Choose a time that is not in the future.')).toBeVisible()
+  })
+})
+
+test('the task list selects tasks and sets their release, and filters by it', async ({ page }) => {
+  await page.goto('/en-US/tasks')
+  await page.getByRole('button', { name: 'Select' }).click()
+  await page.getByRole('checkbox', { name: 'Choose task 5' }).check()
+  await page.getByRole('checkbox', { name: 'Choose task 1' }).check()
+  await expect(page.getByText('2 tasks chosen')).toBeVisible()
+  await page.getByRole('combobox', { name: 'Release', exact: true }).selectOption('next')
+  expect(await axe(page)).toEqual([])
+  await page.getByRole('button', { name: 'Set release' }).click()
+  await expect(page.getByText('0 tasks chosen')).toBeVisible()
+
+  // The filter is there once a project is chosen.
+  await page.getByRole('button', { name: 'Select' }).click()
+  await page.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'shop-api' })
+  await page.getByRole('combobox', { name: 'Release' }).selectOption('next')
+  await expect(page).toHaveURL(/release=next/)
+  await expect(page.getByRole('link', { name: /#5/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /#2/ })).toHaveCount(0)
+  await page.getByRole('combobox', { name: 'Project' }).selectOption({ label: 'All' })
+  await expect(page).not.toHaveURL(/release=/)
+})
+
+test('the task shows its release, sets another one and links to it', async ({ page }) => {
+  await page.goto(`/en-US/tasks/${taskId(8)}`)
+  await expect(page.getByText('Released in 0.9.0')).toBeVisible()
+  const field = page.getByRole('combobox', { name: 'Planned release' })
+  await expect(field).toHaveValue('0.10.0')
+  await field.selectOption({ label: 'Another version…' })
+  await page.getByRole('textbox', { name: 'Version' }).fill('v1.0.0')
+  await page.getByRole('button', { name: 'Apply' }).click()
+  await expect(page.getByText('Release changed')).toBeVisible()
+  await expect(field).toHaveValue('1.0.0')
+  await page.getByRole('link', { name: 'Open the release' }).click()
+  await expect(page).toHaveURL(/\/releases\?.*release=0\.9\.0/)
+})
+
+test('a new task takes a release', async ({ page }) => {
+  await page.goto('/en-US/tasks')
+  await page.getByRole('button', { name: 'New task' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New task' })
+  await dialog.getByRole('textbox', { name: 'Title' }).fill('Planned work')
+  await dialog.getByRole('combobox', { name: 'Release' }).selectOption('next')
+  await dialog.getByRole('button', { name: 'Create task' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('link', { name: /Planned work/ })).toContainText('Next')
+})
+
+test('a long title stays inside its row on a phone, in German and dark', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 360, height: 740 })
+  for (const path of ['releases?release=0.10.0', 'tasks?project=0192f0a0-0000-7000-8000-000000000010']) {
+    await page.goto(`/de-DE/${path}`)
+    const row = page.getByRole('link', { name: /xxxxxxxx/ })
+    await expect(row).toBeVisible()
+    if (path.startsWith('tasks')) await page.getByRole('button', { name: 'Auswählen' }).click()
+    const box = (await row.boundingBox())!
+    expect(box.x + box.width).toBeLessThanOrEqual(360)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+    expect(await axe(page)).toEqual([])
+  }
+})
+
+test('a live event keeps the version a person is typing in the task', async ({ page, request }) => {
+  await page.goto(`/en-US/tasks/${taskId(4)}`)
+  await page.getByRole('combobox', { name: 'Planned release' }).selectOption({ label: 'Another version…' })
+  const version = page.getByRole('textbox', { name: 'Version' })
+  await version.fill('1.2')
+  const reread = page.waitForResponse((response) => response.url().endsWith(`/tasks/${taskId(4)}`))
+  await request.post(`${apiOrigin}/__mock/emit/task`)
+  await (await reread).finished()
+  // The page has to draw the answer before the field can lose its text.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(version).toHaveValue('1.2')
+})

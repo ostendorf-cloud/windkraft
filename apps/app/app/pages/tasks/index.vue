@@ -5,7 +5,9 @@ import { priorities, taskStates } from '@windkraft/api-client'
 const { t } = useI18n()
 useHead({ title: () => t('nav.tasks') })
 
-const { state, priority, project, filters } = useTaskFilters()
+const { state, priority, project, release, filters } = useTaskFilters()
+const route = useRoute()
+const router = useRouter()
 const { query, items } = useTaskListQuery(filters)
 const projects = useProjectListQuery(false)
 const status = useViewState(query, () => items.value.length)
@@ -39,7 +41,32 @@ function bind(param: Ref<string | null>) {
 }
 const stateModel = bind(state)
 const priorityModel = bind(priority)
-const projectModel = bind(project)
+// A release belongs to a project: another project starts without one, in one step.
+const projectModel = computed({
+  get: () => project.value ?? '',
+  set: (value: string) =>
+    void router.replace({ query: { ...route.query, project: value || undefined, release: undefined } }),
+})
+const releaseModel = bind(release)
+const releases = useReleaseListQuery(project)
+const versions = computed(() => versionsOf(releases.items.value))
+const releaseOptions = computed(() => {
+  const shown = release.value && !versions.value.includes(release.value) ? [release.value] : []
+  return [
+    all.value,
+    { value: nextRelease, label: t('releases.next') },
+    ...[...versions.value, ...shown.filter((v) => v !== nextRelease)].map((v) => ({ value: v, label: v })),
+  ]
+})
+
+const selecting = ref(false)
+const marked = ref<string[]>([])
+watch([filters, selecting], () => (marked.value = []))
+function mark(id: string, on: boolean) {
+  marked.value = on
+    ? [...marked.value, id].slice(0, maxReleaseTasks)
+    : marked.value.filter((other) => other !== id)
+}
 </script>
 
 <template>
@@ -56,17 +83,37 @@ const projectModel = bind(project)
         <FilterSelect v-model="stateModel" :label="t('filters.state')" :options="stateOptions" />
         <FilterSelect v-model="priorityModel" :label="t('filters.priority')" :options="priorityOptions" />
         <FilterSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
+        <FilterSelect
+          v-if="project"
+          v-model="releaseModel"
+          :label="t('filters.release')"
+          :options="releaseOptions"
+        />
+        <UiButton variant="outline" :aria-pressed="selecting" @click="selecting = !selecting">
+          {{ t('releases.select') }}
+        </UiButton>
         <NewTaskButton />
       </template>
       <template #empty-action>
         <NewTaskButton />
       </template>
+      <ReleaseBulkBar
+        v-if="selecting"
+        mode="set"
+        :task-ids="marked"
+        :versions="versions"
+        class="mb-3"
+        @done="marked = []"
+      />
       <ul class="flex flex-col gap-2">
         <li v-for="task in items" :key="task.id">
-          <TaskRow
+          <SelectableTask
             :task="task"
             :selected="selected === task.id"
             :project-name="projectNames.get(task.project_id)"
+            :selectable="selecting"
+            :marked="marked.includes(task.id)"
+            @mark="(on: boolean) => mark(task.id, on)"
           />
         </li>
       </ul>

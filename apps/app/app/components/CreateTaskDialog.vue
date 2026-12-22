@@ -21,10 +21,13 @@ function blank(): TaskFormValues {
     ask_level: first?.default_ask_level ?? 'everything',
     branch: '',
     backlog: false,
+    target_release: '',
   }
 }
 
 const values = ref<TaskFormValues>(blank())
+const releases = useReleaseListQuery(() => values.value.project_id || null)
+const versions = computed(() => versionsOf(releases.items.value))
 const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
 const busy = ref(false)
@@ -107,6 +110,8 @@ async function submit() {
           show-project
           show-priority
           show-backlog
+          show-release
+          :versions="versions"
           :errors="errors"
         />
       </form>

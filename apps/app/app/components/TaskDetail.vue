@@ -79,6 +79,32 @@ const priorityModel = computed({
   },
 })
 
+const releases = useReleaseListQuery(() => task.value?.project_id ?? null)
+const versions = computed(() => versionsOf(releases.items.value))
+const releaseModel = ref('')
+// Two sources: only another task or another target resets the field, a read with the same
+// values keeps what the person is typing.
+watch(
+  [() => props.taskId, () => task.value?.target_release],
+  ([, target]) => (releaseModel.value = target ?? ''),
+  { immediate: true },
+)
+async function setRelease(value: string) {
+  if (value === (task.value?.target_release ?? '')) return
+  try {
+    await mutations.setTargetRelease.mutateAsync({ ids: [props.taskId], release: value || null })
+    notify.success(t('releases.changed'))
+  } catch (error) {
+    releaseModel.value = task.value?.target_release ?? ''
+    notify.failure(error)
+  }
+}
+const shownRelease = computed(() => (task.value ? taskRelease(task.value) : null))
+const releaseLink = computed(() => ({
+  path: localePath('/releases'),
+  query: { project: task.value?.project_id, release: shownRelease.value ?? undefined },
+}))
+
 // The heading takes the focus when the task opens and when another one is selected.
 const heading = ref<HTMLElement | null>(null)
 // Only a new task moves the focus. A read that brings new data for the same task must not,
@@ -208,6 +234,23 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
               {{ label('task.priority', priority) }}
             </UiNativeSelectOption>
           </UiNativeSelect>
+        </dd>
+        <dt class="self-start pt-2 text-muted-foreground">{{ t('task.field.release') }}</dt>
+        <dd class="flex min-w-0 flex-col items-start gap-1">
+          <ReleaseField
+            :key="task.id"
+            v-model="releaseModel"
+            :label="t('releases.field.planned')"
+            :versions="versions"
+            hide-label
+            apply
+            class="gap-1"
+            @commit="setRelease"
+          />
+          <span v-if="task.released_in">{{ t('releases.releasedIn', { version: task.released_in }) }}</span>
+          <NuxtLink v-if="shownRelease" :to="releaseLink" class="text-primary underline underline-offset-4">
+            {{ t('releases.openRelease') }}
+          </NuxtLink>
         </dd>
         <dt class="text-muted-foreground">{{ t('task.field.askLevel') }}</dt>
         <dd>{{ label('task.askLevel', task.ask_level) }}</dd>

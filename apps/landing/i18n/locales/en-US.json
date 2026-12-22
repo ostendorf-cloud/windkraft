@@ -102,7 +102,7 @@
     },
     "scheduler": {
       "title": "Priorities and limits",
-      "text": "Four priorities set the order. Parallelism is fixed for each agent type. After a usage limit, windkraft pauses that account until the reset."
+      "text": "Four priorities set the order. Parallelism is fixed for each agent type. After a usage limit, windkraft pauses that account until the reset. A task can carry a target release, and one view shows what is still missing for it."
     }
   },
   "setup": {

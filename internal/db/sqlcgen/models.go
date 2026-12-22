@@ -296,6 +296,15 @@ type Project struct {
 	Private         bool
 }
 
+type ProjectRelease struct {
+	ID          uuid.UUID
+	ProjectID   uuid.UUID
+	Version     string
+	PublishedAt time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
 type ProjectRunner struct {
 	ProjectID uuid.UUID
 	RunnerID  uuid.UUID
@@ -520,6 +529,8 @@ type Task struct {
 	EscalationReason   *string
 	Branch             string
 	BranchPushed       bool
+	TargetRelease      *string
+	ReleasedIn         *string
 }
 
 type TaskStepCounter struct {

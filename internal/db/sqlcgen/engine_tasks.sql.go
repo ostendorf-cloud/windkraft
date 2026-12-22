@@ -65,9 +65,20 @@ func (q *Queries) AcknowledgeDoneTask(ctx context.Context, id uuid.UUID) (Acknow
 const boardCounts = `-- name: BoardCounts :many
 SELECT state, step_key, count(*) AS tasks
 FROM tasks
-WHERE project_id = $1
+WHERE tasks.project_id = $1
+  AND ($2::text IS NULL
+       OR released_in = $2::text
+       OR (target_release = $2::text
+           AND (released_in IS NULL OR NOT EXISTS (
+               SELECT 1 FROM project_releases r
+               WHERE r.project_id = tasks.project_id AND r.version = $2::text))))
 GROUP BY state, step_key
 `
+
+type BoardCountsParams struct {
+	ProjectID uuid.UUID
+	Release   *string
+}
 
 type BoardCountsRow struct {
 	State   string
@@ -75,8 +86,8 @@ type BoardCountsRow struct {
 	Tasks   int64
 }
 
-func (q *Queries) BoardCounts(ctx context.Context, projectID uuid.UUID) ([]BoardCountsRow, error) {
-	rows, err := q.db.Query(ctx, boardCounts, projectID)
+func (q *Queries) BoardCounts(ctx context.Context, arg BoardCountsParams) ([]BoardCountsRow, error) {
+	rows, err := q.db.Query(ctx, boardCounts, arg.ProjectID, arg.Release)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +108,7 @@ func (q *Queries) BoardCounts(ctx context.Context, projectID uuid.UUID) ([]Board
 
 const boardTasks = `-- name: BoardTasks :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
-       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.attention_audience, t.escalation_reason
+       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.attention_audience, t.escalation_reason, t.target_release, t.released_in
 FROM (
     SELECT s AS col_state, ''::text AS col_step FROM unnest($1::text[]) AS s
     UNION ALL
@@ -105,9 +116,15 @@ FROM (
 ) cols
 CROSS JOIN LATERAL (
     SELECT id, number, project_id, title, priority, priority_rank, state, step_key, step_status, current_run_id,
-           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, escalation_reason
+           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, escalation_reason, target_release, released_in
     FROM tasks
-    WHERE project_id = $3 AND state = cols.col_state AND (cols.col_step = '' OR step_key = cols.col_step)
+    WHERE tasks.project_id = $3 AND state = cols.col_state AND (cols.col_step = '' OR step_key = cols.col_step)
+    AND ($4::text IS NULL
+           OR released_in = $4::text
+           OR (target_release = $4::text
+               AND (released_in IS NULL OR NOT EXISTS (
+                   SELECT 1 FROM project_releases r
+                   WHERE r.project_id = tasks.project_id AND r.version = $4::text))))
     ORDER BY priority_rank, id
     LIMIT 50
 ) t
@@ -118,6 +135,7 @@ type BoardTasksParams struct {
 	States    []string
 	StepKeys  []string
 	ProjectID uuid.UUID
+	Release   *string
 }
 
 type BoardTasksRow struct {
@@ -138,12 +156,19 @@ type BoardTasksRow struct {
 	UpdatedAt         time.Time
 	AttentionAudience string
 	EscalationReason  *string
+	TargetRelease     *string
+	ReleasedIn        *string
 }
 
 // One lateral query per column keeps the work bounded: the index of the
 // board gives each column its first 50 tasks without sorting the rest.
 func (q *Queries) BoardTasks(ctx context.Context, arg BoardTasksParams) ([]BoardTasksRow, error) {
-	rows, err := q.db.Query(ctx, boardTasks, arg.States, arg.StepKeys, arg.ProjectID)
+	rows, err := q.db.Query(ctx, boardTasks,
+		arg.States,
+		arg.StepKeys,
+		arg.ProjectID,
+		arg.Release,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -169,6 +194,8 @@ func (q *Queries) BoardTasks(ctx context.Context, arg BoardTasksParams) ([]Board
 			&i.UpdatedAt,
 			&i.AttentionAudience,
 			&i.EscalationReason,
+			&i.TargetRelease,
+			&i.ReleasedIn,
 		); err != nil {
 			return nil, err
 		}
@@ -478,7 +505,7 @@ const getTask = `-- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in
 FROM tasks
 WHERE id = $1
 `
@@ -526,6 +553,8 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 		&i.EscalationReason,
 		&i.Branch,
 		&i.BranchPushed,
+		&i.TargetRelease,
+		&i.ReleasedIn,
 	)
 	return i, err
 }
@@ -534,7 +563,7 @@ const getTaskForUpdate = `-- name: GetTaskForUpdate :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in
 FROM tasks
 WHERE id = $1
 FOR UPDATE
@@ -583,6 +612,8 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 		&i.EscalationReason,
 		&i.Branch,
 		&i.BranchPushed,
+		&i.TargetRelease,
+		&i.ReleasedIn,
 	)
 	return i, err
 }
@@ -744,15 +775,15 @@ func (q *Queries) InsertRequestQuestions(ctx context.Context, arg InsertRequestQ
 const insertTask = `-- name: InsertTask :one
 
 INSERT INTO tasks (project_id, title, description, priority, state, entry_step_key, created_by,
-                   created_by_user_id, parent_task_id, suggestion_target, ask_level, branch)
+                   created_by_user_id, parent_task_id, suggestion_target, ask_level, branch, target_release)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
         $8, $9, $10,
         COALESCE($11::text, (SELECT default_ask_level FROM projects WHERE id = $1)),
-        $12::text)
+        $12::text, $13::text)
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in
 `
 
 type InsertTaskParams struct {
@@ -768,6 +799,7 @@ type InsertTaskParams struct {
 	SuggestionTarget *string
 	AskLevel         *string
 	Branch           *string
+	TargetRelease    *string
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -785,6 +817,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		arg.SuggestionTarget,
 		arg.AskLevel,
 		arg.Branch,
+		arg.TargetRelease,
 	)
 	var i Task
 	err := row.Scan(
@@ -827,6 +860,8 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.EscalationReason,
 		&i.Branch,
 		&i.BranchPushed,
+		&i.TargetRelease,
+		&i.ReleasedIn,
 	)
 	return i, err
 }
@@ -1005,7 +1040,7 @@ func (q *Queries) ListCounters(ctx context.Context, taskID uuid.UUID) ([]ListCou
 const listInbox = `-- name: ListInbox :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
        t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.priority_rank,
-       t.attention_audience, t.escalation_reason, p.name AS project_name,
+       t.attention_audience, t.escalation_reason, t.target_release, t.released_in, p.name AS project_name,
        COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
        hr.kind AS human_kind
 FROM tasks t
@@ -1046,6 +1081,8 @@ type ListInboxRow struct {
 	PriorityRank      *int16
 	AttentionAudience string
 	EscalationReason  *string
+	TargetRelease     *string
+	ReleasedIn        *string
 	ProjectName       string
 	WaitingSince      time.Time
 	HumanKind         *string
@@ -1085,6 +1122,8 @@ func (q *Queries) ListInbox(ctx context.Context, arg ListInboxParams) ([]ListInb
 			&i.PriorityRank,
 			&i.AttentionAudience,
 			&i.EscalationReason,
+			&i.TargetRelease,
+			&i.ReleasedIn,
 			&i.ProjectName,
 			&i.WaitingSince,
 			&i.HumanKind,
@@ -1102,7 +1141,7 @@ func (q *Queries) ListInbox(ctx context.Context, arg ListInboxParams) ([]ListInb
 const listInboxDone = `-- name: ListInboxDone :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
        t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.priority_rank,
-       p.name AS project_name,
+       t.target_release, t.released_in, p.name AS project_name,
        t.state_changed_at AS done_at
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
@@ -1136,6 +1175,8 @@ type ListInboxDoneRow struct {
 	InitiativeID     *uuid.UUID
 	UpdatedAt        time.Time
 	PriorityRank     *int16
+	TargetRelease    *string
+	ReleasedIn       *string
 	ProjectName      string
 	DoneAt           time.Time
 }
@@ -1171,6 +1212,8 @@ func (q *Queries) ListInboxDone(ctx context.Context, arg ListInboxDoneParams) ([
 			&i.InitiativeID,
 			&i.UpdatedAt,
 			&i.PriorityRank,
+			&i.TargetRelease,
+			&i.ReleasedIn,
 			&i.ProjectName,
 			&i.DoneAt,
 		); err != nil {
@@ -1279,16 +1322,22 @@ const listTasks = `-- name: ListTasks :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in
 FROM tasks
 WHERE ($1::uuid IS NULL OR project_id = $1)
   AND (cardinality($2::text[]) = 0 OR state = ANY($2::text[]))
   AND ($3::text IS NULL OR step_key = $3)
   AND ($4::text IS NULL OR priority = $4)
   AND ($5::uuid IS NULL OR initiative_id = $5)
-  AND (NOT $6::boolean OR id < $7::uuid)
+  AND ($6::text IS NULL
+       OR released_in = $6::text
+       OR (target_release = $6::text
+           AND (released_in IS NULL OR NOT EXISTS (
+               SELECT 1 FROM project_releases r
+               WHERE r.project_id = tasks.project_id AND r.version = $6::text))))
+  AND (NOT $7::boolean OR id < $8::uuid)
 ORDER BY id DESC
-LIMIT $8::int
+LIMIT $9::int
 `
 
 type ListTasksParams struct {
@@ -1297,6 +1346,7 @@ type ListTasksParams struct {
 	StepKey      *string
 	Priority     *string
 	InitiativeID *uuid.UUID
+	Release      *string
 	HasCursor    bool
 	AfterID      uuid.UUID
 	PageSize     int32
@@ -1309,6 +1359,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 		arg.StepKey,
 		arg.Priority,
 		arg.InitiativeID,
+		arg.Release,
 		arg.HasCursor,
 		arg.AfterID,
 		arg.PageSize,
@@ -1360,6 +1411,8 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.EscalationReason,
 			&i.Branch,
 			&i.BranchPushed,
+			&i.TargetRelease,
+			&i.ReleasedIn,
 		); err != nil {
 			return nil, err
 		}

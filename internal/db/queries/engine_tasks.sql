@@ -2,21 +2,21 @@
 
 -- name: InsertTask :one
 INSERT INTO tasks (project_id, title, description, priority, state, entry_step_key, created_by,
-                   created_by_user_id, parent_task_id, suggestion_target, ask_level, branch)
+                   created_by_user_id, parent_task_id, suggestion_target, ask_level, branch, target_release)
 VALUES (@project_id, @title, @description, @priority, @state, @entry_step_key, @created_by,
         @created_by_user_id, @parent_task_id, @suggestion_target,
         COALESCE(sqlc.narg('ask_level')::text, (SELECT default_ask_level FROM projects WHERE id = @project_id)),
-        sqlc.narg('branch')::text)
+        sqlc.narg('branch')::text, sqlc.narg('target_release')::text)
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed;
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in;
 
 -- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in
 FROM tasks
 WHERE id = @id;
 
@@ -27,7 +27,7 @@ SELECT id, archived FROM projects WHERE id = @id FOR SHARE;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in
 FROM tasks
 WHERE id = @id
 FOR UPDATE;
@@ -63,13 +63,19 @@ WHERE id = @id;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, skills_ref, attention_audience, escalation_reason, branch, branch_pushed, target_release, released_in
 FROM tasks
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
   AND (cardinality(@states::text[]) = 0 OR state = ANY(@states::text[]))
   AND (sqlc.narg('step_key')::text IS NULL OR step_key = sqlc.narg('step_key'))
   AND (sqlc.narg('priority')::text IS NULL OR priority = sqlc.narg('priority'))
   AND (sqlc.narg('initiative_id')::uuid IS NULL OR initiative_id = sqlc.narg('initiative_id'))
+  AND (sqlc.narg('release')::text IS NULL
+       OR released_in = sqlc.narg('release')::text
+       OR (target_release = sqlc.narg('release')::text
+           AND (released_in IS NULL OR NOT EXISTS (
+               SELECT 1 FROM project_releases r
+               WHERE r.project_id = tasks.project_id AND r.version = sqlc.narg('release')::text))))
   AND (NOT @has_cursor::boolean OR id < @after_id::uuid)
 ORDER BY id DESC
 LIMIT @page_size::int;
@@ -178,7 +184,7 @@ WHERE r.id = @run_id;
 -- name: ListInbox :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
        t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.priority_rank,
-       t.attention_audience, t.escalation_reason, p.name AS project_name,
+       t.attention_audience, t.escalation_reason, t.target_release, t.released_in, p.name AS project_name,
        COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
        hr.kind AS human_kind
 FROM tasks t
@@ -200,7 +206,7 @@ WHERE (state = 'needs_attention' OR (state = 'active' AND step_status = 'waiting
 -- name: ListInboxDone :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
        t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.priority_rank,
-       p.name AS project_name,
+       t.target_release, t.released_in, p.name AS project_name,
        t.state_changed_at AS done_at
 FROM tasks t
 JOIN projects p ON p.id = t.project_id
@@ -227,14 +233,20 @@ RETURNING id, project_id;
 -- name: BoardCounts :many
 SELECT state, step_key, count(*) AS tasks
 FROM tasks
-WHERE project_id = @project_id
+WHERE tasks.project_id = @project_id
+  AND (sqlc.narg('release')::text IS NULL
+       OR released_in = sqlc.narg('release')::text
+       OR (target_release = sqlc.narg('release')::text
+           AND (released_in IS NULL OR NOT EXISTS (
+               SELECT 1 FROM project_releases r
+               WHERE r.project_id = tasks.project_id AND r.version = sqlc.narg('release')::text))))
 GROUP BY state, step_key;
 
 -- One lateral query per column keeps the work bounded: the index of the
 -- board gives each column its first 50 tasks without sorting the rest.
 -- name: BoardTasks :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status,
-       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.attention_audience, t.escalation_reason
+       t.current_run_id, t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at, t.attention_audience, t.escalation_reason, t.target_release, t.released_in
 FROM (
     SELECT s AS col_state, ''::text AS col_step FROM unnest(@states::text[]) AS s
     UNION ALL
@@ -242,9 +254,15 @@ FROM (
 ) cols
 CROSS JOIN LATERAL (
     SELECT id, number, project_id, title, priority, priority_rank, state, step_key, step_status, current_run_id,
-           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, escalation_reason
+           suggestion_target, attention_reason, runner_id, created_by, initiative_id, updated_at, attention_audience, escalation_reason, target_release, released_in
     FROM tasks
-    WHERE project_id = @project_id AND state = cols.col_state AND (cols.col_step = '' OR step_key = cols.col_step)
+    WHERE tasks.project_id = @project_id AND state = cols.col_state AND (cols.col_step = '' OR step_key = cols.col_step)
+    AND (sqlc.narg('release')::text IS NULL
+           OR released_in = sqlc.narg('release')::text
+           OR (target_release = sqlc.narg('release')::text
+               AND (released_in IS NULL OR NOT EXISTS (
+                   SELECT 1 FROM project_releases r
+                   WHERE r.project_id = tasks.project_id AND r.version = sqlc.narg('release')::text))))
     ORDER BY priority_rank, id
     LIMIT 50
 ) t

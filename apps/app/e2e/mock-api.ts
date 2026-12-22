@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
 import { createAdmin } from './mock-admin.ts'
 import { buildingInitiative, createInitiatives } from './mock-initiatives.ts'
+import { inRelease, publish, releaseDetail, releaseList } from './mock-releases.ts'
 import { createSessions, ids as sessionIds } from './mock-sessions.ts'
 
 type Schemas = components['schemas']
@@ -165,6 +166,8 @@ interface State {
   seen: Set<string>
   nextNumber: number
   nextId: number
+  /** The published releases: version and time. */
+  published: Map<string, string>
 }
 
 interface UsageFact {
@@ -380,6 +383,8 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     runner_id: null,
     created_by: 'user',
     initiative_id: null,
+    target_release: null,
+    released_in: null,
     actions: ['defer', 'cancel'],
     updated_at: '2026-12-17T09:00:00Z',
     created_at: '2026-12-16T09:00:00Z',
@@ -505,7 +510,16 @@ function fresh(): State {
     const own = tasks.find((t) => t.number === n)
     if (own) own.initiative_id = buildingInitiative
   }
-  return { tasks, comments, seen: new Set<string>(), nextNumber: 7, nextId: 5000, notifyOperator: false }
+  const published = new Map<string, string>()
+  return {
+    tasks,
+    comments,
+    published,
+    seen: new Set<string>(),
+    nextNumber: 7,
+    nextId: 5000,
+    notifyOperator: false,
+  }
 }
 
 let state = fresh()
@@ -730,6 +744,30 @@ function route(
       } satisfies Schemas['Scheduler'],
     }
   }
+  const releases = new RegExp(`^/v1/projects/${project.id}/releases(?:/([^/]+))?(/publish)?$`).exec(path)
+  if (releases) {
+    const [, release, publishing] = releases
+    if (publishing && method === 'POST') {
+      const at = typeof input.published_at === 'string' ? input.published_at : new Date().toISOString()
+      if (Date.parse(at) > Date.now()) {
+        return problem(400, 'validation_failed', [{ field: 'published_at', code: 'out_of_range' }])
+      }
+      publish(state.tasks, state.published, release ?? '', at)
+    }
+    return {
+      status: 200,
+      body: release
+        ? releaseDetail(state.tasks, state.published, release, summary)
+        : releaseList(state.tasks, state.published, summary),
+    }
+  }
+  if (path === '/v1/tasks/target-release' && method === 'POST') {
+    const { task_ids, target_release } = input as unknown as Schemas['SetTargetRelease']
+    const found = task_ids.map((taskId) => findTask(taskId))
+    if (found.some((t) => !t)) return problem(404, 'not_found')
+    for (const t of found) t!.target_release = target_release
+    return { status: 200, body: { items: found.map((t) => summary(t!)) } }
+  }
   if (path === `/v1/projects/${project.id}/board`) {
     const columns = [
       { kind: 'state', key: 'new', name: null, step_type: null, count: 0, tasks: [] },
@@ -759,7 +797,9 @@ function route(
   if (path === '/v1/tasks' && method === 'GET') {
     const wanted = url.searchParams.get('state')?.split(',')
     const initiative = url.searchParams.get('initiative_id')
+    const release = url.searchParams.get('release')
     const items = state.tasks
+      .filter((t) => !release || inRelease(t, state.published, release))
       .filter((t) => !wanted || wanted.includes(t.state))
       .filter((t) => !initiative || t.initiative_id === initiative)
       .map(summary)
@@ -776,6 +816,7 @@ function route(
       priority: (input.priority as Schemas['Priority']) ?? 'normal',
       ask_level: (input.ask_level as Schemas['AskLevel'] | undefined) ?? project.default_ask_level,
       ...(typeof input.branch === 'string' ? { branch: input.branch } : {}),
+      ...(typeof input.target_release === 'string' ? { target_release: input.target_release } : {}),
       state: input.state === 'backlog' ? 'backlog' : 'new',
       actions: input.state === 'backlog' ? ['activate', 'cancel'] : ['defer', 'cancel'],
     })
@@ -905,6 +946,19 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   const bump = /^\/__mock\/bump-workflow\/([^/]+)$/.exec(url.pathname)
   if (bump && method === 'POST') {
     admin.bump(bump[1] ?? '')
+    response.writeHead(204).end()
+    return
+  }
+  // Releases for a test: a published 0.9.0 with one unfinished task, a planned 0.10.0 with a
+  // long title without a break, and tasks on Next.
+  if (url.pathname === '/__mock/releases' && method === 'POST') {
+    state.published.set('0.9.0', '2026-12-20T12:00:00Z')
+    Object.assign(byNumber(6), { target_release: '0.9.0', released_in: '0.9.0' })
+    Object.assign(byNumber(8), { target_release: '0.10.0', released_in: '0.9.0' })
+    byNumber(2).target_release = '0.9.0'
+    byNumber(1).target_release = '0.10.0'
+    Object.assign(byNumber(3), { target_release: '0.10.0', title: 'x'.repeat(180) })
+    byNumber(4).target_release = 'next'
     response.writeHead(204).end()
     return
   }

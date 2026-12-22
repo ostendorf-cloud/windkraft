@@ -102,9 +102,9 @@ func (a *app) command() *cobra.Command {
 	f.StringVarP(&a.output, "output", "o", "text", "output format: text or json")
 
 	tasks := &cobra.Command{Use: "tasks", Short: "Work with tasks", Args: cobra.NoArgs, RunE: helpRun}
-	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksEscalate(), a.tasksRetry(), a.tasksCancel(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone())
+	tasks.AddCommand(a.tasksCreate(), a.tasksList(), a.tasksShow(), a.tasksRespond(), a.tasksComment(), a.tasksMove(), a.tasksRebind(), a.tasksEscalate(), a.tasksRetry(), a.tasksCancel(), a.tasksUpdate(), a.tasksPark(), a.tasksStart(), a.tasksAcknowledge(), a.tasksDone(), a.tasksTarget())
 
-	root.AddCommand(a.projectsCommand(), tasks, a.initiativesCommand(), a.sendCommand(), a.messagesCommand(), a.runsCommand(), a.runnersCommand(), a.providersCommand(), a.workflowsCommand(), a.hostsCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
+	root.AddCommand(a.projectsCommand(), tasks, a.initiativesCommand(), a.sendCommand(), a.messagesCommand(), a.runsCommand(), a.runnersCommand(), a.providersCommand(), a.workflowsCommand(), a.hostsCommand(), a.releasesCommand(), a.statusCommand(), a.mcpCommand(), &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the revision",
 		Args:  cobra.NoArgs,
@@ -141,6 +141,7 @@ func (a *app) table() *tabwriter.Writer { return tabwriter.NewWriter(a.stdout, 0
 func (a *app) tasksCreate() *cobra.Command {
 	var (
 		project, title, description, descriptionFile, priority, askLevel, branch string
+		release                                                                  string
 		backlog                                                                  bool
 	)
 	cmd := &cobra.Command{
@@ -177,6 +178,14 @@ func (a *app) tasksCreate() *cobra.Command {
 				}
 				level = &l
 			}
+			var target *string
+			if release != "" {
+				v, err := cli.ParseRelease(release)
+				if err != nil {
+					return usageError{err}
+				}
+				target = &v
+			}
 			text, err := a.descriptionText(description, descriptionFile)
 			if err != nil {
 				return err
@@ -189,7 +198,7 @@ func (a *app) tasksCreate() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in := gen.TaskCreate{ProjectId: p.Id, Title: strings.TrimSpace(title), Priority: prio, AskLevel: level}
+			in := gen.TaskCreate{ProjectId: p.Id, Title: strings.TrimSpace(title), Priority: prio, AskLevel: level, TargetRelease: target}
 			if b := strings.TrimSpace(branch); b != "" {
 				in.Branch = &b
 			}
@@ -220,6 +229,7 @@ func (a *app) tasksCreate() *cobra.Command {
 	f.StringVar(&priority, "priority", "", "urgent, high, normal or low (the server's default is normal)")
 	f.StringVar(&askLevel, "ask-level", "", "everything or owner_decisions: how much the agent asks (the server uses the default of the project)")
 	f.StringVar(&branch, "branch", "", "branch of the task as <type>/<slug>, for example feat/cursor-pagination (without it the Plan step names the branch)")
+	f.StringVar(&release, "release", "", "release the task is planned for: next or a version such as 0.9.0")
 	f.BoolVar(&backlog, "backlog", false, "park the task in the backlog instead of starting it")
 	return cmd
 }
@@ -287,6 +297,7 @@ func (a *app) tasksList() *cobra.Command {
 		states    []string
 		limit     int
 		attention string
+		release   string
 	)
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -313,6 +324,9 @@ func (a *app) tasksList() *cobra.Command {
 				if len(states) > 0 {
 					return usagef("--attention cannot be combined with --state")
 				}
+				if release != "" {
+					return usagef("--attention cannot be combined with --release")
+				}
 				return a.tasksAttention(cmd.Context(), project, limit, attention)
 			}
 			if len(args) > 0 {
@@ -325,6 +339,13 @@ func (a *app) tasksList() *cobra.Command {
 					return err
 				}
 				filter.States = append(filter.States, state)
+			}
+			if release != "" {
+				v, err := cli.ParseRelease(release)
+				if err != nil {
+					return usageError{err}
+				}
+				filter.Release = v
 			}
 			c, err := a.client()
 			if err != nil {
@@ -348,9 +369,9 @@ func (a *app) tasksList() *cobra.Command {
 				return a.json(tasks)
 			}
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "NUMBER\tID\tSTATE\tPRIORITY\tTITLE")
+			_, _ = fmt.Fprintln(w, "NUMBER\tID\tSTATE\tPRIORITY\tRELEASE\tTITLE")
 			for _, t := range tasks {
-				_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\n", t.Number, t.Id, t.State, t.Priority, oneLine(t.Title))
+				_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\t%s\t%s\t%s\n", t.Number, t.Id, t.State, t.Priority, releaseText(t.TargetRelease, t.ReleasedIn), oneLine(t.Title))
 			}
 			return w.Flush()
 		},
@@ -359,6 +380,7 @@ func (a *app) tasksList() *cobra.Command {
 	f.StringVar(&project, "project", "", "only tasks of this project, by name or ID")
 	f.StringSliceVar(&states, "state", nil, "only tasks in these states, comma separated: backlog, new, active, needs_attention, done, canceled")
 	f.IntVar(&limit, "limit", 50, "most tasks to list")
+	f.StringVar(&release, "release", "", "only tasks of this release: next or a version such as 0.9.0")
 	f.StringVar(&attention, "attention", "", "list inbox items for owner, operator or all")
 	f.Lookup("attention").NoOptDefVal = "all"
 	return cmd
@@ -437,6 +459,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 		row("step:", step)
 	}
 	row("priority:", string(t.Priority))
+	if t.TargetRelease != nil || t.ReleasedIn != nil {
+		row("release:", releaseText(t.TargetRelease, t.ReleasedIn))
+	}
 	if runner != nil {
 		text := runner.ID.String()
 		if runner.Name != "" {

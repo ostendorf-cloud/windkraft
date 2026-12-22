@@ -19,7 +19,8 @@ export function useTaskMutations() {
   const cache = useQueryCache()
 
   function refresh() {
-    for (const root of ['tasks', 'task', 'inbox', 'board']) void cache.invalidateQueries({ key: [root] })
+    for (const root of ['tasks', 'task', 'inbox', 'board', 'releases'])
+      void cache.invalidateQueries({ key: [root] })
   }
 
   const priorityChanges = createOptimisticTracker<Schemas['Priority'] | undefined>()
@@ -66,6 +67,28 @@ export function useTaskMutations() {
       priorityChanges.settle(input.id)
       refresh()
     },
+  })
+
+  // `null` takes the tasks out of their release.
+  const setTargetRelease = useMutation({
+    mutation: async (input: { ids: string[]; release: string | null }) =>
+      body(
+        await $api.POST('/tasks/target-release', {
+          body: { task_ids: input.ids, target_release: input.release },
+        }),
+      ),
+    onSettled: refresh,
+  })
+
+  const publishRelease = useMutation({
+    mutation: async (input: { projectId: string; version: string; publishedAt?: string }) =>
+      body(
+        await $api.POST('/projects/{project_id}/releases/{release}/publish', {
+          params: { path: { project_id: input.projectId, release: input.version } },
+          body: input.publishedAt ? { published_at: input.publishedAt } : {},
+        }),
+      ),
+    onSettled: refresh,
   })
 
   type Plain = 'defer' | 'activate' | 'retry' | 'cancel'
@@ -158,6 +181,8 @@ export function useTaskMutations() {
   return {
     create,
     update,
+    setTargetRelease,
+    publishRelease,
     setPriority,
     defer: plain('defer'),
     activate: plain('activate'),

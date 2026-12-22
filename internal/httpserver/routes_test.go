@@ -32,6 +32,12 @@ var pathParam = regexp.MustCompile(`\{[^}]+\}`)
 // required query parameters and a body that fits the schema.
 func buildRequest(t *testing.T, path string, item *openapi3.PathItem, op *openapi3.Operation) (target string, body io.Reader, header map[string]string) {
 	t.Helper()
+	// A parameter with an example, such as a version, is not an ID.
+	for _, p := range append(slices.Clone(item.Parameters), op.Parameters...) {
+		if p.Value.In == "path" && p.Value.Schema.Value.Example != nil {
+			path = strings.ReplaceAll(path, "{"+p.Value.Name+"}", toString(p.Value.Schema.Value.Example))
+		}
+	}
 	target = "/v1" + pathParam.ReplaceAllString(path, sampleUUID)
 	header = map[string]string{"Origin": testOrigin}
 

@@ -85,6 +85,10 @@ var commands = map[string]string{
 	"replaceWorkflow":          "workflows set-run",
 	"getSettings":              "providers default",
 	"replaceSettings":          "providers default",
+	"setTargetRelease":         "tasks target",
+	"listReleases":             "releases list",
+	"getRelease":               "releases show",
+	"publishRelease":           "releases publish",
 }
 
 // planned maps an operation to the command a task will add and the task. The

@@ -305,6 +305,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project_id}/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the releases of a project
+         * @description A release exists because a task that is not canceled names it, or because
+         *     it was published. `next` comes first, then the versions, highest first.
+         */
+        get: operations["listReleases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/releases/{release}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+                release: components["schemas"]["TargetRelease"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One release with its tasks
+         * @description The counts and the first 50 tasks of each group, by priority. Canceled
+         *     tasks do not count. A release that no task names and that was not
+         *     published is an empty release.
+         */
+        get: operations["getRelease"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/releases/{release}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+                release: components["schemas"]["Version"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that a version is published
+         * @description Records that the version is published. It cannot be undone. windkraft
+         *     does not read tags: finished tasks are assigned by the time they were
+         *     finished, which stands for the merge time.
+         *
+         *     When the version is higher than every published one, every `next` of the
+         *     project becomes the version. Finished tasks that were done by
+         *     `published_at` and have no `released_in` get it when the version is their
+         *     target. A new highest version also takes the finished tasks with any
+         *     target, and those without a target that have a pull request and were
+         *     finished after the highest version published before. Unfinished tasks
+         *     keep their target.
+         *
+         *     A repeat without `published_at`, or with the same one, only assigns the
+         *     finished tasks of this target. A repeat with another time is
+         *     `invalid_state`. A time in the future is `out_of_range`.
+         */
+        post: operations["publishRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/workflows": {
         parameters: {
             query?: never;
@@ -759,6 +844,27 @@ export interface paths {
          *     makes such a task `new`.
          */
         post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tasks/target-release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set or clear the target release of tasks
+         * @description Sets the target release of 1 to 200 tasks in any state, also `done`.
+         *     `null` clears it. An unknown ID changes nothing.
+         */
+        post: operations["setTargetRelease"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2665,6 +2771,13 @@ export interface components {
              * @description The initiative the task belongs to, or `null`.
              */
             initiative_id: string | null;
+            /**
+             * @description The release the task is planned for, or `null`.
+             * @example next
+             */
+            target_release: string | null;
+            /** @description The published version that contains the task. It never changes once set. */
+            released_in: (string & components["schemas"]["Version"]) | null;
             /** Format: date-time */
             updated_at: string;
         };
@@ -2718,6 +2831,11 @@ export interface components {
             /** @description Must name a queue step. `null` is the first step. Only for a task of a person, every other task enters at the first step. */
             entry_step_key?: (string & components["schemas"]["StepKey"]) | null;
             /**
+             * @description The release the task is planned for.
+             * @example next
+             */
+            target_release?: string | null;
+            /**
              * @default new
              * @enum {string}
              */
@@ -2756,6 +2874,67 @@ export interface components {
         TaskList: {
             items: components["schemas"]["TaskSummary"][];
             next_cursor: string | null;
+        };
+        /**
+         * @description A version `X.Y.Z`, without a leading `v` and without leading zeros.
+         * @example 0.9.0
+         */
+        Version: string;
+        /**
+         * @description `next`, or a version `X.Y.Z`.
+         * @example next
+         */
+        TargetRelease: string;
+        SetTargetRelease: {
+            task_ids: string[];
+            /**
+             * @description `null` takes the tasks out of their release.
+             * @example next
+             */
+            target_release: string | null;
+        };
+        TargetReleaseResult: {
+            items: components["schemas"]["TaskSummary"][];
+        };
+        PublishRelease: {
+            /**
+             * Format: date-time
+             * @description When the version was published. Absent is now.
+             */
+            published_at?: string;
+        };
+        /**
+         * @description The tasks of a release by group. In a published release `done` are the
+         *     tasks it contains, and everything else needs a decision.
+         */
+        ReleaseCounts: {
+            done: number;
+            /** @description Only in a published release. Finished, but not contained in it. */
+            late: number;
+            running: number;
+            waiting: number;
+            not_started: number;
+        };
+        Release: {
+            release: components["schemas"]["TargetRelease"];
+            /** Format: date-time */
+            published_at: string | null;
+            counts: components["schemas"]["ReleaseCounts"];
+        };
+        ReleaseList: {
+            items: components["schemas"]["Release"][];
+            next_cursor: string | null;
+        };
+        /** @description The first 50 tasks of each group, by priority. */
+        ReleaseGroups: {
+            done: components["schemas"]["TaskSummary"][];
+            late: components["schemas"]["TaskSummary"][];
+            running: components["schemas"]["TaskSummary"][];
+            waiting: components["schemas"]["TaskSummary"][];
+            not_started: components["schemas"]["TaskSummary"][];
+        };
+        ReleaseDetail: components["schemas"]["Release"] & {
+            groups: components["schemas"]["ReleaseGroups"];
         };
         /**
          * @description `asking`: the idea is being clarified. `concept_ready`: a concept waits
@@ -4801,7 +4980,14 @@ export interface operations {
     };
     getProjectBoard: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Only the tasks of this release: `released_in` is the release, or it is
+                 *     the `target_release` and the task has no `released_in` or the release
+                 *     is not published in its project.
+                 */
+                release?: components["schemas"]["TargetRelease"];
+            };
             header?: never;
             path: {
                 project_id: components["parameters"]["ProjectId"];
@@ -4817,6 +5003,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Board"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listReleases: {
+        parameters: {
+            query?: {
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of releases. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+                release: components["schemas"]["TargetRelease"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The release. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseDetail"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    publishRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+                release: components["schemas"]["Version"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PublishRelease"];
+            };
+        };
+        responses: {
+            /** @description The release after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseDetail"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -5489,6 +5755,12 @@ export interface operations {
                 priority?: components["schemas"]["Priority"];
                 /** @description Only the tasks of this initiative. */
                 initiative_id?: string;
+                /**
+                 * @description Only the tasks of this release: `released_in` is the release, or it is
+                 *     the `target_release` and the task has no `released_in` or the release
+                 *     is not published in its project.
+                 */
+                release?: components["schemas"]["TargetRelease"];
             };
             header?: never;
             path?: never;
@@ -5528,6 +5800,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Task"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    setTargetRelease: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTargetRelease"];
+            };
+        };
+        responses: {
+            /** @description The named tasks after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetReleaseResult"];
                 };
             };
             default: components["responses"]["Problem"];

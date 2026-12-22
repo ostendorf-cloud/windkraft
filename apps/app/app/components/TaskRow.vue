@@ -23,6 +23,10 @@ const suggestion = computed(() =>
     : null,
 )
 const priority = computed(() => enumLabel('task.priority', props.task.priority))
+const release = computed(() => {
+  const value = taskRelease(props.task)
+  return value === nextRelease ? t('releases.next') : value
+})
 </script>
 
 <template>
@@ -31,7 +35,7 @@ const priority = computed(() => enumLabel('task.priority', props.task.priority))
       <UiItemMedia class="w-5">
         <RotorMark v-if="running" turning />
       </UiItemMedia>
-      <UiItemContent class="min-w-0">
+      <UiItemContent class="min-w-0 basis-48">
         <UiItemTitle class="w-full min-w-0 items-start">
           <span class="shrink-0 tabular-nums text-muted-foreground">#{{ task.number }}</span>
           <span class="min-w-0 wrap-anywhere">{{ task.title }}</span>
@@ -40,8 +44,11 @@ const priority = computed(() => enumLabel('task.priority', props.task.priority))
           {{ [projectName, note].filter(Boolean).join(' · ') }}
         </UiItemDescription>
       </UiItemContent>
-      <UiItemActions class="shrink-0">
+      <UiItemActions class="max-w-full flex-wrap justify-end">
         <span class="text-sm text-muted-foreground">{{ priority }}</span>
+        <UiBadge v-if="release" variant="outline">
+          <span class="sr-only">{{ t('task.field.release') }}: </span>{{ release }}
+        </UiBadge>
         <UiBadge v-if="suggestion" variant="secondary">{{ suggestion }}</UiBadge>
         <TaskStateBadge :state="task.state" />
       </UiItemActions>
