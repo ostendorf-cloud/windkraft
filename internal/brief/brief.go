@@ -276,10 +276,37 @@ func cut(s string, limit int) string {
 
 func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
-// data wraps untrusted text so that it cannot close its own block: the
-// markers inside the text are changed.
+// data wraps untrusted text so that it cannot close its own block: every run
+// of 3 or more "<" or ">" is split by spaces into groups of at most 2, so no
+// run of 3 marker characters survives. "<" is grouped from the end of a run and
+// ">" from its start. The result can be longer than the text, so a brief with a
+// bound cuts after this, not before. A second call changes nothing.
 func data(s string) string {
-	s = strings.ReplaceAll(s, "<<<", "< <<")
-	s = strings.ReplaceAll(s, ">>>", ">> >")
-	return s
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c != '<' && c != '>' {
+			b.WriteByte(c)
+			i++
+			continue
+		}
+		n := 1
+		for i+n < len(s) && s[i+n] == c {
+			n++
+		}
+		for j := range n {
+			// Where the groups are counted from.
+			at := j
+			if c == '<' {
+				at = n - j
+			}
+			if j > 0 && at%2 == 0 {
+				b.WriteByte(' ')
+			}
+			b.WriteByte(c)
+		}
+		i += n
+	}
+	return b.String()
 }
