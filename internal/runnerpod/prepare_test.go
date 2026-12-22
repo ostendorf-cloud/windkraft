@@ -194,7 +194,7 @@ func TestPrepareFirstStart(t *testing.T) {
 		}
 	}
 	gitconfig := read(t, o.RunDir, "gitconfig")
-	for _, want := range []string{`name = "` + gitName + `"`, `email = "` + email + `"`, "gpgsign = true", "signingkey = " + filepath.Join(o.RunDir, "signing_key"), "gh auth git-credential"} {
+	for _, want := range []string{`name = "` + gitName + `"`, `email = "` + email + `"`, "gpgsign = true", "signingkey = " + filepath.Join(o.RunDir, "signing_key"), "gh auth git-credential", "insteadOf = git@github.com:", "insteadOf = ssh://git@github.com/"} {
 		if !strings.Contains(gitconfig, want) {
 			t.Errorf("gitconfig lacks %q", want)
 		}
