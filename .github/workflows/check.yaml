@@ -92,7 +92,7 @@ jobs:
     if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'chart-install')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Reads the layer cache of the web images, which image-build writes.
+    # Reads the layer cache of the web images, which image-build writes on main.
     env:
       COMPOSE: docker compose --file compose.yaml --file compose.cache.yaml
     steps:
@@ -507,9 +507,9 @@ jobs:
     if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'image-build')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Reads the layer cache of the web images. Only this job writes it.
+    # Reads the layer cache of the web images. Only this job writes it, and only on main.
     env:
-      COMPOSE: docker compose --file compose.yaml --file compose.cache.yaml --file compose.cache-write.yaml
+      COMPOSE: docker compose --file compose.yaml --file compose.cache.yaml ${{ github.ref == 'refs/heads/main' && '--file compose.cache-write.yaml' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -536,7 +536,7 @@ jobs:
     if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'image-run')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Reads the layer cache of the web images, which image-build writes.
+    # Reads the layer cache of the web images, which image-build writes on main.
     env:
       COMPOSE: docker compose --file compose.yaml --file compose.cache.yaml
     steps:
