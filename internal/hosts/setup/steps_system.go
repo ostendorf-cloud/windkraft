@@ -5,6 +5,7 @@ package setup
 import (
 	"context"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -15,6 +16,8 @@ import (
 const (
 	exitBadChecksum    = 10
 	exitBadFingerprint = 11
+	// exitSourceConflict says that apt would read no source, see sourcesProblem.
+	exitSourceConflict = 12
 )
 
 const aptEnv = "DEBIAN_FRONTEND=noninteractive "
@@ -131,6 +134,62 @@ func (r Repository) sources() []byte {
 	return fmt.Appendf(nil, "Types: deb\nURIs: %s\nSuites: %s\nComponents: %s\nSigned-By: %s\n", r.URI, r.Suite, r.Component, r.KeyPath)
 }
 
+// aptConflict is the error of apt for two sources of one repository with different key files.
+// apt then reads no source at all.
+const aptConflict = "Conflicting values set for option Signed-By"
+
+// sourcesProblem says which apt sources of the host are in the way of the ones of windkraft. It
+// returns "" when there is none. apt decides: it reads a copy of the source folder that holds the
+// files windkraft wants, so nothing on the host changes. Another failure of apt is left to
+// `apt-get update`.
+func (st *state) sourcesProblem(ctx context.Context) (string, error) {
+	var write, uris strings.Builder
+	for _, r := range st.s.v.Repositories {
+		fmt.Fprintf(&write, "printf '%%s' %s >\"$tmp\"/%s\n", hosts.Quote(string(r.sources())), hosts.Quote(path.Base(r.sourcesPath())))
+		uris.WriteString(" -e " + hosts.Quote(r.URI))
+	}
+	script := fmt.Sprintf(`set -eu
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+  if [ -f "$f" ]; then cp -- "$f" "$tmp"/; fi
+done
+%sout=$(LC_ALL=C apt-get indextargets -o Dir::Etc::sourceparts="$tmp" 2>&1 >/dev/null) || true
+case $out in *%s*) ;; *) exit 0 ;; esac
+printf '%%s\n' "$out"
+for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+  case $f in */windkraft-*.sources) continue ;; esac
+  if [ -f "$f" ] && grep -qF%s -- "$f"; then printf '%%s\n' "$f"; fi
+done
+exit %d
+`, write.String(), hosts.Quote(aptConflict), uris.String(), exitSourceConflict)
+	res, err := st.h.sudo(ctx, script, nil)
+	if err != nil {
+		return "", err
+	}
+	switch res.ExitCode {
+	case 0:
+		return "", nil
+	case exitSourceConflict:
+	default:
+		return "", fmt.Errorf("look for conflicting apt sources failed (exit %d): %s", res.ExitCode, st.h.output(res))
+	}
+	// The script prints what apt says and then the files, which are the only lines with a path.
+	var files, apt []string
+	for line := range strings.SplitSeq(strings.TrimSpace(res.Stdout), "\n") {
+		if strings.HasPrefix(line, "/") {
+			files = append(files, line)
+		} else {
+			apt = append(apt, line)
+		}
+	}
+	says := st.h.output(hosts.Result{Stdout: strings.Join(apt, "\n")})
+	if len(files) == 0 {
+		return "Two apt sources of one repository use different key files, so apt reads no source at all. Remove one of the entries, then run the setup again. apt says: " + says, nil
+	}
+	return fmt.Sprintf("Another apt source for a repository of windkraft uses a different key file, so apt would read no source at all: %s. Remove the entry (windkraft writes its own), then run the setup again. apt says: %s", strings.Join(files, ", "), says), nil
+}
+
 func (st *state) reposCheck(ctx context.Context) (bool, string, error) {
 	var paths []string
 	for _, r := range st.s.v.Repositories {
@@ -148,10 +207,18 @@ func (st *state) reposCheck(ctx context.Context) (bool, string, error) {
 			return false, "The source file of the repository " + r.Name + " is missing or differs.", nil
 		}
 	}
+	if problem, err := st.sourcesProblem(ctx); err != nil || problem != "" {
+		return false, problem, err
+	}
 	return true, "The apt repositories of Claude Code, the GitHub CLI and mise are set up with their pinned keys (already done).", nil
 }
 
 func (st *state) reposApply(ctx context.Context) error {
+	if problem, err := st.sourcesProblem(ctx); err != nil {
+		return err
+	} else if problem != "" {
+		return fmt.Errorf("%s", problem)
+	}
 	if _, err := st.h.run(ctx, "install the tools to fetch keys", aptEnv+"apt-get update -qq && "+aptEnv+"apt-get install -y -qq --no-install-recommends ca-certificates curl gpg"); err != nil {
 		return err
 	}

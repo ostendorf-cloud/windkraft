@@ -57,6 +57,9 @@ type Host struct {
 	FailUserdel int
 	// Unpushed maps the ID of a task to the number of its commits that no remote has.
 	Unpushed map[string]int
+	// SourceConflicts are apt sources of the host that name another key file for a repository of
+	// windkraft. While there is one, apt reads no source.
+	SourceConflicts []string
 	// Home overrides the home that passwd names for the user.
 	Home string
 	// FailRunuser makes the read of the work directories fail as runuser does.
@@ -159,6 +162,11 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 	}
 	mutate := func() { f.applied = append(f.applied, cmd) }
 	switch {
+	case strings.Contains(cmd, "apt-get indextargets"):
+		if len(f.SourceConflicts) == 0 {
+			return ok
+		}
+		return hoststest.Answer{Code: 12, Out: "E: Conflicting values set for option Signed-By regarding source https://cli.github.com/packages/ stable\n" + strings.Join(f.SourceConflicts, "\n") + "\n"}
 	case cmd == "uname -m":
 		return hoststest.Answer{Out: f.Arch + "\n"}
 	case cmd == "cat /etc/os-release":

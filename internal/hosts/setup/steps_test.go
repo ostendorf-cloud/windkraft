@@ -416,6 +416,58 @@ func TestFailureMessageHidesLogins(t *testing.T) {
 	}
 }
 
+func TestSetupStopsAtAConflictingAptSource(t *testing.T) {
+	const foreign = "/etc/apt/sources.list.d/github-cli.list"
+	// aptChanges are the changes of the step apt-repositories and of the ones after it.
+	aptChanges := func(commands []string) []string {
+		var out []string
+		for _, c := range commands {
+			if strings.Contains(c, "apt-get") || strings.Contains(c, "/etc/apt/") {
+				out = append(out, c)
+			}
+		}
+		return out
+	}
+	check := func(t *testing.T, steps []gen.HostStep, ok bool) {
+		t.Helper()
+		f := failedStep(steps)
+		if ok || f.Key != "apt-repositories" {
+			t.Fatalf("failed step = %+v", f)
+		}
+		for _, want := range []string{foreign, "Remove the entry", "Conflicting values set for option Signed-By"} {
+			if !strings.Contains(f.Message, want) {
+				t.Errorf("message %q lacks %q", f.Message, want)
+			}
+		}
+	}
+	t.Run("first setup", func(t *testing.T) {
+		r := newRig(t, "0.7.1")
+		r.fake.SourceConflicts = []string{foreign}
+		steps, ok := r.run(baseBody())
+		check(t, steps, ok)
+		if got := aptChanges(r.fake.Applied()); len(got) != 0 {
+			t.Errorf("the host changed: %v", got)
+		}
+	})
+	t.Run("repeat with the files of windkraft in place", func(t *testing.T) {
+		r := newRig(t, "0.7.1")
+		if steps, ok := r.run(baseBody()); !ok {
+			t.Fatalf("setup failed: %+v", failedStep(steps))
+		}
+		steps, ok := r.run(baseBody())
+		if !ok || !strings.Contains(step(steps, "apt-repositories").Message, "already done") {
+			t.Fatalf("repeat without a conflict: %+v", step(steps, "apt-repositories"))
+		}
+		before := len(r.fake.Applied())
+		r.fake.SourceConflicts = []string{foreign}
+		steps, ok = r.run(baseBody())
+		check(t, steps, ok)
+		if after := r.fake.Applied(); len(after) != before {
+			t.Errorf("the host changed: %d commands more", len(after)-before)
+		}
+	})
+}
+
 func fileSums(f *setuptest.Host) map[string]string {
 	out := map[string]string{}
 	for path, file := range f.Files {
