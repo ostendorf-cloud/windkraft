@@ -178,6 +178,29 @@ func (q *Queries) GetRevisionByNumber(ctx context.Context, arg GetRevisionByNumb
 	return i, err
 }
 
+const getTaskWorkflow = `-- name: GetTaskWorkflow :one
+SELECT r.workflow_id, r.number
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+JOIN workflows w ON w.id = p.workflow_id
+JOIN workflow_revisions r ON r.id = COALESCE(t.workflow_revision_id, w.revision_id)
+WHERE t.id = $1
+`
+
+type GetTaskWorkflowRow struct {
+	WorkflowID uuid.UUID
+	Number     int32
+}
+
+// What a task walks: the revision it is pinned to, or else the newest one of
+// the workflow of its project.
+func (q *Queries) GetTaskWorkflow(ctx context.Context, taskID uuid.UUID) (GetTaskWorkflowRow, error) {
+	row := q.db.QueryRow(ctx, getTaskWorkflow, taskID)
+	var i GetTaskWorkflowRow
+	err := row.Scan(&i.WorkflowID, &i.Number)
+	return i, err
+}
+
 const getWorkflow = `-- name: GetWorkflow :one
 SELECT w.id, w.name, w.version, w.builtin, w.run_settings, w.created_at, w.updated_at,
        r.id AS revision_id, r.number AS revision, r.document,

@@ -10,6 +10,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -283,6 +284,22 @@ type (
 		Workflow string `json:"workflow" jsonschema:"the ID or the name of the workflow"`
 		Step     string `json:"step" jsonschema:"the key of an agent step"`
 	}
+	workflowCopyIn struct {
+		Workflow string `json:"workflow" jsonschema:"the ID or the name of the workflow to copy"`
+		Name     string `json:"name,omitempty" jsonschema:"the name of the copy; without it the name of the workflow with (own)"`
+	}
+	workflowReplaceIn struct {
+		Workflow string           `json:"workflow" jsonschema:"the ID or the name of a workflow of your own"`
+		Name     string           `json:"name" jsonschema:"the name, also when it stays"`
+		Version  int              `json:"version" jsonschema:"the version workflow_show returned; the server refuses when the workflow changed since"`
+		Rules    *string          `json:"rules,omitempty" jsonschema:"the rules of every agent step; without it they stay"`
+		Steps    []map[string]any `json:"steps" jsonschema:"all steps in order, in the form workflow_show returns them"`
+	}
+	workflowTimeoutIn struct {
+		Workflow string `json:"workflow" jsonschema:"the ID or the name of the workflow"`
+		Step     string `json:"step" jsonschema:"the key of an agent step"`
+		Duration string `json:"duration" jsonschema:"the time limit of a run of the step, such as 45m or 2h, from 1m to 24h"`
+	}
 	defaultRunSetIn struct {
 		Initiative bool `json:"initiative,omitempty" jsonschema:"change initiative_run, the run of the turns of initiatives, instead of default_run"`
 		runChoiceIn
@@ -352,6 +369,11 @@ func (s *Server) addTools() {
 	add(s, "workflow_set_run", "Choose what runs an agent step: provider, and optionally account, model and thinking level. The fallbacks stay. It works on built-in workflows too. It reads the workflow and writes it back: a change made at the same moment answers conflict.", writes, s.workflowSetRun)
 	add(s, "workflow_set_fallbacks", "Replace the fallbacks of an agent step, at most 3, in the order they are tried. An empty list removes them. The run choice stays.", writes, s.workflowSetFallbacks)
 	add(s, "workflow_clear_run", "Remove the run choice of an agent step, so it takes default_run. The fallbacks stay.", destructive, s.workflowClearRun)
+	add(s, "workflow_set_timeout", "Set the time limit of an agent step. It works on built-in workflows too and reaches a running task at its next run.", writes, s.workflowSetTimeout)
+	add(s, "workflow_copy", "Copy a workflow, so that it can be changed. The copy of a built-in workflow records it and can be compared with it.", writes, s.workflowCopy)
+	add(s, "workflow_replace", "Save the name, rules and all steps of a workflow of your own. A changed text is a new revision: tasks that already ran keep theirs. Read the workflow with workflow_show first and send its version.", writes, s.workflowReplace)
+	add(s, "workflow_compare", "Show how a copy differs from the current text of the built-in workflow it came from, section by section and line by line.", readOnly, s.workflowCompare)
+	add(s, "workflow_delete", "Delete a workflow of your own that no project names and no open task is pinned to. The error names what still uses it.", destructive, s.workflowDelete)
 	add(s, "default_run_show", "Show default_run, initiative_run and whether an agent of the installation runs the turns of initiatives.", readOnly, s.defaultRunShow)
 	add(s, "default_run_set", "Set default_run, what runs a step without a run choice of its own, or with initiative true initiative_run. The other choice and the switch for the turns of initiatives stay.", writes, s.defaultRunSet)
 	add(s, "default_run_clear", "Clear default_run, or with initiative true initiative_run. A step without a run choice then takes any signed-in account.", destructive, s.defaultRunClear)
@@ -1434,6 +1456,55 @@ func (s *Server) workflowSetFallbacks(ctx context.Context, in workflowSetFallbac
 
 func (s *Server) workflowClearRun(ctx context.Context, in workflowStepIn) (any, error) {
 	return s.c.ClearStepRun(ctx, in.Workflow, in.Step)
+}
+
+func (s *Server) workflowSetTimeout(ctx context.Context, in workflowTimeoutIn) (any, error) {
+	limit, err := time.ParseDuration(in.Duration)
+	if err != nil {
+		return nil, fmt.Errorf("%q is no time limit: give a duration such as 45m or 2h", in.Duration)
+	}
+	return s.c.SetStepTimeout(ctx, in.Workflow, in.Step, limit)
+}
+
+func (s *Server) workflowCopy(ctx context.Context, in workflowCopyIn) (any, error) {
+	return s.c.CopyWorkflow(ctx, in.Workflow, in.Name)
+}
+
+func (s *Server) workflowReplace(ctx context.Context, in workflowReplaceIn) (any, error) {
+	if in.Version < 1 {
+		return nil, errors.New("give version: the one workflow_show returned")
+	}
+	raw, err := json.Marshal(in.Steps)
+	if err != nil {
+		return nil, fmt.Errorf("read the steps: %w", err)
+	}
+	var steps []gen.Step
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	// A typo must not remove a field without a word.
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&steps); err != nil {
+		return nil, fmt.Errorf("read the steps: %w", err)
+	}
+	if len(steps) == 0 {
+		return nil, errors.New("give steps: all of them, in order")
+	}
+	w, err := s.c.ResolveWorkflow(ctx, in.Workflow)
+	if err != nil {
+		return nil, err
+	}
+	return s.c.ReplaceWorkflow(ctx, w.Id, gen.WorkflowReplace{Name: in.Name, Version: in.Version, Rules: in.Rules, Steps: steps})
+}
+
+func (s *Server) workflowCompare(ctx context.Context, in workflowRefIn) (any, error) {
+	return s.c.CompareWorkflow(ctx, in.Ref)
+}
+
+func (s *Server) workflowDelete(ctx context.Context, in workflowRefIn) (any, error) {
+	w, err := s.c.DeleteWorkflow(ctx, in.Ref)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"deleted": w.Id, "name": w.Name}, nil
 }
 
 // defaultRuns is the answer of the tools of default_run.

@@ -467,6 +467,85 @@ export interface paths {
          */
         put: operations["replaceWorkflow"];
         post?: never;
+        /**
+         * Delete a workflow
+         * @description Deletes a workflow of a person that no project names, an archived one counted, and that no task is pinned to
+         *     unless it is `done` or `canceled`. A workflow in use answers `conflict` and names the projects and the tasks.
+         *     A built-in workflow answers `built_in_workflow`. The workflow leaves the lists. Its revisions stay for the
+         *     finished tasks.
+         */
+        delete: operations["deleteWorkflow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{workflow_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy a workflow
+         * @description Creates a workflow of your own with the rules, steps and run settings of this one. The copy of a built-in
+         *     workflow records it and its revision as `origin`. The copy of a copy keeps the origin.
+         */
+        post: operations["copyWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{workflow_id}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Compare a copy with its built-in workflow
+         * @description Returns how the workflow differs from the current text of the built-in workflow it was copied from: the rules,
+         *     each step by key and the order of the steps, line by line. Name and run settings are left out. A section of
+         *     more than 2000 lines shows the old and the new text as a whole. A workflow without an `origin` answers
+         *     `not_found`.
+         */
+        get: operations["compareWorkflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{workflow_id}/revisions/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+                number: number;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a revision of a workflow
+         * @description Returns the rules and steps of one revision. It answers for a deleted workflow too, so a finished task can
+         *     still show its steps.
+         */
+        get: operations["getWorkflowRevision"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2455,10 +2534,18 @@ export interface components {
             /** @example Default */
             name: string;
             /**
-             * @description Counts up with every change.
+             * @description Counts up with every change. A replace sends it, so two people do not overwrite each other.
              * @example 3
              */
             version: number;
+            /**
+             * @description The newest revision: the rules and steps as they are now. A change of the rules or steps adds one, a change
+             *     of only `run`, `fallbacks` or `timeout_seconds` does not.
+             * @example 2
+             */
+            revision: number;
+            /** @description The built-in workflow a copy came from. `null` for every other workflow. */
+            origin: components["schemas"]["WorkflowOrigin"] | null;
             /** @description The rules of every agent step of the workflow. The brief of a run starts with them. */
             rules: string;
             /**
@@ -2476,6 +2563,55 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        WorkflowOrigin: {
+            /** Format: uuid */
+            workflow_id: string;
+            /** @example Default */
+            name: string;
+            /**
+             * @description The revision of the built-in workflow that was copied.
+             * @example 1
+             */
+            revision: number;
+        };
+        WorkflowCopy: {
+            /** @description The name of the copy. Without it, `<name> (own)`. */
+            name?: string;
+        };
+        WorkflowRevision: {
+            /** Format: uuid */
+            workflow_id: string;
+            /** @example 2 */
+            number: number;
+            /**
+             * @description The name of the workflow today.
+             * @example Default
+             */
+            name: string;
+            rules: string;
+            /** @description The steps of the revision with the run settings of today. */
+            steps: components["schemas"]["Step"][];
+        };
+        WorkflowDiffLine: {
+            /**
+             * @description `added`: only in the workflow. `removed`: only in the built-in workflow.
+             * @enum {string}
+             */
+            kind: "same" | "added" | "removed";
+            text: string;
+        };
+        WorkflowDiffSection: {
+            /** @enum {string} */
+            kind: "rules" | "step" | "order";
+            /** @description The key of the step, for a section of the kind `step`. */
+            key: string | null;
+            lines: components["schemas"]["WorkflowDiffLine"][];
+        };
+        WorkflowComparison: {
+            origin: components["schemas"]["WorkflowOrigin"];
+            /** @description The sections that differ. Empty when the workflow has the text of the built-in one. */
+            sections: components["schemas"]["WorkflowDiffSection"][];
         };
         WorkflowWrite: {
             name: string;
@@ -2928,6 +3064,17 @@ export interface components {
         };
         TaskDependencyIds: string[];
         Task: components["schemas"]["TaskSummary"] & {
+            /**
+             * Format: uuid
+             * @description The workflow the task walks. It is the one of the revision in `workflow_revision`.
+             */
+            workflow_id: string;
+            /**
+             * @description The revision the task is pinned to since its first run started. While it is not pinned, the newest
+             *     revision of the workflow of its project.
+             * @example 2
+             */
+            workflow_revision: number;
             /**
              * @description The runners that are not ready and that this task waits for. A
              *     bound task lists its runner, an unbound one the enabled runners
@@ -5629,6 +5776,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workflow is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    copyWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WorkflowCopy"];
+            };
+        };
+        responses: {
+            /** @description The copy. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    compareWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The differences. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowComparison"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getWorkflowRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: components["parameters"]["WorkflowId"];
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRevision"];
                 };
             };
             default: components["responses"]["Problem"];

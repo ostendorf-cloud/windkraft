@@ -68,7 +68,7 @@ func (h *Handlers) toAPI(w sqlcgen.GetWorkflowRow) (gen.Workflow, error) {
 		return gen.Workflow{}, err
 	}
 	out := gen.Workflow{
-		Id: w.ID, Name: w.Name, Version: int(w.Version), Rules: v.Rules, Steps: v.Steps,
+		Id: w.ID, Name: w.Name, Version: int(w.Version), Revision: int(w.Revision), Origin: originOf(w), Rules: v.Rules, Steps: v.Steps,
 		CreatedAt: w.CreatedAt, UpdatedAt: w.UpdatedAt,
 	}
 	if w.Builtin != nil {

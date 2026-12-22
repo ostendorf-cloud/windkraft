@@ -746,6 +746,85 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Workflow" }
         default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [workflows]
+      operationId: deleteWorkflow
+      summary: Delete a workflow
+      description: |
+        Deletes a workflow of a person that no project names, an archived one counted, and that no task is pinned to
+        unless it is `done` or `canceled`. A workflow in use answers `conflict` and names the projects and the tasks.
+        A built-in workflow answers `built_in_workflow`. The workflow leaves the lists. Its revisions stay for the
+        finished tasks.
+      responses:
+        "204":
+          description: The workflow is deleted.
+        default: { $ref: "#/components/responses/Problem" }
+  /workflows/{workflow_id}/copy:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowId" }
+    post:
+      tags: [workflows]
+      operationId: copyWorkflow
+      summary: Copy a workflow
+      description: |
+        Creates a workflow of your own with the rules, steps and run settings of this one. The copy of a built-in
+        workflow records it and its revision as `origin`. The copy of a copy keeps the origin.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowCopy" }
+      responses:
+        "201":
+          description: The copy.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        default: { $ref: "#/components/responses/Problem" }
+  /workflows/{workflow_id}/compare:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowId" }
+    get:
+      tags: [workflows]
+      operationId: compareWorkflow
+      summary: Compare a copy with its built-in workflow
+      description: |
+        Returns how the workflow differs from the current text of the built-in workflow it was copied from: the rules,
+        each step by key and the order of the steps, line by line. Name and run settings are left out. A section of
+        more than 2000 lines shows the old and the new text as a whole. A workflow without an `origin` answers
+        `not_found`.
+      responses:
+        "200":
+          description: The differences.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowComparison" }
+        default: { $ref: "#/components/responses/Problem" }
+  /workflows/{workflow_id}/revisions/{number}:
+    parameters:
+      - { $ref: "#/components/parameters/WorkflowId" }
+      - name: number
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1, maximum: 2147483647 }
+    get:
+      tags: [workflows]
+      operationId: getWorkflowRevision
+      summary: Get a revision of a workflow
+      description: |
+        Returns the rules and steps of one revision. It answers for a deleted workflow too, so a finished task can
+        still show its steps.
+      security:
+        - session: []
+        - token: []
+        - run: []
+      responses:
+        "200":
+          description: The revision.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkflowRevision" }
+        default: { $ref: "#/components/responses/Problem" }
   /workflows/{workflow_id}/export:
     parameters:
       - { $ref: "#/components/parameters/WorkflowId" }
@@ -3083,14 +3162,25 @@ components:
             it. Every other task enters it. Used for triage.
     Workflow:
       type: object
-      required: [id, name, version, rules, built_in, release, steps, created_at, updated_at]
+      required: [id, name, version, revision, origin, rules, built_in, release, steps, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: Default }
         version:
           type: integer
-          description: Counts up with every change.
+          description: Counts up with every change. A replace sends it, so two people do not overwrite each other.
           example: 3
+        revision:
+          type: integer
+          description: |
+            The newest revision: the rules and steps as they are now. A change of the rules or steps adds one, a change
+            of only `run`, `fallbacks` or `timeout_seconds` does not.
+          example: 2
+        origin:
+          nullable: true
+          allOf:
+            - { $ref: "#/components/schemas/WorkflowOrigin" }
+          description: The built-in workflow a copy came from. `null` for every other workflow.
         rules:
           type: string
           description: The rules of every agent step of the workflow. The brief of a run starts with them.
@@ -3109,6 +3199,67 @@ components:
           items: { $ref: "#/components/schemas/Step" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    WorkflowOrigin:
+      type: object
+      required: [workflow_id, name, revision]
+      properties:
+        workflow_id: { type: string, format: uuid }
+        name: { type: string, example: Default }
+        revision: { type: integer, description: The revision of the built-in workflow that was copied., example: 1 }
+    WorkflowCopy:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: The name of the copy. Without it, `<name> (own)`.
+    WorkflowRevision:
+      type: object
+      required: [workflow_id, number, name, rules, steps]
+      properties:
+        workflow_id: { type: string, format: uuid }
+        number: { type: integer, example: 2 }
+        name: { type: string, description: The name of the workflow today., example: Default }
+        rules: { type: string }
+        steps:
+          type: array
+          description: The steps of the revision with the run settings of today.
+          items: { $ref: "#/components/schemas/Step" }
+    WorkflowDiffLine:
+      type: object
+      required: [kind, text]
+      properties:
+        kind:
+          type: string
+          enum: [same, added, removed]
+          description: "`added`: only in the workflow. `removed`: only in the built-in workflow."
+          x-enum-varnames: [WorkflowDiffSame, WorkflowDiffAdded, WorkflowDiffRemoved]
+        text: { type: string }
+    WorkflowDiffSection:
+      type: object
+      required: [kind, key, lines]
+      properties:
+        kind:
+          type: string
+          enum: [rules, step, order]
+          x-enum-varnames: [WorkflowDiffRules, WorkflowDiffStep, WorkflowDiffOrder]
+        key:
+          type: string
+          nullable: true
+          description: The key of the step, for a section of the kind `step`.
+        lines:
+          type: array
+          items: { $ref: "#/components/schemas/WorkflowDiffLine" }
+    WorkflowComparison:
+      type: object
+      required: [origin, sections]
+      properties:
+        origin: { $ref: "#/components/schemas/WorkflowOrigin" }
+        sections:
+          type: array
+          description: The sections that differ. Empty when the workflow has the text of the built-in one.
+          items: { $ref: "#/components/schemas/WorkflowDiffSection" }
     WorkflowWrite:
       type: object
       required: [name, steps]
@@ -3623,8 +3774,18 @@ components:
       allOf:
         - { $ref: "#/components/schemas/TaskSummary" }
         - type: object
-          required: [description, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready, blocking, blocked_by_indirect]
+          required: [description, ask_level, branch, branch_pushed, actions, created_at, runners_not_ready, blocking, blocked_by_indirect, workflow_id, workflow_revision]
           properties:
+            workflow_id:
+              type: string
+              format: uuid
+              description: The workflow the task walks. It is the one of the revision in `workflow_revision`.
+            workflow_revision:
+              type: integer
+              description: |
+                The revision the task is pinned to since its first run started. While it is not pinned, the newest
+                revision of the workflow of its project.
+              example: 2
             runners_not_ready:
               type: array
               description: |

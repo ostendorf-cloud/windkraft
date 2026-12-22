@@ -133,3 +133,13 @@ FOR UPDATE OF w;
 -- The first revision of a new workflow: no version counts up.
 -- name: SetWorkflowRevision :exec
 UPDATE workflows SET revision_id = @revision_id WHERE id = @id;
+
+-- name: GetTaskWorkflow :one
+-- What a task walks: the revision it is pinned to, or else the newest one of
+-- the workflow of its project.
+SELECT r.workflow_id, r.number
+FROM tasks t
+JOIN projects p ON p.id = t.project_id
+JOIN workflows w ON w.id = p.workflow_id
+JOIN workflow_revisions r ON r.id = COALESCE(t.workflow_revision_id, w.revision_id)
+WHERE t.id = @task_id;
