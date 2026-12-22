@@ -677,6 +677,11 @@ func (c *Checker) queueState(ctx context.Context, pr PullRequest, base string) (
 // mergeByQueue adds the pull request to the merge queue of its base branch and
 // waits until the queue merged it or removed it. The queue picks the method and
 // the message, and the repository setting deletes the branch.
+//
+// One look without a merge and without a queue entry does not show a failure:
+// the merge itself removes the entry, and GitHub can say so before the pull
+// request reads as merged. A new removal with the reason "merged" is therefore
+// waited out, and any other one is reported only when a second look agrees.
 func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, before queue) Result {
 	out, err := c.Exec(ctx, "gh", "pr", "merge", pr.URL(), "--match-head-commit", st.HeadSHA)
 	if err != nil {
@@ -690,6 +695,8 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 		return Result{Outcome: wire.OutcomeError, Detail: ghError("gh pr merge", out).Error()}
 	}
 	failures := 0
+	// outside tells that the last look found the open pull request without an entry.
+	outside := false
 	for {
 		q, err := c.queueState(ctx, pr, st.BaseRef)
 		switch {
@@ -705,7 +712,11 @@ func (c *Checker) mergeByQueue(ctx context.Context, pr PullRequest, st prState, 
 		case q.State == "CLOSED":
 			return Result{Outcome: wire.OutcomeFailed, Detail: "pull request was closed without a merge"}
 		case q.InQueue:
+			failures, outside = 0, false
+		case q.Removals > before.Removals && strings.EqualFold(q.Reason, "merged"):
 			failures = 0
+		case !outside:
+			failures, outside = 0, true
 		default:
 			if q.Removals > before.Removals {
 				return Result{Outcome: wire.OutcomeFailed, Detail: "the merge queue removed the pull request: " + q.Reason}
