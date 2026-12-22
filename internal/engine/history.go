@@ -20,6 +20,8 @@ const (
 	waitNoSlot        Reason = "no_slot"
 	waitRunnerRefused Reason = "runner_refused"
 	waitNoRunner      Reason = "no_runner"
+	// A runner could take the run, but its host cannot prepare one now.
+	waitRunnerNotReady Reason = "runner_not_ready"
 )
 
 // RecordStay writes the change of a task into its history: it ends the open
@@ -47,7 +49,7 @@ type wait struct {
 func (t *tick) waitReason(p *placement, runners []*runnerState) Reason {
 	runners = slices.Clone(runners)
 	slices.SortFunc(runners, func(a, b *runnerState) int { return slices.Compare(a.id[:], b.id[:]) })
-	refused := false
+	refused, notReady := false, false
 	var ofAccount Reason
 	for _, ref := range p.refs {
 		for _, r := range runners {
@@ -62,6 +64,8 @@ func (t *tick) waitReason(p *placement, runners []*runnerState) Reason {
 				if ofAccount == "" {
 					ofAccount = reason
 				}
+			case r.notReady:
+				notReady = true
 			case r.refusedUntil != nil && r.refusedUntil.After(t.now):
 				refused = true
 			default:
@@ -73,6 +77,8 @@ func (t *tick) waitReason(p *placement, runners []*runnerState) Reason {
 	switch {
 	case refused:
 		return waitRunnerRefused
+	case notReady:
+		return waitRunnerNotReady
 	case ofAccount != "":
 		return ofAccount
 	}

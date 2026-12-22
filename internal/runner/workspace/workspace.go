@@ -971,12 +971,26 @@ func runGit(ctx context.Context, timeout time.Duration, dir, name string, stdin 
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return "", fmt.Errorf("git %s: %w: %s", name, err, truncate(strings.TrimSpace(stderr.String()), 1000))
+			return "", &gitError{name: name, err: err, stderr: stderr.String()}
 		}
 		return "", fmt.Errorf("git %s: %w", name, err)
 	}
 	return stdout.String(), nil
 }
+
+// gitError is a git call that ended with an error. It keeps the whole error
+// output, which HostCause reads.
+type gitError struct {
+	name   string
+	err    error
+	stderr string
+}
+
+func (e *gitError) Error() string {
+	return fmt.Sprintf("git %s: %v: %s", e.name, e.err, truncate(strings.TrimSpace(e.stderr), 1000))
+}
+
+func (e *gitError) Unwrap() error { return e.err }
 
 // gitFlags are the options this package passes to git.
 var gitFlags = map[string]bool{

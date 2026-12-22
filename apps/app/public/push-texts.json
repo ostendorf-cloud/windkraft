@@ -4,7 +4,15 @@
       "human_step": "Aufgabe {number} wartet auf deine Antwort",
       "needs_attention": "Aufgabe {number} braucht Aufmerksamkeit",
       "done": "Aufgabe {number} ist erledigt",
-      "fallback": "Aufgabe {number} braucht dich"
+      "fallback": "Aufgabe {number} braucht dich",
+      "runner_not_ready": "Runner nicht bereit: {cause}"
+    },
+    "causes": {
+      "login": "Git-Anmeldung fehlgeschlagen",
+      "host_key": "unbekannter SSH-Host-Schlüssel",
+      "network": "Git-Host nicht erreichbar",
+      "disk": "Festplatte nicht beschreibbar",
+      "preflight": "Prüfung des Hosts fehlgeschlagen"
     }
   },
   "en-US": {
@@ -12,7 +20,15 @@
       "human_step": "Task {number} waits for your answer",
       "needs_attention": "Task {number} needs attention",
       "done": "Task {number} is done",
-      "fallback": "Task {number} needs you"
+      "fallback": "Task {number} needs you",
+      "runner_not_ready": "Runner not ready: {cause}"
+    },
+    "causes": {
+      "login": "git sign-in failed",
+      "host_key": "unknown SSH host key",
+      "network": "Git host unreachable",
+      "disk": "disk not writable",
+      "preflight": "check of the host failed"
     }
   }
 }

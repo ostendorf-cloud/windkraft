@@ -436,6 +436,7 @@ function task(n: number, title: string, extra: Partial<Schemas['Task']>): Schema
     initiative_id: null,
     target_release: null,
     released_in: null,
+    runners_not_ready: [],
     actions: ['defer', 'cancel'],
     updated_at: '2026-12-17T09:00:00Z',
     created_at: '2026-12-16T09:00:00Z',

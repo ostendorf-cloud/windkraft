@@ -129,6 +129,7 @@ type finishedCall struct {
 type refusedCall struct {
 	RunnerID, RunID uuid.UUID
 	Reason          string
+	Host            *engine.HostFailure
 }
 
 type checkCall struct {
@@ -160,6 +161,7 @@ type fakeReports struct {
 	disconnected chan uuid.UUID
 	started      chan uuid.UUID
 	refused      chan refusedCall
+	ready        chan uuid.UUID
 	// refuseIgnored makes RunRefused answer that the frame changed nothing.
 	refuseIgnored   bool
 	finished        chan finishedCall
@@ -170,7 +172,7 @@ type fakeReports struct {
 
 func newFakeReports() *fakeReports {
 	return &fakeReports{
-		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64), refused: make(chan refusedCall, 64),
+		hellos: make(chan engine.Hello, 64), disconnected: make(chan uuid.UUID, 64), started: make(chan uuid.UUID, 64), refused: make(chan refusedCall, 64), ready: make(chan uuid.UUID, 64),
 		finished: make(chan finishedCall, 64), checksFinished: make(chan checkCall, 64), checksRepeating: make(chan repeatCall, 64), cleanupFinished: make(chan cleanupCall, 64),
 	}
 }
@@ -229,8 +231,13 @@ func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID, skillsCommit s
 	return nil
 }
 
-func (f *fakeReports) RunRefused(_ context.Context, runnerID, runID uuid.UUID, reason string) (bool, error) {
-	f.refused <- refusedCall{runnerID, runID, reason}
+func (f *fakeReports) RunnerReady(_ context.Context, runnerID uuid.UUID) error {
+	f.ready <- runnerID
+	return nil
+}
+
+func (f *fakeReports) RunRefused(_ context.Context, runnerID, runID uuid.UUID, reason string, host *engine.HostFailure) (bool, error) {
+	f.refused <- refusedCall{runnerID, runID, reason, host}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return !f.refuseIgnored, nil

@@ -288,3 +288,20 @@ func (s *syncBuffer) String() string {
 	defer s.mu.Unlock()
 	return s.b.String()
 }
+
+func TestBodyOfARunnerThatIsNotReady(t *testing.T) {
+	t.Parallel()
+	id := uuid.MustParse("01920000-0000-7000-8000-000000000001")
+	body, err := alert.Body(engine.Alert{
+		Event: engine.AlertRunnerNotReady, Status: engine.AlertFiring, Severity: engine.SeverityWarning,
+		Message: "Runner box is not ready: no route", RunnerID: &id, Reason: "network", OccurredAt: time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"event":"runner_not_ready","status":"firing","severity":"warning","message":"Runner box is not ready: no route",` +
+		`"runner":{"id":"01920000-0000-7000-8000-000000000001"},"reason":"network","occurred_at":"2026-12-22T09:00:00Z"}`
+	if string(body) != want {
+		t.Errorf("body = %s", body)
+	}
+}

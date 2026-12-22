@@ -23,7 +23,7 @@ func (e *schedEnv) tickOnly() {
 
 func (e *schedEnv) refuse(runner, run uuid.UUID, reason string) bool {
 	e.t.Helper()
-	ok, err := e.svc.Reports().RunRefused(e.t.Context(), runner, run, reason)
+	ok, err := e.svc.Reports().RunRefused(e.t.Context(), runner, run, reason, nil)
 	if err != nil {
 		e.t.Fatalf("RunRefused: %v", err)
 	}

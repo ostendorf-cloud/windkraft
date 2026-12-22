@@ -22,6 +22,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/metrics"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/skills"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -65,8 +66,12 @@ type Options struct {
 	// problem of the host. A problem makes the runner refuse the run. It may be nil: nothing is checked.
 	HostPreflight func(ctx context.Context, adapter agent.Adapter, runDir string) []string
 	// RepositoryPreflight is called after the workspace is prepared, with its worktree. It works like
-	// HostPreflight. It may be nil.
-	RepositoryPreflight func(ctx context.Context, worktree string, runID uuid.UUID) []string
+	// HostPreflight, and names the cause when the error is one of the host. It may be nil.
+	RepositoryPreflight func(ctx context.Context, worktree string, runID uuid.UUID) host.RepositoryResult
+	// ReadyInterval is how often a runner that is not ready checks its host. Default DefaultReadyInterval.
+	ReadyInterval time.Duration
+	// ReadyChecked is called after a check of a runner that is not ready. It is a hook for tests and may be nil.
+	ReadyChecked func(passed bool)
 	// Logger receives the log lines. It must never get the token.
 	Logger *slog.Logger
 
@@ -120,6 +125,9 @@ type Options struct {
 }
 
 func (o *Options) defaults() {
+	if o.ReadyInterval <= 0 {
+		o.ReadyInterval = DefaultReadyInterval
+	}
 	if o.UsageGrace <= 0 {
 		o.UsageGrace = 2 * time.Second
 	}
@@ -210,6 +218,7 @@ type Runner struct {
 	jobs      sync.WaitGroup
 	sampler   *metrics.Sampler
 	signIn    signInState
+	ready     *readiness
 }
 
 // New creates a runner.
@@ -231,6 +240,7 @@ func New(o Options) *Runner {
 		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]context.CancelFunc{},
 		accepting: true, cleaning: map[uuid.UUID]bool{},
 		signIn: signInState{sessions: map[gen.AgentType]*signInSession{}},
+		ready:  newReadiness(),
 	}
 }
 
@@ -271,6 +281,10 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	loopCtx, stopLoop := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopLoop()
+	checked := make(chan struct{})
+	readyCtx, stopReady := context.WithCancel(ctx)
+	go func() { defer close(checked); r.readyLoop(readyCtx) }()
+	defer func() { stopReady(); <-checked }()
 	done := make(chan error, 1)
 	go func() { done <- r.loop(loopCtx) }()
 
@@ -436,6 +450,7 @@ func (r *Runner) serve(ctx context.Context) (welcomed bool, err error) {
 	r.log.Info("connected", "heartbeat_seconds", welcome.HeartbeatSeconds, "runs", len(welcome.Runs))
 
 	r.attach(s, welcome)
+	r.adopt(welcome.NotReady)
 	defer r.detach(s)
 	// A prompt cannot reach the person after the connection is gone: its sign-ins end with it.
 	defer r.cancelSignIns()
@@ -535,6 +550,7 @@ func (r *Runner) buildHello(ctx context.Context) wire.Hello {
 		Type: wire.TypeHello, Protocol: wire.Protocol, Version: clip(r.o.Version, 40),
 		AgentTypes: types, Problems: problems,
 		Runs: []wire.RunReport{}, Checks: []uuid.UUID{}, Workspaces: []uuid.UUID{},
+		ReadyCheck: true,
 	}
 	r.mu.Lock()
 	for _, run := range r.runs {

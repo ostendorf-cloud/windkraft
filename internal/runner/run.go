@@ -21,6 +21,7 @@ import (
 	"github.com/creack/pty"
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
@@ -503,6 +504,14 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 		return
 	}
 	r.mu.Lock()
+	_, running := r.runs[f.RunID]
+	refusable := r.accepting && !running
+	r.mu.Unlock()
+	// Without r.mu: the refusal sends a frame. Only this goroutine adds runs.
+	if refusable && r.refuseIfNotReady(f.RunID) {
+		return
+	}
+	r.mu.Lock()
 	if !r.accepting {
 		r.mu.Unlock()
 		r.log.Warn("refused a start during the shutdown", "run_id", f.RunID)
@@ -557,7 +566,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		err = run.setDir(dir)
 	}
 	if err != nil {
-		fail("prepare the run directory: %v", err)
+		r.failPreparation(run, failure{cause: workspace.HostCause(err)}, fmt.Sprintf("prepare the run directory: %v", err))
 		return
 	}
 	if err := f.Validate(r.o.Policy); err != nil {
@@ -585,7 +594,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 			return
 		}
 		if len(problems) > 0 {
-			r.refuse(run, problems)
+			r.refuse(run, problems, failure{cause: gen.Preflight, agent: f.AgentType})
 			return
 		}
 	}
@@ -603,17 +612,17 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		return
 	}
 	if err != nil {
-		fail("prepare the workspace: %v", err)
+		r.failPreparation(run, failure{cause: workspace.HostCause(err), repository: f.RepositoryURL}, fmt.Sprintf("prepare the workspace: %v", err))
 		return
 	}
 
 	if r.o.RepositoryPreflight != nil && f.InitiativeID == uuid.Nil { // A scratch directory has no repository.
-		problems := r.o.RepositoryPreflight(prepCtx, prep.Worktree, f.RunID)
+		result := r.o.RepositoryPreflight(prepCtx, prep.Worktree, f.RunID)
 		if r.finishStopped(run) {
 			return
 		}
-		if len(problems) > 0 {
-			r.refuse(run, problems)
+		if len(result.Problems) > 0 {
+			r.refuse(run, result.Problems, failure{cause: result.Cause, repository: f.RepositoryURL, push: result.Push})
 			return
 		}
 	}
@@ -632,8 +641,11 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start) {
 		run.log.Warn("the empty task branch stays on an old commit of the default branch", "reason", prep.StaleBase)
 	}
 	commit, err := r.loadSkills(ctx, run, f, &prep)
+	if r.finishStopped(run) {
+		return
+	}
 	if err != nil {
-		fail("%v", err)
+		r.failPreparation(run, failure{cause: workspace.HostCause(err), repository: f.Skills.RepositoryURL}, err.Error())
 		return
 	}
 	run.skillsCommit = commit
@@ -714,21 +726,46 @@ func (r *Runner) finishStopped(run *run) bool {
 	return true
 }
 
+// failPreparation ends a run that could not be prepared: an error of the host
+// refuses it, any other one fails it.
+func (r *Runner) failPreparation(run *run, f failure, msg string) {
+	if f.cause != "" {
+		r.refuse(run, []string{msg}, f)
+		return
+	}
+	msg = clip(msg, 4000)
+	run.log.Error("run failed before the agent ran", "error", msg)
+	run.finish(wire.Finished{Error: &msg})
+}
+
 // refuse ends a run before the agent started because the preflight found
-// problems. It tells the server with a refused frame and forgets the run: the
-// run is no failed run. The worktree stays for the next run of the task. A
-// frame lost with the connection is fine: the server loses a run that stays
-// starting too long.
-func (r *Runner) refuse(run *run, problems []string) {
+// problems or the host could not prepare it. It tells the server with a refused
+// frame and forgets the run: the run is no failed run. With a cause the runner
+// is not ready until its check passes. The worktree stays for the next run of
+// the task. A frame lost with the connection is fine: the server loses a run
+// that stays starting too long.
+func (r *Runner) refuse(run *run, problems []string, f failure) {
 	reason := clip(strings.Join(problems, "; "), wire.MaxRefusedReason)
-	run.log.Warn("refused the run", "reason", reason)
+	run.log.Warn("refused the run", "reason", reason, "cause", f.cause)
 	if !run.refuse() {
 		return
 	}
 	r.mu.Lock()
 	delete(r.runs, run.id)
 	r.mu.Unlock()
-	r.emit(wire.Refused{Type: wire.TypeRefused, RunID: run.id, Reason: reason}, uuid.Nil)
+	frame := wire.Refused{Type: wire.TypeRefused, RunID: run.id, Reason: reason}
+	if f.cause == "" {
+		r.emit(frame, uuid.Nil)
+		return
+	}
+	if !wire.ValidRepositoryAddress(f.repository) {
+		f.repository, f.push = "", false
+	}
+	frame.Host = &wire.HostFailure{Cause: f.cause, RepositoryURL: f.repository, Push: f.push}
+	r.ready.mu.Lock()
+	defer r.ready.mu.Unlock()
+	r.ready.addLocked(f, reason)
+	r.emit(frame, uuid.Nil)
 }
 
 // loadSkills fetches the skills repository at the pin of the start frame,

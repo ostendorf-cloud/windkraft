@@ -139,6 +139,15 @@ export const notificationReasons = listOf<Schemas['NotificationReason']>({
   human_step: true,
   needs_attention: true,
   done: true,
+  runner_not_ready: true,
+})
+
+export const runnerNotReadyCauses = listOf<Schemas['RunnerNotReadyCause']>({
+  login: true,
+  host_key: true,
+  network: true,
+  disk: true,
+  preflight: true,
 })
 
 export const suggestionTargets = listOf<Schemas['SuggestionTarget']>({

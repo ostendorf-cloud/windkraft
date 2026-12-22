@@ -16,6 +16,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -39,8 +40,8 @@ func TestFailingPreflightRefusesTheRun(t *testing.T) {
 		{
 			name: "repository",
 			option: func(o *runner.Options) {
-				o.RepositoryPreflight = func(context.Context, string, uuid.UUID) []string {
-					return []string{"mise install failed in the repository"}
+				o.RepositoryPreflight = func(context.Context, string, uuid.UUID) host.RepositoryResult {
+					return host.RepositoryResult{Problems: []string{"mise install failed in the repository"}}
 				}
 			},
 			repository: true,
@@ -86,21 +87,21 @@ func TestFailingPreflightRefusesTheRun(t *testing.T) {
 }
 
 func TestPassingPreflightStartsTheRun(t *testing.T) {
-	var host, repository atomic.Int32
+	var hostChecks, repository atomic.Int32
 	g := newRig(t, func(o *runner.Options) {
-		o.HostPreflight = func(context.Context, agent.Adapter, string) []string { host.Add(1); return nil }
-		o.RepositoryPreflight = func(_ context.Context, worktree string, _ uuid.UUID) []string {
+		o.HostPreflight = func(context.Context, agent.Adapter, string) []string { hostChecks.Add(1); return nil }
+		o.RepositoryPreflight = func(_ context.Context, worktree string, _ uuid.UUID) host.RepositoryResult {
 			repository.Add(1)
 			if _, err := os.Stat(worktree); err != nil {
-				return []string{"the worktree is missing"}
+				return host.RepositoryResult{Problems: []string{"the worktree is missing"}}
 			}
-			return nil
+			return host.RepositoryResult{}
 		}
 	})
 	start, fin := runOne(t, g, "mode=ok\n")
 	g.srv.waitFor("started", func() bool { return g.srv.started[start.RunID] == 1 })
-	if fin.Error != nil || host.Load() != 1 || repository.Load() != 1 {
-		t.Fatalf("error %v, host checks %d, repository checks %d", fin.Error, host.Load(), repository.Load())
+	if fin.Error != nil || hostChecks.Load() != 1 || repository.Load() != 1 {
+		t.Fatalf("error %v, host checks %d, repository checks %d", fin.Error, hostChecks.Load(), repository.Load())
 	}
 	if len(g.srv.refused[start.RunID]) != 0 {
 		t.Fatal("a passing run was refused")
@@ -123,10 +124,10 @@ func TestStopDuringThePreflightEndsTheRunAsStopped(t *testing.T) {
 		}},
 		{"repository", func(entered chan<- struct{}) rigOption {
 			return func(o *runner.Options) {
-				o.RepositoryPreflight = func(ctx context.Context, _ string, _ uuid.UUID) []string {
+				o.RepositoryPreflight = func(ctx context.Context, _ string, _ uuid.UUID) host.RepositoryResult {
 					close(entered)
 					<-ctx.Done()
-					return nil // a check that passed late must not start the agent
+					return host.RepositoryResult{} // a check that passed late must not start the agent
 				}
 			}
 		}},

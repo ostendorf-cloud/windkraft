@@ -199,7 +199,7 @@ func TestRepositoryPreflight(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(s)
 			}
-			got := host.RepositoryPreflight(t.Context(), s.exec, s.exec, worktree, "run1")
+			got := host.RepositoryPreflight(t.Context(), s.exec, s.exec, worktree, "run1").Problems
 			if len(got) != len(tt.want) {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}

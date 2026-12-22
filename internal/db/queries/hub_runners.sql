@@ -12,7 +12,13 @@ WHERE token_hash = @token_hash AND deleted_at IS NULL;
 UPDATE runners
 SET version = @version, agent_types = @agent_types::text[], problems = @problems::text[],
     last_seen_at = @seen_at::timestamptz, updated_at = @seen_at::timestamptz,
-    refused_reason = NULL, refused_until = NULL
+    refused_reason = NULL, refused_until = NULL,
+    -- Only a runner that checks its host itself can end the state "not ready".
+    not_ready_cause = CASE WHEN @ready_check::boolean THEN not_ready_cause END,
+    not_ready_reason = CASE WHEN @ready_check::boolean THEN not_ready_reason END,
+    not_ready_since = CASE WHEN @ready_check::boolean THEN not_ready_since END,
+    not_ready_repository_url = CASE WHEN @ready_check::boolean THEN not_ready_repository_url END,
+    not_ready_push = CASE WHEN @ready_check::boolean THEN not_ready_push END
 WHERE id = @id;
 
 -- A runner refused a run: it gets no run until the given time.
@@ -20,6 +26,29 @@ WHERE id = @id;
 UPDATE runners
 SET refused_reason = @reason, refused_until = @until::timestamptz
 WHERE id = @id;
+
+-- The row lock makes one of two refusals at the same time the one that enters
+-- the state "not ready".
+-- name: LockRunnerNotReady :one
+SELECT name, not_ready_since FROM runners WHERE id = @id FOR NO KEY UPDATE;
+
+-- name: SetRunnerNotReady :exec
+UPDATE runners
+SET not_ready_cause = @cause::text, not_ready_reason = @reason::text, not_ready_since = @since::timestamptz,
+    not_ready_repository_url = sqlc.narg('repository_url'), not_ready_push = @push::boolean
+WHERE id = @id;
+
+-- No row when the runner was ready already.
+-- name: ClearRunnerNotReady :one
+UPDATE runners
+SET not_ready_cause = NULL, not_ready_reason = NULL, not_ready_since = NULL,
+    not_ready_repository_url = NULL, not_ready_push = NULL
+WHERE id = @id AND not_ready_since IS NOT NULL
+RETURNING name;
+
+-- What the runner is told to check after it connected. No row while it is ready.
+-- name: GetRunnerNotReadyCheck :one
+SELECT not_ready_repository_url, not_ready_push FROM runners WHERE id = @id AND not_ready_since IS NOT NULL;
 
 -- A heartbeat updates the time of the last sign of life and returns what the
 -- connection must still match: the runner may have been disabled, got a new

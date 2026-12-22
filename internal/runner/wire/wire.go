@@ -57,6 +57,7 @@ const (
 	TypeStart           = "start"
 	TypeStarted         = "started"
 	TypeRefused         = "refused"
+	TypeReady           = "ready"
 	TypeFinished        = "finished"
 	TypeFinishedAck     = "finished_ack"
 	TypeStop            = "stop"
@@ -101,6 +102,9 @@ type Hello struct {
 	Runs       []RunReport     `json:"runs"`
 	Checks     []uuid.UUID     `json:"checks"`
 	Workspaces []uuid.UUID     `json:"workspaces"`
+	// ReadyCheck says that this runner checks its host itself and sends a ready
+	// frame. Without it the server ends the state "not ready" at the hello.
+	ReadyCheck bool `json:"ready_check,omitempty"`
 }
 
 // RunReport is a run of the hello.
@@ -114,6 +118,17 @@ type Welcome struct {
 	Type             string      `json:"type"`
 	HeartbeatSeconds int         `json:"heartbeat_seconds"`
 	Runs             []RunOffset `json:"runs"`
+	// NotReady is set while the server holds the runner not ready. An older
+	// server does not send it.
+	NotReady *NotReadyCheck `json:"not_ready,omitempty"`
+}
+
+// NotReadyCheck is what a runner that is not ready checks besides its host.
+type NotReadyCheck struct {
+	// RepositoryURL is the repository that failed, empty when none did.
+	RepositoryURL string `json:"repository_url,omitempty"`
+	// Push says that the push to the repository failed.
+	Push bool `json:"push,omitempty"`
 }
 
 // RunOffset is the number of bytes the server holds of a run.
@@ -268,6 +283,32 @@ type Refused struct {
 	Type   string    `json:"type"`
 	RunID  uuid.UUID `json:"run_id"`
 	Reason string    `json:"reason"`
+	// Host is set when the failure is one of the host: the runner is not ready
+	// until it sends a ready frame. An older server ignores it.
+	Host *HostFailure `json:"host,omitempty"`
+}
+
+// HostFailure is an error of the host of a runner.
+type HostFailure struct {
+	Cause gen.RunnerNotReadyCause `json:"cause"`
+	// RepositoryURL is the repository that failed, empty when none did.
+	RepositoryURL string `json:"repository_url,omitempty"`
+	// Push says that the push to the repository failed.
+	Push bool `json:"push,omitempty"`
+}
+
+// ValidRepositoryAddress reports whether an address may name a repository a
+// runner reads in its check: a project repository or a skills repository.
+func ValidRepositoryAddress(raw string) bool {
+	if _, err := ParseRepository(raw); err == nil {
+		return true
+	}
+	return ValidSkillsURL(raw)
+}
+
+// Ready tells that the check of the host passed.
+type Ready struct {
+	Type string `json:"type"`
 }
 
 // MaxRefusedReason is the longest reason of a refused frame, in characters.

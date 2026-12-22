@@ -12,6 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
+const clearRunnerNotReady = `-- name: ClearRunnerNotReady :one
+UPDATE runners
+SET not_ready_cause = NULL, not_ready_reason = NULL, not_ready_since = NULL,
+    not_ready_repository_url = NULL, not_ready_push = NULL
+WHERE id = $1 AND not_ready_since IS NOT NULL
+RETURNING name
+`
+
+// No row when the runner was ready already.
+func (q *Queries) ClearRunnerNotReady(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, clearRunnerNotReady, id)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
 const getRunnerAuth = `-- name: GetRunnerAuth :one
 
 SELECT id, name, enabled, token_hash
@@ -40,6 +56,69 @@ func (q *Queries) GetRunnerAuth(ctx context.Context, tokenHash []byte) (GetRunne
 		&i.TokenHash,
 	)
 	return i, err
+}
+
+const getRunnerNotReadyCheck = `-- name: GetRunnerNotReadyCheck :one
+SELECT not_ready_repository_url, not_ready_push FROM runners WHERE id = $1 AND not_ready_since IS NOT NULL
+`
+
+type GetRunnerNotReadyCheckRow struct {
+	NotReadyRepositoryUrl *string
+	NotReadyPush          *bool
+}
+
+// What the runner is told to check after it connected. No row while it is ready.
+func (q *Queries) GetRunnerNotReadyCheck(ctx context.Context, id uuid.UUID) (GetRunnerNotReadyCheckRow, error) {
+	row := q.db.QueryRow(ctx, getRunnerNotReadyCheck, id)
+	var i GetRunnerNotReadyCheckRow
+	err := row.Scan(&i.NotReadyRepositoryUrl, &i.NotReadyPush)
+	return i, err
+}
+
+const lockRunnerNotReady = `-- name: LockRunnerNotReady :one
+SELECT name, not_ready_since FROM runners WHERE id = $1 FOR NO KEY UPDATE
+`
+
+type LockRunnerNotReadyRow struct {
+	Name          string
+	NotReadySince *time.Time
+}
+
+// The row lock makes one of two refusals at the same time the one that enters
+// the state "not ready".
+func (q *Queries) LockRunnerNotReady(ctx context.Context, id uuid.UUID) (LockRunnerNotReadyRow, error) {
+	row := q.db.QueryRow(ctx, lockRunnerNotReady, id)
+	var i LockRunnerNotReadyRow
+	err := row.Scan(&i.Name, &i.NotReadySince)
+	return i, err
+}
+
+const setRunnerNotReady = `-- name: SetRunnerNotReady :exec
+UPDATE runners
+SET not_ready_cause = $1::text, not_ready_reason = $2::text, not_ready_since = $3::timestamptz,
+    not_ready_repository_url = $4, not_ready_push = $5::boolean
+WHERE id = $6
+`
+
+type SetRunnerNotReadyParams struct {
+	Cause         string
+	Reason        string
+	Since         time.Time
+	RepositoryUrl *string
+	Push          bool
+	ID            uuid.UUID
+}
+
+func (q *Queries) SetRunnerNotReady(ctx context.Context, arg SetRunnerNotReadyParams) error {
+	_, err := q.db.Exec(ctx, setRunnerNotReady,
+		arg.Cause,
+		arg.Reason,
+		arg.Since,
+		arg.RepositoryUrl,
+		arg.Push,
+		arg.ID,
+	)
+	return err
 }
 
 const setRunnerRefused = `-- name: SetRunnerRefused :exec
@@ -91,8 +170,14 @@ const updateRunnerHello = `-- name: UpdateRunnerHello :exec
 UPDATE runners
 SET version = $1, agent_types = $2::text[], problems = $3::text[],
     last_seen_at = $4::timestamptz, updated_at = $4::timestamptz,
-    refused_reason = NULL, refused_until = NULL
-WHERE id = $5
+    refused_reason = NULL, refused_until = NULL,
+    -- Only a runner that checks its host itself can end the state "not ready".
+    not_ready_cause = CASE WHEN $5::boolean THEN not_ready_cause END,
+    not_ready_reason = CASE WHEN $5::boolean THEN not_ready_reason END,
+    not_ready_since = CASE WHEN $5::boolean THEN not_ready_since END,
+    not_ready_repository_url = CASE WHEN $5::boolean THEN not_ready_repository_url END,
+    not_ready_push = CASE WHEN $5::boolean THEN not_ready_push END
+WHERE id = $6
 `
 
 type UpdateRunnerHelloParams struct {
@@ -100,6 +185,7 @@ type UpdateRunnerHelloParams struct {
 	AgentTypes []string
 	Problems   []string
 	SeenAt     time.Time
+	ReadyCheck bool
 	ID         uuid.UUID
 }
 
@@ -109,6 +195,7 @@ func (q *Queries) UpdateRunnerHello(ctx context.Context, arg UpdateRunnerHelloPa
 		arg.AgentTypes,
 		arg.Problems,
 		arg.SeenAt,
+		arg.ReadyCheck,
 		arg.ID,
 	)
 	return err

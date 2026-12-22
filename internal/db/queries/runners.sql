@@ -6,12 +6,12 @@ VALUES (@name, @enabled, @read_access, @token_hash)
 RETURNING id;
 
 -- name: GetRunner :one
-SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since
 FROM runners_public
 WHERE id = @id;
 
 -- name: ListRunners :many
-SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until
+SELECT id, name, enabled, last_seen_at, version, agent_types, problems, created_at, updated_at, read_access, refused_reason, refused_until, not_ready_cause, not_ready_reason, not_ready_since
 FROM runners_public
 WHERE (name, id) > (@after_name::text, @after_id::uuid)
 ORDER BY name, id

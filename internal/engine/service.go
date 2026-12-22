@@ -34,6 +34,9 @@ const (
 	NotifyNeedsPerson NotificationKind = "needs_person"
 	// NotifyDone: a task is done.
 	NotifyDone NotificationKind = "done"
+	// NotifyRunnerNotReady: the host of a runner cannot prepare runs. It is
+	// about no task, Title is the name of the runner and Reason the cause.
+	NotifyRunnerNotReady NotificationKind = "runner_not_ready"
 )
 
 // Reasons a task needs a person.
@@ -47,8 +50,10 @@ type Notification struct {
 	Kind NotificationKind
 	// Reason is ReasonHumanStep or ReasonNeedsAttention for NotifyNeedsPerson
 	// and empty for the other kinds.
-	Reason     string
-	Audience   gen.AttentionAudience
+	Reason   string
+	Audience gen.AttentionAudience
+	// RunnerID is set for NotifyRunnerNotReady only, which has no task and no project.
+	RunnerID   uuid.UUID
 	TaskID     uuid.UUID
 	ProjectID  uuid.UUID
 	TaskNumber int64

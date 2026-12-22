@@ -511,7 +511,8 @@ UPDATE messages m SET run_id = r.id FROM (VALUES
 INSERT INTO task_stays (task_id, state, step_key, step_status, audience, reason, started_at)
 SELECT id, state, step_key, step_status,
        CASE WHEN state = 'needs_attention' THEN attention_audience ELSE '' END,
-       CASE WHEN step_status = 'waiting' THEN 'no_slot' ELSE '' END, state_changed_at
+       CASE WHEN step_status <> 'waiting' OR step_status IS NULL THEN ''
+            WHEN id = pg_temp.u(342) THEN 'runner_not_ready' ELSE 'no_slot' END, state_changed_at
 FROM tasks WHERE state NOT IN ('done', 'canceled');
 INSERT INTO task_stays (task_id, state, step_key, step_status, reason, started_at, ended_at) VALUES
 (pg_temp.u(306), 'new', NULL, NULL, '', pg_temp.ago(60*2), pg_temp.ago(60)),

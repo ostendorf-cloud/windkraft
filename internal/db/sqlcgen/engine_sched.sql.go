@@ -485,6 +485,22 @@ func (q *Queries) LastRunStateOfTask(ctx context.Context, taskID *uuid.UUID) (st
 	return state, err
 }
 
+const lastStartedRunStateOfTask = `-- name: LastStartedRunStateOfTask :one
+SELECT r.state FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE s.task_id = $1 AND r.started_at IS NOT NULL
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT 1
+`
+
+// The newest run of the task whose agent started. A refused run never started.
+func (q *Queries) LastStartedRunStateOfTask(ctx context.Context, taskID *uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lastStartedRunStateOfTask, taskID)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
+
 const listBoundTasksOfRunner = `-- name: ListBoundTasksOfRunner :many
 SELECT id, step_status FROM tasks
 WHERE runner_id = $1 AND state = 'active' AND step_status IN ('waiting', 'checking')
@@ -633,6 +649,56 @@ func (q *Queries) ListNewTaskIDs(ctx context.Context, pageSize int32) ([]uuid.UU
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNotReadyRunnersOfTask = `-- name: ListNotReadyRunnersOfTask :many
+SELECT r.id, r.name, r.not_ready_cause, r.not_ready_reason, r.not_ready_since
+FROM tasks t
+JOIN runners_public r ON r.not_ready_since IS NOT NULL AND (
+    r.id = t.runner_id
+    OR (t.runner_id IS NULL AND r.enabled AND (
+        NOT EXISTS (SELECT 1 FROM project_runners p WHERE p.project_id = t.project_id)
+        OR EXISTS (SELECT 1 FROM project_runners p WHERE p.project_id = t.project_id AND p.runner_id = r.id)))
+)
+WHERE t.id = $1 AND t.state = 'active' AND t.step_status = 'waiting'
+ORDER BY r.name, r.id
+LIMIT 100
+`
+
+type ListNotReadyRunnersOfTaskRow struct {
+	ID             uuid.UUID
+	Name           string
+	NotReadyCause  *string
+	NotReadyReason *string
+	NotReadySince  *time.Time
+}
+
+// The runners that are not ready and that a waiting task waits for: its own
+// one, or while it is unbound the enabled ones its project allows.
+func (q *Queries) ListNotReadyRunnersOfTask(ctx context.Context, taskID uuid.UUID) ([]ListNotReadyRunnersOfTaskRow, error) {
+	rows, err := q.db.Query(ctx, listNotReadyRunnersOfTask, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNotReadyRunnersOfTaskRow{}
+	for rows.Next() {
+		var i ListNotReadyRunnersOfTaskRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.NotReadyCause,
+			&i.NotReadyReason,
+			&i.NotReadySince,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -816,16 +882,17 @@ func (q *Queries) ListRecentComments(ctx context.Context, taskID uuid.UUID) ([]L
 }
 
 const listRunnersForScheduling = `-- name: ListRunnersForScheduling :many
-SELECT id, enabled, last_seen_at, read_access, refused_until
+SELECT id, enabled, last_seen_at, read_access, refused_until, not_ready_since
 FROM runners_public
 `
 
 type ListRunnersForSchedulingRow struct {
-	ID           uuid.UUID
-	Enabled      bool
-	LastSeenAt   *time.Time
-	ReadAccess   bool
-	RefusedUntil *time.Time
+	ID            uuid.UUID
+	Enabled       bool
+	LastSeenAt    *time.Time
+	ReadAccess    bool
+	RefusedUntil  *time.Time
+	NotReadySince *time.Time
 }
 
 func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersForSchedulingRow, error) {
@@ -843,6 +910,7 @@ func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersFo
 			&i.LastSeenAt,
 			&i.ReadAccess,
 			&i.RefusedUntil,
+			&i.NotReadySince,
 		); err != nil {
 			return nil, err
 		}

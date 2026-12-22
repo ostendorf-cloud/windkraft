@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
 
 // Hub is what the engine needs from the runner hub. The hub implements it.
@@ -114,7 +116,11 @@ type Reports interface {
 	// RunRefused is called for a refused frame of the runner of the run: the
 	// agent never started. It returns false when the frame changed nothing: the
 	// run is unknown, belongs to another runner or is not starting any more.
-	RunRefused(ctx context.Context, runnerID, runID uuid.UUID, reason string) (bool, error)
+	// With host, the failure is one of the host: the runner is not ready until
+	// RunnerReady.
+	RunRefused(ctx context.Context, runnerID, runID uuid.UUID, reason string, host *HostFailure) (bool, error)
+	// RunnerReady is called for a ready frame: the check of the runner passed.
+	RunnerReady(ctx context.Context, runnerID uuid.UUID) error
 	// RunFinished is called for a finished frame, after the hub stored all
 	// output up to OutputSize. The engine validates the result and moves the task.
 	RunFinished(ctx context.Context, runID uuid.UUID, finished RunFinished) error
@@ -175,6 +181,15 @@ type RunFinished struct {
 // RefusalHoldOff is how long the scheduler gives a runner no run after it
 // refused one, unless the runner connects again before.
 const RefusalHoldOff = 10 * time.Minute
+
+// HostFailure is an error of the host of a runner, as a refused frame names it.
+type HostFailure struct {
+	Cause gen.RunnerNotReadyCause
+	// RepositoryURL is the repository that failed, empty when none did.
+	RepositoryURL string
+	// Push says that the push to the repository failed.
+	Push bool
+}
 
 // ErrRunnerGone is returned when the runner has no live connection.
 var ErrRunnerGone = errors.New("the runner has no live connection")

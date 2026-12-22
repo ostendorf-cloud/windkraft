@@ -77,6 +77,7 @@ const (
 	cleanupEvery    = time.Hour
 	passTimeout     = 5 * time.Minute
 	maxDetail       = 200
+	maxTitle        = 200
 )
 
 // DefaultBackoff is the wait after the first, second and further failed sends.
@@ -147,9 +148,17 @@ func (s *Service) Notify(ctx context.Context, tx *sqlcgen.Queries, n engine.Noti
 	if n.Kind == engine.NotifyDone {
 		n.Audience = gen.AttentionAudienceOwner
 	}
+	if n.Kind == engine.NotifyRunnerNotReady {
+		if err := tx.InsertRunnerNotification(ctx, sqlcgen.InsertRunnerNotificationParams{
+			Cause: n.Reason, RunnerID: n.RunnerID, Title: cut(n.Title, maxTitle), CreatedAt: n.OccurredAt,
+		}); err != nil {
+			return fmt.Errorf("insert runner notification: %w", err)
+		}
+		return nil
+	}
 	if _, err := tx.InsertNotification(ctx, sqlcgen.InsertNotificationParams{
 		Audience: string(n.Audience),
-		Kind:     string(n.Kind), Reason: reason, TaskID: n.TaskID, ProjectID: n.ProjectID, TaskNumber: n.TaskNumber,
+		Kind:     string(n.Kind), Reason: reason, TaskID: &n.TaskID, ProjectID: &n.ProjectID, TaskNumber: &n.TaskNumber,
 		Title: n.Title, CreatedAt: n.OccurredAt,
 	}); err != nil {
 		return fmt.Errorf("insert notification: %w", err)
@@ -318,8 +327,8 @@ func (s *Service) deliver(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.C
 		PushSubscriptionID: row.PushSubscriptionID, Attempt: int(row.Attempts),
 	}
 	n := engine.Notification{
-		Kind: engine.NotificationKind(row.Kind), TaskID: row.TaskID, ProjectID: row.ProjectID, TaskNumber: row.TaskNumber,
-		Title: row.Title, OccurredAt: row.OccurredAt,
+		Kind: engine.NotificationKind(row.Kind), TaskID: deref(row.TaskID), ProjectID: deref(row.ProjectID), TaskNumber: deref(row.TaskNumber),
+		RunnerID: deref(row.RunnerID), Title: row.Title, OccurredAt: row.OccurredAt,
 	}
 	if row.Reason != nil {
 		n.Reason = *row.Reason
@@ -354,6 +363,15 @@ func (s *Service) record(ctx context.Context, q *sqlcgen.Queries, d Delivery, re
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// deref is the value of a column that may be null, or the zero value.
+func deref[T any](p *T) T {
+	var v T
+	if p != nil {
+		v = *p
+	}
+	return v
+}
 
 // cut shortens a text to n characters.
 func cut(t string, n int) string {

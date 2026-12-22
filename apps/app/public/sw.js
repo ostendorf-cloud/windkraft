@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // The service worker of windkraft. It does one thing: it shows a notification for a web push and opens the
-// task when the person clicks it. It tracks nothing and sends nothing. The only request it makes is the one
+// task or the runners when the person clicks it. It tracks nothing and sends nothing. The only request it makes is the one
 // for push-texts.json, the texts of the notification in each language. That file is generated from the
 // message files of the app by `task generate:web-push`.
 
@@ -20,24 +20,36 @@ function fill(text, values) {
 
 /**
  * The notification for a payload of the API (`PushPayload`): the title says what is wanted, the body is
- * the title of the task. `texts` maps a locale to `{ reasons: { <reason>: <text> } }`.
+ * the title of the task, or the name of the runner for a message about a runner. `texts` maps a locale to
+ * `{ reasons: { <reason>: <text> }, causes: { <cause>: <text> } }`.
  */
 function buildNotification(payload, texts, base = '/') {
-  if (!payload || !payload.task_id) return fallbackNotification(payload, base)
+  const target = targetOf(payload)
+  if (!target) return fallbackNotification(payload, base)
   const locale = pickLocale(payload.locale, texts || {})
-  const reasons = (texts && texts[locale] && texts[locale].reasons) || {}
-  const text = reasons[payload.reason] || reasons.fallback || ''
+  const of = (group) => (texts && texts[locale] && texts[locale][group]) || {}
+  const reasons = of('reasons')
+  // A message about a runner never falls back to a text about a task.
+  const text = reasons[payload.reason] || (payload.task_id ? reasons.fallback : '') || ''
   if (!text) return fallbackNotification(payload, base)
   return {
-    title: fill(text, { number: payload.task_number }),
+    title: fill(text, { number: payload.task_number, cause: of('causes')[payload.cause] || payload.cause }),
     options: {
       body: String(payload.title || ''),
-      // One notification per task: a newer one replaces an older one.
-      tag: 'task-' + payload.task_id,
-      data: { url: base + locale + '/tasks/' + payload.task_id },
+      // One notification per task or runner: a newer one replaces an older one.
+      tag: target.tag,
+      data: { url: base + locale + target.path },
       lang: locale,
     },
   }
+}
+
+/** What a payload is about: its task or its runner, or null. */
+function targetOf(payload) {
+  if (!payload) return null
+  if (payload.task_id) return { tag: 'task-' + payload.task_id, path: '/tasks/' + payload.task_id }
+  if (payload.runner_id) return { tag: 'runner-' + payload.runner_id, path: '/runners' }
+  return null
 }
 
 /**
@@ -46,13 +58,13 @@ function buildNotification(payload, texts, base = '/') {
  */
 function fallbackNotification(payload, base = '/') {
   const title = payload && payload.title ? String(payload.title) : 'windkraft'
-  const known = payload && payload.task_id
+  const target = targetOf(payload)
   const locale = payload && payload.locale ? String(payload.locale) : 'en-US'
   return {
     title,
     options: {
-      tag: known ? 'task-' + payload.task_id : 'windkraft',
-      data: { url: known ? base + locale + '/tasks/' + payload.task_id : base },
+      tag: target ? target.tag : 'windkraft',
+      data: { url: target ? base + locale + target.path : base },
       lang: locale,
     },
   }
@@ -107,8 +119,9 @@ if (
       payload = null
     }
     const show = (note) => self.registration.showNotification(note.title, note.options)
-    // Without a task there is nothing to translate, and a failed load of the texts must not hide the push.
-    if (!payload || !payload.task_id) {
+    // Without a task or runner there is nothing to translate, and a failed load of the texts must not
+    // hide the push.
+    if (!targetOf(payload)) {
       event.waitUntil(show(fallbackNotification(payload, base)))
       return
     }

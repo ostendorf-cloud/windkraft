@@ -83,6 +83,8 @@ type runnerState struct {
 	lastSeen   *time.Time
 	// refusedUntil is when the runner may get runs again after it refused one.
 	refusedUntil *time.Time
+	// notReady says that the host of the runner cannot prepare runs.
+	notReady bool
 	// types are the agent types the runner reported.
 	types map[string]bool
 	slots map[string]int
@@ -238,8 +240,8 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	for _, r := range runners {
 		rs := &runnerState{
 			id: r.ID, accounts: map[string]string{}, signIn: map[string]signInReport{}, readAccess: r.ReadAccess, enabled: r.Enabled, lastSeen: r.LastSeenAt,
-			refusedUntil: r.RefusedUntil,
-			types:        map[string]bool{}, slots: map[string]int{}, busy: map[string]int{},
+			refusedUntil: r.RefusedUntil, notReady: r.NotReadySince != nil,
+			types: map[string]bool{}, slots: map[string]int{}, busy: map[string]int{},
 		}
 		if c, ok := connected[r.ID]; ok {
 			rs.connected = true
@@ -321,7 +323,7 @@ func accountInfo(a sqlcgen.ListProviderAccountsRow) AccountInfo {
 // free reports whether the runner has a free slot of the type now. Whether the
 // account behind the slot may take the run is a question of eligibility.
 func (t *tick) free(r *runnerState, agentType string) bool {
-	if r == nil || !r.connected || !r.enabled || !r.types[agentType] {
+	if r == nil || !r.connected || !r.enabled || r.notReady || !r.types[agentType] {
 		return false
 	}
 	// A runner that refused a run gets none until the hold-off ends.
@@ -851,7 +853,20 @@ func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWai
 		if opt := t.best(t.optionsOn(p, []*runnerState{bound})); opt != nil {
 			return opt, nil
 		}
-		if !t.shouldMove(p, bound) {
+		if bound.notReady {
+			// The task leaves only when nothing of it can be lost: the runner
+			// pushes before it reports a valid result.
+			state, err := q.LastStartedRunStateOfTask(ctx, &w.ID)
+			if !db.IsNoRows(err) {
+				if err != nil {
+					return nil, fmt.Errorf("last started run of task %d: %w", w.Number, err)
+				}
+				if state != "succeeded" {
+					t.noteWait(w, t.waitReason(p, []*runnerState{bound}))
+					return nil, nil
+				}
+			}
+		} else if !t.shouldMove(p, bound) {
 			t.noteWait(w, t.waitReason(p, []*runnerState{bound}))
 			return nil, nil
 		}
@@ -1048,7 +1063,7 @@ func (t *tick) openChecks(ctx context.Context, q *sqlcgen.Queries) error {
 		}
 		var pick *runnerState
 		for _, r := range t.runners {
-			if !r.connected || !r.enabled || (len(allowed) > 0 && !slices.Contains(allowed, r.id)) {
+			if !r.connected || !r.enabled || r.notReady || (len(allowed) > 0 && !slices.Contains(allowed, r.id)) {
 				continue
 			}
 			if w.RunnerID != nil && *w.RunnerID != r.id {
