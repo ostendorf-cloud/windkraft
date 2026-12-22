@@ -258,6 +258,16 @@ INSERT INTO tasks (id, project_id, title, description, priority, state, step_key
 (pg_temp.u(330), pg_temp.u(204), 'Last fix before the archive', 'The importer stops here.', 'low', 'done', NULL, 'research', NULL, pg_temp.u(402), 'user', pg_temp.u(101), NULL, NULL, pg_temp.ago(60*24*75), pg_temp.ago(60*24*80), pg_temp.ago(60*24*75), pg_temp.ago(60*24*74), NULL),
 (pg_temp.u(332), pg_temp.u(201), 'A description with more than 300 characters', repeat('This sentence makes the description longer than three hundred characters, on purpose. ', 5), 'normal', 'done', NULL, 'research', 'https://github.com/example-org/demo-api/pull/420', pg_temp.u(401), 'user', pg_temp.u(104), NULL, NULL, pg_temp.ago(60*24*4), pg_temp.ago(60*24*6), pg_temp.ago(60*24*4), pg_temp.ago(60*24*3), NULL);
 
+-- Releases of demo-api: 0.8.0 is published with one unfinished task, 0.9.0 is planned, some tasks
+-- are on next, and one task shipped earlier than planned.
+INSERT INTO project_releases (project_id, version, published_at) VALUES
+(pg_temp.u(201), '0.8.0', pg_temp.ago(60*60));
+UPDATE tasks SET target_release = '0.8.0', released_in = '0.8.0' WHERE id IN (pg_temp.u(321), pg_temp.u(332));
+UPDATE tasks SET target_release = '0.9.0', released_in = '0.8.0' WHERE id = pg_temp.u(324);
+UPDATE tasks SET target_release = '0.8.0' WHERE id = pg_temp.u(312);
+UPDATE tasks SET target_release = '0.9.0' WHERE id IN (pg_temp.u(301), pg_temp.u(306), pg_temp.u(308), pg_temp.u(310), pg_temp.u(327));
+UPDATE tasks SET target_release = 'next' WHERE id IN (pg_temp.u(304), pg_temp.u(307));
+
 -- Two more tasks that belong to initiatives.
 UPDATE tasks SET initiative_id = pg_temp.u(705) WHERE id = pg_temp.u(310);
 UPDATE tasks SET initiative_id = pg_temp.u(706) WHERE id = pg_temp.u(329);
