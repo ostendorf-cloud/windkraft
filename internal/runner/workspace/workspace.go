@@ -28,6 +28,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,6 +60,14 @@ var ErrOutside = errors.New("path leaves the work directory")
 
 // Workspace is the work directory of the runner.
 type Workspace struct {
+	// Environ returns the environment git and an agent start from. Default is
+	// the environment of this process. It is a hook for tests: a test gives its
+	// workspace a Git configuration of its own without setting a variable of
+	// the process. Set it before the workspace is used, and make it safe to
+	// call from several goroutines. The variables of the runner itself are
+	// removed from what it returns, like from the environment of the process.
+	Environ func() []string
+
 	root string
 
 	mu    sync.Mutex
@@ -95,6 +104,24 @@ func New(root string) (*Workspace, error) {
 
 // Root returns the absolute work directory.
 func (w *Workspace) Root() string { return w.root }
+
+// BaseEnv is the environment of Environ, or of this process without it. It is
+// not filtered: give it to config.ChildEnv before a program gets it.
+func (w *Workspace) BaseEnv() []string {
+	if w.Environ != nil {
+		return w.Environ()
+	}
+	return os.Environ()
+}
+
+// hasVariable tells whether env sets a variable. Windows ignores the case of a
+// name.
+func hasVariable(env []string, name string) bool {
+	return slices.ContainsFunc(env, func(kv string) bool {
+		key, _, ok := strings.Cut(kv, "=")
+		return ok && (key == name || runtime.GOOS == "windows" && strings.EqualFold(key, name))
+	})
+}
 
 // SafeJoin joins path elements under root. Every element must be a plain name:
 // no separator, no "..", not empty. The result must stay inside root.
@@ -318,11 +345,11 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	// The keys of the read-only repositories are recorded before their
 	// checkouts exist, so Cleanup finds them after a crash.
 	old, hadMeta := w.readMeta(taskDir)
-	if err := renameBranch(ctx, repoDir, old, hadMeta, in.Branch); err != nil {
+	if err := w.renameBranch(ctx, repoDir, old, hadMeta, in.Branch); err != nil {
 		return Prepared{}, err
 	}
 	if !in.BranchPushed {
-		if err := refuseForeignBranch(ctx, repoDir, in.Branch); err != nil {
+		if err := w.refuseForeignBranch(ctx, repoDir, in.Branch); err != nil {
 			return Prepared{}, err
 		}
 	}
@@ -351,7 +378,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	} else if err := w.syncWithRemote(ctx, repoDir, taskDir, worktree, in.Branch, in.DefaultBranch); err != nil {
 		return Prepared{}, err
 	}
-	staleBase := startFromDefault(ctx, worktree, in)
+	staleBase := w.startFromDefault(ctx, worktree, in)
 	if err := os.MkdirAll(runDir, 0o700); err != nil {
 		return Prepared{}, fmt.Errorf("create run directory: %w", err)
 	}
@@ -379,14 +406,14 @@ func (w *Workspace) prepareReadonly(ctx context.Context, dir string, repo wire.R
 		return err
 	}
 	base := "refs/remotes/origin/" + in.DefaultBranch
-	if !refExists(ctx, repoDir, base) {
+	if !w.refExists(ctx, repoDir, base) {
 		return fmt.Errorf("default branch %q does not exist in the repository", in.DefaultBranch)
 	}
 	w.removeCheckout(ctx, repoDir, target)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create read-only directory: %w", err)
 	}
-	return git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--detach", "--quiet", "--", target, base)
+	return w.git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--detach", "--quiet", "--", target, base)
 }
 
 // recordedBranch is the branch a meta file names.
@@ -403,15 +430,15 @@ func (m meta) recordedBranch() string {
 // renameBranch moves the local branch of a task to a new name, when the meta
 // file of an earlier run records another one. The branch was never pushed under
 // the old name, so nothing else refers to it.
-func renameBranch(ctx context.Context, repoDir string, old meta, hadMeta bool, branch string) error {
+func (w *Workspace) renameBranch(ctx context.Context, repoDir string, old meta, hadMeta bool, branch string) error {
 	from := old.recordedBranch()
-	if !hadMeta || from == "" || from == branch || !wire.ValidBranch(from) || !refExists(ctx, repoDir, "refs/heads/"+from) {
+	if !hadMeta || from == "" || from == branch || !wire.ValidBranch(from) || !w.refExists(ctx, repoDir, "refs/heads/"+from) {
 		return nil
 	}
-	if refExists(ctx, repoDir, "refs/heads/"+branch) {
+	if w.refExists(ctx, repoDir, "refs/heads/"+branch) {
 		return fmt.Errorf("the branch %s of the task cannot be renamed to %s: a local branch of that name exists already; change the branch of the task", from, branch)
 	}
-	return git(ctx, gitQuickTimeout, repoDir, "branch", "-m", "--", from, branch)
+	return w.git(ctx, gitQuickTimeout, repoDir, "branch", "-m", "--", from, branch)
 }
 
 // A remote branch that is an ancestor of the local one counts as the task's
@@ -421,13 +448,13 @@ func renameBranch(ctx context.Context, repoDir string, old meta, hadMeta bool, b
 // remote although the task never pushed one. The local branch of the task may
 // hold the remote one: then an earlier push of this task did not reach the
 // server, and the branch is its own.
-func refuseForeignBranch(ctx context.Context, repoDir, branch string) error {
+func (w *Workspace) refuseForeignBranch(ctx context.Context, repoDir, branch string) error {
 	remote := "refs/remotes/origin/" + branch
-	if !refExists(ctx, repoDir, remote) {
+	if !w.refExists(ctx, repoDir, remote) {
 		return nil
 	}
 	local := "refs/heads/" + branch
-	if refExists(ctx, repoDir, local) && git(ctx, gitQuickTimeout, repoDir, "merge-base", "--is-ancestor", remote, local) == nil {
+	if w.refExists(ctx, repoDir, local) && w.git(ctx, gitQuickTimeout, repoDir, "merge-base", "--is-ancestor", remote, local) == nil {
 		return nil
 	}
 	return fmt.Errorf("the branch %s exists on the remote and does not belong to this task; change the branch of the task", branch)
@@ -435,9 +462,9 @@ func refuseForeignBranch(ctx context.Context, repoDir, branch string) error {
 
 // removeCheckout removes a checkout of a bare clone, also one git lost track of.
 func (w *Workspace) removeCheckout(ctx context.Context, repoDir, target string) {
-	_ = git(ctx, gitQuickTimeout, repoDir, "worktree", "remove", "--force", "--", target)
+	_ = w.git(ctx, gitQuickTimeout, repoDir, "worktree", "remove", "--force", "--", target)
 	_ = os.RemoveAll(target)
-	_ = git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
+	_ = w.git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
 }
 
 func (w *Workspace) ensureClone(ctx context.Context, repoDir, url string) error {
@@ -445,46 +472,46 @@ func (w *Workspace) ensureClone(ctx context.Context, repoDir, url string) error 
 		if err := os.MkdirAll(repoDir, 0o700); err != nil {
 			return fmt.Errorf("create repository directory: %w", err)
 		}
-		if err := git(ctx, gitQuickTimeout, repoDir, "init", "--bare", "--quiet"); err != nil {
+		if err := w.git(ctx, gitQuickTimeout, repoDir, "init", "--bare", "--quiet"); err != nil {
 			return err
 		}
-		if err := git(ctx, gitQuickTimeout, repoDir, "remote", "add", "--", "origin", url); err != nil {
+		if err := w.git(ctx, gitQuickTimeout, repoDir, "remote", "add", "--", "origin", url); err != nil {
 			return err
 		}
-	} else if err := git(ctx, gitQuickTimeout, repoDir, "remote", "set-url", "--", "origin", url); err != nil {
+	} else if err := w.git(ctx, gitQuickTimeout, repoDir, "remote", "set-url", "--", "origin", url); err != nil {
 		return err
 	}
 	// The default refspec of "remote add" is +refs/heads/*:refs/remotes/origin/*:
 	// a fetch never moves a local branch, so unpushed work stays.
-	err := git(ctx, gitFetchTimeout, repoDir, "fetch", "--prune", "--quiet", "--", "origin")
+	err := w.git(ctx, gitFetchTimeout, repoDir, "fetch", "--prune", "--quiet", "--", "origin")
 	return err
 }
 
 func (w *Workspace) addWorktree(ctx context.Context, repoDir, worktree string, in PrepareInput) error {
 	branch := in.Branch
-	_ = git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
+	_ = w.git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
 	if err := os.RemoveAll(worktree); err != nil {
 		return fmt.Errorf("remove stale worktree: %w", err)
 	}
 	switch {
-	case refExists(ctx, repoDir, "refs/heads/"+branch):
-		err := git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", "--", worktree, branch)
+	case w.refExists(ctx, repoDir, "refs/heads/"+branch):
+		err := w.git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", "--", worktree, branch)
 		return err
-	case refExists(ctx, repoDir, "refs/remotes/origin/"+branch):
-		err := git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", "--no-track", "-b", branch, "--", worktree, "refs/remotes/origin/"+branch)
+	case w.refExists(ctx, repoDir, "refs/remotes/origin/"+branch):
+		err := w.git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", "--no-track", "-b", branch, "--", worktree, "refs/remotes/origin/"+branch)
 		return err
 	default:
 		base := "refs/remotes/origin/" + in.DefaultBranch
-		if !refExists(ctx, repoDir, base) {
+		if !w.refExists(ctx, repoDir, base) {
 			return fmt.Errorf("default branch %q does not exist in the repository", in.DefaultBranch)
 		}
-		err := git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", "--no-track", "-b", branch, "--", worktree, base)
+		err := w.git(ctx, gitQuickTimeout, repoDir, "worktree", "add", "--quiet", "--no-track", "-b", branch, "--", worktree, base)
 		return err
 	}
 }
 
-func refExists(ctx context.Context, dir, ref string) bool {
-	err := git(ctx, gitQuickTimeout, dir, "show-ref", "--verify", "--quiet", "--", ref)
+func (w *Workspace) refExists(ctx context.Context, dir, ref string) bool {
+	err := w.git(ctx, gitQuickTimeout, dir, "show-ref", "--verify", "--quiet", "--", ref)
 	return err == nil
 }
 
@@ -511,18 +538,18 @@ func refExists(ctx context.Context, dir, ref string) bool {
 // untracked file at a path the new commit writes.
 func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktree, branch, defaultBranch string) error {
 	local, remote := "refs/heads/"+branch, "refs/remotes/origin/"+branch
-	if !refExists(ctx, worktree, remote) || !refExists(ctx, worktree, local) {
+	if !w.refExists(ctx, worktree, remote) || !w.refExists(ctx, worktree, local) {
 		return nil
 	}
 	contains := func(whole, part string) bool {
-		return isAncestor(ctx, worktree, part, whole)
+		return w.isAncestor(ctx, worktree, part, whole)
 	}
 	if contains(local, remote) {
 		return nil
 	}
 	target := remote
 	var rebased string
-	if !contains(remote, local) && git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", local, remote) != nil {
+	if !contains(remote, local) && w.git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", local, remote) != nil {
 		var err error
 		rebased, err = w.rebasedElsewhere(ctx, repoDir, taskDir, local, remote, defaultBranch)
 		if err != nil {
@@ -534,13 +561,13 @@ func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktr
 		}
 		target = rebased
 	}
-	if err := git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", "HEAD"); err != nil {
+	if err := w.git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", "HEAD"); err != nil {
 		return fmt.Errorf("the branch %s changed on the remote, and the worktree of the task holds changes that are not committed", branch)
 	}
-	if err := refuseOverwrite(ctx, worktree, target); err != nil {
+	if err := w.refuseOverwrite(ctx, worktree, target); err != nil {
 		return err
 	}
-	return git(ctx, gitQuickTimeout, worktree, "reset", "--hard", "--quiet", target)
+	return w.git(ctx, gitQuickTimeout, worktree, "reset", "--hard", "--quiet", target)
 }
 
 // startFromDefault moves the branch of a task to the current default branch
@@ -550,29 +577,29 @@ func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktr
 // show, so such a worktree stays. The move keeps uncommitted changes. When a
 // file is in the way, ignored or not, the worktree stays on the old commit and
 // the returned reason says why.
-func startFromDefault(ctx context.Context, worktree string, in PrepareInput) string {
+func (w *Workspace) startFromDefault(ctx context.Context, worktree string, in PrepareInput) string {
 	ref, base := "refs/heads/"+in.Branch, "refs/remotes/origin/"+in.DefaultBranch
-	if in.BranchPushed || refExists(ctx, worktree, "refs/remotes/origin/"+in.Branch) || !refExists(ctx, worktree, base) {
+	if in.BranchPushed || w.refExists(ctx, worktree, "refs/remotes/origin/"+in.Branch) || !w.refExists(ctx, worktree, base) {
 		return ""
 	}
-	head, err := gitOutput(ctx, gitQuickTimeout, worktree, "symbolic-ref", "--quiet", "HEAD")
+	head, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "symbolic-ref", "--quiet", "HEAD")
 	if err != nil || strings.TrimSpace(head) != ref {
 		return ""
 	}
 	// No commit of the default branch is missing: there is nowhere to move.
-	if git(ctx, gitQuickTimeout, worktree, "merge-base", "--is-ancestor", base, ref) == nil {
+	if w.git(ctx, gitQuickTimeout, worktree, "merge-base", "--is-ancestor", base, ref) == nil {
 		return ""
 	}
 	// The branch has a commit of its own.
-	if git(ctx, gitQuickTimeout, worktree, "merge-base", "--is-ancestor", ref, base) != nil {
+	if w.git(ctx, gitQuickTimeout, worktree, "merge-base", "--is-ancestor", ref, base) != nil {
 		return ""
 	}
 	// git reset --keep replaces an ignored file without a word.
-	if err := refuseOverwrite(ctx, worktree, base); err != nil {
+	if err := w.refuseOverwrite(ctx, worktree, base); err != nil {
 		return err.Error()
 	}
 	// Never --hard: files an earlier run left must not be lost for this.
-	if err := git(ctx, gitQuickTimeout, worktree, "reset", "--keep", "--quiet", base); err != nil {
+	if err := w.git(ctx, gitQuickTimeout, worktree, "reset", "--keep", "--quiet", base); err != nil {
 		return err.Error()
 	}
 	return ""
@@ -596,14 +623,14 @@ func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultB
 		return false, err
 	}
 	ref := "refs/heads/" + branch
-	if defaultBranch != "" && !refExists(ctx, worktree, "refs/remotes/origin/"+branch) {
+	if defaultBranch != "" && !w.refExists(ctx, worktree, "refs/remotes/origin/"+branch) {
 		base := "refs/remotes/origin/" + defaultBranch
-		out, err := gitOutput(ctx, gitQuickTimeout, worktree, "rev-list", "--count", base+".."+ref)
+		out, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "rev-list", "--count", base+".."+ref)
 		if err == nil && strings.TrimSpace(out) == "0" {
 			return false, nil
 		}
 	}
-	if err := git(ctx, gitPushTimeout, worktree, "push", "--quiet", "--force-with-lease", "--", "origin", ref+":"+ref); err != nil {
+	if err := w.git(ctx, gitPushTimeout, worktree, "push", "--quiet", "--force-with-lease", "--", "origin", ref+":"+ref); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -615,7 +642,7 @@ func (w *Workspace) Head(ctx context.Context, taskID uuid.UUID) (string, error) 
 	if err != nil {
 		return "", err
 	}
-	out, err := gitOutput(ctx, gitQuickTimeout, worktree, "rev-parse", "HEAD")
+	out, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "rev-parse", "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -635,14 +662,14 @@ func (w *Workspace) Unpushed(ctx context.Context, taskID uuid.UUID, branch, defa
 		return false, err
 	}
 	remote := "refs/remotes/origin/" + branch
-	if refExists(ctx, worktree, remote) {
-		tip, err := gitOutput(ctx, gitQuickTimeout, worktree, "rev-parse", remote)
+	if w.refExists(ctx, worktree, remote) {
+		tip, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "rev-parse", remote)
 		if err != nil {
 			return false, err
 		}
 		return head != strings.TrimSpace(tip), nil
 	}
-	out, err := gitOutput(ctx, gitQuickTimeout, worktree, "rev-list", "--count", "refs/remotes/origin/"+defaultBranch+"..HEAD")
+	out, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "rev-list", "--count", "refs/remotes/origin/"+defaultBranch+"..HEAD")
 	if err != nil {
 		return false, err
 	}
@@ -679,9 +706,9 @@ func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, branch string
 		if repoDir, err := SafeJoin(w.root, "repos", m.Repository); err == nil {
 			if _, err := os.Stat(repoDir); err == nil {
 				worktree := filepath.Join(taskDir, "worktree")
-				_ = git(ctx, gitQuickTimeout, repoDir, "worktree", "remove", "--force", "--", worktree)
-				_ = git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
-				_ = git(ctx, gitQuickTimeout, repoDir, "branch", "-D", "--", branch)
+				_ = w.git(ctx, gitQuickTimeout, repoDir, "worktree", "remove", "--force", "--", worktree)
+				_ = w.git(ctx, gitQuickTimeout, repoDir, "worktree", "prune")
+				_ = w.git(ctx, gitQuickTimeout, repoDir, "branch", "-D", "--", branch)
 			}
 		}
 	}
@@ -938,32 +965,33 @@ func WriteFileAtomic(path string, data []byte) error {
 }
 
 // git runs git with an argument list and drops its output. It never prompts and never uses a shell.
-func git(ctx context.Context, timeout time.Duration, dir string, args ...string) error {
-	_, err := gitOutput(ctx, timeout, dir, args...)
+func (w *Workspace) git(ctx context.Context, timeout time.Duration, dir string, args ...string) error {
+	_, err := w.gitOutput(ctx, timeout, dir, args...)
 	return err
 }
 
 // gitOutput is git and returns what git wrote to its standard output.
-func gitOutput(ctx context.Context, timeout time.Duration, dir string, args ...string) (string, error) {
+func (w *Workspace) gitOutput(ctx context.Context, timeout time.Duration, dir string, args ...string) (string, error) {
 	for _, a := range args {
 		if !safeGitArg(a) {
 			return "", fmt.Errorf("git %s: refused an argument that could be read as an option", args[0])
 		}
 	}
-	return runGit(ctx, timeout, dir, args[0], nil, nil, args)
+	return runGit(ctx, timeout, w.BaseEnv(), dir, args[0], nil, nil, args)
 }
 
 // runGit runs git with the limits and the environment of the runner. name is
-// what an error calls the command. The caller vouches for every argument.
-func runGit(ctx context.Context, timeout time.Duration, dir, name string, stdin io.Reader, env, args []string) (string, error) {
+// what an error calls the command and base is the environment git starts from.
+// The caller vouches for every argument.
+func runGit(ctx context.Context, timeout time.Duration, base []string, dir, name string, stdin io.Reader, env, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...) //nolint:gosec // fixed program, argument list, values validated by the caller
 	cmd.Dir = dir
 	cmd.Stdin = stdin
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Env = config.ChildEnv(os.Environ(), append([]string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "LC_ALL=C"}, env...)...)
-	if _, set := os.LookupEnv("GIT_SSH_COMMAND"); !set {
+	cmd.Env = config.ChildEnv(base, append([]string{"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "LC_ALL=C"}, env...)...)
+	if !hasVariable(base, "GIT_SSH_COMMAND") {
 		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -oBatchMode=yes")
 	}
 	var stdout, stderr bytes.Buffer

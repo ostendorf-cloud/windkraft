@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -367,21 +368,36 @@ type rig struct {
 	ws     *workspace.Workspace
 	runner *runner.Runner
 	remote string
+	// env selects the git configuration of the rig. The workspace of the rig
+	// adds it to the environment of this process.
+	env    []string
 	cancel context.CancelFunc
 	done   chan error
 }
 
 type rigOption func(*runner.Options)
 
+// setRunnerToken puts a token into the environment of the test binary, after
+// testutil.Main cleared it, so the tests prove that it does not reach the agent.
+// It is set once: a test that runs in parallel cannot use t.Setenv.
+var setRunnerToken = sync.OnceValue(func() error {
+	return os.Setenv("WINDKRAFT_RUNNER_TOKEN", "secret-token-of-the-runner") //nolint:usetesting // one value for the process, set once
+})
+
 func newRig(t *testing.T, opts ...rigOption) *rig {
 	t.Helper()
-	remote := testutil.GitRemote(t, "example", "shop")
-	t.Setenv("WINDKRAFT_RUNNER_TOKEN", "secret-token-of-the-runner")
+	remote, env := testutil.GitRemoteEnv(t, "example", "shop")
+	if err := setRunnerToken(); err != nil {
+		t.Fatal(err)
+	}
 	ws, err := workspace.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &rig{t: t, srv: newServer(t), ws: ws, remote: remote}
+	// os.Environ is read on every call, so a test that stays serial can still
+	// set variables after the rig exists.
+	ws.Environ = func() []string { return append(os.Environ(), env...) }
+	g := &rig{t: t, srv: newServer(t), ws: ws, remote: remote, env: env}
 	o := runner.Options{
 		ConnectURL: g.srv.url(), Token: "", Version: "0.0.1-test", Workspace: ws,
 		Adapters: []agent.Adapter{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}},
@@ -433,6 +449,34 @@ func (g *rig) stop() error {
 // expectedBrief is the brief file of a run that got the body mode=ok: the
 // runner writes it as the server sent it.
 func (g *rig) expectedBrief() string { return "mode=ok\n" }
+
+// git runs git with the git configuration of the rig.
+func (g *rig) git(dir string, args ...string) string {
+	g.t.Helper()
+	return testutil.GitEnv(g.t, g.env, dir, args...)
+}
+
+// gitConfig is the git configuration file of the rig.
+func (g *rig) gitConfig() string {
+	g.t.Helper()
+	for _, kv := range g.env {
+		if value, ok := strings.CutPrefix(kv, "GIT_CONFIG_GLOBAL="); ok {
+			return value
+		}
+	}
+	g.t.Fatal("the rig has no git configuration")
+	return ""
+}
+
+// setGitEnv puts the git configuration of the rig into the environment of the
+// process, for a test that stays serial and runs programs that use git.
+func (g *rig) setGitEnv() {
+	g.t.Helper()
+	for _, kv := range g.env {
+		name, value, _ := strings.Cut(kv, "=")
+		g.t.Setenv(name, value)
+	}
+}
 
 type startOption func(*wire.Start)
 

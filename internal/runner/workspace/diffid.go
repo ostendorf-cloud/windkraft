@@ -80,7 +80,7 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 			// An empty context line without its space would confuse the count of patch-id.
 			"-c", "diff.suppressBlankEmpty=false",
 		}
-		return runGit(ctx, gitQuickTimeout, worktree, args[0], stdin, diffEnv, append(global, args...))
+		return runGit(ctx, gitQuickTimeout, w.BaseEnv(), worktree, args[0], stdin, diffEnv, append(global, args...))
 	}
 	line := func(args ...string) (string, error) {
 		out, err := run(nil, args...)

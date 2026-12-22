@@ -18,7 +18,6 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
-	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 )
 
 // syncBuffer is a log destination that several goroutines write.
@@ -40,10 +39,10 @@ func (b *syncBuffer) String() string {
 }
 
 // enablePlugin commits .claude/settings.json to the default branch of the remote.
-func enablePlugin(t *testing.T, remote string) {
+func enablePlugin(t *testing.T, g *rig) {
 	t.Helper()
 	clone := filepath.Join(t.TempDir(), "clone")
-	testutil.Git(t, filepath.Dir(clone), "clone", "--quiet", remote, clone)
+	g.git(filepath.Dir(clone), "clone", "--quiet", g.remote, clone)
 	if err := os.MkdirAll(filepath.Join(clone, ".claude"), 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -51,9 +50,9 @@ func enablePlugin(t *testing.T, remote string) {
 	if err := os.WriteFile(filepath.Join(clone, ".claude", "settings.json"), []byte(settings), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, clone, "add", ".claude/settings.json")
-	testutil.Git(t, clone, "commit", "--quiet", "-m", "chore: enable a plugin")
-	testutil.Git(t, clone, "push", "--quiet", "origin", "main")
+	g.git(clone, "add", ".claude/settings.json")
+	g.git(clone, "commit", "--quiet", "-m", "chore: enable a plugin")
+	g.git(clone, "push", "--quiet", "origin", "main")
 }
 
 // pluginRig is a rig whose host answers `plugin list` with list. calls counts the answers.
@@ -82,8 +81,9 @@ func pluginRig(t *testing.T, list string, require bool) (*rig, *syncBuffer, *int
 const skillsID = "skills@market"
 
 func TestMissingPluginWarnsAndTheAgentStarts(t *testing.T) {
+	t.Parallel()
 	g, logs, _ := pluginRig(t, `[]`, false)
-	enablePlugin(t, g.remote)
+	enablePlugin(t, g)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
 		t.Fatalf("unexpected finished frame %+v", fin)
@@ -98,8 +98,9 @@ func TestMissingPluginWarnsAndTheAgentStarts(t *testing.T) {
 }
 
 func TestMissingPluginFailsBeforeTheAgentWhenRequired(t *testing.T) {
+	t.Parallel()
 	g, _, _ := pluginRig(t, `[]`, true)
-	enablePlugin(t, g.remote)
+	enablePlugin(t, g)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error == nil || !strings.Contains(*fin.Error, "enabled plugin "+skillsID+" is not loaded on this runner") {
 		t.Fatalf("unexpected finished frame %+v", fin)
@@ -110,14 +111,15 @@ func TestMissingPluginFailsBeforeTheAgentWhenRequired(t *testing.T) {
 }
 
 func TestFailedPluginListFailsWhenRequiredAndWarnsOtherwise(t *testing.T) {
+	t.Parallel()
 	g, _, _ := pluginRig(t, "", true)
-	enablePlugin(t, g.remote)
+	enablePlugin(t, g)
 	if _, fin := runOne(t, g, "mode=ok\n"); fin.Error == nil || !strings.Contains(*fin.Error, "is not loaded on this runner") {
 		t.Fatalf("unexpected finished frame %+v", fin)
 	}
 
 	g, logs, _ := pluginRig(t, "", false)
-	enablePlugin(t, g.remote)
+	enablePlugin(t, g)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
 		t.Fatalf("unexpected finished frame %+v", fin)
@@ -131,6 +133,7 @@ func TestFailedPluginListFailsWhenRequiredAndWarnsOtherwise(t *testing.T) {
 }
 
 func TestLoadedPluginIsLoggedAndNamedInTheBrief(t *testing.T) {
+	t.Parallel()
 	skills := t.TempDir()
 	for _, s := range []string{"go", "api"} {
 		if err := os.MkdirAll(filepath.Join(skills, "skills", s), 0o750); err != nil {
@@ -158,7 +161,7 @@ func TestLoadedPluginIsLoggedAndNamedInTheBrief(t *testing.T) {
 	 {"id":"` + skillsID + `","version":"abc","enabled":true,"installPath":` + string(path) + `},
 	 {"id":"unrelated@market","version":"1","enabled":true}]`
 	g, logs, _ := pluginRig(t, list, true)
-	enablePlugin(t, g.remote)
+	enablePlugin(t, g)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
 		t.Fatalf("unexpected finished frame %+v", fin)
@@ -184,6 +187,7 @@ func TestLoadedPluginIsLoggedAndNamedInTheBrief(t *testing.T) {
 }
 
 func TestRepositoryWithoutPluginsDoesNotListThem(t *testing.T) {
+	t.Parallel()
 	g, _, calls := pluginRig(t, `[]`, true)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {

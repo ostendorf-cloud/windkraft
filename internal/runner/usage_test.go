@@ -88,6 +88,7 @@ func TestUsageReachesTheFinishedFrameAtEveryEnd(t *testing.T) {
 }
 
 func TestRunWithoutAnExportHasNoUsage(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, withUsage)
 	_, fin := runOne(t, g, "mode=ok\n")
 	if fin.Usage != nil || fin.Result == nil {
@@ -111,6 +112,7 @@ func TestUsageCollectionOffLeavesTheEnvironmentAlone(t *testing.T) {
 }
 
 func TestRestartReportsTheUsageOfTheRun(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, withUsage)
 	taskID, runID := uuid.New(), uuid.New()
 	dir, err := g.ws.RunDir(taskID, runID)

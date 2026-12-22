@@ -891,7 +891,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments passed the allow list
 	cmd.Dir = prep.Worktree
-	cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken, f.RunID)
+	cmd.Env = agentEnv(r.o.Workspace.BaseEnv(), prep, r.o.ServerURL, f.ReadToken, f.RunID)
 	done := func() {}
 	if r.o.Usage {
 		sink, err := startUsageSink(ctx, run.runDir(), run.log)
@@ -901,7 +901,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		} else {
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
 			if env := adapter.TelemetryEnv(sink.Endpoint()); len(env) > 0 {
-				cmd.Env = agentEnv(os.Environ(), prep, r.o.ServerURL, f.ReadToken, f.RunID, env...)
+				cmd.Env = agentEnv(r.o.Workspace.BaseEnv(), prep, r.o.ServerURL, f.ReadToken, f.RunID, env...)
 			}
 		}
 	}

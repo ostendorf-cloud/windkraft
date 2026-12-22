@@ -6,15 +6,22 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 // Git runs git in a directory and fails the test on an error. It returns the output.
 func Git(t *testing.T, dir string, args ...string) string {
 	t.Helper()
+	return GitEnv(t, nil, dir, args...)
+}
+
+// GitEnv is Git with variables added to the environment of this process.
+func GitEnv(t *testing.T, env []string, dir string, args ...string) string {
+	t.Helper()
 	cmd := exec.CommandContext(t.Context(), "git", args...) //nolint:gosec // a test helper with fixed programs
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
@@ -44,8 +51,21 @@ func SignWith(t *testing.T, key string) {
 // points every https://github.com/ and git@github.com: URL at a directory of
 // the test through the global git configuration. It returns the bare repository
 // of owner/name. The test must not run in parallel, because it sets the
-// environment.
+// environment. A test that runs in parallel uses GitRemoteEnv.
 func GitRemote(t *testing.T, owner, name string) string {
+	t.Helper()
+	bare, env := GitRemoteEnv(t, owner, name)
+	for _, kv := range env {
+		key, value, _ := strings.Cut(kv, "=")
+		t.Setenv(key, value)
+	}
+	return bare
+}
+
+// GitRemoteEnv is GitRemote for a test that runs in parallel. It sets nothing:
+// it returns the variables that select the git configuration, for every program
+// of the test that runs git.
+func GitRemoteEnv(t *testing.T, owner, name string) (string, []string) {
 	t.Helper()
 	base := t.TempDir()
 	config := filepath.Join(base, "gitconfig")
@@ -58,43 +78,62 @@ func GitRemote(t *testing.T, owner, name string) string {
 	if err := os.WriteFile(config, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", config)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	env := []string{configVariable + "=" + config, "GIT_CONFIG_NOSYSTEM=1"}
 
-	return seedRemote(t, base, hosted, owner, name)
+	return seedRemote(t, env, base, hosted, owner, name), env
+}
+
+const configVariable = "GIT_CONFIG_GLOBAL"
+
+// hostedDir is the directory of the repositories of the git configuration that
+// env selects, or of the one of this process when env selects none.
+func hostedDir(t *testing.T, env []string) string {
+	t.Helper()
+	config := os.Getenv(configVariable)
+	for _, kv := range env {
+		if value, ok := strings.CutPrefix(kv, configVariable+"="); ok {
+			config = value
+		}
+	}
+	if config == "" {
+		t.Fatal("call GitRemote or GitRemoteEnv first")
+	}
+	return filepath.ToSlash(filepath.Join(filepath.Dir(config), "hosted")) + "/"
 }
 
 // AddGitRemote creates one more bare repository next to the one of GitRemote,
 // with the branch main and one commit. Call GitRemote first.
 func AddGitRemote(t *testing.T, owner, name string) string {
 	t.Helper()
-	config := os.Getenv("GIT_CONFIG_GLOBAL")
-	if config == "" {
-		t.Fatal("AddGitRemote needs GitRemote first")
-	}
-	base := filepath.Dir(config)
-	return seedRemote(t, t.TempDir(), filepath.ToSlash(filepath.Join(base, "hosted"))+"/", owner, name)
+	return AddGitRemoteEnv(t, nil, owner, name)
 }
 
-func seedRemote(t *testing.T, seedBase, hosted, owner, name string) string {
+// AddGitRemoteEnv is AddGitRemote next to the repository of GitRemoteEnv, whose
+// variables env holds.
+func AddGitRemoteEnv(t *testing.T, env []string, owner, name string) string {
+	t.Helper()
+	return seedRemote(t, env, t.TempDir(), hostedDir(t, env), owner, name)
+}
+
+func seedRemote(t *testing.T, env []string, seedBase, hosted, owner, name string) string {
 	t.Helper()
 	bare := filepath.Join(hosted, owner, name+".git")
 	if err := os.MkdirAll(bare, 0o700); err != nil { //nolint:gosec // The path lies in the temporary directory of the test.
 		t.Fatal(err)
 	}
-	Git(t, bare, "init", "--bare", "--quiet")
+	GitEnv(t, env, bare, "init", "--bare", "--quiet")
 
 	seed := filepath.Join(seedBase, "seed")
 	if err := os.MkdirAll(seed, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	Git(t, seed, "init", "--quiet", "-b", "main")
+	GitEnv(t, env, seed, "init", "--quiet", "-b", "main")
 	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("hello "+owner+"/"+name+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	Git(t, seed, "add", "README.md")
-	Git(t, seed, "commit", "--quiet", "-m", "chore: seed")
-	Git(t, seed, "push", "--quiet", bare, "main:main")
+	GitEnv(t, env, seed, "add", "README.md")
+	GitEnv(t, env, seed, "commit", "--quiet", "-m", "chore: seed")
+	GitEnv(t, env, seed, "push", "--quiet", bare, "main:main")
 	return bare
 }
 

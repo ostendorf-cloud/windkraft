@@ -181,7 +181,7 @@ func (r *Runner) hostProblem(ctx context.Context, repositories map[string]bool, 
 		return problem
 	}
 	for _, url := range slices.Sorted(maps.Keys(repositories)) {
-		if err := workspace.ReadBranches(ctx, url); notPassed(err) {
+		if err := r.o.Workspace.ReadBranches(ctx, url); notPassed(err) {
 			return err.Error()
 		}
 		if !repositories[url] {

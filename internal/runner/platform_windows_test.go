@@ -10,6 +10,7 @@ import (
 )
 
 func TestPlatformProblemNamesTheGuide(t *testing.T) {
+	t.Parallel()
 	err := PlatformProblem()
 	if err == nil {
 		t.Fatal("PlatformProblem is nil on Windows")

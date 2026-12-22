@@ -227,6 +227,7 @@ func TestLeftoverEndsAfterAStopAndATimeout(t *testing.T) {
 }
 
 func TestLeftoverOfARunBeforeARestartEnds(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	runID := uuid.New()
 	if _, err := g.ws.PrepareScratch(uuid.New(), runID, "brief"); err != nil {

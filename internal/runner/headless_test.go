@@ -61,6 +61,7 @@ func headlessRig(t *testing.T) *rig {
 }
 
 func TestHeadlessRunWithAValidResultIsDone(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	start, fin := runOne(t, g, "mode=ok\nevents=session:thread-1,usage,final\n")
 	if fin.Error != nil || fin.Result == nil || !strings.Contains(*fin.Result, "all good") {
@@ -85,6 +86,7 @@ func TestHeadlessRunWithAValidResultIsDone(t *testing.T) {
 }
 
 func TestHeadlessStandardInputIsClosed(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	_, fin := runOne(t, g, "mode=stdin_eof\n")
 	if fin.Error != nil || fin.Result == nil || !strings.Contains(*fin.Result, "stdin was closed") {
@@ -93,6 +95,7 @@ func TestHeadlessStandardInputIsClosed(t *testing.T) {
 }
 
 func TestHeadlessExitZeroWithoutAResultFails(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	_, fin := runOne(t, g, "mode=noresult\nevents=final\n")
 	if fin.Result != nil || fin.Error == nil || fin.TimedOut {
@@ -104,6 +107,7 @@ func TestHeadlessExitZeroWithoutAResultFails(t *testing.T) {
 }
 
 func TestHeadlessExitWithAnErrorNamesTheReason(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	_, fin := runOne(t, g, "mode=stderr_exit1\n")
 	if fin.Result != nil || fin.Error == nil || !strings.Contains(*fin.Error, "exit code 1") || !strings.Contains(*fin.Error, "Not logged in") {
@@ -112,6 +116,7 @@ func TestHeadlessExitWithAnErrorNamesTheReason(t *testing.T) {
 }
 
 func TestHeadlessFinalEventWithoutExitEndsTheProgramAfterTheSettleTime(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	began := time.Now()
 	_, fin := runOne(t, g, "mode=hang\nevents=final\n")
@@ -127,6 +132,7 @@ func TestHeadlessFinalEventWithoutExitEndsTheProgramAfterTheSettleTime(t *testin
 }
 
 func TestHeadlessFinalEventWaitsForTheResultFile(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	_, fin := runOne(t, g, "mode=result_hang\nevents=final\n")
 	if fin.Error != nil || fin.Result == nil || !strings.Contains(*fin.Result, "written, then idle") {
@@ -135,6 +141,7 @@ func TestHeadlessFinalEventWaitsForTheResultFile(t *testing.T) {
 }
 
 func TestHeadlessFailureEventFailsTheRunAtOnce(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	began := time.Now()
 	_, fin := runOne(t, g, "mode=hang\nevents=failure:tool bash was denied\n")
@@ -147,6 +154,7 @@ func TestHeadlessFailureEventFailsTheRunAtOnce(t *testing.T) {
 }
 
 func TestHeadlessHangEndsWithTheTimeout(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	_, fin := runOne(t, g, "mode=hang\n", func(s *wire.Start) { s.TimeoutSecs = 1 })
 	if !fin.TimedOut || fin.Result != nil || fin.ExitCode == nil || *fin.ExitCode != 143 {
@@ -155,6 +163,7 @@ func TestHeadlessHangEndsWithTheTimeout(t *testing.T) {
 }
 
 func TestHeadlessStopEndsTheProgram(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	g.start()
 	start := newStart("mode=hang\n")
@@ -170,6 +179,7 @@ func TestHeadlessStopEndsTheProgram(t *testing.T) {
 }
 
 func TestHeadlessStoredSessionResumes(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	first, fin := runOne(t, g, "mode=noresult\nevents=session:thread-9\n")
 	if fin.Error == nil {
@@ -189,6 +199,7 @@ func TestHeadlessStoredSessionResumes(t *testing.T) {
 }
 
 func TestHeadlessRunWithoutAResumeFlagStartsFresh(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	first, _ := runOne(t, g, "mode=noresult\nevents=session:thread-9\n")
 	second := newStart("mode=noresult\n", func(s *wire.Start) { s.TaskID, s.SessionID = first.TaskID, first.SessionID })
@@ -200,6 +211,7 @@ func TestHeadlessRunWithoutAResumeFlagStartsFresh(t *testing.T) {
 }
 
 func TestHeadlessBrokenResumeStartsFresh(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	first, _ := runOne(t, g, "mode=noresult\nevents=session:thread-9\n")
 	second := newStart("mode=resume_fail\n", func(s *wire.Start) {
@@ -220,6 +232,7 @@ func TestHeadlessBrokenResumeStartsFresh(t *testing.T) {
 // The tokens of a thread that the agent counts as a total are reported as the difference to the
 // totals of the earlier runs of the session.
 func TestHeadlessUsageTotalsAreReportedAsTheDifference(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	first, fin := runOne(t, g, "mode=ok\nevents=session:thread-5,total:100:20,final\n")
 	if fin.Usage == nil || fin.Usage.InputTokens != 100 || fin.Usage.OutputTokens != 20 {
@@ -240,6 +253,7 @@ func TestHeadlessUsageTotalsAreReportedAsTheDifference(t *testing.T) {
 }
 
 func TestHeadlessResumeWithoutKnownTotalsReportsNoTokens(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	first, _ := runOne(t, g, "mode=noresult\nevents=session:thread-6\n")
 	s := newStart("mode=ok\nevents=session:thread-6,total:900:90,final\n", func(s *wire.Start) {
@@ -261,6 +275,7 @@ func TestHeadlessResumeWithoutKnownTotalsReportsNoTokens(t *testing.T) {
 }
 
 func TestHeadlessSeveralTurnsOfOneRunAddUp(t *testing.T) {
+	t.Parallel()
 	g := headlessRig(t)
 	_, fin := runOne(t, g, "mode=ok\nevents=session:thread-7,total:100:20,total:150:30,final\n")
 	if fin.Usage == nil || fin.Usage.InputTokens != 150 || fin.Usage.OutputTokens != 30 || fin.Usage.Requests != 2 {

@@ -67,6 +67,7 @@ func signInRig(t *testing.T, a signInAdapter, opts ...rigOption) *rig {
 }
 
 func TestRunnerReportsTheSignInStateAfterTheHello(t *testing.T) {
+	t.Parallel()
 	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: "codex"}, status: agent.SignInStatus{State: "signed_in", Kind: "api_key"}})
 	g.start()
 	g.srv.waitFor("a status", func() bool { return len(g.srv.signInStatuses) > 0 })
@@ -79,6 +80,7 @@ func TestRunnerReportsTheSignInStateAfterTheHello(t *testing.T) {
 }
 
 func TestRunnerReportsAgainOnRequest(t *testing.T) {
+	t.Parallel()
 	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: "codex"}, status: agent.SignInStatus{State: "signed_out", Reason: "not_signed_in"}})
 	g.start()
 	g.srv.waitFor("the first status", func() bool { return len(g.srv.signInStatuses) >= 1 })
@@ -87,6 +89,7 @@ func TestRunnerReportsAgainOnRequest(t *testing.T) {
 }
 
 func TestRunnerStartsASignInAndSendsThePrompt(t *testing.T) {
+	t.Parallel()
 	// The command prints its screen and ends: the person has entered the code.
 	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, "sleep 1")}})
 	g.start()
@@ -106,6 +109,7 @@ func TestRunnerStartsASignInAndSendsThePrompt(t *testing.T) {
 }
 
 func TestRunnerEndsASignInThatPrintsNothingUseful(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "codex")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\ncase \"$1\" in --version | app-server) exit 0 ;; esac\necho 'device sign-in is not enabled'\nsleep 30\n"), 0o700); err != nil { //nolint:gosec // a test script
@@ -123,6 +127,7 @@ func TestRunnerEndsASignInThatPrintsNothingUseful(t *testing.T) {
 }
 
 func TestRunnerCancelsASignIn(t *testing.T) {
+	t.Parallel()
 	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, "sleep 30")}})
 	g.start()
 	id := uuid.New()
@@ -138,6 +143,7 @@ func TestRunnerCancelsASignIn(t *testing.T) {
 }
 
 func TestRunnerEndsASignInAfterTheLimit(t *testing.T) {
+	t.Parallel()
 	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, "sleep 30")}}, func(o *runner.Options) { o.SignInLimit = time.Second })
 	g.start()
 	g.srv.send(wire.SignInStart{Type: wire.TypeSignInStart, SignInID: uuid.New(), AgentType: gen.Codex})
@@ -150,6 +156,7 @@ func TestRunnerEndsASignInAfterTheLimit(t *testing.T) {
 }
 
 func TestRunnerAllowsOneSignInForEachAgentType(t *testing.T) {
+	t.Parallel()
 	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, "sleep 30")}})
 	g.start()
 	first, second := uuid.New(), uuid.New()
@@ -165,6 +172,7 @@ func TestRunnerAllowsOneSignInForEachAgentType(t *testing.T) {
 }
 
 func TestRunnerRefusesASignInOfATypeWithoutOne(t *testing.T) {
+	t.Parallel()
 	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: "codex"}})
 	g.start()
 	id := uuid.New()
@@ -178,6 +186,7 @@ func TestRunnerRefusesASignInOfATypeWithoutOne(t *testing.T) {
 }
 
 func TestRunnerEndsASignInWhenTheConnectionDrops(t *testing.T) {
+	t.Parallel()
 	pidFile := filepath.Join(t.TempDir(), "pid")
 	// exec keeps the process ID, so the file names the process that stays. The rename makes it whole.
 	tail := "echo $$ > '" + pidFile + ".tmp' && mv '" + pidFile + ".tmp' '" + pidFile + "'\nexec sleep 60"
@@ -200,6 +209,7 @@ func TestRunnerEndsASignInWhenTheConnectionDrops(t *testing.T) {
 }
 
 func TestRunnerLogsNeitherLinkNorCode(t *testing.T) {
+	t.Parallel()
 	logs := &syncBuffer{}
 	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, "sleep 1")}}, func(o *runner.Options) {
 		o.Logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))

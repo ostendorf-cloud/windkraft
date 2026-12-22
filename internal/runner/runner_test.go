@@ -43,12 +43,13 @@ func runOne(t *testing.T, g *rig, brief string, opts ...startOption) (wire.Start
 	return start, g.srv.waitFinished(start.RunID, 1)
 }
 
-func remoteBranches(t *testing.T, remote string) string {
-	t.Helper()
-	return testutil.Git(t, remote, "branch", "--list", "windkraft/*")
+func remoteBranches(g *rig) string {
+	g.t.Helper()
+	return g.git(g.remote, "branch", "--list", "windkraft/*")
 }
 
 func TestHello(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, func(o *runner.Options) {
 		o.HostProblems = func(context.Context) []string { return []string{"gh is not logged in"} }
 	})
@@ -72,6 +73,7 @@ func TestHello(t *testing.T) {
 }
 
 func TestRunSuccess(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	start, fin := runOne(t, g, "mode=ok\n")
 	g.srv.waitFor("started", func() bool { return g.srv.started[start.RunID] == 1 })
@@ -107,7 +109,7 @@ func TestRunSuccess(t *testing.T) {
 	if err != nil || string(brief) != g.expectedBrief() {
 		t.Fatalf("brief %q %v", brief, err)
 	}
-	if got := testutil.Git(t, g.remote, "log", "--format=%s", "-1", "windkraft/7"); strings.TrimSpace(got) != "feat: work of the fake agent" {
+	if got := g.git(g.remote, "log", "--format=%s", "-1", "windkraft/7"); strings.TrimSpace(got) != "feat: work of the fake agent" {
 		t.Fatalf("branch not pushed, remote has %q", got)
 	}
 	if fin.Pushed == nil || !*fin.Pushed {
@@ -116,15 +118,16 @@ func TestRunSuccess(t *testing.T) {
 }
 
 func TestRunPushesTheBranchOfTheFrameUnderItsName(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	start, fin := runOne(t, g, "mode=ok\n", func(s *wire.Start) { s.Branch = "feat/some-change" })
 	if fin.Error != nil || fin.Pushed == nil || !*fin.Pushed {
 		t.Fatalf("got %+v", fin)
 	}
-	if got := testutil.Git(t, g.remote, "log", "--format=%s", "-1", "feat/some-change"); strings.TrimSpace(got) != "feat: work of the fake agent" {
+	if got := g.git(g.remote, "log", "--format=%s", "-1", "feat/some-change"); strings.TrimSpace(got) != "feat: work of the fake agent" {
 		t.Fatalf("remote has %q", got)
 	}
-	if got := remoteBranches(t, g.remote); strings.TrimSpace(got) != "" {
+	if got := remoteBranches(g); strings.TrimSpace(got) != "" {
 		t.Fatalf("a branch of the number reached the remote: %q", got)
 	}
 	if start.Branch != "feat/some-change" {
@@ -133,6 +136,7 @@ func TestRunPushesTheBranchOfTheFrameUnderItsName(t *testing.T) {
 }
 
 func TestRunWithoutACommitPushesNothingAndSaysSo(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	_, fin := runOne(t, g, "mode=ok_no_commit\n")
 	if fin.Error != nil || fin.Result == nil {
@@ -141,23 +145,25 @@ func TestRunWithoutACommitPushesNothingAndSaysSo(t *testing.T) {
 	if fin.Pushed == nil || *fin.Pushed {
 		t.Fatalf("the finished frame says the empty branch was pushed: %v", fin.Pushed)
 	}
-	if got := remoteBranches(t, g.remote); strings.TrimSpace(got) != "" {
+	if got := remoteBranches(g); strings.TrimSpace(got) != "" {
 		t.Fatalf("an empty branch reached the remote: %q", got)
 	}
 }
 
 func TestACleanupFrameDeletesTheBranchOfTheFrame(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	start, _ := runOne(t, g, "mode=ok\n", func(s *wire.Start) { s.Branch = "fix/cleanup-me" })
 	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: start.TaskID, TaskNumber: start.TaskNumber, Branch: start.Branch})
 	g.srv.waitFor("cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, start.TaskID) })
 	repo := filepath.Join(g.ws.Root(), "repos", "example__shop")
-	if out := testutil.Git(t, repo, "branch", "--list", "fix/cleanup-me"); strings.TrimSpace(out) != "" {
+	if out := g.git(repo, "branch", "--list", "fix/cleanup-me"); strings.TrimSpace(out) != "" {
 		t.Fatalf("the branch stays: %q", out)
 	}
 }
 
 func TestFinishedSaysWhetherTheBranchMoved(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		brief string
@@ -178,6 +184,7 @@ func TestFinishedSaysWhetherTheBranchMoved(t *testing.T) {
 }
 
 func TestFinishedCountsUnpushedCommitsOfAnEarlierRunAsMoved(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	first, fin := runOne(t, g, "mode=ok_no_commit\n")
 	if fin.BranchMoved == nil || *fin.BranchMoved {
@@ -187,7 +194,7 @@ func TestFinishedCountsUnpushedCommitsOfAnEarlierRunAsMoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work that was never pushed")
+	g.git(worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: work that was never pushed")
 	second := newStart("mode=ok_no_commit\n", func(s *wire.Start) { s.TaskID = first.TaskID })
 	g.srv.send(second)
 	fin = g.srv.waitFinished(second.RunID, 1)
@@ -197,6 +204,7 @@ func TestFinishedCountsUnpushedCommitsOfAnEarlierRunAsMoved(t *testing.T) {
 }
 
 func TestFinishedCarriesTheDiffIdentity(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	_, fin := runOne(t, g, "mode=ok\n")
 	if fin.DiffIdentity == nil || !strings.HasPrefix(*fin.DiffIdentity, "v1:") {
@@ -205,6 +213,7 @@ func TestFinishedCarriesTheDiffIdentity(t *testing.T) {
 }
 
 func TestFinishedLeavesOutADiffIdentityItCannotCompute(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	// A worktree off its branch cannot say what the push sends.
 	first, _ := runOne(t, g, "mode=ok\n")
@@ -212,7 +221,7 @@ func TestFinishedLeavesOutADiffIdentityItCannotCompute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, worktree, "checkout", "--quiet", "--detach", "HEAD~1")
+	g.git(worktree, "checkout", "--quiet", "--detach", "HEAD~1")
 	second := newStart("mode=ok_no_commit\n", func(s *wire.Start) { s.TaskID = first.TaskID })
 	g.srv.send(second)
 	fin := g.srv.waitFinished(second.RunID, 1)
@@ -222,11 +231,12 @@ func TestFinishedLeavesOutADiffIdentityItCannotCompute(t *testing.T) {
 }
 
 func TestStartWithReadonlyRepositoriesSkipsThoseThePolicyDoesNotAllow(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, func(o *runner.Options) {
 		o.Policy = wire.Policy{Repositories: []string{"example/shop", "example/billing"}}
 	})
-	testutil.AddGitRemote(t, "example", "billing")
-	testutil.AddGitRemote(t, "example", "secret")
+	testutil.AddGitRemoteEnv(t, g.env, "example", "billing")
+	testutil.AddGitRemoteEnv(t, g.env, "example", "secret")
 	start, fin := runOne(t, g, "mode=ok\n", func(s *wire.Start) {
 		s.ReadonlyRepositories = []wire.ReadonlyRepository{
 			{RepositoryURL: "https://github.com/example/billing", DefaultBranch: "main"},
@@ -274,6 +284,7 @@ func mustRunDir(t *testing.T, g *rig, s wire.Start) string {
 }
 
 func TestRunFailures(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		brief     string
@@ -389,7 +400,7 @@ func TestRunFailures(t *testing.T) {
 			if tt.outputHas != "" && !strings.Contains(g.srv.output(start.RunID), tt.outputHas) {
 				t.Errorf("output lacks %q", tt.outputHas)
 			}
-			if pushed := remoteBranches(t, g.remote) != ""; pushed != tt.wantPush {
+			if pushed := remoteBranches(g) != ""; pushed != tt.wantPush {
 				t.Errorf("branch pushed = %v, want %v", pushed, tt.wantPush)
 			}
 		})
@@ -397,6 +408,7 @@ func TestRunFailures(t *testing.T) {
 }
 
 func TestStop(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	g.start()
 	start := newStart("mode=hang\n")
@@ -415,6 +427,7 @@ func TestStop(t *testing.T) {
 }
 
 func TestStopOfUnknownRunIsIgnored(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	g.start()
 	g.srv.send(wire.Stop{Type: wire.TypeStop, RunID: uuid.New()})
@@ -425,6 +438,7 @@ func TestStopOfUnknownRunIsIgnored(t *testing.T) {
 }
 
 func TestStartWithKnownRunIDIsIgnored(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	start, _ := runOne(t, g, "mode=noresult\n")
 	g.srv.send(start)
@@ -446,6 +460,7 @@ func TestStartWithKnownRunIDIsIgnored(t *testing.T) {
 }
 
 func TestAgentThatCannotResumeStartsFresh(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, func(o *runner.Options) {
 		o.Adapters = []agent.Adapter{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent"), fresh: true}}
 	})
@@ -470,6 +485,7 @@ func TestAgentThatCannotResumeStartsFresh(t *testing.T) {
 }
 
 func TestResumeUsesStoredAgentSession(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	first, fin := runOne(t, g, "mode=noresult\n")
 	if fin.Error != nil {
@@ -506,6 +522,7 @@ func TestResumeUsesStoredAgentSession(t *testing.T) {
 }
 
 func TestInvalidStartFramesAreAnsweredAndTouchNothing(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate func(*wire.Start)
@@ -547,6 +564,7 @@ func dirExists(p string) bool {
 }
 
 func TestReconnectInTheMiddleOfOutputResumesFromOffset(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	gate := filepath.Join(t.TempDir(), "gate")
 	start := newStart("mode=big\ngate=" + gate + "\n")
@@ -613,6 +631,7 @@ func itoa(n int) string {
 }
 
 func TestFinishedIsResentUntilAcknowledged(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	start, _ := runOne(t, g, "mode=ok\n")
 
@@ -649,6 +668,7 @@ func TestFinishedIsResentUntilAcknowledged(t *testing.T) {
 }
 
 func TestServerAsksForOutputAgainWith4004(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	start, _ := runOne(t, g, "mode=noresult\n")
 	n := g.srv.connCount()
@@ -660,6 +680,7 @@ func TestServerAsksForOutputAgainWith4004(t *testing.T) {
 }
 
 func TestCloseCodesEndTheRunner(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		code int
 		want error
@@ -690,6 +711,7 @@ func TestCloseCodesEndTheRunner(t *testing.T) {
 }
 
 func TestReconnectsForeverWithBackoff(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	g.srv.closeCode = 1011
 	g.start()
@@ -701,6 +723,7 @@ func TestReconnectsForeverWithBackoff(t *testing.T) {
 }
 
 func TestWrongTokenIsRetried(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, func(o *runner.Options) { o.Token = "wrong" })
 	g.start()
 	g.srv.waitFor("three attempts", func() bool { return g.srv.badToken >= 3 })
@@ -712,6 +735,7 @@ func TestWrongTokenIsRetried(t *testing.T) {
 }
 
 func TestCleanup(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	start, _ := runOne(t, g, "mode=ok\n")
 	g.srv.ack(start.RunID)
@@ -754,6 +778,7 @@ func TestCleanupRemovesTheOldSkillsDirectory(t *testing.T) {
 }
 
 func TestCleanupStopsARunningRun(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	g.start()
 	start := newStart("mode=hang\n")
@@ -764,6 +789,7 @@ func TestCleanupStopsARunningRun(t *testing.T) {
 }
 
 func TestShutdownEndsRunsAndReportsThem(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	g.start()
 	start := newStart("mode=hang\n")
@@ -783,6 +809,7 @@ func TestShutdownEndsRunsAndReportsThem(t *testing.T) {
 }
 
 func TestNoNewWorkAfterShutdownStarts(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	g.start()
 	g.srv.waitConns(1)
@@ -792,6 +819,7 @@ func TestNoNewWorkAfterShutdownStarts(t *testing.T) {
 }
 
 func TestRunsEndedWithTheProcessAreReportedAfterARestart(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	taskID, runID := uuid.New(), uuid.New()
 	dir, err := g.ws.RunDir(taskID, runID)
@@ -833,6 +861,7 @@ func TestRunsEndedWithTheProcessAreReportedAfterARestart(t *testing.T) {
 }
 
 func TestOutputAboveTheLimitEndsTheRun(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, func(o *runner.Options) { o.SpoolLimit = 64 << 10 })
 	gate := filepath.Join(t.TempDir(), "never")
 	start, fin := runOne(t, g, "mode=big\ngate="+gate+"\n")
@@ -845,6 +874,7 @@ func TestOutputAboveTheLimitEndsTheRun(t *testing.T) {
 }
 
 func TestResumeFallsBackToAFreshSession(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	first, _ := runOne(t, g, "mode=noresult\n")
 	second := newStart("mode=resume_fail\n", func(s *wire.Start) {
@@ -863,6 +893,7 @@ func TestResumeFallsBackToAFreshSession(t *testing.T) {
 }
 
 func TestRestartWithAValidResultReportsItAndPushesTheBranch(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	taskID, runID := uuid.New(), uuid.New()
 	prep, err := g.ws.Prepare(context.Background(), workspace.PrepareInput{
@@ -871,7 +902,7 @@ func TestRestartWithAValidResultReportsItAndPushesTheBranch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testutil.Git(t, prep.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: before the restart")
+	g.git(prep.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: before the restart")
 	if err := os.WriteFile(prep.ResultFile, []byte(`{"outcome":"done","comment":"c"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -880,12 +911,13 @@ func TestRestartWithAValidResultReportsItAndPushesTheBranch(t *testing.T) {
 	if fin.Result == nil || fin.Error != nil {
 		t.Fatalf("got %+v", fin)
 	}
-	if got := testutil.Git(t, g.remote, "log", "--format=%s", "-1", "windkraft/11"); strings.TrimSpace(got) != "feat: before the restart" {
+	if got := g.git(g.remote, "log", "--format=%s", "-1", "windkraft/11"); strings.TrimSpace(got) != "feat: before the restart" {
 		t.Fatalf("branch not pushed: %q", got)
 	}
 }
 
 func TestStartupDialogsAreAnswered(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	start, fin := runOne(t, g, "mode=ok\ndialogs=trust,bypass\n")
 	if fin.Error != nil || fin.Result == nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
@@ -900,6 +932,7 @@ func TestStartupDialogsAreAnswered(t *testing.T) {
 }
 
 func TestThemePickerIsAnswered(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	start, fin := runOne(t, g, "mode=ok\ndialogs=theme\n")
 	if fin.Error != nil || fin.Result == nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
@@ -911,6 +944,7 @@ func TestThemePickerIsAnswered(t *testing.T) {
 }
 
 func TestMissingLoginEndsTheRun(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	_, fin := runOne(t, g, "mode=ok\ndialogs=login\n")
 	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "not logged in") || fin.TimedOut || fin.Result != nil {
@@ -919,6 +953,7 @@ func TestMissingLoginEndsTheRun(t *testing.T) {
 }
 
 func TestMissingLoginAfterTheModeLineEndsTheRun(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	_, fin := runOne(t, g, "mode=ok\ndialogs=login_footer\n")
 	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "not logged in") || fin.TimedOut || fin.Result != nil {
@@ -929,6 +964,7 @@ func TestMissingLoginAfterTheModeLineEndsTheRun(t *testing.T) {
 // A screen the adapter cannot read is no proof of a dead start: the start watch
 // must not end the run. The timeout of the run does.
 func TestScreenWithoutSessionIsNotEndedByTheStartWindow(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 1 * time.Second })
 	_, fin := runOne(t, g, "mode=ok\ndialogs=silent\n", func(s *wire.Start) { s.TimeoutSecs = 4 })
 	if !fin.TimedOut || (fin.Error != nil && strings.Contains(*fin.Error, "waits for input at start")) {
@@ -937,6 +973,7 @@ func TestScreenWithoutSessionIsNotEndedByTheStartWindow(t *testing.T) {
 }
 
 func TestSlowHealthyStartIsNotEnded(t *testing.T) {
+	t.Parallel()
 	g := newRig(t) // the default windows: 5 s of silence after the answer is far below the settle time
 	_, fin := runOne(t, g, "mode=ok\ndialogs=trust_slow\n")
 	if fin.Error != nil || fin.Result == nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
@@ -945,6 +982,7 @@ func TestSlowHealthyStartIsNotEnded(t *testing.T) {
 }
 
 func TestPromptThatKeepsRedrawingEndsWhenTheWindowEnds(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, func(o *runner.Options) { o.StartupWindow = 3 * time.Second })
 	_, fin := runOne(t, g, "mode=ok\ndialogs=unknown_redraw\n")
 	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "enter to confirm") || fin.TimedOut {
@@ -953,6 +991,7 @@ func TestPromptThatKeepsRedrawingEndsWhenTheWindowEnds(t *testing.T) {
 }
 
 func TestStartupDialogThatStaysEndsTheRun(t *testing.T) {
+	t.Parallel()
 	g := newRig(t, func(o *runner.Options) { o.StartupStuck = 3 * time.Second })
 	_, fin := runOne(t, g, "mode=ok\ndialogs=trust_stuck\n")
 	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start") || !strings.Contains(*fin.Error, "still shown") || fin.TimedOut || fin.Result != nil {
@@ -961,6 +1000,7 @@ func TestStartupDialogThatStaysEndsTheRun(t *testing.T) {
 }
 
 func TestUnknownPromptAtStartEndsTheRun(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	_, fin := runOne(t, g, "mode=ok\ndialogs=unknown\n")
 	if fin.Error == nil || !strings.Contains(*fin.Error, "the agent waits for input at start: ") || !strings.Contains(*fin.Error, "Do you want to proceed?") || fin.TimedOut {
@@ -969,6 +1009,7 @@ func TestUnknownPromptAtStartEndsTheRun(t *testing.T) {
 }
 
 func TestStartForATaskUnderCleanupIsRefusedAndNotKept(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	g.start()
 	first := newStart("mode=stubborn\n")
@@ -1002,6 +1043,7 @@ func TestStartForATaskUnderCleanupIsRefusedAndNotKept(t *testing.T) {
 }
 
 func TestStartedComesBeforeFinishedAfterAReconnect(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	g.start()
 	g.srv.waitConns(1)
@@ -1033,6 +1075,7 @@ func TestStartedComesBeforeFinishedAfterAReconnect(t *testing.T) {
 }
 
 func TestInitiativeRunUsesAScratchDirectoryAndPushesNothing(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	start := newStart("mode=ok\n", func(s *wire.Start) {
 		s.TaskID, s.TaskNumber, s.Branch, s.RepositoryURL, s.DefaultBranch = uuid.Nil, 0, "", "", ""
@@ -1048,7 +1091,7 @@ func TestInitiativeRunUsesAScratchDirectoryAndPushesNothing(t *testing.T) {
 	if !strings.Contains(out, "--resume=false") || strings.Contains(out, "runner-env-leak=true") {
 		t.Errorf("output:\n%s", out)
 	}
-	if got := remoteBranches(t, g.remote); strings.TrimSpace(got) != "" {
+	if got := remoteBranches(g); strings.TrimSpace(got) != "" {
 		t.Errorf("a turn pushed a branch: %q", got)
 	}
 	if refs := g.ws.Runs(); len(refs) != 1 || refs[0].InitiativeID != start.InitiativeID {
@@ -1059,6 +1102,7 @@ func TestInitiativeRunUsesAScratchDirectoryAndPushesNothing(t *testing.T) {
 }
 
 func TestRecoveredInitiativeRunReportsItsResultWithoutAPush(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	initiativeID, runID := uuid.New(), uuid.New()
 	p, err := g.ws.PrepareScratch(initiativeID, runID, "brief")
@@ -1074,7 +1118,27 @@ func TestRecoveredInitiativeRunReportsItsResultWithoutAPush(t *testing.T) {
 	if fin.Error != nil || fin.Result == nil || *fin.Result != result {
 		t.Fatalf("finished = %+v, want the result of the turn", fin)
 	}
-	if got := remoteBranches(t, g.remote); strings.TrimSpace(got) != "" {
+	if got := remoteBranches(g); strings.TrimSpace(got) != "" {
 		t.Errorf("a recovered turn pushed a branch: %q", got)
+	}
+}
+
+func TestVariablesOfTheRunnerFromTheHookDoNotReachTheAgent(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	hook := g.ws.Environ
+	g.ws.Environ = func() []string {
+		return append(hook(), "WINDKRAFT_RUNNER_FROM_HOOK=x", "OTEL_SERVICE_NAME=of-the-hook")
+	}
+	start, fin := runOne(t, g, "mode=ok\n")
+	if fin.Error != nil {
+		t.Fatal(*fin.Error)
+	}
+	out := g.srv.output(start.RunID)
+	if !strings.Contains(out, `otel-inherited="of-the-hook"`) {
+		t.Fatalf("the agent did not get the environment of the hook:\n%s", out)
+	}
+	if !strings.Contains(out, "runner-env-leak=false") {
+		t.Errorf("a variable of the runner reached the agent:\n%s", out)
 	}
 }
