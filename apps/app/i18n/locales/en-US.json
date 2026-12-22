@@ -1961,7 +1961,7 @@
     "field": {
       "label": "Waits for",
       "chosen": "Chosen tasks",
-      "search": "Search by number or title",
+      "search": "Search by number, title or description",
       "none": "No open task matches.",
       "hint": "Choose the tasks that have to be done first. This task then waits before it is implemented and starts by itself. Leave it empty and it waits for no task."
     }

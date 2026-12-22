@@ -187,8 +187,8 @@ export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
 }
 
 /**
- * The tasks of every project that are not finished and match the text: a number, with or without
- * `#`, or a part of the title. The newest come first. It asks only while the picker is open.
+ * The tasks of every project that are not finished and match the text, as the search of the task
+ * list matches and orders them. It asks only while the picker is open.
  */
 export function useTaskSearchQuery(text: MaybeRefOrGetter<string>, enabled: MaybeRefOrGetter<boolean>) {
   const { $api } = useNuxtApp()
