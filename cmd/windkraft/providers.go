@@ -139,7 +139,7 @@ func (a *app) providersAdd() *cobra.Command {
 		Use:   "add <name>",
 		Short: "Add an account and put it on runners",
 		Long: "Adds an account of one agent program. --runner puts it on a runner, by name or ID, and may be given more than once.\n" +
-			"A runner that is not signed in needs the sign-in command on its host: it is printed.",
+			"A runner that is not signed in needs the sign-in command on its host: it is printed. A connected runner is asked for its sign-in first: then the command says checking and names `windkraft runners check-sign-in`.",
 		Example: "  windkraft providers add simon-max --provider claude --kind subscription --runner hetzner-1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -276,7 +276,8 @@ func (a *app) providersAttach() *cobra.Command {
 		Use:   "attach <name> <runner>",
 		Short: "Put an account on a runner",
 		Long: "Puts an account on a runner, by name or ID. A runner without a capacity for the program gets one with 1 slot.\n" +
-			"A runner holds one account per program: --replace takes the place of the one it holds.",
+			"A runner holds one account per program: --replace takes the place of the one it holds.\n" +
+			"A connected runner is asked for its sign-in: the command then says checking and names `windkraft runners check-sign-in`, which reads the answer.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.providerAttach(cmd.Context(), args[0], args[1], replace)
