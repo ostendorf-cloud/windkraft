@@ -44,6 +44,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # PostgreSQL of mise.toml is for hosts without a container engine. No job here needs it, so none
+  # downloads it.
+  MISE_DISABLE_TOOLS: conda:postgresql
+
 # A label event has a group of its own, so it never cancels or displaces a publishing run. A main
 # build has one too, so it never cancels or displaces a pending release run.
 concurrency:

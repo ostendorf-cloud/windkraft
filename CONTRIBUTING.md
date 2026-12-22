@@ -54,7 +54,11 @@ Each check is its own task named `check:<name>`. CI runs one job per check, name
 
 `check:runner-chart-install` builds the runner image, installs `charts/windkraft-runner` into k3s and looks inside the pod. It needs a container engine that may run a privileged container and downloads the agent programs from their vendors.
 
-`check:go-e2e` runs the real server, the real runner and a fake agent from a new task to done in one test binary (`internal/e2e`, build tag `e2e`). It needs PostgreSQL through Compose and `git`; the agent and `gh` are fakes. Run it alone with `task check:go-e2e`.
+`check:go-e2e` runs the real server, the real runner and a fake agent from a new task to done in one test binary (`internal/e2e`, build tag `e2e`). It needs PostgreSQL and `git`. The agent and `gh` are fakes. Run it alone with `task check:go-e2e`.
+
+`check:go-test` and `check:go-e2e` start PostgreSQL through Compose when the container engine, the program named first in `COMPOSE` (default `podman`), is installed. Otherwise they start a private PostgreSQL from `mise install` in a temporary directory and remove it afterwards. PostgreSQL refuses to run as root, so the private server needs an ordinary user.
+
+Set `WINDKRAFT_TEST_DATABASE_URL` to a `postgres://` URL to use a server from outside instead. Its user needs `CREATEDB`. An interrupted run can leave databases named `t_*` and `windkraft_template_*` on that server.
 
 `check:web-e2e-real` runs the static build of the web app in Chromium against the real server (`bin/server`), with PostgreSQL through Compose and the real GitHub sign-in through the GitHub stand-in (`bin/githubstub`). It covers the smoke path and the admin views, so it tests the contract between app and API. It needs Compose and starts its own project with a fresh database, which it removes at the end. It uses free ports on 127.0.0.1 for the app, the API, the stand-in and the metrics, and for PostgreSQL, so it runs next to `task dev`. `check:web-e2e` and `check:landing-e2e` pick free ports too, so the suites of several worktrees run side by side. The specs are in `apps/app/e2e-real`. The mock suite `check:web-e2e` stays for edge cases the real server cannot produce on demand, such as conflicts and errors of the server, and for the landing page screenshots. Run the real suite alone with `task check:web-e2e-real`.
 
