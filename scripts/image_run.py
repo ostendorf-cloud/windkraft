@@ -8,7 +8,8 @@ containers, until `/readyz` answers on the host and until the app answers
 Chromium loads the login page without a policy violation. It does the same for the
 documentation site and the landing page, which are static sites in the mode `site`. Then it
 stops everything and removes the volumes. It runs next to `task dev` and
-`task up`.
+`task up`. A browser load that fails only with `ERR_NETWORK_CHANGED` is repeated, up to three
+runs in all.
 
 Usage:
     python scripts/image_run.py "<compose command>"
@@ -30,6 +31,8 @@ from dataclasses import dataclass, field
 
 TIMEOUT_SECONDS = 180.0
 INTERVAL_SECONDS = 2.0
+BROWSER_ATTEMPTS = 3
+NETWORK_CHANGED = "image-csp: console error: Failed to load resource: net::ERR_NETWORK_CHANGED"
 
 
 def compose_command(compose: str, project: str) -> list[str]:
@@ -42,6 +45,41 @@ def free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
+
+
+def only_network_changed(stderr: str) -> bool:
+    """Tells whether the browser script reported the change of the network and nothing else.
+
+    Only the lines of the script count, pnpm writes lines of its own.
+    """
+    lines = [line.strip() for line in stderr.splitlines() if line.startswith("image-csp: ")]
+    return bool(lines) and all(line == NETWORK_CHANGED for line in lines)
+
+
+def run_browser(
+    command: list[str],
+    env: dict[str, str],
+    attempts: int = BROWSER_ATTEMPTS,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> bool:
+    """Runs a browser script and repeats it when only the network of the host changed.
+
+    Every other finding fails at once. A repeated run has to pass completely.
+    """
+    for attempt in range(1, attempts + 1):
+        result = run(command, check=False, env=env, stderr=subprocess.PIPE, text=True)
+        stderr = result.stderr or ""
+        sys.stderr.write(stderr)
+        if result.returncode == 0:
+            return True
+        if attempt == attempts or not only_network_changed(stderr):
+            return False
+        print(
+            "image_run: the network of the host changed during the page load, "
+            f"loading again (attempt {attempt + 1} of {attempts})",
+            file=sys.stderr,
+        )
+    return False
 
 
 def wait_until(
@@ -367,7 +405,7 @@ def real_steps(compose: str) -> Steps:
             "pnpm", "--filter", "@windkraft/landing", "exec",
             "node", "scripts/image-csp.ts", f"http://localhost:{landing_port}",
         ]  # fmt: skip
-        return subprocess.run(command, check=False, env=env).returncode == 0
+        return run_browser(command, env)
 
     def docs_ready() -> bool:
         problems = [
@@ -389,7 +427,7 @@ def real_steps(compose: str) -> Steps:
             "pnpm", "--filter", "@windkraft/docs", "exec",
             "node", "scripts/image-csp.ts", f"http://localhost:{docs_port}",
         ]  # fmt: skip
-        return subprocess.run(command, check=False, env=env).returncode == 0
+        return run_browser(command, env)
 
     def host_ready() -> bool:
         try:
@@ -412,7 +450,7 @@ def real_steps(compose: str) -> Steps:
             "pnpm", "--filter", "@windkraft/app", "exec",
             "node", "e2e/image-csp.ts", f"http://localhost:{app_port}",
         ]  # fmt: skip
-        return subprocess.run(command, check=False, env=env).returncode == 0
+        return run_browser(command, env)
 
     return Steps(
         up=lambda: (

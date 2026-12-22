@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Elastic-2.0
 """Tests of the image run check, with the container engine replaced."""
 
+import contextlib
+import io
 import socket
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -10,6 +13,65 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import image_run  # noqa: E402
+
+NET = image_run.NETWORK_CHANGED
+
+
+class OnlyNetworkChangedTest(unittest.TestCase):
+    def test_only_the_network_line(self) -> None:
+        noise = "Progress: resolved 1\nError: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL\n"
+        self.assertTrue(image_run.only_network_changed(f"{NET}\n{noise}{NET}\n"))
+
+    def test_with_a_csp_violation(self) -> None:
+        self.assertFalse(image_run.only_network_changed(f"{NET}\nimage-csp: CSP violation: x\n"))
+
+    def test_with_a_missing_page(self) -> None:
+        self.assertFalse(
+            image_run.only_network_changed(f"{NET}\nimage-csp: /en-US/login answered 404\n")
+        )
+
+    def test_other_console_error(self) -> None:
+        self.assertFalse(image_run.only_network_changed("image-csp: console error: boom\n"))
+
+    def test_no_script_line(self) -> None:
+        self.assertFalse(
+            image_run.only_network_changed("Error: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL")
+        )
+
+
+class RunBrowserTest(unittest.TestCase):
+    def run_it(self, results: list[tuple[int, str]]) -> tuple[bool, int, str]:
+        calls = []
+
+        def fake(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            code, err = results[len(calls)]
+            calls.append(command)
+            return subprocess.CompletedProcess(command, code, None, err)
+
+        captured = io.StringIO()
+        with contextlib.redirect_stderr(captured):
+            ok = image_run.run_browser(["x"], {}, run=fake)
+        return ok, len(calls), captured.getvalue()
+
+    def test_success_at_once(self) -> None:
+        self.assertEqual(self.run_it([(0, "")])[:2], (True, 1))
+
+    def test_network_error_then_success(self) -> None:
+        ok, runs, log = self.run_it([(1, NET + "\n"), (0, "")])
+        self.assertEqual((ok, runs), (True, 2))
+        self.assertIn("loading again (attempt 2 of 3)", log)
+        self.assertIn(NET, log)
+
+    def test_network_error_and_another(self) -> None:
+        err = f"{NET}\nimage-csp: CSP violation: x\n"
+        self.assertEqual(self.run_it([(1, err)])[:2], (False, 1))
+
+    def test_network_error_every_run(self) -> None:
+        ok, runs, _ = self.run_it([(1, NET + "\n")] * 3)
+        self.assertEqual((ok, runs), (False, 3))
+
+    def test_another_error_only(self) -> None:
+        self.assertEqual(self.run_it([(1, "image-csp: console error: boom\n")])[:2], (False, 1))
 
 
 class FakeClock:
