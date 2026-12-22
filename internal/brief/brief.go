@@ -10,6 +10,7 @@ import (
 	"bytes"
 	_ "embed" // The template is embedded.
 	"fmt"
+	"slices"
 	"strings"
 	"text/template"
 	"time"
@@ -25,11 +26,15 @@ const (
 	// FullResults is how many of the newest results appear in full. Older
 	// results shrink to one line.
 	FullResults = 4
-	// MaxCommentChars cuts one comment.
+	// MaxCommentChars cuts one result or comment. It does not cut an answer of
+	// a person.
 	MaxCommentChars = 6000
 	// MaxHumanChars is the total size of the comments of people. The oldest
-	// are left out when it is exceeded.
+	// are left out when it is exceeded. Answers do not count and always stay.
 	MaxHumanChars = 30000
+	// MaxQuestionChars is the total size of the answered questions. A question
+	// is shown whole or not at all.
+	MaxQuestionChars = 30000
 	// MaxDescriptionChars cuts the description.
 	MaxDescriptionChars = 60000
 )
@@ -52,6 +57,36 @@ type Comment struct {
 	Outcome  string
 	Body     string
 	At       time.Time
+}
+
+// Round is a set of questions that a person answered.
+type Round struct {
+	// At is when the person answered.
+	At        time.Time
+	Questions []Question
+}
+
+// Question is one question of a round. The answer to it is in the response
+// comment, under the same title.
+type Question struct {
+	// Number counts the questions of the round from 1.
+	Number int
+	ID     string
+	Title  string
+	Body   string
+	// Kind is "text", "single" or "multiple".
+	Kind               string
+	Options            []Option
+	RecommendedOptions []string
+	// Recommended is the reason of the recommended options, or the recommended
+	// answer of a text question.
+	Recommended string
+}
+
+// Option is an option of a choice question.
+type Option struct {
+	Label       string
+	Description string
 }
 
 // ReturnReason says why a step runs again: another step sent the task back.
@@ -121,6 +156,8 @@ type Input struct {
 
 	// Comments are the comments of the task, oldest first.
 	Comments []Comment
+	// Rounds are the answered rounds of questions, oldest first.
+	Rounds []Round
 	// ResultSchema is "work" or "judgment". A judgment cannot create tasks or
 	// suggestions.
 	ResultSchema string
@@ -150,6 +187,20 @@ type view struct {
 	Skipped     int
 	IsWork      bool
 	Back        *ReturnReason
+	// Asked are the answered rounds that fit, oldest first. Omitted says how
+	// many questions did not.
+	Asked   []round
+	Omitted int
+}
+
+type round struct {
+	At        time.Time
+	Questions []question
+}
+
+type question struct {
+	Header string
+	Body   string
 }
 
 type line struct {
@@ -227,33 +278,108 @@ func prepare(in Input) view {
 		v.History = append(v.History, line{Header: head, Body: cut(c.Body, MaxCommentChars)})
 	}
 
-	// Comments of people and system notes: all of the people, newest kept
-	// when the total is too large.
-	var humans []line
-	for _, c := range in.Comments {
-		if c.Kind == "comment" || c.Kind == "response" {
-			l := line{Header: headerOf(c), Body: cut(c.Body, MaxCommentChars)}
-			if hasResult {
-				l.Mark = markOlder
-				if c.At.After(lastResult) {
-					l.Mark = markNewer
-				}
-			}
-			humans = append(humans, l)
-		}
-	}
+	// Comments and answers of people. An answer is a decision the agent must
+	// know, so it is complete and always there. Of the other comments the
+	// newest stay when the total is too large.
 	total := 0
-	keep := len(humans)
-	for i := len(humans) - 1; i >= 0; i-- {
-		total += len(humans[i].Body)
-		if total > MaxHumanChars {
-			break
+	// From the newest to the oldest, then turned around.
+	for _, c := range slices.Backward(in.Comments) {
+		body := c.Body
+		switch c.Kind {
+		case "response":
+		case "comment":
+			body = cut(body, MaxCommentChars)
+			total += len(body)
+			if total > MaxHumanChars {
+				v.Skipped++
+				continue
+			}
+		default:
+			continue
 		}
-		keep = i
+		l := line{Header: headerOf(c), Body: body}
+		if hasResult {
+			l.Mark = markOlder
+			if c.At.After(lastResult) {
+				l.Mark = markNewer
+			}
+		}
+		v.Humans = append(v.Humans, l)
 	}
-	v.Skipped = keep
-	v.Humans = humans[keep:]
+	slices.Reverse(v.Humans)
+	v.Asked, v.Omitted = fit(in.Rounds)
 	return v
+}
+
+// fit returns the questions that fit into MaxQuestionChars. It fills from the
+// newest round, inside a round from the first question on, and stops at the
+// first question that does not fit. It returns the rounds oldest first and the
+// number of questions it left out.
+func fit(rounds []Round) (kept []round, omitted int) {
+	total := 0
+	for _, r := range slices.Backward(rounds) {
+		k := round{At: r.At}
+		for _, q := range r.Questions {
+			body := questionText(q)
+			// After the first question that does not fit, the total stays
+			// over the limit, so every later one is left out too.
+			total += len(body)
+			if total > MaxQuestionChars {
+				omitted++
+				continue
+			}
+			header := fmt.Sprintf("Question %d (%s), %s:", q.Number, oneLine(q.ID), oneLine(q.Kind))
+			k.Questions = append(k.Questions, question{Header: header, Body: body})
+		}
+		if len(k.Questions) > 0 {
+			kept = append(kept, k)
+		}
+	}
+	slices.Reverse(kept)
+	return kept, omitted
+}
+
+// questionText writes what a question asked: the title, the body, the options
+// and the recommendation. Empty parts are left out.
+func questionText(q Question) string {
+	var parts []string
+	add := func(s string) {
+		if s = strings.TrimSpace(s); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	add(oneLine(q.Title))
+	add(q.Body)
+	if len(q.Options) > 0 {
+		options := "Options:"
+		for _, o := range q.Options {
+			options += "\n- " + oneLine(o.Label)
+			if d := oneLine(o.Description); d != "" {
+				options += ": " + d
+			}
+		}
+		add(options)
+	}
+	reason := strings.TrimSpace(q.Recommended)
+	if q.Kind == "text" {
+		if reason != "" {
+			add("Recommended answer: " + reason)
+		}
+		return strings.Join(parts, "\n\n")
+	}
+	var recommendation []string
+	if len(q.RecommendedOptions) > 0 {
+		labels := make([]string, len(q.RecommendedOptions))
+		for i, l := range q.RecommendedOptions {
+			labels[i] = oneLine(l)
+		}
+		recommendation = append(recommendation, "Recommended: "+strings.Join(labels, ", "))
+	}
+	if reason != "" {
+		recommendation = append(recommendation, "Reason: "+reason)
+	}
+	add(strings.Join(recommendation, "\n"))
+	return strings.Join(parts, "\n\n")
 }
 
 func headerOf(c Comment) string {
