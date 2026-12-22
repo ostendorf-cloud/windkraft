@@ -2392,7 +2392,7 @@ type HostSetup struct {
 	// Agents The agent programs the setup installs. Each one is a choice, also none.
 	Agents HostSetupAgents `json:"agents"`
 
-	// AllowedRepositories The repositories the runner serves. Missing or empty means every repository.
+	// AllowedRepositories The repositories the runner serves. Missing keeps the list that is on the host, an empty list removes it. A host without a list serves every repository.
 	AllowedRepositories *[]string `json:"allowed_repositories,omitempty"`
 
 	// AntigravitySlots 1 when missing.

@@ -19,6 +19,7 @@ import (
 const (
 	sshdFile     = "/etc/ssh/sshd_config.d/00-windkraft.conf"
 	firewallFile = "/etc/windkraft-firewall.nft"
+	configFile   = "/etc/windkraft-runner/config.yaml"
 )
 
 // publicKeyLine is a line of authorized_keys with a key that is not the one of windkraft.
@@ -476,6 +477,9 @@ func TestSetupAgainOnAPinnedHostKeepsTheLogins(t *testing.T) {
 	if !ok {
 		t.Fatalf("repeat failed: %+v", failedStep(steps))
 	}
+	if got := r.fake.Content(configFile); !strings.Contains(got, "allowed_repositories:\n  - acme/shop\n") {
+		t.Errorf("the list of the host is gone: %s", got)
+	}
 	if got := r.fake.Marketplaces["market"]; got != "" {
 		t.Errorf("the plugin is still pinned to %q", got)
 	}
@@ -484,6 +488,64 @@ func TestSetupAgainOnAPinnedHostKeepsTheLogins(t *testing.T) {
 		if strings.HasPrefix(path, "/var/lib/windkraft/.config") && cmp.Compare(after[path], sum) != 0 {
 			t.Errorf("%s changed", path)
 		}
+	}
+}
+
+// The list limits what can run on a host, so only an explicit empty one removes it.
+func TestARepeatKeepsTheRepositoryListUnlessItIsEmptied(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	setUp := func(list *[]string) string {
+		t.Helper()
+		body := baseBody()
+		body.AllowedRepositories = list
+		steps, ok := r.run(body)
+		if !ok {
+			t.Fatalf("setup failed: %+v", failedStep(steps))
+		}
+		return step(steps, "register").Message
+	}
+	const none = "no list of allowed repositories"
+	if m := setUp(nil); !strings.Contains(m, none) || strings.Contains(r.fake.Content(configFile), "allowed_repositories") {
+		t.Errorf("a new host: message %q, config %s", m, r.fake.Content(configFile))
+	}
+	const listed = "these repositories only: acme/shop, other."
+	if m := setUp(&[]string{"acme/shop", "other"}); !strings.Contains(m, listed) {
+		t.Errorf("message = %q", m)
+	}
+	n := len(r.fake.Applied())
+	if m := setUp(nil); !strings.Contains(m, listed) || len(r.fake.Applied()) != n {
+		t.Errorf("a repeat without the field: message %q, applied %v", m, r.fake.Applied()[n:])
+	}
+	if got := r.fake.Content(configFile); !strings.Contains(got, "allowed_repositories:\n  - acme/shop\n  - other\n") {
+		t.Errorf("config = %s", got)
+	}
+	if m := setUp(&[]string{}); !strings.Contains(m, none) || strings.Contains(r.fake.Content(configFile), "allowed_repositories") {
+		t.Errorf("an empty list: message %q, config %s", m, r.fake.Content(configFile))
+	}
+}
+
+// A list that cannot be read must not be dropped.
+func TestARepeatStopsAtAListItCannotKeep(t *testing.T) {
+	for name, content := range map[string]string{
+		"broken YAML":   "allowed_repositories: [acme/shop\n",
+		"a wrong entry": "allowed_repositories:\n  - \"acme/shop\\nserver: x\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, "0.7.1")
+			if steps, ok := r.run(baseBody()); !ok {
+				t.Fatalf("setup failed: %+v", failedStep(steps))
+			}
+			r.fake.SetContent(configFile, content)
+			body := baseBody()
+			body.AllowedRepositories = nil
+			steps, ok := r.run(body)
+			if ok || !strings.Contains(failedStep(steps).Message, configFile) {
+				t.Errorf("ok = %v, step = %+v", ok, failedStep(steps))
+			}
+			if got := r.fake.Content(configFile); got != content {
+				t.Errorf("config changed to %s", got)
+			}
+		})
 	}
 }
 

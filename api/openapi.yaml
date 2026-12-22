@@ -5064,7 +5064,7 @@ components:
           description: Without it the runner is named like the host.
         allowed_repositories:
           type: array
-          description: The repositories the runner serves. Missing or empty means every repository.
+          description: The repositories the runner serves. Missing keeps the list that is on the host, an empty list removes it. A host without a list serves every repository.
           maxItems: 100
           items: { type: string, minLength: 1, maxLength: 140 }
         agents: { $ref: "#/components/schemas/HostSetupAgents" }

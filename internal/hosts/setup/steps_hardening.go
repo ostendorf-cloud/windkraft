@@ -353,7 +353,7 @@ func (st *state) firewallCheck(ctx context.Context) (bool, string, error) {
 	if sums[firewallPath] != sum(firewallRules(ports)) || sums[firewallUnitPath] != sum([]byte(firewallUnit)) || !enabled || res.ExitCode != 0 {
 		return false, "The firewall of windkraft is not set up.", nil
 	}
-	return true, "Incoming traffic is dropped except SSH on port " + portList(ports) + ", ICMP, DHCP and answers to own connections (already done).", nil
+	return true, "Incoming traffic to services of the host is dropped except SSH on port " + portList(ports) + ", ICMP, DHCP and answers to own connections. Forwarded traffic, such as published container ports, is not filtered (already done).", nil
 }
 
 func (st *state) firewallApply(ctx context.Context) error {

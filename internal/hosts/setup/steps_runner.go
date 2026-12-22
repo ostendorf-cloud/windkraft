@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"strings"
 
+	"go.yaml.in/yaml/v4"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 )
 
 const (
@@ -36,12 +39,48 @@ func (st *state) slotsOf(agent gen.AgentType) int {
 // runnerName is the name of the runner. The handler sets it to the name of the host when the form gives none.
 func (st *state) runnerName() string { return str(st.body.RunnerName) }
 
-// repositoryList is the list of the form. An empty one means every repository.
-func (st *state) repositoryList() []string {
-	if st.body.AllowedRepositories == nil {
-		return nil
+// repositoryList is the list config.yaml gets. An empty one means every repository. A request
+// without the field keeps the list of the host: the list limits what can run there, so only an
+// explicit empty one removes it.
+func (st *state) repositoryList(ctx context.Context) ([]string, error) {
+	if st.body.AllowedRepositories != nil {
+		return *st.body.AllowedRepositories, nil
 	}
-	return *st.body.AllowedRepositories
+	states, err := st.h.fileStates(ctx, configPath)
+	if err != nil {
+		return nil, err
+	}
+	if _, in := states[configPath]; !in {
+		return nil, nil
+	}
+	res, err := st.h.run(ctx, "read the configuration of the runner", "cat "+hosts.Quote(configPath))
+	if err != nil {
+		return nil, err
+	}
+	var file config.File
+	if err := yaml.Unmarshal([]byte(res.Stdout), &file); err != nil {
+		return nil, fmt.Errorf("%s cannot be read, so its list of allowed repositories would be lost. Repair the file, or set the host up with allowed_repositories: %w", configPath, err)
+	}
+	for _, r := range file.AllowedRepositories {
+		if !hosts.ValidRepository(r) {
+			return nil, fmt.Errorf("%s allows %q, which is not \"owner\" or \"owner/repository\". Repair the file, or set the host up with allowed_repositories", configPath, r)
+		}
+	}
+	return file.AllowedRepositories, nil
+}
+
+// maxNamed is how many repositories a message names.
+const maxNamed = 20
+
+// repositoryNote says which repositories the runner takes work for.
+func repositoryNote(list []string) string {
+	switch {
+	case len(list) == 0:
+		return "It has no list of allowed repositories: it takes work for every repository its GitHub token reaches."
+	case len(list) > maxNamed:
+		return fmt.Sprintf("It takes work for these repositories only: %s and %d more.", strings.Join(list[:maxNamed], ", "), len(list)-maxNamed)
+	}
+	return "It takes work for these repositories only: " + strings.Join(list, ", ") + "."
 }
 
 // plugins are the plugins the setup installs. They are plugins of Claude Code.
@@ -62,12 +101,12 @@ func (st *state) pluginIDs() []string {
 }
 
 // config is config.yaml of the runner. It holds no secret.
-func (st *state) config() []byte {
+func (st *state) config(repositories []string) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "server: %s\ntoken_file: %s\nwork_dir: %s\n", st.s.opt.ServerURL, tokenPath, workDir)
-	if list := st.repositoryList(); len(list) > 0 {
+	if len(repositories) > 0 {
 		b.WriteString("allowed_repositories:\n")
-		for _, r := range list {
+		for _, r := range repositories {
 			fmt.Fprintf(&b, "  - %s\n", r)
 		}
 	}
@@ -109,13 +148,22 @@ func (st *state) registerCheck(ctx context.Context) (bool, string, error) {
 	if err != nil {
 		return false, "", err
 	}
-	if sums[configPath] != sum(st.config()) || states[configPath] != "640 root:"+runnerUser {
+	repositories, err := st.repositoryList(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	if sums[configPath] != sum(st.config(repositories)) || states[configPath] != "640 root:"+runnerUser {
 		return false, "The configuration of the runner is missing or differs.", nil
 	}
-	return true, "The runner is registered and configured (already done).", nil
+	return true, "The runner is registered and configured (already done). " + repositoryNote(repositories), nil
 }
 
 func (st *state) registerApply(ctx context.Context) error {
+	// Read before anything changes: a list that cannot be kept stops the step here.
+	repositories, err := st.repositoryList(ctx)
+	if err != nil {
+		return err
+	}
 	var capacity []hosts.Capacity
 	if claudeChosen(st.body.Agents) {
 		capacity = append(capacity, hosts.Capacity{AgentType: gen.Claude, Slots: st.slotsOf(gen.Claude)})
@@ -136,7 +184,7 @@ func (st *state) registerApply(ctx context.Context) error {
 		return fmt.Errorf("the runner %s is registered, but its token could not be written: %w", st.runnerName(), err)
 	}
 	st.h.secrets = append(st.h.secrets, st.token)
-	if err := st.h.writeFile(ctx, configPath, "0640", "root", runnerUser, st.config()); err != nil {
+	if err := st.h.writeFile(ctx, configPath, "0640", "root", runnerUser, st.config(repositories)); err != nil {
 		return fmt.Errorf("the runner %s is registered, but its configuration could not be written: %w", st.runnerName(), err)
 	}
 	// A running service holds the old token after a rotation. A unit that does not exist yet needs no restart.

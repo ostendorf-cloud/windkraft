@@ -320,6 +320,9 @@ func hasControl(s string) bool {
 	return false
 }
 
+// ValidRepository reports whether a string can be an entry of the list of allowed repositories.
+func ValidRepository(r string) bool { return len(r) <= maxRepository && repositoryID.MatchString(r) }
+
 // ValidateSetup checks the form of a setup. A field error names the field and
 // never holds a value, because the logins in it are secrets.
 func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
@@ -351,7 +354,7 @@ func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
 			bad("allowed_repositories", gen.TooLong)
 		}
 		for i, r := range *list {
-			if len(r) > maxRepository || !repositoryID.MatchString(r) {
+			if !ValidRepository(r) {
 				bad(fmt.Sprintf("allowed_repositories[%d]", i), gen.InvalidFormat)
 			}
 		}

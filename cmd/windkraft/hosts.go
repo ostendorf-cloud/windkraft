@@ -41,7 +41,7 @@ const setupFileHelp = "The setup file holds secrets (gh_token, signing_key, clau
 	"    \"claude_json\": \"{}\",\n" +
 	"    \"plugins\": [{\"marketplace\": \"owner/skills\", \"plugin\": \"skills@owner-skills\", \"ref\": \"v1.2.0\"}]\n" +
 	"  }\n" +
-	"Only agents is required. Claude Code is chosen unless claude is false. Without runner_name the runner is named like the host, without allowed_repositories it serves every repository, and a plugin without ref follows the default branch."
+	"Only agents is required. Claude Code is chosen unless claude is false. Without runner_name the runner is named like the host, without allowed_repositories the host keeps its list and [] removes it (a host without a list serves every repository), and a plugin without ref follows the default branch."
 
 func (a *app) hostsCommand() *cobra.Command {
 	cmd := &cobra.Command{

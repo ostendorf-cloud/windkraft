@@ -4369,7 +4369,7 @@ export interface components {
         HostSetup: {
             /** @description Without it the runner is named like the host. */
             runner_name?: string;
-            /** @description The repositories the runner serves. Missing or empty means every repository. */
+            /** @description The repositories the runner serves. Missing keeps the list that is on the host, an empty list removes it. A host without a list serves every repository. */
             allowed_repositories?: string[];
             agents: components["schemas"]["HostSetupAgents"];
             /** @description 1 when missing. */
