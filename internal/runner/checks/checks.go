@@ -229,7 +229,12 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 			detail += fmt.Sprintf(", not counting %s of waiting for the API limit of GitHub", limit.maxWait())
 		}
 		if res.Detail != "" {
-			detail = res.Detail + "\n" + detail
+			sep := "\n"
+			// Markdown reads a line right below a list as part of its last item.
+			if strings.HasPrefix(res.Detail[strings.LastIndex(res.Detail, "\n")+1:], "- ") {
+				sep = "\n\n"
+			}
+			detail = res.Detail + sep + detail
 		}
 		return Result{Outcome: wire.OutcomeTimeout, Detail: detail}, nil
 	}

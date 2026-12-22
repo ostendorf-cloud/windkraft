@@ -977,6 +977,19 @@ func TestMergeWithQueue(t *testing.T) {
 			t.Fatalf("%d merge calls, got %+v", merges, res)
 		}
 	})
+	t.Run("timeout before the second try keeps the note out of the list", func(t *testing.T) {
+		// The text loses the sign-off, and the checks after the edit never end.
+		signed := view("OPEN", "abc", "Why.\n\n"+ownSignoff)
+		fakeGH(t, script{
+			View: []step{signed, signed, view("OPEN", "abc", "Why.")}, Checks: []step{list("c", "pass"), list("c", "pending")},
+			Merge: []step{{}}, Repo: []step{{Stdout: "PR_BODY\n"}}, Edit: []step{{}},
+			Graphql: []step{notQueued, first}, Runs: []step{queueRuns()}, Jobs: []step{interrupted},
+		}, true)
+		res := run(t, newChecker(), gen.MergePullRequest, 3*time.Second)
+		if res.Outcome != wire.OutcomeTimeout || !strings.HasSuffix(res.Detail, runLine+"\n\nno result after 3s") {
+			t.Fatalf("got %+v", res)
+		}
+	})
 	t.Run("an older removal is not the reason", func(t *testing.T) {
 		fakeGH(t, script{
 			View: []step{view("OPEN", "abc", "")}, Checks: green, Merge: []step{{}},
