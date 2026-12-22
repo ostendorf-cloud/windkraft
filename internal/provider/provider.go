@@ -28,12 +28,9 @@ func DefaultFamily(agentType string) string {
 }
 
 // Fits reports whether an account of the family can sign in an agent type.
-// Claude Code, Codex and Antigravity each speak to one family. OpenCode takes
-// any provider, so it fits every family.
+// An account belongs to one agent program, so only the family of that program
+// fits: Claude Code, Codex and Antigravity each have their own, OpenCode has other.
 func Fits(agentType, family string) bool {
-	if agentType == "opencode" {
-		return true
-	}
 	return DefaultFamily(agentType) == family
 }
 

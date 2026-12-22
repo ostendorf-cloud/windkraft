@@ -113,7 +113,11 @@ func TestValidate(t *testing.T) {
 			[]gen.FieldError{fe("steps[0].agent.run.account", gen.ProviderAccountMismatch)},
 		},
 		{"account of the family", []gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Claude, Account: ptr("claude-a"), Model: ptr("opus")})}, nil},
-		{"opencode takes any family", []gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Opencode, Account: ptr("claude-a")})}, nil},
+		{
+			"opencode with the account of another program",
+			[]gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Opencode, Account: ptr("claude-a")})},
+			[]gen.FieldError{fe("steps[0].agent.run.account", gen.ProviderAccountMismatch)},
+		},
 		{"a provider and nothing else", []gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Codex})}, nil},
 		{
 			"bad model",

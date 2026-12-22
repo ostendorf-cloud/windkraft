@@ -445,6 +445,11 @@ func TestUpdateProviderAccountChangesOnlyWhatIsSent(t *testing.T) {
 		p := expectProblem(t, patch("claude-a", map[string]any{"family": "openai"}), http.StatusBadRequest, gen.ValidationFailed)
 		expectField(t, p, "family", gen.InvalidFormat)
 	})
+	t.Run("a family that does not fit a capacity with 0 slots", func(t *testing.T) {
+		e.exec("UPDATE runner_capacities SET slots = 0 WHERE account = 'claude-a'")
+		p := expectProblem(t, patch("claude-a", map[string]any{"family": "openai"}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "family", gen.InvalidFormat)
+	})
 	t.Run("a reserve out of range", func(t *testing.T) {
 		expectProblem(t, patch("claude-a", map[string]any{"reserve_percent": 95}), http.StatusBadRequest, gen.ValidationFailed)
 	})
@@ -651,6 +656,16 @@ func TestAWorkflowStepTakesARunAndFallbacks(t *testing.T) {
 	t.Run("an account of another family", func(t *testing.T) {
 		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "codex", "account": "claude-a"})), http.StatusBadRequest, gen.ValidationFailed)
 		expectField(t, p, "steps[0].agent.run.account", gen.ProviderAccountMismatch)
+	})
+	t.Run("opencode with an account of another program", func(t *testing.T) {
+		choice := map[string]any{"provider": "opencode", "account": "claude-a"}
+		p := expectProblem(t, post(choiceStep("build", choice)), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "steps[0].agent.run.account", gen.ProviderAccountMismatch)
+		p = expectProblem(t, e.do(http.MethodPut, "/settings", map[string]any{
+			"independent_family": false, "suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil},
+			"skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef}, "default_run": choice,
+		}), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "default_run.account", gen.ProviderAccountMismatch)
 	})
 	t.Run("a model that does not fit", func(t *testing.T) {
 		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "claude", "model": "opus --settings x"})), http.StatusBadRequest, gen.ValidationFailed)

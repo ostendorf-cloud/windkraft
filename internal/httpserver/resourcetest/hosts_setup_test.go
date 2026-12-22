@@ -106,6 +106,15 @@ func TestHostSetupKeepsNoLogin(t *testing.T) {
 		slots[typ] = n
 	}
 	rows.Close()
+	// Each program has an account of its own, also with 0 slots.
+	var accounts string
+	if err := e.pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(' ', c.agent_type, c.account, a.family), ', ' ORDER BY c.agent_type)
+		FROM runner_capacities c LEFT JOIN provider_accounts a ON a.name = c.account WHERE c.runner_id = $1`, *runnerID).Scan(&accounts); err != nil {
+		t.Fatal(err)
+	}
+	if want := "antigravity build-host-antigravity google, claude build-host anthropic, codex build-host-codex openai"; accounts != want {
+		t.Errorf("accounts = %q, want %q", accounts, want)
+	}
 	if slots["claude"] != 1 || slots["codex"] != 0 || slots["antigravity"] != 0 || len(slots) != 3 {
 		t.Errorf("slots = %v", slots)
 	}

@@ -5,14 +5,18 @@
 package e2e
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
+	"github.com/ostendorf-cloud/windkraft/internal/mcpserver"
 )
 
 // TestATokenDisablesAndEnablesARunner calls the server with an API token the way the command
@@ -142,4 +146,64 @@ func TestATokenDeletesARunner(t *testing.T) {
 	if _, err := c.GetRunner(t.Context(), w.runner.Id); !errors.As(err, &problem) || problem.Code != gen.NotFound {
 		t.Errorf("get of the deleted runner = %v", err)
 	}
+}
+
+// TestAnAccountListsARunnerOnce creates a runner the way the form does, with every program and
+// 0 slots for three of them, and reads the accounts the way `windkraft providers list` and the MCP
+// tool list_provider_accounts do.
+func TestAnAccountListsARunnerOnce(t *testing.T) {
+	w := newWorld(t, 1)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+	c := windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + w.addr, Token: windkraftcli.Secret(secret)}, "e2e")
+	ctx := t.Context()
+	created, err := c.CreateRunner(ctx, gen.RunnerWrite{
+		Name: "four-programs", Account: "shared", Enabled: true, ReadAccess: true,
+		Capacity: []gen.RunnerCapacity{{AgentType: gen.Claude, Slots: 2}, {AgentType: gen.Codex}, {AgentType: gen.Opencode}, {AgentType: gen.Antigravity}},
+	})
+	if err != nil {
+		t.Fatalf("CreateRunner: %v", err)
+	}
+	once := func(where string, accounts []gen.ProviderAccount) {
+		t.Helper()
+		var listed []string
+		for _, a := range accounts {
+			for _, r := range a.Runners {
+				if r.RunnerId == created.Runner.Id {
+					listed = append(listed, a.Name+" "+string(r.AgentType))
+				}
+			}
+		}
+		if got := strings.Join(listed, ", "); got != "shared claude" {
+			t.Errorf("%s lists the runner as %q, want once under shared", where, got)
+		}
+	}
+
+	accounts, err := c.ListProviderAccounts(ctx)
+	if err != nil {
+		t.Fatalf("ListProviderAccounts: %v", err)
+	}
+	once("providers list", accounts)
+
+	client, server := mcp.NewInMemoryTransports()
+	if _, err := mcpserver.New(c, "e2e").MCP().Connect(ctx, server, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "e2e", Version: "1"}, nil).Connect(ctx, client, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = session.Close() }()
+	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "list_provider_accounts", Arguments: map[string]any{}})
+	if err != nil || res.IsError || len(res.Content) == 0 {
+		t.Fatalf("list_provider_accounts = %+v, %v", res, err)
+	}
+	body := res.Content[0].(*mcp.TextContent).Text
+	var listed []gen.ProviderAccount
+	if err := json.Unmarshal([]byte(body), &listed); err != nil {
+		t.Fatalf("decode %q: %v", body, err)
+	}
+	once("list_provider_accounts", listed)
 }

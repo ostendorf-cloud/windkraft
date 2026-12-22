@@ -342,7 +342,7 @@ func (s *Server) addTools() {
 	add(s, "runner_show", "Show a runner and the work that runs on it now.", readOnly, s.runnerShow)
 	add(s, "runner_metrics", "Read the CPU, memory and disk of a runner over a range: 1h, 24h (default), 7d, 30d or 365d.", readOnly, s.runnerMetrics)
 	add(s, "runner_enable", "Enable a runner, so it gets work again. It reads the runner and writes it back: a change made in the web app at the same moment can be lost.", writes, s.runnerEnable)
-	add(s, "runner_set", "Set the slots of agent types and the account of a runner. What is not named stays. A change made in the web app at the same moment can be lost.", writes, s.runnerSet)
+	add(s, "runner_set", "Set the slots of agent types and the account of a runner. What is not named stays. A new type with 0 slots is not added. A change made in the web app at the same moment can be lost.", writes, s.runnerSet)
 	add(s, "runner_check_sign_in", "Ask a connected runner to check the sign-in of its agent programs. It does not wait: read the state later with runner_show.", writes, s.runnerCheckSignIn)
 	add(s, "runner_disable", "Disable a runner, so it gets no new work. Work that runs now finishes.", destructive, s.runnerDisable)
 	add(s, "runner_delete", "Delete a disabled runner: its registration, token, capacities and open sessions go, sessions and usage keep its name, and nothing on the machine changes. It cannot be undone. When commits that were never pushed could be lost, the answer lists the tasks: set discard_unpushed only after the person agreed.", destructive, s.runnerDelete)

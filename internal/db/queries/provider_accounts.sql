@@ -86,9 +86,9 @@ SET account = EXCLUDED.account,
 DELETE FROM runner_capacities WHERE runner_id = @runner_id AND agent_type = @agent_type;
 
 -- name: ListCapacityAccountTypes :many
--- Which agent types use which account, to check the family of an account. Only
--- capacities with slots count: one with 0 slots is off.
-SELECT DISTINCT account, agent_type FROM runner_capacities WHERE slots > 0;
+-- Which agent types use which account, to check the family of an account. A capacity
+-- with 0 slots counts too: it is listed under the account.
+SELECT DISTINCT account, agent_type FROM runner_capacities;
 
 -- name: ListAccountNamesInUse :many
 SELECT DISTINCT account FROM runner_capacities;
