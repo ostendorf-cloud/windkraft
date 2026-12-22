@@ -51,6 +51,7 @@ spec:
           {{- end }}
           command: ["/usr/local/bin/runner-pod", "prepare"]
           args:
+            - --claude={{ .Values.claudeEnabled }}
             - --codex={{ .Values.codexEnabled }}
             - --antigravity={{ .Values.antigravityEnabled }}
           {{- with .Values.resources }}
@@ -88,6 +89,10 @@ spec:
             - name: WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES
               value: {{ join "," . | quote }}
             {{- end }}
+            {{- if not .Values.claudeEnabled }}
+            - name: WINDKRAFT_RUNNER_CONFIG
+              value: /etc/windkraft-runner/config/config.yaml
+            {{- end }}
             {{- if .Values.codexEnabled }}
             - name: WINDKRAFT_RUNNER_CODEX_BINARY
               value: codex
@@ -101,12 +106,12 @@ spec:
               value: /run/windkraft/gh
             - name: GIT_CONFIG_GLOBAL
               value: /run/windkraft/gitconfig
-            {{- with .Values.claudeTokenSecretName }}
+            {{- if and .Values.claudeEnabled .Values.claudeTokenSecretName }}
             - name: CLAUDE_CODE_OAUTH_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: {{ . }}
-                  key: {{ $.Values.claudeTokenSecretKey }}
+                  name: {{ .Values.claudeTokenSecretName }}
+                  key: {{ .Values.claudeTokenSecretKey }}
             {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
@@ -131,6 +136,11 @@ spec:
             - name: token
               mountPath: /etc/windkraft-runner/token
               readOnly: true
+            {{- if not .Values.claudeEnabled }}
+            - name: config
+              mountPath: /etc/windkraft-runner/config
+              readOnly: true
+            {{- end }}
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -146,6 +156,11 @@ spec:
             items:
               - key: {{ .Values.tokenSecretKey }}
                 path: token
+        {{- if not .Values.claudeEnabled }}
+        - name: config
+          configMap:
+            name: {{ include "windkraft-runner.fullname" . }}
+        {{- end }}
         - name: run
           emptyDir:
             medium: Memory

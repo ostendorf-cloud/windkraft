@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: Elastic-2.0
+# Claude Code switched off, another agent on.
+serverUrl: "https://api.example.com"
+tokenSecretName: "runner-token"
+loginSecretName: "runner-login"
+claudeEnabled: false
+codexEnabled: true

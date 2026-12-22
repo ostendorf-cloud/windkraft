@@ -110,7 +110,7 @@ tasks:
       - for: [minimal-values.yaml, all-values.yaml, one-host-values.yaml]
         cmd: helm template windkraft charts/windkraft --values charts/windkraft/ci/{{.ITEM}} | kubeconform -strict -summary -kubernetes-version 1.33.0 -schema-location default -schema-location "{{.SCHEMAS}}" -
       - cmd: helm template windkraft charts/windkraft --values charts/windkraft/ci/minimal-values.yaml --values charts/windkraft/ci/hardening-off.yaml --set docs.enabled=true --set landing.enabled=true | kubeconform -strict -summary -kubernetes-version 1.33.0 -schema-location default -schema-location "{{.SCHEMAS}}" -
-      - for: [minimal-values.yaml, all-values.yaml]
+      - for: [minimal-values.yaml, all-values.yaml, claude-off-values.yaml]
         cmd: helm template runner charts/windkraft-runner --values charts/windkraft-runner/ci/{{.ITEM}} | kubeconform -strict -summary -kubernetes-version 1.33.0 -schema-location default -schema-location "{{.SCHEMAS}}" -
       - cmd: helm template runner charts/windkraft-runner --values charts/windkraft-runner/ci/minimal-values.yaml --values charts/windkraft-runner/ci/hardening-off.yaml | kubeconform -strict -summary -kubernetes-version 1.33.0 -schema-location default -schema-location "{{.SCHEMAS}}" -
 

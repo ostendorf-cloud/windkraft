@@ -39,6 +39,8 @@ class Cluster:
                 open_ = host == "github.com" or "control-" in line
                 return 0, f"{host} {'open' if open_ else 'blocked'}\n"
         for part, answer in (
+            ("windkraft-runner check", "found agent type codex\n"),
+            ("agents/bin/claude", "gone"),
             ("git verify-commit", "signed"),
             ("%{http_code}", "200"),
             ("serviceaccount", "none"),
@@ -71,6 +73,15 @@ class RunTest(unittest.TestCase):
         self.assertIn("codexEnabled=true", cluster.commands[install])
         self.assertIn("antigravityEnabled=true", cluster.commands[install])
 
+    def test_upgrades_with_claude_code_off_after_the_other_checks(self) -> None:
+        cluster = Cluster()
+        cluster.go()
+        upgrade = next(i for i, c in enumerate(cluster.commands) if c.startswith("helm upgrade"))
+        second = next(i for i, c in enumerate(cluster.commands) if "--container prepare" in c)
+        self.assertLess(second, upgrade)
+        self.assertIn("claudeEnabled=false", cluster.commands[upgrade])
+        self.assertIn("codexEnabled=true", cluster.commands[upgrade])
+
     def test_each_promise_that_does_not_hold_fails_the_check(self) -> None:
         wrong = {
             "an open cluster API": {"getent hosts kubernetes.default.svc": "kubernetes open"},
@@ -83,6 +94,11 @@ class RunTest(unittest.TestCase):
             "a login on the volume": {"PRIVATE KEY": "found"},
             "a lost home": {'cat "$HOME/marker"': ""},
             "a second download": {"logs": "already installed downloading"},
+            "a kept Claude Code": {"agents/bin/claude": ""},
+            "an offered Claude Code": {
+                "windkraft-runner check": "found agent type claude\nfound agent type codex"
+            },
+            "no agent type": {"windkraft-runner check": "error: no agent"},
         }
         for name, answers in wrong.items():
             with self.subTest(name):

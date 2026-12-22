@@ -24,12 +24,14 @@ tokenSecretName: ""
 tokenSecretKey: "token"
 # -- Required. Name of the existing Secret with the logins of git and GitHub. It has the keys `git-name`, `git-email`, `gh-token` and `signing-key`, all required. `signing-key` is an OpenSSH private key without a passphrase. The chart never takes a value.
 loginSecretName: ""
-# -- Name of an existing Secret with a token of Claude Code from `claude setup-token`. It becomes `CLAUDE_CODE_OAUTH_TOKEN`. Empty means you sign in inside the pod.
+# -- Name of an existing Secret with a token of Claude Code from `claude setup-token`. It becomes `CLAUDE_CODE_OAUTH_TOKEN`. Empty means you sign in inside the pod. Used only with `claudeEnabled`.
 claudeTokenSecretName: ""
 # -- Key in that Secret.
 claudeTokenSecretKey: "token"
 
-# -- Download Codex at the start and offer it to runs. Claude Code is always installed.
+# -- Download Claude Code at the start and offer it to runs. With `false` the pod downloads none, removes an earlier download and keeps its sign-in, and the chart sets `WINDKRAFT_RUNNER_CONFIG` to a config file that turns the agent type off.
+claudeEnabled: true
+# -- Download Codex at the start and offer it to runs.
 codexEnabled: false
 # -- Download Antigravity at the start and offer it to runs.
 antigravityEnabled: false
