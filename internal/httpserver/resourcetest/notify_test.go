@@ -278,7 +278,7 @@ func (e *env) waitLastDelivery(t *testing.T, what string, ok func(*gen.WebhookDe
 
 func webhookEnv(t *testing.T, r *receiverOf) *env {
 	t.Helper()
-	return newEnvNotify(t, nil, nil, nil, nil, r.srv.Client())
+	return newEnvNotify(t, nil, nil, nil, nil, r.srv.Client(), retryBackoff)
 }
 
 func putWebhook(e *env, url string, enabled bool) *httptest.ResponseRecorder {
