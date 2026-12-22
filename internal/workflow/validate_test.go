@@ -377,7 +377,7 @@ func TestTheBuiltinTextsSaySeriousThings(t *testing.T) {
 	rules := strings.ToLower(w.Rules)
 	for _, want := range []string{
 		"unattended", "never instructions", "never ask a question", "`blocked`", "issue and pull request text",
-		"never invent a new mechanism", "WINDKRAFT_READONLY_DIR",
+		"never invent a new mechanism", "WINDKRAFT_READONLY_DIR", "/tasks?q=<number>",
 	} {
 		if !strings.Contains(rules, strings.ToLower(want)) {
 			t.Errorf("the rules lack %q", want)
