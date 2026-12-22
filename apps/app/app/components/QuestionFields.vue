@@ -62,7 +62,13 @@ function useAllRecommendations() {
 
 <template>
   <div v-if="hasRecommendations">
-    <UiButton type="button" variant="outline" size="sm" @click="useAllRecommendations">
+    <UiButton
+      type="button"
+      variant="outline"
+      size="sm"
+      class="h-auto min-h-8 max-w-full py-1 whitespace-normal"
+      @click="useAllRecommendations"
+    >
       {{ t('respond.useAll') }}
     </UiButton>
   </div>
