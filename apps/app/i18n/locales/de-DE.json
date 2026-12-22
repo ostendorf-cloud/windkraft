@@ -127,7 +127,7 @@
     "project": "Projekt",
     "release": "Release",
     "running": "Läuft",
-    "waitingForSlot": "Wartet auf einen Slot"
+    "waiting": "Wartet"
   },
   "task": {
     "state": {

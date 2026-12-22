@@ -259,13 +259,17 @@ test('the number of running tasks follows a task event without a reload', async 
 
 test('a line on the running tasks leads to the tasks that wait for a slot', async ({ page, request }) => {
   await setStatus(request, 3, 'waiting')
+  // A task held by a dependency waits too, but not for a slot: the line leaves it out.
+  await request.post(`${apiOrigin}/__mock/hold/${taskId(4)}?by=${taskId(1)}`)
   await page.goto('/en-US/tasks?state=running')
   await page.getByRole('link', { name: '1 task waits for a slot in all projects' }).click()
   await expect(page).toHaveURL(/state=waiting/)
   await expect(page.getByLabel('State')).toHaveValue('waiting')
+  await expect(page.getByLabel('State').locator('option:checked')).toHaveText('Waiting')
   const rows = taskRows(page)
-  await expect(rows).toHaveCount(1)
-  await expect(rows).toContainText('Plan the export')
+  await expect(rows).toHaveCount(2)
+  await expect(rows.filter({ hasText: 'Plan the export' })).toHaveCount(1)
+  await expect(rows.filter({ hasText: 'Choose the pagination' })).toContainText('Waits for #1')
 })
 
 test('a waiting task does not move the filters', async ({ page, request }) => {

@@ -33,7 +33,7 @@ describe('statesForFilter', () => {
 })
 
 describe('stepStatusesForFilter', () => {
-  it('maps running to a live run or check, and waiting to a wait for a slot', () => {
+  it('maps running to a live run or check, and waiting to the step status waiting', () => {
     expect(stepStatusesForFilter('running')).toEqual(['running', 'checking'])
     expect(stepStatusesForFilter('waiting')).toEqual(['waiting'])
     expect(statesForFilter('running')).toBeUndefined()

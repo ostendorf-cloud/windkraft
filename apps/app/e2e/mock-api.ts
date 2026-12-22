@@ -851,9 +851,15 @@ function route(
     const count = (...statuses: Schemas['StepStatus'][]) =>
       state.tasks.filter((t) => t.step_status && statuses.includes(t.step_status)).length
     const scheduler = adminAnswer.body as Schemas['Scheduler']
+    // As the server: a task held by a dependency waits for no slot.
+    const held = state.tasks.filter((t) => t.actions.includes('start_anyway')).length
     return {
       status: 200,
-      body: { ...scheduler, waiting: count('waiting'), running_tasks: count('running', 'checking') },
+      body: {
+        ...scheduler,
+        waiting: count('waiting') - held,
+        running_tasks: count('running', 'checking'),
+      },
     }
   }
   if (adminAnswer) return adminAnswer
