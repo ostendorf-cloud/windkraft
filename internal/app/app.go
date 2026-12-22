@@ -126,8 +126,13 @@ func New(o Options) (*App, error) {
 	if alertSender.Enabled() {
 		alerter = alertSender
 	}
+	// The first origin counts, as for the sign-in. Only serve requires one.
+	var appURL string
+	if len(cfg.AllowedOrigins) > 0 {
+		appURL = cfg.AllowedOrigins[0] + cfg.Auth.WebPath
+	}
 	engineService := engine.NewService(engine.Options{
-		Release: o.Version, Pool: o.Pool, Bus: bus, Notify: notifier, Observe: domain, Alert: alerter,
+		Release: o.Version, AppURL: appURL, Pool: o.Pool, Bus: bus, Notify: notifier, Observe: domain, Alert: alerter,
 		AlertWaitThreshold: cfg.Alert.WaitThreshold, Logger: o.Logger, Now: o.Now,
 	})
 	hub, err := runnerhub.New(runnerhub.Options{

@@ -219,6 +219,10 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runID uuid.UUID, unbin
 	})
 }
 
+// appLocale is the default locale of the web app. Every path of the app starts
+// with a locale, and the server does not know the language of a reader.
+const appLocale = "en-US"
+
 // buildBrief writes the brief of a run from the task, its comments and the step.
 func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, defaultBranch string, readonly []ReadonlyRepository, rules string, step gen.Step, steps []gen.Step, resume bool) (string, error) {
 	rows, err := q.ListRecentComments(ctx, task.ID)
@@ -233,6 +237,9 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		CreatedByAgent: task.CreatedBy == CreatorAgent, Comments: comments,
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
 		ResultSchema: string(resultSchemaOf(step)), Resume: resume,
+	}
+	if s.appURL != "" {
+		in.TaskURL = s.appURL + "/" + appLocale + "/tasks/" + task.ID.String()
 	}
 	if ret, ok := returnOf(comments, steps, step.Key); ok {
 		in.Return = &brief.ReturnReason{

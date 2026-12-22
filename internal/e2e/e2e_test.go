@@ -225,6 +225,9 @@ func TestDefaultWorkflowOfAPerson(t *testing.T) {
 	if first := w.brief(1); !strings.Contains(first, "Add cursor pagination") || !strings.Contains(first, "Default branch: main. Task branch: windkraft/1.") {
 		t.Errorf("the brief of the research run lacks the task:\n%s", first)
 	}
+	if want := "\nTask URL: http://app.test/app/en-US/tasks/" + task.Id.String() + "\n"; !strings.Contains(w.brief(1), want) {
+		t.Errorf("the brief of the research run lacks %q:\n%s", want, w.brief(1))
+	}
 
 	// The recording of the first run is readable through the API and the terminal.
 	sessions := w.sessions(task.Id)

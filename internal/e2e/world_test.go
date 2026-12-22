@@ -255,6 +255,7 @@ func (w *world) startServer(addr string) {
 	w.t.Helper()
 	cfg := config.Config{
 		AllowedOrigins: []string{origin}, AllowedHosts: []string{"127.0.0.1"},
+		Auth:       config.Auth{WebPath: "/app"},
 		Recordings: config.Recordings{DataDir: w.dataDir, Retention: config.DefaultRecordingRetention},
 		Usage:      config.Usage{Retention: config.DefaultUsageRetention},
 		// The hosts feature is on: the master key is made for this test and is never used elsewhere.

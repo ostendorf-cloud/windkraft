@@ -99,6 +99,9 @@ type Options struct {
 	// Release is the version of this server. A run records it. Empty means
 	// "dev".
 	Release string
+	// AppURL is the address of the web app with its path, without a trailing
+	// slash. Empty leaves the task URL out of the brief.
+	AppURL string
 	// Observe receives the events the domain metrics count. Nil does nothing.
 	Observe Observer
 	// Alert sends the alarms for an operator. Nil does nothing.
@@ -126,6 +129,7 @@ type Service struct {
 	waitThreshold time.Duration
 	logger        *slog.Logger
 	release       string
+	appURL        string
 	now           func() time.Time
 	newID         func() uuid.UUID
 	wake          chan struct{}
@@ -151,6 +155,7 @@ func NewService(o Options) *Service {
 	}
 	s := &Service{
 		release: o.Release,
+		appURL:  o.AppURL,
 		pool:    o.Pool, bus: o.Bus, hub: o.Hub, notify: o.Notify, logger: o.Logger,
 		now: o.Now, newID: o.NewID, wake: make(chan struct{}, 1),
 		observer: o.Observe, alerter: o.Alert, waitThreshold: o.AlertWaitThreshold, decisions: initiative.NoDecisions{},
