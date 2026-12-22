@@ -153,7 +153,7 @@
       "visit_limit": "Die Aufgabe hat einen Schritt zu oft durchlaufen.",
       "step_missing": "Der Schritt der Aufgabe existiert nicht mehr.",
       "stopped": "Eine Person hat den Lauf gestoppt.",
-      "runner_lost": "Der Runner der Aufgabe ist weg. Verschiebe die Aufgabe zu einem anderen Runner oder starte den Runner wieder.",
+      "runner_lost": "Der Runner der Aufgabe ist weg. Kommt der Runner zurück, läuft die Aufgabe von selbst weiter. Du kannst sie auch zu einem anderen Runner verschieben.",
       "check_timeout": "Eine Prüfung hat ihr Zeitlimit erreicht.",
       "check_error": "Eine Prüfung konnte nicht ausgeführt werden.",
       "agent_blocked": "Der Agent kommt nicht weiter. Eine Person muss handeln.",
@@ -297,6 +297,8 @@
     "systemComment": {
       "usage_limit": "Der Lauf wurde an einem Nutzungslimit angehalten. Er startet nach der Pause neu.",
       "run_repeated": "Der Lauf ist fehlgeschlagen und wird einmal wiederholt.",
+      "run_interrupted": "Der Lauf wurde unterbrochen und startet neu.",
+      "runner_returned": "Der Runner der Aufgabe ist zurück. Die Aufgabe läuft weiter.",
       "runner_released": "Der Runner der Aufgabe ist weg. Sein letzter Lauf hat den Branch gepusht, darum läuft die Aufgabe auf einem anderen Runner weiter.",
       "step_changed": "Der Schritt hat sich geändert, während die Aufgabe dort war. Die Aufgabe hat ihn erneut betreten.",
       "work_ignored": "Das Ergebnis nannte neue Aufgaben oder Vorschläge. Ein Triage-Schritt kann keine Arbeit anlegen, deshalb wurden sie ignoriert.",
