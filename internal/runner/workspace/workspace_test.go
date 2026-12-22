@@ -132,6 +132,16 @@ func TestUnpushedSeesCommitsThatTheRemoteBranchLacks(t *testing.T) {
 			}
 			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: more")
 		}, true},
+		{"an empty branch on the remote, moved to a newer default branch", func(t *testing.T, _ *workspace.Workspace, _ uuid.UUID, wt string) {
+			testutil.Git(t, wt, "push", "--quiet", "origin", branchOf(3))
+			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "chore: move main")
+			testutil.Git(t, wt, "push", "--quiet", "origin", "HEAD:main")
+		}, false},
+		{"commits on the remote, local branch reset to the default branch", func(t *testing.T, _ *workspace.Workspace, _ uuid.UUID, wt string) {
+			testutil.Git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
+			testutil.Git(t, wt, "push", "--quiet", "origin", branchOf(3))
+			testutil.Git(t, wt, "reset", "--quiet", "--hard", "origin/main")
+		}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

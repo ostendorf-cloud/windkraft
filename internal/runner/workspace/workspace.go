@@ -562,6 +562,9 @@ func (w *Workspace) refExists(ctx context.Context, dir, ref string) bool {
 //     example after a rebase that was not pushed. The next push replaces the
 //     remote branch, and its lease still protects a newer commit.
 //   - The local branch is part of the remote one: the worktree moves forward.
+//   - The local branch has no commit beyond the default branch and the remote
+//     one has: the worktree takes the remote one, for example after
+//     startFromDefault moved an empty branch and somebody else pushed to it.
 //   - Both have commits the other lacks, with the same files: the remote one is
 //     a rewrite of the same work, and the worktree takes it.
 //   - Both have commits the other lacks, with different files, and the local
@@ -586,7 +589,10 @@ func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktr
 	}
 	target := remote
 	var rebased string
-	if !contains(remote, local) && w.git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", local, remote) != nil {
+	base := "refs/remotes/origin/" + defaultBranch
+	// A local branch without commits of its own has nothing to lose.
+	emptyLocal := contains(base, local) && !contains(base, remote)
+	if !emptyLocal && !contains(remote, local) && w.git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", local, remote) != nil {
 		var err error
 		rebased, err = w.rebasedElsewhere(ctx, repoDir, taskDir, local, remote, defaultBranch)
 		if err != nil {
@@ -613,15 +619,23 @@ func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktr
 }
 
 // startFromDefault moves the branch of a task to the current default branch
-// before a run, after the fetch, when there is nothing on it to keep: it has no
-// commit of its own, it is not on the remote and the worktree stands on it. A
-// detached HEAD or a rebase in progress may hold commits the branch does not
-// show, so such a worktree stays. The move keeps uncommitted changes. When a
-// file is in the way, ignored or not, the worktree stays on the old commit and
-// the returned reason says why.
+// before a run, after the fetch, when there is nothing on it to keep: neither
+// the local branch nor the one on the remote, if there is one, has a commit of
+// its own, and the worktree stands on the branch. What the server knows about a
+// push does not count: it may name a branch as pushed that never was. The
+// remote branch follows with the push after the run. A detached HEAD or a
+// rebase in progress may hold commits the branch does not show, so such a
+// worktree stays. The move keeps uncommitted changes. When a file is in the
+// way, ignored or not, the worktree stays on the old commit and the returned
+// reason says why.
 func (w *Workspace) startFromDefault(ctx context.Context, worktree string, in PrepareInput) string {
 	ref, base := "refs/heads/"+in.Branch, "refs/remotes/origin/"+in.DefaultBranch
-	if in.BranchPushed || w.refExists(ctx, worktree, "refs/remotes/origin/"+in.Branch) || !w.refExists(ctx, worktree, base) {
+	if !w.refExists(ctx, worktree, base) {
+		return ""
+	}
+	// The branch on the remote has a commit of its own.
+	remote := "refs/remotes/origin/" + in.Branch
+	if w.refExists(ctx, worktree, remote) && !w.isAncestor(ctx, worktree, remote, base) {
 		return ""
 	}
 	head, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "symbolic-ref", "--quiet", "HEAD")
@@ -633,7 +647,7 @@ func (w *Workspace) startFromDefault(ctx context.Context, worktree string, in Pr
 		return ""
 	}
 	// The branch has a commit of its own.
-	if w.git(ctx, gitQuickTimeout, worktree, "merge-base", "--is-ancestor", ref, base) != nil {
+	if !w.isAncestor(ctx, worktree, ref, base) {
 		return ""
 	}
 	// git reset --keep replaces an ignored file without a word.
@@ -700,6 +714,9 @@ func (w *Workspace) Head(ctx context.Context, taskID uuid.UUID) (string, error) 
 // Unpushed reports whether the worktree holds commits that are not on the
 // remote branch of the task, as the last fetch saw it. A branch the remote
 // does not have yet holds such commits when it is ahead of the default branch.
+// When neither HEAD nor the remote branch has a commit beyond the default
+// branch, there are none, also when the two differ: startFromDefault moved an
+// empty branch.
 func (w *Workspace) Unpushed(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string) (bool, error) {
 	worktree, err := w.WorktreeDir(taskID)
 	if err != nil {
@@ -711,6 +728,10 @@ func (w *Workspace) Unpushed(ctx context.Context, taskID uuid.UUID, branch, defa
 	}
 	remote := "refs/remotes/origin/" + branch
 	if w.refExists(ctx, worktree, remote) {
+		base := "refs/remotes/origin/" + defaultBranch
+		if w.isAncestor(ctx, worktree, head, base) && w.isAncestor(ctx, worktree, remote, base) {
+			return false, nil
+		}
 		tip, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "rev-parse", remote)
 		if err != nil {
 			return false, err
