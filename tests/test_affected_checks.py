@@ -158,6 +158,106 @@ class Main(unittest.TestCase):
             self.assertEqual(affected_checks.main(["--nope"]), 2)
 
 
+class Queue(unittest.TestCase):
+    """A push asks which macOS jobs of the merge queue succeeded. A fake stands in for gh."""
+
+    EVERY = ["go-test", "go-test-macos", "runner-smoke-macos"]
+
+    def setUp(self):
+        patcher = unittest.mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("GITHUB_OUTPUT", None)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        (self.root / ".github").mkdir()
+        (self.root / ".github" / "affected-checks.json").write_text(
+            json.dumps({name: ["x"] for name in self.EVERY}), encoding="utf-8"
+        )
+        self.calls: list[list[str]] = []
+
+    def github(self, *runs: dict[str, str | None]):
+        """A gh that knows one merge queue run for each mapping of job name to conclusion."""
+
+        def api(arguments):
+            self.calls.append(list(arguments))
+            path = arguments[-1]
+            if "/workflows/check.yaml/runs?" in path:
+                self.assertIn("head_sha=abc&event=merge_group", path)
+                return json.dumps({"workflow_runs": [{"id": i} for i in range(len(runs))]})
+            run = int(re.search(r"/runs/(\d+)/jobs", path)[1])
+            jobs = [{"name": n, "conclusion": c} for n, c in runs[run].items()]
+            # Two pages, as --slurp gives them.
+            return json.dumps([{"jobs": jobs[:1]}, {"jobs": jobs[1:]}])
+
+        return api
+
+    def listed(self, api, event: str = "push") -> tuple[list[str], str]:
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = affected_checks.main(
+                ["--event", event, "--head", "abc", "--repository", "o/r"], self.root, api
+            )
+        self.assertEqual(code, 0)
+        return json.loads(out.getvalue()), err.getvalue()
+
+    def test_the_jobs_that_passed_in_the_queue_are_left_out(self):
+        api = self.github({"go-test-macos": "success", "runner-smoke-macos": "success"})
+        names, err = self.listed(api)
+        self.assertEqual(names, ["go-test"])
+        self.assertIn("run 0", err)
+
+    def test_each_check_is_judged_alone(self):
+        for conclusion in ("failure", "cancelled", "skipped", None):  # spelling-ok: GitHub value
+            with self.subTest(conclusion=conclusion):
+                api = self.github({"go-test-macos": "success", "runner-smoke-macos": conclusion})
+                self.assertEqual(self.listed(api)[0], ["go-test", "runner-smoke-macos"])
+
+    def test_a_missing_job_runs(self):
+        api = self.github({"go-test-macos": "success"})
+        self.assertEqual(self.listed(api)[0], ["go-test", "runner-smoke-macos"])
+
+    def test_only_the_macos_checks_are_left_out(self):
+        api = self.github({"go-test": "success", "go-test-macos (copy)": "success"})
+        self.assertEqual(self.listed(api)[0], self.EVERY)
+
+    def test_a_job_of_any_queue_run_of_the_commit_counts(self):
+        api = self.github({"go-test-macos": "success"}, {"runner-smoke-macos": "success"})
+        self.assertEqual(self.listed(api)[0], ["go-test"])
+
+    def test_on_any_doubt_every_check_runs(self):
+        def fails(error):
+            def api(arguments):
+                raise error
+
+            return api
+
+        cases = {
+            "no run": self.github(),
+            "no gh": fails(FileNotFoundError("gh")),
+            "error": fails(subprocess.CalledProcessError(1, "gh", stderr="HTTP 403\n")),
+            "timeout": fails(subprocess.TimeoutExpired("gh", 30)),
+            # subprocess gives the output of a timed out call as bytes, also with text=True.
+            "timeout after output": fails(subprocess.TimeoutExpired("gh", 30, stderr=b"wait\n")),
+            "broken JSON": lambda arguments: "{",
+            "other JSON": lambda arguments: '{"message": "Not Found"}',
+            "other type": lambda arguments: "[1]",
+        }
+        for name, api in cases.items():
+            with self.subTest(case=name):
+                names, err = self.listed(api)
+                self.assertEqual(names, self.EVERY)
+                self.assertEqual(len(err.splitlines()), 1, err)
+
+    def test_the_queue_and_a_pull_request_never_ask_github(self):
+        api = self.github({"go-test-macos": "success", "runner-smoke-macos": "success"})
+        for event in ("merge_group", "pull_request"):
+            with self.subTest(event=event):
+                self.assertEqual(self.listed(api, event)[0], self.EVERY)
+        self.assertEqual(self.calls, [])
+
+
 class Repository(unittest.TestCase):
     """The map and the workflow of this repository."""
 
@@ -279,6 +379,58 @@ class Repository(unittest.TestCase):
         for path, expected in samples.items():
             with self.subTest(path=path):
                 self.assertLessEqual(set(expected), set(self.affected(path)))
+
+    def built(self, *arguments: str) -> list[str]:
+        """The tracked files that `go list` on macOS says a build of these packages reads."""
+        result = subprocess.run(
+            ["go", "list", "-e", "-json=ImportPath,Dir,EmbedFiles,TestEmbedFiles,XTestEmbedFiles"]
+            + list(arguments),
+            cwd=ROOT,
+            env={**os.environ, "GOOS": "darwin", "GOPROXY": "off"},
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        decoder, text, packages = json.JSONDecoder(), result.stdout.strip(), []
+        while text:
+            package, end = decoder.raw_decode(text)
+            packages.append(package)
+            text = text[end:].lstrip()
+        tracked = self.tracked()
+        files = set()
+        for package in packages:
+            directory = Path(package.get("Dir") or os.devnull)
+            if not directory.is_relative_to(ROOT):
+                continue
+            folder = directory.relative_to(ROOT).as_posix()
+            files.update(f for f in tracked if Path(f).parent.as_posix() == folder)
+            for key in ("EmbedFiles", "TestEmbedFiles", "XTestEmbedFiles"):
+                files.update(f"{folder}/{name}" for name in package.get(key) or [])
+        return sorted(files)
+
+    def test_what_the_macos_checks_build_affects_them(self):
+        builds = {
+            "go-test-macos": ["-deps", "-test", "./cmd/runner/...", "./internal/runner/..."],
+            "runner-smoke-macos": ["-deps", "./cmd/runner", "./cmd/windkraft"],
+        }
+        self.assertEqual(sorted(builds), sorted(affected_checks.QUEUE_PROVEN))
+        for check, arguments in builds.items():
+            with self.subTest(check=check):
+                files = self.built(*arguments)
+                self.assertIn("internal/runner/run.go", files)
+                missed = [f for f in files if not affected_checks.matches(f, self.checks[check])]
+                self.assertEqual(missed, [])
+
+    def test_a_go_file_runs_the_macos_checks_that_build_it(self):
+        samples = {
+            "internal/httpserver/server.go": [],
+            "internal/runner/run.go": ["go-test-macos", "runner-smoke-macos"],
+            "internal/cli/runners.go": ["runner-smoke-macos"],
+        }
+        for path, expected in samples.items():
+            with self.subTest(path=path):
+                macos = set(affected_checks.QUEUE_PROVEN) & set(self.affected(path))
+                self.assertEqual(sorted(macos), expected)
 
     def test_the_taskfile_runs_every_check(self):
         self.assertEqual(self.affected("Taskfile.yaml"), self.names)

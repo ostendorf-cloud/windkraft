@@ -148,10 +148,27 @@
     "skills/**"
   ],
   "go-test-macos": [
-    "cmd/**",
-    "internal/**",
     "go.mod",
-    "go.sum"
+    "go.sum",
+    "cmd/runner/**",
+    "internal/runner/**",
+    "internal/api/gen/**",
+    "internal/auth/**",
+    "internal/brief/**",
+    "internal/config/**",
+    "internal/db/**",
+    "internal/dbwait/**",
+    "internal/engine/**",
+    "internal/events/**",
+    "internal/initiative/**",
+    "internal/page/**",
+    "internal/problem/**",
+    "internal/provider/**",
+    "internal/question/**",
+    "internal/token/**",
+    "internal/usage/**",
+    "internal/usagestore/**",
+    "internal/workflow/**"
   ],
   "go-test-windows": [
     "cmd/**",
@@ -293,11 +310,17 @@
     "go.sum"
   ],
   "runner-smoke-macos": [
-    "cmd/**",
-    "internal/**",
     "go.mod",
     "go.sum",
-    "scripts/check_runner_smoke.py"
+    "scripts/check_runner_smoke.py",
+    "cmd/runner/**",
+    "cmd/windkraft/**",
+    "internal/runner/**",
+    "internal/api/gen/**",
+    "internal/cli/**",
+    "internal/mcpserver/**",
+    "internal/provider/**",
+    "internal/usage/**"
   ],
   "runner-smoke-ubuntu": [
     "cmd/**",

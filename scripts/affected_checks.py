@@ -3,6 +3,7 @@
 
 Usage:
     python scripts/affected_checks.py --base <sha> --head <sha> --event <name>
+        [--repository <owner/name>]
 
 The map from a check to the paths that affect it is in the files .github/affected-checks*.json:
 an object whose keys are check names and whose values are lists of path globs. `**` matches
@@ -11,8 +12,11 @@ across directories, `*` within one. A glob that starts with `!` takes files out 
 every check, such as the Taskfile.
 
 The result is a JSON list of check names, printed and, when GITHUB_OUTPUT is set, written as
-`checks=<list>`. Every check runs on any event but a pull request, and when the changed files
-cannot be read. Exits 1 when a map cannot be read, 2 for wrong usage.
+`checks=<list>`. A pull request lists the checks its changed files can affect, or every check when
+they cannot be read. Every other event lists every check, with one exception: a push with
+--repository leaves out each macOS check whose job succeeded in the merge queue run of the head
+commit. The script asks GitHub through `gh`, and on any doubt the check stays. Exits 1
+when a map cannot be read, 2 for wrong usage.
 """
 
 from __future__ import annotations
@@ -23,11 +27,15 @@ import os
 import re
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ALWAYS = "always"
+# The checks that a push may leave out. The organization has few macOS machines.
+QUEUE_PROVEN = ("go-test-macos", "runner-smoke-macos")
+WORKFLOW = "check.yaml"
+GH_TIMEOUT = 30
 
 
 class MapError(Exception):
@@ -111,11 +119,81 @@ def changed_files(root: Path, base: str, head: str) -> list[str] | None:
     return [path for path in result.stdout.split("\0") if path]
 
 
-def main(argv: Sequence[str], root: Path = ROOT) -> int:
+def gh_api(arguments: Sequence[str]) -> str:
+    """Returns the answer of `gh api`. Raises OSError or subprocess.SubprocessError."""
+    result = subprocess.run(
+        ["gh", "api", *arguments],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=GH_TIMEOUT,
+    )
+    return result.stdout
+
+
+def queue_successes(
+    repository: str, head: str, api: Callable[[Sequence[str]], str]
+) -> dict[str, int]:
+    """Returns the checks of QUEUE_PROVEN that succeeded in the merge queue for the commit.
+
+    The value is the id of the run with the successful job. Only the jobs count: the run can
+    still be going when the queue merges. Raises when GitHub cannot be asked or the answer is
+    not the expected one.
+    """
+    path = f"repos/{repository}/actions"
+    query = f"head_sha={head}&event=merge_group"
+    answer = json.loads(api([f"{path}/workflows/{WORKFLOW}/runs?{query}"]))
+    runs = [run["id"] for run in answer["workflow_runs"]]
+    if not runs:
+        raise LookupError(f"no merge queue run of {head}")
+    passed: dict[str, int] = {}
+    for run in runs:
+        jobs = f"{path}/runs/{run}/jobs?per_page=100"
+        for page in json.loads(api(["--paginate", "--slurp", jobs])):
+            for job in page["jobs"]:
+                if job["name"] in QUEUE_PROVEN and job["conclusion"] == "success":
+                    passed[job["name"]] = run
+    return passed
+
+
+def without_queue_successes(
+    names: list[str], repository: str, head: str, api: Callable[[Sequence[str]], str]
+) -> list[str]:
+    """Returns the names without the macOS checks that the merge queue passed for the commit."""
+    try:
+        passed = queue_successes(repository, head, api)
+    except (
+        OSError,
+        subprocess.SubprocessError,
+        ValueError,
+        LookupError,
+        TypeError,
+    ) as error:
+        # The stderr of a timeout is bytes. The text of that error names the timeout.
+        stderr = getattr(error, "stderr", None)
+        detail = stderr if isinstance(stderr, str) and stderr.strip() else str(error)
+        reason = " ".join(detail.split())
+        print(f"affected checks: every check runs: {reason}", file=sys.stderr)
+        return names
+    for name, run in passed.items():
+        print(f"affected checks: {name} left out, it passed in run {run}", file=sys.stderr)
+    missing = [name for name in QUEUE_PROVEN if name not in passed]
+    if missing:
+        print(
+            f"affected checks: {', '.join(missing)} runs: no successful job in the merge queue",
+            file=sys.stderr,
+        )
+    return [name for name in names if name not in passed]
+
+
+def main(
+    argv: Sequence[str], root: Path = ROOT, api: Callable[[Sequence[str]], str] = gh_api
+) -> int:
     parser = argparse.ArgumentParser(prog="affected_checks.py", exit_on_error=False)
     parser.add_argument("--base", default="")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--event", default="pull_request")
+    parser.add_argument("--repository", default="")
     try:
         args = parser.parse_args(argv)
     except argparse.ArgumentError, SystemExit:
@@ -129,6 +207,8 @@ def main(argv: Sequence[str], root: Path = ROOT) -> int:
     if args.event == "pull_request" and args.base:
         changed = changed_files(root, args.base, args.head)
     names = affected(checks, changed)
+    if args.event == "push" and args.repository:
+        names = without_queue_successes(names, args.repository, args.head, api)
     text = json.dumps(names)
     print(text)
     output = os.environ.get("GITHUB_OUTPUT")
