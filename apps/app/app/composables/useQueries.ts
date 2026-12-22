@@ -541,21 +541,6 @@ export function useWorkflowQuery(id: MaybeRefOrGetter<string | null>) {
   })
 }
 
-export function useAgentProfileListQuery() {
-  const { $api } = useNuxtApp()
-  return useCursorList<Schemas['AgentProfile'], Schemas['AgentProfileList']>(
-    () => ['profiles'],
-    async (cursor, signal) =>
-      body(
-        await $api.GET('/agent-profiles', {
-          params: { query: { limit: 200, ...(cursor ? { cursor } : {}) } },
-          signal,
-        }),
-      ),
-    { all: true },
-  )
-}
-
 export function useSettingsQuery() {
   const { $api } = useNuxtApp()
   return useQuery({

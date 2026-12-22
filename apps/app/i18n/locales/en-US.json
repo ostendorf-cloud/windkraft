@@ -94,7 +94,6 @@
       "out_of_range": "The value is out of range.",
       "not_unique": "This value is already in use.",
       "unknown_step": "The step does not exist.",
-      "unknown_agent_profile": "The agent profile does not exist.",
       "unknown_runner": "The runner does not exist.",
       "unknown_workflow": "The workflow does not exist.",
       "reserved_key": "This key is reserved.",
@@ -107,7 +106,10 @@
       "archived_project": "The project is archived.",
       "invalid_repository_url": "The address is not a valid repository address.",
       "invalid_ref": "Use a tag or the full commit ID.",
-      "skills_incomplete": "Set both the address and the version, or leave both empty."
+      "skills_incomplete": "Set both the address and the version, or leave both empty.",
+      "unknown_provider_account": "The account does not exist.",
+      "provider_account_mismatch": "The account does not belong to this provider.",
+      "invalid_model": "The model name is not valid."
     }
   },
   "filters": {
@@ -468,10 +470,6 @@
       "budgetUntil": "{account} spent {spent} of {budget} and starts no new run until {time}",
       "budgetUntilDay": "{account} spent {spent} of its daily budget {budget} and starts no new run until {time}"
     },
-    "tab": {
-      "general": "General",
-      "profiles": "Agent profiles"
-    },
     "suggestions": {
       "title": "Suggestions",
       "text": "While an agent works, it may find something worth improving. For each kind of idea, choose the project in which it creates a new task.",
@@ -614,6 +612,16 @@
       },
       "save": "Save repository",
       "done": "Skills repository saved"
+    },
+    "conversation": {
+      "title": "Conversation in chats",
+      "text": "An agent of this installation can answer the messages of a chat and sort the messages of the start page.",
+      "turns": "Answer with an agent of the installation",
+      "turnsHint": "When it is off, the client of your own agent answers the messages.",
+      "own": "Own choice for the conversation",
+      "ownHint": "Without it the conversation runs on the default of the installation.",
+      "save": "Save the conversation",
+      "done": "Conversation saved"
     }
   },
   "a11y": {
@@ -698,7 +706,7 @@
   },
   "workflow": {
     "export": "Export as YAML",
-    "readOnly": "The steps of a workflow come from a YAML file. Export it, change it, then import it with the API or the command line tool. Agent steps take their rules from the skills repository that you set in Settings.",
+    "readOnly": "The order and the rules of the steps come from a YAML file. Export it, change it, then import it with the API or the command line tool. What runs an agent step you can change here. Agent steps take their rules from the skills repository that you set in Settings.",
     "agent": {
       "skills": "Skills",
       "noSkills": "None",
@@ -707,7 +715,11 @@
       "schema": {
         "work": "Work: the agent may add tasks and suggestions",
         "judgment": "Judgment: the agent only decides"
-      }
+      },
+      "runs": "Runs on",
+      "default": "Default of the installation:",
+      "then": "then",
+      "anyProvider": "Any signed-in provider"
     },
     "target": {
       "next": "The next step",
@@ -718,38 +730,22 @@
       "title": "Flow",
       "leadsTo": "leads to",
       "back": "jumps back"
-    }
-  },
-  "profile": {
-    "title": "Agent profiles",
-    "empty": {
-      "title": "No agent profiles",
-      "text": "An agent step needs a profile that names the agent and the model. Create one, then choose it in a workflow step."
     },
-    "create": {
-      "button": "New profile",
-      "title": "New agent profile",
-      "description": "A profile names the agent and the model that an agent step uses. Choose the profile in the steps of your workflows.",
-      "submit": "Create profile",
-      "done": "Profile created"
-    },
-    "edit": {
-      "button": "Edit",
-      "title": "Edit agent profile",
-      "description": "A change applies to sessions that start from now on. A running session keeps its model. The name stays while a workflow uses the profile.",
+    "run": {
+      "change": "Change what runs",
+      "title": "What runs {step}",
+      "description": "Choose the provider, the account and the model of this step. If it cannot run there, the next choice takes over.",
       "submit": "Save",
-      "done": "Profile saved"
-    },
-    "field": {
-      "name": "Name",
-      "nameHint": "Workflow steps refer to the profile by this name. Use lower case letters, digits, dots, dashes and underscores.",
-      "type": "Agent type",
-      "model": "Model",
-      "arguments": "Arguments",
-      "argumentsHint": "Extra options for the agent command, one value per row. A runner only accepts options on its allow list. With any other option the run fails.",
-      "argument": "Argument {number}",
-      "addArgument": "Add argument",
-      "removeArgument": "Remove argument {number}"
+      "done": "Saved",
+      "useDefault": "Use the default of the installation",
+      "useDefaultHint": "The step runs where the default of the installation says. You set it on the Providers page.",
+      "run": "Runs on",
+      "fallbacks": "If that is not possible",
+      "fallbacksHint": "Up to {max} choices, tried in this order.",
+      "addFallback": "Add a choice",
+      "removeFallback": "Remove",
+      "moveUp": "Move up",
+      "moveDown": "Move down"
     }
   },
   "runner": {
@@ -1304,7 +1300,7 @@
     "hint": "Ctrl+Enter sends. windkraft sorts the message into a task or a chat.",
     "send": "Send",
     "sending": "Sending",
-    "off": "Set an agent profile for chats in the settings.",
+    "off": "Turn on the conversation in the settings.",
     "offLink": "Open the settings",
     "results": "Your latest messages",
     "sorting": "sorting ...",
@@ -1549,6 +1545,21 @@
       "save": "Save account",
       "created": "Account added",
       "edited": "Account saved"
+    },
+    "default": {
+      "title": "Default of the installation",
+      "text": "Steps that name no run of their own take this choice. Without a default they take any signed-in account of any provider.",
+      "none": "No default",
+      "noneHint": "A step then takes the account with the most quota left, of any provider.",
+      "save": "Save the default",
+      "done": "Default saved"
     }
+  },
+  "runChoice": {
+    "provider": "Provider",
+    "account": "Account",
+    "anyAccount": "Any account of this provider",
+    "model": "Model",
+    "defaultModel": "Default model of the program"
   }
 }

@@ -83,7 +83,7 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
 
 const getSessionWithTask = `-- name: GetSessionWithTask :one
 SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number, s.message_id,
-       s.step_key, s.step_name, s.runner_id, s.agent_profile, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
+       s.step_key, s.step_name, s.runner_id, s.account, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
 FROM sessions s
 LEFT JOIN tasks t ON t.id = s.task_id
 LEFT JOIN initiatives i ON i.id = s.initiative_id
@@ -101,7 +101,7 @@ type GetSessionWithTaskRow struct {
 	StepKey          string
 	StepName         string
 	RunnerID         uuid.UUID
-	AgentProfile     string
+	Account          string
 	AgentType        string
 	Model            string
 	Ended            bool
@@ -123,7 +123,7 @@ func (q *Queries) GetSessionWithTask(ctx context.Context, id uuid.UUID) (GetSess
 		&i.StepKey,
 		&i.StepName,
 		&i.RunnerID,
-		&i.AgentProfile,
+		&i.Account,
 		&i.AgentType,
 		&i.Model,
 		&i.Ended,
@@ -220,7 +220,7 @@ func (q *Queries) ListRunsOfSessions(ctx context.Context, sessionIds []uuid.UUID
 const listSessions = `-- name: ListSessions :many
 
 SELECT s.id, s.task_id, t.number AS task_number, t.title AS task_title, s.initiative_id, i.number AS initiative_number, s.message_id,
-       s.step_key, s.step_name, s.runner_id, s.agent_profile, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
+       s.step_key, s.step_name, s.runner_id, s.account, s.agent_type, s.model, s.ended, s.created_at, s.updated_at
 FROM sessions s
 LEFT JOIN tasks t ON t.id = s.task_id
 LEFT JOIN initiatives i ON i.id = s.initiative_id
@@ -254,7 +254,7 @@ type ListSessionsRow struct {
 	StepKey          string
 	StepName         string
 	RunnerID         uuid.UUID
-	AgentProfile     string
+	Account          string
 	AgentType        string
 	Model            string
 	Ended            bool
@@ -292,7 +292,7 @@ func (q *Queries) ListSessions(ctx context.Context, arg ListSessionsParams) ([]L
 			&i.StepKey,
 			&i.StepName,
 			&i.RunnerID,
-			&i.AgentProfile,
+			&i.Account,
 			&i.AgentType,
 			&i.Model,
 			&i.Ended,

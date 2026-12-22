@@ -5,7 +5,7 @@ package resourcetest
 import (
 	"net/http"
 	"net/http/httptest"
-	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,12 +23,17 @@ type capacity struct {
 	slots              int
 }
 
-// typedProfile creates an agent profile of an agent type.
-func (e *env) typedProfile(name, agentType, model string) {
-	e.t.Helper()
-	decode[gen.AgentProfile](e.t, e.do(http.MethodPost, "/agent-profiles", map[string]any{
-		"name": name, "agent_type": agentType, "model": model,
-	}), http.StatusCreated)
+// choiceStep is an agent step that goes to the next step, with the run and the fallbacks of a choice.
+func choiceStep(key string, run map[string]any, fallbacks ...map[string]any) map[string]any {
+	s := agentStep(key)
+	part := s["agent"].(map[string]any)
+	if run != nil {
+		part["run"] = run
+	}
+	if fallbacks != nil {
+		part["fallbacks"] = fallbacks
+	}
+	return s
 }
 
 // runnerWith creates a connected runner with a capacity and an account per agent type.
@@ -73,26 +78,13 @@ func (e *schedEnv) limit(account, window string, percent int) {
 		account, window, percent, e.clock.Now())
 }
 
-// reviewFlow creates the workflow implement, then an independent review that may run on claude-opus or codex.
+// reviewFlow creates the workflow implement, then an independent review that runs on Claude and may fall back to Codex.
 func (e *schedEnv) reviewFlow(private bool) gen.Project {
 	e.t.Helper()
-	e.typedProfile("claude-sonnet", "claude", "sonnet")
-	e.typedProfile("claude-opus", "claude", "opus")
-	e.typedProfile("codex", "codex", "gpt")
-	steps := []map[string]any{
-		{
-			"key": "implement", "name": "Implement", "type": "agent",
-			"agent":    map[string]any{"agent_profile": "claude-sonnet", "instruction": "p"},
-			"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
-		},
-		{
-			"key": "review", "name": "Review", "type": "agent",
-			"agent": map[string]any{
-				"agent_profile": "claude-opus", "agent_profiles": []string{"claude-opus", "codex"}, "independent": true, "instruction": "p",
-			},
-			"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
-		},
-	}
+	review := choiceStep("review", map[string]any{"provider": "claude", "model": "opus"}, map[string]any{"provider": "codex"})
+	review["name"] = "Review"
+	review["agent"].(map[string]any)["independent"] = true
+	steps := []map[string]any{agentStep("implement"), review}
 	w := decode[gen.Workflow](e.t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "flow", "steps": steps}), http.StatusCreated)
 	project := e.project("shop", w.Id)
 	if !private {
@@ -131,16 +123,10 @@ func equal(a, b []string) bool {
 	return true
 }
 
-func TestPlacementFollowsTheProfileOrderThenTheQuota(t *testing.T) {
+func TestPlacementFollowsTheOrderOfTheChoicesThenTheQuota(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.typedProfile("codex", "codex", "gpt")
-	e.typedProfile("claude-sonnet", "claude", "sonnet")
-	steps := []map[string]any{{
-		"key": "build", "name": "Build", "type": "agent",
-		"agent":    map[string]any{"agent_profile": "codex", "agent_profiles": []string{"codex", "claude-sonnet"}, "instruction": "p"},
-		"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
-	}}
+	steps := []map[string]any{choiceStep("build", map[string]any{"provider": "codex"}, map[string]any{"provider": "claude"})}
 	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "flow", "steps": steps}), http.StatusCreated)
 	project := e.project("shop", w.Id)
 	e.runnerWith("claude-host", true, capacity{"claude", "claude-a", 3})
@@ -155,7 +141,7 @@ func TestPlacementFollowsTheProfileOrderThenTheQuota(t *testing.T) {
 	third := e.started(project.Id)
 	e.tick()
 
-	// The profile order wins over a better quota: codex comes before claude.
+	// The order of the choices wins over a better quota: codex comes before claude.
 	// Of two codex accounts, the one with more quota left comes first.
 	if got := e.startedTypes(); !equal(got, []string{"codex", "codex", "claude"}) {
 		t.Fatalf("started types = %v", got)
@@ -177,8 +163,7 @@ func TestPlacementFollowsTheProfileOrderThenTheQuota(t *testing.T) {
 func TestBillingUnknownParksTheTask(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
 	e.exec("UPDATE provider_accounts SET billing = 'unknown' WHERE name = 'claude-a'")
@@ -188,7 +173,7 @@ func TestBillingUnknownParksTheTask(t *testing.T) {
 	if st, status := e.state(task.Id); st != "active" || status != "waiting" || len(e.hub.started()) != 0 {
 		t.Fatalf("task = %s/%s, starts = %v", st, status, e.hub.started())
 	}
-	accounts := decode[[]gen.ProviderAccount](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK)
+	accounts := decode[gen.ProviderAccountList](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK).Items
 	if len(accounts) != 1 || accounts[0].BlockedBy == nil || *accounts[0].BlockedBy != gen.ProviderAccountBlockedByBillingUnknown {
 		t.Errorf("accounts = %+v", accounts)
 	}
@@ -203,8 +188,7 @@ func TestBillingUnknownParksTheTask(t *testing.T) {
 func TestAnApiAccountNeedsABudget(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerWith("r1", true, capacity{"claude", "claude-api", 1})
 	e.exec("UPDATE provider_accounts SET billing = 'api' WHERE name = 'claude-api'")
@@ -224,8 +208,7 @@ func TestAnApiAccountNeedsABudget(t *testing.T) {
 func TestANewAccountServesPublicProjects(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.typedProfile("codex", "codex", "gpt")
-	w := e.workflow("flow", "codex", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.exec("UPDATE projects SET private = false WHERE id = $1", project.Id)
 	// The runner names the account, so the insert takes the default of the column.
@@ -241,8 +224,7 @@ func TestANewAccountServesPublicProjects(t *testing.T) {
 func TestAnAccountKeptOffPublicProjectsNeverTakesOne(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.typedProfile("codex", "codex", "gpt")
-	w := e.workflow("flow", "codex", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.exec("UPDATE projects SET private = false WHERE id = $1", project.Id)
 	e.runnerWith("r1", true, capacity{"codex", "codex-a", 1})
@@ -281,7 +263,7 @@ func TestAReviewGoesToAnotherFamilyAndWaitsWhenThereIsNone(t *testing.T) {
 	if st, status := e.state(task.Id); st != "active" || status != "waiting" || len(e.hub.starts) != 1 {
 		t.Fatalf("the review started on the family that wrote: %s/%s, %v", st, status, e.startedTypes())
 	}
-	accounts := decode[[]gen.ProviderAccount](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK)
+	accounts := decode[gen.ProviderAccountList](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK).Items
 	if len(accounts) != 1 || accounts[0].BlockedBy != nil {
 		t.Errorf("the account itself is not blocked: %+v", accounts)
 	}
@@ -312,8 +294,7 @@ func TestTheFamilyRuleOffLetsTheSameFamilyReview(t *testing.T) {
 func TestALimitPauseMovesAReadyTaskToAnotherRunner(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	bound := e.runnerWith("bound", true, capacity{"claude", "claude-a", 1})
 	other := e.runnerWith("other", true, capacity{"claude", "claude-b", 1})
@@ -342,8 +323,7 @@ func TestALimitPauseMovesAReadyTaskToAnotherRunner(t *testing.T) {
 func TestAMoveNeverWidensTheReadAccessOrLeavesTheAllowedRunners(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	bound := e.runnerWith("bound", false, capacity{"claude", "claude-a", 1})
 	wider := e.runnerWith("wider", true, capacity{"claude", "claude-b", 1})
@@ -369,8 +349,7 @@ func TestAMoveNeverWidensTheReadAccessOrLeavesTheAllowedRunners(t *testing.T) {
 func TestAReserveKeepsTheAccountOutOfTheChoice(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
 	e.quota("claude-a", 15) // The reserve is 20 percent by default.
@@ -398,7 +377,7 @@ func providerBody(name, family, billing string, reserve int) map[string]any {
 // account reads one account of the list, or fails.
 func (e *schedEnv) account(name string) gen.ProviderAccount {
 	e.t.Helper()
-	for _, a := range decode[[]gen.ProviderAccount](e.t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK) {
+	for _, a := range decode[gen.ProviderAccountList](e.t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK).Items {
 		if a.Name == name {
 			return a
 		}
@@ -440,7 +419,7 @@ func TestCreateProviderAccountChecksTheBody(t *testing.T) {
 		expectProblem(t, post(providerBody("x", "mistral", "subscription", 20)), http.StatusBadRequest, gen.ValidationFailed)
 	})
 	t.Run("nothing was made by the errors", func(t *testing.T) {
-		if n := len(decode[[]gen.ProviderAccount](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK)); n != 4 {
+		if n := len(decode[gen.ProviderAccountList](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK).Items); n != 4 {
 			t.Fatalf("accounts = %d, want 4", n)
 		}
 	})
@@ -485,7 +464,7 @@ func TestDeleteProviderAccountRefusesAnAccountOnARunner(t *testing.T) {
 	if rec := e.do(http.MethodDelete, "/provider-accounts/spare", nil); rec.Code != http.StatusNoContent {
 		t.Fatalf("delete = %d %s", rec.Code, rec.Body)
 	}
-	if n := len(decode[[]gen.ProviderAccount](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK)); n != 1 {
+	if n := len(decode[gen.ProviderAccountList](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK).Items); n != 1 {
 		t.Fatalf("accounts = %d, want only the one on the runner", n)
 	}
 }
@@ -591,8 +570,7 @@ func TestTheAccountListShowsLimitsUsageAndTheSignInOfEachRunner(t *testing.T) {
 func TestSeveralWindowsLimitAnAccountAndAnUnavailableOneDoesNot(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
 	e.limit("claude-a", "five_hour", 90)
@@ -614,99 +592,86 @@ func TestSeveralWindowsLimitAnAccountAndAnUnavailableOneDoesNot(t *testing.T) {
 	}
 }
 
-func TestAWorkflowStepTakesAListOfProfiles(t *testing.T) {
+func TestAWorkflowStepTakesARunAndFallbacks(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	e.typedProfile("codex", "codex", "gpt-5")
-	step := func(profile any, list any) map[string]any {
-		s := agentStep("build", "claude-sonnet")
-		agentPart := s["agent"].(map[string]any)
-		agentPart["agent_profile"] = profile
-		if list != nil {
-			agentPart["agent_profiles"] = list
-		}
-		return s
-	}
+	e.do(http.MethodPost, "/provider-accounts", providerBody("claude-a", "anthropic", "subscription", 20))
+	e.do(http.MethodPost, "/provider-accounts", providerBody("codex-a", "openai", "subscription", 20))
 	post := func(s map[string]any) *httptest.ResponseRecorder {
 		return e.do(http.MethodPost, "/workflows", map[string]any{"name": uuid.NewString(), "steps": []map[string]any{s}})
 	}
 
-	t.Run("the old single profile still works", func(t *testing.T) {
-		w := decode[gen.Workflow](t, post(step("claude-sonnet", nil)), http.StatusCreated)
-		if w.Steps[0].Agent.AgentProfiles != nil {
-			t.Errorf("agent_profiles = %v, want none", *w.Steps[0].Agent.AgentProfiles)
+	t.Run("a step without a choice", func(t *testing.T) {
+		w := decode[gen.Workflow](t, post(agentStep("build")), http.StatusCreated)
+		if w.Steps[0].Agent.Run != nil || w.Steps[0].Agent.Fallbacks != nil {
+			t.Errorf("run = %+v, fallbacks = %+v, want none", w.Steps[0].Agent.Run, w.Steps[0].Agent.Fallbacks)
 		}
 	})
-	t.Run("an ordered list", func(t *testing.T) {
-		w := decode[gen.Workflow](t, post(step("claude-sonnet", []string{"claude-sonnet", "codex"})), http.StatusCreated)
-		if got := w.Steps[0].Agent.AgentProfiles; got == nil || !slices.Equal(*got, []string{"claude-sonnet", "codex"}) {
-			t.Errorf("agent_profiles = %v", got)
+	t.Run("a run with an account and a model, and ordered fallbacks", func(t *testing.T) {
+		w := decode[gen.Workflow](t, post(choiceStep("build",
+			map[string]any{"provider": "claude", "account": "claude-a", "model": "opus"},
+			map[string]any{"provider": "codex", "account": "codex-a"}, map[string]any{"provider": "antigravity"})), http.StatusCreated)
+		a := w.Steps[0].Agent
+		if a.Run == nil || a.Run.Provider != gen.Claude || *a.Run.Account != "claude-a" || *a.Run.Model != "opus" {
+			t.Errorf("run = %+v", a.Run)
+		}
+		if a.Fallbacks == nil || len(*a.Fallbacks) != 2 || (*a.Fallbacks)[0].Provider != gen.Codex || (*a.Fallbacks)[1].Provider != gen.Antigravity {
+			t.Errorf("fallbacks = %+v", a.Fallbacks)
 		}
 	})
-	t.Run("the first entry must be the single profile", func(t *testing.T) {
-		p := expectProblem(t, post(step("claude-sonnet", []string{"codex", "claude-sonnet"})), http.StatusBadRequest, gen.ValidationFailed)
-		expectField(t, p, "steps[0].agent.agent_profiles", gen.InvalidFormat)
+	t.Run("an account that does not exist", func(t *testing.T) {
+		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "claude", "account": "ghost"})), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "steps[0].agent.run.account", gen.UnknownProviderAccount)
 	})
-	t.Run("a profile that does not exist", func(t *testing.T) {
-		p := expectProblem(t, post(step("claude-sonnet", []string{"claude-sonnet", "ghost"})), http.StatusBadRequest, gen.ValidationFailed)
-		expectField(t, p, "steps[0].agent.agent_profiles[1]", gen.UnknownAgentProfile)
+	t.Run("a fallback with an account that does not exist", func(t *testing.T) {
+		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "claude"}, map[string]any{"provider": "codex", "account": "ghost"})), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "steps[0].agent.fallbacks[0].account", gen.UnknownProviderAccount)
 	})
-	t.Run("not more than three, no repeat", func(t *testing.T) {
-		e.typedProfile("c2", "codex", "m")
-		e.typedProfile("c3", "codex", "m")
-		p := expectProblem(t, post(step("claude-sonnet", []string{"claude-sonnet", "codex", "c2", "c3"})), http.StatusBadRequest, gen.ValidationFailed)
-		// The contract limits the list to three entries before the workflow rules run.
-		expectField(t, p, "steps[0].agent.agent_profiles", gen.TooLong)
-		p = expectProblem(t, post(step("claude-sonnet", []string{"claude-sonnet", "codex", "codex"})), http.StatusBadRequest, gen.ValidationFailed)
-		expectField(t, p, "steps[0].agent.agent_profiles", gen.NotUnique)
+	t.Run("an account of another family", func(t *testing.T) {
+		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "codex", "account": "claude-a"})), http.StatusBadRequest, gen.ValidationFailed)
+		expectField(t, p, "steps[0].agent.run.account", gen.ProviderAccountMismatch)
+	})
+	t.Run("a model that does not fit", func(t *testing.T) {
+		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "claude", "model": "opus --settings x"})), http.StatusBadRequest, gen.ValidationFailed)
+		if p.Errors == nil || len(*p.Errors) == 0 || !strings.HasPrefix((*p.Errors)[0].Field, "steps[0].agent.run") {
+			t.Errorf("errors = %+v", p.Errors)
+		}
+	})
+	t.Run("not more than three fallbacks", func(t *testing.T) {
+		four := []map[string]any{{"provider": "codex"}, {"provider": "codex"}, {"provider": "claude"}, {"provider": "claude"}}
+		p := expectProblem(t, post(choiceStep("build", map[string]any{"provider": "claude"}, four...)), http.StatusBadRequest, gen.ValidationFailed)
+		if p.Errors == nil || len(*p.Errors) == 0 || (*p.Errors)[0].Field != "steps[0].agent.fallbacks" {
+			t.Errorf("errors = %+v", p.Errors)
+		}
+	})
+	t.Run("an unknown provider", func(t *testing.T) {
+		expectProblem(t, post(choiceStep("build", map[string]any{"provider": "gemini"})), http.StatusBadRequest, gen.ValidationFailed)
 	})
 }
 
-func TestTheDefaultWorkflowListsAnIndependentProfileOnlyWhenItExists(t *testing.T) {
+func TestTheDefaultWorkflowsNameNoVendor(t *testing.T) {
 	t.Parallel()
-	steps := func(e *env) map[string][]string {
-		list := decode[gen.WorkflowList](e.t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
-		out := map[string][]string{}
-		for _, w := range list.Items {
-			if w.Name != workflow.DefaultWorkflowName {
+	e := newEnv(t)
+	if err := workflow.EnsureDefaults(t.Context(), e.pool, nopLogger()); err != nil {
+		t.Fatal(err)
+	}
+	list := decode[gen.WorkflowList](t, e.do(http.MethodGet, "/workflows", nil), http.StatusOK)
+	if len(list.Items) != 2 {
+		t.Fatalf("workflows = %d, want 2", len(list.Items))
+	}
+	for _, w := range list.Items {
+		for _, s := range w.Steps {
+			if s.Agent == nil {
 				continue
 			}
-			for _, s := range w.Steps {
-				if s.Agent != nil && s.Agent.AgentProfiles != nil {
-					out[s.Key] = *s.Agent.AgentProfiles
-				}
+			if s.Agent.Run != nil || s.Agent.Fallbacks != nil {
+				t.Errorf("%s step %s names a choice: %+v", w.Name, s.Key, s.Agent)
+			}
+			if independent := s.Key == "review" || s.Key == "security"; (s.Agent.Independent != nil && *s.Agent.Independent) != independent {
+				t.Errorf("%s step %s independent = %v", w.Name, s.Key, s.Agent.Independent)
 			}
 		}
-		return out
 	}
-	t.Run("without a codex profile", func(t *testing.T) {
-		t.Parallel()
-		e := newEnv(t)
-		if err := workflow.EnsureDefaults(t.Context(), e.pool, nopLogger()); err != nil {
-			t.Fatal(err)
-		}
-		if got := steps(e); len(got) != 0 {
-			t.Errorf("lists = %v, want none", got)
-		}
-	})
-	t.Run("with a codex profile", func(t *testing.T) {
-		t.Parallel()
-		e := newEnv(t)
-		e.typedProfile("codex", "codex", "gpt-5")
-		if err := workflow.EnsureDefaults(t.Context(), e.pool, nopLogger()); err != nil {
-			t.Fatal(err)
-		}
-		got := steps(e)
-		for _, key := range []string{"review", "security"} {
-			if !slices.Equal(got[key], []string{"claude-opus", "codex"}) {
-				t.Errorf("%s = %v, want [claude-opus codex]", key, got[key])
-			}
-		}
-		if len(got) != 2 {
-			t.Errorf("lists = %v, want review and security only", got)
-		}
-	})
 }
 
 // signIn stores the sign-in state a runner reported for one agent type.
@@ -722,8 +687,7 @@ func (e *schedEnv) signIn(runner uuid.UUID, agentType, state, kind string) {
 func TestARunnerThatIsSignedOutGetsNoRun(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	r1 := e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
 
@@ -746,8 +710,7 @@ func TestARunnerThatIsSignedOutGetsNoRun(t *testing.T) {
 func TestAnUnknownSignInStaysEligible(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	r1 := e.runnerWith("r1", true, capacity{"claude", "claude-a", 1})
 	e.signIn(r1, "claude", "unknown", "")
@@ -761,8 +724,7 @@ func TestAnUnknownSignInStaysEligible(t *testing.T) {
 func TestAKeyOnASubscriptionAccountGetsNoRunAndTheTaskMovesOn(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	keyed := e.runnerWith("keyed", true, capacity{"claude", "claude-a", 1})
 	other := e.runnerWith("other", true, capacity{"claude", "claude-b", 1})

@@ -47,7 +47,7 @@ func ExportYAML(name string, steps []gen.Step) ([]byte, error) {
 // keyOrder is the order of the keys of an exported mapping. Other keys follow
 // in alphabetical order.
 var keyOrder = []string{
-	"key", "name", "steps", "type", "agent", "human", "check", "agent_profile", "agent_profiles", "independent", "kind", "action",
+	"key", "name", "steps", "type", "agent", "human", "check", "run", "fallbacks", "provider", "account", "model", "independent", "kind", "action",
 	"skills", "result_schema", "instruction", "timeout_seconds", "read_other_repositories", "skip_without_questions", "skip_for_user_tasks",
 	"max_visits", "outcomes", "to",
 }

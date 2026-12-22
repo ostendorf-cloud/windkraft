@@ -33,9 +33,14 @@ func TestCodexHeadlessCommand(t *testing.T) {
 			want: []string{"exec", "--json", "--skip-git-repo-check", "--model", "gpt-5", bypass, "--", agent.Prompt},
 		},
 		{
-			name: "read-only directories and profile arguments",
-			spec: agent.Spec{Model: "gpt-5", AddDirs: []string{"/ro", "/ro2"}, Arguments: []string{"--search"}},
-			want: []string{"exec", "--json", "--skip-git-repo-check", "--model", "gpt-5", "--add-dir", "/ro", "--add-dir", "/ro2", bypass, "--search", "--", agent.Prompt},
+			name: "read-only directories",
+			spec: agent.Spec{Model: "gpt-5", AddDirs: []string{"/ro", "/ro2"}},
+			want: []string{"exec", "--json", "--skip-git-repo-check", "--model", "gpt-5", "--add-dir", "/ro", "--add-dir", "/ro2", bypass, "--", agent.Prompt},
+		},
+		{
+			name: "the default model passes no --model",
+			spec: agent.Spec{},
+			want: []string{"exec", "--json", "--skip-git-repo-check", bypass, "--", agent.Prompt},
 		},
 		{
 			name: "the session ID of windkraft is not used",
@@ -45,8 +50,8 @@ func TestCodexHeadlessCommand(t *testing.T) {
 		{
 			// `codex exec resume` takes no --add-dir (0.179.0).
 			name: "resume",
-			spec: agent.Spec{Model: "gpt-5", AddDirs: []string{"/ro"}, Arguments: []string{"--search"}, Resume: true, AgentSessionID: id},
-			want: []string{"exec", "resume", "--json", "--skip-git-repo-check", "--model", "gpt-5", bypass, "--search", id, "--", agent.Prompt},
+			spec: agent.Spec{Model: "gpt-5", AddDirs: []string{"/ro"}, Resume: true, AgentSessionID: id},
+			want: []string{"exec", "resume", "--json", "--skip-git-repo-check", "--model", "gpt-5", bypass, id, "--", agent.Prompt},
 		},
 	}
 	for _, tt := range tests {

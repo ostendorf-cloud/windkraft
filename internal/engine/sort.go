@@ -174,9 +174,9 @@ func ParseSortResult(raw string) (gen.MessageSortResult, error) {
 	return out, nil
 }
 
-// placeSorts starts the pending sortings on a runner that offers the agent
-// type of the profile of the chats, has a free slot and whose account may take
-// the run. It shares the places with the turns.
+// placeSorts starts the pending sortings on a runner that offers the provider
+// of the choice of the chats, has a free slot and whose account may take the
+// run. It shares the places with the turns.
 func (t *tick) placeSorts(ctx context.Context, q *sqlcgen.Queries) error {
 	c, err := t.chatSlots(ctx, q)
 	if err != nil || c == nil {
@@ -193,7 +193,7 @@ func (t *tick) placeSorts(ctx context.Context, q *sqlcgen.Queries) error {
 			break // No runner has a free slot and an eligible account now.
 		}
 		if err := t.s.startSort(ctx, m.ID, opt.r.id, c.choice(t, opt)); err != nil {
-			opt.r.busy[c.agentType]--
+			opt.r.busy[opt.agentType]--
 			errs = append(errs, fmt.Errorf("start sorting of message %s: %w", m.ID, err))
 		}
 	}
@@ -221,13 +221,6 @@ func (s *Service) startSort(ctx context.Context, messageID, runnerID uuid.UUID, 
 		if msg.State != messagePending {
 			return errSkip
 		}
-		profile, err := q.GetAgentProfileByName(ctx, choice.profile)
-		if db.IsNoRows(err) {
-			return errSkip
-		}
-		if err != nil {
-			return fmt.Errorf("load agent profile %s: %w", choice.profile, err)
-		}
 		settings, err := q.GetSettings(ctx)
 		if err != nil {
 			return fmt.Errorf("load settings: %w", err)
@@ -249,7 +242,7 @@ func (s *Service) startSort(ctx context.Context, messageID, runnerID uuid.UUID, 
 			return err
 		}
 
-		sessionID, err := s.sortSession(ctx, tx, msg.ID, runnerID, profile)
+		sessionID, err := s.sortSession(ctx, tx, msg.ID, runnerID, choice)
 		if err != nil {
 			return err
 		}
@@ -284,13 +277,13 @@ func (s *Service) startSort(ctx context.Context, messageID, runnerID uuid.UUID, 
 			tx.After(func(context.Context) { obs.SortStarted() })
 		}
 		if s.observer != nil {
-			wait, agentType := max(s.now().Sub(msg.CreatedAt), 0), profile.AgentType
+			wait, agentType := max(s.now().Sub(msg.CreatedAt), 0), choice.agentType
 			obs := s.observer
 			tx.After(func(context.Context) { obs.RunStarted(agentType, wait) })
 		}
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, MessageID: msg.ID, StepKey: sortStepKey,
-			AgentType: profile.AgentType, Model: profile.Model, Arguments: profile.Arguments, Brief: text,
+			AgentType: choice.agentType, Model: choice.model, Account: choice.account, Brief: text,
 			TimeoutSeconds: sortTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken, Skills: source,
 		}
 		started = true
@@ -313,11 +306,11 @@ func (s *Service) startSort(ctx context.Context, messageID, runnerID uuid.UUID, 
 
 // sortSession returns the alive session of the message on the runner, or a new
 // one. A session on another runner ends: a sorting is a fresh start anywhere.
-func (s *Service) sortSession(ctx context.Context, tx *Tx, messageID, runnerID uuid.UUID, p sqlcgen.GetAgentProfileByNameRow) (uuid.UUID, error) {
+func (s *Service) sortSession(ctx context.Context, tx *Tx, messageID, runnerID uuid.UUID, choice startChoice) (uuid.UUID, error) {
 	q := tx.Queries()
 	alive, err := q.GetAliveMessageSession(ctx, sqlcgen.GetAliveMessageSessionParams{MessageID: &messageID, StepKey: sortStepKey})
 	switch {
-	case err == nil && alive.RunnerID == runnerID:
+	case err == nil && alive.RunnerID == runnerID && alive.AgentType == choice.agentType && alive.Account == choice.account && alive.Model == choice.model:
 		return alive.ID, nil
 	case err == nil:
 		if err := q.EndSession(ctx, alive.ID); err != nil {
@@ -328,7 +321,7 @@ func (s *Service) sortSession(ctx context.Context, tx *Tx, messageID, runnerID u
 	}
 	id, err := q.InsertMessageSession(ctx, sqlcgen.InsertMessageSessionParams{
 		MessageID: &messageID, StepKey: sortStepKey, StepName: sortStepName, RunnerID: runnerID,
-		AgentProfile: p.Name, AgentType: p.AgentType, Model: p.Model, Arguments: p.Arguments,
+		Account: choice.account, AgentType: choice.agentType, Model: choice.model,
 	})
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("insert session: %w", err)

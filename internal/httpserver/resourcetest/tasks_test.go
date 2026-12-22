@@ -20,11 +20,10 @@ import (
 // answers step, an approval, a queue and an agent step.
 func (e *env) taskFlow() (gen.Workflow, gen.Project) {
 	e.t.Helper()
-	e.profile("claude-sonnet")
 	steps := []map[string]any{
 		{
 			"key": "research", "name": "Research", "type": "agent",
-			"agent":    map[string]any{"agent_profile": "claude-sonnet", "skills": []string{"windkraft-plan"}},
+			"agent":    map[string]any{"skills": []string{"windkraft-plan"}},
 			"outcomes": []map[string]any{{"key": "questions", "to": "answers"}, {"key": "no_questions", "to": "approve"}},
 		},
 		{
@@ -40,7 +39,7 @@ func (e *env) taskFlow() (gen.Workflow, gen.Project) {
 		{"key": "ready", "name": "Ready", "type": "queue", "outcomes": []map[string]any{{"key": "go", "to": "next"}}},
 		{
 			"key": "build", "name": "Build", "type": "agent",
-			"agent":    map[string]any{"agent_profile": "claude-sonnet", "skills": []string{"windkraft-plan"}},
+			"agent":    map[string]any{"skills": []string{"windkraft-plan"}},
 			"outcomes": []map[string]any{{"key": "built", "to": "next"}},
 		},
 	}
@@ -657,8 +656,8 @@ func (e *env) outcome(id uuid.UUID, c engine.Command) {
 		}
 		var session, run uuid.UUID
 		if err := e.pool.QueryRow(e.t.Context(),
-			`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-			 VALUES ($1, $2, 'step', $3, 'claude-sonnet', 'claude', 'sonnet', '{}') RETURNING id`,
+			`INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
+			 VALUES ($1, $2, 'step', $3, 'claude-sonnet', 'claude', 'sonnet') RETURNING id`,
 			id, stepOf(task), runner).Scan(&session); err != nil {
 			e.t.Fatalf("insert session: %v", err)
 		}

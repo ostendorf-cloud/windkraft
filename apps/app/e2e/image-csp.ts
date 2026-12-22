@@ -54,7 +54,7 @@ const session = {
   step_key: 'implement',
   step_name: 'Implement',
   runner_id: id(30),
-  agent_profile: 'claude-sonnet',
+  account: 'personal',
   agent_type: 'claude',
   model: 'sonnet',
   runs: [run],

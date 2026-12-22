@@ -20,16 +20,6 @@ type AccountBudget struct {
 	DailyCostMicros   *int64
 }
 
-type AgentProfile struct {
-	ID        uuid.UUID
-	Name      string
-	AgentType string
-	Model     string
-	Arguments []string
-	CreatedAt time.Time
-	UpdatedAt time.Time
-}
-
 type ApiToken struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID
@@ -457,16 +447,15 @@ type Session struct {
 	StepKey        string
 	StepName       string
 	RunnerID       uuid.UUID
-	AgentProfile   string
 	AgentType      string
 	Model          string
-	Arguments      []string
 	Ended          bool
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	AgentSessionID *string
 	InitiativeID   *uuid.UUID
 	MessageID      *uuid.UUID
+	Account        string
 }
 
 type Setting struct {
@@ -483,7 +472,9 @@ type Setting struct {
 	IndependentFamily       bool
 	SkillsRepositoryUrl     string
 	SkillsRef               string
-	InitiativeAgentProfile  *string
+	DefaultRun              []byte
+	InitiativeTurns         bool
+	InitiativeRun           []byte
 }
 
 type Task struct {

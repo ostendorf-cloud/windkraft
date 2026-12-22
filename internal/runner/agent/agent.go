@@ -50,10 +50,9 @@ var EnvTelemetryPrefixes = []string{"OTEL_", "CLAUDE_CODE_ENABLE_TELEMETRY"}
 
 // Spec describes one start of an agent.
 type Spec struct {
-	// Model is the model name of the profile.
+	// Model is the model name of the choice. Empty is the default of the program,
+	// and the adapter passes no --model then.
 	Model string
-	// Arguments are the extra arguments of the profile.
-	Arguments []string
 	// SessionID is the session ID the agent program uses. It is a UUID.
 	SessionID string
 	// Resume continues the session instead of creating it.
@@ -198,4 +197,13 @@ func versionMessage(name, verified, output string) string {
 		return ""
 	}
 	return fmt.Sprintf("%s%s is version %s, windkraft was verified with %s", WarningPrefix, name, found, verified)
+}
+
+// modelArgs is the option that selects the model, or nothing for the default of
+// the program.
+func modelArgs(model string) []string {
+	if model == "" {
+		return nil
+	}
+	return []string{"--model", model}
 }

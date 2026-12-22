@@ -30,7 +30,7 @@ func (q *Queries) FailMessage(ctx context.Context, arg FailMessageParams) error 
 }
 
 const getAliveMessageSession = `-- name: GetAliveMessageSession :one
-SELECT id, runner_id, agent_type, model, arguments
+SELECT id, runner_id, account, agent_type, model
 FROM sessions
 WHERE message_id = $1 AND step_key = $2 AND NOT ended
 `
@@ -43,9 +43,9 @@ type GetAliveMessageSessionParams struct {
 type GetAliveMessageSessionRow struct {
 	ID        uuid.UUID
 	RunnerID  uuid.UUID
+	Account   string
 	AgentType string
 	Model     string
-	Arguments []string
 }
 
 func (q *Queries) GetAliveMessageSession(ctx context.Context, arg GetAliveMessageSessionParams) (GetAliveMessageSessionRow, error) {
@@ -54,9 +54,9 @@ func (q *Queries) GetAliveMessageSession(ctx context.Context, arg GetAliveMessag
 	err := row.Scan(
 		&i.ID,
 		&i.RunnerID,
+		&i.Account,
 		&i.AgentType,
 		&i.Model,
-		&i.Arguments,
 	)
 	return i, err
 }
@@ -199,20 +199,19 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (u
 }
 
 const insertMessageSession = `-- name: InsertMessageSession :one
-INSERT INTO sessions (message_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO sessions (message_id, step_key, step_name, runner_id, account, agent_type, model)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id
 `
 
 type InsertMessageSessionParams struct {
-	MessageID    *uuid.UUID
-	StepKey      string
-	StepName     string
-	RunnerID     uuid.UUID
-	AgentProfile string
-	AgentType    string
-	Model        string
-	Arguments    []string
+	MessageID *uuid.UUID
+	StepKey   string
+	StepName  string
+	RunnerID  uuid.UUID
+	Account   string
+	AgentType string
+	Model     string
 }
 
 func (q *Queries) InsertMessageSession(ctx context.Context, arg InsertMessageSessionParams) (uuid.UUID, error) {
@@ -221,10 +220,9 @@ func (q *Queries) InsertMessageSession(ctx context.Context, arg InsertMessageSes
 		arg.StepKey,
 		arg.StepName,
 		arg.RunnerID,
-		arg.AgentProfile,
+		arg.Account,
 		arg.AgentType,
 		arg.Model,
-		arg.Arguments,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

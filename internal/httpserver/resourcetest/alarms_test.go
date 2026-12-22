@@ -107,8 +107,7 @@ func (a *alarmEnv) expect(want ...string) {
 func TestTwoFailedRunsGiveOneNeedsAttentionAlert(t *testing.T) {
 	t.Parallel()
 	e := newAlarmEnv(t, 0)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "personal", 2, true)
 
@@ -148,8 +147,7 @@ func TestTwoFailedRunsGiveOneNeedsAttentionAlert(t *testing.T) {
 func TestFinishedRunIsObservedOnce(t *testing.T) {
 	t.Parallel()
 	e := newAlarmEnv(t, 0)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "personal", 2, true)
 	e.started(project.Id)
@@ -173,8 +171,7 @@ func TestFinishedRunIsObservedOnce(t *testing.T) {
 func TestRunNotSentIsObservedAsLost(t *testing.T) {
 	t.Parallel()
 	e := newAlarmEnv(t, 0)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "personal", 2, true)
 	e.hub.failStart = engine.ErrRunnerGone
@@ -208,8 +205,7 @@ func TestPersonWaitIsObservedWhenTheRequestCloses(t *testing.T) {
 func TestTaskThatWaitsTooLongAlertsOnce(t *testing.T) {
 	t.Parallel()
 	e := newAlarmEnv(t, 10*time.Minute)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	// No runner at all: the task waits, and no runner alarm applies either.
 	task := e.started(project.Id)
@@ -309,8 +305,7 @@ func TestNoRunnerAlarmNeedsAnEnabledRunner(t *testing.T) {
 func TestPausedSchedulerGivesNoWaitOrRunnerAlarm(t *testing.T) {
 	t.Parallel()
 	e := newAlarmEnv(t, 10*time.Minute)
-	e.profile("claude-sonnet")
-	w := e.workflow("flow", "claude-sonnet", "build")
+	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "personal", 1, false)
 	e.started(project.Id)

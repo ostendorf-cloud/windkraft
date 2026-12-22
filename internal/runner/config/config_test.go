@@ -172,26 +172,20 @@ func TestResolvePolicy(t *testing.T) {
 		return m
 	}
 	cfg, err := config.Resolve(config.Sources{}, config.File{AllowedRepositories: []string{"file"}},
-		lookup(with(map[string]string{"WINDKRAFT_RUNNER_ALLOWED_AGENT_ARGUMENTS": "--max-turns, --foo-bar", "WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES": "example/shop"})))
+		lookup(with(map[string]string{"WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES": "example/shop"})))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Policy.ExtraArguments) != 2 || cfg.Policy.ExtraArguments[1] != "--foo-bar" || cfg.Policy.Repositories[0] != "example/shop" {
+	if cfg.Policy.Repositories[0] != "example/shop" {
 		t.Fatalf("policy %+v", cfg.Policy)
-	}
-	if _, err := config.Resolve(config.Sources{}, config.File{AllowedAgentArguments: []string{"--model"}}, lookup(base)); err == nil {
-		t.Fatal("a reserved option was accepted")
-	}
-	if _, err := config.Resolve(config.Sources{AllowedArguments: []string{"effort"}}, config.File{}, lookup(base)); err == nil {
-		t.Fatal("a bare word was accepted")
 	}
 }
 
 func TestResolveFlagsAndMergeSetting(t *testing.T) {
 	t.Parallel()
 	base := map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"}
-	cfg, err := config.Resolve(config.Sources{}, config.File{AllowedAgentFlags: []string{"--verbose"}}, lookup(base))
-	if err != nil || len(cfg.Policy.ExtraFlags) != 1 || cfg.AllowMergeWithoutChecks {
+	cfg, err := config.Resolve(config.Sources{}, config.File{}, lookup(base))
+	if err != nil || cfg.AllowMergeWithoutChecks {
 		t.Fatalf("%+v %v", cfg, err)
 	}
 	base["WINDKRAFT_RUNNER_ALLOW_MERGE_WITHOUT_CHECKS"] = "true"
@@ -212,9 +206,6 @@ func TestResolveFlagsAndMergeSetting(t *testing.T) {
 	base["WINDKRAFT_RUNNER_ALLOW_MERGE_WITHOUT_CHECKS"] = "maybe"
 	if _, err = config.Resolve(config.Sources{}, config.File{}, lookup(base)); err == nil {
 		t.Fatal("a bad boolean was accepted")
-	}
-	if _, err = config.Resolve(config.Sources{AllowedFlags: []string{"--model"}}, config.File{}, lookup(map[string]string{"WINDKRAFT_RUNNER_SERVER": "https://a.example.com", "WINDKRAFT_RUNNER_TOKEN": "x"})); err == nil {
-		t.Fatal("a reserved flag was accepted")
 	}
 }
 

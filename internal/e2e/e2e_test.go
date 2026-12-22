@@ -604,7 +604,7 @@ func TestAnswersLeftToTheAgent(t *testing.T) {
 func TestInitiativeConversationReadsStateNotHistory(t *testing.T) {
 	w := newWorld(t, 1)
 	status, data := w.do(http.MethodPut, "/settings", map[string]any{
-		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": "https://github.com/example/skills", "ref": "v1.0.0"}, "initiative_agent_profile": "claude-sonnet",
+		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false, "skills": map[string]any{"repository_url": "https://github.com/example/skills", "ref": "v1.0.0"}, "initiative_turns": true,
 	})
 	if status != http.StatusOK {
 		t.Fatalf("PUT /settings = %d: %s", status, data)
@@ -657,5 +657,40 @@ func TestInitiativeConversationReadsStateNotHistory(t *testing.T) {
 	post[gen.Initiative](w, "/initiatives/"+i.Id.String()+"/approve", map[string]any{"version": got.Concept.Version, "sha256": got.Concept.Sha256}, http.StatusOK)
 	if state := get[gen.Initiative](w, "/initiatives/"+i.Id.String()).State; state != "approved" {
 		t.Errorf("state = %s", state)
+	}
+}
+
+// A host with one Codex account and nothing chosen: the steps take that account.
+func TestAStepWithoutAChoiceRunsOnTheOnlyCodexAccount(t *testing.T) {
+	w := newWorldOf(t, 1, gen.Codex)
+	w.script(ok(questionsResult))
+	task := w.newTask("Add cursor pagination")
+	w.waitAt(task.Id, "answers", "waiting_for_person")
+	sessions := w.sessions(task.Id)
+	if len(sessions) != 1 || sessions[0].AgentType != gen.Codex || sessions[0].Account != "personal" || sessions[0].Model != "" {
+		t.Fatalf("sessions = %+v, want one on codex and the account personal with the default model", sessions)
+	}
+}
+
+// A default of "any account of codex" with a model: the run carries the model.
+func TestADefaultOfAnyCodexAccountSetsTheModelOfTheRun(t *testing.T) {
+	w := newWorldOf(t, 1, gen.Codex)
+	status, data := w.do(http.MethodPut, "/settings", map[string]any{
+		"suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil}, "independent_family": false,
+		"skills":      map[string]any{"repository_url": "https://github.com/example/skills", "ref": "v1.0.0"},
+		"default_run": map[string]any{"provider": "codex", "model": "gpt-5.5"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("PUT /settings = %d: %s", status, data)
+	}
+	w.script(ok(questionsResult))
+	task := w.newTask("Add cursor pagination")
+	w.waitAt(task.Id, "answers", "waiting_for_person")
+	sessions := w.sessions(task.Id)
+	if len(sessions) != 1 || sessions[0].AgentType != gen.Codex || sessions[0].Account != "personal" || sessions[0].Model != "gpt-5.5" {
+		t.Fatalf("sessions = %+v, want codex, personal and gpt-5.5", sessions)
+	}
+	if args := w.args(1); !strings.Contains(args, "gpt-5.5") {
+		t.Errorf("the program started with %q, want the model", args)
 	}
 }

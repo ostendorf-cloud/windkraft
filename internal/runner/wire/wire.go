@@ -185,12 +185,14 @@ type Start struct {
 	RepositoryURL string        `json:"repository_url"`
 	DefaultBranch string        `json:"default_branch"`
 	AgentType     gen.AgentType `json:"agent_type"`
-	Model         string        `json:"model"`
-	Arguments     []string      `json:"arguments"`
-	Brief         string        `json:"brief"`
-	TimeoutSecs   int64         `json:"timeout_seconds"`
-	Cols          int           `json:"cols"`
-	Rows          int           `json:"rows"`
+	// Model is the model to start the program with. Empty is its default.
+	Model string `json:"model"`
+	// Account is the provider account the run uses.
+	Account     string `json:"account"`
+	Brief       string `json:"brief"`
+	TimeoutSecs int64  `json:"timeout_seconds"`
+	Cols        int    `json:"cols"`
+	Rows        int    `json:"rows"`
 	// ReadonlyRepositories are repositories of other projects the agent may
 	// read. The runner skips those its policy does not allow.
 	ReadonlyRepositories []ReadonlyRepository `json:"readonly_repositories,omitempty"`
@@ -520,11 +522,8 @@ func (s *Start) Validate(policy Policy) error {
 			errs = append(errs, errors.New("default_branch is not a valid branch name"))
 		}
 	}
-	if !modelPattern.MatchString(s.Model) {
+	if s.Model != "" && !modelPattern.MatchString(s.Model) {
 		errs = append(errs, errors.New("model does not match the pattern"))
-	}
-	if err := policy.CheckArguments(s.Arguments); err != nil {
-		errs = append(errs, err)
 	}
 	if len(s.Brief) > 1<<20 || strings.ContainsRune(s.Brief, 0) {
 		errs = append(errs, errors.New("brief is too long or holds a NUL byte"))

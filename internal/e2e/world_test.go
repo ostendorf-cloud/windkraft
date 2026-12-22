@@ -92,11 +92,20 @@ func (s *syncBuffer) String() string {
 
 // fakeAdapter starts the fake agent program of the runner tests and says how it
 // was started in its arguments.
-type fakeAdapter struct{ bin string }
+type fakeAdapter struct {
+	bin string
+	// agentType is the program the fake stands for. Empty is claude.
+	agentType gen.AgentType
+}
 
-func (fakeAdapter) Type() gen.AgentType { return gen.Claude }
-func (fakeAdapter) Probe() error        { return nil }
-func (fakeAdapter) Resumable() bool     { return true }
+func (a fakeAdapter) Type() gen.AgentType {
+	if a.agentType == "" {
+		return gen.Claude
+	}
+	return a.agentType
+}
+func (fakeAdapter) Probe() error    { return nil }
+func (fakeAdapter) Resumable() bool { return true }
 func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}}, nil
 }
@@ -133,6 +142,7 @@ type world struct {
 	bare     string
 	workDir  string
 	fakeBin  string
+	program  gen.AgentType
 
 	project gen.Project
 	runner  gen.Runner
@@ -155,9 +165,12 @@ type runnerProc struct {
 // fake gh, the fake agent, a project of the default workflow and a runner that
 // is connected. The test must not run in parallel, because it sets the
 // environment.
-func newWorld(t *testing.T, slots int) *world {
+func newWorld(t *testing.T, slots int) *world { return newWorldOf(t, slots, gen.Claude) }
+
+// newWorldOf is a world whose only runner holds one account of the program.
+func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
 	t.Helper()
-	w := &world{t: t, logs: &syncBuffer{}, clock: &clock{t: time.Now().UTC()}, settle: 300 * time.Millisecond}
+	w := &world{t: t, program: program, logs: &syncBuffer{}, clock: &clock{t: time.Now().UTC()}, settle: 300 * time.Millisecond}
 	w.logger = slog.New(slog.NewJSONHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
@@ -201,7 +214,7 @@ func newWorld(t *testing.T, slots int) *world {
 	w.project = post[gen.Project](w, "/projects", map[string]any{"name": "shop", "repository_url": repoURL, "workflow_id": wf.Id}, http.StatusCreated)
 	created := post[gen.RunnerWithToken](w, "/runners", map[string]any{
 		"name": "local", "account": "personal", "enabled": true, "read_access": true,
-		"capacity": []map[string]any{{"agent_type": "claude", "slots": slots}},
+		"capacity": []map[string]any{{"agent_type": string(program), "slots": slots}},
 	}, http.StatusCreated)
 	w.runner, w.token = created.Runner, created.Token
 	// The scheduler parks an account whose billing is unknown. A new account serves public projects by default.
@@ -367,7 +380,7 @@ func (w *world) startRunner(token string) {
 	}
 	r := runner.New(runner.Options{
 		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
-		Adapters: []agent.Adapter{fakeAdapter{bin: w.fakeBin}},
+		Adapters: []agent.Adapter{fakeAdapter{bin: w.fakeBin, agentType: w.program}},
 		Checker: &checks.Checker{
 			Exec: checks.OSExec(w.t.TempDir()),
 			Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3},

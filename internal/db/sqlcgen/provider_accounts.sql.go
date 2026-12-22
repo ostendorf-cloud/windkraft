@@ -202,6 +202,35 @@ func (q *Queries) GetProviderAccountFamily(ctx context.Context, name string) (st
 	return family, err
 }
 
+const listAccountFamilies = `-- name: ListAccountFamilies :many
+SELECT name, family FROM provider_accounts WHERE name = ANY($1::text[])
+`
+
+type ListAccountFamiliesRow struct {
+	Name   string
+	Family string
+}
+
+func (q *Queries) ListAccountFamilies(ctx context.Context, names []string) ([]ListAccountFamiliesRow, error) {
+	rows, err := q.db.Query(ctx, listAccountFamilies, names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAccountFamiliesRow{}
+	for rows.Next() {
+		var i ListAccountFamiliesRow
+		if err := rows.Scan(&i.Name, &i.Family); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAccountNamesInUse = `-- name: ListAccountNamesInUse :many
 SELECT DISTINCT account FROM runner_capacities
 `
@@ -399,6 +428,35 @@ func (q *Queries) ListProviderLimits(ctx context.Context) ([]ListProviderLimitsR
 	return items, nil
 }
 
+const listWorkflowsNamingAccount = `-- name: ListWorkflowsNamingAccount :many
+SELECT w.name
+FROM workflows w
+WHERE jsonb_path_exists(w.document, '$.steps[*].agent.run ? (@.account == $account)', jsonb_build_object('account', $1::text))
+   OR jsonb_path_exists(w.document, '$.steps[*].agent.fallbacks[*] ? (@.account == $account)', jsonb_build_object('account', $1::text))
+ORDER BY w.name
+`
+
+// The workflows with a step whose run or fallback names the account.
+func (q *Queries) ListWorkflowsNamingAccount(ctx context.Context, account string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listWorkflowsNamingAccount, account)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockProviderAccounts = `-- name: LockProviderAccounts :exec
 SELECT pg_advisory_xact_lock(hashtext('provider_accounts'))
 `
@@ -427,6 +485,35 @@ type SetCapacityAccountParams struct {
 func (q *Queries) SetCapacityAccount(ctx context.Context, arg SetCapacityAccountParams) error {
 	_, err := q.db.Exec(ctx, setCapacityAccount, arg.RunnerID, arg.AgentType, arg.Account)
 	return err
+}
+
+const settingsNamingAccount = `-- name: SettingsNamingAccount :many
+SELECT n::text AS setting FROM (
+    SELECT 'default_run' AS n FROM settings WHERE default_run ->> 'account' = $1::text
+    UNION ALL
+    SELECT 'initiative_run' FROM settings WHERE initiative_run ->> 'account' = $1::text
+) s
+`
+
+// The settings that name the account in a choice.
+func (q *Queries) SettingsNamingAccount(ctx context.Context, account string) ([]string, error) {
+	rows, err := q.db.Query(ctx, settingsNamingAccount, account)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var setting string
+		if err := rows.Scan(&setting); err != nil {
+			return nil, err
+		}
+		items = append(items, setting)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const updateProviderAccount = `-- name: UpdateProviderAccount :exec

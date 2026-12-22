@@ -17,14 +17,29 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
-var profiles = map[string]bool{"claude-sonnet": true}
+// accounts are the provider accounts of the tests with their family.
+var accounts = map[string]string{"claude-a": "anthropic", "codex-a": "openai"}
 
 func agent(key, to string) gen.Step {
 	return gen.Step{
 		Key: key, Name: key, Type: gen.StepTypeAgent,
-		Agent:    &gen.AgentStep{AgentProfile: "claude-sonnet", Skills: &[]gen.SkillName{"windkraft-implement"}},
+		Agent:    &gen.AgentStep{Skills: &[]gen.SkillName{"windkraft-implement"}},
 		Outcomes: []gen.Outcome{{Key: "ok", To: to}},
 	}
+}
+
+func withRun(s gen.Step, c gen.RunChoice) gen.Step {
+	s.Agent.Run = &c
+	return s
+}
+
+func withFallbacks(s gen.Step, n int) gen.Step {
+	list := make([]gen.RunChoice, n)
+	for i := range list {
+		list[i] = gen.RunChoice{Provider: gen.Codex}
+	}
+	s.Agent.Fallbacks = &list
+	return s
 }
 
 func human(key string, kind gen.HumanKind, outcomes ...string) gen.Step {
@@ -87,11 +102,36 @@ func TestValidate(t *testing.T) {
 			s.Outcomes = append(s.Outcomes, gen.Outcome{Key: "ok", To: "done"})
 			return s
 		}()}, []gen.FieldError{fe("steps[0].outcomes[1].key", gen.NotUnique)}},
-		{"unknown agent profile", []gen.Step{func() gen.Step {
+		{
+			"unknown account",
+			[]gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Claude, Account: ptr("ghost")})},
+			[]gen.FieldError{fe("steps[0].agent.run.account", gen.UnknownProviderAccount)},
+		},
+		{
+			"account of another family",
+			[]gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Codex, Account: ptr("claude-a")})},
+			[]gen.FieldError{fe("steps[0].agent.run.account", gen.ProviderAccountMismatch)},
+		},
+		{"account of the family", []gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Claude, Account: ptr("claude-a"), Model: ptr("opus")})}, nil},
+		{"opencode takes any family", []gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Opencode, Account: ptr("claude-a")})}, nil},
+		{"a provider and nothing else", []gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Codex})}, nil},
+		{
+			"bad model",
+			[]gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Claude, Model: ptr("opus --x")})},
+			[]gen.FieldError{fe("steps[0].agent.run.model", gen.InvalidModel)},
+		},
+		{
+			"model with a long name",
+			[]gen.Step{withRun(agent("a", "next"), gen.RunChoice{Provider: gen.Claude, Model: ptr(strings.Repeat("a", 81))})},
+			[]gen.FieldError{fe("steps[0].agent.run.model", gen.InvalidModel)},
+		},
+		{"three fallbacks", []gen.Step{withFallbacks(agent("a", "next"), 3)}, nil},
+		{"four fallbacks", []gen.Step{withFallbacks(agent("a", "next"), 4)}, []gen.FieldError{fe("steps[0].agent.fallbacks", gen.OutOfRange)}},
+		{"fallback with an unknown account", []gen.Step{func() gen.Step {
 			s := agent("a", "next")
-			s.Agent.AgentProfile = "ghost"
+			s.Agent.Fallbacks = &[]gen.RunChoice{{Provider: gen.Codex}, {Provider: gen.Codex, Account: ptr("ghost")}}
 			return s
-		}()}, []gen.FieldError{fe("steps[0].agent.agent_profile", gen.UnknownAgentProfile)}},
+		}()}, []gen.FieldError{fe("steps[0].agent.fallbacks[1].account", gen.UnknownProviderAccount)}},
 		{
 			"agent step without agent",
 			[]gen.Step{{Key: "a", Name: "a", Type: gen.StepTypeAgent, Outcomes: []gen.Outcome{{Key: "ok", To: "next"}}}},
@@ -109,7 +149,7 @@ func TestValidate(t *testing.T) {
 		},
 		{"queue step with an agent", []gen.Step{func() gen.Step {
 			s := queue("go")
-			s.Agent = &gen.AgentStep{AgentProfile: "claude-sonnet", Instruction: ptr("p")}
+			s.Agent = &gen.AgentStep{Instruction: ptr("p")}
 			return s
 		}()}, []gen.FieldError{fe("steps[0].agent", gen.InvalidFormat)}},
 		{"an agent step with an instruction and no skill", []gen.Step{func() gen.Step {
@@ -184,7 +224,7 @@ func TestValidate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			got := workflow.Validate(tt.steps, profiles)
+			got := workflow.Validate(tt.steps, accounts)
 			if diff := cmp.Diff(tt.want, got, cmpopts.EquateEmpty(), cmpopts.IgnoreFields(gen.FieldError{}, "Detail"), cmpopts.SortSlices(func(a, b gen.FieldError) bool { return a.Field < b.Field })); diff != "" {
 				t.Errorf("field errors mismatch (-want +got):\n%s", diff)
 			}
@@ -220,11 +260,7 @@ func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultSteps: %v", err)
 	}
-	names := map[string]bool{}
-	for _, p := range workflow.DefaultProfiles {
-		names[p.Name] = true
-	}
-	if errs := workflow.Validate(workflow.Normalize(steps), names); len(errs) != 0 {
+	if errs := workflow.Validate(workflow.Normalize(steps), nil); len(errs) != 0 {
 		t.Fatalf("the default workflow is invalid: %+v", errs)
 	}
 	wantKeys := []string{"triage", "triage_approval", "research", "answers", "plan", "plan_approval", "ready", "implement", "review", "security", "open_pr", "ci", "merge"}
@@ -283,11 +319,7 @@ func TestWaitForMergeWorkflowIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DefaultSteps: %v", err)
 	}
-	names := map[string]bool{}
-	for _, p := range workflow.DefaultProfiles {
-		names[p.Name] = true
-	}
-	if errs := workflow.Validate(workflow.Normalize(steps), names); len(errs) != 0 {
+	if errs := workflow.Validate(workflow.Normalize(steps), nil); len(errs) != 0 {
 		t.Fatalf("the workflow is invalid: %+v", errs)
 	}
 	wantKeys := workflow.StepKeys(defaults)

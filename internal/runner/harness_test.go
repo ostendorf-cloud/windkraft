@@ -438,7 +438,7 @@ func newStart(brief string, opts ...startOption) wire.Start {
 	s := wire.Start{
 		Type: wire.TypeStart, RunID: uuid.New(), SessionID: uuid.New(), TaskID: uuid.New(), TaskNumber: 7, Branch: "windkraft/7",
 		StepKey: "implement", RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main",
-		AgentType: gen.Claude, Model: "sonnet", Arguments: []string{}, Brief: brief,
+		AgentType: gen.Claude, Model: "sonnet", Brief: brief,
 		TimeoutSecs: 60, Cols: 200, Rows: 50,
 		Skills: wire.Skills{RepositoryURL: "https://github.com/example/skills", Ref: skillsTag, Names: []string{"windkraft-implement"}},
 	}

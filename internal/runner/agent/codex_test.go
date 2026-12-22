@@ -26,9 +26,14 @@ func TestCodexCommand(t *testing.T) {
 			want: []string{"--no-daemon", "--model", "gpt-5", bypass, "--", agent.Prompt},
 		},
 		{
-			name: "read-only directories and profile arguments",
-			spec: agent.Spec{Model: "gpt-5", AddDirs: []string{"/ro", "/ro2"}, Arguments: []string{"--search"}},
-			want: []string{"--no-daemon", "--model", "gpt-5", "--add-dir", "/ro", "--add-dir", "/ro2", bypass, "--search", "--", agent.Prompt},
+			name: "read-only directories",
+			spec: agent.Spec{Model: "gpt-5", AddDirs: []string{"/ro", "/ro2"}},
+			want: []string{"--no-daemon", "--model", "gpt-5", "--add-dir", "/ro", "--add-dir", "/ro2", bypass, "--", agent.Prompt},
+		},
+		{
+			name: "the default model passes no --model",
+			spec: agent.Spec{},
+			want: []string{"--no-daemon", bypass, "--", agent.Prompt},
 		},
 		{
 			name: "resume is ignored",

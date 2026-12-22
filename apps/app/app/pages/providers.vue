@@ -17,8 +17,8 @@ const status = computed<ViewStatus>(() => {
   if (accounts.status.value === 'error' && !accounts.data.value) return 'error'
   return 'content'
 })
-const cards = computed(() => accountsByProvider(accounts.data.value ?? []))
-const names = computed(() => (accounts.data.value ?? []).map((account) => account.name))
+const cards = computed(() => accountsByProvider(accounts.data.value?.items ?? []))
+const names = computed(() => (accounts.data.value?.items ?? []).map((account) => account.name))
 
 type Account = Schemas['ProviderAccount']
 type AgentType = Schemas['AgentType']
@@ -98,6 +98,8 @@ async function setIndependent(value: boolean) {
         <UiFieldDescription>{{ t('providers.independent.hint') }}</UiFieldDescription>
       </UiFieldContent>
     </UiField>
+
+    <DefaultRunCard />
 
     <div class="grid grid-cols-1 gap-4 xl:grid-cols-2 2xl:grid-cols-3">
       <ProviderCard

@@ -484,8 +484,8 @@ func (e *env) seedRun(runner uuid.UUID, state string) seeded {
 	if err := e.pool.QueryRow(e.t.Context(), `SELECT number FROM tasks WHERE id = $1`, s.TaskID).Scan(&s.Number); err != nil {
 		e.t.Fatalf("number: %v", err)
 	}
-	s.SessionID = e.queryID(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-		VALUES ($1, 'implement', 'Implement', $2, 'p', 'claude', 'm', '{}') RETURNING id`, s.TaskID, runner)
+	s.SessionID = e.queryID(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
+		VALUES ($1, 'implement', 'Implement', $2, 'p', 'claude', 'm') RETURNING id`, s.TaskID, runner)
 	endedAt := "NULL"
 	if state != "starting" && state != "running" {
 		endedAt = "now()"

@@ -44,9 +44,9 @@ func accountPath(name string) string { return "/provider-accounts/" + url.PathEs
 
 // ListProviderAccounts returns the provider accounts with their limits, usage and runners.
 func (c *Client) ListProviderAccounts(ctx context.Context) ([]gen.ProviderAccount, error) {
-	var out []gen.ProviderAccount
+	var out gen.ProviderAccountList
 	err := c.do(ctx, http.MethodGet, "/provider-accounts", nil, nil, &out)
-	return out, err
+	return out.Items, err
 }
 
 // CreateProviderAccount adds a provider account.

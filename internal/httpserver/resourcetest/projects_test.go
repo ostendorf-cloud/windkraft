@@ -16,8 +16,7 @@ import (
 // base creates a profile, a workflow and returns the workflow.
 func (e *env) base() gen.Workflow {
 	e.t.Helper()
-	e.profile("claude-sonnet")
-	return e.workflow("flow", "claude-sonnet", "plan", "build")
+	return e.workflow("flow", "plan", "build")
 }
 
 func (e *env) runner(name string) uuid.UUID {
@@ -125,7 +124,7 @@ func TestProjectUpdateRules(t *testing.T) {
 		decode[gen.Project](t, e.do(http.MethodPatch, path, map[string]any{"repository_url": p.RepositoryUrl, "name": "renamed"}), http.StatusOK)
 	})
 	t.Run("a new workflow applies", func(t *testing.T) {
-		other := e.workflow("other", "claude-sonnet", "plan")
+		other := e.workflow("other", "plan")
 		changed := decode[gen.Project](t, e.do(http.MethodPatch, path, map[string]any{"workflow_id": other.Id}), http.StatusOK)
 		if changed.WorkflowId != other.Id {
 			t.Errorf("workflow = %s", changed.WorkflowId)

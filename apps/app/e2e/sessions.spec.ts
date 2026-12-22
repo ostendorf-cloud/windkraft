@@ -373,7 +373,7 @@ test.describe('system comments with a code', () => {
     await expect(item('A suggestion became a task.')).toContainText('skill: #8 in shop-api: Add a lint rule')
     await expect(item('A suggestion stays as a note.')).toContainText('A hint about naming.')
     await expect(item('The step of the task no longer exists.')).toContainText(
-      'The agent profile "claude-opus" does not exist.',
+      'The provider account "claude-opus" does not exist.',
     )
   })
 

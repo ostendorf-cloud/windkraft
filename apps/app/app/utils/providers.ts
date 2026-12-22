@@ -139,3 +139,8 @@ export function shortTokens(value: number): { unit: '' | 'k' | 'm'; amount: numb
 export function isReplaceConflict(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'invalid_state'
 }
+
+/** What ran a session, for a line of text: program, account and model. A default model is left out. */
+export function sessionAgent(session: Pick<Schemas['Session'], 'agent_type' | 'account' | 'model'>): string {
+  return [session.agent_type, session.account, session.model].filter((part) => part !== '').join(' · ')
+}

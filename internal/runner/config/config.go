@@ -69,7 +69,7 @@ type Config struct {
 	RequireEnabledPlugins bool
 	// RequiredPlugins are the plugins the host must have loaded before a run starts.
 	RequiredPlugins []PluginRequirement
-	// Policy holds the extra agent options and the repository list.
+	// Policy holds the repository list.
 	Policy wire.Policy
 }
 
@@ -110,8 +110,8 @@ type Sources struct {
 	CodexBinary       string
 	OpenCodeBinary    string
 	AntigravityBinary string
-	// AllowedArguments, AllowedFlags, AllowedRepositories and RequiredPlugins are lists from the command line.
-	AllowedArguments, AllowedFlags, AllowedRepositories, RequiredPlugins []string
+	// AllowedRepositories and RequiredPlugins are lists from the command line.
+	AllowedRepositories, RequiredPlugins []string
 	// AllowMergeWithoutChecks is nil when the flag is not given: a flag wins over the environment, the environment over the file.
 	AllowMergeWithoutChecks *bool
 	// Usage is nil when the flag is not given.
@@ -132,10 +132,6 @@ type File struct {
 	CodexBinary       string `yaml:"codex_binary"`
 	OpenCodeBinary    string `yaml:"opencode_binary"`
 	AntigravityBinary string `yaml:"antigravity_binary"`
-	// AllowedAgentArguments are option names a start frame may pass to the agent besides the defaults.
-	AllowedAgentArguments []string `yaml:"allowed_agent_arguments"`
-	// AllowedAgentFlags are option names without a value a start frame may pass to the agent.
-	AllowedAgentFlags []string `yaml:"allowed_agent_flags"`
 	// AllowMergeWithoutChecks lets the merge check merge a pull request that has no check.
 	AllowMergeWithoutChecks bool `yaml:"allow_merge_without_checks"`
 	// Usage turns the collection of the usage of agent runs on or off. Unset means on.
@@ -197,9 +193,7 @@ func Resolve(flags Sources, file File, lookup Lookup) (Config, error) {
 	}
 
 	cfg.Policy = wire.Policy{
-		ExtraArguments: list(flags.AllowedArguments, env("ALLOWED_AGENT_ARGUMENTS"), file.AllowedAgentArguments),
-		ExtraFlags:     list(flags.AllowedFlags, env("ALLOWED_AGENT_FLAGS"), file.AllowedAgentFlags),
-		Repositories:   AllowedRepositories(flags, file, lookup),
+		Repositories: AllowedRepositories(flags, file, lookup),
 	}
 	if err := wire.ValidatePolicy(cfg.Policy); err != nil {
 		errs = append(errs, err)

@@ -131,8 +131,7 @@ func TestNotificationsFollowTheTransitions(t *testing.T) {
 		{
 			name: "done sends one notification",
 			run: func(e *env) (uuid.UUID, []func() int) {
-				e.profile("claude-sonnet")
-				project := e.project("shop", e.workflow("one", "claude-sonnet", "build").Id)
+				project := e.project("shop", e.workflow("one", "build").Id)
 				task := e.started(project.Id)
 				return task.Id, []func() int{
 					func() int { return len(e.notifications()) },
@@ -560,8 +559,7 @@ func TestADisabledWebhookGetsNothingAndADoneTaskIsSent(t *testing.T) {
 	t.Parallel()
 	rcv := newHookReceiver(t, http.StatusOK)
 	e := webhookEnv(t, rcv)
-	e.profile("claude-sonnet")
-	project := e.project("shop", e.workflow("one", "claude-sonnet", "build").Id)
+	project := e.project("shop", e.workflow("one", "build").Id)
 	e.pointWebhook(rcv.srv.URL, false)
 
 	first := e.started(project.Id)

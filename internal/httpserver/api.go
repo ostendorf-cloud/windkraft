@@ -8,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ostendorf-cloud/windkraft/internal/agentprofile"
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
@@ -29,27 +28,25 @@ import (
 
 // The handlers of the domains, under names that do not clash as embedded fields.
 type (
-	agentProfileHandlers = agentprofile.Handlers
-	workflowHandlers     = workflow.Handlers
-	projectHandlers      = project.Handlers
-	initiativeHandlers   = initiative.Handlers
-	messageHandlers      = message.Handlers
-	runnerHandlers       = runners.Handlers
-	hostHandlers         = hosts.Handlers
-	runHandlers          = runnerhub.Handlers
-	settingsHandlers     = settings.Handlers
-	taskHandlers         = task.Handlers
-	usageHandlers        = usagestore.Handlers
-	providerHandlers     = provideraccounts.Handlers
-	pushHandlers         = push.Service
-	notifyHandlers       = notify.Handlers
+	workflowHandlers   = workflow.Handlers
+	projectHandlers    = project.Handlers
+	initiativeHandlers = initiative.Handlers
+	messageHandlers    = message.Handlers
+	runnerHandlers     = runners.Handlers
+	hostHandlers       = hosts.Handlers
+	runHandlers        = runnerhub.Handlers
+	settingsHandlers   = settings.Handlers
+	taskHandlers       = task.Handlers
+	usageHandlers      = usagestore.Handlers
+	providerHandlers   = provideraccounts.Handlers
+	pushHandlers       = push.Service
+	notifyHandlers     = notify.Handlers
 )
 
 // API implements the operations of the contract. The handlers of the domains
 // are at the first level, so their methods win over the stubs one level down, in Server.
 // A later step adds its handlers here and the compiler keeps the set complete.
 type API struct {
-	*agentProfileHandlers
 	*workflowHandlers
 	*projectHandlers
 	*initiativeHandlers
@@ -79,21 +76,20 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		return nil, fmt.Errorf("build workflow handlers: %w", err)
 	}
 	api := &API{
-		runHandlers:          runnerhub.NewHandlers(runnerhub.HandlerOptions{Pool: pool}),
-		agentProfileHandlers: agentprofile.NewHandlers(pool),
-		workflowHandlers:     workflows,
-		initiativeHandlers:   initiative.NewHandlers(pool, svc.Bus()),
-		messageHandlers:      message.NewHandlers(pool, svc.Bus(), svc.Wake),
-		projectHandlers:      project.NewHandlers(pool, logger, svc.Bus(), svc.ProjectSwitched),
-		runnerHandlers:       runners.NewHandlers(pool, svc.Bus()),
-		hostHandlers:         hosts.NewHandlers(pool, svc.Bus(), logger, nil),
-		settingsHandlers:     settings.NewHandlers(pool),
-		taskHandlers:         task.NewHandlers(svc),
-		usageHandlers:        usagestore.NewHandlers(usagestore.New(pool), nil),
-		providerHandlers:     provideraccounts.NewHandlers(pool, svc.Bus(), nil),
-		pushHandlers:         push.New(push.Options{Pool: pool, Logger: logger}),
-		notifyHandlers:       notify.NewHandlers(pool),
-		Server:               Server{Auth: authService},
+		runHandlers:        runnerhub.NewHandlers(runnerhub.HandlerOptions{Pool: pool}),
+		workflowHandlers:   workflows,
+		initiativeHandlers: initiative.NewHandlers(pool, svc.Bus()),
+		messageHandlers:    message.NewHandlers(pool, svc.Bus(), svc.Wake),
+		projectHandlers:    project.NewHandlers(pool, logger, svc.Bus(), svc.ProjectSwitched),
+		runnerHandlers:     runners.NewHandlers(pool, svc.Bus()),
+		hostHandlers:       hosts.NewHandlers(pool, svc.Bus(), logger, nil),
+		settingsHandlers:   settings.NewHandlers(pool),
+		taskHandlers:       task.NewHandlers(svc),
+		usageHandlers:      usagestore.NewHandlers(usagestore.New(pool), nil),
+		providerHandlers:   provideraccounts.NewHandlers(pool, svc.Bus(), nil),
+		pushHandlers:       push.New(push.Options{Pool: pool, Logger: logger}),
+		notifyHandlers:     notify.NewHandlers(pool),
+		Server:             Server{Auth: authService},
 	}
 	for _, o := range opts {
 		o(api)

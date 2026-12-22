@@ -69,8 +69,7 @@ type antigravitySettings struct {
 }
 
 // HeadlessCommand builds `agy -p` with the stream as JSON lines, full rights and no
-// shared background server (it would keep the environment of the first run). The
-// arguments of the profile come before the prompt. `-p` takes its prompt from the
+// shared background server (it would keep the environment of the first run). `-p` takes its prompt from the
 // next argument (1.6.1), so the prompt is glued to it as `-p=<Prompt>` and comes
 // last: the form `-p ... -- <Prompt>` exits 2. With Spec.Resume it adds
 // `--conversation <id>`. --add-dir is passed on a resume as well.
@@ -79,7 +78,8 @@ func (a Antigravity) HeadlessCommand(spec Spec) (Command, error) {
 	if err != nil {
 		return Command{}, err
 	}
-	args := []string{"--output-format", "stream-json", "--no-server", "--dangerously-skip-permissions", "--model", spec.Model}
+	args := []string{"--output-format", "stream-json", "--no-server", "--dangerously-skip-permissions"}
+	args = append(args, modelArgs(spec.Model)...)
 	for _, dir := range spec.AddDirs {
 		args = append(args, "--add-dir", dir)
 	}
@@ -90,7 +90,6 @@ func (a Antigravity) HeadlessCommand(spec Spec) (Command, error) {
 		}
 		args = append(args, "--conversation", spec.AgentSessionID)
 	}
-	args = append(args, spec.Arguments...)
 	args = append(args, "-p="+Prompt)
 	return Command{Path: a.Binary, Args: args}, nil
 }
@@ -171,15 +170,13 @@ func (Antigravity) ReadEvent(line []byte, now time.Time) Event {
 // Command builds an interactive session that approves every tool call itself, so
 // that an unattended run never waits for a person. -i starts the session with the
 // prompt and keeps it open; `--no-server` keeps it out of the shared background
-// server, which would keep the environment of the first run. The arguments of the
-// profile come before the prompt. The session ID of the spec is not used and Resume
+// server, which would keep the environment of the first run. The session ID of the spec is not used and Resume
 // is ignored.
 func (a Antigravity) Command(spec Spec) (Command, error) {
-	args := []string{"--dangerously-skip-permissions", "--no-server", "--model", spec.Model}
+	args := append([]string{"--dangerously-skip-permissions", "--no-server"}, modelArgs(spec.Model)...)
 	for _, dir := range spec.AddDirs {
 		args = append(args, "--add-dir", dir)
 	}
-	args = append(args, spec.Arguments...)
 	args = append(args, "-i", Prompt)
 	return Command{Path: a.Binary, Args: args}, nil
 }

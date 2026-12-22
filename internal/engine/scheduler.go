@@ -114,7 +114,8 @@ type tick struct {
 	writers map[uuid.UUID][]stepFamily
 	steps   map[uuid.UUID][]gen.Step
 	allowed map[uuid.UUID][]uuid.UUID
-	types   map[string]string // agent profile name to agent type
+	// defaultRun is the default of the installation, nil when there is none.
+	defaultRun *gen.RunChoice
 }
 
 // Tick makes one pass: it repairs tasks on removed steps, deals with runners
@@ -139,7 +140,7 @@ func (s *Service) Tick(ctx context.Context) error {
 	}()
 
 	t := &tick{
-		s: s, now: s.now(), steps: map[uuid.UUID][]gen.Step{}, allowed: map[uuid.UUID][]uuid.UUID{}, types: map[string]string{},
+		s: s, now: s.now(), steps: map[uuid.UUID][]gen.Step{}, allowed: map[uuid.UUID][]uuid.UUID{},
 		private: map[uuid.UUID]bool{}, writers: map[uuid.UUID][]stepFamily{},
 	}
 	q := sqlcgen.New(s.pool)
@@ -167,6 +168,9 @@ func (s *Service) Tick(ctx context.Context) error {
 	}
 	t.limits = limitsOfSettings(settings)
 	t.independentFamily = settings.IndependentFamily
+	if t.defaultRun, err = workflow.ChoiceFromJSON(settings.DefaultRun); err != nil {
+		return errors.Join(append(errs, err)...)
+	}
 	for _, step := range []func(context.Context, *sqlcgen.Queries) error{t.startNew, t.placeWaiting, t.placeTurns, t.placeSorts, t.openChecks, t.sendChecks, t.alarms} {
 		if err := step(ctx, q); err != nil {
 			errs = append(errs, err)
@@ -559,14 +563,21 @@ func (t *tick) allowedRunners(ctx context.Context, q *sqlcgen.Queries, project u
 // stepFamily is the family of a run and the key of the step it ran in.
 type stepFamily struct{ stepKey, family string }
 
-// profileRef is a profile of a step with its agent type.
-type profileRef struct{ name, agentType string }
+// choiceRef is one choice of a step: the agent type that runs it, the account
+// it names (empty for any account of the type) and the model (empty for the
+// default of the program).
+type choiceRef struct {
+	agentType, account, model string
+	// rank is the place of the choice in the order of preference. The refs of
+	// one step that have the same rank compete by quota alone.
+	rank int
+}
 
-// option is a place where a run could start: a runner, the profile and the
+// option is a place where a run could start: a runner, the choice and the
 // account behind its capacity.
 type option struct {
 	r         *runnerState
-	profile   string
+	model     string
 	rank      int
 	agentType string
 	account   string
@@ -576,43 +587,70 @@ type option struct {
 
 // placement is what the choice for one task at one step needs.
 type placement struct {
-	refs        []profileRef
+	refs        []choiceRef
 	private     bool
 	independent bool
 	writers     []string
 }
 
-// refsOf resolves the profiles of a step in order of preference. A profile
-// that does not exist is left out. It returns the name of the first one when
-// none exists.
-func (t *tick) refsOf(ctx context.Context, q *sqlcgen.Queries, step gen.Step) (refs []profileRef, missing string, err error) {
-	for _, name := range workflow.Profiles(step.Agent) {
-		ty, ok, err := t.agentTypeOf(ctx, q, name)
-		if err != nil {
-			return nil, "", err
-		}
-		if !ok {
-			if missing == "" {
-				missing = name
-			}
-			continue
-		}
-		refs = append(refs, profileRef{name: name, agentType: ty})
+// anyProvider are the agent types a step without a choice may run on.
+var anyProvider = []string{"claude", "codex", "antigravity", "opencode"}
+
+// refsOf resolves the choices of a step in order of preference: the run of the
+// step or the default of the installation, then the fallbacks. Without both,
+// every provider, any account, the default model of the program. A choice that
+// names an account that does not exist is left out. It returns the name of the
+// first such account when none is left.
+func (t *tick) refsOf(step gen.Step) (refs []choiceRef, missing string) {
+	var choices []gen.RunChoice
+	switch {
+	case step.Agent != nil && step.Agent.Run != nil:
+		choices = append(choices, *step.Agent.Run)
+	case t.defaultRun != nil:
+		choices = append(choices, *t.defaultRun)
 	}
-	return refs, missing, nil
+	if step.Agent != nil && step.Agent.Fallbacks != nil {
+		choices = append(choices, *step.Agent.Fallbacks...)
+	}
+	return t.refsOfChoices(choices)
+}
+
+// refsOfChoices turns choices into refs. An empty list is every provider.
+func (t *tick) refsOfChoices(choices []gen.RunChoice) (refs []choiceRef, missing string) {
+	if len(choices) == 0 {
+		for _, ty := range anyProvider {
+			refs = append(refs, choiceRef{agentType: ty})
+		}
+		return refs, ""
+	}
+	for rank, c := range choices {
+		ref := choiceRef{agentType: string(c.Provider), rank: rank}
+		if c.Account != nil {
+			if _, ok := t.accounts[*c.Account]; !ok {
+				if missing == "" {
+					missing = *c.Account
+				}
+				continue
+			}
+			ref.account = *c.Account
+		}
+		if c.Model != nil {
+			ref.model = *c.Model
+		}
+		refs = append(refs, ref)
+	}
+	return refs, missing
 }
 
 // newPlacement collects what the eligibility of an account depends on besides
 // the account itself. It answers nil, after it moved the task to needs
-// attention, when the step names no profile that exists.
+// attention, when the step names no account that exists.
 func (t *tick) newPlacement(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step, steps []gen.Step) (*placement, error) {
-	refs, missing, err := t.refsOf(ctx, q, step)
-	if err != nil {
-		return nil, err
-	}
+	refs, missing := t.refsOf(step)
 	if len(refs) == 0 {
-		return nil, t.s.profileMissing(ctx, w.ID, missing)
+		return nil, t.s.accountMissing(ctx, w.ID, missing)
 	}
+	var err error
 	private, ok := t.private[w.ProjectID]
 	if !ok {
 		if private, err = q.GetProjectPrivate(ctx, w.ProjectID); err != nil {
@@ -660,8 +698,8 @@ func (t *tick) writerFamilies(ctx context.Context, q *sqlcgen.Queries, taskID uu
 }
 
 // reasonFor returns why the account of a runner cannot take a run of the
-// profile now, or the empty reason.
-func (t *tick) reasonFor(p *placement, r *runnerState, ref profileRef) Reason {
+// choice now, or the empty reason.
+func (t *tick) reasonFor(p *placement, r *runnerState, ref choiceRef) Reason {
 	account := r.accounts[ref.agentType]
 	c := Candidate{
 		HasBudget: t.hasBudget[account], BudgetSpent: t.budgetSpent(account), ProjectPrivate: p.private,
@@ -682,23 +720,28 @@ func (t *tick) reasonFor(p *placement, r *runnerState, ref profileRef) Reason {
 func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
 	var out []option
 	for _, r := range runners {
-		for rank, ref := range p.refs {
-			if !t.free(r, ref.agentType) || t.reasonFor(p, r, ref) != "" {
+		for _, ref := range p.refs {
+			account := r.accounts[ref.agentType]
+			if !t.free(r, ref.agentType) || !ref.takes(account) || t.reasonFor(p, r, ref) != "" {
 				continue
 			}
-			account := r.accounts[ref.agentType]
 			quota := -1
 			if q := t.accounts[account].Quota(t.now); q != nil {
 				quota = *q
 			}
-			out = append(out, option{r: r, profile: ref.name, rank: rank, agentType: ref.agentType, account: account, quota: quota})
+			out = append(out, option{r: r, model: ref.model, rank: ref.rank, agentType: ref.agentType, account: account, quota: quota})
 		}
 	}
 	return out
 }
 
-// best picks the option to use: the profile order of the step, then the most
-// quota left (unknown last), then the most free slots, then the runner ID.
+// takes reports whether the account on a capacity may run the choice: the
+// choice names no account, or this one.
+func (ref choiceRef) takes(account string) bool { return ref.account == "" || ref.account == account }
+
+// best picks the option to use: the order of the choices of the step, then the
+// most quota left (unknown last), then the name of the account, then the most
+// free slots, then the runner ID.
 func (t *tick) best(opts []option) *option {
 	if len(opts) == 0 {
 		return nil
@@ -708,6 +751,7 @@ func (t *tick) best(opts []option) *option {
 		return cmp.Or(
 			cmp.Compare(a.rank, b.rank),
 			cmp.Compare(b.quota, a.quota),
+			cmp.Compare(a.account, b.account),
 			cmp.Compare(free(b), free(a)),
 			cmp.Compare(a.r.id.String(), b.r.id.String()),
 		)
@@ -716,7 +760,7 @@ func (t *tick) best(opts []option) *option {
 }
 
 // shouldMove tells whether a waiting task bound to a runner may go to another
-// one: the runner has no eligible account for any profile of the step, and a
+// one: the runner has no eligible account for any choice of the step, and a
 // limit, a reserve or a spent budget is among the reasons.
 func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 	if bound == nil {
@@ -725,6 +769,10 @@ func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 	moves := false
 	for _, ref := range p.refs {
 		if _, has := bound.slots[ref.agentType]; !has {
+			continue
+		}
+		if !ref.takes(bound.accounts[ref.agentType]) {
+			moves = true // The runner holds another account than the choice names.
 			continue
 		}
 		reason := t.reasonFor(p, bound, ref)
@@ -799,22 +847,6 @@ func (t *tick) candidates(ctx context.Context, q *sqlcgen.Queries, project uuid.
 	return out, nil
 }
 
-// agentTypeOf returns the agent type of a profile, cached for the tick.
-func (t *tick) agentTypeOf(ctx context.Context, q *sqlcgen.Queries, profile string) (string, bool, error) {
-	if ty, ok := t.types[profile]; ok {
-		return ty, true, nil
-	}
-	p, err := q.GetAgentProfileByName(ctx, profile)
-	if db.IsNoRows(err) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, fmt.Errorf("load agent profile: %w", err)
-	}
-	t.types[profile] = p.AgentType
-	return p.AgentType, true, nil
-}
-
 func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow) error {
 	if w.StepKey == nil {
 		return nil
@@ -844,7 +876,7 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 			return err
 		}
 		opt.r.busy[opt.agentType]++
-		if err := t.s.startRun(ctx, w.ID, opt.r.id, step, startChoice{profile: opt.profile, account: opt.account, family: t.accounts[opt.account].Family}); err != nil {
+		if err := t.s.startRun(ctx, w.ID, opt.r.id, step, startChoice{agentType: opt.agentType, model: opt.model, account: opt.account, family: t.accounts[opt.account].Family}); err != nil {
 			opt.r.busy[opt.agentType]--
 			return fmt.Errorf("start run of task %d: %w", w.Number, err)
 		}
@@ -917,11 +949,11 @@ func (t *tick) sendChecks(ctx context.Context, q *sqlcgen.Queries) error {
 	return errors.Join(errs...)
 }
 
-// profileMissing moves a task whose step names an agent profile that does not
-// exist to needs attention, with the name as the detail.
-func (s *Service) profileMissing(ctx context.Context, taskID uuid.UUID, profile string) error {
+// accountMissing moves a task whose step names a provider account that does
+// not exist to needs attention, with the name as the detail.
+func (s *Service) accountMissing(ctx context.Context, taskID uuid.UUID, account string) error {
 	_, err := s.Apply(ctx, taskID, Command{
-		Kind: CmdAttention, Reason: ReasonStepMissing, Detail: fmt.Sprintf("The agent profile %q does not exist.", profile),
+		Kind: CmdAttention, Reason: ReasonStepMissing, Detail: fmt.Sprintf("The provider account %q does not exist.", account),
 	})
 	if err != nil && !isInvalidState(err) {
 		return fmt.Errorf("move task %s: %w", taskID, err)

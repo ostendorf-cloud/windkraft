@@ -56,7 +56,7 @@ const running = computed(() => task.value?.step_status === 'running')
 const providers = useProviderAccountsQuery(() => task.value?.step_status === 'waiting')
 const blockedAccounts = computed(() => {
   if (task.value?.step_status !== 'waiting') return ''
-  return (providers.data.value ?? [])
+  return (providers.data.value?.items ?? [])
     .filter((account) => account.blocked_by)
     .map((account) => `${account.name} (${label('provider.blocked', account.blocked_by ?? '')})`)
     .join(', ')

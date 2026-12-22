@@ -17,9 +17,9 @@ export function isSendShortcut(event: { key: string; ctrlKey: boolean; metaKey: 
   return event.key === 'Enter' && (event.ctrlKey || event.metaKey)
 }
 
-/** The field is off while no agent profile is set for chats: nothing would sort a message. */
-export function fieldDisabled(settings: { initiative_agent_profile?: string | null } | undefined): boolean {
-  return !settings?.initiative_agent_profile
+/** The field is off while the conversation is off in the settings: nothing would sort a message. */
+export function fieldDisabled(settings: { initiative_turns?: boolean } | undefined): boolean {
+  return !settings?.initiative_turns
 }
 
 export type MessageLine =

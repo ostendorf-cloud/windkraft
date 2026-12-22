@@ -54,7 +54,7 @@ func providersFake(t *testing.T) (*fakeServer, *httptest.Server) {
 		case p == "/v1/runners":
 			reply(200, gen.RunnerList{Items: []gen.Runner{{Id: hetznerRunnerID, Name: "hetzner-1"}, {Id: laptopRunnerID, Name: "laptop"}}})
 		case p == "/v1/provider-accounts" && r.Method == http.MethodGet:
-			reply(200, []gen.ProviderAccount{account})
+			reply(200, gen.ProviderAccountList{Items: []gen.ProviderAccount{account}})
 		case p == "/v1/provider-accounts" && r.Method == http.MethodPost:
 			reply(201, account)
 		case strings.Contains(p, "/runners/"):
@@ -196,7 +196,7 @@ func TestProvidersListAnAccountWithOnlyAWeeklyLimit(t *testing.T) {
 			return false
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]gen.ProviderAccount{account})
+		_ = json.NewEncoder(w).Encode(gen.ProviderAccountList{Items: []gen.ProviderAccount{account}})
 		return true
 	}
 	r := run(t, envFor(srv), "", "providers", "list")

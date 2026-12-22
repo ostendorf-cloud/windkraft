@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
-import { describeFlow } from '../app/utils/workflow-flow'
+import { describeFlow, runLines } from '../app/utils/workflow-flow'
 
 const agent = (key: string, name: string, to: string, extra: Partial<Schemas['AgentStep']> = {}) =>
   ({
@@ -11,7 +11,6 @@ const agent = (key: string, name: string, to: string, extra: Partial<Schemas['Ag
     type: 'agent',
     skip_for_user_tasks: false,
     agent: {
-      agent_profile: 'p',
       skills: ['windkraft-core'],
       result_schema: 'work',
       timeout_seconds: 60,
@@ -44,7 +43,17 @@ describe('describeFlow', () => {
       skills: ['windkraft-core'],
       resultSchema: 'judgment',
       instruction: 'Be brief.',
+      run: null,
+      fallbacks: [],
     })
+  })
+
+  it('carries the run and the fallbacks of an agent step, in order', () => {
+    const run = { provider: 'claude', model: 'opus' } as const
+    const fallbacks = [{ provider: 'codex' }, { provider: 'claude', account: 'work' }] as const
+    const rows = describeFlow([agent('a', 'Review', 'next', { run, fallbacks: [...fallbacks] })])
+    expect(rows[0]?.agent?.run).toEqual(run)
+    expect(rows[0]?.agent?.fallbacks).toEqual(fallbacks)
   })
 
   it('has no agent part for another step type', () => {
@@ -56,5 +65,28 @@ describe('describeFlow', () => {
       outcomes: [{ key: 'next', to: 'next' }],
     }
     expect(describeFlow([queue as Schemas['Step']])[0]?.agent).toBeUndefined()
+  })
+})
+
+describe('runLines', () => {
+  const codex = { provider: 'codex', model: 'gpt-5.5' } as const
+  const claude = { provider: 'claude' } as const
+
+  it('shows the run of the step, then its fallbacks', () => {
+    expect(runLines({ run: claude, fallbacks: [codex] }, codex)).toEqual([
+      { via: 'own', choice: claude },
+      { via: 'own', choice: codex },
+    ])
+  })
+
+  it('shows the default of the installation for a step without a run', () => {
+    expect(runLines({ run: null, fallbacks: [] }, codex)).toEqual([{ via: 'default', choice: codex }])
+  })
+
+  it('says any provider when there is neither a run nor a default, and keeps the fallbacks', () => {
+    expect(runLines({ run: null, fallbacks: [claude] }, null)).toEqual([
+      { via: 'any', choice: null },
+      { via: 'own', choice: claude },
+    ])
   })
 })

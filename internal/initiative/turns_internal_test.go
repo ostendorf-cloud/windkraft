@@ -18,7 +18,7 @@ func TestMain(m *testing.M) {
 	os.Exit(dbtest.Run(m))
 }
 
-// turnWorld is a migrated database with a user and an agent profile.
+// turnWorld is a migrated database with a user.
 type turnWorld struct {
 	t    *testing.T
 	pool *pgxpool.Pool
@@ -38,20 +38,13 @@ func newTurnWorld(t *testing.T) *turnWorld {
 		`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES ($1, 1, 'tester', 'https://example.com/a.png', now(), now())`, w.user); err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
-	if _, err := pool.Exec(t.Context(), `INSERT INTO agent_profiles (name, agent_type, model) VALUES ('claude-sonnet', 'claude', 'sonnet')`); err != nil {
-		t.Fatalf("insert profile: %v", err)
-	}
 	return w
 }
 
-func (w *turnWorld) setProfile(on bool) {
+func (w *turnWorld) setTurns(on bool) {
 	w.t.Helper()
-	sql := `UPDATE settings SET initiative_agent_profile = NULL`
-	if on {
-		sql = `UPDATE settings SET initiative_agent_profile = 'claude-sonnet'`
-	}
-	if err := w.exec(sql); err != nil {
-		w.t.Fatalf("set profile: %v", err)
+	if err := w.exec(`UPDATE settings SET initiative_turns = $1`, on); err != nil {
+		w.t.Fatalf("set turns: %v", err)
 	}
 }
 
@@ -126,7 +119,7 @@ func TestEnqueueTurn(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			w := newTurnWorld(t)
-			w.setProfile(tt.on)
+			w.setTurns(tt.on)
 			row := w.initiative(tt.state)
 			if tt.setup != nil {
 				tt.setup(w, row)

@@ -22,12 +22,14 @@ import (
 // defaultAgentTimeout is the timeout of an agent step that names none.
 const defaultAgentTimeout = 3600
 
-// startChoice is what the scheduler chose for a run: the profile of the step,
-// and the account and its model family, which the run records.
+// startChoice is what the scheduler chose for a run: the agent type and the
+// model of the choice, and the account and its model family, which the run
+// records. An empty model is the default of the program.
 type startChoice struct {
-	profile string
-	account string
-	family  string
+	agentType string
+	model     string
+	account   string
+	family    string
 }
 
 // startRun starts a run for a waiting task on a runner: it creates or resumes
@@ -54,32 +56,23 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		if err != nil {
 			return err
 		}
-		profile, err := q.GetAgentProfileByName(ctx, choice.profile)
-		if db.IsNoRows(err) {
-			return &errProfileMissing{name: choice.profile}
-		}
-		if err != nil {
-			return fmt.Errorf("load agent profile %s: %w", choice.profile, err)
-		}
-
 		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: &taskID, StepKey: step.Key})
-		if err == nil && (session.RunnerID != runnerID || session.AgentProfile != profile.Name) {
+		if err == nil && (session.RunnerID != runnerID || session.AgentType != choice.agentType || session.Account != choice.account || session.Model != choice.model) {
 			// The session lives on another runner, so its workspace is not here, or it
-			// belongs to another profile, which cannot continue it.
+			// ran on another program, account or model, which cannot continue it.
 			if err := q.EndSession(ctx, session.ID); err != nil {
 				return fmt.Errorf("end session: %w", err)
 			}
 			err = pgx.ErrNoRows
 		}
 		var sessionID uuid.UUID
-		existing := false
 		switch {
 		case err == nil:
-			sessionID, existing = session.ID, true
+			sessionID = session.ID
 		case db.IsNoRows(err):
 			sessionID, err = q.InsertSession(ctx, sqlcgen.InsertSessionParams{
 				TaskID: &taskID, StepKey: step.Key, StepName: step.Name, RunnerID: runnerID,
-				AgentProfile: profile.Name, AgentType: profile.AgentType, Model: profile.Model, Arguments: profile.Arguments,
+				Account: choice.account, AgentType: choice.agentType, Model: choice.model,
 			})
 			if err != nil {
 				return fmt.Errorf("insert session: %w", err)
@@ -87,11 +80,6 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 			tx.Publish(events.Event{Kind: events.KindSession, ID: sessionID, TaskID: &taskID, ProjectID: &row.ProjectID})
 		default:
 			return fmt.Errorf("load session: %w", err)
-		}
-		model, agentType, args := profile.Model, profile.AgentType, profile.Arguments
-		if existing {
-			// A session keeps the model and the arguments it started with.
-			model, agentType, args = session.Model, session.AgentType, session.Arguments
 		}
 
 		next, err := q.NextAttempt(ctx, sessionID)
@@ -148,22 +136,18 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 		if s.observer != nil && row.StepEnteredAt != nil {
 			wait := max(startedAt.Sub(*row.StepEnteredAt), 0)
 			obs := s.observer
-			tx.After(func(context.Context) { obs.RunStarted(agentType, wait) })
+			tx.After(func(context.Context) { obs.RunStarted(choice.agentType, wait) })
 		}
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, StepKey: step.Key,
 			Resume: next.Runs > 0, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
-			AgentType: agentType, Model: model, Arguments: args, Brief: text, TimeoutSeconds: timeout,
+			AgentType: choice.agentType, Model: choice.model, Account: choice.account, Brief: text, TimeoutSeconds: timeout,
 			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken, Skills: source,
 		}
 		return nil
 	})
 	if err == errSkip { //nolint:errorlint // The sentinel is returned as it is.
 		return nil
-	}
-	var missing *errProfileMissing
-	if errors.As(err, &missing) {
-		return s.profileMissing(ctx, taskID, missing.name)
 	}
 	if errors.Is(err, errNoSkillsSource) {
 		return s.noSkillsSource(ctx, taskID)
@@ -180,12 +164,6 @@ func (s *Service) startRun(ctx context.Context, taskID, runnerID uuid.UUID, step
 	}
 	return nil
 }
-
-// errProfileMissing stops the transaction of a start: the step names an agent
-// profile that does not exist.
-type errProfileMissing struct{ name string }
-
-func (e *errProfileMissing) Error() string { return "agent profile " + e.name + " does not exist" }
 
 // errNoSkillsSource stops the transaction of a start: no skills repository is
 // set, so the run would have no rules.

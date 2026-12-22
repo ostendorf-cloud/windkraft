@@ -26,22 +26,6 @@ var _ gen.StrictServerInterface = (*Server)(nil)
 // Server embeds it, so a method on Server hides the one here.
 type unimplemented struct{}
 
-func (unimplemented) ListAgentProfiles(context.Context, gen.ListAgentProfilesRequestObject) (gen.ListAgentProfilesResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) CreateAgentProfile(context.Context, gen.CreateAgentProfileRequestObject) (gen.CreateAgentProfileResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) GetAgentProfile(context.Context, gen.GetAgentProfileRequestObject) (gen.GetAgentProfileResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
-func (unimplemented) ReplaceAgentProfile(context.Context, gen.ReplaceAgentProfileRequestObject) (gen.ReplaceAgentProfileResponseObject, error) {
-	return nil, ErrNotImplemented
-}
-
 func (unimplemented) ListProviderAccounts(context.Context, gen.ListProviderAccountsRequestObject) (gen.ListProviderAccountsResponseObject, error) {
 	return nil, ErrNotImplemented
 }

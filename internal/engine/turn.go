@@ -25,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/question"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // A turn of the conversation about an initiative is a session of the step
@@ -164,12 +165,13 @@ func ParseTurnResult(raw string) (gen.InitiativeTurnResult, error) {
 }
 
 // placeTurns starts the pending turns of initiatives that have no running
-// turn, on a runner that offers the agent type of the profile, has a free slot
-// and whose account may take the run. The brief of a turn tells the agent to
-// read the repositories of the projects it lists, so a turn counts as a run of
-// a private project only when no listed project is public: with one public
-// project, an account without public_projects is not eligible. A turn is not
-// independent and has no writer families.
+// turn, on a runner that offers the provider of the choice, has a free slot
+// and whose account may take the run. The choice is initiative_run, else the
+// default of the installation, else any provider. The brief of a turn tells
+// the agent to read the repositories of the projects it lists, so a turn
+// counts as a run of a private project only when no listed project is public:
+// with one public project, an account without public_projects is not eligible.
+// A turn is not independent and has no writer families.
 func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
 	c, err := t.chatSlots(ctx, q)
 	if err != nil || c == nil {
@@ -186,7 +188,7 @@ func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
 			break // No runner has a free slot and an eligible account now.
 		}
 		if err := t.s.startTurn(ctx, turn.ID, turn.InitiativeID, opt.r.id, c.choice(t, opt)); err != nil {
-			opt.r.busy[c.agentType]--
+			opt.r.busy[opt.agentType]--
 			errs = append(errs, fmt.Errorf("start turn %s: %w", turn.ID, err))
 		}
 	}
@@ -194,37 +196,43 @@ func (t *tick) placeTurns(ctx context.Context, q *sqlcgen.Queries) error {
 }
 
 // chatSlots is where the short runs of the chats are placed: the turns and the
-// sortings of messages. They use the agent profile of the chats.
+// sortings of messages. They run on the choice of the chats.
 type chatSlots struct {
-	profile   string
-	agentType string
-	p         *placement
-	runners   []*runnerState
+	p       *placement
+	runners []*runnerState
 }
 
-// chatSlots returns the places for the runs of the chats, or nil while no agent
-// profile is set for them or the profile does not exist.
+// chatSlots returns the places for the runs of the chats, or nil while the
+// chats are off or the choice names an account that does not exist.
 func (t *tick) chatSlots(ctx context.Context, q *sqlcgen.Queries) (*chatSlots, error) {
 	settings, err := q.GetSettings(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read settings: %w", err)
 	}
-	if settings.InitiativeAgentProfile == nil {
+	if !settings.InitiativeTurns {
 		return nil, nil
 	}
-	profile := *settings.InitiativeAgentProfile
-	agentType, ok, err := t.agentTypeOf(ctx, q, profile)
-	if err != nil || !ok {
+	choice, err := workflow.ChoiceFromJSON(settings.InitiativeRun)
+	if err != nil {
 		return nil, err
+	}
+	if choice == nil {
+		choice = t.defaultRun
+	}
+	var choices []gen.RunChoice
+	if choice != nil {
+		choices = append(choices, *choice)
+	}
+	refs, missing := t.refsOfChoices(choices)
+	if len(refs) == 0 {
+		t.s.logger.WarnContext(ctx, "the chats name an account that does not exist", "account", missing)
+		return nil, nil
 	}
 	public, err := q.AnyPublicProjectForLookup(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("check the projects for public ones: %w", err)
 	}
-	c := &chatSlots{
-		profile: profile, agentType: agentType,
-		p: &placement{refs: []profileRef{{name: profile, agentType: agentType}}, private: !public},
-	}
+	c := &chatSlots{p: &placement{refs: refs, private: !public}}
 	for _, r := range t.runners {
 		c.runners = append(c.runners, r)
 	}
@@ -236,13 +244,13 @@ func (t *tick) chatSlots(ctx context.Context, q *sqlcgen.Queries) (*chatSlots, e
 func (c *chatSlots) take(t *tick) *option {
 	opt := t.best(t.optionsOn(c.p, c.runners))
 	if opt != nil {
-		opt.r.busy[c.agentType]++
+		opt.r.busy[opt.agentType]++
 	}
 	return opt
 }
 
 func (c *chatSlots) choice(t *tick, opt *option) startChoice {
-	return startChoice{profile: c.profile, account: opt.account, family: t.accounts[opt.account].Family}
+	return startChoice{agentType: opt.agentType, model: opt.model, account: opt.account, family: t.accounts[opt.account].Family}
 }
 
 // startTurn starts the run of a pending turn: it builds the input from the
@@ -275,14 +283,6 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 			detail := "The initiative is " + row.State + "."
 			return s.finishTurn(ctx, tx, turn, row.ID, initiative.TurnFailed, &detail, nil)
 		}
-		profile, err := q.GetAgentProfileByName(ctx, choice.profile)
-		if db.IsNoRows(err) {
-			return errSkip
-		}
-		if err != nil {
-			return fmt.Errorf("load agent profile %s: %w", choice.profile, err)
-		}
-
 		// A turn loads the core rules of the skills repository like any run.
 		settings, err := q.GetSettings(ctx)
 		if err != nil {
@@ -311,7 +311,7 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 			return err
 		}
 
-		sessionID, err := s.turnSession(ctx, tx, row.ID, runnerID, profile)
+		sessionID, err := s.turnSession(ctx, tx, row.ID, runnerID, choice)
 		if err != nil {
 			return err
 		}
@@ -350,13 +350,13 @@ func (s *Service) startTurn(ctx context.Context, turnID, initiativeID, runnerID 
 			tx.After(func(context.Context) { obs.TurnBrief(n) })
 		}
 		if s.observer != nil {
-			wait, agentType := max(s.now().Sub(turn.CreatedAt), 0), profile.AgentType
+			wait, agentType := max(s.now().Sub(turn.CreatedAt), 0), choice.agentType
 			obs := s.observer
 			tx.After(func(context.Context) { obs.RunStarted(agentType, wait) })
 		}
 		start = RunStart{
 			RunID: runID, SessionID: sessionID, InitiativeID: row.ID, StepKey: turnStepKey,
-			AgentType: profile.AgentType, Model: profile.Model, Arguments: profile.Arguments, Brief: text,
+			AgentType: choice.agentType, Model: choice.model, Account: choice.account, Brief: text,
 			TimeoutSeconds: turnTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken, Skills: source,
 		}
 		started = true
@@ -384,11 +384,11 @@ func isNotFound(err error) bool {
 
 // turnSession returns the alive session of the initiative on the runner, or a
 // new one. A session on another runner ends: a turn is a fresh start anywhere.
-func (s *Service) turnSession(ctx context.Context, tx *Tx, initiativeID, runnerID uuid.UUID, p sqlcgen.GetAgentProfileByNameRow) (uuid.UUID, error) {
+func (s *Service) turnSession(ctx context.Context, tx *Tx, initiativeID, runnerID uuid.UUID, choice startChoice) (uuid.UUID, error) {
 	q := tx.Queries()
 	alive, err := q.GetAliveInitiativeSession(ctx, sqlcgen.GetAliveInitiativeSessionParams{InitiativeID: &initiativeID, StepKey: turnStepKey})
 	switch {
-	case err == nil && alive.RunnerID == runnerID:
+	case err == nil && alive.RunnerID == runnerID && alive.AgentType == choice.agentType && alive.Account == choice.account && alive.Model == choice.model:
 		return alive.ID, nil
 	case err == nil:
 		if err := q.EndSession(ctx, alive.ID); err != nil {
@@ -399,7 +399,7 @@ func (s *Service) turnSession(ctx context.Context, tx *Tx, initiativeID, runnerI
 	}
 	id, err := q.InsertInitiativeSession(ctx, sqlcgen.InsertInitiativeSessionParams{
 		InitiativeID: &initiativeID, StepKey: turnStepKey, StepName: turnStepName, RunnerID: runnerID,
-		AgentProfile: p.Name, AgentType: p.AgentType, Model: p.Model, Arguments: p.Arguments,
+		Account: choice.account, AgentType: choice.agentType, Model: choice.model,
 	})
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("insert session: %w", err)

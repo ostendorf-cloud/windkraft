@@ -101,3 +101,22 @@ SELECT family FROM provider_accounts WHERE name = @name;
 
 -- name: LockProviderAccounts :exec
 SELECT pg_advisory_xact_lock(hashtext('provider_accounts'));
+
+-- name: ListAccountFamilies :many
+SELECT name, family FROM provider_accounts WHERE name = ANY(@names::text[]);
+
+-- name: ListWorkflowsNamingAccount :many
+-- The workflows with a step whose run or fallback names the account.
+SELECT w.name
+FROM workflows w
+WHERE jsonb_path_exists(w.document, '$.steps[*].agent.run ? (@.account == $account)', jsonb_build_object('account', @account::text))
+   OR jsonb_path_exists(w.document, '$.steps[*].agent.fallbacks[*] ? (@.account == $account)', jsonb_build_object('account', @account::text))
+ORDER BY w.name;
+
+-- name: SettingsNamingAccount :many
+-- The settings that name the account in a choice.
+SELECT n::text AS setting FROM (
+    SELECT 'default_run' AS n FROM settings WHERE default_run ->> 'account' = @account::text
+    UNION ALL
+    SELECT 'initiative_run' FROM settings WHERE initiative_run ->> 'account' = @account::text
+) s;

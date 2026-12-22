@@ -4,7 +4,9 @@
 package settings
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -16,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // Handlers implements the settings operations of the contract.
@@ -26,8 +29,19 @@ type Handlers struct {
 // NewHandlers returns the handlers on a pool.
 func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool} }
 
+// rawChoice is a stored choice as the JSON of the answer: null when there is none.
+func rawChoice(stored []byte) json.RawMessage {
+	if len(stored) == 0 {
+		return json.RawMessage("null")
+	}
+	return json.RawMessage(stored)
+}
+
 func toAPI(s sqlcgen.Setting) gen.Settings {
-	out := gen.Settings{IndependentFamily: s.IndependentFamily, InitiativeAgentProfile: s.InitiativeAgentProfile}
+	turns := s.InitiativeTurns
+	out := gen.Settings{IndependentFamily: s.IndependentFamily, InitiativeTurns: &turns}
+	out.DefaultRun = rawChoice(s.DefaultRun)
+	out.InitiativeRun = rawChoice(s.InitiativeRun)
 	out.SuggestionProjects.Tool = s.SuggestionProjectTool
 	out.SuggestionProjects.Prompt = s.SuggestionProjectPrompt
 	out.SuggestionProjects.Skill = s.SuggestionProjectSkill
@@ -106,23 +120,62 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 			}
 			limits = usagestore.LimitsFromAPI(*req.Body.TaskLimits)
 		}
-		// A missing or null profile keeps the value. An empty one turns the turns off.
+		// A missing choice keeps its current value and null clears it. The turns switch keeps its value when it is missing.
 		params := sqlcgen.UpdateSettingsParams{
 			Tool: sp.Tool, Prompt: sp.Prompt, Skill: sp.Skill,
 			LimitCostMicros: limits.CostMicros, LimitRuns: limits.Runs, LimitRunSeconds: limits.RunSeconds,
 			IndependentFamily:   req.Body.IndependentFamily,
 			SkillsRepositoryUrl: skills.RepositoryUrl, SkillsRef: skills.Ref,
+			InitiativeTurns: req.Body.InitiativeTurns,
 		}
-		if name := req.Body.InitiativeAgentProfile; name != nil {
-			params.SetInitiativeProfile = true
-			if *name != "" {
-				if _, err := q.GetAgentProfileByName(ctx, *name); db.IsNoRows(err) {
-					return problem.Invalid(problem.Field("initiative_agent_profile", gen.UnknownAgentProfile))
-				} else if err != nil {
-					return fmt.Errorf("look up the agent profile: %w", err)
-				}
-				params.InitiativeAgentProfile = name
+		var accountErrs []gen.FieldError
+		for _, c := range []struct {
+			field   string
+			body    json.RawMessage
+			current []byte
+			dest    *[]byte
+		}{
+			{"default_run", req.Body.DefaultRun, current.DefaultRun, &params.DefaultRun},
+			{"initiative_run", req.Body.InitiativeRun, current.InitiativeRun, &params.InitiativeRun},
+		} {
+			trimmed := bytes.TrimSpace(c.body)
+			switch {
+			case len(trimmed) == 0:
+				// A missing field keeps the current choice.
+				*c.dest = c.current
+				continue
+			case string(trimmed) == "null":
+				*c.dest = nil
+				continue
 			}
+			var choice gen.RunChoice
+			dec := json.NewDecoder(bytes.NewReader(trimmed))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&choice); err != nil {
+				return problem.Invalid(problem.Field(c.field, gen.InvalidFormat))
+			}
+			if fields := workflow.ValidateChoice(c.field, choice); len(fields) > 0 {
+				return problem.Invalid(fields...)
+			}
+			if choice.Account != nil {
+				row, err := q.GetProviderAccount(ctx, *choice.Account)
+				switch {
+				case db.IsNoRows(err):
+					accountErrs = append(accountErrs, problem.FieldWithDetail(c.field+".account", gen.UnknownProviderAccount, *choice.Account))
+				case err != nil:
+					return fmt.Errorf("look up the provider account: %w", err)
+				default:
+					accountErrs = append(accountErrs, workflow.ValidateChoiceAccount(c.field, choice, map[string]string{row.Name: row.Family})...)
+				}
+			}
+			raw, err := workflow.ChoiceToJSON(&choice)
+			if err != nil {
+				return err
+			}
+			*c.dest = raw
+		}
+		if len(accountErrs) > 0 {
+			return problem.Invalid(accountErrs...)
 		}
 		out, err = q.UpdateSettings(ctx, params)
 		if err != nil {

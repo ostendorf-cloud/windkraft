@@ -12,6 +12,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/provider"
 )
 
 // Keys no step may use, and the targets an outcome may name besides a step.
@@ -39,6 +40,15 @@ const (
 	maxInstructionLength = 20000
 )
 
+// MaxFallbacks is how many fallbacks one choice may have.
+const MaxFallbacks = 3
+
+// modelName is the form of the name of a model, as the contract says.
+var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,79}$`)
+
+// accountName is the form of the name of a provider account.
+var accountName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,59}$`)
+
 // skillName is the form of the name of a skill.
 var skillName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
@@ -50,32 +60,88 @@ const (
 
 // Validate checks the steps of a workflow beyond the schema: unique and not
 // reserved keys, outcomes that point at a step or at next, done and canceled,
-// outcomes that fit the type of the step, and agent profiles that exist. It
-// returns one field error per problem, with the path of the field.
-func Validate(steps []gen.Step, profiles map[string]bool) []gen.FieldError {
-	return append(ValidateStructure(steps), ValidateProfiles(steps, profiles)...)
+// outcomes that fit the type of the step, and choices that name an account that
+// exists and fits the provider. accounts maps the name of each account to its
+// family. It returns one field error per problem, with the path of the field.
+func Validate(steps []gen.Step, accounts map[string]string) []gen.FieldError {
+	return append(ValidateStructure(steps), ValidateAccounts(steps, accounts)...)
 }
 
-// ValidateProfiles checks that every agent step names a profile that exists.
-func ValidateProfiles(steps []gen.Step, profiles map[string]bool) []gen.FieldError {
+// ValidateAccounts checks that every account a choice of an agent step names
+// exists and has a family the provider of the choice fits.
+func ValidateAccounts(steps []gen.Step, accounts map[string]string) []gen.FieldError {
 	var errs []gen.FieldError
 	for i, s := range steps {
 		if s.Type != gen.StepTypeAgent || s.Agent == nil {
 			continue
 		}
-		if !profiles[s.Agent.AgentProfile] {
-			errs = append(errs, problem.FieldWithDetail(fmt.Sprintf("steps[%d].agent.agent_profile", i), gen.UnknownAgentProfile, s.Agent.AgentProfile))
+		prefix := fmt.Sprintf("steps[%d].agent", i)
+		if s.Agent.Run != nil {
+			errs = append(errs, ValidateChoiceAccount(prefix+".run", *s.Agent.Run, accounts)...)
 		}
-		if s.Agent.AgentProfiles == nil {
-			continue
-		}
-		for j, name := range *s.Agent.AgentProfiles {
-			if !profiles[name] {
-				errs = append(errs, problem.FieldWithDetail(fmt.Sprintf("steps[%d].agent.agent_profiles[%d]", i, j), gen.UnknownAgentProfile, name))
+		if s.Agent.Fallbacks != nil {
+			for j, c := range *s.Agent.Fallbacks {
+				errs = append(errs, ValidateChoiceAccount(fmt.Sprintf("%s.fallbacks[%d]", prefix, j), c, accounts)...)
 			}
 		}
 	}
 	return errs
+}
+
+// ValidateChoiceAccount checks the account of a choice, if it names one: it
+// exists and its family fits the provider of the choice.
+func ValidateChoiceAccount(field string, c gen.RunChoice, accounts map[string]string) []gen.FieldError {
+	if c.Account == nil {
+		return nil
+	}
+	family, ok := accounts[*c.Account]
+	switch {
+	case !ok:
+		return []gen.FieldError{problem.FieldWithDetail(field+".account", gen.UnknownProviderAccount, *c.Account)}
+	case !provider.Fits(string(c.Provider), family):
+		return []gen.FieldError{problem.FieldWithDetail(field+".account", gen.ProviderAccountMismatch,
+			fmt.Sprintf("The account %s is of the family %s, which %s cannot sign in with.", *c.Account, family, c.Provider))}
+	}
+	return nil
+}
+
+// ValidateChoice checks what needs no table: the provider and the model.
+func ValidateChoice(field string, c gen.RunChoice) []gen.FieldError {
+	var errs []gen.FieldError
+	if !slices.Contains([]gen.AgentType{gen.Claude, gen.Codex, gen.Antigravity, gen.Opencode}, c.Provider) {
+		errs = append(errs, problem.Field(field+".provider", gen.InvalidFormat))
+	}
+	if c.Model != nil && !modelName.MatchString(*c.Model) {
+		errs = append(errs, problem.Field(field+".model", gen.InvalidModel))
+	}
+	if c.Account != nil && !accountName.MatchString(*c.Account) {
+		errs = append(errs, problem.Field(field+".account", gen.InvalidFormat))
+	}
+	return errs
+}
+
+// AccountNames lists the names of the accounts the choices of the steps use.
+func AccountNames(steps []gen.Step) []string {
+	var names []string
+	add := func(c gen.RunChoice) {
+		if c.Account != nil && !slices.Contains(names, *c.Account) {
+			names = append(names, *c.Account)
+		}
+	}
+	for _, s := range steps {
+		if s.Type != gen.StepTypeAgent || s.Agent == nil {
+			continue
+		}
+		if s.Agent.Run != nil {
+			add(*s.Agent.Run)
+		}
+		if s.Agent.Fallbacks != nil {
+			for _, c := range *s.Agent.Fallbacks {
+				add(c)
+			}
+		}
+	}
+	return names
 }
 
 // ValidateStructure checks everything that needs no other table: keys,
@@ -125,20 +191,6 @@ func validateStep(i int, s gen.Step, keys map[string]bool) []gen.FieldError {
 		}
 	}
 
-	if s.Agent != nil && s.Agent.AgentProfiles != nil {
-		list := *s.Agent.AgentProfiles
-		field := prefix + ".agent.agent_profiles"
-		switch {
-		case len(list) == 0 || len(list) > maxProfilesPerStep:
-			add(field, gen.OutOfRange)
-		case list[0] != s.Agent.AgentProfile:
-			// The single field is the first preference, so a reader that does not know the list stays right.
-			add(field, gen.InvalidFormat)
-		case len(slices.Compact(slices.Sorted(slices.Values(list)))) != len(list):
-			add(field, gen.NotUnique)
-		}
-	}
-
 	if s.Type == gen.StepTypeAgent && s.Agent != nil {
 		errs = append(errs, validateAgent(prefix+".agent", *s.Agent)...)
 	}
@@ -177,6 +229,18 @@ func validateStep(i int, s gen.Step, keys map[string]bool) []gen.FieldError {
 func validateAgent(prefix string, a gen.AgentStep) []gen.FieldError {
 	var errs []gen.FieldError
 	add := func(field string, code gen.FieldErrorCode) { errs = append(errs, problem.Field(field, code)) }
+
+	if a.Run != nil {
+		errs = append(errs, ValidateChoice(prefix+".run", *a.Run)...)
+	}
+	if a.Fallbacks != nil {
+		if len(*a.Fallbacks) > MaxFallbacks {
+			add(prefix+".fallbacks", gen.OutOfRange)
+		}
+		for i, c := range *a.Fallbacks {
+			errs = append(errs, ValidateChoice(fmt.Sprintf("%s.fallbacks[%d]", prefix, i), c)...)
+		}
+	}
 
 	skills := 0
 	if a.Skills != nil {
@@ -296,37 +360,6 @@ func Normalize(steps []gen.Step) []gen.Step {
 		}
 	}
 	return out
-}
-
-// maxProfilesPerStep is how many profiles one agent step may list.
-const maxProfilesPerStep = 3
-
-// Profiles returns the profiles an agent step may run on, in order of
-// preference. The old single field is a list of one.
-func Profiles(a *gen.AgentStep) []string {
-	if a == nil {
-		return nil
-	}
-	if a.AgentProfiles != nil && len(*a.AgentProfiles) > 0 {
-		return slices.Clone(*a.AgentProfiles)
-	}
-	return []string{a.AgentProfile}
-}
-
-// ProfileNames lists the agent profile names the steps use.
-func ProfileNames(steps []gen.Step) []string {
-	var names []string
-	for _, s := range steps {
-		if s.Type != gen.StepTypeAgent || s.Agent == nil {
-			continue
-		}
-		for _, name := range Profiles(s.Agent) {
-			if !slices.Contains(names, name) {
-				names = append(names, name)
-			}
-		}
-	}
-	return names
 }
 
 // StepKeys lists the keys of the steps in order.

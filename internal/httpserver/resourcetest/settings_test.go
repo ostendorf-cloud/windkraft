@@ -95,10 +95,6 @@ func TestDefaultsAreCreatedOnceAndPass(t *testing.T) {
 		list.Items[1].Name != workflow.WaitForMergeWorkflowName || len(list.Items[1].Steps) != 13 {
 		t.Fatalf("workflows = %+v", list.Items)
 	}
-	profiles := decode[gen.AgentProfileList](t, e.do(http.MethodGet, "/agent-profiles", nil), http.StatusOK)
-	if len(profiles.Items) != 2 || profiles.Items[0].Name != "claude-opus" || profiles.Items[1].Name != "claude-sonnet" {
-		t.Errorf("profiles = %+v", profiles.Items)
-	}
 
 	// A person can change the default: it stays changed at the next start.
 	w := list.Items[0]

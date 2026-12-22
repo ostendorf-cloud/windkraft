@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// The part of the mock API for projects, workflows, agent profiles, runners, settings and the
+// The part of the mock API for projects, workflows, runners, settings and the
 // scheduler. It keeps its data in memory and checks what the contract says a server checks.
 import type { components } from '@windkraft/api-client'
 
@@ -66,7 +66,6 @@ export function createAdmin(seed: Seed) {
   let counter = 7000
   let projects: Schemas['Project'][] = []
   let workflows: Schemas['Workflow'][] = []
-  let profiles: Schemas['AgentProfile'][] = []
   let runners: Schemas['Runner'][] = []
   let signIns: Schemas['SignIn'][] = []
   let settings: Schemas['Settings'] = {
@@ -92,17 +91,6 @@ export function createAdmin(seed: Seed) {
     counter = 7000
     projects = [structuredClone(seed.project)]
     workflows = [structuredClone(seed.workflow)]
-    profiles = [
-      {
-        id: id(40),
-        name: 'claude-sonnet',
-        agent_type: 'claude',
-        model: 'sonnet',
-        arguments: [],
-        created_at: '2026-12-01T10:00:00Z',
-        updated_at: '2026-12-01T10:00:00Z',
-      },
-    ]
     runners = [structuredClone(seed.runner)]
     signIns = []
     apiTokens = []
@@ -258,15 +246,33 @@ export function createAdmin(seed: Seed) {
       const check = step.check as Record<string, unknown> | undefined
       if (agent) {
         unknown(`${at}.agent`, agent, [
-          'agent_profile',
+          'run',
+          'fallbacks',
           'skills',
           'result_schema',
           'instruction',
           'timeout_seconds',
           'read_other_repositories',
         ])
-        if (!profiles.some((p) => p.name === agent.agent_profile))
-          bad(`${at}.agent.agent_profile`, 'unknown_agent_profile')
+        const choices = [
+          ...(agent.run ? [[`${at}.agent.run`, agent.run]] : []),
+          ...((agent.fallbacks as unknown[] | undefined) ?? []).map((item, k) => [
+            `${at}.agent.fallbacks[${k}]`,
+            item,
+          ]),
+        ] as [string, Schemas['RunChoice']][]
+        if (((agent.fallbacks as unknown[] | undefined) ?? []).length > 3)
+          bad(`${at}.agent.fallbacks`, 'too_long')
+        for (const [field, choice] of choices) {
+          if (choice.model && !/^[A-Za-z0-9][A-Za-z0-9._:/[\]-]{0,79}$/.test(choice.model))
+            bad(`${field}.model`, 'invalid_model')
+          if (choice.account) {
+            const found = providerAccounts.find((account) => account.name === choice.account)
+            if (!found) bad(`${field}.account`, 'unknown_provider_account')
+            else if (choice.provider !== 'opencode' && found.provider !== choice.provider)
+              bad(`${field}.account`, 'provider_account_mismatch')
+          }
+        }
       }
       if (human) {
         unknown(`${at}.human`, human, ['kind', 'instruction', 'skip_without_questions'])
@@ -442,32 +448,6 @@ export function createAdmin(seed: Seed) {
         })
         return { status: 200, body: found }
       }
-    }
-
-    // Agent profiles
-    if (path === '/v1/agent-profiles' && method === 'GET') return { status: 200, body: page(profiles) }
-    if (path === '/v1/agent-profiles' && method === 'POST') {
-      const body = input as unknown as Schemas['AgentProfileWrite']
-      if (profiles.some((p) => p.name === body.name)) return invalid([{ field: 'name', code: 'not_unique' }])
-      const created = {
-        id: next(),
-        ...body,
-        arguments: body.arguments ?? [],
-        created_at: now(),
-        updated_at: now(),
-      } satisfies Schemas['AgentProfile']
-      profiles.push(created)
-      return { status: 201, body: created }
-    }
-    const profile = /^\/v1\/agent-profiles\/([^/]+)$/.exec(path)
-    if (profile && method === 'PUT') {
-      const found = profiles.find((p) => p.id === profile[1])
-      if (!found) return problem(404, 'not_found')
-      const body = input as unknown as Schemas['AgentProfileWrite']
-      const named = workflows.some((w) => w.steps.some((s) => s.agent?.agent_profile === found.name))
-      if (body.name !== found.name && named) return invalid([{ field: 'name', code: 'in_use' }])
-      Object.assign(found, body, { updated_at: now() })
-      return { status: 200, body: found }
     }
 
     // Runners
@@ -650,16 +630,15 @@ export function createAdmin(seed: Seed) {
       else if (ref !== '' && !/^([0-9a-f]{40}|v[0-9][A-Za-z0-9._-]*)$/.test(ref))
         errors.push({ field: 'skills.ref', code: 'invalid_ref' })
       if (errors.length > 0) return invalid(errors)
-      // A body without task_limits keeps the limits, as the server does. A missing profile of the
-      // conversation keeps the value, an empty name turns it off.
-      const profile =
-        body.initiative_agent_profile === undefined
-          ? settings.initiative_agent_profile
-          : body.initiative_agent_profile || null
+      // A body without task_limits keeps the limits, as the server does. A missing choice or switch keeps its
+      // value and null clears a choice.
       settings = {
         ...body,
         task_limits: body.task_limits ?? settings.task_limits,
-        initiative_agent_profile: profile ?? null,
+        default_run: body.default_run === undefined ? (settings.default_run ?? null) : body.default_run,
+        initiative_run:
+          body.initiative_run === undefined ? (settings.initiative_run ?? null) : body.initiative_run,
+        initiative_turns: body.initiative_turns ?? settings.initiative_turns ?? false,
       }
       return { status: 200, body: settings }
     }
@@ -677,7 +656,19 @@ export function createAdmin(seed: Seed) {
       }))
       return { status: 200, body: budgets }
     }
-    if (path === '/v1/provider-accounts' && method === 'GET') return { status: 200, body: providerAccounts }
+    if (path === '/v1/provider-accounts' && method === 'GET')
+      return {
+        status: 200,
+        body: {
+          items: providerAccounts,
+          known_models: {
+            claude: ['opus', 'sonnet', 'haiku'],
+            codex: ['gpt-5.5', 'gpt-5.4'],
+            antigravity: [],
+            opencode: [],
+          },
+        } satisfies Schemas['ProviderAccountList'],
+      }
     const programOf: Record<string, Schemas['AgentType']> = {
       anthropic: 'claude',
       openai: 'codex',
@@ -777,7 +768,6 @@ export function createAdmin(seed: Seed) {
   function empty() {
     projects = []
     workflows = []
-    profiles = []
     runners = []
     providerAccounts = []
   }

@@ -144,8 +144,11 @@ test('long unbroken names stay inside their rows at phone width', async ({ page 
   })
   await page.route(/\/v1\/provider-accounts$/, async (route) => {
     const response = await route.fetch()
-    const body = JSON.parse(await response.text()) as { name: string }[]
-    await route.fulfill({ response, json: body.map((a) => ({ ...a, name: long('account') })) })
+    const body = JSON.parse(await response.text()) as { items: { name: string }[] }
+    await route.fulfill({
+      response,
+      json: { ...body, items: body.items.map((a) => ({ ...a, name: long('account') })) },
+    })
   })
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/en-US/usage')

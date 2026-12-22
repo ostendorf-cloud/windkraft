@@ -11,24 +11,17 @@ const { t } = useI18n()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const dialog = ref<{ focusInvalid: () => void } | null>(null)
-const { items: profiles } = useAgentProfileListQuery()
 
 const values = ref<SetupValues>(setupValues())
 const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
 const busy = ref(false)
 
-function preselected(type: Schemas['AgentType']): boolean {
-  return profiles.value.some((p) => p.agent_type === type)
-}
-
 watch(
   open,
   (isOpen) => {
     // Whatever the person typed, a login or not, does not stay after the dialog closes.
-    values.value = setupValues(
-      isOpen ? { codex: preselected('codex'), antigravity: preselected('antigravity') } : {},
-    )
+    values.value = setupValues()
     if (isOpen) values.value.runner_name = props.host.name
     errors.value = {}
     failure.value = null

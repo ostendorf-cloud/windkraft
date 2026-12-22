@@ -89,8 +89,8 @@ func (w *world) run(s runSpec) {
 	if stepName == "" {
 		stepName = "Implement"
 	}
-	session := w.insert(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended)
-		VALUES ($1, $2, $3, $4, 'p', $5, $6, '{}', $7) RETURNING id`,
+	session := w.insert(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, ended)
+		VALUES ($1, $2, $3, $4, 'p', $5, $6, $7) RETURNING id`,
 		w.tasks[s.task], stepKey, stepName, w.runners[s.account], s.agentType, s.model, s.stepKey != "")
 	var ended *time.Time
 	if s.state != "starting" && s.state != "running" {

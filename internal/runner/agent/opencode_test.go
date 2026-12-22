@@ -24,9 +24,14 @@ func TestOpenCodeCommand(t *testing.T) {
 			want: []string{"run", "--standalone", "--auto", "--model", "anthropic/claude-sonnet-4", "--", agent.Prompt},
 		},
 		{
-			name: "read-only directories are not passed and profile arguments are",
-			spec: agent.Spec{Model: "fake/m1", AddDirs: []string{"/ro"}, Arguments: []string{"--thinking"}},
-			want: []string{"run", "--standalone", "--auto", "--model", "fake/m1", "--thinking", "--", agent.Prompt},
+			name: "read-only directories are not passed",
+			spec: agent.Spec{Model: "fake/m1", AddDirs: []string{"/ro"}},
+			want: []string{"run", "--standalone", "--auto", "--model", "fake/m1", "--", agent.Prompt},
+		},
+		{
+			name: "the default model passes no --model",
+			spec: agent.Spec{},
+			want: []string{"run", "--standalone", "--auto", "--", agent.Prompt},
 		},
 		{
 			name: "resume is ignored",

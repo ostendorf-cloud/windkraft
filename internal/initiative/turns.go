@@ -35,8 +35,8 @@ const (
 )
 
 // enqueueTurn asks for a turn of the conversation in the transaction of the
-// trigger. It does nothing for a final initiative and while no agent profile is
-// set for the turns. A trigger while a turn is pending merges into that turn.
+// trigger. It does nothing for a final initiative and while the turns are off.
+// A trigger while a turn is pending merges into that turn.
 func enqueueTurn(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Initiative, trigger Trigger) error {
 	if Final(State(row.State)) {
 		return nil
@@ -45,7 +45,7 @@ func enqueueTurn(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Initiative
 	if err != nil {
 		return fmt.Errorf("read settings: %w", err)
 	}
-	if settings.InitiativeAgentProfile == nil {
+	if !settings.InitiativeTurns {
 		return nil
 	}
 	if _, err := q.InsertPendingInitiativeTurn(ctx, sqlcgen.InsertPendingInitiativeTurnParams{InitiativeID: row.ID, Trigger: string(trigger)}); err != nil {
@@ -99,8 +99,8 @@ func (h *Handlers) RetryInitiativeTurn(ctx context.Context, req gen.RetryInitiat
 		if err != nil {
 			return fmt.Errorf("read settings: %w", err)
 		}
-		if settings.InitiativeAgentProfile == nil {
-			return problem.Conflict("The conversation is off: no agent profile is set for it")
+		if !settings.InitiativeTurns {
+			return problem.Conflict("The conversation is off: turn it on in the settings")
 		}
 		last, err := q.GetLastInitiativeTurn(ctx, row.ID)
 		if db.IsNoRows(err) || (err == nil && last.State != TurnFailed) {

@@ -126,11 +126,11 @@ func TestAdaptersWithoutAResumeFixtureAreNotResumable(t *testing.T) {
 
 func TestAntigravityCommand(t *testing.T) {
 	t.Parallel()
-	got, err := agent.Antigravity{Binary: "agy"}.Command(agent.Spec{Model: "m", AddDirs: []string{"/ro"}, Arguments: []string{"--effort", "high"}, Resume: true, SessionID: "x"})
+	got, err := agent.Antigravity{Binary: "agy"}.Command(agent.Spec{Model: "m", AddDirs: []string{"/ro"}, Resume: true, SessionID: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--dangerously-skip-permissions", "--no-server", "--model", "m", "--add-dir", "/ro", "--effort", "high", "-i", agent.Prompt}
+	want := []string{"--dangerously-skip-permissions", "--no-server", "--model", "m", "--add-dir", "/ro", "-i", agent.Prompt}
 	if got.Path != "agy" || strings.Join(got.Args, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("got %s %q, want %q", got.Path, got.Args, want)
 	}

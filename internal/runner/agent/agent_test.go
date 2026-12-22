@@ -24,14 +24,19 @@ func TestClaudeCommand(t *testing.T) {
 	}{
 		{
 			name: "first run",
-			spec: agent.Spec{Model: "sonnet", SessionID: id, Arguments: []string{"--effort", "high"}},
-			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--effort", "high", "--", agent.Prompt},
+			spec: agent.Spec{Model: "sonnet", SessionID: id},
+			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--", agent.Prompt},
 		},
 		{
 			// No --add-dir: it brings a dialog at every start, and the mode reads the directory anyway.
 			name: "further directories are not passed",
-			spec: agent.Spec{Model: "sonnet", SessionID: id, Arguments: []string{"--effort", "high"}, AddDirs: []string{"/work/tasks/t/readonly", "/work/skills/abc"}},
-			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--effort", "high", "--", agent.Prompt},
+			spec: agent.Spec{Model: "sonnet", SessionID: id, AddDirs: []string{"/work/tasks/t/readonly", "/work/skills/abc"}},
+			want: []string{"--model", "sonnet", "--permission-mode", "bypassPermissions", "--session-id", id, "--", agent.Prompt},
+		},
+		{
+			name: "the default model passes no --model",
+			spec: agent.Spec{SessionID: id},
+			want: []string{"--permission-mode", "bypassPermissions", "--session-id", id, "--", agent.Prompt},
 		},
 		{
 			name: "resume",

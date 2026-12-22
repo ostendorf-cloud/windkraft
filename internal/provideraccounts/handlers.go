@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -192,7 +193,7 @@ func (h *Handlers) ListProviderAccounts(ctx context.Context, _ gen.ListProviderA
 	if err != nil {
 		return nil, err
 	}
-	return gen.ListProviderAccounts200JSONResponse(out), nil
+	return gen.ListProviderAccounts200JSONResponse{Items: out, KnownModels: provider.AllKnownModels()}, nil
 }
 
 // one returns a single account by name.
@@ -335,6 +336,17 @@ func (h *Handlers) DeleteProviderAccount(ctx context.Context, req gen.DeleteProv
 		if n > 0 {
 			return problem.InvalidState(fmt.Sprintf("The account %s is on a runner and cannot be removed. Take it off the runners first", req.Name))
 		}
+		workflows, err := q.ListWorkflowsNamingAccount(ctx, req.Name)
+		if err != nil {
+			return fmt.Errorf("list workflows naming the account: %w", err)
+		}
+		settings, err := q.SettingsNamingAccount(ctx, req.Name)
+		if err != nil {
+			return fmt.Errorf("list settings naming the account: %w", err)
+		}
+		if len(workflows)+len(settings) > 0 {
+			return problem.Conflict(fmt.Sprintf("The account %s is named by %s. Choose another account there first", req.Name, strings.Join(append(settingNames(settings), workflowNames(workflows)...), ", ")))
+		}
 		if err := q.DeleteProviderAccount(ctx, req.Name); err != nil {
 			return fmt.Errorf("delete provider account: %w", err)
 		}
@@ -345,6 +357,22 @@ func (h *Handlers) DeleteProviderAccount(ctx context.Context, req gen.DeleteProv
 	}
 	h.bus.Publish(events.Event{Kind: events.KindRunner})
 	return gen.DeleteProviderAccount204Response{}, nil
+}
+
+func settingNames(names []string) []string {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		out = append(out, "the setting "+n)
+	}
+	return out
+}
+
+func workflowNames(names []string) []string {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		out = append(out, "the workflow "+n)
+	}
+	return out
 }
 
 // AttachProviderAccount puts an account on a runner.

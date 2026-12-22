@@ -33,7 +33,7 @@ func shape1(t *testing.T, key string, skip bool, prompt string) []byte {
 	t.Helper()
 	step := map[string]any{
 		"key": key, "name": key, "type": "agent", "skip_for_user_tasks": skip,
-		"agent":    map[string]any{"agent_profile": "claude-sonnet", "prompt": prompt, "timeout_seconds": 1800, "read_other_repositories": true},
+		"agent":    map[string]any{"prompt": prompt, "timeout_seconds": 1800, "read_other_repositories": true},
 		"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
 	}
 	raw, err := json.Marshal(map[string]any{"shape": 1, "steps": []any{step}})
@@ -92,7 +92,7 @@ func TestLoadConvertsShape1(t *testing.T) {
 			if *a.ResultSchema != tt.wantSchema {
 				t.Errorf("result schema = %s, want %s", *a.ResultSchema, tt.wantSchema)
 			}
-			if a.AgentProfile != "claude-sonnet" || *a.TimeoutSeconds != 1800 || !*a.ReadOtherRepositories {
+			if *a.TimeoutSeconds != 1800 || !*a.ReadOtherRepositories {
 				t.Errorf("the other fields of the step changed: %+v", a)
 			}
 			// What Load returns is a valid workflow of the current shape once an instruction or a skill is set.
@@ -136,13 +136,13 @@ func TestLoadRefusesAnUnknownShape(t *testing.T) {
 	}
 }
 
-func TestLoadKeepsTheProvidersOfAStep(t *testing.T) {
+func TestLoadKeepsTheChoicesOfAStep(t *testing.T) {
 	t.Parallel()
 
 	step := map[string]any{
 		"key": "review", "name": "Review", "type": "agent",
 		"agent": map[string]any{
-			"agent_profile": "claude-opus", "agent_profiles": []string{"claude-opus", "codex"}, "independent": true,
+			"run": map[string]any{"provider": "claude", "model": "opus"}, "fallbacks": []any{map[string]any{"provider": "codex"}}, "independent": true,
 			"prompt": "Review it my way.",
 		},
 		"outcomes": []map[string]any{{"key": "ok", "to": "next"}},
@@ -156,8 +156,11 @@ func TestLoadKeepsTheProvidersOfAStep(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	a := steps[0].Agent
-	if a.AgentProfiles == nil || !cmp.Equal(*a.AgentProfiles, []string{"claude-opus", "codex"}) {
-		t.Errorf("agent profiles = %v", a.AgentProfiles)
+	if a.Run == nil || a.Run.Provider != gen.Claude || a.Run.Model == nil || *a.Run.Model != "opus" {
+		t.Errorf("run = %+v", a.Run)
+	}
+	if a.Fallbacks == nil || len(*a.Fallbacks) != 1 || (*a.Fallbacks)[0].Provider != gen.Codex {
+		t.Errorf("fallbacks = %+v", a.Fallbacks)
 	}
 	if a.Independent == nil || !*a.Independent {
 		t.Errorf("independent = %v", a.Independent)

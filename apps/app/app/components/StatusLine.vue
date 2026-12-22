@@ -23,7 +23,7 @@ onMounted(() => {
 onBeforeUnmount(() => clearInterval(timer))
 
 const left = computed(() => statusLineLeft(agentCounts(waiting.data.value, scheduler.data.value)))
-const statuses = computed(() => providerStatuses(accounts.data.value, now.value))
+const statuses = computed(() => providerStatuses(accounts.data.value?.items, now.value))
 
 function text(status: ProviderStatus): string {
   if (status.kind === 'paused') return t('statusLine.paused', { time: format.dateTime(status.until) })

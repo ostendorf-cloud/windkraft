@@ -4,13 +4,12 @@ import { agentTypes, type Schemas } from '@windkraft/api-client'
 import { familyOfProvider } from './providers'
 import type { FormErrors } from './task-forms'
 
-// The rules of the forms for projects, agent profiles and runners.
+// The rules of the forms for projects and runners.
 
 /** The pattern of the contract for the repository of a project. */
 export const repositoryPattern =
   /^(git@github\.com:|https:\/\/github\.com\/)[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9._-]+(\.git)?$/
 export const branchPattern = /^[A-Za-z0-9._/-]+$/
-export const profileNamePattern = /^[a-z0-9][a-z0-9._-]*$/
 export const accountPattern = /^[a-z0-9][a-z0-9._-]*$/
 
 export interface ProjectValues {
@@ -51,39 +50,6 @@ export function projectBody(values: ProjectValues): Schemas['ProjectCreate'] {
     runner_ids: [...values.runner_ids],
     default_ask_level: values.default_ask_level,
     private: values.private,
-  }
-}
-
-export interface ProfileValues {
-  name: string
-  agent_type: Schemas['AgentType']
-  model: string
-  arguments: string[]
-}
-
-export function validateProfile(values: ProfileValues): FormErrors {
-  const errors: FormErrors = {}
-  const name = values.name.trim()
-  if (name === '') errors.name = 'errors.field.required'
-  else if (name.length > 60) errors.name = 'errors.field.too_long'
-  else if (!profileNamePattern.test(name)) errors.name = 'errors.field.invalid_format'
-  const model = values.model.trim()
-  if (model === '') errors.model = 'errors.field.required'
-  else if (model.length > 100) errors.model = 'errors.field.too_long'
-  if (values.arguments.length > 20) errors.arguments = 'errors.field.too_long'
-  values.arguments.forEach((argument, index) => {
-    if (argument.length > 200) errors[`arguments[${index}]`] = 'errors.field.too_long'
-  })
-  return errors
-}
-
-/** Empty rows are dropped. Every other value is one argument and is kept as typed. */
-export function profileBody(values: ProfileValues): Schemas['AgentProfileWrite'] {
-  return {
-    name: values.name.trim(),
-    agent_type: values.agent_type,
-    model: values.model.trim(),
-    arguments: values.arguments.filter((argument) => argument.trim() !== ''),
   }
 }
 
@@ -154,7 +120,26 @@ export type SkillsValues = Schemas['Settings']['skills']
 const noSkills: SkillsValues = { repository_url: '', ref: '' }
 
 /** The parts of the settings that a form of another part passes on unchanged. */
-export type SettingsRest = Partial<Pick<Schemas['Settings'], 'independent_family' | 'skills'>>
+export type SettingsRest = Partial<
+  Pick<
+    Schemas['Settings'],
+    'independent_family' | 'skills' | 'default_run' | 'initiative_turns' | 'initiative_run'
+  >
+>
+
+/**
+ * What runs the steps and the conversation. A replace of the settings sets the two choices as sent, so
+ * every form passes the current ones on, or they would be cleared.
+ */
+export function keepRuns(
+  current: Pick<Schemas['Settings'], 'default_run' | 'initiative_turns' | 'initiative_run'>,
+): Pick<Schemas['Settings'], 'default_run' | 'initiative_turns' | 'initiative_run'> {
+  return {
+    default_run: current.default_run ?? null,
+    initiative_turns: current.initiative_turns,
+    initiative_run: current.initiative_run ?? null,
+  }
+}
 
 /**
  * The change a settings form sends. The settings are replaced as a whole, so the form of one part
@@ -169,15 +154,24 @@ export function settingsBody(
     independent_family: rest.independent_family ?? false,
     suggestion_projects: { tool: pick(choice.tool), prompt: pick(choice.prompt), skill: pick(choice.skill) },
     skills: { ...(rest.skills ?? noSkills) },
+    ...keepRuns({
+      default_run: rest.default_run,
+      initiative_turns: rest.initiative_turns,
+      initiative_run: rest.initiative_run,
+    }),
   }
 }
 
 /** The change the skills form sends: the trimmed repository and ref, with the rest as it is. */
 export function skillsBody(
   values: SkillsValues,
-  current: Pick<Schemas['Settings'], 'independent_family' | 'suggestion_projects'>,
+  current: Pick<
+    Schemas['Settings'],
+    'independent_family' | 'suggestion_projects' | 'default_run' | 'initiative_turns' | 'initiative_run'
+  >,
 ): Schemas['Settings'] {
   return {
+    ...keepRuns(current),
     independent_family: current.independent_family,
     suggestion_projects: { ...current.suggestion_projects },
     skills: { repository_url: values.repository_url.trim(), ref: values.ref.trim() },

@@ -2,7 +2,7 @@
 
 import { apiOrigin, expect, signIn, test } from './fixtures'
 
-// A fresh installation has no project, no runner and no agent profile. Every list says what to do and
+// A fresh installation has no project, no runner and no provider account. Every list says what to do and
 // has a primary button that does it, in the empty state and in the header. The dialogs are there in the
 // empty state too.
 test.beforeEach(async ({ page: _page, context, request }) => {
@@ -45,14 +45,6 @@ test('workflows: the empty state says where a workflow comes from and has no cre
   await expect(main(page)).not.toContainText(/\bAPI\b/)
   await expect(main(page)).toContainText('comes from a YAML file')
   await expect(page.getByRole('link', { name: 'New workflow' })).toHaveCount(0)
-})
-
-test('agent profiles: the empty state creates a profile', async ({ page }) => {
-  await page.goto('/en-US/settings?tab=profiles')
-  await expect(page.getByText('No agent profiles')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New profile' })).toHaveCount(2)
-  await page.getByRole('button', { name: 'New profile' }).last().click()
-  await expect(page.getByRole('dialog', { name: 'New agent profile' })).toBeVisible()
 })
 
 test('overview: an installation without runners links to the runners', async ({ page }) => {

@@ -127,7 +127,7 @@ test.describe('workflows', () => {
   }) => {
     await page.goto(`/en-US/workflows/${defaultWorkflow}`)
     await expect(page.getByRole('heading', { name: 'Default', level: 1 })).toBeVisible()
-    await expect(page.getByText('The steps of a workflow come from a YAML file.')).toBeVisible()
+    await expect(page.getByText('The order and the rules of the steps come from a YAML file.')).toBeVisible()
     await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Save workflow' })).toHaveCount(0)
 
@@ -517,28 +517,58 @@ test.describe('settings', () => {
     )
   })
 
-  test('an agent profile is created and edited, with its arguments as rows', async ({ page }) => {
-    await page.goto('/en-US/settings?tab=profiles')
-    await expect(page.getByText('claude-sonnet')).toBeVisible()
-    await page.getByRole('button', { name: 'New profile' }).click()
-    const dialog = page.getByRole('dialog', { name: 'New agent profile' })
-    await expect(dialog.getByText(/allow list/)).toBeVisible()
-    await dialog.getByLabel('Name').fill('claude-opus')
-    await dialog.getByLabel('Model').fill('opus')
-    await dialog.getByRole('button', { name: 'Add argument' }).click()
-    await dialog.getByLabel('Argument 1', { exact: true }).fill('--max-turns')
-    await dialog.getByRole('button', { name: 'Create profile' }).click()
-    await expect(page.getByText('Profile created')).toBeVisible()
-    await expect(page.getByText('claude · opus · --max-turns')).toBeVisible()
+  test('the run of a step gets a fallback, and a model with a space is refused', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
+    await expect(page.getByTestId('step-run').first()).toContainText('sonnet')
+    await page.getByRole('button', { name: 'Change what runs Plan' }).click()
+    const dialog = page.getByRole('dialog', { name: 'What runs Plan' })
+    await dialog.getByRole('button', { name: 'Add a choice' }).click()
+    await dialog.getByLabel('Model').nth(1).fill('gpt 5')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog.getByText('The format is not valid.')).toBeVisible()
 
-    // A name that exists is refused next to its field.
-    await page.getByRole('button', { name: 'New profile' }).click()
-    const again = page.getByRole('dialog', { name: 'New agent profile' })
-    await again.getByLabel('Name').fill('claude-opus')
-    await again.getByLabel('Model').fill('opus')
-    await again.getByRole('button', { name: 'Create profile' }).click()
-    await expect(again.getByText('This value is already in use.')).toBeVisible()
-    await expect(again.getByLabel('Name')).toBeFocused()
+    await dialog.getByLabel('Provider').nth(1).selectOption({ label: 'Codex' })
+    await dialog.getByLabel('Model').nth(1).fill('gpt-5.5')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Saved', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('step-run').first()).toContainText('then')
+    await expect(page.getByTestId('step-run').first()).toContainText('gpt-5.5')
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(0)
+  })
+
+  test('a step without a run says that it takes the default, in German too', async ({ page }) => {
+    await page.goto(`/de-DE/workflows/${defaultWorkflow}`)
+    await page.getByRole('button', { name: 'Ändern, was läuft Plan' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Was Plan ausführt' })
+    await dialog.getByRole('switch', { name: 'Standard der Installation verwenden' }).click()
+    await dialog.getByRole('button', { name: 'Speichern' }).click()
+    await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('step-run').first()).toHaveText(/Beliebiger angemeldeter Anbieter/)
+  })
+
+  test('the default of the installation is set on the Providers page and the conversation in the settings', async ({
+    page,
+  }) => {
+    await page.goto('/en-US/providers')
+    const card = page.getByTestId('default-run')
+    await expect(card.getByRole('switch', { name: 'No default' })).toBeChecked()
+    await card.getByRole('switch', { name: 'No default' }).click()
+    await card.getByLabel('Provider').selectOption({ label: 'Codex' })
+    await card.getByLabel('Model').fill('gpt-5.5')
+    await card.getByRole('button', { name: 'Save the default' }).click()
+    await expect(page.getByText('Default saved')).toBeVisible()
+
+    await page.goto('/en-US/settings')
+    await page.getByRole('switch', { name: 'Answer with an agent of the installation' }).click()
+    await page.getByRole('button', { name: 'Save the conversation' }).click()
+    await expect(page.getByText('Conversation saved')).toBeVisible()
+    // Saving the conversation keeps the default of the installation.
+    await page.goto('/en-US/providers')
+    await expect(page.getByTestId('default-run').getByLabel('Model')).toHaveValue('gpt-5.5')
   })
 })
 
@@ -561,7 +591,7 @@ test.describe('accessibility of the admin views', () => {
     ['workflow', `/en-US/workflows/${defaultWorkflow}`],
     ['runners', '/en-US/runners'],
     ['settings', '/en-US/settings'],
-    ['agent profiles', '/en-US/settings?tab=profiles'],
+    ['providers', '/en-US/providers'],
   ] as const
 
   for (const scheme of ['light', 'dark'] as const) {
@@ -572,7 +602,6 @@ test.describe('accessibility of the admin views', () => {
         await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
         if (name === 'workflow') await expect(page.getByRole('region', { name: 'Flow' })).toBeVisible()
         if (name === 'settings') await expect(page.getByText('1 of 2 running')).toBeVisible()
-        if (name === 'agent profiles') await expect(page.getByText('claude-sonnet')).toBeVisible()
         if (name === 'runners') await expect(page.getByText('workstation')).toBeVisible()
         const result = await new AxeBuilder({ page }).analyze()
         expect(

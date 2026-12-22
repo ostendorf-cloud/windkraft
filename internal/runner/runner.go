@@ -55,7 +55,7 @@ type Options struct {
 	Workspace *workspace.Workspace
 	// Adapters are the agent programs this runner can start.
 	Adapters []agent.Adapter
-	// Policy limits the arguments of the agent and the repositories.
+	// Policy limits the repositories.
 	Policy wire.Policy
 	// Checker runs the built-in checks.
 	Checker *checks.Checker

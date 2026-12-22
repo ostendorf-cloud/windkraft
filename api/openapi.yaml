@@ -168,8 +168,6 @@ tags:
     description: A project has exactly one repository and one workflow.
   - name: workflows
     description: An ordered list of steps a task runs through.
-  - name: agent-profiles
-    description: Which agent and model an agent step runs.
   - name: runners
     description: The machines that run agent sessions.
   - name: hosts
@@ -568,8 +566,8 @@ paths:
       description: |
         Creates a workflow with its steps. The server validates that step keys
         are unique, that every outcome points at an existing step, `next` or
-        `done`, that every agent profile exists and that the outcomes fit the
-        step type.
+        `done`, that every account a choice names exists and fits its provider and
+        that the outcomes fit the step type.
       requestBody:
         required: true
         content:
@@ -589,8 +587,8 @@ paths:
       summary: Import a workflow from YAML
       description: |
         Creates a workflow from YAML. The YAML has the shape of `WorkflowWrite`.
-        An agent profile that does not exist is a validation error that names
-        the profile.
+        An account that does not exist is a validation error that names the
+        account.
       requestBody:
         required: true
         content:
@@ -662,82 +660,6 @@ paths:
           content:
             application/yaml:
               schema: { type: string }
-        default: { $ref: "#/components/responses/Problem" }
-
-  /agent-profiles:
-    get:
-      tags: [agent-profiles]
-      operationId: listAgentProfiles
-      summary: List agent profiles
-      description: Returns the agent profiles, ordered by name.
-      parameters:
-        - { $ref: "#/components/parameters/Limit" }
-        - { $ref: "#/components/parameters/Cursor" }
-      security:
-        - session: []
-        - token: []
-        - run: []
-      responses:
-        "200":
-          description: A page of agent profiles.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/AgentProfileList" }
-        default: { $ref: "#/components/responses/Problem" }
-    post:
-      tags: [agent-profiles]
-      operationId: createAgentProfile
-      summary: Create an agent profile
-      description: Creates a profile. The name is unique. An agent step names a profile by its name.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/AgentProfileWrite" }
-      responses:
-        "201":
-          description: The agent profile.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/AgentProfile" }
-        default: { $ref: "#/components/responses/Problem" }
-  /agent-profiles/{agent_profile_id}:
-    parameters:
-      - { $ref: "#/components/parameters/AgentProfileId" }
-    get:
-      tags: [agent-profiles]
-      operationId: getAgentProfile
-      summary: Get an agent profile
-      description: Returns one agent profile.
-      security:
-        - session: []
-        - token: []
-        - run: []
-      responses:
-        "200":
-          description: The agent profile.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/AgentProfile" }
-        default: { $ref: "#/components/responses/Problem" }
-    put:
-      tags: [agent-profiles]
-      operationId: replaceAgentProfile
-      summary: Replace an agent profile
-      description: |
-        Replaces the profile. A session keeps the model it started with. The
-        name cannot change while a workflow names it.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/AgentProfileWrite" }
-      responses:
-        "200":
-          description: The agent profile.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/AgentProfile" }
         default: { $ref: "#/components/responses/Problem" }
 
   /runners:
@@ -1613,7 +1535,7 @@ paths:
       operationId: postInitiativeMessage
       summary: Send a free message to an initiative
       description: |
-        Stores a message of the person. With `initiative_agent_profile` set, it
+        Stores a message of the person. With `initiative_turns` on, it
         starts a turn of the conversation: a short agent session that reads
         the stored state and the messages since the last turn. Messages that
         arrive while a turn is pending join that turn. The message is refused
@@ -1693,8 +1615,9 @@ paths:
         Stores a message of the person in state `pending`. One short agent run
         sorts it: a small, clear change becomes a task that starts at once, a
         new subject opens a chat, and a message that fits an open chat joins
-        it. The agent profile for chats runs the sorting. Without it the
-        message is refused with `conflict`.
+        it. The conversation settings (`initiative_turns`, `initiative_run`) run the
+        sorting. With `initiative_turns` off the message is refused with
+        `conflict`.
       requestBody:
         description: The message of the person.
         required: true
@@ -1732,8 +1655,8 @@ paths:
       summary: Sort a message again
       description: |
         Valid when the sorting of the message failed. The message waits for a
-        new run. Answers `conflict` when the sorting did not fail or when no
-        agent profile is set for chats.
+        new run. Answers `conflict` when the sorting did not fail or when the
+        conversation is off in the settings.
       responses:
         "200":
           description: The message.
@@ -2116,12 +2039,10 @@ paths:
         blocks it now, if any.
       responses:
         "200":
-          description: The accounts, sorted by name.
+          description: The accounts, sorted by name, and the models the programs offer.
           content:
             application/json:
-              schema:
-                type: array
-                items: { $ref: "#/components/schemas/ProviderAccount" }
+              schema: { $ref: "#/components/schemas/ProviderAccountList" }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [scheduler]
@@ -2395,11 +2316,6 @@ components:
       in: path
       required: true
       schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$" }
-    AgentProfileId:
-      name: agent_profile_id
-      in: path
-      required: true
-      schema: { type: string, format: uuid }
     HostId:
       name: host_id
       in: path
@@ -2497,7 +2413,9 @@ components:
         - out_of_range
         - not_unique
         - unknown_step
-        - unknown_agent_profile
+        - unknown_provider_account
+        - provider_account_mismatch
+        - invalid_model
         - unknown_runner
         - unknown_workflow
         - reserved_key
@@ -2725,26 +2643,51 @@ components:
       description: |
         The result the agent of a step may return. `work` allows a description, questions, a pull request, new
         tasks and suggestions. `judgment` allows no new tasks and no suggestions.
+    RunChoice:
+      type: object
+      required: [provider]
+      description: |
+        What runs a step: the agent program and, optionally, the account and the model. The server resolves it
+        against the accounts on the runners when the step starts.
+      properties:
+        provider: { $ref: "#/components/schemas/AgentType" }
+        account:
+          type: string
+          minLength: 1
+          maxLength: 60
+          pattern: "^[a-z0-9][a-z0-9._-]*$"
+          description: |
+            The name of a provider account of the family the provider fits. Without it, any account of the
+            provider may run the step, the one with the most left first.
+          example: claude-a
+        model:
+          type: string
+          maxLength: 80
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,79}$'
+          description: |
+            The model the program starts with. Without it, the program uses its own default. `known_models` of
+            `GET /provider-accounts` lists the names the programs offer, and any other name that fits the
+            pattern is accepted.
+          example: opus
     AgentStep:
       type: object
-      required: [agent_profile]
       description: At least one of `skills` and `instruction` is set.
       properties:
-        agent_profile:
-          type: string
-          maxLength: 60
-          description: The name of an agent profile.
-          example: claude-sonnet
-        agent_profiles:
+        run:
+          allOf:
+            - { $ref: "#/components/schemas/RunChoice" }
+          description: |
+            What runs the step. Without it, the step takes `default_run` of the settings, and without that any
+            signed-in account of any provider with the default model of the program.
+        fallbacks:
           type: array
-          minItems: 1
           maxItems: 3
           description: |
-            The profiles the step may run on, in order of preference. When it is set, its first name is
-            `agent_profile`. The scheduler tries the profiles in this order and takes the first one that has
-            a runner with a free slot and an eligible account. Without it, the list is `agent_profile`.
-          items: { type: string, maxLength: 60 }
-          example: [claude-opus, codex]
+            Choices the scheduler tries in this order when the account of `run` cannot take the run now: at its
+            limit, below its reserve, paused, not signed in or not on a runner with a free slot. A fallback never
+            uses paid usage by itself and never changes the rights, the budget or the round limits of the task.
+          items: { $ref: "#/components/schemas/RunChoice" }
+          example: [{ provider: codex }]
         independent:
           type: boolean
           description: |
@@ -2877,40 +2820,6 @@ components:
       description: The agent program a runner starts.
       enum: [claude, codex, opencode, antigravity]
       example: claude
-    AgentProfile:
-      type: object
-      required: [id, name, agent_type, model, arguments, created_at, updated_at]
-      properties:
-        id: { type: string, format: uuid }
-        name: { type: string, description: Unique., example: claude-sonnet }
-        agent_type: { $ref: "#/components/schemas/AgentType" }
-        model: { type: string, example: sonnet }
-        arguments:
-          type: array
-          description: Extra arguments for the agent program.
-          items: { type: string, maxLength: 200 }
-        created_at: { type: string, format: date-time }
-        updated_at: { type: string, format: date-time }
-    AgentProfileWrite:
-      type: object
-      required: [name, agent_type, model]
-      properties:
-        name: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$" }
-        agent_type: { $ref: "#/components/schemas/AgentType" }
-        model: { type: string, minLength: 1, maxLength: 100 }
-        arguments:
-          type: array
-          maxItems: 20
-          items: { type: string, maxLength: 200 }
-    AgentProfileList:
-      type: object
-      required: [items, next_cursor]
-      properties:
-        items:
-          type: array
-          items: { $ref: "#/components/schemas/AgentProfile" }
-        next_cursor: { type: string, nullable: true }
-
     RunnerCapacity:
       type: object
       description: |
@@ -3964,7 +3873,7 @@ components:
       description: |
         One agent session per task and step. Sessions end when the task is done, canceled or rebound.
         A session of an initiative is one turn of its conversation: it has no task. A session of a message is the sorting of that message: it has neither a task nor an initiative.
-      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, step_key, step_name, runner_id, agent_profile, agent_type, model, runs, ended, created_at, updated_at]
+      required: [id, task_id, task_number, task_title, initiative_id, initiative_number, message_id, step_key, step_name, runner_id, account, agent_type, model, runs, ended, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         task_id: { type: string, format: uuid, nullable: true, description: The task of the session. `null` for a turn of an initiative and for the sorting of a message. }
@@ -3976,9 +3885,9 @@ components:
         step_key: { $ref: "#/components/schemas/StepKey" }
         step_name: { type: string }
         runner_id: { type: string, format: uuid }
-        agent_profile: { type: string, example: claude-sonnet }
+        account: { type: string, description: The provider account the session runs on. Empty for a session from before accounts., example: claude-a }
         agent_type: { $ref: "#/components/schemas/AgentType" }
-        model: { type: string }
+        model: { type: string, description: The model the session started with. Empty for the default of the program. }
         runs:
           type: array
           items: { $ref: "#/components/schemas/Run" }
@@ -4106,6 +4015,22 @@ components:
           nullable: true
           description: The command to run on the host to sign in. `null` for a program that has none.
           example: claude /login
+    ProviderAccountList:
+      type: object
+      required: [items, known_models]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ProviderAccount" }
+        known_models:
+          type: object
+          description: |
+            The model names each agent program offers, for a choice in the app, keyed by agent type. A step
+            accepts any other name that fits the pattern of `RunChoice`.
+          additionalProperties:
+            type: array
+            items: { type: string }
+          example: { claude: [opus, sonnet, haiku] }
     ProviderAccount:
       type: object
       required: [name, family, provider, billing, reserve_percent, public_projects, limits, usage, runners, blocked_by]
@@ -4661,16 +4586,33 @@ components:
             tool: { type: string, format: uuid, nullable: true }
             prompt: { type: string, format: uuid, nullable: true }
             skill: { type: string, format: uuid, nullable: true }
-        initiative_agent_profile:
-          type: string
+        default_run:
+          allOf:
+            - { $ref: "#/components/schemas/RunChoice" }
           nullable: true
-          maxLength: 60
+          # The server tells a missing field from null, which a pointer cannot.
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+          x-go-type-skip-optional-pointer: true
           description: |
-            The agent profile that runs the turns of the conversation about an
-            initiative. `null` turns the conversation off: initiatives are then
-            handled by the client of an agent. Replacing the settings keeps the
-            value when the field is missing or `null`, sets it to a profile name
-            and turns it off with an empty string.
+            What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
+            account of any provider. Replacing the settings keeps the current value when the field is missing.
+        initiative_turns:
+          type: boolean
+          description: |
+            Whether an agent of the installation runs the turns of the conversation about an initiative. When it
+            is off, the client of an agent handles initiatives. Replacing the settings keeps the value when the
+            field is missing.
+        initiative_run:
+          allOf:
+            - { $ref: "#/components/schemas/RunChoice" }
+          nullable: true
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+          x-go-type-skip-optional-pointer: true
+          description: |
+            What runs the turns of the conversation. `null`: `default_run`. Replacing the settings keeps the current
+            value when the field is missing.
     NewTask:
       type: object
       required: [title]
@@ -4812,7 +4754,7 @@ components:
         carries `task_id`, `task_number`, `branch`, `branch_pushed`, `repository_url` and `default_branch`.
         A turn of an initiative carries `initiative_id` and none of them: the
         runner prepares an empty scratch directory without a repository.
-      required: [type, run_id, session_id, step_key, resume, agent_type, model, arguments, brief, timeout_seconds, cols, rows, skills]
+      required: [type, run_id, session_id, step_key, resume, agent_type, model, account, brief, timeout_seconds, cols, rows, skills]
       properties:
         type: { type: string, enum: [start] }
         run_id: { type: string, format: uuid }
@@ -4833,10 +4775,8 @@ components:
         repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
         default_branch: { type: string }
         agent_type: { $ref: "#/components/schemas/AgentType" }
-        model: { type: string }
-        arguments:
-          type: array
-          items: { type: string }
+        model: { type: string, description: The model to start the program with. Empty for the default of the program. }
+        account: { type: string, description: The provider account the run uses. }
         brief:
           type: string
           description: The full text of the brief.

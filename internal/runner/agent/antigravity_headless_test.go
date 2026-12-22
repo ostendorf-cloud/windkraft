@@ -35,9 +35,14 @@ func TestAntigravityHeadlessCommand(t *testing.T) {
 			want: []string{"--output-format", "stream-json", "--no-server", "--dangerously-skip-permissions", "--model", "m", "--settings", settings, "-p=" + agent.Prompt},
 		},
 		{
-			name: "read-only directories and profile arguments",
-			spec: agent.Spec{Model: "m", AddDirs: []string{"/ro", "/ro2"}, Arguments: []string{"--effort", "high"}},
-			want: []string{"--output-format", "stream-json", "--no-server", "--dangerously-skip-permissions", "--model", "m", "--add-dir", "/ro", "--add-dir", "/ro2", "--settings", settings, "--effort", "high", "-p=" + agent.Prompt},
+			name: "read-only directories",
+			spec: agent.Spec{Model: "m", AddDirs: []string{"/ro", "/ro2"}},
+			want: []string{"--output-format", "stream-json", "--no-server", "--dangerously-skip-permissions", "--model", "m", "--add-dir", "/ro", "--add-dir", "/ro2", "--settings", settings, "-p=" + agent.Prompt},
+		},
+		{
+			name: "the default model passes no --model",
+			spec: agent.Spec{},
+			want: []string{"--output-format", "stream-json", "--no-server", "--dangerously-skip-permissions", "--settings", settings, "-p=" + agent.Prompt},
 		},
 		{
 			name: "the session ID of windkraft is not used",
@@ -46,8 +51,8 @@ func TestAntigravityHeadlessCommand(t *testing.T) {
 		},
 		{
 			name: "resume keeps the directories",
-			spec: agent.Spec{Model: "m", AddDirs: []string{"/ro"}, Arguments: []string{"--effort", "high"}, Resume: true, AgentSessionID: id},
-			want: []string{"--output-format", "stream-json", "--no-server", "--dangerously-skip-permissions", "--model", "m", "--add-dir", "/ro", "--settings", settings, "--conversation", id, "--effort", "high", "-p=" + agent.Prompt},
+			spec: agent.Spec{Model: "m", AddDirs: []string{"/ro"}, Resume: true, AgentSessionID: id},
+			want: []string{"--output-format", "stream-json", "--no-server", "--dangerously-skip-permissions", "--model", "m", "--add-dir", "/ro", "--settings", settings, "--conversation", id, "-p=" + agent.Prompt},
 		},
 	}
 	for _, tt := range tests {

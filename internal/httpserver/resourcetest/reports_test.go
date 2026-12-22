@@ -268,8 +268,8 @@ func TestALateResultDoesNotMoveTheTask(t *testing.T) {
 func TestResultCreatesTasksAndSuggestions(t *testing.T) {
 	t.Parallel()
 	e, project, _ := reportsEnv(t)
-	other := e.project("tool-project", e.workflow("plain", "claude-sonnet", "only").Id)
-	archived := e.project("archived-project", e.workflow("plain2", "claude-sonnet", "only").Id)
+	other := e.project("tool-project", e.workflow("plain", "only").Id)
+	archived := e.project("archived-project", e.workflow("plain2", "only").Id)
 	decode[gen.Settings](t, e.do(http.MethodPut, "/settings", settingsBody(other.Id, archived.Id, nil)), http.StatusOK)
 	decode[gen.Project](t, e.do(http.MethodPatch, "/projects/"+archived.Id.String(), map[string]any{"archived": true}), http.StatusConflict)
 	// The settings name the archived project, so archive it by hand to see the fallback.
@@ -326,15 +326,14 @@ func TestResultCreatesTasksAndSuggestions(t *testing.T) {
 func TestTriageStepsCreateNoWork(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
-	triage := agentStep("triage", "claude-sonnet")
+	triage := agentStep("triage")
 	triage["skip_for_user_tasks"] = true
 	triage["agent"].(map[string]any)["result_schema"] = "judgment"
 	steps := []map[string]any{triage, {
 		"key": "approve", "name": "Approve", "type": "human", "skip_for_user_tasks": true,
 		"human":    map[string]any{"kind": "approval"},
 		"outcomes": []map[string]any{{"key": "approve", "to": "next"}, {"key": "reject", "to": "canceled"}},
-	}, agentStep("build", "claude-sonnet")}
+	}, agentStep("build")}
 	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "t", "steps": steps}), http.StatusCreated)
 	project := e.project("shop", w.Id)
 	e.runnerOf("r1", "a", 2, true)
@@ -370,9 +369,8 @@ func TestCheckFinished(t *testing.T) {
 
 	setup := func(t *testing.T) (*schedEnv, gen.Task, uuid.UUID) {
 		e := newSchedEnv(t)
-		e.profile("claude-sonnet")
 		steps := []map[string]any{
-			agentStep("build", "claude-sonnet"),
+			agentStep("build"),
 			{
 				"key": "ci", "name": "CI", "type": "check", "check": map[string]any{"action": "wait_for_ci"},
 				"outcomes": []map[string]any{{"key": "ok", "to": "next"}, {"key": "failed", "to": "build"}},
@@ -519,9 +517,8 @@ func contains(list []uuid.UUID, id uuid.UUID) bool {
 func TestRunnerConnectedResendsPendingChecks(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
-	e.profile("claude-sonnet")
 	steps := []map[string]any{
-		agentStep("build", "claude-sonnet"),
+		agentStep("build"),
 		{
 			"key": "ci", "name": "CI", "type": "check", "check": map[string]any{"action": "wait_for_ci"},
 			"outcomes": []map[string]any{{"key": "ok", "to": "next"}, {"key": "failed", "to": "build"}},

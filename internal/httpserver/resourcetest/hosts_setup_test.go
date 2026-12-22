@@ -228,11 +228,10 @@ func setUpHost(t *testing.T, e *env) (uuid.UUID, uuid.UUID, *setuptest.Host) {
 // liveRun puts a run that is running on the runner.
 func (e *env) liveRun(runnerID uuid.UUID) {
 	e.t.Helper()
-	e.profile("claude-live")
-	w := e.workflow("flow-live", "claude-live", "build")
+	w := e.workflow("flow-live", "build")
 	task := e.task(e.project("live", w.Id).Id, "active", "build")
-	e.exec(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-	        VALUES ($1, 'build', 'Build', $2, 'claude-live', 'claude', 'sonnet', '{}')`, task, runnerID)
+	e.exec(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
+	        VALUES ($1, 'build', 'Build', $2, 'claude-live', 'claude', 'sonnet')`, task, runnerID)
 	e.exec(`INSERT INTO runs (session_id, attempt, state, started_at) SELECT id, 1, 'running', now() FROM sessions WHERE runner_id = $1`, runnerID)
 }
 
@@ -434,8 +433,7 @@ func TestRegistrarControlsTheRunnerOfAHost(t *testing.T) {
 func TestRegistrarReadsTaskNumbers(t *testing.T) {
 	t.Parallel()
 	e := newHostsEnv(t)
-	e.profile("claude-numbers")
-	w := e.workflow("flow-numbers", "claude-numbers", "build")
+	w := e.workflow("flow-numbers", "build")
 	task := e.task(e.project("numbers", w.Id).Id, "active", "build")
 	got, err := e.api.Hosts().Registrar().TaskNumbers(t.Context(), []uuid.UUID{task, uuid.New()})
 	if err != nil || len(got) != 1 || got[task] == 0 {

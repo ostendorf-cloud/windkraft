@@ -91,13 +91,13 @@ SET state = 'finished', outcome = @outcome, detail = @detail, finished_at = now(
 WHERE id = @id AND state = 'pending';
 
 -- name: GetAliveSession :one
-SELECT id, task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended, agent_session_id
+SELECT id, task_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id
 FROM sessions
 WHERE task_id = @task_id AND step_key = @step_key AND NOT ended;
 
 -- name: InsertSession :one
-INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-VALUES (@task_id, @step_key, @step_name, @runner_id, @agent_profile, @agent_type, @model, @arguments)
+INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
+VALUES (@task_id, @step_key, @step_name, @runner_id, @account, @agent_type, @model)
 RETURNING id;
 
 -- name: NextAttempt :one
@@ -145,11 +145,6 @@ SELECT r.id, s.task_id, s.runner_id
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.state IN ('starting', 'running');
-
--- name: GetAgentProfileByName :one
-SELECT id, name, agent_type, model, arguments
-FROM agent_profiles
-WHERE name = @name;
 
 -- name: GetLimitPause :one
 SELECT paused_until FROM limit_pauses WHERE account = @account AND agent_type = @agent_type;

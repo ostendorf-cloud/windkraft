@@ -167,35 +167,8 @@ func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) error 
 	return err
 }
 
-const getAgentProfileByName = `-- name: GetAgentProfileByName :one
-SELECT id, name, agent_type, model, arguments
-FROM agent_profiles
-WHERE name = $1
-`
-
-type GetAgentProfileByNameRow struct {
-	ID        uuid.UUID
-	Name      string
-	AgentType string
-	Model     string
-	Arguments []string
-}
-
-func (q *Queries) GetAgentProfileByName(ctx context.Context, name string) (GetAgentProfileByNameRow, error) {
-	row := q.db.QueryRow(ctx, getAgentProfileByName, name)
-	var i GetAgentProfileByNameRow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.AgentType,
-		&i.Model,
-		&i.Arguments,
-	)
-	return i, err
-}
-
 const getAliveSession = `-- name: GetAliveSession :one
-SELECT id, task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments, ended, agent_session_id
+SELECT id, task_id, step_key, step_name, runner_id, account, agent_type, model, ended, agent_session_id
 FROM sessions
 WHERE task_id = $1 AND step_key = $2 AND NOT ended
 `
@@ -211,10 +184,9 @@ type GetAliveSessionRow struct {
 	StepKey        string
 	StepName       string
 	RunnerID       uuid.UUID
-	AgentProfile   string
+	Account        string
 	AgentType      string
 	Model          string
-	Arguments      []string
 	Ended          bool
 	AgentSessionID *string
 }
@@ -228,10 +200,9 @@ func (q *Queries) GetAliveSession(ctx context.Context, arg GetAliveSessionParams
 		&i.StepKey,
 		&i.StepName,
 		&i.RunnerID,
-		&i.AgentProfile,
+		&i.Account,
 		&i.AgentType,
 		&i.Model,
-		&i.Arguments,
 		&i.Ended,
 		&i.AgentSessionID,
 	)
@@ -459,20 +430,19 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID
 }
 
 const insertSession = `-- name: InsertSession :one
-INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 RETURNING id
 `
 
 type InsertSessionParams struct {
-	TaskID       *uuid.UUID
-	StepKey      string
-	StepName     string
-	RunnerID     uuid.UUID
-	AgentProfile string
-	AgentType    string
-	Model        string
-	Arguments    []string
+	TaskID    *uuid.UUID
+	StepKey   string
+	StepName  string
+	RunnerID  uuid.UUID
+	Account   string
+	AgentType string
+	Model     string
 }
 
 func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (uuid.UUID, error) {
@@ -481,10 +451,9 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) (u
 		arg.StepKey,
 		arg.StepName,
 		arg.RunnerID,
-		arg.AgentProfile,
+		arg.Account,
 		arg.AgentType,
 		arg.Model,
-		arg.Arguments,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

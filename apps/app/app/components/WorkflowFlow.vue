@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { CornerUpLeft } from '@lucide/vue'
+import { CornerUpLeft, Pencil } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
 // The whole workflow as a read-only list: each step with its type, where each outcome leads and, for an
 // agent step, its skills, its result schema and its own instruction. A jump back to this step or an
 // earlier one is marked, so that loops are easy to see.
-const props = defineProps<{ steps: Schemas['Step'][] }>()
+const props = defineProps<{ steps: Schemas['Step'][]; defaultRun?: Schemas['RunChoice'] | null }>()
+const emit = defineEmits<{ 'change-run': [key: string] }>()
 const { t } = useI18n()
 const label = useEnumLabel()
 const rows = computed(() => describeFlow(props.steps))
@@ -23,6 +24,41 @@ const rows = computed(() => describeFlow(props.steps))
           <UiBadge variant="outline">{{ label('workflows.stepType', row.type) }}</UiBadge>
         </span>
         <dl v-if="row.agent" class="mt-2 grid gap-1 text-sm sm:grid-cols-[max-content_1fr] sm:gap-x-4">
+          <dt class="text-muted-foreground">{{ t('workflow.agent.runs') }}</dt>
+          <dd class="flex min-w-0 flex-col gap-1" data-testid="step-run">
+            <span
+              v-for="(line, position) in runLines(row.agent, defaultRun)"
+              :key="position"
+              class="flex min-w-0 flex-wrap items-center gap-x-2"
+            >
+              <span v-if="position > 0" class="text-muted-foreground">{{ t('workflow.agent.then') }}</span>
+              <span v-if="line.via === 'default'" class="text-muted-foreground">{{
+                t('workflow.agent.default')
+              }}</span>
+              <span v-if="line.via === 'any'" class="text-muted-foreground">{{
+                t('workflow.agent.anyProvider')
+              }}</span>
+              <template v-if="line.choice">
+                <ProviderLogo :provider="line.choice.provider" show-name />
+                <span v-if="line.choice.account" class="font-mono break-all">{{ line.choice.account }}</span>
+                <span v-if="line.choice.model" class="font-mono break-all">{{ line.choice.model }}</span>
+                <span v-else-if="line.via === 'default'" class="text-muted-foreground">{{
+                  t('runChoice.defaultModel')
+                }}</span>
+              </template>
+            </span>
+            <UiButton
+              type="button"
+              variant="outline"
+              size="sm"
+              class="w-fit"
+              @click="emit('change-run', row.key)"
+            >
+              <Pencil />
+              {{ t('workflow.run.change') }}
+              <span class="sr-only">{{ row.name }}</span>
+            </UiButton>
+          </dd>
           <dt class="text-muted-foreground">{{ t('workflow.agent.skills') }}</dt>
           <dd class="font-mono break-words">
             {{ row.agent.skills.length > 0 ? row.agent.skills.join(', ') : t('workflow.agent.noSkills') }}
