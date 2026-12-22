@@ -45,7 +45,7 @@
     "source": "View on GitHub",
     "factSteps": "step types",
     "factRepository": "repository per project",
-    "factLogins": "of your logins stored",
+    "factLogins": "of your agent logins stored",
     "note": "A hosted service is planned. Coming later.",
     "windowTitle": "The web app",
     "pictureAlt": "The task list of the windkraft web app. One task is open and shows its state, the steps of its workflow, its description and its comments."
@@ -86,7 +86,7 @@
     },
     "runners": {
       "title": "Agents run on your hosts",
-      "text": "A runner connects out to the server from a host or a Kubernetes pod and uses the git, gh and agent logins found there. The server stores none of them."
+      "text": "A runner connects out to the server from a host or a Kubernetes pod and uses the git, gh and agent logins found there. The server stores no agent logins. For the hosts it sets up it can store one GitHub login, encrypted."
     },
     "inbox": {
       "title": "One inbox for what needs you",

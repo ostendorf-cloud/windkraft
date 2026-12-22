@@ -49,6 +49,8 @@ type Handlers struct {
 	hub Dropper
 	// deleter deletes the runner of a host that is removed.
 	deleter Deleter
+	// logins is the stored login. It may be nil.
+	logins LoginStore
 }
 
 // NewHandlers returns the handlers. A nil masterKey turns the feature off: every operation answers 409.
@@ -231,6 +233,7 @@ func toHost(r sqlcgen.GetHostRow, last *gen.HostOperation) gen.Host {
 	h := gen.Host{
 		Id: r.ID, Name: r.Name, Address: r.Address, Port: int(r.Port), LoginUser: r.LoginUser,
 		PublicKey: r.PublicKey, RunnerId: r.RunnerID, LastOperation: last, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		HasLogin: r.HasLogin, LoginState: gen.HostLoginState(r.LoginState),
 	}
 	if r.HostKey != nil {
 		if fp := Fingerprint(*r.HostKey); fp != "" {
@@ -526,14 +529,14 @@ const (
 	MsgRunActive = "A run is active on the runner of this host. Disable the runner on the Runners page, wait until its runs have ended, then remove it."
 )
 
-// StartHostOperation starts a check, a setup, an update or a remove in the background.
+// StartHostOperation starts a check, a setup, an update, a login or a remove in the background.
 func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOperationRequestObject) (gen.StartHostOperationResponseObject, error) {
 	if err := h.enabled(); err != nil {
 		return nil, err
 	}
 	kind := req.Body.Kind
 	switch {
-	case kind != "check" && kind != "setup" && kind != "update" && kind != "remove":
+	case !kind.Valid():
 		return nil, problem.Invalid(problem.Field("kind", gen.InvalidFormat))
 	case kind == "setup" && req.Body.Setup == nil:
 		return nil, problem.Invalid(problem.Field("setup", gen.Required))
@@ -547,22 +550,32 @@ func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOper
 			return nil, problem.Invalid(fields...)
 		}
 	}
+	out, err := h.start(ctx, req.HostId, kind, req.Body.Setup)
+	if err != nil {
+		return nil, err
+	}
+	return gen.StartHostOperation202JSONResponse(out), nil
+}
+
+// start starts a checked operation on a host.
+func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOperationKind, form *gen.HostSetup) (gen.HostOperation, error) {
+	var none gen.HostOperation
 	q := sqlcgen.New(h.pool)
-	secret, err := q.GetHostSecret(ctx, req.HostId)
+	secret, err := q.GetHostSecret(ctx, hostID)
 	if db.IsNoRows(err) {
-		return nil, problem.ErrNotFound
+		return none, problem.ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("get host secret: %w", err)
+		return none, fmt.Errorf("get host secret: %w", err)
 	}
-	private, err := Open(h.masterKey, req.HostId, secret.PrivateKeyCiphertext)
+	private, err := Open(h.masterKey, hostID, secret.PrivateKeyCiphertext)
 	if err != nil {
-		h.logger.Error("open host key", slog.String("host_id", req.HostId.String()), slog.Any("error", err))
-		return nil, problem.Conflict("The stored key of this host does not open with the master key: replace the key of the host")
+		h.logger.Error("open host key", slog.String("host_id", hostID.String()), slog.Any("error", err))
+		return none, problem.Conflict("The stored key of this host does not open with the master key: replace the key of the host")
 	}
 	signer, err := Signer(private)
 	if err != nil {
-		return nil, fmt.Errorf("read host key: %w", err)
+		return none, fmt.Errorf("read host key: %w", err)
 	}
 	var startedBy *uuid.UUID
 	if u, ok := auth.UserFrom(ctx); ok && u.ID != uuid.Nil {
@@ -571,58 +584,85 @@ func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOper
 	}
 	target := Target{
 		Dial:  DialConfig{Address: secret.Address, Port: int(secret.Port), User: secret.LoginUser, Signer: signer, Pinned: deref(secret.HostKey)},
-		Store: offerStore{pool: h.pool, hostID: req.HostId},
+		Store: offerStore{pool: h.pool, hostID: hostID},
 	}
 	if kind == "update" || kind == "remove" {
-		if err := h.checkSetUpHere(ctx, q, req.HostId, kind == "remove"); err != nil {
-			return nil, err
+		if err := h.checkSetUpHere(ctx, q, hostID, kind == "remove"); err != nil {
+			return none, err
 		}
 	}
+	row, err := q.GetHost(ctx, hostID)
+	if err != nil {
+		return none, fmt.Errorf("get host: %w", err)
+	}
 	steps := CheckSteps(target)
-	timeout := operationTimeout
+	timeout := setupTimeout
 	switch kind {
 	case gen.HostOperationKindCheck:
+		timeout = operationTimeout
+		if h.setup != nil {
+			steps = append(steps, h.setup.LoginCheckStep(hostID))
+		}
 	case gen.HostOperationKindSetup:
 		// The form with the logins lives in the closures of the steps and nowhere else.
-		body := *req.Body.Setup
+		body := *form
 		if body.RunnerName == nil {
 			body.RunnerName = &secret.Name
 		}
-		steps, err = h.setup.Steps(target, req.HostId, body)
-		timeout = setupTimeout
+		var login HostLogin
+		if login, err = h.loginOf(ctx, row); err != nil {
+			return none, err
+		}
+		steps, err = h.setup.Steps(target, hostID, body, login)
 	case gen.HostOperationKindUpdate:
-		steps, err = h.setup.UpdateSteps(target, req.HostId)
-		timeout = setupTimeout
+		var login *HostLogin
+		if row.LoginState == string(gen.Outdated) {
+			of, lerr := h.loginOf(ctx, row)
+			if lerr != nil {
+				return none, lerr
+			}
+			login = &of
+		}
+		steps, err = h.setup.UpdateSteps(target, hostID, login)
+	case gen.HostOperationKindLogins:
+		if row.LoginState == string(gen.None) {
+			return none, problem.Conflict("windkraft has written no login to this host: set it up first")
+		}
+		timeout = operationTimeout
+		var login HostLogin
+		if login, err = h.loginOf(ctx, row); err != nil {
+			return none, err
+		}
+		steps, err = h.setup.LoginSteps(target, hostID, login)
 	case gen.HostOperationKindRemove:
-		steps, err = h.setup.RemoveSteps(target, req.HostId)
-		timeout = setupTimeout
+		steps, err = h.setup.RemoveSteps(target, hostID)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("build %s steps: %w", kind, err)
+		return none, fmt.Errorf("build %s steps: %w", kind, err)
 	}
 	initial, err := json.Marshal(Pending(steps))
 	if err != nil {
-		return nil, fmt.Errorf("encode steps: %w", err)
+		return none, fmt.Errorf("encode steps: %w", err)
 	}
-	opID, err := q.CreateHostOperation(ctx, sqlcgen.CreateHostOperationParams{HostID: req.HostId, Kind: string(kind), Steps: initial, StartedBy: startedBy})
+	opID, err := q.CreateHostOperation(ctx, sqlcgen.CreateHostOperationParams{HostID: hostID, Kind: string(kind), Steps: initial, StartedBy: startedBy})
 	if err != nil {
 		if pg, ok := asPg(err); ok && pg.Code == "23505" {
-			return nil, problem.Conflict("An operation is already running on this host")
+			return none, problem.Conflict("An operation is already running on this host")
 		}
-		return nil, fmt.Errorf("create host operation: %w", err)
+		return none, fmt.Errorf("create host operation: %w", err)
 	}
-	row, err := q.GetHostOperation(ctx, sqlcgen.GetHostOperationParams{ID: opID, HostID: req.HostId})
+	op, err := q.GetHostOperation(ctx, sqlcgen.GetHostOperationParams{ID: opID, HostID: hostID})
 	if err != nil {
-		return nil, fmt.Errorf("get host operation: %w", err)
+		return none, fmt.Errorf("get host operation: %w", err)
 	}
-	out, err := toOperation(row)
+	out, err := toOperation(op)
 	if err != nil {
-		return nil, err
+		return none, err
 	}
-	h.bus.Publish(events.Event{Kind: events.KindHost, ID: req.HostId})
+	h.bus.Publish(events.Event{Kind: events.KindHost, ID: hostID})
 	h.wg.Add(1)
-	go h.execute(opID, req.HostId, steps, timeout) //nolint:contextcheck // The operation outlives the request and ends with h.ctx.
-	return gen.StartHostOperation202JSONResponse(out), nil
+	go h.execute(opID, hostID, steps, timeout) //nolint:contextcheck // The operation outlives the request and ends with h.ctx.
+	return out, nil
 }
 
 // checkSetUpHere refuses an update or a remove on a host that this server did not set up. A

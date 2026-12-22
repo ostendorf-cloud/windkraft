@@ -66,6 +66,8 @@ type state struct {
 	checkNote string
 	// The facts of an update, read or done by its steps.
 	disabledByDrain, drained, reenabled bool
+	// sync is what the operation takes from the stored login.
+	sync storeSync
 	// unitChanged is set from the write of the unit of the runner until the restart.
 	unitChanged bool
 	// Remove: set once the registration was cut off.
@@ -73,9 +75,10 @@ type state struct {
 }
 
 // Steps returns the steps of a setup: the system check, then the setup itself.
-func (s *Setup) Steps(t hosts.Target, hostID uuid.UUID, body gen.HostSetup) ([]hosts.Step, error) {
+// A login field and the plugins that the form does not send come from the store.
+func (s *Setup) Steps(t hosts.Target, hostID uuid.UUID, body gen.HostSetup, login hosts.HostLogin) ([]hosts.Step, error) {
 	st := &state{s: s, body: body, hostID: hostID, dial: t.Dial, version: strings.TrimPrefix(s.opt.Version, "v")}
-	st.h.secrets = secretsOf(body)
+	st.useStore(login)
 	steps := hosts.CheckSteps(t)
 	steps = append(steps,
 		st.step("user", st.userCheck, st.userApply),
@@ -90,10 +93,14 @@ func (s *Setup) Steps(t hosts.Target, hostID uuid.UUID, body gen.HostSetup) ([]h
 		st.step("runner-binary", st.binaryCheck, st.binaryApply),
 		st.step("register", st.registerCheck, st.registerApply),
 		st.step("logins", st.loginsCheck, st.loginsApply),
-		st.step("plugins", st.pluginsCheck, st.pluginsApply),
+		st.noteSent(st.step("plugins", st.pluginsCheck, st.pluginsApply)),
 		st.step("service", st.serviceCheck, st.serviceApply),
 		st.runnerCheckStep(),
-		hosts.Step{Key: "sign-in", Check: func(context.Context, *hosts.Session) (bool, string, error) {
+		hosts.Step{Key: "sign-in", Check: func(ctx context.Context, _ *hosts.Session) (bool, string, error) {
+			// The check of the runner passed, so the user has a complete login.
+			if err := s.opt.Registrar.SetHasLogin(ctx, hostID, true); err != nil {
+				return false, "", err
+			}
 			return true, hosts.SignInMessage(SignInCommands(body)), nil
 		}},
 	)
@@ -124,10 +131,22 @@ func secretsOf(b gen.HostSetup) []string {
 	for _, p := range []*string{b.GitName, b.GitEmail, b.SigningKey, b.GhToken, b.ClaudeEnv, b.MiseEnv, b.ClaudeSettings, b.ClaudeJson} {
 		if p != nil && *p != "" {
 			out = append(out, *p)
+			// The output of a command is trimmed before it is searched.
+			if t := strings.TrimSpace(*p); t != *p && t != "" {
+				out = append(out, t)
+			}
 			for line := range strings.SplitSeq(*p, "\n") {
 				if _, v, ok := strings.Cut(line, "="); ok && len(strings.TrimSpace(v)) >= 6 {
 					out = append(out, strings.TrimSpace(v))
 				}
+			}
+		}
+	}
+	// A command can print single lines of the key. The lines that frame it are no secret.
+	if b.SigningKey != nil {
+		for line := range strings.SplitSeq(*b.SigningKey, "\n") {
+			if line = strings.TrimSpace(line); len(line) >= 16 && !strings.HasPrefix(line, "-----") {
+				out = append(out, line)
 			}
 		}
 	}

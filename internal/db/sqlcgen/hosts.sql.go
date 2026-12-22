@@ -98,10 +98,26 @@ func (q *Queries) ForgetHostKey(ctx context.Context, id uuid.UUID) (uuid.UUID, e
 	return id_2, err
 }
 
+const forgetHostLogin = `-- name: ForgetHostLogin :exec
+UPDATE hosts SET login_version = NULL, login_plugins = '[]', has_login = false, updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) ForgetHostLogin(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, forgetHostLogin, id)
+	return err
+}
+
 const getHost = `-- name: GetHost :one
-SELECT id, name, address, port, login_user, public_key, host_key, pending_host_key, runner_id, created_at, updated_at
-FROM hosts
-WHERE id = $1
+SELECT h.id, h.name, h.address, h.port, h.login_user, h.public_key, h.host_key, h.pending_host_key, h.runner_id, h.created_at, h.updated_at,
+    h.has_login, h.login_version, h.login_plugins,
+    (CASE
+        WHEN h.login_version IS NULL THEN 'none'
+        WHEN h.login_version < GREATEST(l.git_name_version, l.git_email_version, l.gh_token_version, l.signing_key_version, l.plugins_version) THEN 'outdated'
+        ELSE 'current'
+    END)::text AS login_state
+FROM hosts h
+CROSS JOIN runner_login l
+WHERE h.id = $1
 `
 
 type GetHostRow struct {
@@ -116,6 +132,10 @@ type GetHostRow struct {
 	RunnerID       *uuid.UUID
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
+	HasLogin       *bool
+	LoginVersion   *int64
+	LoginPlugins   []byte
+	LoginState     string
 }
 
 func (q *Queries) GetHost(ctx context.Context, id uuid.UUID) (GetHostRow, error) {
@@ -133,6 +153,10 @@ func (q *Queries) GetHost(ctx context.Context, id uuid.UUID) (GetHostRow, error)
 		&i.RunnerID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.HasLogin,
+		&i.LoginVersion,
+		&i.LoginPlugins,
+		&i.LoginState,
 	)
 	return i, err
 }
@@ -317,6 +341,35 @@ func (q *Queries) ListHosts(ctx context.Context, arg ListHostsParams) ([]ListHos
 	return items, nil
 }
 
+const listOutdatedHosts = `-- name: ListOutdatedHosts :many
+SELECT h.id
+FROM hosts h
+CROSS JOIN runner_login l
+WHERE h.login_version < GREATEST(l.git_name_version, l.git_email_version, l.gh_token_version, l.signing_key_version, l.plugins_version)
+ORDER BY h.name, h.id
+`
+
+// The hosts that hold a login older than the last change of a field of the store.
+func (q *Queries) ListOutdatedHosts(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOutdatedHosts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunningHostOperations = `-- name: ListRunningHostOperations :many
 SELECT id, host_id, kind, state, steps, started_by, started_at, ended_at, created_at, updated_at
 FROM host_operations
@@ -398,6 +451,48 @@ func (q *Queries) ReplaceHostKey(ctx context.Context, arg ReplaceHostKeyParams) 
 	return err
 }
 
+const setHostHasLogin = `-- name: SetHostHasLogin :exec
+UPDATE hosts SET has_login = $1::boolean, updated_at = now() WHERE id = $2
+`
+
+type SetHostHasLoginParams struct {
+	HasLogin bool
+	ID       uuid.UUID
+}
+
+func (q *Queries) SetHostHasLogin(ctx context.Context, arg SetHostHasLoginParams) error {
+	_, err := q.db.Exec(ctx, setHostHasLogin, arg.HasLogin, arg.ID)
+	return err
+}
+
+const setHostLoginPlugins = `-- name: SetHostLoginPlugins :exec
+UPDATE hosts SET login_plugins = $1, updated_at = now() WHERE id = $2
+`
+
+type SetHostLoginPluginsParams struct {
+	LoginPlugins []byte
+	ID           uuid.UUID
+}
+
+func (q *Queries) SetHostLoginPlugins(ctx context.Context, arg SetHostLoginPluginsParams) error {
+	_, err := q.db.Exec(ctx, setHostLoginPlugins, arg.LoginPlugins, arg.ID)
+	return err
+}
+
+const setHostLoginVersion = `-- name: SetHostLoginVersion :exec
+UPDATE hosts SET login_version = GREATEST(COALESCE(login_version, 0), $1::bigint), updated_at = now() WHERE id = $2
+`
+
+type SetHostLoginVersionParams struct {
+	Version int64
+	ID      uuid.UUID
+}
+
+func (q *Queries) SetHostLoginVersion(ctx context.Context, arg SetHostLoginVersionParams) error {
+	_, err := q.db.Exec(ctx, setHostLoginVersion, arg.Version, arg.ID)
+	return err
+}
+
 const setHostRunner = `-- name: SetHostRunner :exec
 UPDATE hosts SET runner_id = $1, updated_at = now() WHERE id = $2
 `
@@ -423,6 +518,15 @@ type SetPendingHostKeyParams struct {
 
 func (q *Queries) SetPendingHostKey(ctx context.Context, arg SetPendingHostKeyParams) error {
 	_, err := q.db.Exec(ctx, setPendingHostKey, arg.PendingHostKey, arg.ID)
+	return err
+}
+
+const startHostLogin = `-- name: StartHostLogin :exec
+UPDATE hosts SET login_version = COALESCE(login_version, 0), updated_at = now() WHERE id = $1
+`
+
+func (q *Queries) StartHostLogin(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, startHostLogin, id)
 	return err
 }
 

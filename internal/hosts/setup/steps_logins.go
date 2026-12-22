@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -146,7 +147,7 @@ func (st *state) claudeSettingsContent() ([]byte, error) {
 	}
 	// A run must meet no dialog: the bypass mode asks for a confirmation once otherwise.
 	m["skipDangerousModePermissionPrompt"] = true
-	if plugins := st.plugins(); len(plugins) > 0 {
+	if plugins := append(st.plugins(), st.listPlugins()...); len(plugins) > 0 {
 		markets, _ := m["extraKnownMarketplaces"].(map[string]any)
 		if markets == nil {
 			markets = map[string]any{}
@@ -200,11 +201,13 @@ func marshalSorted(m map[string]any) ([]byte, error) {
 	return append(out, '\n'), nil
 }
 
-func (st *state) loginFiles() ([]loginFile, error) {
+// gitLoginFiles are the files of the git login: the parts, the signing key and the login of gh.
+func (st *state) gitLoginFiles() ([]loginFile, error) {
 	b := st.body
 	files := []loginFile{{path: gitconfigPath, mode: "0600", owner: runnerUser, content: st.gitconfig()}}
 	files = append(files, st.gitParts()...)
-	if str(b.GhToken) == "" {
+	// A token that was cleared takes the credential with it: nothing refreshes it then.
+	if str(b.GhToken) == "" && !slices.Contains(st.sync.remove, gitCredential) {
 		f := credentialFile()
 		f.refreshOnly = true
 		files = append(files, f)
@@ -224,6 +227,15 @@ func (st *state) loginFiles() ([]loginFile, error) {
 			content: GhHosts(t), given: true,
 		})
 	}
+	return files, nil
+}
+
+func (st *state) loginFiles() ([]loginFile, error) {
+	files, err := st.gitLoginFiles()
+	if err != nil || st.sync.gitOnly {
+		return files, err
+	}
+	b := st.body
 	files = append(files,
 		// The unit of the runner reads both files, so they exist with every choice of programs.
 		loginFile{path: claudeEnvPath, mode: "0600", owner: runnerUser, content: keyValueLines(str(b.ClaudeEnv), noExtraUsage), given: str(b.ClaudeEnv) != "", ensureLine: noExtraUsage},
@@ -317,21 +329,45 @@ func (st *state) loginsCheck(ctx context.Context) (bool, string, error) {
 	if err != nil {
 		return false, err.Error(), nil
 	}
+	remove, err := st.toRemove(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	var open []string
 	if len(pending) > 0 {
 		names := make([]string, len(pending))
 		for i, a := range pending {
 			names[i] = a.file.path
 		}
 		sort.Strings(names)
-		return false, "To write: " + strings.Join(names, ", ") + ".", nil
+		open = append(open, "To write: "+strings.Join(names, ", ")+".")
 	}
-	return true, "The logins are in place (already done). " + usageNote, nil
+	if len(remove) > 0 {
+		open = append(open, "To remove: "+strings.Join(remove, ", ")+".")
+	}
+	if len(open) > 0 {
+		return false, strings.Join(open, " "), nil
+	}
+	note := "The logins are in place (already done)."
+	if !st.sync.gitOnly {
+		note += " " + usageNote
+	}
+	return true, note, nil
 }
 
 // usageNote is part of the message of the logins step.
 const usageNote = "Paid extra usage: the setup hides the command that buys it in Claude Code (DISABLE_EXTRA_USAGE_COMMAND). Codex and Antigravity document no such setting, and the extra usage of a subscription is an account setting at the vendor: turn it off there."
 
 func (st *state) loginsApply(ctx context.Context) error {
+	if st.sync.on {
+		// From here on the host holds a login, also when the step stops halfway.
+		if err := st.s.opt.Registrar.LoginStarting(ctx, st.hostID); err != nil {
+			return err
+		}
+	}
+	if err := st.removeCleared(ctx); err != nil {
+		return err
+	}
 	pending, err := st.pending(ctx)
 	if err != nil {
 		return err

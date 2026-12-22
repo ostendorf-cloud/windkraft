@@ -877,6 +877,9 @@ export interface paths {
          *     - `update` brings the packages, the agents and the runner binary to the versions of this server. It takes
          *       no `setup` body: a body is refused with `setup: invalid_format`. It answers 409 when this server did
          *       not set the host up (no succeeded `setup` operation).
+         *     - `logins` writes the stored GitHub login and the stored list of plugins to the host, and removes what
+         *       was cleared. It takes no `setup` body. It answers 409 while the server has written no login to this
+         *       host. It restarts no service.
          *     - `remove` deletes the runner from the host and cuts its registration off. It takes no `setup` body:
          *       a body is refused with `setup: invalid_format`. It answers 409 when this server did not set the host
          *       up, and while a run is active on the runner of the host.
@@ -909,6 +912,40 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/runner-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the stored GitHub login
+         * @description Returns the GitHub login that is stored for the hosts, without its secrets: the token and the private
+         *     signing key are never part of an answer. The three operations on this path answer `409` with the code
+         *     `conflict` while the server has no `WINDKRAFT_HOSTS_SECRET`.
+         */
+        get: operations["getRunnerLogin"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete the stored GitHub login
+         * @description Deletes git name, email, signing key and token from the server. The hosts keep their copy and nothing is
+         *     sent to them: only revoking the token at GitHub ends its access. The list of plugins stays.
+         */
+        delete: operations["deleteRunnerLogin"];
+        options?: never;
+        head?: never;
+        /**
+         * Change the stored GitHub login
+         * @description Changes the fields the request names. A field that is not sent stays. An empty string is refused, so
+         *     nothing is cleared by accident: `clear` lists the fields to clear. The server then writes the change to
+         *     every host it wrote a login to, with the operation `logins`. A host that is busy or cannot be reached
+         *     stays `outdated`. A cleared field is removed from the hosts.
+         */
+        patch: operations["updateRunnerLogin"];
         trace?: never;
     };
     "/tasks": {
@@ -4654,10 +4691,48 @@ export interface components {
             /** Format: uuid */
             runner_id?: string | null;
             last_operation?: components["schemas"]["HostOperation"] | null;
+            login_state: components["schemas"]["HostLoginState"];
+            /** @description Whether the runner user had a git name, an email, a signing key and a GitHub login when the last check or setup looked. `null` while nobody looked. */
+            has_login?: boolean | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        /**
+         * @description `none`: the server has written no login to this host. `current`: the host has the last change of the
+         *     stored login and its plugins. `outdated`: it has not.
+         * @enum {string}
+         */
+        HostLoginState: "none" | "current" | "outdated";
+        /** @enum {string} */
+        RunnerLoginField: "git_name" | "git_email" | "gh_token" | "signing_key";
+        RunnerLogin: {
+            git_name?: string | null;
+            git_email?: string | null;
+            /** @description Whether a GitHub token is stored. The token is never returned. */
+            gh_token_set: boolean;
+            /** @description The public part of the signing key. Add it to GitHub as a signing key. */
+            signing_public_key?: string | null;
+            /** @description Claude Code plugins every host gets. */
+            plugins: components["schemas"]["HostSetupPlugin"][];
+            /**
+             * Format: date-time
+             * @description `null` while the store was never changed.
+             */
+            updated_at?: string | null;
+        };
+        RunnerLoginUpdate: {
+            git_name?: string;
+            git_email?: string;
+            gh_token?: string;
+            signing_key_source?: components["schemas"]["HostKeySource"];
+            /** @description OpenSSH private key without a passphrase, with `signing_key_source` `paste`. */
+            signing_key?: string;
+            /** @description The new list. An empty list removes the plugins the server installed from it. */
+            plugins?: components["schemas"]["HostSetupPlugin"][];
+            /** @description Fields to clear. The hosts then remove them. */
+            clear?: components["schemas"]["RunnerLoginField"][];
         };
         HostList: {
             items: components["schemas"]["Host"][];
@@ -4668,7 +4743,7 @@ export interface components {
             fingerprint: string;
         };
         /** @enum {string} */
-        HostOperationKind: "check" | "setup" | "update" | "remove";
+        HostOperationKind: "check" | "setup" | "update" | "remove" | "logins";
         HostOperationStart: {
             kind: components["schemas"]["HostOperationKind"];
             /** @description The form of a setup. Required when `kind` is `setup`, refused otherwise. */
@@ -4698,8 +4773,11 @@ export interface components {
             plugin: string;
         };
         /**
-         * @description What the setup of a host needs. The logins (`writeOnly`) go to the host
-         *     once, on the standard input of a command. The server keeps none of them.
+         * @description What the setup of a host needs. The logins (`writeOnly`) go to the host on
+         *     the standard input of a command. The server keeps none of the values of
+         *     this form. A git login field or `plugins` that the form does not send
+         *     comes from the stored login (`/runner-login`). A sent value wins for this
+         *     setup, and the next change of the stored login overwrites it.
          */
         HostSetup: {
             /** @description Without it the runner is named like the host. */
@@ -6494,6 +6572,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HostOperation"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRunnerLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored login. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerLogin"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteRunnerLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The login is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updateRunnerLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunnerLoginUpdate"];
+            };
+        };
+        responses: {
+            /** @description The stored login. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunnerLogin"];
                 };
             };
             default: components["responses"]["Problem"];

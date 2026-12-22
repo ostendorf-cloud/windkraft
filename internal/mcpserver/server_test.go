@@ -40,7 +40,7 @@ var wantTools = []string{
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings",
 	"releases_list", "release_show", "task_set_target_release", "release_publish",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
-	"hosts_list", "host_show", "host_operation_show",
+	"hosts_list", "host_show", "host_operation_show", "runner_login_show",
 	"workflows_list", "workflow_show", "workflow_set_run", "workflow_set_fallbacks", "workflow_clear_run",
 	"workflow_set_timeout", "workflow_copy", "workflow_replace", "workflow_compare", "workflow_delete",
 	"default_run_show", "default_run_set", "default_run_clear",
@@ -172,6 +172,8 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	case p == "/v1/settings":
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(settingsJSON))
+	case p == "/v1/runner-login":
+		reply(200, gen.RunnerLogin{GhTokenSet: true, Plugins: []gen.HostSetupPlugin{}})
 	case p == "/v1/hosts":
 		reply(200, gen.HostList{Items: []gen.Host{testHost()}})
 	case p == "/v1/hosts/"+hostID.String():
@@ -276,7 +278,7 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show":
+		case "status", "projects_list", "project_show", "list_provider_accounts", "initiatives_list", "initiative_show", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}

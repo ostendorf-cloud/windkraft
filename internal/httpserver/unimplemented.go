@@ -437,3 +437,15 @@ func (unimplemented) StartHostOperation(context.Context, gen.StartHostOperationR
 func (unimplemented) GetHostOperation(context.Context, gen.GetHostOperationRequestObject) (gen.GetHostOperationResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (unimplemented) GetRunnerLogin(context.Context, gen.GetRunnerLoginRequestObject) (gen.GetRunnerLoginResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) UpdateRunnerLogin(context.Context, gen.UpdateRunnerLoginRequestObject) (gen.UpdateRunnerLoginResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) DeleteRunnerLogin(context.Context, gen.DeleteRunnerLoginRequestObject) (gen.DeleteRunnerLoginResponseObject, error) {
+	return nil, ErrNotImplemented
+}

@@ -83,6 +83,9 @@ type Host struct {
 	RunnerID             *uuid.UUID
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	LoginVersion         *int64
+	LoginPlugins         []byte
+	HasLogin             *bool
 }
 
 type HostOperation struct {
@@ -449,6 +452,25 @@ type RunnerCapacity struct {
 	SignInEndsAt    *time.Time
 	SignInReason    *string
 	SignInCheckedAt *time.Time
+}
+
+type RunnerLogin struct {
+	Singleton            bool
+	Version              int64
+	GitName              *string
+	GitEmail             *string
+	GhTokenCiphertext    []byte
+	SigningKeyCiphertext []byte
+	SigningPublicKey     *string
+	KeyVersion           int32
+	Plugins              []byte
+	GitNameVersion       int64
+	GitEmailVersion      int64
+	GhTokenVersion       int64
+	SigningKeyVersion    int64
+	PluginsVersion       int64
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 type RunnerSample struct {

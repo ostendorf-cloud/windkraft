@@ -163,6 +163,31 @@ test.describe('hosts', () => {
     ).toBeVisible()
   })
 
+  test('the GitHub login is stored in the settings, shows no secret and is deleted', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const card = page.getByTestId('runner-login')
+    await card.getByRole('button', { name: 'Change' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Change the GitHub login' })
+    await dialog.getByLabel('Git name').fill('Build Bot')
+    await dialog.getByLabel('GitHub token').fill('token-of-the-test')
+    await dialog.getByLabel('Signing key').selectOption('generate')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toBeHidden()
+
+    await page.reload()
+    await expect(card.getByTestId('login-signing_key')).toContainText(/ssh-ed25519 \S+ windkraft/)
+    await expect(card.getByTestId('login-gh_token')).toContainText('Stored. It is never shown again.')
+    await expect(page.locator('body')).not.toContainText('token-of-the-test')
+    await expect(page.locator('body')).not.toContainText('PRIVATE KEY')
+
+    await card.getByRole('button', { name: 'Delete login' }).click()
+    await page
+      .getByRole('alertdialog', { name: 'Delete the stored login?' })
+      .getByRole('button', { name: 'Delete login' })
+      .click()
+    await expect(card.getByTestId('login-git_name')).toContainText('Not stored')
+  })
+
   test.describe('a refused operation', () => {
     // The test itself answers the operation with 409, and the browser logs it.
     test.use({ allowStatuses: [409] })

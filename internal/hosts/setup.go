@@ -11,14 +11,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"golang.org/x/crypto/ssh"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
-	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin"
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
 )
 
@@ -66,6 +65,17 @@ type Registrar interface {
 	RunnerOwnsToken(ctx context.Context, hostID uuid.UUID, tokenHash []byte) (bool, error)
 	// TaskNumbers returns the number of each task that exists.
 	TaskNumbers(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]int64, error)
+	// LoginStarting is called before the first login file is written: from then on the host
+	// holds a login.
+	LoginStarting(ctx context.Context, hostID uuid.UUID) error
+	// LoginSent keeps the version of the store the host was brought to.
+	LoginSent(ctx context.Context, hostID uuid.UUID, version int64) error
+	// SetLoginPlugins keeps the plugins installed from the list of the store.
+	SetLoginPlugins(ctx context.Context, hostID uuid.UUID, plugins []string) error
+	// SetHasLogin keeps whether the runner user has a complete login.
+	SetHasLogin(ctx context.Context, hostID uuid.UUID, has bool) error
+	// LoginRemoved forgets the login of a host whose runner was removed.
+	LoginRemoved(ctx context.Context, hostID uuid.UUID) error
 }
 
 // Dropper ends the live connection of a runner. The runner hub is one.
@@ -86,11 +96,16 @@ func (h *Handlers) SetHub(d Dropper) { h.hub = d }
 // SetupSteps builds the steps of the operations on a host. The package setup implements it: it
 // imports this package, so the handlers get it by a setter.
 type SetupSteps interface {
-	Steps(t Target, hostID uuid.UUID, body gen.HostSetup) ([]Step, error)
-	// UpdateSteps builds the steps that bring a host that was set up from here to the current versions.
-	UpdateSteps(t Target, hostID uuid.UUID) ([]Step, error)
+	Steps(t Target, hostID uuid.UUID, body gen.HostSetup, login HostLogin) ([]Step, error)
+	// UpdateSteps builds the steps that bring a host that was set up from here to the current
+	// versions. login is nil unless the host is out of date.
+	UpdateSteps(t Target, hostID uuid.UUID, login *HostLogin) ([]Step, error)
+	// LoginSteps builds the steps that write the stored login to a host.
+	LoginSteps(t Target, hostID uuid.UUID, login HostLogin) ([]Step, error)
 	// RemoveSteps builds the steps that take the runner from a host that was set up from here.
 	RemoveSteps(t Target, hostID uuid.UUID) ([]Step, error)
+	// LoginCheckStep is the step of a check that looks whether the runner user has a login.
+	LoginCheckStep(hostID uuid.UUID) Step
 }
 
 // SetSetup turns the setup on. Call it before the handlers serve. Without it a setup answers 409.
@@ -291,10 +306,8 @@ func isNotFound(err error) bool {
 }
 
 var (
-	envLine       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=.*$`)
-	repositoryID  = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$`)
-	marketplaceID = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
-	pluginID      = regexp.MustCompile(`^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+$`)
+	envLine      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=.*$`)
+	repositoryID = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$`)
 )
 
 // The bounds of the contract. The server has no request validator, so they are checked here.
@@ -302,23 +315,9 @@ const (
 	maxRunnerName   = 60
 	maxRepositories = 100
 	maxRepository   = 140
-	maxPlugins      = 20
-	maxShort        = 200
-	maxKey          = 16384
-	maxToken        = 1000
 	maxEnv          = 8192
 	maxJSON         = 65536
 )
-
-// hasControl reports whether a value holds a control character such as a newline.
-func hasControl(s string) bool {
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
-			return true
-		}
-	}
-	return false
-}
 
 // ValidRepository reports whether a string can be an entry of the list of allowed repositories.
 func ValidRepository(r string) bool { return len(r) <= maxRepository && repositoryID.MatchString(r) }
@@ -330,12 +329,11 @@ func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
 	bad := func(field string, code gen.FieldErrorCode) { out = append(out, problem.Field("setup."+field, code)) }
 	// line checks a value that must stay on one line, within its length.
 	line := func(field string, v *string, limit int) {
-		switch {
-		case v == nil:
-		case len(*v) > limit:
-			bad(field, gen.TooLong)
-		case hasControl(*v):
-			bad(field, gen.InvalidFormat)
+		if v == nil {
+			return
+		}
+		if code, ok := runnerlogin.CheckLine(*v, limit); !ok {
+			bad(field, code)
 		}
 	}
 	// A missing name means the name of the host. A given one must be a name.
@@ -345,7 +343,7 @@ func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
 			bad("runner_name", gen.Required)
 		case len(*n) > maxRunnerName:
 			bad("runner_name", gen.TooLong)
-		case hasControl(*n):
+		case runnerlogin.HasControl(*n):
 			bad("runner_name", gen.InvalidFormat)
 		}
 	}
@@ -367,9 +365,9 @@ func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
 			bad(f.name, gen.OutOfRange)
 		}
 	}
-	line("git_name", s.GitName, maxShort)
-	line("git_email", s.GitEmail, maxShort)
-	line("gh_token", s.GhToken, maxToken)
+	line("git_name", s.GitName, runnerlogin.MaxShort)
+	line("git_email", s.GitEmail, runnerlogin.MaxShort)
+	line("gh_token", s.GhToken, runnerlogin.MaxToken)
 	for _, f := range []struct {
 		name string
 		v    *string
@@ -383,7 +381,7 @@ func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
 			continue
 		}
 		for l := range strings.SplitSeq(*f.v, "\n") {
-			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") && (!envLine.MatchString(l) || hasControl(l)) {
+			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") && (!envLine.MatchString(l) || runnerlogin.HasControl(l)) {
 				bad(f.name, gen.InvalidFormat)
 				break
 			}
@@ -405,28 +403,12 @@ func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
 		}
 	}
 	if s.SigningKey != nil && strings.TrimSpace(*s.SigningKey) != "" {
-		if len(*s.SigningKey) > maxKey {
-			bad("signing_key", gen.TooLong)
-		} else if _, err := ssh.ParseRawPrivateKey([]byte(*s.SigningKey)); err != nil {
-			bad("signing_key", gen.InvalidFormat)
+		if f := runnerlogin.SigningKeyError("setup.signing_key", *s.SigningKey); f != nil {
+			out = append(out, *f)
 		}
 	}
 	if s.Plugins != nil {
-		if len(*s.Plugins) > maxPlugins {
-			bad("plugins", gen.TooLong)
-		}
-		for i, p := range *s.Plugins {
-			if len(p.Marketplace) > maxRepository || !marketplaceID.MatchString(p.Marketplace) {
-				bad(fmt.Sprintf("plugins[%d].marketplace", i), gen.InvalidFormat)
-			}
-			// A pin is a tag or a full commit. Without one the plugin follows the default branch.
-			if p.Ref != nil && (len(*p.Ref) > 100 || !wire.ValidPinnedRef(*p.Ref)) {
-				bad(fmt.Sprintf("plugins[%d].ref", i), gen.InvalidRef)
-			}
-			if len(p.Plugin) > maxRepository || !pluginID.MatchString(p.Plugin) {
-				bad(fmt.Sprintf("plugins[%d].plugin", i), gen.InvalidFormat)
-			}
-		}
+		out = append(out, runnerlogin.PluginErrors("setup.plugins", *s.Plugins)...)
 	}
 	return out
 }

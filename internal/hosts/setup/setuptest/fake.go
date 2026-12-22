@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -47,10 +48,14 @@ type Host struct {
 	CheckFails             string
 	// CheckOutput is what a check of the runner prints when it passes.
 	CheckOutput string
+	// FailPlugin makes the install of a plugin fail with this output.
+	FailPlugin string
 	// Installed is the content of installed_plugins.json.
 	Installed string
 	// Marketplaces maps the name of a marketplace to the ref it is at.
 	Marketplaces map[string]string
+	// MarketRepos maps the name of a marketplace to the repository it comes from.
+	MarketRepos map[string]string
 	// Catalogs maps the repository of a marketplace, as owner/name, to what an add of it brings.
 	Catalogs map[string]Catalog
 	// InstallSha is the commit an install records, "abc" when empty.
@@ -62,6 +67,9 @@ type Host struct {
 	// ThroughLinks lists the changes that root made on a path that is or lies behind a link.
 	ThroughLinks []string
 	lastRef      string
+	lastSource   string
+	// marketSources maps the source of a marketplace to its name, which an install tells.
+	marketSources map[string]string
 	// applied lists the commands that change the host, in order.
 	applied []string
 	// Hook is called with every command before the host answers it.
@@ -123,7 +131,7 @@ type File struct {
 //nolint:gosec // The keys are sshd settings and file names, not credentials.
 func New() *Host {
 	return &Host{
-		Files: map[string]File{}, Marketplaces: map[string]string{}, catalogFiles: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
+		Files: map[string]File{}, Marketplaces: map[string]string{}, MarketRepos: map[string]string{}, catalogFiles: map[string]string{}, marketSources: map[string]string{}, Symlinks: map[string]string{}, dirs: map[string]string{}, links: map[string]string{}, targets: map[string]bool{}, pkgs: map[string]string{},
 		Groups: "windkraft", Arch: "x86_64",
 		SSHConnection: "203.0.113.5 50000 10.0.0.2 22",
 		Sshd: map[string][]string{
@@ -401,7 +409,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 				b.WriteString(",")
 			}
 			first = false
-			fmt.Fprintf(&b, `%q:{"source":{"source":"github","ref":%q},"installLocation":%q}`, name, ref, "/var/lib/windkraft/.claude/plugins/marketplaces/"+name)
+			fmt.Fprintf(&b, `%q:{"source":{"source":"github","repo":%q,"ref":%q},"installLocation":%q}`, name, f.MarketRepos[name], ref, "/var/lib/windkraft/.claude/plugins/marketplaces/"+name)
 		}
 		b.WriteString("}")
 		return hoststest.Answer{Out: b.String()}
@@ -412,32 +420,82 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		}
 		return hoststest.Answer{Out: content}
 	case strings.Contains(cmd, "claude plugin marketplace add"):
-		mutate()
-		f.lastRef = ""
+		source, ref := "", ""
 		if m := reMarketAdd.FindStringSubmatch(cmd); m != nil {
-			f.lastRef = m[2]
-			if c, known := f.Catalogs[m[1]]; known {
-				f.Marketplaces[c.Name], f.catalogFiles[c.Name] = m[2], c.JSON
-			}
+			source, ref = m[1], m[2]
+		}
+		name := cmp.Or(f.marketSources[source], f.Catalogs[source].Name)
+		if name == "" {
+			// The real program reads the name from the repository. The tests name both alike.
+			name = strings.ToLower(source[strings.LastIndexByte(source, '/')+1:])
+		}
+		if have, known := f.Marketplaces[name]; known && (have != ref || !strings.EqualFold(f.MarketRepos[name], source)) {
+			return hoststest.Answer{Code: 1, Out: fmt.Sprintf("Failed to add marketplace: Cannot add marketplace %q: its source doesn't match its extraKnownMarketplaces entry", name)}
+		}
+		mutate()
+		f.lastSource, f.lastRef = source, ref
+		if c, known := f.Catalogs[source]; known {
+			f.Marketplaces[c.Name], f.MarketRepos[c.Name], f.catalogFiles[c.Name] = ref, source, c.JSON
 		}
 		return ok
 	case strings.Contains(cmd, "claude plugin marketplace remove"):
+		name := fields(cmd[strings.Index(cmd, "remove")+6:])[0]
+		if _, known := f.Marketplaces[name]; !known {
+			return hoststest.Answer{Code: 1, Out: fmt.Sprintf("Failed to remove marketplace: Marketplace '%s' not found", name)}
+		}
 		mutate()
-		delete(f.Marketplaces, strings.Trim(fields(cmd[strings.Index(cmd, "remove")+6:])[0], "'"))
+		delete(f.Marketplaces, name)
+		// Claude Code uninstalls every plugin of a marketplace with it.
+		f.editInstalled(func(p map[string]json.RawMessage) {
+			for id := range p {
+				if strings.HasSuffix(id, "@"+name) {
+					delete(p, id)
+				}
+			}
+		})
 		return ok
 	case strings.Contains(cmd, "claude plugin uninstall"):
+		id := fields(cmd[strings.Index(cmd, "uninstall")+9:])[0]
+		found := false
+		f.editInstalled(func(p map[string]json.RawMessage) {
+			_, found = p[id]
+			delete(p, id)
+		})
+		if !found {
+			return hoststest.Answer{Code: 1, Out: fmt.Sprintf("Failed to uninstall plugin %q: Plugin %q not found in installed plugins", id, id)}
+		}
 		mutate()
-		f.Installed = ""
 		return ok
 	case rePlugin.MatchString(cmd):
-		mutate()
 		id := rePlugin.FindStringSubmatch(cmd)[1]
-		f.Marketplaces[id[strings.IndexByte(id, '@')+1:]] = f.lastRef
-		if f.Installed == "" {
-			sha := cmp.Or(f.InstallSha, "abc")
-			f.Installed = fmt.Sprintf(`{"version":2,"plugins":{%q:[{"scope":"user","gitCommitSha":%q}]}}`, id, sha)
+		// The add before it worked, also when the install fails.
+		name := id[strings.IndexByte(id, '@')+1:]
+		f.Marketplaces[name], f.marketSources[f.lastSource] = f.lastRef, name
+		f.MarketRepos[name] = f.lastSource
+		if f.FailPlugin != "" {
+			return hoststest.Answer{Code: 1, Out: f.FailPlugin}
 		}
+		mutate()
+		f.editInstalled(func(p map[string]json.RawMessage) {
+			if _, in := p[id]; !in {
+				p[id] = json.RawMessage(fmt.Sprintf(`[{"scope":"user","gitCommitSha":%q}]`, cmp.Or(f.InstallSha, "abc")))
+			}
+		})
 		return ok
+	case strings.HasPrefix(cmd, "for k in user.name user.email user.signingkey;"):
+		if !f.UserExists {
+			return hoststest.Answer{Code: 1}
+		}
+		var b strings.Builder
+		for _, k := range [][2]string{{"user.name", "user-name"}, {"user.email", "user-email"}, {"user.signingkey", "signing"}} {
+			if _, in := f.Files["/var/lib/windkraft/.config/git/windkraft/"+k[1]]; !in {
+				b.WriteString(k[0] + "\n")
+			}
+		}
+		if _, in := f.Files["/var/lib/windkraft/.config/gh/hosts.yml"]; !in {
+			b.WriteString("GitHub token\n")
+		}
+		return hoststest.Answer{Out: b.String()}
 	case strings.HasPrefix(cmd, "grep -q "):
 		a := fields(cmd[len("grep -q "):])
 		fl, in := f.Files[a[1]]
@@ -594,6 +652,23 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return ok
 	}
 	return hoststest.Answer{Code: 127, Out: "unknown command: " + cmd}
+}
+
+// editInstalled changes the plugins of installed_plugins.json.
+func (f *Host) editInstalled(edit func(map[string]json.RawMessage)) {
+	file := struct {
+		Version int                        `json:"version"`
+		Plugins map[string]json.RawMessage `json:"plugins"`
+	}{Version: 2}
+	if f.Installed != "" {
+		_ = json.Unmarshal([]byte(f.Installed), &file)
+	}
+	if file.Plugins == nil {
+		file.Plugins = map[string]json.RawMessage{}
+	}
+	edit(file.Plugins)
+	out, _ := json.Marshal(file)
+	f.Installed = string(out)
 }
 
 // sshd are the effective settings: the file of windkraft wins, unless another setting does.

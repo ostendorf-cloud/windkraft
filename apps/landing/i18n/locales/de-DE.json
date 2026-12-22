@@ -45,7 +45,7 @@
     "source": "Auf GitHub ansehen",
     "factSteps": "Schrittarten",
     "factRepository": "Repository je Projekt",
-    "factLogins": "deiner Logins gespeichert",
+    "factLogins": "deiner Agenten-Logins gespeichert",
     "note": "Ein gehosteter Dienst ist geplant. Kommt später.",
     "windowTitle": "Die Web-App",
     "pictureAlt": "Die Aufgabenliste der windkraft-Web-App. Eine Aufgabe ist geöffnet und zeigt ihren Status, die Schritte ihres Workflows, ihre Beschreibung und ihre Kommentare."
@@ -86,7 +86,7 @@
     },
     "runners": {
       "title": "Agenten laufen auf deinen Hosts",
-      "text": "Ein Runner verbindet sich von einem Host oder einem Kubernetes-Pod nach außen zum Server und nutzt die dortigen Logins für git, gh und den Agenten. Der Server speichert keinen davon."
+      "text": "Ein Runner verbindet sich von einem Host oder einem Kubernetes-Pod nach außen zum Server und nutzt die dortigen Logins für git, gh und den Agenten. Der Server speichert keine Anmeldung eines Agenten. Für die Hosts, die er einrichtet, kann er ein GitHub-Login verschlüsselt speichern."
     },
     "inbox": {
       "title": "Ein Posteingang für alles, was dich braucht",

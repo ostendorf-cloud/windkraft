@@ -1030,6 +1030,16 @@ test.describe('hosts', () => {
     ])
   })
 
+  test('the setup names the stored login, and warns when a value is missing', async ({ page }) => {
+    await page.goto('/en-US/hosts')
+    await page.getByTestId('host-vm-managed').getByRole('button', { name: 'Set up' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Set up vm-managed as a runner' })
+    await expect(dialog.getByTestId('setup-logins-notice')).toHaveText('No login is stored.')
+    await expect(dialog.getByTestId('setup-login-missing')).toBeVisible()
+    await expect(dialog.getByLabel('GitHub token')).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: 'Start setup' })).toBeEnabled()
+  })
+
   for (const scheme of ['light', 'dark'] as const) {
     test(`the setup form in German at phone width, ${scheme}, is accessible and does not scroll sideways`, async ({
       page,
@@ -1048,6 +1058,115 @@ test.describe('hosts', () => {
       )
       expect(overflow).toBeLessThanOrEqual(0)
       const scan = await new AxeBuilder({ page }).include('[role="dialog"]').analyze()
+      expect(scan.violations).toEqual([])
+    })
+  }
+})
+
+test.describe('the stored GitHub login', () => {
+  const plugin = `acme/skills ${'a'.repeat(80)}@skills`
+
+  async function store(page: Page) {
+    await page.goto('/en-US/settings')
+    const card = page.getByTestId('runner-login')
+    await card.getByRole('button', { name: 'Change' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Change the GitHub login' })
+    await dialog.getByLabel('Git name').fill('Build Bot')
+    await dialog.getByLabel('GitHub token').fill('token-of-the-test')
+    await dialog.getByLabel('Signing key').selectOption('generate')
+    await dialog.getByLabel('Plugins').fill(plugin)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toBeHidden()
+    return card
+  }
+
+  test('it is stored, shows no secret, is cleared and deleted', async ({ page }) => {
+    const card = await store(page)
+    await expect(card.getByTestId('login-git_name')).toContainText('Build Bot')
+    await expect(card.getByTestId('login-gh_token')).toContainText('Stored. It is never shown again.')
+    await expect(card.getByTestId('login-signing_key')).toContainText('ssh-ed25519 AAAAstored')
+    await expect(page.locator('body')).not.toContainText('token-of-the-test')
+
+    // The form opens without the token.
+    await card.getByRole('button', { name: 'Change' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Change the GitHub login' })
+    await expect(dialog.getByLabel('GitHub token')).toHaveValue('')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+    await card.getByRole('button', { name: 'Clear GitHub token' }).click()
+    const clear = page.getByRole('alertdialog', { name: 'Clear GitHub token?' })
+    await expect(clear).toContainText('No host has a login from windkraft yet.')
+    await clear.getByRole('button', { name: 'Clear' }).click()
+    await expect(card.getByTestId('login-gh_token')).toContainText('Not stored')
+
+    await card.getByRole('button', { name: 'Delete login' }).click()
+    await page
+      .getByRole('alertdialog', { name: 'Delete the stored login?' })
+      .getByRole('button', { name: 'Delete login' })
+      .click()
+    await expect(card.getByTestId('login-git_name')).toContainText('Not stored')
+  })
+
+  test.describe('with a failing list of hosts', () => {
+    test.use({ allowStatuses: [404, 409, 422, 500] })
+
+    test('a dialog names no hosts until it has read all of them', async ({ page }) => {
+      const card = await store(page)
+      let fail = true
+      let release = () => {}
+      const secondPage = new Promise<void>((resolve) => (release = resolve))
+      await page.route(/\/v1\/hosts(\?|$)/, async (route) => {
+        if (fail) return route.fulfill({ status: 500, json: { code: 'internal' } })
+        const next = new URL(route.request().url()).searchParams.has('cursor')
+        if (next) await secondPage
+        const name = next ? 'host-two' : 'host-one'
+        await route.fulfill({
+          json: {
+            items: [{ id: name, name, login_state: 'current' }],
+            next_cursor: next ? null : 'more',
+          },
+        })
+      })
+      await page.reload()
+
+      await card.getByRole('button', { name: 'Clear GitHub token' }).click()
+      const clear = page.getByRole('alertdialog', { name: 'Clear GitHub token?' })
+      await expect(clear).toContainText('The hosts could not be read')
+      await expect(clear.getByRole('button', { name: 'Clear' })).toBeDisabled()
+      await clear.getByRole('button', { name: 'Cancel' }).click()
+
+      await card.getByRole('button', { name: 'Delete login' }).click()
+      const remove = page.getByRole('alertdialog', { name: 'Delete the stored login?' })
+      await expect(remove.getByRole('button', { name: 'Delete login' })).toBeDisabled()
+      await remove.getByRole('button', { name: 'Cancel' }).click()
+
+      // Opening again reads again. The second page is still missing.
+      fail = false
+      await card.getByRole('button', { name: 'Change' }).click()
+      const change = page.getByRole('dialog', { name: 'Change the GitHub login' })
+      await expect(change).toContainText('The hosts are still being read')
+      await expect(change.getByRole('button', { name: 'Save' })).toBeDisabled()
+      release()
+      await expect(change.getByTestId('login-affected-hosts')).toContainText('host-one, host-two')
+      await expect(change.getByRole('button', { name: 'Save' })).toBeEnabled()
+    })
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`the card in German at phone width, ${scheme}, is accessible and keeps long text inside`, async ({
+      page,
+    }) => {
+      await store(page)
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.setViewportSize({ width: 375, height: 800 })
+      await page.goto('/de-DE/settings')
+      const card = page.getByTestId('runner-login')
+      await expect(card).toBeVisible()
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
+      const scan = await new AxeBuilder({ page }).include('[data-testid="runner-login"]').analyze()
       expect(scan.violations).toEqual([])
     })
   }

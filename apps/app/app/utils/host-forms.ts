@@ -100,7 +100,7 @@ export function authorizedKeysCommand(publicKey: string): string {
 export const setupAgents = ['claude', 'codex', 'antigravity'] as const
 export type SetupAgent = (typeof setupAgents)[number]
 
-/** The form of a setup. The logins live in this object only while the dialog is open. */
+/** The form of a setup. The git login comes from the store of the settings. */
 export interface SetupValues {
   claude: boolean
   codex: boolean
@@ -109,10 +109,6 @@ export interface SetupValues {
   claude_slots: string
   codex_slots: string
   antigravity_slots: string
-  git_name: string
-  git_email: string
-  signing_key: string
-  gh_token: string
 }
 
 export function setupValues(chosen: Partial<Record<SetupAgent, boolean>> = {}): SetupValues {
@@ -123,10 +119,6 @@ export function setupValues(chosen: Partial<Record<SetupAgent, boolean>> = {}): 
     claude_slots: '1',
     codex_slots: '1',
     antigravity_slots: '1',
-    git_name: '',
-    git_email: '',
-    signing_key: '',
-    gh_token: '',
   }
 }
 
@@ -145,21 +137,15 @@ export function validateSetup(values: SetupValues, onRunner: readonly string[] =
     if (!/^\d+$/.test(slots) || Number(slots) < 1 || Number(slots) > 50)
       errors[`${agent}_slots`] = 'errors.field.out_of_range'
   }
-  if (values.signing_key.trim() !== '' && !values.signing_key.includes('PRIVATE KEY'))
-    errors.signing_key = 'errors.field.invalid_format'
   return errors
 }
 
-/** The body of a setup. A login the person left empty is not sent, so the host keeps its file. */
+/** The body of a setup. It names no login: the server takes the stored one. */
 export function setupBody(values: SetupValues, onRunner: readonly string[] = []): Schemas['HostSetup'] {
   const body: Schemas['HostSetup'] = {
     agents: { claude: values.claude, codex: values.codex, antigravity: values.antigravity },
   }
   for (const agent of slotsAsked(values, onRunner)) body[`${agent}_slots`] = Number(values[`${agent}_slots`])
-  for (const key of ['git_name', 'git_email', 'signing_key', 'gh_token'] as const) {
-    const value = values[key].trim()
-    if (value !== '') body[key] = value
-  }
   return body
 }
 

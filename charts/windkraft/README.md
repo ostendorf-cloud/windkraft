@@ -52,7 +52,7 @@ Kubernetes: `>=1.30.0-0`
 | api.githubClientSecretName | string | `""` | Name of the existing Secret that holds the client secret of the GitHub OAuth App. |
 | api.hardeningEnabled | bool | `true` | Harden the API pod and container: non-root user 65532, read-only root file system, no privilege escalation, all capabilities dropped, seccomp `RuntimeDefault`. With `false` the chart sets only `podSecurityContext` and `securityContext`. The migration Job and the test pod follow it. |
 | api.hostsSecretKey | string | `"master-key"` | Key in that Secret. |
-| api.hostsSecretName | string | `""` | Name of the existing Secret that holds the master key of the hosts: 32 random bytes in base64 (`WINDKRAFT_HOSTS_SECRET`). Empty turns the hosts feature off. The chart never takes the value. |
+| api.hostsSecretName | string | `""` | Name of the existing Secret that holds the master key of the hosts and of the stored GitHub login: 32 random bytes in base64 (`WINDKRAFT_HOSTS_SECRET`). Empty turns the hosts feature off. The chart never takes the value. |
 | api.imageDigest | string | `""` | Digest of the API image, for example `sha256:...`. It replaces the tag. |
 | api.imagePullPolicy | string | `"IfNotPresent"` | Pull policy of the API image. |
 | api.imageRepository | string | `"ghcr.io/ostendorf-cloud/windkraft-api"` | Repository of the API image. |

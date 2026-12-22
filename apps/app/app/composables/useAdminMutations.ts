@@ -140,6 +140,23 @@ export function useAdminMutations() {
     return result
   }
 
+  // The form of the stored login holds a token and a key: a plain call too, for the same reason.
+  async function updateRunnerLogin(input: Schemas['RunnerLoginUpdate']): Promise<Schemas['RunnerLogin']> {
+    const result = body(await $api.PATCH('/runner-login', { body: input }))
+    await Promise.all([
+      cache.invalidateQueries({ key: ['runner-login'] }),
+      cache.invalidateQueries({ key: ['hosts'] }),
+    ])
+    return result
+  }
+
+  const deleteRunnerLogin = useMutation({
+    mutation: async () => {
+      await $api.DELETE('/runner-login')
+    },
+    onSettled: () => refresh('runner-login', 'hosts'),
+  })
+
   // The token of a runner is shown once. These two calls are plain calls of the client, outside the
   // query library: the library keeps the result of a mutation, and the token must live nowhere else
   // than in the dialog that shows it. The list of runners is read again by hand.
@@ -289,6 +306,8 @@ export function useAdminMutations() {
     forgetHostKey,
     startHostOperation,
     startHostSetup,
+    updateRunnerLogin,
+    deleteRunnerLogin,
     createApiToken,
     deleteApiToken,
     replaceSettings,
