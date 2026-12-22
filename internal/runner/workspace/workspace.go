@@ -215,6 +215,9 @@ type meta struct {
 	DefaultBranch string `json:"default_branch,omitempty"`
 	// Readonly are the keys of the read-only checkouts of the task.
 	Readonly []string `json:"readonly,omitempty"`
+	// RemoteTip is the commit of the remote branch the worktree held when a run
+	// of the task last started.
+	RemoteTip string `json:"remote_tip,omitempty"`
 }
 
 // PrepareInput is what a run needs from its start frame.
@@ -349,7 +352,9 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	if err := w.renameBranch(ctx, repoDir, old, hadMeta, in.Branch); err != nil {
 		return Prepared{}, err
 	}
-	if !in.BranchPushed {
+	// Asked before the meta file is written again: it must have named this branch already.
+	own := w.ownTip(ctx, worktree, old, hadMeta, in.Branch)
+	if !in.BranchPushed && !own {
 		if err := w.refuseForeignBranch(ctx, repoDir, in.Branch); err != nil {
 			return Prepared{}, err
 		}
@@ -357,6 +362,9 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	m := meta{Repository: repo.Key(), TaskNumber: in.TaskNumber, Branch: in.Branch, DefaultBranch: in.DefaultBranch}
 	for _, r := range readonly {
 		m.Readonly = append(m.Readonly, r.repo.Key())
+	}
+	if hadMeta && old.recordedBranch() == in.Branch {
+		m.RemoteTip = old.RemoteTip
 	}
 	// A checkout of an earlier run that this run does not want stays recorded
 	// until it is removed after the lock is released.
@@ -372,11 +380,25 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	if err := writeJSON(filepath.Join(taskDir, "meta.json"), m); err != nil {
 		return Prepared{}, err
 	}
+	stopped := false
 	if _, err := os.Stat(filepath.Join(worktree, ".git")); err != nil {
 		if err := w.addWorktree(ctx, repoDir, worktree, in); err != nil {
 			return Prepared{}, err
 		}
-	} else if err := w.syncWithRemote(ctx, repoDir, taskDir, worktree, in.Branch, in.DefaultBranch); err != nil {
+	} else if stopped, err = w.rebasing(ctx, worktree); err != nil {
+		return Prepared{}, err
+	} else if stopped {
+		// A reset would not move the branch of a detached HEAD: the state stays
+		// as it is, unless somebody else pushed.
+		remote := "refs/remotes/origin/" + in.Branch
+		if !own && w.refExists(ctx, worktree, remote) && !w.isAncestor(ctx, worktree, remote, "refs/heads/"+in.Branch) {
+			return Prepared{}, fmt.Errorf("the branch %s changed on the remote, and the worktree of the task is in the middle of a rebase: "+
+				"a person must end the rebase or abort it, decide which side to keep and push that side to the branch", in.Branch)
+		}
+	} else if err := w.syncWithRemote(ctx, repoDir, taskDir, worktree, in.Branch, in.DefaultBranch, own); err != nil {
+		return Prepared{}, err
+	}
+	if err := w.recordRemoteTip(ctx, worktree, taskDir, m); err != nil {
 		return Prepared{}, err
 	}
 	staleBase := w.startFromDefault(ctx, worktree, in)
@@ -384,7 +406,11 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 		return Prepared{}, fmt.Errorf("create run directory: %w", err)
 	}
 	brief := filepath.Join(runDir, BriefFile)
-	if err := os.WriteFile(brief, []byte(in.Brief), 0o600); err != nil {
+	text := in.Brief
+	if stopped {
+		text += rebaseNote
+	}
+	if err := os.WriteFile(brief, []byte(text), 0o600); err != nil {
 		return Prepared{}, fmt.Errorf("write brief: %w", err)
 	}
 	return Prepared{Worktree: worktree, RunDir: runDir, BriefFile: brief, ResultFile: filepath.Join(runDir, ResultFile), staleReadonly: stale, StaleBase: staleBase}, nil
@@ -482,6 +508,11 @@ func (w *Workspace) ensureClone(ctx context.Context, repoDir, url string) error 
 	} else if err := w.git(ctx, gitQuickTimeout, repoDir, "remote", "set-url", "--", "origin", url); err != nil {
 		return err
 	}
+	// A bare clone keeps no reflog by default. The reflog of the remote-tracking
+	// branches tells a push of this clone from a fetch.
+	if err := w.git(ctx, gitQuickTimeout, repoDir, "config", "core.logAllRefUpdates", "true"); err != nil {
+		return err
+	}
 	// The default refspec of "remote add" is +refs/heads/*:refs/remotes/origin/*:
 	// a fetch never moves a local branch, so unpushed work stays.
 	err := w.git(ctx, gitFetchTimeout, repoDir, "fetch", "--prune", "--quiet", "--", "origin")
@@ -525,6 +556,9 @@ func (w *Workspace) refExists(ctx context.Context, dir, ref string) bool {
 //
 //   - The remote branch is part of the local one: nothing to do, the local
 //     commits are work that is not pushed yet.
+//   - The remote commit is the task's own, see ownTip: the worktree wins, for
+//     example after a rebase that was not pushed. The next push replaces the
+//     remote branch, and its lease still protects a newer commit.
 //   - The local branch is part of the remote one: the worktree moves forward.
 //   - Both have commits the other lacks, with the same files: the remote one is
 //     a rewrite of the same work, and the worktree takes it.
@@ -537,7 +571,7 @@ func (w *Workspace) refExists(ctx context.Context, dir, ref string) bool {
 //
 // The worktree never moves over changes that are not committed, or over an
 // untracked file at a path the new commit writes.
-func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktree, branch, defaultBranch string) error {
+func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktree, branch, defaultBranch string, own bool) error {
 	local, remote := "refs/heads/"+branch, "refs/remotes/origin/"+branch
 	if !w.refExists(ctx, worktree, remote) || !w.refExists(ctx, worktree, local) {
 		return nil
@@ -545,7 +579,7 @@ func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktr
 	contains := func(whole, part string) bool {
 		return w.isAncestor(ctx, worktree, part, whole)
 	}
-	if contains(local, remote) {
+	if contains(local, remote) || own {
 		return nil
 	}
 	target := remote
@@ -1038,6 +1072,7 @@ var gitFlags = map[string]bool{
 	"--hard": true, "--keep": true, "--is-ancestor": true, "--count": true, "-m": true,
 	"--detach": true, "--heads": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 	"--signoff": true, "--gpg-sign": true, "--no-gpg-sign": true, "--force-rebase": true, "--unmerged": true,
+	"--walk-reflogs": true, "--max-count=1": true, "--format=%H %gs": true, "--git-path": true,
 	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "--symref": true, "-z": true,
 	"--count=1": true, "--contains": true,
 }

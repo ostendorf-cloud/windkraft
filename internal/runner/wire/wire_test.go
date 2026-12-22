@@ -552,3 +552,14 @@ func TestStartOfAnInitiativeCarriesNoTaskFields(t *testing.T) {
 		t.Errorf("parsed = %#v", frame)
 	}
 }
+
+// A frame of an older runner has no interrupted field.
+func TestFinishedWithoutInterruptedDecodes(t *testing.T) {
+	var f wire.Finished
+	if err := json.Unmarshal([]byte(`{"type":"finished","run_id":"01a29d7f-d773-7d0d-a1a4-6edb1cf4963f","output_size":0}`), &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Interrupted {
+		t.Error("interrupted without the field")
+	}
+}

@@ -97,6 +97,10 @@ type Options struct {
 	TermGrace time.Duration
 	// ShutdownGrace is the time runs get to end on shutdown. Default 30 s.
 	ShutdownGrace time.Duration
+	// ShutdownLinger is how long the connection stays open after a shutdown
+	// interrupted a run, so a repeat the server sends at once is refused and not
+	// lost. Default 1 s.
+	ShutdownLinger time.Duration
 	// SpoolLimit is the most terminal output a run keeps, in bytes. Default 256 MiB.
 	SpoolLimit int64
 	// ResumeProbe is the time within which a resumed run that ends without a result counts as a failed resume. Default 5 s.
@@ -150,6 +154,9 @@ func (o *Options) defaults() {
 	}
 	if o.ShutdownGrace <= 0 {
 		o.ShutdownGrace = 30 * time.Second
+	}
+	if o.ShutdownLinger <= 0 {
+		o.ShutdownLinger = time.Second
 	}
 	if o.SpoolLimit <= 0 {
 		o.SpoolLimit = 256 << 20
@@ -343,7 +350,26 @@ func (r *Runner) shutdown(stopLoop context.CancelFunc) {
 	}
 	r.cancelWork()
 	r.flushFinished(5 * time.Second)
+	if r.interruptedRun() {
+		time.Sleep(r.o.ShutdownLinger)
+	}
 	stopLoop()
+}
+
+// interruptedRun reports whether a run waits for the confirmation of an end
+// the shutdown caused, while there is a connection.
+func (r *Runner) interruptedRun() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cur == nil {
+		return false
+	}
+	for _, run := range r.runs {
+		if _, fin, _, _ := run.snapshot(); fin != nil && fin.Interrupted {
+			return true
+		}
+	}
+	return false
 }
 
 // flushFinished waits until the final frame of every run has been sent, at most d.
