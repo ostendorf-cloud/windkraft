@@ -4,9 +4,10 @@
 # the same one a person runs locally.
 #
 # On a pull request, the job affected lists the checks that the changed files can affect, and a
-# check job that is not in the list is skipped. A push to main and a merge queue run run every
-# check, and so does every run in which the job affected does not succeed: a plain `needs` would
-# skip the checks then, and a skipped check counts as passed.
+# check job that is not in the list is skipped. A merge queue run runs every check. A push to main
+# runs every check except the macOS checks that the merge queue passed for the same commit. When
+# the job affected does not succeed, every check runs: a plain `needs` would skip the checks then,
+# and a skipped check counts as passed.
 name: check
 
 on:
@@ -37,6 +38,10 @@ jobs:
   affected:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # actions: read lets a push to main read the job results of the merge queue run.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       checks: ${{ steps.affected.outputs.checks }}
     steps:
@@ -46,13 +51,17 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: python
+          install_args: python gh
       - id: affected
-        run: python scripts/affected_checks.py --base "$BASE" --head "$HEAD" --event "$EVENT"
+        run: >-
+          python scripts/affected_checks.py --base "$BASE" --head "$HEAD" --event "$EVENT"
+          --repository "$REPOSITORY"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           EVENT: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
 
   api-lint:
     needs: affected
