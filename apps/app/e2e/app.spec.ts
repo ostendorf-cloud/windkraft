@@ -156,6 +156,30 @@ test.describe('with a session', () => {
     await expect(page.getByRole('link', { name: /Export the orders/ })).toBeVisible()
   })
 
+  for (const [locale, note] of [
+    ['en-US', /GitHub's API limit is reached\. The check goes on by itself at .*10.*\./],
+    ['de-DE', /Das API-Limit von GitHub ist erreicht\. Der Check läuft um .*:10 von selbst weiter\./],
+  ] as const) {
+    test(`a check that waits for the limit of GitHub says so at phone width, ${locale}`, async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 740 })
+      await page.route(`**/tasks/${taskId(1)}`, async (route) => {
+        if (route.request().resourceType() === 'document') return route.fallback()
+        const response = await route.fetch()
+        const task = await response.json()
+        await route.fulfill({
+          response,
+          json: { ...task, step_status: 'checking', check_limited_until: '2026-12-22T11:10:00Z' },
+        })
+      })
+      await page.goto(`/${locale}/tasks/${taskId(1)}`)
+      await expect(page.getByRole('status').filter({ hasText: note })).toBeVisible()
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      )
+      expect(overflow).toBeLessThanOrEqual(0)
+    })
+  }
+
   test('the task detail names the branch and says it is not pushed yet', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(1)}`)
     await expect(page.getByText('windkraft/1', { exact: true })).toBeVisible()
