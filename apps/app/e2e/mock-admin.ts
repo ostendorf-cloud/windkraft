@@ -286,6 +286,7 @@ export function createAdmin(seed: Seed) {
           'instruction',
           'timeout_seconds',
           'read_other_repositories',
+          'independent',
         ])
         const choices = [
           ...(agent.run ? [[`${at}.agent.run`, agent.run]] : []),
@@ -438,6 +439,8 @@ export function createAdmin(seed: Seed) {
         id: next(),
         name: body.name,
         version: 1,
+        revision: 1,
+        origin: null,
         rules: body.rules ?? seed.workflow.rules,
         built_in: false,
         release: null,
@@ -457,6 +460,8 @@ export function createAdmin(seed: Seed) {
         id: next(),
         name,
         version: 1,
+        revision: 1,
+        origin: null,
         rules: seed.workflow.rules,
         built_in: false,
         release: null,
@@ -467,6 +472,63 @@ export function createAdmin(seed: Seed) {
       workflows.push(created)
       return { status: 201, body: created }
     }
+    const revision = /^\/v1\/workflows\/([^/]+)\/revisions\/(\d+)$/.exec(path)
+    if (revision && method === 'GET') {
+      // The stand-in keeps only the newest text. A test of an older revision answers the request itself.
+      const found = workflows.find((w) => w.id === revision[1])
+      if (!found) return problem(404, 'not_found')
+      const { name, rules, steps } = found
+      return {
+        status: 200,
+        body: { workflow_id: found.id, number: Number(revision[2]), name, rules, steps },
+      }
+    }
+    const copy = /^\/v1\/workflows\/([^/]+)\/copy$/.exec(path)
+    if (copy && method === 'POST') {
+      const source = workflows.find((w) => w.id === copy[1])
+      if (!source) return problem(404, 'not_found')
+      const taken = new Set(workflows.map((w) => w.name))
+      let name = `${source.name} (own)`
+      for (let n = 2; taken.has(name); n += 1) name = `${source.name} (own ${n})`
+      const created: Schemas['Workflow'] = {
+        ...structuredClone(source),
+        id: next(),
+        name,
+        version: 1,
+        revision: 1,
+        origin: source.built_in
+          ? { workflow_id: source.id, name: source.name, revision: source.revision }
+          : source.origin,
+        built_in: false,
+        release: null,
+      }
+      workflows.push(created)
+      return { status: 201, body: created }
+    }
+    const compare = /^\/v1\/workflows\/([^/]+)\/compare$/.exec(path)
+    if (compare && method === 'GET') {
+      const found = workflows.find((w) => w.id === compare[1])
+      const origin = found?.origin
+      const source = workflows.find((w) => w.id === origin?.workflow_id)
+      if (!found || !origin || !source) return problem(404, 'not_found')
+      // The stand-in compares the instructions only, line by line.
+      const sections: Schemas['WorkflowDiffSection'][] = found.steps.flatMap((step) => {
+        const before = source.steps.find((s) => s.key === step.key)?.agent?.instruction
+        const after = step.agent?.instruction
+        if (before === after) return []
+        const lines = (text: string | undefined, kind: 'added' | 'removed') =>
+          (text?.split('\n') ?? []).map((line) => ({ kind, text: line }))
+        const kept = Array.from({ length: 12 }, (_, i) => ({ kind: 'same' as const, text: `kept ${i}` }))
+        return [
+          {
+            kind: 'step',
+            key: step.key,
+            lines: [...kept, ...lines(before, 'removed'), ...lines(after, 'added')],
+          },
+        ]
+      })
+      return { status: 200, body: { origin, sections } }
+    }
     const workflow = /^\/v1\/workflows\/([^/]+)(\/export)?$/.exec(path)
     if (workflow) {
       const found = workflows.find((w) => w.id === workflow[1])
@@ -475,6 +537,20 @@ export function createAdmin(seed: Seed) {
         return { status: 200, type: 'application/yaml', body: `name: ${found.name}\nsteps: []\n` }
       }
       if (method === 'GET') return { status: 200, body: found }
+      if (method === 'DELETE') {
+        if (found.built_in) return problem(409, 'built_in_workflow')
+        const used = projects.filter((project) => project.workflow_id === found.id)
+        if (used.length > 0) {
+          const names = used.map((project) => `the project ${project.name}`).join(', ')
+          const refused = problem(409, 'conflict')
+          return {
+            ...refused,
+            body: { ...(refused.body as object), title: `The workflow is used by ${names}.` },
+          }
+        }
+        workflows = workflows.filter((w) => w.id !== found.id)
+        return { status: 204, body: null }
+      }
       if (method === 'PUT') {
         const body = input as unknown as Schemas['WorkflowReplace']
         if (body.version !== found.version) return problem(409, 'conflict')
@@ -502,6 +578,7 @@ export function createAdmin(seed: Seed) {
           rules: body.rules ?? found.rules,
           steps: withDefaults(body.steps),
           version: found.version + 1,
+          revision: found.revision + 1,
           updated_at: now(),
         })
         return { status: 200, body: found }

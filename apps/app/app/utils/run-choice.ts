@@ -87,6 +87,16 @@ export function applyStepRun(agent: Schemas['AgentStep'], values: StepRunValues)
   }
 }
 
+/**
+ * The agent of a step with the time limit of the form, in seconds. An empty field leaves the limit out, so that
+ * the server applies its default. The generated type lists the limit as required, which is why it is cast.
+ */
+export function applyTimeLimit(agent: Schemas['AgentStep'], value: string): Schemas['AgentStep'] {
+  const { timeout_seconds: _timeout, ...rest } = agent
+  const limit = value.trim()
+  return (limit === '' ? rest : { ...rest, timeout_seconds: Number(limit) }) as Schemas['AgentStep']
+}
+
 /** The errors of one choice, keyed by `${prefix}.model` and `${prefix}.account`. The server answers for the thinking level. */
 export function validateChoice(
   prefix: string,

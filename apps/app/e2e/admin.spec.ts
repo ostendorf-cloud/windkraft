@@ -131,9 +131,7 @@ test.describe('workflows', () => {
     await expect(page.getByRole('heading', { name: 'Default', level: 1 })).toBeVisible()
     await expect(page.getByText('Built in, 0.9.0')).toBeVisible()
     await expect(
-      page.getByText(
-        'so it is read only. You can change what runs an agent step, and with the API its time limit.',
-      ),
+      page.getByText('so it is read only. You can change what runs an agent step and how long it may run.'),
     ).toBeVisible()
     await expect(page.getByLabel('Name', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Save workflow' })).toHaveCount(0)
@@ -211,12 +209,198 @@ test.describe('workflows', () => {
     await expect(page.getByRole('link', { name: 'New workflow' })).toHaveCount(0)
   })
 
-  test('a workflow is exported as YAML', async ({ page }) => {
+  test('the YAML view is in the address and downloads the workflow', async ({ page }) => {
     await page.goto(`/en-US/workflows/${defaultWorkflow}`)
+    await page.getByRole('button', { name: 'YAML', exact: true }).click()
+    await expect(page).toHaveURL(/view=yaml/)
+    await page.reload()
+    await expect(page.getByTestId('workflow-yaml')).toContainText('name: Default')
     const download = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Export as YAML' }).click()
+    await page.getByRole('button', { name: 'Download YAML' }).click()
     expect((await download).suggestedFilename()).toBe('default.yaml')
   })
+
+  test('the time limit of a step of a built-in workflow is set', async ({ page, request }) => {
+    await page.goto(`/en-US/workflows/${defaultWorkflow}`)
+    await page.getByRole('button', { name: 'Change what runs Plan' }).click()
+    const dialog = page.getByRole('dialog', { name: 'What runs Plan' })
+    await dialog.getByLabel('Time limit').fill('30')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog.getByText('The value is out of range.')).toBeVisible()
+    await dialog.getByLabel('Time limit').fill('7200')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toBeHidden()
+    const sent = await (await request.get(`${apiOrigin}/__mock/last-workflow`)).json()
+    expect(sent.steps[0].agent.timeout_seconds).toBe(7200)
+    expect(sent.steps[0].agent.run).toEqual({ provider: 'claude', model: 'sonnet' })
+  })
+})
+
+/** Copies the built-in workflow and returns when the editor of the copy shows. */
+async function customize(page: Page) {
+  await page.goto(`/en-US/workflows/${defaultWorkflow}`)
+  await page.getByRole('button', { name: 'Customize' }).click()
+  await expect(page.getByRole('heading', { name: 'Edit Default (own)', level: 1 })).toBeVisible()
+}
+
+/** The card of one step of the editor, opened. */
+async function openStep(page: Page, number: number, name: string) {
+  const step = page.getByRole('group', { name: `Step ${number}: ${name}` })
+  await step.getByRole('button', { expanded: false }).click()
+  return step
+}
+
+const overflowOf = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+test.describe('the workflow editor', () => {
+  test('a built-in workflow is customized, edited and saved', async ({ page, request }) => {
+    await customize(page)
+    const step = await openStep(page, 3, 'Implement')
+    await expect(step.getByLabel('Key', { exact: true })).toBeDisabled()
+    await step.getByLabel('Instruction').fill('Build it with tests.')
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+    // The flow next to the forms shows the unsaved text.
+    const flow = page.getByRole('region', { name: 'Flow' })
+    await flow.getByText('Instruction Implement', { exact: true }).click()
+    await expect(flow).toContainText('Build it with tests.')
+
+    await page.getByRole('button', { name: 'Save workflow' }).click()
+    await expect(page.getByText('Saved as revision 2')).toBeVisible()
+    await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+    const sent = await (await request.get(`${apiOrigin}/__mock/last-workflow`)).json()
+    expect(sent.steps[2].agent.instruction).toBe('Build it with tests.')
+    expect(sent.steps[2].agent.run).toEqual({ provider: 'claude', model: 'sonnet' })
+
+    await page.getByRole('link', { name: 'Back to the workflow' }).click()
+    await expect(page.getByTestId('workflow-revision')).toHaveText('Revision 2')
+    await expect(page.getByTestId('workflow-origin')).toHaveText('Copied from Default, revision 1')
+  })
+
+  test('steps are added, moved and removed, and a refused field shows at the field', async ({ page }) => {
+    await customize(page)
+    await page.getByLabel('Type of the new step').selectOption('check')
+    await page.getByRole('button', { name: 'Add step' }).click()
+    const added = page.getByRole('group', { name: 'Step 4: check_1' })
+    await added.getByLabel('Name', { exact: true }).fill('Refuse me')
+    await page.getByRole('button', { name: 'Move Refuse me up' }).click()
+    await expect(page.getByRole('group', { name: 'Step 3: Refuse me' })).toBeVisible()
+    await page.getByRole('button', { name: 'Save workflow' }).click()
+    const refused = page.getByRole('group', { name: 'Step 3: Refuse me' })
+    await expect(refused.getByText('The text is too long.')).toBeVisible()
+    await expect(refused.getByLabel('Name', { exact: true })).toBeFocused()
+
+    await page.getByRole('button', { name: 'Remove Refuse me' }).click()
+    await expect(page.getByRole('group', { name: /^Step \d/ })).toHaveCount(3)
+  })
+
+  test('a save that meets a newer version says so and keeps the input', async ({ page, request }) => {
+    await customize(page)
+    const id = /workflows\/([^/]+)\/edit/.exec(page.url())?.[1] ?? ''
+    await page.getByLabel('Name', { exact: true }).fill('My way')
+    await request.post(`${apiOrigin}/__mock/bump-workflow/${id}`)
+    await page.getByRole('button', { name: 'Save workflow' }).click()
+    await expect(page.getByText('Not saved: the workflow has a newer version')).toBeVisible()
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('My way')
+    await page.getByRole('button', { name: 'Overwrite' }).click()
+    await expect(page.getByText('Saved as revision 2')).toBeVisible()
+  })
+
+  test('leaving with unsaved changes asks first', async ({ page }) => {
+    await customize(page)
+    await page.getByLabel('Name', { exact: true }).fill('My way')
+    await page.getByRole('link', { name: 'Back to the workflow' }).click()
+    const dialog = page.getByRole('alertdialog', { name: 'Leave without saving?' })
+    await dialog.getByRole('button', { name: 'Stay' }).click()
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('My way')
+    await page.getByRole('link', { name: 'Back to the workflow' }).click()
+    await dialog.getByRole('button', { name: 'Leave' }).click()
+    await expect(page.getByRole('heading', { name: 'Default (own)', level: 1 })).toBeVisible()
+  })
+
+  test('a copy is compared with the current default', async ({ page }) => {
+    await customize(page)
+    const step = await openStep(page, 1, 'Plan')
+    await step.getByLabel('Instruction').fill('Plan it in two parts.')
+    await page.getByRole('button', { name: 'Save workflow' }).click()
+    await expect(page.getByText('Saved as revision 2')).toBeVisible()
+    await page.getByRole('link', { name: 'Back to the workflow' }).click()
+    await page.getByRole('link', { name: 'Compare with current default' }).click()
+    await expect(page.getByRole('heading', { name: 'Step plan' })).toBeVisible()
+    await expect(page.locator('[data-kind="removed"]')).toContainText('−')
+    await expect(page.locator('[data-kind="added"]')).toContainText('+')
+    await expect(page.locator('[data-kind="added"]')).toContainText('Plan it in two parts.')
+    await expect(page.getByText('kept 0', { exact: true })).toBeHidden()
+    await page.getByText('9 unchanged lines').click()
+    await expect(page.getByText('kept 0', { exact: true })).toBeVisible()
+  })
+
+  test('an own workflow is deleted, and one in use is not', async ({ page }) => {
+    await customize(page)
+    await page.getByRole('link', { name: 'Back to the workflow' }).click()
+    await expect(page.getByTestId('workflow-revision')).toBeVisible()
+    const url = page.url()
+
+    // A project takes the copy, so the server refuses the delete and names it.
+    await page.goto('/en-US/projects')
+    await page.getByRole('button', { name: /^Edit/ }).first().click()
+    const project = page.getByRole('dialog')
+    await project.getByLabel('Workflow').selectOption({ label: 'Default (own)' })
+    await project.getByRole('button', { name: 'Save' }).click()
+    await expect(project).toBeHidden()
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Delete workflow' }).click()
+    const dialog = page.getByRole('alertdialog', { name: 'Delete the workflow Default (own)?' })
+    await dialog.getByRole('button', { name: 'Delete workflow' }).click()
+    await expect(dialog.getByRole('alert')).toContainText('used by the project')
+
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await page.goto('/en-US/projects')
+    await page.getByRole('button', { name: /^Edit/ }).first().click()
+    await project.getByLabel('Workflow').selectOption({ label: 'Default' })
+    await project.getByRole('button', { name: 'Save' }).click()
+    await expect(project).toBeHidden()
+    await page.goto(url)
+    await page.getByRole('button', { name: 'Delete workflow' }).click()
+    await dialog.getByRole('button', { name: 'Delete workflow' }).click()
+    await expect(page.getByText('Workflow deleted')).toBeVisible()
+    await expect(page.getByRole('link', { name: /Default \(own\)/ })).toHaveCount(0)
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const locale of ['en-US', 'de-DE'] as const) {
+      test(`the editor and the comparison fit a phone, ${locale} in ${scheme} mode`, async ({ page }) => {
+        await customize(page)
+        const id = /workflows\/([^/]+)\/edit/.exec(page.url())?.[1] ?? ''
+        const word = 'unbroken'.repeat(12)
+        await page.getByLabel('Name', { exact: true }).fill(word.slice(0, 96))
+        const step = await openStep(page, 1, 'Plan')
+        await step.getByLabel('Instruction').fill(word.repeat(4))
+        // The name is the name of the group, so it comes last.
+        await step.getByLabel('Name', { exact: true }).fill(word.slice(0, 60))
+        await page.getByRole('button', { name: 'Save workflow' }).click()
+        await expect(page.getByText('Saved as revision 2')).toBeVisible()
+
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width: 360, height: 740 })
+        for (const path of ['edit', 'compare', '']) {
+          await page.goto(`/${locale}/workflows/${id}/${path}`)
+          await expect(page.getByRole('heading', { level: 1 })).toContainText('unbroken')
+          if (path === 'edit') {
+            await page.getByRole('button', { expanded: false }).filter({ hasText: 'plan' }).first().click()
+          }
+          if (path === 'compare') await expect(page.locator('[data-kind="added"]')).toBeVisible()
+          expect(await overflowOf(page), path).toBeLessThanOrEqual(0)
+          await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important }' })
+          const result = await new AxeBuilder({ page }).analyze()
+          expect(
+            result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`),
+            path,
+          ).toEqual([])
+        }
+      })
+    }
+  }
 })
 
 test.describe('API tokens', () => {

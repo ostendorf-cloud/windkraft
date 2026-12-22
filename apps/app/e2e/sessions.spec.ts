@@ -168,7 +168,7 @@ test.describe('the rules of a run', () => {
   }) => {
     await page.goto(`/en-US/sessions/${liveSession}`)
     await expect(page.getByText('Release 0.9.0')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Workflow version 3' })).toHaveAttribute(
+    await expect(page.getByRole('link', { name: 'Workflow revision 3' })).toHaveAttribute(
       'href',
       /\/en-US\/workflows\/0192f0a0-0000-7000-8000-000000000020$/,
     )

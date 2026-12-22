@@ -26,7 +26,8 @@ const status = useViewState(taskQuery, () => (task.value ? 1 : 0))
 
 const projects = useProjectListQuery(false)
 const project = computed(() => projects.items.value.find((item) => item.id === task.value?.project_id))
-const workflow = useWorkflowQuery(() => project.value?.workflow_id ?? null)
+// The steps of the revision this task runs on, which may be older than the workflow of its project.
+const workflow = useWorkflowRevisionQuery(task)
 
 // The terminal of the step that runs: the session that holds the live run.
 const sessions = useTaskSessionsQuery(id, () => !!task.value?.current_run_id)

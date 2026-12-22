@@ -165,7 +165,7 @@ export function createSessions(seed: { cookieName: string }) {
       }),
       [ids.liveRun]: run(ids.liveRun, 2, 'running', liveOutput.length, {
         workflow_id: id(20),
-        workflow_version: 3,
+        workflow_revision: 3,
         release: '0.9.0',
         rules_hash: 'a'.repeat(64),
       }),

@@ -141,12 +141,34 @@ test.describe('workflows', () => {
     await expect(page.getByRole('button', { name: 'Save workflow' })).toHaveCount(0)
 
     const download = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Export as YAML' }).click()
+    await page.getByRole('button', { name: 'YAML', exact: true }).click()
+    await page.getByRole('button', { name: 'Download YAML' }).click()
     const file = await download
     expect(file.suggestedFilename()).toMatch(/\.yaml$/)
     const text = await readFile(await file.path(), 'utf8')
     expect(text).toContain(name)
     expect(text).toContain('Implement the plan.')
+  })
+
+  test('Default is customized and a changed instruction is still there after a reload', async ({ page }) => {
+    const instruction = unique('Build it with tests')
+    await page.goto('/en-US/workflows')
+    await page.getByRole('link', { name: /^Default Built in/ }).click()
+    await page.getByRole('button', { name: 'Customize' }).click()
+    await expect(page.getByRole('heading', { name: /^Edit Default \(own/, level: 1 })).toBeVisible()
+    const step = page.getByRole('group', { name: /: Implement$/ })
+    await step.getByRole('button', { expanded: false }).click()
+    await step.getByLabel('Instruction').fill(instruction)
+    await page.getByRole('button', { name: 'Save workflow' }).click()
+    await expect(page.getByText('Saved as revision 2')).toBeVisible()
+
+    await page.reload()
+    await step.getByRole('button', { expanded: false }).click()
+    await expect(step.getByLabel('Instruction')).toHaveValue(instruction)
+
+    await page.getByRole('link', { name: 'Back to the workflow' }).click()
+    await page.getByRole('link', { name: 'Compare with current default' }).click()
+    await expect(page.locator('[data-kind="added"]').filter({ hasText: instruction })).toBeVisible()
   })
 })
 

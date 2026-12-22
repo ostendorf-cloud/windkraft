@@ -34,15 +34,6 @@ export function useAdminMutations() {
     onSettled: () => refresh('projects', 'board', 'tasks'),
   })
 
-  /** The workflow as YAML text. */
-  async function exportWorkflow(id: string): Promise<string> {
-    const result = await $api.GET('/workflows/{workflow_id}/export', {
-      params: { path: { workflow_id: id } },
-      parseAs: 'text',
-    })
-    return body(result) as string
-  }
-
   const replaceWorkflow = useMutation({
     mutation: async (input: { id: string; workflow: Schemas['WorkflowReplace'] }) =>
       body(
@@ -51,6 +42,20 @@ export function useAdminMutations() {
           body: input.workflow,
         }),
       ),
+    // A task that has not started reads the newest revision, so the tasks, an open task and the board reload too.
+    onSettled: () => refresh('workflows', 'tasks', 'task', 'board'),
+  })
+
+  const copyWorkflow = useMutation({
+    mutation: async (id: string) =>
+      body(await $api.POST('/workflows/{workflow_id}/copy', { params: { path: { workflow_id: id } } })),
+    onSettled: () => refresh('workflows'),
+  })
+
+  const deleteWorkflow = useMutation({
+    mutation: async (id: string) => {
+      await $api.DELETE('/workflows/{workflow_id}', { params: { path: { workflow_id: id } } })
+    },
     onSettled: () => refresh('workflows'),
   })
 
@@ -270,7 +275,6 @@ export function useAdminMutations() {
   return {
     createProject,
     updateProject,
-    exportWorkflow,
     createRunner,
     replaceRunner,
     deleteRunner,
@@ -289,6 +293,8 @@ export function useAdminMutations() {
     deleteApiToken,
     replaceSettings,
     replaceWorkflow,
+    copyWorkflow,
+    deleteWorkflow,
     stopRun,
     updateScheduler,
     replaceBudgets,
