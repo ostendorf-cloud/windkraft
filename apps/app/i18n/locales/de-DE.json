@@ -717,8 +717,9 @@
         "judgment": "Urteil: Der Agent entscheidet nur"
       },
       "runs": "Läuft auf",
-      "default": "Der Standard der Installation",
-      "then": "dann"
+      "default": "Standard der Installation:",
+      "then": "dann",
+      "anyProvider": "Beliebiger angemeldeter Anbieter"
     },
     "target": {
       "next": "Der nächste Schritt",

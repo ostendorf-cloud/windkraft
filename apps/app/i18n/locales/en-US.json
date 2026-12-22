@@ -717,8 +717,9 @@
         "judgment": "Judgment: the agent only decides"
       },
       "runs": "Runs on",
-      "default": "The default of the installation",
-      "then": "then"
+      "default": "Default of the installation:",
+      "then": "then",
+      "anyProvider": "Any signed-in provider"
     },
     "target": {
       "next": "The next step",

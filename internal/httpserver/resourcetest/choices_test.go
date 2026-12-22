@@ -182,3 +182,83 @@ func TestTheAccountListCarriesTheKnownModels(t *testing.T) {
 		t.Errorf("known models = %v", list.KnownModels)
 	}
 }
+
+func TestAReplaceWithoutTheChoicesKeepsTheDefault(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	e.defaultRun(map[string]any{"provider": "codex", "model": "gpt-5.5"})
+	// An older client that does not know the field replaces the settings.
+	body := map[string]any{
+		"independent_family": false, "suggestion_projects": map[string]any{"tool": nil, "prompt": nil, "skill": nil},
+		"skills": map[string]any{"repository_url": skillsRepository, "ref": skillsRef},
+	}
+	s := decode[gen.Settings](t, e.do(http.MethodPut, "/settings", body), http.StatusOK)
+	if c := choiceOf(t, s.DefaultRun); c == nil || c.Provider != gen.Codex {
+		t.Errorf("default_run = %s, want it kept", s.DefaultRun)
+	}
+	body["default_run"] = nil
+	s = decode[gen.Settings](t, e.do(http.MethodPut, "/settings", body), http.StatusOK)
+	if c := choiceOf(t, s.DefaultRun); c != nil {
+		t.Errorf("default_run = %s, want it cleared by null", s.DefaultRun)
+	}
+}
+
+func TestAnyProviderTakesTheMostQuotaLeftNotAFixedProvider(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(nil)
+	e.runnerWith("claude-host", true, capacity{"claude", "claude-a", 1})
+	e.runnerWith("codex-host", true, capacity{"codex", "codex-a", 1})
+	e.quota("claude-a", 50)
+	e.quota("codex-a", 90)
+
+	e.started(project.Id)
+	e.tick()
+	if got := e.lastStart(); got.AgentType != "codex" {
+		t.Errorf("start = %s, want codex with the most quota left", got.AgentType)
+	}
+}
+
+func TestAFallbackOfTheFamilyThatWroteIsNotTakenWhenReviewsAreIndependent(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	review := choiceStep("review", map[string]any{"provider": "codex"}, map[string]any{"provider": "claude"})
+	review["agent"].(map[string]any)["independent"] = true
+	steps := []map[string]any{agentStep("implement"), review}
+	w := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "flow", "steps": steps}), http.StatusCreated)
+	project := e.project("shop", w.Id)
+	e.settings(true)
+	e.runnerWith("claude-host", true, capacity{"claude", "claude-a", 2})
+
+	task := e.started(project.Id)
+	e.tick()
+	e.finishRun(e.lastStart().RunID, okResult("ok"))
+
+	// Codex is not there and the fallback is the family that wrote: the review waits.
+	e.tick()
+	if st, status := e.state(task.Id); st != "active" || status != "waiting" || len(e.hub.started()) != 1 {
+		t.Fatalf("the review took the fallback of the writer family: %s/%s, %v", st, status, e.startedTypes())
+	}
+}
+
+func TestARunOnAFallbackCountsAgainstTheLimitsOfTheTask(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(map[string]any{"provider": "claude"}, map[string]any{"provider": "codex"})
+	e.runnerWith("host", true, capacity{"claude", "claude-a", 1}, capacity{"codex", "codex-a", 1})
+	setDefaultLimits(t, e.env, map[string]any{"runs": 1, "cost_usd": nil, "run_seconds": nil})
+	task := e.newTask(project.Id, "limited")
+	e.apply(task.Id, engine.Command{Kind: engine.CmdStart})
+	// The run on the fallback, a Codex run, ended already.
+	e.exec(`WITH s AS (
+			INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model, ended)
+			SELECT $1, 'build', 'Build', id, 'codex-a', 'codex', '', true FROM runners RETURNING id)
+		INSERT INTO runs (session_id, attempt, state, started_at, ended_at)
+		SELECT id, 1, 'failed', now() - interval '2 minutes', now() - interval '1 minute' FROM s`, task.Id)
+
+	e.tick()
+	got := e.getTask(task.Id)
+	if len(e.hub.starts) != 0 || got.State != gen.TaskStateNeedsAttention || got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReasonLimitReached {
+		t.Errorf("task = %s %v, starts = %d, want limit_reached and no start on either choice", got.State, got.AttentionReason, len(e.hub.starts))
+	}
+}

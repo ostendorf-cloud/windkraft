@@ -3981,8 +3981,8 @@ export interface components {
                 skill: string | null;
             };
             /**
-             * @description What runs a step that has no `run` of its own. `null` or missing: no default, so such a step takes any
-             *     signed-in account of any provider. Replacing the settings sets the value as sent.
+             * @description What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
+             *     account of any provider. Replacing the settings keeps the current value when the field is missing.
              */
             default_run?: components["schemas"]["RunChoice"] | null;
             /**
@@ -3992,8 +3992,8 @@ export interface components {
              */
             initiative_turns?: boolean;
             /**
-             * @description What runs the turns of the conversation. `null` or missing: `default_run`. Replacing the settings sets
-             *     the value as sent.
+             * @description What runs the turns of the conversation. `null`: `default_run`. Replacing the settings keeps the current
+             *     value when the field is missing.
              */
             initiative_run?: components["schemas"]["RunChoice"] | null;
         };

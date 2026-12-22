@@ -4590,9 +4590,13 @@ components:
           allOf:
             - { $ref: "#/components/schemas/RunChoice" }
           nullable: true
+          # The server tells a missing field from null, which a pointer cannot.
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+          x-go-type-skip-optional-pointer: true
           description: |
-            What runs a step that has no `run` of its own. `null` or missing: no default, so such a step takes any
-            signed-in account of any provider. Replacing the settings sets the value as sent.
+            What runs a step that has no `run` of its own. `null`: no default, so such a step takes any signed-in
+            account of any provider. Replacing the settings keeps the current value when the field is missing.
         initiative_turns:
           type: boolean
           description: |
@@ -4603,9 +4607,12 @@ components:
           allOf:
             - { $ref: "#/components/schemas/RunChoice" }
           nullable: true
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+          x-go-type-skip-optional-pointer: true
           description: |
-            What runs the turns of the conversation. `null` or missing: `default_run`. Replacing the settings sets
-            the value as sent.
+            What runs the turns of the conversation. `null`: `default_run`. Replacing the settings keeps the current
+            value when the field is missing.
     NewTask:
       type: object
       required: [title]

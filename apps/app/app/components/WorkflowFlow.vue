@@ -6,7 +6,7 @@ import type { Schemas } from '@windkraft/api-client'
 // The whole workflow as a read-only list: each step with its type, where each outcome leads and, for an
 // agent step, its skills, its result schema and its own instruction. A jump back to this step or an
 // earlier one is marked, so that loops are easy to see.
-const props = defineProps<{ steps: Schemas['Step'][] }>()
+const props = defineProps<{ steps: Schemas['Step'][]; defaultRun?: Schemas['RunChoice'] | null }>()
 const emit = defineEmits<{ 'change-run': [key: string] }>()
 const { t } = useI18n()
 const label = useEnumLabel()
@@ -26,19 +26,27 @@ const rows = computed(() => describeFlow(props.steps))
         <dl v-if="row.agent" class="mt-2 grid gap-1 text-sm sm:grid-cols-[max-content_1fr] sm:gap-x-4">
           <dt class="text-muted-foreground">{{ t('workflow.agent.runs') }}</dt>
           <dd class="flex min-w-0 flex-col gap-1" data-testid="step-run">
-            <span v-if="!row.agent.run" class="text-muted-foreground">{{ t('workflow.agent.default') }}</span>
-            <template v-else>
-              <span
-                v-for="(choice, position) in [row.agent.run, ...row.agent.fallbacks]"
-                :key="position"
-                class="flex min-w-0 flex-wrap items-center gap-x-2"
-              >
-                <span v-if="position > 0" class="text-muted-foreground">{{ t('workflow.agent.then') }}</span>
-                <ProviderLogo :provider="choice.provider" show-name />
-                <span v-if="choice.account" class="font-mono break-all">{{ choice.account }}</span>
-                <span v-if="choice.model" class="font-mono break-all">{{ choice.model }}</span>
-              </span>
-            </template>
+            <span
+              v-for="(line, position) in runLines(row.agent, defaultRun)"
+              :key="position"
+              class="flex min-w-0 flex-wrap items-center gap-x-2"
+            >
+              <span v-if="position > 0" class="text-muted-foreground">{{ t('workflow.agent.then') }}</span>
+              <span v-if="line.via === 'default'" class="text-muted-foreground">{{
+                t('workflow.agent.default')
+              }}</span>
+              <span v-if="line.via === 'any'" class="text-muted-foreground">{{
+                t('workflow.agent.anyProvider')
+              }}</span>
+              <template v-if="line.choice">
+                <ProviderLogo :provider="line.choice.provider" show-name />
+                <span v-if="line.choice.account" class="font-mono break-all">{{ line.choice.account }}</span>
+                <span v-if="line.choice.model" class="font-mono break-all">{{ line.choice.model }}</span>
+                <span v-else-if="line.via === 'default'" class="text-muted-foreground">{{
+                  t('runChoice.defaultModel')
+                }}</span>
+              </template>
+            </span>
             <UiButton
               type="button"
               variant="outline"

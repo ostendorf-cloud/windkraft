@@ -35,7 +35,8 @@ const (
 )
 
 // enqueueTurn asks for a turn of the conversation in the transaction of the
-// trigger. It does nothing for a final initiative and while the turns are off. A trigger while a turn is pending merges into that turn.
+// trigger. It does nothing for a final initiative and while the turns are off.
+// A trigger while a turn is pending merges into that turn.
 func enqueueTurn(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Initiative, trigger Trigger) error {
 	if Final(State(row.State)) {
 		return nil

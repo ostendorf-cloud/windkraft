@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -245,12 +246,18 @@ func TestTurnsSettingValidatesTheChoice(t *testing.T) {
 	expectField(t, p, "initiative_run.account", gen.ProviderAccountMismatch)
 
 	run := map[string]any{"provider": "claude", "account": "claude-a", "model": "opus"}
-	if s := e.setTurns(true, run); s.InitiativeTurns == nil || !*s.InitiativeTurns || s.InitiativeRun == nil || *s.InitiativeRun.Model != "opus" {
+	if s := e.setTurns(true, run); s.InitiativeTurns == nil || !*s.InitiativeTurns || choiceOf(t, s.InitiativeRun) == nil || *choiceOf(t, s.InitiativeRun).Model != "opus" {
 		t.Errorf("settings = %+v", s)
 	}
-	// The switch keeps its value when it is missing, and the choice is set as sent.
-	if s := decode[gen.Settings](t, e.do(http.MethodPut, "/settings", body(nil, nil)), http.StatusOK); s.InitiativeTurns == nil || !*s.InitiativeTurns || s.InitiativeRun != nil {
-		t.Errorf("settings = %+v, want the turns on and no choice", s)
+	// A body without the switch and the choices keeps all of them.
+	if s := decode[gen.Settings](t, e.do(http.MethodPut, "/settings", body(nil, nil)), http.StatusOK); s.InitiativeTurns == nil || !*s.InitiativeTurns || choiceOf(t, s.InitiativeRun) == nil {
+		t.Errorf("settings = %+v, want the turns on and the choice kept", s)
+	}
+	// An explicit null clears the choice.
+	cleared := body(nil, nil)
+	cleared["initiative_run"] = nil
+	if s := decode[gen.Settings](t, e.do(http.MethodPut, "/settings", cleared), http.StatusOK); choiceOf(t, s.InitiativeRun) != nil {
+		t.Errorf("settings = %+v, want no choice", s)
 	}
 	if s := decode[gen.Settings](t, e.do(http.MethodPut, "/settings", body(false, nil)), http.StatusOK); s.InitiativeTurns == nil || *s.InitiativeTurns {
 		t.Errorf("settings = %+v, want the turns off", s)
@@ -697,4 +704,17 @@ func TestTurnsStartOnceTheProjectIsPrivate(t *testing.T) {
 	e.nothingStarts()
 	e.exec("UPDATE projects SET private = true WHERE id = $1", e.project.Id)
 	e.next(i.Id)
+}
+
+// choiceOf reads a choice of the settings: nil for null.
+func choiceOf(t *testing.T, raw json.RawMessage) *gen.RunChoice {
+	t.Helper()
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var c gen.RunChoice
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatalf("read the choice %s: %v", raw, err)
+	}
+	return &c
 }

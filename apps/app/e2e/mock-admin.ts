@@ -630,13 +630,14 @@ export function createAdmin(seed: Seed) {
       else if (ref !== '' && !/^([0-9a-f]{40}|v[0-9][A-Za-z0-9._-]*)$/.test(ref))
         errors.push({ field: 'skills.ref', code: 'invalid_ref' })
       if (errors.length > 0) return invalid(errors)
-      // A body without task_limits keeps the limits, as the server does. The two choices are replaced as
-      // sent, the switch of the conversation keeps its value when it is missing.
+      // A body without task_limits keeps the limits, as the server does. A missing choice or switch keeps its
+      // value and null clears a choice.
       settings = {
         ...body,
         task_limits: body.task_limits ?? settings.task_limits,
-        default_run: body.default_run ?? null,
-        initiative_run: body.initiative_run ?? null,
+        default_run: body.default_run === undefined ? (settings.default_run ?? null) : body.default_run,
+        initiative_run:
+          body.initiative_run === undefined ? (settings.initiative_run ?? null) : body.initiative_run,
         initiative_turns: body.initiative_turns ?? settings.initiative_turns ?? false,
       }
       return { status: 200, body: settings }

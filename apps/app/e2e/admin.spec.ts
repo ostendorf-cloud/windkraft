@@ -547,7 +547,7 @@ test.describe('settings', () => {
     await dialog.getByRole('switch', { name: 'Standard der Installation verwenden' }).click()
     await dialog.getByRole('button', { name: 'Speichern' }).click()
     await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible()
-    await expect(page.getByTestId('step-run').first()).toHaveText(/Der Standard der Installation/)
+    await expect(page.getByTestId('step-run').first()).toHaveText(/Beliebiger angemeldeter Anbieter/)
   })
 
   test('the default of the installation is set on the Providers page and the conversation in the settings', async ({

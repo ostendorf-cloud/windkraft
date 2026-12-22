@@ -19,6 +19,29 @@ export interface FlowRow {
   }
 }
 
+/** One line of what runs a step: a choice, or no choice when any signed-in provider may run it. */
+export interface RunLine {
+  /** `default` when the step has no run and the default of the installation applies, `any` when there is none. */
+  via: 'own' | 'default' | 'any'
+  choice: Schemas['RunChoice'] | null
+}
+
+/**
+ * What runs an agent step, in the order the scheduler tries it: the run, or else the default of the
+ * installation, or else any provider, then the fallbacks. A step may have fallbacks without a run.
+ */
+export function runLines(
+  agent: { run: Schemas['RunChoice'] | null; fallbacks: Schemas['RunChoice'][] },
+  defaultRun: Schemas['RunChoice'] | null | undefined,
+): RunLine[] {
+  const first: RunLine = agent.run
+    ? { via: 'own', choice: agent.run }
+    : defaultRun
+      ? { via: 'default', choice: defaultRun }
+      : { via: 'any', choice: null }
+  return [first, ...agent.fallbacks.map((choice): RunLine => ({ via: 'own', choice }))]
+}
+
 /** The workflow as rows for the read-only flow list. `back` marks a jump to this step or an earlier one. */
 export function describeFlow(steps: readonly Schemas['Step'][]): FlowRow[] {
   const position = new Map(steps.map((step, index) => [step.key, index]))

@@ -566,7 +566,12 @@ type stepFamily struct{ stepKey, family string }
 // choiceRef is one choice of a step: the agent type that runs it, the account
 // it names (empty for any account of the type) and the model (empty for the
 // default of the program).
-type choiceRef struct{ agentType, account, model string }
+type choiceRef struct {
+	agentType, account, model string
+	// rank is the place of the choice in the order of preference. The refs of
+	// one step that have the same rank compete by quota alone.
+	rank int
+}
 
 // option is a place where a run could start: a runner, the choice and the
 // account behind its capacity.
@@ -618,8 +623,8 @@ func (t *tick) refsOfChoices(choices []gen.RunChoice) (refs []choiceRef, missing
 		}
 		return refs, ""
 	}
-	for _, c := range choices {
-		ref := choiceRef{agentType: string(c.Provider)}
+	for rank, c := range choices {
+		ref := choiceRef{agentType: string(c.Provider), rank: rank}
 		if c.Account != nil {
 			if _, ok := t.accounts[*c.Account]; !ok {
 				if missing == "" {
@@ -715,7 +720,7 @@ func (t *tick) reasonFor(p *placement, r *runnerState, ref choiceRef) Reason {
 func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
 	var out []option
 	for _, r := range runners {
-		for rank, ref := range p.refs {
+		for _, ref := range p.refs {
 			account := r.accounts[ref.agentType]
 			if !t.free(r, ref.agentType) || !ref.takes(account) || t.reasonFor(p, r, ref) != "" {
 				continue
@@ -724,7 +729,7 @@ func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
 			if q := t.accounts[account].Quota(t.now); q != nil {
 				quota = *q
 			}
-			out = append(out, option{r: r, model: ref.model, rank: rank, agentType: ref.agentType, account: account, quota: quota})
+			out = append(out, option{r: r, model: ref.model, rank: ref.rank, agentType: ref.agentType, account: account, quota: quota})
 		}
 	}
 	return out

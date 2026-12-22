@@ -4,7 +4,9 @@
 package settings
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -27,16 +29,19 @@ type Handlers struct {
 // NewHandlers returns the handlers on a pool.
 func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool} }
 
-func toAPI(s sqlcgen.Setting) (gen.Settings, error) {
+// rawChoice is a stored choice as the JSON of the answer: null when there is none.
+func rawChoice(stored []byte) json.RawMessage {
+	if len(stored) == 0 {
+		return json.RawMessage("null")
+	}
+	return json.RawMessage(stored)
+}
+
+func toAPI(s sqlcgen.Setting) gen.Settings {
 	turns := s.InitiativeTurns
 	out := gen.Settings{IndependentFamily: s.IndependentFamily, InitiativeTurns: &turns}
-	var err error
-	if out.DefaultRun, err = workflow.ChoiceFromJSON(s.DefaultRun); err != nil {
-		return gen.Settings{}, err
-	}
-	if out.InitiativeRun, err = workflow.ChoiceFromJSON(s.InitiativeRun); err != nil {
-		return gen.Settings{}, err
-	}
+	out.DefaultRun = rawChoice(s.DefaultRun)
+	out.InitiativeRun = rawChoice(s.InitiativeRun)
 	out.SuggestionProjects.Tool = s.SuggestionProjectTool
 	out.SuggestionProjects.Prompt = s.SuggestionProjectPrompt
 	out.SuggestionProjects.Skill = s.SuggestionProjectSkill
@@ -44,7 +49,7 @@ func toAPI(s sqlcgen.Setting) (gen.Settings, error) {
 	out.TaskLimits = &limits
 	out.Skills.RepositoryUrl = s.SkillsRepositoryUrl
 	out.Skills.Ref = s.SkillsRef
-	return out, nil
+	return out
 }
 
 // GetSettings returns the settings.
@@ -53,11 +58,7 @@ func (h *Handlers) GetSettings(ctx context.Context, _ gen.GetSettingsRequestObje
 	if err != nil {
 		return nil, fmt.Errorf("get settings: %w", err)
 	}
-	out, err := toAPI(row)
-	if err != nil {
-		return nil, err
-	}
-	return gen.GetSettings200JSONResponse(out), nil
+	return gen.GetSettings200JSONResponse(toAPI(row)), nil
 }
 
 // ReplaceSettings replaces the settings. Every project named must exist and
@@ -119,7 +120,7 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 			}
 			limits = usagestore.LimitsFromAPI(*req.Body.TaskLimits)
 		}
-		// A choice is set as sent: a missing or null one is none. The turns switch keeps its value when it is missing.
+		// A missing choice keeps its current value and null clears it. The turns switch keeps its value when it is missing.
 		params := sqlcgen.UpdateSettingsParams{
 			Tool: sp.Tool, Prompt: sp.Prompt, Skill: sp.Skill,
 			LimitCostMicros: limits.CostMicros, LimitRuns: limits.Runs, LimitRunSeconds: limits.RunSeconds,
@@ -129,31 +130,45 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 		}
 		var accountErrs []gen.FieldError
 		for _, c := range []struct {
-			field  string
-			choice *gen.RunChoice
-			dest   *[]byte
+			field   string
+			body    json.RawMessage
+			current []byte
+			dest    *[]byte
 		}{
-			{"default_run", req.Body.DefaultRun, &params.DefaultRun},
-			{"initiative_run", req.Body.InitiativeRun, &params.InitiativeRun},
+			{"default_run", req.Body.DefaultRun, current.DefaultRun, &params.DefaultRun},
+			{"initiative_run", req.Body.InitiativeRun, current.InitiativeRun, &params.InitiativeRun},
 		} {
-			if c.choice == nil {
+			trimmed := bytes.TrimSpace(c.body)
+			switch {
+			case len(trimmed) == 0:
+				// A missing field keeps the current choice.
+				*c.dest = c.current
+				continue
+			case string(trimmed) == "null":
+				*c.dest = nil
 				continue
 			}
-			if fields := workflow.ValidateChoice(c.field, *c.choice); len(fields) > 0 {
+			var choice gen.RunChoice
+			dec := json.NewDecoder(bytes.NewReader(trimmed))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&choice); err != nil {
+				return problem.Invalid(problem.Field(c.field, gen.InvalidFormat))
+			}
+			if fields := workflow.ValidateChoice(c.field, choice); len(fields) > 0 {
 				return problem.Invalid(fields...)
 			}
-			if c.choice.Account != nil {
-				row, err := q.GetProviderAccount(ctx, *c.choice.Account)
+			if choice.Account != nil {
+				row, err := q.GetProviderAccount(ctx, *choice.Account)
 				switch {
 				case db.IsNoRows(err):
-					accountErrs = append(accountErrs, problem.FieldWithDetail(c.field+".account", gen.UnknownProviderAccount, *c.choice.Account))
+					accountErrs = append(accountErrs, problem.FieldWithDetail(c.field+".account", gen.UnknownProviderAccount, *choice.Account))
 				case err != nil:
 					return fmt.Errorf("look up the provider account: %w", err)
 				default:
-					accountErrs = append(accountErrs, workflow.ValidateChoiceAccount(c.field, *c.choice, map[string]string{row.Name: row.Family})...)
+					accountErrs = append(accountErrs, workflow.ValidateChoiceAccount(c.field, choice, map[string]string{row.Name: row.Family})...)
 				}
 			}
-			raw, err := workflow.ChoiceToJSON(c.choice)
+			raw, err := workflow.ChoiceToJSON(&choice)
 			if err != nil {
 				return err
 			}
@@ -171,11 +186,7 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 	if err != nil {
 		return nil, err
 	}
-	res, err := toAPI(out)
-	if err != nil {
-		return nil, err
-	}
-	return gen.ReplaceSettings200JSONResponse(res), nil
+	return gen.ReplaceSettings200JSONResponse(toAPI(out)), nil
 }
 
 // validateSkills checks the skills repository and the pin. Both are empty or
