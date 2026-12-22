@@ -67,9 +67,24 @@ func TestStaleDirs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := []string{filepath.Join(tmp, privatePrefix+"old")}
-	if diff := cmp.Diff(want, staleDirs(tmp, now)); diff != "" {
-		t.Errorf("stale directories (-want +got):\n%s", diff)
+	// A link to a directory that would count is not one.
+	if err := os.Symlink(filepath.Join(tmp, "other-old"), filepath.Join(tmp, privatePrefix+"link")); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		uid  int
+		want []string
+	}{
+		{"of this user", os.Getuid(), []string{filepath.Join(tmp, privatePrefix+"old")}},
+		{"of another user", os.Getuid() + 1, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if diff := cmp.Diff(tt.want, staleDirs(tmp, now, tt.uid)); diff != "" {
+				t.Errorf("stale directories (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
@@ -126,6 +141,19 @@ func TestPrivateServer(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("the directory %s is still there: %v", dir, err)
 	}
+}
+
+func TestPrivateServerWithASpaceInTMPDIR(t *testing.T) {
+	// Not t.TempDir: its long path leaves no room for the socket.
+	tmp, err := os.MkdirTemp("", "wk test ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
+	t.Setenv("TMPDIR", tmp)
+
+	inst := startTestServer(t)
+	databases(t, inst.url("postgres"), "%")
 }
 
 func TestOutsideServer(t *testing.T) {

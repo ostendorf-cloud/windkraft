@@ -66,6 +66,11 @@ func TestInstanceURL(t *testing.T) {
 			"postgresql://user@db.example?dbname=admin&sslmode=disable",
 			"postgresql://user@db.example/t_1?sslmode=disable",
 		},
+		{
+			"other parameters stay as written",
+			"postgres://db.example/admin?application_name=a+b%20c&database=admin",
+			"postgres://db.example/t_1?application_name=a+b%20c",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

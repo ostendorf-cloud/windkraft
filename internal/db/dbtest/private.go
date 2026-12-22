@@ -33,7 +33,7 @@ func startPrivate(ctx context.Context, engine string) (*instance, error) {
 		return nil, fmt.Errorf("no PostgreSQL for the tests: set %s, install the container engine %q, "+
 			"or put initdb and pg_ctl on the PATH (mise install): %w", urlVariable, engine, err)
 	}
-	removeStalePrivate(ctx, pgCtl, os.TempDir(), time.Now())
+	removeStalePrivate(ctx, pgCtl, os.TempDir(), time.Now(), os.Getuid())
 
 	// The directory has mode 0700, which makes "trust" safe.
 	dir, err := os.MkdirTemp("", privatePrefix)
@@ -65,11 +65,10 @@ func startPrivate(ctx context.Context, engine string) (*instance, error) {
 
 	return &instance{
 		admin: &url.URL{
-			Scheme: "postgres",
-			User:   url.User("windkraft"),
-			Path:   "/postgres",
-			// The port is named, or PGPORT would change it.
-			RawQuery: url.Values{"host": {dir}, "port": {privatePort}, "sslmode": {"disable"}}.Encode(),
+			Scheme:   "postgres",
+			User:     url.User("windkraft"),
+			Path:     "/postgres",
+			RawQuery: socketQuery(dir),
 		},
 		stopper: func(ctx context.Context) {
 			if out, err := stopPrivate(ctx, pgCtl, dir); err != nil {
@@ -90,16 +89,17 @@ func stopPrivate(ctx context.Context, pgCtl, dir string) ([]byte, error) {
 
 // removeStalePrivate stops and removes the private servers an interrupted run
 // left behind. It is best effort: a failure is not a failure of the test.
-func removeStalePrivate(ctx context.Context, pgCtl, tmp string, now time.Time) {
-	for _, dir := range staleDirs(tmp, now) {
+func removeStalePrivate(ctx context.Context, pgCtl, tmp string, now time.Time, uid int) {
+	for _, dir := range staleDirs(tmp, now, uid) {
 		_, _ = stopPrivate(ctx, pgCtl, dir)
 	}
 }
 
 // staleDirs lists the directories of private servers in tmp that are older
-// than staleAfter. Only directories of mode 0700 count: another user cannot
-// make one that this user can read, so pg_ctl never follows a foreign pid file.
-func staleDirs(tmp string, now time.Time) []string {
+// than staleAfter, belong to the user uid and have mode 0700. pg_ctl signals the
+// process named in such a directory, so another user must not be able to write
+// one. The mode alone does not say that: its owner can change it at any time.
+func staleDirs(tmp string, now time.Time, uid int) []string {
 	entries, err := os.ReadDir(tmp)
 	if err != nil {
 		return nil
@@ -109,13 +109,22 @@ func staleDirs(tmp string, now time.Time) []string {
 		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), privatePrefix) {
 			continue
 		}
+		// Info does not follow a symbolic link.
 		info, err := entry.Info()
-		if err != nil || info.Mode().Perm() != 0o700 || now.Sub(info.ModTime()) <= staleAfter {
+		if err != nil || !info.IsDir() || !ownedBy(info, uid) || info.Mode().Perm() != 0o700 || now.Sub(info.ModTime()) <= staleAfter {
 			continue
 		}
 		stale = append(stale, filepath.Join(tmp, entry.Name()))
 	}
 	return stale
+}
+
+// socketQuery is the query of the URL of a server that listens in dir. The port
+// is named, or PGPORT would change it. pgx reads "+" as itself, so a space is
+// written as "%20".
+func socketQuery(dir string) string {
+	q := url.Values{"host": {dir}, "port": {privatePort}, "sslmode": {"disable"}}
+	return strings.ReplaceAll(q.Encode(), "+", "%20")
 }
 
 // checkSocketPath fails when the socket of the server in dir cannot be opened.

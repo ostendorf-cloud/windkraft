@@ -242,14 +242,23 @@ func (i *instance) stop(ctx context.Context) {
 func (i *instance) url(database string) string {
 	u := *i.admin
 	u.Path, u.RawPath = "/"+database, ""
-	// A database named in the query would win over the one in the path.
-	q := u.Query()
-	if q.Has("dbname") || q.Has("database") {
-		q.Del("dbname")
-		q.Del("database")
-		u.RawQuery = q.Encode()
-	}
+	u.RawQuery = withoutDatabase(u.RawQuery)
 	return u.String()
+}
+
+// withoutDatabase removes a database named in a query, which would win over the
+// one in the path. The other parameters stay as they are written, because
+// net/url and pgx do not read "+" the same way.
+func withoutDatabase(query string) string {
+	var kept []string
+	for part := range strings.SplitSeq(query, "&") {
+		name, _, _ := strings.Cut(part, "=")
+		if name, err := url.QueryUnescape(name); err == nil && (name == "dbname" || name == "database") {
+			continue
+		}
+		kept = append(kept, part)
+	}
+	return strings.Join(kept, "&")
 }
 
 func (i *instance) dropTemplate(ctx context.Context) {
