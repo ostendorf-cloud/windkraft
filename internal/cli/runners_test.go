@@ -194,6 +194,18 @@ func TestCheckRunnerSignInSurfacesTheProblem(t *testing.T) {
 	}
 }
 
+func TestSignInHintAsksForNothingWhileTheRunnerChecks(t *testing.T) {
+	command := "claude auth login"
+	r := gen.ProviderAccountRunner{SignInCommand: &command, SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut}}
+	if got := SignInHint(r); got != command {
+		t.Errorf("signed out: %q", got)
+	}
+	r.SignIn.Checking = true
+	if got := SignInHint(r); got != "" {
+		t.Errorf("checking: %q", got)
+	}
+}
+
 func TestTokenFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "runner.token")

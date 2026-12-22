@@ -109,7 +109,7 @@ func runnersText(runners []gen.ProviderAccountRunner) string {
 	}
 	parts := make([]string, len(runners))
 	for i, r := range runners {
-		parts[i] = fmt.Sprintf("%s (%s)", oneLine(r.RunnerName), r.SignIn.State)
+		parts[i] = fmt.Sprintf("%s (%s)", oneLine(r.RunnerName), cli.SignInText(r.SignIn))
 	}
 	return strings.Join(parts, ", ")
 }
@@ -118,6 +118,13 @@ func runnersText(runners []gen.ProviderAccountRunner) string {
 func (a *app) printHint(account string, r gen.ProviderAccountRunner) {
 	if cmd := cli.SignInHint(r); cmd != "" {
 		_, _ = fmt.Fprintf(a.stdout, "sign in %s on %s: run %q on that host\n", oneLine(account), oneLine(r.RunnerName), cmd)
+	}
+}
+
+// printCheckHint says how to read the answer while the runner checks the sign-in.
+func (a *app) printCheckHint(r gen.ProviderAccountRunner) {
+	if r.SignIn.Checking {
+		_, _ = fmt.Fprintf(a.stdout, "the runner %s checks the sign-in: read the answer with `windkraft runners check-sign-in %s`\n", oneLine(r.RunnerName), r.RunnerId)
 	}
 }
 
@@ -132,7 +139,7 @@ func (a *app) providersAdd() *cobra.Command {
 		Use:   "add <name>",
 		Short: "Add an account and put it on runners",
 		Long: "Adds an account of one agent program. --runner puts it on a runner, by name or ID, and may be given more than once.\n" +
-			"A runner that is not signed in needs the sign-in command on its host: it is printed.",
+			"A runner that is not signed in needs the sign-in command on its host: it is printed. A connected runner is asked for its sign-in first: then the command says checking and names `windkraft runners check-sign-in`.",
 		Example: "  windkraft providers add simon-max --provider claude --kind subscription --runner hetzner-1",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -172,8 +179,9 @@ func (a *app) printAdded(verb string, added cli.AddedProviderAccount) error {
 	}
 	_, _ = fmt.Fprintf(a.stdout, "%s account %s\n", verb, oneLine(added.Account.Name))
 	for _, r := range added.Runners {
-		_, _ = fmt.Fprintf(a.stdout, "on runner %s: %s\n", oneLine(r.RunnerName), r.SignIn.State)
+		_, _ = fmt.Fprintf(a.stdout, "on runner %s: %s\n", oneLine(r.RunnerName), cli.SignInText(r.SignIn))
 		a.printHint(added.Account.Name, r)
+		a.printCheckHint(r)
 	}
 	return nil
 }
@@ -268,7 +276,8 @@ func (a *app) providersAttach() *cobra.Command {
 		Use:   "attach <name> <runner>",
 		Short: "Put an account on a runner",
 		Long: "Puts an account on a runner, by name or ID. A runner without a capacity for the program gets one with 1 slot.\n" +
-			"A runner holds one account per program: --replace takes the place of the one it holds.",
+			"A runner holds one account per program: --replace takes the place of the one it holds.\n" +
+			"A connected runner is asked for its sign-in: the command then says checking and names `windkraft runners check-sign-in`, which reads the answer.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.providerAttach(cmd.Context(), args[0], args[1], replace)
@@ -294,8 +303,9 @@ func (a *app) providerAttach(ctx context.Context, name, runner string, replace b
 	if a.output == "json" {
 		return a.json(out)
 	}
-	_, _ = fmt.Fprintf(a.stdout, "account %s is on runner %s: %s\n", oneLine(name), oneLine(out.RunnerName), out.SignIn.State)
+	_, _ = fmt.Fprintf(a.stdout, "account %s is on runner %s: %s\n", oneLine(name), oneLine(out.RunnerName), cli.SignInText(out.SignIn))
 	a.printHint(name, out)
+	a.printCheckHint(out)
 	return nil
 }
 

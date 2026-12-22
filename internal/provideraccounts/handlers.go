@@ -31,6 +31,22 @@ type Handlers struct {
 	pool *pgxpool.Pool
 	bus  events.Bus
 	now  func() time.Time
+	hub  RunnerHub
+}
+
+// RunnerHub is what the handlers need of the runner hub: ask a runner for its sign-in state and
+// tell whether the answer is still out.
+type RunnerHub interface {
+	RequestSignInCheck(runnerID uuid.UUID) error
+	SignInChecking(runnerID uuid.UUID) bool
+}
+
+// SetRunnerHub sets the runner hub. Call it before the handlers serve. Without one no runner is
+// asked for its sign-in.
+func (h *Handlers) SetRunnerHub(hub RunnerHub) { h.hub = hub }
+
+func (h *Handlers) checking(runnerID uuid.UUID) bool {
+	return h.hub != nil && h.hub.SignInChecking(runnerID)
 }
 
 // NewHandlers returns the handlers on a pool. A nil bus drops the events and a
@@ -143,10 +159,11 @@ func (h *Handlers) list(ctx context.Context, q *sqlcgen.Queries) ([]gen.Provider
 	}
 	runners := map[string][]gen.ProviderAccountRunner{}
 	for _, r := range runnerRows {
+		state := signIn(r.SignInState, r.SignInKind, r.SignInEndsAt, r.SignInReason, r.SignInCheckedAt)
+		state.Checking = h.checking(r.RunnerID)
 		runners[r.Account] = append(runners[r.Account], gen.ProviderAccountRunner{
 			RunnerId: r.RunnerID, RunnerName: r.RunnerName, AgentType: gen.AgentType(r.AgentType), Slots: int(r.Slots),
-			SignIn:        signIn(r.SignInState, r.SignInKind, r.SignInEndsAt, r.SignInReason, r.SignInCheckedAt),
-			SignInCommand: command(r.AgentType),
+			SignIn: state, SignInCommand: command(r.AgentType),
 		})
 	}
 	out := make([]gen.ProviderAccount, 0, len(rows))
@@ -413,6 +430,12 @@ func (h *Handlers) AttachProviderAccount(ctx context.Context, req gen.AttachProv
 	})
 	if err != nil {
 		return nil, err
+	}
+	// The account is on the runner now. A runner that is not connected, or too old to report its
+	// sign-in, cannot be asked, and that is no error of this call: it reports when it connects.
+	if h.hub != nil {
+		_ = h.hub.RequestSignInCheck(req.RunnerId)
+		out.SignIn.Checking = h.checking(req.RunnerId)
 	}
 	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: req.RunnerId})
 	return gen.AttachProviderAccount200JSONResponse(out), nil

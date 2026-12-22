@@ -961,7 +961,8 @@
       "againText": "Der Runner ist schon angemeldet. Eine neue Anmeldung ersetzt die jetzige.",
       "how": "So meldest du dich an",
       "check": "Erneut prüfen",
-      "checking": "Der Runner liest den Anmeldestatus erneut."
+      "checking": "Der Runner liest den Anmeldestatus erneut.",
+      "badgeChecking": "Anmeldung wird geprüft"
     },
     "delete": {
       "button": "Löschen",
@@ -1146,10 +1147,7 @@
       "signingKeyHint": "Ein privater OpenSSH-Schlüssel ohne Passphrase. Git signiert Commits damit.",
       "ghToken": "GitHub-Token",
       "ghTokenHint": "Für gh und für git über HTTPS.",
-      "signInTitle": "Melde dich auf dem Host bei jedem Agent an, als Benutzer windkraft",
-      "copyCommand": "Befehl kopieren",
-      "signInAfter": "Ein abgemeldetes Programm bekommt keinen Lauf. Ein Programm ohne Konto auf der Seite Anbieter bekommt ebenfalls keinen. Die Slots änderst du auf der Seite",
-      "runnersLink": "Runner"
+      "copyCommand": "Befehl kopieren"
     },
     "update": {
       "button": "Aktualisieren"
@@ -1159,6 +1157,52 @@
       "title": "Runner von {name} entfernen?",
       "text": "Das stoppt den Runner auf {address} und löscht auf dem Host: den Benutzer windkraft mit seinem Home /var/lib/windkraft (Zugangsdaten der Agents, Tool-Caches, das Arbeitsverzeichnis jeder Aufgabe), /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Der Runner wird gelöscht und sein Token funktioniert nicht mehr. Seine Sitzungen und sein Verbrauch behalten seinen Namen. windkraft kann vor dem Entfernen nicht wissen, bei wie vielen Aufgaben auf diesem Host Arbeit liegt, die nie gepusht wurde: Auch diese Arbeit wird gelöscht. Die Schrittliste nennt diese Aufgaben danach. Pakete, apt-Repositories und die Härtung bleiben. Das lässt sich nicht rückgängig machen.",
       "confirm": "Runner entfernen"
+    },
+    "runner": {
+      "title": "Konten und Anmeldung",
+      "show": "Details zeigen",
+      "hide": "Details ausblenden",
+      "enable": "Runner aktivieren",
+      "verdict": {
+        "ready": "Bereit",
+        "readyWithNotes": "Bereit, mit Hinweisen",
+        "checking": "Wird geprüft",
+        "notReady": "Nicht bereit"
+      },
+      "noPrograms": "Der Runner hat kein Agentenprogramm. Führe die Einrichtung erneut aus und wähle eines.",
+      "problems": "Der Runner meldet Probleme:",
+      "checking": "Der Runner prüft die Anmeldung",
+      "command": "Führe diesen Befehl auf dem Host aus. Wähle danach Erneut prüfen.",
+      "signInUnknown": "Der Runner kann nicht feststellen, ob dieses Programm angemeldet ist. Wähle Erneut prüfen oder starte zum Testen eine Aufgabe.",
+      "privateOnly": "Das Konto {account} bedient nur private Projekte. Damit es öffentliche Projekte bedient, bearbeite es auf der Seite Anbieter.",
+      "missing": {
+        "disabled": "Der Runner ist deaktiviert. Aktiviere ihn, damit er Arbeit annimmt.",
+        "disconnected": "Der Runner ist nicht verbunden. Prüfe, ob der Host läuft, und wähle dann Prüfung starten.",
+        "notFound": "Der Runner hat {program} auf dem Host nicht gefunden. Wähle Aktualisieren, um es erneut zu installieren.",
+        "noSlots": "{program} hat 0 Slots. Gib ihm auf der Seite Runner mindestens 1 Slot.",
+        "noAccount": "Wähle ein Konto für {program} oder lege eines an.",
+        "signedOut": "{program} ist auf dem Host nicht angemeldet. Melde dich unten an.",
+        "signInKind": "Die Anmeldung auf dem Host passt nicht zur Art des Kontos. Ändere die Art des Kontos auf der Seite Anbieter oder melde dich mit einer Anmeldung dieser Art an.",
+        "billing_unknown": "Wähle, ob das Konto ein Abonnement ist oder nach Verbrauch zahlt.",
+        "api_without_budget": "Gib dem Konto ein Tages- oder ein Monatsbudget.",
+        "limit_pause": "Das Konto pausiert nach einem Nutzungslimit. Läufe starten wieder, wenn die Pause endet.",
+        "budget_spent": "Das Konto hat sein Budget verbraucht. Erhöhe das Budget in den Einstellungen oder warte auf den nächsten Tag oder Monat.",
+        "below_reserve": "Das Konto hat seine Reserve erreicht. Warte, bis das Limit zurückgesetzt wird, oder senke die Reserve auf der Seite Anbieter."
+      },
+      "account": {
+        "label": "Konto für {program}",
+        "choose": "Konto wählen",
+        "new": "Neues Konto",
+        "current": "Konto: {name}",
+        "change": "Konto ändern",
+        "save": "Konto speichern",
+        "saved": "Das Konto ist gespeichert",
+        "budgetHint": "Ein Konto, das nach Verbrauch zahlt, startet ohne Budget keinen Lauf. Gib einen Tages- oder einen Monatsbetrag an, oder beide.",
+        "created": "Das Konto {name} ist angelegt.",
+        "kindSaved": "Die Art von {name} ist gespeichert.",
+        "budgetSaved": "Das Budget von {name} ist gespeichert.",
+        "failed": "Das Speichern ist abgebrochen: {reason}"
+      }
     }
   },
   "token": {

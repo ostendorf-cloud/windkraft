@@ -54,6 +54,13 @@ const removeRunnerOpen = computed({
   },
 })
 
+// The runner of a host, once no setup, update or removal runs on it.
+function settledRunner(host: Host): string | null {
+  const last = host.last_operation
+  const changing = last?.state === 'running' && last.kind !== 'check'
+  return changing ? null : (host.runner_id ?? null)
+}
+
 // Update and Remove runner need a host that a setup from here made: the server refuses any other.
 function managed(host: Host): boolean {
   const last = host.last_operation
@@ -192,6 +199,7 @@ async function remove(host: Host) {
             <p v-else class="text-sm text-muted-foreground">{{ t('host.hostKey.none') }}</p>
             <HostOperation v-if="host.last_operation" :operation="host.last_operation" />
             <p v-else class="text-sm text-muted-foreground">{{ t('host.operation.none') }}</p>
+            <HostRunner v-if="settledRunner(host)" :runner-id="settledRunner(host)!" />
           </UiCardContent>
           <UiCardFooter class="flex flex-wrap gap-2">
             <UiButton size="sm" :disabled="running(host)" @click="setUp(host)">{{

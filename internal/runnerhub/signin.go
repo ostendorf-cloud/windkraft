@@ -71,13 +71,24 @@ type signInStatuses struct {
 	entries map[string]wire.SignInStatusEntry
 }
 
+// signInCheckLimit is how long the hub waits for the answer to a sign-in check. A status command
+// may take 30 seconds, and a second check can follow one that runs already.
+const signInCheckLimit = 75 * time.Second
+
+// signInCheck is a sign-in check the hub asked for and has no answer to yet.
+type signInCheck struct {
+	stopExpiry func() bool
+}
+
 // signInStore holds the sign-ins in memory. The lock of the hub guards it.
 type signInStore struct {
 	sessions map[uuid.UUID]*signInSession
 	statuses map[uuid.UUID]signInStatuses
+	checks   map[uuid.UUID]*signInCheck
 }
 
-// RequestSignInCheck asks a runner for a fresh sign-in state.
+// RequestSignInCheck asks a runner for a fresh sign-in state. Until the answer is there,
+// SignInChecking is true for the runner.
 func (h *Hub) RequestSignInCheck(runnerID uuid.UUID) error {
 	c := h.conn(runnerID)
 	if c == nil {
@@ -86,7 +97,54 @@ func (h *Hub) RequestSignInCheck(runnerID uuid.UUID) error {
 	if !c.reportsSignIn.Load() {
 		return ErrSignInUnsupported
 	}
-	return c.sendJSON(wire.SignInCheck{Type: wire.TypeSignInCheck})
+	check := &signInCheck{}
+	h.mu.Lock()
+	// The check is stored before the frame is sent, so that a fast answer ends it.
+	if h.conns[runnerID] != c {
+		h.mu.Unlock()
+		return engine.ErrRunnerGone
+	}
+	h.endSignInCheckLocked(runnerID)
+	h.signIns.checks[runnerID] = check
+	check.stopExpiry = h.clock.AfterFunc(signInCheckLimit, func() { h.expireSignInCheck(runnerID, check) })
+	h.mu.Unlock()
+	if err := c.sendJSON(wire.SignInCheck{Type: wire.TypeSignInCheck}); err != nil {
+		h.expireSignInCheck(runnerID, check)
+		return err
+	}
+	h.publish(events.KindRunner, runnerID, nil)
+	return nil
+}
+
+// SignInChecking tells whether the hub waits for the answer to a sign-in check of the runner.
+func (h *Hub) SignInChecking(runnerID uuid.UUID) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, ok := h.signIns.checks[runnerID]
+	return ok
+}
+
+// endSignInCheckLocked forgets the check of a runner and reports whether there was one. The
+// caller holds h.mu.
+func (h *Hub) endSignInCheckLocked(runnerID uuid.UUID) bool {
+	check, ok := h.signIns.checks[runnerID]
+	if ok {
+		check.stopExpiry()
+		delete(h.signIns.checks, runnerID)
+	}
+	return ok
+}
+
+// expireSignInCheck ends a check that got no answer. A newer check of the runner stays.
+func (h *Hub) expireSignInCheck(runnerID uuid.UUID, check *signInCheck) {
+	h.mu.Lock()
+	if h.signIns.checks[runnerID] != check {
+		h.mu.Unlock()
+		return
+	}
+	h.endSignInCheckLocked(runnerID)
+	h.mu.Unlock()
+	h.publish(events.KindRunner, runnerID, nil)
 }
 
 // StartSignIn starts the sign-in of an agent type on a runner.
@@ -204,6 +262,7 @@ func (h *Hub) endRunnerSignIns(runnerID uuid.UUID) {
 		}
 	}
 	delete(h.signIns.statuses, runnerID)
+	h.endSignInCheckLocked(runnerID)
 	h.mu.Unlock()
 }
 
@@ -247,11 +306,15 @@ func (c *conn) onSignInStatus(f *wire.SignInStatus) bool {
 	if cur, ok := h.signIns.statuses[c.runnerID]; ok {
 		before = cur.entries
 	}
+	requested := false
 	if h.conns[c.runnerID] == c {
 		h.signIns.statuses[c.runnerID] = signInStatuses{name: c.name, entries: byType}
+		requested = h.endSignInCheckLocked(c.runnerID)
 	}
 	h.mu.Unlock()
-	if !sameSignIn(before, byType) {
+	// The answer to a check is news also when it equals the last report: clients wait for it, and
+	// a replaced account reset the stored state.
+	if requested || !sameSignIn(before, byType) {
 		h.publish(events.KindRunner, c.runnerID, nil)
 	}
 	return true
@@ -341,4 +404,5 @@ type SignInStatusRow struct {
 func (s *signInStore) init() {
 	s.sessions = map[uuid.UUID]*signInSession{}
 	s.statuses = map[uuid.UUID]signInStatuses{}
+	s.checks = map[uuid.UUID]*signInCheck{}
 }

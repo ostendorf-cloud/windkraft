@@ -703,6 +703,17 @@ func TestProviderAccountTools(t *testing.T) {
 	}
 }
 
+func TestSignInHintsLeaveOutARunnerThatChecks(t *testing.T) {
+	runners := providerAccount().Runners
+	if got := signInHints(runners); len(got) != 1 {
+		t.Fatalf("signed out: %q", got)
+	}
+	runners[0].SignIn.Checking = true
+	if got := signInHints(runners); len(got) != 0 {
+		t.Errorf("checking: %q", got)
+	}
+}
+
 func testRunner() gen.Runner {
 	return gen.Runner{
 		Id: runnerID, Name: "workstation", Enabled: true, ReadAccess: true, Connected: true, Problems: []string{},

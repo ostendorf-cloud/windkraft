@@ -1,6 +1,28 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import type { Page } from '@playwright/test'
+
 import { expect, test, unique } from './fixtures'
+
+/** Creates a runner through the dialog of the Runners page and returns its ID. */
+async function createRunner(page: Page, name: string, slots: Record<string, number> = {}): Promise<string> {
+  await page.goto('/en-US/runners')
+  await page.getByRole('button', { name: 'New runner' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'New runner' })
+  await dialog.getByLabel('Name').fill(name)
+  for (const [program, count] of Object.entries(slots))
+    await dialog.getByLabel(`Slots for ${program}`).fill(String(count))
+  const created = page.waitForResponse(
+    (response) => response.request().method() === 'POST' && response.url().endsWith('/runners'),
+  )
+  await dialog.getByRole('button', { name: 'Create runner' }).click()
+  const id = (await (await created).json()).runner.id as string
+  await page
+    .getByRole('dialog', { name: 'Token of the new runner' })
+    .getByRole('button', { name: 'I have copied it' })
+    .click()
+  return id
+}
 
 test.describe('hosts', () => {
   test('a host is added, shows its public key and fails the check at the connection', async ({ page }) => {
@@ -91,6 +113,56 @@ test.describe('hosts', () => {
     await expect(page.getByTestId(`host-${name}`)).toHaveCount(0)
   })
 
+  test('the card of a host with a runner adds an account, its budget and puts it on the runner', async ({
+    page,
+  }) => {
+    const runner = unique('box')
+    const account = unique('keys')
+    // No other test adds an account of Antigravity, so the capacity starts without one.
+    const runnerId = await createRunner(page, runner, { claude: 0, codex: 0, antigravity: 1 })
+
+    const name = unique('set-up')
+    await page.goto('/en-US/hosts')
+    await page.getByRole('button', { name: 'Add host' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Add host' })
+    await dialog.getByLabel('Name').fill(name)
+    await dialog.getByLabel('Address').fill('host.example.com')
+    await dialog.getByRole('button', { name: 'Add host' }).click()
+    await page
+      .getByRole('dialog', { name: `Public key of ${name}` })
+      .getByRole('button', { name: 'Done' })
+      .click()
+    // No host of the stack can be set up over SSH: the list answers as if this one has the runner.
+    await page.route(/\/hosts(\?.*)?$/, async (route) => {
+      if (route.request().resourceType() === 'document') return route.continue()
+      const response = await route.fetch()
+      const list = await response.json()
+      for (const item of list.items) if (item.name === name) item.runner_id = runnerId
+      await route.fulfill({ response, json: list })
+    })
+    await page.reload()
+
+    const section = page.getByTestId(`host-${name}`).getByTestId('host-runner')
+    await expect(section.getByTestId('host-runner-verdict')).toHaveText('Not ready')
+    await expect(section).toContainText('The runner is not connected.')
+    const block = section.getByTestId('host-program-antigravity')
+    await block.getByLabel('Account name').fill(account)
+    await block.getByLabel('Kind').selectOption('api')
+    await block.getByLabel('Daily budget (USD)').fill('5')
+    await block.getByRole('button', { name: 'Save account' }).click()
+    await expect(block).toContainText(`Account: ${account}`)
+
+    await page.reload()
+    await section.getByTestId('host-program-antigravity').waitFor()
+    await expect(section).toContainText(`Account: ${account}`)
+    await expect(section).not.toContainText('Give the account a daily or a monthly budget.')
+    await page.unrouteAll({ behavior: 'wait' })
+    await page.goto('/en-US/providers')
+    await expect(
+      page.getByTestId(`provider-account-${account}`).getByTestId(`account-runner-${runner}`),
+    ).toBeVisible()
+  })
+
   test.describe('a refused operation', () => {
     // The test itself answers the operation with 409, and the browser logs it.
     test.use({ allowStatuses: [409] })
@@ -99,6 +171,8 @@ test.describe('hosts', () => {
       page,
     }) => {
       const name = unique('host')
+      // The card of a host with a runner reads that runner, so it has to exist.
+      const runnerId = await createRunner(page, unique('box'))
       await page.goto('/en-US/hosts')
       await page.getByRole('button', { name: 'Add host' }).first().click()
       const dialog = page.getByRole('dialog', { name: 'Add host' })
@@ -119,8 +193,7 @@ test.describe('hosts', () => {
         if (route.request().resourceType() === 'document') return route.continue()
         const response = await route.fetch()
         const list = await response.json()
-        for (const item of list.items)
-          if (item.name === name) item.runner_id = '0197a2d4-0000-7000-8000-000000000001'
+        for (const item of list.items) if (item.name === name) item.runner_id = runnerId
         await route.fulfill({ response, json: list })
       })
       await page.route(/\/hosts\/[^/]+\/operations$/, async (route) => {
@@ -133,6 +206,7 @@ test.describe('hosts', () => {
       await page.reload()
       const again = page.getByTestId(`host-${name}`)
       await expect(again.getByRole('button', { name: 'Update' })).toBeVisible()
+      await expect(again.getByTestId('host-runner-verdict')).toHaveText('Not ready')
       await again.getByRole('button', { name: 'Remove runner' }).click()
       const confirm = page.getByRole('alertdialog', { name: `Remove the runner from ${name}?` })
       await expect(confirm).toContainText('/var/lib/windkraft')

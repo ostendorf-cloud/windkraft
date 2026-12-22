@@ -94,14 +94,14 @@ func NewHandlers(pool *pgxpool.Pool, bus events.Bus) *Handlers {
 	return &Handlers{pool: pool, bus: bus, usage: usagestore.New(pool), newToken: token.Generate}
 }
 
-func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connected bool, metrics *gen.RunnerMetrics) gen.Runner {
+func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connected bool, metrics *gen.RunnerMetrics, checking bool) gen.Runner {
 	types := make([]gen.AgentType, 0, len(r.AgentTypes))
 	for _, t := range r.AgentTypes {
 		types = append(types, gen.AgentType(t))
 	}
 	capacity := make([]gen.RunnerCapacityState, 0, len(capacities))
 	for _, c := range capacities {
-		capacity = append(capacity, gen.RunnerCapacityState{AgentType: gen.AgentType(c.AgentType), Slots: int(c.Slots), Account: c.Account, SignIn: signInToAPI(c)})
+		capacity = append(capacity, gen.RunnerCapacityState{AgentType: gen.AgentType(c.AgentType), Slots: int(c.Slots), Account: c.Account, SignIn: signInToAPI(c, checking)})
 	}
 	problems := r.Problems
 	if problems == nil {
@@ -292,7 +292,7 @@ func (h *Handlers) read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (
 	if err != nil {
 		return gen.Runner{}, err
 	}
-	return toAPI(row, caps[id], h.connected()[id], h.metrics(id)), nil
+	return toAPI(row, caps[id], h.connected()[id], h.metrics(id), h.checking(id)), nil
 }
 
 // ListRunners returns a page of runners ordered by name.
@@ -324,7 +324,7 @@ func (h *Handlers) ListRunners(ctx context.Context, req gen.ListRunnersRequestOb
 		if live[r.ID] {
 			m = h.metrics(r.ID)
 		}
-		items = append(items, toAPI(r, caps[r.ID], live[r.ID], m))
+		items = append(items, toAPI(r, caps[r.ID], live[r.ID], m, h.checking(r.ID)))
 	}
 	return gen.ListRunners200JSONResponse{Items: items, NextCursor: next}, nil
 }
@@ -428,6 +428,7 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 		return nil, err
 	}
 	var out gen.Runner
+	var gained bool
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		// First, so that no family changes under the check, and before the runner row, as in AttachProviderAccount.
 		if err := q.LockProviderAccounts(ctx); err != nil {
@@ -442,14 +443,30 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 		if err != nil {
 			return fmt.Errorf("update runner: %w", err)
 		}
+		before, err := q.ListRunnerCapacities(ctx, []uuid.UUID{id})
+		if err != nil {
+			return fmt.Errorf("list runner capacities: %w", err)
+		}
 		if err := writeCapacities(ctx, q, id, req.Body.Capacity, false); err != nil {
 			return err
 		}
 		out, err = h.read(ctx, q, id)
-		return err
+		if err != nil {
+			return err
+		}
+		had := make([]sqlcgen.RunnerCapacity, 0, len(before))
+		for _, c := range before {
+			had = append(had, sqlcgen.RunnerCapacity{AgentType: c.AgentType, Account: c.Account})
+		}
+		gained = gainedAccount(had, out.Capacity)
+		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	// After the commit, so that the answer of the runner finds the capacity.
+	if gained {
+		h.askSignIn(&out)
 	}
 	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: out.Id})
 	return gen.ReplaceRunner200JSONResponse(out), nil

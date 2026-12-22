@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { readFileSync } from 'node:fs'
 import { ref } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
@@ -7,6 +8,7 @@ import {
   clock,
   hostCommand,
   secondsLeft,
+  setupHostCommand,
   signInBadge,
   signInEnd,
   signInEnded,
@@ -21,6 +23,7 @@ const base: Schemas['RunnerSignIn'] = {
   ends_at: null,
   reason: null,
   checked_at: '2026-12-21T12:00:00Z',
+  checking: false,
 }
 
 describe('signInBadge', () => {
@@ -30,6 +33,20 @@ describe('signInBadge', () => {
     expect(signInBadge({ ...base, state: 'signed_out', kind: null })).toBe('signedOut')
     expect(signInBadge({ ...base, state: 'unknown', kind: null })).toBe('unknown')
     expect(signInBadge(undefined)).toBe('unknown')
+  })
+
+  it('says checking while the runner is asked, whatever is stored', () => {
+    expect(signInBadge({ ...base, state: 'signed_out', kind: null, checking: true })).toBe('checking')
+    expect(signInVariant('checking')).toBe('outline')
+  })
+
+  it('has the commands of the host setup', () => {
+    const setup = readFileSync(new URL('../../../internal/hosts/setup/setup.go', import.meta.url), 'utf8')
+    for (const agentType of ['claude', 'antigravity'] as const) {
+      expect(setup).toContain(`Command: "${setupHostCommand(agentType)}"`)
+    }
+    expect(setupHostCommand('codex')).toBeNull()
+    expect(setupHostCommand('opencode')).toBeNull()
   })
 
   it('never shows an API key as a subscription', () => {

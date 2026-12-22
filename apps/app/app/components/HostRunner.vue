@@ -1,0 +1,300 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+import { ChevronDown, ChevronRight, Copy } from '@lucide/vue'
+import type { Schemas } from '@windkraft/api-client'
+
+// Accounts and sign-in of the runner of a host: what is still to do until it gets work. All of it is read
+// from the server, so it survives a reload, and runner events refresh it.
+const props = defineProps<{ runnerId: string }>()
+
+const { t } = useI18n()
+const format = useFormat()
+const notify = useNotify()
+const mutations = useAdminMutations()
+const id = useId()
+
+const runnerQuery = useRunnerQuery(() => props.runnerId)
+const accountQuery = useProviderAccountsQuery()
+const budgetQuery = useBudgetsQuery()
+const queries = [runnerQuery, accountQuery, budgetQuery]
+const runner = computed(() => runnerQuery.data.value ?? null)
+const accounts = computed(() => accountQuery.data.value?.items ?? [])
+const budgets = computed(() => budgetQuery.data.value ?? [])
+const ready = computed(
+  () => !!runner.value && !!accountQuery.data.value && budgetQuery.data.value !== undefined,
+)
+const failed = computed(() => queries.find((query) => query.status.value === 'error')?.error.value ?? null)
+function retry() {
+  for (const query of queries) void query.refetch()
+}
+
+const programs = computed(() => {
+  const value = runner.value
+  return value ? value.capacity.map((capacity) => programState(value, capacity, accounts.value)) : []
+})
+const missing = computed(() => (runner.value ? runnerMissing(runner.value) : []))
+const result = computed(() => (runner.value ? verdict(runner.value, programs.value) : null))
+
+// Open when the runner is not ready. After that only the person opens or closes it.
+const open = ref<boolean | null>(null)
+watch(
+  () => (ready.value ? result.value : null),
+  (value) => {
+    if (value && open.value === null) open.value = value === 'checking' || value === 'notReady'
+  },
+  { immediate: true },
+)
+
+const verdictVariant = computed(() => {
+  if (result.value === 'notReady') return 'destructive'
+  return result.value === 'ready' ? 'secondary' : 'outline'
+})
+
+const badgeKey: Record<SignInBadge, string> = {
+  signedIn: 'runner.signIn.signedIn',
+  signedInKey: 'runner.signIn.signedInKey',
+  signedOut: 'runner.signIn.signedOut',
+  unknown: 'runner.signIn.unknown',
+  checking: 'runner.signIn.badgeChecking',
+}
+
+// The command is for the programs that sign in on the host, while their login does not do.
+function command(program: ProgramState): string | null {
+  const { sign_in: signIn, agent_type: agentType } = program.capacity
+  if (signIn.state === 'signed_in' && !program.missing.includes('signInKind')) return null
+  return setupHostCommand(agentType)
+}
+
+const signingIn = ref<Schemas['AgentType'] | null>(null)
+const signInOpen = computed({
+  get: () => signingIn.value !== null,
+  set: (value: boolean) => {
+    if (!value) signingIn.value = null
+  },
+})
+const askingAgain = ref<Schemas['AgentType'] | null>(null)
+const askAgainOpen = computed({
+  get: () => askingAgain.value !== null,
+  set: (value: boolean) => {
+    if (!value) askingAgain.value = null
+  },
+})
+
+function startSignIn(program: ProgramState) {
+  const { sign_in: signIn, agent_type: agentType } = program.capacity
+  // Signing in again replaces a login that works: ask first.
+  if (signIn.state === 'signed_in') askingAgain.value = agentType
+  else signingIn.value = agentType
+}
+
+async function check() {
+  try {
+    await mutations.checkSignIn(props.runnerId)
+    notify.success(t('runner.signIn.checking'))
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+
+async function enable() {
+  if (!runner.value) return
+  try {
+    await mutations.replaceRunner.mutateAsync({
+      id: runner.value.id,
+      runner: runnerBody({ ...runnerValues(runner.value), enabled: true }),
+    })
+    notify.success(t('runner.enable.done'))
+  } catch (error) {
+    notify.failure(error)
+  }
+}
+
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    notify.success(t('host.key.copied'))
+  } catch {
+    notify.error(t('host.key.copyFailed'))
+  }
+}
+</script>
+
+<template>
+  <section :aria-labelledby="`${id}-title`" class="flex min-w-0 flex-col gap-3" data-testid="host-runner">
+    <div class="flex flex-wrap items-center gap-2">
+      <h3 :id="`${id}-title`" class="text-sm font-medium">{{ t('host.runner.title') }}</h3>
+      <UiBadge
+        v-if="ready && result"
+        :variant="verdictVariant"
+        role="status"
+        data-testid="host-runner-verdict"
+        >{{ t(`host.runner.verdict.${result}`) }}</UiBadge
+      >
+      <UiButton
+        v-if="ready"
+        type="button"
+        variant="ghost"
+        size="sm"
+        :aria-expanded="open === true"
+        :aria-controls="`${id}-body`"
+        @click="open = !open"
+      >
+        <component :is="open ? ChevronDown : ChevronRight" aria-hidden="true" />
+        {{ open ? t('host.runner.hide') : t('host.runner.show') }}
+      </UiButton>
+    </div>
+
+    <UiAlert v-if="failed && !ready" variant="destructive" role="alert">
+      <UiAlertDescription>
+        <p>{{ t(describeFailure(failed).messageKey) }}</p>
+        <UiButton variant="outline" size="sm" class="mt-3" @click="retry">{{
+          t('states.error.retry')
+        }}</UiButton>
+      </UiAlertDescription>
+    </UiAlert>
+    <div v-else-if="!ready" role="status">
+      <span class="sr-only">{{ t('states.loading') }}</span>
+      <UiSkeleton class="h-10" />
+    </div>
+
+    <div v-else-if="runner" v-show="open" :id="`${id}-body`" class="flex min-w-0 flex-col gap-3 text-sm">
+      <ul v-if="missing.length" class="flex flex-col gap-2" data-testid="host-runner-missing">
+        <li v-for="reason in missing" :key="reason" class="wrap-anywhere">
+          <template v-if="reason === 'disabled'">
+            <p>{{ t('host.runner.missing.disabled') }}</p>
+            <UiButton type="button" size="sm" class="mt-1" @click="enable">{{
+              t('host.runner.enable')
+            }}</UiButton>
+          </template>
+          <template v-else-if="reason === 'notReady' && runner.not_ready">
+            <p class="text-destructive">
+              {{
+                t('runner.notReady.since', {
+                  time: format.dateTime(runner.not_ready.since),
+                  reason: runner.not_ready.reason,
+                })
+              }}
+            </p>
+            <p>{{ t(`runner.notReady.advice.${runner.not_ready.cause}`) }}</p>
+          </template>
+          <p v-else-if="reason === 'refused' && runner.refused" class="text-destructive">
+            {{
+              t('runner.refused', {
+                time: format.dateTime(runner.refused.until),
+                reason: runner.refused.reason,
+              })
+            }}
+          </p>
+          <p v-else>{{ t(`host.runner.missing.${reason}`) }}</p>
+        </li>
+      </ul>
+      <div v-if="runner.problems.length" data-testid="host-runner-problems">
+        <p>{{ t('host.runner.problems') }}</p>
+        <ul class="list-disc pl-5 wrap-anywhere text-muted-foreground">
+          <li v-for="problem in runner.problems" :key="problem">{{ problem }}</li>
+        </ul>
+      </div>
+      <p v-if="programs.length === 0">{{ t('host.runner.noPrograms') }}</p>
+
+      <div
+        v-for="program in programs"
+        :key="program.capacity.agent_type"
+        class="flex min-w-0 flex-col gap-3 rounded-md border p-3"
+        :data-testid="`host-program-${program.capacity.agent_type}`"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <h4 class="font-medium">{{ t(`signIn.agent.${program.capacity.agent_type}`) }}</h4>
+          <UiBadge
+            v-if="hasSignIn(program.capacity.agent_type)"
+            :variant="signInVariant(signInBadge(program.capacity.sign_in))"
+            data-testid="host-program-sign-in"
+            >{{ t(badgeKey[signInBadge(program.capacity.sign_in)]) }}</UiBadge
+          >
+        </div>
+        <ul v-if="program.missing.length" class="flex flex-col gap-1" data-testid="host-program-missing">
+          <li v-for="reason in program.missing" :key="reason" class="wrap-anywhere">
+            {{
+              t(`host.runner.missing.${reason}`, {
+                program: t(`signIn.agent.${program.capacity.agent_type}`),
+              })
+            }}
+          </li>
+        </ul>
+        <p v-if="program.signIn === 'unknown'" class="text-muted-foreground">
+          {{ t('host.runner.signInUnknown') }}
+        </p>
+        <p
+          v-if="program.account && !program.account.public_projects"
+          class="wrap-anywhere text-muted-foreground"
+        >
+          {{ t('host.runner.privateOnly', { account: program.account.name }) }}
+        </p>
+
+        <HostAccountForm
+          :runner="runner"
+          :capacity="program.capacity"
+          :accounts="accounts"
+          :budgets="budgets"
+        />
+
+        <template v-if="hasSignIn(program.capacity.agent_type)">
+          <p v-if="program.signIn === 'checking'" role="status">{{ t('host.runner.checking') }}</p>
+          <template v-else>
+            <div v-if="command(program)" class="flex min-w-0 flex-col gap-2">
+              <p>{{ t('host.runner.command') }}</p>
+              <div class="flex flex-wrap items-center gap-2">
+                <code class="min-w-0 grow basis-60 rounded bg-muted px-2 py-1 font-mono break-all">{{
+                  command(program)
+                }}</code>
+                <UiButton type="button" variant="outline" size="sm" @click="copy(command(program)!)">
+                  <Copy aria-hidden="true" />
+                  {{ t('host.setup.copyCommand') }}
+                </UiButton>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <UiButton
+                v-if="signsInFromApp(program.capacity.agent_type)"
+                type="button"
+                variant="outline"
+                size="sm"
+                :disabled="!runner.connected"
+                @click="startSignIn(program)"
+                >{{
+                  program.capacity.sign_in.state === 'signed_in'
+                    ? t('runner.signIn.again')
+                    : t('runner.signIn.button')
+                }}</UiButton
+              >
+              <UiButton
+                type="button"
+                variant="ghost"
+                size="sm"
+                :disabled="!runner.connected"
+                @click="check"
+                >{{ t('runner.signIn.check') }}</UiButton
+              >
+            </div>
+          </template>
+        </template>
+      </div>
+    </div>
+
+    <SignInDialog
+      v-if="signingIn && runner"
+      :key="signingIn"
+      v-model:open="signInOpen"
+      :runner="runner"
+      :agent-type="signingIn"
+    />
+    <ConfirmDialog
+      v-model:open="askAgainOpen"
+      :title="t('runner.signIn.againTitle', { agent: askingAgain ? t(`signIn.agent.${askingAgain}`) : '' })"
+      :description="t('runner.signIn.againText')"
+      :confirm-label="t('runner.signIn.again')"
+      :cancel-label="t('dialog.cancel')"
+      :destructive="false"
+      @confirm="askingAgain && (signingIn = askingAgain)"
+    />
+  </section>
+</template>

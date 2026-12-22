@@ -37,8 +37,10 @@ type runnersAPI struct {
 	atRisk []gen.ProblemTask
 	// answerCheck makes the runner answer a check: its capacities get a newer checked_at.
 	answerCheck bool
-	posts       int
-	f           *fakeServer
+	// checkingReads is for how many reads after a check the runner still says checking.
+	checkingReads int
+	posts         int
+	f             *fakeServer
 }
 
 func fakeRunner(id uuid.UUID, name string) gen.Runner {
@@ -116,7 +118,15 @@ func (r *runnersAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 			r.runners = slices.Delete(r.runners, i, i+1)
 			w.WriteHeader(http.StatusNoContent)
 		case action == "" && req.Method == http.MethodGet:
-			reply(200, r.runners[i])
+			x := r.runners[i]
+			if r.posts > 0 && r.checkingReads > 0 {
+				r.checkingReads--
+				x.Capacity = slices.Clone(x.Capacity)
+				for j := range x.Capacity {
+					x.Capacity[j].SignIn.Checking = true
+				}
+			}
+			reply(200, x)
 		case action == "" && req.Method == http.MethodPut:
 			var in gen.RunnerWrite
 			_ = json.Unmarshal([]byte(r.f.lastBody()), &in)
@@ -413,6 +423,52 @@ func TestRunnersCheckSignInPrintsTheOldStateOnTimeout(t *testing.T) {
 	}
 	if strings.Contains(res.out, "claude-a") {
 		t.Errorf("--program did not narrow the rows:\n%s", res.out)
+	}
+}
+
+// The server waits longer than --wait does: the command prints the stored state, not checking.
+func TestRunnersCheckSignInPrintsTheStoredStateWhileTheServerStillWaits(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	api.checkingReads = 1000
+	res := run(t, env, "", "runners", "check-sign-in", "workstation", "--wait", "50ms")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	for _, want := range []string{"has not answered", "signed_in", "signed_out"} {
+		if !strings.Contains(res.out, want) {
+			t.Errorf("output lacks %q:\n%s", want, res.out)
+		}
+	}
+	if strings.Contains(res.out, "checking") || strings.Contains(res.out, "is not signed in") {
+		t.Errorf("output:\n%s", res.out)
+	}
+}
+
+// A new check time with checking still set is not the answer yet.
+func TestRunnersCheckSignInWaitsUntilTheCheckEnded(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	api.answerCheck, api.checkingReads = true, 1
+	res := run(t, env, "", "runners", "check-sign-in", "workstation", "--wait", "5s")
+	if res.code != 0 {
+		t.Fatalf("code %d: %s", res.code, res.errOut)
+	}
+	if strings.Contains(res.out, "checking") || strings.Contains(res.out, "has not answered") {
+		t.Errorf("output:\n%s", res.out)
+	}
+	if !strings.Contains(res.out, "codex is not signed in") {
+		t.Errorf("no hint:\n%s", res.out)
+	}
+}
+
+func TestRunnersShowSaysChecking(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	api.runners[0].Capacity[1].SignIn.Checking = true
+	res := run(t, env, "", "runners", "show", "workstation")
+	if res.code != 0 || !strings.Contains(res.out, "checking") || strings.Contains(res.out, "signed_out") {
+		t.Errorf("%d:\n%s%s", res.code, res.out, res.errOut)
 	}
 }
 

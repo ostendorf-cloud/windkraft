@@ -7,8 +7,6 @@ import type { Schemas } from '@windkraft/api-client'
 // reads the operation again on every `host` event, so the list changes while the steps run.
 const props = defineProps<{ operation: Schemas['HostOperation'] }>()
 const { t, te } = useI18n()
-const notify = useNotify()
-const localePath = useLocalePath()
 const format = useFormat()
 
 function icon(state: Schemas['HostStepState']) {
@@ -32,15 +30,6 @@ function label(key: string): string {
     if (te(id)) return t(id)
   }
   return key
-}
-
-async function copy(command: string) {
-  try {
-    await navigator.clipboard.writeText(command)
-    notify.success(t('host.key.copied'))
-  } catch {
-    notify.error(t('host.key.copyFailed'))
-  }
 }
 
 function seconds(step: Schemas['HostStep']): string {
@@ -85,21 +74,5 @@ function seconds(step: Schemas['HostStep']): string {
         }}</span>
       </li>
     </ol>
-    <div v-if="operation.sign_in?.length" class="mt-3 flex flex-col gap-2" data-testid="host-sign-in">
-      <p class="text-sm font-medium">{{ t('host.setup.signInTitle') }}</p>
-      <div v-for="item in operation.sign_in" :key="item.agent_type" class="flex flex-wrap items-center gap-2">
-        <span class="text-sm">{{ item.agent_type }}</span>
-        <code class="min-w-0 flex-1 rounded bg-muted px-2 py-1 font-mono text-sm break-all">{{
-          item.command
-        }}</code>
-        <UiButton variant="outline" size="sm" type="button" @click="copy(item.command)">{{
-          t('host.setup.copyCommand')
-        }}</UiButton>
-      </div>
-      <p class="text-sm text-muted-foreground">
-        {{ t('host.setup.signInAfter') }}
-        <NuxtLink class="underline" :to="localePath('/runners')">{{ t('host.setup.runnersLink') }}</NuxtLink>
-      </p>
-    </div>
   </section>
 </template>

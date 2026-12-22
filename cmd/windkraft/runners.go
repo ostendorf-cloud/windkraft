@@ -227,7 +227,7 @@ func (a *app) printSignIn(out io.Writer, capacity []gen.RunnerCapacityState) {
 			kind = oneLine(string(*c.SignIn.Kind))
 		}
 		_, _ = fmt.Fprintf(w, "%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n", oneLine(string(c.AgentType)), c.Slots, dash(c.Account),
-			oneLine(string(c.SignIn.State)), kind, dash(c.SignIn.Reason), timeText(c.SignIn.EndsAt), timeText(c.SignIn.CheckedAt))
+			oneLine(cli.SignInText(c.SignIn)), kind, dash(c.SignIn.Reason), timeText(c.SignIn.EndsAt), timeText(c.SignIn.CheckedAt))
 	}
 	_ = w.Flush()
 }
@@ -539,12 +539,12 @@ func (a *app) runnersCheckSignIn() *cobra.Command {
 					rows = append(rows, cp)
 				}
 			}
-			a.printSignIn(a.stdout, rows)
+			a.printSignIn(a.stdout, storedSignIn(rows))
 			if !answered {
 				_, _ = fmt.Fprintf(a.stdout, "\nThe runner has not answered within %s. This is the state it reported before.\n", wait)
 			}
 			for _, cp := range rows {
-				if cp.SignIn.State != gen.RunnerSignInStateSignedIn {
+				if !cp.SignIn.Checking && cp.SignIn.State != gen.RunnerSignInStateSignedIn {
 					_, _ = fmt.Fprintf(a.stdout, "\n%s is not signed in. Sign in on the runner page of the web app.\n", oneLine(string(cp.AgentType)))
 				}
 			}
@@ -564,8 +564,24 @@ func checkedAt(r gen.Runner) map[gen.AgentType]*time.Time {
 	return out
 }
 
-// answeredAll tells whether every asked capacity has a check that is newer than before.
+// storedSignIn is a copy of the capacities that prints the stored state also while the server
+// still waits for the runner.
+func storedSignIn(capacity []gen.RunnerCapacityState) []gen.RunnerCapacityState {
+	out := slices.Clone(capacity)
+	for i := range out {
+		out[i].SignIn.Checking = false
+	}
+	return out
+}
+
+// answeredAll tells whether every asked capacity has a check that is newer than before and that
+// the server no longer waits for. The server stores the new check time before it ends the check.
 func answeredAll(r gen.Runner, asked []gen.AgentType, before map[gen.AgentType]*time.Time) bool {
+	for _, cp := range r.Capacity {
+		if cp.SignIn.Checking && slices.Contains(asked, cp.AgentType) {
+			return false
+		}
+	}
 	now := checkedAt(r)
 	for _, t := range asked {
 		n, ok := now[t]
