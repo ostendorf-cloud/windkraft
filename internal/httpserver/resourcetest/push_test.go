@@ -201,6 +201,28 @@ func TestPushRefusedByTheServiceKeepsTheSubscription(t *testing.T) {
 	task := e.started(project.Id)
 	e.outcome(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "no_questions"})
 	service.waitCount(t, 1)
+	// The claim alone already sets the status and the attempts, so wait until
+	// the answer is stored.
+	var stored int
+	for deadline := time.Now().Add(10 * time.Second); stored == 0; time.Sleep(20 * time.Millisecond) {
+		if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM notification_deliveries WHERE last_error = 'status 500'").Scan(&stored); err != nil {
+			t.Fatalf("read the deliveries: %v", err)
+		}
+		if stored == 0 && time.Now().After(deadline) {
+			t.Fatal("the refused send was not stored")
+		}
+	}
+	// Longer than the short backoff: a retry that is due by then would be sent.
+	time.Sleep(100 * time.Millisecond)
+	if claimed, err := e.notifier.SendDue(t.Context()); err != nil || claimed != 0 {
+		t.Errorf("claimed = %d, %v, want none", claimed, err)
+	}
+	service.waitCount(t, 1)
+	var status string
+	var attempts int
+	if err := e.pool.QueryRow(t.Context(), "SELECT status, attempts FROM notification_deliveries").Scan(&status, &attempts); err != nil || status != "pending" || attempts != 1 {
+		t.Errorf("delivery = %q after %d attempts, %v, want pending after 1", status, attempts, err)
+	}
 	var n int
 	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM push_subscriptions").Scan(&n); err != nil || n != 1 {
 		t.Errorf("subscriptions = %d, %v", n, err)
