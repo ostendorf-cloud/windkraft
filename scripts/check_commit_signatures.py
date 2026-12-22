@@ -7,24 +7,47 @@ Usage:
 The pull request comes from the environment GitHub Actions sets: GITHUB_EVENT_NAME,
 GITHUB_EVENT_PATH, GITHUB_REPOSITORY and GITHUB_TOKEN, plus GITHUB_API_URL when set. Outside
 a pull request, or without a token, the check has nothing to do: it says so and exits 0, so
-`task check` needs no token locally. Exits 1 when a commit is not verified, 2 when the API
-cannot be read.
+`task check` needs no token locally.
+
+A request for a page is tried up to three times, with pauses of 2 and 4 seconds, when the API
+answers 5xx, the network fails, the request times out or the body is cut off. A 4xx answer,
+invalid JSON and an unverified commit are not tried again. Exits 1 when a commit is not
+verified, 2 when the API cannot be read, after the last attempt where one is tried again.
 """
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
+from typing import Any
 
 PAGE = 100
+# Tries of the request for one page. The pause between them starts here and doubles: 2, 4 seconds.
+ATTEMPTS = 3
+PAUSE_SECONDS = 2.0
 Fetch = Callable[[str], list[dict]]
 
 
-def fetch_page(url: str, token: str) -> list[dict]:
+def retryable(error: OSError | http.client.HTTPException) -> bool:
+    """Whether a failed request may work on another try: a 5xx answer or a network error."""
+    # HTTPError is a URLError and an OSError, so it is checked first: a 4xx is not tried again.
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code >= 500
+    return True
+
+
+def fetch_page(
+    url: str,
+    token: str,
+    open_url: Callable[..., Any] = urllib.request.urlopen,
+    sleep: Callable[[float], None] = time.sleep,
+) -> list[dict]:
     request = urllib.request.Request(
         url,
         headers={
@@ -33,8 +56,22 @@ def fetch_page(url: str, token: str) -> list[dict]:
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return json.load(response)
+    pause = PAUSE_SECONDS
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with open_url(request, timeout=30) as response:
+                return json.load(response)
+        except (OSError, http.client.HTTPException) as error:
+            if attempt == ATTEMPTS or not retryable(error):
+                raise
+            print(
+                f"check commit signatures: request failed ({error}), "
+                f"attempt {attempt} of {ATTEMPTS}, next one in {pause:g} seconds",
+                file=sys.stderr,
+            )
+            sleep(pause)
+            pause *= 2
+    raise AssertionError("unreachable")
 
 
 def list_commits(api: str, repository: str, number: int, fetch: Fetch) -> list[dict]:
@@ -91,7 +128,7 @@ def run(environment: Mapping[str, str], fetch: Fetch | None = None) -> int:
 
     try:
         commits = list_commits(api, repository, number, fetch)
-    except (urllib.error.URLError, ValueError) as error:
+    except (OSError, http.client.HTTPException, ValueError) as error:
         print(
             f"check commit signatures: cannot read the commits: {error}",
             file=sys.stderr,
