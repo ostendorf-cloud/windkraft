@@ -6,13 +6,9 @@
 package hosts
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"errors"
-	"fmt"
-
 	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/seal"
 )
 
 // KeyVersion is the version of the master key the ciphertexts are made with.
@@ -20,51 +16,15 @@ import (
 const KeyVersion = 1
 
 // ErrOpen means a ciphertext does not open: a wrong key, another host or damaged data.
-var ErrOpen = errors.New("the stored key does not open with this master key")
+var ErrOpen = seal.ErrOpen
 
-// Seal encrypts plaintext with AES-256-GCM. The host ID is the associated data,
-// so a ciphertext copied to another row does not open. The result is the nonce
-// followed by the ciphertext.
+// Seal encrypts the key of a host. The host ID is the associated data, so a
+// ciphertext copied to another row does not open.
 func Seal(masterKey []byte, hostID uuid.UUID, plaintext []byte) ([]byte, error) {
-	gcm, err := newGCM(masterKey)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, fmt.Errorf("make nonce: %w", err)
-	}
-	return gcm.Seal(nonce, nonce, plaintext, hostID[:]), nil
+	return seal.Seal(masterKey, hostID[:], plaintext)
 }
 
 // Open decrypts what Seal made.
 func Open(masterKey []byte, hostID uuid.UUID, sealed []byte) ([]byte, error) {
-	gcm, err := newGCM(masterKey)
-	if err != nil {
-		return nil, err
-	}
-	if len(sealed) < gcm.NonceSize()+gcm.Overhead() {
-		return nil, ErrOpen
-	}
-	nonce, data := sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():]
-	plain, err := gcm.Open(nil, nonce, data, hostID[:])
-	if err != nil {
-		return nil, ErrOpen
-	}
-	return plain, nil
-}
-
-func newGCM(masterKey []byte) (cipher.AEAD, error) {
-	if len(masterKey) != 32 {
-		return nil, errors.New("the master key must be 32 bytes")
-	}
-	block, err := aes.NewCipher(masterKey)
-	if err != nil {
-		return nil, fmt.Errorf("make cipher: %w", err)
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, fmt.Errorf("make gcm: %w", err)
-	}
-	return gcm, nil
+	return seal.Open(masterKey, hostID[:], sealed)
 }
