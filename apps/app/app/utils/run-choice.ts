@@ -100,10 +100,7 @@ export function validateChoice(
   if (account !== '') {
     const found = accounts.find((item) => item.name === account)
     if (!found) errors[`${prefix}.account`] = 'errors.field.unknown_provider_account'
-    else if (
-      values.provider !== 'opencode' &&
-      familyOfProvider[found.provider] !== familyOfProvider[values.provider]
-    ) {
+    else if (familyOfProvider[found.provider] !== familyOfProvider[values.provider]) {
       errors[`${prefix}.account`] = 'errors.field.provider_account_mismatch'
     }
   }
@@ -133,9 +130,7 @@ export function moveEntry<T>(list: readonly T[], index: number, by: -1 | 1): T[]
   return copy
 }
 
-/** The accounts of a provider the choice can name: the same family, any family for opencode. */
+/** The accounts of a provider the choice can name: an account belongs to one program. */
 export function accountsFor(provider: AgentType, accounts: readonly Account[]): Account[] {
-  return accounts.filter(
-    (account) => provider === 'opencode' || familyOfProvider[account.provider] === familyOfProvider[provider],
-  )
+  return accounts.filter((account) => familyOfProvider[account.provider] === familyOfProvider[provider])
 }
