@@ -92,10 +92,10 @@ func main() {
 		}
 	}
 	cwd, _ := os.Getwd()
-	scripted := ""
+	scripted, noCommit := "", false
 	if dir := os.Getenv("FAKE_AGENT_DIR"); dir != "" {
 		e := nextEntry(dir, brief)
-		mode, scripted = e.Mode, e.Result
+		mode, scripted, noCommit = e.Mode, e.Result, e.NoCommit
 		if e.Mode == "" {
 			mode = "ok"
 		}
@@ -139,7 +139,9 @@ func main() {
 
 	switch mode {
 	case "ok":
-		commit(cwd)
+		if !noCommit {
+			commit(cwd)
+		}
 		if scripted == "" {
 			scripted = `{"outcome":"done","comment":"all good"}`
 		}
@@ -260,7 +262,9 @@ func main() {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		commit(cwd)
+		if !noCommit {
+			commit(cwd)
+		}
 		writeResult(resultPath, scripted)
 	case "stdin_eof":
 		// A headless agent has no terminal: standard input must be at its end already.
@@ -329,7 +333,9 @@ func main() {
 		signal.Ignore(syscall.SIGTERM)
 		time.Sleep(time.Hour)
 	case "result_hang":
-		commit(cwd)
+		if !noCommit {
+			commit(cwd)
+		}
 		if scripted == "" {
 			scripted = `{"outcome":"done","comment":"written, then idle"}`
 		}
@@ -614,6 +620,8 @@ type entry struct {
 	Mode   string `json:"mode"`
 	Result string `json:"result"`
 	Output string `json:"output"`
+	// NoCommit leaves the commit out: a step that may not push must not leave one.
+	NoCommit bool `json:"no_commit"`
 }
 
 // nextEntry removes and returns the first entry of queue.json and keeps the

@@ -38,6 +38,7 @@ steps:
     name: Triage
     type: agent
     agent:
+      push: false
       result_schema: judgment
       instruction: |
         You judge a task that an agent created. A person has not seen it yet. Your judgment helps a person decide whether the task should run at all.
@@ -90,6 +91,7 @@ steps:
     name: Research
     type: agent
     agent:
+      push: false
       instruction: |
         You find out what the task needs, and you decide whether a person must answer questions before the plan is made. You change nothing.
 
@@ -135,6 +137,7 @@ steps:
     name: Plan
     type: agent
     agent:
+      push: false
       instruction: |
         You write the plan that replaces the description of the task. A person approves it, then another agent implements it from this text alone.
 
@@ -243,6 +246,7 @@ steps:
     name: Review
     type: agent
     agent:
+      push: false
       timeout_seconds: 7200
       independent: true
       instruction: |
@@ -255,8 +259,8 @@ steps:
         3. Judge the change against the plan and the conventions of the repository (see below): does it do what the plan says and nothing else, is it correct, does it handle errors and edge cases, are the tests meaningful and do they pass, is the documentation updated, is the code simple and in the style of the repository? When the repository names what belongs to a feature, check that each entry is changed or that the pull request says why not.
         4. Run the checks and the tests yourself. Do not trust the comment of the implementing step. This holds for a check it left to CI too: see for yourself that the host cannot run it. If it can, run it. If it cannot, that alone is no reason for `changes_requested`. Read the code it covers with more care.
         5. Look for what a test would not show: wrong assumptions, missing cases, unsafe input, leftovers, unrelated changes, secrets, AI attribution in a commit or a file.
-        6. You may fix a typo or a formatting slip yourself and commit it. That commit follows the commit rules of the repository like any other: pick a commit type the repository allows (many do not allow `style`), and run the repository's commit-message check, if it has one, before you push. If a pushed fix commit fails that check, reword it and push with `git push --force-with-lease`. For anything else, report it. Do not rewrite the work.
-        7. Right before your verdict, after your last commit, check that the branch still merges. Run `git fetch` again, then `git merge-tree --write-tree --name-only --no-messages origin/<default branch> HEAD`. It changes no file. Exit code 0 means no conflict. On a conflict it exits with 1 and prints a tree ID, then the files in conflict. When it prints an error and no tree ID, the check did not run: fix the command, or say in your comment that you could not check.
+        6. Do not change files. Report a typo or a formatting slip like any other finding. Do not rewrite the work.
+        7. Right before your verdict, check that the branch still merges. Run `git fetch` again, then `git merge-tree --write-tree --name-only --no-messages origin/<default branch> HEAD`. It changes no file. Exit code 0 means no conflict. On a conflict it exits with 1 and prints a tree ID, then the files in conflict. When it prints an error and no tree ID, the check did not run: fix the command, or say in your comment that you could not check.
            - Conflicts only in generated files or in the running numbers of migrations or decision records do not stop an approval: Open PR resolves them. Name them under "Remarks".
            - A conflict in any other file is a finding: end with `changes_requested`, name the files and ask Implement to rebase. List it together with your other findings. When it is the only finding, say that the return only asks for a rebase.
            - Do not resolve a conflict yourself, so that nobody approves their own resolution.
@@ -273,11 +277,9 @@ steps:
         ## Conventions of the repository
 
         - The conventions of the repository apply: read its `AGENTS.md` or `CLAUDE.md`, its contributing guide and the skills it enables before you change anything, and follow them. They win over your habits.
-        - Work on the branch of this task. Never push to the default branch. The branch of this task is yours: after a rebase onto the default branch or after you reworded or squashed its commits, push it with `git push --force-with-lease`. Never force push any other branch, and never force without the lease.
-        - When the default branch moved on, you may rebase the branch of this task onto it when that works without a conflict. Then generate what the repository generates again, run the checks and push with the lease. When the rebase stops at a conflict, run `git rebase --abort` and follow step 7. Never merge the default branch into the task branch.
-        - Follow the commit rules of the repository. When it asks for signed and signed-off commits, use `git commit -s -S` and verify the signature. Never bypass signing or a hook. When signing fails, end with the outcome `blocked` and say so in your comment. Before you push, check the subject of every commit on the branch against the repository's commit rule, with the check its guide names when there is one. Fix a wrong subject with a reword and push with the lease.
+        - This step only reads. Do not commit, rebase or push: the runner pushes nothing after it, and a commit of yours fails the run.
         - No AI attribution: no `Co-Authored-By` line for an AI, no "generated with" line and no AI named as author in a commit, a pull request or a file. The word itself is fine where the work is about it.
-        - Run the checks of the repository (`task check` or what its guide names) and fix what they report. Do not disable a check or skip a test to make it pass.
+        - Run the checks of the repository (`task check` or what its guide names) and report what they find. Do not disable a check or skip a test to make it pass.
         - A check cannot run when the host lacks something it needs that you cannot get with the setup the repository describes, for example a container engine or a privilege. Do not install an engine and do not work around the limits of the host. Run every other check by its own name when the command for all checks stops at this one, and run the parts of the check that do not need what is missing. Name each check that did not run, or ran only in part, in your comment, with what is missing, and leave it to CI. Say so when the CI of the repository does not run it. A check that runs and fails is not such a check: fix what it reports or report it as a finding, as your step says.
       read_other_repositories: true
     max_visits: 5
@@ -290,6 +292,7 @@ steps:
     name: Security
     type: agent
     agent:
+      push: false
       independent: true
       instruction: |
         You review the change on the branch of the task for security problems, as a second pair of eyes after the code review. You do not change files.
@@ -316,11 +319,9 @@ steps:
         ## Conventions of the repository
 
         - The conventions of the repository apply: read its `AGENTS.md` or `CLAUDE.md`, its contributing guide and the skills it enables before you change anything, and follow them. They win over your habits.
-        - Work on the branch of this task. Never push to the default branch. The branch of this task is yours: after a rebase onto the default branch or after you reworded or squashed its commits, push it with `git push --force-with-lease`. Never force push any other branch, and never force without the lease.
-        - When the default branch moved on, rebase the branch of this task onto it and resolve the conflicts, at most once in a run and before the final checks. Never merge the default branch into the task branch. After the rebase, generate what the repository generates again, run the checks and push with the lease. When the default branch moves again after that, leave it: a later step rebases again.
-        - Follow the commit rules of the repository. When it asks for signed and signed-off commits, use `git commit -s -S` and verify the signature. Never bypass signing or a hook. When signing fails, end with the outcome `blocked` and say so in your comment. Before you push, check the subject of every commit on the branch against the repository's commit rule, with the check its guide names when there is one. Fix a wrong subject with a reword and push with the lease.
+        - This step only reads. Do not commit, rebase or push: the runner pushes nothing after it, and a commit of yours fails the run.
         - No AI attribution: no `Co-Authored-By` line for an AI, no "generated with" line and no AI named as author in a commit, a pull request or a file. The word itself is fine where the work is about it.
-        - Run the checks of the repository (`task check` or what its guide names) and fix what they report. Do not disable a check or skip a test to make it pass.
+        - Run the checks of the repository (`task check` or what its guide names) and report what they find. Do not disable a check or skip a test to make it pass.
         - A check cannot run when the host lacks something it needs that you cannot get with the setup the repository describes, for example a container engine or a privilege. Do not install an engine and do not work around the limits of the host. Run every other check by its own name when the command for all checks stops at this one, and run the parts of the check that do not need what is missing. Name each check that did not run, or ran only in part, in your comment, with what is missing, and leave it to CI. Say so when the CI of the repository does not run it. A check that runs and fails is not such a check: fix what it reports or report it as a finding, as your step says.
       read_other_repositories: true
     max_visits: 3

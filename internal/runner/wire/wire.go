@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -24,10 +25,10 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
-// Protocol is the protocol version the runner speaks. Version 3: the brief of
-// the start frame holds the rules, and no skills repository is named. A runner
-// of version 2 expects one, so the server refuses it.
-const Protocol = 3
+// Protocol is the protocol version the runner speaks. Version 4 adds the lease
+// and the confirm frames: the server cannot confirm a lease for a runner of an
+// older version and refuses it.
+const Protocol = 4
 
 // Limits of the protocol.
 const (
@@ -66,6 +67,8 @@ const (
 	TypeCheckFinished   = "check_finished"
 	TypeCheckCancel     = "check_cancel"
 	TypeCheckRepeat     = "check_repeat"
+	TypeConfirm         = "confirm"
+	TypeConfirmed       = "confirmed"
 	TypeCleanup         = "cleanup"
 	TypeCleanupFinished = "cleanup_finished"
 	TypeAccounts        = "accounts"
@@ -78,6 +81,12 @@ const (
 	TypeSignInCheck    = "sign_in_check"
 	TypeSignInStart    = "sign_in_start"
 	TypeSignInCancel   = "sign_in_cancel"
+)
+
+// Effects a runner asks to confirm.
+const (
+	EffectPush  = "push"
+	EffectMerge = "merge"
 )
 
 // Run states of the hello.
@@ -222,12 +231,20 @@ type Start struct {
 	TaskID       uuid.UUID `json:"task_id"`
 	InitiativeID uuid.UUID `json:"initiative_id"`
 	TaskNumber   int64     `json:"task_number"`
+	// Lease is the lease of the task for this run. A turn of an initiative and
+	// the sorting of a message have 0.
+	Lease int64 `json:"lease"`
 	// Branch is the branch of the task. BranchPushed tells that it reached the
 	// remote, so it must exist there.
-	Branch        string        `json:"branch"`
-	BranchPushed  bool          `json:"branch_pushed"`
-	StepKey       string        `json:"step_key"`
-	Resume        bool          `json:"resume"`
+	Branch       string `json:"branch"`
+	BranchPushed bool   `json:"branch_pushed"`
+	StepKey      string `json:"step_key"`
+	Resume       bool   `json:"resume"`
+	// Push says the runner pushes the branch after the step. A step that only
+	// reads has it off, and a commit it leaves fails the run.
+	Push bool `json:"push"`
+	// PushRule is checked over the commits of the branch right before the push.
+	PushRule      PushRule      `json:"push_rule"`
 	RepositoryURL string        `json:"repository_url"`
 	DefaultBranch string        `json:"default_branch"`
 	AgentType     gen.AgentType `json:"agent_type"`
@@ -278,6 +295,86 @@ func (s Start) MarshalJSON() ([]byte, error) {
 	return b, nil
 }
 
+// PushRule is what the project asks of the commits a runner pushes.
+type PushRule struct {
+	RequireSignoff   bool     `json:"require_signoff"`
+	RequireSignature bool     `json:"require_signature"`
+	BlockedPaths     []string `json:"blocked_paths"`
+}
+
+// Limits of a push rule.
+const (
+	MaxBlockedPaths      = 100
+	MaxBlockedPathLength = 200
+)
+
+// Active reports whether the rule asks for anything.
+func (p PushRule) Active() bool {
+	return p.RequireSignoff || p.RequireSignature || len(p.BlockedPaths) > 0
+}
+
+// Validate checks the rule. A pattern ends up in a file git reads, so it is a
+// single line.
+func (p PushRule) Validate() error {
+	if len(p.BlockedPaths) > MaxBlockedPaths {
+		return fmt.Errorf("blocked_paths holds more than %d patterns", MaxBlockedPaths)
+	}
+	for i, pat := range p.BlockedPaths {
+		switch {
+		case strings.TrimSpace(pat) == "":
+			return fmt.Errorf("blocked_paths[%d] is empty", i)
+		case len(pat) > MaxBlockedPathLength:
+			return fmt.Errorf("blocked_paths[%d] is longer than %d characters", i, MaxBlockedPathLength)
+		case strings.ContainsAny(pat, "\x00\r\n"):
+			return fmt.Errorf("blocked_paths[%d] holds a control character", i)
+		case !ValidBlockedPattern(pat):
+			return fmt.Errorf("blocked_paths[%d] is not a valid pattern", i)
+		}
+	}
+	return nil
+}
+
+// Glob turns one segment of a .gitignore pattern into a pattern of path.Match,
+// which writes a negated class [^…] where .gitignore also takes [!…].
+func Glob(segment string) string {
+	out := []byte(segment)
+	inClass := false
+	for i := 0; i < len(out); i++ {
+		switch {
+		case out[i] == '\\':
+			i++
+		case !inClass && out[i] == '[':
+			inClass = true
+			if i+1 < len(out) && out[i+1] == '!' {
+				out[i+1] = '^'
+				i++
+			}
+		case inClass && out[i] == ']':
+			inClass = false
+		}
+	}
+	return string(out)
+}
+
+// ValidBlockedPattern reports whether the matcher of the push rule can read a
+// pattern. One it cannot read would block nothing, so it is refused. A named
+// class such as [[:digit:]] is one of them.
+func ValidBlockedPattern(pattern string) bool {
+	if strings.HasPrefix(pattern, "#") {
+		return true // A comment, as in a .gitignore file.
+	}
+	for _, segment := range strings.Split(strings.TrimRight(pattern, " \t"), "/") {
+		if strings.Contains(segment, "[:") {
+			return false
+		}
+		// Match reads the whole pattern for its syntax, also when nothing matches.
+		if _, err := path.Match(Glob(segment), ""); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // MaxReadonlyRepositories is how many read-only repositories a start frame may carry.
 const MaxReadonlyRepositories = 100
 
@@ -291,6 +388,7 @@ type ReadonlyRepository struct {
 type Started struct {
 	Type  string    `json:"type"`
 	RunID uuid.UUID `json:"run_id"`
+	Lease int64     `json:"lease"`
 }
 
 // Refused tells that the runner will not start the agent of a run: its host or
@@ -352,8 +450,11 @@ const MaxRefusedReason = 2000
 
 // Finished tells that a run ended.
 type Finished struct {
-	Type           string     `json:"type"`
-	RunID          uuid.UUID  `json:"run_id"`
+	Type  string    `json:"type"`
+	RunID uuid.UUID `json:"run_id"`
+	// Lease is the lease of the start frame. The server drops a result of a
+	// lower lease than the lease of the task.
+	Lease          int64      `json:"lease"`
 	ExitCode       *int       `json:"exit_code"`
 	OutputSize     int64      `json:"output_size"`
 	TimedOut       bool       `json:"timed_out"`
@@ -408,6 +509,7 @@ type Check struct {
 	Type           string          `json:"type"`
 	CheckID        uuid.UUID       `json:"check_id"`
 	TaskID         uuid.UUID       `json:"task_id"`
+	Lease          int64           `json:"lease"`
 	Action         gen.CheckAction `json:"action"`
 	RepositoryURL  string          `json:"repository_url"`
 	PullRequestURL string          `json:"pull_request_url"`
@@ -418,6 +520,7 @@ type Check struct {
 type CheckFinished struct {
 	Type    string    `json:"type"`
 	CheckID uuid.UUID `json:"check_id"`
+	Lease   int64     `json:"lease"`
 	Outcome string    `json:"outcome"`
 	Detail  string    `json:"detail,omitempty"`
 	// Conflict marks a failed check whose only cause is that the pull request
@@ -443,6 +546,42 @@ type CheckRepeat struct {
 type CheckCancel struct {
 	Type    string    `json:"type"`
 	CheckID uuid.UUID `json:"check_id"`
+}
+
+// Confirm asks the server whether the runner is still responsible for a task,
+// before the runner pushes or merges.
+type Confirm struct {
+	Type      string    `json:"type"`
+	ConfirmID uuid.UUID `json:"confirm_id"`
+	TaskID    uuid.UUID `json:"task_id"`
+	Lease     int64     `json:"lease"`
+	Effect    string    `json:"effect"`
+}
+
+// Confirmed answers a confirm frame.
+type Confirmed struct {
+	Type      string    `json:"type"`
+	ConfirmID uuid.UUID `json:"confirm_id"`
+	OK        bool      `json:"ok"`
+	Reason    string    `json:"reason,omitempty"`
+}
+
+// MaxConfirmReason is the longest reason of a confirmed frame, in characters.
+const MaxConfirmReason = 500
+
+// Validate checks a confirm frame.
+func (c *Confirm) Validate() error {
+	var errs []error
+	if c.ConfirmID == uuid.Nil || c.TaskID == uuid.Nil {
+		errs = append(errs, errors.New("confirm_id and task_id are required"))
+	}
+	if c.Lease < 0 {
+		errs = append(errs, errors.New("lease is negative"))
+	}
+	if c.Effect != EffectPush && c.Effect != EffectMerge {
+		errs = append(errs, fmt.Errorf("unknown effect %q", c.Effect))
+	}
+	return errors.Join(errs...)
 }
 
 // Cleanup asks the runner to remove the workspace of a task.
@@ -480,7 +619,7 @@ var ErrUnknownType = errors.New("unknown frame type")
 
 // Parse decodes a JSON frame sent by the server into a pointer to its struct.
 // The pointer type is Welcome, Start, Stop, FinishedAck, Check, CheckCancel,
-// Cleanup, SignInCheck, SignInStart, SignInCancel or Accounts. A frame of another known type is ErrUnknownType too, because the
+// Cleanup, SignInCheck, SignInStart, SignInCancel, Accounts or Confirmed. A frame of another known type is ErrUnknownType too, because the
 // server never sends it.
 func Parse(data []byte) (any, error) {
 	if len(data) > MaxTextFrame {
@@ -516,6 +655,8 @@ func Parse(data []byte) (any, error) {
 		target = &SignInCancel{}
 	case TypeAccounts:
 		target = &Accounts{}
+	case TypeConfirmed:
+		target = &Confirmed{}
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnknownType, head.Type)
 	}
@@ -604,6 +745,13 @@ func (s *Start) Validate(policy Policy) error {
 	}
 	if (s.TaskID == uuid.Nil) == (s.InitiativeID == uuid.Nil) {
 		errs = append(errs, errors.New("exactly one of task_id and initiative_id is required"))
+	}
+	// A task that was bound before the lease existed has lease 0 until it moves.
+	if s.Lease < 0 {
+		errs = append(errs, errors.New("lease is negative"))
+	}
+	if err := s.PushRule.Validate(); err != nil {
+		errs = append(errs, err)
 	}
 	if !stepKeyPattern.MatchString(s.StepKey) {
 		errs = append(errs, errors.New("step_key does not match the pattern"))
@@ -755,6 +903,9 @@ func (c *Check) Validate() error {
 	}
 	if c.TimeoutSecs < 1 || c.TimeoutSecs > 7*24*3600 {
 		errs = append(errs, errors.New("timeout_seconds out of range"))
+	}
+	if c.Lease < 0 {
+		errs = append(errs, errors.New("lease is negative"))
 	}
 	if !c.Action.Valid() {
 		errs = append(errs, fmt.Errorf("unknown action %q", c.Action))

@@ -90,7 +90,9 @@ func TestATaskContinuesWhenItsRunnerReturns(t *testing.T) {
 			e := newSchedEnv(t)
 			w := e.workflow("flow", "build")
 			project := e.project("shop", w.Id)
+			// Without read access the task waits for its own runner.
 			runner := e.runnerOf("r1", "a", 1, true)
+			e.exec("UPDATE runners SET read_access = false WHERE id = $1", runner)
 			task := e.boundTask(project.Id, runner, "lost")
 
 			tc.lose(e, runner)
@@ -143,6 +145,7 @@ func TestAReturningRunnerLeavesAMovedTaskAlone(t *testing.T) {
 			w := e.workflow("flow", "build")
 			project := e.project("shop", w.Id)
 			runner := e.runnerOf("r1", "a", 1, true)
+			e.exec("UPDATE runners SET read_access = false WHERE id = $1", runner)
 			task := e.boundTask(project.Id, runner, "lost")
 			e.disableRunner(runner)
 			e.apply(task.Id, engine.Command{Kind: engine.CmdAttention, Reason: engine.ReasonRunnerLost})

@@ -134,7 +134,10 @@ type Options struct {
 	// AlertWaitThreshold is how long a task may wait for a runner before it
 	// raises an alarm. Zero means DefaultAlertWaitThreshold.
 	AlertWaitThreshold time.Duration
-	Logger             *slog.Logger
+	// ResumeSessions lets a repeated run continue the agent session on the
+	// same runner. Off by default: every run is a fresh process.
+	ResumeSessions bool
+	Logger         *slog.Logger
 	// Now and NewID are injected for tests.
 	Now   func() time.Time
 	NewID func() uuid.UUID
@@ -153,11 +156,13 @@ type Service struct {
 	// waitThreshold is how long a task may wait before it raises an alarm.
 	waitThreshold time.Duration
 	logger        *slog.Logger
-	release       string
-	appURL        string
-	now           func() time.Time
-	newID         func() uuid.UUID
-	wake          chan struct{}
+	// resumeSessions lets a repeated run continue its agent session.
+	resumeSessions bool
+	release        string
+	appURL         string
+	now            func() time.Time
+	newID          func() uuid.UUID
+	wake           chan struct{}
 	// merged is called after a merge of a project. It may be nil.
 	merged func(projectID uuid.UUID)
 	// alarms is the in-memory state of the threshold alarms of the scheduler.
@@ -192,7 +197,7 @@ func NewService(o Options) *Service {
 		pool:    o.Pool, bus: o.Bus, hub: o.Hub, notify: o.Notify, logger: o.Logger,
 		now: o.Now, newID: o.NewID, wake: make(chan struct{}, 1),
 		standingSource: o.Standing,
-		observer:       o.Observe, alerter: o.Alert, waitThreshold: o.AlertWaitThreshold, decisions: initiative.NoDecisions{},
+		observer:       o.Observe, alerter: o.Alert, waitThreshold: o.AlertWaitThreshold, decisions: initiative.NoDecisions{}, resumeSessions: o.ResumeSessions,
 	}
 	if s.waitThreshold <= 0 {
 		s.waitThreshold = DefaultAlertWaitThreshold
@@ -347,6 +352,9 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 	} else if !db.IsNoRows(err) {
 		return row, Task{}, nil, fmt.Errorf("load request: %w", err)
 	}
+	if snap.UnsavedWork, err = t.unsavedWork(ctx, row, steps); err != nil {
+		return row, Task{}, nil, err
+	}
 	if id, err := t.q.GetPendingCheckID(ctx, taskID); err == nil {
 		snap.PendingCheckID = &id
 	} else if !db.IsNoRows(err) {
@@ -365,11 +373,36 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 	return row, snap, steps, nil
 }
 
+// unsavedWork reports Task.UnsavedWork.
+func (t *Tx) unsavedWork(ctx context.Context, row sqlcgen.Task, steps []gen.Step) (bool, error) {
+	if row.BranchPushed {
+		return false, nil
+	}
+	state, err := t.q.NewestJudgedRunStateOfTask(ctx, &row.ID)
+	if db.IsNoRows(err) || (err == nil && state == "succeeded") {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("load the newest judged run: %w", err)
+	}
+	keys, err := t.q.ListSucceededStepKeysOfTask(ctx, &row.ID)
+	if err != nil {
+		return false, fmt.Errorf("load finished steps: %w", err)
+	}
+	for _, key := range keys {
+		// A step that is gone from the workflow may have pushed: it counts.
+		if step, ok := stepByKey(steps, key); !ok || step.Agent == nil || step.Agent.Push == nil || *step.Agent.Push {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func fromRow(r sqlcgen.Task) Task {
 	t := Task{
 		ID: r.ID, ProjectID: r.ProjectID, Number: r.Number, Branch: r.Branch, Priority: r.Priority, CreatedBy: r.CreatedBy,
 		State: r.State, StepKey: r.StepKey, StepStatus: r.StepStatus, EntryStepKey: r.EntryStepKey,
-		StepEntered: r.StepEnteredAt, RunnerID: r.RunnerID, PullRequestURL: r.PullRequestUrl,
+		StepEntered: r.StepEnteredAt, RunnerID: r.RunnerID, Lease: r.Lease, PullRequestURL: r.PullRequestUrl,
 		CurrentRunID: r.CurrentRunID, AttentionReason: r.AttentionReason, AttentionDetail: r.AttentionDetail,
 		AttentionAt: r.AttentionAt, DeferredState: r.DeferredState, DeferredStepStatus: r.DeferredStepStatus,
 		AttentionAudience: gen.AttentionAudience(r.AttentionAudience), PassedOnReason: r.PassedOnReason,
@@ -444,7 +477,7 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) error {
 		AttentionReason: task.AttentionReason, AttentionDetail: task.AttentionDetail, AttentionAt: task.AttentionAt,
 		AttentionAudience: string(task.AttentionAudience), PassedOnReason: task.PassedOnReason,
 		PersonReason: (*string)(task.PersonReason),
-		RunnerID:     task.RunnerID, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
+		RunnerID:     task.RunnerID, Lease: task.Lease, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
 		CurrentRunID: task.CurrentRunID, KeptQuestions: kept, CancelReason: task.CancelReason,
 	}); err != nil {
 		return fmt.Errorf("save task: %w", err)

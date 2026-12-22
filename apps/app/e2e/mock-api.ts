@@ -46,6 +46,7 @@ const project = {
   // A task of this project starts at the second level: the form has to preset it.
   default_ask_level: 'owner_decisions',
   private: false,
+  push_rule: { require_signoff: false, require_signature: false, blocked_paths: [] },
   created_at: '2026-12-01T10:00:00Z',
   updated_at: '2026-12-01T10:00:00Z',
 } satisfies Schemas['Project']
@@ -71,6 +72,7 @@ const workflow = {
         instruction: 'Plan it.',
         timeout_seconds: 3600,
         read_other_repositories: false,
+        push: true,
       },
       outcomes: [{ key: 'done', to: 'next' }],
     },
@@ -96,6 +98,7 @@ const workflow = {
         instruction: 'Implement it.',
         timeout_seconds: 3600,
         read_other_repositories: false,
+        push: true,
       },
       outcomes: [{ key: 'done', to: 'next' }],
     },
@@ -702,7 +705,7 @@ function fresh(): State {
       system(4, 'The agent exited with code 2.', 'run_repeated'),
       system(
         11,
-        'The runner of the task is gone. Its last run pushed the branch, so the scheduler chooses another runner.',
+        'The runner of the task is gone. The task continues on another runner from the pushed branch.',
         'runner_released',
       ),
       system(5, 'The step changed. The task entered it again.', 'step_changed'),

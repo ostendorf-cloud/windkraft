@@ -29,7 +29,7 @@ func TestAnInterruptedMergeQueueCheckIsTriedAgain(t *testing.T) {
 		`{"id":23,"name":"web","status":"completed","conclusion":"cancelled","steps":[{"conclusion":"cancelled"}]}]}`}} // spelling-ok: the values GitHub sends
 	testutil.WriteGHScript(t, w.ghDir, script)
 	w.script(
-		ok(result("no_questions", "Nothing to ask.")), ok(planResult),
+		ok(result("no_questions", "Nothing to ask.")), ok(namedPlanResult),
 		ok(result("implemented", "Built it.")), ok(result("approved", "Fine.")),
 		ok(result("approved", "No findings.")), ok(openedResult),
 	)

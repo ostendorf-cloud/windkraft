@@ -2851,6 +2851,22 @@ export interface paths {
          *     with `RunnerSignInFinished`. `RunnerSignInCancel` ends it. A sign-in ends with the connection. The link and
          *     the code are never stored or logged.
          *
+         *     Lease: every task has a lease that rises when its runner changes. The
+         *     server writes it into `RunnerStart` and `RunnerCheck`, the runner echoes
+         *     it, and the server drops a `started`, `finished` or `check_finished` with
+         *     a lower number, while it still confirms the `finished`. Before a push and
+         *     before a merge the runner sends `RunnerConfirm` and acts only on a
+         *     `RunnerConfirmed` with `ok`. After a timeout of the push or the merge it
+         *     first looks at the remote branch or the pull request.
+         *
+         *     A bound task of an enabled runner that stayed away for 15 minutes
+         *     moves to another runner, which starts from the pushed branch, when the
+         *     branch is pushed or no step that may push finished yet. It needs
+         *     attention with the reason `runner_lost` when finished work may be only
+         *     on the runner, or when the runner gives its agents no read access. A
+         *     disabled (paused) runner keeps its tasks, except one that waits for a
+         *     run and whose newest run succeeded or that has no run.
+         *
          *     Clean-up: the server sends `RunnerCleanup` when a task is done,
          *     canceled or rebound, also for a workspace of the hello that belongs to
          *     such a task. The runner answers `RunnerCleanupFinished`.
@@ -3300,6 +3316,7 @@ export interface components {
             private: boolean;
             /** @description The level a new task of the project starts with. Changing it does not change existing tasks. */
             default_ask_level: components["schemas"]["AskLevel"];
+            push_rule: components["schemas"]["PushRule"];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -3349,6 +3366,33 @@ export interface components {
             /** Format: int64 */
             repair_task_number?: number | null;
         };
+        /** @description What the runner checks over the commits of the task branch (`origin/<default branch>..HEAD`) right before it pushes. A violation stops the push and fails the run with the commits or paths named, so the repeat of the step can fix them. Every part is off by default. */
+        PushRule: {
+            /**
+             * @description Every commit has a `Signed-off-by` trailer.
+             * @default false
+             */
+            require_signoff: boolean;
+            /**
+             * @description Every commit is signed, with GPG, SSH or X.509. The runner looks for the signature in the commit itself and does not check whose key signed it.
+             * @default false
+             */
+            require_signature: boolean;
+            /**
+             * @description Patterns in the style of a `.gitignore` file. A commit that changes a path that matches one is not pushed. A leading `!` takes a path out again, the last matching pattern wins.
+             * @default []
+             */
+            blocked_paths: string[];
+        };
+        /** @description The same as `PushRule`. A part left out is off. */
+        PushRuleWrite: {
+            /** @default false */
+            require_signoff: boolean;
+            /** @default false */
+            require_signature: boolean;
+            /** @default [] */
+            blocked_paths: string[];
+        };
         ProjectCreate: {
             name: string;
             repository_url: components["schemas"]["RepositoryUrl"];
@@ -3361,6 +3405,7 @@ export interface components {
             private: boolean;
             /** @description Defaults to `everything`. */
             default_ask_level?: components["schemas"]["AskLevel"];
+            push_rule?: components["schemas"]["PushRuleWrite"];
         };
         ProjectUpdate: {
             name?: string;
@@ -3372,6 +3417,7 @@ export interface components {
             archived?: boolean;
             private?: boolean;
             default_ask_level?: components["schemas"]["AskLevel"];
+            push_rule?: components["schemas"]["PushRuleWrite"];
         };
         ProjectList: {
             items: components["schemas"]["Project"][];
@@ -3515,6 +3561,11 @@ export interface components {
              * @default false
              */
             read_other_repositories: boolean;
+            /**
+             * @description The runner pushes the branch after the step. Off for steps that only read, such as a review. A step with `push` off that leaves a commit fails.
+             * @default true
+             */
+            push: boolean;
         };
         HumanStep: {
             kind: components["schemas"]["HumanKind"];
@@ -6828,7 +6879,10 @@ export interface components {
         RunnerHello: {
             /** @enum {string} */
             type: "hello";
-            /** @example 1 */
+            /**
+             * @description The version of the runner protocol. Version 4 has the lease and the `confirm` frame. The server closes the connection of an older runner with code 4002.
+             * @example 4
+             */
             protocol: number;
             /** @example 0.1.0 */
             version: string;
@@ -6930,6 +6984,11 @@ export interface components {
             type: "start";
             /** Format: uuid */
             run_id: string;
+            /**
+             * Format: int64
+             * @description The lease of the task for this run. The runner echoes it in `started`, `finished` and `confirm`. The server drops a frame with a lower number.
+             */
+            lease: number;
             /** Format: uuid */
             session_id: string;
             /** Format: uuid */
@@ -6942,8 +7001,11 @@ export interface components {
             /** Format: uuid */
             initiative_id?: string;
             step_key: components["schemas"]["StepKey"];
-            /** @description The session ran before on this runner. The agent continues it. */
+            /** @description The session ran before on this runner. The agent continues it. The server sets it only when the setting `WINDKRAFT_RESUME_SESSIONS` is on. */
             resume: boolean;
+            /** @description The runner pushes the branch after the step. Off for a step that only reads. */
+            push: boolean;
+            push_rule?: components["schemas"]["PushRuleWrite"];
             repository_url?: components["schemas"]["RepositoryUrl"];
             default_branch?: string;
             agent_type: components["schemas"]["AgentType"];
@@ -6971,12 +7033,22 @@ export interface components {
             type: "started";
             /** Format: uuid */
             run_id: string;
+            /**
+             * Format: int64
+             * @description The lease of the `start` frame.
+             */
+            lease?: number;
         };
         RunnerFinished: {
             /** @enum {string} */
             type: "finished";
             /** Format: uuid */
             run_id: string;
+            /**
+             * Format: int64
+             * @description The lease of the `start` frame. The server drops the result of a lower lease and still confirms the frame.
+             */
+            lease?: number;
             /** @description `null` when the agent never started. */
             exit_code?: number | null;
             /**
@@ -7055,6 +7127,11 @@ export interface components {
             type: "check";
             /** Format: uuid */
             check_id: string;
+            /**
+             * Format: int64
+             * @description The lease of the task for this check.
+             */
+            lease?: number;
             /** Format: uuid */
             task_id: string;
             action: components["schemas"]["CheckAction"];
@@ -7073,6 +7150,11 @@ export interface components {
             type: "check_finished";
             /** Format: uuid */
             check_id: string;
+            /**
+             * Format: int64
+             * @description The lease of the `check` frame. The server drops the answer of a lower lease.
+             */
+            lease?: number;
             outcome: components["schemas"]["RunnerCheckOutcome"];
             /** @description What failed, for example the names of the red checks. Becomes a comment on the task. */
             detail?: string;
@@ -7145,6 +7227,29 @@ export interface components {
             type: "sign_in_cancel";
             /** Format: uuid */
             sign_in_id: string;
+        };
+        /** @description The runner asks whether it is still responsible before it changes something outside: a push or a merge. It does not push or merge without the answer `ok`, and waits at most 30 seconds. */
+        RunnerConfirm: {
+            /** @enum {string} */
+            type: "confirm";
+            /** Format: uuid */
+            confirm_id: string;
+            /** Format: uuid */
+            task_id: string;
+            /** Format: int64 */
+            lease: number;
+            /** @enum {string} */
+            effect: "push" | "merge";
+        };
+        RunnerConfirmed: {
+            /** @enum {string} */
+            type: "confirmed";
+            /** Format: uuid */
+            confirm_id: string;
+            /** @description True when the task is bound to this runner, its lease is the one of the frame and its run or open check is the one that asks. */
+            ok: boolean;
+            /** @description Why not, when `ok` is false. */
+            reason?: string;
         };
         RunnerCleanup: {
             /** @enum {string} */

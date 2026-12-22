@@ -31,6 +31,7 @@ const agent = (key: string, extra: Partial<Schemas['AgentStep']> = {}): Schemas[
     result_schema: 'work',
     timeout_seconds: 3600,
     read_other_repositories: false,
+    push: true,
     ...extra,
   },
   outcomes: [{ key: 'done', to: 'next' }],
@@ -211,5 +212,18 @@ describe('outcomeTargets', () => {
     const state = fromWorkflow(workflow)
     const values = outcomeTargets(state.steps).map((target) => target.value)
     expect(values).toContain(`step:${state.steps[0]!.uid}`)
+  })
+})
+
+describe('the push of a step', () => {
+  it('is on unless the workflow turns it off, and is written as it was edited', () => {
+    const read = fromWorkflow({
+      name: 'Own',
+      rules: '',
+      steps: [agent('review', { push: false }), agent('implement', { push: undefined })],
+    } as unknown as Schemas['Workflow'])
+    expect(read.steps.map((step) => step.agent?.push)).toEqual([false, true])
+    expect(newStep('agent', read.steps).agent?.push).toBe(true)
+    expect(toWrite(read).steps.map((step) => step.agent?.push)).toEqual([false, true])
   })
 })

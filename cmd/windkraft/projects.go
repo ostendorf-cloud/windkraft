@@ -108,6 +108,13 @@ func (a *app) printProject(p gen.Project) {
 	row("private", fmt.Sprint(p.Private))
 	row("archived", fmt.Sprint(p.Archived))
 	row("default ask level", oneLine(string(p.DefaultAskLevel)))
+	row("require sign-off", fmt.Sprint(p.PushRule.RequireSignoff))
+	row("require signature", fmt.Sprint(p.PushRule.RequireSignature))
+	blocked := "none"
+	if len(p.PushRule.BlockedPaths) > 0 {
+		blocked = oneLine(strings.Join(p.PushRule.BlockedPaths, ", "))
+	}
+	row("blocked paths", blocked)
 	row("created", p.CreatedAt.UTC().Format(time.RFC3339))
 	row("updated", p.UpdatedAt.UTC().Format(time.RFC3339))
 	if c := p.DefaultBranchChecks; c != nil {
@@ -167,14 +174,15 @@ func (a *app) projectsLiftMergeHold() *cobra.Command {
 func (a *app) projectsCreate() *cobra.Command {
 	var (
 		repositoryURL, workflow, branch, askLevel string
-		runners                                   []string
-		private                                   bool
+		runners, blockedPaths                     []string
+		private, signoff, signature               bool
 	)
 	cmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create a project",
 		Long: "Creates a project with a repository and a workflow. --repository-url and --workflow are required. --workflow takes the ID or the name of a workflow.\n" +
 			"A flag you leave out is not sent, so the server default applies: the branch main, every runner, a public repository and the ask level everything. --runner repeats and takes the ID or the name of a runner. --ask-level is everything or owner_decisions.\n" +
+			"--require-signoff, --require-signature and --blocked-path set the push rule of the project. --blocked-path repeats and takes a pattern written like a line of a .gitignore file.\n" +
 			"-o json prints the new project as the API returns it.",
 		Example: "  windkraft projects create shop-api --repository-url git@github.com:example/shop-api.git --workflow default\n" +
 			"  windkraft projects create blog --repository-url https://github.com/example/blog.git --workflow default --default-branch trunk --runner workstation --private",
@@ -203,6 +211,19 @@ func (a *app) projectsCreate() *cobra.Command {
 					return err
 				}
 				in.DefaultAskLevel = &l
+			}
+			if f.Changed("require-signoff") || f.Changed("require-signature") || f.Changed("blocked-path") {
+				rule := gen.PushRuleWrite{}
+				if f.Changed("require-signoff") {
+					rule.RequireSignoff = &signoff
+				}
+				if f.Changed("require-signature") {
+					rule.RequireSignature = &signature
+				}
+				if f.Changed("blocked-path") {
+					rule.BlockedPaths = &blockedPaths
+				}
+				in.PushRule = &rule
 			}
 			c, err := a.client()
 			if err != nil {
@@ -237,20 +258,25 @@ func (a *app) projectsCreate() *cobra.Command {
 	f.StringArrayVar(&runners, "runner", nil, "a runner that may work on the project, by ID or name; repeat for more (server default: every runner)")
 	f.BoolVar(&private, "private", false, "the repository is private (server default: public)")
 	f.StringVar(&askLevel, "ask-level", "", "how much agents ask: everything or owner_decisions (server default: everything)")
+	f.BoolVar(&signoff, "require-signoff", false, "push only commits with a Signed-off-by line (server default: off)")
+	f.BoolVar(&signature, "require-signature", false, "push only signed commits (server default: off)")
+	f.StringArrayVar(&blockedPaths, "blocked-path", nil, "a pattern of paths no commit may change; repeat for more")
 	return cmd
 }
 
 func (a *app) projectsUpdate() *cobra.Command {
 	var (
 		name, repositoryURL, workflow, branch, askLevel string
-		runners                                         []string
+		runners, blockedPaths                           []string
 		allRunners, private, archive, unarchive         bool
+		signoff, signature, noBlockedPaths              bool
 	)
 	cmd := &cobra.Command{
 		Use:   "update <id|name>",
 		Short: "Change a project",
 		Long: "Changes only the fields you give a flag for. Everything else stays as it is. Give at least one flag.\n" +
 			"--runner repeats and replaces the list of runners. --all-runners lets every runner work on the project. --private=false makes the project public. --archive and --unarchive exclude each other.\n" +
+			"--require-signoff, --require-signature and --blocked-path change the push rule, and a part you give no flag for stays. --blocked-path repeats and replaces the list, --no-blocked-paths empties it.\n" +
 			"A new workflow applies to every task of the project that has not started. An active one on a step the new workflow lacks moves to needs_attention. A started task keeps its revision. The server refuses to archive a project and to change its repository URL while a task of it is open. The server's message is printed as it comes.\n" +
 			"-o json prints the changed project as the API returns it.",
 		Example: "  windkraft projects update shop-api --ask-level owner_decisions\n" +
@@ -262,7 +288,7 @@ func (a *app) projectsUpdate() *cobra.Command {
 			f := cmd.Flags()
 			var in gen.ProjectUpdate
 			given := 0
-			for _, n := range []string{"name", "repository-url", "default-branch", "workflow", "runner", "all-runners", "private", "ask-level", "archive", "unarchive"} {
+			for _, n := range []string{"name", "repository-url", "default-branch", "workflow", "runner", "all-runners", "private", "ask-level", "archive", "unarchive", "require-signoff", "require-signature", "blocked-path", "no-blocked-paths"} {
 				if f.Changed(n) {
 					given++
 				}
@@ -274,6 +300,10 @@ func (a *app) projectsUpdate() *cobra.Command {
 				return usagef("--archive and --unarchive exclude each other")
 			case f.Changed("runner") && f.Changed("all-runners"):
 				return usagef("--runner and --all-runners exclude each other")
+			case f.Changed("blocked-path") && f.Changed("no-blocked-paths"):
+				return usagef("--blocked-path and --no-blocked-paths exclude each other")
+			case f.Changed("no-blocked-paths") && !noBlockedPaths:
+				return usagef("--no-blocked-paths takes no value")
 			}
 			if f.Changed("name") {
 				in.Name = &name
@@ -330,6 +360,25 @@ func (a *app) projectsUpdate() *cobra.Command {
 				}
 				in.RunnerIds = &ids
 			}
+			if f.Changed("require-signoff") || f.Changed("require-signature") || f.Changed("blocked-path") || f.Changed("no-blocked-paths") {
+				// The API replaces the whole rule, so the parts without a flag are sent as they are.
+				rule := gen.PushRuleWrite{
+					RequireSignoff: &p.PushRule.RequireSignoff, RequireSignature: &p.PushRule.RequireSignature, BlockedPaths: &p.PushRule.BlockedPaths,
+				}
+				if f.Changed("require-signoff") {
+					rule.RequireSignoff = &signoff
+				}
+				if f.Changed("require-signature") {
+					rule.RequireSignature = &signature
+				}
+				switch {
+				case noBlockedPaths:
+					rule.BlockedPaths = &[]string{}
+				case f.Changed("blocked-path"):
+					rule.BlockedPaths = &blockedPaths
+				}
+				in.PushRule = &rule
+			}
 			out, err := c.UpdateProject(ctx, p.Id, in)
 			if err != nil {
 				return err
@@ -352,6 +401,10 @@ func (a *app) projectsUpdate() *cobra.Command {
 	f.StringVar(&askLevel, "ask-level", "", "how much agents ask: everything or owner_decisions")
 	f.BoolVar(&archive, "archive", false, "archive the project")
 	f.BoolVar(&unarchive, "unarchive", false, "bring an archived project back")
+	f.BoolVar(&signoff, "require-signoff", false, "push only commits with a Signed-off-by line; =false turns it off")
+	f.BoolVar(&signature, "require-signature", false, "push only signed commits; =false turns it off")
+	f.StringArrayVar(&blockedPaths, "blocked-path", nil, "a pattern of paths no commit may change; repeat for more; replaces the list")
+	f.BoolVar(&noBlockedPaths, "no-blocked-paths", false, "block no path")
 	return cmd
 }
 

@@ -94,7 +94,7 @@ func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID
 		}
 		out.ResendChecks = append(out.ResendChecks, CheckStart{
 			CheckID: c.ID, TaskID: c.TaskID, Action: c.Action, RepositoryURL: c.RepositoryUrl,
-			PullRequestURL: deref(c.PullRequestUrl), TimeoutSeconds: int(c.TimeoutSeconds),
+			PullRequestURL: deref(c.PullRequestUrl), TimeoutSeconds: int(c.TimeoutSeconds), Lease: c.Lease,
 		})
 		if err := q.MarkCheckSent(ctx, c.ID); err != nil {
 			return out, fmt.Errorf("mark check sent: %w", err)
@@ -125,9 +125,20 @@ func (r *ReportsHandler) RunnerDisconnected(ctx context.Context, runnerID uuid.U
 	r.s.logger.DebugContext(ctx, "runner disconnected", "runner_id", runnerID)
 }
 
-// RunStarted marks a run as running. A repeated call changes nothing.
-func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID) error {
+// RunStarted marks a run as running. A repeated call changes nothing, and so
+// does a frame with a lease lower than the lease of the task: the runner was
+// replaced.
+func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID, lease int64) error {
 	return r.s.Do(ctx, func(tx *Tx) error {
+		held, err := tx.Queries().GetRunTaskLease(ctx, runID)
+		// A turn of an initiative and the sorting of a message have no task.
+		if err != nil && !db.IsNoRows(err) {
+			return fmt.Errorf("look up the lease: %w", err)
+		}
+		if err == nil && lease < held.Lease {
+			r.s.logger.InfoContext(ctx, "dropped a started frame with an old lease", "run_id", runID, "task_id", held.TaskID, "lease", lease, "task_lease", held.Lease)
+			return nil
+		}
 		if err := tx.Queries().MarkRunRunning(ctx, runID); err != nil {
 			return fmt.Errorf("mark run running: %w", err)
 		}
@@ -294,7 +305,29 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			}
 			return tx.endRun(ctx, p)
 		}
-		if fin.Stopped {
+		// A confirmed push that the same run reports as not done left nothing on the remote.
+		if fin.Pushed != nil && !*fin.Pushed {
+			if err := q.ClearTaskPushConfirmed(ctx, sqlcgen.ClearTaskPushConfirmedParams{ID: row.ID, RunID: &runID}); err != nil {
+				return fmt.Errorf("clear the confirmed push: %w", err)
+			}
+		}
+		// A report with an old lease: its result does not count.
+		stale := fin.Lease < row.Lease
+		if stale {
+			s.logger.InfoContext(ctx, "dropped the result of a finished frame with an old lease", "run_id", runID, "task_id", run.TaskID, "lease", fin.Lease, "task_lease", row.Lease)
+		}
+		if stale && !current {
+			// The runner was replaced. The run ends, the task stays as the new
+			// runner has it. A push is a fact about the remote, so the branch
+			// counts as pushed.
+			if fin.Pushed != nil && *fin.Pushed {
+				if err := q.MarkTaskBranchPushed(ctx, row.ID); err != nil {
+					return fmt.Errorf("mark the branch as pushed: %w", err)
+				}
+			}
+			return end("stopped", nil, &failure{kind: "runner_error", detail: "The task moved to another runner while the run was alive."})
+		}
+		if fin.Stopped && !stale {
 			if err := end("stopped", nil, nil); err != nil {
 				return err
 			}
@@ -325,7 +358,10 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			}
 		}
 
-		if forced == nil && interrupted(fin) {
+		// A stale report of the run that is still the current one, for example of a
+		// runner that lost the lease with its data, counts as an interruption:
+		// else the task would stay running for ever.
+		if stale || (forced == nil && interrupted(fin)) {
 			detail := "The runner shut down or restarted during the run."
 			if fin.Error != nil && *fin.Error != "" {
 				detail = bound(*fin.Error)
@@ -515,8 +551,15 @@ func (r *ReportsHandler) pause(ctx context.Context, q *sqlcgen.Queries, run sqlc
 
 // CheckFinished moves the task of a check. ok and failed are outcomes of the
 // step, timeout and error need attention. conflict marks a failure whose only
-// cause is a conflict with the default branch. A repeated call changes nothing.
-func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, outcome, detail string, conflict bool) error {
+// cause is a conflict with the default branch. A repeated call changes nothing,
+// and so does an answer with a lease lower than the lease of the task.
+func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, lease int64, outcome, detail string, conflict bool) error {
+	return r.checkFinished(ctx, checkID, &lease, outcome, detail, conflict)
+}
+
+// checkFinished is CheckFinished. Without a lease the server itself ends the
+// check, for example at its deadline, and nothing is stale.
+func (r *ReportsHandler) checkFinished(ctx context.Context, checkID uuid.UUID, lease *int64, outcome, detail string, conflict bool) error {
 	return r.s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		c, err := q.GetCheck(ctx, checkID)
@@ -537,6 +580,10 @@ func (r *ReportsHandler) CheckFinished(ctx context.Context, checkID uuid.UUID, o
 		row, snap, steps, err := tx.Snapshot(ctx, c.TaskID, true)
 		if err != nil {
 			return err
+		}
+		if lease != nil && *lease < row.Lease {
+			r.s.logger.InfoContext(ctx, "dropped a check answer with an old lease", "check_id", checkID, "task_id", c.TaskID, "lease", *lease, "task_lease", row.Lease)
+			return nil
 		}
 		if err := q.FinishCheck(ctx, sqlcgen.FinishCheckParams{ID: checkID, Outcome: &outcome, Detail: &detail}); err != nil {
 			return fmt.Errorf("finish check: %w", err)
@@ -581,6 +628,72 @@ func (r *ReportsHandler) CheckRepeating(ctx context.Context, checkID uuid.UUID, 
 		tx.Publish(events.Event{Kind: events.KindTask, ID: taskID, TaskID: &taskID, ProjectID: &t.ProjectID})
 		return nil
 	})
+}
+
+// The effects a runner asks to confirm.
+const (
+	EffectPush  = "push"
+	EffectMerge = "merge"
+)
+
+// Confirm tells a runner whether it may change something outside before it
+// does: push the branch or merge the pull request. It says yes only when the
+// task is bound to the runner, the lease is the one the runner holds and the
+// run of the task, or for a merge the open check, is the runner's own.
+func (r *ReportsHandler) Confirm(ctx context.Context, runnerID, taskID uuid.UUID, lease int64, effect string) (bool, string, error) {
+	q := sqlcgen.New(r.s.pool)
+	task, err := q.GetTask(ctx, taskID)
+	if db.IsNoRows(err) {
+		return false, "the task does not exist", nil
+	}
+	if err != nil {
+		return false, "", fmt.Errorf("load task: %w", err)
+	}
+	switch {
+	case task.State != StateActive:
+		return false, "the task is not active", nil
+	case task.RunnerID == nil || *task.RunnerID != runnerID:
+		return false, "the task is bound to another runner", nil
+	case task.Lease != lease:
+		return false, "the lease of the task changed", nil
+	}
+	switch effect {
+	case EffectPush:
+		if task.CurrentRunID == nil {
+			return false, "the task has no live run", nil
+		}
+		run, err := q.GetRunRunner(ctx, *task.CurrentRunID)
+		if db.IsNoRows(err) {
+			return false, "the run does not exist", nil
+		}
+		if err != nil {
+			return false, "", fmt.Errorf("load run: %w", err)
+		}
+		if run.RunnerID != runnerID || (run.State != "starting" && run.State != "running") {
+			return false, "the run of the task is not live on this runner", nil
+		}
+		if err := q.MarkTaskPushConfirmed(ctx, sqlcgen.MarkTaskPushConfirmedParams{ID: taskID, RunID: task.CurrentRunID}); err != nil {
+			return false, "", fmt.Errorf("note the confirmed push: %w", err)
+		}
+		return true, "", nil
+	case EffectMerge:
+		id, err := q.GetPendingCheckID(ctx, taskID)
+		if db.IsNoRows(err) {
+			return false, "the task has no open check", nil
+		}
+		if err != nil {
+			return false, "", fmt.Errorf("load check: %w", err)
+		}
+		check, err := q.GetCheck(ctx, id)
+		if err != nil {
+			return false, "", fmt.Errorf("load check: %w", err)
+		}
+		if check.RunnerID != runnerID {
+			return false, "the open check belongs to another runner", nil
+		}
+		return true, "", nil
+	}
+	return false, "the effect is unknown", nil
 }
 
 // StopRunByUser asks the runner to stop a live run. The run ends with the

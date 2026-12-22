@@ -49,7 +49,7 @@ func input(taskID uuid.UUID, number int64) workspace.PrepareInput {
 
 // push pushes the branch windkraft/<number> of a task against the default branch main.
 func push(ctx context.Context, ws *workspace.Workspace, taskID uuid.UUID, number int64) error {
-	_, err := ws.Push(ctx, taskID, branchOf(number), "main", nil)
+	_, err := ws.Push(ctx, taskID, branchOf(number), "main", nil, nil)
 	return err
 }
 
@@ -131,13 +131,13 @@ func TestUnpushedSeesCommitsThatTheRemoteBranchLacks(t *testing.T) {
 		}, true},
 		{"a pushed branch", func(t *testing.T, h *host, ws *workspace.Workspace, id uuid.UUID, wt string) {
 			h.git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
-			if _, err := ws.Push(context.Background(), id, branchOf(3), "main", nil); err != nil {
+			if _, err := ws.Push(context.Background(), id, branchOf(3), "main", nil, nil); err != nil {
 				t.Fatal(err)
 			}
 		}, false},
 		{"a pushed branch and one more commit", func(t *testing.T, h *host, ws *workspace.Workspace, id uuid.UUID, wt string) {
 			h.git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: work")
-			if _, err := ws.Push(context.Background(), id, branchOf(3), "main", nil); err != nil {
+			if _, err := ws.Push(context.Background(), id, branchOf(3), "main", nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			h.git(t, wt, "commit", "--quiet", "--allow-empty", "-m", "feat: more")

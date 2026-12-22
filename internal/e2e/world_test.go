@@ -275,6 +275,8 @@ func (w *world) startServer(addr string) {
 		Usage:           config.Usage{Retention: config.DefaultUsageRetention},
 		// The hosts feature is on: the master key is made for this test and is never used elsewhere.
 		Hosts: config.Hosts{Secret: config.Secret(base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, config.HostsSecretLen)))},
+		// The tests of a retry and of a repeated step expect the session to resume. Off is the default.
+		ResumeSessions: true,
 	}
 	lifecycle := httpserver.NewLifecycle()
 	// The sessions are a stub; the service of the sign-in only checks API tokens.
@@ -551,9 +553,13 @@ type agentEntry struct {
 	Mode   string `json:"mode,omitempty"`
 	Result string `json:"result,omitempty"`
 	Output string `json:"output,omitempty"`
+	// NoCommit is set for every step but implement: the other steps may not push, so they leave no commit.
+	NoCommit bool `json:"no_commit,omitempty"`
 }
 
-func ok(result string) agentEntry { return agentEntry{Result: result} }
+func ok(result string) agentEntry {
+	return agentEntry{Result: result, NoCommit: !strings.Contains(result, `"implemented"`)}
+}
 
 func result(outcome, comment string) string {
 	return fmt.Sprintf(`{"outcome":%q,"comment":%q}`, outcome, comment)

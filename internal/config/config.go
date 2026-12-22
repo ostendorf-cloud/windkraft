@@ -97,6 +97,10 @@ type Config struct {
 	Alert Alert
 	// Hosts holds the settings of the hosts set up over SSH. They are off without a master key.
 	Hosts Hosts
+	// ResumeSessions lets a repeated run continue the session of the agent on
+	// the same runner. Off: every run starts a fresh agent from the brief and
+	// the pushed branch.
+	ResumeSessions bool
 	// DemoData lets `server demo-data` fill an empty database with invented data. Only a test
 	// instance sets it.
 	DemoData bool
@@ -168,6 +172,12 @@ func Load(lookup Lookup) (Config, error) {
 		r.fail("SHUTDOWN_DRAIN_DELAY", fmt.Errorf("must be a duration like 5s between 0s and %s", MaxDrainDelay))
 	}
 	cfg.ShutdownDrainDelay = drain
+
+	resume, err := parseBool(r.value("RESUME_SESSIONS", "false"))
+	if err != nil {
+		r.fail("RESUME_SESSIONS", err)
+	}
+	cfg.ResumeSessions = resume
 
 	wait, err := time.ParseDuration(r.value("DATABASE_WAIT", "60s"))
 	if err != nil || wait < 0 || wait > MaxDatabaseWait {

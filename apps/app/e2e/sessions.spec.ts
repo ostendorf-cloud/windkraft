@@ -474,9 +474,9 @@ test.describe('system comments with a code', () => {
     const comments = page.getByRole('region', { name: 'Comments' })
     const item = (text: string) => comments.getByRole('listitem').filter({ hasText: text })
     await expect(item('The run failed and is repeated once.')).toContainText('The agent exited with code 2.')
-    await expect(
-      item('Its last run pushed the branch, so the task continues on another runner.'),
-    ).not.toContainText('the scheduler chooses')
+    await expect(item('The task continues on another runner from the pushed branch.')).not.toContainText(
+      'the scheduler chooses',
+    )
     await expect(item('The step changed while the task was there.')).not.toContainText(
       'The step changed. The task',
     )
@@ -526,9 +526,7 @@ test.describe('system comments with a code', () => {
     await expect(page.getByText('Die Freigabe dieses Schritts gilt weiter')).toBeVisible()
     await expect(page.getByText('Er wird erneut geprüft.')).toBeVisible()
     await expect(
-      page.getByText(
-        'Sein letzter Lauf hat den Branch gepusht, darum läuft die Aufgabe auf einem anderen Runner weiter.',
-      ),
+      page.getByText('Die Aufgabe läuft auf einem anderen Runner vom gepushten Branch aus weiter.'),
     ).toBeVisible()
     await expect(page.getByText('Der Schritt der Aufgabe existiert nicht mehr.')).toBeVisible()
   })

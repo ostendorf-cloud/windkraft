@@ -103,7 +103,9 @@ func TestReleaseRunnerFreesATaskOnAQueueStep(t *testing.T) {
 	runner := uuid.New()
 	tk := task("active", "ready", "waiting")
 	tk.RunnerID = &runner
-	ch := decide(t, tk, flow(), cmd(engine.CmdReleaseRunner))
+	c := cmd(engine.CmdReleaseRunner)
+	c.ReadAccess = true
+	ch := decide(t, tk, flow(), c)
 	if ch.Task.RunnerID != nil || ch.Effects.Cleanup == nil || *ch.Effects.Cleanup != runner {
 		t.Errorf("change = %+v", ch)
 	}

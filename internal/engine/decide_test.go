@@ -207,6 +207,7 @@ func TestEveryCommandInEveryState(t *testing.T) {
 				}
 				c := cmd(kind)
 				c.StepKey = "implement"
+				c.ReadAccess = true
 				c.Outcome = "planned"
 				if tk.StepKey != nil && *tk.StepKey == "plan_ok" {
 					c.Outcome = "approve"
@@ -783,37 +784,73 @@ func TestReleaseRunner(t *testing.T) {
 	old := uuid.New()
 	bound := func(step, status string) engine.Task {
 		tk := task("active", step, status)
-		tk.RunnerID = &old
+		tk.RunnerID, tk.Lease = &old, 2
+		pr := "https://github.com/o/r/pull/1"
+		tk.PullRequestURL = &pr
 		return tk
 	}
+	release := func() engine.Command {
+		c := cmd(engine.CmdReleaseRunner)
+		c.ReadAccess, c.Detail = true, "The runner of the task is disabled."
+		return c
+	}
 
-	t.Run("a waiting agent step is freed from its runner", func(t *testing.T) {
-		ch := decide(t, bound("implement", "waiting"), flow(), cmd(engine.CmdReleaseRunner))
-		at(t, ch, "implement", "waiting")
-		if ch.Task.RunnerID != nil || !ch.Effects.EndSessions || ch.Effects.Cleanup == nil || *ch.Effects.Cleanup != old {
-			t.Errorf("task = %+v, effects = %+v", ch.Task, ch.Effects)
-		}
-		if len(ch.Effects.Comments) != 1 || ch.Effects.Comments[0].Kind != "system" || ch.Effects.Comments[0].Code != engine.CodeRunnerReleased {
-			t.Errorf("comments = %+v", ch.Effects.Comments)
+	for _, on := range []struct{ step, status string }{{"implement", "waiting"}, {"ci", "checking"}} {
+		t.Run("a "+on.status+" task is freed from its runner and the lease rises", func(t *testing.T) {
+			ch := decide(t, bound(on.step, on.status), flow(), release())
+			at(t, ch, on.step, on.status)
+			if ch.Task.RunnerID != nil || ch.Task.Lease != 3 || !ch.Effects.EndSessions || ch.Effects.Cleanup == nil || *ch.Effects.Cleanup != old {
+				t.Errorf("task = %+v, effects = %+v", ch.Task, ch.Effects)
+			}
+			if len(ch.Effects.Comments) != 1 || ch.Effects.Comments[0].Kind != "system" || ch.Effects.Comments[0].Code != engine.CodeRunnerReleased {
+				t.Errorf("comments = %+v", ch.Effects.Comments)
+			}
+		})
+	}
+	t.Run("unsaved work or no read access keeps the runner", func(t *testing.T) {
+		unsaved := bound("implement", "waiting")
+		unsaved.UnsavedWork = true
+		noAccess := release()
+		noAccess.ReadAccess = false
+		for name, got := range map[string]engine.Task{
+			"unsaved":   decide(t, unsaved, flow(), release()).Task,
+			"no access": decide(t, bound("implement", "waiting"), flow(), noAccess).Task,
+		} {
+			if got.State != "needs_attention" || *got.AttentionReason != "runner_lost" || *got.RunnerID != old || got.Lease != 2 {
+				t.Errorf("%s: task = %+v", name, got)
+			}
 		}
 	})
-	t.Run("a check, a run, attention and the backlog are refused", func(t *testing.T) {
+	t.Run("a run, attention and the backlog are refused", func(t *testing.T) {
 		for name, tk := range map[string]engine.Task{
-			"checking":  bound("ci", "checking"),
 			"running":   bound("implement", "running"),
 			"attention": func() engine.Task { tk := task("needs_attention", "implement", ""); tk.RunnerID = &old; return tk }(),
 			"backlog":   func() engine.Task { tk := task("backlog", "", ""); tk.RunnerID = &old; return tk }(),
 			"unbound":   task("active", "implement", "waiting"),
 		} {
-			if _, err := engine.Decide(tk, flow(), cmd(engine.CmdReleaseRunner)); !isInvalidState(err) {
+			if _, err := engine.Decide(tk, flow(), release()); !isInvalidState(err) {
 				t.Errorf("%s: err = %v", name, err)
 			}
 		}
 	})
-	t.Run("a lost run needs attention with the move hint", func(t *testing.T) {
+	lost := func() engine.Command {
 		c := cmd(engine.CmdRunFailed)
-		c.Lost, c.Detail = true, "The runner was away for too long."
-		ch := decide(t, bound("implement", "running"), flow(), c)
+		c.Lost, c.ReadAccess, c.Detail = true, true, "The runner was away for too long."
+		return c
+	}
+	t.Run("a lost run moves the task to another runner and counts no failure", func(t *testing.T) {
+		tk := bound("implement", "running")
+		tk.CurrentRunID = &theRun
+		ch := decide(t, tk, flow(), lost())
+		at(t, ch, "implement", "waiting")
+		if ch.Task.RunnerID != nil || ch.Task.Lease != 3 || ch.Task.CurrentRunID != nil || ch.Task.Failures["implement"] != 0 {
+			t.Errorf("task = %+v", ch.Task)
+		}
+	})
+	t.Run("a lost run with unsaved work needs attention with the move hint", func(t *testing.T) {
+		tk := bound("implement", "running")
+		tk.CurrentRunID, tk.UnsavedWork = &theRun, true
+		ch := decide(t, tk, flow(), lost())
 		if ch.Task.AttentionDetail == nil || !strings.Contains(*ch.Task.AttentionDetail, "windkraft tasks rebind") {
 			t.Errorf("detail = %v", ch.Task.AttentionDetail)
 		}
@@ -853,14 +890,6 @@ func TestRunFailures(t *testing.T) {
 		at(t, ch, "implement", "waiting")
 		if ch.Task.Failures["implement"] != 1 {
 			t.Errorf("failures = %v", ch.Task.Failures)
-		}
-	})
-	t.Run("a lost run is not repeated", func(t *testing.T) {
-		c := cmd(engine.CmdRunFailed)
-		c.Lost = true
-		ch := decide(t, running(), flow(), c)
-		if ch.Task.State != "needs_attention" || *ch.Task.AttentionReason != "runner_lost" {
-			t.Errorf("task = %+v", ch.Task)
 		}
 	})
 	t.Run("a stopped run needs attention", func(t *testing.T) {
@@ -1007,4 +1036,42 @@ func TestTakeBack(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLease(t *testing.T) {
+	t.Parallel()
+	runner, other := uuid.New(), uuid.New()
+
+	t.Run("binding a task to a runner raises the lease", func(t *testing.T) {
+		c := cmd(engine.CmdRunStarting)
+		c.RunID, c.RunnerID = &theRun, &runner
+		tk := task("active", "plan", "waiting")
+		tk.Lease = 2
+		ch := decide(t, tk, flow(), c)
+		if ch.Task.Lease != 3 {
+			t.Errorf("lease = %d", ch.Task.Lease)
+		}
+	})
+	t.Run("a run on the runner the task already has keeps the lease", func(t *testing.T) {
+		c := cmd(engine.CmdRunStarting)
+		c.RunID, c.RunnerID = &theRun, &runner
+		tk := task("active", "plan", "waiting")
+		tk.RunnerID, tk.Lease = &runner, 3
+		if ch := decide(t, tk, flow(), c); ch.Task.Lease != 3 {
+			t.Errorf("lease = %d", ch.Task.Lease)
+		}
+	})
+	t.Run("a rebind raises the lease, to the same runner too", func(t *testing.T) {
+		for _, to := range []*uuid.UUID{&other, &runner, nil} {
+			c := cmd(engine.CmdRebind)
+			c.RunnerID = to
+			tk := task("needs_attention", "plan", "")
+			tk.AttentionReason = sp("runner_lost")
+			tk.RunnerID, tk.Lease = &runner, 6
+			ch := decide(t, tk, flow(), c)
+			if ch.Task.Lease != 7 {
+				t.Errorf("rebind to %v: lease = %d", to, ch.Task.Lease)
+			}
+		}
+	})
 }

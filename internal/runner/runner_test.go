@@ -25,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
@@ -62,7 +63,7 @@ func TestHello(t *testing.T) {
 	g.start()
 	g.srv.waitConns(1)
 	h := g.srv.current().hello
-	if h.Type != "hello" || h.Protocol != 3 || h.Version != "0.0.1-test" {
+	if h.Type != "hello" || h.Protocol != wire.Protocol || h.Version != "0.0.1-test" {
 		t.Fatalf("unexpected hello %+v", h)
 	}
 	if !slices.Equal(h.AgentTypes, []gen.AgentType{gen.Claude}) || !slices.Equal(h.Problems, []string{"gh is not logged in"}) {
@@ -570,6 +571,8 @@ func TestInvalidStartFramesAreAnsweredAndTouchNothing(t *testing.T) {
 		{"model as option", func(s *wire.Start) { s.Model = "--dangerously-skip-permissions" }},
 		{"unknown agent type", func(s *wire.Start) { s.AgentType = "other" }},
 		{"zero timeout", func(s *wire.Start) { s.TimeoutSecs = 0 }},
+		{"negative lease", func(s *wire.Start) { s.Lease = -1 }},
+		{"push rule with a line break", func(s *wire.Start) { s.PushRule.BlockedPaths = []string{"a\nb"} }},
 		{"model with a space", func(s *wire.Start) { s.Model = "opus --settings /tmp/evil.json" }},
 	}
 	for _, tt := range tests {
@@ -719,7 +722,6 @@ func TestCloseCodesEndTheRunner(t *testing.T) {
 		code int
 		want error
 	}{
-		{wire.CloseDisabled, runner.ErrDisabled},
 		{wire.CloseProtocol, runner.ErrProtocol},
 		{wire.CloseReplaced, runner.ErrReplaced},
 	}
@@ -742,6 +744,25 @@ func TestCloseCodesEndTheRunner(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestADisabledRunnerStaysAndAsksAgain(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, func(o *runner.Options) { o.DisabledRetry = 20 * time.Millisecond })
+	g.srv.closeCode = wire.CloseDisabled
+	g.start()
+	g.srv.waitConns(3)
+	select {
+	case err := <-g.done:
+		g.done <- err
+		t.Fatalf("the runner stopped: %v", err)
+	default:
+	}
+	// Enabled again: the runner works without a restart.
+	g.srv.mu.Lock()
+	g.srv.closeCode = 0
+	g.srv.mu.Unlock()
+	g.srv.waitFor("a heartbeat on a working connection", func() bool { return g.srv.heartbeats > 0 })
 }
 
 func TestReconnectsForeverWithBackoff(t *testing.T) {
@@ -940,13 +961,77 @@ func TestRestartWithAValidResultReportsItAndPushesTheBranch(t *testing.T) {
 	if err := os.WriteFile(prep.ResultFile, []byte(`{"outcome":"done","comment":"c"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	meta := `{"lease":3,"push":true,"push_rule":{"require_signoff":false,"require_signature":false,"blocked_paths":[]},"default_branch":"main"}`
+	if err := os.WriteFile(filepath.Join(prep.RunDir, "run.json"), []byte(meta), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	g.start()
 	fin := g.srv.waitFinished(runID, 1)
 	if fin.Result == nil || fin.Error != nil {
 		t.Fatalf("got %+v", fin)
 	}
+	if fin.Lease != 3 || fin.Pushed == nil || !*fin.Pushed {
+		t.Errorf("lease = %d, pushed = %v", fin.Lease, fin.Pushed)
+	}
 	if got := g.git(g.remote, "log", "--format=%s", "-1", "windkraft/11"); strings.TrimSpace(got) != "feat: before the restart" {
 		t.Fatalf("branch not pushed: %q", got)
+	}
+	// The runner asked the server before it pushed.
+	if got := g.srv.confirmsOf(taskID); len(got) != 1 || got[0].Lease != 3 || got[0].Effect != wire.EffectPush {
+		t.Errorf("confirm frames = %+v", got)
+	}
+}
+
+// The runner can die while it prepares a run. The lease must be on disk by then.
+func TestTheLeaseIsOnDiskBeforeTheRunIsPrepared(t *testing.T) {
+	t.Parallel()
+	found := make(chan string, 1)
+	g := newRig(t, func(o *runner.Options) {
+		o.HostPreflight = func(_ context.Context, _ agent.Adapter, dir string) host.Result {
+			data, err := os.ReadFile(filepath.Join(dir, "run.json")) //nolint:gosec // a file of the test
+			if err != nil {
+				data = []byte(err.Error())
+			}
+			select {
+			case found <- string(data):
+			default:
+			}
+			return host.Result{}
+		}
+	})
+	runOne(t, g, "mode=ok\n", func(s *wire.Start) { s.Lease = 7 })
+	if got := <-found; !strings.Contains(got, `"lease":7`) {
+		t.Errorf("run.json during the preparation: %s", got)
+	}
+}
+
+func TestRestartOfARunWithoutRunDataStillAsksBeforeItPushes(t *testing.T) {
+	g := newRig(t)
+	taskID, runID := uuid.New(), uuid.New()
+	prep, err := g.ws.Prepare(context.Background(), workspace.PrepareInput{
+		TaskID: taskID, RunID: runID, TaskNumber: 12, Branch: "windkraft/12", RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", Brief: "x",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.git(prep.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: before the restart")
+	if err := os.WriteFile(prep.ResultFile, []byte(`{"outcome":"done","comment":"c"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A run an older runner started left no run.json. It is pushed only when the server says yes.
+	g.srv.mu.Lock()
+	g.srv.confirmAnswer = func(wire.Confirm) bool { return false }
+	g.srv.mu.Unlock()
+	g.start()
+	fin := g.srv.waitFinished(runID, 1)
+	if fin.Error == nil || !strings.Contains(*fin.Error, "did not confirm") {
+		t.Fatalf("got %+v", fin)
+	}
+	if got := remoteBranches(g); strings.Contains(got, "windkraft/12") {
+		t.Fatalf("the branch was pushed: %q", got)
+	}
+	if got := g.srv.confirmsOf(taskID); len(got) != 1 || got[0].Lease != 0 {
+		t.Errorf("confirm frames = %+v", got)
 	}
 }
 

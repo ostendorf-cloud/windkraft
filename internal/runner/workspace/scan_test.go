@@ -62,7 +62,7 @@ func (b *branch) commit(message string, files map[string]string) {
 func (b *branch) push() []workspace.Finding {
 	b.t.Helper()
 	set := secrets.NewSet([]secrets.Known{{Value: knownValue, Source: secrets.GitHubLogin}})
-	pushed, err := b.ws.Push(context.Background(), b.id, branchOf(8), "main", set)
+	pushed, err := b.ws.Push(context.Background(), b.id, branchOf(8), "main", set, nil)
 	var refused *workspace.SecretError
 	if errors.As(err, &refused) {
 		if pushed {
@@ -207,7 +207,7 @@ func TestPushFailsWhenTheCheckFails(t *testing.T) {
 	b := newBranch(t)
 	b.commit("feat: add", map[string]string{"a.txt": "a\n"})
 	b.host.git(t, filepath.Join(b.ws.Root(), "mirrors", "example__shop"), "config", "diff.orderFile", "/does/not/exist")
-	if _, err := b.ws.Push(context.Background(), b.id, branchOf(8), "main", nil); err == nil {
+	if _, err := b.ws.Push(context.Background(), b.id, branchOf(8), "main", nil, nil); err == nil {
 		t.Fatal("the push went through without the check")
 	}
 }
@@ -232,7 +232,7 @@ func TestPushWithoutAKnownDefaultBranchReadsWhatIsOnNoRemoteBranch(t *testing.T)
 	b.commit("feat: add", map[string]string{"new.txt": knownValue + "\n"})
 
 	set := secrets.NewSet([]secrets.Known{{Value: knownValue, Source: secrets.GitHubLogin}})
-	_, err := b.ws.Push(context.Background(), b.id, branchOf(8), "", set)
+	_, err := b.ws.Push(context.Background(), b.id, branchOf(8), "", set, nil)
 	var refused *workspace.SecretError
 	if !errors.As(err, &refused) {
 		t.Fatalf("push = %v, want a refusal", err)

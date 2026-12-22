@@ -91,7 +91,12 @@ type server struct {
 	checkFinished []wire.CheckFinished
 	checkRepeats  []wire.CheckRepeat
 	// checkLimits holds the check_limits of the last heartbeat.
-	checkLimits     []wire.CheckLimit
+	checkLimits []wire.CheckLimit
+	// confirms are the confirm frames of the runner. confirmAnswer decides the answer, nil says
+	// yes. With silence set no answer is sent at all.
+	confirms        []wire.Confirm
+	confirmAnswer   func(wire.Confirm) bool
+	silence         bool
 	cleanupFinished []uuid.UUID
 	signInStatuses  []wire.SignInStatus
 	signInPrompts   []wire.SignInPrompt
@@ -228,6 +233,10 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		s.t.Errorf("bad frame: %v", err)
 		return
 	}
+	if head.Type == wire.TypeConfirm {
+		s.answerConfirm(c, raw)
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.broadcast()
@@ -292,6 +301,45 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 	default:
 		s.t.Errorf("unexpected frame %q", head.Type)
 	}
+}
+
+// answerConfirm records a confirm frame and answers it, unless the test asks for silence.
+func (s *server) answerConfirm(c *conn, raw []byte) {
+	var f wire.Confirm
+	if err := json.Unmarshal(raw, &f); err != nil {
+		s.t.Errorf("bad confirm frame: %v", err)
+		return
+	}
+	s.mu.Lock()
+	s.confirms = append(s.confirms, f)
+	answer, silent := s.confirmAnswer, s.silence
+	s.broadcast()
+	s.mu.Unlock()
+	if silent {
+		return
+	}
+	ok := answer == nil || answer(f)
+	reason := ""
+	if !ok {
+		reason = "the lease of the task changed"
+	}
+	data, _ := json.Marshal(wire.Confirmed{Type: wire.TypeConfirmed, ConfirmID: f.ConfirmID, OK: ok, Reason: reason})
+	if err := c.ws.Write(c.ctx, websocket.MessageText, data); err != nil {
+		s.t.Logf("answer a confirm frame: %v", err)
+	}
+}
+
+// confirmsOf lists the confirm frames of a task.
+func (s *server) confirmsOf(task uuid.UUID) []wire.Confirm {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []wire.Confirm
+	for _, f := range s.confirms {
+		if f.TaskID == task {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // waitFor polls a condition under the lock until it holds.
@@ -501,7 +549,7 @@ type startOption func(*wire.Start)
 
 func newStart(brief string, opts ...startOption) wire.Start {
 	s := wire.Start{
-		Type: wire.TypeStart, RunID: uuid.New(), SessionID: uuid.New(), TaskID: uuid.New(), TaskNumber: 7, Branch: "windkraft/7",
+		Type: wire.TypeStart, RunID: uuid.New(), Lease: 1, Push: true, PushRule: wire.PushRule{BlockedPaths: []string{}}, SessionID: uuid.New(), TaskID: uuid.New(), TaskNumber: 7, Branch: "windkraft/7",
 		StepKey: "implement", RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main",
 		AgentType: gen.Claude, Model: "sonnet", Brief: brief,
 		TimeoutSecs: 60, Cols: 200, Rows: 50,

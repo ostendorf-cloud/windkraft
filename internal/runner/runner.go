@@ -135,12 +135,17 @@ type Options struct {
 	QuietLimit time.Duration
 	// BackoffMin and BackoffMax bound the pause between two connection attempts. Default 1 s and 60 s.
 	BackoffMin, BackoffMax time.Duration
+	// DisabledRetry is the pause before a disabled runner asks the server again. Default 5 minutes.
+	DisabledRetry time.Duration
 	// OOMKills counts the processes the kernel killed for lack of memory in the control group of
 	// the runner, and tells whether the count could be read. It is a hook for tests. Default: the
 	// count of the control group on Linux.
 	OOMKills func() (uint64, bool)
 	// CheckEnded is called when a check job ends, with whether it answered. It is a hook for tests and may be nil.
 	CheckEnded func(id uuid.UUID, answered bool)
+	// ConfirmTimeout is how long the runner waits for the server to confirm that it is still responsible
+	// before it pushes or merges. Default 30 s.
+	ConfirmTimeout time.Duration
 	// Now returns the current time. Default time.Now.
 	Now func() time.Time
 	// SignInInterval is how often the runner reports its sign-in state. Default 10 minutes.
@@ -209,6 +214,12 @@ func (o *Options) defaults() {
 	if o.OOMKills == nil {
 		o.OOMKills = oomKills
 	}
+	if o.DisabledRetry <= 0 {
+		o.DisabledRetry = 5 * time.Minute
+	}
+	if o.ConfirmTimeout <= 0 {
+		o.ConfirmTimeout = DefaultConfirmTimeout
+	}
 	if o.Now == nil {
 		o.Now = time.Now
 	}
@@ -256,7 +267,8 @@ type Runner struct {
 	outbox    []outFrame
 	cur       *session
 	accepting bool
-	cleaning  map[uuid.UUID]bool // tasks under cleanup: no run starts for them
+	cleaning  map[uuid.UUID]bool                // tasks under cleanup: no run starts for them
+	confirms  map[uuid.UUID]chan wire.Confirmed // confirm frames that wait for their answer
 	jobs      sync.WaitGroup
 	sampler   *metrics.Sampler
 	signIn    signInState
@@ -299,7 +311,7 @@ func New(o Options) *Runner {
 		o:       o, adapters: adapters, log: o.Logger,
 		workCtx: workCtx, cancelWork: cancel,
 		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]*checkJob{},
-		accepting: true, cleaning: map[uuid.UUID]bool{},
+		accepting: true, cleaning: map[uuid.UUID]bool{}, confirms: map[uuid.UUID]chan wire.Confirmed{},
 		signIn:  signInState{sessions: map[signInKey]*signInSession{}},
 		ready:   newReadiness(),
 		sandbox: sandbox,
@@ -337,7 +349,8 @@ func Probe(ctx context.Context, adapters []agent.Adapter, hostProblems func(cont
 // Run connects to the server and works until ctx ends or the server ends the
 // runner. On ctx it stops taking work, ends the runs gracefully, reports them
 // and closes the connection. It returns nil after a shutdown and one of the
-// Err values when the server refused the runner.
+// Err values when the server refused the runner. A disabled runner is not
+// refused for good: it stays and asks again after Options.DisabledRetry.
 func (r *Runner) Run(ctx context.Context) error {
 	r.logWithheld(os.Environ())
 	if err := r.sandbox.Probe(ctx); err != nil {
@@ -436,12 +449,28 @@ func (r *Runner) flushFinished(d time.Duration) {
 
 func (r *Runner) loop(ctx context.Context) error {
 	backoff := r.o.BackoffMin
+	saidDisabled := false
 	for {
 		welcomed, err := r.serve(ctx)
+		if welcomed && !errors.Is(err, ErrDisabled) {
+			saidDisabled = false
+		}
 		switch {
 		case ctx.Err() != nil:
 			return nil
-		case errors.Is(err, ErrDisabled), errors.Is(err, ErrProtocol), errors.Is(err, ErrReplaced):
+		case errors.Is(err, ErrDisabled):
+			// An exit would only make the service manager start it again at once.
+			if !saidDisabled {
+				saidDisabled = true
+				r.log.Warn("the server disabled this runner: resume it in the web app, the runner asks again until then", "retry_every", r.o.DisabledRetry.String())
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(jitter(r.o.DisabledRetry)):
+			}
+			continue
+		case errors.Is(err, ErrProtocol), errors.Is(err, ErrReplaced):
 			r.log.Error("server ended the runner", "reason", err.Error())
 			return err
 		case errors.Is(err, errResend):
@@ -775,6 +804,8 @@ func (r *Runner) dispatch(ctx context.Context, raw []byte) {
 		r.handleSignInStart(f) //nolint:contextcheck // a sign-in belongs to the runner and ends with it
 	case *wire.SignInCancel:
 		r.handleSignInCancel(f)
+	case *wire.Confirmed:
+		r.handleConfirmed(f)
 	default:
 		r.log.Warn("ignored a frame of an unexpected type")
 	}
@@ -880,7 +911,7 @@ func (r *Runner) cleanup(f *wire.Cleanup) {
 func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contextcheck // a check belongs to the runner and outlives the connection
 	if err := r.vetCheck(f); err != nil {
 		r.log.Warn("refused a check", "check_id", f.CheckID, "error", err.Error())
-		r.emit(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: f.CheckID, Outcome: wire.OutcomeError, Detail: clip("refused: "+err.Error(), 20000)}, f.CheckID)
+		r.emit(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: f.CheckID, Lease: f.Lease, Outcome: wire.OutcomeError, Detail: clip("refused: "+err.Error(), 20000)}, f.CheckID)
 		return
 	}
 	r.mu.Lock()
@@ -907,9 +938,11 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 			Rebase: func(ctx context.Context, branch, base, headSHA string) (string, error) {
 				return r.o.Workspace.RebaseBranch(ctx, workspace.RebaseInput{
 					TaskID: f.TaskID, RepositoryURL: f.RepositoryURL, Branch: branch, Base: base, Head: headSHA,
-					Secrets: r.secretSet(ctx, ""),
+					Secrets:    r.secretSet(ctx, ""),
+					BeforePush: func(ctx context.Context) error { return r.confirmMerge(ctx, f.TaskID, f.Lease) },
 				})
 			},
+			Confirm: func(ctx context.Context) error { return r.confirmMerge(ctx, f.TaskID, f.Lease) },
 			OnRepeat: func(names []string) {
 				// uuid.Nil: the outbox keys the answer of a check with its ID.
 				r.emit(wire.CheckRepeat{Type: wire.TypeCheckRepeat, CheckID: f.CheckID, Checks: repeatNames(names)}, uuid.Nil)
@@ -918,7 +951,7 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 		if err == nil {
 			res.Detail, _ = r.secretSet(ctx, "").Redact(res.Detail)
 			r.log.Info("check finished", "check_id", f.CheckID, "action", f.Action, "outcome", res.Outcome)
-			r.emit(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: f.CheckID, Outcome: res.Outcome, Detail: clip(res.Detail, 20000), Conflict: res.Conflict}, f.CheckID)
+			r.emit(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: f.CheckID, Lease: f.Lease, Outcome: res.Outcome, Detail: clip(res.Detail, 20000), Conflict: res.Conflict}, f.CheckID)
 		} else {
 			r.log.Info("check ended without an answer", "check_id", f.CheckID, "reason", err.Error())
 		}

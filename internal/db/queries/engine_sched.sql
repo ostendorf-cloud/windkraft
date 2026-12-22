@@ -68,7 +68,7 @@ SELECT EXISTS (
 UPDATE sessions SET ended = true, updated_at = now() WHERE id = @id;
 
 -- name: ListPendingChecksToSend :many
-SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url
+SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url, t.lease
 FROM checks c
 JOIN tasks t ON t.id = c.task_id
 JOIN projects p ON p.id = t.project_id
@@ -79,7 +79,7 @@ ORDER BY c.id;
 
 -- name: ListPendingChecksOfRunner :many
 -- A paused runner gets again only what it was sent before.
-SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url
+SELECT c.id, c.task_id, c.runner_id, c.action, c.timeout_seconds, t.pull_request_url, p.repository_url, t.lease
 FROM checks c
 JOIN tasks t ON t.id = c.task_id
 JOIN projects p ON p.id = t.project_id

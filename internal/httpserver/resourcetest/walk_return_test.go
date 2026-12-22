@@ -59,7 +59,7 @@ func (w *walker) finishWith(result string, moved *bool) {
 func (w *walker) finishFrame(fin engine.RunFinished) {
 	w.t.Helper()
 	start := w.e.hub.lastStart(w.t)
-	if err := w.e.svc.Reports().RunFinished(w.t.Context(), start.RunID, fin); err != nil {
+	if err := w.e.run(fin, start.RunID); err != nil {
 		w.t.Fatalf("RunFinished: %v", err)
 	}
 }

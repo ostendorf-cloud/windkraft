@@ -491,7 +491,7 @@ func releasable(ctx context.Context, q *sqlcgen.Queries, r *runnerState, bt sqlc
 
 // releaseRunner frees a bound task of its runner.
 func (t *tick) releaseRunner(ctx context.Context, id uuid.UUID) error {
-	if _, err := t.s.Apply(ctx, id, Command{Kind: CmdReleaseRunner}); err != nil && !isInvalidState(err) {
+	if _, err := t.s.Apply(ctx, id, Command{Kind: CmdReleaseRunner, ReadAccess: true}); err != nil && !isInvalidState(err) {
 		return fmt.Errorf("release task %s: %w", id, err)
 	}
 	return nil
@@ -507,25 +507,12 @@ func (t *tick) releasePaused(ctx context.Context, q *sqlcgen.Queries, r *runnerS
 	return t.releaseRunner(ctx, bt.ID)
 }
 
-// releaseOrLose frees a task of a gone runner when nothing can be lost. Every
-// other task needs attention.
-func (t *tick) releaseOrLose(ctx context.Context, q *sqlcgen.Queries, r *runnerState, bt sqlcgen.ListBoundTasksOfRunnerRow) error {
-	ok, err := releasable(ctx, q, r, bt)
-	if err != nil {
-		return err
-	}
-	if ok {
-		return t.releaseRunner(ctx, bt.ID)
-	}
-	detail := "The runner of the task was away for too long."
-	if bt.StepStatus != nil && *bt.StepStatus == StatusWaiting {
-		if r.readAccess {
-			detail += " Its last run ended without a valid result."
-		} else {
-			detail += " The runner gives its agents no read access, so the task does not move by itself."
-		}
-	}
-	if _, err := t.s.Apply(ctx, bt.ID, Command{Kind: CmdAttention, Reason: ReasonRunnerLost, Detail: detail + " " + runnerLostHint}); err != nil && !isInvalidState(err) {
+// releaseOrLose frees a task of a runner that stayed away when nothing can be
+// lost: its branch is pushed, or no step that may push finished yet. Every other
+// task needs attention.
+func (t *tick) releaseOrLose(ctx context.Context, _ *sqlcgen.Queries, r *runnerState, bt sqlcgen.ListBoundTasksOfRunnerRow) error {
+	c := Command{Kind: CmdReleaseRunner, ReadAccess: r.readAccess, Detail: "The runner of the task was away for too long."}
+	if _, err := t.s.Apply(ctx, bt.ID, c); err != nil && !isInvalidState(err) {
 		return fmt.Errorf("move task %s: %w", bt.ID, err)
 	}
 	return nil
@@ -550,7 +537,7 @@ func (t *tick) deadlines(ctx context.Context, q *sqlcgen.Queries) error {
 		return errors.Join(append(errs, fmt.Errorf("list overdue checks: %w", err))...)
 	}
 	for _, id := range checks {
-		if err := t.s.Reports().CheckFinished(ctx, id, "timeout", "The runner did not answer the check in time.", false); err != nil {
+		if err := t.s.Reports().checkFinished(ctx, id, nil, "timeout", "The runner did not answer the check in time.", false); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -576,9 +563,9 @@ const (
 )
 
 // LoseRun marks a live run as lost. For a task, a run the runner does not list
-// is an interruption and repeats, a run of a runner that stayed away waits for
-// it with the reason runner_lost, and a run that never started counts as a
-// failed run. A turn of an initiative and the sorting of a message fail when the
+// is an interruption and repeats. A task of a run of a runner that stayed away
+// moves to another runner when nothing can be lost, and else waits for it with
+// the reason runner_lost. A run that never started counts as a failed run. A turn of an initiative and the sorting of a message fail when the
 // runner stayed away and otherwise repeat once.
 func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, loss Loss) error {
 	noRepeat := loss == LossRunnerAway
@@ -616,7 +603,13 @@ func (s *Service) LoseRun(ctx context.Context, runID uuid.UUID, detail string, l
 		if snap.CurrentRunID == nil || *snap.CurrentRunID != runID {
 			return nil
 		}
-		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunFailed, RunID: &runID, Detail: detail, Lost: loss == LossRunnerAway, Interrupted: loss == LossNotReported})
+		cmd := Command{Kind: CmdRunFailed, RunID: &runID, Detail: detail, Lost: loss == LossRunnerAway, Interrupted: loss == LossNotReported}
+		if cmd.Lost {
+			if cmd.ReadAccess, err = q.GetRunnerReadAccess(ctx, run.RunnerID); err != nil {
+				return fmt.Errorf("load read access of the runner: %w", err)
+			}
+		}
+		_, err = tx.TransitionFrom(ctx, row, snap, steps, cmd)
 		if isInvalidState(err) {
 			return nil
 		}
@@ -1187,7 +1180,7 @@ func (t *tick) sendChecks(ctx context.Context, q *sqlcgen.Queries) error {
 		}
 		start := CheckStart{
 			CheckID: c.ID, TaskID: c.TaskID, Action: c.Action, RepositoryURL: c.RepositoryUrl,
-			PullRequestURL: deref(c.PullRequestUrl), TimeoutSeconds: int(c.TimeoutSeconds),
+			PullRequestURL: deref(c.PullRequestUrl), TimeoutSeconds: int(c.TimeoutSeconds), Lease: c.Lease,
 		}
 		if err := t.s.hub.StartCheck(ctx, c.RunnerID, start); err != nil {
 			if !errors.Is(err, ErrRunnerGone) {

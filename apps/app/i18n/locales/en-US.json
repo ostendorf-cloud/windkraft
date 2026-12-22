@@ -314,7 +314,7 @@
       "run_repeated": "The run failed and is repeated once.",
       "run_interrupted": "The run was interrupted and starts again.",
       "runner_returned": "The runner of the task is back. The task continues.",
-      "runner_released": "The runner of the task is gone. Its last run pushed the branch, so the task continues on another runner.",
+      "runner_released": "The runner of the task is gone. The task continues on another runner from the pushed branch.",
       "step_changed": "The step changed while the task was there. The task entered it again.",
       "work_ignored": "The result named new tasks, suggestions or reports. A triage step cannot create work, so they were ignored.",
       "task_created": "The result created a new task.",
@@ -893,7 +893,13 @@
       "askLevel": "How much the agent asks in new tasks",
       "askLevelHint": "The level a new task of this project starts with. Tasks that exist keep their level.",
       "private": "Private repository",
-      "privateHint": "Accounts that may not serve public projects, such as a stored ChatGPT sign-in, work only on private ones. When unsure, leave it off: unknown counts as public."
+      "privateHint": "Accounts that may not serve public projects, such as a stored ChatGPT sign-in, work only on private ones. When unsure, leave it off: unknown counts as public.",
+      "pushRule": "What a runner may push",
+      "pushRuleHint": "Choose what the runner checks before it pushes the branch of a task. If a commit breaks a rule, the runner does not push, and the step runs again with the commits or paths named. If you choose nothing, the runner pushes everything the agent committed.",
+      "requireSignoff": "Every commit has a Signed-off-by line",
+      "requireSignature": "Every commit is signed",
+      "blockedPaths": "Paths the agents may not change",
+      "blockedPathsHint": "Write one pattern a line, like the lines of a .gitignore file, for example secrets/ or *.pem. A commit that changes a matching path is not pushed. A line that starts with ! takes a path out again."
     },
     "runnerCount": "{count} runner | {count} runners",
     "archive": {
@@ -944,6 +950,8 @@
       "then": "then",
       "anyProvider": "Any signed-in provider",
       "instructionHint": "What the agent of this step does. It also gets the rules, the task and the comments.",
+      "push": "Pushes the branch",
+      "pushHint": "The runner pushes the branch after the step. Turn it off for a step that only reads, such as a review: the run fails when such a step leaves a commit.",
       "independent": "Judges the work of others",
       "independentHint": "With the setting for independent reviews on, the step does not run on the model family that wrote the work, for example a review.",
       "readOtherRepositories": "Read other repositories",

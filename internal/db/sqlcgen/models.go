@@ -418,6 +418,7 @@ type Project struct {
 	UpdatedAt       time.Time
 	DefaultAskLevel string
 	Private         bool
+	PushRule        []byte
 }
 
 type ProjectRelease struct {
@@ -741,6 +742,8 @@ type Task struct {
 	WorkflowRevisionID *uuid.UUID
 	WorkflowID         *uuid.UUID
 	CancelReason       *string
+	Lease              int64
+	PushConfirmedRun   *uuid.UUID
 	PersonReason       *string
 }
 

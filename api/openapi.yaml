@@ -105,8 +105,9 @@ info:
     ## Steps
 
     - `agent`: runs an agent session on the runner of the task. One session per
-      task and step. A task that comes back to a step resumes that session in a
-      new run. A failed run is repeated once. A second failure moves the task to
+      task and step. A task that comes back to a step runs again in that session,
+      with a fresh agent process unless the server setting
+      `WINDKRAFT_RESUME_SESSIONS` is on. A failed run is repeated once. A second failure moves the task to
       `needs_attention`. A run that ended at a usage limit does not count as a
       failure and starts again after the pause.
     - `human`: waits for a person. Outcomes are fixed per kind: `approval` has
@@ -162,22 +163,32 @@ info:
     to zero. A refused run changes nothing.
 
     A runner without a heartbeat for 45 seconds is disconnected. After 15
-    minutes its runs are `lost` and their tasks move to `needs_attention` with
-    the reason `runner_lost`. The same happens to a bound task without a live
-    run when its enabled runner was disconnected for 15 minutes, unless it can
-    be released to another runner without losing work. A disabled runner is
-    paused: a bound task that cannot be released that way stays where it is and
-    goes on once the runner is enabled. A person may `rebind` it while it waits
-    for a run or for a check the runner was not sent. A task
-    with `runner_lost` continues by itself on its step once its runner is
-    connected and enabled. `retry` waits for the bound runner.
+    A runner without a heartbeat for 45 seconds is disconnected. After 15
+    minutes its runs are `lost`. A bound task of an enabled runner that was
+    disconnected for 15 minutes loses that runner: it waits again, unbound,
+    and another runner takes it from the pushed branch, when the branch is
+    pushed or no step that may push finished yet. It needs attention with the
+    reason `runner_lost` instead when finished work may be only on the runner,
+    or when the runner gives its agents no read access. A disabled runner is
+    paused: it hands over only a task that waits for a run and whose newest run
+    succeeded or that has no run, and only when it gives its agents read
+    access. Every other task stays bound to it and goes on once the runner is
+    enabled, and a person may `rebind` it while it waits for a run or for a
+    check the runner was not sent. A task with `runner_lost` continues by
+    itself on its step once its runner is connected and enabled. `retry` waits
+    for the bound runner.
 
-    After every run that ended with a valid result the runner pushes the
-    branch of the task, unless the branch has no commit beyond the default
-    branch and is not on the remote yet: an empty branch is not pushed, so the
-    name can still change. The runner commits nothing itself. `rebind` moves
-    the task to another runner: the new runner fetches that branch, and each
-    step starts a fresh session there.
+    Every task has a lease that rises when its runner changes. The server drops
+    what a replaced runner reports, and the runner asks the server to confirm
+    the lease before it pushes or merges.
+
+    After every run that ended with a valid result the runner pushes the branch
+    of the task, unless the step has `push` off, the push rule of the project
+    refuses it, or the branch has no commit beyond the default branch and is not
+    on the remote yet: an empty branch is not pushed, so the name can still
+    change. The runner commits nothing itself. `rebind` moves the task to
+    another runner: the new runner fetches that branch, and each step starts a
+    fresh session there.
 
     A usage limit pauses the agent type for every runner with the same
     `account` until the reset time, at most 7 days from now. A later pause never
@@ -3660,6 +3671,22 @@ paths:
         with `RunnerSignInFinished`. `RunnerSignInCancel` ends it. A sign-in ends with the connection. The link and
         the code are never stored or logged.
 
+        Lease: every task has a lease that rises when its runner changes. The
+        server writes it into `RunnerStart` and `RunnerCheck`, the runner echoes
+        it, and the server drops a `started`, `finished` or `check_finished` with
+        a lower number, while it still confirms the `finished`. Before a push and
+        before a merge the runner sends `RunnerConfirm` and acts only on a
+        `RunnerConfirmed` with `ok`. After a timeout of the push or the merge it
+        first looks at the remote branch or the pull request.
+
+        A bound task of an enabled runner that stayed away for 15 minutes
+        moves to another runner, which starts from the pushed branch, when the
+        branch is pushed or no step that may push finished yet. It needs
+        attention with the reason `runner_lost` when finished work may be only
+        on the runner, or when the runner gives its agents no read access. A
+        disabled (paused) runner keeps its tasks, except one that waits for a
+        run and whose newest run succeeded or that has no run.
+
         Clean-up: the server sends `RunnerCleanup` when a task is done,
         canceled or rebound, also for a workspace of the hello that belongs to
         such a task. The runner answers `RunnerCleanupFinished`.
@@ -4334,7 +4361,7 @@ components:
 
     Project:
       type: object
-      required: [id, name, repository_url, default_branch, workflow_id, runner_ids, archived, private, default_ask_level, created_at, updated_at]
+      required: [id, name, repository_url, default_branch, workflow_id, runner_ids, archived, private, default_ask_level, push_rule, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: shop-api }
@@ -4353,6 +4380,7 @@ components:
           allOf:
             - { $ref: "#/components/schemas/AskLevel" }
           description: The level a new task of the project starts with. Changing it does not change existing tasks.
+        push_rule: { $ref: "#/components/schemas/PushRule" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         default_branch_checks:
@@ -4406,6 +4434,41 @@ components:
         lifted_at: { type: string, format: date-time, nullable: true, description: Set when a person lifted the hold. Merges go on. }
         repair_task_id: { type: string, format: uuid, nullable: true }
         repair_task_number: { type: integer, format: int64, nullable: true }
+    PushRule:
+      type: object
+      description: >-
+        What the runner checks over the commits of the task branch (`origin/<default branch>..HEAD`) right before it pushes.
+        A violation stops the push and fails the run with the commits or paths named, so the repeat of the step can fix them.
+        Every part is off by default.
+      required: [require_signoff, require_signature, blocked_paths]
+      properties:
+        require_signoff:
+          type: boolean
+          default: false
+          description: Every commit has a `Signed-off-by` trailer.
+        require_signature:
+          type: boolean
+          default: false
+          description: Every commit is signed, with GPG, SSH or X.509. The runner looks for the signature in the commit itself and does not check whose key signed it.
+        blocked_paths:
+          type: array
+          maxItems: 100
+          default: []
+          description: >-
+            Patterns in the style of a `.gitignore` file. A commit that changes a path that matches one is not pushed.
+            A leading `!` takes a path out again, the last matching pattern wins.
+          items: { type: string, minLength: 1, maxLength: 200 }
+    PushRuleWrite:
+      type: object
+      description: The same as `PushRule`. A part left out is off.
+      properties:
+        require_signoff: { type: boolean, default: false }
+        require_signature: { type: boolean, default: false }
+        blocked_paths:
+          type: array
+          maxItems: 100
+          default: []
+          items: { type: string, minLength: 1, maxLength: 200 }
     ProjectCreate:
       type: object
       required: [name, repository_url, workflow_id]
@@ -4423,6 +4486,7 @@ components:
           allOf:
             - { $ref: "#/components/schemas/AskLevel" }
           description: Defaults to `everything`.
+        push_rule: { $ref: "#/components/schemas/PushRuleWrite" }
     ProjectUpdate:
       type: object
       properties:
@@ -4437,6 +4501,7 @@ components:
         archived: { type: boolean }
         private: { type: boolean }
         default_ask_level: { $ref: "#/components/schemas/AskLevel" }
+        push_rule: { $ref: "#/components/schemas/PushRuleWrite" }
     ProjectList:
       type: object
       required: [items, next_cursor]
@@ -4605,6 +4670,10 @@ components:
           type: boolean
           default: false
           description: The agent gets read-only copies of the repositories of all other projects that are not archived, as far as the runner allows them.
+        push:
+          type: boolean
+          default: true
+          description: The runner pushes the branch after the step. Off for steps that only read, such as a review. A step with `push` off that leaves a commit fails.
     HumanStep:
       type: object
       required: [kind]
@@ -8081,7 +8150,7 @@ components:
       required: [type, protocol, version, agent_types, problems, runs, checks, workspaces]
       properties:
         type: { type: string, enum: [hello] }
-        protocol: { type: integer, example: 1 }
+        protocol: { type: integer, example: 4, description: "The version of the runner protocol. Version 4 has the lease and the `confirm` frame. The server closes the connection of an older runner with code 4002." }
         version: { type: string, maxLength: 40, example: 0.1.0 }
         agent_types:
           type: array
@@ -8199,10 +8268,14 @@ components:
         carries `task_id`, `task_number`, `branch`, `branch_pushed`, `repository_url` and `default_branch`.
         A turn of an initiative carries `initiative_id` and none of them: the
         runner prepares an empty scratch directory without a repository.
-      required: [type, run_id, session_id, step_key, resume, agent_type, model, account, brief, timeout_seconds, cols, rows]
+      required: [type, run_id, lease, session_id, step_key, resume, push, agent_type, model, account, brief, timeout_seconds, cols, rows]
       properties:
         type: { type: string, enum: [start] }
         run_id: { type: string, format: uuid }
+        lease:
+          type: integer
+          format: int64
+          description: The lease of the task for this run. The runner echoes it in `started`, `finished` and `confirm`. The server drops a frame with a lower number.
         session_id: { type: string, format: uuid }
         task_id: { type: string, format: uuid }
         task_number: { type: integer }
@@ -8216,7 +8289,11 @@ components:
         step_key: { $ref: "#/components/schemas/StepKey" }
         resume:
           type: boolean
-          description: The session ran before on this runner. The agent continues it.
+          description: The session ran before on this runner. The agent continues it. The server sets it only when the setting `WINDKRAFT_RESUME_SESSIONS` is on.
+        push:
+          type: boolean
+          description: The runner pushes the branch after the step. Off for a step that only reads.
+        push_rule: { $ref: "#/components/schemas/PushRuleWrite" }
         repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
         default_branch: { type: string }
         agent_type: { $ref: "#/components/schemas/AgentType" }
@@ -8245,12 +8322,14 @@ components:
       properties:
         type: { type: string, enum: [started] }
         run_id: { type: string, format: uuid }
+        lease: { type: integer, format: int64, description: The lease of the `start` frame. }
     RunnerFinished:
       type: object
       required: [type, run_id, output_size]
       properties:
         type: { type: string, enum: [finished] }
         run_id: { type: string, format: uuid }
+        lease: { type: integer, format: int64, description: The lease of the `start` frame. The server drops the result of a lower lease and still confirms the frame. }
         exit_code:
           type: integer
           nullable: true
@@ -8351,6 +8430,7 @@ components:
       properties:
         type: { type: string, enum: [check] }
         check_id: { type: string, format: uuid }
+        lease: { type: integer, format: int64, description: The lease of the task for this check. }
         task_id: { type: string, format: uuid }
         action: { $ref: "#/components/schemas/CheckAction" }
         repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
@@ -8366,6 +8446,7 @@ components:
       properties:
         type: { type: string, enum: [check_finished] }
         check_id: { type: string, format: uuid }
+        lease: { type: integer, format: int64, description: The lease of the `check` frame. The server drops the answer of a lower lease. }
         outcome: { $ref: "#/components/schemas/RunnerCheckOutcome" }
         detail:
           type: string
@@ -8443,6 +8524,28 @@ components:
       properties:
         type: { type: string, enum: [sign_in_cancel] }
         sign_in_id: { type: string, format: uuid }
+    RunnerConfirm:
+      type: object
+      description: >-
+        The runner asks whether it is still responsible before it changes something outside: a push or a merge.
+        It does not push or merge without the answer `ok`, and waits at most 30 seconds.
+      required: [type, confirm_id, task_id, lease, effect]
+      properties:
+        type: { type: string, enum: [confirm] }
+        confirm_id: { type: string, format: uuid }
+        task_id: { type: string, format: uuid }
+        lease: { type: integer, format: int64 }
+        effect: { type: string, enum: [push, merge] }
+    RunnerConfirmed:
+      type: object
+      required: [type, confirm_id, ok]
+      properties:
+        type: { type: string, enum: [confirmed] }
+        confirm_id: { type: string, format: uuid }
+        ok:
+          type: boolean
+          description: True when the task is bound to this runner, its lease is the one of the frame and its run or open check is the one that asks.
+        reason: { type: string, maxLength: 500, description: "Why not, when `ok` is false." }
     RunnerCleanup:
       type: object
       required: [type, task_id, task_number, branch]

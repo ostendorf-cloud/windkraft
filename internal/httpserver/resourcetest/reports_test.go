@@ -37,6 +37,9 @@ func reportsEnv(t *testing.T) (*schedEnv, gen.Project, uuid.UUID) {
 }
 
 func (e *schedEnv) run(finished engine.RunFinished, run uuid.UUID) error {
+	if finished.Lease == 0 {
+		finished.Lease = e.leaseOfRun(run)
+	}
 	return e.svc.Reports().RunFinished(e.t.Context(), run, finished)
 }
 
@@ -462,13 +465,13 @@ func TestCheckFinished(t *testing.T) {
 
 	t.Run("ok moves on and a repeat changes nothing", func(t *testing.T) {
 		e, task, check := setup(t)
-		if err := e.svc.Reports().CheckFinished(t.Context(), check, "ok", "All green.", false); err != nil {
+		if err := e.checkFinished(check, "ok", "All green."); err != nil {
 			t.Fatalf("CheckFinished: %v", err)
 		}
 		if stepOf(e.getTask(task.Id)) != "merge" {
 			t.Errorf("task = %+v", e.getTask(task.Id))
 		}
-		if err := e.svc.Reports().CheckFinished(t.Context(), check, "ok", "All green.", false); err != nil {
+		if err := e.checkFinished(check, "ok", "All green."); err != nil {
 			t.Errorf("a repeated frame: %v", err)
 		}
 		if stepOf(e.getTask(task.Id)) != "merge" {
@@ -480,7 +483,7 @@ func TestCheckFinished(t *testing.T) {
 	})
 	t.Run("failed goes where the outcome says, with the detail as a comment", func(t *testing.T) {
 		e, task, check := setup(t)
-		if err := e.svc.Reports().CheckFinished(t.Context(), check, "failed", "lint is red", false); err != nil {
+		if err := e.checkFinished(check, "failed", "lint is red"); err != nil {
 			t.Fatalf("CheckFinished: %v", err)
 		}
 		if stepOf(e.getTask(task.Id)) != "build" {
@@ -524,7 +527,7 @@ func TestCheckFinished(t *testing.T) {
 		if stepOf(e.getTask(task.Id)) != "ci" || comments() != before || len(e.hub.starts) != starts || len(e.hub.checks) != 1 {
 			t.Errorf("a repeat moved the task, wrote a comment or started something")
 		}
-		if err := e.svc.Reports().CheckFinished(t.Context(), check, "failed", "build is red", false); err != nil {
+		if err := e.svc.Reports().CheckFinished(t.Context(), check, e.hub.checks[0].Lease, "failed", "build is red", false); err != nil {
 			t.Fatalf("CheckFinished: %v", err)
 		}
 		report("late")
@@ -538,7 +541,7 @@ func TestCheckFinished(t *testing.T) {
 	t.Run("timeout and error need attention", func(t *testing.T) {
 		for outcome, reason := range map[string]string{"timeout": "check_timeout", "error": "check_error"} {
 			e, task, check := setup(t)
-			if err := e.svc.Reports().CheckFinished(t.Context(), check, outcome, "detail", false); err != nil {
+			if err := e.checkFinished(check, outcome, "detail"); err != nil {
 				t.Fatalf("CheckFinished: %v", err)
 			}
 			got := e.getTask(task.Id)
@@ -549,14 +552,14 @@ func TestCheckFinished(t *testing.T) {
 	})
 	t.Run("an unknown or canceled check is acknowledged", func(t *testing.T) {
 		e, task, check := setup(t)
-		if err := e.svc.Reports().CheckFinished(t.Context(), uuid.New(), "ok", "", false); err != nil {
+		if err := e.checkFinished(uuid.New(), "ok", ""); err != nil {
 			t.Errorf("unknown check: %v", err)
 		}
 		decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/cancel", nil), http.StatusOK)
 		if len(e.hub.cancels) != 1 || e.hub.cancels[0] != check {
 			t.Errorf("cancels = %v", e.hub.cancels)
 		}
-		if err := e.svc.Reports().CheckFinished(t.Context(), check, "ok", "", false); err != nil {
+		if err := e.checkFinished(check, "ok", ""); err != nil {
 			t.Errorf("late result of a canceled check: %v", err)
 		}
 		if st := e.getTask(task.Id).State; st != gen.TaskState("canceled") {
@@ -659,10 +662,10 @@ func TestCleanupFinishedAndRunStarted(t *testing.T) {
 	e, project, runner := reportsEnv(t)
 	task, start := e.running(project.Id)
 
-	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID); err != nil {
+	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID, start.Lease); err != nil {
 		t.Fatalf("RunStarted: %v", err)
 	}
-	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID); err != nil {
+	if err := e.svc.Reports().RunStarted(t.Context(), start.RunID, start.Lease); err != nil {
 		t.Fatalf("a repeated started frame: %v", err)
 	}
 	var state string

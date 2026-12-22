@@ -137,7 +137,8 @@ func newEnvNotify(t *testing.T, hub engine.Hub, clock func() time.Time, pushOpti
 		defer cancel()
 		notifier.Close(ctx)
 	})
-	engineOptions := engine.Options{Pool: pool, Bus: bus, Hub: hub, Now: clock, Notify: notifier, Logger: logger, Standing: orchestrator.ReadStanding}
+	// The tests of the runs expect a session to resume, which the setting turns on. Off is the default of the server.
+	engineOptions := engine.Options{Pool: pool, Bus: bus, Hub: hub, Now: clock, Notify: notifier, Logger: logger, Standing: orchestrator.ReadStanding, ResumeSessions: true}
 	if change != nil {
 		change(&engineOptions)
 	}

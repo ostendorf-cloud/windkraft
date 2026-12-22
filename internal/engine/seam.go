@@ -47,7 +47,9 @@ type ConnectedRunner struct {
 // RunStart mirrors the frame RunnerStart of the API contract.
 type RunStart struct {
 	RunID, SessionID, TaskID uuid.UUID
-	TaskNumber               int64
+	// Lease is the lease of the task for this run.
+	Lease      int64
+	TaskNumber int64
 	// Branch is the branch of the task. BranchPushed tells that it is on the remote.
 	Branch       string
 	BranchPushed bool
@@ -56,9 +58,13 @@ type RunStart struct {
 	InitiativeID uuid.UUID
 	// MessageID is set for the sorting of a message. It has no task, no
 	// repository and no branch, and runs in a scratch directory like a turn.
-	MessageID     uuid.UUID
-	StepKey       string
-	Resume        bool
+	MessageID uuid.UUID
+	StepKey   string
+	Resume    bool
+	// Push says the runner pushes the branch after the step.
+	Push bool
+	// PushRule is what the runner checks right before the push.
+	PushRule      gen.PushRule
 	RepositoryURL string
 	DefaultBranch string
 	AgentType     string
@@ -93,6 +99,8 @@ type CheckStart struct {
 	RepositoryURL   string
 	PullRequestURL  string
 	TimeoutSeconds  int
+	// Lease is the lease of the task for this check.
+	Lease int64
 }
 
 // Reports is what the hub tells the engine. The engine implements it.
@@ -108,7 +116,7 @@ type Reports interface {
 	// RunnerDisconnected is called when the connection ended.
 	RunnerDisconnected(ctx context.Context, runnerID uuid.UUID)
 	// RunStarted is called for a started frame.
-	RunStarted(ctx context.Context, runID uuid.UUID) error
+	RunStarted(ctx context.Context, runID uuid.UUID, lease int64) error
 	// RunRefused is called for a refused frame of the runner of the run: the
 	// agent never started. It returns false when the frame changed nothing: the
 	// run is unknown, belongs to another runner or is not starting any more.
@@ -123,8 +131,15 @@ type Reports interface {
 	// RunFinished is called for a finished frame, after the hub stored all
 	// output up to OutputSize. The engine validates the result and moves the task.
 	RunFinished(ctx context.Context, runID uuid.UUID, finished RunFinished) error
-	// CheckFinished is called for a check_finished frame.
-	CheckFinished(ctx context.Context, checkID uuid.UUID, outcome, detail string, conflict bool) error
+	// CheckFinished is called for a check_finished frame. A lease lower than the
+	// lease of the task makes the answer stale: it changes nothing. conflict marks
+	// a failure whose only cause is a conflict with the default branch.
+	CheckFinished(ctx context.Context, checkID uuid.UUID, lease int64, outcome, detail string, conflict bool) error
+	// Confirm answers whether the runner is still responsible for the task
+	// before it pushes or merges. ok is true only when the task is bound to the
+	// runner, its lease is the lease asked about and its live run, or its open
+	// check for a merge, is the one that asks. reason says why not.
+	Confirm(ctx context.Context, runnerID, taskID uuid.UUID, lease int64, effect string) (ok bool, reason string, err error)
 	// CheckRepeating is called for a check_repeat frame: the failed checks of
 	// a pending check run again, or with no name none does any more.
 	CheckRepeating(ctx context.Context, checkID uuid.UUID, names []string) error
@@ -193,6 +208,9 @@ type RunFinished struct {
 	// DiffIdentity is the identity of the hand-written diff of the branch. Nil
 	// when the runner did not say.
 	DiffIdentity *string
+	// Lease is the lease of the start frame. A lower number than the lease of
+	// the task is stale.
+	Lease int64
 }
 
 // RefusalHoldOff is how long the scheduler gives a runner no run after it

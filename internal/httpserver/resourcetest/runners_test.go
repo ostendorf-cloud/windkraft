@@ -229,7 +229,7 @@ func TestAUsageLimitPausesTheAccountOfTheRun(t *testing.T) {
 	decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody("new", "anthropic", "subscription", 20)), http.StatusCreated)
 	decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, "/provider-accounts/new/runners/"+runner.String()+"?replace=true", nil), http.StatusOK)
 
-	if err := e.svc.Reports().RunFinished(t.Context(), start.RunID, engine.RunFinished{UsageLimit: true}); err != nil {
+	if err := e.run(engine.RunFinished{UsageLimit: true}, start.RunID); err != nil {
 		t.Fatalf("RunFinished: %v", err)
 	}
 	pauses := decode[gen.Scheduler](t, e.do(http.MethodGet, "/scheduler", nil), http.StatusOK).LimitPauses

@@ -38,7 +38,7 @@ func prState(state string) ghScript {
 
 func newCheck(action gen.CheckAction, pr string) wire.Check {
 	return wire.Check{
-		Type: wire.TypeCheck, CheckID: uuid.New(), TaskID: uuid.New(), Action: action,
+		Type: wire.TypeCheck, CheckID: uuid.New(), TaskID: uuid.New(), Lease: 1, Action: action,
 		RepositoryURL: "https://github.com/example/shop", PullRequestURL: pr, TimeoutSecs: 30,
 	}
 }

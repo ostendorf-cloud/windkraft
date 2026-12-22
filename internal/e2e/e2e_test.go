@@ -199,7 +199,7 @@ func TestDefaultWorkflowOfAPerson(t *testing.T) {
 	w := newWorld(t, 2)
 	ev := w.watchEvents()
 	w.script(
-		ok(questionsResult), ok(planResult),
+		ok(questionsResult), ok(namedPlanResult),
 		ok(result("implemented", "Built it.")), ok(result("changes_requested", "Fix the cursor.")),
 		ok(result("implemented", "Fixed it.")), ok(result("approved", "Fine.")),
 		ok(result("approved", "No findings.")), ok(openedResult),
@@ -291,8 +291,9 @@ func TestDefaultWorkflowOfAPerson(t *testing.T) {
 
 	// The branch of the task is on the remote, the checks ran through gh, and
 	// the workspace is gone.
-	if !w.branchOnRemote(got.Number) {
-		t.Errorf("the branch windkraft/%d is not on the remote", got.Number)
+	// The plan named it.
+	if got.Branch != "feat/some-change" || !slices.Contains(w.remoteBranches(), got.Branch) {
+		t.Errorf("the branch %q is not on the remote", got.Branch)
 	}
 	calls := w.ghCalls()
 	for _, want := range []string{`"pr","checks"`, `"pr","merge"`, "--squash"} {
@@ -333,7 +334,7 @@ func TestCIRepeatsAFailedCheckBeforeTheTaskGoesBack(t *testing.T) {
 	script.Rerun = []ghStep{{}}
 	testutil.WriteGHScript(t, w.ghDir, script)
 	w.script(
-		ok(result("no_questions", "Nothing to ask.")), ok(planResult),
+		ok(result("no_questions", "Nothing to ask.")), ok(namedPlanResult),
 		ok(result("implemented", "Built it.")), ok(result("approved", "Fine.")),
 		ok(result("approved", "No findings.")), ok(openedResult),
 	)
@@ -560,7 +561,7 @@ func TestARunnerRestartInTheMiddleOfARunKeepsTheResult(t *testing.T) {
 	w.settle = time.Hour
 	w.startRunner(w.token)
 	w.waitConnected(true)
-	w.script(agentEntry{Mode: "result_hang", Result: questionsResult})
+	w.script(agentEntry{Mode: "result_hang", Result: questionsResult, NoCommit: true})
 
 	task := w.newTask("Restart the runner")
 	var run uuid.UUID
@@ -586,8 +587,9 @@ func TestARunnerRestartInTheMiddleOfARunKeepsTheResult(t *testing.T) {
 	w.startRunner(w.token)
 	w.waitConnected(true)
 	got := w.waitAt(task.Id, "answers", "waiting_for_person")
-	if !w.branchOnRemote(got.Number) {
-		t.Errorf("the branch windkraft/%d is not on the remote", got.Number)
+	// The research step may not push, so its branch stays off the remote.
+	if w.branchOnRemote(got.Number) {
+		t.Errorf("the branch windkraft/%d is on the remote after a step that may not push", got.Number)
 	}
 	var state string
 	if err := w.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", run).Scan(&state); err != nil || state != "succeeded" {
@@ -597,7 +599,7 @@ func TestARunnerRestartInTheMiddleOfARunKeepsTheResult(t *testing.T) {
 
 func TestATaskContinuesByItselfAfterItsRunnerRestarted(t *testing.T) {
 	w := newWorld(t, 1)
-	w.script(agentEntry{Mode: "hang"}, agentEntry{Mode: "gate_ok", Result: questionsResult})
+	w.script(agentEntry{Mode: "hang"}, agentEntry{Mode: "gate_ok", Result: questionsResult, NoCommit: true})
 	task := w.newTask("Restart during a run")
 	var first uuid.UUID
 	w.eventually("a running run", func() bool {
@@ -635,7 +637,7 @@ func TestATaskContinuesByItselfAfterItsRunnerRestarted(t *testing.T) {
 
 func TestAServerRestartInTheMiddleOfARunIsRecoveredFromTheDatabase(t *testing.T) {
 	w := newWorld(t, 1)
-	w.script(agentEntry{Mode: "gate_ok", Result: questionsResult}, ok(questionsResult))
+	w.script(agentEntry{Mode: "gate_ok", Result: questionsResult, NoCommit: true}, ok(questionsResult))
 	running := w.newTask("Running")
 	var run uuid.UUID
 	w.eventually("a running run", func() bool {
@@ -735,7 +737,7 @@ func TestAnswersLeftToTheAgent(t *testing.T) {
 		`{"id":"q2","title":"Paging","body":"Which kind?","kind":"single","options":[{"label":"Cursor"},{"label":"Offset"}],"recommended_options":["Cursor"],"recommended":"Stable."},` +
 		`{"id":"q3","title":"Formats","body":"Which?","kind":"multiple","options":[{"label":"JSON"},{"label":"CSV"}]}]}`
 	// The plan creates a task. Its triage run is the third start.
-	const plan = `{"outcome":"planned","comment":"Plan ready.","description":"## Plan\n\n1. Add the cursor.","new_tasks":[{"title":"Follow up"}]}`
+	const plan = `{"outcome":"planned","comment":"Plan ready.","description":"## Plan\n\n1. Add the cursor.","branch":"feat/some-change","new_tasks":[{"title":"Follow up"}]}`
 	w.script(ok(questions), ok(plan), ok(`{"outcome":"judged","comment":"A real need."}`))
 
 	task := w.newTask("Add cursor pagination")

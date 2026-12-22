@@ -22,6 +22,26 @@ export interface ProjectValues {
   default_ask_level: Schemas['AskLevel']
   /** Whether the repository is private. */
   private: boolean
+  require_signoff: boolean
+  require_signature: boolean
+  /** One pattern a line, written like the lines of a .gitignore file. */
+  blocked_paths: string
+}
+
+/** The limits of the push rule of the contract. */
+export const maxBlockedPaths = 100
+export const maxBlockedPathLength = 200
+
+/** The patterns of the text area: one a line, empty lines dropped. */
+export function blockedPathList(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+}
+
+export function blockedPathText(paths: readonly string[]): string {
+  return paths.join('\n')
 }
 
 /**
@@ -49,6 +69,10 @@ export function validateProject(values: ProjectValues): FormErrors {
   else if (branch.length > 200) errors.default_branch = 'errors.field.too_long'
   else if (!branchPattern.test(branch)) errors.default_branch = 'errors.field.invalid_format'
   if (values.workflow_id === '') errors.workflow_id = 'errors.field.required'
+  const paths = blockedPathList(values.blocked_paths)
+  if (paths.length > maxBlockedPaths || paths.some((path) => path.length > maxBlockedPathLength)) {
+    errors.blocked_paths = 'errors.field.too_long'
+  }
   return errors
 }
 
@@ -61,6 +85,11 @@ export function projectBody(values: ProjectValues): Schemas['ProjectCreate'] {
     runner_ids: [...values.runner_ids],
     default_ask_level: values.default_ask_level,
     private: values.private,
+    push_rule: {
+      require_signoff: values.require_signoff,
+      require_signature: values.require_signature,
+      blocked_paths: blockedPathList(values.blocked_paths),
+    },
   }
 }
 

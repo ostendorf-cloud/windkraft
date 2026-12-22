@@ -48,16 +48,17 @@ func TestRepositoryAllowed(t *testing.T) {
 
 func TestCheckValidate(t *testing.T) {
 	t.Parallel()
-	ok := wire.Check{CheckID: uuid.New(), TaskID: uuid.New(), Action: "wait_for_ci", TimeoutSecs: 60}
+	ok := wire.Check{CheckID: uuid.New(), TaskID: uuid.New(), Lease: 1, Action: "wait_for_ci", TimeoutSecs: 60}
 	if err := ok.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*wire.Check){
-		"nil id":      func(c *wire.Check) { c.CheckID = uuid.Nil },
-		"no timeout":  func(c *wire.Check) { c.TimeoutSecs = 0 },
-		"huge":        func(c *wire.Check) { c.TimeoutSecs = 8 * 24 * 3600 },
-		"bad action":  func(c *wire.Check) { c.Action = "rm" },
-		"nil task id": func(c *wire.Check) { c.TaskID = uuid.Nil },
+		"nil id":         func(c *wire.Check) { c.CheckID = uuid.Nil },
+		"no timeout":     func(c *wire.Check) { c.TimeoutSecs = 0 },
+		"huge":           func(c *wire.Check) { c.TimeoutSecs = 8 * 24 * 3600 },
+		"bad action":     func(c *wire.Check) { c.Action = "rm" },
+		"nil task id":    func(c *wire.Check) { c.TaskID = uuid.Nil },
+		"negative lease": func(c *wire.Check) { c.Lease = -1 },
 	} {
 		c := ok
 		mutate(&c)

@@ -17,7 +17,7 @@ func (w *walker) finishIdentified(step, result, identity string) {
 	zero := 0
 	start := w.e.hub.lastStart(w.t)
 	fin := engine.RunFinished{ExitCode: &zero, Result: &result, DiffIdentity: &identity}
-	if err := w.e.svc.Reports().RunFinished(w.t.Context(), start.RunID, fin); err != nil {
+	if err := w.e.run(fin, start.RunID); err != nil {
 		w.t.Fatalf("RunFinished: %v", err)
 	}
 }
