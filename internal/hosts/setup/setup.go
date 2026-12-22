@@ -131,10 +131,22 @@ func secretsOf(b gen.HostSetup) []string {
 	for _, p := range []*string{b.GitName, b.GitEmail, b.SigningKey, b.GhToken, b.ClaudeEnv, b.MiseEnv, b.ClaudeSettings, b.ClaudeJson} {
 		if p != nil && *p != "" {
 			out = append(out, *p)
+			// The output of a command is trimmed before it is searched.
+			if t := strings.TrimSpace(*p); t != *p && t != "" {
+				out = append(out, t)
+			}
 			for line := range strings.SplitSeq(*p, "\n") {
 				if _, v, ok := strings.Cut(line, "="); ok && len(strings.TrimSpace(v)) >= 6 {
 					out = append(out, strings.TrimSpace(v))
 				}
+			}
+		}
+	}
+	// A command can print single lines of the key. The lines that frame it are no secret.
+	if b.SigningKey != nil {
+		for line := range strings.SplitSeq(*b.SigningKey, "\n") {
+			if line = strings.TrimSpace(line); len(line) >= 16 && !strings.HasPrefix(line, "-----") {
+				out = append(out, line)
 			}
 		}
 	}
