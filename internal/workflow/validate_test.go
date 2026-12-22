@@ -370,6 +370,23 @@ func TestTheBuiltinStepsNeverAssumeAMotive(t *testing.T) {
 	}
 }
 
+func TestThePlanStepRebasesAndNeverMerges(t *testing.T) {
+	t.Parallel()
+
+	const rule = "say to rebase it onto the default branch, never to merge the default branch into it"
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		var instruction string
+		for _, s := range builtin(t, key).Steps {
+			if s.Key == "plan" && s.Type == gen.StepTypeAgent {
+				instruction = s.Agent.Instruction
+			}
+		}
+		if !strings.Contains(instruction, rule) {
+			t.Errorf("the step plan of %s lacks %q", key, rule)
+		}
+	}
+}
+
 func TestTheBuiltinTextsSaySeriousThings(t *testing.T) {
 	t.Parallel()
 
