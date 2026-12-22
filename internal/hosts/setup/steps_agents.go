@@ -157,6 +157,10 @@ func (st *state) binaryPaths(v string) (bin, current string) {
 	return optDir + "/" + v + "/windkraft-runner", optDir + "/current"
 }
 
+// runnerLink is on the PATH of every user, so that a person can sign an account in with
+// sudo -u windkraft -i windkraft-runner sign-in <program> <account>.
+const runnerLink = binDir + "/windkraft-runner"
+
 func (st *state) binaryCheck(ctx context.Context) (bool, string, error) {
 	v, err := st.releaseVersion()
 	if err != nil {
@@ -169,6 +173,13 @@ func (st *state) binaryCheck(ctx context.Context) (bool, string, error) {
 	}
 	if res.ExitCode != 0 {
 		return false, "The runner " + v + " is not installed yet.", nil
+	}
+	res, err = st.h.sudo(ctx, "readlink "+hosts.Quote(runnerLink), nil)
+	if err != nil {
+		return false, "", err
+	}
+	if res.ExitCode != 0 || strings.TrimSpace(res.Stdout) != current+"/windkraft-runner" {
+		return false, "The link " + runnerLink + " is missing.", nil
 	}
 	return true, "The runner " + v + " is installed (already done).", nil
 }
@@ -195,7 +206,8 @@ tar -xzf %[3]s windkraft-runner
 install -d -m 0755 -o root -g root %[6]s
 install -m 0755 -o root -g root windkraft-runner %[7]s
 ln -sfn %[6]s %[8]s
-`, hosts.Quote(base+archive), hosts.Quote(base+sums), archive, sums, exitBadChecksum, optDir+"/"+v, bin, current)
+ln -sfn %[8]s/windkraft-runner %[9]s
+`, hosts.Quote(base+archive), hosts.Quote(base+sums), archive, sums, exitBadChecksum, optDir+"/"+v, bin, current, runnerLink)
 	res, err := st.h.sudo(ctx, script, nil)
 	if err != nil {
 		return err
