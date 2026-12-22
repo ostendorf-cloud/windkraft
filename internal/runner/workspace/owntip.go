@@ -19,8 +19,8 @@ const rebaseNote = "\n# Worktree\n\nThe worktree of this task is in the middle o
 // ownTip reports whether the commit of the branch on the remote, as the clone
 // knows it, was put there or taken over by this task. It needs the worktree of
 // the task and a meta file that names the branch, and one of these: the meta
-// file records the commit, which Prepare writes once the worktree holds it, or
-// the newest change of the remote-tracking ref is a push from this clone. Git
+// file records the commit, which Prepare writes once the worktree holds it, and
+// this clone pushed nothing since, or the newest change of the remote-tracking ref is a push from this clone. Git
 // records that push whoever made it, the agent or the runner, and also when the
 // runner was killed. A fetch of the commit of somebody else records another
 // change.
@@ -36,11 +36,24 @@ func (w *Workspace) ownTip(ctx context.Context, worktree string, m meta, hadMeta
 	if err != nil {
 		return false
 	}
-	if tip == m.RemoteTip {
+	// After a push the record is old: a remote back at that commit was reset
+	// by somebody else.
+	if tip == m.RemoteTip && w.lastPush(ctx, worktree, remote) == m.LastPush {
 		return true
 	}
 	out, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "log", "--walk-reflogs", "--max-count=1", "--format=%H %gs", remote, "--")
 	return err == nil && strings.TrimSpace(out) == tip+" update by push"
+}
+
+// lastPush names the newest push from this clone that the reflog of the
+// remote-tracking ref holds, by its commit and time. It is empty without one.
+func (w *Workspace) lastPush(ctx context.Context, worktree, remote string) string {
+	out, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "log", "--walk-reflogs", "--grep-reflog=^update by push$",
+		"--max-count=1", "--date=unix", "--format=%H %gd", remote, "--")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
 }
 
 // OwnsRemoteBranch reports whether the branch of a task is on the remote and is
@@ -78,9 +91,13 @@ func (w *Workspace) rebasing(ctx context.Context, worktree string) (bool, error)
 func (w *Workspace) recordRemoteTip(ctx context.Context, worktree, taskDir string, m meta) error {
 	remote := "refs/remotes/origin/" + m.Branch
 	tip, err := w.revParse(ctx, worktree, remote)
-	if err != nil || tip == m.RemoteTip || !w.isAncestor(ctx, worktree, tip, "refs/heads/"+m.Branch) {
+	if err != nil || !w.isAncestor(ctx, worktree, tip, "refs/heads/"+m.Branch) {
 		return nil //nolint:nilerr // Without a remote branch there is nothing to record.
 	}
-	m.RemoteTip = tip
+	push := w.lastPush(ctx, worktree, remote)
+	if tip == m.RemoteTip && push == m.LastPush {
+		return nil
+	}
+	m.RemoteTip, m.LastPush = tip, push
 	return writeJSON(filepath.Join(taskDir, "meta.json"), m)
 }

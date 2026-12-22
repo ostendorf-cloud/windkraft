@@ -218,6 +218,8 @@ type meta struct {
 	// RemoteTip is the commit of the remote branch the worktree held when a run
 	// of the task last started.
 	RemoteTip string `json:"remote_tip,omitempty"`
+	// LastPush is the newest push of this clone at that moment, see lastPush.
+	LastPush string `json:"last_push,omitempty"`
 }
 
 // PrepareInput is what a run needs from its start frame.
@@ -364,7 +366,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 		m.Readonly = append(m.Readonly, r.repo.Key())
 	}
 	if hadMeta && old.recordedBranch() == in.Branch {
-		m.RemoteTip = old.RemoteTip
+		m.RemoteTip, m.LastPush = old.RemoteTip, old.LastPush
 	}
 	// A checkout of an earlier run that this run does not want stays recorded
 	// until it is removed after the lock is released.
@@ -595,6 +597,11 @@ func (w *Workspace) syncWithRemote(ctx context.Context, repoDir, taskDir, worktr
 				"a person must decide which side to keep, push that side to the branch and remove the other", branch)
 		}
 		target = rebased
+	}
+	// The reset below moves HEAD, which moves the branch only while HEAD is on it.
+	if on, err := w.gitOutput(ctx, gitQuickTimeout, worktree, "symbolic-ref", "--quiet", "HEAD"); err != nil || strings.TrimSpace(on) != local {
+		return fmt.Errorf("the branch %s changed on the remote, and the worktree of the task is not on this branch: "+
+			"a person must check the branch out in the worktree again", branch)
 	}
 	if err := w.git(ctx, gitQuickTimeout, worktree, "diff", "--quiet", "HEAD"); err != nil {
 		return fmt.Errorf("the branch %s changed on the remote, and the worktree of the task holds changes that are not committed", branch)
@@ -1072,7 +1079,8 @@ var gitFlags = map[string]bool{
 	"--hard": true, "--keep": true, "--is-ancestor": true, "--count": true, "-m": true,
 	"--detach": true, "--heads": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 	"--signoff": true, "--gpg-sign": true, "--no-gpg-sign": true, "--force-rebase": true, "--unmerged": true,
-	"--walk-reflogs": true, "--max-count=1": true, "--format=%H %gs": true, "--git-path": true,
+	"--walk-reflogs": true, "--max-count=1": true, "--format=%H %gs": true, "--format=%H %gd": true, "--date=unix": true,
+	"--grep-reflog=^update by push$": true, "--git-path": true,
 	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "--symref": true, "-z": true,
 	"--count=1": true, "--contains": true,
 }

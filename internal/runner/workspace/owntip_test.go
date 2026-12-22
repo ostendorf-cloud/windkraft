@@ -83,6 +83,25 @@ func (r *interruptedRun) head() string {
 	return strings.TrimSpace(testutil.Git(r.t, r.worktree, "rev-parse", "HEAD"))
 }
 
+// recordAndRewrite pushes the work, starts a run that records that commit and
+// rewrites it. It returns the recorded commit.
+func (r *interruptedRun) recordAndRewrite() string {
+	r.t.Helper()
+	r.agentPush()
+	r.mustPrepare()
+	recorded := r.head()
+	// The other clone needs the commit to push it again later.
+	testutil.Git(r.t, r.other, "fetch", "--quiet", "origin")
+	r.amend()
+	return recorded
+}
+
+func (r *interruptedRun) somebodyElseResets(commit string) {
+	r.t.Helper()
+	testutil.Git(r.t, r.other, "fetch", "--quiet", "origin")
+	testutil.Git(r.t, r.other, "push", "--quiet", "--force", "origin", commit+":refs/heads/"+r.in.Branch)
+}
+
 // forget removes what the clone and the meta file know about the remote branch,
 // as in a worktree from before this record.
 func (r *interruptedRun) forget() {
@@ -104,6 +123,7 @@ func (r *interruptedRun) forget() {
 
 func TestPrepareAfterAnInterruptedRun(t *testing.T) {
 	remote := testutil.GitRemote(t, "example", "shop")
+	number := int64(100)
 	for _, tc := range []struct {
 		name         string
 		branchPushed bool
@@ -149,8 +169,19 @@ func TestPrepareAfterAnInterruptedRun(t *testing.T) {
 			// The task rewrites both commits, so it no longer holds the older one.
 			testutil.Git(r.t, r.worktree, "reset", "--quiet", "--soft", "HEAD~2")
 			testutil.Git(r.t, r.worktree, "commit", "--quiet", "-m", "feat: both")
-			testutil.Git(r.t, r.other, "fetch", "--quiet", "origin")
-			testutil.Git(r.t, r.other, "push", "--quiet", "--force", "origin", older+":refs/heads/"+r.in.Branch)
+			r.somebodyElseResets(older)
+		}, "changed on the remote"},
+		{"reset to the recorded commit after a push of the runner", true, func(r *interruptedRun) {
+			older := r.recordAndRewrite()
+			if _, err := r.ws.Push(context.Background(), r.in.TaskID, r.in.Branch, "main", nil); err != nil {
+				r.t.Fatal(err)
+			}
+			r.somebodyElseResets(older)
+		}, "changed on the remote"},
+		{"reset to the recorded commit after a push of the agent", true, func(r *interruptedRun) {
+			older := r.recordAndRewrite()
+			testutil.Git(r.t, r.worktree, "push", "--quiet", "--force", "origin", "HEAD:refs/heads/"+r.in.Branch)
+			r.somebodyElseResets(older)
 		}, "changed on the remote"},
 		{"no record and no reflog", true, func(r *interruptedRun) {
 			r.agentPush()
@@ -158,9 +189,9 @@ func TestPrepareAfterAnInterruptedRun(t *testing.T) {
 			r.forget()
 		}, "changed on the remote"},
 	} {
+		// The branch numbers keep the cases apart on the shared remote.
+		number++
 		t.Run(tc.name, func(t *testing.T) {
-			// The branch numbers keep the cases apart on the shared remote.
-			number := int64(100 + len(tc.name))
 			r := newInterruptedRun(t, remote, number, tc.branchPushed)
 			tc.run(r)
 			before := r.head()
@@ -227,4 +258,21 @@ func gitMayFail(t *testing.T, dir string, args ...string) (string, error) {
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+// A reset would move a detached HEAD and leave the branch where it was.
+func TestPrepareOfADetachedWorktreeAfterAForeignPush(t *testing.T) {
+	remote := testutil.GitRemote(t, "example", "shop")
+	r := newInterruptedRun(t, remote, 300, true)
+	r.agentPush()
+	testutil.Git(t, r.worktree, "checkout", "--quiet", "--detach")
+	r.somebodyElsePushes()
+	before := r.head()
+
+	if _, err := r.prepare(); err == nil || !strings.Contains(err.Error(), "not on this branch") {
+		t.Fatalf("Prepare = %v, want a failure", err)
+	}
+	if r.head() != before || strings.TrimSpace(testutil.Git(t, r.worktree, "rev-parse", branchOf(300))) != before {
+		t.Error("HEAD or the branch moved")
+	}
 }
