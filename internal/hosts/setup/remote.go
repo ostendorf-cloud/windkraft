@@ -26,7 +26,8 @@ const (
 const maxMessage = 1500
 
 // host runs commands on the host of one operation. It never puts a login into
-// a command line: a secret travels as the standard input of writeFile.
+// a command line: a secret travels as the standard input of writeFile, which
+// keeps it in a temporary file of the host until it is installed.
 type host struct {
 	r hosts.Remote
 	// secrets are the values of the logins. An output that holds one is hidden before it reaches a message.
@@ -80,15 +81,24 @@ func (h host) output(res hosts.Result) string {
 // that the user does not own.
 func inHome(path string) bool { return strings.HasPrefix(path, homeDir+"/") }
 
-// writeFile writes a file, with the content on the standard input of install. Every secret goes
-// through here. A file inside the home is written as the runner user: install replaces a link at
-// the destination and does not follow it. Anywhere else the file is written as root.
+// writeFile writes a file. The content travels on the standard input into a temporary file, which
+// only its owner can read and which is removed again, and install copies that file to its place.
+// install does not read /dev/stdin: the one of uutils (Ubuntu 26.04) fails with it when the
+// destination exists. Every secret goes through here. A file inside the home is written as the
+// runner user: install replaces a link at the destination and does not follow it. Anywhere else
+// the file is written as root.
 func (h host) writeFile(ctx context.Context, path, mode, owner, group string, content []byte) error {
-	var cmd string
+	ownership := " -o " + owner + " -g " + group
 	if inHome(path) {
-		cmd = asUser(fmt.Sprintf("install -m %s /dev/stdin %s", mode, hosts.Quote(path)))
-	} else {
-		cmd = fmt.Sprintf("install -m %s -o %s -g %s /dev/stdin %s", mode, owner, group, hosts.Quote(path))
+		ownership = ""
+	}
+	cmd := fmt.Sprintf(`set -eu
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+cat >"$tmp"
+install -m %s%s "$tmp" %s`, mode, ownership, hosts.Quote(path))
+	if inHome(path) {
+		cmd = asUser(cmd)
 	}
 	res, err := h.sudo(ctx, cmd, content)
 	if err != nil {

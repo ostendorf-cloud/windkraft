@@ -43,7 +43,7 @@ packages:
   - { name: mise, version: "2026.12.15" }
 
 # Packages of the distribution. They are not pinned: the versions differ per
-# release (Debian 12 and 13, Ubuntu 22.04 and 24.04) and the security updates
+# release (Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04) and the security updates
 # of the distribution replace them, so an exact pin would break the next
 # `apt-get install` on a host. The runner needs none of them at a version.
 distribution:
@@ -58,8 +58,8 @@ distribution:
   - unzip
 
 # The libraries of Chromium (what `playwright install-deps chromium` installs),
-# for the browser checks of the repositories. Debian 13 and Ubuntu 24.04 renamed
-# some packages for the 64 bit time_t (the suffix t64).
+# for the browser checks of the repositories. Debian 13, Ubuntu 24.04 and 26.04 use the
+# names some packages got for the 64 bit time_t (the suffix t64).
 chromium:
   common:
     - fonts-liberation

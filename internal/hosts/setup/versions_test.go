@@ -69,6 +69,9 @@ func TestVersionsFile(t *testing.T) {
 		if !contains(v.ChromiumPackages("ubuntu", "24.04"), "libglib2.0-0t64") || !contains(v.ChromiumPackages("ubuntu", "22.04"), "libglib2.0-0") {
 			t.Error("t64 names are wrong for Ubuntu")
 		}
+		if l := v.ChromiumPackages("ubuntu", "26.04"); !contains(l, "libasound2t64") || contains(l, "libasound2") {
+			t.Errorf("t64 names are wrong for Ubuntu 26.04: %v", l)
+		}
 	})
 }
 

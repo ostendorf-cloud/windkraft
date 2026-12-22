@@ -91,7 +91,7 @@ func osStep(ctx context.Context, s *Session) (bool, string, error) {
 		return false, "", err
 	}
 	if res.ExitCode != 0 {
-		return false, "/etc/os-release cannot be read. Only Debian 12 and 13 and Ubuntu 22.04 and 24.04 are supported.", nil
+		return false, "/etc/os-release cannot be read. Only Debian 12 and 13 and Ubuntu 22.04, 24.04 and 26.04 are supported.", nil
 	}
 	rel := parseOSRelease(res.Stdout)
 	name := strings.TrimSpace(rel["PRETTY_NAME"])
@@ -104,11 +104,11 @@ func osStep(ctx context.Context, s *Session) (bool, string, error) {
 			return true, name + " is supported.", nil
 		}
 	case "ubuntu":
-		if rel["VERSION_ID"] == "22.04" || rel["VERSION_ID"] == "24.04" {
+		if v := rel["VERSION_ID"]; v == "22.04" || v == "24.04" || v == "26.04" {
 			return true, name + " is supported.", nil
 		}
 	}
-	return false, name + " is not supported. Use Debian 12 or 13, or Ubuntu 22.04 or 24.04.", nil
+	return false, name + " is not supported. Use Debian 12 or 13, or Ubuntu 22.04, 24.04 or 26.04.", nil
 }
 
 func parseOSRelease(s string) map[string]string {

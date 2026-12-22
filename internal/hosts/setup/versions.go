@@ -84,10 +84,10 @@ func (v Versions) Package(name string) (Package, bool) {
 }
 
 // ChromiumPackages returns the libraries of Chromium for a release. Debian 13
-// and Ubuntu 24.04 use the names with the suffix t64.
+// and Ubuntu 24.04 and 26.04 use the names with the suffix t64.
 func (v Versions) ChromiumPackages(id, versionID string) []string {
 	out := append([]string(nil), v.Chromium.Common...)
-	if (id == "debian" && versionID == "13") || (id == "ubuntu" && versionID == "24.04") {
+	if (id == "debian" && versionID == "13") || (id == "ubuntu" && (versionID == "24.04" || versionID == "26.04")) {
 		return append(out, v.Chromium.T64...)
 	}
 	return append(out, v.Chromium.Plain...)

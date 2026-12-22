@@ -57,6 +57,9 @@ type Host struct {
 	FailUserdel int
 	// Unpushed maps the ID of a task to the number of its commits that no remote has.
 	Unpushed map[string]int
+	// SourceConflicts are apt sources of the host that name another key file for a repository of
+	// windkraft. While there is one, apt reads no source.
+	SourceConflicts []string
 	// Home overrides the home that passwd names for the user.
 	Home string
 	// FailRunuser makes the read of the work directories fail as runuser does.
@@ -95,8 +98,11 @@ func unwrap(cmd string) string {
 	return cmd
 }
 
+// reWriteStart matches what writeFile runs before install: stdin goes into a temporary file.
+const reWriteStart = `set -eu\ntmp=\$\(mktemp\)\ntrap 'rm -f "\$tmp"' EXIT\ncat >"\$tmp"\n`
+
 var (
-	reInstallFile = regexp.MustCompile(`^install -m (\d+) -o (\S+) -g (\S+) /dev/stdin '(.*)'$`)
+	reInstallFile = regexp.MustCompile(`^` + reWriteStart + `install -m (\d+) -o (\S+) -g (\S+) "\$tmp" '(.*)'$`)
 	reInstallDir  = regexp.MustCompile(`^install -d -m (\d+) -o (\S+) -g (\S+) (.*)$`)
 	reStat        = regexp.MustCompile(`^stat -c '%n\|%a\|%U\|%G\|%F' (.*) 2>/dev/null; true$`)
 	reSums        = regexp.MustCompile(`^sha256sum (.*) 2>/dev/null; true$`)
@@ -107,7 +113,7 @@ var (
 	reMarketAdd   = regexp.MustCompile(`claude plugin marketplace add '[^#']*#([^']*)'`)
 	reAddLine     = regexp.MustCompile(`echo >> '([^']+)'; echo '([^']+)' >> `)
 	reChmod       = regexp.MustCompile(`^chmod (\d+) '([^']+)' && chown (\S+):\S+ `)
-	reUserFile    = regexp.MustCompile(`^install -m (\d+) /dev/stdin '(.*)'$`)
+	reUserFile    = regexp.MustCompile(`^` + reWriteStart + `install -m (\d+) "\$tmp" '(.*)'$`)
 	reUserDir     = regexp.MustCompile(`^if \[ -L '([^']+)' \]; then rm -f '[^']+'; fi; install -d -m (\d+) '[^']+'$`)
 	reUserChmod   = regexp.MustCompile(`^chmod (\d+) '([^']+)'$`)
 	rePlugin      = regexp.MustCompile(`claude plugin install '([^']+)' --scope user`)
@@ -156,6 +162,11 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 	}
 	mutate := func() { f.applied = append(f.applied, cmd) }
 	switch {
+	case strings.Contains(cmd, "apt-get indextargets"):
+		if len(f.SourceConflicts) == 0 {
+			return ok
+		}
+		return hoststest.Answer{Code: 12, Out: "E: Conflicting values set for option Signed-By regarding source https://cli.github.com/packages/ stable\n" + strings.Join(f.SourceConflicts, "\n") + "\n"}
 	case cmd == "uname -m":
 		return hoststest.Answer{Out: f.Arch + "\n"}
 	case cmd == "cat /etc/os-release":
